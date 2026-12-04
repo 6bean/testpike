@@ -150,5 +150,5 @@ def test_deadline_turns_drain_partial_not_fake_finish():
 def test_non_http_schemes_never_enqueued():
     f = link_frontier.LinkFrontier("https://xx.com/pr/")
     assert f.consider("https://xx.com/pr/home", "javascript:void(0)").action == "non_http"
-    assert f.consider("https://xx.com/pr/home", "mailto:me@xx.com").action == "non_http"
+    assert f.consider("https://xx.com/pr/home", "mailto:me@example.com").action == "non_http"
     assert f.counters["non_http"] == 2

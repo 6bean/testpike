@@ -136,9 +136,9 @@ public class CassetteDraftMapper {
 
     private MockStubDraft toDraft(long recordingId, MockRecordingFrameMessage frame,
                                   String key, String matchType, String pathPattern) {
-        // User-visible rule name: Chinese prefix per UI-first wording (same
-        // plane as the shared clamp fallback — data value, not a code comment).
-        return new MockStubDraft(key, MockStubDraft.clampName("回放 " + key),
+        // User-visible rule name: action-word prefix matching the shipped
+        // English wording (same plane as the shared clamp fallback).
+        return new MockStubDraft(key, MockStubDraft.clampName("Replay " + key),
                 frame.method().toUpperCase(Locale.ROOT), matchType, pathPattern, "[]",
                 responseDocument(frame), "record", "recording:" + recordingId);
     }

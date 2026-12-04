@@ -31,10 +31,14 @@ public class JudgeRubricServiceImpl implements JudgeRubricService {
 
     private static final String SELECT_COLUMNS = """
             SELECT id, name, domain, version, dimensions::text AS dimensions_json,
-                   rules::text AS rules_json, pass_score, w_rule, w_llm, status,
+                   rules::text AS rules_json, verdict_template, pass_score, w_rule, w_llm, status,
                    created_by, created_at
             FROM tp_judge_rubric
             """;
+
+    /** Templates the judge can read a rubric under; anything else is refused. */
+    static final String TEMPLATE_DIRECT = "direct";
+    static final String TEMPLATE_DECOMPOSED = "decomposed-evidence";
 
     private final NamedParameterJdbcTemplate named;
     private final JudgeJsonCodec codec;
@@ -49,7 +53,7 @@ public class JudgeRubricServiceImpl implements JudgeRubricService {
     public RubricView save(RubricSaveInput input) {
         validate(input);
         return insertNewVersion(input.name().trim(), input.domain().trim(),
-                input.dimensions(), input.rules(), input.passScore(),
+                input.dimensions(), input.rules(), input.verdictTemplate(), input.passScore(),
                 input.wRule(), input.wLlm(), input.createdBy());
     }
 
@@ -59,11 +63,13 @@ public class JudgeRubricServiceImpl implements JudgeRubricService {
         JudgeRubricRow source = queryOne(" WHERE id = :id",
                 new MapSqlParameterSource("id", sourceId));
         if (source == null) {
-            throw new ValidationException("要克隆的评分标准版本不存在（id=" + sourceId + "）");
+            throw new ValidationException("要克隆的评分标准版本不存在（id=" + sourceId + "）")  // no-cjk-keep: user-facing message
+                    .withMessageKey("judge.rubric.clone_source_not_found", sourceId);
         }
         return insertNewVersion(source.getName(), source.getDomain(),
                 readDimensions(source.getDimensionsJson()), readRules(source.getRulesJson()),
-                source.getPassScore(), source.getWRule(), source.getWLlm(), operatorId);
+                source.getVerdictTemplate(), source.getPassScore(),
+                source.getWRule(), source.getWLlm(), operatorId);
     }
 
     @Override
@@ -100,7 +106,8 @@ public class JudgeRubricServiceImpl implements JudgeRubricService {
 
     private RubricView insertNewVersion(String name, String domain,
                                         List<RubricDimension> dimensions, List<JudgeRuleItem> rules,
-                                        int passScore, BigDecimal wRule, BigDecimal wLlm,
+                                        String verdictTemplate, int passScore,
+                                        BigDecimal wRule, BigDecimal wLlm,
                                         Long createdBy) {
         int next = nextVersion(name, domain);
         MapSqlParameterSource params = new MapSqlParameterSource()
@@ -109,19 +116,35 @@ public class JudgeRubricServiceImpl implements JudgeRubricService {
                 .addValue("version", next)
                 .addValue("dimensions", codec.write(dimensions))
                 .addValue("rules", codec.write(rules == null ? List.of() : rules))
+                .addValue("verdictTemplate", normalizeTemplate(verdictTemplate))
                 .addValue("passScore", passScore)
                 .addValue("wRule", wRule)
                 .addValue("wLlm", wLlm)
                 .addValue("status", STATUS_GRAY)
                 .addValue("createdBy", createdBy);
         List<Long> ids = named.queryForList("INSERT INTO tp_judge_rubric "
-                        + "(name, domain, version, dimensions, rules, pass_score, w_rule, w_llm, "
-                        + "status, created_by) "
+                        + "(name, domain, version, dimensions, rules, verdict_template, "
+                        + "pass_score, w_rule, w_llm, status, created_by) "
                         + "VALUES (:name, :domain, :version, CAST(:dimensions AS jsonb), "
-                        + "CAST(:rules AS jsonb), :passScore, :wRule, :wLlm, :status, :createdBy) "
-                        + "RETURNING id",
+                        + "CAST(:rules AS jsonb), :verdictTemplate, :passScore, :wRule, :wLlm, "
+                        + ":status, :createdBy) RETURNING id",
                 params, Long.class);
         return detail(ids.get(0));
+    }
+
+    /** Blank template keeps the direct default; unknown values are refused at the door. */
+    static String normalizeTemplate(String verdictTemplate) {
+        if (verdictTemplate == null || verdictTemplate.isBlank()) {
+            return TEMPLATE_DIRECT;
+        }
+        String trimmed = verdictTemplate.trim();
+        if (!TEMPLATE_DIRECT.equals(trimmed) && !TEMPLATE_DECOMPOSED.equals(trimmed)) {
+            throw new ValidationException("verdict template \"" + trimmed
+                    + "\" is not supported (options: " + TEMPLATE_DIRECT
+                    + " = score each dimension as written, " + TEMPLATE_DECOMPOSED
+                    + " = split every assertion into anchored sub-questions)");
+        }
+        return trimmed;
     }
 
     private int nextVersion(String name, String domain) {
@@ -140,25 +163,31 @@ public class JudgeRubricServiceImpl implements JudgeRubricService {
 
     private void validate(RubricSaveInput input) {
         if (input.name() == null || input.name().isBlank()) {
-            throw new ValidationException("评分标准名不能为空");
+            throw new ValidationException("评分标准名不能为空")  // no-cjk-keep: user-facing message
+                    .withMessageKey("judge.rubric.name_required");
         }
         if (input.domain() == null || input.domain().isBlank()) {
-            throw new ValidationException("业务域标签不能为空（如 用例生成/归因准确性）");
+            throw new ValidationException("业务域标签不能为空（如 用例生成/归因准确性）")  // no-cjk-keep: user-facing message
+                    .withMessageKey("judge.rubric.domain_required");
         }
         if (input.dimensions() == null || input.dimensions().isEmpty()) {
-            throw new ValidationException("评分维度至少一个（名称/定义/锚点样例/权重）");
+            throw new ValidationException("评分维度至少一个（名称/定义/锚点样例/权重）")  // no-cjk-keep: user-facing message
+                    .withMessageKey("judge.rubric.dimensions_required");
         }
         for (RubricDimension d : input.dimensions()) {
             if (d.name() == null || d.name().isBlank()) {
-                throw new ValidationException("维度名称不能为空");
+                throw new ValidationException("维度名称不能为空")  // no-cjk-keep: user-facing message
+                        .withMessageKey("judge.rubric.dimension_name_required");
             }
             if (d.weight() != null && (d.weight() < 0 || d.weight() > 1)) {
                 throw new ValidationException("维度「" + d.name() + "」权重须在 0~1 之间（收到 "
-                        + d.weight() + "）");
+                        + d.weight() + "）")  // no-cjk-keep: user-facing message
+                        .withMessageKey("judge.rubric.dimension_weight_range", d.name(), d.weight());
             }
         }
         if (input.passScore() < 0 || input.passScore() > 100) {
-            throw new ValidationException("门禁阈值须在 0~100 之间（收到 " + input.passScore() + "）");
+            throw new ValidationException("门禁阈值须在 0~100 之间（收到 " + input.passScore() + "）")  // no-cjk-keep: user-facing message
+                    .withMessageKey("judge.rubric.pass_score_range", input.passScore());
         }
         requireWeight("规则权重", input.wRule());
         requireWeight("LLM 权重", input.wLlm());
@@ -166,13 +195,15 @@ public class JudgeRubricServiceImpl implements JudgeRubricService {
 
     private void requireWeight(String label, BigDecimal w) {
         if (w == null || w.signum() < 0 || w.compareTo(BigDecimal.ONE) > 0) {
-            throw new ValidationException(label + "须在 0~1 之间（收到 " + w + "）");
+            throw new ValidationException(label + "须在 0~1 之间（收到 " + w + "）")  // no-cjk-keep: user-facing message
+                    .withMessageKey("judge.rubric.weight_range", label, w);
         }
     }
 
     private RubricView toView(JudgeRubricRow row) {
         return new RubricView(row.getId(), row.getName(), row.getDomain(), row.getVersion(),
                 readDimensions(row.getDimensionsJson()), readRules(row.getRulesJson()),
+                row.getVerdictTemplate() == null ? TEMPLATE_DIRECT : row.getVerdictTemplate(),
                 row.getPassScore(), row.getWRule(), row.getWLlm(), row.getStatus(),
                 row.getCreatedBy(), ViewFormats.formatTs(row.getCreatedAt()));
     }

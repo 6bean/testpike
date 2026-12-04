@@ -180,7 +180,7 @@ class MockScenarioSteppingTest {
                 "scenario-only traffic fails closed instead of pretending states");
         Map<?, ?> body = (Map<?, ?>) scenario.getBody();
         assertFalse((Boolean) body.get("mocked"));
-        assertTrue(String.valueOf(body.get("reason")).contains("仿真态存储不可用"),
+        assertTrue(String.valueOf(body.get("reason")).contains("scenario state store unavailable"),
                 "the refusal is in plain words, not a stack trace");
     }
 

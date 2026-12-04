@@ -4,6 +4,7 @@ import com.sixbean.testpike.admin.rbac.app.component.PublicEndpointRegistry;
 import com.sixbean.testpike.admin.rbac.app.component.RequirePermission;
 import com.sixbean.testpike.admin.requirement.api.dto.CreateRequirementRequest;
 import com.sixbean.testpike.admin.requirement.api.dto.LinkCasesRequest;
+import com.sixbean.testpike.admin.requirement.api.dto.RequirementBatchDeleteRequest;
 import com.sixbean.testpike.admin.requirement.api.dto.UpdateRequirementRequest;
 import com.sixbean.testpike.common.rbac.PermActionFamily;
 import com.sixbean.testpike.common.rbac.PermissionCatalog;
@@ -107,5 +108,35 @@ class RequirementDomainPermissionWiringTest {
         PermissionCatalog p3 = PermissionCatalog.fromKey("perm:ux:trace-view");
         assertEquals(PermActionFamily.VIEW, p3.family(), "P3 键族=VIEW（证据链勿改）");
         assertEquals("P3", p3.functionId(), "P3 键映射功能点勿改");
+    }
+
+    @Test
+    void batchDeleteRidesTheDomainWriteGateAndStaysRegisteredAsExempt() {
+        // Batch delete removes rows, so it rides the same domain write gate as
+        // the single delete (no borrowed permission key can widen it).
+        assertNull(permOf("batchDelete", RequirementBatchDeleteRequest.class),
+                "batch delete = member and non-development gate (guard.assertCanWriteRequirement)");
+        assertTrue(PublicEndpointRegistry.isPublic("POST", "/api/v1/requirements/batch-delete"),
+                "batch delete not registered as exempt = bare gap (the permission gate rejects first)");
+        assertFalse(PublicEndpointRegistry.isPublic("POST", "/api/v1/requirements/8/batch-delete"),
+                "the literal segment must not be swallowed by an id template");
+        assertFalse(PublicEndpointRegistry.isPublic("GET", "/api/v1/requirements/batch-delete"),
+                "method sensitive: the literal segment only exists as a write path");
+    }
+
+    @Test
+    void relinkEndpointsRideTheDomainWriteGateAndStayRegisteredAsExempt() {
+        // Relink writes the requirement's anchor, so it rides the same domain
+        // write gate as edit/delete (no borrowed permission key can widen it).
+        assertNull(permOf("reanchor", long.class, Long.class),
+                "单点重挂=成员且非开发闸（域内 guard.assertCanWriteRequirement）");
+        assertNull(permOf("reanchorProject", long.class, Long.class),
+                "按项目批量重挂=同上（不得靠挂键放大）");
+        assertTrue(PublicEndpointRegistry.isPublic("POST", "/api/v1/requirements/8/reanchor"),
+                "单点重挂未登记豁免=裸缺口（权限闸会先于域内判定拒掉）");
+        assertTrue(PublicEndpointRegistry.isPublic("POST", "/api/v1/projects/7/requirements/reanchor"),
+                "按项目批量重挂未登记豁免=裸缺口");
+        assertFalse(PublicEndpointRegistry.isPublic("POST", "/api/v1/projects/7/requirements/8/reanchor"),
+                "{id} 模板禁外溢吞多段路径（批量口只有字面 reanchor 一段）");
     }
 }

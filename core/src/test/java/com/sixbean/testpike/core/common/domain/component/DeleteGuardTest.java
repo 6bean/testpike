@@ -361,7 +361,7 @@ class DeleteGuardTest {
         long pid = createProject("M4L");
         long caseId = createCase(pid, "登录用例");
         TagInfo tag = tagService.create(1L, new TagCreateInput(pid, "回归集", 4));
-        tagService.setCaseTags(1L, caseId, new com.sixbean.testpike.core.tags.api.dto.CaseTagSetInput(
+        tagService.setCaseTags(1L, caseId, new com.sixbean.testpike.core.tags.api.dto.TagLinkInput(
                 pid, List.of(tag.id())));
 
         DeleteCheckResult r = deleteGuard.checkTag(tag.id());

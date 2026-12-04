@@ -8,6 +8,8 @@ import com.sixbean.testpike.core.config.domain.component.SystemConfigReader;
 import com.sixbean.testpike.core.explore.api.dto.ExploreCreateInput;
 import com.sixbean.testpike.core.explore.domain.service.ExploreService;
 import com.sixbean.testpike.core.executor.domain.component.ProdBlacklistGuard;
+import com.sixbean.testpike.core.executor.domain.component.ProductionDispatchDoor;
+import com.sixbean.testpike.core.executor.domain.component.ProductionRefusalWordings;
 import com.sixbean.testpike.core.webelement.api.dto.SiteProfileView;
 import com.sixbean.testpike.core.webelement.domain.service.SiteProfileService;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
@@ -59,9 +61,14 @@ public class SiteSurveyDispatch {
     static final String KEY_MAX_LINKS_PER_PAGE = "element.survey-site.max-links-per-page";
     static final String KEY_PER_TEMPLATE_CAP = "element.survey-site.per-template-cap";
 
+    /** Per-family wording slots for the shared production-host refusal door. */
+    private static final ProductionRefusalWordings PRODUCTION_WORDINGS =
+            new ProductionRefusalWordings("整站测绘", "站点地址", "测绘", "测绘", "站点档案");
+
     private final SiteProfileService siteProfileService;
     private final ExploreService exploreService;
     private final ProdBlacklistGuard prodBlacklistGuard;
+    private final ProductionDispatchDoor productionDispatchDoor;
     private final SystemConfigReader configReader;
     private final NamedParameterJdbcTemplate jdbc;
     private final ObjectMapper objectMapper;
@@ -69,12 +76,14 @@ public class SiteSurveyDispatch {
     public SiteSurveyDispatch(SiteProfileService siteProfileService,
                               ExploreService exploreService,
                               ProdBlacklistGuard prodBlacklistGuard,
+                              ProductionDispatchDoor productionDispatchDoor,
                               SystemConfigReader configReader,
                               NamedParameterJdbcTemplate jdbc,
                               ObjectMapper objectMapper) {
         this.siteProfileService = siteProfileService;
         this.exploreService = exploreService;
         this.prodBlacklistGuard = prodBlacklistGuard;
+        this.productionDispatchDoor = productionDispatchDoor;
         this.configReader = configReader;
         this.jdbc = jdbc;
         this.objectMapper = objectMapper;
@@ -91,7 +100,8 @@ public class SiteSurveyDispatch {
     public long dispatch(long operatorId, long projectId, long profileId) {
         SiteProfileView profile = siteProfileService.get(profileId);
         refuseWhileAnotherRunIsInFlight(profile);
-        refuseProductionHost(profile.startUrl());
+        productionDispatchDoor.refuseProductionHost(
+                profile.startUrl(), KEY_ALLOW_PROD, PRODUCTION_WORDINGS);
         String goal = WebElementSurveyCollector.SITE_SURVEY_GOAL_PREFIX + profileId
                 + " " + profile.startUrl();
         long sessionId = exploreService.create(operatorId, projectId, new ExploreCreateInput(
@@ -126,13 +136,16 @@ public class SiteSurveyDispatch {
         }
         Map<String, Object> running = inFlight.get(0);
         long runningId = ((Number) running.get("id")).longValue();
+        String startedAt = formatStartedAt(running.get("started_at"));
         throw new ServiceException(String.format(
                 "整站测绘未发起：站点档案「%s」已有一条测绘正在进行中（测绘记录 %d，%s 开始，尚未结束）。"
                         + "该档案右侧的按钮此时显示「查看进度」，点它即可查看实时过程；"
                         + "也可在「站点档案」抽屉下方的「测绘记录」列表中找到记录 %d 点「进程详情」回看。"
                         + "等这条测绘结束后即可再次发起。",
-                profile.name(), runningId, formatStartedAt(running.get("started_at")), runningId),
-                BizErrorCode.VALIDATION_ERROR);
+                profile.name(), runningId, startedAt, runningId),
+                BizErrorCode.VALIDATION_ERROR)
+                .withMessageKey("webelement.survey.run_in_flight",
+                        profile.name(), runningId, startedAt);
     }
 
     /** Ledger timestamps read as yyyy-MM-dd HH:mm:ss; unexpected types print as-is. */
@@ -144,20 +157,6 @@ public class SiteSurveyDispatch {
             return dateTime.format(STARTED_AT_TEXT);
         }
         return String.valueOf(startedAt);
-    }
-
-    /** Production door: matched host + settings path + key literal (R63/R32). */
-    private void refuseProductionHost(String startUrl) {
-        if (!prodBlacklistGuard.matches(startUrl)
-                || configReader.getBoolean(KEY_ALLOW_PROD, false)) {
-            return;
-        }
-        String host = ProdBlacklistGuard.hostOf(startUrl);
-        throw new ServiceException(String.format(
-                "整站测绘未发起：站点地址 %s 的域名 %s 在生产域名名单中，默认不允许对生产环境测绘。"
-                        + "确认该环境可以测绘后，请到「系统设置 → 系统参数」搜索并开启 %s，再重新发起；"
-                        + "或改用非生产域名的站点档案。",
-                startUrl, host, KEY_ALLOW_PROD), BizErrorCode.VALIDATION_ERROR);
     }
 
     /**
@@ -226,7 +225,8 @@ public class SiteSurveyDispatch {
             throw new ServiceException(String.format(
                     "整站测绘未发起：站点档案「%s」的规则快照生成失败，通常是排除清单或忽略参数清单里含有异常字符。"
                             + "请到「页面元素库」页打开「站点档案」抽屉编辑该档案，把清单字段恢复为普通路径写法（如 /pr/logout*）后重新发起整站测绘。",
-                    profile.name()), BizErrorCode.VALIDATION_ERROR);
+                    profile.name()), BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("webelement.survey.rule_snapshot_unwritable", profile.name());
         }
     }
 }

@@ -45,7 +45,10 @@ class ExploreProcessRunsEndpointTest {
         exploreService = mock(ExploreService.class);
         windowReader = mock(TaskEventWindowReader.class);
         controller = new ExploreInternalController(exploreService,
-                mock(AiGenPublisher.class), windowReader);
+                mock(AiGenPublisher.class),
+                mock(com.sixbean.testpike.core.explore.domain.service
+                        .RoamCloseLoopService.class),
+                windowReader);
     }
 
     @Test

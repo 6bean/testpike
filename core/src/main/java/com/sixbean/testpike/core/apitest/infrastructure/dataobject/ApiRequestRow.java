@@ -18,6 +18,8 @@ public class ApiRequestRow {
     private String preconditionJson;
     private String loopJson;
     private String protocol;
+    /** Normalized contract match key written by the save chain (null = hand-written, no contract match). */
+    private String contractEndpointKey;
 
     public String getProtocol() {
         return protocol;
@@ -129,6 +131,14 @@ public class ApiRequestRow {
 
     public void setPreconditionJson(String preconditionJson) {
         this.preconditionJson = preconditionJson;
+    }
+
+    public String getContractEndpointKey() {
+        return contractEndpointKey;
+    }
+
+    public void setContractEndpointKey(String contractEndpointKey) {
+        this.contractEndpointKey = contractEndpointKey;
     }
 
     public String getLoopJson() {

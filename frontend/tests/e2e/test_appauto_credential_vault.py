@@ -1,5 +1,4 @@
 
-import subprocess
 import time
 import uuid
 
@@ -11,7 +10,9 @@ from conftest import (
     api_login,
     assert_no_errors,
     open_journey_leaf,
+    sql_query,
 )
+from dialog_geom import gauge_dialog
 from playwright.sync_api import expect
 from test_immediate_test_tails import _open_exchange_detail
 
@@ -21,10 +22,8 @@ API = BASE_URL.replace(":5173", ":8081")
 
 
 def sql(q):
-    r = subprocess.run(
-        ["docker", "exec", "testpike-postgres", "psql", "-U", "testpike", "-d", "testpike", "-tAc", q],
-        check=True, capture_output=True, text=True)
-    return r.stdout.strip()
+    """Chain-slot bound psql helper (single source: conftest.sql_query)."""
+    return sql_query(q)
 
 
 def inject_token(page):
@@ -222,6 +221,7 @@ def test_appauto_credential_test_door_grade_comparison(page, collectors):
         row.locator('[data-test="credential-test-btn"]').click()
         door = page.locator('[data-test="credential-test-dialog"]')
         expect(door).to_be_visible(timeout=10000)
+        gauge_dialog(page, '[data-test="credential-test-dialog"]', "credential-test-dialog")
         page.locator('[data-test="credential-test-url"]').fill(target)
         page.locator('[data-test="credential-test-method"]').click()
         page.locator(".el-select-dropdown__item").filter(has_text="GET").last.click()

@@ -36,13 +36,13 @@ class EvolutionProposalDraftGuidanceTest {
         assertEquals(BizErrorCode.VALIDATION_ERROR, e.getCode());
         assertTrue(e.getMessage().contains("bogus_channel"),
                 "the refusal quotes the offending subKind verbatim: " + e.getMessage());
-        assertTrue(e.getMessage().contains("请"),
+        assertTrue(e.getMessage().contains("enter"),
                 "the refusal carries an action word for the next step: " + e.getMessage());
-        assertTrue(e.getMessage().contains("「AI 对话」"),
+        assertTrue(e.getMessage().contains("chat dock panel"),
                 "the refusal names the entry whose regeneration repairs it: " + e.getMessage());
-        assertTrue(e.getMessage().contains("「提示词模板」")
-                        && e.getMessage().contains("「工具定义」")
-                        && e.getMessage().contains("「接地文档」"),
+        assertTrue(e.getMessage().contains("prompt template")
+                        && e.getMessage().contains("tool definition")
+                        && e.getMessage().contains("grounding document"),
                 "the accepted kinds travel with the refusal as correct-write examples: "
                         + e.getMessage());
     }

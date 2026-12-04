@@ -164,9 +164,13 @@ class DocExtractServiceImplE8Test {
     void 摘要prompt含长度上限条款() {
         stubRoute(endpoint(1200));
         stubConfigs("0.1", null, null, null, null, null);
+        // Two short chunks keep the whole run inside the 1,200-token fixture
+        // window while still busting the tiny group budget (so the summary
+        // round is exercised); the granularity clause grew the shared system
+        // prompt by a fixed block, hence the compact 120-char bodies.
         stubChunks(List.of(
-                chunk(1, "A", "字".repeat(300)),
-                chunk(2, "B", "字".repeat(300))));
+                chunk(1, "A", "字".repeat(120)),
+                chunk(2, "B", "字".repeat(120))));
         when(llmChain.chat(any(), eq(PROJECT_ID), any(LlmFallbackNotice.class), anyBoolean(), any()))
                 .thenAnswer(inv -> {
                     ChatCompletionRequest req = inv.getArgument(0);

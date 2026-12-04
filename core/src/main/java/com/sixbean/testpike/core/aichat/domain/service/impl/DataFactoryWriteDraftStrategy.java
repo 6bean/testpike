@@ -69,7 +69,7 @@ public class DataFactoryWriteDraftStrategy implements DraftWriteStrategy {
     @Override
     public Integer land(Map<String, Object> draftRow, long operatorId) {
         DraftLandContext ctx = DraftLandContext.open(draftRow, sessionService, objectMapper,
-                "AI 造数脚本草案内容无法解析，确认写入已拒绝（请重新让 AI 生成提案）");
+                "The AI data-factory script draft payload could not be parsed, so the confirmed write was rejected -- ask the AI to generate a new proposal");
         JsonNode body = ctx.body();
         long draftId = ctx.draftId(), sessionId = ctx.sessionId(), projectId = ctx.projectId();
         Object targetRaw = draftRow.get("target_id");
@@ -85,17 +85,17 @@ public class DataFactoryWriteDraftStrategy implements DraftWriteStrategy {
         String content = body.path("content").asText("").trim();
         if (name == null) {
             throw new ServiceException(
-                    "AI 造数脚本草案缺少脚本名称（草案载荷 name 为空），无法保存"
-                            + "——请在右侧对话坞重新让 AI 生成带名称的造数脚本提案，本卡无需再确认；"
-                            + "也可在左侧菜单「自动造数」页直接新建脚本",
-                    BizErrorCode.VALIDATION_ERROR);
+                    "The AI data-factory script draft is missing the script name (field name is empty), so the script cannot be saved"
+                            + " -- ask the AI in the chat dock on the right to generate a named script proposal; this card needs no further confirmation."
+                            + " You can also create the script directly on the Data Factory page in the left menu",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.draft.aiDataFactoryScript");
         }
         if (content.isEmpty()) {
             throw new ServiceException(
-                    "AI 造数脚本草案缺少脚本内容（草案载荷 content 为空），无法保存"
-                            + "——请在右侧对话坞重新让 AI 生成含脚本内容的提案，本卡无需再确认；"
-                            + "也可在左侧菜单「自动造数」页新建脚本时填写内容",
-                    BizErrorCode.VALIDATION_ERROR);
+                    "The AI data-factory script draft is missing the script content (field content is empty), so the script cannot be saved"
+                            + " -- ask the AI in the chat dock on the right to generate a proposal that carries the script content; this card needs no further confirmation."
+                            + " You can also fill in the content when creating the script on the Data Factory page in the left menu",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.draft.aiDataFactoryScript2");
         }
         // The type/env/pool-key legality spectrum is NOT re-decided here —
         // the create chain owns that; this door only swaps the project the
@@ -119,20 +119,20 @@ public class DataFactoryWriteDraftStrategy implements DraftWriteStrategy {
         var current = dataFactoryService.get(operatorId, factoryId);
         if (current.projectId() != projectId) {
             throw new ServiceException(
-                    "该草案指向的造数脚本（脚本 #" + factoryId + "，归属项目 #" + current.projectId()
-                            + "）不属于当前会话所在项目（#" + projectId + "），确认写入已拒绝"
-                            + "——请先在顶栏「选择项目」切换到该项目，"
-                            + "再回到右侧对话坞重新生成提案或直接进入左侧菜单「自动造数」页编辑该脚本",
-                    BizErrorCode.FORBIDDEN);
+                    "The data-factory script this draft targets (script #" + factoryId + ", owning project #" + current.projectId()
+                            + ") is not in the current session project (#" + projectId + "), so the confirmed write was rejected"
+                            + " -- switch to that project with the project selector in the top bar first, then regenerate the proposal in the chat dock on the right"
+                            + " or open the Data Factory page in the left menu to edit the script there",
+                    BizErrorCode.FORBIDDEN).withMessageKey("aichat.draft.dataFactoryScriptThis", factoryId, current.projectId(), projectId);
         }
         Integer status = body.hasNonNull("status") && body.get("status").isNumber()
                 ? body.get("status").asInt() : null;
         if (status != null && status != 1 && status != 2) {
             throw new ServiceException(
-                    "AI 造数脚本草案的启停状态不合法（草案载荷 status=" + status + "，仅允许 1=启用 2=停用），本次编辑未写入"
-                            + "——本卡请勿再确认，请在右侧对话坞重新让 AI 生成启停值为 1 或 2 的提案；"
-                            + "也可在左侧菜单「自动造数」页打开该脚本的编辑弹窗修改启停状态",
-                    BizErrorCode.VALIDATION_ERROR);
+                    "The AI data-factory script draft carries an invalid enabled status (payload status=" + status + ", only 1=enabled and 2=disabled are allowed), so this edit was not written"
+                            + " -- do not confirm this card; ask the AI in the chat dock on the right to generate a proposal with status 1 or 2,"
+                            + " or open the script's edit dialog on the Data Factory page in the left menu to change the switch there",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.draft.aiDataFactoryScript3", status);
         }
         dataFactoryService.update(operatorId, factoryId, new DataFactoryUpdateInput(
                 DraftPayloadReads.text(body, "name"),

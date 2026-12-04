@@ -40,8 +40,8 @@ public class McpRateLimiter {
         }
         int retryAfter = Math.max(1, counter.remainingSeconds(key));
         return McpRateLimitDecision.deny(
-                "MCP 调用已达每分钟上限（" + limit + " 次），请约 " + retryAfter
-                        + " 秒后重试；如需更高额度请联系管理员调整 mcp.rate-limit/min",
+                "The MCP call rate limit is reached (" + limit + " calls per minute); retry in about " + retryAfter
+                        + " seconds. To raise the ceiling, an administrator can change mcp.rate-limit/min.",
                 retryAfter);
     }
 }

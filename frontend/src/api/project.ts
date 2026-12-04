@@ -120,10 +120,6 @@ export function getProjectTemplates(): Promise<ProjectTemplate[]> {
 }
 
 
-export function getProjectTemplate(id: number): Promise<ProjectTemplate> {
-  return request<ProjectTemplate>({ url: `/project-templates/${id}`, method: 'get' })
-}
-
 export function createProject(data: { name: string; code: string; description?: string; templateId?: number | null }): Promise<number> {
   return request<number>({ url: '/projects', method: 'post', data })
 }

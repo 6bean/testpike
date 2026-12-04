@@ -40,7 +40,7 @@ import static org.mockito.Mockito.when;
 class RehearsalExecGateTest {
 
     private static final long PROJECT_ID = 7L;
-    private static final String SETTINGS_PATH = "系统设置";
+    private static final String SETTINGS_PATH = "System settings";
 
     private final ConfigService configService = mock(ConfigService.class);
     private final Map<String, String> values = new HashMap<>();
@@ -66,7 +66,8 @@ class RehearsalExecGateTest {
         String message = refuseMessage();
         assertTrue(message.contains("ai.chat.exec-enabled"), message);
         assertTrue(message.contains(SETTINGS_PATH), message);
-        assertFalse(message.contains("已启动"), message);
+        assertFalse(message.contains("did start"), message);
+        assertTrue(message.contains("retry"), "the refusal must hand the user the next action");
     }
 
     @Test
@@ -87,6 +88,8 @@ class RehearsalExecGateTest {
         String message = refuseMessage();
         assertTrue(message.contains("ai.chat.exec-project-whitelist"), message);
         assertTrue(message.contains(SETTINGS_PATH), message);
+        assertTrue(message.contains("add this project id"),
+                "empty-whitelist refusal must hand the user an explicit next action");
     }
 
     @Test

@@ -15,6 +15,11 @@ public interface ApiSpecService {
     ApiSpecInfo upload(long operatorId, long projectId, String name,
                        byte[] content, Long documentId);
 
+    /** Import captured request material (HAR / curl / Postman v2.1). The payload
+     *  decides the format label; version chain, sha idempotence and duplicate
+     *  gate are the same single source as upload. */
+    ApiSpecInfo importMaterial(long operatorId, long projectId, String name, byte[] content);
+
     /**
  *
  * @throws com.sixbean.testpike.common.exception.ServiceException
@@ -40,6 +45,12 @@ public interface ApiSpecService {
     
     List<ApiSpecInfo> history(long projectId, String name);
 
+    /**
+ * Narrowed version chain for the compare pickers (keyword over the visible
+ * version label/creation stamp, bounded newest window, still ascending).
+ */
+    List<ApiSpecInfo> history(long projectId, String name, String keyword, int limit);
+
     
-    PageResult<ApiSpecInfo> list(long projectId, int page, int size);
+    PageResult<ApiSpecInfo> list(long projectId, int page, int size, String keyword);
 }

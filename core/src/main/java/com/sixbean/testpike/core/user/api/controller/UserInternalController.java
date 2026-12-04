@@ -1,5 +1,8 @@
 package com.sixbean.testpike.core.user.api.controller;
 
+import com.sixbean.testpike.common.storage.Upload;
+import com.sixbean.testpike.common.storage.UploadChannel;
+
 import com.sixbean.testpike.core.audit.domain.component.OperatorContext;
 import com.sixbean.testpike.core.common.clientobject.PageResult;
 import com.sixbean.testpike.core.imports.api.dto.ImportResult;
@@ -103,6 +106,7 @@ public class UserInternalController {
     }
 
     
+    @Upload(UploadChannel.USER_IMPORT)
     @PostMapping("/import")
     public Response<ImportResult> importUsers(@RequestPart("file") MultipartFile file) throws IOException {
         return Response.builderSuccess(userService.importUsers(OperatorContext.currentOperatorId(),
@@ -110,6 +114,7 @@ public class UserInternalController {
     }
 
     
+    @Upload(UploadChannel.USER_IMPORT)
     @PostMapping("/import/retry")
     public Response<ImportResult> retryFailedUsers(@RequestParam List<Integer> retryRows,
                                                    @RequestPart("file") MultipartFile file) throws IOException {

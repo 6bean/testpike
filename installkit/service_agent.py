@@ -98,9 +98,32 @@ _AGENT_TYPES = ("agent-upgrade", "agent-rollback")
 # upgrade gate that demands target_version/artifact_url/sha256.
 CONTROL_TYPE = "platform-service-control"
 SELFCHECK_TYPE = "node-self-check"
+# Whole-platform upgrade (R72): the payload carries a version pin only, and
+# the orchestration is NOT duplicated here — the unified recipe (install.sh
+# --scenario=upgrade driving the upgrade_recipe pipeline) stays the single
+# source for step order, checkpoints and resume semantics.
+PLATFORM_UPGRADE_TYPE = "platform-upgrade"
 _CONTROL_ACTIONS = {"start": "Start", "stop": "Stop", "restart": "Restart"}
 _SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 _DEFAULT_TIMEOUT = 30
+# Progress banners printed by installkit/progress.py: "[STEP k/N] <label>: <state>"
+_STEP_BANNER_RE = re.compile(r"^\[STEP (\d+)/(\d+)\] (.*?): (\S.*)$")
+# R63 literal fix entry, kept in sync with the pipeline owner's wording.
+_UPGRADE_RESUME_ENTRY = "bash installkit/install.sh --scenario=upgrade"
+try:
+    import progress as _progress
+    _VERDICT_ALREADY = _progress.VERDICT_ALREADY_TARGET
+    _VERDICT_UNKNOWN = _progress.VERDICT_UNKNOWN
+    _STEP_TOKENS = {label.lower(): token
+                    for token, label in _progress.STEP_LABELS.items()}
+    _STEP_TOTAL = len(_progress.STEP_ORDER)
+except ImportError:
+    # A staged single-file agent package may run without the sibling module;
+    # these mirror the same literal values and the L2 suite pins them.
+    _VERDICT_ALREADY = "ALREADY_TARGET"
+    _VERDICT_UNKNOWN = "ANCHOR_UNKNOWN"
+    _STEP_TOKENS = {}
+    _STEP_TOTAL = 6
 
 
 # ── execution environment (value object; red line: no inner classes) ─────────
@@ -218,6 +241,75 @@ def read_family_version(root: Path, row: ManagedService) -> str | None:
     return None
 
 
+# : the browser-kernel live row must ride the agent heartbeat too, but
+# the probe itself lives in exactly one place — executor/capabilities.py
+# (browser_kernel_probe, R40: no second smoke implementation). The agent only
+# imports that single source when an executor package sits on this host;
+# without it the family is honestly absent (never a fabricated claim).
+FAMILY_BROWSER_KERNEL = "browser-kernel"
+_kernel_probe_holder: dict = {"resolved": False, "probe": None, "note": None}
+
+
+def _resolve_kernel_probe(executor_dir: Path | None = None):
+    """Locate the single-source live kernel probe callable once per process."""
+    holder = _kernel_probe_holder
+    if holder["resolved"]:
+        return holder["probe"]
+    holder["resolved"] = True
+    import importlib.util
+    candidates = []
+    env_dir = (os.environ.get("TP_EXECUTOR_DIR") or "").strip()
+    if env_dir:
+        candidates.append(Path(env_dir) / "capabilities.py")
+    if executor_dir is not None:
+        candidates.append(Path(executor_dir) / "capabilities.py")
+    candidates.append(Path(__file__).resolve().parent.parent / "executor" / "capabilities.py")
+    for module_path in candidates:
+        if not module_path.is_file():
+            continue
+        # The first capabilities.py file found IS this host's executor module:
+        # a missing/broken probe there is a fail-closed no-row outcome, never a
+        # silent fall through to another copy (that would probe a foreign tree).
+        try:
+            spec = importlib.util.spec_from_file_location(
+                "testpike_executor_capabilities", module_path)
+            if spec is None or spec.loader is None:
+                holder["note"] = f"module spec unavailable for {module_path}"
+                return None
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            probe = getattr(module, "browser_kernel_probe", None)
+            if callable(probe):
+                holder["probe"] = probe
+                return probe
+            holder["note"] = f"{module_path} carries no browser_kernel_probe"
+        except Exception as exc:  # noqa: BLE001 — broken channel = no row
+            holder["note"] = f"{type(exc).__name__}: {exc}"
+        return None
+    holder["note"] = "no executor capabilities module on this host"
+    return None
+
+
+def kernel_components_row(executor_dir: Path | None = None) -> dict | None:
+    """browser-kernel ledger row from the cached live probe: green only.
+
+    Any non-green outcome (missing kernel, dead driver, pip absent, unknown,
+    no probe module here) yields None — a missing row reads as \"no proof\",
+    never as the false claim that would dispatch browser work onto a machine
+    that cannot run it."""
+    probe = _resolve_kernel_probe(executor_dir)
+    if probe is None:
+        return None
+    try:
+        kernel = probe()
+    except Exception:  # noqa: BLE001
+        return None
+    if isinstance(kernel, dict) and kernel.get("state") == "OK":
+        return {"family": FAMILY_BROWSER_KERNEL,
+                "currentVersion": kernel.get("version") or "live"}
+    return None
+
+
 def collect_components(root) -> list[dict]:
     """Local platform-family versions as protocol rows [{family,currentVersion}].
 
@@ -232,11 +324,15 @@ def collect_components(root) -> list[dict]:
 
 
 def build_report(root, agent_version: str | None = None) -> list[dict]:
-    """Full heartbeat component ledger: platform families + the agent itself."""
+    """Full heartbeat component ledger: platform families + the agent itself
+    + the live browser-kernel row (single-source probe, green only)."""
     rows = collect_components(root)
     version = agent_version if agent_version is not None else AGENT_VERSION
     if version:
         rows.append({"family": FAMILY_SERVICE_AGENT, "currentVersion": version})
+    kernel_row = kernel_components_row()
+    if kernel_row:
+        rows.append(kernel_row)
     return rows
 
 
@@ -647,9 +743,134 @@ def _run_self_check(cmd: dict, env: AgentEnv) -> CommandResult:
                          "self-check report (%d families): %s" % (len(rows), "; ".join(lines)))
 
 
+def default_anchor(target_ref: str) -> dict:
+    """Version anchor straight from the recipe module — no second reading
+    of git or the ledger lives in the agent."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import upgrade_recipe
+    return upgrade_recipe.upgrade_anchor(target_ref)
+
+
+def default_pipeline(argv: list, on_line) -> tuple[int, list]:
+    """Run the unified upgrade recipe as a child process, streaming every
+    output line to the progress sink (install.sh owns checkpoints/resume)."""
+    proc = subprocess.Popen(argv, stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, text=True, bufsize=1)
+    lines: list[str] = []
+    stream = proc.stdout
+    if stream is None:  # pragma: no cover - PIPE always set above
+        return proc.wait(), lines
+    for raw in stream:
+        line = raw.rstrip("\n")
+        lines.append(line)
+        on_line(line)
+    return proc.wait(), lines
+
+
+def post_progress(base_url: str, command_id, claimer_id, step: str,
+                  message: str, token: str) -> None:
+    """Best-effort step progress through the enroll-token channel (03 §2.9).
+    A transport failure never derails the running pipeline."""
+    try:
+        ec = _client()
+        ec._post(base_url, "/internal/cluster/commands/progress", token,
+                 ec.machine_fingerprint(),
+                 extra={"commandId": command_id, "claimerId": claimer_id,
+                        "step": step, "message": message[:500]})
+    except Exception:  # noqa: BLE001 - progress is advisory, the receipt is the contract
+        log.warning("progress delivery failed for step %s (continuing)", step)
+
+
+_STEP_DONE_RE = re.compile(r": done in ")
+_STEP_FAILED_RE = re.compile(r": FAILED after ")
+
+
+def _step_token(label: str) -> str:
+    return _STEP_TOKENS.get(label.lower(), label.lower())
+
+
+def _run_platform_upgrade(cmd: dict, env: AgentEnv) -> CommandResult:
+    """Whole-platform upgrade = anchor check first, then the unified recipe.
+
+    Repeating the command while the checkout already sits on the target is a
+    reported no-op (R72-6), never a silent re-initialisation; a failed step
+    names itself, quotes its failure line and hands over the literal resume
+    command (R63)."""
+    payload = _payload(cmd)
+    target = _text(payload, "target_version")
+    if not target:
+        return CommandResult(False,
+                             "platform-upgrade payload is missing target_version "
+                             "(the version pin to land on) — enqueue the command "
+                             "again with the target version set")
+    read_anchor = getattr(env, "anchor", None) or default_anchor
+    try:
+        info = read_anchor(target)
+    except Exception as e:  # noqa: BLE001 - an unreadable anchor is stated, never faked
+        info = {"verdict": _VERDICT_UNKNOWN, "reason": str(e),
+                "head": "", "build_version": ""}
+    verdict = str(info.get("verdict") or _VERDICT_UNKNOWN)
+    anchor_note = ""
+    if verdict == _VERDICT_UNKNOWN:
+        anchor_note = (" (version anchor %s: %s — reported honestly, the "
+                       "pipeline still gates itself)" % (verdict, info.get("reason", "")))
+    if verdict == _VERDICT_ALREADY:
+        return CommandResult(True,
+                             "nothing to upgrade: this checkout already sits on the "
+                             "target %s (%s) — the pipeline ran no step and changed "
+                             "no data%s" % (target, _VERDICT_ALREADY, anchor_note))
+    run_pipeline = getattr(env, "pipeline", None) or default_pipeline
+    reporter = getattr(env, "progress", None)
+    base_url = str(payload.get("base_url") or os.environ.get("SERVICE_AGENT_BASE_URL", ""))
+    token = str(os.environ.get("SERVICE_AGENT_TOKEN", ""))
+
+    def on_line(line: str) -> None:
+        m = _STEP_BANNER_RE.match(line)
+        if not m:
+            return
+        step, message = _step_token(m.group(3)), line
+        if reporter:
+            try:
+                reporter(cmd, step, message)
+            except Exception:  # noqa: BLE001 - progress is advisory
+                pass
+        elif base_url and token:
+            post_progress(base_url, cmd.get("id"), cmd.get("claimedBy"),
+                          step, message, token)
+
+    install_sh = Path(__file__).resolve().parent / "install.sh"
+    try:
+        rc, lines = run_pipeline(["bash", str(install_sh), "--scenario=upgrade"],
+                                 on_line)
+    except Exception as e:  # noqa: BLE001 - transport failure lands a receipt
+        return CommandResult(False,
+                             "platform upgrade could not start the unified recipe (%s) — "
+                             "nothing was marked applied; fix the environment and re-issue "
+                             "the same command: %s" % (e, _UPGRADE_RESUME_ENTRY))
+    if rc == 0:
+        return CommandResult(True,
+                             "platform upgrade complete toward target %s: every recipe step "
+                             "reached done (%d output lines, resume-safe — a rerun now "
+                             "reports already-at-target)%s"
+                             % (target, len(lines), anchor_note))
+    failed = next((ln for ln in reversed(lines) if _STEP_FAILED_RE.search(ln)), "")
+    step_word = ""
+    fm = _STEP_BANNER_RE.match(failed)
+    if fm:
+        step_word = " at step %s" % _step_token(fm.group(3))
+    return CommandResult(False,
+                         "platform upgrade failed%s: %s — completed steps stay "
+                         "checkpointed and resume without redoing them; fix the "
+                         "cause above and rerun: %s%s"
+                         % (step_word, failed or "recipe exited %s" % rc,
+                            _UPGRADE_RESUME_ENTRY, anchor_note))
+
+
 def execute_command(cmd: dict, env: AgentEnv) -> CommandResult:
     """Dispatch one claimed command; every path returns an honest receipt."""
     ctype = str(cmd.get("commandType") or "")
+    if ctype == PLATFORM_UPGRADE_TYPE:
+        return _run_platform_upgrade(cmd, env)
     if ctype in _PLATFORM_TYPES:
         return _run_platform_command(ctype, cmd, env)
     if ctype in _AGENT_TYPES:
@@ -658,7 +879,8 @@ def execute_command(cmd: dict, env: AgentEnv) -> CommandResult:
         return _run_service_control(cmd, env)
     if ctype == SELFCHECK_TYPE:
         return _run_self_check(cmd, env)
-    valid = "/".join(_PLATFORM_TYPES + _AGENT_TYPES + (CONTROL_TYPE, SELFCHECK_TYPE))
+    valid = "/".join((PLATFORM_UPGRADE_TYPE,) + _PLATFORM_TYPES + _AGENT_TYPES
+                     + (CONTROL_TYPE, SELFCHECK_TYPE))
     return CommandResult(False,
                          "this agent does not consume command type \"%s\" — service-agent executes "
                          "only: %s; other types belong to the executor runner and are "
@@ -684,7 +906,7 @@ def poll_commands(base_url: str, token: str, fingerprint: str, limit: int):
     if payload is None:
         return None
     if str(payload.get("code")) != "0":
-        print(payload.get("msg") or "command claim failed", file=sys.stderr)
+        print(payload.get("msg") or "command claim failed", file=sys.stderr, flush=True)
         return None
     return payload.get("data") or []
 
@@ -720,11 +942,15 @@ def run_once(base_url: str, token: str, env: AgentEnv,
     commands = poll_commands(base_url, token, fingerprint, limit)
     if commands is None:
         return 1
+    if commands:
+        log.info("claimed %d queued command(s)", len(commands))
     exit_after = False
     for cmd in commands:
         result = execute_command(cmd, env)
         ack_command(base_url, cmd.get("id"), cmd.get("claimedBy"),
                     result.success, result.detail, token, fingerprint)
+        log.info("receipt delivered for command id=%s success=%s",
+                 cmd.get("id"), result.success)
         exit_after = exit_after or result.exit_after_ack
         if exit_after:
             log.info("agent new package landed and receipt delivered; exiting so "
@@ -764,18 +990,26 @@ def main(argv=None) -> int:
         return 2
 
     state = Path(args.state_dir)
+    ec = _client()
+    fingerprint = ec.machine_fingerprint()
+
+    def _deliver_progress(cmd, step, message):
+        """Step lines of long commands ride the commands/progress channel
+        so the web console tail window follows without a manual refresh."""
+        post_progress(args.base_url, cmd.get("id"), cmd.get("claimedBy"),
+                      step, message, args.token)
+
     env = build_env(root=args.root, state_dir=state,
-                    progress=lambda cmd, step, msg: None)
+                    progress=_deliver_progress)
 
     if args.cmd == "report":
         print(json.dumps(build_report(Path(args.root)), ensure_ascii=False))
         return 0
-
-    ec = _client()
-    fingerprint = ec.machine_fingerprint()
     if args.cmd == "once":
         return run_once(args.base_url, args.token, env)
 
+    log.info("service-agent loop started (base=%s interval=%ss state-dir=%s)",
+             args.base_url, args.interval, args.state_dir)
     while True:
         try:
             post_heartbeat(args.base_url, args.token, fingerprint,

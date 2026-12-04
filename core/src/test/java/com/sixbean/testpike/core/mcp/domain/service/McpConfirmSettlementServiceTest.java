@@ -128,6 +128,10 @@ class McpConfirmSettlementServiceTest {
         assertTrue(outcome.landed());
         assertEquals("script.writeback", outcome.domain());
         assertEquals("accept", outcome.decision());
+        assertEquals(McpConfirmOutcome.KEY_EXECUTED, outcome.messageKey(),
+                "executed outcome must carry the stable headline key");
+        assertEquals("为用例新建脚本版本并拉回待评审", outcome.params().get(0), // no-cjk-keep: CJK draft summary fixture
+                "the draft summary rides as the interpolation value");
         Map<String, Object> row = caseRow(caseId);
         assertEquals(1, ((Number) row.get("status")).intValue(), "case pulled back to pending review");
         assertEquals(2, ((Number) row.get("evidence_grade")).shortValue(), "evidence on file");
@@ -152,6 +156,9 @@ class McpConfirmSettlementServiceTest {
 
         assertFalse(outcome.landed());
         assertEquals("reject", outcome.decision());
+        assertEquals(McpConfirmOutcome.KEY_REJECTED, outcome.messageKey(),
+                "rejected outcome must carry the stable headline key");
+        assertEquals("为用例新建脚本版本并拉回待评审", outcome.params().get(0)); // no-cjk-keep: CJK draft summary fixture
         Map<String, Object> after = caseRow(caseId);
         assertEquals(before.get("status"), after.get("status"), "reject must not touch the case");
         assertEquals(before.get("version"), after.get("version"));

@@ -88,3 +88,29 @@ describe('favorite folded into the row more-menu', () => {
       .toMatch(/useFavoriteToggle/)
   })
 })
+
+describe('favorite folded into the row more-menu (case list)', () => {
+  const caseList = read('views/case/CaseListView.vue')
+
+  it('case action column renders no standalone star button any more', () => {
+    const start = caseList.indexOf('<el-table-column :label="t(\'case.action\')"')
+    expect(start, 'case action column must exist').toBeGreaterThan(-1)
+    const col = caseList.slice(start, start + 1200)
+    expect(col, 'FB band: the case-list star is folded into the more dropdown')
+      .not.toMatch(/<FavoriteButton/)
+    expect(caseList, 'the case page must not import the star component any more')
+      .not.toMatch(/import FavoriteButton from/)
+  })
+
+  it('favorite is a row command resolved through caseRowActions/onCaseRowCmd', () => {
+    expect(caseList).toMatch(/key:\s*['"]fav['"]/)
+    expect(caseList).toMatch(/key === ['"]fav['"]/)
+  })
+
+  it('the case page consumes the shared single-source toggle', () => {
+    expect(caseList, 'no second favorite api copy: the page must reuse the composable')
+      .toMatch(/useFavoriteToggle/)
+    expect(caseList)
+      .not.toMatch(/\bawait (addFavorite|removeFavorite)\(/)
+  })
+})

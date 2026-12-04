@@ -127,19 +127,19 @@ class MockSpaceBindingGateTest {
 
         long draftId = newSpace(pid);
         ServiceException draft = assertThrows(ServiceException.class, () -> gate.requireBindable(pid, draftId));
-        assertTrue(draft.getMessage().contains("草稿"), "draft refusal must say why, got: " + draft.getMessage());
+        assertTrue(draft.getMessage().contains("Draft"), "draft refusal must say why, got: " + draft.getMessage());
 
         long retiredId = retiredSpace(pid);
         ServiceException retired = assertThrows(ServiceException.class, () -> gate.requireBindable(pid, retiredId));
-        assertTrue(retired.getMessage().contains("退役"), "retired refusal must say why, got: " + retired.getMessage());
+        assertTrue(retired.getMessage().contains("Retired"), "retired refusal must say why, got: " + retired.getMessage());
 
         long foreignPublished = publishedSpace(otherPid);
         ServiceException foreign = assertThrows(ServiceException.class, () -> gate.requireBindable(pid, foreignPublished));
-        assertTrue(foreign.getMessage().contains("不属于当前项目"),
+        assertTrue(foreign.getMessage().contains("belongs to another project"),
                 "cross-project refusal must name the ownership edge, got: " + foreign.getMessage());
 
         ServiceException missing = assertThrows(ServiceException.class, () -> gate.requireBindable(pid, 999999999L));
-        assertTrue(missing.getMessage().contains("不存在"), "missing space refusal, got: " + missing.getMessage());
+        assertTrue(missing.getMessage().contains("does not exist"), "missing space refusal, got: " + missing.getMessage());
 
         long ownPublished = publishedSpace(pid);
         gate.requireBindable(pid, ownPublished); // the happy path must not throw
@@ -188,7 +188,7 @@ class MockSpaceBindingGateTest {
         ServiceException e = assertThrows(ServiceException.class, () -> caseService.update(1L, base.id(),
                 new CaseUpdateInput(null, null, null, null, null, null, null, null, null, null,
                         null, null, null, otherPublished), bound.version()));
-        assertTrue(e.getMessage().contains("不属于当前项目"), "got: " + e.getMessage());
+        assertTrue(e.getMessage().contains("belongs to another project"), "got: " + e.getMessage());
 
         // 0 = clear
         CaseInfo cleared = caseService.update(1L, base.id(), new CaseUpdateInput(null, null, null,
@@ -236,7 +236,7 @@ class MockSpaceBindingGateTest {
         MockSpaceBindingGate draftGate = new MockSpaceBindingGate(new CannedRowJdbcTemplate(1L, 0));
         ServiceException draft = assertThrows(ServiceException.class,
                 () -> draftGate.requireBindable(1L, 417L));
-        assertEquals(MockRuleRefusals.bindingSpaceDraft(417L), draft.getMessage());
+        assertEquals(MockRuleRefusals.bindingSpaceDraft(417L).getMessage(), draft.getMessage());
 
         MockSpaceBindingGate missingGate = new MockSpaceBindingGate(new CannedRowJdbcTemplate(null, null));
         ServiceException missing = assertThrows(ServiceException.class,
@@ -247,6 +247,6 @@ class MockSpaceBindingGateTest {
         MockSpaceBindingGate retiredGate = new MockSpaceBindingGate(new CannedRowJdbcTemplate(1L, 2));
         ServiceException retired = assertThrows(ServiceException.class,
                 () -> retiredGate.requireBindable(1L, 417L));
-        assertEquals(MockRuleRefusals.bindingSpaceRetired(417L), retired.getMessage());
+        assertEquals(MockRuleRefusals.bindingSpaceRetired(417L).getMessage(), retired.getMessage());
     }
 }

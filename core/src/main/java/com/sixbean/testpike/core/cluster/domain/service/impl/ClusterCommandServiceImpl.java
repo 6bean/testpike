@@ -42,7 +42,8 @@ public class ClusterCommandServiceImpl implements ClusterCommandService {
                     "engine-rollback", "scale-in", "node-remove",
                     "platform-service-upgrade", "platform-service-rollback",
                     "agent-upgrade", "agent-rollback",
-                    "platform-service-control", "node-self-check");
+                    "platform-service-control", "node-self-check",
+                    "platform-upgrade");
 
  /** Start-stop action domain (03 §2.9 T294b; mirrors service_agent
      * _CONTROL_ACTIONS — the agent maps each verb onto systemctl verbatim). */
@@ -112,23 +113,23 @@ public class ClusterCommandServiceImpl implements ClusterCommandService {
                     + " engine-upgrade / engine-rollback / scale-in / node-remove /"
                     + " platform-service-upgrade / platform-service-rollback /"
                     + " agent-upgrade / agent-rollback /"
-                    + " platform-service-control / node-self-check 之一（当前："
+                    + " platform-service-control / node-self-check / platform-upgrade 之一（当前："
                     + (type.isEmpty() ? "未提供" : type)
-                    + "）——请在「升级中心」→「升级计划」按上述命令型下发；确需新增命令型请先发布该命令型的动作契约与值域", BizErrorCode.VALIDATION_ERROR);
+                    + "）——请在「升级中心」→「升级计划」按上述命令型下发；确需新增命令型请先发布该命令型的动作契约与值域", BizErrorCode.VALIDATION_ERROR).withMessageKey("cluster.command.type_invalid", (type.isEmpty() ? "未提供" : type));
         }
         String targetType = input.targetType() == null ? "" : input.targetType().trim();
         if (!TARGET_TYPES.contains(targetType)) {
             throw new ServiceException("命令目标型只能是 executor 或 enroll-token（当前："
                     + (targetType.isEmpty() ? "未提供" : targetType) + "）——机器装机预装请选 enroll-token（入池令牌），已入池机器请选 executor（机器列表见「执行器池」）",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("cluster.command.target_type_invalid", (targetType.isEmpty() ? "未提供" : targetType));
         }
         Long targetId = input.targetId();
         if (targetId == null) {
-            throw new ServiceException("命令必须指明目标机器 id——升级命令请在「升级中心」新建计划的「升级范围」中选择目标机器；接口直调请传 target_id（机器 id 可在「执行器池」查看）", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("命令必须指明目标机器 id——升级命令请在「升级中心」新建计划的「升级范围」中选择目标机器；接口直调请传 target_id（机器 id 可在「执行器池」查看）", BizErrorCode.VALIDATION_ERROR).withMessageKey("cluster.command.target_id_missing");
         }
         if (("scale-in".equals(type) || "node-remove".equals(type)) && !"executor".equals(targetType)) {
             throw new ServiceException(type + " 命令目标必须是已入池执行器（enroll-token 目标"
-                    + "没有派发面可排空）——请在「执行器池」确认该机器已入池在线后，把目标型改为 executor 重新下发", BizErrorCode.VALIDATION_ERROR);
+                    + "没有派发面可排空）——请在「执行器池」确认该机器已入池在线后，把目标型改为 executor 重新下发", BizErrorCode.VALIDATION_ERROR).withMessageKey("cluster.command.executor_target_required", type);
         }
         Map<String, Object> payload = input.payload() == null ? Map.of() : input.payload();
         if (type.startsWith("engine-")) {
@@ -139,7 +140,7 @@ public class ClusterCommandServiceImpl implements ClusterCommandService {
             if (pin == null || String.valueOf(pin).isBlank()) {
                 throw new ServiceException("engine-rollback 命令 payload 必含 target_version"
                         + "（回滚目标版本=装机台账账本旧版，禁凭空猜版本回滚）——回滚目标版本请在「升级中心」→「版本清单」查看该机上一已装版本后填写（格式：如 1.4.2）",
-                        BizErrorCode.VALIDATION_ERROR);
+                        BizErrorCode.VALIDATION_ERROR).withMessageKey("cluster.command.rollback_version_missing");
             }
         }
  // : the four platform/agent types are consumed by the host service-agent
@@ -155,10 +156,40 @@ public class ClusterCommandServiceImpl implements ClusterCommandService {
             assertServiceControlWellFormed(targetType, payload);
         } else if ("node-self-check".equals(type)) {
             assertNodeSelfCheckWellFormed(targetType, payload);
+        } else if ("platform-upgrade".equals(type)) {
+            assertPlatformUpgradeWellFormed(targetType, payload);
         } else if (type.startsWith("platform-service-") || type.startsWith("agent-")) {
             assertPlatformCommandWellFormed(type, targetType, payload);
         }
         assertTargetExists(targetType, targetId, type);
+
+        // In-flight join (R72 repeated-click rule): while one platform upgrade
+        // for this host is still live (pending / claimed / progressing and not
+        // expired), a new enqueue returns that command instead of queueing a
+        // second pipeline run. Terminal or expired rows never block, so the
+        // fix-and-retry path from the failed step stays open.
+        if ("platform-upgrade".equals(type)) {
+            List<ClusterCommandView> live = jdbc.query(
+                    "SELECT " + VIEW_COLUMNS + " FROM tp_cluster_command"
+                            + " WHERE command_type = 'platform-upgrade'"
+                            + " AND target_type = :liveTargetType AND target_id = :liveTargetId"
+                            + " AND status IN (0, 1, 2)"
+                            + " AND (expires_at IS NULL OR expires_at > now())"
+                            + " ORDER BY id LIMIT 1",
+                    new MapSqlParameterSource()
+                            .addValue("liveTargetType", targetType)
+                            .addValue("liveTargetId", targetId),
+                    (rs, n) -> mapView(rs.getLong("id"), rs.getString("command_type"),
+                            rs.getString("target_type"), rs.getLong("target_id"),
+                            rs.getString("payload"), rs.getInt("status"),
+                            (Long) rs.getObject("claimed_by"), rs.getString("last_progress"),
+                            rs.getString("result_detail"),
+                            rs.getObject("expires_at", LocalDateTime.class),
+                            rs.getObject("created_at", LocalDateTime.class)));
+            if (!live.isEmpty()) {
+                return live.get(0);
+            }
+        }
 
         int ttlSeconds = ttlSeconds();
         List<ClusterCommandView> rows = jdbc.query("""
@@ -207,7 +238,7 @@ public class ClusterCommandServiceImpl implements ClusterCommandService {
                                                          int limit) {
         if (fingerprint == null || fingerprint.isBlank()) {
             throw new ServiceException("等待加入机器领取命令必须携带本机指纹——装机侧请经 installkit/enroll_client.py 发起领取（自动携带本机指纹）；接口直调请传 fingerprint 参数（格式：installkit 装机时生成的本机指纹串）",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("cluster.enroll.poll_fingerprint_missing");
         }
         // Bound fingerprint of the token row must equal the caller fingerprint
         // (cross-machine dispatch guard; an unbound token owns nothing claimable).
@@ -360,11 +391,11 @@ public class ClusterCommandServiceImpl implements ClusterCommandService {
             Map<String, Object> row = findRow(commandId);
             if (row == null) {
                 throw new ServiceException("机群命令不存在（id=" + commandId + "）——请在「升级中心」→「升级计划」刷新列表确认命令在册；超过待下发时限的命令会自动出队",
-                        BizErrorCode.NOT_FOUND);
+                        BizErrorCode.NOT_FOUND).withMessageKey("cluster.command.not_found", commandId);
             }
             throw new ServiceException("仅待下发中的命令可撤销（当前："
                     + statusLabel(asInt(row.get("status"))) + "——已领取的命令执行侧可能已在装机，"
-                    + "禁撤回以免半途而废）——可在「升级中心」→「升级计划」该行「状态」查看当前态；仅「待下发」状态可撤销", BizErrorCode.STATE_MACHINE_REJECT);
+                    + "禁撤回以免半途而废）——可在「升级中心」→「升级计划」该行「状态」查看当前态；仅「待下发」状态可撤销", BizErrorCode.STATE_MACHINE_REJECT).withMessageKey("cluster.command.cancel_state_invalid", statusLabel(asInt(row.get("status"))));
         }
     }
 
@@ -393,7 +424,7 @@ public class ClusterCommandServiceImpl implements ClusterCommandService {
         Object raw = payload.get("engines");
         if (!(raw instanceof List<?> list) || list.isEmpty()) {
             throw new ServiceException("装/卸引擎命令必须携带 engines 清单"
-                    + "（引擎描述符 code 列表，如 [\"MOBILEWRIGHT\"]）——引擎 code 请在「引擎中心」查看，升级向导请在「引擎」多选区勾选（至少一个）", BizErrorCode.VALIDATION_ERROR);
+                    + "（引擎描述符 code 列表，如 [\"MOBILEWRIGHT\"]）——引擎 code 请在「引擎中心」查看，升级向导请在「引擎」多选区勾选（至少一个）", BizErrorCode.VALIDATION_ERROR).withMessageKey("cluster.engine.list_missing");
         }
         for (Object code : list) {
             String engineCode = code == null ? "" : String.valueOf(code).trim();
@@ -403,7 +434,7 @@ public class ClusterCommandServiceImpl implements ClusterCommandService {
             if (known == null || known == 0) {
                 throw new ServiceException("引擎「" + engineCode + "」不在引擎描述符目录"
                         + "（tp_appauto_engine）——请先在「引擎中心」确认该引擎 code 已登记，再重新下发",
-                        BizErrorCode.VALIDATION_ERROR);
+                        BizErrorCode.VALIDATION_ERROR).withMessageKey("cluster.engine.not_in_catalog", engineCode);
             }
         }
     }
@@ -422,7 +453,7 @@ public class ClusterCommandServiceImpl implements ClusterCommandService {
          throw new ServiceException(type + " 命令目标必须是已入池主机令牌（enroll-token）"
                  + "——主机运维命令由 service-agent 经心跳通道消费，executor 通道无此消费方，"
                  + "请管理员经「入池令牌签发」接口（POST /internal/cluster/enroll-tokens）"
-                 + "为该主机签发令牌后重新下发", BizErrorCode.VALIDATION_ERROR);
+                 + "为该主机签发令牌后重新下发", BizErrorCode.VALIDATION_ERROR).withMessageKey("cluster.agent.target_token_required", type);
      }
  }
 
@@ -442,13 +473,14 @@ public class ClusterCommandServiceImpl implements ClusterCommandService {
                  + "——有效服务码：" + String.join(" / ",
                  ComponentSupportRules.PLATFORM_RELEASE_FAMILIES)
                  + "；服务码可在「升级中心」→「版本清单」核对已发布族（格式：如 core）",
-                 BizErrorCode.VALIDATION_ERROR);
+                 BizErrorCode.VALIDATION_ERROR).withMessageKey("cluster.service.code_missing", String.join(" / ",
+                 ComponentSupportRules.PLATFORM_RELEASE_FAMILIES));
      }
      if (!ComponentSupportRules.PLATFORM_RELEASE_FAMILIES.contains(code)) {
          throw new ServiceException("平台服务码「" + code + "」不在平台可发布族（有效值："
                  + String.join(" / ", ComponentSupportRules.PLATFORM_RELEASE_FAMILIES)
                  + "，当前：" + code + "）——可用服务码请在「升级中心」→「版本清单」核对已发布件；"
-                 + "确需新增平台服务请先扩族谱定义处并发布后再入队", BizErrorCode.VALIDATION_ERROR);
+                 + "确需新增平台服务请先扩族谱定义处并发布后再入队", BizErrorCode.VALIDATION_ERROR).withMessageKey("cluster.service.code_invalid", code, String.join(" / ", ComponentSupportRules.PLATFORM_RELEASE_FAMILIES), code);
      }
  }
 
@@ -464,7 +496,7 @@ public class ClusterCommandServiceImpl implements ClusterCommandService {
          throw new ServiceException("启停命令的 action 必须是 start / stop / restart 之一（当前："
                  + (action.isEmpty() ? "未提供" : action)
                  + "）——请把取值改成三者之一后重新下发：接口直调经 POST /internal/cluster/commands/enqueue 传字段「payload.action」，"
-                 + "动作只作用于该族在册 systemd 单元", BizErrorCode.VALIDATION_ERROR);
+                 + "动作只作用于该族在册 systemd 单元", BizErrorCode.VALIDATION_ERROR).withMessageKey("cluster.service.action_invalid", (action.isEmpty() ? "未提供" : action));
      }
  }
 
@@ -484,30 +516,52 @@ public class ClusterCommandServiceImpl implements ClusterCommandService {
  * domain reads the single source ComponentSupportRules.PLATFORM_RELEASE_FAMILIES
  * — zero new judgment families.
  */
+    /** Whole-platform pipeline gate: the recipe fetches its own release bundle,
+     *  so unlike the single-service swap no artifact url / digest belongs in the
+     *  payload — but the version pin is mandatory (upgrading to "whatever the
+     *  host happens to have checked out" is never an honest upgrade) and the
+     *  consumer is the host agent channel only. */
+    private void assertPlatformUpgradeWellFormed(String targetType,
+                                                 Map<String, Object> payload) {
+        if (!"enroll-token".equals(targetType)) {
+            throw new ServiceException("platform-upgrade 命令目标必须是已入池主机令牌（enroll-token）"
+                    + "——整链升级由主机 service-agent 消费，executor 通道无此消费方，"
+                    + "请管理员经「入池令牌签发」为该主机签发令牌后在「升级中心」→「平台升级」重新下发",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("cluster.upgrade.target_token_required");
+        }
+        Object pin = payload.get("target_version");
+        if (pin == null || String.valueOf(pin).isBlank()) {
+            throw new ServiceException("platform-upgrade 命令 payload 必含 target_version"
+                    + "（整链升级目标版本=发布台账钉版，禁无钉升级）——目标版本请在「升级中心」→「版本清单」"
+                    + "选择已登记发布版本（格式：如 2026.11.27-r1）",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("cluster.upgrade.version_missing");
+        }
+    }
+
     private void assertPlatformCommandWellFormed(String type, String targetType,
                                                  Map<String, Object> payload) {
         if (!"enroll-token".equals(targetType)) {
             throw new ServiceException(type + " 命令目标必须是已入池主机令牌（enroll-token）"
                     + "——平台服务由主机 service-agent 消费，executor 通道无此消费方，"
-                    + "请管理员经「入池令牌签发」接口（POST /internal/cluster/enroll-tokens）为该主机签发新令牌后重新下发", BizErrorCode.VALIDATION_ERROR);
+                    + "请管理员经「入池令牌签发」接口（POST /internal/cluster/enroll-tokens）为该主机签发新令牌后重新下发", BizErrorCode.VALIDATION_ERROR).withMessageKey("cluster.service.target_token_required", type);
         }
         Object pin = payload.get("target_version");
         if (pin == null || String.valueOf(pin).isBlank()) {
             throw new ServiceException(type + " 命令 payload 必含 target_version"
                     + "（升级/回滚目标版本=发布台账钉版，禁凭空猜版本换包）——目标版本请在「升级中心」→「版本清单」选择已登记版本（格式：如 2026.11.1-r1）",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("cluster.service.version_missing", type);
         }
         Object url = payload.get("artifact_url");
         if (url == null || String.valueOf(url).isBlank()) {
             throw new ServiceException(type + " 命令 payload 必含 artifact_url"
                     + "（部署包下载地址，缺件无包可换）——下载地址请取自「版本清单」该版本发布件（格式：https:// 开头的完整地址）",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("cluster.service.artifact_missing", type);
         }
         Object digest = payload.get("sha256");
         if (digest == null || !SHA256_HEX.matcher(String.valueOf(digest)).matches()) {
             throw new ServiceException(type + " 命令 payload 的 sha256 必须是 64 位十六进制摘要"
                     + "（agent 换包前强制校验，坏包绝不上机——缺摘要=不可验证）——摘要请取发布件校验清单登记值（正确写法：64 位 0-9/a-f 十六进制字符串）",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("cluster.service.checksum_invalid", type);
         }
  // platform types also gate the service code against the publishable
  // families (single judgment source — stray codes like "mysqld" never queue)
@@ -519,7 +573,7 @@ public class ClusterCommandServiceImpl implements ClusterCommandService {
                         + "」不在平台可发布族（"
                         + String.join(" / ", ComponentSupportRules.PLATFORM_RELEASE_FAMILIES)
                         + "）——可用服务码请在「升级中心」→「版本清单」核对已发布件；确需新增平台服务请先扩族谱定义处并发布后再入队",
-                        BizErrorCode.VALIDATION_ERROR);
+                        BizErrorCode.VALIDATION_ERROR).withMessageKey("cluster.upgrade.service_code_invalid", (code.isEmpty() ? "未提供" : code), String.join(" / ", ComponentSupportRules.PLATFORM_RELEASE_FAMILIES));
             }
         }
     }
@@ -532,7 +586,7 @@ public class ClusterCommandServiceImpl implements ClusterCommandService {
                     new MapSqlParameterSource("id", targetId), Integer.class);
             if (exists == null || exists == 0) {
                 throw new ServiceException("目标执行器不存在（id=" + targetId
-                        + "）——请在「执行器池」确认该执行器已注册在线（执行器启动后自动注册入列）", BizErrorCode.NOT_FOUND);
+                        + "）——请在「执行器池」确认该执行器已注册在线（执行器启动后自动注册入列）", BizErrorCode.NOT_FOUND).withMessageKey("cluster.target.executor_absent", targetId);
             }
         } else {
             List<Map<String, Object>> tokens = jdbc.queryForList(
@@ -541,17 +595,17 @@ public class ClusterCommandServiceImpl implements ClusterCommandService {
                     new MapSqlParameterSource("id", targetId));
             if (tokens.isEmpty()) {
                 throw new ServiceException("目标入池令牌不存在（id=" + targetId + "）——令牌 id 请在「入池令牌签发」回执记录查找；确需新令牌请管理员重新签发",
-                        BizErrorCode.NOT_FOUND);
+                        BizErrorCode.NOT_FOUND).withMessageKey("cluster.target.token_absent", targetId);
             }
             int status = asInt(tokens.get(0).get("status"));
             boolean alive = Boolean.TRUE.equals(tokens.get(0).get("alive"));
             if (status == 3) {
                 throw new ServiceException("该入池令牌已撤销，不再向其目标机器下发命令（type="
-                        + type + "）——请管理员经「入池令牌签发」接口（POST /internal/cluster/enroll-tokens）重新签发，机器再执行装机入池", BizErrorCode.STATE_MACHINE_REJECT);
+                        + type + "）——请管理员经「入池令牌签发」接口（POST /internal/cluster/enroll-tokens）重新签发，机器再执行装机入池", BizErrorCode.STATE_MACHINE_REJECT).withMessageKey("cluster.target.token_revoked", type);
             }
             if (status == 2 || !alive) {
                 throw new ServiceException("该入池令牌已过期，不再下发预装命令——请管理员经「入池令牌签发」接口（POST /internal/cluster/enroll-tokens）重新签发，机器再执行装机入池",
-                        BizErrorCode.STATE_MACHINE_REJECT);
+                        BizErrorCode.STATE_MACHINE_REJECT).withMessageKey("cluster.target.token_expired");
             }
         }
     }
@@ -561,23 +615,23 @@ public class ClusterCommandServiceImpl implements ClusterCommandService {
         Map<String, Object> row = findRow(commandId);
         if (row == null) {
             throw new ServiceException("机群命令不存在（id=" + commandId + "）——请在「升级中心」→「升级计划」刷新列表确认命令在册；超过待下发时限的命令会自动出队",
-                    BizErrorCode.NOT_FOUND);
+                    BizErrorCode.NOT_FOUND).withMessageKey("cluster.command.not_found", commandId);
         }
         int status = asInt(row.get("status"));
         if (status == STATUS_PENDING) {
             throw new ServiceException("命令尚未被本机领取，不能" + action + "（请先 poll 领取）——机器侧领取入口为「领取命令」接口（POST /internal/cluster/commands/poll），领取后方可回执",
-                    BizErrorCode.STATE_MACHINE_REJECT);
+                    BizErrorCode.STATE_MACHINE_REJECT).withMessageKey("cluster.ack.not_claimed", action);
         }
         if (status == STATUS_REVOKED) {
             throw new ServiceException("命令已撤销，" + action + "不再受理——如需继续变更请在「升级中心」→「升级计划」重新下发命令",
-                    BizErrorCode.STATE_MACHINE_REJECT);
+                    BizErrorCode.STATE_MACHINE_REJECT).withMessageKey("cluster.ack.command_revoked", action);
         }
         if (status >= STATUS_SUCCESS) {
             throw new ServiceException("命令已终态（" + statusLabel(status) + "），" + action
-                    + "被拒——回执已在「升级中心」→「升级计划」该命令行留存，请查看回执后再决定是否重新下发", BizErrorCode.STATE_MACHINE_REJECT);
+                    + "被拒——回执已在「升级中心」→「升级计划」该命令行留存，请查看回执后再决定是否重新下发", BizErrorCode.STATE_MACHINE_REJECT).withMessageKey("cluster.ack.command_final", statusLabel(status), action);
         }
         throw new ServiceException("只有领取该命令的机器才能" + action + "（当前领取者不是本机）——命令回执由领取机独占，换机请在「升级中心」→「升级计划」重新下发命令",
-                BizErrorCode.FORBIDDEN);
+                BizErrorCode.FORBIDDEN).withMessageKey("cluster.ack.claim_owner_only", action);
     }
 
     /**
@@ -606,25 +660,25 @@ public class ClusterCommandServiceImpl implements ClusterCommandService {
                     + "两形态自动携带本机身份；接口直调请在该回执请求体补 tokenDigest"
                     + "（入池令牌明文的 SHA-256 小写十六进制摘要）与 fingerprint"
                     + "（入池时生成的本机指纹，可经 installkit/enroll_client.py fingerprint 查看）",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("cluster.ack.identity_missing", commandId, claimerId, (hasDigest ? "已携带" : "未携带"), (hasFingerprint ? "已携带" : "未携带"));
         }
         Long tokenId = enrollTokenService.resolveTokenIdByDigest(tokenDigest);
         if (tokenId == null) {
             throw new ServiceException("该回执的令牌摘要没有对应的入池令牌（令牌可能已核销，"
                     + "或摘要不是领取本命令的机器所持令牌）——请用领取该命令的机器自己的令牌"
                     + "重新发起本回执；指纹核对方式：「installkit/enroll_client.py fingerprint」查看后重试",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("cluster.ack.token_digest_unknown");
         }
         if (tokenId.longValue() != claimerId) {
             throw new ServiceException("回执令牌与领取令牌不是同一枚（摘要解析出的令牌 id=" + tokenId
                     + "，命令记录的实际领取方 id=" + claimerId + "）——只有领取该命令的机器本人可以回执，"
                     + "请改用领取机自己的令牌重新发起本回执（回执请求体补「tokenDigest」与「fingerprint」字段）",
-                    BizErrorCode.FORBIDDEN);
+                    BizErrorCode.FORBIDDEN).withMessageKey("cluster.ack.token_mismatch", tokenId, claimerId);
         }
         if (!enrollTokenFingerprintMatches(tokenId, fingerprint)) {
             throw new ServiceException("本机指纹与该令牌入池时绑定的指纹不一致（疑似他机持同枚令牌摘要代回）——"
                     + "请在入池时的原机器上回执；本机指纹可经「installkit/enroll_client.py fingerprint」查看核对",
-                    BizErrorCode.FORBIDDEN);
+                    BizErrorCode.FORBIDDEN).withMessageKey("cluster.ack.fingerprint_mismatch");
         }
     }
 

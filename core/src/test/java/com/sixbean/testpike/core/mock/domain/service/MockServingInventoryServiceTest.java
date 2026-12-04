@@ -228,7 +228,7 @@ class MockServingInventoryServiceTest {
         ServiceException ex = assertThrows(ServiceException.class, () -> inventoryService
                 .listProjectEndpoints(projectId, 1, 50, null, null, null, "id OR 1=1", "asc"));
         assertEquals(BizErrorCode.VALIDATION_ERROR, ex.getCode());
-        assertTrue(ex.getMessage().contains("不在白名单"), ex.getMessage());
+        assertTrue(ex.getMessage().contains("is not in the allowlist"), ex.getMessage());
     }
 
     private com.sixbean.testpike.core.mock.api.dto.MockServingEndpointView rowOf(

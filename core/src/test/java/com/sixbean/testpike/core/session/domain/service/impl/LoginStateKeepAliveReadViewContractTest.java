@@ -80,7 +80,9 @@ class LoginStateKeepAliveReadViewContractTest {
                         + "keepalive_url = 'https://target.example/protected', "
                         + "keepalive_interval_minutes = 30, last_keepalive_at = ?, "
                         + "last_keepalive_verdict = 'UNKNOWN', keepalive_fail_streak = 4, "
-                        + "keepalive_stop_reason = 'stopped after repeated unreachable probes' "
+                        + "keepalive_stop_reason = 'stopped after repeated unreachable probes', "
+                        + "keepalive_method = 'POST', "
+                        + "keepalive_body_template = '{\"action\":\"ping\"}' "
                         + "WHERE id = ?",
                 ranAt, id);
 
@@ -92,11 +94,15 @@ class LoginStateKeepAliveReadViewContractTest {
         assertEquals("UNKNOWN", found.lastKeepaliveVerdict());
         assertEquals(4, found.keepaliveFailStreak());
         assertEquals("stopped after repeated unreachable probes", found.keepaliveStopReason());
+        assertEquals("POST", found.keepaliveMethod());
+        assertEquals("{\"action\":\"ping\"}", found.keepaliveBodyTemplate());
 
         List<LoginStateInfo> listed = loginStateService.list(projectId, null);
         assertEquals(1, listed.size());
         assertEquals("UNKNOWN", listed.get(0).lastKeepaliveVerdict());
         assertEquals(4, listed.get(0).keepaliveFailStreak());
+        assertEquals("POST", listed.get(0).keepaliveMethod());
+        assertEquals("{\"action\":\"ping\"}", listed.get(0).keepaliveBodyTemplate());
     }
 
     @Test
@@ -110,5 +116,7 @@ class LoginStateKeepAliveReadViewContractTest {
         assertNull(found.lastKeepaliveVerdict());
         assertEquals(0, found.keepaliveFailStreak());
         assertNull(found.keepaliveStopReason());
+        assertEquals("GET", found.keepaliveMethod(), "a row that never enrolled keeps the bare GET");
+        assertNull(found.keepaliveBodyTemplate());
     }
 }

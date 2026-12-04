@@ -66,7 +66,8 @@ class EvalSetBridgeTest {
     private void givenDocument(long documentId, long projectId) {
         when(documentClient.get(documentId)).thenReturn(new DocumentInfoView(
                 documentId, projectId, "doc", "markdown", null, 0L, null, 1, 0, null, null,
-                true, true, true, 0, null, null, null));
+                true, true, true, 0, null, null, null,
+                null /* setId: document lives on its own */));
     }
 
     /** The submit door answers within the sync cap with the full inline preview. */

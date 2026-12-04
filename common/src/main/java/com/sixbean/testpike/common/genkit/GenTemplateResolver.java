@@ -63,7 +63,8 @@ public final class GenTemplateResolver {
             } else if (currentKey != null) {
                 args.put(currentKey, args.get(currentKey) + "," + segment);
             } else if (!segment.isBlank()) {
-                throw new ServiceException("gen 函数参数「" + segment.trim() + "」不是 k=v 形态，无法解析");
+                throw new ServiceException("gen 函数参数「" + segment.trim() + "」不是 k=v 形态，无法解析") // no-cjk-keep: legacy refusal sentence kept verbatim; the locale sentence renders from the attached key
+                        .withMessageKey("genkit.template.argNotPair", segment.trim());
             }
         }
         return args;
@@ -81,7 +82,8 @@ public final class GenTemplateResolver {
         try {
             return Long.parseLong(String.valueOf(seed));
         } catch (NumberFormatException e) {
-            throw new ServiceException("seed 必须是数字，模板函数才能按种子复现");
+            throw new ServiceException("seed 必须是数字，模板函数才能按种子复现") // no-cjk-keep: legacy refusal sentence kept verbatim; the locale sentence renders from the attached key
+                    .withMessageKey("genkit.registry.seedNotNumeric");
         }
     }
 

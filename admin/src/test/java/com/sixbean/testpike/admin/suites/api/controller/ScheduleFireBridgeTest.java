@@ -49,7 +49,8 @@ class ScheduleFireBridgeTest {
 
     private ScheduleFireView fire(long id) {
         return new ScheduleFireView(id, "suite", 11L, 3L,
-                "2026-09-25 02:30:00", "success", "已触发（补偿触发，延迟 3 分钟）", "2026-09-25 02:30:01");
+                "2026-09-25 02:30:00", "success", "已触发（补偿触发，延迟 3 分钟）", "2026-09-25 02:30:01", // no-cjk-keep: fixture business text of a scheduled-fire row
+                null, null);
     }
 
     
@@ -72,13 +73,13 @@ class ScheduleFireBridgeTest {
     @Test
     void nonMemberRejectedBeforeCoreCall() {
         login();
-        doThrow(new ServiceException("您不是该项目成员，无法查看触发记录", BizErrorCode.FORBIDDEN))
+        doThrow(new ServiceException("You are not a member of this project, so trigger history is not accessible. Ask the project owner to add you on the Members tab of the project detail page", BizErrorCode.FORBIDDEN))
                 .when(guard).assertCanView(any(CurrentUser.class), anyLong());
 
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> controller.listFires(3L, null, null, 1, 20, null, null));
         assertEquals(BizErrorCode.FORBIDDEN, ex.getCode());
-        assert (ex.getMessage().contains("触发记录"));
+        assert (ex.getMessage().contains("trigger history"));
         verifyNoInteractions(coreScheduleClient);
     }
 

@@ -17,7 +17,7 @@ FIRST_FRAME_MS = 2000
 # whole survey at minutes scale. 780s is the in-test wait budget, the outer
 # window cap (1500s) stays strictly larger.
 SURVEY_WAIT_S = 780
-TERMINAL_RE = re.compile(r"^(测绘完成|预算耗尽自动暂停|同页连续无进展提前结束|测绘会话已停止)")
+TERMINAL_RE = re.compile(r"^(测绘完成|达到采集步数上限自动暂停|同页连续无进展提前结束|测绘会话已停止)")  # no-cjk-keep: wire-contract SURVEY_TERMINAL_PREFIXES
 
 
 @pytest.fixture()

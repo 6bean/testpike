@@ -48,6 +48,33 @@ public record MockStubInput(
         String enrichedBy) {
 
     /**
+     * Canonical constructor: the path is normalized here, at the one place every
+     * door funnels through (form, curl fast-create, import, hit promote, AI confirm).
+     * An operator typing "test111" means the rule under the space route root; the
+     * root already exists, so the leading slash is derived rather than demanded —
+     * refusing it made the operator rewrite a value the system could have fixed.
+     * Regex patterns are left untouched: the pattern owns its own anchors.
+     */
+    public MockStubInput {
+        pathPattern = normalizePathPattern(pathPattern, pathMatchType);
+    }
+
+    private static String normalizePathPattern(String raw, String matchType) {
+        if (raw == null) {
+            return null;
+        }
+        String value = raw.trim();
+        if (value.isEmpty()) {
+            return value;
+        }
+        boolean regex = matchType != null && "regex".equalsIgnoreCase(matchType.trim());
+        if (regex) {
+            return value;
+        }
+        return value.startsWith("/") ? value : "/" + value;
+    }
+
+    /**
  * 13-arg compatibility constructor: pre-V240 callers (curl fast-create,
  * contract import, hit promote, AI confirm) never send a lock echo — the
  * edit segment only ever builds inputs through the full canonical form.

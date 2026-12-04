@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sixbean.testpike.common.exception.BizErrorCode;
 import com.sixbean.testpike.common.exception.ServiceException;
 import com.sixbean.testpike.common.pipeline.DenialGuidanceFrame;
+import com.sixbean.testpike.common.util.LocaleBundleText;
 import com.sixbean.testpike.core.session.api.dto.CaptureCandidateMetadata;
 import com.sixbean.testpike.core.session.api.dto.CaptureCommitValues;
 import com.sixbean.testpike.core.session.api.dto.CaptureCommittedEntry;
@@ -14,6 +15,7 @@ import com.sixbean.testpike.core.session.api.dto.CaptureSessionInfo;
 import com.sixbean.testpike.core.session.api.dto.CaptureSessionInput;
 import com.sixbean.testpike.core.session.api.dto.CaptureSessionReport;
 import com.sixbean.testpike.core.session.api.dto.CaptureSlotStageInput;
+import com.sixbean.testpike.core.session.api.dto.CaptureStagedRowView;
 import com.sixbean.testpike.core.session.domain.component.CaptureSessionStore;
 import com.sixbean.testpike.core.session.domain.component.LoginStateEntriesComposer;
 import com.sixbean.testpike.core.session.domain.component.SessionGovernanceKeys;
@@ -48,6 +50,9 @@ import java.util.UUID;
  */
 @Service
 public class CaptureSessionServiceImpl implements CaptureSessionService {
+
+    /** Bundle holding every refusal sentence shown by this door. */
+    private static final String BUNDLE = "locales.session-capture";
 
     /** Main path: the executor attaches to the operator's own browser session. */
     public static final String MODE_LOCAL_DIRECT = "local-direct";
@@ -90,35 +95,36 @@ public class CaptureSessionServiceImpl implements CaptureSessionService {
     @Override
     public String open(long projectId, CaptureSessionInput input) {
         if (input == null) {
-            throw new ServiceException("缺少采集会话参数——请在「登录态账本」页重新发起采集；也可在该页手工新建一条登录态后直接使用。",
+            throw new ServiceException(text("capture.inputMissing"),
                     BizErrorCode.VALIDATION_ERROR);
         }
         String mode = normalizeMode(input.mode());
         if (MODE_HOST_WINDOW.equals(mode) && !governanceKeys.headlessHostCaptureEnabled()) {
             // Kernel frame owns the switched-off sentence (settings path + literal
             // config key); this site only appends its own honest alternative.
-            throw new ServiceException(DenialGuidanceFrame.switchClosedAfterAttempt(
-                    "服务端采集窗口",
-                    "或改用本机直连采集（mode=" + MODE_LOCAL_DIRECT + "）。",
+            throw new ServiceException(DenialGuidanceFrame.switchClosedFeatureDetail(
+                    "session.hostCapture", new Object[0],
+                    "consequence.session.hostCaptureAlternative", new Object[]{MODE_LOCAL_DIRECT},
                     "session.headless-host-capture.enabled"),
                     BizErrorCode.VALIDATION_ERROR);
         }
         List<String> problems = new ArrayList<>();
         if (isBlank(input.stateName())) {
-            problems.add("登录态名称不能为空");
+            problems.add(text("capture.stateName.blank"));
         }
         List<String> origins = normalizeOrigins(input.scopeOrigins(), problems);
         if (!ANCHOR_KINDS.contains(input.anchorKind())) {
-            problems.add("登录成功判定方式只能是 url-prefix、target-element 或 token-key");
+            problems.add(text("capture.anchorKind.invalid"));
         }
         if (isBlank(input.anchorValue())) {
-            problems.add("登录成功判定值不能为空");
+            problems.add(text("capture.anchorValue.blank"));
         }
         if (isBlank(input.debugEndpoint())) {
-            problems.add("缺少浏览器调试端点，请确认本机浏览器已开启远程调试后重新发起");
+            problems.add(text("capture.debugEndpoint.missing"));
         }
         if (!problems.isEmpty()) {
-            throw new ServiceException(String.join("；", problems) + "。",
+            throw new ServiceException(String.join(text("problems.joiner"), problems)
+                    + text("problems.suffix"),
                     BizErrorCode.VALIDATION_ERROR);
         }
 
@@ -215,10 +221,9 @@ public class CaptureSessionServiceImpl implements CaptureSessionService {
     public CaptureSessionInfo find(String sessionId) {
         Map<String, Object> payload = gateLive(store.load(sessionId), sessionId);
         if (payload == null) {
-            throw new ServiceException("采集会话已过期或不存在——采集窗口由参数 "
-                    + SessionGovernanceKeys.KEY_CAPTURE_TIMEOUT_MINUTES
-                    + " 控制（当前 " + governanceKeys.captureTimeoutMinutes()
-                    + " 分钟），请在「登录态账本」页重新发起采集。",
+            throw new ServiceException(text("capture.session.missing",
+                    SessionGovernanceKeys.KEY_CAPTURE_TIMEOUT_MINUTES,
+                    governanceKeys.captureTimeoutMinutes()),
                     BizErrorCode.NOT_FOUND);
         }
         long projectId = payload.get("projectId") instanceof Number n ? n.longValue() : 0L;
@@ -238,25 +243,21 @@ public class CaptureSessionServiceImpl implements CaptureSessionService {
     @Override
     public String stageScreenshotEntries(CaptureSlotStageInput input) {
         if (input == null || input.channel() == null || input.channel().isBlank()) {
-            throw new ServiceException("截图解析结果暂存缺少渠道标识，暂存已拒绝——请在「AI 对话」中重新粘贴截图后再确认。",
+            throw new ServiceException(text("capture.stage.channelMissing"),
                     BizErrorCode.VALIDATION_ERROR);
         }
         if (input.sessionId() <= 0) {
-            throw new ServiceException("截图解析结果暂存缺少归属会话（会话标识 "
-                    + input.sessionId() + " 无效），暂存已拒绝——"
-                    + "请在「AI 对话」中重新粘贴截图后再确认。",
+            throw new ServiceException(text("capture.stage.sessionMissing", input.sessionId()),
                     BizErrorCode.VALIDATION_ERROR);
         }
         List<CaptureCommittedEntry> entries = input.entries();
         if (entries == null || entries.isEmpty()) {
-            throw new ServiceException("截图解析结果没有任何可暂存条目，暂存已拒绝——"
-                    + "请在「AI 对话」中重新粘贴可解析的登录态截图（如浏览器 DevTools 的 Application 面板）。",
+            throw new ServiceException(text("capture.stage.empty"),
                     BizErrorCode.VALIDATION_ERROR);
         }
         if (entries.size() > CaptureSlotStageInput.MAX_ENTRIES) {
-            throw new ServiceException("截图解析结果超过单次上限 " + CaptureSlotStageInput.MAX_ENTRIES
-                    + " 条，暂存已拒绝——请按面板分区分别截图（如 Cookie 表、Local Storage 表各截一张），"
-                    + "再在「AI 对话」中分批粘贴。", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException(text("capture.stage.overLimit",
+                    CaptureSlotStageInput.MAX_ENTRIES), BizErrorCode.VALIDATION_ERROR);
         }
         Set<String> names = new LinkedHashSet<>();
         List<Map<String, Object>> rows = new ArrayList<>(entries.size());
@@ -264,16 +265,14 @@ public class CaptureSessionServiceImpl implements CaptureSessionService {
         for (CaptureCommittedEntry entry : entries) {
             rowIndex++;
             if (entry == null || entry.name() == null || entry.name().isBlank()) {
-                throw new ServiceException("截图解析结果第 " + rowIndex + " 行名称为空，暂存已拒绝——"
-                        + "请在「AI 对话」中放大该面板后重新截图粘贴。",
+                throw new ServiceException(text("capture.stage.rowNameBlank", rowIndex),
                         BizErrorCode.VALIDATION_ERROR);
             }
             // The checklist on the draft card authorizes by name — a duplicated
             // name would let one check silently cover two rows.
             if (!names.add(entry.name())) {
-                throw new ServiceException("截图解析结果存在同名条目「" + entry.name()
-                        + "」，勾选授权会产生歧义，暂存已拒绝——请使条目名称唯一（改名或去掉重复行），"
-                        + "再在「AI 对话」中重新粘贴截图。", BizErrorCode.VALIDATION_ERROR);
+                throw new ServiceException(text("capture.stage.duplicateName", entry.name()),
+                        BizErrorCode.VALIDATION_ERROR);
             }
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("kind", entry.kind());
@@ -299,18 +298,31 @@ public class CaptureSessionServiceImpl implements CaptureSessionService {
         // order, and nothing else (piece E red line). Absent/expired slot
         // and malformed rows answer empty, never an exception: the caller
         // turns an empty name domain into an honest card refusal.
+        List<String> names = new ArrayList<>();
+        for (CaptureStagedRowView row : stagedRows(token)) {
+            names.add(row.name());
+        }
+        return names;
+    }
+
+    @Override
+    public List<CaptureStagedRowView> stagedRows(String token) {
+        // Same door, one field wider: the card has to say WHAT each tick
+        // authorises (a request header, a cookie, a local-storage entry), so
+        // the kind rides along. Values still never cross it.
         Map<String, Object> slot = token == null || token.isBlank()
                 ? null : store.load(token);
         if (slot == null || !(slot.get("entries") instanceof List<?> rows)) {
             return List.of();
         }
-        List<String> names = new ArrayList<>();
+        List<CaptureStagedRowView> out = new ArrayList<>(rows.size());
         for (Object row : rows) {
             if (row instanceof Map<?, ?> map && map.get("name") != null) {
-                names.add(String.valueOf(map.get("name")));
+                String kind = map.get("kind") == null ? "" : String.valueOf(map.get("kind"));
+                out.add(new CaptureStagedRowView(String.valueOf(map.get("name")), kind));
             }
         }
-        return names;
+        return out;
     }
 
     @Override
@@ -351,17 +363,17 @@ public class CaptureSessionServiceImpl implements CaptureSessionService {
             }
         }
         if (selected.isEmpty()) {
-            throw new ServiceException("勾选的候选条目不存在或已过期——请在「AI 对话」中重新勾选有效条目后确认入册；"
-                    + "列表为空时请在「登录态账本」页重新发起采集。", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException(text("capture.commit.selectionEmpty"),
+                    BizErrorCode.VALIDATION_ERROR);
         }
         Map<String, Object> payload = store.load(sessionId);
         if (payload == null || windowElapsed(payload)) {
             if (payload != null) {
                 store.remove(sessionId);
             }
-            throw new ServiceException("采集会话已过期——采集窗口由参数 "
-                    + SessionGovernanceKeys.KEY_CAPTURE_TIMEOUT_MINUTES
-                    + " 控制，请在「登录态账本」页重新发起采集。", BizErrorCode.NOT_FOUND);
+            throw new ServiceException(text("capture.session.expired",
+                    SessionGovernanceKeys.KEY_CAPTURE_TIMEOUT_MINUTES),
+                    BizErrorCode.NOT_FOUND);
         }
         payload.put("commitSelection", List.copyOf(selected));
         payload.put("status", STATUS_COMMIT_REQUESTED);
@@ -422,7 +434,7 @@ public class CaptureSessionServiceImpl implements CaptureSessionService {
                 asText(payload.get("stateName")),
                 asText(payload.get("anchorKind")), asText(payload.get("anchorValue")),
                 accepted, scopeOrigins,
-                "登录态采集入册：勾选 " + accepted.size() + " 条目（浏览器会话直采）"));
+                text("capture.commit.summary", accepted.size())));
         store.dequeue(sessionId);
         store.remove(sessionId);
         return accepted.size();
@@ -481,8 +493,8 @@ public class CaptureSessionServiceImpl implements CaptureSessionService {
         try {
             return objectMapper.writeValueAsString(row);
         } catch (JsonProcessingException e) {
-            throw new ServiceException("候选条目无法记录（内部暂存写入失败）——截图采集请在「AI 对话」中重新粘贴，"
-                    + "浏览器采集请在「登录态账本」页重新发起。", BizErrorCode.INTERNAL_ERROR);
+            throw new ServiceException(text("capture.stage.writeFailed"),
+                    BizErrorCode.INTERNAL_ERROR);
         }
     }
 
@@ -497,9 +509,8 @@ public class CaptureSessionServiceImpl implements CaptureSessionService {
         }
         String mode = raw.trim();
         if (!MODE_LOCAL_DIRECT.equals(mode) && !MODE_HOST_WINDOW.equals(mode)) {
-            throw new ServiceException("采集方式无法识别，请改成正确写法示例 mode="
-                    + MODE_LOCAL_DIRECT + "（本机直连）或 mode="
-                    + MODE_HOST_WINDOW + "（服务端窗口）。", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException(text("capture.mode.unknown",
+                    MODE_LOCAL_DIRECT, MODE_HOST_WINDOW), BizErrorCode.VALIDATION_ERROR);
         }
         return mode;
     }
@@ -508,7 +519,7 @@ public class CaptureSessionServiceImpl implements CaptureSessionService {
     private static List<String> normalizeOrigins(List<String> raw, List<String> problems) {
         List<String> out = new ArrayList<>();
         if (raw == null) {
-            problems.add("来源域名白名单不能为空");
+            problems.add(text("capture.originScope.blank"));
             return out;
         }
         for (String origin : raw) {
@@ -517,9 +528,14 @@ public class CaptureSessionServiceImpl implements CaptureSessionService {
             }
         }
         if (out.isEmpty()) {
-            problems.add("来源域名白名单不能为空");
+            problems.add(text("capture.originScope.blank"));
         }
         return out;
+    }
+
+    /** Resolves one refusal sentence from the capture bundle. */
+    private static String text(String key, Object... args) {
+        return LocaleBundleText.text(BUNDLE, key, args);
     }
 
     private static boolean isBlank(String s) {

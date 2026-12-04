@@ -12,6 +12,7 @@ from conftest import (
     inject_token,
     sql_query,
 )
+from dialog_geom import gauge_dialog
 
 pytestmark = pytest.mark.timeout(900)
 
@@ -152,6 +153,7 @@ def test_appauto_reservation_calendar(page, api_client, collectors, uniq):
         page.locator('[data-test="reservation-block"]').filter(has_text="待审批").first.click()
         drawer = page.locator('[data-test="reservation-detail-drawer"]')
         expect(drawer).to_be_visible(timeout=8000)
+        gauge_dialog(page, '[data-test="reservation-detail-drawer"]', "reservation-detail-drawer")
         drawer.locator('[data-test="reservation-approve-btn"]').click()
         expect(drawer.locator('[data-test="reservation-approve-btn"]')).to_have_count(0, timeout=10000)
         state = sql_query(f"SELECT state FROM tp_appauto_reservation WHERE id = {r2}")

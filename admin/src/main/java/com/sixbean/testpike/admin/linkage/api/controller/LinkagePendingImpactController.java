@@ -48,12 +48,16 @@ public class LinkagePendingImpactController {
             return Response.builderSuccess(ledger);
         }
         if (projectId == null) {
-            throw new ServiceException("请先在顶栏的项目选择器选择所属项目（参数 projectId），再打开「下游影响」成组卡查看该对象的影响账",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException(
+                    "Select the owning project in the header project picker (parameter projectId),"
+                            + " then open this object's downstream-impact card in that project's page.",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("linkage.pendingNeedsProject");
         }
         if (!projectId.equals(ledger.projectId())) {
-            throw new ServiceException("该下游影响账属于项目 " + ledger.projectId()
-                    + "，与当前选择的项目不一致，请在顶栏「项目」选择器切换项目后打开「下游影响」成组卡查看", BizErrorCode.FORBIDDEN);
+            throw new ServiceException("This impact ledger belongs to project " + ledger.projectId()
+                    + "; switch the header project picker to that project, then open its"
+                    + " downstream-impact card there.",
+                    BizErrorCode.FORBIDDEN).withMessageKey("linkage.pendingForeignProject", ledger.projectId());
         }
         CurrentUser user = UserContext.current();
         guard.assertCanView(user, ledger.projectId());
@@ -79,14 +83,18 @@ public class LinkagePendingImpactController {
             return Response.builderSuccess(anchors);
         }
         if (projectId == null) {
-            throw new ServiceException("请先在顶栏的项目选择器选择所属项目（参数 projectId），再打开「下游影响」成组卡查看这些草稿的影响账",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException(
+                    "Select the owning project in the header project picker (parameter projectId),"
+                            + " then open these drafts' downstream-impact card in that project's page.",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("linkage.draftsNeedsProject");
         }
         boolean foreign = anchors.stream()
                 .anyMatch(a -> a.projectId() == null || !projectId.equals(a.projectId()));
         if (foreign) {
-            throw new ServiceException("这批草稿不属于当前选择的项目，请在顶栏「项目」选择器切换到其所属项目后打开「下游影响」成组卡查看",
-                    BizErrorCode.FORBIDDEN);
+            throw new ServiceException(
+                    "These drafts belong to another project; switch the header project picker to"
+                            + " their owning project, then open their downstream-impact card there.",
+                    BizErrorCode.FORBIDDEN).withMessageKey("linkage.draftsForeignProject");
         }
         CurrentUser user = UserContext.current();
         guard.assertCanView(user, projectId);

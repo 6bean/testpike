@@ -6,11 +6,17 @@ import httpx
 import pytest
 from playwright.sync_api import expect
 
-from conftest import ADMIN_PASSWORD, BASE_URL, api_login, assert_no_errors, sql_query
+from conftest import (
+    ADMIN_PASSWORD,
+    BASE_URL,
+    API_PLANE_URL,
+    api_login,
+    assert_no_errors,
+    sql_query,
+)
+from dialog_geom import gauge_dialog
 
 pytestmark = pytest.mark.timeout(300)
-
-API8082 = "http://127.0.0.1:8082"
 
 
 def inject_token(page):
@@ -36,7 +42,7 @@ def register_executor(name, capabilities=None):
     }
     if capabilities is not None:
         payload["capabilities"] = capabilities
-    r = httpx.post(f"{API8082}/internal/executors/register", json=payload, timeout=15)
+    r = httpx.post(f"{API_PLANE_URL}/internal/executors/register", json=payload, timeout=15)
     assert r.status_code == 200 and r.json().get("code") in (0, "0"), r.text[:200]
     data = r.json()["data"]
     return int(data["executorId"] if isinstance(data, dict) else data)
@@ -95,6 +101,9 @@ def test_t345b_self_check_report_one_screen(page, collectors):
         expect(dc).to_contain_text("0")
         expect(dc).not_to_contain_text("归属不可辨")
         expect(drawer.locator('[data-test="self-check-components"]')).to_contain_text("暂无部件版本记录")
+
+        # R81 zero-phantom-scrollbar gate on the widest content state.
+        gauge_dialog(page, '[data-test="self-check-drawer"]', 'self-check-drawer')
 
         page.keyboard.press("Escape")
         drawer2 = open_self_check(page, bare)

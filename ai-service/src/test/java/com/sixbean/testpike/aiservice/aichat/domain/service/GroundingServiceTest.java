@@ -96,6 +96,81 @@ class GroundingServiceTest {
         assertEquals("BUSINESS", request.getValue().scene());
     }
 
+    /**
+     * YJ page-anchor grounding: every chapter of the asking page's help domain
+     * enters the pool deterministically (title gate bypassed), so a question
+     * like "what does this page do?" cites the page's own chapter even when no
+     * title token overlaps. Without an anchor the legacy title-gate shape is
+     * byte-identical (zero drift), and an unknown domain code simply pools
+     * nothing extra (the write door already refuses dirty values).
+     */
+    @Test
+    void pageDomainChaptersEnterThePoolEvenWhenTitlesShareNoTerms() {
+        when(gateway.listHelpDocs()).thenReturn(List.of(
+                chapter(120, "AF", "升级中心：平台版本与一键升级"), // no-cjk-keep: zh help-chapter titles reproduced verbatim from the shipped seed corpus
+                chapter(12, "E", "大模型接入与用量"))); // no-cjk-keep: zh help-chapter titles reproduced verbatim from the shipped seed corpus
+        when(gateway.getHelpDomainChapters("E")).thenReturn(List.of(
+                fullChapter(12, "E", "大模型接入与用量", // no-cjk-keep: zh help-chapter title and body reproduced verbatim from the shipped seed corpus
+                        "本页登记可用大模型端点与密钥，用量按项目归集展示。"))); // no-cjk-keep: zh help-chapter title and body reproduced verbatim from the shipped seed corpus
+
+        GroundingOutcome outcome = service.assemble(7L, "这个页面是做什么的？", // no-cjk-keep: the reported user question and page title reproduced verbatim (YJ intake anchor)
+                true, "E", "大模型配置", null); // no-cjk-keep: the reported user question and page title reproduced verbatim (YJ intake anchor)
+
+        assertTrue(outcome.citations().stream()
+                .anyMatch(c -> c.refId() == 12L && "E".equals(c.domainCode())),
+                "page-domain chapter must be cited even with zero title overlap");
+        assertTrue(outcome.contextBlock().contains("current page"),
+                "block must label the page-domain citation honestly");
+    }
+
+    @Test
+    void missingPageAnchorKeepsTheLegacyTitleGateShape() {
+        when(gateway.listHelpDocs()).thenReturn(List.of(
+                chapter(120, "AF", "升级中心：平台版本与一键升级"), // no-cjk-keep: zh help-chapter titles reproduced verbatim from the shipped seed corpus
+                chapter(12, "E", "大模型接入与用量"))); // no-cjk-keep: zh help-chapter titles reproduced verbatim from the shipped seed corpus
+
+        GroundingOutcome legacy = service.assemble(7L, "这个页面是做什么的？", true); // no-cjk-keep: the reported user question reproduced verbatim (YJ intake anchor)
+
+        assertTrue(legacy.citations().stream().noneMatch(c -> c.refId() == 12L),
+                "without an anchor the page domain must not be widened into the pool");
+    }
+
+    @Test
+    void unknownPageDomainPoolsNothingExtraAndNeverFailsTheTurn() {
+        when(gateway.listHelpDocs()).thenReturn(List.of(
+                chapter(120, "AF", "升级中心：平台版本与一键升级"))); // no-cjk-keep: zh help-chapter title reproduced verbatim from the shipped seed corpus
+        when(gateway.getHelpDomainChapters("ZZ")).thenReturn(List.of());
+
+        GroundingOutcome outcome = service.assemble(7L, "这个页面是做什么的？", // no-cjk-keep: the reported user question and a dirty page title reproduced verbatim
+                true, "ZZ", "未知页", null); // no-cjk-keep: the reported user question and a dirty page title reproduced verbatim
+
+        assertFalse(outcome.citations().stream().anyMatch(c -> "ZZ".equals(c.domainCode())));
+    }
+
+    /**
+     * Locale track: an English ask reads the en index first; a domain with no
+     * en chapters falls back to the zh corpus and the citation block names the
+     * fallback honestly (never a silent language swap).
+     */
+    @Test
+    void englishTrackFallsBackToChineseChaptersWithAHonestNote() {
+        when(gateway.listHelpDocs("en")).thenReturn(List.of());
+        when(gateway.listHelpDocs()).thenReturn(List.of(
+                chapter(12, "E", "大模型接入与用量"))); // no-cjk-keep: zh help-chapter title reproduced verbatim from the shipped seed corpus
+        when(gateway.getHelpDomainChapters("E", "en")).thenReturn(List.of());
+        when(gateway.getHelpDomainChapters("E")).thenReturn(List.of(
+                fullChapter(12, "E", "大模型接入与用量", // no-cjk-keep: zh help-chapter title and body reproduced verbatim (zh fallback fixture)
+                        "本页登记可用大模型端点与密钥。"))); // no-cjk-keep: zh help-chapter title and body reproduced verbatim (zh fallback fixture)
+
+        GroundingOutcome outcome = service.assemble(7L, "what does this page do?",
+                true, "E", "LLM Configs", "en");
+
+        assertTrue(outcome.citations().stream().anyMatch(c -> c.refId() == 12L),
+                "zh fallback must still ground the answer");
+        assertTrue(outcome.contextBlock().contains("zh"),
+                "fallback citation must state its language honestly in the block");
+    }
+
     @Test
     void brokenRetrievalDegradesToHonestZeroHitInsteadOfFailingTheTurn() {
         when(gateway.listHelpDocs()).thenThrow(new RuntimeException("core down"));
@@ -240,6 +315,56 @@ class GroundingServiceTest {
         return row;
     }
 
+    /**
+     * Graph material joins the grounding pool (knowledge-graph read door): a
+     * question that names a saved object by title cites a {@code graph/...}
+     * hit carrying that object's reach line; the K8 depth key reaches the
+     * core door as the origin budget.
+     */
+    @Test
+    void graphRowsBecomeCitationsUnderTheGraphFamily() {
+        when(gateway.listHelpDocs()).thenReturn(List.of());
+        when(searchService.search(any())).thenReturn(List.of());
+        when(ledgerJdbc.queryForList(anyString(),
+                any(org.springframework.jdbc.core.namedparam.MapSqlParameterSource.class)))
+                .thenReturn(List.of());
+        when(gateway.graphGroundingRows(org.mockito.ArgumentMatchers.eq(7L),
+                anyString(), org.mockito.ArgumentMatchers.anyInt())).thenReturn(List.of(
+                new com.sixbean.testpike.common.linkage.LinkageGraphGroundingRow(
+                        "requirement", 8801L, 7L, "登录页超时重试策略",
+                        "波及用例：登录超时用例；历史缺陷：登录页并发超时")));
+
+        GroundingOutcome outcome = service.assemble(7L, "登录页超时重试策略最近影响到什么", false);
+
+        assertFalse(outcome.zeroHit(), "graph material alone must ground the turn");
+        assertEquals(GroundingKernel.KIND_GRAPH + "/requirement",
+                outcome.citations().get(0).kind());
+        assertEquals(8801L, outcome.citations().get(0).refId());
+        assertTrue(outcome.contextBlock().contains("波及用例：登录超时用例"),
+                "the reach line rides the prompt-side block verbatim");
+        verify(gateway).graphGroundingRows(7L, "登录页超时重试策略最近影响到什么", 4);
+    }
+
+    /** A core graph-door outage drops only the graph source — help still stands. */
+    @Test
+    void graphDoorOutageDropsOnlyTheGraphSource() {
+        when(gateway.listHelpDocs()).thenReturn(List.of(chapter(120, "AF", "升级中心：平台版本与一键升级")));
+        when(gateway.getHelpDomainChapters("AF")).thenReturn(List.of(
+                fullChapter(120, "AF", "升级中心：平台版本与一键升级",
+                        "升级中心展示当前平台版本，检测到新版本时先以待确认候选呈现。")));
+        when(searchService.search(any())).thenReturn(List.of());
+        when(ledgerJdbc.queryForList(anyString(),
+                any(org.springframework.jdbc.core.namedparam.MapSqlParameterSource.class)))
+                .thenReturn(List.of());
+        when(gateway.graphGroundingRows(anyLong(), anyString(), org.mockito.ArgumentMatchers.anyInt()))
+                .thenThrow(new RuntimeException("core graph door unreachable"));
+
+        GroundingOutcome outcome = service.assemble(7L, "升级中心检测到新版本后怎么升级", false);
+
+        assertFalse(outcome.zeroHit(), "a broken graph door must not fail the turn");
+        assertEquals("help", outcome.citations().get(0).kind());
+    }
+
     // --- notice-noise split (configured state vs real fault) -----------------
 
     private ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>
@@ -258,7 +383,8 @@ class GroundingServiceTest {
         var appender = attachCapture();
         when(gateway.listHelpDocs()).thenReturn(List.of());
         when(searchService.search(any())).thenThrow(new RuntimeException(
-                "embedding 服务不可用：当前为 mock 替身模式，请配置真实 embedding 供应商"));
+                com.sixbean.testpike.aiservice.llm.domain.component
+                        .EmbeddingAvailabilityRefusals.MOCK_MODE));
         service.assemble(7L, "升级中心怎么升级");
         service.assemble(7L, "升级中心怎么升级");
         long warns = appender.list.stream()
@@ -276,11 +402,104 @@ class GroundingServiceTest {
         var appender = attachCapture();
         when(gateway.listHelpDocs()).thenReturn(List.of());
         when(searchService.search(any())).thenThrow(new RuntimeException("Connection refused"));
-        service.assemble(9L, "批次执行细节有哪些");
-        service.assemble(9L, "批次执行细节有哪些");
+        service.assemble(9L, "批次执行细节有哪些"); // no-cjk-keep: zh grounding fixture question reproduced verbatim from the reported-ask corpus
+        service.assemble(9L, "批次执行细节有哪些"); // no-cjk-keep: zh grounding fixture question reproduced verbatim from the reported-ask corpus
         long warns = appender.list.stream()
                 .filter(e -> e.getLevel() == ch.qos.logback.classic.Level.WARN
                         && String.valueOf(e.getFormattedMessage()).contains("unreachable")).count();
         assertTrue(warns >= 2, "a genuine outage must keep warning per run, got " + warns);
+    }
+
+    /**
+     * Admission rescue (YJ body channel): a turn whose question shares no
+     * term with any chapter title still gets grounded through the chapter
+     * bodies — the indexed domains are fetched once and only the chapters
+     * whose body overlaps the question enter the pool.
+     */
+    @Test
+    void zeroTitleMatchesRescueChaptersByBodyTerms() {
+        when(gateway.listHelpDocs()).thenReturn(List.of(
+                chapter(12, "E", "大模型接入与用量"), // no-cjk-keep: zh help-chapter title reproduced verbatim from the shipped seed corpus
+                chapter(90, "K", "接口仿真与契约"))); // no-cjk-keep: zh help-chapter title reproduced verbatim from the shipped seed corpus
+        when(gateway.getHelpDomainChapters("E")).thenReturn(List.of(
+                fullChapter(12, "E", "大模型接入与用量", // no-cjk-keep: zh fixture body carries the rescue-matching terms deliberately
+                        "本页登记可用大模型端点，密钥加密保存，用量按项目归集。"))); // no-cjk-keep: zh fixture body carries the rescue-matching terms deliberately
+        when(gateway.getHelpDomainChapters("K")).thenReturn(List.of(
+                fullChapter(90, "K", "接口仿真与契约", // no-cjk-keep: zh fixture body deliberately shares no term with the ask
+                        "在空间工作台导入契约后即可批量仿真返回。"))); // no-cjk-keep: zh fixture body deliberately shares no term with the ask
+
+        GroundingOutcome outcome = service.assemble(7L, "密钥在哪里加密保存", // no-cjk-keep: pronoun-free zh ask that matches only bodies
+                true, null, null, null);
+
+        assertTrue(outcome.citations().stream().anyMatch(c -> c.refId() == 12L),
+                "a zero-title-match turn must still cite the chapter whose body answers the ask");
+        assertTrue(outcome.citations().stream().noneMatch(c -> c.refId() == 90L),
+                "only body-overlapping chapters may enter through the rescue");
+    }
+
+    /** The rescue pays for itself only when the title gate admitted nothing. */
+    @Test
+    void titleMatchedTurnsNeverFanOutTheBodyRescue() {
+        when(gateway.listHelpDocs()).thenReturn(List.of(
+                chapter(8, "A", "从需求一键生成结构化用例"), // no-cjk-keep: zh help-chapter title reproduced verbatim from the shipped seed corpus
+                chapter(120, "AF", "升级中心：平台版本与一键升级"))); // no-cjk-keep: zh help-chapter title reproduced verbatim from the shipped seed corpus
+        when(gateway.getHelpDomainChapters("AF")).thenReturn(List.of(
+                fullChapter(120, "AF", "升级中心：平台版本与一键升级", // no-cjk-keep: zh fixture body mirrors the shipped upgrade chapter opening line
+                        "检测到新版本后以待确认候选呈现，确认后才能一键升级。"))); // no-cjk-keep: zh fixture body mirrors the shipped upgrade chapter opening line
+
+        service.assemble(7L, "升级中心检测到新版本后怎么升级"); // no-cjk-keep: zh ask overlapping the chapter title on purpose
+
+        verify(gateway, never()).getHelpDomainChapters("A");
+    }
+
+    /** A page anchor already filled the pool: the rescue must not stack onto it. */
+    @Test
+    void pageDomainPooledTurnsSkipTheBodyRescue() {
+        when(gateway.listHelpDocs()).thenReturn(List.of(
+                chapter(12, "E", "大模型接入与用量"), // no-cjk-keep: zh help-chapter title reproduced verbatim from the shipped seed corpus
+                chapter(90, "K", "接口仿真与契约"))); // no-cjk-keep: zh help-chapter title reproduced verbatim from the shipped seed corpus
+        when(gateway.getHelpDomainChapters("E")).thenReturn(List.of(
+                fullChapter(12, "E", "大模型接入与用量", // no-cjk-keep: zh fixture body reproduced verbatim from the shipped seed corpus
+                        "本页登记可用大模型端点与密钥。"))); // no-cjk-keep: zh fixture body reproduced verbatim from the shipped seed corpus
+
+        GroundingOutcome outcome = service.assemble(7L, "这个页面是做什么的", // no-cjk-keep: reported user question reproduced verbatim (YJ intake anchor)
+                true, "E", "大模型配置", null); // no-cjk-keep: page anchor label reproduced verbatim from the shipped menu corpus
+
+        assertTrue(outcome.citations().stream().anyMatch(c -> c.refId() == 12L));
+        verify(gateway, never()).getHelpDomainChapters("K");
+    }
+
+    /**
+     * Rescue budget: five zero-title-match chapters all overlap the ask by
+     * one term; only the three lowest-id chapters (stable tie order) reach
+     * the pool even though the citation cap was widened to five.
+     */
+    @Test
+    void bodyRescueKeepsOnlyTheBestThreeChapters() {
+        when(gateway.listHelpDocs()).thenReturn(List.of(
+                chapter(1, "D1", "甲册"), chapter(2, "D2", "乙册"), chapter(3, "D3", "丙册"), // no-cjk-keep: neutral zh fixture titles share no term with the ask
+                chapter(4, "D4", "丁册"), chapter(5, "D5", "戊册"))); // no-cjk-keep: neutral zh fixture titles share no term with the ask
+        when(gateway.getSysConfig(GroundingService.KEY_MAX_CITATIONS)).thenReturn("5");
+        when(gateway.getHelpDomainChapters("D1")).thenReturn(List.of(
+                fullChapter(1, "D1", "甲册", "密钥"))); // no-cjk-keep: single rescue-matching term fixture
+        when(gateway.getHelpDomainChapters("D2")).thenReturn(List.of(
+                fullChapter(2, "D2", "乙册", "密钥"))); // no-cjk-keep: single rescue-matching term fixture
+        when(gateway.getHelpDomainChapters("D3")).thenReturn(List.of(
+                fullChapter(3, "D3", "丙册", "密钥"))); // no-cjk-keep: single rescue-matching term fixture
+        when(gateway.getHelpDomainChapters("D4")).thenReturn(List.of(
+                fullChapter(4, "D4", "丁册", "密钥"))); // no-cjk-keep: single rescue-matching term fixture
+        when(gateway.getHelpDomainChapters("D5")).thenReturn(List.of(
+                fullChapter(5, "D5", "戊册", "密钥"))); // no-cjk-keep: single rescue-matching term fixture
+
+        GroundingOutcome outcome = service.assemble(7L, "密钥在哪里加密保存", // no-cjk-keep: zh ask whose only title-unmatched term rescues bodies
+                true, null, null, null);
+
+        List<Long> helpRefs = outcome.citations().stream()
+                .filter(c -> "help".equals(c.kind()))
+                .map(hit -> hit.refId())
+                .toList();
+        assertEquals(3, helpRefs.size(), "the rescue pool is capped at three chapters, got " + helpRefs);
+        assertTrue(helpRefs.stream().noneMatch(id -> id == 4L || id == 5L),
+                "chapters beyond the rescue budget must not be cited, got " + helpRefs);
     }
 }

@@ -49,6 +49,19 @@ public class ApiAccessToolSeedInitializer implements ApplicationRunner {
     /** Draft kind token the landing strategy routes on (mirror of core's API_ACCESS_WRITE). */
     static final String DRAFT_OBJECT_TYPE = "API_ACCESS_WRITE";
 
+    /**
+     * Illustrative argument sets registered once on the catalog and read tools
+     * ({@code exec_spec->'examples'}, advisory only). They show the model a shape
+     * that the door actually accepts, so parameter typing stops being a guess.
+     * The write tool registers none on purpose: its calls only ever become a
+     * confirmable card, and an example body would read as a suggested payload.
+     */
+    static final String EXAMPLES_CATALOG =
+            "[{\"keyword\":\"tags\",\"onlyReachable\":true},{\"onlyReachable\":false}]";
+
+    static final String EXAMPLES_READ =
+            "[{\"endpointKey\":\"GET /internal/tags\",\"arguments\":{}}]";
+
     /** Intent list doubles as the idempotency anchor set (exec_spec->>'intent'). */
     static final List<String> INTENTS = List.of(TOOL_CATALOG, TOOL_READ, TOOL_WRITE);
 
@@ -94,6 +107,11 @@ public class ApiAccessToolSeedInitializer implements ApplicationRunner {
             if (created > 0) {
                 log.info("seeded api pass-through tools created={}", created);
             }
+            int withExamples = seedExamples();
+            if (withExamples > 0) {
+                log.info("registered argument examples on api pass-through tools updated={}",
+                        withExamples);
+            }
             log.info("api pass-through door ready catalogEntries={}",
                     apiAccessService.catalog(null, false).size());
         } catch (RuntimeException ex) {
@@ -122,6 +140,26 @@ public class ApiAccessToolSeedInitializer implements ApplicationRunner {
             created++;
         }
         return created;
+    }
+
+    /**
+     * Attach the registered argument examples to intent-anchored rows that have
+     * none yet; returns how many rows this call touched (0 = complete). Rows a
+     * human tuned keep their own examples — the update only fills the gap.
+     */
+    int seedExamples() {
+        int updated = attachExamples(TOOL_CATALOG, EXAMPLES_CATALOG);
+        updated += attachExamples(TOOL_READ, EXAMPLES_READ);
+        return updated;
+    }
+
+    private int attachExamples(String intent, String examplesJson) {
+        return jdbcTemplate.update(
+                "UPDATE tp_tool SET exec_spec = exec_spec"
+                        + " || jsonb_build_object('examples', ?::jsonb)"
+                        + " WHERE exec_spec ->> 'intent' = ?"
+                        + " AND exec_spec -> 'examples' IS NULL",
+                examplesJson, intent);
     }
 
     /** True when a row already carries the contract name in the system-level bucket. */

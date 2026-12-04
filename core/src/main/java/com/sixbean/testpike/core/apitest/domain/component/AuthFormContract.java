@@ -32,6 +32,22 @@ public final class AuthFormContract {
     /** Explicit no-auth opt-out : a stored declaration, never an injection type. */
     public static final String NONE_TYPE = "none";
 
+    /**
+     * Login-state auth type: {@code {type:"session-state", state:"<name>"}}.
+     * Core-only by design — the dispatch assembler resolves the ledger row
+     * through the single-source SessionStateSupport and folds the kind's replay
+     * headers plus the combined-session header list into the envelope, then
+     * empties the auth block. The executor therefore never sees this type and
+     * the executor mirror set stays untouched (no second parser, R40).
+     */
+    public static final String SESSION_STATE_TYPE = "session-state";
+
+    /** True when the block asks for a login-state row (kind-aware header replay). */
+    public static boolean isSessionState(JsonNode auth) {
+        return auth != null && auth.isObject()
+                && SESSION_STATE_TYPE.equals(auth.path("type").asText("").trim().toLowerCase(java.util.Locale.ROOT));
+    }
+
     /** True when the auth block is an explicit opt-out ({@code {"type":"none"}}). */
     public static boolean isNone(JsonNode auth) {
         return auth != null && auth.isObject()
@@ -80,6 +96,12 @@ public final class AuthFormContract {
         if (NONE_TYPE.equals(type)) {
             return null;
         }
+        // Login-state blocks are accepted here and resolved at dispatch: the
+        // shape check only needs the selector name, the kind-aware material
+        // translation belongs to SessionStateSupport (never re-derived here).
+        if (SESSION_STATE_TYPE.equals(type)) {
+            return sessionStateViolation(auth);
+        }
         if (!SUPPORTED_TYPES.contains(type)) {
             return "认证类型「" + type + "」未支持（当前仅 " + typeList()
                     + " 注入）——请调整请求定义，勿假装无认证执行";
@@ -95,7 +117,8 @@ public final class AuthFormContract {
 
     /** Sorted type list shared by verdicts and error assembly (no duplicated literals). */
     public static String typeList() {
-        return String.join(" / ", SUPPORTED_TYPES.stream().sorted().toList());
+        return java.util.stream.Stream.concat(SUPPORTED_TYPES.stream(), java.util.stream.Stream.of(SESSION_STATE_TYPE))
+                .sorted().collect(java.util.stream.Collectors.joining(" / "));
     }
 
     private static String bearerViolation(JsonNode auth) {
@@ -146,6 +169,16 @@ public final class AuthFormContract {
         if (!PLACEMENTS.contains(placement)) {
             return "api-key 注入位置「" + placement + "」不支持（仅 header / query，缺省 header）"
                     + "——请调整请求定义";
+        }
+        return null;
+    }
+
+    /** Login-state shape: the selector name is the only field the ledger read needs. */
+    private static String sessionStateViolation(JsonNode auth) {
+        String state = auth.path("state").asText("").trim();
+        if (state.isEmpty()) {
+            return "session-state 认证缺少登录态名称（state）——请选择「登录态账本」中已登记的登录态，"
+                    + "保存后系统按该登录态的类型自动折算请求头";
         }
         return null;
     }

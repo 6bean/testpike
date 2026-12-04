@@ -1,6 +1,7 @@
 package com.sixbean.testpike.core.mock.domain.service;
 
 import com.sixbean.testpike.core.CoreApplication;
+import com.sixbean.testpike.core.mock.api.dto.MockAiJobConfirmResult;
 import com.sixbean.testpike.core.mock.api.dto.MockStubInfo;
 import com.sixbean.testpike.core.mock.api.dto.MockStubInput;
 import com.sixbean.testpike.core.mock.api.dto.MockSpaceInput;
@@ -72,7 +73,9 @@ class MockAiJobConfirmEnrichmentProvenanceTest {
         long spaceId = newSpace(newProject());
         long jobId = previewJob(spaceId, TYPE_SPEC_ENRICH);
 
-        List<MockStubInfo> landed = aiJobService.confirm(jobId, List.of(draft("/enrich-confirm/stamped")));
+        MockAiJobConfirmResult receipt = aiJobService.confirm(jobId,
+                List.of(draft("/enrich-confirm/stamped")));
+        List<MockStubInfo> landed = receipt.landed();
 
         assertEquals(1, landed.size());
         assertEquals("job:" + jobId, landed.get(0).enrichedBy());
@@ -87,7 +90,8 @@ class MockAiJobConfirmEnrichmentProvenanceTest {
         long spaceId = newSpace(newProject());
         long jobId = previewJob(spaceId, TYPE_NL_STUB);
 
-        List<MockStubInfo> landed = aiJobService.confirm(jobId, List.of(draft("/enrich-confirm/plain")));
+        List<MockStubInfo> landed = aiJobService.confirm(jobId,
+                List.of(draft("/enrich-confirm/plain"))).landed();
 
         assertNull(landed.get(0).enrichedBy(),
                 "AI-born rules carry no improvement anchor — only enrichment jobs stamp it");

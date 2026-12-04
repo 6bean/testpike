@@ -19,7 +19,7 @@ import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { ClarifyCard } from '@/composables/chatDockReducer'
 
-const props = defineProps<{ card: ClarifyCard; running: boolean }>()
+const props = defineProps<{ card: ClarifyCard; running: boolean; showHint?: boolean }>()
 const emit = defineEmits<{ (e: 'answer', option: string): void }>()
 const { t } = useI18n()
 
@@ -62,8 +62,8 @@ function answer(option: string) {
         @click="answer(o)"
       >{{ o }}</button>
     </div>
-    <p v-if="answered === ''" class="chat-clarify-hint">{{ t('layout.chatDock.clarify.hint') }}</p>
-    <p v-else class="chat-clarify-receipt" data-test="chat-clarify-receipt">
+    <p v-if="answered === '' && showHint !== false" class="chat-clarify-hint">{{ t('layout.chatDock.clarify.hint') }}</p>
+    <p v-if="answered !== ''" class="chat-clarify-receipt" data-test="chat-clarify-receipt">
       {{ t('layout.chatDock.clarify.receipt', { option: answered }) }}
     </p>
   </section>

@@ -65,7 +65,7 @@ public class TagWriteDraftStrategy implements DraftWriteStrategy {
     @Override
     public Integer land(Map<String, Object> draftRow, long operatorId) {
         DraftLandContext ctx = DraftLandContext.open(draftRow, sessionService, objectMapper,
-                "AI 标签草案内容无法解析，确认写入已拒绝（请重新让 AI 生成提案）");
+                "The AI tag draft payload could not be parsed, so the confirmed write was rejected -- ask the AI to generate a new proposal");
         JsonNode body = ctx.body();
         long draftId = ctx.draftId(), sessionId = ctx.sessionId(), projectId = ctx.projectId();
         long fromTagId = body.path("fromTagId").asLong(0L);
@@ -82,9 +82,9 @@ public class TagWriteDraftStrategy implements DraftWriteStrategy {
     private Integer landCreate(long draftId, long projectId, JsonNode body, long operatorId) {
         String name = DraftPayloadReads.text(body, "name");
         if (name == null || name.isBlank()) {
-            throw new ServiceException("标签草案缺少「标签名」（name 为空），无法创建标签——"
-                    + "请在对话里补充名称（示例「回归冒烟」），系统会重新出草案卡（入口：右侧对话坞 → 草案卡）",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The tag draft is missing the tag name (field name is empty), so the tag cannot be created"
+                    + " -- add a name in the conversation (e.g. \"regression smoke\") and the system will issue a new draft card (entry: chat dock -> draft card)",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.draft.tagDraftIsMissing");
         }
         Integer type = body.hasNonNull("type") && body.get("type").isNumber()
                 ? body.get("type").asInt() : null;
@@ -99,9 +99,9 @@ public class TagWriteDraftStrategy implements DraftWriteStrategy {
         requireSameProject(tagId, projectId);
         String newName = DraftPayloadReads.text(body, "newName");
         if (newName == null || newName.isBlank()) {
-            throw new ServiceException("标签草案缺少「新名称」（newName 为空），改名未执行——"
-                    + "请在对话里给出目标名称（示例「性能基线」），系统会重新出草案卡（入口：右侧对话坞 → 草案卡）",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The tag draft is missing the new name (field newName is empty), so the rename was not run"
+                    + " -- provide the target name in the conversation (e.g. \"performance baseline\") and the system will issue a new draft card (entry: chat dock -> draft card)",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.draft.tagDraftIsMissing2");
         }
         tagService.rename(operatorId, tagId, new TagRenameInput(newName.trim()));
         return null;
@@ -115,15 +115,15 @@ public class TagWriteDraftStrategy implements DraftWriteStrategy {
         Object rowTarget = draftRow.get("target_id");
         long anchored = rowTarget == null ? 0L : ((Number) rowTarget).longValue();
         if (anchored > 0 && anchored != fromTagId) {
-            throw new ServiceException("草案的「源标签」（编号 " + fromTagId + "）与登记的「目标标签」（编号 "
-                    + anchored + "）不是同一个，合并未执行——本次提案已失效，"
-                    + "请在右侧对话坞重新要求合并标签并立即接受（入口：对话坞 → 草案卡）",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The draft's source tag (id " + fromTagId + ") is not the tag this card was anchored on (id "
+                    + anchored + "), so the merge was not run -- this proposal is stale;"
+                    + " please request the tag merge again in the chat dock on the right and accept it immediately (entry: chat dock -> draft card)",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.draft.draftSSourceTag", fromTagId, anchored);
         }
         if (toTagId <= 0) {
-            throw new ServiceException("标签草案缺少「合并目标」（toTagId 为空），合并未执行——"
-                    + "请在对话里指明并入哪个标签（示例「把标签A并入标签B」），系统会重新出草案卡（入口：右侧对话坞 → 草案卡）",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The tag draft is missing the merge target (field toTagId is empty), so the merge was not run"
+                    + " -- please say which tag to merge into in the conversation (e.g. merge tag A into tag B) and the system will issue a new draft card (entry: chat dock -> draft card)",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.draft.tagDraftIsMissing3");
         }
         requireSameProject(fromTagId, projectId);
         requireSameProject(toTagId, projectId);
@@ -135,10 +135,10 @@ public class TagWriteDraftStrategy implements DraftWriteStrategy {
     private void requireSameProject(long tagId, long projectId) {
         TagInfo tag = tagService.get(tagId);
         if (tag.projectId() != projectId) {
-            throw new ServiceException("草案指向的标签「" + tagId + "」不属于当前会话所在项目（项目「"
-                    + projectId + "」），确认写入已拒绝——"
-                    + "请通过顶栏「选择项目」切到该标签所在项目，或在当前项目让 AI 重新创建标签",
-                    BizErrorCode.FORBIDDEN);
+            throw new ServiceException("The tag " + tagId + " targeted by this draft is not in the current session project (project "
+                    + projectId + "), so the confirmed write was rejected"
+                    + " -- switch to the tag's project with the project selector in the top bar, or ask the AI to create the tag again in this project",
+                    BizErrorCode.FORBIDDEN).withMessageKey("aichat.draft.tagTargetedByThis", tagId, projectId);
         }
     }
 

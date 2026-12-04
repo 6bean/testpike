@@ -177,8 +177,8 @@ class GroupDraftConfirmationTest {
         assertEquals("group subset B " + tag, kept.objectName(),
                 "the kept line names the target object");
         assertNotNull(kept.detail(), "the kept line explains itself");
-        assertTrue(kept.detail().contains("未勾选"), "the kept line says why: " + kept.detail());
-        assertTrue(kept.detail().contains("待确认"),
+        assertTrue(kept.detail().contains("was not ticked"), "the kept line says why: " + kept.detail());
+        assertTrue(kept.detail().contains("pending card"),
                 "the kept line says what remains to do: " + kept.detail());
         assertEquals(2, statusOf(cardA));
         assertEquals(1, statusOf(cardB), "an unchecked card stays pending, untouched");
@@ -218,7 +218,7 @@ class GroupDraftConfirmationTest {
         assertTrue(refused.detail().contains(String.valueOf(base))
                         && refused.detail().contains(String.valueOf(current)),
                 "the refusal names both versions: " + refused.detail());
-        assertTrue(refused.detail().contains("重新生成"),
+        assertTrue(refused.detail().contains("Regenerate a"),
                 "the refusal points at the one-click exit: " + refused.detail());
         assertEquals(4, statusOf(cardA), "the colliding card turns into the stale state");
         assertEquals("external title", caseService.get(caseA).title(),

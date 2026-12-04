@@ -124,14 +124,17 @@ public final class JudgeCalibrationStats {
 
     private static void requirePairs(List<Integer> machine, List<Integer> human) {
         if (machine == null || human == null || machine.isEmpty() || human.isEmpty()) {
-            throw new ValidationException("一致率统计需要改判配对样本（机器分/人工分均为空=无样本可统计）");
+            throw new ValidationException("一致率统计需要改判配对样本（机器分/人工分均为空=无样本可统计）")  // no-cjk-keep: user-facing message
+                    .withMessageKey("judge.calibration.pairs_required");
         }
         if (machine.size() != human.size()) {
             throw new ValidationException("一致率统计配对长度不齐（机器 " + machine.size()
-                    + " 对人工 " + human.size() + "）——样本必须同源配对，取数侧有 bug 请查流水查询");
+                    + " 对人工 " + human.size() + "）——样本必须同源配对，取数侧有 bug 请查流水查询")  // no-cjk-keep: user-facing message
+                    .withMessageKey("judge.calibration.pairs_mismatch", machine.size(), human.size());
         }
         if (machine.stream().anyMatch(v -> v == null) || human.stream().anyMatch(v -> v == null)) {
-            throw new ValidationException("一致率统计配对含空分——流水里 org/new 任一为空即取数越界，禁静默丢样本凑数");
+            throw new ValidationException("一致率统计配对含空分——流水里 org/new 任一为空即取数越界，禁静默丢样本凑数")  // no-cjk-keep: user-facing message
+                    .withMessageKey("judge.calibration.pairs_blank_score");
         }
     }
 }

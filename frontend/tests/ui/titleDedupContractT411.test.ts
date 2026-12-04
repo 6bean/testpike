@@ -133,21 +133,71 @@ describe('T411 S-7 双通道标题全局契约（新增页禁页内重复顶栏�
       .filter((p) => readFileSync(join(VIEWS, p), 'utf-8').match(/class="[^"]*page-title[^"]*"/))
     expect(stillDirty, `page-title 回潮页=${JSON.stringify(stillDirty)}`).toEqual([])
   })
+
+  /**
+ * the work area opens with content, never with a header row. Two shapes are
+ * red — (a) a *pageTitle key rendered anywhere in a routed page (the top bar
+ * is the page-name channel; the old tp-title-dedup-exempt marker no longer
+ * covers it), and (b) a first-row title block whose text is a near-name of
+ * and stay legal.
+ */
+  it('工作区首行禁头信息：*pageTitle 渲染与顶栏近名标题行 = 违规', () => {
+    const titles = routeTitleMap(routes as unknown as readonly unknown[], new Map<string, string>())
+    const fileRoute = fileRouteMap()
+    const MODIFIERS = /(管理|列表|中心|配置|生成|台账|详情|设置|维护|记录|页|卡|工作台)/g
+    const norm = (s: string) => s.replace(/[\s·:：，,。.、（）()「」【】]/g, '').replace(MODIFIERS, '')
+    const files: string[] = []
+    walkVue(VIEWS, files)
+    const violations: string[] = []
+    for (const f of files.sort()) {
+      const rel = relative(SRC, f).replace(/\\/g, '/')
+      if (!rel.startsWith('views/')) continue
+      if (!fileRoute.has(rel)) continue
+      const text = readFileSync(f, 'utf-8')
+      const tpl = text.slice(text.indexOf('<template>'), text.indexOf('<style') > 0 ? text.indexOf('<style') : text.length)
+      const pageKey = tpl.match(/t\(\s*'([\w.]+pageTitle)'\s*\)/)
+      if (pageKey) {
+        violations.push(`${rel} 渲染页名键 ${pageKey[1]}`)
+        continue
+      }
+      const rp = (fileRoute.get(rel) || '').replace(/^\//, '').toLowerCase()
+      const topKey = [...titles.entries()].find(([k]) => k.replace(/^\//, '').toLowerCase() === rp)?.[1]
+      const top = topKey ? lookup(zhCN, topKey) : undefined
+      if (!top) continue
+      const card = tpl.match(/class="[^"]*\bpage-card\b[^"]*"[^>]*>([\s\S]{0,1200})/)
+      if (!card) continue
+      const head = card[1].replace(/<!--[\s\S]*?-->/g, '')
+      const tm = head.match(/<(h[12]|div|span)[^>]*class="[^"]*\b(?:page-title|section-title|header-title|title-row)\b[^"]*"[^>]*>([\s\S]*?)<\/\1>/)
+      if (!tm) continue
+      const textOnly = tm[2].replace(/<[^>]*>/g, '')
+      const km = textOnly.match(/t\(\s*'([\w.]+)'\s*\)/)
+      if (!km) continue // dynamic entity name = detail-page channel
+      const val = lookup(zhCN, km[1])
+      if (!val) continue
+      const a = norm(val)
+      const b = norm(top)
+      if (a.length > 1 && b.length > 1 && (a === b || a.includes(b) || b.includes(a))) {
+        violations.push(`${rel} 首行「${val}」 vs 顶栏「${top}」`)
+      }
+    }
+    expect(violations, `工作区首行头信息=${JSON.stringify(violations)}`).toEqual([])
+  })
 })
 
 /**
- * stage-4 RD-2 mirror contract (page-name single source, second gate):
- * a routed page template must not hang class="page-subtitle" directly —
- * descriptive subtitles restate the top-bar help chapter and were swept in
- * stage-3. The 11 legitimate keeps (rule G clause-3 segment chips, live data
- * chips, detail-page descriptors, block panels — ledger §K) carry the
- * file-level 'tp-subtitle-exempt' marker + reason. Mirrors the RD-2
- * criterion of scripts/ui_audit_struct_s6.py against the live tree.
+ * RD-2 mirror contract (work-area top row carries no descriptive line):
+ * a routed page template must not render a description row at the top of the
+ * right-hand work area — page-subtitle / panel-subtitle / tp-page-desc /
+ * page-desc / *-page__desc / page-hint / lens-note. 2026-12-01 user order:
+ * the no-project empty state; control-scoped hints inside a form/panel body are
+ * not page rows. Zero tolerance — the earlier tp-subtitle-exempt marker path is
+ * retired with the batch that paid the whole account off. Mirrors the RD-2
+ * criterion of tools/ui_structure_audit.py against the live tree.
  */
-describe('T417 RD-2 页面副题直挂契约（保留=豁免注记，新增直挂即红）', () => {
-  it('盘上实扫：路由页面 page-subtitle 直挂而无 tp-subtitle-exempt = 违规', () => {
+describe('RD-2 工作区顶部零描述行契约（新增描述行即红，无豁免标记）', () => {
+  const DESC_ROW = /class="[^"]*\b(?:page-subtitle|panel-subtitle|tp-page-desc|page-desc|page__desc|page-hint|lens-note)\b/
+  it('盘上实扫：路由页面工作区顶部渲染描述行 = 违规', () => {
     const fileRoute = fileRouteMap()
-    const details = detailPathSet(routes as unknown as readonly unknown[], new Set<string>())
     const files: string[] = []
     walkVue(VIEWS, files)
     const violations: string[] = []
@@ -155,18 +205,10 @@ describe('T417 RD-2 页面副题直挂契约（保留=豁免注记，新增直�
       const rel = relative(SRC, f).replace(/\\/g, '/')
       if (!rel.startsWith('views/')) continue
       if (!fileRoute.has(rel)) continue // only routed pages carry the page template
-      // page-level boundary mirrors the S6 scanner: overlay components and
-      // detail/dashboard pages keep their own heading vocabulary (ledger §K
-      // items ⑥⑦ — detail-page descriptors stay without markers).
-      if (/(__Detail|Detail|Dialog|Drawer|Panel)\.vue$/.test(rel) || rel.includes('Dashboard')) continue
-      const rp = fileRoute.get(rel) || ''
-      if ([...details].some((d) => d.replace(/^\//, '') === rp.replace(/^\//, ''))) continue
       const text = readFileSync(f, 'utf-8')
       const tpl = text.slice(text.indexOf('<template>'), text.indexOf('<style') > 0 ? text.indexOf('<style') : text.length)
-      if (!/class="[^"]*\bpage-subtitle\b/.test(tpl)) continue
-      if (text.includes('tp-subtitle-exempt')) continue
-      violations.push(rel)
+      if (DESC_ROW.test(tpl)) violations.push(rel)
     }
-    expect(violations, `page-subtitle 直挂无注记页=${JSON.stringify(violations)}`).toEqual([])
+    expect(violations, `工作区顶部描述行页=${JSON.stringify(violations)}`).toEqual([])
   })
 })

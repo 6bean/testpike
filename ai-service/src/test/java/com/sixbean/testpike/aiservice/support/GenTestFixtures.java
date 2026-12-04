@@ -1,6 +1,7 @@
 package com.sixbean.testpike.aiservice.support;
 
 import com.sixbean.testpike.aiservice.gen.infrastructure.remote.CoreGateway;
+import com.sun.net.httpserver.HttpExchange;
 import com.sixbean.testpike.aiservice.llm.api.dto.ChatCompletionRequest;
 import com.sixbean.testpike.aiservice.llm.domain.component.LlmEndpointConfig;
 import com.sixbean.testpike.aiservice.llm.domain.component.LlmFallbackChain;
@@ -103,5 +104,73 @@ public final class GenTestFixtures {
     public static CoreGateway.RequirementBrief legacyBrief(long id, String title,
                                                            String acceptanceCriteria) {
         return new CoreGateway.RequirementBrief(id, title, acceptanceCriteria);
+    }
+
+    /** Blank-tolerant text read shared by stub dispatch tables (R40 single source). */
+    public static String nullToEmpty(String s) {
+        return s == null ? "" : s;
+    }
+
+    /**
+     * Answers the /internal/configs/value stub door with a core-response
+     * envelope: decodes the request key, looks it up and renders null as a
+     * JSON null. Bridges' tests share this tail; only the lookup differs.
+     */
+    public static void serveConfigValue(HttpExchange exchange,
+                                        java.util.function.Function<String, String> lookup)
+            throws java.io.IOException {
+        String query = exchange.getRequestURI().getQuery();
+        String key = query == null ? "" : java.net.URLDecoder.decode(query,
+                java.nio.charset.StandardCharsets.UTF_8);
+        String value = lookup.apply(nullToEmpty(extractKey(key)));
+        CoreStubHttp.respondRawJson(exchange, "{\"code\":\"0\",\"data\":"
+                + (value == null ? "null" : "\"" + value + "\"") + "}");
+    }
+
+    /** Pulls the key= parameter out of a raw query string. */
+    private static String extractKey(String query) {
+        for (String part : query.split("&")) {
+            if (part.startsWith("key=")) {
+                return part.substring("key=".length());
+            }
+        }
+        return "";
+    }
+
+    /**
+     * Two-door bridge stub (shared by the generation bridges' tests): records
+     * visited paths, answers the business door with the raw data JSON (500
+     * while the fail flag is set), serves /internal/configs/value through the
+     * given lookup and returns an empty core envelope for every other path.
+     */
+    public static com.sun.net.httpserver.HttpServer startBridgeStub(
+            java.util.Collection<String> seenPaths,
+            String businessPath,
+            java.util.function.BooleanSupplier businessFails,
+            java.util.concurrent.atomic.AtomicInteger calls,
+            java.util.function.Supplier<String> dataJson,
+            java.util.function.Function<String, String> configLookup)
+            throws java.io.IOException {
+        return CoreStubHttp.startServer(exchange -> {
+            String path = java.net.URLDecoder.decode(exchange.getRequestURI().getPath(),
+                    java.nio.charset.StandardCharsets.UTF_8);
+            seenPaths.add(path);
+            if (path.startsWith(businessPath)) {
+                calls.incrementAndGet();
+                if (businessFails.getAsBoolean()) {
+                    exchange.sendResponseHeaders(500, -1);
+                    exchange.close();
+                    return;
+                }
+                CoreStubHttp.respondRawJson(exchange,
+                        "{\"code\":\"0\",\"data\":" + dataJson.get() + "}");
+                return;
+            }
+            if (path.startsWith("/internal/configs/value")) {
+                serveConfigValue(exchange, configLookup);
+                return;
+            }
+            CoreStubHttp.respondRawJson(exchange, "{\"code\":\"0\",\"data\":null}");
+        });
     }
 }

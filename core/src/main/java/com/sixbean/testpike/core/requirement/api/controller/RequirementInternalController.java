@@ -4,6 +4,8 @@ import com.sixbean.testpike.core.audit.domain.component.OperatorContext;
 import com.sixbean.testpike.core.cases.api.dto.CaseInfo;
 import com.sixbean.testpike.core.common.clientobject.PageResult;
 import com.sixbean.testpike.core.requirement.api.dto.CaseOfflineReqCheckInput;
+import com.sixbean.testpike.core.requirement.api.dto.RequirementBatchDeleteInput;
+import com.sixbean.testpike.core.requirement.api.dto.RequirementBatchDeleteResult;
 import com.sixbean.testpike.core.requirement.api.dto.RequirementCreateInput;
 import com.sixbean.testpike.core.requirement.api.dto.RequirementInfo;
 import com.sixbean.testpike.core.requirement.api.dto.RequirementVersionInfo;
@@ -11,6 +13,8 @@ import com.sixbean.testpike.core.requirement.api.dto.RequirementLinkInput;
 import com.sixbean.testpike.core.requirement.api.dto.RequirementLinkResult;
 import com.sixbean.testpike.core.requirement.api.dto.RequirementQuery;
 import com.sixbean.testpike.core.requirement.api.dto.RequirementUpdateInput;
+import com.sixbean.testpike.core.requirement.domain.component.RequirementBatchDeletion;
+import com.sixbean.testpike.core.requirement.domain.service.RequirementAnchorService;
 import com.sixbean.testpike.core.requirement.domain.service.RequirementService;
 
 
@@ -31,9 +35,15 @@ import java.util.List;
 public class RequirementInternalController {
 
     private final RequirementService requirementService;
+    private final RequirementAnchorService requirementAnchorService;
+    private final RequirementBatchDeletion requirementBatchDeletion;
 
-    public RequirementInternalController(RequirementService requirementService) {
+    public RequirementInternalController(RequirementService requirementService,
+                                         RequirementAnchorService requirementAnchorService,
+                                         RequirementBatchDeletion requirementBatchDeletion) {
         this.requirementService = requirementService;
+        this.requirementAnchorService = requirementAnchorService;
+        this.requirementBatchDeletion = requirementBatchDeletion;
     }
 
     /** Requirement list (status/keyword/paging/whitelisted sort; projectId required, H1 scope).
@@ -115,6 +125,15 @@ public class RequirementInternalController {
         return Response.builderSuccess(requirementService.delete(OperatorContext.currentOperatorId(), id));
     }
 
+    /** Batch soft delete for requirement points of one project. Items commit on
+     * their own: a refused row is reported, the rows already deleted stay
+     * deleted, and the selection ceiling is enforced before the first write. */
+    @PostMapping("/internal/requirements/batch-delete")
+    public Response<RequirementBatchDeleteResult> batchDelete(@RequestBody RequirementBatchDeleteInput request) {
+        return Response.builderSuccess(requirementBatchDeletion.delete(
+                OperatorContext.currentOperatorId(), request.projectId(), request.ids(), request.remark()));
+    }
+
     
     @PostMapping("/internal/requirements/{id}/cases")
     public Response<RequirementLinkResult> linkCases(@PathVariable long id, @RequestBody RequirementLinkInput input) {
@@ -146,5 +165,39 @@ public class RequirementInternalController {
     public Response<List<Long>> offlineCaseIds(@RequestBody CaseOfflineReqCheckInput input) {
         return Response.builderSuccess(
                 requirementService.offlineCaseIds(input.projectId(), input.caseIds()));
+    }
+
+    /** Reattaches one requirement's source anchor onto live chunks of the target
+     *  document (or the best-matching document of the project when the target is
+     *  omitted). Answers the operator-facing outcome of the attempt. */
+    @PostMapping("/internal/requirements/{id}/reanchor")
+    public Response<RequirementAnchorService.Outcome> reanchor(
+            @PathVariable long id, @RequestParam(required = false) Long targetDocumentId) {
+        return Response.builderSuccess(requirementAnchorService.reanchor(id, targetDocumentId));
+    }
+
+    /** Reattaches every open loss of one project in one pass; unresolved rows come
+     *  back with their own reason so the page can list what still needs a human. */
+    @PostMapping("/internal/requirements/reanchor-project")
+    public Response<RequirementAnchorService.SweepResult> reanchorProject(
+            @RequestParam long projectId, @RequestParam(required = false) Long targetDocumentId) {
+        return Response.builderSuccess(requirementAnchorService.reanchorProject(projectId, targetDocumentId));
+    }
+
+    /** Launches the batch reattachment as a background run and answers its run id
+     *  immediately; progress is read back through the shared tail window below. */
+    @PostMapping("/internal/requirements/reanchor-runs")
+    public Response<RequirementAnchorService.ReanchorRun> startReanchorRun(
+            @RequestParam long projectId, @RequestParam(required = false) Long targetDocumentId) {
+        return Response.builderSuccess(requirementAnchorService.startProjectReanchor(projectId, targetDocumentId));
+    }
+
+    /** One cursor window of a launched run (same ledger door as every tail face). */
+    @GetMapping("/internal/requirements/reanchor-runs/{runId}/events")
+    public Response<RequirementAnchorService.RunEvents> reanchorRunEvents(
+            @PathVariable String runId,
+            @RequestParam(defaultValue = "0") long cursor,
+            @RequestParam(required = false) Integer limit) {
+        return Response.builderSuccess(requirementAnchorService.runEvents(runId, cursor, limit));
     }
 }

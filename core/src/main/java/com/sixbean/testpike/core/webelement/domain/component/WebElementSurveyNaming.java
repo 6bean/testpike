@@ -81,7 +81,7 @@ public class WebElementSurveyNaming {
             names = namingClient.nameCandidates(projectId, pageUrl, sessionId,
                     List.copyOf(descriptors.values()));
         } catch (Exception remoteFailure) {
-            log.warn("测绘命名接力失败，候选保持规则采集名 projectId={}: {}",
+            log.warn("survey naming relay failed, candidate keeps the rule-collected name projectId={}: {}",
                     projectId, remoteFailure.getMessage());
             return new NamingOutcome(poolJson, true);
         }
@@ -95,7 +95,7 @@ public class WebElementSurveyNaming {
             }
             return new NamingOutcome(objectMapper.writeValueAsString(root), false);
         } catch (Exception rewriteFailure) {
-            log.warn("测绘命名回写失败，候选保持原池 projectId={}: {}",
+            log.warn("survey naming writeback failed, candidate stays in the original pool projectId={}: {}",
                     projectId, rewriteFailure.getMessage());
             return new NamingOutcome(poolJson, true);
         }

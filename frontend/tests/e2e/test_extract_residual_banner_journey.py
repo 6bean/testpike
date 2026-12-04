@@ -12,7 +12,7 @@ from test_f2_extraction import (doc_page, open_extract_dialog, sql,
 DOC_ID = 9085
 PROJECT_ID = 201037
 CHUNK_ID = 148477
-DOC_ROW = "强中台_PRD_PR001-01"
+DOC_ROW = "sample-platform_PRD_PR001-01"
 LEDGER_PENDING_SQL = (
     "SELECT s->>'title' FROM tp_doc_extract_ledger l, "
     "jsonb_array_elements(l.steps_json::jsonb) s "

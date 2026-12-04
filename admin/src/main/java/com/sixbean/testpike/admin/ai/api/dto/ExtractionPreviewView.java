@@ -20,6 +20,16 @@ import java.util.List;
  * ( segment A: the ledger's own note/evidence plus
  * chunk metadata). The mirror must not drop them — the
  * residual-gap banner answers "why" from these rows.
+ * @param transcribeRoute Transcription leg that produced an image upload's text
+ * (echoed from core, null for text documents and between
+ * reparse generations). The mirror must not drop it — the
+ * preview badge reads provenance through this field only.
+ * @param assetCandidates Rows of the whole generation that read like element
+ * or field statements rather than testable behaviour
+ * (server-computed count). The mirror must not drop it — a
+ * dropped count reads as zero and hides the hint forever.
+ * @param mergeCandidateGroups Near-duplicate row groups of the whole generation
+ * (candidate only; every member row stays in the preview).
  */
 public record ExtractionPreviewView(long documentId, int status, String extractError,
                                     int page, int size, long total,
@@ -31,5 +41,8 @@ public record ExtractionPreviewView(long documentId, int status, String extractE
                                     List<ExtractionStageView> stageLedger,
                                     String lastActivityAt,
                                     ExtractionFidelityView fidelity,
-                                    List<ExtractionGapView> uncoveredChunks) {
+                                    List<ExtractionGapView> uncoveredChunks,
+                                    String transcribeRoute,
+                                    int assetCandidates,
+                                    List<ExtractionMergeGroupView> mergeCandidateGroups) {
 }

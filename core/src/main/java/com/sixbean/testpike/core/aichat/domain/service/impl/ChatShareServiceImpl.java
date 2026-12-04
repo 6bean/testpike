@@ -39,7 +39,8 @@ import java.util.UUID;
 public class ChatShareServiceImpl implements ChatShareService {
 
     /** One refusal sentence for every "this link serves nothing" state. */
-    private static final String LINK_UNAVAILABLE = "分享链接不存在、已过期或已被撤回";
+    private static final String LINK_UNAVAILABLE =
+            "This share link does not exist, has expired or was revoked";
 
     private static final String SELECT_COLUMNS = """
             SELECT id, share_token::text AS share_token, session_id, owner_user_id, title,
@@ -67,10 +68,11 @@ public class ChatShareServiceImpl implements ChatShareService {
         sessionService.requireOwned(sessionId, userId);
         ChatExportView frozen = exportService.renderMarkdown(userId, sessionId);
         if (frozen.turnCount() == 0) {
-            throw new ServiceException("这段对话还没有问答内容，暂时无法生成分享——"
-                            + "请先在右侧对话坞发出第一个问题并等回答完成，再点「生成链接」"
-                            + "（入口：对话坞 → 「生成只读分享链接」面板）",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("This conversation has no question-and-answer content yet, "
+                            + "so a share cannot be created: ask the first question in the chat "
+                            + "dock on the right, wait for the answer to finish, then click "
+                            + "the Shared conversation panel door (chat dock -> Generate link)",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.chat.share.conversationHasNoQuestion");
         }
         LocalDateTime expiresAt = LocalDateTime.now()
                 .plusHours(ChatShareTtlWindow.clamp(ttlHours));
@@ -104,17 +106,17 @@ public class ChatShareServiceImpl implements ChatShareService {
         } catch (org.springframework.dao.EmptyResultDataAccessException e) {
             // Spring's queryForObject throws on no row (house precedent:
             // DocumentServiceImpl's named-404 wrap) — translate before it rides out.
-            throw new ServiceException(LINK_UNAVAILABLE, BizErrorCode.NOT_FOUND);
+            throw new ServiceException(LINK_UNAVAILABLE, BizErrorCode.NOT_FOUND).withMessageKey("aichat.chat.share.linkUnavailable");
         }
         if (row.getExpiresAt().isBefore(LocalDateTime.now())) {
             // Self-destruct on touch: an expired copy has no reason to keep
             // sitting on disk where a future reader could still find the row.
             named.update("DELETE FROM tp_ai_chat_share WHERE id = :id",
                     new MapSqlParameterSource("id", row.getId()));
-            throw new ServiceException(LINK_UNAVAILABLE, BizErrorCode.NOT_FOUND);
+            throw new ServiceException(LINK_UNAVAILABLE, BizErrorCode.NOT_FOUND).withMessageKey("aichat.chat.share.linkUnavailable");
         }
         if (row.getRevoked() == 1) {
-            throw new ServiceException(LINK_UNAVAILABLE, BizErrorCode.NOT_FOUND);
+            throw new ServiceException(LINK_UNAVAILABLE, BizErrorCode.NOT_FOUND).withMessageKey("aichat.chat.share.linkUnavailable");
         }
         return new ChatShareSnapshotView(row.getTitle(), row.getSnapshotMarkdown(),
                 row.getTurnCount(), row.getExpiresAt());
@@ -125,11 +127,11 @@ public class ChatShareServiceImpl implements ChatShareService {
     public ChatShareInfo revoke(long userId, long shareId) {
         ChatShareRow row = requireRow(shareId);
         if (row.getOwnerUserId() != userId) {
-            throw new ServiceException("分享记录（编号 " + shareId
-                    + "）不是当前用户创建的，撤回已拒绝——只有分享者本人能撤回；"
-                    + "请打开右侧对话坞的分享面板核对自己的记录编号（入口：对话坞 → 「生成只读分享链接」面板），"
-                    + "再点击对应行的「撤回链接」",
-                    BizErrorCode.FORBIDDEN);
+            throw new ServiceException("Share #" + shareId + " was not created by the current "
+                    + "user, so revoking was refused: only the sharer can revoke it. Open the "
+                    + "share panel in the chat dock (door: chat dock -> Shared conversation "
+                    + "panel), find your own row and click Revoke link on it",
+                    BizErrorCode.FORBIDDEN).withMessageKey("aichat.chat.share.shareWasNotCreated", shareId);
         }
         if (row.getRevoked() == 0) {
             named.update("UPDATE tp_ai_chat_share SET revoked = 1 WHERE id = :id",
@@ -158,10 +160,10 @@ public class ChatShareServiceImpl implements ChatShareService {
                     new MapSqlParameterSource("id", shareId),
                     new BeanPropertyRowMapper<>(ChatShareRow.class));
         } catch (org.springframework.dao.EmptyResultDataAccessException e) {
-            throw new ServiceException("没有编号为 " + shareId
-                    + " 的分享记录（可能已到期并被自动清理）——请在右侧对话坞的分享面板查看现存记录"
-                    + "（入口：对话坞 → 「生成只读分享链接」面板），以列表为准点击对应行的「撤回链接」",
-                    BizErrorCode.NOT_FOUND);
+            throw new ServiceException("There is no share record #" + shareId + " (it may have "
+                    + "expired and been cleaned up): list the live shares in the chat dock panel "
+                    + "(door: chat dock -> Shared conversation panel) and click Revoke link on "
+                    + "the matching row", BizErrorCode.NOT_FOUND).withMessageKey("aichat.chat.share.thereIsNoShare", shareId);
         }
     }
 
@@ -171,11 +173,12 @@ public class ChatShareServiceImpl implements ChatShareService {
         try {
             return UUID.fromString(shareToken == null ? "" : shareToken.trim());
         } catch (IllegalArgumentException e) {
-            throw new ServiceException("分享链接末尾的编号不是有效的 36 位链接编号（收到 "
-                    + (shareToken == null ? 0 : shareToken.trim().length()) + " 个字符），无法打开——"
-                    + "请让分享者重新生成链接后从「复制链接」获取完整地址"
-                    + "（分享者入口：对话坞 → 「生成只读分享链接」面板 → 「生成链接」）",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The tail of this share URL is not a valid 36-character "
+                    + "link id (got " + (shareToken == null ? 0 : shareToken.trim().length())
+                    + " characters), so it cannot be opened: ask the sharer to click Generate "
+                    + "link again in the chat dock and take the full address via Copy link "
+                    + "(sharer door: chat dock -> Shared conversation panel -> Generate link)",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.chat.share.tailOfThisShare", (shareToken == null ? 0 : shareToken.trim().length()));
         }
     }
 }

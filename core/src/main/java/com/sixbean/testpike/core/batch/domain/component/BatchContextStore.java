@@ -122,8 +122,10 @@ public class BatchContextStore {
     /** Plaintext is converted into an ENC envelope, rejects with a human-readable error when the key is not configured, and forbids plaintext fallback under the same fail-closed ruling as EnvParamCipherSupport. */
     private String toEnvelope(String plainValue) {
         if (!configCipher.isEnabled()) {
-            throw new ServiceException("系统未配置 CONFIG_AES_KEY，无法加密保存批次会话上下文",
-                    BizErrorCode.INTERNAL_ERROR);
+            throw new ServiceException("系统未配置「CONFIG_AES_KEY」，无法加密保存批次会话上下文——"
+                            + "请在部署目录的 .env 中补写该键（示例：openssl rand -hex 32 生成 64 位十六进制串）"
+                            + "并重启服务，再重新发起本次批次",
+                    BizErrorCode.INTERNAL_ERROR).withMessageKey("batch.context.cipher_key_missing");
         }
         return EnvParamCipherSupport.ENC_PREFIX + configCipher.encrypt(plainValue);
     }
@@ -131,7 +133,10 @@ public class BatchContextStore {
     /** An ENC envelope is converted into plaintext, throws a human-readable error for malformed ciphertext instead of failing silently, and the claim assembly side catches it and falls back as no artifacts. */
     private String fromEnvelope(String stored) {
         if (!stored.startsWith(EnvParamCipherSupport.ENC_PREFIX)) {
-            throw new ServiceException("批次上下文密文形态异常", BizErrorCode.INTERNAL_ERROR);
+            throw new ServiceException("批次上下文密文形态异常（留存值缺少「ENC:」前缀，非本系统加密写入）——"
+                            + "本次已按无上下文回退执行，请重新发起该批次以重建上下文；"
+                            + "若多批次同现，请核对部署 .env 中「CONFIG_AES_KEY」是否更换过",
+                    BizErrorCode.INTERNAL_ERROR).withMessageKey("batch.context.envelope_malformed");
         }
         return configCipher.decrypt(stored.substring(EnvParamCipherSupport.ENC_PREFIX.length()));
     }

@@ -30,6 +30,7 @@ from playwright.sync_api import expect
 
 from conftest import (BASE_URL, assert_no_errors, core_base_url, mock_mgmt_port,
                       mock_plane_kill, mock_plane_start, mock_traffic_port, sql_query)
+from dialog_geom import gauge_dialog
 
 pytestmark = [pytest.mark.timeout(600), pytest.mark.xdist_group("mock-plane-live")]
 
@@ -138,6 +139,7 @@ def test_t362d_inspector_promote_journey(logged_in, collectors, api_client, uniq
         drawer = page.locator('[data-test="mock-inspector-detail"]')
         expect(drawer).to_be_visible(timeout=10000)
         expect(drawer).to_contain_text("/orders/42")
+        gauge_dialog(page, '[data-test="mock-inspector-detail"]', "mock-inspector-detail")
         promote = page.locator('[data-test="mock-inspector-promote"]')
         expect(promote).to_be_enabled()
 

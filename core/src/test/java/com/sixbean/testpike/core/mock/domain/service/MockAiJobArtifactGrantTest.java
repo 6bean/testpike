@@ -132,7 +132,7 @@ class MockAiJobArtifactGrantTest {
     void grantForGhostJobIsRefused() {
         ServiceException e = assertThrows(ServiceException.class,
                 () -> aiJobService.artifactGrant(999_999_901L, "draft.json"));
-        assertTrue(e.getMessage().contains("不存在"),
+        assertTrue(e.getMessage().contains("no longer exists"),
                 "refusal must name the missing row, got: " + e.getMessage());
     }
 

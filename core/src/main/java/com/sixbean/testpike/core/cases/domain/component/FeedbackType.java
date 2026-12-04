@@ -53,7 +53,8 @@ public enum FeedbackType {
         if (type == null) {
             throw new ServiceException("问题类型仅支持：" + LABEL_LIST + "（当前提交：" + code + "）"
                     + "——请在「评审工作台」的「问题类型」勾选区改选上述选项之一（可多选）后重新提交",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("case.feedback.type_unsupported", code, LABEL_LIST); // no-cjk-keep: legacy refusal sentence kept verbatim; the locale sentence renders from the attached key
         }
         return type;
     }

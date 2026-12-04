@@ -165,14 +165,15 @@ class NonUiStepValidatorTest {
 
 
     @Test
-    void save_sqlExec非负责人_40301人话() {
+    void save_sqlExecNonOwner_40301NamesTheOwnerGate() {
         long caseId = createCase(createNonUiProject("B11H"));
 
         ServiceException ex = saveStep(caseId, "{\"action\":\"sql.exec\",\"conn\":\"DB_SIT\","
                 + "\"sql\":\"INSERT INTO t_order (no) VALUES (:no)\",\"params\":{\"no\":\"A1\"}}", 888L);
 
         assertEquals(40301, ex.getCode());
-        assertTrue(ex.getMessage().contains("负责人"), "人话文案缺失：" + ex.getMessage());
+        assertEquals("script.nonui.owner_required", ex.getMessageKey());
+        assertTrue(ex.getMessage().contains("project owner"), "owner gate wording missing: " + ex.getMessage());
         assertEquals(0, jdbcTemplate.queryForObject(
                 "SELECT count(*) FROM tp_script WHERE case_id = ?", Integer.class, caseId));
     }

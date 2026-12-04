@@ -73,9 +73,18 @@ public class ResourceLeaseServiceImpl implements ResourceLeaseService {
                 """, kind, ref, projectId, envId, batchId, holderId, ttlSeconds(kind));
         if (rows == 0) {
             String holder = activeHolder(kind, ref);
+            if (holder == null) {
+                throw new ServiceException(
+                        "资源正被其他任务持有，未归还前无法获取；请等待持有任务执行结束自动归还（租约到期也会自动回收）后重试（示例：稍后重新发起执行）", // no-cjk-keep: fallback sentence; the locale sentence renders from the attached key
+                        BizErrorCode.STATE_MACHINE_REJECT)
+                        .withMessageKey("lease.resource.held_in_flight");
+            }
             throw new ServiceException(
-                    "资源正被「" + (holder == null ? "其他任务" : holder) + "」持有，未归还前无法获取",
-                    BizErrorCode.STATE_MACHINE_REJECT);
+                    "资源正被「" + holder + "」持有，未归还前无法获取；" // no-cjk-keep: legacy fallback sentence; the locale sentence renders from the attached key
+                            + "请等待持有任务执行结束自动归还（租约到期也会自动回收）后重试"
+                            + "（示例：稍后重新发起执行）",
+                    BizErrorCode.STATE_MACHINE_REJECT)
+                    .withMessageKey("lease.resource.held_by_holder", holder);
         }
     }
 

@@ -3,6 +3,8 @@ package com.sixbean.testpike.admin.defects.infrastructure.remote.client;
 import com.sixbean.testpike.admin.defects.api.dto.DefectCreateRequest;
 import com.sixbean.testpike.admin.defects.api.dto.DefectExportResultView;
 import com.sixbean.testpike.admin.defects.api.dto.DefectLibraryView;
+import com.sixbean.testpike.admin.defects.api.dto.DefectRetestConclusionRequest;
+import com.sixbean.testpike.admin.defects.api.dto.DefectRetestView;
 import com.sixbean.testpike.admin.defects.api.dto.DefectSummaryView;
 import com.sixbean.testpike.admin.defects.api.dto.DefectTransitionRequest;
 import com.sixbean.testpike.admin.defects.api.dto.DefectUpdateRequest;
@@ -34,4 +36,13 @@ public interface CoreDefectLibraryClient {
 
  
     DefectExportResultView exportDefects(ExportDefectsRequest request);
+
+    /** Launch a retest batch; an in-flight batch is returned as-is. */
+    DefectRetestView initiateRetest(long id);
+
+    /** Archive one retest conclusion drawn from the linked batch. */
+    DefectRetestView recordRetestConclusion(long id, DefectRetestConclusionRequest request);
+
+    /** Read the linked batch plus the archived conclusion timeline. */
+    DefectRetestView retest(long id);
 }

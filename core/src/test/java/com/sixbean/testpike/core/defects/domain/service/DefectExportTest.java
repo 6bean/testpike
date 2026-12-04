@@ -196,7 +196,9 @@ class DefectExportTest {
                 defectLibraryService.export(operator,
                         new DefectExportRequest(pid, null, null, null, null, null, null)));
         assertEquals(BizErrorCode.VALIDATION_ERROR, ex.getCode());
-        assertTrue(ex.getMessage().contains("请选择导出范围"), ex.getMessage());
+        assertTrue(ex.getMessage().contains("export scope"), ex.getMessage());
+        assertTrue(ex.getMessage().contains("Export selected"), "the repair path must name the button: " + ex.getMessage());
+        assertTrue(ex.getMessage().contains("filter condition"), "the repair path must name the filter entry: " + ex.getMessage());
     }
 
     @Test
@@ -207,7 +209,8 @@ class DefectExportTest {
                 defectLibraryService.export(operator,
                         new DefectExportRequest(pid, List.of(d), 1, null, null, null, null)));
         assertEquals(BizErrorCode.VALIDATION_ERROR, ex.getCode());
-        assertTrue(ex.getMessage().contains("二选一"), ex.getMessage());
+        assertTrue(ex.getMessage().contains("mutually exclusive"), ex.getMessage());
+        assertTrue(ex.getMessage().contains("clear the selection"), "the repair must name the action: " + ex.getMessage());
     }
 
     @Test

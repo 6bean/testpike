@@ -34,7 +34,8 @@ public class McpTokenUsageInternalController {
         Long operatorId = OperatorContext.currentOperatorId();
         if (operatorId == null) {
             throw new ServiceException("缺少操作人身份：调用统计需登录后查看，请先登录系统再进入「API Token」页打开目标令牌行，或携带有效登录凭据重发请求",
-                    BizErrorCode.FORBIDDEN);
+                    BizErrorCode.FORBIDDEN)  // no-cjk-keep: the fallback sentence keeps its reader wording
+                    .withMessageKey("mcp.token.operator_required");
         }
         return Response.builderSuccess(mcpTokenUsageService.usage(tokenId, operatorId));
     }

@@ -153,7 +153,13 @@ public class PerfInsightServiceImpl implements PerfInsightService {
         return BehaviorKernelAssembly.assembleHeadFromGateway(coreGateway,
                 KEY_DIRECTIVES_ENABLED, TEMPLATE_NAME, TEMPLATE_DOMAIN,
                 PerfInsightPromptTemplate.SYSTEM,
-                "压测归因解读行为指令模板读取失败，本轮解读回退内置指令模板");
+                "perf read-out behaviour directive template unavailable, falls back to the built-in contract",
+                // One output-language clause per assembly from the shared
+                // directive piece — the sync internal HTTP leg resolves the UI
+                // locale from the X-Locale header via the shared resolver
+                // already bound on this request thread.
+                org.springframework.context.i18n.LocaleContextHolder
+                        .getLocale().toLanguageTag());
     }
 
     /**

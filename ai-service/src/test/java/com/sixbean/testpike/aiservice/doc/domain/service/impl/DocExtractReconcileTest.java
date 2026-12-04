@@ -409,4 +409,92 @@ class DocExtractReconcileTest {
         verify(llmChain, times(1)).chat(any(), eq(PROJECT_ID), any(), anyBoolean(), any());
         assertEquals(1, DocExtractTestSupport.capturedWrite(coreGateway, DOC_ID, TOKEN).size());
     }
+
+    // ------------------------------------------------------------------
+    // Gap-batch face: a book with hundreds of uncovered blocks cannot be
+    // answered in a single ask (live 298 blocks on 2026-12-03 came back
+    // malformed and the loop stopped with the whole book still open). Each
+    // round mines at most the configured number of blocks and the loop walks
+    // batch by batch; a batch that earns nothing is parked so the next batch
+    // gets its turn instead of the same one being asked to the round cap.
+    // ------------------------------------------------------------------
+
+    private static final String KEY_BATCH = "ai.doc.extract-reconcile-batch-chunks";
+
+    private static Map<String, Object> batchChunk(long id, int seq) {
+        return chunk(id, seq, "需求第" + seq + "条：报表导出支持按月归档并保留最近二十四个月");
+    }
+
+    /** One draft covering sequences [from, to] verbatim, one item each. */
+    private static String coverResponse(int from, int to) {
+        StringBuilder draft = new StringBuilder("{\"requirements\":[");
+        for (int seq = from; seq <= to; seq++) {
+            if (seq > from) {
+                draft.append(',');
+            }
+            draft.append("{\"title\":\"按月归档").append(seq)
+                    .append("\",\"acceptanceCriteria\":\"保留24个月\",\"chapter\":\"安全\",")
+                    .append("\"confidence\":0.9,\"evidence\":\"需求第").append(seq)
+                    .append("条：报表导出支持按月归档并保留最近二十四个月\"}");
+        }
+        return draft.append("]}").toString();
+    }
+
+    private static List<Map<String, Object>> twentyBatchChunks() {
+        List<Map<String, Object>> chunks = new java.util.ArrayList<>();
+        for (int seq = 1; seq <= 20; seq++) {
+            chunks.add(batchChunk(200L + seq, seq));
+        }
+        return chunks;
+    }
+
+    /** Prompt of the n-th model call; never pins the total call count, so a
+     *  later assertion on rounds stays the only count face. */
+    private String promptOfCall(int index) {
+        ArgumentCaptor<ChatCompletionRequest> captor =
+                ArgumentCaptor.forClass(ChatCompletionRequest.class);
+        verify(llmChain, org.mockito.Mockito.atLeast(index)).chat(captor.capture(),
+                eq(PROJECT_ID), any(), anyBoolean(), any());
+        return captor.getAllValues().get(index - 1).messages().get(1).content();
+    }
+
+    @Test
+    void gapBookLargerThanOneBatch_isMinedBatchByBatch_untilCovered() {
+        when(coreGateway.getSysConfig(KEY_BATCH)).thenReturn("5");
+        stub(twentyBatchChunks(), RESP_UNCITED,
+                coverResponse(1, 5), coverResponse(6, 10),
+                coverResponse(11, 15), coverResponse(16, 20));
+        service.extract(message());
+        // 1 first pass + 4 batches; a batched draft must not read as a short
+        // count against the WHOLE book's deficit (that earned a revision call)
+        verify(llmChain, times(5)).chat(any(), eq(PROJECT_ID), any(), anyBoolean(), any());
+        String firstBatch = promptOfCall(2);
+        assertTrue(firstBatch.contains("需求第1条"), firstBatch);
+        assertFalse(firstBatch.contains("需求第6条"),
+                "one ask may carry at most the configured batch of blocks");
+        String lastBatch = promptOfCall(5);
+        assertTrue(lastBatch.contains("需求第20条"), lastBatch);
+        ArgumentCaptor<String> steps = ArgumentCaptor.forClass(String.class);
+        verify(ledgerStore).upsertIfChanged(eq(DOC_ID), eq(TOKEN), steps.capture());
+        assertFalse(steps.getValue().contains("\"state\":\"pending\""),
+                "four batches cover all twenty blocks: " + steps.getValue());
+    }
+
+    @Test
+    void barrenBatch_isParked_nextBatchGetsItsTurn() {
+        when(coreGateway.getSysConfig(KEY_BATCH)).thenReturn("1");
+        stub(List.of(batchChunk(101L, 1), batchChunk(102L, 2), batchChunk(103L, 3)),
+                RESP_UNCITED, RESP_UNCITED, coverResponse(2, 2), coverResponse(3, 3));
+        service.extract(message());
+        // 1 first pass + 3 rounds (the barren first batch must not be re-asked)
+        verify(llmChain, times(4)).chat(any(), eq(PROJECT_ID), any(), anyBoolean(), any());
+        String secondRound = promptOfCall(3);
+        assertTrue(secondRound.contains("需求第2条"), secondRound);
+        assertFalse(secondRound.contains("需求第1条"),
+                "a batch that earned nothing is parked, the next batch is mined");
+        ArgumentCaptor<String> steps = ArgumentCaptor.forClass(String.class);
+        verify(ledgerStore).upsertIfChanged(eq(DOC_ID), eq(TOKEN), steps.capture());
+        assertTrue(steps.getValue().contains("pending"),
+                "the parked block stays honest on the ledger: " + steps.getValue());
+    }
 }

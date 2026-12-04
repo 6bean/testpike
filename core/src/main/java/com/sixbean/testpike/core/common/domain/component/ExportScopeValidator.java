@@ -1,7 +1,5 @@
 package com.sixbean.testpike.core.common.domain.component;
 
-import com.sixbean.testpike.common.exception.BizErrorCode;
-import com.sixbean.testpike.common.exception.ServiceException;
 
 import java.util.List;
 
@@ -33,15 +31,13 @@ public final class ExportScopeValidator {
     public static String validate(List<Long> ids, boolean hasFilter) {
         boolean hasIds = ids != null && !ids.isEmpty();
         if (!hasIds && !hasFilter) {
-            throw new ServiceException("请选择导出范围（勾选导出或按筛选条件导出，二选一）",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw ExportScopeRefusals.scopeRequired();
         }
         if (hasIds && hasFilter) {
-            throw new ServiceException("勾选导出与筛选导出二选一，不能同时提交", BizErrorCode.VALIDATION_ERROR);
+            throw ExportScopeRefusals.scopeExclusive(ids.size());
         }
         if (hasIds && ids.size() > MAX_EXPORT_IDS) {
-            throw new ServiceException("勾选导出单次上限 " + MAX_EXPORT_IDS + " 条，请改用筛选导出",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw ExportScopeRefusals.idsOverLimit(MAX_EXPORT_IDS, ids.size());
         }
         return hasIds ? "ids" : "filter";
     }

@@ -1,4 +1,5 @@
 
+import base64
 import json
 import os
 import re
@@ -8,6 +9,7 @@ import subprocess
 import time
 import uuid
 from datetime import datetime
+from pathlib import Path
 
 import httpx
 import pytest
@@ -32,6 +34,19 @@ def _load_scripts_module(name: str):
 
 _topology = _load_scripts_module("slot_topology")
 _db_target = _load_scripts_module("db_target")
+
+
+def _load_tools_module(name: str):
+    """Load a tools/verification single-source helper without copying its logic (R40)."""
+    import importlib.util
+    path = os.path.join(_REPO_ROOT, "tools", "verification", name + ".py")
+    spec = importlib.util.spec_from_file_location("tp_" + name, path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"single-source tool missing: {path}")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
 _db_target.bootstrap_env(cwd=_REPO_ROOT)
 
 
@@ -48,6 +63,7 @@ def _site_url(env_key: str, port_key: str, suffix: str = "") -> str:
 
 BASE_URL = _site_url("TP_E2E_BASE_URL", "VITE_PORT")
 API_BASE = _site_url("TP_E2E_API_BASE", "ADMIN_PORT", "/api/v1")
+API_PLANE_URL = _site_url("TP_E2E_API_PLANE_URL", "API_PORT")
 API_ORIGIN = API_BASE[: -len("/api/v1")] if API_BASE.endswith("/api/v1") else API_BASE
 ADMIN_USERNAME = os.environ.get("TP_ADMIN_USERNAME", "admin")
 ADMIN_PASSWORD = os.environ.get("ADMIN_INIT_PASSWORD", "Admin@123")
@@ -379,6 +395,19 @@ def assert_no_errors(collectors, test_name=""):
         )
 
     assert not errors, f"Errors in {test_name}: {'; '.join(errors)}"
+
+
+def api_ok(resp, what):
+    """Assert one admin API call succeeded and hand back its data payload.
+
+    Single source for the envelope check every journey fixture performs
+    (HTTP 200 + business code "0" + data), so suites stop copying the
+    three-line triple next to their own fixtures.
+    """
+    assert resp.status_code == 200, f"{what} HTTP {resp.status_code}: {resp.text[:200]}"
+    body = resp.json()
+    assert body.get("code") == "0", f"{what} failed: {body.get('msg')}"
+    return body["data"]
 
 
 def whitelist_expected_reject(collectors, url_suffix, status=409):
@@ -723,6 +752,21 @@ def create_running_exec_task(api_client, pid: int, uniq: str, label: str) -> int
     return tid
 
 
+def open_case_advanced_filters(page) -> None:
+    """Expand the case list advanced filter layer (collapsed by default).
+
+    Idempotent: a second call while the layer is already open is a no-op, so
+    specs that touch several advanced controls can call it before each step.
+    """
+    phase = page.locator('[data-test="case-filter-phase"]')
+    if phase.count() > 0 and phase.first.is_visible():
+        return
+    toggle = page.locator('[data-test="case-filter-advanced-toggle"]')
+    toggle.wait_for(state="visible", timeout=15000)
+    toggle.click()
+    phase.first.wait_for(state="visible", timeout=5000)
+
+
 def open_exec_task_detail(page, proj_name: str, tid: int):
     """Land the run-detail dialog of one booked task through the real UI.
 
@@ -982,6 +1026,27 @@ def ensure_screenshot_mode_every_step() -> None:
 
 def pytest_sessionstart(session):
     pass
+    # Session-level freshness self-check (stale-resident-jar family, defect ledger
+    # item 5): a bare `pytest tests/e2e` used to skip the window preflight and
+    # could grade hours against a service booted from older code. The gate and
+    # its decision table live in tools/verification/session_freshness_selfcheck
+    # (single source, R40); TP_E2E_SESSION_FRESHNESS_GATE=block|warn|off.
+    if not os.environ.get("PYTEST_XDIST_WORKER"):
+        try:
+            _fresh = _load_tools_module("session_freshness_selfcheck")
+            report = _fresh.evaluate(_REPO_ROOT)
+            print(f"[FRESHNESS] {report['level']}: {report['summary']}")
+            if report["blocked"]:
+                pytest.exit(
+                    "E2E session aborted: a resident service or artifact predates the newest "
+                    "change (see [FRESHNESS] line). Rebuild and swap via "
+                    "tools/ops/service_launcher.sh, or run the session with "
+                    "TP_E2E_SESSION_FRESHNESS_GATE=warn to proceed knowingly.",
+                    returncode=1)
+        except SystemExit:
+            raise
+        except Exception as e:
+            print(f"[WARN] freshness self-check unavailable (session continues): {e}")
     try:
         _set_sys_config_value(SCREENSHOT_MODE_KEY, SCREENSHOT_MODE_EVERY_STEP)
     except Exception as e:
@@ -1052,6 +1117,20 @@ def teardown_extraction_case(api_client, doc_ids, pid, token=None):
             print(f"  purge FAIL: {e}")
 
 
+def token_shaped_secret(exp_epoch: int) -> str:
+    """Unsigned JWT-shaped secret for login-state fixtures.
+
+    The session-state component only base64url-decodes the payload segment and
+    reads the numeric exp claim, so a fixture token needs the shape, not a
+    signature. Shared here so no suite keeps its own copy of the encoder.
+    """
+    def seg(obj):
+        raw = json.dumps(obj, separators=(",", ":")).encode()
+        return base64.urlsafe_b64encode(raw).decode().rstrip("=")
+
+    return f"{seg({'alg': 'none', 'typ': 'JWT'})}.{seg({'exp': exp_epoch})}.fixture"
+
+
 def api_login_pair(username: str, password: str) -> tuple[str, str]:
     """Real login call -> (accessToken, refreshToken).
 
@@ -1116,8 +1195,11 @@ def api_client():
         def __init__(self):
             self.headers = {"Authorization": f"Bearer {token}"}
 
-        def post(self, url, json=None):
-            return httpx.post(f"{API_BASE}{url}", json=json, headers=self.headers, timeout=10)
+        def post(self, url, json=None, params=None):
+            # params passthrough mirrors get(): several admin bridges take the
+            # payload as query parameters (@RequestParam), e.g. /ai/doc-sets.
+            return httpx.post(f"{API_BASE}{url}", json=json, params=params,
+                              headers=self.headers, timeout=10)
 
         def get(self, url, params=None):
             # params passthrough (single source): query-filtered reads such as
@@ -1306,7 +1388,7 @@ def pick_header_context(page, data_test, option_name):
     absent, reload once and retry — the header never types into a remote door.
     """
     selector = f'[data-test="{data_test}"]'
-    for attempt in (1, 2):
+    for attempt in (1, 2, 3):
         page.locator(selector).click()
         option = page.locator(
             f'.el-select-dropdown:visible .el-select-dropdown__item:has-text("{option_name}"):visible'
@@ -1317,11 +1399,17 @@ def pick_header_context(page, data_test, option_name):
             return
         except Exception:
             page.keyboard.press("Escape")
-            if attempt == 1:
-                page.reload(wait_until="domcontentloaded")
-                page.wait_for_selector(selector, timeout=15000)
-            else:
+            if attempt == 3:
                 raise
+            # Refreshing the snapshot is the retry channel, and the wait after a
+            # reload must survive a busy machine: a single 15s wait on a header
+            # that keeps re-rendering while the dashboard settles times out at
+            # random (2026-12-04 window evidence: locator resolved visible yet
+            # the wait expired). The retry loop below re-opens the switcher, so
+            # this wait only needs to see the header exist; 30s is still an
+            # assertion, not a swallow.
+            page.reload(wait_until="domcontentloaded")
+            expect(page.locator(selector)).to_be_visible(timeout=30000)
 
 
 def pick_enum_option(page, data_test, value):
@@ -1396,6 +1484,28 @@ def open_apitest_datasource_item(page, item_anchor, menu_anchor='apitest-datasou
     item = page.locator(f'[data-test="{item_anchor}"]:visible').first
     expect(item).to_be_visible(timeout=5000)
     item.click()
+
+
+def open_spec_import_dialog(page, project_name):
+    """Shared preamble of the spec-import wizard E2E journeys.
+
+    Logs in through the token door, lands on the api-test page, binds the
+    header project context (page-level project selector retired — the
+    data-source dropdown item enables only after the header context lands),
+    then opens the spec-import dialog. Both wizard tests (file-drop document
+    slot and paste-document wizard) ride this single path so the login and
+    navigation sequence lives in one place; no second injection channel.
+    Returns the dialog locator once it is visible.
+    """
+    inject_user_token(page, "admin", ADMIN_PASSWORD)
+    page.goto(f"{BASE_URL}/#/api-test", wait_until="domcontentloaded")
+    page.reload(wait_until="domcontentloaded")
+    expect(page.locator('[data-test="api-test-page"]')).to_be_visible(timeout=15000)
+    pick_project_in_header(page, project_name)
+    open_apitest_datasource_item(page, "apitest-import-from-spec-btn")
+    dialog = page.locator('[data-test="spec-import-dialog"]')
+    expect(dialog).to_be_visible(timeout=5000)
+    return dialog
 
 
 def nav_to(page, menu_text, url_fragment, target_selector, timeout=10000, submenu=None):
@@ -1803,6 +1913,37 @@ def executor_runner_control(unit: str, action: str) -> None:
              f">> {runner_log_path()} 2>&1"],
             capture_output=True, text=True, check=False)
     time.sleep(2)
+
+
+@pytest.fixture(scope="module")
+def chain_executor_runner():
+    """Keep this chain's own executor station up for the journey.
+
+    A run only reaches a terminal status once an executor claims it, and the
+    launch preflight refuses a collection run while no executor sits inside the
+    heartbeat window. The station is slot-suffixed and ownership-checked, so
+    another chain's runner is never started or stopped from here. Journeys opt
+    in with `pytest.mark.usefixtures("chain_executor_runner")` (single source,
+    R40: two specs used to carry identical copies of this block).
+    """
+    unit = probe_executor_runner_unit()
+    started = False
+    if not unit:
+        unit = runner_unit_name()
+        executor_runner_control(unit, "start")
+        started = True
+        deadline = time.time() + 60
+        while time.time() < deadline:
+            online = sql_query(
+                "SELECT count(*) FROM tp_executor WHERE status = 1").strip()
+            if online not in ("", "0"):
+                break
+            time.sleep(2)
+    try:
+        yield unit
+    finally:
+        if started:
+            executor_runner_control(unit, "stop")
 
 
 def trial_run_api(api, case_id, project_id) -> int:

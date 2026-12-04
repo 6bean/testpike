@@ -41,7 +41,8 @@ class DocumentExtractionCancelBridgeTest {
 
     private static DocumentInfoView docFixture(long docId, long projectId, int status, String error) {
         return new DocumentInfoView(docId, projectId, "PRD-v2.md", "markdown",
-                "hash", 2048L, "k", status, 12, error, null, true, true, true, 0, null, null, null);
+                "hash", 2048L, "k", status, 12, error, null, true, true, true, 0, null, null, null,
+                null /* setId: document lives on its own */);
     }
 
     @Test
@@ -49,21 +50,21 @@ class DocumentExtractionCancelBridgeTest {
         LoggedUserFixture.loginAsTestLead(7L);
         when(wiring.coreDocumentClient.get(12L)).thenReturn(docFixture(12L, 42L, 3, null));
         when(wiring.coreDocumentClient.cancelExtraction(12L))
-                .thenReturn(docFixture(12L, 42L, 1, "提取已由用户取消"));
+                .thenReturn(docFixture(12L, 42L, 1, "extraction cancelled by user"));
 
         Response<DocumentInfoView> resp = wiring.documentController.cancelExtraction(12L);
 
         assertEquals("0", resp.getCode());
         verify(wiring.guard).assertCanWriteRequirement(any(CurrentUser.class), eq(42L));
-        assertEquals(1, resp.getData().status(), "取消后行态=待提取(1)，由 core 落定");
-        assertEquals("提取已由用户取消", resp.getData().errorMsg(), "取消人话原样透传");
+        assertEquals(1, resp.getData().status(), "after cancel the row lands in pending-extract (1), decided by core");
+        assertEquals("extraction cancelled by user", resp.getData().errorMsg(), "the cancel message passes through verbatim");
     }
 
     @Test
     void cancel_writeDoorRefused_coreNeverCalled() {
         LoggedUserFixture.loginAsTestLead(7L);
         when(wiring.coreDocumentClient.get(12L)).thenReturn(docFixture(12L, 42L, 3, null));
-        org.mockito.Mockito.doThrow(new ServiceException("无权限操作该文档", 403))
+        org.mockito.Mockito.doThrow(new ServiceException("not allowed to operate on this document", 403))
                 .when(wiring.guard).assertCanWriteRequirement(any(CurrentUser.class), eq(42L));
 
         assertThrows(ServiceException.class, () -> wiring.documentController.cancelExtraction(12L));
@@ -75,11 +76,11 @@ class DocumentExtractionCancelBridgeTest {
         LoggedUserFixture.loginAsTestLead(7L);
         when(wiring.coreDocumentClient.get(12L)).thenReturn(docFixture(12L, 42L, 4, null));
         when(wiring.coreDocumentClient.cancelExtraction(12L))
-                .thenThrow(new ServiceException("当前没有进行中的提取任务，无需取消", 409));
+                .thenThrow(new ServiceException("no extraction task is running, nothing to cancel", 409));
 
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> wiring.documentController.cancelExtraction(12L));
-        assertEquals("当前没有进行中的提取任务，无需取消", ex.getMessage(),
-                "无事可取消的拒止人话不得被桥吞成假成功");
+        assertEquals("no extraction task is running, nothing to cancel", ex.getMessage(),
+                "the nothing-to-cancel refusal must not be swallowed by the bridge into a fake success");
     }
 }

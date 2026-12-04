@@ -1,5 +1,6 @@
 package com.sixbean.testpike.core.appauto.domain.service.impl;
 
+import com.sixbean.testpike.common.util.LocaleBundleText;
 import com.sixbean.testpike.core.appauto.api.dto.AppautoEngineAvailabilityInfo;
 import com.sixbean.testpike.core.appauto.api.dto.AppautoEngineInfo;
 import com.sixbean.testpike.core.appauto.domain.service.AppautoAvailabilityService;
@@ -12,11 +13,19 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-
+/**
+ * Engine availability reconciliation: catalog face (engine rows + shelf
+ * status) against the capability face reported by online executors. Missing
+ * reasons are honest views, never errors; every display sentence comes from
+ * the bundle so the panel keeps its wording while locale switching travels
+ * through the client channel.
+ */
 @Service
 public class AppautoAvailabilityServiceImpl implements AppautoAvailabilityService {
 
-    
+    /** Display wording of the missing reasons (one bundle, no sentences in code). */
+    private static final String BUNDLE = "locales.appauto-availability";
+
     private static final String CAPABILITY_ENGINES_KEY = "engines";
 
     private final AppautoEngineService engineService;
@@ -48,8 +57,7 @@ public class AppautoAvailabilityServiceImpl implements AppautoAvailabilityServic
                                                     int onlineCount) {
         if (engine.status() != 1) {
             return new AppautoEngineAvailabilityInfo(engine.code(), false, 0, List.of(
-                    "引擎「" + engine.name() + "」已停用/下架，不在用户可选面——"
-                            + "如需启用请到引擎中心（管理）恢复上架",
+                    LocaleBundleText.text(BUNDLE, "disabled.reason", engine.name()),
                     healthFaceNote()));
         }
         long reported = onlineCaps.stream()
@@ -60,17 +68,16 @@ public class AppautoAvailabilityServiceImpl implements AppautoAvailabilityServic
         }
         List<String> reasons = new ArrayList<>(2);
         if (onlineCount == 0) {
-            reasons.add("当前无在线执行器——引擎可用性待执行器注册心跳后自动刷新");
+            reasons.add(LocaleBundleText.text(BUNDLE, "noOnline.reason"));
         } else {
-            reasons.add("在线执行器 " + onlineCount + " 台均未上报「" + engine.name()
-                    + "」能力——请在执行器机安装对应引擎运行时并重新注册"
-                    + "（能力=执行器自探测如实上报，缺件不申报）；安装指引见引擎中心");
+            reasons.add(LocaleBundleText.text(BUNDLE, "notReported.reason",
+                    String.valueOf(onlineCount), engine.name()));
         }
         reasons.add(healthFaceNote());
         return new AppautoEngineAvailabilityInfo(engine.code(), false, 0, List.copyOf(reasons));
     }
 
     private String healthFaceNote() {
-        return "对账口径=引擎目录 ∩ 执行器能力上报两面；机器面缺件明细（版本/工具/探针）请到引擎中心「体检」页查看（三面）";
+        return LocaleBundleText.text(BUNDLE, "healthFace.note");
     }
 }

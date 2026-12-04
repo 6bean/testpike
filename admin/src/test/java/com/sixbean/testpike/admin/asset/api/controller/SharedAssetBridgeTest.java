@@ -126,12 +126,12 @@ class SharedAssetBridgeTest {
         assertEquals(2, one.getData().assetVersion());
         assertFalseStyle(one, "get");
 
-        when(client.list("case_fragment", 2, 20, "asset_version", "desc"))
+        when(client.list("case_fragment", "checkout", 2, 20, "asset_version", "desc"))
                 .thenReturn(new PageView<>(List.of(assetRow(101L, 2, true)), 57L));
         Response<PageView<SharedAssetView>> page =
-                controller.list("case_fragment", 2, 20, "asset_version", "desc");
+                controller.list("case_fragment", "checkout", 2, 20, "asset_version", "desc");
         assertEquals(57L, page.getData().total());
-        verify(client).list("case_fragment", 2, 20, "asset_version", "desc");
+        verify(client).list("case_fragment", "checkout", 2, 20, "asset_version", "desc");
     }
 
     /** Cheap readability helper: fails the test when the envelope code is not success. */

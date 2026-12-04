@@ -4,6 +4,7 @@ import pytest
 from playwright.sync_api import expect
 
 from conftest import ADMIN_PASSWORD, ADMIN_USERNAME, API_BASE, BASE_URL, assert_no_errors, nav_to, row_cmd
+from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 
 DATA_SCOPE_LABELS = {1: "全部项目", 2: "项目内", 3: "仅本人"}
@@ -76,6 +77,8 @@ def test_k4_role_crud(logged_in, collectors, api_client, uniq):
     page.locator('[data-test="role-name-input"]').fill(f"自动化角色_{uniq}")
     page.locator('[data-test="role-datascope"]').click()
     page.locator(".el-select-dropdown:visible .el-select-dropdown__item:not(.is-disabled)", has_text="项目内").first.click()
+    geo = assert_dialog_zero_phantom_scrollbar(page, '[data-test="role-dialog"]')
+    print('[GAUGE] role-dialog create', geo)
     page.locator('[data-test="role-submit"]').click()
     expect(page.locator('[data-test="role-dialog"]')).to_be_hidden(timeout=10000)
     expect(page.locator('[data-test="role-table"]')).to_contain_text(code, timeout=10000)
@@ -84,6 +87,8 @@ def test_k4_role_crud(logged_in, collectors, api_client, uniq):
     row.locator('[data-test="role-perms"]').click()
     expect(page.locator('[data-test="role-perms-dialog"]')).to_be_visible()
     expect(page.locator('[data-test="perm-tree"]')).to_be_visible(timeout=10000)
+    geo = assert_dialog_zero_phantom_scrollbar(page, '[data-test="role-perms-dialog"]')
+    print('[GAUGE] role-perms-dialog', geo)
     item = page.locator('[data-test="perm-effect-perm:case:case-generate"]')
     expect(item).to_be_visible()
     item.locator('.el-radio-button__inner', has_text="允许").click()
@@ -104,6 +109,8 @@ def test_k4_role_crud(logged_in, collectors, api_client, uniq):
     row = page.locator(f'[data-test="role-table"] tr:has-text("{code}")')
     row.locator('[data-test="role-edit"]').click()
     expect(page.locator('[data-test="role-dialog"]')).to_be_visible()
+    edit_geo = assert_dialog_zero_phantom_scrollbar(page, '[data-test="role-dialog"]')
+    print('[GAUGE] role-dialog edit', edit_geo)
     page.locator('[data-test="role-name-input"]').fill(f"自动化角色改名_{uniq}")
     page.locator('[data-test="role-submit"]').click()
     expect(page.locator('[data-test="role-dialog"]')).to_be_hidden(timeout=10000)
@@ -139,6 +146,8 @@ def test_k4_user_role_assign(logged_in, collectors, api_client, uniq):
         row = page.locator(f'[data-test="user-table"] tr:has-text("{username}")')
         row_cmd(page, row, "roles")
         expect(page.locator('[data-test="user-roles-dialog"]')).to_be_visible()
+        geo = assert_dialog_zero_phantom_scrollbar(page, '[data-test="user-roles-dialog"]')
+        print('[GAUGE] user-roles-dialog', geo)
         prechecked_tester = page.locator(
             f'[data-test="user-roles-dialog"] .el-checkbox.is-checked:has-text("{tester_role["name"]}")'
         )
@@ -199,7 +208,7 @@ def test_k4_permission_denied(logged_in, collectors, api_client, uniq):
         assert r.status_code == 403, f"无权限 API 应 403，实际 {r.status_code}: {r.text[:300]}"
         body = r.json()
         assert body.get("code") == "40301", f"业务码应 40301: {body}"
-        assert "无操作权限" in body.get("msg", ""), f"403 应人话提示: {body.get('msg')}"
+        assert "do not have the required permission" in body.get("msg", ""), f"403 should name the missing permission: {body.get('msg')}"
 
         assert_no_errors(collectors, "K4 无权限 403/按钮隐藏")
     finally:

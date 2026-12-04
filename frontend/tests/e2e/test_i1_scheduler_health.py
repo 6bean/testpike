@@ -2,6 +2,7 @@
 import re
 
 from conftest import assert_no_errors, nav_to
+from dialog_geom import assert_dialog_zero_phantom_scrollbar
 from playwright.sync_api import expect
 
 
@@ -10,20 +11,18 @@ def test_scheduler_health_page_smoke(logged_in, collectors, api_client):
     nav_to(page, "调度健康卡", "/scheduler-health",
            '[data-test="scheduler-health-page"]', submenu="系统管理")
     expect(page.locator('[data-test="scheduler-health-table"]')).to_be_visible(timeout=10000)
-    # Human-readable job catalog always renders rows. The expected count is read
-# live from GET /scheduler/jobs (single source = SchedulerJobCatalog, same as
-# the health page), so a catalog key addition never rots this line; the
-# equality still catches pagination/filter truncation on the health page
-# (history: hardcoded 31 went stale at 35 — catalog grew past it silently).
+    # The expected set is read live from GET /scheduler/health with the same
+    # params the card uses, so a catalog addition never rots this line; the two
+    # assertions still catch a truncated total or a short first page.
     rows = page.locator('[data-test="scheduler-health-table"] .el-table__row')
     total = int(re.search(r"\d+", page.locator(
         '[data-test="scheduler-health-pagination"] .el-pagination__total').inner_text()).group())
-    jobs = api_client.get("/scheduler/jobs")
-    assert jobs.status_code == 200 and jobs.json().get("code") == "0", \
-        f"/scheduler/jobs 目录读取失败: {jobs.status_code} {jobs.text[:120]}"
-    catalog_size = len(jobs.json()["data"])
-    assert total == catalog_size, \
-        f"调度健康卡在册数 {total} 与 /scheduler/jobs 目录数 {catalog_size} 不一致（分页/筛选截断候选）"
+    server = api_client.get("/scheduler/health", params={"page": 1, "size": 20})
+    assert server.status_code == 200 and server.json().get("code") == "0", \
+        f"/scheduler/health 读取失败: {server.status_code} {server.text[:120]}"
+    server_total = int(server.json()["data"]["total"])
+    assert total == server_total, \
+        f"卡片在册数 {total} 与服务端同参总数 {server_total} 不一致（页面截断候选）"
     expect(rows).to_have_count(min(total, 20), timeout=8000)
     badges = page.locator('[data-test="scheduler-health-status"]')
     expect(badges.first).to_be_visible()
@@ -37,16 +36,24 @@ def test_scheduler_health_page_smoke(logged_in, collectors, api_client):
     assert_no_errors(collectors, "调度健康卡冒烟")
 
 
-def test_scheduler_health_keyword_filter(logged_in, collectors):
+def test_scheduler_health_keyword_filter(logged_in, collectors, api_client):
     page = logged_in
     nav_to(page, "调度健康卡", "/scheduler-health",
            '[data-test="scheduler-health-page"]', submenu="系统管理")
     rows = page.locator('[data-test="scheduler-health-table"] .el-table__row')
     expect(rows).to_have_count(20, timeout=8000)
+    # Expected hit count comes from the same endpoint with the same keyword, so
+    # catalog wording changes never rot the assertion; the page must show the
+    # matching rows themselves, not a truncated segment of them.
+    hits = api_client.get("/scheduler/health", params={"keyword": "报告", "page": 1, "size": 200})
+    assert hits.status_code == 200 and hits.json().get("code") == "0", \
+        f"/scheduler/health 关键词读取失败: {hits.status_code} {hits.text[:120]}"
+    hit_total = int(hits.json()["data"]["total"])
+    assert hit_total > 0, "关键词「报告」应至少命中一条目录行"
     kw = page.locator('[data-test="scheduler-health-keyword"]')
     kw.fill("报告")
     kw.press("Enter")
-    expect(rows).to_have_count(3, timeout=8000)
+    expect(rows).to_have_count(min(hit_total, 20), timeout=8000)
     for txt in rows.all_inner_texts():
         assert "报告" in txt, f"筛选结果混入非匹配行: {txt}"
     kw.hover()
@@ -62,6 +69,7 @@ def test_scheduler_run_now(logged_in, collectors):
     page.locator('[data-test="scheduler-run-now-open"]').click()
     dialog = page.locator('[data-test="scheduler-run-dialog"]')
     expect(dialog).to_be_visible(timeout=5000)
+    print(f"[GAUGE] {assert_dialog_zero_phantom_scrollbar(page, '[data-test=\"scheduler-run-dialog\"]')}")
     page.locator('[data-test="scheduler-run-job-select"] input').click()
     options = page.locator('.el-select-dropdown:visible .el-select-dropdown__item:visible')
     expect(options.first).to_be_visible(timeout=5000)

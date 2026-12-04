@@ -42,23 +42,24 @@ public class ChatUsageAttributionServiceImpl implements ChatUsageAttributionServ
     public ChatSessionUsagePageView usageAttribution(String month, Long projectId,
                                                      int page, int pageSize) {
         if (month == null || !MONTH_KEY.matcher(month).matches()) {
-            throw new ServiceException("月份参数不合法："
-                    + (month == null ? "收到空值" : "收到「" + month + "」")
-                    + "，请改成 yyyy-MM 形式的月份（正确写法示例 2026-10），"
-                    + "或前往「成本看板」页用顶部的月份选择器重新选择",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The month parameter is invalid ("
+                    + (month == null ? "empty value" : "got \"" + month + "\"")
+                    + "): use the yyyy-MM form such as 2026-10, or pick the month with the "
+                    + "selector at the top of the Cost Center page",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.chat.usage.monthParameterIsInvalid", (month == null ? "empty value" : "got \"" + month + "\""));
         }
         if (page < 1) {
-            throw new ServiceException("页码不合法：收到第 " + page
-                    + " 页，页码最小为 1；请改用「成本看板」页会话列表底部的分页条翻页，"
-                    + "直连接口时把 page 参数改成 1 及以上",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The page number is invalid: got page " + page
+                    + ", the minimum is 1; use the pager below the session list on the Cost "
+                    + "Center page, or set page to 1 or above when calling the API directly",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.chat.usage.pageNumberIsInvalid", page);
         }
         if (pageSize < 1 || pageSize > MAX_PAGE_SIZE) {
-            throw new ServiceException("每页条数只能是 1~" + MAX_PAGE_SIZE
-                    + "：收到 " + pageSize + "；「成本看板」页固定按每页 20 条请求，"
-                    + "直连接口时请把 pageSize 改成 1~100 内的数值（示例 20）",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Page size must be between 1 and " + MAX_PAGE_SIZE
+                    + ": got " + pageSize + "; the Cost Center page always requests 20 rows per "
+                    + "page, so change pageSize to a value within 1~100 (e.g. 20) when calling "
+                    + "the API directly",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.chat.usage.pageSizeMustBe2", MAX_PAGE_SIZE, pageSize);
         }
         YearMonth window = parseMonth(month);
         MapSqlParameterSource params = new MapSqlParameterSource()
@@ -107,10 +108,10 @@ public class ChatUsageAttributionServiceImpl implements ChatUsageAttributionServ
             return YearMonth.parse(month, DateTimeFormatter.ofPattern("yyyy-MM"));
         } catch (DateTimeParseException e) {
             // A syntactically shaped but impossible month (2026-13) lands here.
-            throw new ServiceException("月份不存在：收到「" + month
-                    + "」，请改成真实存在的月份（正确写法示例 2026-10），"
-                    + "或前往「成本看板」页用顶部的月份选择器重新选择",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The month does not exist: got \"" + month
+                    + "\"; switch to a month that actually has data (such as 2026-10), or pick "
+                    + "it with the month selector at the top of the Cost Center page",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.chat.usage.monthDoesNotExist", month);
         }
     }
 }

@@ -69,11 +69,11 @@ class ChatRunOrchestratorTest {
 
         orchestrator.run(managerRun);
 
-        verify(grounding).assemble(3L, managerRun.prompt(), true);
+        verify(grounding).assemble(eq(3L), eq(managerRun.prompt()), eq(true), any(), any(), any());
 
         ChatRunOrchestrator memberHarness = harness("true");
         memberHarness.run(RUN);
-        verify(grounding).assemble(3L, RUN.prompt(), false);
+        verify(grounding).assemble(eq(3L), eq(RUN.prompt()), eq(false), any(), any(), any());
     }
 
     private final CoreGateway gateway = mock(CoreGateway.class);
@@ -112,6 +112,45 @@ class ChatRunOrchestratorTest {
         verify(runner, times(1)).runStreaming(captor.capture(), eq(3L), any(), eq(7L),
                 isNull(), isNull(), anyLong(), any(ReActStreamSink.class));
         return captor.getValue().messages().get(0).textContent();
+    }
+
+    /**
+     * Locale output clause rides the single system head : an en run asks
+     * the model for en-US prose, a zh run for zh-CN, and the clause is
+     * produced by the one assembly piece (no second writer downstream).
+     */
+    @Test
+    void englishRunHeadCarriesExactlyOneEnUsOutputLanguageClause() {
+        ChatRunOrchestrator orchestrator = harness("true");
+        when(gateway.getSysConfig(BEHAVIOR_KEY)).thenReturn("0");
+        when(gateway.getSysConfig(GOAL_ECHO_KEY)).thenReturn("0");
+        org.springframework.context.i18n.LocaleContextHolder
+                .setLocale(java.util.Locale.US);
+        try {
+            String head = systemHeadOfSingleTurn(orchestrator);
+            long clauseCount = head.lines()
+                    .filter(line -> line.contains("Output language")).count();
+            assertEquals(1, clauseCount,
+                    "exactly one output-language line in the head: " + head);
+            assertTrue(head.contains("en-US"), "en run names the en-US track: " + head);
+        } finally {
+            org.springframework.context.i18n.LocaleContextHolder.resetLocaleContext();
+        }
+    }
+
+    @Test
+    void chineseRunHeadNamesTheChineseTrack() {
+        ChatRunOrchestrator orchestrator = harness("true");
+        when(gateway.getSysConfig(BEHAVIOR_KEY)).thenReturn("0");
+        when(gateway.getSysConfig(GOAL_ECHO_KEY)).thenReturn("0");
+        org.springframework.context.i18n.LocaleContextHolder
+                .setLocale(java.util.Locale.SIMPLIFIED_CHINESE);
+        try {
+            String head = systemHeadOfSingleTurn(orchestrator);
+            assertTrue(head.contains("zh-CN"), "zh run names the zh-CN track: " + head);
+        } finally {
+            org.springframework.context.i18n.LocaleContextHolder.resetLocaleContext();
+        }
     }
 
     @Test
@@ -290,7 +329,7 @@ class ChatRunOrchestratorTest {
         when(gateway.getSysConfig("ai.chat.exec-enabled")).thenReturn(execEnabled);
         when(router.route(anyLong())).thenReturn(new LlmEndpointConfig(
                 "p", "m-test", "k", "http://x", LlmEndpointConfig.SOURCE_DEFAULT));
-        when(grounding.assemble(anyLong(), any(), anyBoolean()))
+        when(grounding.assemble(anyLong(), any(), anyBoolean(), any(), any(), any()))
                 .thenReturn(GroundingOutcome.none());
         // Emitter routing comes from the registry : the harness
         // feeds the same shape the live draft-kinds door returns, so the case
@@ -496,7 +535,7 @@ class ChatRunOrchestratorTest {
         when(gateway.getSysConfig("ai.chat.exec-enabled")).thenReturn("true");
         when(router.route(anyLong())).thenReturn(new LlmEndpointConfig(
                 "p", "m-test", "k", "http://x", LlmEndpointConfig.SOURCE_DEFAULT));
-        when(grounding.assemble(anyLong(), any(), anyBoolean()))
+        when(grounding.assemble(anyLong(), any(), anyBoolean(), any(), any(), any()))
                 .thenReturn(GroundingOutcome.none());
         stubDraftKindsInHarness();
         return new ChatRunOrchestrator(gateway, runner, router, grounding,
@@ -590,7 +629,7 @@ class ChatRunOrchestratorTest {
     @Test
     void citeFrameMetaStaysSingleLineWhenExcerptCarriesControlCharacters() {
         ChatRunOrchestrator orchestrator = harness("true");
-        when(grounding.assemble(eq(3L), eq(RUN.prompt()), anyBoolean())).thenReturn(new GroundingOutcome(
+        when(grounding.assemble(eq(3L), eq(RUN.prompt()), anyBoolean(), any(), any(), any())).thenReturn(new GroundingOutcome(
                 List.of(new GroundingCitation(1, "knowledge", 99L, null, "手册\"引用\"",
                         "第一行\n第二行\t制表", 0.8, null, "77")),
                 "[C1] ctx\n", false));
@@ -614,7 +653,7 @@ class ChatRunOrchestratorTest {
     @Test
     void groundedTurnEmitsStateThenCiteFramesAndFeedsContextBlockToSystemPrompt() {
         ChatRunOrchestrator orchestrator = harness("true");
-        when(grounding.assemble(eq(3L), eq(RUN.prompt()), anyBoolean())).thenReturn(new GroundingOutcome(
+        when(grounding.assemble(eq(3L), eq(RUN.prompt()), anyBoolean(), any(), any(), any())).thenReturn(new GroundingOutcome(
                 List.of(new GroundingCitation(1, "help", 77L, "apitest", "接口测试指南",
                         "集合与请求的编排在左侧列表", 0.9),
                         new GroundingCitation(2, "knowledge", 88L, null, "压测口径说明",
@@ -661,7 +700,7 @@ class ChatRunOrchestratorTest {
     @Test
     void zeroHitTurnEmitsNoCiteFramesAndSystemPromptForbidsImprovisedGrounding() {
         ChatRunOrchestrator orchestrator = harness("true");
-        when(grounding.assemble(anyLong(), any(), anyBoolean())).thenReturn(GroundingOutcome.none());
+        when(grounding.assemble(anyLong(), any(), anyBoolean(), any(), any(), any())).thenReturn(GroundingOutcome.none());
         when(runner.runStreaming(any(), anyLong(), any(), anyLong(), isNull(), isNull(), anyLong(), any(ReActStreamSink.class))).thenReturn(outcome(10, 5));
 
         orchestrator.run(RUN);
@@ -681,14 +720,14 @@ class ChatRunOrchestratorTest {
     void providerFailureLandsAsErrorFrameNamingTheReasonAndSealsAsError() {
         ChatRunOrchestrator orchestrator = harness("true");
         when(runner.runStreaming(any(), anyLong(), any(), anyLong(), isNull(), isNull(), anyLong(), any(ReActStreamSink.class)))
-                .thenThrow(new ServiceException("未配置可用 LLM 供应商：请在系统设置-大模型清单启用至少一个端点",
+                .thenThrow(new ServiceException("No usable LLM provider configured: enable at least one endpoint under System Settings - LLM Models",
                         BizErrorCode.AI_PROVIDER_ERROR));
 
         orchestrator.run(RUN);
 
         ArgumentCaptor<String> error = ArgumentCaptor.forClass(String.class);
         verify(gateway).appendChatFrame(eq(9L), eq(42L), eq("error"), error.capture(), isNull());
-        assertTrue(error.getValue().contains("未配置可用 LLM 供应商"), error.getValue());
+        assertTrue(error.getValue().contains("No usable LLM provider configured"), error.getValue());
         verify(gateway).closeChatMessage(42L, "error");
     }
 
@@ -1984,7 +2023,7 @@ class ChatRunOrchestratorTest {
         when(gateway.getSysConfig("ai.chat.exec-enabled")).thenReturn(execEnabled);
         when(router.route(anyLong())).thenReturn(new LlmEndpointConfig(
                 "p", "m-test", "k", "http://x", LlmEndpointConfig.SOURCE_DEFAULT));
-        when(grounding.assemble(anyLong(), any(), anyBoolean())).thenReturn(GroundingOutcome.none());
+        when(grounding.assemble(anyLong(), any(), anyBoolean(), any(), any(), any())).thenReturn(GroundingOutcome.none());
         return new ChatRunOrchestrator(gateway, runner, router, grounding,
                 new RefObjectResolver(gateway), new FailureDiagnosisResolver(gateway),
                 sceneResolver, null, null, null,
@@ -2503,7 +2542,7 @@ class ChatRunOrchestratorTest {
     @Test
     void citeFrameMetaExposesLedgerRevisionForKnowledgeCitations() {
         ChatRunOrchestrator orchestrator = harness("true");
-        when(grounding.assemble(eq(3L), eq(RUN.prompt()), anyBoolean())).thenReturn(new GroundingOutcome(
+        when(grounding.assemble(eq(3L), eq(RUN.prompt()), anyBoolean(), any(), any(), any())).thenReturn(new GroundingOutcome(
                 List.of(new GroundingCitation(1, "knowledge", 88L, null, "压测口径说明",
                                 "并发档位含义", 0.7, 5, null),
                         new GroundingCitation(2, "help", 77L, "apitest", "接口测试指南",

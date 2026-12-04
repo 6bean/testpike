@@ -66,8 +66,9 @@ public class PerfReapprovalDraftStrategy implements DraftWriteStrategy {
         JsonNode body = parseBody(String.valueOf(draftRow.get("payload_json")));
         long scenarioId = body.path("scenarioId").asLong(0L);
         if (scenarioId <= 0) {
-            throw new ServiceException("联动重审草案缺少所属压测场景编号 scenarioId，无法提交审批申请——请在「AI 对话」重新发起该场景的联动重审；也可在「压测工作台」选择场景后提交",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The linkage re-approval draft is missing the owning perf scenario id (payload field scenarioId), so the approval request cannot be submitted"
+                            + " -- re-run the linkage re-approval for this scenario in the AI Chat panel, or pick the scenario on the Perf Workbench page and submit there",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.draft.linkageReApprovalDraft");
         }
         // Every other field-legality decision (env in project, concurrency > 0,
         // isolation one-of, reason non-blank, scenario belongs to the project)
@@ -86,6 +87,6 @@ public class PerfReapprovalDraftStrategy implements DraftWriteStrategy {
     }
 
     private JsonNode parseBody(String payloadJson) {
-        return DraftPayloadReads.parseOrRefuse(objectMapper, payloadJson, "联动重审草案内容无法解析，确认写入已拒绝（请重新让 AI 生成提案）");
+        return DraftPayloadReads.parseOrRefuse(objectMapper, payloadJson, "The linkage re-approval draft payload could not be parsed, so the confirmed write was rejected -- ask the AI to generate a new proposal");
     }
 }

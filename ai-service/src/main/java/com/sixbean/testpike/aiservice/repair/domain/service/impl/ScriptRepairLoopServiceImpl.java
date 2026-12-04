@@ -11,9 +11,13 @@ import com.sixbean.testpike.aiservice.llm.domain.component.LlmChatHandle;
 import com.sixbean.testpike.aiservice.llm.domain.component.LlmFallbackChain;
 import com.sixbean.testpike.aiservice.llm.domain.component.ProjectLlmRouter;
 import com.sixbean.testpike.aiservice.llm.pipeline.BehaviorKernelAssembly;
+import com.sixbean.testpike.aiservice.repair.domain.component.RepairAskCatalog;
+import com.sixbean.testpike.aiservice.repair.domain.component.RepairClarifyResume;
 import com.sixbean.testpike.aiservice.repair.domain.component.RepairPromptTemplate;
 import com.sixbean.testpike.aiservice.repair.domain.service.ScriptRepairLoopService;
 import com.sixbean.testpike.aiservice.repair.infrastructure.remote.RepairTaskView;
+import com.sixbean.testpike.aiservice.taskstream.domain.component.TaskProcessEventStore;
+import com.sixbean.testpike.aiservice.tool.domain.component.ClarifyAskBridge;
 import com.sixbean.testpike.common.mq.ExecFailedEventMessage;
 import com.sixbean.testpike.common.util.ActionCheckResult;
 import com.sixbean.testpike.common.util.ActionJsonValidator;
@@ -56,6 +60,9 @@ public class ScriptRepairLoopServiceImpl implements ScriptRepairLoopService {
     
     private static final String EVENT_AI_REPAIRED = "AI_REPAIRED";
 
+    /** Process-stream partition of the script-repair face (shared event door). */
+    static final String PROCESS_JOB_KIND = RepairClarifyResume.JOB_KIND;
+
     /** Behaviour-directive gate for this leg (factory default on). */
     public static final String KEY_DIRECTIVES_ENABLED = "ai.repair.script-repair-directives.enabled";
 
@@ -72,6 +79,7 @@ public class ScriptRepairLoopServiceImpl implements ScriptRepairLoopService {
     private final AiCallLogWriter aiCallLogWriter;
     private final ActionJsonValidator actionJsonValidator;
     private final ObjectMapper objectMapper;
+    private final TaskProcessEventStore processEventStore;
 
     
     private int classifyWaitAttempts = 10;
@@ -85,7 +93,8 @@ public class ScriptRepairLoopServiceImpl implements ScriptRepairLoopService {
                                        RepairPromptTemplate promptTemplate,
                                        AiCallLogWriter aiCallLogWriter,
                                        ActionJsonValidator actionJsonValidator,
-                                       ObjectMapper objectMapper) {
+                                       ObjectMapper objectMapper,
+                                       TaskProcessEventStore processEventStore) {
         this.coreGateway = coreGateway;
         this.llmFallbackChain = llmFallbackChain;
         this.projectLlmRouter = projectLlmRouter;
@@ -93,6 +102,7 @@ public class ScriptRepairLoopServiceImpl implements ScriptRepairLoopService {
         this.aiCallLogWriter = aiCallLogWriter;
         this.actionJsonValidator = actionJsonValidator;
         this.objectMapper = objectMapper;
+        this.processEventStore = processEventStore;
     }
 
     
@@ -140,13 +150,22 @@ public class ScriptRepairLoopServiceImpl implements ScriptRepairLoopService {
         }
         long rounds = coreGateway.repairRounds(source.caseId());
         int limit = resolveRoundsLimit();
-        if (rounds >= limit) {
-            record(projectId, source.caseId(), execTaskId, null, null, OUTCOME_GATE_SKIP,
-                    "轮次达上限（近 24 小时已修 " + rounds + " 轮/上限 " + limit + "），转人工");
+        String resumeDirective = "";
+        if (RepairClarifyResume.isResume(message.action())) {
+            resumeDirective = RepairClarifyResume.directive(processEventStore, source.caseId());
+            if (resumeDirective.isBlank()) {
+                log.warn("Repair resume has no readable answer, round stays parked caseId={} action={}",
+                        source.caseId(), message.action());
+                return;
+            }
+        }
+        if (resumeDirective.isBlank() && rounds >= limit) {
+            askOperator(projectId, source.caseId(), execTaskId, null, null, OUTCOME_GATE_SKIP,
+                    "roundsLimit", new Object[]{rounds, limit}, rounds);
             return;
         }
 
-        RepairProposal proposal = buildProposal(message, source, errorDetail, projectId);
+        RepairProposal proposal = buildProposal(message, source, errorDetail, projectId, resumeDirective);
         if (!proposal.valid()) {
             record(projectId, source.caseId(), execTaskId, null, null, OUTCOME_GATE_SKIP,
                     "提案非法：" + proposal.invalidReason());
@@ -165,14 +184,14 @@ public class ScriptRepairLoopServiceImpl implements ScriptRepairLoopService {
         }
         RepairTaskView trial = awaitTerminal(trialTaskId);
         if (trial == null) {
-            record(projectId, source.caseId(), execTaskId, trialTaskId, proposal.summary(),
-                    OUTCOME_NOT_PASSED, "试运行未过：验证超时未到达终态，转人工");
+            askOperator(projectId, source.caseId(), execTaskId, trialTaskId, proposal.summary(),
+                    OUTCOME_NOT_PASSED, "trialTimeout", new Object[0], rounds);
             return;
         }
         if (trial.status() != TASK_STATUS_SUCCESS) {
-            record(projectId, source.caseId(), execTaskId, trialTaskId, proposal.summary(),
-                    OUTCOME_NOT_PASSED, "试运行未过：终态=" + statusLabel(trial.status())
-                            + "，原脚本保持不动，转人工");
+            askOperator(projectId, source.caseId(), execTaskId, trialTaskId, proposal.summary(),
+                    OUTCOME_NOT_PASSED, "trialFailed",
+                    new Object[]{statusLabel(trial.status())}, rounds);
             return;
         }
 
@@ -180,9 +199,8 @@ public class ScriptRepairLoopServiceImpl implements ScriptRepairLoopService {
             coreGateway.saveRepairedScript(source.caseId(), proposal.schemaVersion(),
                     proposal.actionJson());
         } catch (Exception e) {
-            record(projectId, source.caseId(), execTaskId, trialTaskId, proposal.summary(),
-                    OUTCOME_NOT_PASSED, "试运行未过：落版被脚本校验拒（" + e.getMessage()
-                            + "），原脚本保持不动，转人工");
+            askOperator(projectId, source.caseId(), execTaskId, trialTaskId, proposal.summary(),
+                    OUTCOME_NOT_PASSED, "saveRejected", new Object[]{e.getMessage()}, rounds);
             return;
         }
         record(projectId, source.caseId(), execTaskId, trialTaskId, proposal.summary(),
@@ -232,7 +250,7 @@ public class ScriptRepairLoopServiceImpl implements ScriptRepairLoopService {
 
     
     private RepairProposal buildProposal(ExecFailedEventMessage message, RepairTaskView source,
-                                   String errorDetail, Long projectId) {
+                                   String errorDetail, Long projectId, String resumeDirective) {
         String model = coreGateway.getSysConfig(KEY_MODEL);
         if (model == null || model.isBlank()) {
             model = projectLlmRouter.route(projectId).modelName();
@@ -240,7 +258,8 @@ public class ScriptRepairLoopServiceImpl implements ScriptRepairLoopService {
         String visionImageUrl = resolveVisionImageUrl(message, projectId);
         LlmChatHandle handle = llmFallbackChain.chatHandle(
                 ChatCompletionRequest.of(model, promptTemplate.messages(
-                        behaviorDirectivesHead(), source.actionJson(), errorDetail, visionImageUrl)),
+                        behaviorDirectivesHead(), source.actionJson(), errorDetail, visionImageUrl,
+                        resumeDirective)),
                 projectId, null);
         LlmChatResult result = handle.result();
         aiCallLogWriter.insert(projectId, result.provider(), result.model(), FUNCTION_NAME,
@@ -305,6 +324,36 @@ public class ScriptRepairLoopServiceImpl implements ScriptRepairLoopService {
     }
 
     
+    /**
+     * Exit hand-off: the ledger keeps the original ending (a failed trial stays
+     * failed), and one clarification card lands on the shared process stream so
+     * the operator answers instead of reading a handed-to-a-human sentence.
+     */
+    private void askOperator(Long projectId, Long caseId, Long sourceTaskId, Long trialTaskId,
+                             String proposalSummary, int outcome, String askKey,
+                             Object[] questionArgs, long rounds) {
+        record(projectId, caseId, sourceTaskId, trialTaskId, proposalSummary, outcome,
+                RepairAskCatalog.note(askKey, questionArgs));
+        if (processEventStore == null) {
+            log.warn("Repair ask frame skipped, process event store not wired caseId={}", caseId);
+            return;
+        }
+        try {
+            Map<String, Object> arguments = new LinkedHashMap<>();
+            arguments.put("question", RepairAskCatalog.question(askKey, questionArgs));
+            arguments.put("options", RepairAskCatalog.options(askKey));
+            String argumentsJson = objectMapper.writeValueAsString(arguments);
+            int stepSeq = (int) Math.min(rounds, Integer.MAX_VALUE);
+            processEventStore.record(PROCESS_JOB_KIND, String.valueOf(caseId),
+                    RepairClarifyResume.runToken(sourceTaskId, rounds), ClarifyAskBridge.LEVEL_ASK,
+                    ClarifyAskBridge.question(argumentsJson),
+                    objectMapper.writeValueAsString(
+                            ClarifyAskBridge.askDetail(argumentsJson, stepSeq)));
+        } catch (Exception e) {
+            log.warn("Repair ask frame write failed caseId={} err={}", caseId, e.getMessage());
+        }
+    }
+
     private void record(Long projectId, Long caseId, Long sourceTaskId, Long trialTaskId,
                         String proposalSummary, int outcome, String note) {
         coreGateway.recordScriptRepair(projectId, caseId, sourceTaskId, trialTaskId,

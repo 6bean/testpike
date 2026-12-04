@@ -35,7 +35,9 @@ class DocumentExtractionRunsEndpointTest {
     @BeforeEach
     void setUp() {
         documentExtractionService = mock(DocumentExtractionService.class);
-        controller = new DocumentExtractionInternalController(documentExtractionService);
+        controller = new DocumentExtractionInternalController(documentExtractionService,
+                mock(com.sixbean.testpike.core.document.domain.service.DocumentService.class),
+                mock(com.sixbean.testpike.core.document.domain.service.DocumentImageLinkService.class));
     }
 
     @Test

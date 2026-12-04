@@ -4,6 +4,7 @@ import pytest
 from playwright.sync_api import expect
 
 from conftest import nav_to, assert_no_errors
+from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 
 CASE_HEADERS = ["测试目标", "前置条件", "预期结果", "优先级", "置信度", "终端类型", "步骤"]
@@ -48,6 +49,8 @@ def test_j1_case_import_full_flow(logged_in, api_client, collectors, uniq, tmp_p
 
     page.locator('[data-test="case-import"]').click()
     expect(page.locator('[data-test="import-dialog"]')).to_be_visible()
+    geo = assert_dialog_zero_phantom_scrollbar(page, '[data-test="import-dialog"]')
+    print('[GAUGE] import-dialog', geo)
 
     with page.expect_download() as dl_info:
         page.locator('[data-test="import-template-download"]').click()

@@ -36,11 +36,22 @@ import java.time.OffsetDateTime;
  * (behaviour-kernel round-2 item 3: lets the citation card
  * jump to the paragraph, not just the document); null for
  * help chapters, defect rows and unchunked sources
+ * @param sourceNote plain-language qualifier rendered after the citation's
+ * block line (page-domain anchor / language fallback; null = nothing to
+ * state)
  */
 public record GroundingHit(String kind, long refId, String domainCode, String title,
                            String content, double baseScore, Integer revision,
                            boolean managerOnly, OffsetDateTime updatedAt,
-                           String chunkId) {
+                           String chunkId, String sourceNote) {
+
+    /** Shape without a source-side note (every pre-YJ call site keeps working). */
+    public GroundingHit(String kind, long refId, String domainCode, String title,
+                        String content, double baseScore, Integer revision,
+                        boolean managerOnly, OffsetDateTime updatedAt, String chunkId) {
+        this(kind, refId, domainCode, title, content, baseScore, revision,
+                managerOnly, updatedAt, chunkId, null);
+    }
 
     /** Versionless shape for help chapters and ledger-read fallbacks. */
     public GroundingHit(String kind, long refId, String domainCode, String title,

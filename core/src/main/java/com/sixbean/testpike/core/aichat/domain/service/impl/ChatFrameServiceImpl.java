@@ -211,12 +211,14 @@ public class ChatFrameServiceImpl implements ChatFrameService {
             dual.set("update", update);
             return new String[] {
                     dual.toString(),
-                    "；命中既有需求点 #" + hit.id() + "，确认时可二选一：接受新建，或接受变更 #" + hit.id()
-                            + "（变更直接写入既有需求点，不会重复建档）"
+                    "; matched an existing requirement #" + hit.id() + " — at confirmation choose "
+                            + "either accept-create or accept-update #" + hit.id()
+                            + " (the update writes straight into the existing requirement and "
+                            + "never creates a duplicate)"
             };
         } catch (JsonProcessingException | RuntimeException unreadable) {
-            log.warn("需求草案出卡查重跳过（载荷或门判定不可读，保持单形态出卡） reason={}",
-                    unreadable.getMessage());
+            log.warn("requirement draft dedup skipped (payload or gate unreadable, "
+                    + "card stays single-shape) reason={}", unreadable.getMessage());
             return null;
         }
     }
@@ -231,7 +233,7 @@ public class ChatFrameServiceImpl implements ChatFrameService {
     @Transactional
     public long openMessage(long sessionId, String role, String content, String questionContextJson) {
         if (!ROLES.contains(role)) {
-            throw new ServiceException("消息角色只能是 user/assistant/system，请按正确写法重发：用户提问行用 user、AI 回复用 assistant、背景指令用 system", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("A message role must be one of user/assistant/system: use user for the question line, assistant for the AI reply and system for background instructions (valid values user, assistant, system), then re-send", BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.gate.frame.messageRoleMustBe");
         }
         sessionService.findById(sessionId);
         Long id = named.queryForObject(
@@ -259,13 +261,15 @@ public class ChatFrameServiceImpl implements ChatFrameService {
     @Transactional
     public ChatMessageInfo recordFeedback(long messageId, long userId, int feedback, String reason) {
         if (!FEEDBACK_STATES.contains(feedback)) {
-            throw new ServiceException("反馈取值只能是 1（有帮助）/ -1（没有帮助）/ 0（取消），请直接在回答底部点击「有帮助」或「没有帮助」按钮，无需手填数字",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Feedback must be 1 (helpful), -1 (not helpful) or 0 "
+                    + "(clear): just click Helpful or Not helpful below the answer, there is no "
+                    + "need to type a number", BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.gate.frame.feedbackMustBeHelpful");
         }
         String stripped = reason == null || reason.isBlank() ? null : reason.strip();
         if (stripped != null && stripped.length() > FEEDBACK_REASON_MAX_LENGTH) {
-            throw new ServiceException("反馈原因超长，请在「没有帮助」后的原因输入框内精简内容后重新提交，最长 " + FEEDBACK_REASON_MAX_LENGTH + " 字",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The feedback reason is too long: change the text in the reason "
+                    + "box next to Not helpful and submit again (max " + FEEDBACK_REASON_MAX_LENGTH
+                    + " characters)", BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.gate.frame.feedbackReasonIsToo", FEEDBACK_REASON_MAX_LENGTH);
         }
         ChatMessageRow message = requireMessage(messageId);
         sessionService.requireOwned(message.getSessionId(), userId);
@@ -283,11 +287,13 @@ public class ChatFrameServiceImpl implements ChatFrameService {
     public long appendFrame(long sessionId, long messageId, ChatFrameType type,
                             String payload, String metaJson) {
         if (type == null) {
-            throw new ServiceException("帧类型不能为空，请按正确写法传入帧枚举名（示例：text、delta、tool_call）", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The frame type is missing: use one of the frame enum names, example: text, delta, tool_call", BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.gate.frame.frameTypeIsMissing");
         }
         if (!type.isLedgerPersisted()) {
             throw new ServiceException(type.wireName()
-                    + " 帧只是传输层保活注释，不进入帧账本，也不占用会话序号；请把需要留存的文字按正确写法改用 text 帧写入", BizErrorCode.VALIDATION_ERROR);
+                    + " is a transport keep-alive comment only: it never enters the frame ledger "
+                    + "and never takes a session sequence number; for text you want kept, use a "
+                    + "text frame (the persisted frame type) instead", BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.gate.frame.isATransportKeep", type.wireName());
         }
         // Purge-race posture: the project purge is the only delete channel for
         // the message ledger, so a streaming turn can outlive its message row.
@@ -615,8 +621,9 @@ public class ChatFrameServiceImpl implements ChatFrameService {
     @Transactional
     public InjectLanding injectUserMessage(long sessionId, long userId, String content) {
         if (content == null || content.isBlank()) {
-            throw new ServiceException("用户注入内容不能为空，请在对话窗口下方「输入框」填写补充说明后重新发送",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The injected content is empty: enter the extra instruction "
+                    + "in the input box below the chat window and send it again",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.gate.frame.injectedContentIsEmpty");
         }
         sessionService.requireOwned(sessionId, userId);
         ChatMessageRow streaming = findStreamingMessage(sessionId);
@@ -709,12 +716,14 @@ public class ChatFrameServiceImpl implements ChatFrameService {
     @Transactional
     public ChatMessageInfo closeMessage(long messageId, String status) {
         if (!TERMINAL_STATUSES.contains(status)) {
-            throw new ServiceException("消息收口状态只能是 done 或 error，请按正确写法传入其一：回答正常完成用 done，本轮失败用 error", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The closing status must be done or error: use done when the answer finished normally and error when this turn failed (done for finish, error for failed turn)", BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.gate.frame.closingStatusMustBe");
         }
         ChatMessageRow message = requireMessage(messageId);
         if (!STATUS_STREAMING.equals(message.getStatus())) {
-            throw new ServiceException("该回答状态已结束，请在「输入框」重新提问来修正答案（当前状态 " + message.getStatus() + "，重复发送结束指令已拒绝）",
-                    BizErrorCode.STATE_MACHINE_REJECT);
+            throw new ServiceException("This answer has already ended (current status "
+                    + message.getStatus() + "), so the repeated close was refused: enter a "
+                    + "follow-up in the input box to correct the answer",
+                    BizErrorCode.STATE_MACHINE_REJECT).withMessageKey("aichat.gate.frame.answerHasAlreadyEnded", message.getStatus());
         }
         sealWindow(messageId, status);
         // Auto-title seam : sealing a user turn WITH a body is the first
@@ -883,14 +892,14 @@ public class ChatFrameServiceImpl implements ChatFrameService {
 
     /** Verbatim wording of the live open-tail frame (single source: ai-service). */
     private String goalResumeSentence(List<String> openTitles) {
-        return "目标计划还有 " + openTitles.size() + " 步未完成（" + String.join("、", openTitles)
-                + "）。回复「" + RESUME_COMMAND + "」即可接着执行。";
+        return "目标计划还有 " + openTitles.size() + " 步未完成（" + String.join("、", openTitles) // no-cjk-keep: wire-contract open-tail sentence, verbatim copy of ai-service GoalPlanLedger single source (frontend/tests/ui/chatGoalProgressFold.test.ts parses this wording); englishizing lands with the protocol family ticket
+                + "）。回复「" + RESUME_COMMAND + "」即可接着执行。"; // no-cjk-keep: wire-contract open-tail sentence, verbatim copy of ai-service GoalPlanLedger single source
     }
 
     private static final String STATE_PENDING = "pending";
     private static final String STATE_BLOCKED = "blocked";
     /** The resume trigger word, single-source copy of GoalPlanLedger.RESUME_COMMAND. */
-    private static final String RESUME_COMMAND = "继续";
+    private static final String RESUME_COMMAND = "继续"; // no-cjk-keep: wire-contract resume trigger word matched verbatim by ai-service GoalPlanLedger and user-typed replies
     /** Ledger payload reader (same fail-soft posture as the usage reader). */
     private final ObjectMapper ledgerReader = new ObjectMapper();
 
@@ -951,7 +960,10 @@ public class ChatFrameServiceImpl implements ChatFrameService {
             return message.toInfo(); // idempotent: a replayed abort changes nothing
         }
         if (!STATUS_STREAMING.equals(message.getStatus())) {
-            throw new ServiceException("该消息已完成，无需中断；「停止回答」只对正在输出的回答生效，可在回答底部点击该按钮", BizErrorCode.STATE_MACHINE_REJECT);
+            throw new ServiceException("This message is already finished, there is nothing to "
+                    + "abort: the Stop answer button only applies while an answer is still "
+                    + "streaming in the chat window; click Stop answer below it",
+                    BizErrorCode.STATE_MACHINE_REJECT).withMessageKey("aichat.gate.frame.messageIsAlreadyFinished");
         }
         // Keep the partial honest: rebuild the body from the deltas the user watched.
         String partial = named.query("SELECT payload FROM tp_ai_chat_frame "
@@ -1045,7 +1057,7 @@ public class ChatFrameServiceImpl implements ChatFrameService {
                 new MapSqlParameterSource("id", messageId),
                 new BeanPropertyRowMapper<>(ChatMessageRow.class));
         if (rows.isEmpty()) {
-            throw new ServiceException("对话消息不存在，请在「历史对话」面板打开该会话确认消息是否仍在，若找不到请点击「新建对话」重新提问", BizErrorCode.NOT_FOUND);
+            throw new ServiceException("The chat message no longer exists: open this conversation from the Chat history panel to check it, or click New chat and ask again", BizErrorCode.NOT_FOUND).withMessageKey("aichat.gate.frame.chatMessageNoLonger");
         }
         return rows.get(0);
     }

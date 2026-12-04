@@ -24,7 +24,7 @@ public class RestTrainingSampleCoreClient implements TrainingSampleCoreClient {
     }
 
     @Override
-    public PageView<TrainingSampleView> listSamples(Long projectId, String sampleType,
+    public PageView<TrainingSampleView> listSamples(Long projectId, String sampleType, String keyword,
                                                     int page, int size, String sortBy, String sortDir) {
         StringBuilder uri = new StringBuilder("/internal/training-samples?page=" + page
                 + "&size=" + size);
@@ -34,6 +34,10 @@ public class RestTrainingSampleCoreClient implements TrainingSampleCoreClient {
         if (sampleType != null) {
             uri.append("&sampleType=").append(
                     UriUtils.encodeQueryParam(sampleType, StandardCharsets.UTF_8));
+        }
+        if (keyword != null && !keyword.isBlank()) {
+            uri.append("&keyword=").append(
+                    UriUtils.encodeQueryParam(keyword.trim(), StandardCharsets.UTF_8));
         }
         if (sortBy != null && !sortBy.isBlank()) {
             uri.append("&sortBy=").append(UriUtils.encodeQueryParam(sortBy, StandardCharsets.UTF_8));

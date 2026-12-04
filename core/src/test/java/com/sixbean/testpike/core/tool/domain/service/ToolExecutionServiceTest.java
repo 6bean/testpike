@@ -242,7 +242,7 @@ class ToolExecutionServiceTest {
                         rs.getObject("task_id", Long.class),
                         rs.getObject("masked", Integer.class)),
                 toolId)
-                .stream().findFirst().orElseThrow(() -> new AssertionError("留痕缺失（tool_id=" + toolId + "）"));
+                .stream().findFirst().orElseThrow(() -> new AssertionError("trace row missing (tool_id=" + toolId + ")"));
     }
 
     private long auditCount(long toolId, LocalDateTime since) {
@@ -262,7 +262,7 @@ class ToolExecutionServiceTest {
 
 
     @Test
-    void HTTP试跑成功_留痕全列caller_user_审计恰1() {
+    void httpTrialSucceedsAndTracesCallerUserColumnsAuditOnce() {
         respond("/ok", 200, "application/json", utf8("{\"answer\":42}"), 0);
         ToolInfo tool = publishedHttpTool("取数HTTP",
                 "{\"url\":\"" + targetUrl("/ok") + "\"}", 5000);
@@ -292,7 +292,7 @@ class ToolExecutionServiceTest {
 
 
     @Test
-    void HTTP目标挂死_超时中断50401系预算人话_留痕失败() {
+    void httpTargetHangsTimesOutWithBudgetErrorAndFailedTrace() {
         respond("/hang", 200, "application/json", utf8("{}"), 3000);
         ToolInfo tool = publishedHttpTool("慢工具", "{\"url\":\"" + targetUrl("/hang") + "\"}", 300);
 
@@ -313,7 +313,7 @@ class ToolExecutionServiceTest {
 
 
     @Test
-    void HTTP返回非JSON_原样截断留痕人话() {
+    void httpNonJsonBodyKeptRawAndTruncatedInTrace() {
         respond("/html", 200, "text/html", utf8("<html>网关报错页</html>"), 0);
         ToolInfo tool = publishedHttpTool("HTML目标", "{\"url\":\"" + targetUrl("/html") + "\"}", 5000);
 
@@ -329,7 +329,7 @@ class ToolExecutionServiceTest {
 
 
     @Test
-    void HTTP响应超1MB_截断并标注体积上限() {
+    void httpResponseOverOneMegabyteTruncatedWithSizeCap() {
         String big = "x".repeat(2 * 1024 * 1024);
         respond("/big", 200, "application/json", utf8("{\"d\":\"" + big + "\"}"), 0);
         ToolInfo tool = publishedHttpTool("大响应", "{\"url\":\"" + targetUrl("/big") + "\"}", 10000);
@@ -338,13 +338,13 @@ class ToolExecutionServiceTest {
 
         assertTrue(result.success(), result.errorMessage());
         assertTrue(result.output().length() <= 1024 * 1024 + 64,
-                "未截断: " + result.output().length());
+                "not truncated: " + result.output().length());
         assertTrue(result.output().endsWith("…[响应超 1MB，已截断]"), result.output());
     }
 
 
     @Test
-    void HTTP目标500_结果失败http分类_异常不外抛() {
+    void httpTargetReturns500FailsWithHttpCategoryNoThrow() {
         respond("/err", 500, "application/json", utf8("{\"e\":\"boom\"}"), 0);
         ToolInfo tool = publishedHttpTool("炸目标", "{\"url\":\"" + targetUrl("/err") + "\"}", 5000);
 
@@ -358,7 +358,7 @@ class ToolExecutionServiceTest {
 
 
     @Test
-    void HTTP连接拒绝_network分类人话() {
+    void httpConnectionRefusedClassifiedAsNetwork() {
         server.stop(0);
         int deadPort = server.getAddress().getPort();
         server = null;
@@ -374,7 +374,7 @@ class ToolExecutionServiceTest {
 
 
     @Test
-    void authRef经K8配置解析注入Authorization头() {
+    void authRefFromConfigInjectsAuthorizationHeader() {
         respond("/auth", 200, "application/json", utf8("{\"ok\":true}"), 0);
         configCacheHolder.put(AUTH_REF_KEY, "t0k3n-sec");
         ToolInfo tool = publishedHttpTool("带鉴权",
@@ -388,13 +388,13 @@ class ToolExecutionServiceTest {
 
 
     @Test
-    void DOC工具试跑40001人话_工具不存在40401() {
+    void docToolTrialRejected40001AndMissingTool40401() {
         ToolInfo doc = toolService.create(1L, new ToolCreateInput(null, "规范文档", 1, "规范",
                 null, "正文", null, null, null, null, null, null, null));
         ServiceException docErr = assertThrows(ServiceException.class,
                 () -> toolExecutionService.testRun(1L, doc.id(), INPUT_JSON));
         assertEquals(BizErrorCode.VALIDATION_ERROR, docErr.getCode());
-        assertTrue(docErr.getMessage().contains("文档类"), docErr.getMessage());
+        assertTrue(docErr.getMessage().contains("document tool has no execution config"), docErr.getMessage());
 
         ServiceException nf = assertThrows(ServiceException.class,
                 () -> toolExecutionService.testRun(1L, 999_999L, INPUT_JSON));
@@ -455,9 +455,9 @@ class ToolExecutionServiceTest {
     
     private void assertToolClaimEnvelope(AtomicReference<ClaimTaskView> ref, String scriptMarker) {
         ClaimTaskView view = ref.get();
-        assertNotNull(view, "执行器必须能经 claim 通道领取到工具任务（红线6 零新通道）");
-        assertEquals(2, view.taskType(), "工具任务必须下发 taskType=2");
-        assertTrue(view.actionJson().contains(scriptMarker), "actionJson 必须携带脚本信封");
+        assertNotNull(view, "executor must claim the tool task through the existing channel");
+        assertEquals(2, view.taskType(), "tool task must carry taskType=2");
+        assertTrue(view.actionJson().contains(scriptMarker), "actionJson must carry the script envelope");
     }
 
     
@@ -480,7 +480,7 @@ class ToolExecutionServiceTest {
     }
 
     @Test
-    void EXECUTOR领取成功_输出回显留痕审计恰1() {
+    void executorClaimSucceedsEchoesOutputAndAuditsOnce() {
         ToolInfo tool = publishedExecutorTool("沙箱取数", "print('{\"answer\":42}')", 8000);
         long exId = registerLiveExecutor("ex-tool-run");
         AtomicReference<ClaimTaskView> claimed = new AtomicReference<>();
@@ -498,7 +498,7 @@ class ToolExecutionServiceTest {
     }
 
     @Test
-    void EXECUTOR无在线执行器_排队人话_任务滞留待派发() {
+    void executorOfflineQueuesTaskAsPendingDispatch() {
         ToolInfo tool = publishedExecutorTool("无人值守", "print(1)", 2000);
 
         ToolTestRunResult result = toolExecutionService.testRun(1L, tool.id(), INPUT_JSON);
@@ -513,7 +513,7 @@ class ToolExecutionServiceTest {
     }
 
     @Test
-    void EXECUTOR非零退出_失败分类executor_错误详情透传() {
+    void executorNonZeroExitFailsWithExecutorCategoryAndDetail() {
         ToolInfo tool = publishedExecutorTool("炸脚本", "raise SystemExit(1)", 8000);
         long exId = registerLiveExecutor("ex-tool-fail");
         AtomicReference<ClaimTaskView> claimed = new AtomicReference<>();
@@ -530,7 +530,7 @@ class ToolExecutionServiceTest {
     }
 
     @Test
-    void EXECUTOR领取未回传_预算耗尽超时kill分型() {
+    void executorClaimWithoutResultTimesOutAndIsKilled() {
         ToolInfo tool = publishedExecutorTool("挂死脚本", "while True: pass", 1200);
         long exId = registerLiveExecutor("ex-tool-hang");
         AtomicReference<ClaimTaskView> claimed = new AtomicReference<>();
@@ -548,7 +548,7 @@ class ToolExecutionServiceTest {
     }
 
     @Test
-    void MCP_BRIDGE引用服务不存在_人话拒零留痕() {
+    void mcpBridgeUnknownServerRejectedWithoutTrace() {
         ToolInfo bridge = toolService.create(1L, new ToolCreateInput(null, "桥工具", 2, null,
                 null, null, null, null, null, 3, "{\"serverId\":1,\"toolName\":\"echo\"}",
                 null, null));
@@ -558,7 +558,7 @@ class ToolExecutionServiceTest {
         ServiceException err = assertThrows(ServiceException.class,
                 () -> toolExecutionService.testRun(1L, published.id(), INPUT_JSON));
         assertEquals(BizErrorCode.VALIDATION_ERROR, err.getCode());
-        assertTrue(err.getMessage().contains("MCP 服务 1 不存在或已停用"), err.getMessage());
+        assertTrue(err.getMessage().contains("MCP service 1 does not exist or is disabled"), err.getMessage());
 
         assertEquals(0L, runTraceCount());
     }
@@ -579,7 +579,7 @@ class ToolExecutionServiceTest {
     }
 
     @Test
-    void invoke_非成员执行他人项目工具_40301零留痕零审计() {
+    void invokeNonMemberForeignProjectToolRejected40301NoTraceNoAudit() {
         long pid = createProjectRow("EX01");
         respond("/gate-no", 200, "application/json", utf8("{\"ok\":1}"), 0);
         ToolInfo created = toolService.create(1L, new ToolCreateInput(pid, "越权执行", 2, "取数",
@@ -593,13 +593,13 @@ class ToolExecutionServiceTest {
         ServiceException err = assertThrows(ServiceException.class,
                 () -> toolExecutionService.invoke(stranger, 9L, tool.id(), INPUT_JSON));
         assertEquals(BizErrorCode.FORBIDDEN, err.getCode(),
-                "水平越权执行点复校 40301（裁决件 §四：每次 tool_call 执行点复校）");
+                "cross-tenant call is re-checked at every tool_call and returns 40301");
         assertEquals(0L, runTraceCount());
         assertEquals(0, auditCount(tool.id(), "invoke", since));
     }
 
     @Test
-    void invoke_exec开关关_EXECUTOR硬拒零留痕_开关开成员放行到排队() {
+    void invokeExecutorToggleOffRejectsToggleOnQueuesMember() {
         long pid = createProjectRow("EX02");
         long member = 900012L;
         jdbcTemplate.update("INSERT INTO tp_user_project (project_id, user_id, role) "
@@ -626,7 +626,7 @@ class ToolExecutionServiceTest {
                 () -> toolExecutionService.invoke(member, 9L, tool.id(), INPUT_JSON));
         assertEquals(BizErrorCode.VALIDATION_ERROR, err.getCode());
         assertTrue(err.getMessage().contains("ai.chat.exec-enabled"),
-                "关闭态指路必点名参数名: " + err.getMessage());
+                "disabled-state message must name the parameter: " + err.getMessage());
         assertEquals(0L, runTraceCount());
         assertEquals(0, auditCount(tool.id(), "invoke", since));
 
@@ -667,7 +667,7 @@ class ToolExecutionServiceTest {
     }
 
     @Test
-    void invoke_参数夹带伪造projectId_拒且失败留痕原文_不进执行面() {
+    void invokeForgedProjectIdRejectedWithOriginalFailureTrace() {
         long pid = createProjectRow("ID01");
         long otherPid = createProjectRow("ID02");
         long member = 900021L;
@@ -679,22 +679,22 @@ class ToolExecutionServiceTest {
         String dirty = "{\"q\":\"x\",\"projectId\":" + otherPid + "}";
         ToolTestRunResult refusal = toolExecutionService.invoke(member, 9L, tool.id(), dirty);
 
-        assertFalse(refusal.success(), "模型自带身份键必须被拒（裁决件 §四：即拒留痕）");
+        assertFalse(refusal.success(), "client-supplied identity key must be refused and traced");
         assertEquals("identity", refusal.errorCategory());
         assertEquals(BizErrorCode.FORBIDDEN, refusal.errorCode());
         assertTrue(refusal.errorMessage().contains("projectId"), refusal.errorMessage());
-        assertNull(lastBody, "拒绝先于执行面（假目标不得收到载荷）");
+        assertNull(lastBody, "refused before the execution boundary, so the fake target receives no payload");
 
         TraceRow trace = onlyTrace(tool.id());
         assertEquals(0, trace.success());
         assertEquals("ai", trace.caller());
-        assertEquals(DigestHex.sha256(dirty), trace.digestHash(), "留痕 digest=入参原文");
+        assertEquals(DigestHex.sha256(dirty), trace.digestHash(), "trace digest equals the raw input");
         assertTrue(trace.error() != null && trace.error().contains("服务端注入"), trace.error());
-        assertEquals(1, auditCount(tool.id(), "invoke", since), "身份拒=留痕+审计恰1（与守卫零留痕谱刻意分型）");
+        assertEquals(1, auditCount(tool.id(), "invoke", since), "identity refusal leaves exactly one trace row and one audit row");
     }
 
     @Test
-    void invoke_参数夹带伪造操作者身份键_三类键均拒且逐条留痕() {
+    void invokeForgedOperatorKeysAllRejectedWithPerKeyTrace() {
         long pid = createProjectRow("ID03");
         long member = 900022L;
         addMember(pid, member);
@@ -704,18 +704,18 @@ class ToolExecutionServiceTest {
         for (String key : new String[]{"actorId", "operatorId", "userId"}) {
             String dirty = "{\"q\":\"x\",\"" + key + "\":999999}";
             ToolTestRunResult refusal = toolExecutionService.invoke(member, 9L, tool.id(), dirty);
-            assertFalse(refusal.success(), key + " 冒名值必须拒");
+            assertFalse(refusal.success(), key + " spoofed value must be refused");
             assertEquals("identity", refusal.errorCategory());
             assertTrue(refusal.errorMessage().contains(key), refusal.errorMessage());
         }
-        assertNull(lastBody, "三次均拒绝于执行面之前");
+        assertNull(lastBody, "all three are refused before the execution boundary");
         Long rows = jdbcTemplate.queryForObject(
                 "SELECT count(*) FROM tp_tool_invocation WHERE tool_id = ?", Long.class, tool.id());
-        assertEquals(3L, rows, "每条身份拒各留痕恰1");
+        assertEquals(3L, rows, "each identity refusal leaves exactly one trace row");
     }
 
     @Test
-    void invoke_身份键与账行一致_放行到执行面且留痕成功() {
+    void invokeIdentityKeysMatchingLedgerRowReachExecution() {
         long pid = createProjectRow("ID04");
         long member = 900023L;
         addMember(pid, member);
@@ -727,7 +727,7 @@ class ToolExecutionServiceTest {
 
         assertTrue(result.success(), result.errorMessage());
         // string-vs-number forms of the trusted value are identity-equivalent
-        assertEquals(clean, lastBody, "放行谱=原样送达（现状不改写载荷）");
+        assertEquals(clean, lastBody, "allowed call delivers the payload unchanged");
         assertEquals(1, onlyTrace(tool.id()).success());
     }
 
@@ -740,7 +740,7 @@ class ToolExecutionServiceTest {
     // in the live dialog chain (root-cause, tp_tool_invocation 5753-5756).
 
     @Test
-    void invoke_系统级工具载具断言项目_与盖章切片一致_放行到执行面() {
+    void invokeSystemToolCarrierProjectMatchesSliceReachesExecution() {
         long sessionPid = createProjectRow("CR01");
         long member = 900031L;
         respond("/cr-ok", 200, "application/json", utf8("{\"lines\":1}"), 0);
@@ -753,12 +753,12 @@ class ToolExecutionServiceTest {
                 member, 9L, tool.id(), stamped, null, sessionPid);
 
         assertTrue(result.success(), result.errorMessage());
-        assertEquals(stamped, lastBody, "放行谱=原样送达（不改写载荷）");
+        assertEquals(stamped, lastBody, "allowed call delivers the payload unchanged");
         assertEquals(1, onlyTrace(tool.id()).success());
     }
 
     @Test
-    void invoke_系统级工具载荷项目与载具断言矛盾_身份拒且留痕() {
+    void invokeSystemToolPayloadContradictsCarrierRejectedWithTrace() {
         long sessionPid = createProjectRow("CR02");
         long otherPid = createProjectRow("CR03");
         long member = 900032L;
@@ -772,12 +772,12 @@ class ToolExecutionServiceTest {
         assertFalse(refusal.success());
         assertEquals("identity", refusal.errorCategory());
         assertTrue(refusal.errorMessage().contains("projectId"), refusal.errorMessage());
-        assertNull(lastBody, "拒绝先于执行面");
+        assertNull(lastBody, "refused before the execution boundary");
         assertEquals(0, onlyTrace(tool.id()).success());
     }
 
     @Test
-    void invoke_系统级工具载具无锚_冒名键照旧拒_走私面零放宽() {
+    void invokeSystemToolCarrierWithoutAnchorStillRejectsSpoofedKey() {
         long sessionPid = createProjectRow("CR04");
         respond("/cr-y", 200, "application/json", utf8("{\"ok\":1}"), 0);
         ToolInfo tool = publishedHttpTool("无锚载具岗",
@@ -785,18 +785,18 @@ class ToolExecutionServiceTest {
 
         ToolTestRunResult numeric = toolExecutionService.invoke(
                 9L, 9L, tool.id(), "{\"projectId\":" + sessionPid + "}", null, null);
-        assertEquals("identity", numeric.errorCategory(), "载具无锚=照旧拒（异步生成链形态）");
+        assertEquals("identity", numeric.errorCategory(), "carrier without anchor is still refused on the async generation path");
 
         // The old implementation degenerated the absent trusted value to the
         // text "null", so a literal "null" claim rode through. Fail-closed now.
         ToolTestRunResult textual = toolExecutionService.invoke(
                 9L, 9L, tool.id(), "{\"projectId\":\"null\"}", null, null);
-        assertEquals("identity", textual.errorCategory(), "文本 null 冒名=拒");
+        assertEquals("identity", textual.errorCategory(), "textual null spoof is refused");
         assertNull(lastBody);
     }
 
     @Test
-    void invoke_项目级工具账行事实先于载具断言() {
+    void invokeProjectToolLedgerFactPrecedesCarrierClaim() {
         long toolPid = createProjectRow("CR05");
         long carrierPid = createProjectRow("CR06");
         long member = 900033L;
@@ -810,7 +810,7 @@ class ToolExecutionServiceTest {
 
         ToolTestRunResult refuse = toolExecutionService.invoke(member, 9L, tool.id(),
                 "{\"projectId\":" + carrierPid + "}", null, carrierPid);
-        assertEquals("identity", refuse.errorCategory(), "载具断言不得覆盖工具账行");
+        assertEquals("identity", refuse.errorCategory(), "carrier claim must not override the tool ledger row");
     }
 
 
@@ -840,8 +840,8 @@ class ToolExecutionServiceTest {
     }
 
     @Test
-    void MCP_BRIDGE转发成功_留痕含serverId_鉴权透传_审计恰1() throws Exception {
-        try (MockMcpServerFixture fixture = MockMcpServerFixture.start("normal")) {
+    void mcpBridgeForwardSucceedsWithServerIdAuthPassthroughAuditOnce() throws Exception {
+        try (MockMcpServerFixture fixture = MockMcpServerFixture.start("normal", "bridge-forward")) {
             long sid = registerMcpServer("bridge-ok", fixture.endpoint(),
                     "[{\"name\":\"kb_search\",\"description\":\"检索\",\"enabled\":true},"
                             + "{\"name\":\"shell_exec\",\"description\":\"危险\",\"enabled\":false}]");
@@ -854,7 +854,7 @@ class ToolExecutionServiceTest {
             assertTrue(result.output().contains("mock result of kb_search"), result.output());
             TraceRow trace = onlyTrace(tool.id());
             assertEquals("user", trace.caller());
-            assertEquals(sid, trace.serverId(), "MCP_BRIDGE 留痕必须带 serverId（G7 引用面）");
+            assertEquals(sid, trace.serverId(), "MCP_BRIDGE trace must record serverId for the reference");
             assertEquals(1, trace.success());
             assertEquals(DigestHex.sha256(INPUT_JSON), trace.digestHash());
             assertEquals(1, auditCount(tool.id(), since));
@@ -871,8 +871,8 @@ class ToolExecutionServiceTest {
      * apply to this face.
      */
     @Test
-    void MCP_BRIDGE试跑出站成功_留痕脱敏标记登记为1() throws Exception {
-        try (MockMcpServerFixture fixture = MockMcpServerFixture.start("normal")) {
+    void mcpBridgeTrialOutboundSucceedsTraceRedactionFlagSet() throws Exception {
+        try (MockMcpServerFixture fixture = MockMcpServerFixture.start("normal", "bridge-masked")) {
             long sid = registerMcpServer("bridge-masked", fixture.endpoint(),
                     "[{\"name\":\"kb_search\",\"enabled\":true}]");
             ToolInfo tool = publishedBridgeTool("桥接脱敏留痕", sid, "kb_search", 5000);
@@ -886,8 +886,8 @@ class ToolExecutionServiceTest {
     }
 
     @Test
-    void MCP_BRIDGE勾选集外工具_人话拒零留痕() throws Exception {
-        try (MockMcpServerFixture fixture = MockMcpServerFixture.start("normal")) {
+    void mcpBridgeToolOutsideSelectionRejectedWithoutTrace() throws Exception {
+        try (MockMcpServerFixture fixture = MockMcpServerFixture.start("normal", "bridge-whitelist-reject")) {
             long sid = registerMcpServer("bridge-wl", fixture.endpoint(),
                     "[{\"name\":\"kb_search\",\"enabled\":true},{\"name\":\"shell_exec\",\"enabled\":false}]");
             ToolInfo tool = publishedBridgeTool("桥接越权", sid, "shell_exec", 5000);
@@ -895,14 +895,14 @@ class ToolExecutionServiceTest {
             ServiceException err = assertThrows(ServiceException.class,
                     () -> run(tool, INPUT_JSON));
             assertEquals(BizErrorCode.VALIDATION_ERROR, err.getCode());
-            assertTrue(err.getMessage().contains("白名单"), err.getMessage());
+            assertTrue(err.getMessage().contains("whitelist"), err.getMessage());
             assertTrue(err.getMessage().contains("shell_exec"), err.getMessage());
             assertEquals(0L, runTraceCount());
         }
     }
 
     @Test
-    void MCP_BRIDGE端点不可达_network分类不抛5xx() {
+    void mcpBridgeEndpointUnreachableClassifiedAsNetworkNo5xx() {
         int deadPort;
         try (java.net.ServerSocket s = new java.net.ServerSocket(0)) {
             deadPort = s.getLocalPort();
@@ -922,7 +922,7 @@ class ToolExecutionServiceTest {
 
 
     @Test
-    void invoke_HTTP成功_留痕caller_ai_带taskId_审计invoke恰1试跑零() {
+    void invokeHttpSucceedsTracesAiCallerWithTaskIdAuditInvokeOnly() {
         respond("/ai-ok", 200, "application/json", utf8("{\"answer\":7}"), 0);
         ToolInfo tool = publishedHttpTool("AI取数", "{\"url\":\"" + targetUrl("/ai-ok") + "\"}", 5000);
 
@@ -942,29 +942,29 @@ class ToolExecutionServiceTest {
     }
 
     @Test
-    void invoke_未发布与已下架工具_人话40001拒_零留痕零审计() {
+    void invokeUnpublishedAndRetiredToolsRejected40001NoTraceNoAudit() {
         ToolInfo draft = toolService.create(1L, new ToolCreateInput(null, "草稿工具", 2, "数据",
                 null, null, null, null, null, 1, "{\"url\":\"http://127.0.0.1:9/x\"}", 3000, null));
         ServiceException err = assertThrows(ServiceException.class,
                 () -> toolExecutionService.invoke(1L, 1L, draft.id(), INPUT_JSON));
         assertEquals(BizErrorCode.VALIDATION_ERROR, err.getCode());
-        assertTrue(err.getMessage().contains("未发布"), err.getMessage());
+        assertTrue(err.getMessage().contains("not published"), err.getMessage());
 
         ToolInfo pub = publishedHttpTool("将下架", "{\"url\":\"http://127.0.0.1:9/x\"}", 3000);
         toolService.retire(2L, pub.id(), pub.version());
         ServiceException err2 = assertThrows(ServiceException.class,
                 () -> toolExecutionService.invoke(1L, 1L, pub.id(), INPUT_JSON));
         assertEquals(BizErrorCode.VALIDATION_ERROR, err2.getCode());
-        assertTrue(err2.getMessage().contains("已下架") || err2.getMessage().contains("未发布"),
+        assertTrue(err2.getMessage().contains("retired") || err2.getMessage().contains("not published"),
                 err2.getMessage());
 
         assertEquals(0L, runTraceCount());
         assertEquals(0L, runToolActionAuditCount(),
-                "本批新建工具的 test-run/invoke 审计禁落行（全表计数在共享库失真，按 id 归因）");
+                "new tools must not leave test-run/invoke audit rows, so counts are taken by id");
     }
 
     @Test
-    void invoke_文档类工具40001拒_不存在40401() {
+    void invokeDocumentToolRejected40001Missing40401() {
         ToolInfo docDraft = toolService.create(1L, new ToolCreateInput(null, "AI规范文档", 1, "规范",
                 null, "正文", null, null, null, null, null, null, null));
         ToolInfo submitted = toolService.submit(1L, docDraft.id(), docDraft.version());
@@ -972,7 +972,7 @@ class ToolExecutionServiceTest {
         ServiceException docErr = assertThrows(ServiceException.class,
                 () -> toolExecutionService.invoke(1L, 1L, doc.id(), INPUT_JSON));
         assertEquals(BizErrorCode.VALIDATION_ERROR, docErr.getCode());
-        assertTrue(docErr.getMessage().contains("文档类"), docErr.getMessage());
+        assertTrue(docErr.getMessage().contains("document tool has no execution config"), docErr.getMessage());
 
         ServiceException nf = assertThrows(ServiceException.class,
                 () -> toolExecutionService.invoke(1L, 1L, 999_998L, INPUT_JSON));
@@ -991,40 +991,40 @@ class ToolExecutionServiceTest {
     }
 
     @Test
-    void confirmToken_签发成功_返回token与TTL() {
+    void confirmTokenIssueSucceedsReturningTokenAndTtl() {
         ToolInfo tool = publishedWriteHttpTool("写门签发", "{\"url\":\"http://127.0.0.1:9/x\"}");
         ToolConfirmTicket ticket = toolExecutionService.issueConfirmToken(7L, tool.id());
-        assertNotNull(ticket.token(), "签发必须返回非空 token");
-        assertTrue(ticket.token().length() >= 32, "token 随机强度（防枚举）: " + ticket.token());
-        assertTrue(ticket.expiresInSeconds() > 0, "TTL 正数");
+        assertNotNull(ticket.token(), "issue must return a non-empty token");
+        assertTrue(ticket.token().length() >= 32, "token entropy guards against enumeration: " + ticket.token());
+        assertTrue(ticket.expiresInSeconds() > 0, "ttl must be positive");
         assertEquals(0L, runTraceCount());
     }
 
     @Test
-    void confirmToken_未发布工具签发拒_人话零落存() {
+    void confirmTokenUnpublishedToolRejectedWithoutPersistence() {
         ToolInfo draft = toolService.create(1L, new ToolCreateInput(null, "写门草稿", 2, "写入",
                 null, null, null, "{\"type\":\"object\",\"x-write\":true}", null,
                 1, "{\"url\":\"http://127.0.0.1:9/x\"}", 3000, null));
         ServiceException err = assertThrows(ServiceException.class,
                 () -> toolExecutionService.issueConfirmToken(1L, draft.id()));
-        assertTrue(err.getMessage().contains("未发布"), err.getMessage());
+        assertTrue(err.getMessage().contains("not published"), err.getMessage());
     }
 
     @Test
-    void invoke_xwrite无token_40001人话拒_零留痕零执行() {
+    void invokeXwriteWithoutTokenRejected40001NoTrace() {
         respond("/wo", 200, "application/json", utf8("{\"ok\":1}"), 0);
         ToolInfo tool = publishedWriteHttpTool("写门裸调", "{\"url\":\"" + targetUrl("/wo") + "\"}");
         LocalDateTime since = LocalDateTime.now().minusSeconds(5);
         ServiceException err = assertThrows(ServiceException.class,
                 () -> toolExecutionService.invoke(7L, 4242L, tool.id(), INPUT_JSON));
         assertEquals(BizErrorCode.VALIDATION_ERROR, err.getCode());
-        assertTrue(err.getMessage().contains("确认"), "人话必须指向确认动作: " + err.getMessage());
+        assertTrue(err.getMessage().contains("confirm token"), "refusal must point at the confirm action: " + err.getMessage());
         assertEquals(0L, runTraceCount());
         assertEquals(0, auditCount(tool.id(), "invoke", since));
     }
 
     @Test
-    void invoke_xwrite凭token_执行成功留痕_二次同token失效拒() {
+    void invokeXwriteWithTokenSucceedsAndTokenReuseRejected() {
         respond("/wt", 200, "application/json", utf8("{\"answer\":7}"), 0);
         ToolInfo tool = publishedWriteHttpTool("写门放行", "{\"url\":\"" + targetUrl("/wt") + "\"}");
         LocalDateTime since = LocalDateTime.now().minusSeconds(5);
@@ -1043,14 +1043,14 @@ class ToolExecutionServiceTest {
                 () -> toolExecutionService.invoke(
                         7L, 4242L, tool.id(), INPUT_JSON, ticket.token()));
         assertTrue(err.getMessage().contains("确认"), err.getMessage());
-        assertNull(lastBody, "token 失效后不得再打到目标（零执行）");
+        assertNull(lastBody, "an expired token must not reach the target");
         assertEquals(1, jdbcTemplate.queryForObject(
                 "SELECT count(*) FROM tp_tool_invocation WHERE tool_id = ?",
                 Integer.class, tool.id()));
     }
 
     @Test
-    void invoke_xwrite伪造token_40001拒_零留痕() {
+    void invokeXwriteForgedTokenRejected40001NoTrace() {
         respond("/wf", 200, "application/json", utf8("{\"ok\":1}"), 0);
         ToolInfo tool = publishedWriteHttpTool("写门伪造", "{\"url\":\"" + targetUrl("/wf") + "\"}");
         ServiceException err = assertThrows(ServiceException.class,
@@ -1061,7 +1061,7 @@ class ToolExecutionServiceTest {
     }
 
     @Test
-    void invoke_xwrite只读工具带token_正常执行不烧token() {
+    void invokeXwriteReadOnlyToolIgnoresToken() {
         respond("/ro", 200, "application/json", utf8("{\"ok\":1}"), 0);
         ToolInfo tool = publishedHttpTool("只读带token", "{\"url\":\"" + targetUrl("/ro") + "\"}", 5000);
         ToolTestRunResult ok = toolExecutionService.invoke(
@@ -1078,7 +1078,7 @@ class ToolExecutionServiceTest {
     }
 
     @Test
-    void GENKIT函数工具试跑_返回真实函数值_留痕审计恰1() {
+    void genkitFunctionToolTrialReturnsRealValueAuditOnce() {
         ToolInfo tool = genkitTool("MD5摘要", "{\"function\":\"md5\"}");
         LocalDateTime since = LocalDateTime.now().minusSeconds(5);
 
@@ -1093,7 +1093,7 @@ class ToolExecutionServiceTest {
     }
 
     @Test
-    void GENKIT随机族_同seed重放一致_异seed产出合法() {
+    void genkitRandomFamilyReplaysWithSameSeedAndVariesAcrossSeeds() {
         ToolInfo tool = genkitTool("身份证生成", "{\"function\":\"idCard\"}");
 
         ToolTestRunResult first = toolExecutionService.testRun(1L, tool.id(), "{\"seed\":12345}");
@@ -1102,7 +1102,7 @@ class ToolExecutionServiceTest {
         assertEquals(first.output(), second.output());
         assertEquals(18, first.output().length());
         assertEquals(GenKit.idCardCheckDigit(first.output().substring(0, 17)),
-                first.output().charAt(17), "产出必须过 GB11643 校验位");
+                first.output().charAt(17), "output must pass the GB11643 checksum");
 
         ToolTestRunResult other = toolExecutionService.testRun(1L, tool.id(), "{\"seed\":999}");
         assertEquals(18, other.output().length());
@@ -1112,19 +1112,19 @@ class ToolExecutionServiceTest {
     }
 
     @Test
-    void GENKIT未注册函数_人话拒零留痕() {
+    void genkitUnregisteredFunctionRejectedWithoutTrace() {
         ToolInfo tool = genkitTool("坏函数", "{\"function\":\"noSuchFn\"}");
 
         ServiceException err = assertThrows(ServiceException.class,
                 () -> toolExecutionService.testRun(1L, tool.id(), "{}"));
         assertEquals(BizErrorCode.VALIDATION_ERROR, err.getCode());
         assertTrue(err.getMessage().contains("noSuchFn"), err.getMessage());
-        assertTrue(err.getMessage().contains("idCard"), "人话必须含当前可用函数清单: " + err.getMessage());
+        assertTrue(err.getMessage().contains("idCard"), "message must list the currently available functions: " + err.getMessage());
         assertEquals(0L, runTraceCount());
     }
 
     @Test
-    void GENKIT保存缺function字段_人话拒() {
+    void genkitSaveWithoutFunctionFieldRejected() {
         ServiceException err = assertThrows(ServiceException.class,
                 () -> genkitTool("缺函数", "{\"lang\":\"js\"}"));
         assertEquals(BizErrorCode.VALIDATION_ERROR, err.getCode());
@@ -1132,13 +1132,13 @@ class ToolExecutionServiceTest {
     }
 
     @Test
-    void GENKIT入参非JSON对象_人话拒零留痕() {
+    void genkitArgumentsNotJsonObjectRejectedWithoutTrace() {
         ToolInfo tool = genkitTool("编码工具", "{\"function\":\"base64Encode\"}");
 
         ServiceException err = assertThrows(ServiceException.class,
                 () -> toolExecutionService.testRun(1L, tool.id(), "[1,2]"));
         assertEquals(BizErrorCode.VALIDATION_ERROR, err.getCode());
-        assertTrue(err.getMessage().contains("JSON 对象"), err.getMessage());
+        assertTrue(err.getMessage().contains("JSON object"), err.getMessage());
         assertEquals(0L, runTraceCount());
     }
 }

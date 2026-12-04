@@ -28,8 +28,6 @@
           </div>
         </div>
 
-      <p class="page-hint" data-test="schedule-page-hint">{{ t('schedule.pageHint') }}</p>
-
       <TableSkeleton v-if="loading" :cols="6" data-test="schedulefirelistview-skeleton" />
       <el-table border :data="rows" data-test="schedule-fire-table" class="data-table" row-key="id"
         @sort-change="onSortChange" v-else>
@@ -199,11 +197,6 @@ useKeepAliveList(async () => {
   display: flex;
   flex-direction: column;
   gap: 12px;
-}
-.page-hint {
-  margin: 0;
-  font-size: 13px;
-  color: var(--el-text-color-secondary);
 }
 .message-cell {
   white-space: pre-wrap;

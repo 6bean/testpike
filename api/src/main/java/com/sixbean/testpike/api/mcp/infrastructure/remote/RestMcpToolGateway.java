@@ -1,10 +1,12 @@
 package com.sixbean.testpike.api.mcp.infrastructure.remote;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.sixbean.testpike.api.mcp.domain.component.McpReceiptCopy;
 import com.sixbean.testpike.common.clientobject.Response;
 import com.sixbean.testpike.common.client.RestClientInvoker;
 import com.sixbean.testpike.common.exception.BizErrorCode;
 import com.sixbean.testpike.common.exception.ServiceException;
+import com.sixbean.testpike.common.storage.DocumentFileTypes;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpMethod;
@@ -14,6 +16,7 @@ import org.springframework.web.client.RestClient;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -133,7 +136,7 @@ public class RestMcpToolGateway implements McpToolGateway {
             case "exec.status" -> execStatus(arguments, caller);
             case "exec.cancel" -> execCancel(arguments, caller);
             case "report.fetch" -> reportFetch(arguments, caller);
-            default -> throw new ServiceException("未知工具: " + toolName, BizErrorCode.NOT_FOUND);
+            default -> throw new ServiceException("未知工具: " + toolName, BizErrorCode.NOT_FOUND).withMessageKey("mcp.gateway.tool.unknown", toolName); // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key
         };
     }
 
@@ -199,7 +202,7 @@ public class RestMcpToolGateway implements McpToolGateway {
             Long id = byName.get(name);
             if (id == null) {
                 throw new ServiceException("标签「" + name + "」不在项目标签字典中，请先在平台创建标签",
-                        BizErrorCode.VALIDATION_ERROR);
+                        BizErrorCode.VALIDATION_ERROR).withMessageKey("mcp.gateway.tag.not_in_dictionary", name);
             }
             return id;
         }).toList();
@@ -225,7 +228,7 @@ public class RestMcpToolGateway implements McpToolGateway {
         if (args.containsKey("suite_id")) {
             throw new ServiceException(
                     "暂不支持按用例集（suite_id）过滤：core 用例查询面未提供该维度，请去掉 suite_id 按项目/关键词查询",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("mcp.gateway.case.suite_filter_unsupported");
         }
         StringBuilder uri = new StringBuilder("/internal/cases?projectId=")
                 .append(longArg(args, "project_id"));
@@ -358,7 +361,8 @@ public class RestMcpToolGateway implements McpToolGateway {
         receipt.put("confirm_ref", ticket.path("confirmRef").asText(null));
         receipt.put("summary", ticket.path("summary").asText(null));
         receipt.put("expires_in_seconds", ticket.path("expiresInSeconds").asLong(0));
-        receipt.put("next_step", "在会话内调用 mcp.review.confirm（decision=accept 落库 / reject 作废），无需登录平台界面");
+        receipt.put("next_step", McpReceiptCopy.sessionConfirmNextStep(
+                org.springframework.context.i18n.LocaleContextHolder.getLocale().toLanguageTag()));
         return writeJson(receipt);
     }
 
@@ -377,7 +381,13 @@ public class RestMcpToolGateway implements McpToolGateway {
         receipt.put("domain", outcome.path("domain").asText(null));
         receipt.put("decision", outcome.path("decision").asText(null));
         receipt.put("landed", outcome.path("landed").asBoolean(false));
-        receipt.put("message", outcome.path("message").asText(null));
+        List<Object> params = new ArrayList<>();
+        outcome.path("params").forEach(node -> params.add(node.isTextual()
+                ? node.asText() : node.toString()));
+        receipt.put("message", McpReceiptCopy.confirmOutcome(
+                outcome.path("messageKey").asText(null), params,
+                outcome.path("message").asText(null),
+                org.springframework.context.i18n.LocaleContextHolder.getLocale().toLanguageTag()));
         return writeJson(receipt);
     }
 
@@ -409,7 +419,7 @@ public class RestMcpToolGateway implements McpToolGateway {
         JsonNode projectId = space.get("projectId");
         if (projectId == null || !projectId.canConvertToLong()) {
             throw new ServiceException("空间行缺少归属项目（core 返回形状异常，已拒绝继续）",
-                    BizErrorCode.INTERNAL_ERROR);
+                    BizErrorCode.INTERNAL_ERROR).withMessageKey("mcp.gateway.space.project_missing");
         }
         return projectId.asLong();
     }
@@ -426,14 +436,15 @@ public class RestMcpToolGateway implements McpToolGateway {
         List<Long> requirementIds = longListArg(args, "requirement_ids");
         if (requirementIds.isEmpty()) {
             throw new ServiceException("requirement_ids 至少需要一个需求点，未提交生成",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("mcp.gateway.gen.requirements_empty");
         }
         requireProjectMember(projectId, caller);
         long cap = Math.max(1L, genMaxRequirementsSupplier.getAsLong());
         if (requirementIds.size() > cap) {
             throw new ServiceException("需求点条数 " + requirementIds.size() + " 超过上限 " + cap
                     + "（治理键 " + GEN_MAX_REQUIREMENTS_KEY + "，可在系统设置调整），未提交生成",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("mcp.gateway.gen.requirements_over_cap",
+                    requirementIds.size(), cap, GEN_MAX_REQUIREMENTS_KEY);
         }
         String mode = genModeOf(args);
         List<JsonNode> rows = new java.util.ArrayList<>();
@@ -486,7 +497,7 @@ public class RestMcpToolGateway implements McpToolGateway {
         String mode = String.valueOf(raw).trim();
         if (!"scenario".equals(mode) && !"plain".equals(mode)) {
             throw new ServiceException("mode 只支持 scenario 或 plain（当前：" + mode + "），未提交生成",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("mcp.gateway.gen.mode_unsupported", mode);
         }
         return mode;
     }
@@ -514,7 +525,7 @@ public class RestMcpToolGateway implements McpToolGateway {
             return List.of();
         }
         if (!(raw instanceof List<?> list)) {
-            throw new ServiceException(name + " 必须是数组，" + outcome, BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException(name + " 必须是数组，" + outcome, BizErrorCode.VALIDATION_ERROR).withMessageKey("mcp.gateway.selection.not_array", name, outcome); // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key
         }
         List<Long> ids = new java.util.ArrayList<>();
         for (Object element : list) {
@@ -523,7 +534,7 @@ public class RestMcpToolGateway implements McpToolGateway {
             } else if (element != null && String.valueOf(element).matches("\\d+")) {
                 ids.add(Long.parseLong(String.valueOf(element)));
             } else {
-                throw new ServiceException(name + " 只接受数字 ID，" + outcome, BizErrorCode.VALIDATION_ERROR);
+                throw new ServiceException(name + " 只接受数字 ID，" + outcome, BizErrorCode.VALIDATION_ERROR).withMessageKey("mcp.gateway.selection.not_numeric", name, outcome); // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key
             }
         }
         return ids;
@@ -552,11 +563,12 @@ public class RestMcpToolGateway implements McpToolGateway {
         Object caseIdsRaw = selection.get("case_ids");
         if (suiteRaw != null && caseIdsRaw != null) {
             throw new ServiceException("selection 的 suite_id（用例集）与 case_ids（用例清单）"
-                    + "只能二选一，两者同时给出无法确定执行范围，未提交执行", BizErrorCode.VALIDATION_ERROR);
+                    + "只能二选一，两者同时给出无法确定执行范围，未提交执行", BizErrorCode.VALIDATION_ERROR) // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key
+                    .withMessageKey("mcp.gateway.selection.ambiguous"); // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key
         }
         if (suiteRaw == null && caseIdsRaw == null) {
             throw new ServiceException("selection 必须给出 suite_id（用例集）或 case_ids（用例清单）之一，未提交执行",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("mcp.gateway.selection.missing");
         }
         List<Long> caseIds;
         String selectionSource;
@@ -565,7 +577,7 @@ public class RestMcpToolGateway implements McpToolGateway {
             caseIds = longListFrom(selection, "case_ids", "未提交执行").stream().distinct().toList();
             if (caseIds.isEmpty()) {
                 throw new ServiceException("case_ids 至少需要一条用例，未提交执行",
-                        BizErrorCode.VALIDATION_ERROR);
+                        BizErrorCode.VALIDATION_ERROR).withMessageKey("mcp.gateway.selection.cases_empty");
             }
             selectionSource = "case_ids:" + caseIds.size();
         } else {
@@ -582,7 +594,8 @@ public class RestMcpToolGateway implements McpToolGateway {
             long suiteProject = suite.path("projectId").asLong(-1);
             if (suiteProject != projectId) {
                 throw new ServiceException("用例集 " + suiteId + " 不属于项目 " + projectId
-                        + "（其归属项目为 " + suiteProject + "），未提交执行", BizErrorCode.VALIDATION_ERROR);
+                        + "（其归属项目为 " + suiteProject + "），未提交执行", BizErrorCode.VALIDATION_ERROR) // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key
+                        .withMessageKey("mcp.gateway.suite.foreign", suiteId, projectId, suiteProject); // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key
             }
             caseIds = suiteCaseIds(suite, suiteId);
             suiteEnvIds = longListNode(suite.path("envIds"));
@@ -600,7 +613,8 @@ public class RestMcpToolGateway implements McpToolGateway {
             if (suiteEnvIds.size() > 1) {
                 throw new ServiceException("用例集 " + suiteRaw + " 绑定了多个执行环境 "
                         + suiteEnvIds + "，请在参数 env_id 指定本次执行环境，未创建批次、未启动执行",
-                        BizErrorCode.VALIDATION_ERROR);
+                        BizErrorCode.VALIDATION_ERROR).withMessageKey("mcp.gateway.suite.env_ambiguous",
+                        suiteRaw, suiteEnvIds);
             }
             envId = suiteEnvIds.get(0);
             envSource = "用例集自带执行环境 " + envId;
@@ -632,7 +646,7 @@ public class RestMcpToolGateway implements McpToolGateway {
             throw new ServiceException("缺少执行环境：请在参数 env_id 传入本项目的执行环境编号"
                     + "（站内「项目 - 执行环境」页可查），或改用已绑定执行环境的用例集"
                     + "（selection.suite_id），未创建批次、未启动执行",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("mcp.gateway.exec.env_required");
         }
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("projectId", projectId);
@@ -667,7 +681,7 @@ public class RestMcpToolGateway implements McpToolGateway {
             return map;
         }
         throw new ServiceException("缺少 selection：请给出 suite_id（用例集）或 case_ids（用例清单），未提交执行",
-                BizErrorCode.VALIDATION_ERROR);
+                BizErrorCode.VALIDATION_ERROR).withMessageKey("mcp.gateway.selection.absent");
     }
 
     /**
@@ -685,7 +699,8 @@ public class RestMcpToolGateway implements McpToolGateway {
         long envProject = env.path("projectId").asLong(-1);
         if (envProject != projectId) {
             throw new ServiceException("执行环境 " + envId + " 不属于项目 " + projectId
-                    + "（其归属项目为 " + envProject + "），未提交执行", BizErrorCode.VALIDATION_ERROR);
+                    + "（其归属项目为 " + envProject + "），未提交执行", BizErrorCode.VALIDATION_ERROR) // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key
+                    .withMessageKey("mcp.gateway.exec.env_foreign", envId, projectId, envProject); // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key
         }
     }
 
@@ -705,7 +720,7 @@ public class RestMcpToolGateway implements McpToolGateway {
         List<Long> ids = longListNode(suite.path("caseIds"));
         if (ids.isEmpty()) {
             throw new ServiceException("用例集 " + suiteId + " 内没有用例，请先在用例集中添加用例，未提交执行",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("mcp.gateway.suite.no_cases", suiteId);
         }
         return ids.stream().distinct().toList();
     }
@@ -849,7 +864,7 @@ public class RestMcpToolGateway implements McpToolGateway {
         if (String.valueOf(raw).matches("\\d+")) {
             return Long.parseLong(String.valueOf(raw));
         }
-        throw new ServiceException(name + " 必须是数字 ID", BizErrorCode.VALIDATION_ERROR);
+        throw new ServiceException(name + " 必须是数字 ID", BizErrorCode.VALIDATION_ERROR).withMessageKey("mcp.gateway.arg.not_numeric", name); // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key
     }
 
     private static Integer intOrNull(JsonNode node, String field) {
@@ -892,7 +907,8 @@ public class RestMcpToolGateway implements McpToolGateway {
         if (content.length > cap) {
             throw new ServiceException("文档大小 " + content.length + " 字节超过上限 " + cap
                     + " 字节（治理键 " + DOC_MAX_BYTES_KEY + "，可在系统设置调整），未上传",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("mcp.gateway.doc.too_large",
+                    content.length, cap, DOC_MAX_BYTES_KEY);
         }
         requireDocFormat(name, args.get("doc_type"));
         if (Boolean.TRUE.equals(args.get("dry_run"))) {
@@ -909,8 +925,16 @@ public class RestMcpToolGateway implements McpToolGateway {
         parts.part("file", new org.springframework.core.io.ByteArrayResource(content),
                         org.springframework.http.MediaType.APPLICATION_OCTET_STREAM)
                 .filename(name);
+        // Optional grouping rides the same upload door: core's single gate owns the
+        // verdict (owned set passes, foreign/unknown set is refused there), this
+        // facade only forwards the declared id — no second check, no second path.
+        String uploadUri = "/internal/documents?projectId=" + projectId;
+        Object setIdArg = args.get("set_id");
+        if (setIdArg instanceof Number setIdNum) {
+            uploadUri = uploadUri + "&setId=" + setIdNum.longValue();
+        }
         JsonNode doc = requireNode(RestClientInvoker.callMultipart(rest,
-                "/internal/documents?projectId=" + projectId, parts, RESP_NODE,
+                uploadUri, parts, RESP_NODE,
                 caller.userId()).toString());
         long documentId = doc.path("id").asLong();
         call(HttpMethod.POST, "/internal/documents/" + documentId + "/extract",
@@ -984,7 +1008,7 @@ public class RestMcpToolGateway implements McpToolGateway {
         JsonNode projectId = doc.get("projectId");
         if (projectId == null || !projectId.canConvertToLong()) {
             throw new ServiceException("文档行缺少归属项目（core 返回形状异常，已拒绝继续）",
-                    BizErrorCode.INTERNAL_ERROR);
+                    BizErrorCode.INTERNAL_ERROR).withMessageKey("mcp.gateway.doc.project_missing");
         }
         requireProjectMember(projectId.asLong(), caller);
         return doc;
@@ -995,19 +1019,17 @@ public class RestMcpToolGateway implements McpToolGateway {
             return java.util.Base64.getDecoder().decode(value);
         } catch (IllegalArgumentException ex) {
             throw new ServiceException("content_base64 不是合法的 Base64 编码，未上传",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("mcp.gateway.doc.base64_invalid");
         }
     }
 
-    /** Format whitelist mirrors the core upload door (pdf/markdown), refused up front. */
+    /** Format gate delegates to the document-chain single source (no copied whitelist). */
     private static void requireDocFormat(String name, Object explicitType) {
+        // Single-source gate: the same accept set the in-app upload door uses,
+        // so the MCP facade can never advertise a narrower or wider set (R40).
         String type = explicitType == null
                 ? extensionOf(name) : String.valueOf(explicitType).toLowerCase();
-        if (!type.equals("pdf") && !type.equals("markdown") && !type.equals("md")) {
-            throw new ServiceException("暂仅支持 PDF 与 Markdown 文档（当前格式: "
-                    + (type.isEmpty() ? "未识别扩展名" : type) + "），请转换格式后重试",
-                    BizErrorCode.VALIDATION_ERROR);
-        }
+        DocumentFileTypes.requireSupported(type);
     }
 
     private static String extensionOf(String name) {
@@ -1045,7 +1067,7 @@ public class RestMcpToolGateway implements McpToolGateway {
             return ARG_MAPPER.readTree(json);
         } catch (Exception ex) {
             throw new ServiceException("core 返回解析失败：" + ex.getMessage(),
-                    BizErrorCode.INTERNAL_ERROR);
+                    BizErrorCode.INTERNAL_ERROR).withMessageKey("mcp.gateway.response.parse_failed", ex.getMessage());
         }
     }
 
@@ -1055,7 +1077,7 @@ public class RestMcpToolGateway implements McpToolGateway {
             return ARG_MAPPER.writeValueAsString(value);
         } catch (Exception ex) {
             throw new ServiceException("响应构造无法序列化为 JSON：" + ex.getMessage(),
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("mcp.gateway.response.not_serializable", ex.getMessage());
         }
     }
 
@@ -1078,13 +1100,15 @@ public class RestMcpToolGateway implements McpToolGateway {
         if (args.get(name) instanceof Number number) {
             return number.longValue();
         }
-        throw new ServiceException("缺少必填参数: " + name, BizErrorCode.VALIDATION_ERROR);
+        throw new ServiceException("缺少必填参数: " + name, BizErrorCode.VALIDATION_ERROR) // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key
+                .withMessageKey("mcp.gateway.arg.required", name); // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key
     }
 
     private static String stringArg(Map<String, Object> args, String name) {
         Object value = args.get(name);
         if (value == null || String.valueOf(value).isBlank()) {
-            throw new ServiceException("缺少必填参数: " + name, BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("缺少必填参数: " + name, BizErrorCode.VALIDATION_ERROR) // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key
+                    .withMessageKey("mcp.gateway.arg.required", name); // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key
         }
         return String.valueOf(value);
     }
@@ -1093,6 +1117,7 @@ public class RestMcpToolGateway implements McpToolGateway {
         if (args.get(name) instanceof List<?> list) {
             return list.stream().map(String::valueOf).toList();
         }
-        throw new ServiceException("缺少必填参数: " + name, BizErrorCode.VALIDATION_ERROR);
+        throw new ServiceException("缺少必填参数: " + name, BizErrorCode.VALIDATION_ERROR) // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key
+                .withMessageKey("mcp.gateway.arg.required_list", name); // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key
     }
 }

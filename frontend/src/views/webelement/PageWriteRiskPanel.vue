@@ -69,7 +69,7 @@
         </template>
       </el-table-column>
       <el-table-column :label="t('siteProfile.riskColLastSeen')" width="150">
-        <template #default="{ row }"><TimeCell :value="row.lastSeenAt" /></template>
+        <template #default="{ row }"><TimeCell :iso="row.lastSeenAt" /></template>
       </el-table-column>
     </el-table>
     <div v-else-if="!loading" class="risk-empty" data-test="risk-empty">{{ t('siteProfile.riskEmpty') }}</div>

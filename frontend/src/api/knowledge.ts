@@ -39,11 +39,18 @@ export const KNOWLEDGE_STATUS_KEYS: Record<string, string> = {
 }
 
 
+export interface KnowledgeOversizedSkip {
+  docId: number
+  title: string
+  contentChars: number
+}
+
 export interface KnowledgeRebuildResult {
   repairedDocIds: number[]
   orphanDeletedDocIds: number[]
   ledgerActiveRows: number
   vectorRowsAfter: number
+  skippedOversized: KnowledgeOversizedSkip[]
 }
 
 export interface KnowledgeDocQuery {

@@ -1,6 +1,3 @@
-<!-- tp-subtitle-exempt: workbench detail page — the h2 carries the dynamic
- space name (legal entity-name channel) and the subtitle is its detail
- descriptor, exempt by the stage-3 exemption ledger, item 6. -->
 <!--
  AN-4 mock space workbench: the per-space detail page hosting the
  docs / scenarios / recording / inspector surfaces as tabs (menu leaves of
@@ -27,7 +24,6 @@
             >
               <QuestionFilled />
             </el-icon></h2>
-          <p class="page-subtitle">{{ t('mockWorkbench.subtitle') }}</p>
         </div>
         <!-- Screening vs doing separation ( law inherited by the new
  page): the action slot hosts no selectors and no help icon. -->

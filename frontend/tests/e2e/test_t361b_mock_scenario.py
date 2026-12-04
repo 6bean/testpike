@@ -25,6 +25,7 @@ import json
 from playwright.sync_api import expect
 
 from conftest import BASE_URL, assert_no_errors, sql_query
+from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 SPACES_URL = f"{BASE_URL}/#/mock/spaces"
 
@@ -58,6 +59,8 @@ def _open_drawer(page):
     page.locator('[data-test="mock-scenarios-new"]').click()
     drawer = page.locator('[data-test="mock-scenarios-create-drawer"]')
     expect(drawer).to_be_visible(timeout=10000)
+    print("[GAUGE] mock-scenarios-create-drawer",
+          assert_dialog_zero_phantom_scrollbar(page, '[data-test="mock-scenarios-create-drawer"]'))
     return drawer
 
 

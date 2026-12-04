@@ -108,8 +108,24 @@ class ProgramOverviewServiceTest {
 
     @Test
     void nonPositiveProgramIdRejected() {
-        assertThrows(ServiceException.class, () -> programOverviewService.overview(
+        ServiceException ex = assertThrows(ServiceException.class, () -> programOverviewService.overview(
                 0L, ProgramLensFixture.OPERATOR, null, null));
+        // R63: refusal echoes the offending value and names a reachable entry.
+        assertEquals("program.overview.id_invalid", ex.getMessageKey());
+        assertTrue(ex.getMessage().contains("received 0"), ex.getMessage());
+        assertTrue(ex.getMessage().contains("Program Quality Overview"), ex.getMessage());
+    }
+
+    @Test
+    void reversedPeriodRejectedWithDatePickerGuidance(ProgramLensFixture fixture) {
+        long[] s = fixture.lensOverTwoOfThreeProjects();
+        ServiceException ex = assertThrows(ServiceException.class, () -> programOverviewService.overview(
+                s[3], ProgramLensFixture.OPERATOR, "2026-11-01T00:00", "2026-10-01T00:00"));
+        // Both texts parse, so the ordering guard fires with the window entry named.
+        assertEquals("program.overview.period_inverted", ex.getMessageKey());
+        assertTrue(ex.getMessage().contains("Period start must be earlier than period end"), ex.getMessage());
+        assertTrue(ex.getMessage().contains("Statistical window"), ex.getMessage());
+        assertTrue(ex.getMessage().contains("Start date"), ex.getMessage());
     }
 
     @Test
@@ -119,8 +135,13 @@ class ProgramOverviewServiceTest {
                 s[3], ProgramLensFixture.OPERATOR, "2026-10-01T00:00", "2026-11-01T00:00");
         assertEquals(LocalDateTime.parse("2026-10-01T00:00"), got.periodFrom());
         assertEquals(LocalDateTime.parse("2026-11-01T00:00"), got.periodTo());
-        assertThrows(ServiceException.class, () -> programOverviewService.overview(
+        // R63: the malformed-text refusal echoes the raw value, gives a correct
+        // example, names the picker entry and the request parameter.
+        ServiceException bad = assertThrows(ServiceException.class, () -> programOverviewService.overview(
                 s[3], ProgramLensFixture.OPERATOR, "last week", "2026-11-01T00:00"));
+        assertTrue(bad.getMessage().contains("last week"), bad.getMessage());
+        assertTrue(bad.getMessage().contains("2026-10-01T00:00"), bad.getMessage());
+        assertTrue(bad.getMessage().contains("periodFrom"), bad.getMessage());
     }
 
     /**

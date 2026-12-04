@@ -2,89 +2,89 @@ package com.sixbean.testpike.core.perf.domain.component;
 
 import org.junit.jupiter.api.Test;
 
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static com.sixbean.testpike.core.support.RefusalGuidanceAssertions.assertContainsAll;
 
 /**
- * L2 contract for the R63 three-element refusal wording of the perf ingest
- * doors (metric frames batch, per-frame field validation, replay collision,
- * event stream rows, run-state gates). Every sentence must echo the
- * offending value, quote a literal repair entry or protocol field in 「」,
- * and carry an action word — the same shape the error-guidance gate checks
- * mechanically, pinned here without booting infrastructure.
+ * R63 three-element contract for the perf ingest refusals: every sentence
+ * echoes the offending submitted value, carries a concrete repair action and
+ * names the on-screen entry (shared constants from {@link PerfRunRefusals})
+ * or the protocol field, pinned without booting infrastructure.
  */
 class PerfIngestRefusalsL2Test {
 
-    private static void assertThreeElements(String text, String... echoedValues) {
-        for (String value : echoedValues) {
-            assertTrue(text.contains(value), "offending value not echoed: " + value + " in [" + text + "]");
-        }
-        assertTrue(text.contains("请"), "missing action word 请: " + text);
-        assertTrue(text.matches(".*「[^」]+」.*"), "missing literal repair entry in 「」: " + text);
-    }
-
     @Test
     void echoesBatchSizeAndCapWhenFramesExceedLimit() {
-        assertThreeElements(PerfIngestRefusals.batchTooLong(9000, 7200), "9000", "7200");
+        assertContainsAll(PerfIngestRefusals.batchTooLong(9000, 7200),
+                "9000", "7200", "split the upload", "report the frames again");
     }
 
     @Test
-    void echoesNegativeSecondOffset() {
-        assertThreeElements(PerfIngestRefusals.secondOffsetIllegal(3, -1), "3", "-1", "secondOffset");
+    void echoesNegativeSecondOffsetAndNamesLedgerEntry() {
+        assertContainsAll(PerfIngestRefusals.secondOffsetIllegal(3, -1),
+                "3", "-1", "secondOffset", "resubmit", "Load Run Ledger page");
     }
 
     @Test
     void echoesOutOfRangeErrorRate() {
-        assertThreeElements(PerfIngestRefusals.errorRateIllegal(2, 1.5), "2", "1.5", "errorRate");
+        assertContainsAll(PerfIngestRefusals.errorRateIllegal(2, 1.5),
+                "2", "1.5", "errorRate", "resubmit");
     }
 
     @Test
     void echoesNegativeRequestCount() {
-        assertThreeElements(PerfIngestRefusals.reqCountIllegal(4, -7), "4", "-7", "reqCount");
+        assertContainsAll(PerfIngestRefusals.reqCountIllegal(4, -7),
+                "4", "-7", "reqCount", "resubmit");
     }
 
     @Test
     void echoesBothCountsWhenFailExceedsRequest() {
-        assertThreeElements(PerfIngestRefusals.failExceedsRequest(5, 9, 3), "5", "9", "3");
+        assertContainsAll(PerfIngestRefusals.failExceedsRequest(5, 9, 3),
+                "5", "9", "3", "failCount", "reqCount", "resubmit");
     }
 
     @Test
     void echoesNegativeDurationSum() {
-        assertThreeElements(PerfIngestRefusals.durationSumIllegal(6, -200), "6", "-200", "durationSumMs");
+        assertContainsAll(PerfIngestRefusals.durationSumIllegal(6, -200),
+                "6", "-200", "durationSumMs", "resubmit");
     }
 
+    /** Step keys are user-submitted business content: the message must echo them verbatim, CJK included. */
     @Test
     void echoesAnchorOfDuplicatedFrameInBatch() {
-        assertThreeElements(PerfIngestRefusals.duplicateAnchorInBatch(7, 42, "下单"), "7", "42", "下单");
+        assertContainsAll(PerfIngestRefusals.duplicateAnchorInBatch(7, 42, "checkout"),
+                "7", "42", "checkout", "resubmit", "Load Run Ledger page");
     }
 
     @Test
     void echoesBothThroughputsOnReplayMismatch() {
-        assertThreeElements(PerfIngestRefusals.replayMismatch(8, 42, "下单", 12.5, 30.0),
-                "8", "42", "12.5", "30.0", "runId");
+        assertContainsAll(PerfIngestRefusals.replayMismatch(8, 42, "checkout", 12.5, 30.0),
+                "8", "42", "12.5", "30.0", "runId", "does not match", "resubmit");
     }
 
     @Test
     void namesEventKindFieldWhenBlank() {
-        assertThreeElements(PerfIngestRefusals.eventKindBlank(1), "1", "eventKind");
+        assertContainsAll(PerfIngestRefusals.eventKindBlank(1), "1", "eventKind", "resubmit");
     }
 
     @Test
     void echoesNegativeEventOffset() {
-        assertThreeElements(PerfIngestRefusals.eventOffsetIllegal(2, -5), "2", "-5");
+        assertContainsAll(PerfIngestRefusals.eventOffsetIllegal(2, -5), "2", "-5", "secondOffset", "resubmit");
     }
 
     @Test
     void echoesDetailLengthAgainstCap() {
-        assertThreeElements(PerfIngestRefusals.eventDetailTooLong(3, 9000, 4000), "3", "9000", "4000");
+        assertContainsAll(PerfIngestRefusals.eventDetailTooLong(3, 9000, 4000),
+                "3", "9000", "4000", "resubmitting");
     }
 
     @Test
     void echoesRunAndProjectIdsWhenRunMissing() {
-        assertThreeElements(PerfIngestRefusals.runNotFound(66L, 8L), "66", "8", "runId");
+        assertContainsAll(PerfIngestRefusals.runNotFound(66L, 8L),
+                "66", "8", "runId", "projectId", "Load Run Ledger page", "resubmit");
     }
 
     @Test
-    void echoesRunIdWhenRunAlreadyFinished() {
-        assertThreeElements(PerfIngestRefusals.runFinished(66L), "66");
+    void echoesRunIdAndWorkbenchEntryWhenRunAlreadyFinished() {
+        assertContainsAll(PerfIngestRefusals.runFinished(66L), "66", "runId", "Perf Workbench page");
     }
 }

@@ -1,5 +1,6 @@
 
 from playwright.sync_api import expect
+from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 from conftest import ADMIN_PASSWORD, ADMIN_USERNAME, API_BASE, assert_no_errors
 
@@ -59,6 +60,7 @@ def test_q1_versions_diff_rollback(logged_in, api_client, collectors, uniq):
         dialog = page.locator('[data-test="version-diff-dialog"]')
         expect(dialog).to_be_visible()
         expect(dialog).to_contain_text("v1 → v2")
+        print("[GAUGE]", assert_dialog_zero_phantom_scrollbar(page, '[data-test="version-diff-dialog"]'))
         diff_rows = dialog.locator('[data-test="version-diff-table"] tbody tr')
         expect(diff_rows.filter(has_text="测试目标")).to_have_count(1)
         title_row = diff_rows.filter(has_text="测试目标")

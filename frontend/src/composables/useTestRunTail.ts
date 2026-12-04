@@ -13,7 +13,8 @@
  * login-state and credential doors keep zero drift without passing anything
  * (contract-tested in taskTailWindowing.test.ts).
  */
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
+import { tailFirstFrameMs, tailHeartbeatSeconds } from './tailWindowConfig'
 
 export interface ProbeOutcome {
   runToken: string
@@ -76,6 +77,8 @@ export interface TestRunEvent {
 const POLL_INTERVAL_MS = 500
 const MAX_EMPTY_POLLS = 4
 const MAX_POLLS = 200
+/** Batch budget of a one-shot replay read (parked run, revisit door). */
+const SNAPSHOT_MAX_BATCHES = 40
 
 /**
  * T701d-expiry-3 (R40/R67): the ONE retention-expiry decision formula,
@@ -228,6 +231,28 @@ export function useTestRunTail(
     }
   }
 
+  /**
+   * Read the frames that already landed without arming a follow window.
+   * A run parked on a question (or any revisit of a run that is not
+   * streaming) still has to show its newest state: the page folds the same
+   * cursor door's rows into the buffer the drawer reads, but no poll loop
+   * stays open while nothing is being written. Bounded by the memory cap
+   * and a batch budget so a very long stream cannot spin here.
+   */
+  async function readSnapshot(runToken: string): Promise<void> {
+    events.value = []
+    const capValue = numberOption(options.cap)
+    let cursor = 0
+    for (let guard = 0; guard < SNAPSHOT_MAX_BATCHES; guard++) {
+      const batch = await fetchEvents(runToken, cursor)
+      if (batch.length === 0) break
+      events.value.push(...batch)
+      trimToCap(capValue)
+      cursor = batch[batch.length - 1].cursor
+      if (capValue && capValue > 0 && events.value.length >= capValue) break
+    }
+  }
+
   function close() {
     drawerOpen.value = false
   }
@@ -245,7 +270,55 @@ export function useTestRunTail(
   }
 
   return { events, running, drawerOpen, lastOutcome, stalled, interrupted, pending, expired,
-    openRun, beginPending, cancelPending, close, noteReplayExpiry }
+    openRun, readSnapshot, beginPending, cancelPending, close, noteReplayExpiry }
+}
+
+/** Drain budget of a replay door: a sealed ledger row stops after this
+ *  many empty polls so the window settles instead of spinning. */
+export const TAIL_GRACE_SEALED_POLLS = 3
+/** Follow budget: a row that may still be running keeps following for this
+ *  many empty polls before the stream is treated as over. */
+export const TAIL_GRACE_PATIENT_POLLS = 100
+const REPLAY_DOOR_MAX_POLLS = 1200
+const REPLAY_DOOR_POLL_INTERVAL_MS = 600
+
+/**
+ * The ONE standard cursor base for ledger-replay doors (R40). Every door
+ * that replays a finished or live run from a ledger row used to copy the
+ * same option literal plus the TaskTailDrawer binding block; the factory
+ * owns both. The base re-reads the grace budget at each openRun, so the
+ * host only flips `patient` through `openTailRun` — sealed rows drain,
+ * live rows follow — and binds the drawer with `v-bind="drawerProps"`.
+ * Stale/interrupted markers are gated by the live bit so a sealed row
+ * never keeps a still-running marker on screen.
+ */
+export function useTailReplayDoor(
+  fetchEvents: (runToken: string, cursor: number) => Promise<TestRunEvent[]>,
+  retentionParam: string | (() => string),
+) {
+  const windowOptions: TestRunTailOptions = {
+    terminal: (row) => row.level === 'error' || row.level === 'terminal',
+    emptyGracePolls: TAIL_GRACE_SEALED_POLLS,
+    maxPolls: REPLAY_DOOR_MAX_POLLS,
+    pollIntervalMs: REPLAY_DOOR_POLL_INTERVAL_MS,
+    heartbeatMs: () => tailHeartbeatSeconds.value * 1000,
+  }
+  const base = useTestRunTail(fetchEvents, windowOptions)
+  const drawerProps = computed(() => ({
+    events: base.events.value,
+    live: base.running.value,
+    expired: base.expired.value,
+    stalled: base.running.value ? base.stalled.value : false,
+    interrupted: base.running.value ? base.interrupted.value : false,
+    heartbeatSeconds: tailHeartbeatSeconds.value,
+    firstFrameMs: tailFirstFrameMs.value,
+    retentionParam: typeof retentionParam === 'function' ? retentionParam() : retentionParam,
+  }))
+  async function openTailRun(runToken: string, patient: boolean): Promise<void> {
+    windowOptions.emptyGracePolls = patient ? TAIL_GRACE_PATIENT_POLLS : TAIL_GRACE_SEALED_POLLS
+    await base.openRun({ runToken })
+  }
+  return { ...base, drawerProps, openTailRun }
 }
 
 function sleep(ms: number) {

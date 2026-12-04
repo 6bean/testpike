@@ -76,7 +76,8 @@ public class ScriptWritebackServiceImpl implements ScriptWritebackService {
             throw new ServiceException(
                     "用例已评审通过（当前状态：已通过），站外写回不会覆盖已评审通过的资产；"
                             + "如需变更，请先在「评审工作台」打开该用例执行退回，退回后再发起写回",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("script.writeback.case_approved", input.caseId());
         }
         int grade = input.evidence() == null ? GRADE_SELF_REPORT : GRADE_EVIDENCE_ON_FILE;
 

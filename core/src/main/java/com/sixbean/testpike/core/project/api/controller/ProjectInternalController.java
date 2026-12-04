@@ -138,7 +138,8 @@ public class ProjectInternalController {
         } else {
             throw new ServiceException("requiredRole「" + request.requiredRole()
                     + "」不是支持的取值——请改成「MEMBER」或「OWNER」后重新发起访问校验",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("project.member.required_role_unsupported", request.requiredRole());
         }
         return Response.builderSuccess();
     }

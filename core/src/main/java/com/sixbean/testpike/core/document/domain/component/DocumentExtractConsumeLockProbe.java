@@ -38,7 +38,7 @@ public class DocumentExtractConsumeLockProbe {
             Set<String> warm = redis.keys(ExtractDedupKeys.consumeHeartbeatPattern(documentId));
             return warm != null && !warm.isEmpty();
         } catch (Exception e) {
-            log.warn("F2 抢占探针读取消费心跳失败（按无在跑轮次保守放行）: documentId={} err={}",
+            log.warn("preempt probe failed to read consume heartbeat (assumed no running round, conservative pass-through): documentId={} err={}",
                     documentId, e.toString());
             return false;
         }

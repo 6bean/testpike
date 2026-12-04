@@ -33,19 +33,19 @@ public class TimeoutWatchdogScheduler {
         try {
             int timedOut = execTaskService.sweepTimeoutTasks();
             if (timedOut > 0) {
-                log.warn("单条超时扫描：{} 个执行中任务已标记超时并释放占用（TC-I4-01）", timedOut);
+                log.warn("single-task timeout scan: {} running executions marked timed-out and released", timedOut);
             }
         } catch (Exception e) {
-            log.warn("单条超时扫描失败: {}", e.getMessage());
+            log.warn("single-task timeout scan failed: {}", e.getMessage());
             jobRunner.alert("execTimeoutWatchdog", e);
         }
         try {
             int cancelled = batchService.sweepWatchdogTimeoutBatches();
             if (cancelled > 0) {
-                log.warn("批次看门狗：{} 个超期批次已取消（未执行任务打标出队，S8）", cancelled);
+                log.warn("batch watchdog: {} overdue batches cancelled (pending tasks marked and released from the queue)", cancelled);
             }
         } catch (Exception e) {
-            log.warn("批次看门狗扫描失败: {}", e.getMessage());
+            log.warn("batch watchdog scan failed: {}", e.getMessage());
             jobRunner.alert("execTimeoutWatchdog", e);
         }
     }

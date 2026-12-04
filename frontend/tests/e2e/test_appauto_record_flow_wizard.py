@@ -2,30 +2,28 @@
 import json
 import os
 import pathlib
-import subprocess
 import time
 import uuid
 
 import httpx
 import pytest
 from conftest import (ADMIN_PASSWORD, BASE_URL, api_login, assert_no_errors,
-                      launch_provider_stub)
+                      core_base_url, launch_provider_stub, sql_query)
+from dialog_geom import gauge_dialog
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(300)
 
 API = BASE_URL.replace(":5173", ":8081")
-CORE = "http://localhost:8083"
+CORE = core_base_url()
 SWITCH_KEY = "ai.appauto.record-to-flow"
 STUB_PORT = 18097
 HITS = "/tmp/testpike-t309-recordflow-e2e-hits.jsonl"
 
 
 def sql(q):
-    r = subprocess.run(
-        ["docker", "exec", "testpike-postgres", "psql", "-U", "testpike", "-d", "testpike", "-tAc", q],
-        check=True, capture_output=True, text=True)
-    return r.stdout.strip()
+    """Chain-slot bound psql helper (single source: conftest.sql_query)."""
+    return sql_query(q)
 
 
 def _inject_token(page):
@@ -155,6 +153,7 @@ def test_record_flow_wizard_draft_confirm_persist(page, collectors):
         rec_btn.click()
         rec_dialog = page.locator('[data-test="step-tree-record-dialog"]')
         expect(rec_dialog).to_be_visible(timeout=10000)
+        gauge_dialog(page, '[data-test="step-tree-record-dialog"]', "step-tree-record-dialog")
         page.locator('[data-test="step-tree-record-task"] input').fill(task_empty)
         page.locator('[data-test="step-tree-record-load"]').click()
         empty_hint = page.locator('[data-test="step-tree-record-empty-events"]')

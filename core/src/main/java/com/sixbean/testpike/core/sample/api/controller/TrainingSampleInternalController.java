@@ -31,12 +31,13 @@ public class TrainingSampleInternalController {
     public Response<PageResult<TrainingSampleItem>> listSamples(
             @RequestParam(required = false) Long projectId,
             @RequestParam(required = false) String sampleType,
+            @RequestParam(required = false) String keyword,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "20") int size,
             @RequestParam(required = false) String sortBy,
             @RequestParam(required = false) String sortDir) {
         return Response.builderSuccess(
-                trainingSampleService.list(projectId, sampleType, page, size, sortBy, sortDir));
+                trainingSampleService.list(projectId, sampleType, keyword, page, size, sortBy, sortDir));
     }
 
     

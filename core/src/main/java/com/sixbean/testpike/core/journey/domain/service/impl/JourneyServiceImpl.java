@@ -68,14 +68,16 @@ public class JourneyServiceImpl implements JourneyService {
         if (input == null || input.programId() <= 0 || input.ownerUserId() <= 0
                 || input.name() == null || input.name().isBlank()) {
             throw new ServiceException("Journey requires a positive program, a positive owner "
-                    + "user and a non-blank name");
+                    + "user and a non-blank name; pick an active program and fill in a name"
+                    + " on the (Journey plan form)");
         }
         Integer program = jdbc.queryForObject(
                 "SELECT count(*) FROM tp_program WHERE id = :id AND state = 1",
                 new MapSqlParameterSource("id", input.programId()), Integer.class);
         if (program == null || program == 0) {
             throw new ServiceException("Program " + input.programId()
-                    + " does not exist or is archived; journeys can only be planned under an active program");
+                    + " does not exist or is archived; journeys can only be planned under an active program"
+                    + " -- pick an active program in the (Program picker) of the Journeys page");
         }
         Integer dup = jdbc.queryForObject(
                 "SELECT count(*) FROM tp_journey WHERE program_id = :program AND name = :name",
@@ -83,7 +85,7 @@ public class JourneyServiceImpl implements JourneyService {
                         .addValue("name", input.name().trim()), Integer.class);
         if (dup != null && dup > 0) {
             throw new ServiceException("Journey name \"" + input.name().trim()
-                    + "\" is already taken inside this program");
+                    + "\" is already taken inside this program; choose another name on the (Journey plan form)");
         }
         KeyHolder keyHolder = new GeneratedKeyHolder();
         jdbc.update("INSERT INTO tp_journey (program_id, name, owner_user_id, created_by) "
@@ -101,33 +103,36 @@ public class JourneyServiceImpl implements JourneyService {
     public JourneySegmentInfo addSegment(long journeyId, JourneySegmentInput input) {
         if (journeyId <= 0 || input == null || input.seqNo() < 1 || input.projectId() <= 0) {
             throw new ServiceException("Segment needs an existing journey, a seqNo starting at 1 "
-                    + "and a positive owning project");
+                    + "and a positive owning project; add the segment from the (Segments tab) of an"
+                    + " existing journey");
         }
         Integer journey = jdbc.queryForObject(
                 "SELECT count(*) FROM tp_journey WHERE id = :id",
                 new MapSqlParameterSource("id", journeyId), Integer.class);
         if (journey == null || journey == 0) {
-            throw new ServiceException("Journey " + journeyId + " does not exist");
+            throw new ServiceException("Journey " + journeyId + " does not exist; pick an existing journey in the (Journeys list)");
         }
         boolean assetTarget = "asset".equals(input.targetKind());
         boolean caseTarget = "case".equals(input.targetKind());
         if (!assetTarget && !caseTarget) {
             throw new ServiceException("Segment target kind must be \"asset\" or \"case\", got \""
-                    + input.targetKind() + "\"");
+                    + input.targetKind() + "\"; set targetKind to asset or case on the (Segments tab)");
         }
         if (assetTarget && (input.assetRowId() == null || input.assetRowId() <= 0 || input.caseId() != null)) {
             throw new ServiceException("Asset segment must point at exactly one published "
-                    + "asset version row (assetRowId), never at a case");
+                    + "asset version row (assetRowId), never at a case; set the assetRowId field on the"
+                    + " (Segments tab)");
         }
         if (caseTarget && (input.caseId() == null || input.caseId() <= 0 || input.assetRowId() != null)) {
             throw new ServiceException("Case segment must point at exactly one case (caseId), "
-                    + "never at an asset row");
+                    + "never at an asset row; set the caseId field on the (Segments tab)");
         }
         Integer project = jdbc.queryForObject(
                 "SELECT count(*) FROM tp_project WHERE id = :id",
                 new MapSqlParameterSource("id", input.projectId()), Integer.class);
         if (project == null || project == 0) {
-            throw new ServiceException("Segment project " + input.projectId() + " does not exist");
+            throw new ServiceException("Segment project " + input.projectId() + " does not exist; pick an existing project on the"
+                    + " (Segments tab)");
         }
         if (assetTarget) {
             Integer asset = jdbc.queryForObject(
@@ -135,7 +140,8 @@ public class JourneyServiceImpl implements JourneyService {
                     new MapSqlParameterSource("id", input.assetRowId()), Integer.class);
             if (asset == null || asset == 0) {
                 throw new ServiceException("Shared asset version row " + input.assetRowId()
-                        + " does not exist or is withdrawn; segments can only pin published rows");
+                        + " does not exist or is withdrawn; segments can only pin published rows -- pick a"
+                        + " published asset version on the (Segments tab)");
             }
         }
         Integer dupSeq = jdbc.queryForObject(
@@ -144,7 +150,8 @@ public class JourneyServiceImpl implements JourneyService {
                         .addValue("seq", input.seqNo()), Integer.class);
         if (dupSeq != null && dupSeq > 0) {
             throw new ServiceException("Segment order " + input.seqNo()
-                    + " is already used inside this journey; keep one unique sequence per segment");
+                    + " is already used inside this journey; keep one unique sequence per segment -- set a"
+                    + " unique seqNo on the (Segments tab)");
         }
         KeyHolder keyHolder = new GeneratedKeyHolder();
         jdbc.update("INSERT INTO tp_journey_segment (journey_id, seq_no, project_id, target_kind, "
@@ -172,7 +179,7 @@ public class JourneyServiceImpl implements JourneyService {
                 "SELECT id, program_id, name, owner_user_id, status FROM tp_journey WHERE id = :id",
                 new MapSqlParameterSource("id", journeyId), HEADER_MAPPER);
         if (header.isEmpty()) {
-            throw new ServiceException("Journey " + journeyId + " does not exist");
+            throw new ServiceException("Journey " + journeyId + " does not exist; pick an existing journey in the (Journeys list)");
         }
         List<JourneySegmentInfo> segments = jdbc.query(
                 "SELECT id, seq_no, project_id, target_kind, asset_row_id, case_id, params_override_json "
@@ -189,13 +196,16 @@ public class JourneyServiceImpl implements JourneyService {
     @Override
     public JourneyPageView pageJourneys(long programId, int page, int pageSize, String keyword) {
         if (programId <= 0) {
-            throw new ServiceException("Journey listing requires a positive program id, got " + programId);
+            throw new ServiceException("Journey listing requires a positive program id, got " + programId
+                    + "; pick a program in the (Program picker) of the Journeys page");
         }
         if (page < 1) {
-            throw new ServiceException("Journey listing page numbers start at 1, got " + page);
+            throw new ServiceException("Journey listing page numbers start at 1, got " + page
+                    + "; set page to 1 or above in the (Journeys list) pager");
         }
         if (pageSize < 1) {
-            throw new ServiceException("Journey listing page size must be positive, got " + pageSize);
+            throw new ServiceException("Journey listing page size must be positive, got " + pageSize
+                    + "; set pageSize to a positive number in the (Journeys list) pager");
         }
         int capped = Math.min(pageSize, MAX_PAGE_SIZE);
         String pattern = keyword == null || keyword.isBlank()

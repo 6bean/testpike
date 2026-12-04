@@ -19,6 +19,7 @@ public class VisualLocatePromptTemplate {
 （截图见 image_url 段）与无障碍树候选清单，请在截图上找出该目标元素的点击中心点。
             像素坐标以截图左上角为原点，x 向右、y 向下，单位为像素。
             找不到目标时不要瞎猜：把 confidence 置为 0 并在 label 说明原因。
+            Stamp every answer with "schema":"vision.visual-locate/v1".
             只输出一个 JSON 对象，不要输出其他文字，格式：\
 {"x":数字,"y":数字,"label":"命中的元素名称或说明","confidence":0到1之间的小数}
             """;

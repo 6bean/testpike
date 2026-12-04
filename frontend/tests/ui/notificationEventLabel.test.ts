@@ -62,4 +62,6 @@ describe('T240 P7 事件标签回退链路零 intlify 告警', () => {
     expect(notif.eventTagType('EXECUTOR_ONLINE')).toBe('success')
     expect(notif.eventTagType('UNKNOWN_X')).toBe('info')
   })
-})
+// The i18n locale bundle import takes several seconds when the box is busy with
+// parallel verification windows; keep per-case headroom above that warmup.
+}, 30000)

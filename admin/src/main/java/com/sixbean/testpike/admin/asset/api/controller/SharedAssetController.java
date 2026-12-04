@@ -67,16 +67,17 @@ public class SharedAssetController {
         return Response.builderSuccess(coreSharedAssetClient.get(id));
     }
 
-    /** Globally discoverable published heads, optional kind filter, paged. */
+    /** Globally discoverable published heads, optional kind/keyword filters, paged. */
     @GetMapping
     @RequirePermission("perm:asset:pool:read")
     public Response<PageView<SharedAssetView>> list(
             @RequestParam(required = false) String kind,
+            @RequestParam(required = false) String keyword,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "20") int size,
             @RequestParam(required = false) String sortBy,
             @RequestParam(required = false) String sortDir) {
-        return Response.builderSuccess(coreSharedAssetClient.list(kind, page, size, sortBy, sortDir));
+        return Response.builderSuccess(coreSharedAssetClient.list(kind, keyword, page, size, sortBy, sortDir));
     }
 
     /** Withdraw the whole chain from the pool; lead of the owner project only. */

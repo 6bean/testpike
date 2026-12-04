@@ -58,7 +58,7 @@ class ChatRunImageLedgerFrameTest {
 
         assertEquals(List.of(
                 "open:user",
-                "frame:state:101:本问附带图片 2 枚"
+                "frame:state:101:This question carries 2 image attachments"
                         + "|{\"chatImages\":[{\"objectKey\":\"tp/7/chat-image/202610/aaaa1111-shot.png\","
                         + "\"fileName\":\"shot.png\"},"
                         + "{\"objectKey\":\"tp/7/chat-image/202610/bbbb2222-bug.jpg\","

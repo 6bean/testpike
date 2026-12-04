@@ -180,7 +180,7 @@ class DraftQueueRenewalApplyTest {
         assertNotNull(note, "the stale state carries a plain reason");
         assertTrue(note.contains(String.valueOf(landed)) && note.contains(String.valueOf(v1)),
                 "the reason names both versions: " + note);
-        assertTrue(note.contains("重新生成"), "the reason points at the one-click exit: " + note);
+        assertTrue(note.contains("Regenerate a"), "the reason points at the one-click exit: " + note);
         assertEquals("landed by card 1", caseService.get(caseId).title(),
                 "the stale sibling wrote nothing");
     }
@@ -204,7 +204,7 @@ class DraftQueueRenewalApplyTest {
                 "the newest by issue order keeps an actionable stale card");
         String voidReason = (String) older.get("status_note");
         assertNotNull(voidReason);
-        assertTrue(voidReason.contains("卡 #" + card3),
+        assertTrue(voidReason.contains("card #" + card3),
                 "the void reason names the surviving card: " + voidReason);
     }
 

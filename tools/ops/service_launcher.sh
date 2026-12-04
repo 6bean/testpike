@@ -87,7 +87,11 @@ tp_ensure_jar() { # module -> prints jar path on stdout ONLY (status notes go to
 tp_mock_default_args() { # [already-passed extra args...] -> one flag per line
     case "$*" in
         *mock.load.space-key*) : ;;
-        *) printf '%s\n' "--testpike.mock.load.space-key=${TP_RESIDENT_SPACE_KEY:-ivo-1dc2693b-e}" ;;
+        *) # An explicitly named space keeps the historical single-space mode;
+           # otherwise the loader polls every published space (multi-space).
+           if [ -n "${TP_RESIDENT_SPACE_KEY:-}" ]; then
+               printf '%s\n' "--testpike.mock.load.space-key=${TP_RESIDENT_SPACE_KEY}"
+           fi ;;
     esac
     case "$*" in
         *mock.load.core-base-url*) : ;;
@@ -180,10 +184,62 @@ tp_precheck_required_env() { # module -> names-only presence check of boot-criti
     return 0
 }
 
-tp_wait_boot() { # module port log anchor [unit] -> BOOT_OK on health 200; BOOT_FAIL names service + reason
+# Ownership double-check for the green verdict (r200 defect account): health 200
+# alone only proves "something answers on the port". A leftover JVM from an
+# earlier window can hold the port and mask a failed restart as success.
+# Unit channel: the answering pid must equal the unit's MainPID (authoritative
+# ownership, same basis as the stop-side guard). Nohup channel has no unit, so
+# the owner must match this tree's cwd, this module's cmdline, and have started
+# within TP_BOOT_LSTART_GRACE_S of the verdict entry (an orphan is always older
+# than the current boot). Unresolvable pid/pid-start reports BOOT_OWNER_UNKNOWN
+# on stderr and never folds into a silent green.
+tp_boot_owner_ok() { # module port unit boot_entry_epoch -> 0 when the port owner belongs to this launch
+    local module="$1" port="$2" unit="$3" boot_entry="$4"
+    local owners pid mainpid="" cwd start grace
+    owners="$(tp_port_pid "$port")"
+    if [ -z "$owners" ]; then
+        echo "BOOT_OWNER_UNKNOWN $module port $port: owning pid not resolvable via ss" >&2
+        return 0
+    fi
+    if [ -n "$unit" ]; then
+        mainpid="$(systemctl --user show "$unit" -p MainPID --value 2>/dev/null)"
+        for pid in $owners; do
+            if [ -z "$mainpid" ] || [ "$mainpid" = "0" ] || [ "$pid" != "$mainpid" ]; then
+                echo "BOOT_OWNER_MISMATCH $module port $pid answers but unit $unit MainPID=${mainpid:-none}" >&2
+                return 1
+            fi
+        done
+        return 0
+    fi
+    grace="${TP_BOOT_LSTART_GRACE_S:-30}"
+    for pid in $owners; do
+        cwd="$(readlink "/proc/$pid/cwd" 2>/dev/null)"
+        case "$cwd" in
+            "$REPO_ROOT"|"$REPO_ROOT"/*) ;;
+            *) echo "BOOT_OWNER_MISMATCH $module port held by pid $pid cwd=${cwd:-unknown} (not this tree)" >&2; return 1 ;;
+        esac
+        if ! tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null | grep -q "testpike-${module}-"; then
+            echo "BOOT_OWNER_MISMATCH $module port held by pid $pid whose cmdline is not this module's jar" >&2
+            return 1
+        fi
+        start="$(stat -c %Y "/proc/$pid" 2>/dev/null || true)"
+        if [ -z "$start" ]; then
+            echo "BOOT_OWNER_UNKNOWN $module pid $pid start time unreadable" >&2
+            continue
+        fi
+        if [ "$start" -lt $((boot_entry - grace)) ]; then
+            echo "BOOT_OWNER_MISMATCH $module pid $pid answered health but predates this boot (started $((boot_entry - start))s before verdict entry, grace ${grace}s) — stale JVM holding the port" >&2
+            return 1
+        fi
+    done
+    return 0
+}
+
+tp_wait_boot() { # module port log anchor [unit] -> BOOT_OK on health 200 owned by this launch; BOOT_FAIL names service + reason
     local module="$1" port="$2" log="$3" anchor="${4:-0}" unit="${5:-}"
     local deadline="${TP_BOOT_DEADLINE_S:-120}" health_path="${TP_HEALTH_PATH:-/actuator/health}"
-    local elapsed=0 slice
+    local elapsed=0 slice boot_entry
+    boot_entry="$(date +%s)"
     while [ "$elapsed" -lt "$deadline" ]; do
         slice="$(tp_new_log_slice "$log" "$anchor")"
         if printf '%s\n' "$slice" | grep -q "APPLICATION FAILED TO START"; then
@@ -198,6 +254,10 @@ tp_wait_boot() { # module port log anchor [unit] -> BOOT_OK on health 200; BOOT_
         fi
         if [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 \
                 "http://localhost:${port}${health_path}" 2>/dev/null)" = "200" ]; then
+            if ! tp_boot_owner_ok "$module" "$port" "$unit" "$boot_entry"; then
+                echo "BOOT_FAIL $module (port $port): health answered by a process outside this launch — see BOOT_OWNER_MISMATCH line above" >&2
+                return 1
+            fi
             echo "BOOT_OK $module (port $port, health $health_path)"
             return 0
         fi
@@ -216,6 +276,23 @@ tp_wait_boot() { # module port log anchor [unit] -> BOOT_OK on health 200; BOOT_
 # services and their sockets disappeared together). Resident per-service
 # transient units keep each JVM's lifecycle independent from whoever boots it.
 TP_SLOT_ENV="${TP_SLOT_ENV:-}"          # optional slot overlay file (absolute or repo-relative), layered on top of the tree .env
+
+# Resolve this chain's slot env file (single source for the boot/restart recipes).
+# chain_slot.py env-path refuses the main tree ON PURPOSE: slot 0 must never be
+# issued a separate slot file. That refusal is not a missing configuration - the
+# main chain's single configuration source is the repo .env itself, exactly what
+# load_chain_env.sh loads (measured 2026-11-30: a main-chain window restore branch
+# died on SLOT_ENV_MISSING because every recipe asked env-path and nothing else).
+tp_resolve_slot_env() { # $1 = repo root; echoes the env file, rc=1 when none
+    local _root="${1:?tp_resolve_slot_env needs the repo root}" _out
+    _out="$(python3 "$_root/scripts/chain_slot.py" env-path --no-create 2>/dev/null || true)"
+    if [ -n "$_out" ]; then printf '%s\n' "$_out"; return 0; fi
+    if [ -f "$_root/.env" ] && [ ! -L "$_root/.env" ] \
+       && grep -qE '^TP_CHAIN_SLOT=0$' "$_root/.env" 2>/dev/null; then
+        printf '%s\n' "$_root/.env"; return 0
+    fi
+    return 1
+}
 # node resolution must not depend on the caller's PATH: the transient-unit
 # environment is the systemd user manager's default PATH, which hides both
 # nvm-style and ~/.local/bin installs (2026-11-04 evidence: the vite unit
@@ -253,7 +330,58 @@ tp_start_unit() { # module port logfile [extra spring args...]
         fi
     fi
     unit="$(tp_unit_name "$module" "$port")"
-    systemctl --user is-active "$unit" >/dev/null 2>&1 && { echo "$module unit already active: $unit"; return 0; }
+    local _pid _cwd
+    if systemctl --user is-active "$unit" >/dev/null 2>&1; then
+        _pid="$(systemctl --user show "$unit" -p MainPID --value 2>/dev/null || echo 0)"
+        _cwd="$(readlink "/proc/${_pid:-0}/cwd" 2>/dev/null || true)"
+        if [ "$_pid" != "0" ] && [ -n "$_cwd" ] && [ "$_cwd" != "$REPO_ROOT" ]; then
+            echo "$module unit $unit pid=$_pid runs from $_cwd — foreign tree, never restarted here" >&2
+            return 0
+        fi
+        jar="$(tp_jar "$module")"
+        # Second staleness axis: sources newer than the packaged jar. The
+        # process-vs-jar compare alone misses the case where the unit booted
+        # right after its jar was built and the worktree then moved on
+        # (2026-11-29 evidence: core booted 02:50 with jar 02:49, a fix landed
+        # 04:54 — "already active" would serve three stale hours of sources).
+        # tp_ensure_jar owns the src-vs-jar gate and the rebuild (single
+        # source, R40); once it returns a fresh jar the mtime compare below
+        # naturally routes into the restart path.
+        if [ -n "$jar" ] && [ -n "$(find "$REPO_ROOT/$module/src" "$REPO_ROOT/common/src" -type f \
+                \( -name '*.java' -o -name '*.xml' -o -name '*.yml' -o -name '*.yaml' -o -name '*.properties' \) \
+                -newer "$jar" -print -quit 2>/dev/null)" ]; then
+            echo "$module sources newer than $jar — rebuilding via the freshness gate" >&2
+            jar="$(tp_ensure_jar "$module")" || return 1
+            [ -n "$jar" ] || { echo "LAUNCH_ABORT $module rebuild produced no jar" >&2; return 1; }
+        fi
+        if [ -n "$jar" ] && [ "$_pid" != "0" ] \
+           && [ "$(stat -c %Y "$jar" 2>/dev/null || echo 0)" -gt "$(stat -c %Y "/proc/$_pid" 2>/dev/null || echo 0)" ]; then
+            # Fresh-runtime guard: "active" is not "current". A unit that
+            # booted before the jar under test was rebuilt serves stale
+            # classes, and an in-place jar swap additionally breaks lazy
+            # class loading — request threads died inside logback
+            # (NoClassDefFoundError on PackagingDataCalculator) without ever
+            # writing a response, so the L3 client hung to a fake
+            # ReadTimeout (slot6, 2026-11-27: core booted 11:46, jar rebuilt
+            # 12:35). Restart the tree-owned unit instead of skipping it.
+            echo "$module unit stale (jar rebuilt after pid $_pid booted) — restarting $unit"
+            if systemctl --user show "$unit" -p ExecStart --value 2>/dev/null | grep -qF "'$jar'"; then
+                tp_roll_if_needed "$log"
+                boot_anchor="$(tp_log_anchor "$log")"
+                systemctl --user restart "$unit" >/dev/null 2>&1 \
+                  || { echo "LAUNCH_ABORT restart $unit failed (see $log)" >&2; return 1; }
+                sleep 2
+                tp_wait_boot "$module" "$port" "$log" "$boot_anchor" "$unit"
+                return $?
+            fi
+            echo "$module unit $unit ExecStart pins a different jar — retiring it for a fresh launch"
+            systemctl --user stop "$unit" >/dev/null 2>&1 || true
+            systemctl --user reset-failed "$unit" >/dev/null 2>&1 || true
+        else
+            echo "$module unit already active: $unit"
+            return 0
+        fi
+    fi
     tp_precheck_port_free "$module" "$port" || return 1
     tp_roll_if_needed "$log"   # fresh start boundary: archive oversized log instead of inheriting an unbounded file
     boot_anchor="$(tp_log_anchor "$log")"

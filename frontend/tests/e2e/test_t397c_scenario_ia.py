@@ -185,8 +185,8 @@ def test_scenario_ia_worst_scale_window_search_detail_and_owner_echo(page, colle
         expect(graph).to_have_count(1, timeout=10000)
         assert graph.locator("[data-node]").count() == 2, "detail graph node count != states"
         assert graph.locator('[data-edge="solid"]').count() == 1, "detail graph edge count"
-        expect(page.locator('[data-test="mock-scenario-detail-subtitle"]')).to_contain_text(
-            pname, timeout=10000)
+        # RD-2 (2026-12-01 order): no description row on the work-area top.
+        expect(page.locator('[data-test="mock-scenario-detail-subtitle"]')).to_have_count(0)
         expect(detail.locator(".page-title")).to_contain_text("scn-01")
 
         # --- back door rides the same segment (no dead ends, window restored).

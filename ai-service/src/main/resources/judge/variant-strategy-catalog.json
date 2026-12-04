@@ -1,0 +1,55 @@
+{
+  "catalog": "Variant expansion strategy registry for judge evaluation sets. A strategy family is declared here once; the deterministic engine executes the registered deterministic rows and the model-driven rows are consumed by the question-generation job channel. Adding a strategy that reuses an existing processor only requires a new catalog row.",
+  "strategies": [
+    {
+      "code": "case-variant",
+      "kind": "deterministic",
+      "processor": "caseVariant",
+      "description": "Flips the letter case of ASCII words while leaving CJK text, digits and punctuation untouched.",
+      "params": {}
+    },
+    {
+      "code": "full-half-width",
+      "kind": "deterministic",
+      "processor": "fullHalfWidth",
+      "description": "Mirrors ASCII letters, digits and the space between half-width and full-width forms, and normalises full-width punctuation back to half-width.",
+      "params": {}
+    },
+    {
+      "code": "format-layout",
+      "kind": "deterministic",
+      "processor": "formatLayout",
+      "description": "Rewrites whitespace layout (runs of spaces, tabs, line breaks) into a single-space flow while preserving every token in order.",
+      "params": {}
+    },
+    {
+      "code": "boundary-shift",
+      "kind": "deterministic",
+      "processor": "boundaryShift",
+      "description": "Shifts every integer literal by a fixed offset in both the question and the expected answer, keeping the numeric boundary consistent.",
+      "params": {
+        "integerOffset": 1
+      }
+    },
+    {
+      "code": "synonym-rewrite",
+      "kind": "llm",
+      "processor": "llmPrompt",
+      "enabledKey": "ai.judge.variant.synonym-rewrite.enabled",
+      "description": "Model-driven paraphrase of the question through the existing question-generation chain.",
+      "params": {
+        "instruction": "Paraphrase the evaluation question below into an equivalent wording: keep every entity, number and constraint exactly, change only how it is asked, and stay in the original language."
+      }
+    },
+    {
+      "code": "multi-language",
+      "kind": "llm",
+      "processor": "llmPrompt",
+      "enabledKey": "ai.judge.variant.multi-language.enabled",
+      "description": "Model-driven translation variant of the question through the existing question-generation chain.",
+      "params": {
+        "instruction": "Translate the evaluation question below into the other language (Chinese to English, or English to Simplified Chinese): keep every entity, number and constraint exactly; output only the translated question."
+      }
+    }
+  ]
+}

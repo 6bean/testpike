@@ -68,9 +68,73 @@ public class TaskEventWindowReader {
                             rs.getString(3), rs.getString(4), rs.getString(5)),
                     jobKind, jobRef, runToken, cursor, window);
         } catch (RuntimeException doorDown) {
-            log.warn("过程事件台账读取不可达，按空窗口继续: jobKind={} jobRef={} reason={}",
+            log.warn("Process event ledger read unavailable, continuing with an empty window: jobKind={} jobRef={} reason={}",
                     jobKind, jobRef, doorDown.getMessage());
             return List.of();
+        }
+    }
+
+    /**
+     * Cursor window addressed by the run token alone. Batch runs answer only
+     * their run id to the caller (the project anchor stays server-side), so the
+     * read door must not require it; a run token is unique per run by
+     * construction. Same fail-soft contract as {@link #since}.
+     */
+    public List<TaskEventRow> sinceRunToken(String jobKind, String runToken,
+                                            long cursor, Integer limit) {
+        if (jobKind == null || jobKind.isBlank() || runToken == null || runToken.isBlank()) {
+            return List.of();
+        }
+        int window = windowSize(limit);
+        try {
+            return jdbcTemplate.query("SELECT id, level, summary, detail,"
+                            + " to_char(created_at, 'YYYY-MM-DD\"T\"HH24:MI:SS') AS landed_at"
+                            + " FROM tp_ai_task_event"
+                            + " WHERE job_kind=? AND run_token=? AND id>?"
+                            + " ORDER BY id ASC LIMIT ?",
+                    (rs, i) -> new TaskEventRow(rs.getLong(1), rs.getString(2),
+                            rs.getString(3), rs.getString(4), rs.getString(5)),
+                    jobKind, runToken, cursor, window);
+        } catch (RuntimeException doorDown) {
+            log.warn("Process event run window unavailable, continuing with an empty window: jobKind={} reason={}",
+                    jobKind, doorDown.getMessage());
+            return List.of();
+        }
+    }
+
+    /** Business anchor (job_ref) of one run token, or null when the run is unknown. */
+    public String jobRefOf(String jobKind, String runToken) {
+        if (jobKind == null || jobKind.isBlank() || runToken == null || runToken.isBlank()) {
+            return null;
+        }
+        try {
+            List<String> refs = jdbcTemplate.queryForList(
+                    "SELECT job_ref FROM tp_ai_task_event WHERE job_kind=? AND run_token=?"
+                            + " ORDER BY id DESC LIMIT 1",
+                    String.class, jobKind, runToken);
+            return refs.isEmpty() ? null : refs.get(0);
+        } catch (RuntimeException doorDown) {
+            log.warn("Process event run anchor read unavailable: jobKind={} reason={}",
+                    jobKind, doorDown.getMessage());
+            return null;
+        }
+    }
+
+    /** True when the run already landed its end mark (terminal or error row). */
+    public boolean sealed(String jobKind, String runToken) {
+        if (jobKind == null || jobKind.isBlank() || runToken == null || runToken.isBlank()) {
+            return false;
+        }
+        try {
+            Long rows = jdbcTemplate.queryForObject(
+                    "SELECT count(*) FROM tp_ai_task_event"
+                            + " WHERE job_kind=? AND run_token=? AND level IN ('terminal','error')",
+                    Long.class, jobKind, runToken);
+            return rows != null && rows > 0;
+        } catch (RuntimeException doorDown) {
+            log.warn("Process event run seal read unavailable: jobKind={} reason={}",
+                    jobKind, doorDown.getMessage());
+            return false;
         }
     }
 
@@ -101,7 +165,7 @@ public class TaskEventWindowReader {
             }
             return since(jobKind, jobRef, latest.get(0), cursor, limit);
         } catch (RuntimeException doorDown) {
-            log.warn("过程事件最新运行锚解析不可达，按空窗口继续: jobKind={} jobRef={} reason={}",
+            log.warn("Process event latest-run anchor resolution unavailable, continuing with an empty window: jobKind={} jobRef={} reason={}",
                     jobKind, jobRef, doorDown.getMessage());
             return List.of();
         }
@@ -161,7 +225,7 @@ public class TaskEventWindowReader {
             try {
                 requested = Integer.parseInt(raw == null ? "" : raw.trim());
             } catch (NumberFormatException bad) {
-                log.warn("过程事件窗口配置不可解析，按出厂缺省 200: raw={}", raw);
+                log.warn("Process event window config unparsable, falling back to shipped default 200: raw={}", raw);
                 requested = WINDOW_DEFAULT;
             }
         }

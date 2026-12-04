@@ -193,4 +193,18 @@ class PerfRunInsightServiceTest {
         Map<String, Object> out = svc.insight(11L, 42L);
         assertEquals("ok", out.get("insight"));
     }
+
+    @Test
+    void nonPositiveRunIdIsRefusedWithKey() {
+        Map<String, String> rows = new HashMap<>();
+        rows.put("ai.perf.insight", "true");
+        PerfReportService report = Mockito.mock(PerfReportService.class);
+        PerfMetricService metric = Mockito.mock(PerfMetricService.class);
+        AiServicePerfInsightClient client = Mockito.mock(AiServicePerfInsightClient.class);
+        PerfRunInsightServiceImpl svc = service(rows, report, metric, client);
+
+        ServiceException refusal = assertThrows(ServiceException.class, () -> svc.insight(11L, 0L));
+        assertEquals("perf.insight.run_missing", refusal.getMessageKey());
+        Mockito.verifyNoInteractions(report, metric, client);
+    }
 }

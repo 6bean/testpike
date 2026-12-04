@@ -77,7 +77,8 @@ public final class LoginRecipePayloadContract {
                     + "{\"target\":\"app\",\"steps\":[...]}），当前是"
                     + describe(root) + "——步骤片段请作为用例片段资产发布，配方只描述怎么登录；"
                     + "请到「共享资产池」按正确写法重新发布：{\"target\":\"app\",\"steps\":[…]}",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR)
+                 .withMessageKey("asset.loginRecipe.payload_not_object", describe(root));
         }
         String variant = readVariant(root);
         requireSecretsUseVaultReferences(root, "payload", new IdentityHashMap<>());
@@ -101,13 +102,14 @@ public final class LoginRecipePayloadContract {
             throw new ServiceException("登录配方载荷必须是 JSON 对象，当前是"
                     + describe(root) + "——取不出可回放的步骤序列；"
                     + "请到「共享资产池」重新发布该配方，正确写法：{\"target\":\"app\",\"steps\":[…]}",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR)
+                 .withMessageKey("asset.loginRecipe.steps_source_not_object", describe(root));
         }
         if (!VARIANT_APP.equals(readVariant(root))) {
             throw new ServiceException("环境档案只能绑定 APP 变体的登录配方（载荷需 \"target\":\"app\" "
                     + "并带 steps 步骤序列）——web 配方或无变体标注的旧快照不会被执行器在真机上回放，"
                     + "绑定它们不会生效；请到「项目环境」改选 APP 变体的登录配方后重新保存",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("asset.loginRecipe.env_profile_app_variant_only");
         }
         requireSecretsUseVaultReferences(root, "payload", new IdentityHashMap<>());
         requireAppSteps(root);
@@ -123,7 +125,8 @@ public final class LoginRecipePayloadContract {
                     + "（发布前需通过配方载荷校验，未通过不会写入资产库）——"
                     + "可在「共享资产池」参考现有配方的正确写法：{\"target\":\"app\",\"steps\":"
                     + "[{\"action\":\"app.launch\",\"params\":{...}}]}",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR)
+                 .withMessageKey("asset.loginRecipe.payload_unparsable", payloadShape(payloadJson));
         }
     }
 
@@ -154,7 +157,7 @@ public final class LoginRecipePayloadContract {
                 + "，当前是「" + submitted + "」——请把 target 改成 web（浏览器登录配方）"
                 + "或 app（APP 登录配方），正确写法：\"target\":\"app\""
                 + "（不填 target 视为旧版配方快照，保持原样可发布）",
-                BizErrorCode.VALIDATION_ERROR);
+                BizErrorCode.VALIDATION_ERROR).withMessageKey("asset.loginRecipe.variant_unsupported", submitted);
     }
 
     /**
@@ -170,19 +173,20 @@ public final class LoginRecipePayloadContract {
                     + "（target=app 时步骤是这份配方的全部内容，空配方不会被执行器接受）"
                     + "——请在「共享资产池」编辑载荷补上 steps，正确写法："
                     + "\"steps\":[{\"action\":\"app.launch\",\"params\":{...}}]",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("asset.loginRecipe.steps_missing");
         }
         if (!steps.isArray()) {
             throw new ServiceException("APP 登录配方的 steps 必须是步骤数组，当前是"
                     + describe(steps) + "——请把 steps 改成数组，正确写法："
                     + "\"steps\":[{\"action\":\"app.launch\",\"params\":{...}}]",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR)
+                 .withMessageKey("asset.loginRecipe.steps_not_array", describe(steps));
         }
         if (steps.isEmpty()) {
             throw new ServiceException("APP 登录配方的 steps 不能是空数组"
                     + "——至少要有一步（如 app.launch 打开应用、app.tap 点登录入口），"
                     + "请在「共享资产池」补齐步骤后重新发布",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("asset.loginRecipe.steps_empty");
         }
         int position = 0;
         for (JsonNode step : steps) {
@@ -197,13 +201,14 @@ public final class LoginRecipePayloadContract {
                     + "（形如 {\"action\":\"app.tap\",\"params\":{...}}），当前是"
                     + describe(step) + "——请把该步改成对象，正确写法："
                     + "{\"action\":\"app.tap\",\"params\":{...}}",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR)
+                 .withMessageKey("asset.loginRecipe.step_not_object", position, describe(step));
         }
         JsonNode action = step.get("action");
         if (action == null || !action.isTextual() || action.asText().isBlank()) {
             throw new ServiceException("APP 登录配方第 " + position + " 步缺少 action（动作名）"
                     + "——请补上 action 字段写明执行哪个动作，正确写法：\"action\":\"app.tap\"",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("asset.loginRecipe.step_action_missing", position);
         }
         String actionName = action.asText().trim();
         if (!UiActionContract.isAppAction(actionName)) {
@@ -211,13 +216,15 @@ public final class LoginRecipePayloadContract {
                     + "」不是 app. 前缀的动作——APP 配方只走引擎无关的动作表"
                     + "（换执行引擎用例零改动），请改成 app. 前缀的动作，"
                     + "正确写法：\"action\":\"app.tap\"",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR)
+                 .withMessageKey("asset.loginRecipe.step_action_not_app", position, actionName);
         }
         String violation = UiActionContract.appActionViolation(actionName);
         if (violation != null) {
             throw new ServiceException("APP 登录配方第 " + position + " 步被拒：" + violation
                     + "——请按动作表要求修正该步后在「共享资产池」重新发布",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR)
+                 .withMessageKey("asset.loginRecipe.step_action_rejected", position, violation);
         }
     }
 
@@ -272,7 +279,8 @@ public final class LoginRecipePayloadContract {
                     + "」的凭据引用「" + text + "」写法不正确——引用键只能是字母或下划线开头的"
                     + "标识符（不含点号），请改成正确写法：{{CRED:引用键}} 或 @cred/引用键"
                     + "（可先在「应用自动化 → 凭据保险箱」查该凭据的引用键）",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR)
+                 .withMessageKey("asset.loginRecipe.credential_ref_invalid", bareField(fieldPath), text);
         }
         throw new ServiceException("登录配方字段「" + bareField(fieldPath) + "」保存了明文凭据值"
                 + "（共享资产池的载荷对所有可见项目开放读取，明文口令会随之扩散，"
@@ -281,7 +289,8 @@ public final class LoginRecipePayloadContract {
                 + "{{CRED:引用键}} 或 @cred/引用键"
                 + "（保险箱实值在派发前由服务端注入，配方本身不保存口令，"
                 + "发布到共享资产池后所有可见项目都能读到这份载荷）",
-                BizErrorCode.VALIDATION_ERROR);
+                BizErrorCode.VALIDATION_ERROR)
+             .withMessageKey("asset.loginRecipe.credential_plaintext", bareField(fieldPath));
     }
 
     private static boolean isSecretField(String key) {

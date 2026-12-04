@@ -11,6 +11,8 @@ import com.sixbean.testpike.core.config.domain.service.ConfigService;
 import com.sixbean.testpike.core.session.api.dto.ExtraAuthRef;
 import com.sixbean.testpike.core.session.api.dto.LoginStateInfo;
 import com.sixbean.testpike.core.session.api.dto.LoginStateInput;
+import com.sixbean.testpike.core.session.domain.component.ExpiryState;
+import com.sixbean.testpike.core.session.domain.component.SessionGovernanceKeys;
 import com.sixbean.testpike.core.session.domain.component.SessionStateSupport;
 import com.sixbean.testpike.core.session.domain.service.LoginStateService;
 import com.sixbean.testpike.core.session.infrastructure.dataobject.LoginState;
@@ -54,15 +56,18 @@ public class LoginStateServiceImpl implements LoginStateService {
     private final CredentialService credentialService;
     private final SessionStateSupport support;
     private final ConfigService configService;
+    private final SessionGovernanceKeys governanceKeys;
 
     public LoginStateServiceImpl(NamedParameterJdbcTemplate jdbc,
                                  CredentialService credentialService,
                                  SessionStateSupport support,
-                                 ConfigService configService) {
+                                 ConfigService configService,
+                                 SessionGovernanceKeys governanceKeys) {
         this.jdbc = jdbc;
         this.credentialService = credentialService;
         this.support = support;
         this.configService = configService;
+        this.governanceKeys = governanceKeys;
     }
 
     @Override
@@ -106,7 +111,8 @@ public class LoginStateServiceImpl implements LoginStateService {
             throw new ServiceException("登录态「" + input.stateName()
                     + "」在本项目已有另一行——「登录态名称」项目内必须唯一，用例与探索都按名称引用登录态；"
                     + "请在「登录态名称」输入框改成其它名称，或关闭本窗口后到「造数与资产 → 登录态账本」列表编辑已存在的那一行",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR)
+                        .withMessageKey("session.ledger.name_conflict", input.stateName());
         }
         boolean secretSupplied = input.secret() != null && !input.secret().isBlank();
         String storedCredKey = credKeyOf(row.getCredentialId());
@@ -114,7 +120,8 @@ public class LoginStateServiceImpl implements LoginStateService {
         if (!secretSupplied && credRelink && findCredentialByKey(projectId, input.credKey()) == null) {
             throw new ServiceException("凭据「" + input.credKey() + "」在本项目还未建档——"
                     + "请先在「凭据保险箱」页面登记该凭据，或填写凭据值随本次保存一并入保险库",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR)
+                        .withMessageKey("session.ledger.cred_missing", input.credKey());
         }
         // Edit-time expiry honesty: only freshly supplied material is parsed
         // again; without new material the stored expiry stays as it was.
@@ -149,7 +156,8 @@ public class LoginStateServiceImpl implements LoginStateService {
             throw new ServiceException("登录态「" + input.stateName()
                     + "」在本项目已有另一行——「登录态名称」项目内必须唯一，用例与探索都按名称引用登录态；"
                     + "请在「登录态名称」输入框改成其它名称，或关闭本窗口后到「造数与资产 → 登录态账本」列表编辑已存在的那一行",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR)
+                        .withMessageKey("session.ledger.name_conflict", input.stateName());
         }
     }
 
@@ -206,7 +214,8 @@ public class LoginStateServiceImpl implements LoginStateService {
             throw new ServiceException(
                     "登录态 #" + id + " 不存在——这一行可能已被删除；"
                             + "请刷新「造数与资产 → 登录态账本」列表确认对象后，再对存在的行发起操作。",
-                    BizErrorCode.NOT_FOUND);
+                    BizErrorCode.NOT_FOUND)
+                        .withMessageKey("session.ledger.not_found", id);
         }
         return row;
     }
@@ -280,7 +289,8 @@ public class LoginStateServiceImpl implements LoginStateService {
             throw new ServiceException(
                     "登录态账本不支持按「" + sortKey + "」排序——该列不是账本字段（状态灯由启用状态与有效期推导，"
                             + "引用键在凭据保险箱侧）。请改用支持的排序参数，示例: sortKey=stateName、kind、roleScope、accountLabel、expiresAt、lastVerifiedAt、status。",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR)
+                        .withMessageKey("session.ledger.sort_unsupported", sortKey);
         }
         String direction = Boolean.FALSE.equals(sortAsc) ? "DESC" : "ASC";
         // Nulls last in both directions keeps unparseable/absent values out of
@@ -297,7 +307,8 @@ public class LoginStateServiceImpl implements LoginStateService {
                 new MapSqlParameterSource("st", enabled ? 1 : 0).addValue("id", id));
         if (updated == 0) {
             throw new ServiceException(
-                    "登录态 #" + id + " 不存在，无法调整启用状态——请到「登录态账本」刷新列表后在目标行重试。", BizErrorCode.NOT_FOUND);
+                    "登录态 #" + id + " 不存在，无法调整启用状态——请到「登录态账本」刷新列表后在目标行重试。", BizErrorCode.NOT_FOUND) // no-cjk-keep: fallback message
+                        .withMessageKey("session.ledger.enable_target_missing", id);
         }
     }
 
@@ -321,7 +332,8 @@ public class LoginStateServiceImpl implements LoginStateService {
                 params);
         if (updated == 0) {
             throw new ServiceException(
-                    "登录态 #" + id + " 不存在，无法记录核验结果——请到「登录态账本」对该行重新发起「立即测试」。", BizErrorCode.NOT_FOUND);
+                    "登录态 #" + id + " 不存在，无法记录核验结果——请到「登录态账本」对该行重新发起「立即测试」。", BizErrorCode.NOT_FOUND) // no-cjk-keep: fallback message
+                        .withMessageKey("session.ledger.verify_target_missing", id);
         }
         if (row.getCredentialId() != null) {
             jdbc.update("UPDATE tp_credential SET last_verified_at = now() WHERE id = :cid",
@@ -335,7 +347,8 @@ public class LoginStateServiceImpl implements LoginStateService {
                 new MapSqlParameterSource("id", id));
         if (updated == 0) {
             throw new ServiceException(
-                    "登录态 #" + id + " 不存在，无需删除——请刷新「登录态账本」确认该行是否已被删除。", BizErrorCode.NOT_FOUND);
+                    "登录态 #" + id + " 不存在，无需删除——请刷新「登录态账本」确认该行是否已被删除。", BizErrorCode.NOT_FOUND) // no-cjk-keep: fallback message
+                        .withMessageKey("session.ledger.delete_target_missing", id);
         }
     }
 
@@ -437,9 +450,10 @@ public class LoginStateServiceImpl implements LoginStateService {
             }
         }
         if (!missing.isEmpty()) {
-            throw new ServiceException("附加会话头引用的凭据「" + String.join("、", missing)
+            throw new ServiceException("附加会话头引用的凭据「" + String.join("、", missing) // no-cjk-keep: message parameter separator
                     + "」在本项目还未建档——请先在「凭据保险箱」页面登记这些凭据，再保存登录态",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR)
+                        .withMessageKey("session.ledger.extra_ref_cred_missing", String.join("、", missing)); // no-cjk-keep: message parameter separator
         }
     }
 
@@ -458,7 +472,8 @@ public class LoginStateServiceImpl implements LoginStateService {
             if (input.secret() == null || input.secret().isBlank()) {
                 throw new ServiceException(
                         "凭据「" + input.credKey() + "」在本项目还未建档，采集登记必须携带本次获取到的值——请先到「凭据保险箱」新建该凭据，或重新采集含该值的截图再登记。",
-                        BizErrorCode.VALIDATION_ERROR);
+                        BizErrorCode.VALIDATION_ERROR)
+                            .withMessageKey("session.ledger.capture_cred_missing", input.credKey());
             }
             credentialId = credentialService.create(projectId, new CredentialInput(
                     input.credKey(), input.credKey(), input.secret(), input.remark()));
@@ -577,6 +592,11 @@ public class LoginStateServiceImpl implements LoginStateService {
     }
 
     private LoginStateInfo toInfo(LoginState row) {
+        // The four-state light is classified here, at the ledger's single read
+        // path, against the hot renew-lead key — the page renders the server's
+        // answer instead of re-deriving one with a hardcoded window.
+        ExpiryState light = support.expiryState(row.getExpiresAt(), LocalDateTime.now(),
+                governanceKeys.renewLeadMinutes());
         return new LoginStateInfo(row.getId(), row.getProjectId(), row.getStateName(),
                 row.getRoleScope(), row.getAccountLabel(), row.getKind(),
                 row.getCredentialId(), credKeyOf(row.getCredentialId()), row.getStateObjectKey(),
@@ -587,7 +607,9 @@ public class LoginStateServiceImpl implements LoginStateService {
                 row.getKeepaliveEnabled(), row.getKeepaliveUrl(),
                 row.getKeepaliveIntervalMinutes(), row.getLastKeepaliveAt(),
                 row.getLastKeepaliveVerdict(), row.getKeepaliveFailStreak(),
-                row.getKeepaliveStopReason());
+                row.getKeepaliveStopReason(),
+                row.getKeepaliveMethod(), row.getKeepaliveBodyTemplate(),
+                row.getKeepaliveExpiryRule(), light.name());
     }
 
     /** Vault reference key behind a credential id (null id or missing row = null). */

@@ -131,12 +131,12 @@ class UserServiceTest {
         // the validation under test would be silently bypassed.
         ServiceException emptyName = assertThrows(ServiceException.class,
                 () -> userService.create(99L,
-                        new UserCreateInput("", "Passw0rd!a", "无名", "u@testpike.local", "13800000000", 1)));
+                        new UserCreateInput("", "Passw0rd!a", "无名", "u@example.com", "13800000000", 1)));
         assertEquals(BizErrorCode.VALIDATION_ERROR, emptyName.getCode());
 
         ServiceException longName = assertThrows(ServiceException.class,
                 () -> userService.create(99L,
-                        new UserCreateInput("a".repeat(51), "Passw0rd!a", "超长名", "u@testpike.local", "13800000000", 1)));
+                        new UserCreateInput("a".repeat(51), "Passw0rd!a", "超长名", "u@example.com", "13800000000", 1)));
         assertEquals(BizErrorCode.VALIDATION_ERROR, longName.getCode());
     }
 
@@ -167,7 +167,7 @@ class UserServiceTest {
     @Test
     void authenticate_停用用户_403拒绝() {
         long id = userService.create(99L, input("disabled_user", "Passw0rd!a", "停用甲", 1));
-        userService.update(99L, id, new UserUpdateInput("停用甲", "u@testpike.local", "13800000000", 1, 0));
+        userService.update(99L, id, new UserUpdateInput("停用甲", "u@example.com", "13800000000", 1, 0));
 
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> userService.authenticate(PREFIX + "disabled_user", "Passw0rd!a"));
@@ -188,11 +188,11 @@ class UserServiceTest {
     @Test
     void update_修改资料与角色_生效() {
         long id = userService.create(99L, input("upd_user", "Passw0rd!a", "原名", 1));
-        userService.update(99L, id, new UserUpdateInput("新名字", "new@testpike.local", "13900000000", 4, 1));
+        userService.update(99L, id, new UserUpdateInput("新名字", "new@example.com", "13900000000", 4, 1));
 
         UserInfo info = userService.get(id);
         assertEquals("新名字", info.displayName());
-        assertEquals("new@testpike.local", info.email());
+        assertEquals("new@example.com", info.email());
         assertEquals(4, info.role(), "角色分配为系统管理员（IT-AUTH-13）");
         assertEquals(1, info.status());
     }
@@ -201,11 +201,11 @@ class UserServiceTest {
     void update_启用停用_生效且登录联动() {
         long id = userService.create(99L, input("toggle_user", "Passw0rd!a", "开关甲", 1));
 
-        userService.update(99L, id, new UserUpdateInput("开关甲", "u@testpike.local", "13800000000", 1, 0));
+        userService.update(99L, id, new UserUpdateInput("开关甲", "u@example.com", "13800000000", 1, 0));
         assertEquals(0, userService.get(id).status(), "停用生效");
         assertThrows(ServiceException.class, () -> userService.authenticate(PREFIX + "toggle_user", "Passw0rd!a"));
 
-        userService.update(99L, id, new UserUpdateInput("开关甲", "u@testpike.local", "13800000000", 1, 1));
+        userService.update(99L, id, new UserUpdateInput("开关甲", "u@example.com", "13800000000", 1, 1));
         assertEquals(1, userService.get(id).status(), "重新启用生效");
         assertNotNull(userService.authenticate(PREFIX + "toggle_user", "Passw0rd!a"), "启用后可登录（IT-AUTH-13）");
     }
@@ -213,7 +213,7 @@ class UserServiceTest {
     @Test
     void update_用户不存在_404() {
         ServiceException ex = assertThrows(ServiceException.class,
-                () -> userService.update(99L, 999999L, new UserUpdateInput("x", "x@x.local", "13800000000", 1, 1)));
+                () -> userService.update(99L, 999999L, new UserUpdateInput("x", "x@example.com", "13800000000", 1, 1)));
         assertEquals(BizErrorCode.NOT_FOUND, ex.getCode());
     }
 
@@ -333,7 +333,7 @@ class UserServiceTest {
         ServiceException ex = assertThrows(ServiceException.class, () ->
                 userService.list(new UserQuery(null, null, null, 1, 20, "id OR 1=1", "asc")));
         assertEquals(BizErrorCode.VALIDATION_ERROR, ex.getCode());
-        assertTrue(ex.getMessage().contains("不在白名单"), ex.getMessage());
+        assertTrue(ex.getMessage().contains("is not in the allowlist"), ex.getMessage());
     }
 
     @Test
@@ -367,7 +367,7 @@ class UserServiceTest {
     @Test
     void update_角色变更同步tp_user_role_旧关联替换() {
         long id = userService.create(99L, input("rbac_upd", "Passw0rd!a", "RBAC 更新", 1));
-        userService.update(99L, id, new UserUpdateInput("RBAC 更新2", "u@testpike.local", "13800000001", 2, 1));
+        userService.update(99L, id, new UserUpdateInput("RBAC 更新2", "u@example.com", "13800000001", 2, 1));
         List<String> codes = jdbcTemplate.queryForList("""
                 SELECT r.code FROM tp_user_role ur JOIN tp_role r ON r.id = ur.role_id
                 WHERE ur.user_id = ? ORDER BY ur.role_id

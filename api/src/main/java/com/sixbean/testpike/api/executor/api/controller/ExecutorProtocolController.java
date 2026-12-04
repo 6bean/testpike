@@ -133,7 +133,7 @@ public class ExecutorProtocolController {
         // refuses a missing/non-numeric id with an honest validation error.
         Object raw = body == null ? null : body.get("executorId");
         if (!(raw instanceof Number n)) {
-            throw new ServiceException("缺少必填参数: executorId", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Missing required parameter: executorId", BizErrorCode.VALIDATION_ERROR);
         }
         return Response.builderSuccess(coreExecutorClient.claimCaptureSession(n.longValue()));
     }

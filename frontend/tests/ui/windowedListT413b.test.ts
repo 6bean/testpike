@@ -31,6 +31,23 @@ describe('windowed list: worst-scale window math', () => {
     expect(w.padBottom.value).toBe((200 - 17) * 36)
   })
 
+  it('caps the buffer on a short viewport: rendered rows never exceed twice the visible capacity', () => {
+    // Drawer tail geometry measured live (small 137px viewport, ~24px rows =
+    // 5.7 visible rows). The fixed 4+4 buffer rendered 14 rows - past twice
+    // the capacity. The buffer must scale down with the viewport instead.
+    const src = source200()
+    const el = ref({ scrollTop: 0, clientHeight: 137 })
+    const w = useWindowedList(src, { scroller: () => el.value, rowPitch: 24, buffer: 4 })
+    w.sync()
+    const viewportRows = Math.ceil(137 / 24)
+    expect(w.visible.value.length).toBeLessThanOrEqual(2 * viewportRows)
+    expect(w.visible.value.length).toBe(viewportRows + 2 * Math.ceil(viewportRows / 2))
+    // Scrolling still exposes the last row on the short viewport.
+    el.value.scrollTop = 200 * 24 - 137
+    w.sync()
+    expect(w.visible.value[w.visible.value.length - 1]).toBe(src.value[199])
+  })
+
   it('follows the scroll position: mid-list scroll shifts the window', () => {
     const src = source200()
     const el = ref({ scrollTop: 3600, clientHeight: 320 })

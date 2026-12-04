@@ -60,8 +60,14 @@ class WebElementSurveyEventsEndpointTest {
         exploreService = mock(ExploreService.class);
         windowReader = mock(TaskEventWindowReader.class);
         controller = new WebElementInternalController(service, grantQuery, healQuery, dispatch,
+                mock(com.sixbean.testpike.core.webelement.domain.component.SurveyRequestEnvelope.class),
                 taskEvents, publisher, censusLedger, censusScript, exploreService, windowReader,
-                mock(com.sixbean.testpike.core.webelement.domain.service.WebElementRetentionService.class));
+                mock(com.sixbean.testpike.core.webelement.domain.service.WebElementRetentionService.class),
+                mock(com.sixbean.testpike.core.webelement.domain.component.SurveySessionProbe.class),
+                mock(com.sixbean.testpike.core.webelement.domain.service.SurveyProbeDraftService.class),
+                mock(com.sixbean.testpike.core.webelement.domain.component.SurveyTryRun.class),
+                mock(com.sixbean.testpike.core.events.domain.component.ExchangeTrailQuery.class),
+                mock(com.sixbean.testpike.core.webelement.domain.component.WebElementAnchorLocateProbe.class));
     }
 
     private static ExploreSessionView session(long sessionId, Long projectId) {

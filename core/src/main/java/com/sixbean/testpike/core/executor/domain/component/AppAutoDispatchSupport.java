@@ -90,7 +90,7 @@ public class AppAutoDispatchSupport {
                                              List<Map<String, Object>> steps) {
         if (steps == null || steps.isEmpty()) {
             throw new ServiceException("APP 自动化任务步骤为空——请先在用例的 App 步骤区"
-                    + "编排动作（app.launch/app.tap 等）再建单；入口：「用例管理」打开该用例的 App 步骤编排区", BizErrorCode.VALIDATION_ERROR);
+                    + "编排动作（app.launch/app.tap 等）再建单；入口：「用例管理」打开该用例的 App 步骤编排区", BizErrorCode.VALIDATION_ERROR).withMessageKey("appauto.dispatch.err.stepsEmpty");
         }
         String code = resolveEngineCodeForDispatch(engineCode, automationTarget);
         AppautoEngineInfo engine = engineService.getByCode(code);
@@ -223,7 +223,7 @@ public class AppAutoDispatchSupport {
             throw new ServiceException("引擎「" + engine.name() + "（" + engine.code()
                     + "）」已停用/下架，不能作为建单引擎——请在引擎目录选择启用中的引擎，"
                     + "或到「APP 自动化 → 引擎中心」查看安装与启用指引",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("appauto.engine.err.disabledForDispatch", engine.name(), engine.code());
         }
     }
 
@@ -245,20 +245,20 @@ public class AppAutoDispatchSupport {
         if (!ENVELOPE_KIND.equals(str(envelope.get("kind")))) {
             throw new ServiceException("APP 自动化任务信封 kind 必须为 " + ENVELOPE_KIND
                     + "（当前=" + orMissing(envelope.get("kind")) + "）；可在「用例管理」把用例自动化目标设为 app 后重新建单",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("appauto.dispatch.err.kindInvalid", ENVELOPE_KIND, orMissing(envelope.get("kind")));
         }
         if (!(envelope.get("engine") instanceof Map<?, ?> engineMap)
                 || str(engineMap.get("code")) == null
                 || str(engineMap.get("code")).isBlank()) {
             throw new ServiceException("APP 自动化任务信封缺少引擎描述（engine.code）——"
-                    + "请经建单装配面下发，或选择有效引擎后重试；可在「用例管理」编辑用例改选引擎（engine.code 格式：已启用引擎的编码）", BizErrorCode.VALIDATION_ERROR);
+                    + "请经建单装配面下发，或选择有效引擎后重试；可在「用例管理」编辑用例改选引擎（engine.code 格式：已启用引擎的编码）", BizErrorCode.VALIDATION_ERROR).withMessageKey("appauto.dispatch.err.engineMissing");
         }
         AppautoEngineInfo engine = engineService.getByCode(
                 str(engineMap.get("code")).trim().toUpperCase(Locale.ROOT));
         if (engine.status() != 1) {
             throw new ServiceException("任务引擎「" + engine.name() + "（" + engine.code()
                     + "）」已停用/下架，无法派发——请在引擎目录启用或换引擎后重试",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("appauto.engine.err.disabledForTask", engine.name(), engine.code());
         }
         checkDimWithinFace(engineMap, "platform", engine.platformCodes(), "平台");
         checkDimWithinFace(engineMap, "deviceKind", engine.deviceKindCodes(), "设备型");
@@ -275,7 +275,7 @@ public class AppAutoDispatchSupport {
         if (profile.projectId() == null || profile.projectId() != projectId) {
             throw new ServiceException("环境档案「" + profile.name() + "」不属于当前项目，"
                     + "无法用于本次建单——请在用例所属项目的「环境档案库」选择档案",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("appauto.envProfile.err.projectMismatch", profile.name());
         }
         return profile;
     }
@@ -331,7 +331,7 @@ public class AppAutoDispatchSupport {
         if (rawTarget != null && !rawTarget.isBlank() && target == null) {
             throw new ServiceException("用例自动化目标仅支持 web/app/mp/harmony/api（当前=" + rawTarget.trim()
                     + "）——APP/小程序/鸿蒙用例请选 app/mp/harmony，接口用例选 api，网页用例保持 web 或不挂（入口：「用例管理」编辑用例的自动化目标）",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("appauto.target.err.valueInvalid", rawTarget.trim());
         }
         String engine = rawEngine == null || rawEngine.isBlank() ? null
                 : rawEngine.trim().toUpperCase(Locale.ROOT);
@@ -340,7 +340,7 @@ public class AppAutoDispatchSupport {
             if (engine != null || profileId != null) {
                 throw new ServiceException("网页（web）、接口（api）或未挂自动化目标的用例不能指定引擎/环境档案"
                         + "——APP 自动化用例请先把自动化目标设为 app（移动 App）、mp（小程序）或 harmony（鸿蒙）（入口：「用例管理」编辑用例）",
-                        BizErrorCode.VALIDATION_ERROR);
+                        BizErrorCode.VALIDATION_ERROR).withMessageKey("appauto.target.err.engineNotAllowed");
             }
             return new AppAutoCaseTarget(target, null, null);
         }
@@ -349,7 +349,7 @@ public class AppAutoDispatchSupport {
             if (info.status() != 1) {
                 throw new ServiceException("引擎「" + info.name() + "（" + info.code()
                         + "）」已停用/下架，不能挂为用例目标——请在引擎目录启用或换引擎",
-                        BizErrorCode.VALIDATION_ERROR);
+                        BizErrorCode.VALIDATION_ERROR).withMessageKey("appauto.engine.err.disabledForCaseTarget", info.name(), info.code());
             }
             List<String> wanted = wantedPlatformsForTarget(target);
             if (info.platformCodes() == null
@@ -357,21 +357,21 @@ public class AppAutoDispatchSupport {
                 throw new ServiceException("引擎「" + info.name() + "（" + info.code()
                         + "）」不支持该自动化目标——目标 " + target + " 需要平台 "
                         + String.join("/", wanted) + "，该引擎描述符声明面="
-                        + info.platformCodes() + "，请换引擎、改为自动或修正目标", BizErrorCode.VALIDATION_ERROR);
+                        + info.platformCodes() + "，请换引擎、改为自动或修正目标", BizErrorCode.VALIDATION_ERROR).withMessageKey("appauto.engine.err.targetPlatformUnsupported", info.name(), info.code(), target, String.join("/", wanted), info.platformCodes());
             }
         }
         if ("mp".equals(target)) {
             if (profileId == null) {
                 throw new ServiceException("小程序（MP）目标用例必须选择环境档案——档案含"
                         + "微信开发者工具路径与小程序工程路径（projectPath），请在"
-                        + "「APP 自动化 → 环境档案库」建档后选用", BizErrorCode.VALIDATION_ERROR);
+                        + "「APP 自动化 → 环境档案库」建档后选用", BizErrorCode.VALIDATION_ERROR).withMessageKey("appauto.envProfile.err.requiredForMp");
             }
             AppautoEnvProfileInfo profile = requireProfileInProject(projectId, profileId);
             Object projectPath = profile.payload() == null ? null : profile.payload().get("projectPath");
             if (projectPath == null || String.valueOf(projectPath).isBlank()) {
                 throw new ServiceException("环境档案「" + profile.name() + "」缺少工程路径"
                         + "（projectPath）——小程序引擎启动需要该键，请到「APP 自动化 → "
-                        + "环境档案库」编辑档案补全后再挂", BizErrorCode.VALIDATION_ERROR);
+                        + "环境档案库」编辑档案补全后再挂", BizErrorCode.VALIDATION_ERROR).withMessageKey("appauto.envProfile.err.projectPathMissing", profile.name());
             }
         }
         return new AppAutoCaseTarget(target, engine, profileId);
@@ -387,7 +387,7 @@ public class AppAutoDispatchSupport {
                 : normalizeTarget(rawTarget);
         if (rawTarget != null && !rawTarget.isBlank() && effTarget == null) {
             throw new ServiceException("用例自动化目标仅支持 web/app/mp/harmony/api（当前=" + rawTarget.trim()
-                    + "）——清空挂位请传 web；可在「用例管理」编辑用例调整", BizErrorCode.VALIDATION_ERROR);
+                    + "）——清空挂位请传 web；可在「用例管理」编辑用例调整", BizErrorCode.VALIDATION_ERROR).withMessageKey("appauto.target.err.valueInvalidUpdate", rawTarget.trim());
         }
         // Linkage: explicitly switching the target back to web/api/unmounted clears engine
         // and profile automatically (one operation intent stays self-consistent — do not
@@ -428,27 +428,29 @@ public class AppAutoDispatchSupport {
         if (face == null || !face.contains(s)) {
             throw new ServiceException("任务引擎「" + str(engineMap.get("code")) + "」不支持"
                     + dimName + " " + s + "（描述符声明面=" + face + "）——请换引擎或修正目标"
-                    + dimName + "；可在「用例管理」编辑用例换选支持该维度值的引擎", BizErrorCode.VALIDATION_ERROR);
+                    + dimName + "；可在「用例管理」编辑用例换选支持该维度值的引擎", BizErrorCode.VALIDATION_ERROR).withMessageKey(("platform".equals(dimKey)
+                    ? "appauto.engine.err.platformDimUnsupported"
+                    : "appauto.engine.err.deviceKindDimUnsupported"), str(engineMap.get("code")), s, face);
         }
     }
 
     private Map<String, Object> parseEnvelopeStrict(String actionJson) {
         if (actionJson == null || actionJson.isBlank()) {
             throw new ServiceException("APP 自动化任务信封不能为空，请经「用例管理」建单装配面提交",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("appauto.dispatch.err.envelopeBlank");
         }
         try {
             Object parsed = objectMapper.readValue(actionJson, Map.class);
             if (!(parsed instanceof Map)) {
                 throw new ServiceException("APP 自动化任务信封必须是 JSON 对象，请按「用例管理」建单装配面模板改成合法 JSON 对象后提交",
-                        BizErrorCode.VALIDATION_ERROR);
+                        BizErrorCode.VALIDATION_ERROR).withMessageKey("appauto.dispatch.err.envelopeNotObject");
             }
             return castMap(parsed);
         } catch (ServiceException e) {
             throw e;
         } catch (Exception e) {
             throw new ServiceException("APP 自动化任务信封不是合法 JSON：" + e.getMessage() + "；请修正 JSON 拼写后重新提交（入口：「用例管理」建单装配面）",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("appauto.dispatch.err.envelopeMalformedJson", e.getMessage());
         }
     }
 

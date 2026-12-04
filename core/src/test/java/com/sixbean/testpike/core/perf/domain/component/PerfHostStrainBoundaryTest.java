@@ -41,7 +41,7 @@ class PerfHostStrainBoundaryTest {
         String note = boundary.assess(List.of(frameWithRatio(0.4), frameWithRatio(2.125)), 0.85);
 
         assertThat(note).isNotNull()
-                .contains("2.125").contains("0.85").contains("驱动侧瓶颈可疑");
+                .contains("2.125").contains("0.85").contains("driver-side bottleneck suspected");
     }
 
     /** Every sampled ratio below the threshold = the strain hypothesis honestly
@@ -51,8 +51,8 @@ class PerfHostStrainBoundaryTest {
         String note = boundary.assess(List.of(frameWithRatio(0.4), frameWithRatio(0.6)), 0.85);
 
         assertThat(note).isNotNull()
-                .contains("0.6").contains("0.85").contains("未超");
-        assertThat(note).doesNotContain("可疑");
+                .contains("0.6").contains("0.85").contains("stays below");
+        assertThat(note).doesNotContain("suspected");
     }
 
     /** No host samples at all = honest absence (null) — the report keeps the legacy
@@ -73,7 +73,7 @@ class PerfHostStrainBoundaryTest {
 
         String note = boundary.assess(List.of(corrupt, frameWithRatio(1.5)), 0.85);
 
-        assertThat(note).isNotNull().contains("1.5").contains("驱动侧瓶颈可疑");
+        assertThat(note).isNotNull().contains("1.5").contains("driver-side bottleneck suspected");
     }
 
     /** Sample without a usable loadRatio field (dirty payload) = no evidence, honest

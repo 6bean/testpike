@@ -136,7 +136,7 @@
     <el-dialog
       v-model="captureDialogVisible"
       :title="t('exec.cropDialogTitle')"
-      width="420px"
+      class="tp-dialog--sm"
       data-test="crop-dialog"
       @closed="resetCaptureDraft"
     >

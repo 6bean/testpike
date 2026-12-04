@@ -15,6 +15,7 @@ import com.sixbean.testpike.core.perf.domain.component.PerfConfigReader;
 import com.sixbean.testpike.core.perf.domain.component.PerfCustomScriptScanGate;
 import com.sixbean.testpike.core.perf.domain.component.PerfRowAllocModes;
 import com.sixbean.testpike.core.perf.domain.component.PerfRunDispatchSupport;
+import com.sixbean.testpike.core.perf.domain.component.PerfScenarioRefusals;
 import com.sixbean.testpike.core.perf.domain.component.PerfStepActionGate;
 import com.sixbean.testpike.core.perf.domain.service.PerfScenarioService;
 import com.sixbean.testpike.core.sched.domain.component.ScheduleCronTimes;
@@ -66,9 +67,9 @@ public class PerfScenarioServiceImpl implements PerfScenarioService {
             "SOAK", List.of("targetRps", "durationHours"));
 
     private static final Map<String, String> MODEL_NAMES = Map.of(
-            "CONSTANT_RPS", "恒定 RPS", "RAMP", "阶梯爬坡", "SPIKE", "峰值脉冲",
-            "FIXED_VU", "固定用户池闭环", "LADDER", "阶梯寻量",
-            "BUSINESS_CURVE", "业务时段曲线", "SOAK", "长时浸泡");
+            "CONSTANT_RPS", "Constant RPS", "RAMP", "Ramp-up", "SPIKE", "Spike",
+            "FIXED_VU", "Fixed user-pool loop", "LADDER", "Ladder search",
+            "BUSINESS_CURVE", "Business-hours curve", "SOAK", "Soak");
 
     private static final Pattern PER_SESSION_N = Pattern.compile("PER_SESSION_[1-9]\\d*");
 
@@ -91,13 +92,18 @@ public class PerfScenarioServiceImpl implements PerfScenarioService {
     private final com.sixbean.testpike.core.perf.domain.component.PerfLensScopeSupport lensScopeSupport;
     private final com.sixbean.testpike.core.linkage.domain.service.ObjectChangedEventPublisher
             objectChangedEvents;
+    /** Delete-path hook: a removed scenario finalizes its pending impact rows at once. */
+    private final com.sixbean.testpike.core.linkage.domain.component.LinkageImpactOrphanSweeper
+            linkageImpactSweeper;
 
     public PerfScenarioServiceImpl(NamedParameterJdbcTemplate jdbc, ObjectMapper objectMapper,
                                    PerfStepActionGate stepActionGate, PerfConfigReader configReader,
                                    ArtifactStorage artifactStorage,
                                    com.sixbean.testpike.core.perf.domain.component.PerfLensScopeSupport lensScopeSupport,
                                    com.sixbean.testpike.core.linkage.domain.service.ObjectChangedEventPublisher
-                                           objectChangedEvents) {
+                                           objectChangedEvents,
+                                   com.sixbean.testpike.core.linkage.domain.component.LinkageImpactOrphanSweeper
+                                           linkageImpactSweeper) {
         this.jdbc = jdbc;
         this.objectMapper = objectMapper;
         this.stepActionGate = stepActionGate;
@@ -105,6 +111,7 @@ public class PerfScenarioServiceImpl implements PerfScenarioService {
         this.artifactStorage = artifactStorage;
         this.lensScopeSupport = lensScopeSupport;
         this.objectChangedEvents = objectChangedEvents;
+        this.linkageImpactSweeper = linkageImpactSweeper;
     }
 
     @Override
@@ -126,7 +133,7 @@ public class PerfScenarioServiceImpl implements PerfScenarioService {
             return id;
         } catch (DuplicateKeyException dup) {
             artifactStorage.deleteQuietly(scriptKey);
-            throw new ServiceException("同项目下已存在同名压测场景，请换个名称——可在「压测工作台」点该行「编辑」修改「场景名称」后保存，或在「新建压测场景」向导第 1 步重新命名", BizErrorCode.RESOURCE_CONFLICT);
+            throw new ServiceException(PerfScenarioRefusals.nameConflict(), BizErrorCode.RESOURCE_CONFLICT);
         }
     }
 
@@ -153,7 +160,7 @@ public class PerfScenarioServiceImpl implements PerfScenarioService {
                 params(projectId, input, strategy, scriptKey).addValue("id", id));
         if (updated == 0) {
             artifactStorage.deleteQuietly(scriptKey);
-            throw new ServiceException("压测场景不存在或不属于该项目——请返回「压测工作台」列表刷新后重新选择场景", BizErrorCode.NOT_FOUND);
+            throw new ServiceException(PerfScenarioRefusals.scenarioGone(), BizErrorCode.NOT_FOUND);
         }
         publishScenarioChanged(id, projectId);
     }
@@ -182,7 +189,7 @@ public class PerfScenarioServiceImpl implements PerfScenarioService {
                         + "WHERE id = :id AND project_id = :p",
                 new MapSqlParameterSource("id", id).addValue("p", projectId))
                 .stream().findFirst()
-                .orElseThrow(() -> new ServiceException("压测场景不存在或不属于该项目——请返回「压测工作台」列表刷新后重新选择场景",
+                .orElseThrow(() -> new ServiceException(PerfScenarioRefusals.scenarioGone(),
                         BizErrorCode.NOT_FOUND));
         // Editor echo: the CUSTOM body lives in object storage, so the detail door
         // reads it back next to its key (the list doors keep key-only — no blob
@@ -227,7 +234,7 @@ public class PerfScenarioServiceImpl implements PerfScenarioService {
     public PerfScenarioPageView listPaged(long operatorId, long programId, long projectId,
                                           int page, int pageSize, String sortBy, String sortDir) {
         // Anchor rule + lens resolution + predicate all ride the perf shared source.
-        lensScopeSupport.requireAnchor(projectId, programId, "压测场景");
+        lensScopeSupport.requireAnchor(projectId, programId, "perf scenario");
         Set<Long> lensProjectIds = lensScopeSupport.resolveLens(operatorId, programId);
         PageWindow window = PageWindow.of(page, pageSize);
         MapSqlParameterSource params = new MapSqlParameterSource();
@@ -251,7 +258,7 @@ public class PerfScenarioServiceImpl implements PerfScenarioService {
      * the shared fail-closed gate — only map VALUES reach the SQL string.
      */
     private static String orderClause(String sortBy, String sortDir) {
-        String column = SortColumnPolicy.require(sortBy, SORT_COLUMNS, "压测场景列表");
+        String column = SortColumnPolicy.require(sortBy, SORT_COLUMNS, "perf scenario list");
         if (column == null) {
             return " ORDER BY id DESC";
         }
@@ -277,7 +284,7 @@ public class PerfScenarioServiceImpl implements PerfScenarioService {
                 "SELECT count(*) FROM tp_perf_run WHERE scenario_id = :id AND status = 1",
                 new MapSqlParameterSource("id", id), Long.class);
         if (running != null && running > 0) {
-            throw new ServiceException("该场景仍有 " + running + " 个运行中的压测，请先停止或等待结束后再删除——可在「压测工作台」点该行「运行历史」，对进行中的运行执行停止后重试",
+            throw new ServiceException(PerfScenarioRefusals.deleteBlockedByRuns(running),
                     BizErrorCode.RESOURCE_CONFLICT);
         }
         // D2: finished runs outlive the recipe. The link becomes NULL (column is
@@ -296,8 +303,12 @@ public class PerfScenarioServiceImpl implements PerfScenarioService {
         int deleted = jdbc.update("DELETE FROM tp_perf_scenario WHERE id = :id AND project_id = :p",
                 new MapSqlParameterSource("id", id).addValue("p", projectId));
         if (deleted == 0) {
-            throw new ServiceException("压测场景不存在或不属于该项目——请返回「压测工作台」列表刷新后重新选择场景", BizErrorCode.NOT_FOUND);
+            throw new ServiceException(PerfScenarioRefusals.scenarioGone(), BizErrorCode.NOT_FOUND);
         }
+        // Ledger hook: same posture as document/mock deletes — the scenario's
+        // pending impact rows are finalized synchronously by the single-source
+        // sweeper, no second pipeline.
+        linkageImpactSweeper.sweepUpstream("perf_scenario", id);
         // A mounted CUSTOM script is the scenario's only off-row payload; it
         // retires with the row (same posture as the CUSTOM→DSL switch).
         artifactStorage.deleteQuietly((String) scenario.get("custom_script_key"));
@@ -334,7 +345,7 @@ public class PerfScenarioServiceImpl implements PerfScenarioService {
                         + "WHERE id = :id AND project_id = :p",
                 new MapSqlParameterSource("id", id).addValue("p", projectId))
                 .stream().findFirst()
-                .orElseThrow(() -> new ServiceException("压测场景不存在或不属于该项目——请返回「压测工作台」列表刷新后重新选择场景",
+                .orElseThrow(() -> new ServiceException(PerfScenarioRefusals.scenarioGone(),
                         BizErrorCode.NOT_FOUND));
     }
 
@@ -342,7 +353,7 @@ public class PerfScenarioServiceImpl implements PerfScenarioService {
     
     private String validate(long projectId, PerfScenarioInput input) {
         if (input.name() == null || input.name().isBlank()) {
-            throw new ServiceException("请填写压测场景名称——请在「新建压测场景」向导第 1 步「场景名称」输入框填写后保存", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException(PerfScenarioRefusals.nameRequired(), BizErrorCode.VALIDATION_ERROR);
         }
         String model = input.pressureModel();
         if (model == null || !PRESSURE_MODELS.contains(model)) {
@@ -352,9 +363,9 @@ public class PerfScenarioServiceImpl implements PerfScenarioService {
             String options = java.util.stream.Stream.of(
                             "CONSTANT_RPS", "RAMP", "SPIKE", "FIXED_VU", "LADDER",
                             "BUSINESS_CURVE", "SOAK")
-                    .map(k -> k + "（" + MODEL_NAMES.get(k) + "）")
+                    .map(k -> k + " (" + MODEL_NAMES.get(k) + ")")
                     .reduce((a, b) -> a + "/" + b).orElse("");
-            throw new ServiceException("未知压力形态「" + model + "」，请在「压力形态」下拉重新选择，可选=" + options,
+            throw new ServiceException(PerfScenarioRefusals.unknownLoadModel(model, options),
                     BizErrorCode.VALIDATION_ERROR);
         }
         Map<String, Integer> config = input.pressureConfig() == null ? Map.of() : input.pressureConfig();
@@ -364,20 +375,19 @@ public class PerfScenarioServiceImpl implements PerfScenarioService {
             if (v == null) {
                 missing.add(key);
             } else if (v <= 0) {
-                throw new ServiceException("压力参数 " + key + " 必须是大于 0 的整数——请在「压力形态」步骤该参数框改为正整数，示例：填 100",
+                throw new ServiceException(PerfScenarioRefusals.pressureParamNotPositive(key),
                         BizErrorCode.VALIDATION_ERROR);
             }
         }
         if (!missing.isEmpty()) {
-            throw new ServiceException(MODEL_NAMES.get(model) + "形态缺少参数："
-                    + String.join("、", missing) + "——请在「压力形态」步骤补齐上述参数后保存", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException(PerfScenarioRefusals.missingPressureParams(MODEL_NAMES.get(model), missing), BizErrorCode.VALIDATION_ERROR);
         }
         if ("RAMP".equals(model) && config.get("peakRps") < config.get("startRps")) {
-            throw new ServiceException("阶梯爬坡的峰值 RPS 不能低于起始 RPS，请核对压力曲线——请在「压力形态」步骤把「峰值速率（RPS）」调到不低于「起始速率（RPS）」",
+            throw new ServiceException(PerfScenarioRefusals.rampPeakBelowStart(),
                     BizErrorCode.VALIDATION_ERROR);
         }
         if ("SPIKE".equals(model) && config.get("peakRps") <= config.get("baseRps")) {
-            throw new ServiceException("峰值脉冲的峰值 RPS 必须高于基线 RPS，否则与恒定压力无异——请在「压力形态」步骤把「峰值速率（RPS）」调到高于「基线速率（RPS）」后保存",
+            throw new ServiceException(PerfScenarioRefusals.spikePeakNotAboveBase(),
                     BizErrorCode.VALIDATION_ERROR);
         }
         validateModelSemantics(model, config);
@@ -386,8 +396,7 @@ public class PerfScenarioServiceImpl implements PerfScenarioService {
         String declaredMode = input.isolationMode();
         if (declaredMode != null && !declaredMode.isBlank()
                 && !PerfAccessGate.ISOLATION_MODES.contains(declaredMode.trim())) {
-            throw new ServiceException("未知隔离模式「" + declaredMode + "」，请在「隔离模式」下拉重新选择，可选值="
-                    + PerfAccessGate.ISOLATION_MODES, BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException(PerfScenarioRefusals.unknownIsolationMode(declaredMode, PerfAccessGate.ISOLATION_MODES), BizErrorCode.VALIDATION_ERROR);
         }
         String strategy = normalizeStrategy(input.loginStrategy());
         // B-9 source door (before the steps gate): a scenario declares exactly one
@@ -400,8 +409,7 @@ public class PerfScenarioServiceImpl implements PerfScenarioService {
             validateCustomScript(input);
         } else {
             if (input.scriptBody() != null && !input.scriptBody().isBlank()) {
-                throw new ServiceException("DSL 步骤编排场景不能同时携带自定义脚本，"
-                        + "请在「新建压测场景」向导的运行内容改为自定义脚本场景，或删除「压测步骤表」中的步骤", BizErrorCode.VALIDATION_ERROR);
+                throw new ServiceException(PerfScenarioRefusals.dslCarriesScript(), BizErrorCode.VALIDATION_ERROR);
             }
             // W-d engine binding: an engine on a DSL scenario is an optional pin
             // (explicit binding wins over the default routing at dispatch);
@@ -413,13 +421,13 @@ public class PerfScenarioServiceImpl implements PerfScenarioService {
         }
         validateSla(input.slaJson());
         if (input.driverLimit() != null && input.driverLimit() <= 0) {
-            throw new ServiceException("驱动上限披露值必须大于 0（留空=不披露）——请在「驱动上限（台）」填写正整数或清空该输入框",
+            throw new ServiceException(PerfScenarioRefusals.driverLimitNotPositive(),
                     BizErrorCode.VALIDATION_ERROR);
         }
         Long envOwn = jdbc.queryForObject("SELECT count(*) FROM tp_project_env WHERE id = :e AND project_id = :p",
                 new MapSqlParameterSource("e", input.envId()).addValue("p", projectId), Long.class);
         if (input.envId() == null || envOwn == null || envOwn == 0) {
-            throw new ServiceException("目标环境不存在或不属于该项目——请在「压测目标」步骤的「目标环境」下拉重新选择本项目环境", BizErrorCode.NOT_FOUND);
+            throw new ServiceException(PerfScenarioRefusals.targetEnvMissing(), BizErrorCode.NOT_FOUND);
         }
         validateDatasetBinding(projectId, input);
         validateSchedule(projectId, input);
@@ -439,8 +447,7 @@ public class PerfScenarioServiceImpl implements PerfScenarioService {
         ScheduleCronTimes.validate(input.scheduleCron());
         boolean enabled = Boolean.TRUE.equals(input.scheduleEnabled());
         if (enabled && (input.scheduleCron() == null || input.scheduleCron().isBlank())) {
-            throw new ServiceException("启用定时压测前请先填写 cron 表达式（6 段格式：秒 分 时 日 月 周，"
-                    + "例如 0 30 2 * * * 表示每日 02:30）", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException(PerfScenarioRefusals.scheduleCronRequired(), BizErrorCode.VALIDATION_ERROR);
         }
         if (input.scheduleEnvId() != null) {
             Long own = jdbc.queryForObject(
@@ -448,7 +455,7 @@ public class PerfScenarioServiceImpl implements PerfScenarioService {
                     new MapSqlParameterSource("e", input.scheduleEnvId()).addValue("p", projectId),
                     Long.class);
             if (own == null || own == 0) {
-                throw new ServiceException("定时执行环境不存在或不属于该项目——请在「定时执行」区的「定时执行环境」下拉重新选择本项目环境", BizErrorCode.NOT_FOUND);
+                throw new ServiceException(PerfScenarioRefusals.scheduleEnvMissing(), BizErrorCode.NOT_FOUND);
             }
         }
     }
@@ -465,7 +472,7 @@ public class PerfScenarioServiceImpl implements PerfScenarioService {
         boolean modeDeclared = mode != null && !mode.isBlank();
         if (input.datasetId() == null) {
             if (modeDeclared) {
-                throw new ServiceException("未绑定压测数据集时不能声明行分配策略，请先选择数据集——可在「数据池（CSV 数据集）」下拉选择数据集，或清空「行分配策略」",
+                throw new ServiceException(PerfScenarioRefusals.allocPolicyWithoutDataset(),
                         BizErrorCode.VALIDATION_ERROR);
             }
             return;
@@ -475,11 +482,10 @@ public class PerfScenarioServiceImpl implements PerfScenarioService {
                 new MapSqlParameterSource("d", input.datasetId()).addValue("p", projectId),
                 Long.class);
         if (own == null || own == 0) {
-            throw new ServiceException("压测数据集不存在或不属于该项目——请在「数据池（CSV 数据集）」重新选择本项目数据集，或先到「压测工作台」上传数据集", BizErrorCode.NOT_FOUND);
+            throw new ServiceException(PerfScenarioRefusals.datasetMissing(), BizErrorCode.NOT_FOUND);
         }
         if (modeDeclared && !PerfRowAllocModes.VALUES.contains(mode.trim())) {
-            throw new ServiceException("未知行分配策略「" + mode.trim() + "」，请在「行分配策略」下拉重新选择，可选值="
-                    + PerfRowAllocModes.VALUES, BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException(PerfScenarioRefusals.unknownRowAllocMode(mode.trim(), PerfRowAllocModes.VALUES), BizErrorCode.VALIDATION_ERROR);
         }
     }
 
@@ -502,16 +508,14 @@ public class PerfScenarioServiceImpl implements PerfScenarioService {
                 Integer loops = config.get("loops");
                 Integer duration = config.get("durationSeconds");
                 if ((loops == null || loops <= 0) && (duration == null || duration <= 0)) {
-                    throw new ServiceException("固定用户池压测必须声明结束条件，否则压力会一直运行不会自行结束——"
-                            + "请在「压力形态」步骤填写「循环次数」或「持续秒数」至少其一",
+                    throw new ServiceException(PerfScenarioRefusals.fixedVuEndConditionMissing(),
                             BizErrorCode.VALIDATION_ERROR);
                 }
             }
             case "LADDER" -> {
                 int top = config.get("startRps") + config.get("stepRps") * config.get("steps");
                 if (top <= config.get("startRps")) {
-                    throw new ServiceException("阶梯寻量的每级增量 stepRps 与级数 steps 必须为正，"
-                            + "否则压力永远停在起始速率——请在「压力形态」步骤把每级增量与级数改为大于 0 的整数", BizErrorCode.VALIDATION_ERROR);
+                    throw new ServiceException(PerfScenarioRefusals.ladderNotPositive(), BizErrorCode.VALIDATION_ERROR);
                 }
             }
             case "BUSINESS_CURVE" -> {
@@ -523,15 +527,13 @@ public class PerfScenarioServiceImpl implements PerfScenarioService {
                     }
                     int weight = e.getValue() == null ? 0 : e.getValue();
                     if (weight < 0 || weight > 100) {
-                        throw new ServiceException("业务时段曲线权重 " + key + "=" + weight
-                                + " 超出 0~100（按峰值 RPS 的百分比填写，如高峰时段填 100）——请在「业务时段权重（0~23 点，按峰值 RPS 百分比）」区把该时段改为 0~100 的数值",
+                        throw new ServiceException(PerfScenarioRefusals.curveWeightOutOfRange(key, weight),
                                 BizErrorCode.VALIDATION_ERROR);
                     }
                     anyPositive |= weight > 0;
                 }
                 if (!anyPositive) {
-                    throw new ServiceException("业务时段曲线至少需要一个时段（curve0~curve23）的权重大于 0，"
-                            + "全零曲线等于不打压力——请在「业务时段权重（0~23 点，按峰值 RPS 百分比）」区把至少一个时段改为大于 0", BizErrorCode.VALIDATION_ERROR);
+                    throw new ServiceException(PerfScenarioRefusals.curveAllZero(), BizErrorCode.VALIDATION_ERROR);
                 }
             }
             case "SOAK" -> {
@@ -551,8 +553,7 @@ public class PerfScenarioServiceImpl implements PerfScenarioService {
         if ("PER_VUSER".equals(raw) || "SHARED".equals(raw) || PER_SESSION_N.matcher(raw).matches()) {
             return raw;
         }
-        throw new ServiceException("未知登录策略「" + raw + "」，请在「登录策略」下拉重新选择，可选=PER_VUSER（默认，每虚拟用户独立登录）"
-                + "/SHARED（全程共享一次登录）/PER_SESSION_N（每 N 个虚拟用户登录一次）",
+        throw new ServiceException(PerfScenarioRefusals.unknownLoginPolicy(raw),
                 BizErrorCode.VALIDATION_ERROR);
     }
 
@@ -569,7 +570,7 @@ public class PerfScenarioServiceImpl implements PerfScenarioService {
  */
     private void validateSteps(List<Map<String, Object>> steps) {
         if (steps == null || steps.isEmpty()) {
-            throw new ServiceException("压测场景至少包含一个请求步骤——请在「压测步骤表」点「添加压测步骤」补齐后保存", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException(PerfScenarioRefusals.needsOneRequestStep(), BizErrorCode.VALIDATION_ERROR);
         }
         // scale contract: the batch-import path can produce hundreds of steps at
         // once; the ceiling (K8 perf.scenario.max-steps, default 500) keeps a scenario
@@ -577,8 +578,7 @@ public class PerfScenarioServiceImpl implements PerfScenarioService {
         // Rejection names both the current count and the ceiling (plain-words iron law).
         int maxSteps = configReader.scenarioMaxSteps();
         if (steps.size() > maxSteps) {
-            throw new ServiceException("压测场景步骤数超限：" + steps.size() + " 步，上限 " + maxSteps
-                    + " 步（系统参数 perf.scenario.max-steps 可调，请拆分场景或调整该参数）",
+            throw new ServiceException(PerfScenarioRefusals.tooManySteps(steps.size(), maxSteps),
                     BizErrorCode.VALIDATION_ERROR);
         }
         JsonNode tree = objectMapper.valueToTree(steps);
@@ -603,18 +603,15 @@ public class PerfScenarioServiceImpl implements PerfScenarioService {
         for (Map.Entry<String, Double> entry : sla.entrySet()) {
             String key = entry.getKey();
             if (!SLA_KEYS.contains(key)) {
-                throw new ServiceException("未知的 SLA 阈值键「" + key + "」，请在「阈值门禁」步骤核对键名后重试，可选="
-                        + String.join("/", SLA_KEYS) + "（p95Ms 毫秒 / errorRate 与 breakerErrorRate "
-                        + "错误率 0-1 / minRps 最低吞吐）", BizErrorCode.VALIDATION_ERROR);
+                throw new ServiceException(PerfScenarioRefusals.unknownSlaKey(key, String.join("/", SLA_KEYS)), BizErrorCode.VALIDATION_ERROR);
             }
             Double v = entry.getValue();
             if (v == null || !Double.isFinite(v) || v < 0) {
-                throw new ServiceException("SLA 阈值 " + key + " 必须是大于等于 0 的数字（留空该键=不设该项判定）——请在「阈值门禁」步骤改为不小于 0 的数字或清空该键",
+                throw new ServiceException(PerfScenarioRefusals.slaThresholdNegative(key),
                         BizErrorCode.VALIDATION_ERROR);
             }
             if (SLA_RATE_KEYS.contains(key) && v > 1) {
-                throw new ServiceException("SLA 阈值 " + key + "=" + v + " 超出比率范围：按 0-1 小数填写——请在「阈值门禁」步骤把该键改为 0-1 小数"
-                        + "（如 5% 填 0.05）", BizErrorCode.VALIDATION_ERROR);
+                throw new ServiceException(PerfScenarioRefusals.slaRatioOutOfRange(key, v), BizErrorCode.VALIDATION_ERROR);
             }
         }
     }
@@ -632,7 +629,7 @@ public class PerfScenarioServiceImpl implements PerfScenarioService {
         if ("DSL".equals(trimmed) || "CUSTOM".equals(trimmed)) {
             return trimmed;
         }
-        throw new ServiceException("未知场景来源「" + raw + "」，请按 source 参数可选值重试，示例：CUSTOM（自定义脚本）/DSL（步骤编排）",
+        throw new ServiceException(PerfScenarioRefusals.unknownScenarioSource(raw),
                 BizErrorCode.VALIDATION_ERROR);
     }
 
@@ -651,8 +648,7 @@ public class PerfScenarioServiceImpl implements PerfScenarioService {
     private String requireKnownEngine(String raw) {
         String engine = normalizeEngine(raw);
         if (engine == null || !PerfRunDispatchSupport.ENGINE_VALUES.contains(engine)) {
-            throw new ServiceException("未知压测引擎「" + raw + "」，请在「压测引擎」下拉重新选择，可选="
-                    + PerfRunDispatchSupport.ENGINE_VALUES, BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException(PerfScenarioRefusals.unknownPerfEngine(raw, PerfRunDispatchSupport.ENGINE_VALUES), BizErrorCode.VALIDATION_ERROR);
         }
         return engine;
     }
@@ -667,21 +663,19 @@ public class PerfScenarioServiceImpl implements PerfScenarioService {
      */
     private void validateCustomScript(PerfScenarioInput input) {
         if (input.scriptBody() == null || input.scriptBody().isBlank()) {
-            throw new ServiceException("自定义脚本场景必须提供脚本内容，请在「新建压测场景」向导的自定义脚本编辑区粘贴正文后保存",
+            throw new ServiceException(PerfScenarioRefusals.customScriptBodyMissing(),
                     BizErrorCode.VALIDATION_ERROR);
         }
         if (normalizeEngine(input.engine()) == null) {
-            throw new ServiceException("自定义脚本场景必须绑定压测引擎，请在「压测引擎」下拉选择后保存，可选="
-                    + PerfRunDispatchSupport.ENGINE_VALUES, BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException(PerfScenarioRefusals.customScriptEngineMissing(PerfRunDispatchSupport.ENGINE_VALUES), BizErrorCode.VALIDATION_ERROR);
         }
         String engine = requireKnownEngine(input.engine());
         if (input.steps() != null && !input.steps().isEmpty()) {
-            throw new ServiceException("自定义脚本场景的运行内容由脚本本身决定，不能同时编排压测步骤；"
-                    + "需要步骤编排请改回 DSL 场景并在「压测步骤表」编排", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException(PerfScenarioRefusals.customScriptWithSteps(), BizErrorCode.VALIDATION_ERROR);
         }
         List<String> violations = PerfCustomScriptScanGate.scan(engine, input.scriptBody());
         if (!violations.isEmpty()) {
-            throw new ServiceException("自定义脚本未通过静态扫描：" + String.join("；", violations) + "——请修正上述点名行后重新保存，正确写法以扫描逐条点名为准",
+            throw new ServiceException(PerfScenarioRefusals.customScriptScanFailed(String.join("; ", violations)),
                     BizErrorCode.VALIDATION_ERROR);
         }
     }
@@ -740,7 +734,7 @@ public class PerfScenarioServiceImpl implements PerfScenarioService {
         try {
             return objectMapper.writeValueAsString(value);
         } catch (Exception impossible) {
-            throw new ServiceException("场景 DSL 序列化失败——请重新保存场景；若仍失败请在「压测工作台」删除该场景后重建", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException(PerfScenarioRefusals.dslSerializeFailed(), BizErrorCode.VALIDATION_ERROR);
         }
     }
 }

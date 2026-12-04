@@ -1,5 +1,6 @@
 package com.sixbean.testpike.admin.executor.infrastructure.remote.client;
 
+import com.sixbean.testpike.admin.executor.api.dto.AssertPerturbSummaryView;
 import com.sixbean.testpike.admin.executor.api.dto.BatchCaseRerunView;
 import com.sixbean.testpike.admin.executor.api.dto.CaseExecHistoryView;
 import com.sixbean.testpike.admin.executor.api.dto.ExecStepEvidenceView;
@@ -237,6 +238,19 @@ public class RestCoreExecClient implements CoreExecClient {
         return RestClientInvoker.call(rest, HttpMethod.GET,
                 "/internal/executors/pools", null,
                 new ParameterizedTypeReference<Response<List<PoolView>>>() {
+                }, null);
+    }
+
+    @Override
+    public List<AssertPerturbSummaryView> assertPerturbSummaries(List<Long> caseIds) {
+        if (caseIds == null || caseIds.isEmpty()) {
+            return List.of();
+        }
+        String joined = caseIds.stream().map(String::valueOf)
+                .collect(java.util.stream.Collectors.joining(","));
+        return RestClientInvoker.call(rest, HttpMethod.GET,
+                "/internal/exec-tasks/assert-perturb/summaries?caseIds=" + joined, null,
+                new ParameterizedTypeReference<Response<List<AssertPerturbSummaryView>>>() {
                 }, null);
     }
 

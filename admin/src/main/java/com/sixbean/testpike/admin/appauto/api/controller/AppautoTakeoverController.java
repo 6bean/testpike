@@ -68,7 +68,7 @@ public class AppautoTakeoverController {
     @PostMapping("/{id}/force")
     @RequirePermission("perm:project:project-view")
     public Response<AppautoTakeoverView> force(@PathVariable long id) {
-        guard.assertSystemAdminOnly(UserContext.current(), "强制接管设备会话");
+        guard.assertSystemAdminOnly(UserContext.current(), "force-take-over a device session");
         return Response.builderSuccess(coreAppautoClient.forceTakeover(id,
                 UserContext.currentUserId()));
     }

@@ -141,13 +141,13 @@ public class CredentialServiceImpl implements CredentialService {
         if (rows.isEmpty()) {
             throw new ServiceException("步骤引用的凭据「" + credKey + "」在本项目未建档——"
                     + "请先到「APP 自动化 → 凭据保险箱」建档，或修正用例步骤里的引用键",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("appauto.credential.err.key_not_registered", credKey);
         }
         Credential c = rows.get(0);
         if (c.getStatus() == null || c.getStatus() != 1) {
             throw new ServiceException("凭据「" + credKey + "」已禁用，任务无法派发——"
                     + "请到「APP 自动化 → 凭据保险箱」找到该凭据，打开其「启用」列开关后重试（禁用不影响已在跑的历史会话）",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("appauto.credential.err.key_disabled", credKey);
         }
         return configCipher.decrypt(stripPrefix(c.getSecretCipher()));
     }
@@ -157,7 +157,7 @@ public class CredentialServiceImpl implements CredentialService {
         if (input.name() == null || input.name().isBlank()) {
             throw new ServiceException("凭据名称不能为空——请在「APP 自动化 → 凭据保险箱」"
                     + "的新建凭据表单里填写名称，示例：测试环境管理员账号",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("appauto.credential.err.name_required");
         }
     }
 
@@ -175,20 +175,20 @@ public class CredentialServiceImpl implements CredentialService {
         return new ServiceException("凭据引用键不合法（仅允许字母/下划线开头 + 字母数字下划线，"
                 + "且不超过 " + EnvParamCipherSupport.KEY_MAX_LEN + " 字）——请改成正确写法，"
                 + "示例：prod_admin。不合法键："
-                + String.join("、", invalidKeys), BizErrorCode.VALIDATION_ERROR);
+                + String.join(", ", invalidKeys), BizErrorCode.VALIDATION_ERROR).withMessageKey("appauto.credential.err.key_invalid", EnvParamCipherSupport.KEY_MAX_LEN, String.join(", ", invalidKeys));
     }
 
     private void requireSecret(String secret, String key) {
         if (secret == null || secret.isBlank()) {
             throw new ServiceException("凭据「" + key + "」的口令不能为空——请在"
                     + "「APP 自动化 → 凭据保险箱」该凭据条目中填写口令后保存",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("appauto.credential.err.secret_required", key);
         }
         if (secret.startsWith(EnvParamCipherSupport.ENC_PREFIX)) {
             throw new ServiceException("凭据 " + key + " 的口令不能以 "
                     + EnvParamCipherSupport.ENC_PREFIX + " 开头（密文形态由系统生成，禁止伪装提交）——"
                     + "请填写账号的真实口令，可在「APP 自动化 → 凭据保险箱」的编辑弹窗重新录入",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("appauto.credential.err.secret_prefixed", key, EnvParamCipherSupport.ENC_PREFIX);
         }
     }
 
@@ -197,7 +197,7 @@ public class CredentialServiceImpl implements CredentialService {
         if (!configCipher.isEnabled()) {
             throw new ServiceException("系统未配置「CONFIG_AES_KEY」，无法加密保存凭据，"
                     + "请先在服务端部署环境的 .env 文件配置该密钥并重启服务后重试",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("appauto.credential.err.cipher_not_configured");
         }
         return EnvParamCipherSupport.ENC_PREFIX + configCipher.encrypt(plain);
     }
@@ -211,7 +211,7 @@ public class CredentialServiceImpl implements CredentialService {
     private ServiceException conflict(String key) {
         return new ServiceException("本项目已存在同键凭据「" + key
                 + "」——请换一个引用键名，或前往「APP 自动化 → 凭据保险箱」直接编辑既有凭据",
-                BizErrorCode.RESOURCE_CONFLICT);
+                BizErrorCode.RESOURCE_CONFLICT).withMessageKey("appauto.credential.err.key_conflict", key);
     }
 
     private Credential findOr404(long id) {
@@ -219,7 +219,7 @@ public class CredentialServiceImpl implements CredentialService {
         if (rows.isEmpty()) {
             throw new ServiceException("凭据（编号=" + id + "）不存在，可能已被删除——"
                     + "请刷新「APP 自动化 → 凭据保险箱」列表后从最新记录重新操作",
-                    BizErrorCode.NOT_FOUND);
+                    BizErrorCode.NOT_FOUND).withMessageKey("appauto.credential.err.not_found", id);
         }
         return rows.get(0);
     }

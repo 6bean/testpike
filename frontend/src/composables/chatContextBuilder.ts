@@ -10,6 +10,8 @@
  * rules at the door, this module is the assembly point on the client side.
  */
 
+import { allMenuLeaves } from '@/config/menuStructure'
+
 /** Query keys that name a single business object the page is focused on. */
 const OBJECT_QUERY_KEYS = [
   'objectId',
@@ -26,6 +28,18 @@ const OBJECT_QUERY_KEYS = [
   'scenarioId',
   'docId',
 ] as const
+
+/**
+ * Help-domain code of the asking page (page-anchor grounding ).
+ * The menu leaf table is the ONLY route→domain source; detail routes
+ * that no leaf names honestly resolve to null (no server-side copy of
+ * the mapping, no guessed domain).
+ */
+export function resolvePageHelpDomain(routePath: string): string | null {
+  const leaf = allMenuLeaves.find((m) => m.path === routePath)
+  const domain = leaf ? leaf.helpDomain : ''
+  return typeof domain === 'string' && domain !== '' ? domain : null
+}
 
 function scalarId(raw: unknown): string | number | null {
   if (typeof raw === 'string' && raw !== '') return raw
@@ -47,10 +61,22 @@ export function buildPageContext(
   query: Record<string, unknown>,
   projectId: number,
   explicitExecutionId?: number | string | null,
+  pageTitle?: string | null,
 ): string {
   const context: Record<string, string | number> = {
     route: routePath,
     projectId,
+  }
+  // Page-anchor grounding pair: the help domain the asking page belongs to
+  // plus its display name. Core whitelists both as scalar keys and refuses
+  // off-ledger domains; the retrieval side routes them into the page's own
+  // help chapters. An un-named route carries neither key (old shape).
+  const helpDomain = resolvePageHelpDomain(routePath)
+  if (helpDomain !== null) {
+    context.helpDomain = helpDomain
+  }
+  if (typeof pageTitle === 'string' && pageTitle.trim() !== '') {
+    context.pageTitle = pageTitle.trim()
   }
   for (const key of OBJECT_QUERY_KEYS) {
     const id = scalarId(query[key])

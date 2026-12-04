@@ -1,24 +1,17 @@
 
-import subprocess
-import re
 import uuid
 from pathlib import Path
 
 import httpx
 import pytest
-from conftest import ADMIN_PASSWORD, BASE_URL, api_login, assert_no_errors, open_journey_leaf
+from conftest import (ADMIN_PASSWORD, API_ORIGIN, BASE_URL, api_login, assert_no_errors,
+                      open_journey_leaf, sql_query as sql)
+from dialog_geom import assert_dialog_zero_phantom_scrollbar
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(300)
 
-API = BASE_URL.replace(":5173", ":8081")
-
-
-def sql(q):
-    r = subprocess.run(
-        ["docker", "exec", "testpike-postgres", "psql", "-U", "testpike", "-d", "testpike", "-tAc", q],
-        check=True, capture_output=True, text=True)
-    return r.stdout.strip()
+API = API_ORIGIN
 
 
 def inject_token(page):
@@ -83,22 +76,12 @@ def test_cluster_upgrade_center(page, collectors):
 
         page.locator('[data-test="upgrade-tabs"]').get_by_role("tab", name="版本全景").click()
         expect(page.locator('[data-test="upgrade-panorama-table"]')).to_be_visible(timeout=8000)
-        # Fixture fix : the panorama table may carry several engine
-        # rows (dev DB accumulates runtime rows across batches) — pin the anchor to
-        # one row instead of tripping the strict-mode assertion.
-        node_link = page.locator('[data-test="upgrade-homepage-engine-runtime.node"]').first
-        if page.locator('[data-test="upgrade-homepage-engine-runtime.node"]').count() > 0:
-            expect(node_link).to_have_attribute("href", "https://nodejs.org")
-            expect(node_link).to_have_attribute("target", "_blank")
-            expect(node_link).to_have_attribute("rel", re.compile("noopener"))
-            with page.expect_popup() as popup_info:
-                node_link.click()
-            popup = popup_info.value
-            popup.wait_for_url("https://nodejs.org/**", timeout=15000)
-            popup.close()
-        agent_dash = page.locator('[data-test="upgrade-homepage-executor-agent-empty"]').first
-        if page.locator('[data-test="upgrade-homepage-executor-agent"]').count() == 0:
-            expect(agent_dash).to_be_visible(timeout=5000)
+        # The panorama is the matrix ledger now; earlier per-engine homepage
+        # anchors were retired with that panel, so the empty form is the only
+        # state this journey can pin without data.
+        matrix_empty = page.locator('[data-test="upgrade-matrix-empty"]')
+        if matrix_empty.count() > 0:
+            expect(matrix_empty.first).to_be_visible(timeout=5000)
         # back to the manifest tab before the health-card steps (pane switch keeps
         # inactive panes hidden — same restore posture as test_cluster_release_candidate)
         page.get_by_role("tab", name="版本清单").click()
@@ -109,6 +92,10 @@ def test_cluster_upgrade_center(page, collectors):
         item = page.locator(f'[data-test="upgrade-release-{version}"]')
         expect(item).to_contain_text("升级前需手动执行数据库迁移脚本")
         expect(item.locator('[data-test="upgrade-matrix-table"]')).to_be_visible()
+        geo = assert_dialog_zero_phantom_scrollbar(
+            page, '[data-test="upgrade-changelog-drawer"]')
+        print(f"[GAUGE] upgrade-changelog-drawer {geo}", flush=True)
+        assert geo["kind"] == "drawer", f"unexpected door kind: {geo}"
         page.keyboard.press("Escape")
         expect(drawer).to_be_hidden(timeout=8000)
 
@@ -116,6 +103,10 @@ def test_cluster_upgrade_center(page, collectors):
         guide = page.locator('[data-test="upgrade-guide-drawer"]')
         expect(guide).to_be_visible(timeout=8000)
         expect(page.locator('[data-test="upgrade-guide-path"]')).to_contain_text("先从 1.x 升到 2.x")
+        ggeo = assert_dialog_zero_phantom_scrollbar(
+            page, '[data-test="upgrade-guide-drawer"]')
+        print(f"[GAUGE] upgrade-guide-drawer {ggeo}", flush=True)
+        assert ggeo["kind"] == "drawer", f"unexpected door kind: {ggeo}"
         page.locator('[data-test="upgrade-guide-export"]').click()
         expect(page.locator('.el-message--success').first).to_contain_text("已导出", timeout=8000)
         page.keyboard.press("Escape")

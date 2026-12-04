@@ -5,6 +5,7 @@ import pytest
 from playwright.sync_api import expect
 
 from conftest import ADMIN_PASSWORD, ADMIN_USERNAME, API_BASE, BASE_URL, assert_no_errors, nav_to, row_cmd
+from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 
 
@@ -60,6 +61,8 @@ def test_k3_user_crud(logged_in, collectors, api_client, uniq, tmp_path):
     username = f"k3crud_{uniq}"
     page.locator('[data-test="user-create-btn"]').click()
     expect(page.locator('[data-test="user-edit-dialog"]')).to_be_visible()
+    geo = assert_dialog_zero_phantom_scrollbar(page, '[data-test="user-edit-dialog"]')
+    print('[GAUGE] user-edit-dialog', geo)
     page.locator('[data-test="user-edit-username"]').fill(username)
     page.locator('[data-test="user-edit-displayname"]').fill(f"CRUD用户{uniq}")
     page.locator('[data-test="user-edit-email"]').fill(f"{username}@test.local")
@@ -86,6 +89,8 @@ def test_k3_user_crud(logged_in, collectors, api_client, uniq, tmp_path):
     row = page.locator(f'[data-test="user-table"] tr:has-text("{username}")')
     row_cmd(page, row, "edit")
     expect(page.locator('[data-test="user-edit-dialog"]')).to_be_visible()
+    geo = assert_dialog_zero_phantom_scrollbar(page, '[data-test="user-edit-dialog"]')
+    print('[GAUGE] user-edit-dialog', geo)
     page.locator('[data-test="user-edit-displayname"]').fill(f"CRUD改名{uniq}")
     page.locator('[data-test="user-edit-status"]').click()
     page.locator('[data-test="user-edit-submit"]').click()
@@ -121,6 +126,8 @@ def test_k3_user_import_retry(logged_in, collectors, api_client, uniq, tmp_path)
 
     page.locator('[data-test="user-import-btn"]').click()
     expect(page.locator('[data-test="user-import-dialog"]')).to_be_visible()
+    geo = assert_dialog_zero_phantom_scrollbar(page, '[data-test="user-import-dialog"]')
+    print('[GAUGE] user-import-dialog', geo)
     with page.expect_download() as dl_info:
         page.locator('[data-test="user-import-template"]').click()
     download = dl_info.value
@@ -200,6 +207,8 @@ def test_k3_reset_password(logged_in, collectors, api_client, uniq):
     row = page.locator(f'[data-test="user-table"] tr:has-text("{username}")')
     row_cmd(page, row, "reset-pwd")
     expect(page.locator('[data-test="user-reset-dialog"]')).to_be_visible()
+    geo = assert_dialog_zero_phantom_scrollbar(page, '[data-test="user-reset-dialog"]')
+    print('[GAUGE] user-reset-dialog', geo)
     page.locator('[data-test="user-reset-input"]').fill(new_pwd)
     page.locator('[data-test="user-reset-submit"]').click()
     expect(page.locator('[data-test="user-reset-dialog"]')).to_be_hidden(timeout=10000)

@@ -31,9 +31,10 @@ public final class TaskProcessEventStore {
     private static final org.slf4j.Logger log =
             org.slf4j.LoggerFactory.getLogger(TaskProcessEventStore.class);
 
-    /** Closed set backing the viewer's level filter; anything else is rejected. */
+    /** Closed set backing the viewer's level filter; anything else is rejected.
+     *  {@code ask} is the clarification card an exploration run pauses on. */
     private static final java.util.Set<String> LEVELS =
-            java.util.Set.of("thinking", "step", "error");
+            java.util.Set.of("thinking", "step", "ask", "error");
 
     private static final int SUMMARY_WIDTH = 512;
 
@@ -111,6 +112,40 @@ public final class TaskProcessEventStore {
                     .addValue("limit", limit), mapper);
         } catch (RuntimeException doorDown) {
             log.warn("过程事件读取门不可达，按空窗口继续 jobKind={} jobRef={} reason={}",
+                    jobKind, jobRef, doorDown.getMessage());
+            return List.of();
+        }
+    }
+
+    /**
+     * Newest frames of one job face across every run token, ascending by row
+     * id. A body that resumes after a pause lands its answer on a different
+     * run token than the ask it answered, so the resume judgement must read
+     * the face rather than one token. Fail-soft: an unreachable door answers
+     * an empty window.
+     */
+    public List<TaskProcessEvent> fetchRefTail(String jobKind, String jobRef, int limit) {
+        RowMapper<TaskProcessEvent> mapper = (rs, rowNum) -> new TaskProcessEvent(
+                rs.getLong("id"),
+                rs.getString("level"),
+                rs.getString("summary"),
+                rs.getString("detail"),
+                rs.getTimestamp("created_at").toLocalDateTime());
+        try {
+            List<TaskProcessEvent> newestFirst = jdbc.query(
+                    "SELECT id, level, summary, detail, created_at FROM tp_ai_task_event"
+                            + " WHERE job_kind = :jobKind AND job_ref = :jobRef"
+                            + " ORDER BY id DESC LIMIT :limit",
+                    new MapSqlParameterSource()
+                            .addValue("jobKind", jobKind)
+                            .addValue("jobRef", jobRef)
+                            .addValue("limit", limit), mapper);
+            List<TaskProcessEvent> ascending = new java.util.ArrayList<>(newestFirst);
+            java.util.Collections.reverse(ascending);
+            return ascending;
+        } catch (RuntimeException doorDown) {
+            log.warn("Process event face read unavailable, continuing with an empty window"
+                            + " jobKind={} jobRef={} reason={}",
                     jobKind, jobRef, doorDown.getMessage());
             return List.of();
         }

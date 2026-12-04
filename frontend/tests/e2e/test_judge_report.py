@@ -7,6 +7,7 @@ import httpx
 import pytest
 from conftest import (
     assert_no_errors,
+    core_base_url,
     inject_token,
     sql_query,
 )
@@ -15,7 +16,10 @@ from playwright.sync_api import expect
 pytestmark = pytest.mark.timeout(600)
 
 NS = "t278e2e."
-CORE = "http://localhost:8083"
+# Resolve the core base from the chain environment (CORE_BASE_URL / slot port band).
+# The literal 8083 is the main-slot port: on a slot chain it lands the seeding
+# records on another chain's core and the run just created reads back as missing.
+CORE = core_base_url()
 
 
 def _scalar(q: str) -> str:

@@ -50,12 +50,16 @@ public class PerfHostStrainBoundary {
             return null;
         }
         if (peak > threshold) {
-            return "压测机负载比峰值 " + trim(peak) + " 已超可疑阈值 " + trim(threshold)
-                    + "（核均 1 分钟负载/核数）——本报告的红绿灯只判被测上限，但本运行的吞吐平台段"
-                    + "驱动侧瓶颈可疑：实测上限可能来自压测机自身饱和而非被测系统，扩容压测机或降档复测后结论才可信";
+            return "Press-box load-ratio peak " + trim(peak) + " exceeds the suspicion threshold "
+                    + trim(threshold) + " (1-minute load divided by core count) -- this report's traffic light "
+                    + "only judges the tested ceiling, but driver-side bottleneck suspected for the throughput "
+                    + "plateau: the measured ceiling may come from the press box saturating rather than the "
+                    + "system under test -- scale the press box or re-run at a lower load profile on the "
+                    + PerfRunRefusals.WORKBENCH_ENTRY + " before trusting the verdict";
         }
-        return "压测机负载比峰值 " + trim(peak) + " 未超阈值 " + trim(threshold)
-                + "——驱动侧瓶颈假设不成立，吞吐平台段可归因于被测上限（红绿灯结论不受压测机饱和干扰）";
+        return "Press-box load-ratio peak " + trim(peak) + " stays below the threshold " + trim(threshold)
+                + " -- the driver-side bottleneck hypothesis does not hold, the throughput plateau can be "
+                + "attributed to the tested ceiling (traffic-light verdict unaffected by press-box saturation)";
     }
 
     /** loadRatio read from the persisted sample cell (jsonb text or null);

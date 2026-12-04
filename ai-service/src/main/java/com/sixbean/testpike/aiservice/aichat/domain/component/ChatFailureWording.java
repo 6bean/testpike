@@ -62,9 +62,24 @@ public final class ChatFailureWording {
         if (message == null || message.isBlank()) {
             return false;
         }
+        if (containsEnglishGuidanceVerb(message)) {
+            return true;
+        }
         return message.contains("请") || message.contains("可在") || message.contains("前往")
                 || message.contains("试试") || message.contains("建议")
                 || message.contains("可点") || message.contains("点击");
+    }
+
+    /**
+     * English shape of the same "already actionable" rule: the java-main
+     * refusal sentences migrated to English keep their fix door verbatim, so
+     * the fold must still pass them through untouched (zero screen drift for
+     * the wording, matching both producer shapes at this single consumer).
+     */
+    private static boolean containsEnglishGuidanceVerb(String message) {
+        return message.contains("enable ") || message.contains("click")
+                || message.contains("check ") || message.contains("Raise ")
+                || message.contains("please") || message.contains("Please");
     }
 
     private static ServiceException nearestServiceException(Throwable cause) {

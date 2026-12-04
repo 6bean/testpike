@@ -96,12 +96,31 @@ class ApiRequestServiceTest {
     @Test
     void test_unknown_protocol_refused_at_save_fail_closed() {
         long cid = newCollection();
-        // grpc/wss are outside the http/ws vocabulary — fail closed with a human name
+        // grpc/ftp are outside the four-value vocabulary — fail closed with a human name
         ServiceException e = assertThrows(ServiceException.class, () ->
-                apiRequestService.create(1L, withProtocol(cid, "怪协议", "grpc")));
+                apiRequestService.create(1L, withProtocol(cid, "bad-proto", "grpc")));
         assertTrue(e.getMessage().contains("grpc"), "文案点名非法值: " + e.getMessage());
         assertThrows(ServiceException.class, () ->
-                apiRequestService.create(1L, withProtocol(cid, "伪ws", "wss")));
+                apiRequestService.create(1L, withProtocol(cid, "odd-proto", "ftp")));
+    }
+
+    @Test
+    void test_tls_transports_accepted_at_save() {
+        long cid = newCollection();
+        // 11-28 full-https rule: https and wss are first-class transports
+        apiRequestService.create(1L, withProtocol(cid, "tls-http", "https"));
+        apiRequestService.create(1L, withProtocol(cid, "tls-ws", "wss"));
+    }
+
+    @Test
+    void test_absolute_url_still_refused_https_or_http() {
+        long cid = newCollection();
+        // SSRF gate stands (R47-class security invariant): https too must not smuggle
+        // an absolute host past the environment-profile contract (locked by test_ssrf_*).
+        RequestSaveInput h = withProtocol(cid, "abs-https", "https");
+        assertThrows(ServiceException.class, () -> apiRequestService.create(1L,
+                new RequestSaveInput(h.collectionId(), h.name(), h.method(), "https://api.github.com/zen",
+                        h.headersJson(), h.bodyText(), h.authJson(), h.assertionsJson(), null, null, "https")));
     }
 
     @Test
@@ -242,6 +261,27 @@ class ApiRequestServiceTest {
         apiRequestService.delete(1L, created.id());
         assertThrows(ServiceException.class, () -> apiRequestService.get(created.id()));
         assertThrows(ServiceException.class, () -> apiRequestService.delete(1L, created.id()));
+    }
+
+    @Test
+    void test_contract_match_key_roundtrips_on_read_faces() {
+        // The dual-source interface table joins contract endpoint rows by this key;
+        // the read faces must carry the stored column verbatim (single source =
+        // the save chain's normalized key, never recomputed on the client).
+        long cid = newCollection();
+        ApiRequestInfo created = apiRequestService.create(1L,
+                new RequestSaveInput(cid, "order by id", "GET", "/api/v1/orders/12345",
+                        "[]", "", "{}", "[]"));
+        assertEquals("GET /api/v1/orders/{var}", created.contractEndpointKey(),
+                "save chain folds the concrete id segment into the wildcard");
+
+        ApiRequestInfo got = apiRequestService.get(created.id());
+        assertEquals(created.contractEndpointKey(), got.contractEndpointKey(), "detail read face returns the stored key verbatim");
+
+        List<ApiRequestInfo> list = apiRequestService.list(cid);
+        assertEquals(1, list.size());
+        assertEquals(created.contractEndpointKey(), list.get(0).contractEndpointKey(),
+                "list read face returns the stored key verbatim (dual-source join)");
     }
 
     @Test

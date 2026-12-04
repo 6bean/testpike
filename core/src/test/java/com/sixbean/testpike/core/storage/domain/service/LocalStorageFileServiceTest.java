@@ -21,6 +21,7 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static com.sixbean.testpike.core.common.domain.component.RefusalAssertions.assertKey;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 
@@ -84,6 +85,9 @@ class LocalStorageFileServiceTest {
         ServiceException tamper = assertThrows(ServiceException.class,
                 () -> service.download("3/recording/202609/ccdd3344-b.webm", exp, "deadbeef"));
         assertEquals403(tamper);
+        assertKey(tamper, "storage.file.link_invalid", "3/recording/202609/ccdd3344-b.webm");
+        assertTrue(tamper.getMessage().contains("\"Download\""),
+                "403 refusal must name the action entry: " + tamper.getMessage());
         ServiceException expired = assertThrows(ServiceException.class,
                 () -> service.download("3/recording/202609/ccdd3344-b.webm", exp - 120, sig));
         assertEquals403(expired);
@@ -136,10 +140,14 @@ class LocalStorageFileServiceTest {
         LocalStorageFileServiceImpl service = serviceWith(root);
         ServiceException e = assertThrows(ServiceException.class,
                 () -> service.download("../../etc/passwd", 9999999999L, "abcd"));
-        assertTrue(e.getMessage().contains("越界") || e.getMessage().contains("非法"),
-                "报错须人话指越界: " + e.getMessage());
-        assertThrows(ServiceException.class,
+        assertKey(e, "storage.file.key_escaped", "../../etc/passwd");
+        assertTrue(e.getMessage().contains("3/recording/"),
+                "越界拒件须带正确形态示例: " + e.getMessage());
+        ServiceException abs = assertThrows(ServiceException.class,
                 () -> service.upload("/abs/escape", 9999999999L, "abcd", new byte[]{1}));
+        assertKey(abs, "storage.file.key_invalid", "/abs/escape");
+        assertTrue(abs.getMessage().contains("2/script/"),
+                "invalid-key refusal must carry an example: " + abs.getMessage());
     }
 
     private static void assertEquals403(ServiceException e) {

@@ -41,28 +41,25 @@ public class PerfRunDispatchSupport {
     public JsonNode validateEnvelope(long projectId, String actionJson) {
         JsonNode env = parseEnvelope(actionJson);
         if (!"perf-run".equals(env.path("kind").asText())) {
-            throw new ServiceException("压测任务信封 kind 必须为 perf-run（当前="
-                    + env.path("kind").asText("") + "），请在「AI 对话」重新生成压测任务卡"
-                    + "或在「压测工作台」手工发起（示例：kind=perf-run）",
+            throw new ServiceException(
+                    PerfRunRefusals.envelopeKindInvalid(env.path("kind").asText("")),
                     BizErrorCode.VALIDATION_ERROR);
         }
         long runId = env.path("runId").asLong(0);
         if (runId <= 0) {
-            throw new ServiceException("压测任务信封缺少有效 runId（须指向已发起的压测运行），"
-                    + "请先在「压测运行台账」确认运行已发起（示例：runId=1024）",
+            throw new ServiceException(PerfRunRefusals.envelopeRunIdMissing(runId),
                     BizErrorCode.VALIDATION_ERROR);
         }
         String engine = env.path("engine").asText("");
         if (!ENGINE_VALUES.contains(engine)) {
-            throw new ServiceException("压测任务引擎标识非法（" + (engine.isEmpty() ? "空" : engine)
-                    + "），可选=" + String.join("/", ENGINE_VALUES)
-                    + "，请改为上述引擎之一后重新发起（正确写法：见可选值清单）", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException(PerfRunRefusals.engineInvalid(engine),
+                    BizErrorCode.VALIDATION_ERROR);
         }
         Integer exists = jdbc.queryForObject("SELECT count(*) FROM tp_perf_run "
                         + "WHERE id = :r AND project_id = :p",
                 new MapSqlParameterSource("r", runId).addValue("p", projectId), Integer.class);
         if (exists == null || exists == 0) {
-            throw new ServiceException("压测运行不存在或不属于该项目，请到「压测运行」列表核对后重新发起",
+            throw new ServiceException(PerfRunRefusals.dispatchRunNotFound(runId, projectId),
                     BizErrorCode.NOT_FOUND);
         }
         return env;
@@ -74,7 +71,8 @@ public class PerfRunDispatchSupport {
             JsonNode env = parseEnvelope(actionJson);
             long runId = env.path("runId").asLong(0);
             if (runId <= 0) {
-                log.warn("压测派发任务信封缺 runId（脏单）——perf 上下文不下发，项目 {}", projectId);
+                log.warn("perf dispatch envelope has no runId (dirty task)"
+                        + " -- perf context withheld, project {}", projectId);
                 return null;
             }
             Map<String, Object> snapshot = jdbc.queryForList(
@@ -83,8 +81,9 @@ public class PerfRunDispatchSupport {
                             new MapSqlParameterSource("r", runId).addValue("p", projectId))
                             .stream().findFirst().orElse(null);
             if (snapshot == null) {
-                log.warn("压测运行 {}（项目 {}）已删或归属不符——perf 上下文不下发，"
-                        + "执行器按缺上下文原因终止", runId, projectId);
+                log.warn("perf run {} (project {}) deleted or project mismatch"
+                        + " -- perf context withheld, the executor ends with the"
+                        + " missing-context reason", runId, projectId);
                 return null;
             }
             Map<String, Object> perf = new LinkedHashMap<>();
@@ -114,7 +113,8 @@ public class PerfRunDispatchSupport {
             tlsPolicyOf(snapshot.get("snapshot")).ifPresent(policy -> perf.put("tlsPolicy", policy));
             return perf;
         } catch (Exception e) {
-            log.warn("压测派发上下文装配失败（项目 {}）：{}", projectId, e.getMessage());
+            log.warn("perf dispatch context assembly failed (project {}): {}",
+                    projectId, e.getMessage());
             return null;
         }
     }
@@ -199,23 +199,20 @@ public class PerfRunDispatchSupport {
 
     private JsonNode parseEnvelope(String actionJson) {
         if (actionJson == null || actionJson.isBlank()) {
-            throw new ServiceException("压测任务信封不能为空，"
-                    + "请在「AI 对话」重新生成压测任务动作后提交（示例：kind=perf-run 的 JSON 信封）",
+            throw new ServiceException(PerfRunRefusals.envelopeBlank(),
                     BizErrorCode.VALIDATION_ERROR);
         }
         try {
             JsonNode node = objectMapper.readTree(actionJson);
             if (!node.isObject()) {
-                throw new ServiceException("压测任务信封必须是 JSON 对象，"
-                                + "请让 AI 重新生成任务卡后再执行（示例：{\"kind\":\"perf-run\"} 形态的对象）",
+                throw new ServiceException(PerfRunRefusals.envelopeNotObject(),
                         BizErrorCode.VALIDATION_ERROR);
             }
             return node;
         } catch (ServiceException e) {
             throw e;
         } catch (Exception e) {
-            throw new ServiceException("压测任务信封不是合法 JSON：" + e.getMessage()
-                    + "，请让 AI 重新生成压测任务动作后再执行（示例：kind=perf-run 的 JSON 对象）",
+            throw new ServiceException(PerfRunRefusals.envelopeUnparsable(e.getMessage()),
                     BizErrorCode.VALIDATION_ERROR);
         }
     }

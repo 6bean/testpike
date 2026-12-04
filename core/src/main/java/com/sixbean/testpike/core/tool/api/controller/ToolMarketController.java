@@ -1,5 +1,8 @@
 package com.sixbean.testpike.core.tool.api.controller;
 
+import com.sixbean.testpike.common.storage.Upload;
+import com.sixbean.testpike.common.storage.UploadChannel;
+
 import com.sixbean.testpike.common.clientobject.Response;
 import com.sixbean.testpike.core.audit.domain.component.OperatorContext;
 import com.sixbean.testpike.core.common.clientobject.PageResult;
@@ -51,6 +54,7 @@ public class ToolMarketController {
     }
 
     
+    @Upload(UploadChannel.TOOL_MARKET)
     @PostMapping("/import")
     public Response<ToolInfo> marketImport(@RequestParam(required = false) Long projectId,
                                            @RequestPart("file") MultipartFile file) throws IOException {

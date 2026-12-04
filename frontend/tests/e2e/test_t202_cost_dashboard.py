@@ -4,8 +4,10 @@
 from conftest import (
     assert_no_errors,
     nav_to,
+    reload_boot_snapshot,
     sql_query,
 )
+from dialog_geom import assert_dialog_zero_phantom_scrollbar
 from playwright.sync_api import expect
 
 
@@ -64,12 +66,15 @@ def test_cost_budget_override_persist(logged_in, collectors, api_client, uniq):
     pid, name = _make_project(api_client, uniq, "B")
     try:
         _seed_cost_now_month(pid, "1.50")
+        reload_boot_snapshot(page)
         nav_to(page, "成本中心", "/cost", '[data-test="cost-dashboard-page"]', submenu="系统管理")
         _select_project(page, name)
 
         page.click('[data-test="cost-budget-open"]')
         dialog = page.locator('[data-test="cost-budget-dialog"]')
         expect(dialog).to_be_visible()
+        print("[GAUGE] cost-budget-dialog",
+              assert_dialog_zero_phantom_scrollbar(page, '[data-test="cost-budget-dialog"]'))
         dialog.locator('[data-test="cost-budget-yuan"] input').fill("5.00")
         dialog.locator('[data-test="cost-budget-alert"] input').fill("30")
         with page.expect_response(
@@ -100,6 +105,7 @@ def test_cost_break_and_override_flow(logged_in, collectors, api_client, uniq):
         r = api_client.put(f"/cost/budget/{pid}", json={"budgetCents": 100, "alertPct": 80})
         assert r.status_code == 200, r.text[:200]
 
+        reload_boot_snapshot(page)
         nav_to(page, "成本中心", "/cost", '[data-test="cost-dashboard-page"]', submenu="系统管理")
         _select_project(page, name)
         banner = page.locator('[data-test="cost-banner-break"]')
@@ -109,6 +115,8 @@ def test_cost_break_and_override_flow(logged_in, collectors, api_client, uniq):
         page.click('[data-test="cost-override-open"]')
         dialog = page.locator('[data-test="cost-override-dialog"]')
         expect(dialog).to_be_visible()
+        print("[GAUGE] cost-override-dialog",
+              assert_dialog_zero_phantom_scrollbar(page, '[data-test="cost-override-dialog"]'))
 
         posts_before = _sql(
             "SELECT count(*) FROM tp_cost_budget WHERE project_id="

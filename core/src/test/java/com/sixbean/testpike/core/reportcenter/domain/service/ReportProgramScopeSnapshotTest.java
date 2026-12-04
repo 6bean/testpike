@@ -96,7 +96,16 @@ class ReportProgramScopeSnapshotTest {
         assertEquals("program", payload.path("scope").path("type").asText());
         assertEquals(s[3], payload.path("scope").path("id").asLong());
         JsonNode calibers = payload.path("calibers");
-        assertEquals(8, calibers.size(), "every snapshot caliber gets a block");
+        // Enumerate the registered codes: a bare count hides which caliber went
+        // missing when the registry grows (the 2026-12-01 compliance framework
+        // distribution caliber turned this assertion red with no pointer).
+        List<String> expectedCodes = List.of("pass-rate", "defect-density", "req-coverage",
+                "ai-accept-rate", "exec-p95", "token-cost-window", "feedback-reject-type",
+                "fix-adopt-rate", "compliance-framework-dist");
+        assertEquals(expectedCodes.size(), calibers.size(), "every snapshot caliber gets a block");
+        for (String code : expectedCodes) {
+            assertTrue(calibers.has(code), "registered caliber missing from snapshot: " + code);
+        }
         assertTrue(calibers.path("pass-rate").has("display_name"));
         assertTrue(calibers.path("pass-rate").has("version"));
     }

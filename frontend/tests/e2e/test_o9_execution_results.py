@@ -14,6 +14,7 @@ from conftest import (
     sql_query,
 )
 from playwright.sync_api import expect
+from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 
 FIXTURES_URL = "http://localhost:8899/"
@@ -189,6 +190,7 @@ def test_o9_history_compare(logged_in, api_client, collectors, uniq):
         cmp_btn.click()
         dlg = page.locator('[data-test="history-compare-dialog"]')
         expect(dlg).to_be_visible(timeout=5000)
+        print("[GAUGE]", assert_dialog_zero_phantom_scrollbar(page, '[data-test="history-compare-dialog"]'))
         body = dlg.locator("tbody")
         expect(body).to_contain_text("失败", timeout=5000)
         expect(body).to_contain_text("成功")

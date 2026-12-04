@@ -17,19 +17,19 @@ class GoalAttributionGateTest {
 
     @Test
     void continueFrameParsesToContinueOld() {
-        String answer = "【目标归属】续旧\n理解为 梳理回归计划｜约束 无\n正文内容";
+        String answer = "【目标归属】续旧\nthe body follows on the next line"; // no-cjk-keep: frame line reproduced verbatim as the model emits it
         assertEquals(GoalAttributionFrame.CONTINUE_OLD, GoalAttributionGate.parse(answer));
     }
 
     @Test
     void openNewFrameParsesToOpenNewEvenWithReasonText() {
-        String answer = "理解为 换话题｜约束 无\n【目标归属】开新：先查一下设备清单\n正文";
+        String answer = "understanding echo placeholder line\n【目标归属】开新：check the device inventory first\nbody"; // no-cjk-keep: frame token with full-width colon and free-text reason
         assertEquals(GoalAttributionFrame.OPEN_NEW, GoalAttributionGate.parse(answer));
     }
 
     @Test
     void missingOrBlankAnswerParsesToFrameMissing() {
-        assertEquals(GoalAttributionFrame.FRAME_MISSING, GoalAttributionGate.parse("答：好的"));
+        assertEquals(GoalAttributionFrame.FRAME_MISSING, GoalAttributionGate.parse("Answer: sure, on it"));
         assertEquals(GoalAttributionFrame.FRAME_MISSING, GoalAttributionGate.parse(""));
         assertEquals(GoalAttributionFrame.FRAME_MISSING, GoalAttributionGate.parse(null));
     }
@@ -37,7 +37,7 @@ class GoalAttributionGateTest {
     @Test
     void proseMentioningTheWordsWithoutTheFrameLineStaysMissing() {
         // shape must not flip the verdict — the frame is line-anchored.
-        String answer = "我们可以续旧的思路讨论，也可以开新一条支线。";
+        String answer = "we can keep the 续旧 line of thinking or branch off 开新 into something else."; // no-cjk-keep: negative fixture deliberately mentions the frame tokens without the line shape
         assertEquals(GoalAttributionFrame.FRAME_MISSING, GoalAttributionGate.parse(answer));
     }
 
@@ -52,9 +52,9 @@ class GoalAttributionGateTest {
 
     @Test
     void closureSkipsOpenStepsWithTraceAndKeepsDoneSteps() {
-        String steps = "[{\"title\":\"收集需求\",\"state\":\"done\",\"evidence\":\"tool-call-7\"},"
-                + "{\"title\":\"生成用例\",\"state\":\"pending\",\"evidence\":\"\"},"
-                + "{\"title\":\"跑冒烟\",\"state\":\"blocked\",\"evidence\":\"\"}]";
+        String steps = "[{\"title\":\"collect requirements\",\"state\":\"done\",\"evidence\":\"tool-call-7\"},"
+                + "{\"title\":\"generate cases\",\"state\":\"pending\",\"evidence\":\"\"},"
+                + "{\"title\":\"run smoke pass\",\"state\":\"blocked\",\"evidence\":\"\"}]";
         String closed = GoalPlanLedger.withNewGoalClosure(steps);
         assertEquals(0, GoalPlanLedger.pendingCount(closed));
         assertTrue(GoalPlanLedger.openTitles(closed).isEmpty());
@@ -67,14 +67,13 @@ class GoalAttributionGateTest {
 
     @Test
     void closureOfNothingOpenReturnsTheNormalizedLedgerUnchanged() {
-        String done = "[{\"title\":\"收集需求\",\"state\":\"done\",\"evidence\":\"a\"}]";
+        String done = "[{\"title\":\"collect requirements\",\"state\":\"done\",\"evidence\":\"a\"}]";
         assertEquals(GoalPlanLedger.normalize(done), GoalPlanLedger.withNewGoalClosure(done));
     }
 
     @Test
     void clauseCarriesBothFrameWordsForTheModel() {
-        assertTrue(GoalAttributionGate.CLAUSE.contains("【目标归属】"));
-        assertTrue(GoalAttributionGate.CLAUSE.contains("续旧"));
-        assertTrue(GoalAttributionGate.CLAUSE.contains("开新"));
+        assertTrue(GoalAttributionGate.CLAUSE.contains("【目标归属】续旧")); // no-cjk-keep: frame token the clause must expose verbatim to the model
+        assertTrue(GoalAttributionGate.CLAUSE.contains("【目标归属】开新")); // no-cjk-keep: second declaration of the same protocol pair
     }
 }

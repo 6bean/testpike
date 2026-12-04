@@ -235,4 +235,48 @@ final class GenWiringHarness {
                 null, null, null, null, null, null, null, null, null,
                 ledger, null);
     }
+
+    /**
+     * Variable-gate overload: the project key-set read gate injectable on the
+     * zero-injection ladder (null = legacy shape without the save-time check).
+     */
+    static AiGenServiceImpl assembleWithVariableGate(
+            CoreGateway coreGateway, LlmFallbackChain chain, ProjectLlmRouter router,
+            com.sixbean.testpike.aiservice.gen.domain.component.StepVariableKeySets keySets) {
+        return new AiGenServiceImpl(chain, router, coreGateway, new ObjectMapper(),
+                new CaseJsonParser(new ObjectMapper()), new SelfCheckValidator(),
+                new CoverageChecker(), new PriorityRule(), new ActionJsonValidator(),
+                new ScriptLimitResolver(coreGateway),
+                null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, null, null,
+                null, null, null, null, null, keySets);
+    }
+
+    /**
+     * Conformance overload: the prototype-conformance bridge slot
+     * injectable on the zero-injection ladder (null = legacy bytes
+     * byte-for-byte; R40 single source for the argument shape).
+     */
+    static AiGenServiceImpl assembleWithConformance(
+            CoreGateway coreGateway, LlmFallbackChain chain, ProjectLlmRouter router,
+            com.sixbean.testpike.aiservice.gen.domain.component
+                    .PrototypeConformanceBridge bridge) {
+        return assembleWithConformance(coreGateway, chain, router, bridge, null);
+    }
+
+    /** Same ladder with the template resolver slot injectable (null = built-in branch). */
+    static AiGenServiceImpl assembleWithConformance(
+            CoreGateway coreGateway, LlmFallbackChain chain, ProjectLlmRouter router,
+            com.sixbean.testpike.aiservice.gen.domain.component
+                    .PrototypeConformanceBridge bridge,
+            com.sixbean.testpike.aiservice.gen.domain.component.PromptTemplateResolver resolver) {
+        return new AiGenServiceImpl(chain, router, coreGateway, new ObjectMapper(),
+                new CaseJsonParser(new ObjectMapper()), new SelfCheckValidator(),
+                new CoverageChecker(), new PriorityRule(), new ActionJsonValidator(),
+                new ScriptLimitResolver(coreGateway),
+                null, null, null, null, null, null, resolver, null,
+                null, null, null, null, null, null, null, null,
+                null, null, null, null,
+                bridge);
+    }
 }

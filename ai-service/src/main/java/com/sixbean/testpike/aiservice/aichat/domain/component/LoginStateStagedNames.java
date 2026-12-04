@@ -1,5 +1,6 @@
 package com.sixbean.testpike.aiservice.aichat.domain.component;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -20,4 +21,13 @@ public interface LoginStateStagedNames {
 
     /** Staged entry names of one slot; empty = nothing to align against. */
     List<String> names(String stagingToken);
+
+    /** Staged rows with their kinds; unknown kinds stay blank, never guessed. */
+    default List<StagedLoginRow> rows(String stagingToken) {
+        List<StagedLoginRow> out = new ArrayList<>();
+        for (String name : names(stagingToken)) {
+            out.add(new StagedLoginRow(name, ""));
+        }
+        return out;
+    }
 }

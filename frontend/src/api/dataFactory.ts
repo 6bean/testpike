@@ -82,10 +82,6 @@ export function listDataFactories(params: {
   return request<PageResult<DataFactoryView>>({ url: '/data-factories', method: 'get', params })
 }
 
-export function getDataFactory(id: number): Promise<DataFactoryView> {
-  return request<DataFactoryView>({ url: `/data-factories/${id}`, method: 'get' })
-}
-
 export function createDataFactory(payload: DataFactoryCreatePayload): Promise<DataFactoryView> {
   return request<DataFactoryView>({ url: '/data-factories', method: 'post', data: payload })
 }
@@ -137,8 +133,11 @@ export interface GenFunctionGroup {
 }
 
 
-export function getGenkitCatalog(): Promise<GenFunctionGroup[]> {
-  return request<GenFunctionGroup[]>({ url: '/data-factories/genkit-catalog', method: 'get' })
+export function getGenkitCatalog(keyword?: string): Promise<GenFunctionGroup[]> {
+  const params: Record<string, unknown> = {}
+  const needle = keyword?.trim()
+  if (needle) params.keyword = needle
+  return request<GenFunctionGroup[]>({ url: '/data-factories/genkit-catalog', method: 'get', params })
 }
 
 

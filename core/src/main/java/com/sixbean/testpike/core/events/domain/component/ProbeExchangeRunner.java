@@ -1,5 +1,7 @@
 package com.sixbean.testpike.core.events.domain.component;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sixbean.testpike.core.config.domain.service.ConfigService;
 import com.sixbean.testpike.core.session.domain.service.LoginStateProbeService.Verdict;
 import org.springframework.stereotype.Component;
@@ -15,6 +17,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
@@ -28,6 +31,16 @@ import java.util.regex.Pattern;
  */
 @Component
 public class ProbeExchangeRunner {
+
+    /** Envelope fields that carry a platform business result code. */
+    private static final List<String> BUSINESS_CODE_FIELDS =
+            List.of("code", "errCode", "errorCode", "respCode", "status");
+    /** Never parse more than this much of a response body when scanning codes. */
+    private static final int BUSINESS_CODE_SCAN_LIMIT = 4096;
+    private static final ObjectMapper BUSINESS_JSON = new ObjectMapper();
+    /** Fallback scan for envelopes too large/truncated to parse as JSON. */
+    private static final java.util.regex.Pattern BUSINESS_CODE_TEXT_SCAN =
+            java.util.regex.Pattern.compile("\"(?:code|errCode|errorCode|respCode|status)\"\\s*:\\s*\"?(\\d{3})");
 
     /** Connection budget fixed at 5s (same value as the MCP handshake door). */
     private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(5);
@@ -140,6 +153,67 @@ public class ProbeExchangeRunner {
         }
     }
 
+    /**
+     * Business-code aware verdict: platforms often answer HTTP 200 while the JSON
+     * envelope carries the real auth result (e.g. {"code":401}), so an http-status
+     * only reading would call a protected resource public. The http-level rules run
+     * first and win; only a plain 2xx is re-examined against the envelope.
+     */
+    public static Verdict verdictOf(int status, String locationHeader, String bodyText,
+                                    Set<String> authBusinessCodes) {
+        Verdict base = verdictOf(status, locationHeader);
+        if (base == Verdict.VALID && isBusinessAuthRejection(bodyText, authBusinessCodes)) {
+            return Verdict.EXPIRED;
+        }
+        return base;
+    }
+
+    /** Envelope-level auth rejection detector (top level plus one nested data level). */
+    public static boolean isBusinessAuthRejection(String bodyText, Set<String> authBusinessCodes) {
+        if (bodyText == null || authBusinessCodes == null || authBusinessCodes.isEmpty()) {
+            return false;
+        }
+        String text = bodyText.strip();
+        if (!text.startsWith("{")) {
+            return false;
+        }
+        if (text.length() > BUSINESS_CODE_SCAN_LIMIT) {
+            text = text.substring(0, BUSINESS_CODE_SCAN_LIMIT);
+        }
+        try {
+            JsonNode root = BUSINESS_JSON.readTree(text);
+            if (carriesAuthCode(root, authBusinessCodes)) {
+                return true;
+            }
+            JsonNode data = root.path("data");
+            return data.isObject() && carriesAuthCode(data, authBusinessCodes);
+        } catch (Exception unparsable) {
+            // Very large or truncated envelopes: a bounded textual scan keeps the
+            // verdict honest instead of silently reading the answer as "fine".
+            java.util.regex.Matcher m = BUSINESS_CODE_TEXT_SCAN.matcher(text);
+            while (m.find()) {
+                if (authBusinessCodes.contains(m.group(1))) {
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
+
+    private static boolean carriesAuthCode(JsonNode node, Set<String> authBusinessCodes) {
+        for (String field : BUSINESS_CODE_FIELDS) {
+            JsonNode value = node.path(field);
+            if (value.isMissingNode() || value.isNull()) {
+                continue;
+            }
+            String raw = value.isNumber() ? String.valueOf(value.asInt()) : value.asText("").strip();
+            if (authBusinessCodes.contains(raw)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** Verdict rules shared by both doors (redirect-free transport assumed). */
     public static Verdict verdictOf(int status, String locationHeader) {
         if (status >= 200 && status < 300) {
@@ -193,7 +267,7 @@ public class ProbeExchangeRunner {
         StringBuilder text = new StringBuilder();
         List<String> sealed = new ArrayList<>();
         text.append("请求行：").append(method).append(' ').append(url).append('\n');
-        text.append("请求头（共 ").append(headers.size()).append(" 项）：");
+        text.append("请求头（共 ").append(headers.size()).append(" 项）："); // no-cjk-keep: wire-contract TRAIL_REQUEST_SECTION_MARK parsed by frontend/src/utils/serverTextWire.ts
         headers.forEach((name, value) -> {
             String shown = name.strip().toLowerCase(Locale.ROOT);
             text.append('\n').append(shown).append(": ");
@@ -221,7 +295,7 @@ public class ProbeExchangeRunner {
             }
             String[] pair = piece.strip().split("=", 2);
             if (pair.length == 2) {
-                out.append(pair[0]).append("=***（总长度 ").append(pair[1].length()).append("）");
+                out.append(pair[0]).append("=***（总长度 ").append(pair[1].length()).append("）"); // no-cjk-keep: wire-contract TRAIL_MASK_MARK parsed by frontend/src/utils/serverTextWire.ts
             } else {
                 out.append(piece.strip());
             }
@@ -260,7 +334,7 @@ public class ProbeExchangeRunner {
                 }
             }
         }
-        text.append("响应头（共 ").append(headerLines).append(" 项）：").append(headerBlock);
+        text.append("响应头（共 ").append(headerLines).append(" 项）：").append(headerBlock); // no-cjk-keep: wire-contract TRAIL_RESPONSE_SECTION_MARK parsed by frontend/src/utils/serverTextWire.ts
         BodyEcho body = renderBody(result);
         String head = text.toString();
         return new TrailPiece(head + '\n' + body.preview(),
@@ -280,17 +354,17 @@ public class ProbeExchangeRunner {
         boolean looksTextual = ct.isEmpty() || ct.toLowerCase(Locale.ROOT).matches(
                 ".*(json|xml|text|html|urlencoded|javascript).*");
         if (!looksTextual) {
-            return new BodyEcho("响应体：" + "（响应为 " + ct + " 二进制内容，共 " + size
+            return new BodyEcho("响应体：" + "（响应为 " + ct + " 二进制内容，共 " + size // no-cjk-keep: wire-contract TRAIL_BODY_SECTION_MARK parsed by frontend/src/utils/serverTextWire.ts
                     + " 字节，不展开预览）", null);
         }
         if (size <= budget) {
-            return new BodyEcho("响应体（字节预算 " + budget + "）：\n" + decode(result.bodyBytes(), size)
-                    + (size == 0 ? "（空响应体）" : ""), null);
+            return new BodyEcho("响应体（字节预算 " + budget + "）：\n" + decode(result.bodyBytes(), size) // no-cjk-keep: wire-contract TRAIL_BODY_SECTION_MARK parsed by frontend/src/utils/serverTextWire.ts
+                    + (size == 0 ? "（空响应体）" : ""), null); // no-cjk-keep: wire-contract TRAIL_BODY_SECTION_MARK parsed by frontend/src/utils/serverTextWire.ts
         }
-        String preview = "响应体（字节预算 " + budget + "）：\n" + decode(result.bodyBytes(), budget)
+        String preview = "响应体（字节预算 " + budget + "）：\n" + decode(result.bodyBytes(), budget) // no-cjk-keep: wire-contract TRAIL_BODY_SECTION_MARK parsed by frontend/src/utils/serverTextWire.ts
                 + "\n（响应共 " + size + " 字节，超出预算 " + (size - budget)
-                + " 字节，可点「展开全文」读取完整响应）";
-        String full = "响应体（完整，共 " + size + " 字节）：\n" + decode(result.bodyBytes(), size);
+                + " 字节，可点「展开全文」读取完整响应）"; // no-cjk-keep: wire-contract TRAIL_FULL_POINTER_MARK parsed by frontend/src/utils/serverTextWire.ts
+        String full = "响应体（完整，共 " + size + " 字节）：\n" + decode(result.bodyBytes(), size); // no-cjk-keep: wire-contract TRAIL_BODY_SECTION_MARK parsed by frontend/src/utils/serverTextWire.ts
         return new BodyEcho(preview, full);
     }
 

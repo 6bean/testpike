@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sixbean.testpike.common.exception.BizErrorCode;
 import com.sixbean.testpike.common.exception.ServiceException;
+import com.sixbean.testpike.common.util.LocaleBundleText;
 import com.sixbean.testpike.core.appauto.api.dto.AppautoEngineInfo;
 import com.sixbean.testpike.core.appauto.api.dto.AppautoMatrixCombo;
 import com.sixbean.testpike.core.appauto.api.dto.AppautoMatrixDispatchResult;
@@ -54,8 +55,9 @@ public class AppautoMatrixServiceImpl implements AppautoMatrixService {
 
     private static final Logger log = LoggerFactory.getLogger(AppautoMatrixServiceImpl.class);
 
-    
-    private static final String DEFAULT_BATCH_NAME = "机型矩阵扇出批";
+    /** Resource bundle holding every display sentence of this service. */
+    private static final String BUNDLE = "locales.appauto-matrix";
+
     
     private static final int STATUS_QUEUED = 2;
     
@@ -173,7 +175,7 @@ public class AppautoMatrixServiceImpl implements AppautoMatrixService {
             rows = objectMapper.readValue(timelineJson, new TypeReference<>() {
             });
         } catch (Exception e) {
-            log.warn("矩阵报告时间线解析失败（按无步数据处理）: {}", e.getMessage());
+            log.warn("Matrix report timeline parse failed, treated as no steps: {}", e.getMessage());
             return;
         }
         Map<String, AppautoMatrixStepFailRow> byStep =
@@ -197,14 +199,15 @@ public class AppautoMatrixServiceImpl implements AppautoMatrixService {
     
     private String modelMessage(String[] profile, long[] counts,
                                 List<AppautoMatrixStepFailRow> steps) {
-        String head = profile[0] + "（OS " + profile[1] + "）";
         if (steps.isEmpty()) {
-            return head + "全部通过（" + counts[1] + "/" + counts[0] + " 样本）";
+            return text("model.allPass", profile[0], profile[1],
+                    String.valueOf(counts[1]), String.valueOf(counts[0]));
         }
         AppautoMatrixStepFailRow worst = steps.get(0);
-        return head + "失败集中在第 " + worst.stepNo() + " 步 " + worst.action()
-                + "（" + (worst.sampleDetail() == null ? "引擎未给归因详情" : worst.sampleDetail())
-                + "，共 " + worst.failCount() + " 次）";
+        return text("model.worstStep", profile[0], profile[1], String.valueOf(worst.stepNo()),
+                worst.action(),
+                worst.sampleDetail() == null ? text("model.noAttribution") : worst.sampleDetail(),
+                String.valueOf(worst.failCount()));
     }
 
     
@@ -219,13 +222,18 @@ public class AppautoMatrixServiceImpl implements AppautoMatrixService {
             }
             out.put(((Number) row.get("id")).longValue(), new String[]{
                     String.valueOf(model).trim(),
-                    row.get("os_version") == null ? "未知" : String.valueOf(row.get("os_version"))});
+                    row.get("os_version") == null ? text("device.osUnknown")
+                            : String.valueOf(row.get("os_version"))});
         }
         return out;
     }
 
     private static String str(Object value) {
         return value == null ? null : String.valueOf(value);
+    }
+
+    private static String text(String key, Object... args) {
+        return LocaleBundleText.text(BUNDLE, key, args);
     }
 
     @Override
@@ -236,7 +244,7 @@ public class AppautoMatrixServiceImpl implements AppautoMatrixService {
 
         String batchNo = "B-" + UUID.randomUUID().toString().substring(0, 8);
         String name = input.name() == null || input.name().isBlank()
-                ? DEFAULT_BATCH_NAME : input.name().trim();
+                ? text("batch.defaultName") : input.name().trim();
         Long batchId = jdbcTemplate.queryForObject("""
                 INSERT INTO tp_exec_batch (project_id, env_id, batch_no, name, status,
                                            type, template_id, schedule_type, created_by, notify_feishu)
@@ -287,12 +295,10 @@ public class AppautoMatrixServiceImpl implements AppautoMatrixService {
         batchParamSnapshotStore.save(batchId, 1, batchParamResolver.toEnvelope(
                 batchParamResolver.assembleSections(input.projectId(), env.baseUrl())));
 
-        String message = "机型矩阵已扇出 " + taskIds.size() + " 个执行任务（每任务约 "
-                + queueEstimateSupport.minutesPerTask() + " 分钟，预计排队约 " + estMinutes
-                + " 分钟），批次进入待执行队列"
+        String message = text("fanout.message", String.valueOf(taskIds.size()),
+                String.valueOf(queueEstimateSupport.minutesPerTask()), String.valueOf(estMinutes))
                 + (queueNote == null ? "" : "；" + queueNote)
-                + (buildPrecheckView(plan).budgetHighWater()
-                        ? "；提示：本月预算水位偏高，建议减少组合数降级扇出" : "");
+                + (buildPrecheckView(plan).budgetHighWater() ? text("precheck.budgetHint") : "");
         return new AppautoMatrixDispatchResult(batchId, batchNo, taskIds.size(), taskIds, message);
     }
 
@@ -300,18 +306,22 @@ public class AppautoMatrixServiceImpl implements AppautoMatrixService {
     
     private AppautoMatrixPlan validateAndPlan(AppautoMatrixFanoutInput input) {
         if (input == null || input.combos() == null || input.combos().isEmpty()) {
-            throw new ServiceException("矩阵扇出至少需要一个「引擎×平台×机型」组合——"
-                    + "请在扇出向导勾选目标组合后重试", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Matrix fan-out needs at least one engine x platform x device combo"
+                    + " - select the target combos on the fan-out wizard panel and retry",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.matrix.err.comboRequired");
         }
         AppautoMatrixCaseRow caseRow = loadCase(input);
         if (!"app".equals(caseRow.automationTarget()) && !"mp".equals(caseRow.automationTarget())) {
-            throw new ServiceException("用例「" + caseRow.title() + "」未挂 App/小程序自动化目标，"
-                    + "无法参与机型矩阵扇出——请先在「用例详情」选择自动化目标",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Case \"" + caseRow.title() + "\" has no App or mini-program"
+                    + " automation target, so it cannot join a matrix fan-out - choose an automation"
+                    + " target in the \"Case details\" page first",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.matrix.err.targetNotAutomated", caseRow.title());
         }
         BatchPrecheckResult pre = BatchPrecheckSupport.classify(
-                List.of(new BatchPrecheckRow(caseRow.id(), "矩阵扇出", caseRow.title(),
-                        caseRow.status(), caseRow.flaky())),
+                List.of(new BatchPrecheckRow(caseRow.id(), text("precheck.rowLabel"),
+                        caseRow.title(), caseRow.status(), caseRow.flaky())),
                 configCacheHolder.get(BatchPrecheckSupport.CFG_UNEVALUATED_MODE));
         if (pre.approvedCaseIds().isEmpty()) {
             List<String> reasons = new ArrayList<>();
@@ -320,17 +330,22 @@ public class AppautoMatrixServiceImpl implements AppautoMatrixService {
                 throw new ServiceException(BatchPrecheckSupport.blockMessage(pre.unevaluatedSkips()),
                         BizErrorCode.VALIDATION_ERROR);
             }
-            throw new ServiceException("用例「" + caseRow.title() + "」当前不可派发（"
-                    + String.join("；", reasons) + "）——矩阵扇出与批次启动同预检口径，请先在「用例详情」消除上述原因再扇出",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Case \"" + caseRow.title() + "\" cannot be dispatched now ("
+                    + String.join("; ", reasons) + ") - matrix fan-out runs the same pre-checks as"
+                    + " batch start; check and clear these reasons in the \"Case details\" page first",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.matrix.err.caseNotDispatchable",
+                            caseRow.title(), String.join("; ", reasons));
         }
         ScriptInfo script = scriptService.getByCaseId(caseRow.id());
         List<Map<String, Object>> appSteps = script == null ? List.of()
                 : appAutoDispatchSupport.extractAppSteps(script.actionJson());
         if (appSteps.isEmpty()) {
-            throw new ServiceException("用例「" + caseRow.title() + "」未编排 app.* 动作步骤，"
-                    + "矩阵扇出无可下发内容——请先在「用例详情」编排 App 步骤（正确写法示例 app.launch、app.tap）",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Case \"" + caseRow.title() + "\" has no app.* action steps,"
+                    + " so a matrix fan-out has nothing to dispatch - add App steps in the"
+                    + " \"Case details\" page first (examples: app.launch, app.tap)",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.matrix.err.noAppSteps", caseRow.title());
         }
 
         Set<String> seen = new LinkedHashSet<>();
@@ -351,10 +366,13 @@ public class AppautoMatrixServiceImpl implements AppautoMatrixService {
         }
         int max = appautoConfigReader.matrixFanoutMax();
         if (combos.size() > max) {
-            throw new ServiceException("机型矩阵扇出组合数 " + combos.size()
-                    + " 超过单用例上限 " + max + "（配置键 appauto.matrix-fanout-max 可热更调高；"
-                    + "上限防无意识烧穿设备池）——请到「机型矩阵报告」减少组合或分批扇出",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Matrix fan-out has " + combos.size()
+                    + " combos, above the per-case limit " + max + " (config key"
+                    + " appauto.matrix-fanout-max can be raised without restart; the limit keeps the"
+                    + " device pool from being consumed by accident) - select fewer combos or split"
+                    + " the fan-out from the \"Matrix report\" page",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.matrix.err.comboLimitExceeded", combos.size(), max);
         }
         return new AppautoMatrixPlan(caseRow, appSteps, combos);
     }
@@ -374,9 +392,11 @@ public class AppautoMatrixServiceImpl implements AppautoMatrixService {
                 rs.getInt("status"), rs.getInt("flaky")),
                 input.caseId(), input.projectId());
         if (rows.isEmpty()) {
-            throw new ServiceException("用例不存在或不属于当前项目，已拒绝跨项目扇出"
-                    + "——请切换到用例所属项目，再从该用例的「用例详情」发起扇出",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Case not found or outside the current project;"
+                    + " cross-project fan-out is refused - switch to the project that owns the case"
+                    + " and start the fan-out from the \"Case details\" page",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.matrix.err.caseNotFound");
         }
         return rows.get(0);
     }
@@ -387,31 +407,41 @@ public class AppautoMatrixServiceImpl implements AppautoMatrixService {
         try {
             engine = engineService.getByCode(combo.engineCode());
         } catch (ServiceException e) {
-            throw new ServiceException("引擎「" + combo.engineCode() + "」不在描述符目录——"
-                    + "矩阵组合只能选择引擎目录中的引擎——请到「引擎中心」查看可选引擎后重新选择",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Engine \"" + combo.engineCode() + "\" is not in the descriptor"
+                    + " catalog - matrix combos may only use engines listed there; check the engine"
+                    + " center page for the available engines and pick again",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.matrix.err.engineNotInCatalog", combo.engineCode());
         }
         if (engine.status() != 1) {
-            throw new ServiceException("引擎「" + engine.name() + "（" + engine.code()
-                    + "）」已停用/下架，不能作为矩阵扇出组合——请到引擎中心启用或换引擎",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Engine \"" + engine.name() + " (" + engine.code()
+                    + ")\" is disabled or de-listed and cannot be a matrix combo - enable it on the"
+                    + " engine center page or pick another engine",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.matrix.err.engineUnusable", engine.name(), engine.code());
         }
         if (combo.platformCode() == null || combo.platformCode().isBlank()
                 || !containsIgnoreCase(engine.platformCodes(), combo.platformCode())) {
-            throw new ServiceException("组合「" + combo.engineCode() + " × " + combo.platformCode()
-                    + "」越出引擎声明的平台面（" + combo.engineCode() + " 支持："
-                    + String.join("/", engine.platformCodes()) + "）——该组合不会被任何执行器受理，"
-                    + "请到「引擎中心」核对该引擎支持的平台后改选",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Combo \"" + combo.engineCode() + " x " + combo.platformCode()
+                    + "\" is outside the platforms the engine declares (" + combo.engineCode()
+                    + " supports: " + String.join("/", engine.platformCodes()) + ") - no executor"
+                    + " accepts this combo; adjust the platform on the engine center page",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.matrix.err.platformOutsideFace",
+                            combo.engineCode(), combo.platformCode(),
+                            String.join("/", engine.platformCodes()));
         }
         if (combo.deviceKindCode() == null || combo.deviceKindCode().isBlank()
                 || !containsIgnoreCase(engine.deviceKindCodes(), combo.deviceKindCode())) {
-            throw new ServiceException("组合「" + combo.engineCode() + " × " + combo.platformCode()
-                    + " × " + combo.deviceKindCode() + "」越出引擎声明的设备类面（"
-                    + combo.engineCode() + " 支持："
-                    + String.join("/", engine.deviceKindCodes()) + "）——该组合不会被任何执行器受理，"
-                    + "请到「引擎中心」核对该引擎支持的设备类后改选",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Combo \"" + combo.engineCode() + " x " + combo.platformCode()
+                    + " x " + combo.deviceKindCode() + "\" is outside the device kinds the engine"
+                    + " declares (" + combo.engineCode() + " supports: "
+                    + String.join("/", engine.deviceKindCodes()) + ") - no executor accepts this"
+                    + " combo; adjust the device kind on the engine center page",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.matrix.err.deviceKindOutsideFace",
+                            combo.engineCode(), combo.platformCode(), combo.deviceKindCode(),
+                            String.join("/", engine.deviceKindCodes()));
         }
     }
 
@@ -425,10 +455,11 @@ public class AppautoMatrixServiceImpl implements AppautoMatrixService {
                 .plusMinutes(estQueueMinutes)
                 .format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"));
         boolean highWater = budgetHighWater(plan.caseRow().id());
-        String message = "矩阵扇出预检：预计 " + plan.combos().size() + " 台 × " + minutesPerTask
-                + " 分钟 = 约 " + (plan.combos().size() * (long) minutesPerTask) + " 分钟机时；"
-                + "当前队列前有待派发 " + ahead + " 任务，预计排队至 " + startAt
-                + (highWater ? "；提示：本月预算水位偏高，建议减少组合数降级扇出" : "");
+        String message = text("precheck.message", String.valueOf(plan.combos().size()),
+                String.valueOf(minutesPerTask),
+                String.valueOf(plan.combos().size() * (long) minutesPerTask),
+                String.valueOf(ahead), startAt)
+                + (highWater ? text("precheck.budgetHint") : "");
         return new AppautoMatrixPrecheckView(plan.combos().size(), minutesPerTask, ahead,
                 capacity, estQueueMinutes, startAt, appautoConfigReader.matrixFanoutMax(),
                 highWater, message);
@@ -443,7 +474,7 @@ public class AppautoMatrixServiceImpl implements AppautoMatrixService {
             return water.budgetCents() > 0
                     && water.costCents() * 100 >= water.budgetCents() * water.alertPct();
         } catch (RuntimeException e) {
-            log.warn("矩阵预检预算水位读取失败（按不偏高处理）: {}", e.getMessage());
+            log.warn("Matrix precheck budget water level read failed, treated as not high: {}", e.getMessage());
             return false;
         }
     }
@@ -451,9 +482,11 @@ public class AppautoMatrixServiceImpl implements AppautoMatrixService {
     
     private ProjectEnvInfo requireEnv(AppautoMatrixFanoutInput input) {
         if (input.envId() == null) {
-            throw new ServiceException("矩阵扇出需要选择执行环境后再派发（与批次启动同口径）"
-                    + "——请在扇出面板的「执行环境」下拉选择档案（档案在「项目环境」页维护）",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Matrix fan-out needs an execution environment before dispatch"
+                    + " (same rule as batch start) - pick a profile in the \"Execution environment\""
+                    + " dropdown of the fan-out panel (profiles live on the project environment page)",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.matrix.err.envRequired");
         }
         return projectEnvService.get(input.projectId(), input.envId());
     }
@@ -471,8 +504,10 @@ public class AppautoMatrixServiceImpl implements AppautoMatrixService {
         try {
             return objectMapper.writeValueAsString(o);
         } catch (Exception e) {
-            throw new ServiceException("矩阵信封序列化失败——请重试；持续出现请到「机型矩阵报告」反馈该次扇出",
-                    BizErrorCode.INTERNAL_ERROR);
+            throw new ServiceException("Matrix envelope serialization failed - retry; if it keeps"
+                    + " happening, report this fan-out run from the matrix report page",
+                    BizErrorCode.INTERNAL_ERROR)
+                    .withMessageKey("appauto.matrix.err.envelopeSerializeFailed");
         }
     }
 }

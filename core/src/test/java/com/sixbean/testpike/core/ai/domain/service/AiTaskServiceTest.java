@@ -88,6 +88,28 @@ class AiTaskServiceTest {
     }
 
     @Test
+    void adaptiveAnchorLandsAsRunningRowOutsideTheSinglePanel() {
+        long id = aiTaskService.createAdaptiveAnchor(9131L, 5L, "checkout flow: pick an item and submit");
+
+        AiTaskInfo task = aiTaskService.get(id);
+        assertNotNull(task);
+        assertEquals(9131L, task.projectId());
+        assertEquals(5L, task.operatorId());
+        assertEquals(3, task.taskType(), "adaptive anchors carry their own task type");
+        assertEquals(2, task.status(), "the anchor is running while the synchronous round executes");
+        assertEquals("checkout flow: pick an item and submit", task.requirementText());
+        assertNull(aiTaskService.findLatestSingle(9131L),
+                "the single-task panel must not adopt an adaptive anchor row");
+    }
+
+    @Test
+    void adaptiveAnchorRefusesAMissingProjectWithItsKey() {
+        ServiceException failure = assertThrows(ServiceException.class,
+                () -> aiTaskService.createAdaptiveAnchor(0L, 5L, "checkout"));
+        assertEquals("ai.task.project_missing", failure.getMessageKey());
+    }
+
+    @Test
     void markFailed_记录错误分类与人话原因() {
         long id = aiTaskService.create(new AiTaskCreateInput(10L, 5L, 1, "登录", null));
 

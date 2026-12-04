@@ -63,7 +63,8 @@ class _RecorderClient:
                       perf_events: list | None = None,
                       perf_status: int | None = None,
                       record_events: dict | None = None,
-                      mock_notes: list | None = None) -> dict:
+                      mock_notes: list | None = None,
+                      **future_keys) -> dict:
         self.submitted.append({
             "taskId": task_id, "claimToken": claim_token, "result": result,
             "error_type": error_type, "error_detail": error_detail,

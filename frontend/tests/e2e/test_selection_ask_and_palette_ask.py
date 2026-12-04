@@ -66,7 +66,10 @@ def test_checked_cases_ask_the_dock_with_the_exact_set(page, collectors, api_cli
     try:
         inject_token(page)
         page.goto(f"{BASE_URL}/#/cases?projectId={pid}", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="case-table"]')).to_be_visible(timeout=15000)
+        # 30s cold-start budget, same evidence class as the quality page root
+        # (11-29 window: table rows present in the post-failure snapshot, the
+        # skeleton->table swap lands past 15s only under 4-way worker load).
+        expect(page.locator('[data-test="case-table"]')).to_be_visible(timeout=30000)
 
         # Check exactly the three seeded rows via their selection checkboxes.
         rows = page.locator('[data-test="case-table"] .el-table__body tr.el-table__row')

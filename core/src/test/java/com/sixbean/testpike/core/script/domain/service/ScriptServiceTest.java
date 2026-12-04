@@ -151,9 +151,9 @@ class ScriptServiceTest {
         ServiceException ex = assertThrows(ServiceException.class, () ->
                 scriptService.save(new ScriptSaveInput(caseId, "v2", stepsJson(51), 1)));
         assertEquals(BizErrorCode.SCRIPT_LIMIT_EXCEEDED, ex.getCode());
-        assertTrue(ex.getMessage().contains("脚本步骤超限"), "人话: " + ex.getMessage());
+        assertEquals("script.limit.steps_exceeded", ex.getMessageKey());
         assertTrue(ex.getMessage().contains("51") && ex.getMessage().contains("50"),
-                "含实际/上限数值: " + ex.getMessage());
+                "fallback must name the measured count and the limit: " + ex.getMessage());
         assertNull(scriptService.getByCaseId(caseId), "违例脚本不得落库");
     }
 
@@ -194,7 +194,7 @@ class ScriptServiceTest {
         ServiceException ex = assertThrows(ServiceException.class, () ->
                 scriptService.save(new ScriptSaveInput(caseId, "v2", sb.toString(), 1)));
         assertEquals(BizErrorCode.SCRIPT_LIMIT_EXCEEDED, ex.getCode());
-        assertTrue(ex.getMessage().contains("循环"), "人话含循环超限: " + ex.getMessage());
+        assertEquals("script.limit.loops_exceeded", ex.getMessageKey());
     }
 
     @Test
@@ -215,7 +215,7 @@ class ScriptServiceTest {
         ServiceException ex = assertThrows(ServiceException.class, () ->
                 scriptService.save(new ScriptSaveInput(caseId, "v2", sb.toString(), 1)));
         assertEquals(BizErrorCode.SCRIPT_LIMIT_EXCEEDED, ex.getCode());
-        assertTrue(ex.getMessage().contains("嵌套"), "人话含嵌套超限: " + ex.getMessage());
+        assertEquals("script.limit.depth_exceeded", ex.getMessageKey());
     }
 
     @Test

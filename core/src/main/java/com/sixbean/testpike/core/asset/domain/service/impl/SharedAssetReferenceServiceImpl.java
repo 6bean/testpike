@@ -86,14 +86,16 @@ public class SharedAssetReferenceServiceImpl implements SharedAssetReferenceServ
         requireNonBlank(referrerKind, "Referrer kind");
         if (referrerId <= 0) {
             throw new ServiceException("Referrer id must be a positive host row id, got "
-                    + referrerId, BizErrorCode.VALIDATION_ERROR);
+                    + referrerId + "; check the calling host row and set a positive referrer id.",
+                    BizErrorCode.VALIDATION_ERROR);
         }
         Long pinnedChainProject = firstLong(
                 "SELECT project_id FROM tp_asset WHERE id = :id",
                 new MapSqlParameterSource("id", assetRowId));
         if (pinnedChainProject == null) {
             throw new ServiceException("Asset version row " + assetRowId
-                    + " does not exist; a pin must target a concrete published version row",
+                    + " does not exist; a pin must target a concrete published version row."
+                    + " Pick a published version row from the shared asset pool page and retry.",
                     BizErrorCode.NOT_FOUND);
         }
         // Chain coordinates of the pinned row: a host keeps at most one pin per asset
@@ -105,7 +107,8 @@ public class SharedAssetReferenceServiceImpl implements SharedAssetReferenceServ
         if (firstLong("SELECT id FROM tp_project WHERE id = :id",
                 new MapSqlParameterSource("id", callerProjectId)) == null) {
             throw new ServiceException("Consumer project " + callerProjectId
-                    + " does not exist; pins can only be registered by a real project",
+                    + " does not exist; pins can only be registered by a real project."
+                    + " Pick an existing project in the project picker in the top bar and retry.",
                     BizErrorCode.NOT_FOUND);
         }
 
@@ -195,7 +198,8 @@ public class SharedAssetReferenceServiceImpl implements SharedAssetReferenceServ
                 MAPPER);
         if (rows.isEmpty()) {
             throw new ServiceException("Pin for host " + referrerKind + "#" + referrerId
-                    + " is missing after upsert", BizErrorCode.NOT_FOUND);
+                    + " is missing after upsert; reopen the referring page and retry the pin.",
+                    BizErrorCode.NOT_FOUND);
         }
         return rows.get(0);
     }
@@ -224,7 +228,8 @@ public class SharedAssetReferenceServiceImpl implements SharedAssetReferenceServ
 
     private void requireNonBlank(String value, String label) {
         if (value == null || value.isBlank()) {
-            throw new ServiceException(label + " must not be blank", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException(label + " must not be blank; fill in the required field"
+                    + " (a value is required) and retry.", BizErrorCode.VALIDATION_ERROR);
         }
     }
 }

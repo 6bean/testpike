@@ -183,16 +183,16 @@ class EvolutionSignalObservationTest {
                 () -> signalService.observe("2026/10", null));
         assertTrue(shaped.getMessage().contains("2026/10"),
                 "the refusal quotes the received month verbatim: " + shaped.getMessage());
-        assertTrue(shaped.getMessage().contains("请"),
+        assertTrue(shaped.getMessage().contains("please"),
                 "the refusal carries an action word: " + shaped.getMessage());
-        assertTrue(shaped.getMessage().contains("正确写法示例"),
+        assertTrue(shaped.getMessage().contains("for example 2026-10"),
                 "the refusal shows the correct write form: " + shaped.getMessage());
 
         ServiceException impossible = assertThrows(ServiceException.class,
                 () -> signalService.observe("2026-13", null));
         assertTrue(impossible.getMessage().contains("2026-13"),
                 "a shaped-but-impossible month is named too: " + impossible.getMessage());
-        assertTrue(impossible.getMessage().contains("请"));
+        assertTrue(impossible.getMessage().contains("please"));
     }
 
     @Test

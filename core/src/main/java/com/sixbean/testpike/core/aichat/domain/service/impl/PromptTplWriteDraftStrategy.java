@@ -63,8 +63,8 @@ public class PromptTplWriteDraftStrategy implements DraftWriteStrategy {
         if (name == null || name.isBlank() || domain == null || domain.isBlank()
                 || content == null || content.isBlank()) {
             throw new ServiceException(
-                    "AI 提示词模板草案缺少模板名 name、业务域 domain 或正文 content，无法保存新版本——请在「AI 对话」补全三项后重新生成提案；也可在「Prompt 模板管理」页编辑保存",
-                    BizErrorCode.VALIDATION_ERROR);
+                    "The prompt-template draft lacks the template name (name), business domain (domain) or body (content), so no new version was saved: fill in the three fields in the AI chat and generate the proposal again, or edit and save it on the prompt template management page",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.draft.promptTemplateDraftLacks");
         }
         // createdBy = the human who confirmed the card, never the model and
         // never a forged id from the payload: the operator id comes from the
@@ -79,7 +79,7 @@ public class PromptTplWriteDraftStrategy implements DraftWriteStrategy {
     }
 
     private JsonNode parseBody(String payloadJson) {
-        return DraftPayloadReads.parseOrRefuse(objectMapper, payloadJson, "AI 提示词模板草案内容无法解析，确认写入已拒绝（请重新让 AI 生成提案）");
+        return DraftPayloadReads.parseOrRefuse(objectMapper, payloadJson, "The AI prompt-template draft payload could not be parsed, so the confirmed write was rejected -- ask the AI to generate a new proposal");
     }
 
 }

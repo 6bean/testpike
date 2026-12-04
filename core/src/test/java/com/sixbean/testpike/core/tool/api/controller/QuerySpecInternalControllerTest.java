@@ -66,7 +66,7 @@ class QuerySpecInternalControllerTest {
         ServiceException refused = assertThrows(ServiceException.class,
                 () -> controller.run(3L, null,
                         new QuerySpecRunRequest(MAPPER.readTree("{\"target\":\"test_case\"}"))));
-        assertTrue(refused.getMessage().contains("操作人"), refused.getMessage());
+        assertTrue(refused.getMessage().contains("operator identity"), refused.getMessage());
         verify(service, never()).runJson(any(), anyLong(), any());
     }
 
@@ -83,13 +83,13 @@ class QuerySpecInternalControllerTest {
     @Test
     void interpreterRefusalPropagatesUntouched() throws Exception {
         when(service.runJson(any(), anyLong(), any()))
-                .thenThrow(new ServiceException("只读查询目标「x」不在登记表内", 40001));
+                .thenThrow(new ServiceException("read-only query target 'x' is not registered", 40001));
         ServiceException thrown = assertThrows(ServiceException.class,
                 () -> controller.run(3L, 7L,
                         new QuerySpecRunRequest(MAPPER.readTree("{\"target\":\"x\"}"))));
         // The refusal sentence names the target — the dialog surfaces it to
         // the model verbatim, the door must not re-wrap it.
-        assertTrue(thrown.getMessage().contains("不在登记表内"), thrown.getMessage());
+        assertTrue(thrown.getMessage().contains("is not registered"), thrown.getMessage());
     }
 
     @Test

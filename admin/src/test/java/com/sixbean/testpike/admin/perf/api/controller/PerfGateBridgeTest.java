@@ -72,7 +72,7 @@ class PerfGateBridgeTest {
     @Test
     void 白名单删除_管理闸先行_非管理者core零下发() {
         login();
-        doThrow(new ServiceException("该操作仅项目负责人可执行", BizErrorCode.FORBIDDEN))
+        doThrow(new ServiceException("Only the project owner may perform this action. Ask the owner to run it, or have an administrator adjust the project roles on the Members tab of the project detail page", BizErrorCode.FORBIDDEN))
                 .when(guard).assertCanManage(any(CurrentUser.class), anyLong());
         assertThrows(ServiceException.class, () -> controller.deleteWhitelist(11L, 5L));
         verify(client, never()).deleteWhitelist(anyLong(), anyLong());

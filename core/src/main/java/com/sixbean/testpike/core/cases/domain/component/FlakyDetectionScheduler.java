@@ -32,11 +32,11 @@ public class FlakyDetectionScheduler {
         try {
             FlakyDetectionResult result = caseService.detectFlaky();
             if (result.marked() > 0 || result.suggestClear() > 0) {
-                log.info("Flaky 每日检测：扫描 {} 条，新标记 {} 条，建议解除 {} 条（解除需人工确认）",
+                log.info("Flaky daily detection: scanned {}, newly flagged {}, suggested unflag {} (unflag requires manual confirmation)",
                         result.scanned(), result.marked(), result.suggestClear());
             }
         } catch (Exception e) {
-            log.warn("Flaky 每日检测失败: {}", e.getMessage());
+            log.warn("Flaky daily detection failed: {}", e.getMessage());
             jobRunner.alert("flakyDetectionDaily", e);
         }
     }

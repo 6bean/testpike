@@ -34,12 +34,12 @@ public class AppautoFlakySentinelScheduler {
         try {
             AppautoStabilityScanResult result = stabilityService.scan();
             if (result.flakyGroups() > 0) {
-                log.info("APP flaky 哨兵每日扫描：用例×设备窗口 {} 组，命中翻转建议 {} 组（建议只读不自动改判，AI 翻译键={})",
+                log.info("APP flaky sentinel daily sweep: {} case-by-device windows scanned, {} groups flagged for a flip (suggestions are read-only, no automatic re-judgement; ai suggestion translation={})",
                         result.groupsScanned(), result.flakyGroups(),
-                        result.aiSuggestionEnabled() ? "开" : "关");
+                        result.aiSuggestionEnabled() ? "on" : "off");
             }
         } catch (Exception e) {
-            log.warn("APP flaky 哨兵每日扫描失败: {}", e.getMessage());
+            log.warn("APP flaky sentinel daily sweep failed: {}", e.getMessage());
             jobRunner.alert("appautoFlakySentinelDaily", e);
         }
     }

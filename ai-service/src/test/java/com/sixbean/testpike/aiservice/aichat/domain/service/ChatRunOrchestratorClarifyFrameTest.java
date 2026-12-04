@@ -62,16 +62,7 @@ class ChatRunOrchestratorClarifyFrameTest {
     private final GroundingService grounding = mock(GroundingService.class);
 
     private ChatRunOrchestrator harness(ReActOutcome outcome) {
-        when(gateway.getSysConfig("ai.chat.exec-enabled")).thenReturn("true");
-        when(router.route(anyLong())).thenReturn(new LlmEndpointConfig(
-                "p", "m-test", "k", "http://x", LlmEndpointConfig.SOURCE_DEFAULT));
-        when(grounding.assemble(anyLong(), any(), anyBoolean()))
-                .thenReturn(GroundingOutcome.none());
-        when(runner.runStreaming(any(), anyLong(), any(), anyLong(), isNull(), isNull(), anyLong(), any(ReActStreamSink.class))).thenReturn(outcome);
-        AiCtxConfigResolver ctx = new AiCtxConfigResolver(gateway, new AiCtxProperties());
-        return new ChatRunOrchestrator(gateway, runner, router, grounding,
-                new RefObjectResolver(gateway), new FailureDiagnosisResolver(gateway),
-                null, null, null, null, ctx, null);
+        return ChatRunOrchestratorHarnessFixture.orchestrator(gateway, runner, router, grounding, outcome);
     }
 
     private static ReActOutcome clarifyOutcome() {

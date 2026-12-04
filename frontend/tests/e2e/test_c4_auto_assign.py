@@ -6,6 +6,7 @@ from conftest import (
     assert_no_errors,
     nav_to,
 )
+from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 
 def _mk_user(api, uniq, role, tag):
@@ -70,6 +71,8 @@ def test_c4_auto_assign_flow(logged_in, collectors, api_client, uniq):
         body = page.locator('[data-test="auto-assign-body"]').inner_text()
         assert f"C4-t1{uniq}" in body and f"C4-t2{uniq}" in body, f"预览清单应含两名测试成员: {body}"
         assert f"C4-dev{uniq}" not in body, f"开发人员不应入候选池: {body}"
+        gauge = assert_dialog_zero_phantom_scrollbar(page, '[data-test="auto-assign-dialog"]')
+        print(f"[GAUGE] auto-assign-dialog(review) {gauge}")
 
         page.locator('[data-test="auto-assign-confirm"]').click()
         expect(page.locator(".el-message:has-text(\"已自动分配\")").first).to_be_visible(timeout=10000)
@@ -101,6 +104,8 @@ def test_c4_auto_assign_flow(logged_in, collectors, api_client, uniq):
         btn.click()
         expect(page.locator('[data-test="auto-assign-dialog"]')).to_be_visible(timeout=10000)
         expect(page.locator('[data-test="auto-assign-summary"]')).to_contain_text("1", timeout=10000)
+        gauge = assert_dialog_zero_phantom_scrollbar(page, '[data-test="auto-assign-dialog"]')
+        print(f"[GAUGE] auto-assign-dialog(case-list) {gauge}")
         page.locator('[data-test="auto-assign-cancel"]').click()
 
         assert_no_errors(collectors, "C4 自动分配全链")

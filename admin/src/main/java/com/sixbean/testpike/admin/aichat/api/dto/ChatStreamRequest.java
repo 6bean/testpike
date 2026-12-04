@@ -1,5 +1,6 @@
 package com.sixbean.testpike.admin.aichat.api.dto;
 
+import com.sixbean.testpike.common.aichat.ChatDocAttachment;
 import com.sixbean.testpike.common.aichat.ChatImageAttachment;
 import com.sixbean.testpike.common.aichat.ChatObjectRef;
 
@@ -25,5 +26,6 @@ import java.util.List;
 public record ChatStreamRequest(String prompt, Long resumeCursor,
                                 List<ChatObjectRef> refObjects,
                                 List<ChatImageAttachment> attachments,
-                                String questionContext) {
+                                String questionContext,
+                                List<ChatDocAttachment> docAttachments) {
 }

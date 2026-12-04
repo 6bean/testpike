@@ -15,16 +15,6 @@ public final class RowIdValues {
 
     /** Numeric id parsed from the raw argument value, null when it is absent or not a number. */
     public static Long longOrNull(Object rowIdValue) {
-        if (rowIdValue instanceof Number number) {
-            return number.longValue();
-        }
-        if (rowIdValue instanceof String text) {
-            try {
-                return Long.parseLong(text.trim());
-            } catch (NumberFormatException notANumber) {
-                return null;
-            }
-        }
-        return null;
+        return com.sixbean.testpike.common.util.NumericText.longOrNull(rowIdValue);
     }
 }

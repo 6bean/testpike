@@ -59,17 +59,17 @@ class MockStubImportBridgeTest {
     }
 
     private void loginAdmin() {
-        UserContext.set(new CurrentUser(7L, "u", "名", "部", List.of("ADMIN"), 0L, null));
+        UserContext.set(new CurrentUser(7L, "u", "名", "部", List.of("ADMIN"), 0L, null)); // no-cjk-keep: demo user display name/department (business fixture data)
     }
 
     private static MockStubDraftView draft(String key, String method, String path) {
-        return new MockStubDraftView(key, "订单查询", "get", "exact", path,
+        return new MockStubDraftView(key, "订单查询", "get", "exact", path, // no-cjk-keep: demo stub name (business fixture data)
                 "[]", "{\"status\":200,\"bodyMode\":\"static\",\"body\":\"{}\"}",
                 "openapi", "spec:42");
     }
 
     private static ApiSpecView spec(long id, long projectId) {
-        return new ApiSpecView(id, projectId, null, "支付契约", "openapi", "Pay API",
+        return new ApiSpecView(id, projectId, null, "支付契约", "openapi", "Pay API", // no-cjk-keep: demo spec name (business fixture data)
                 "sha", 1, List.of(), null, null, 7L, null);
     }
 
@@ -97,7 +97,8 @@ class MockStubImportBridgeTest {
         loginAdmin();
         when(specClient.get(42L)).thenReturn(spec(42L, 9L));
         org.mockito.Mockito.doThrow(new ServiceException(
-                        "您不是该项目成员，无权访问该项目资源", 403))
+                        "Access denied: you are not a member of this project, so its resources are out of reach - "
+                                + "ask a project manager to add you on the project Members page, then retry", 403))
                 .when(guard).assertCanWriteRequirement(any(CurrentUser.class), eq(9L));
 
         assertThrows(ServiceException.class, () -> controller.previewDrafts(42L));
@@ -142,7 +143,7 @@ class MockStubImportBridgeTest {
         loginAdmin();
         when(specClient.get(42L)).thenReturn(spec(42L, 9L));
         when(ruleClient.importStubs(eq(101L), any())).thenThrow(new ServiceException(
-                "规则校验未通过：pathPattern 必须以 / 开头", 400));
+                "The path you entered as \"a\" does not start with /, so the rule was rejected", 400));
 
         ServiceException ex = assertThrows(ServiceException.class, () ->
                 controller.importFromSpec(101L, 42L, List.of(draft("GET /a", "get", "/a"))));
@@ -152,9 +153,9 @@ class MockStubImportBridgeTest {
     /** Advice rows mirror the core shape field-for-field; the bridge re-decides nothing. */
     private static MockStubDraftAdviceView advice(String key, String verdict,
                                                   String adviceState, boolean defaultChecked) {
-        return new MockStubDraftAdviceView(key, "订单查询", "get", "exact", "/orders/{id}",
+        return new MockStubDraftAdviceView(key, "订单查询", "get", "exact", "/orders/{id}", // no-cjk-keep: demo stub name (business fixture data)
                 "[]", "{\"status\":200}", "openapi", "spec:42",
-                verdict, "供支付回调查询订单状态", null, null,
+                verdict, "供支付回调查询订单状态", null, null, // no-cjk-keep: demo advice reason text (business fixture data)
                 "{\"hits7d\":12}", 70, 80, "rule", adviceState, defaultChecked);
     }
 
@@ -172,7 +173,7 @@ class MockStubImportBridgeTest {
         assertEquals(1, rows.size());
         MockStubDraftAdviceView head = rows.get(0);
         assertEquals("recommend", head.verdict());
-        assertEquals("供支付回调查询订单状态", head.reason(),
+        assertEquals("供支付回调查询订单状态", head.reason(), // no-cjk-keep: passthrough anchor of the demo advice reason above
                 "advice reason is core wording — forwarded verbatim");
         assertEquals("pending", head.adviceState(),
                 "the honest waiting label comes from core, never recomputed here");
@@ -203,7 +204,8 @@ class MockStubImportBridgeTest {
         loginAdmin();
         when(specClient.get(42L)).thenReturn(spec(42L, 9L));
         org.mockito.Mockito.doThrow(new ServiceException(
-                        "您不是该项目成员，无权访问该项目资源", 403))
+                        "Access denied: you are not a member of this project, so its resources are out of reach - "
+                                + "ask a project manager to add you on the project Members page, then retry", 403))
                 .when(guard).assertCanWriteRequirement(any(CurrentUser.class), eq(9L));
 
         assertThrows(ServiceException.class, () -> controller.previewDraftsAdvice(42L, 101L));

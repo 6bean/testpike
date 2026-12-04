@@ -1,6 +1,7 @@
 package com.sixbean.testpike.api.ci.infrastructure.remote.client;
 
 import com.sixbean.testpike.api.ci.api.dto.CiBadgeView;
+import com.sixbean.testpike.api.ci.api.dto.CiChangeRef;
 import com.sixbean.testpike.api.ci.api.dto.CiCreateFromTemplateInput;
 import com.sixbean.testpike.api.ci.api.dto.CiEnvOverrideInput;
 
@@ -32,5 +33,6 @@ public interface CoreCiBatchClient {
     Map<String, Object> createFromTemplate(CiCreateFromTemplateInput input, long operatorId);
 
     
-    Map<String, Object> start(long batchId, CiEnvOverrideInput envOverrides, long operatorId);
+    Map<String, Object> start(long batchId, CiEnvOverrideInput envOverrides,
+            List<CiChangeRef> changedRefs, long operatorId);
 }

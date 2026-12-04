@@ -55,6 +55,16 @@ public final class GroundingKernel {
  */
     public static final String KIND_DEFECT = "defect";
 
+    /**
+     * Family label of knowledge-graph grounding material (question-named
+     * objects with their reach line). Carried as a prefix — the concrete hit
+     * kind is {@code graph/<origin type>} so two origins of different tables
+     * sharing a row id never collide on the dedup key. No family bonus: a
+     * graph row stands or falls on its lexical evidence like every non-help
+     * source, the ranking rules are untouched.
+     */
+    public static final String KIND_GRAPH = "graph";
+
     /** Ranking nudge for product help chapters over general knowledge chunks. */
     private static final double HELP_FAMILY_BONUS = 0.15;
 
@@ -197,7 +207,11 @@ public final class GroundingKernel {
                     hit.domainCode(), hit.title(), excerpt, entry.score(), hit.revision(),
                     hit.chunkId()));
             block.append("[C").append(i + 1).append("] ")
-                    .append(hit.title()).append(": ").append(excerpt).append('\n');
+                    .append(hit.title()).append(": ").append(excerpt);
+            if (hit.sourceNote() != null && !hit.sourceNote().isBlank()) {
+                block.append(" (").append(hit.sourceNote()).append(')');
+            }
+            block.append('\n');
         }
 
         // Data-moment stamp (behaviour kernel round-2 item 5): the pool rides

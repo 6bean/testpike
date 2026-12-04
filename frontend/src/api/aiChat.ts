@@ -25,6 +25,7 @@ import {
   renewAccessTokenOnce,
   postMultipart,
   request,
+  localeStampedHeaders,
   type ApiResponse,
 } from './request'
 import { createSseFrameDecoder, type SseFrame } from './sseFrameParser'
@@ -85,6 +86,13 @@ export interface ChatStreamRequest {
  * them; clients that send no images keep the old shape (forward-compatible).
  */
   attachments?: ChatImagePayload[]
+  /**
+ * Chat documents attached to a fresh question : pairs returned
+ * by the document upload door; core reads each through the shared extractor
+ * registry and inlines a bounded context card. A resume never carries them;
+ * clients that send no documents keep the old shape (forward-compatible).
+ */
+  docAttachments?: ChatDocPayload[]
 }
 
 /** Reference triple pinned by the dialog contract: kind + id + human title. */
@@ -117,6 +125,32 @@ export interface ChatImagePayload {
  */
 export function uploadChatImage(projectId: number, file: File): Promise<ChatImageView> {
   return postMultipart<ChatImageView>('/ai/chat/images', file, { projectId: String(projectId) })
+}
+
+/** Upload door view of one chat document (admin mirror of core's ChatDocView). */
+export interface ChatDocView {
+  objectKey: string
+  fileName: string
+  fileType: string
+  textChars: number
+  oversized: boolean
+}
+
+/** Document pair the stream request carries back to the run door. */
+export interface ChatDocPayload {
+  objectKey: string
+  fileName: string
+}
+
+/**
+ * Upload one document into the caller's project segment through the chat doc
+ * door (multipart part `file`, projectId form field — same posture as the
+ * image door). Format/size/magic refusals come from core's single gate with
+ * the server sentence passed through verbatim. The oversized flag is core's
+ * verdict on the inline budget; the composer only speaks the detour card.
+ */
+export function uploadChatDoc(projectId: number, file: File): Promise<ChatDocView> {
+  return postMultipart<ChatDocView>('/ai/chat/docs', file, { projectId: String(projectId) })
 }
 
 /**
@@ -189,10 +223,10 @@ export function openChatStream(
 
   const doorInit = (token: string): RequestInit => ({
     method: 'POST',
-    headers: {
+    headers: localeStampedHeaders({
       'Content-Type': 'application/json',
       Authorization: `Bearer ${token}`,
-    },
+    }),
     body: JSON.stringify(request),
     signal: controller.signal,
   })

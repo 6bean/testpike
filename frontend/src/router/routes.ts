@@ -363,6 +363,12 @@ export const routes: RouteRecordRaw[] = [
         meta: { titleKey: 'layout.cost', icon: 'Coin' },
       },
       {
+        path: 'quality',
+        name: 'PipelineQuality',
+        component: () => import('@/views/quality/PipelineQualityView.vue'),
+        meta: { titleKey: 'layout.qualityPipeline', icon: 'DataLine' },
+      },
+      {
         // AN-3 half B (report-domain merge): the O10 report-center page
         // merged into /report as the export/snapshot tab. The leaf is gone
         // from the menu but the path keeps resolving — bookmarks and ⌘K deep
@@ -534,6 +540,16 @@ export const routes: RouteRecordRaw[] = [
         name: 'JudgeReport',
         component: () => import('@/views/judge/JudgeReportView.vue'),
         meta: { titleKey: 'layout.judgeReport', icon: 'DataAnalysis', perm: 'perm:judge:run:view' },
+      },
+      {
+        // Golden annotation pack page: pins the current
+        // project's live requirement + case entries as versioned evaluation
+        // baselines. Route meta.perm mirrors the backend gate
+        // perm:system:llm-config (same door as the replay ledger).
+        path: 'judge/golden-packs',
+        name: 'JudgeGoldenPacks',
+        component: () => import('@/views/judge/GoldenPackView.vue'),
+        meta: { titleKey: 'layout.judgeGoldenPacks', icon: 'Files', perm: 'perm:system:llm-config' },
       },
       {
         path: 'api-tokens',

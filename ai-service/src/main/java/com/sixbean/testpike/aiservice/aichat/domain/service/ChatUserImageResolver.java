@@ -4,17 +4,22 @@ import com.sixbean.testpike.common.pipeline.DenialGuidanceFrame;
 import com.sixbean.testpike.aiservice.aichat.domain.component.ChatUserImageEvidence;
 import com.sixbean.testpike.aiservice.aichat.domain.component.ChatUserImagePromptTemplate;
 import com.sixbean.testpike.aiservice.aichat.domain.component.FailureScreenshotBytesFetcher;
+import com.sixbean.testpike.aiservice.doc.domain.component.VisionOutputSchema;
 import com.sixbean.testpike.aiservice.devtoolspanel.api.dto.PanelStageOutcome;
 import com.sixbean.testpike.aiservice.devtoolspanel.domain.service.ScreenshotLoginStateStager;
 import com.sixbean.testpike.aiservice.gen.infrastructure.remote.CoreGateway;
 import com.sixbean.testpike.aiservice.llm.pipeline.BehaviorKernelAssembly;
-import com.sixbean.testpike.aiservice.llm.api.dto.ChatCompletionRequest;
 import com.sixbean.testpike.aiservice.llm.domain.component.AiCallLogWriter;
-import com.sixbean.testpike.aiservice.llm.domain.component.LlmChatHandle;
 import com.sixbean.testpike.aiservice.llm.domain.component.LlmFallbackChain;
 import com.sixbean.testpike.aiservice.llm.domain.component.SysConfigInts;
 import com.sixbean.testpike.aiservice.ocr.api.dto.OcrFallbackOutcome;
 import com.sixbean.testpike.aiservice.ocr.domain.service.OcrTextFallbackReader;
+import com.sixbean.testpike.aiservice.vision.domain.component.VisionChatFaceRerun;
+import com.sixbean.testpike.aiservice.vision.domain.component.VisionContextValues;
+import com.sixbean.testpike.aiservice.vision.domain.component.VisionFeatureRegistry;
+import com.sixbean.testpike.aiservice.vision.domain.component.VisionPromptFamilyReader;
+import com.sixbean.testpike.aiservice.vision.domain.component.VisionReadRound;
+import com.sixbean.testpike.aiservice.vision.domain.component.VisionRunRecorder;
 import com.sixbean.testpike.common.aichat.ChatImageAttachment;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -25,6 +30,7 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import com.sixbean.testpike.aiservice.llm.domain.component.SysConfigBooleans;
 
 /**
@@ -60,7 +66,7 @@ import com.sixbean.testpike.aiservice.llm.domain.component.SysConfigBooleans;
  * ai.vision.failure-screenshot-max-bytes}, hot-tunable).
  */
 @Service
-public class ChatUserImageResolver {
+public class ChatUserImageResolver implements VisionChatFaceRerun {
 
     /** Vision master gate (shared upstream switch, V155 seed). */
     static final String KEY_VISION_ENABLED = "ai.vision.enabled";
@@ -89,6 +95,9 @@ public class ChatUserImageResolver {
     /** Prompt-weight bound of one image's observation. */
     private static final int OBSERVATION_MAX_CHARS = 600;
 
+    /** Named reason when the vision answer carries no readable description. */
+    private static final String EMPTY_OBSERVATION_REASON = "视觉模型没有给出这张图的可读描述"; // no-cjk-keep: user-facing degraded line, keyed with the surface i18n batch
+
     private static final Logger log = LoggerFactory.getLogger(ChatUserImageResolver.class);
 
     /** Behaviour-directive gate key for user-image reading (factory default on). */
@@ -99,27 +108,34 @@ public class ChatUserImageResolver {
     public static final String TEMPLATE_DOMAIN = "aichat-dialog-image";
 
     private final CoreGateway coreGateway;
-    private final LlmFallbackChain llmFallbackChain;
-    private final AiCallLogWriter aiCallLogWriter;
     private final ChatUserImagePromptTemplate promptTemplate;
     private final FailureScreenshotBytesFetcher bytesFetcher;
     private final ScreenshotLoginStateStager panelStager;
     private final OcrTextFallbackReader fallbackReader;
+    private final VisionRunRecorder visionRunRecorder;
+
+    /** Single-source read round shared with every single-picture face. */
+    private final VisionReadRound readRound;
+
+    /** Published family reader; {@code null} in the test seams keeps the built-in path. */
+    private final VisionPromptFamilyReader promptFamilyReader;
 
     @Autowired
-    public ChatUserImageResolver(CoreGateway coreGateway, LlmFallbackChain llmFallbackChain,
-                                 AiCallLogWriter aiCallLogWriter,
-                                 ChatUserImagePromptTemplate promptTemplate,
+    public ChatUserImageResolver(CoreGateway coreGateway, ChatUserImagePromptTemplate promptTemplate,
                                  FailureScreenshotBytesFetcher bytesFetcher,
                                  ScreenshotLoginStateStager panelStager,
-                                 OcrTextFallbackReader fallbackReader) {
+                                 OcrTextFallbackReader fallbackReader,
+                                 VisionRunRecorder visionRunRecorder,
+                                 VisionReadRound readRound,
+                                 VisionPromptFamilyReader promptFamilyReader) {
         this.coreGateway = coreGateway;
-        this.llmFallbackChain = llmFallbackChain;
-        this.aiCallLogWriter = aiCallLogWriter;
         this.promptTemplate = promptTemplate;
         this.bytesFetcher = bytesFetcher;
         this.panelStager = panelStager;
         this.fallbackReader = fallbackReader;
+        this.visionRunRecorder = visionRunRecorder;
+        this.readRound = readRound;
+        this.promptFamilyReader = promptFamilyReader;
     }
 
     /** Seam without the panel stager / fallback reader (head-directive tests). */
@@ -127,18 +143,20 @@ public class ChatUserImageResolver {
                                  AiCallLogWriter aiCallLogWriter,
                                  ChatUserImagePromptTemplate promptTemplate,
                                  FailureScreenshotBytesFetcher bytesFetcher,
-                                 ScreenshotLoginStateStager panelStager) {
-        this(coreGateway, llmFallbackChain, aiCallLogWriter, promptTemplate, bytesFetcher,
-                panelStager, null);
+                                 ScreenshotLoginStateStager panelStager,
+                                 VisionRunRecorder visionRunRecorder) {
+        this(coreGateway, promptTemplate, bytesFetcher, panelStager, null, visionRunRecorder,
+                new VisionReadRound(llmFallbackChain, aiCallLogWriter, visionRunRecorder, null), null);
     }
 
     /** Seam without the panel stager (head-directive tests): pure vision leg. */
     public ChatUserImageResolver(CoreGateway coreGateway, LlmFallbackChain llmFallbackChain,
                                  AiCallLogWriter aiCallLogWriter,
                                  ChatUserImagePromptTemplate promptTemplate,
-                                 FailureScreenshotBytesFetcher bytesFetcher) {
-        this(coreGateway, llmFallbackChain, aiCallLogWriter, promptTemplate, bytesFetcher,
-                null, null);
+                                 FailureScreenshotBytesFetcher bytesFetcher,
+                                 VisionRunRecorder visionRunRecorder) {
+        this(coreGateway, promptTemplate, bytesFetcher, null, null, visionRunRecorder,
+                new VisionReadRound(llmFallbackChain, aiCallLogWriter, visionRunRecorder, null), null);
     }
 
     /**
@@ -152,6 +170,20 @@ public class ChatUserImageResolver {
                 KEY_DIRECTIVES_ENABLED, TEMPLATE_NAME, TEMPLATE_DOMAIN,
                 ChatUserImagePromptTemplate.SYSTEM,
                 "行为指令模板读路径不可用，本轮用户图片读图回退内置契约");
+    }
+
+    /**
+     * Head for this run: the face's published vision family when one exists,
+     * else the legacy dialog directive route, else the built-in contract. The
+     * resolved tier carries the version the ledger pins, so a stored run names
+     * a family version only when one was really sent.
+     */
+    VisionPromptFamilyReader.ResolvedFamily resolvePromptFamily() {
+        String gate = coreGateway.getSysConfig(KEY_DIRECTIVES_ENABLED);
+        return promptFamilyReader == null
+                ? VisionPromptFamilyReader.withoutReader(gate, this::behaviorDirectivesHead)
+                : promptFamilyReader.resolveGated(VisionOutputSchema.Feature.USER_IMAGE,
+                        ChatUserImagePromptTemplate.SYSTEM, gate, this::behaviorDirectivesHead);
     }
 
     /**
@@ -196,6 +228,7 @@ public class ChatUserImageResolver {
         for (ChatImageAttachment attachment : attachments) {
             String label = attachment.fileName() == null || attachment.fileName().isBlank()
                     ? attachment.objectKey() : attachment.fileName();
+            long runId = VisionRunRecorder.NO_ROW;
             try {
                 String url = coreGateway.chatImageUrl(projectId, attachment.objectKey());
                 byte[] image = bytesFetcher.fetch(url, maxBytes);
@@ -214,26 +247,37 @@ public class ChatUserImageResolver {
                     // transcription that routes to a dead slot.
                     roundStagingTokens.add(stage.token());
                 }
-                String dataUrl = "data:" + mimeOf(label) + ";base64,"
-                        + Base64.getEncoder().encodeToString(image);
-                LlmChatHandle handle = llmFallbackChain.chatHandle(
-                        ChatCompletionRequest.of(model, promptTemplate.messages(behaviorDirectivesHead(), label, dataUrl)),
-                        projectId, null);
-                aiCallLogWriter.insert(projectId, handle.result().provider(),
-                        handle.result().model(), FUNCTION_NAME,
-                        handle.result().promptTokens(), handle.result().completionTokens(),
-                        handle.result().latencyMs());
-                String observation = handle.result().content() == null
-                        ? "" : handle.result().content().strip();
-                if (observation.isEmpty()) {
-                    throw new IllegalStateException("Vision model returned no readable description for this image");
+                VisionPromptFamilyReader.ResolvedFamily head = resolvePromptFamily();
+                VisionReadRound.Outcome round = readRound.read(new VisionReadRound.Request(
+                        VisionOutputSchema.Feature.USER_IMAGE,
+                        VisionFeatureRegistry.TARGET_CHAT_TURN, "session-" + chatSessionId,
+                        projectId, model, mimeOf(label), image,
+                        picture -> promptTemplate.messages(
+                                head.head(), label, picture),
+                        FUNCTION_NAME,
+                        Map.of("projectId", projectId,
+                                "chatSessionId", chatSessionId,
+                                "label", label,
+                                "objectKey", attachment.objectKey(),
+                                "mime", mimeOf(label)),
+                        head.promptVersion()));
+                runId = round.runId();
+                if (round.failed()) {
+                    throw new IllegalStateException(VisionRunRecorder.reasonOf(round.failure()),
+                            round.failure());
                 }
+                if (round.empty()) {
+                    throw new IllegalStateException(EMPTY_OBSERVATION_REASON);
+                }
+                String observation = round.observation();
                 read++;
                 block.append("【图片《").append(label).append("》观察】")
                         .append(bound(observation)).append('\n');
                 appendGridAssistNote(block, image, observation);
                 appendHandleNote(block, attachment.objectKey());
             } catch (RuntimeException legFailure) {
+                visionRunRecorder.sealFailed(runId, "vision.user-image.failed",
+                        VisionRunRecorder.reasonOf(legFailure), null);
                 // Enhancement leg: name the failed image, keep the good legs.
                 log.warn("Chat user image reading degraded projectId={} key={} err={}",
                         projectId, attachment.objectKey(), legFailure.getMessage());
@@ -254,6 +298,39 @@ public class ChatUserImageResolver {
         log.info("Chat user image reading done projectId={} success={} failed={}",
                 projectId, read, failureLines.size());
         return ChatUserImageEvidence.attached(block.toString().strip(), read, roundStagingTokens);
+    }
+
+    @Override
+    public String featureToken() {
+        return VisionOutputSchema.Feature.USER_IMAGE.token();
+    }
+
+    /**
+     * Run this face again from the picture and turn context it kept while
+     * running: the same label, the same turn and the same bytes go back to the
+     * same read round, so the re-run asks exactly the question the first run
+     * asked. A missing vision model refuses by naming the key instead of
+     * pretending a re-run happened on the text router, and every refusal seals
+     * its new row so a dead re-run never blocks the next one.
+     */
+    @Override
+    public void rerunFromArchivedMaterial(Map<String, Object> context, byte[] image, String mime) {
+        String model = VisionReadRound.requireModel(coreGateway);
+        long projectId = VisionContextValues.longOf(context == null ? null : context.get("projectId"));
+        long chatSessionId = VisionContextValues.longOf(context == null ? null : context.get("chatSessionId"));
+        String label = VisionContextValues.textOf(context == null ? null : context.get("label"));
+        String effectiveLabel = label == null || label.isBlank() ? "image" : label;
+        String mimeType = mime == null || mime.isBlank() ? mimeOf(effectiveLabel) : mime;
+        Map<String, Object> kept = VisionContextValues.of(context);
+        VisionPromptFamilyReader.ResolvedFamily head = resolvePromptFamily();
+        VisionReadRound.Outcome round = readRound.read(new VisionReadRound.Request(
+                VisionOutputSchema.Feature.USER_IMAGE, VisionFeatureRegistry.TARGET_CHAT_TURN,
+                "session-" + chatSessionId, projectId, model, mimeType, image,
+                picture -> promptTemplate.messages(head.head(), effectiveLabel, picture),
+                FUNCTION_NAME, kept, head.promptVersion()));
+        if (round.failed() || round.empty()) {
+            readRound.requireUsable(round, "vision.user-image.failed", EMPTY_OBSERVATION_REASON);
+        }
     }
 
     /**

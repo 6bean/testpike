@@ -24,6 +24,10 @@ export interface RequirementItem {
    *  V641 requirement_fingerprint function is the only implementation);
    *  identical content re-extracted replays to the same value. */
   fingerprint?: string | null
+  /** Whether the document named by the anchor still exists: true = the row the
+   *  anchor points at is gone, false = still there, null = no anchor document id
+   *  or the probe could not answer (never folded into either side). */
+  sourceDocumentMissing?: boolean | null
   /** Recorded provenance of the point (admin RequirementView mirror): the source
    *  document, its chunk rows and the verbatim excerpt captured at adoption.
    *  Null for hand-made points and legacy rows - the view-original door then
@@ -95,6 +99,44 @@ export interface LinkResult {
   linkedCount: number
 }
 
+/** One source-anchor reattachment attempt (server-computed; `detail` is the
+ *  operator-facing sentence shown verbatim, `status` drives the page branch). */
+export interface RequirementReanchorResult {
+  requirementId: number
+  targetDocumentId: number | null
+  status: 'REANCHORED' | 'UNCHANGED' | 'NOT_FOUND'
+  strategy: string
+  chunkIds: number[]
+  previousDocumentId: number | null
+  detail: string
+}
+
+/** One page of a launched background batch-reanchor run. `finished` flips
+ *  once the terminal frame landed; frames keep the shared ledger row shape so
+ *  the page can replay them through the common tail drawer. */
+export interface RequirementReanchorRunWindow {
+  runId: string
+  projectId: number | null
+  cursor: number
+  finished: boolean
+  events: RequirementReanchorRunEvent[]
+}
+
+/** One progress frame of a batch-reanchor run (ledger row shape). */
+export interface RequirementReanchorRunEvent {
+  cursor: number
+  level: string
+  summary: string
+  detail: string | null
+  landedAt: string
+}
+
+/** Launch answer of a batch run: the id every progress window addresses. */
+export interface RequirementReanchorRunStart {
+  runId: string
+  total: number
+}
+
 export function listRequirements(params: RequirementQuery): Promise<PageResult<RequirementItem>> {
   const { ids, ...rest } = params
   // ids cross the HTTP boundary comma-separated (the server-side parser fails closed
@@ -153,6 +195,69 @@ export function unlinkCaseRequirement(caseId: number, reqId: number): Promise<nu
   return request<number>({ url: `/cases/${caseId}/requirements/${reqId}`, method: 'delete' })
 }
 
+/** Reattaches one requirement's lost source anchor to the chunk that now holds
+ *  the same text. The target document is optional: omitted = the server picks
+ *  the best match inside the project. */
+export function reanchorRequirement(requirementId: number, targetDocumentId?: number | null): Promise<RequirementReanchorResult> {
+  return request<RequirementReanchorResult>({
+    url: `/requirements/${requirementId}/reanchor`,
+    method: 'post',
+    params: targetDocumentId != null ? { targetDocumentId } : {},
+  })
+}
+
+/** Launches the batch reattachment as a background run: the page gets the run
+ *  id immediately and follows its progress windows instead of waiting on one
+ *  long sweep (R62). */
+export function startRequirementReanchorRun(projectId: number, targetDocumentId?: number | null): Promise<RequirementReanchorRunStart> {
+  return request<RequirementReanchorRunStart>({
+    url: `/projects/${projectId}/requirements/reanchor-runs`,
+    method: 'post',
+    params: targetDocumentId != null ? { targetDocumentId } : {},
+  })
+}
+
+/** One cursor window of a launched batch run (shared ledger row shape). A run
+ *  id past the retention window is refused by the server with a sentence and
+ *  the entry that starts a new run, never a blank list. */
+export function fetchRequirementReanchorEvents(runId: string, cursor: number): Promise<RequirementReanchorRunWindow> {
+  return request<RequirementReanchorRunWindow>({
+    url: `/requirements/reanchor-runs/${runId}/events`,
+    method: 'get',
+    params: { cursor },
+  })
+}
+
+
+/** One item of a batch delete that did not land: {@code messageKey} carries the
+ *  localization key of the refusal and {@code reason} the sentence fallback. */
+export interface RequirementBatchDeleteFailure {
+  id: number
+  reason?: string | null
+  messageKey?: string | null
+}
+
+/** Outcome of a batch delete: ids that moved to the recycle bin and the ones
+ *  that did not (with why). Every row commits on its own. */
+export interface RequirementBatchDeleteResult {
+  succeeded: number[]
+  failed: RequirementBatchDeleteFailure[]
+}
+
+/** Moves the selected requirement points of one project to the recycle bin
+ *  (admin POST /requirements/batch-delete; the ceiling is enforced server side
+ *  before any write). */
+export function batchDeleteRequirements(
+  projectId: number,
+  ids: number[],
+  remark?: string,
+): Promise<RequirementBatchDeleteResult> {
+  return request<RequirementBatchDeleteResult>({
+    url: '/requirements/batch-delete',
+    method: 'post',
+    data: { projectId, ids, remark },
+  })
+}
 
 export const REQUIREMENT_SOURCE: Record<number, { label: string; tag: 'primary' | 'warning' | 'info' }> = {
   1: { get label() { return td('dict.req.source.jira') }, tag: 'primary' },

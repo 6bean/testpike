@@ -35,21 +35,30 @@ public class AppautoWxMockServiceImpl implements AppautoWxMockService {
     @Override
     public AppautoWxMockView generate(AppautoWxMockRequest request) {
         if (!configReader.wxMockEnabled()) {
-            throw new ServiceException(DenialGuidanceFrame.switchClosed("小程序 mock 智辅",
+            throw new ServiceException(DenialGuidanceFrame.switchClosedFeature("appauto.wxMock",
                     AppautoConfigReader.KEY_WX_MOCK), BizErrorCode.FORBIDDEN);
         }
         if (request == null || request.projectId() == null) {
-            throw new ServiceException("小程序 mock 生成缺少项目号（模型路由与成本归属依据）"
-                    + "——请从小程序项目的「项目环境」档案页发起生成", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The mini-program mock run is missing its project id (it"
+                    + " anchors model routing and cost ownership) - start the generation from the"
+                    + " \"Project environment\" page of that mini-program project and retry",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.wxmock.err.projectRequired");
         }
         if (request.apiPath() == null || request.apiPath().isBlank()) {
-            throw new ServiceException("小程序 mock 生成缺少接口路径（wx.request 的 url）"
-                    + "——请先在「项目环境」的 mock 生成表单填写接口路径再生成数据集", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The mini-program mock run is missing the API path (the"
+                    + " url of wx.request) - fill in the API path in the mock generation form on"
+                    + " the \"Project environment\" page first, then generate the data set",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.wxmock.err.apiPathRequired");
         }
         if (request.contract() == null || request.contract().isEmpty()) {
-            throw new ServiceException("小程序 mock 生成缺少接口契约样例（无契约不烧模型）"
-                    + "——请先在「项目环境」的 mock 生成表单粘贴请求/响应字段定义再生成 mock 数据集",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The mini-program mock run is missing its API contract"
+                    + " sample (no model calls are spent without a contract) - paste the"
+                    + " request/response field definitions into the mock generation form on the"
+                    + " \"Project environment\" page first, then generate the mock data set",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.wxmock.err.contractRequired");
         }
         Map<String, Object> draft = wxMockClient.generate(new AppautoWxMockLlmRequest(
                 request.projectId(), request.apiPath().trim(), request.method(),
@@ -57,10 +66,14 @@ public class AppautoWxMockServiceImpl implements AppautoWxMockService {
         List<Map<String, Object>> mocks = requireMockRows(draft);
         AppautoWxMockPruneResult pruned = genKitGate.prune(mocks);
         if (pruned.kept().isEmpty()) {
-            throw new ServiceException("模型产出的 " + pruned.pruned() + " 个 mock 场景证件号校验位"
-                    + "全部不符（" + String.join("；", pruned.reasons()) + "）——本数据集不可用，"
-                    + "请重试，或让契约字段用正确写法 ${gen.idCard(seed=数字)} 占位符，由 genkit 生成真号",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The model produced " + pruned.pruned() + " mock scenarios"
+                    + " whose ID-card check digits are all invalid ("
+                    + String.join("; ", pruned.reasons()) + ") - this data set is unusable; retry,"
+                    + " or let the contract fields use the placeholder form"
+                    + " ${gen.idCard(seed=number)} so GenKit generates real numbers",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.wxmock.err.idCardAllPruned",
+                            String.valueOf(pruned.pruned()), String.join("; ", pruned.reasons()));
         }
         return new AppautoWxMockView(pruned.kept(), pruned.pruned(), pruned.reasons());
     }
@@ -69,13 +82,19 @@ public class AppautoWxMockServiceImpl implements AppautoWxMockService {
     private List<Map<String, Object>> requireMockRows(Map<String, Object> draft) {
         Object node = draft == null ? null : draft.get("mocks");
         if (!(node instanceof List<?> list) || list.isEmpty()) {
-            throw new ServiceException("模型没有产出任何 mock 场景（应答缺少 mocks 数据集或为空）"
-                    + "——请到「项目环境」核对接口契约样例完整，或稍后重试", BizErrorCode.AI_FORMAT_ERROR);
+            throw new ServiceException("The model produced no mock scenarios (the answer carries"
+                    + " no mocks data set, or it is empty) - check on the \"Project environment\""
+                    + " page that the contract sample is complete, or retry later",
+                    BizErrorCode.AI_FORMAT_ERROR)
+                    .withMessageKey("appauto.wxmock.err.mocksMissing");
         }
         for (Object row : list) {
             if (!(row instanceof Map)) {
-                throw new ServiceException("模型应答的 mock 场景不是 JSON 对象（场景形不完整）"
-                        + "——本次生成不采用，请到「项目环境」重试或核对契约样例", BizErrorCode.AI_FORMAT_ERROR);
+                throw new ServiceException("A mock scenario in the model answer is not a JSON"
+                        + " object (the scenario shape is incomplete) - this generation is"
+                        + " discarded; retry on the \"Project environment\" page or check the"
+                        + " contract sample", BizErrorCode.AI_FORMAT_ERROR)
+                        .withMessageKey("appauto.wxmock.err.mockRowNotObject");
             }
         }
         @SuppressWarnings("unchecked")

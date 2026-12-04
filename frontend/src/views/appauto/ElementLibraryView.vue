@@ -149,7 +149,7 @@
       <el-dialog
         v-model="dialogVisible"
         :title="editing ? t('appauto.elementLibrary.editTitle') : t('appauto.elementLibrary.createTitle')"
-        width="560px"
+        class="tp-dialog--md"
         data-test="element-form-dialog"
       >
         <!-- ownership echo (iron rule): read-only, single-sourced from the

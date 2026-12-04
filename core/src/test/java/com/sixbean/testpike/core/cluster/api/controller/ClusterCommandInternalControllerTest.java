@@ -43,14 +43,14 @@ class ClusterCommandInternalControllerTest {
         when(commandService.enqueue(any())).thenReturn(sample(101L));
         Map<String, Object> body = Map.of(
                 "commandType", "engine-install", "targetType", "executor", "targetId", 7L,
-                "payload", Map.of("engines", List.of("MOBILEWRIGHT")), "operator", "bowen");
+                "payload", Map.of("engines", List.of("MOBILEWRIGHT")), "operator", "tester");
         ClusterCommandView got = controller.enqueue(body).getData();
         assertEquals(101L, got.id());
         ArgumentCaptor<ClusterCommandInput> cap = ArgumentCaptor.forClass(ClusterCommandInput.class);
         verify(commandService).enqueue(cap.capture());
         assertEquals("engine-install", cap.getValue().commandType());
         assertEquals(7L, cap.getValue().targetId());
-        assertEquals("bowen", cap.getValue().operator());
+        assertEquals("tester", cap.getValue().operator());
     }
 
     @Test

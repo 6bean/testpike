@@ -8,6 +8,9 @@
           <el-tag v-if="plan" :type="planStatusTag(plan.status)" size="small" data-test="plan-detail-status">{{ plan.statusLabel }}</el-tag>
         </div>
         <div class="header-actions">
+          <el-button v-if="plan && plan.status === 1" data-test="plan-detail-edit" @click="editPlan">
+            {{ t('plan.edit') }}
+          </el-button>
           <el-button v-if="plan && plan.status === 1" type="primary" data-test="plan-detail-publish" @click="publish">
             {{ t('plan.publish') }}
           </el-button>
@@ -107,7 +110,7 @@
       </el-card>
 
       
-      <el-dialog v-model="registerVisible" :title="t('plan.registerDeviation')" width="640px" destroy-on-close>
+      <el-dialog v-model="registerVisible" :title="t('plan.registerDeviation')" class="tp-dialog--lg" destroy-on-close>
         <el-form label-width="96px">
           <el-form-item :label="t('plan.devType')" required>
             <!-- id="" prevents the form label for= from targeting the non-labelable radiogroup div -->
@@ -117,16 +120,15 @@
             </el-radio-group>
           </el-form-item>
           <el-form-item :label="t('plan.devCase')" required>
-            <el-select
+            <CaseSelect
               v-model="regForm.caseId"
-              filterable
-              style="width: 100%"
+              :project-id="plan?.projectId ?? null"
+              :extra-options="planCaseOptions"
+              :extra-options-label="t('plan.devCaseInPlan')"
+              :exclude-ids="planCaseIdList"
               data-test="deviation-case"
               :placeholder="t('plan.devCasePlaceholder')"
-            >
-              <el-option v-for="c in planCases" :key="c.caseId" :label="`${c.caseNo} ${c.title}`" :value="c.caseId" />
-              <el-option v-for="c in outOfScopeCases" :key="c.id" :label="`${c.caseNo} ${c.title}（${t('plan.devOutOfScope')}）`" :value="c.id" />
-            </el-select>
+            />
           </el-form-item>
           <el-form-item :label="t('plan.devReason')" required>
             <el-input
@@ -154,19 +156,27 @@
           <div class="card-header">
             <span>{{ t('plan.caseList') }}</span>
             <div class="header-actions">
-              <el-button
-                v-if="plan && (plan.status === 1 || plan.status === 2)"
-                size="small"
-                type="primary" link
-                data-test="plan-detail-assign"
-                @click="assignVisible = true"
-              >
-                {{ t('plan.assign') }}
-              </el-button>
+              <!-- Same judge as the backend guard: the button is disabled (and
+                   explains why) instead of turning green and answering 403. -->
+              <el-tooltip :content="t('plan.assignNoPermission')" :disabled="canAssign" placement="bottom">
+                <!-- The span wrapper keeps the tooltip reachable: a disabled button emits no
+                     pointer event, so the reason would never surface without it. -->
+                <span v-if="plan && (plan.status === 1 || plan.status === 2)">
+                  <el-button
+                    size="small"
+                    type="primary" link
+                    :disabled="!canAssign"
+                    data-test="plan-detail-assign"
+                    @click="assignVisible = true"
+                  >
+                    {{ t('plan.assign') }}
+                  </el-button>
+                </span>
+              </el-tooltip>
             </div>
           </div>
         </template>
-        <TableSkeleton v-if="loading" :cols="6" data-test="plandetailview-skeleton" />
+        <TableSkeleton v-if="loading && !planCases.length" :cols="7" data-test="plandetailview-skeleton" />
         <DataTablePage :data="planCases" data-test="plan-case-table" row-key="id" size="small" v-else :empty-title="t('plan.caseListEmpty')" :empty-hint="t('plan.caseListEmptyHint')">
           <el-table-column prop="caseNo" :label="t('plan.caseNo')" width="160" />
           <el-table-column prop="title" :label="t('plan.caseTitle')" min-width="200" show-overflow-tooltip />
@@ -184,11 +194,27 @@
           <el-table-column prop="batchCaseRef" :label="t('plan.batchRef')" width="90" align="center">
             <template #default="{ row }">{{ row.batchCaseRef || '-' }}</template>
           </el-table-column>
+          <el-table-column :label="t('plan.eligibility')" width="110" align="center">
+            <template #default="{ row }">
+              <!-- Row-level execution eligibility probe: the same member/scope
+                   gate the execute path applies, asked before the user invests
+                   a run. The answer arrives in place (allowed, or the server
+                   refusal verbatim) so a blocked row is never discovered at
+                   execution time. -->
+              <el-button
+                size="small"
+                plain
+                :loading="eligKey === row.caseId"
+                data-test="plan-eligibility-btn"
+                @click="probeEligibility(row)"
+              >{{ t('plan.eligibilityCheck') }}</el-button>
+            </template>
+          </el-table-column>
         </DataTablePage>
       </el-card>
 
       
-      <el-dialog v-model="assignVisible" :title="t('plan.assignTitle')" width="640px" destroy-on-close>
+      <el-dialog v-model="assignVisible" :title="t('plan.assignTitle')" class="tp-dialog--lg" destroy-on-close>
         <div class="assign-row">
           <span class="label">{{ t('plan.assignee') }}：</span>
           <el-select v-model="assigneeId" filterable style="width: 220px" data-test="plan-assign-select" :placeholder="t('plan.assigneePlaceholder')">
@@ -204,12 +230,12 @@
           class="assign-table"
           @selection-change="(sel: PlanCaseRow[]) => (selectedCaseIds = sel.map((s) => s.caseId))"
         >
-          <el-table-column type="selection" width="44" />
+          <el-table-column type="selection" reserve-selection width="44" />
           <el-table-column prop="caseNo" :label="t('plan.caseNo')" width="160" />
           <el-table-column prop="title" :label="t('plan.caseTitle')" min-width="200" show-overflow-tooltip />
         </DataTablePage>
         <template #footer>
-          <el-button data-test="plan-assign-cancel" @click="assignVisible = false">{{ t('plan.cancelBtn') }}</el-button>
+          <el-button data-test="plan-assign-cancel" @click="closeAssignDialog">{{ t('plan.cancelBtn') }}</el-button>
           <el-button type="primary" :disabled="selectedCaseIds.length === 0 || !assigneeId" data-test="plan-assign-submit" @click="doAssign">
             {{ t('plan.assignOk') }}
           </el-button>
@@ -220,19 +246,22 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useGoBack } from '@/composables/useGoBack'
 import { setBreadcrumbTitle } from '@/composables/useBreadcrumb'
 import { useObjectSync } from '@/composables/useObjectSync'
 import { ArrowLeft } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { bizErrorMsg } from '@/utils/bizError'
+import { canAssignCase, capabilitySubject } from '@/utils/capabilityGate'
+import { useAuthStore } from '@/stores/auth'
 import { getProjectEnvs, getProjectMembers, type ProjectMember } from '@/api/project'
 import {
   assignPlanCases,
   cancelPlan,
+  checkCaseAllowed,
   checkPlanCompletion,
   generatePlanBatches,
   getPlan,
@@ -247,14 +276,22 @@ import {
   type PlanView,
   type ProgressDimRow,
 } from '@/api/plan'
-import { listCases, PHASE_LABEL, PRIORITY_LABEL } from '@/api/case'
+import { PHASE_LABEL, PRIORITY_LABEL } from '@/api/case'
+import CaseSelect from '@/components/CaseSelect.vue'
 
 const { t } = useI18n()
 const route = useRoute()
+const router = useRouter()
+const auth = useAuthStore()
 const planId = Number(route.params.id)
 
 
 const goBack = useGoBack('/plans')
+
+/** Draft plans edit through the list wizard; it opens pre-filled via the query key. */
+function editPlan(): void {
+  void router.push({ path: '/plans', query: { edit: String(planId) } })
+}
 
 const plan = ref<PlanView | null>(null)
 const planCases = ref<PlanCaseView[]>([])
@@ -282,19 +319,31 @@ const regForm = reactive<{ caseId: number | null; deviationType: number; reason:
   deviationType: 1,
   reason: '',
 })
-const outOfScopeCases = ref<{ id: number; caseNo: string; title: string }[]>([])
-
-watch(registerVisible, async (visible) => {
-  if (visible && plan.value) {
-    const res = await listCases({ projectId: plan.value.projectId, page: 1, size: 200 })
-    const inPlan = new Set(planCases.value.map((c) => c.caseId))
-    outOfScopeCases.value = (res.list || []).filter((c) => !inPlan.has(c.id))
-  }
-})
-
+/** Plan rows stay selectable without a round trip; the server search covers the rest of the project on demand. */
+const planCaseOptions = computed(() => planCases.value.map((c) => ({ id: c.caseId, caseNo: c.caseNo, title: c.title })))
+const planCaseIdList = computed(() => planCaseOptions.value.map((c) => c.id))
+/**
+ * Availability of "assign executor" answers the SAME question the backend guard
+ * answers (ProjectAccessGuard#assertCanAssignCase): granted capability key, else
+ * the project owner/manager role, administrator first. Before this the button
+ * was always enabled while the guard only read the project role, so a granted
+ * account saw a live button and got 403 from POST /plans/{id}/assign.
+ */
+const canAssign = computed(() => canAssignCase(capabilitySubject(auth, plan.value?.projectId)))
 const assignVisible = ref(false)
 const assigneeId = ref<number | null>(null)
 const selectedCaseIds = ref<number[]>([])
+const assignTableRef = ref<{ clearSelection: () => void }>()
+
+function clearAssignPicked(): void {
+  selectedCaseIds.value = []
+  assignTableRef.value?.clearSelection()
+}
+
+function closeAssignDialog(): void {
+  assignVisible.value = false
+  clearAssignPicked()
+}
 const assignableCases = computed(() => planCases.value.filter((c) => !c.assigneeId))
 
 interface PlanCaseRow extends PlanCaseView {}
@@ -317,6 +366,25 @@ function priorityLabel(p: number): string {
 }
 function caseStatusTag(s: number): 'info' | 'warning' | 'success' | 'danger' | 'primary' {
   return ({ 1: 'info', 2: 'warning', 3: 'success', 4: 'danger', 5: 'primary' } as Record<number, 'info' | 'warning' | 'success' | 'danger' | 'primary'>)[s] || 'info'
+}
+
+/** Row-level execution eligibility probe (single-row key so two rows never
+ *  race the spinner). The endpoint answers with the exact gate the execute
+ *  path applies; a refusal surfaces the server sentence verbatim, so the fix
+ *  (project membership or plan scope) is named instead of discovered later. */
+const eligKey = ref<number | null>(null)
+
+async function probeEligibility(row: PlanCaseView): Promise<void> {
+  if (!plan.value) return
+  eligKey.value = row.caseId
+  try {
+    await checkCaseAllowed(plan.value.id, row.caseId)
+    ElMessage.success(t('plan.eligibilityOk'))
+  } catch (e: unknown) {
+    ElMessage.error(bizErrorMsg(e, t('plan.eligibilityFail')))
+  } finally {
+    eligKey.value = null
+  }
 }
 
 async function loadAll(): Promise<void> {

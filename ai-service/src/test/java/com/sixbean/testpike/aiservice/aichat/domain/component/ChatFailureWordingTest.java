@@ -94,10 +94,10 @@ class ChatFailureWordingTest {
         // rejection names the page and the action) — the fold must not
         // rephrase an already-actionable server sentence.
         ServiceException door = new ServiceException(
-                "未配置可用 LLM 供应商：请在系统设置-大模型清单启用至少一个端点",
+                "No usable LLM provider configured: enable at least one endpoint under System Settings - LLM Models",
                 BizErrorCode.AI_PROVIDER_ERROR);
-        assertTrue(screen(door).contains("未配置可用 LLM 供应商"), screen(door));
-        assertTrue(screen(door).contains("大模型清单"), screen(door));
+        assertTrue(screen(door).contains("No usable LLM provider configured"), screen(door));
+        assertTrue(screen(door).contains("System Settings - LLM Models"), screen(door));
     }
 
     @Test

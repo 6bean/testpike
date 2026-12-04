@@ -134,7 +134,7 @@
       <el-dialog
         v-model="createVisible"
         :title="t('appauto.appPackage.createTitle')"
-        width="520px"
+        class="tp-dialog--md"
         data-test="package-create-dialog"
       >
         <!-- ownership echo (iron rule 1): read-only, single-sourced from the

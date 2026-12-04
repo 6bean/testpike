@@ -6,5 +6,11 @@ package com.sixbean.testpike.admin.session.api.dto;
  * stored on the ledger and never echoed back — the trail keeps the template
  * source with {{CRED:key}} placeholders intact.
  */
-public record LoginStateProbeRunRequest(String method, String bodyTemplate) {
+public record LoginStateProbeRunRequest(String method, String bodyTemplate, String expiryRule) {
+
+    /** Historical shape: request verb plus body template, shipped rule. */
+    public LoginStateProbeRunRequest(String method, String bodyTemplate) {
+        this(method, bodyTemplate, null);
+    }
+
 }

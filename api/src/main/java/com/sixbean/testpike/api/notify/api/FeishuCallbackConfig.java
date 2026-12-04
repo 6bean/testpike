@@ -35,7 +35,7 @@ public class FeishuCallbackConfig {
             try {
                 return configClient.value(KEY_ENCRYPT, "");
             } catch (RuntimeException ex) {
-                log.warn("飞书回调密钥读取失败，fail-closed 拒绝一切回调：{}", ex.getMessage());
+                log.warn("Feishu callback encrypt key unreadable, rejecting every callback: {}", ex.getMessage());
                 return "";
             }
         };
@@ -62,7 +62,7 @@ public class FeishuCallbackConfig {
                 int parsed = Integer.parseInt(configClient.value(KEY_RATE_LIMIT, "60").trim());
                 return parsed > 0 ? parsed : DEFAULT_RATE_LIMIT;
             } catch (RuntimeException ex) {
-                log.warn("飞书回调限额读取失败或非法，回退默认 {}：{}", DEFAULT_RATE_LIMIT, ex.getMessage());
+                log.warn("Feishu callback rate limit unreadable or invalid, falling back to default {}: {}", DEFAULT_RATE_LIMIT, ex.getMessage());
                 return DEFAULT_RATE_LIMIT;
             }
         }, configClient.secondsSupplier(CallbackRateLimiter.WINDOW_KEY,

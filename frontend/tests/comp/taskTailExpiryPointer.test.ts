@@ -15,23 +15,13 @@ import 'element-plus/dist/index.css'
 import { mount } from '@vue/test-utils'
 import ElementPlus from 'element-plus'
 import { describe, expect, it, vi } from 'vitest'
+import { emptyConfigModuleMock, openPermAuthModuleMock, requestModuleMock } from '../fixtures/requestMock'
+vi.mock('@/api/request', () => requestModuleMock())
+vi.mock('@/api/config', () => emptyConfigModuleMock())
+vi.mock('@/stores/auth', () => openPermAuthModuleMock())
 import { createI18n } from 'vue-i18n'
 import zhCN from '@/utils/locales/zh-CN'
 
-const request = vi.fn()
-vi.mock('@/api/request', () => ({
-  getToken: () => 'test-token',
-  request: (...args: unknown[]) => request(...args),
-  ensureFreshAccessToken: vi.fn(async () => 'test-token'),
-  renewAccessTokenOnce: vi.fn(async () => false),
-}))
-
-vi.mock('@/api/config', () => ({
-  listConfigs: vi.fn(async () => []),
-}))
-vi.mock('@/stores/auth', () => ({
-  useAuthStore: () => ({ hasPerm: () => true }),
-}))
 
 import TaskTailDrawer from '@/components/TaskTailDrawer.vue'
 import { useTestRunTail, type TestRunEvent } from '@/composables/useTestRunTail'

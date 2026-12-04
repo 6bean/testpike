@@ -1,15 +1,13 @@
 
-import os
-import subprocess
 import uuid
 
 import httpx
 import pytest
 from playwright.sync_api import expect
 
-from conftest import API_BASE, BASE_URL, assert_no_errors, mk_tester, add_member, row_cmd
-
-DB_USER = os.environ.get("DB_USERNAME", "testpike")
+from conftest import (API_BASE, BASE_URL, assert_no_errors, mk_tester, add_member,
+                      row_cmd, sql_query)
+from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 
 def inject_token(page):
@@ -33,11 +31,7 @@ def inject_token(page):
 
 
 def sql(q):
-    full = subprocess.run(["docker", "exec", "testpike-postgres", "psql", "-U", DB_USER,
-                           "-d", "testpike", "-tAc", q], capture_output=True, text=True)
-    if full.returncode != 0:
-        raise RuntimeError(f"SQL 失败: {q} -> {full.stderr[:300]}")
-    return full.stdout.strip()
+    return sql_query(q)
 
 
 def setup_env_dataset(api, uniq):
@@ -70,6 +64,8 @@ def test_l6_deploy_record_persist(page, collectors, api_client, uniq):
 
         row_cmd(page, page.locator('[data-test="env-table"] tbody tr').first, "deploy")
         expect(page.locator('[data-test="deploy-dialog"]')).to_be_visible(timeout=10000)
+        gauge = assert_dialog_zero_phantom_scrollbar(page, '[data-test="deploy-dialog"]')
+        print(f"[GAUGE] deploy-dialog {gauge}")
         page.locator('[data-test="deploy-version-input"]').fill(f"v2.0.1-{uniq[:6]}")
         page.locator('[data-test="deploy-submit"]').click()
         expect(page.locator(".el-message--success").first).to_contain_text("部署记录已保存", timeout=10000)
@@ -133,7 +129,7 @@ def test_l6_deploy_permission_403(api_client, uniq):
         r = httpx.put(f"{API_BASE}/envs/{env_id}/deploy-info",
                       json={"version": "v9.0.0"}, headers=h2, timeout=10)
         assert r.status_code == 403 and r.json().get("code") == "40301", f"期望 403: {r.status_code} {r.text[:300]}"
-        assert "仅项目负责人" in r.json().get("msg", ""), f"人话提示: {r.json().get('msg')}"
+        assert "Only the project owner" in r.json().get("msg", ""), f"owner refusal names the role gate: {r.json().get('msg')}"
 
         r = httpx.get(f"{API_BASE}/envs/{env_id}/deploy-info", headers=h2, timeout=10)
         assert r.status_code == 200 and r.json().get("code") == "0", f"成员查询应 200: {r.text[:300]}"

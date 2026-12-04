@@ -5,6 +5,9 @@ import com.sixbean.testpike.admin.judge.api.dto.QaGenJobView;
 import com.sixbean.testpike.admin.judge.api.dto.QaGenRequestBody;
 import com.sixbean.testpike.admin.judge.api.dto.QaGenRunView;
 import com.sixbean.testpike.admin.judge.api.dto.QaGenSubmitView;
+import com.sixbean.testpike.admin.judge.api.dto.VariantExpandBody;
+import com.sixbean.testpike.admin.judge.api.dto.VariantExpandRequestBody;
+import com.sixbean.testpike.admin.judge.api.dto.VariantStrategyView;
 import com.sixbean.testpike.common.client.RestClientInvoker;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
@@ -77,6 +80,36 @@ public class RestJudgeAiClient implements JudgeAiClient {
                 + "&runToken=" + runToken + "&cursor=" + cursor
                 + (limit == null || limit <= 0 ? "" : "&limit=" + limit);
         return RestClientInvoker.call(rest, HttpMethod.GET, uri, null,
+                new ParameterizedTypeReference<>() {
+                }, operatorId);
+    }
+
+    @Override
+    public String submitExpansion(VariantExpandBody body, Long operatorId) {
+        VariantExpandRequestBody payload = new VariantExpandRequestBody(
+                body.projectId(), body.sourceType(), body.setName(), body.requirementId(),
+                body.strategies(), body.count(), operatorId);
+        return RestClientInvoker.call(rest, HttpMethod.POST,
+                "/internal/judge/evalset/variant-expand-submit", payload,
+                new ParameterizedTypeReference<>() {
+                }, operatorId);
+    }
+
+    @Override
+    public List<QaGenEventView> expansionEvents(String batchId, long cursor, Integer limit,
+                                                Long operatorId) {
+        String uri = "/internal/judge/evalset/variant-expand-events?batchId=" + batchId
+                + "&cursor=" + cursor
+                + (limit == null || limit <= 0 ? "" : "&limit=" + limit);
+        return RestClientInvoker.call(rest, HttpMethod.GET, uri, null,
+                new ParameterizedTypeReference<>() {
+                }, operatorId);
+    }
+
+    @Override
+    public List<VariantStrategyView> variantStrategies(Long operatorId) {
+        return RestClientInvoker.call(rest, HttpMethod.GET,
+                "/internal/judge/evalset/variant-strategies", null,
                 new ParameterizedTypeReference<>() {
                 }, operatorId);
     }

@@ -28,11 +28,13 @@ public class ScriptStyleGate {
         }
         List<ScriptStyleViolation> violations = ScriptStyleContract.check(actionJson);
         if (!violations.isEmpty()) {
+            String detail = ScriptStyleContract.describe(violations);
             throw new ServiceException("脚本未通过团队规范闸："
-                    + ScriptStyleContract.describe(violations)
+                    + detail
                     + "——请在脚本编辑页按上述条目逐步修正后重新保存；"
                     + "如需停用该规范闸，请在「系统设置」把配置键 script.style-gate.enabled 调为关闭",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("script.style.violations", detail); // no-cjk-keep: legacy refusal sentence kept verbatim; the locale sentence renders from the attached key
         }
     }
 }

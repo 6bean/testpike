@@ -79,9 +79,9 @@ def test_network_profile_now_in_adb_family():
 
 def test_planner_carries_proxy_address_argv():
     runner = AdbVerbRunner()
-    rows = runner.planner("networkProfile", {"proxyAddress": "10.0.2.2:18899"})
+    rows = runner.planner("networkProfile", {"proxyAddress": "192.0.2.2:18899"})
     assert rows == [["shell", "settings", "put", "global", "http_proxy",
-                    "10.0.2.2:18899"]]
+                    "192.0.2.2:18899"]]
 
 
 
@@ -96,7 +96,7 @@ def test_run_profile_sets_device_proxy_with_real_port(tmp_path, monkeypatch):
     set_rows = [r for r in rows if _SET_ROW_RE.search(r)]
     assert set_rows, f"未见 settings put http_proxy 设定行：{rows}"
     host, port = _SET_ROW_RE.search(set_rows[-1]).groups()
-    assert host == "10.0.2.2", "模拟器位须广告 10.0.2.2（宿主环回 NAT 实证姿势）"
+    assert host == "10.0.2.2", "模拟器位须广告 10.0.2.2（宿主环回 NAT 实证姿势）"  # leak-keep: android-emulator-nat-alias
     assert _port_alive("127.0.0.1", port), "广告端口=真起代理（禁假地址）"
     origin = _start_origin()
     try:
@@ -159,13 +159,13 @@ def test_clear_removes_proxy_and_is_idempotent(tmp_path, monkeypatch):
 
 def test_real_device_advertises_env_override(tmp_path, monkeypatch):
     log = _install_adb_shim(tmp_path, monkeypatch)
-    monkeypatch.setenv("TESTPIKE_PROXY_ADVERTISE_HOST", "192.168.50.7")
+    monkeypatch.setenv("TESTPIKE_PROXY_ADVERTISE_HOST", "198.51.100.7")
     runner = AdbVerbRunner()
     res = runner.run("networkProfile", {"profile": "3g"}, serial="R3CB1234")
     assert res["result"] == "pass", res
     hosts = [_SET_ROW_RE.search(r).group(1)
              for r in _argv_rows(log) if _SET_ROW_RE.search(r)]
-    assert hosts[-1] == "192.168.50.7", "真机位须广告执行机可达地址（覆盖键优先）"
+    assert hosts[-1] == "198.51.100.7", "真机位须广告执行机可达地址（覆盖键优先）"
     runner.clear_network_profile(serial="R3CB1234")
 
 

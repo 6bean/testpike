@@ -75,7 +75,8 @@ public class PluginServiceImpl implements PluginService {
             throw new ServiceException("内置插件样例只读，禁止同名上传：" + name
                     + "（内置样例=迁移 seed 的 pos-retail / erp-supplychain）；如需定制，请在 plugin.yaml 的 name 字段另起名称后"
                     + "点「上传插件」重新注册，示例：pos-retail-custom",
-                    BizErrorCode.FORBIDDEN);
+                    BizErrorCode.FORBIDDEN)
+                    .withMessageKey("plugin.upload.builtin_name_reserved", name);
         }
         try {
             named.queryForObject("""
@@ -92,7 +93,8 @@ public class PluginServiceImpl implements PluginService {
             throw new ServiceException("插件 " + name + " 版本 " + manifest.get("version")
                     + " 已存在（同名同版本冲突）；请在 plugin.yaml 的 version 字段升版本号后点「上传插件」重新上传，"
                     + "格式：语义版本 x.y.z，示例：1.1.0",
-                    BizErrorCode.RESOURCE_CONFLICT);
+                    BizErrorCode.RESOURCE_CONFLICT)
+                    .withMessageKey("plugin.upload.version_exists", name, manifest.get("version"));
         }
         PluginRow row = findByNameAndVersion(name, (String) manifest.get("version"));
         return toView(row);
@@ -109,7 +111,8 @@ public class PluginServiceImpl implements PluginService {
                 .addValue("enabled", enabled));
         if (updated == 0) {
             throw new ServiceException("插件不存在（id=" + id + "），"
-                    + "请点「查询」回到「行业插件」列表核对该插件是否仍在列", BizErrorCode.NOT_FOUND);
+                    + "请点「查询」回到「行业插件」列表核对该插件是否仍在列", BizErrorCode.NOT_FOUND)  // no-cjk-keep: refusal text kept verbatim, line split only to chain the key
+                    .withMessageKey("plugin.catalog.not_found", id);
         }
         return toView(findById(id));
     }
@@ -126,14 +129,16 @@ public class PluginServiceImpl implements PluginService {
         if (revision == null) {
             throw new ServiceException("编辑插件必须携带 revision（乐观锁版本号）；"
                     + "请先在「行业插件」列表点「查看」打开详情获取当前版本号，再点「编辑」提交",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("plugin.update.revision_required");
         }
         PluginRow current = findById(id);
         if (current.getSource() == SOURCE_BUILTIN) {
             throw new ServiceException("内置插件样例只读，禁止编辑：" + current.getName()
                     + "（内置样例=迁移 seed 的 pos-retail / erp-supplychain）；如需定制，请在「行业插件」页点「上传插件」"
                     + "另起名称注册新插件",
-                    BizErrorCode.FORBIDDEN);
+                    BizErrorCode.FORBIDDEN)
+                    .withMessageKey("plugin.update.builtin_readonly", current.getName());
         }
         Map<String, Object> manifest = descriptorSupport.parse(yamlContent);
         String name = (String) manifest.get("name");
@@ -142,14 +147,16 @@ public class PluginServiceImpl implements PluginService {
             throw new ServiceException("内置插件样例只读，禁止同名改入：" + name
                     + "（内置样例=迁移 seed 的 pos-retail / erp-supplychain）；请在「编辑」表单把 name 字段另起名称后点「保存」，"
                     + "示例：pos-retail-custom",
-                    BizErrorCode.FORBIDDEN);
+                    BizErrorCode.FORBIDDEN)
+                    .withMessageKey("plugin.update.builtin_name_reserved", name);
         }
         PluginRow collision = findByNameAndVersion(name, version);
         if (collision != null && !collision.getId().equals(current.getId())) {
             throw new ServiceException("插件 " + name + " 版本 " + version
                     + " 已存在（同名同版本冲突）；请在「编辑」表单把 version 字段升版本号后点「保存」，"
                     + "格式：语义版本 x.y.z，示例：1.1.0",
-                    BizErrorCode.RESOURCE_CONFLICT);
+                    BizErrorCode.RESOURCE_CONFLICT)
+                    .withMessageKey("plugin.update.version_exists", name, version);
         }
         try {
             int updated = named.update("""
@@ -171,7 +178,8 @@ public class PluginServiceImpl implements PluginService {
             throw new ServiceException("插件 " + name + " 版本 " + version
                     + " 已存在（同名同版本冲突）；请在「编辑」表单把 version 字段升版本号后点「保存」，"
                     + "格式：语义版本 x.y.z，示例：1.1.0",
-                    BizErrorCode.RESOURCE_CONFLICT);
+                    BizErrorCode.RESOURCE_CONFLICT)
+                    .withMessageKey("plugin.update.version_exists", name, version);
         }
         return toView(findById(id));
     }
@@ -207,7 +215,8 @@ public class PluginServiceImpl implements PluginService {
         if (!plugin.isEnabled()) {
             throw new ServiceException("插件 " + plugin.getName() + " 已停用，无法装配"
                     + "（停用=新装配失效，不影响已装配项目）；如需用，请在「行业插件」列表把该行「启用」列开关切到开，"
-                    + "再回到「插件装配」页签重新装配", BizErrorCode.FORBIDDEN);
+                    + "再回到「插件装配」页签重新装配", BizErrorCode.FORBIDDEN)  // no-cjk-keep: refusal text kept verbatim, line split only to chain the key
+                    .withMessageKey("plugin.apply.disabled", plugin.getName());
         }
         Integer applied = named.queryForObject("""
                 SELECT count(*) FROM tp_project_plugin
@@ -218,7 +227,8 @@ public class PluginServiceImpl implements PluginService {
             throw new ServiceException("该项目已装配插件 " + plugin.getName()
                     + "（重复装配幂等拒）；如需更新参数，请到「项目管理」该项目的「插件装配」页签点「卸载」后"
                     + "再点「装配插件」，卸载不会删除已生成资产",
-                    BizErrorCode.RESOURCE_CONFLICT);
+                    BizErrorCode.RESOURCE_CONFLICT)
+                    .withMessageKey("plugin.apply.already_applied", plugin.getName());
         }
 
         Map<String, Object> manifest = readJson(plugin.getManifest());
@@ -257,7 +267,8 @@ public class PluginServiceImpl implements PluginService {
             throw new ServiceException("该项目已装配插件 " + plugin.getName()
                     + "（重复装配幂等拒）；如需更新参数，请到「项目管理」该项目的「插件装配」页签点「卸载」后"
                     + "再点「装配插件」，卸载不会删除已生成资产",
-                    BizErrorCode.RESOURCE_CONFLICT);
+                    BizErrorCode.RESOURCE_CONFLICT)
+                    .withMessageKey("plugin.apply.already_applied", plugin.getName());
         }
         return new PluginApplyView(projectId, pluginId, plugin.getName(), snapshot, mounted, notes);
     }
@@ -279,7 +290,8 @@ public class PluginServiceImpl implements PluginService {
         if (removed == 0) {
             throw new ServiceException("该项目未装配插件 " + plugin.getName()
                     + "（无可卸载记录）；如需装配，请到「项目管理」该项目的「插件装配」页签点「装配插件」",
-                    BizErrorCode.NOT_FOUND);
+                    BizErrorCode.NOT_FOUND)
+                    .withMessageKey("plugin.uninstall.not_applied", plugin.getName());
         }
     }
 
@@ -361,7 +373,8 @@ public class PluginServiceImpl implements PluginService {
         PluginRow row = findFirst(" WHERE id = :id", new MapSqlParameterSource("id", id));
         if (row == null) {
             throw new ServiceException("插件不存在（id=" + id + "），"
-                    + "请点「查询」回到「行业插件」列表核对该插件是否仍在列", BizErrorCode.NOT_FOUND);
+                    + "请点「查询」回到「行业插件」列表核对该插件是否仍在列", BizErrorCode.NOT_FOUND)  // no-cjk-keep: refusal text kept verbatim, line split only to chain the key
+                    .withMessageKey("plugin.catalog.not_found", id);
         }
         return row;
     }
@@ -375,7 +388,8 @@ public class PluginServiceImpl implements PluginService {
     private ServiceException versionConflict(PluginRow current) {
         return new ServiceException("插件已被他人修改（当前版本 "
                 + current.getRevision() + "），请点「取消编辑」后在「行业插件」列表重新点「编辑」打开最新内容再提交",
-                BizErrorCode.VERSION_CONFLICT);
+                BizErrorCode.VERSION_CONFLICT)
+                    .withMessageKey("plugin.update.revision_stale", current.getRevision());
     }
 
     private String writeJson(Map<String, Object> manifest) {

@@ -142,7 +142,7 @@ class MockSpaceLifecycleTest {
         // published → draft (unpublish) is not in the legal edge set.
         ServiceException unpublish = assertThrows(ServiceException.class,
                 () -> spaceService.transition(spaceId, 0, 1));
-        assertTrue(unpublish.getMessage().contains("发布"), "refusal must speak plain words about the edge");
+        assertTrue(unpublish.getMessage().contains("published"), "refusal must name the edge and its repair path");
 
         spaceService.transition(spaceId, 2, 1);
         // retired is terminal — no revive in any direction.

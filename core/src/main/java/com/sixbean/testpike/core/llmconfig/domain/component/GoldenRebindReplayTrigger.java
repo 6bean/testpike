@@ -1,16 +1,10 @@
 package com.sixbean.testpike.core.llmconfig.domain.component;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.sixbean.testpike.core.config.domain.service.ConfigService;
 import com.sixbean.testpike.core.llmconfig.infrastructure.remote.client.GoldenReplayRouteClient;
-import com.sixbean.testpike.core.prompt.domain.component.PromptTemplateStatus;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -26,36 +20,29 @@ import java.util.concurrent.Executors;
  * thread, so no model token burns inside the save transaction; any dispatch
  * or leg failure is logged and swallowed — the human save is never blocked
  * and the promotion gate keeps reading the verdict from the drift ledger.
- * A single failing target does not stop the remaining fan-out.
+ * A single failing target does not stop the remaining fan-out.</p>
+ *
+ * <p>Target discovery moved to {@link GoldenReplayTargets} (single source
+ * shared with the pipeline-axis scheduler); this class keeps only the
+ * event-driven dispatch posture.</p>
  */
 @Component
 public class GoldenRebindReplayTrigger {
 
     private static final Logger log = LoggerFactory.getLogger(GoldenRebindReplayTrigger.class);
 
-    /**
-     * Golden-pack registry key. Cross-service counterpart = ai-service
-     * GoldenReplayServiceImpl.KEY_PACK_MAPPING (modules cannot share the class;
-     * the registry row itself is single-source in tp_sys_config).
-     */
-    static final String KEY_PACK_MAPPING = "ai.behavior.golden-pack.mapping";
-
-    private final ConfigService configService;
-    private final JdbcTemplate jdbcTemplate;
+    private final GoldenReplayTargets replayTargets;
     private final GoldenReplayRouteClient routeClient;
-    private final ObjectMapper objectMapper;
     private final ExecutorService replayExecutor = Executors.newSingleThreadExecutor(run -> {
         Thread t = new Thread(run, "golden-rebind-replay");
         t.setDaemon(true);
         return t;
     });
 
-    public GoldenRebindReplayTrigger(ConfigService configService, JdbcTemplate jdbcTemplate,
-                                     GoldenReplayRouteClient routeClient, ObjectMapper objectMapper) {
-        this.configService = configService;
-        this.jdbcTemplate = jdbcTemplate;
+    public GoldenRebindReplayTrigger(GoldenReplayTargets replayTargets,
+                                     GoldenReplayRouteClient routeClient) {
+        this.replayTargets = replayTargets;
         this.routeClient = routeClient;
-        this.objectMapper = objectMapper;
     }
 
     /**
@@ -70,7 +57,7 @@ public class GoldenRebindReplayTrigger {
         }
         List<RouteReplayTarget> targets;
         try {
-            targets = resolveTargets();
+            targets = replayTargets.registeredTargets();
         } catch (Exception resolveFailure) {
             log.warn("golden route replay targets unavailable for project {} ({}), "
                     + "skipping this dispatch", projectId, resolveFailure.getMessage());
@@ -93,34 +80,5 @@ public class GoldenRebindReplayTrigger {
                 }
             }
         });
-    }
-
-    /**
-     * Registered domains (valid setName + version>0, read live per call — no
-     * cache, hot-edit takes effect on the next switch) crossed with each
-     * domain's released (FULL) template families.
-     */
-    private List<RouteReplayTarget> resolveTargets() throws Exception {
-        String raw = configService.getValue(KEY_PACK_MAPPING, "{}");
-        JsonNode root = objectMapper.readTree(raw);
-        List<RouteReplayTarget> targets = new ArrayList<>();
-        var fields = root.fields();
-        while (fields.hasNext()) {
-            var entry = fields.next();
-            String domain = entry.getKey();
-            String setName = entry.getValue().path("setName").asText(null);
-            int version = entry.getValue().path("version").asInt(0);
-            if (domain == null || domain.isBlank() || setName == null || setName.isBlank()
-                    || version <= 0) {
-                continue;
-            }
-            List<String> families = jdbcTemplate.queryForList(
-                    "SELECT DISTINCT name FROM tp_prompt_template WHERE domain = ? AND status = ?",
-                    String.class, domain, PromptTemplateStatus.FULL);
-            for (String family : families) {
-                targets.add(new RouteReplayTarget(domain, family));
-            }
-        }
-        return targets;
     }
 }

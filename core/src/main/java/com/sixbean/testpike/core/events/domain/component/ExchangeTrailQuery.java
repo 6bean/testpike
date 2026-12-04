@@ -1,7 +1,5 @@
 package com.sixbean.testpike.core.events.domain.component;
 
-import com.sixbean.testpike.common.exception.BizErrorCode;
-import com.sixbean.testpike.common.exception.ServiceException;
 import com.sixbean.testpike.core.audit.domain.component.Audit;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -85,16 +83,11 @@ public class ExchangeTrailQuery {
             }
         }
         if (unsealedShape) {
-            throw new ServiceException("字段「" + asked + "」当时未能密文留存（加密服务未配置，"
-                    + "密文未留存），无法解显——请先在「系统设置 → 加密参数」配置密钥，"
-                    + "再重新执行一次测试获得新的密文。", BizErrorCode.VALIDATION_ERROR);
+            throw ExchangeTrailRefusals.unsealedShape(asked);
         }
         if (values.isEmpty()) {
-            throw new ServiceException("字段「" + asked + "」在该步骤没有密文留存，无法解显。"
-                    + (available.isEmpty() ? "该步骤本身不含被加密的敏感头。"
-                    : "该步骤可解显的字段：" + String.join("、", available) + "。")
-                    + "（仅敏感头族 authorization/cookie/set-cookie 等会被加密留存）",
-                    BizErrorCode.VALIDATION_ERROR);
+            String listed = available.isEmpty() ? "none" : String.join(", ", available);
+            throw ExchangeTrailRefusals.fieldNotSealed(asked, listed);
         }
         return new TrailRevealView(asked, values);
     }
@@ -129,14 +122,11 @@ public class ExchangeTrailQuery {
             row = jdbc.queryForMap("SELECT job_kind, job_ref, detail, detail_full, sealed"
                     + " FROM tp_ai_task_event WHERE id = ?", eventId);
         } catch (DataAccessException gone) {
-            throw new ServiceException("过程事件里找不到该步骤（job=" + jobKind + " id=" + eventId
-                    + "）——该运行可能已被留存裁剪清理，请重新执行一次测试后再展开。",
-                    BizErrorCode.NOT_FOUND);
+            throw ExchangeTrailRefusals.rowMissing(jobKind, eventId);
         }
         if (!String.valueOf(row.get("job_kind")).equals(jobKind)
                 || !String.valueOf(row.get("job_ref")).equals(jobRef)) {
-            throw new ServiceException("该步骤（id=" + eventId + "）不属于当前对象的测试运行，"
-                    + "请从本页面的运行窗展开后重试。", BizErrorCode.FORBIDDEN);
+            throw ExchangeTrailRefusals.stepNotOwned(eventId);
         }
         return row;
     }

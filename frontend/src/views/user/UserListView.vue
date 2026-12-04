@@ -123,7 +123,7 @@
     <el-dialog
       v-model="editVisible"
       :title="editingId ? t('user.edit') : t('user.create')"
-      width="640px"
+      class="tp-dialog--md"
       destroy-on-close
       data-test="user-edit-dialog"
     >
@@ -176,7 +176,7 @@
     </el-dialog>
 
     
-    <el-dialog v-model="importVisible" :title="t('user.import')" width="640px" destroy-on-close data-test="user-import-dialog">
+    <el-dialog v-model="importVisible" :title="t('user.import')" class="tp-dialog--md" destroy-on-close data-test="user-import-dialog">
       <div class="import-tip">
         {{ t('user.importTip') }}
         <el-link type="primary" data-test="user-import-template" @click="downloadTemplate">{{ t('user.downloadTemplate') }}</el-link>
@@ -185,7 +185,7 @@
         drag
         :auto-upload="false"
         :limit="1"
-        accept=".xlsx"
+        accept=".xlsx,.csv"
         data-test="user-import-upload"
         :on-change="onFileChange"
         :on-remove="() => (importFile = null)"
@@ -572,12 +572,6 @@ function clearUserSearch(): void { keyword.value = ''; load(1) }
   margin-bottom: 16px;
   flex-wrap: wrap;
   gap: 12px;
-}
-
-.page-subtitle {
-  margin-left: 12px;
-  font-size: 12px;
-  color: var(--tp-text-secondary, #8b9bb4);
 }
 
 .assign-tip {

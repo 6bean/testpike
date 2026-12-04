@@ -8,5 +8,6 @@ public record HelpDocInfo(
         String bodyMd,
         int sortNo,
         String version,
-        String updatedAt) {
+        String updatedAt,
+        String lang) {
 }

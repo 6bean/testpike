@@ -12,6 +12,7 @@ import com.sixbean.testpike.aiservice.llm.domain.component.LlmFallbackNotice;
 import com.sixbean.testpike.aiservice.llm.domain.component.ProjectLlmRouter;
 import com.sixbean.testpike.aiservice.llm.pipeline.DeliberationLoop;
 import com.sixbean.testpike.aiservice.llm.pipeline.ExhaustiveRecallDirectives;
+import com.sixbean.testpike.aiservice.llm.pipeline.RequirementGranularityContract;
 import com.sixbean.testpike.aiservice.support.GenTestFixtures;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -39,7 +40,8 @@ class ScenarioEnumerationRecallDirectiveContractTest {
     private final LlmFallbackChain llmChain = mock(LlmFallbackChain.class);
     private final ProjectLlmRouter llmRouter = mock(ProjectLlmRouter.class);
     private final ScenarioEnumerationServiceImpl service = new ScenarioEnumerationServiceImpl(
-            llmChain, llmRouter, coreGateway, new ScenarioListParser(new ObjectMapper()));
+            llmChain, llmRouter, coreGateway, new ScenarioListParser(new ObjectMapper()),
+            mock(com.sixbean.testpike.aiservice.llm.domain.component.AiCallLogWriter.class));
 
     private static String convergedDraft() {
         return "{\"scenarios\":["
@@ -83,6 +85,9 @@ class ScenarioEnumerationRecallDirectiveContractTest {
         }
         assertTrue(system.contains(ExhaustiveRecallDirectives.block()),
                 "注入段字节必须等于公共件 block，禁另一份拼写");
+        assertTrue(system.contains(
+                        RequirementGranularityContract.block(RequirementGranularityContract.Face.SCENARIO)),
+                "产出粒度段字节必须等于公共件 block（枚举面裁掉需求点五类分流）");
     }
 
     @Test
@@ -91,15 +96,27 @@ class ScenarioEnumerationRecallDirectiveContractTest {
                 .thenReturn("false");
         String off = captureSystemMessage();
         assertFalse(off.contains("【穷尽召回】"), "关态必须零注入");
-        assertEquals(ScenarioEnumerationServiceImpl.ENUMERATION_SYSTEM, off,
-                "关态=改版前逐字节契约头");
+        assertFalse(off.contains("【产出粒度】"), "关态必须零注入产出粒度段");
+        // Row 11 wired the output-language clause at the assembly tail, so the
+        // byte anchor reads the contract header plus the thread-bound clause
+        // tail; the pre-existing header bytes stay untouched (mirror of the
+        // row 16 shape — one clause rule, one anchor style, R40).
+        String clause = com.sixbean.testpike.aiservice.aichat.domain.component
+                .ChatBehaviorDirectives.outputLanguageClause(
+                        org.springframework.context.i18n.LocaleContextHolder
+                                .getLocale().toLanguageTag());
+        assertEquals(ScenarioEnumerationServiceImpl.ENUMERATION_SYSTEM + clause, off,
+                "OFF = pre-existing contract header + exactly one locale clause tail");
 
         reset(llmChain);
         when(coreGateway.getSysConfig(ScenarioEnumerationServiceImpl.KEY_RECALL_DIRECTIVE_ENABLED))
                 .thenReturn("true");
         String on = captureSystemMessage();
 
-        assertEquals(off + ExhaustiveRecallDirectives.block(), on,
-                "开态=关态逐字节+公共段尾追加，禁改动其它字节");
+        assertEquals(off.substring(0, off.length() - clause.length())
+                        + ExhaustiveRecallDirectives.block()
+                        + RequirementGranularityContract.block(
+                                RequirementGranularityContract.Face.SCENARIO) + clause, on,
+                "ON = OFF bytes + shared blocks (recall then granularity) before the identical clause tail");
     }
 }

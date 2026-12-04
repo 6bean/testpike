@@ -74,14 +74,14 @@ class ToolServiceTest {
         ServiceException e1 = assertThrows(ServiceException.class,
                 () -> toolService.create(1L, noKind));
         assertEquals(BizErrorCode.VALIDATION_ERROR, e1.getCode());
-        assertTrue(e1.getMessage().contains("执行形态"), e1.getMessage());
+        assertTrue(e1.getMessage().contains("execution kind"), e1.getMessage());
 
         ToolCreateInput noSpec = new ToolCreateInput(null, "缺spec工具", 2, null, null, null,
                 null, null, null, 1, null, null, null);
         ServiceException e2 = assertThrows(ServiceException.class,
                 () -> toolService.create(1L, noSpec));
         assertEquals(BizErrorCode.VALIDATION_ERROR, e2.getCode());
-        assertTrue(e2.getMessage().contains("执行配置"), e2.getMessage());
+        assertTrue(e2.getMessage().contains("execution spec"), e2.getMessage());
         assertTrue(support.newToolIds().isEmpty(), "校验失败零落库");
     }
 
@@ -159,7 +159,7 @@ class ToolServiceTest {
         ServiceException e1 = assertThrows(ServiceException.class,
                 () -> toolService.create(1L, noBody));
         assertEquals(BizErrorCode.VALIDATION_ERROR, e1.getCode());
-        assertTrue(e1.getMessage().contains("正文"), e1.getMessage());
+        assertTrue(e1.getMessage().contains("body content"), e1.getMessage());
 
         ServiceException badType = assertThrows(ServiceException.class,
                 () -> toolService.create(1L, new ToolCreateInput(null, "类型6", 6, null, null,
@@ -222,7 +222,7 @@ class ToolServiceTest {
         ServiceException t = assertThrows(ServiceException.class,
                 () -> toolService.approve(2L, created.id(), retired.version()));
         assertEquals(BizErrorCode.VALIDATION_ERROR, t.getCode());
-        assertTrue(t.getMessage().contains("工具已终止"), "公共件 entityLabel=工具: " + t.getMessage());
+        assertTrue(t.getMessage().contains("Tool"), "shared state machine carries the entity label: " + t.getMessage());
     }
 
     @Test
@@ -270,7 +270,7 @@ class ToolServiceTest {
         ServiceException noReason = assertThrows(ServiceException.class,
                 () -> toolService.reject(2L, created.id(), submitted.version(), "  "));
         assertEquals(BizErrorCode.VALIDATION_ERROR, noReason.getCode());
-        assertTrue(noReason.getMessage().contains("原因"), noReason.getMessage());
+        assertTrue(noReason.getMessage().contains("reason"), noReason.getMessage());
 
         ToolInfo rejected = toolService.reject(2L, created.id(), submitted.version(), "命名不规范");
         assertEquals(ApprovalStatus.REJECTED.code(), rejected.status());
@@ -307,7 +307,7 @@ class ToolServiceTest {
         ServiceException pubDel = assertThrows(ServiceException.class,
                 () -> toolService.delete(1L, ok.id(), ok.version()));
         assertEquals(BizErrorCode.VALIDATION_ERROR, pubDel.getCode());
-        assertTrue(pubDel.getMessage().contains("不能直接删除"), pubDel.getMessage());
+        assertTrue(pubDel.getMessage().contains("deleted directly"), pubDel.getMessage());
 
         jdbcTemplate.update("INSERT INTO tp_project_tool (project_id, tool_id) VALUES (?, ?)",
                 pid, ok.id());

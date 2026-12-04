@@ -63,12 +63,12 @@ describe('html table → GFM (shape b, priority 1)', () => {
     // Excel/web copy shape: caption before the table, note after it.
     const html =
       '<p>前置说明</p><table><tr><th>环境</th><th>地址</th></tr>' +
-      '<tr><td>dev</td><td>10.0.0.1</td></tr></table>' +
+      '<tr><td>dev</td><td>192.0.2.1</td></tr></table>' +
       '<p>中间说明 &amp; 备注<b>重要</b></p>' +
       '<table><tr><th>端口</th></tr><tr><td>8081</td></tr></table>'
     expect(htmlTablesToGfm(html)).toBe(
       '前置说明\n\n' +
-        '| 环境 | 地址 |\n| --- | --- |\n| dev | 10.0.0.1 |\n\n' +
+        '| 环境 | 地址 |\n| --- | --- |\n| dev | 192.0.2.1 |\n\n' +
         '中间说明 & 备注重要\n\n' +
         '| 端口 |\n| --- |\n| 8081 |',
     )
@@ -151,7 +151,10 @@ describe('composer wiring (single source, R33 orthogonality)', () => {
   it('reuses the picker upload door: exactly one uploadChatImage call site', () => {
     expect((panelRaw.match(/uploadChatImage\(/g) ?? []).length).toBe(1)
     expect(panelRaw).toContain('attachImageFiles')
-    expect(panelRaw).toMatch(/function onPickImages[\s\S]{0,200}attachImageFiles\(/)
+    // Picker delegates to the shared attach door (paste and picker ride one
+    // path after the paste/picker single-source refactor; upload stays one call site.
+    expect(panelRaw).toMatch(/function onPickImages[\s\S]{0,200}attachComposerFiles\(/)
+    expect(panelRaw).toMatch(/function attachComposerFiles[\s\S]{0,600}attachImageFiles\(/)
   })
 
   it('keeps the R33 keyboard door orthogonal (Enter/Shift + IME untouched by paste)', () => {

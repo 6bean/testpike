@@ -93,7 +93,7 @@ class CodeStepValidatorTest {
                 "\"language\":\"python\",\"code\":\"print(1)\""), 888L);
 
         assertEquals(40301, ex.getCode());
-        assertTrue(ex.getMessage().contains("项目负责人"), "权限人话缺失：" + ex.getMessage());
+        assertEquals("script.owner.code_step_owner_required", ex.getMessageKey());
     }
 
     @Test

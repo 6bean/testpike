@@ -39,12 +39,15 @@ public class McpTokenUsageServiceImpl implements McpTokenUsageService {
                 "SELECT user_id FROM tp_api_token WHERE id = :tokenId",
                 new MapSqlParameterSource("tokenId", tokenId), Long.class);
         if (owners.isEmpty()) {
-            throw new ServiceException("该 API Token 不存在（tokenId=" + tokenId + "）：请到「API Token」页点击目标令牌行查看调用统计，或修正参数 tokenId 后重查", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("该 API Token 不存在（tokenId=" + tokenId + "）：请到「API Token」页点击目标令牌行查看调用统计，或修正参数 tokenId 后重查", // no-cjk-keep: legacy refusal sentence kept verbatim; the locale sentence renders from the attached key
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("mcp.token.usage_not_found", tokenId);
         }
         if (!owners.get(0).equals(operatorId)
                 && !adminAlertRecipients.adminUserIds().contains(operatorId)) {
-            throw new ServiceException("只能查看本人签发的 API Token 的调用统计：请切换到签发该令牌的登录身份后进入「API Token」页查看；如需代看请联系系统管理员",
-                    BizErrorCode.FORBIDDEN);
+            throw new ServiceException("只能查看本人签发的 API Token 的调用统计：请切换到签发该令牌的登录身份后进入「API Token」页查看；如需代看请联系系统管理员", // no-cjk-keep: legacy refusal sentence kept verbatim; the locale sentence renders from the attached key
+                    BizErrorCode.FORBIDDEN)
+                    .withMessageKey("mcp.token.usage_foreign_owner");
         }
         Map<String, Object> row = named.queryForMap("""
                 SELECT COUNT(*) AS calls,

@@ -105,7 +105,7 @@ public class ExecutorInternalController {
                 List<Map<String, Object>> typed = (List<Map<String, Object>>) frames;
                 monitorFrameBuffer.ingest(typed);
             } catch (RuntimeException e) {
-                log.warn("监看帧入账失败（心跳主链零影响）: {}", e.getMessage());
+                log.warn("watch-frame ingestion failed (no impact on heartbeat path): {}", e.getMessage());
             }
         }
         if (body != null && body.get("components") instanceof List<?> components
@@ -113,7 +113,7 @@ public class ExecutorInternalController {
             try {
                 clusterComponentIngestor.ingest(String.valueOf(executorId), components);
             } catch (RuntimeException e) {
-                log.warn("部件版本台账入账失败（心跳主链零影响）: {}", e.getMessage());
+                log.warn("component version ledger ingestion failed (no impact on heartbeat path): {}", e.getMessage());
             }
         }
         if (body != null && body.get("netProxyAudits") instanceof List<?> audits
@@ -121,7 +121,7 @@ public class ExecutorInternalController {
             try {
                 netProxyResidualIngestor.ingest(audits);
             } catch (RuntimeException e) {
-                log.warn("弱网代理残留对账消费失败（心跳主链零影响）: {}", e.getMessage());
+                log.warn("weak-network proxy residue reconciliation consumption failed (no impact on heartbeat path): {}", e.getMessage());
             }
         }
         if (body != null && body.get("perfReports") instanceof List<?> perfReports
@@ -129,7 +129,7 @@ public class ExecutorInternalController {
             try {
                 devicePerfIngestor.ingest(perfReports);
             } catch (RuntimeException e) {
-                log.warn("移动端性能摘要消费失败（心跳主链零影响）: {}", e.getMessage());
+                log.warn("mobile performance summary consumption failed (no impact on heartbeat path): {}", e.getMessage());
             }
         }
         if (body != null && body.get("devices") instanceof List<?> devices
@@ -138,7 +138,7 @@ public class ExecutorInternalController {
                 Object scope = body.get("deviceProjectScope");
                 deviceAutoIngestor.ingest(devices, scope == null ? null : String.valueOf(scope));
             } catch (RuntimeException e) {
-                log.warn("心跳设备自动建档消费失败（心跳主链零影响）: {}", e.getMessage());
+                log.warn("heartbeat device auto-registration consumption failed (no impact on heartbeat path): {}", e.getMessage());
             }
         }
  // perfPartial= trailing key for in-press partial frames : perf_worker

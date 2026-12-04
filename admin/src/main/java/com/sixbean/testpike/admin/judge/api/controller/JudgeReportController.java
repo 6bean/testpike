@@ -6,6 +6,7 @@ import com.sixbean.testpike.admin.judge.api.dto.RunDiffView;
 import com.sixbean.testpike.admin.judge.api.dto.RunSampleCardPageView;
 import com.sixbean.testpike.admin.judge.api.dto.RunScorecardView;
 import com.sixbean.testpike.admin.judge.api.dto.ScorecardTrendPointView;
+import com.sixbean.testpike.admin.judge.api.dto.TargetComparisonView;
 import com.sixbean.testpike.admin.judge.infrastructure.remote.client.CoreJudgeClient;
 import com.sixbean.testpike.admin.rbac.app.component.RequirePermission;
 import com.sixbean.testpike.common.clientobject.Response;
@@ -57,6 +58,20 @@ public class JudgeReportController {
     @GetMapping("/runs/{runId}/cost-card")
     public Response<RunCostCardView> costCard(@PathVariable long runId) {
         return Response.builderSuccess(coreClient.costCard(runId));
+    }
+
+    /**
+     * Latest completed run per evaluated target inside one eval-set version.
+     * Both parameters stay nullable on the way in so a missing scope surfaces as
+     * the core refusal (it names the field and what to pick) instead of a bare
+     * framework 400 the screen cannot explain.
+     */
+    @RequirePermission("perm:judge:run:view")
+    @GetMapping("/reports/target-comparison")
+    public Response<TargetComparisonView> targetComparison(
+            @RequestParam(required = false) String evalsetName,
+            @RequestParam(required = false) Integer evalsetVersion) {
+        return Response.builderSuccess(coreClient.targetComparison(evalsetName, evalsetVersion));
     }
 
     

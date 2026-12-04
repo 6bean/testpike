@@ -10,5 +10,6 @@ public record RequestView(long id, long collectionId, String name, String method
                           String urlPath, String headersJson, String bodyText,
                           String authJson, String assertionsJson, Long promotedCaseId,
                           boolean contractStale, boolean mockStale,
-                          String preconditionJson, String loopJson, String protocol) {
+                          String preconditionJson, String loopJson, String protocol,
+                          String contractEndpointKey) {
 }

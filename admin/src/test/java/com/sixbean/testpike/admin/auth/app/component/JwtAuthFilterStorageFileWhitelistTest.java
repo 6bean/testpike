@@ -14,21 +14,21 @@ class JwtAuthFilterStorageFileWhitelistTest {
     }
 
     @Test
-    void 预签名文件下载与直传路径放行() {
+    void presignedDownloadAndDirectUploadPathsPass() {
         MockHttpServletRequest get = new MockHttpServletRequest("GET",
                 "/storage/files/2/script/202609/ab12-a.txt");
         MockHttpServletRequest put = new MockHttpServletRequest("PUT",
                 "/storage/files/5/artifact/202609/0011-b.zip");
-        assertTrue(filter().shouldNotFilter(get), "带签下载 URL 无 JWT 消费方必须放行");
-        assertTrue(filter().shouldNotFilter(put), "带签直传 PUT 必须放行");
+        assertTrue(filter().shouldNotFilter(get), "signed download URL has no JWT consumer and must pass");
+        assertTrue(filter().shouldNotFilter(put), "signed direct-upload PUT must pass");
     }
 
     @Test
-    void 其余存储路径仍须JWT_放行不外溢() {
+    void otherStoragePathsStillRequireJwt() {
         assertFalse(filter().shouldNotFilter(new MockHttpServletRequest("GET", "/storage/config")),
-                "配置端点不在放行范围");
+                "config endpoint is outside the pass-through scope");
         assertFalse(filter().shouldNotFilter(new MockHttpServletRequest("GET", "/storage/filesX")),
-                "前缀匹配须带斜杠，/storage/filesX 不得误放行");
+                "prefix match requires the slash; /storage/filesX must not pass");
         assertFalse(filter().shouldNotFilter(new MockHttpServletRequest("GET", "/api/v1/users")));
     }
 }

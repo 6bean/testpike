@@ -2,6 +2,7 @@ package com.sixbean.testpike.core.appauto.domain.service.impl;
 
 import com.sixbean.testpike.common.exception.BizErrorCode;
 import com.sixbean.testpike.common.exception.ServiceException;
+import com.sixbean.testpike.common.util.LocaleBundleText;
 import com.sixbean.testpike.core.appauto.api.dto.AppautoReservationInput;
 import com.sixbean.testpike.core.appauto.api.dto.AppautoReservationView;
 import com.sixbean.testpike.core.appauto.domain.component.AppautoConfigReader;
@@ -26,6 +27,18 @@ public class AppautoReservationServiceImpl implements AppautoReservationService 
     private static final Logger log = LoggerFactory.getLogger(AppautoReservationServiceImpl.class);
 
     private static final DateTimeFormatter HHMM = DateTimeFormatter.ofPattern("HH:mm");
+
+    private static final String BUNDLE = "locales.appauto-reservation";
+
+    // Values persisted into tp_appauto_reservation.release_reason and shown verbatim in the
+    // reservation detail; there is no locale key channel for stored reason text yet.
+    private static final String REASON_UNSPECIFIED = "未填事由"; // no-cjk-keep: stored data value
+    private static final String REASON_UNFILLED = "未填理由"; // no-cjk-keep: stored data value
+    private static final String REASON_RELEASED_BY_HOLDER = "主动归还"; // no-cjk-keep: stored data value
+    private static final String REASON_CANCELLED_BY_HOLDER = "取消预约"; // no-cjk-keep: stored data value
+    private static final String REASON_REJECTED_BY_APPROVER = "审批驳回"; // no-cjk-keep: stored data value
+    private static final String REASON_SWEEP_WINDOW_PASSED = "预约时间窗已到期，系统自动释放设备占用"; // no-cjk-keep: stored data value
+    private static final String REASON_SWEEP_APPROVAL_TIMEOUT = "预约待审批超过时间窗未处理，系统自动释放"; // no-cjk-keep: stored data value
 
     
     private static final String SELECT_COLUMNS = """
@@ -96,8 +109,11 @@ public class AppautoReservationServiceImpl implements AppautoReservationService 
                         + " JOIN tp_user u ON u.id = r.holder_user_id WHERE r.id = :id",
                 new MapSqlParameterSource("id", id), VIEW_MAPPER);
         if (rows.isEmpty()) {
-            throw new ServiceException("设备预约不存在或已被删除（预约号 " + id + "）——请在「设备预约日历」列表核对预约号，或点「新建预约」重新提交",
-                    BizErrorCode.NOT_FOUND);
+            throw new ServiceException("Reservation " + id + " does not exist or has been deleted;"
+                    + " check the number in the \"Device reservation calendar\" list, or click"
+                    + " \"New reservation\" to submit again",
+                    BizErrorCode.NOT_FOUND)
+                    .withMessageKey("appauto.reservation.err.notFound", id);
         }
         return rows.get(0);
     }
@@ -110,8 +126,8 @@ public class AppautoReservationServiceImpl implements AppautoReservationService 
                         + " updated_at = now()"
                         + " WHERE id = :id AND state IN ('PENDING_APPROVAL', 'ACTIVE')",
                 new MapSqlParameterSource("id", id)
-                        .addValue("reason", blankFallback(reason, "主动归还")));
-        return finishTransition(id, flipped, "归还");
+                        .addValue("reason", blankFallback(reason, REASON_RELEASED_BY_HOLDER)));
+        return finishTransition(id, flipped);
     }
 
     @Override
@@ -122,17 +138,20 @@ public class AppautoReservationServiceImpl implements AppautoReservationService 
                         + " updated_at = now()"
                         + " WHERE id = :id AND state IN ('PENDING_APPROVAL', 'ACTIVE')",
                 new MapSqlParameterSource("id", id)
-                        .addValue("reason", blankFallback(reason, "取消预约")));
-        return finishTransition(id, flipped, "取消");
+                        .addValue("reason", blankFallback(reason, REASON_CANCELLED_BY_HOLDER)));
+        return finishTransition(id, flipped);
     }
 
  
-    private AppautoReservationView finishTransition(long id, int flipped, String action) {
+    private AppautoReservationView finishTransition(long id, int flipped) {
         if (flipped == 0) {
             AppautoReservationView current = get(id);
-            throw new ServiceException("该预约当前已是「" + stateLabel(current.state())
-                    + "」状态，无法重复" + action + "（预约号 " + id + "）——请在「设备预约日历」查看该行当前状态后再操作",
-                    BizErrorCode.STATE_MACHINE_REJECT);
+            throw new ServiceException("Reservation " + id + " is already in state "
+                    + current.state() + ", so this action cannot be repeated; check the current"
+                    + " state of that row in the \"Device reservation calendar\" and retry",
+                    BizErrorCode.STATE_MACHINE_REJECT)
+                    .withMessageKey("appauto.reservation.err.alreadyTerminal",
+                            current.state(), id);
         }
         return get(id);
     }
@@ -146,16 +165,19 @@ public class AppautoReservationServiceImpl implements AppautoReservationService 
                 new MapSqlParameterSource("id", id).addValue("approver", approverUserId));
         if (flipped == 0) {
             AppautoReservationView current = get(id);
-            throw new ServiceException("该预约当前是「" + stateLabel(current.state())
-                    + "」状态，只有待审批的预约才能批准（预约号 " + id + "）——请在「设备预约日历」对处于待审批的该行执行批准",
-                    BizErrorCode.STATE_MACHINE_REJECT);
+            throw new ServiceException("Reservation " + id + " is in state " + current.state()
+                    + "; only a reservation pending approval can be approved. Check the state"
+                    + " and approve the pending row in the device reservation calendar",
+                    BizErrorCode.STATE_MACHINE_REJECT)
+                    .withMessageKey("appauto.reservation.err.approveOnlyPending",
+                            current.state(), id);
         }
         AppautoReservationView approved = get(id);
         notifyHolder(approved.holderUserId(), approved.projectId(), "RESERVATION_APPROVED",
-                "设备预约已批准",
-                "您预约的设备（设备号 " + approved.deviceId() + "，预约号 " + approved.id()
-                        + "，时段 " + HHMM.format(approved.startsAt()) + "–"
-                        + HHMM.format(approved.endsAt()) + "）已被批准，可按时使用",
+                LocaleBundleText.text(BUNDLE, "notify.approved.title"),
+                LocaleBundleText.text(BUNDLE, "notify.approved.body",
+                        String.valueOf(approved.deviceId()), String.valueOf(approved.id()),
+                        HHMM.format(approved.startsAt()), HHMM.format(approved.endsAt())),
                 "RESERVATION_APPROVED:" + id);
         return approved;
     }
@@ -169,21 +191,23 @@ public class AppautoReservationServiceImpl implements AppautoReservationService 
                         + " WHERE id = :id AND state = 'PENDING_APPROVAL'",
                 new MapSqlParameterSource("id", id)
                         .addValue("approver", approverUserId)
-                        .addValue("reason", blankFallback(reason, "审批驳回")));
+                        .addValue("reason", blankFallback(reason, REASON_REJECTED_BY_APPROVER)));
         if (flipped == 0) {
             AppautoReservationView current = get(id);
-            throw new ServiceException("该预约当前是「" + stateLabel(current.state())
-                    + "」状态，只有待审批的预约才能驳回（预约号 " + id + "）——请在「设备预约日历」对处于待审批的该行执行驳回",
-                    BizErrorCode.STATE_MACHINE_REJECT);
+            throw new ServiceException("Reservation " + id + " is in state " + current.state()
+                    + "; only a reservation pending approval can be rejected. Check the state"
+                    + " and reject the pending row in the device reservation calendar",
+                    BizErrorCode.STATE_MACHINE_REJECT)
+                    .withMessageKey("appauto.reservation.err.rejectOnlyPending",
+                            current.state(), id);
         }
         AppautoReservationView rejected = get(id);
         notifyHolder(rejected.holderUserId(), rejected.projectId(), "RESERVATION_REJECTED",
-                "设备预约被驳回",
-                "您预约的设备（设备号 " + rejected.deviceId() + "，预约号 " + rejected.id()
-                        + "，时段 " + HHMM.format(rejected.startsAt()) + "–"
-                        + HHMM.format(rejected.endsAt()) + "）已被驳回，理由："
-                        + blankFallback(rejected.releaseReason(), "未填理由")
-                        + "——请调整时段或换设备后重新预约",
+                LocaleBundleText.text(BUNDLE, "notify.rejected.title"),
+                LocaleBundleText.text(BUNDLE, "notify.rejected.body",
+                        String.valueOf(rejected.deviceId()), String.valueOf(rejected.id()),
+                        HHMM.format(rejected.startsAt()), HHMM.format(rejected.endsAt()),
+                        blankFallback(rejected.releaseReason(), REASON_UNFILLED)),
                 "RESERVATION_REJECTED:" + id);
         return rejected;
     }
@@ -202,7 +226,7 @@ public class AppautoReservationServiceImpl implements AppautoReservationService 
         int sweptActive = jdbc.update(
                 "UPDATE tp_appauto_reservation SET state = 'EXPIRED',"
                         + " released_at = now(),"
-                        + " release_reason = '预约时间窗已到期，系统自动释放设备占用',"
+                        + " release_reason = '" + REASON_SWEEP_WINDOW_PASSED + "',"
                         + " updated_at = now()"
                         + " WHERE state = 'ACTIVE'"
                         + " AND ends_at < now() - make_interval(mins => :grace)",
@@ -215,24 +239,24 @@ public class AppautoReservationServiceImpl implements AppautoReservationService 
         int sweptPending = jdbc.update(
                 "UPDATE tp_appauto_reservation SET state = 'EXPIRED',"
                         + " released_at = now(),"
-                        + " release_reason = '预约待审批超过时间窗未处理，系统自动释放',"
+                        + " release_reason = '" + REASON_SWEEP_APPROVAL_TIMEOUT + "',"
                         + " updated_at = now()"
                         + " WHERE state = 'PENDING_APPROVAL' AND ends_at < now()",
                 new MapSqlParameterSource());
         for (AppautoReservationView v : expiringActive) {
             notifyHolder(v.holderUserId(), v.projectId(), "RESERVATION_EXPIRED",
-                    "设备预约已到期自动释放",
-                    "您的设备预约（设备号 " + v.deviceId() + "，预约号 " + v.id()
-                            + "，时段 " + HHMM.format(v.startsAt()) + "–"
-                            + HHMM.format(v.endsAt()) + "）时间窗已到期，系统自动释放了设备占用",
+                    LocaleBundleText.text(BUNDLE, "notify.expired.title"),
+                    LocaleBundleText.text(BUNDLE, "notify.expired.body",
+                            String.valueOf(v.deviceId()), String.valueOf(v.id()),
+                            HHMM.format(v.startsAt()), HHMM.format(v.endsAt())),
                     "RESERVATION_EXPIRED:" + v.id());
         }
         for (AppautoReservationView v : expiringPending) {
             notifyHolder(v.holderUserId(), v.projectId(), "RESERVATION_EXPIRED",
-                    "设备预约超窗未审已失效",
-                    "您的设备预约（设备号 " + v.deviceId() + "，预约号 " + v.id()
-                            + "，时段 " + HHMM.format(v.startsAt()) + "–"
-                            + HHMM.format(v.endsAt()) + "）超过时间窗仍未审批，系统已自动释放",
+                    LocaleBundleText.text(BUNDLE, "notify.sweptPending.title"),
+                    LocaleBundleText.text(BUNDLE, "notify.sweptPending.body",
+                            String.valueOf(v.deviceId()), String.valueOf(v.id()),
+                            HHMM.format(v.startsAt()), HHMM.format(v.endsAt())),
                     "RESERVATION_EXPIRED:" + v.id());
         }
         return sweptActive + sweptPending;
@@ -269,11 +293,7 @@ public class AppautoReservationServiceImpl implements AppautoReservationService 
     @Override
     public AppautoReservationView bindBatch(long id, Long batchId) {
         AppautoReservationView current = get(id);
-        if (!"PENDING_APPROVAL".equals(current.state()) && !"ACTIVE".equals(current.state())) {
-            throw new ServiceException("该预约当前已是「" + stateLabel(current.state())
-                    + "」状态，只有待审批或生效中的预约才能绑定批次（预约号 " + id + "）——请在「设备预约日历」该行编辑绑定，批次请到「执行批次」页选取",
-                    BizErrorCode.STATE_MACHINE_REJECT);
-        }
+        rejectUnlessBindable(current, id);
         if (batchId != null) {
             Long batchProjectId;
             try {
@@ -281,14 +301,20 @@ public class AppautoReservationServiceImpl implements AppautoReservationService 
                         "SELECT project_id FROM tp_exec_batch WHERE id = :id",
                         new MapSqlParameterSource("id", batchId), Long.class);
             } catch (org.springframework.dao.EmptyResultDataAccessException e) {
-                throw new ServiceException("要绑定的批次不存在或已被删除（批次号 " + batchId
-                        + "），请到「执行批次」页确认该批次仍在清单", BizErrorCode.NOT_FOUND);
+                throw new ServiceException("Batch " + batchId + " does not exist or has been"
+                        + " deleted; check the batch list on the execution batches page",
+                        BizErrorCode.NOT_FOUND)
+                        .withMessageKey("appauto.reservation.err.batchNotFound", batchId);
             }
             if (current.projectId() != null && batchProjectId != null
                     && !current.projectId().equals(batchProjectId)) {
-                throw new ServiceException("批次与预约不属于同一项目（预约归属项目号 "
-                        + current.projectId() + "，批次归属项目号 " + batchProjectId
-                        + "），无法绑定——请在顶栏切到预约所属项目后，到「执行批次」页选同项目批次", BizErrorCode.RESOURCE_CONFLICT);
+                throw new ServiceException("The batch and the reservation belong to different"
+                        + " projects (reservation project " + current.projectId() + ", batch"
+                        + " project " + batchProjectId + "), so they cannot be bound; switch the"
+                        + " header to the reservation project and pick a batch of the same project"
+                        + " on the \"Execution Batches\" page", BizErrorCode.RESOURCE_CONFLICT)
+                        .withMessageKey("appauto.reservation.err.batchProjectMismatch",
+                                current.projectId(), batchProjectId);
             }
         }
         int flipped = jdbc.update(
@@ -296,27 +322,45 @@ public class AppautoReservationServiceImpl implements AppautoReservationService 
                         + "WHERE id = :id AND state IN ('PENDING_APPROVAL', 'ACTIVE')",
                 new MapSqlParameterSource("id", id).addValue("batchId", batchId));
         if (flipped == 0) {
-            AppautoReservationView raced = get(id);
-            throw new ServiceException("该预约当前已是「" + stateLabel(raced.state())
-                    + "」状态，只有待审批或生效中的预约才能绑定批次（预约号 " + id + "）——请在「设备预约日历」该行编辑绑定，批次请到「执行批次」页选取",
-                    BizErrorCode.STATE_MACHINE_REJECT);
+            rejectUnlessBindable(get(id), id);
         }
         return get(id);
     }
 
+    private void rejectUnlessBindable(AppautoReservationView current, long id) {
+        if (!"PENDING_APPROVAL".equals(current.state()) && !"ACTIVE".equals(current.state())) {
+            throw new ServiceException("Reservation " + id + " is in state " + current.state()
+                    + "; only a pending-approval or active reservation can bind a batch. Edit the"
+                    + " binding on that row in the \"Device reservation calendar\" and pick the"
+                    + " batch on the \"Execution Batches\" page",
+                    BizErrorCode.STATE_MACHINE_REJECT)
+                    .withMessageKey("appauto.reservation.err.bindOnlyPendingOrActive",
+                            current.state(), id);
+        }
+    }
+
     private void validate(AppautoReservationInput input) {
         if (input.startsAt() == null || input.endsAt() == null) {
-            throw new ServiceException("预约的开始时间与结束时间都必填（时间窗是互斥判定的唯一依据）——请在「设备预约日历」点「新建预约」补全时间窗",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Reservation start and end time are both required (the"
+                    + " window is the only basis for the conflict check); open \"New reservation\""
+                    + " on the \"Device reservation calendar\" and fill in the window",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.reservation.err.windowRequired");
         }
         if (!input.endsAt().isAfter(input.startsAt())) {
-            throw new ServiceException("预约结束时间必须晚于开始时间（收到的窗是 "
-                    + input.startsAt() + " 至 " + input.endsAt() + "，倒置或零长度窗无法成立）——请在「设备预约日历」点「新建预约」重新圈选时间窗",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Reservation end time must be later than the start time"
+                    + " (received window " + input.startsAt() + " to " + input.endsAt()
+                    + ", which is inverted or zero-length); open \"New reservation\" on the"
+                    + " \"Device reservation calendar\" and select the window again",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.reservation.err.windowInverted",
+                            input.startsAt(), input.endsAt());
         }
         if (input.holderUserId() <= 0) {
-            throw new ServiceException("预约人必填（冲突提示需要点名预约人）——请在「新建预约」表单的「预约人」字段选择",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Reservation holder is required (the conflict message has"
+                    + " to name the holder); pick the holder in the \"Holder\" field of the"
+                    + " \"New reservation\" form", BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.reservation.err.holderRequired");
         }
     }
 
@@ -325,8 +369,10 @@ public class AppautoReservationServiceImpl implements AppautoReservationService 
                 "SELECT COUNT(*) FROM tp_appauto_device WHERE id = :id",
                 new MapSqlParameterSource("id", deviceId), Long.class);
         if (found == null || found == 0) {
-            throw new ServiceException("要预约的设备不存在或已被删除（设备号 " + deviceId
-                    + "），请到「设备墙」确认设备已登记后再选", BizErrorCode.NOT_FOUND);
+            throw new ServiceException("Device " + deviceId + " does not exist or has been"
+                    + " deleted; check the device list on the device wall page before selecting"
+                    + " the device", BizErrorCode.NOT_FOUND)
+                    .withMessageKey("appauto.reservation.err.deviceNotFound", deviceId);
         }
     }
 
@@ -362,11 +408,17 @@ public class AppautoReservationServiceImpl implements AppautoReservationService 
         if (c.activeLeaseExpires() != null && c.activeLeaseExpires().isAfter(estimate)) {
             estimate = c.activeLeaseExpires();
         }
-        throw new ServiceException("该设备在 " + HHMM.format(c.startsAt()) + "–"
-                + HHMM.format(c.endsAt()) + " 时段已被 " + c.holderName()
-                + " 预约（预约号 " + c.id() + "，原因：" + blankFallback(c.reason(), "未填事由")
-                + "），预计释放时间 " + HHMM.format(estimate)
-                + "——请在「设备预约日历」换时段重试，或到「设备墙」换设备", BizErrorCode.RESOURCE_CONFLICT);
+        throw new ServiceException("Device is already reserved from "
+                + HHMM.format(c.startsAt()) + " to " + HHMM.format(c.endsAt()) + " by "
+                + c.holderName() + " (reservation " + c.id() + ", reason: "
+                + blankFallback(c.reason(), REASON_UNSPECIFIED)
+                + "); expected release around " + HHMM.format(estimate)
+                + ". Check the device reservation calendar page for another window, or the"
+                + " device wall page for another device", BizErrorCode.RESOURCE_CONFLICT)
+                .withMessageKey("appauto.reservation.err.deviceConflict",
+                        HHMM.format(c.startsAt()), HHMM.format(c.endsAt()), c.holderName(),
+                        c.id(), blankFallback(c.reason(), REASON_UNSPECIFIED),
+                        HHMM.format(estimate));
     }
 
  
@@ -376,7 +428,7 @@ public class AppautoReservationServiceImpl implements AppautoReservationService 
             notificationService.create(new NotificationCreateInput(
                     userId, projectId, eventType, title, content, dedupKey));
         } catch (Exception e) {
-            log.warn("设备预约站内信发送失败（接收人 id={} 事件={}）: {}",
+            log.warn("Failed to send the reservation notification (recipient id={} event={}): {}",
                     userId, eventType, e.getMessage());
         }
     }
@@ -390,15 +442,4 @@ public class AppautoReservationServiceImpl implements AppautoReservationService 
         return t == null ? fallback : t;
     }
 
-    private static String stateLabel(String state) {
-        return switch (state) {
-            case "PENDING_APPROVAL" -> "待审批";
-            case "ACTIVE" -> "生效中";
-            case "RELEASED" -> "已归还";
-            case "EXPIRED" -> "已超时释放";
-            case "CANCELLED" -> "已取消";
-            case "REJECTED" -> "已驳回";
-            default -> state;
-        };
-    }
 }

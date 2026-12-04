@@ -9,6 +9,16 @@
 # (the TP_CHAIN_SLOT key of the loaded env), LIVE (tick log) and WINDOW_TAG
 # (log prefix) exported, and `say` defined by the caller.
 
+# Single-source jar resolution: the pom version moved to 0.1.0-SNAPSHOT at the
+# 2026-11-23 release cut, but several window scripts pinned the old literal
+# name, so their staleness guards probed a leftover file — silent zero-hit
+# (run_slot_pack) or hard FATAL (l3 probes). Version-agnostic by construction:
+# newest repackaged jar under the role's target/.
+role_jar() { # role -> absolute path of the current boot jar (empty when none)
+  ls -t "$REPO_ROOT/$1"/target/testpike-$1-*.jar 2>/dev/null \
+    | grep -Ev 'original|plain|sources' | head -1
+}
+
 # Fail loudly when a role's sources are newer than that same role's artifact.
 # The comparison must be per-role: measuring every module against one jar both
 # raises false reds (observed 2026-11-13: core sources vs the admin jar -> a
@@ -20,8 +30,7 @@ check_jars_fresh() {
   local roles="$*" role jar newest rc=0 basis out mrc built
   [ -n "$roles" ] || roles="admin core api"
   for role in $roles; do
-    jar="$(ls -t "$REPO_ROOT/$role"/target/testpike-${role}-*.jar 2>/dev/null \
-      | grep -Ev 'original|plain|sources' | head -1)"
+    jar="$(role_jar "$role")"
     if [ -z "$jar" ]; then
       say "$WINDOW_TAG: FAIL $role has no built jar under $role/target (package it first)"
       rc=1
@@ -37,11 +46,11 @@ check_jars_fresh() {
     if [ "$mrc" -eq 0 ]; then
       built="${out##*built_at=}"; built="${built%% *}"
       basis=" manifest@${out##*head=}"
-      newest="$(find "$REPO_ROOT/$role/src/main" -name '*.java' -newermt "@$built" 2>/dev/null | head -1)"
+      newest="$(find "$REPO_ROOT/$role/src/main" -type f -newermt "@$built" 2>/dev/null | head -1)"
     else
       if [ "$mrc" -eq 2 ]; then basis=" (no build manifest; mtime conjunctive fallback)"
       else basis=" (manifest invalid for these bytes; mtime conjunctive fallback)"; fi
-      newest="$(find "$REPO_ROOT/$role/src/main" -name '*.java' -newer "$jar" 2>/dev/null | head -1)"
+      newest="$(find "$REPO_ROOT/$role/src/main" -type f -newer "$jar" 2>/dev/null | head -1)"
     fi
     if [ -n "$newest" ]; then
       say "$WINDOW_TAG: FAIL $role jar stale vs $newest (build first, do not start the window on a stale jar)$basis"
@@ -77,9 +86,18 @@ ensure_slot_mq_vhost() {
 # Split from the port lookup so the self-test can pin both branches against
 # a known pid (this shell) without depending on a booted stack.
 _pid_is_current_against() { # pid jar -> 0 current, 1 superseded
-  local pid="$1" jar="$2" elapsed started mtime
+  local pid="$1" jar="$2" elapsed started mtime jarbase
   elapsed=$(ps -o etimes= -p "$pid" 2>/dev/null | tr -d ' ')
   [ -n "$elapsed" ] || return 1
+  # Identity before time: the process must actually run THIS jar file, not
+  # merely have booted after the current jar's mtime (observed 2026-11-27:
+  # tp-e2e-api-slot0's ExecStart pinned the retired 1.0.0 path; the JVM had
+  # booted one minute after the fresh 0.1.0 jar landed, so the time check
+  # alone read it "current" and the reswap was skipped indefinitely).
+  jarbase="$(basename "$jar")"
+  if ! tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null | grep -qF -- "$jarbase"; then
+    return 1
+  fi
   started=$(( $(date +%s) - elapsed ))
   mtime=$(stat -c %Y "$jar" 2>/dev/null) || return 1
   [ "$started" -ge "$mtime" ]
@@ -151,19 +169,38 @@ e2e_slot_stack_selftest() {
   probe_dir="$(cd "$probe_dir" && pwd)"   # macOS-style /tmp symlink would break rm -rf guards
   trap 'rm -rf "$probe_dir"' RETURN
   started=$(date -d "$(ps -o lstart= -p $$ 2>/dev/null)" +%s 2>/dev/null) || started=$(( $(date +%s) - 60 ))
-  : > "$probe_dir/current.jar"; : > "$probe_dir/superseded.jar"
+  : > "$probe_dir/current.jar"; : > "$probe_dir/superseded.jar"; : > "$probe_dir/retired.jar"
   touch -d "@$((started - 3600))" "$probe_dir/current.jar"
   touch -d "@$(( $(date +%s) + 120 ))" "$probe_dir/superseded.jar"
-  if _pid_is_current_against $$ "$probe_dir/current.jar"; then
+  touch -d "@$((started - 3600))" "$probe_dir/retired.jar"
+  # Fixtures carry the jar name in their argv so the identity check sees the
+  # process as running that exact jar. `bash -c CMD ARG` puts ARG in argv[2]
+  # (visible in /proc/pid/cmdline); the sleep runs backgrounded because bash
+  # would exec-optimize a final simple command and shed the argv. GNU sleep
+  # itself rejects stray positional operands, so it must not receive them.
+  ( exec bash -c 'sleep 60 & wait' "$probe_dir/current.jar" ) & cur_pid=$!
+  ( exec bash -c 'sleep 60 & wait' "$probe_dir/superseded.jar" ) & sup_pid=$!
+  ( exec bash -c 'sleep 60 & wait' "$probe_dir/retired.jar" ) & ret_pid=$!
+  sleep 0.5   # let the subshells exec so /proc argv carries the jar name
+  if _pid_is_current_against "$cur_pid" "$probe_dir/current.jar"; then
     say "SELFTEST: negative case clean (jar older than process -> current)"
   else
     say "SELFTEST: FAIL current jar read as superseded"; rc=1
   fi
-  if _pid_is_current_against $$ "$probe_dir/superseded.jar"; then
+  if _pid_is_current_against "$sup_pid" "$probe_dir/superseded.jar"; then
     say "SELFTEST: FAIL superseded jar read as current"; rc=1
   else
     say "SELFTEST: positive case fired (jar newer than process -> superseded)"
   fi
+  if _pid_is_current_against "$ret_pid" "$probe_dir/current.jar"; then
+    say "SELFTEST: FAIL process argv pins another jar yet read as current (identity branch silent)"; rc=1
+  else
+    say "SELFTEST: identity case fired (argv runs a different jar -> superseded despite older mtime)"
+  fi
+  for _fx in "$cur_pid" "$sup_pid" "$ret_pid"; do
+    pkill -P "$_fx" 2>/dev/null
+    kill "$_fx" 2>/dev/null
+  done
   local core_pid
   core_pid=$(_role_port_pid "${CORE_PORT:-}")
   if [ -n "$core_pid" ]; then
@@ -190,6 +227,38 @@ e2e_slot_stack_selftest() {
   fi
   kill "$neg_pid" 2>/dev/null
   return $rc
+}
+
+_quiesce_runner_for_reswap() { # park this slot's station while jars are swapped
+  # The executor station heartbeats register/heartbeat/claim against the
+  # backend ports on a fixed cadence. Restarting a role under it makes those
+  # calls fail and the api side logs "downstream service unreachable" ERROR
+  # storms (observed 2026-12-02 slot2: 3 signatures during a core jar swap,
+  # R70 zero-residue duty). Stop the station only when it is live AND owned
+  # by this worktree (R47 owner rule); ensure_backend_stack resumes it once
+  # every role passes health.
+  local unit="tp-e2e-runner-slot${SLOT}" pid
+  pid=$(systemctl --user show "$unit.service" -p MainPID --value)
+  [ "${pid:-0}" = "0" ] && return 0
+  if ! _pid_cwd_is_tree "$pid"; then
+    say "$WINDOW_TAG: runner $unit pid $pid is not owned by this tree — leaving it running (owner rule)"
+    return 0
+  fi
+  systemctl --user stop "$unit.service" 2>/dev/null || true
+  TP_RUNNER_QUIESCED=1
+  say "$WINDOW_TAG: runner $unit parked for the jar swap (resumes after all roles pass health)"
+}
+
+_resume_runner_after_boot() { # undo _quiesce_runner_for_reswap, idempotent
+  local unit="tp-e2e-runner-slot${SLOT}"
+  [ "${TP_RUNNER_QUIESCED:-}" = "1" ] || return 0
+  TP_RUNNER_QUIESCED=
+  if [ "$(systemctl --user show "$unit.service" -p MainPID --value)" = "0" ]; then
+    systemctl --user start "$unit.service" 2>/dev/null \
+      || say "$WINDOW_TAG: runner $unit has no unit to start — ensure_executor_runner will launch it"
+    say "$WINDOW_TAG: runner $unit resumed after the stack passed health"
+  fi
+  return 0
 }
 
 ensure_role() { # role port unit jar
@@ -231,13 +300,67 @@ ensure_role() { # role port unit jar
   #  3. BOOT_OK requires the listener pid to have CHANGED and to carry the
   #     current jar; health 200 from the pre-restart pid is a hard red.
   local old_pid owner_unit restart_unit="$unit"
+  _quiesce_runner_for_reswap
   old_pid=$(_role_port_pid "$port")
   if [ -n "$old_pid" ]; then
     owner_unit=$(_pid_owner_unit "$old_pid")
     if [ -n "$owner_unit" ] && _pid_cwd_is_tree "$old_pid"; then
-      restart_unit="$owner_unit"
-      [ "$owner_unit" != "$unit" ] && \
-        say "$WINDOW_TAG: stack $role port owner is unit $owner_unit (pid $old_pid, this tree) — restarting the owner, not the nominal $unit"
+      case "$owner_unit" in
+        tp-svc-*|tp-e2e-*)
+          restart_unit="$owner_unit"
+          [ "$owner_unit" != "$unit" ] && \
+            say "$WINDOW_TAG: stack $role port owner is unit $owner_unit (pid $old_pid, this tree) — restarting the owner, not the nominal $unit"
+          ;;
+        *)
+          # The listener sits in a unit that is NOT a stack service unit. On
+          # 2026-12-01 the four JVMs had been launched from an interactive
+          # session, so their cgroup was the agent runtime unit; the reswap
+          # restarted THAT unit, taking the runtime and every service down and
+          # killing the window on a 150s health timeout. Only stack service
+          # units may be restarted in place: any other owner is retired at the
+          # listener pid (tree ownership already proven above) and a fresh
+          # stack unit is booted in its place.
+          say "$WINDOW_TAG: stack $role port owner unit $owner_unit is not a stack service unit (pid $old_pid, this tree) — retiring the listener by owner instead of restarting its unit"
+          kill "$old_pid" 2>/dev/null
+          local _wait
+          for _wait in $(seq 1 30); do
+            [ -z "$(_role_port_pid "$port")" ] && break
+            sleep 1
+          done
+          if [ -n "$(_role_port_pid "$port")" ]; then
+            kill -9 "$old_pid" 2>/dev/null
+            for _wait in $(seq 1 15); do
+              [ -z "$(_role_port_pid "$port")" ] && break
+              sleep 1
+            done
+          fi
+          if [ -n "$(_role_port_pid "$port")" ]; then
+            say "$WINDOW_TAG: stack BOOT_FAIL $role port $port still owned after retiring pid $old_pid"
+            return 1
+          fi
+          old_pid=""
+          ;;
+      esac
+    fi
+  fi
+  # A transient-unit restart reuses its BAKED ExecStart: when the unit pins a
+  # different jar file than the one under test, restart can never reswap
+  # (observed 2026-11-27: tp-e2e-api-slot0 kept serving the retired 1.0.0 path
+  # across restarts after the pom version moved — the identity guard correctly
+  # turned every window BOOT_FAIL). The only effective form is retire-and-
+  # recreate, gated to a tree-owned unit exactly like the restart path.
+  if [ "$restart_unit" = "$unit" ]; then
+    local _exec
+    _exec="$(systemctl --user show "$restart_unit" -p ExecStart --value 2>/dev/null || true)"
+    if [ -n "$_exec" ] && ! printf '%s' "$_exec" | grep -qF -- "$jar"; then
+      say "$WINDOW_TAG: stack $role unit $restart_unit ExecStart pins a stale jar path — retiring the transient unit before recreating on the current jar"
+      systemctl --user stop "$restart_unit" 2>/dev/null || true
+      systemctl --user reset-failed "$restart_unit" 2>/dev/null || true
+      for _ in $(seq 1 30); do
+        [ -z "$(_role_port_pid "$port")" ] && break
+        sleep 1
+      done
+      old_pid=""
     fi
   fi
   # Explicit --server.port pins the role's port: the slot env carries a legacy
@@ -278,18 +401,23 @@ ensure_backend_stack() { # all four roles on this slot's ports, same transient f
   # vhost and core then boot-loops with AMQP 530 (observed 2026-11-22 slot1,
   # window EXIT=3). Idempotent, so it runs on every boot from here on.
   ensure_slot_mq_vhost || return 1
+  _backend_roles || { _resume_runner_after_boot; return 1; }
+  _resume_runner_after_boot
+}
+
+_backend_roles() {
   ensure_role admin "$ADMIN_PORT" "tp-e2e-admin-slot${SLOT}" \
-    "$REPO_ROOT/admin/target/$(basename "$(ls "$REPO_ROOT"/admin/target/*.jar | head -1)")" || return 1
+    "$(role_jar admin)" || return 1
   ensure_role core "$CORE_PORT" "tp-e2e-core-slot${SLOT}" \
-    "$REPO_ROOT/core/target/$(basename "$(ls "$REPO_ROOT"/core/target/*.jar | head -1)")" || return 1
+    "$(role_jar core)" || return 1
   ensure_role api "$API_PORT" "tp-e2e-api-slot${SLOT}" \
-    "$REPO_ROOT/api/target/$(basename "$(ls "$REPO_ROOT"/api/target/testpike-api-*.jar 2>/dev/null | head -1)")" || return 1
+    "$(role_jar api)" || return 1
   # ai-service is probed by the window preflight on every chain (fixed probe
   # set), so the slot stack must own it too. api belongs here as well: the
   # resident executor runner registers against /internal/executors/register
   # on the api port.
   ensure_role ai-service "$AISERVICE_PORT" "tp-e2e-aiservice-slot${SLOT}" \
-    "$REPO_ROOT/ai-service/target/$(basename "$(ls "$REPO_ROOT"/ai-service/target/testpike-ai-service-*.jar 2>/dev/null | head -1)")" || return 1
+    "$(role_jar ai-service)" || return 1
 }
 
 ensure_executor_runner() { # this chain's own executor station, slot-suffixed unit name

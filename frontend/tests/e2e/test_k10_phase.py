@@ -3,7 +3,7 @@ import subprocess
 
 from playwright.sync_api import expect
 
-from conftest import pick_project_in_header, BASE_URL, assert_no_errors, nav_to, row_cmd
+from conftest import pick_project_in_header, BASE_URL, assert_no_errors, nav_to, row_cmd, open_case_advanced_filters
 
 
 PHASE_LABEL = {0: '未归属', 1: '冒烟', 2: '功能', 3: '回归', 4: '发布验证'}
@@ -61,6 +61,7 @@ def test_k10_phase_list_filter(logged_in, api_client, collectors, uniq):
         expect(table).to_contain_text("回归")
         expect(table).to_contain_text("未归属")
 
+        open_case_advanced_filters(page)
         page.locator('[data-test="case-filter-phase"]').click()
         page.locator(".el-select-dropdown:visible .el-select-dropdown__item:visible").filter(has_text="功能").first.click()
         expect(table.locator("tbody tr.el-table__row")).to_have_count(1)

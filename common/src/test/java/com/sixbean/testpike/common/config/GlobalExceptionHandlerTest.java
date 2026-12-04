@@ -156,6 +156,63 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
+    void serviceExceptionCarryingMessageKeyEmitsContractFields() throws Exception {
+        ServiceException ex = new ServiceException(
+                "Encrypted config %s rejects writes", BizErrorCode.VALIDATION_ERROR, "ai.gen.switch")
+                .withMessageKey("config.write.encryptedLocked");
+        ResponseEntity<Response<Void>> resp = handler.handleServiceException(ex);
+        JsonNode node = mapper.readTree(mapper.writeValueAsString(resp.getBody()));
+        assertEquals("config.write.encryptedLocked", node.get("message_key").asText(),
+                "message_key must ride the error contract unchanged");
+        assertEquals(1, node.get("params").size());
+        assertEquals("ai.gen.switch", node.get("params").get(0).asText(),
+                "params must carry the raw interpolation arguments");
+        assertEquals("Encrypted config ai.gen.switch rejects writes", node.get("msg").asText(),
+                "formatted fallback message must stay visible for legacy clients");
+    }
+
+    @Test
+    void keyedServiceExceptionWithExplicitParamsPrefersParamsOverArgs() throws Exception {
+        ServiceException ex = new ServiceException(
+                "Retention %s is invalid", BizErrorCode.VALIDATION_ERROR, "legacy-arg")
+                .withMessageKey("config.write.notInteger", "ai.audit.retention-days", "abc");
+        ResponseEntity<Response<Void>> resp = handler.handleServiceException(ex);
+        JsonNode node = mapper.readTree(mapper.writeValueAsString(resp.getBody()));
+        assertEquals("config.write.notInteger", node.get("message_key").asText());
+        assertEquals(2, node.get("params").size(),
+                "explicit locale params must win over the legacy format arguments");
+        assertEquals("ai.audit.retention-days", node.get("params").get(0).asText());
+        assertEquals("abc", node.get("params").get(1).asText());
+        assertEquals("Retention legacy-arg is invalid", node.get("msg").asText(),
+                "the legacy message formatting must stay driven by args only");
+    }
+
+    @Test
+    void serviceExceptionWithoutMessageKeyKeepsLegacyShape() throws Exception {
+        ResponseEntity<Response<Void>> resp = handler.handleServiceException(
+                new ServiceException("Plain business failure", BizErrorCode.VALIDATION_ERROR));
+        JsonNode node = mapper.readTree(mapper.writeValueAsString(resp.getBody()));
+        assertTrue(!node.has("message_key") && !node.has("params"),
+                "no key = no new fields, payload shape must not drift for old clients");
+        assertEquals("Plain business failure", node.get("msg").asText());
+    }
+
+    @Test
+    void frameworkHandlersEmitStableErrorKeysWithParams() throws Exception {
+        ResponseEntity<Response<Void>> missing = handler.handleMissingRequestParam(
+                new org.springframework.web.bind.MissingServletRequestParameterException("page", "Integer"));
+        JsonNode missingNode = mapper.readTree(mapper.writeValueAsString(missing.getBody()));
+        assertEquals("http.param.missing", missingNode.get("message_key").asText());
+        assertEquals("page", missingNode.get("params").get(0).asText());
+
+        ResponseEntity<Response<Void>> notReadable = handler.handleNotReadable(
+                new org.springframework.http.converter.HttpMessageNotReadableException(
+                        "malformed json", (org.springframework.http.HttpInputMessage) null));
+        JsonNode notReadableNode = mapper.readTree(mapper.writeValueAsString(notReadable.getBody()));
+        assertEquals("http.body.unreadable", notReadableNode.get("message_key").asText());
+    }
+
+    @Test
     void httpStatus_业务码映射正确() {
         assertEquals(HttpStatus.BAD_REQUEST, GlobalExceptionHandler.httpStatus(40001));
         assertEquals(HttpStatus.UNAUTHORIZED, GlobalExceptionHandler.httpStatus(40101));

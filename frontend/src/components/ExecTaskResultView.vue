@@ -32,6 +32,26 @@
           <el-button link type="primary" size="small" data-test="exec-error-scene-link" @click="revealErrorScene">
             {{ t('exec.errorSceneView') }}
           </el-button>
+          <el-button
+            v-if="canVisionView"
+            link
+            type="primary"
+            size="small"
+            data-test="exec-vision-ledger-btn"
+            @click="visionLedgerOpen = true"
+          >
+            {{ t('exec.visionLedgerEntry') }}
+          </el-button>
+          <el-button
+            v-if="canVisionView"
+            link
+            type="primary"
+            size="small"
+            data-test="exec-failure-shot-rerun-btn"
+            @click="failureShotLedgerOpen = true"
+          >
+            {{ t('exec.failureShotRerunEntry') }}
+          </el-button>
         </div>
         <div v-if="task.aiFailureClass" class="ai-class-line" data-test="exec-ai-class">
           <el-tag :type="AI_FAILURE_CLASS[task.aiFailureClass]?.type ?? 'info'" size="small">
@@ -369,6 +389,28 @@
       />
     </template>
     <el-skeleton v-else :rows="4" animated />
+
+    <!-- Vision analysis ledger for this execution: the attribution face first,
+         re-runnable per the permission the user actually holds. -->
+    <VisionRunLedgerDrawer
+      v-if="task"
+      v-model="visionLedgerOpen"
+      target-type="execution-failure"
+      :target-id="`task-${task.id}`"
+      feature="failure-attribution"
+      :can-rerun="canVisionRerun"
+    />
+
+    <!-- The failure screenshot itself is archived under the chat-turn target of
+         this execution, so its re-read door narrows to that exact target. -->
+    <VisionRunLedgerDrawer
+      v-if="task"
+      v-model="failureShotLedgerOpen"
+      target-type="chat-turn"
+      :target-id="`execution-${task.id}`"
+      feature="failure-screenshot"
+      :can-rerun="canVisionRerun"
+    />
   </div>
 </template>
 
@@ -393,9 +435,17 @@ import {
 import { flashRevealElement } from '@/composables/sourceAnchorJump'
 import { loadOccupancySnapshot } from '@/composables/useDeviceOccupancy'
 import type { AppautoDevice } from '@/api/appauto'
+import VisionRunLedgerDrawer from '@/components/VisionRunLedgerDrawer.vue'
+import { useAuthStore } from '@/stores/auth'
 
 const props = defineProps<{ task: ExecTask | null }>()
 const { t } = useI18n()
+const auth = useAuthStore()
+
+const visionLedgerOpen = ref(false)
+const failureShotLedgerOpen = ref(false)
+const canVisionView = computed(() => auth.hasPerm('perm:document:vision-run:view'))
+const canVisionRerun = computed(() => auth.hasPerm('perm:document:vision-run:rerun'))
 
 const takeoverDevice = ref<AppautoDevice | null>(null)
 watch(() => [props.task?.id, props.task?.executorId] as const, async ([taskId, execId]) => {

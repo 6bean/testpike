@@ -38,10 +38,10 @@ class DeliberationLoopTest {
         AtomicInteger checks = new AtomicInteger();
         AtomicInteger revisions = new AtomicInteger();
 
-        DeliberationOutcome outcome = DeliberationLoop.deliberate("任务说明", List.of("原文区块"), "2", 0,
+        DeliberationOutcome outcome = DeliberationLoop.deliberate("任务说明", List.of("原文区块"), "2", 0, // no-cjk-keep: deliberation brief/evidence corpus is chinese business-content fixture
                 brief -> {
                     proposals.incrementAndGet();
-                    return "初稿";
+                    return "初稿"; // no-cjk-keep: draft text is chinese business-content fixture
                 },
                 (draft, evidence) -> {
                     checks.incrementAndGet();
@@ -62,15 +62,15 @@ class DeliberationLoopTest {
 
     @Test
     void disputedRunSurfacesResidualClaimsAndNeverPassesSilently() {
-        DeliberationOutcome outcome = DeliberationLoop.deliberate("任务说明", List.of("矛盾证据"), "2", 0,
-                brief -> "草案",
-                (draft, evidence) -> List.of("数值 12 条 无来源"),
-                (draft, disputes) -> "修订稿");
+        DeliberationOutcome outcome = DeliberationLoop.deliberate("任务说明", List.of("矛盾证据"), "2", 0, // no-cjk-keep: deliberation brief/evidence corpus is chinese business-content fixture
+                brief -> "草案", // no-cjk-keep: draft text is chinese business-content fixture
+                (draft, evidence) -> List.of("数值 12 条 无来源"), // no-cjk-keep: dispute wording is chinese business-content fixture
+                (draft, disputes) -> "修订稿"); // no-cjk-keep: revised draft text is chinese business-content fixture
 
         assertFalse(outcome.converged(), "a standing dispute can never self-certify");
-        assertEquals(List.of("数值 12 条 无来源"), outcome.residualClaims(),
+        assertEquals(List.of("数值 12 条 无来源"), outcome.residualClaims(), // no-cjk-keep: residual claim text is chinese business-content fixture
                 "the residual disagreement is named verbatim for the preview card");
-        assertEquals("修订稿", outcome.draft());
+        assertEquals("修订稿", outcome.draft()); // no-cjk-keep: revised draft text is chinese business-content fixture
         assertEquals(2, outcome.roundsUsed());
         assertEquals(4, outcome.modelCalls(), "propose + verify + revise + verify");
     }
@@ -84,11 +84,11 @@ class DeliberationLoopTest {
         // exactly as many verification passes as the key says.
         for (int expectedRounds : new int[] {1, 2, 3}) {
             AtomicInteger checks = new AtomicInteger();
-            DeliberationOutcome outcome = DeliberationLoop.deliberate("任务", List.of(),
+            DeliberationOutcome outcome = DeliberationLoop.deliberate("任务", List.of(), // no-cjk-keep: brief text is chinese business-content fixture
                     String.valueOf(expectedRounds), 0,
-                    brief -> "草案",
-                    (draft, evidence) -> List.of("仍有分歧 第" + checks.incrementAndGet() + "轮"),
-                    (draft, disputes) -> "草案-第" + disputes.size() + "版");
+                    brief -> "草案", // no-cjk-keep: draft text is chinese business-content fixture
+                    (draft, evidence) -> List.of("仍有分歧 第" + checks.incrementAndGet() + "轮"), // no-cjk-keep: dispute wording is chinese business-content fixture
+                    (draft, disputes) -> "草案-第" + disputes.size() + "版"); // no-cjk-keep: revised draft text is chinese business-content fixture
 
             assertEquals(expectedRounds, checks.get(),
                     "hot key value " + expectedRounds + " must equal the verification passes");
@@ -105,17 +105,17 @@ class DeliberationLoopTest {
         // stall detected at pass 2: propose + verify + revise + verify only.
         AtomicInteger checks = new AtomicInteger();
         AtomicInteger revisions = new AtomicInteger();
-        List<String> frozen = List.of("数值 12 条 无来源", "区块锚缺失");
+        List<String> frozen = List.of("数值 12 条 无来源", "区块锚缺失"); // no-cjk-keep: dispute wording is chinese business-content fixture
 
-        DeliberationOutcome outcome = DeliberationLoop.deliberate("任务", List.of("证据"), "3", 0,
-                brief -> "草案",
+        DeliberationOutcome outcome = DeliberationLoop.deliberate("任务", List.of("证据"), "3", 0, // no-cjk-keep: brief/evidence corpus is chinese business-content fixture
+                brief -> "草案", // no-cjk-keep: draft text is chinese business-content fixture
                 (draft, evidence) -> {
                     checks.incrementAndGet();
                     return frozen;
                 },
                 (draft, disputes) -> {
                     revisions.incrementAndGet();
-                    return "草案-第" + revisions.get() + "版";
+                    return "草案-第" + revisions.get() + "版"; // no-cjk-keep: revised draft text is chinese business-content fixture
                 });
 
         assertFalse(outcome.converged(), "a standing dispute never self-certifies");
@@ -134,17 +134,17 @@ class DeliberationLoopTest {
         assertEquals(1, DeliberationLoop.effectiveRounds("1", 3), "1 clamps to base 1");
         assertEquals(2, DeliberationLoop.effectiveRounds("2", 0), "0 means: take the base");
         assertEquals(3, DeliberationLoop.baseRounds("9"), "over-range clamps to the range top");
-        assertEquals(2, DeliberationLoop.baseRounds("乱码"), "unreadable falls back to factory default");
+        assertEquals(2, DeliberationLoop.baseRounds("garbage"), "unreadable falls back to factory default");
         assertEquals(2, DeliberationLoop.baseRounds(null), "absent row falls back to factory default");
         assertEquals(2, DeliberationLoop.FACTORY_ROUNDS);
         assertEquals("ai.kernel.deliberation-rounds", DeliberationLoop.GOVERNANCE_KEY);
 
         AtomicInteger checks = new AtomicInteger();
-        DeliberationLoop.deliberate("任务", List.of(), "1", 3,
-                brief -> "草案",
+        DeliberationLoop.deliberate("任务", List.of(), "1", 3, // no-cjk-keep: brief text is chinese business-content fixture
+                brief -> "草案", // no-cjk-keep: draft text is chinese business-content fixture
                 (draft, evidence) -> {
                     checks.incrementAndGet();
-                    return List.of("仍有分歧");
+                    return List.of("仍有分歧"); // no-cjk-keep: dispute wording is chinese business-content fixture
                 },
                 (draft, disputes) -> draft);
         assertEquals(1, checks.get(), "the live ring honours the clamp, not the request");
@@ -152,17 +152,19 @@ class DeliberationLoopTest {
 
     @Test
     void defaultVerdictReusesTheKernelEvidenceGatesWithoutASecondRule() {
+        // These literals feed the production chinese conclusion/figure lexicon
+        // (EvidenceAnchorGate detection words), so they must stay verbatim.
         List<String> clean = DeliberationLoop.verdictAgainstEvidence(
-                "综上，结论成立 [C1]", List.of());
+                "综上，结论成立 [C1]", List.of()); // no-cjk-keep: literal feeds the production chinese conclusion lexicon
         assertTrue(clean.isEmpty(), "an anchored conclusion passes the shared verdict");
 
         List<String> disputed = DeliberationLoop.verdictAgainstEvidence(
-                "总共 88 行，结论已达成", List.of());
+                "总共 88 行，结论已达成", List.of()); // no-cjk-keep: literal feeds the production chinese figure-claim lexicon
         assertFalse(disputed.isEmpty(), "an unprovenanced figure opens a named dispute");
 
         List<String> sourced = DeliberationLoop.verdictAgainstEvidence(
-                "统计结果共 88 行", List.of("查询返回 88 行"));
-        assertEquals(EvidenceAnchorGate.finishNudgeOrNull("统计结果共 88 行", List.of("查询返回 88 行")) == null,
+                "统计结果共 88 行", List.of("查询返回 88 行")); // no-cjk-keep: literal feeds the production chinese figure-claim lexicon
+        assertEquals(EvidenceAnchorGate.finishNudgeOrNull("统计结果共 88 行", List.of("查询返回 88 行")) == null, // no-cjk-keep: literal feeds the production chinese figure-claim lexicon
                 sourced.isEmpty(), "the default verdict is the gate's own verdict, never a new rule");
     }
 }

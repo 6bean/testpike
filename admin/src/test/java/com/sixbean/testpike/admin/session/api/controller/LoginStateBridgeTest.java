@@ -53,7 +53,8 @@ class LoginStateBridgeTest {
                 "token", 41L, "session_approver_a", null,
                 List.of("https://app.example.com"), 3,
                 LocalDateTime.now().plusHours(1), LocalDateTime.now(), 1,
-                "本机直连采集", LocalDateTime.now(), LocalDateTime.now());
+                "本机直连采集", LocalDateTime.now(), LocalDateTime.now(),
+                List.of(), 0, null, null, null, null, 0, null, "GET", null, null, "VALID");
     }
 
     @Test

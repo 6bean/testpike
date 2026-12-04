@@ -118,7 +118,7 @@
       <el-dialog
         v-model="dialogVisible"
         :title="editing ? t('suite.editTitle') : t('suite.createTitle')"
-        width="640px"
+        class="tp-dialog--lg"
         :before-close="suiteDraftGuard.beforeClose"
         data-test="suite-dialog"
       >

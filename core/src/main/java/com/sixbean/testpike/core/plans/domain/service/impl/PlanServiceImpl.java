@@ -149,25 +149,25 @@ public class PlanServiceImpl implements PlanService {
     @Audit(objectType = "exec_plan", action = "plan_create", objectId = "#result.id", after = "#result")
     public PlanInfo create(long operatorId, PlanCreateInput input) {
         if (input.name() == null || input.name().isBlank()) {
-            throw new ServiceException("计划名称不能为空——请在「新建计划」向导第 1 步「基本信息」填写「计划名称」后保存", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("计划名称不能为空——请在「新建计划」向导第 1 步「基本信息」填写「计划名称」后保存", BizErrorCode.VALIDATION_ERROR).withMessageKey("plan.create.name_required");
         }
         if (input.name().length() > 100) {
-            throw new ServiceException("计划名称长度不能超过 100 个字符——请在「新建计划」向导第 1 步「基本信息」把「计划名称」缩短到 100 个字符以内再保存", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("计划名称长度不能超过 100 个字符——请在「新建计划」向导第 1 步「基本信息」把「计划名称」缩短到 100 个字符以内再保存", BizErrorCode.VALIDATION_ERROR).withMessageKey("plan.create.name_too_long");
         }
         if (input.envIds() == null || input.envIds().isEmpty()) {
             throw new ServiceException("请选择执行环境集合（生成批次将按环境分批执行）——请在「新建计划」向导第 2 步「范围与环境」的「执行环境」中至少勾选 1 个环境",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("plan.create.env_required");
         }
         CaseScopeRule scope = input.caseScope() == null
                 ? CaseScopeRule.of(List.of(), List.of(), null, List.of()) : input.caseScope();
         if (scope.isEmptyRule()) {
             throw new ServiceException("请至少指定一个范围维度（阶段/优先级/关键词/标签），防止误拉全量用例——请在「新建计划」向导第 2 步「范围与环境」为「用例阶段」「用例优先级」「标题关键词」「用例标签」至少配置一项",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("plan.create.scope_required");
         }
         validateEnvs(input.projectId(), input.envIds());
         int lockMode = input.lockMode() == null ? 1 : input.lockMode();
         if (lockMode != 1 && lockMode != 2) {
-            throw new ServiceException("锁定模式仅支持 1=宽松/2=严格——请在「新建计划」向导第 3 步「准入准出」把「锁定模式」选为「宽松」或「严格」", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("锁定模式仅支持 1=宽松/2=严格——请在「新建计划」向导第 3 步「准入准出」把「锁定模式」选为「宽松」或「严格」", BizErrorCode.VALIDATION_ERROR).withMessageKey("plan.create.lock_mode_invalid");
         }
 
         long planId = jdbcTemplate.queryForObject("""
@@ -196,17 +196,17 @@ public class PlanServiceImpl implements PlanService {
         AuditLogContext.setBefore(AuditSnapshot.snapshot(plan));
         requireDraft(plan, "编辑");
         if (input.name() == null || input.name().isBlank()) {
-            throw new ServiceException("计划名称不能为空——请在「新建计划」向导第 1 步「基本信息」填写「计划名称」后保存", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("计划名称不能为空——请在「新建计划」向导第 1 步「基本信息」填写「计划名称」后保存", BizErrorCode.VALIDATION_ERROR).withMessageKey("plan.create.name_required");
         }
         if (input.envIds() == null || input.envIds().isEmpty()) {
             throw new ServiceException("请选择执行环境集合（生成批次将按环境分批执行）——请在「新建计划」向导第 2 步「范围与环境」的「执行环境」中至少勾选 1 个环境",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("plan.create.env_required");
         }
         CaseScopeRule scope = input.caseScope() == null
                 ? CaseScopeRule.of(List.of(), List.of(), null, List.of()) : input.caseScope();
         if (scope.isEmptyRule()) {
             throw new ServiceException("请至少指定一个范围维度（阶段/优先级/关键词/标签），防止误拉全量用例——请在「新建计划」向导第 2 步「范围与环境」为「用例阶段」「用例优先级」「标题关键词」「用例标签」至少配置一项",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("plan.create.scope_required");
         }
         validateEnvs(plan.projectId(), input.envIds());
 
@@ -238,7 +238,7 @@ public class PlanServiceImpl implements PlanService {
                 FROM tp_exec_plan p WHERE p.id = ?
                 """, (rs, rowNum) -> toPlanInfo(rs), id);
         if (rows.isEmpty()) {
-            throw new ServiceException("执行计划不存在——请返回「执行计划」列表刷新后重新打开该计划；已删除的计划不再可见", BizErrorCode.NOT_FOUND);
+            throw new ServiceException("执行计划不存在——请返回「执行计划」列表刷新后重新打开该计划；已删除的计划不再可见", BizErrorCode.NOT_FOUND).withMessageKey("plan.lookup.not_found");
         }
         return rows.get(0);
     }
@@ -261,7 +261,7 @@ public class PlanServiceImpl implements PlanService {
  // Sort keys must resolve to a physical column (or select alias) through the
  // shared whitelist — user input never reaches the SQL string (SortColumnPolicy.require,
  // same posture as the batch/mcp/skill/tool domains; off-list key = fail-closed 400).
-        String sortColumn = SortColumnPolicy.require(query.sortBy(), SORT_COLUMNS, "计划");
+        String sortColumn = SortColumnPolicy.require(query.sortBy(), SORT_COLUMNS, "Test plan");
         String order = sortColumn == null
                 ? " ORDER BY p.id DESC"
                 : " ORDER BY " + sortColumn
@@ -323,10 +323,10 @@ public class PlanServiceImpl implements PlanService {
         PlanInfo plan = get(planId);
         requireDraft(plan, "分配执行人");
         if (input.caseIds() == null || input.caseIds().isEmpty()) {
-            throw new ServiceException("请选择要分配的用例——请在计划详情「用例明细」点「分配执行人」，在弹窗列表中先勾选要分配的用例", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("请选择要分配的用例——请在计划详情「用例明细」点「分配执行人」，在弹窗列表中先勾选要分配的用例", BizErrorCode.VALIDATION_ERROR).withMessageKey("plan.assign.cases_empty");
         }
         if (input.assigneeId() == null) {
-            throw new ServiceException("请选择执行人——请在「分配执行人」弹窗的「执行人」下拉选择项目内测试人员后再确认", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("请选择执行人——请在「分配执行人」弹窗的「执行人」下拉选择项目内测试人员后再确认", BizErrorCode.VALIDATION_ERROR).withMessageKey("plan.assign.owner_missing");
         }
         MemberInfo member = memberService.list(plan.projectId()).stream()
                 .filter(m -> input.assigneeId().equals(m.userId())).findFirst().orElse(null);
@@ -334,14 +334,14 @@ public class PlanServiceImpl implements PlanService {
                 && member.roles().stream().anyMatch(EXECUTOR_ROLES::contains);
         if (!executable) {
             throw new ServiceException("执行人必须属该项目且为测试人员/测试负责人（40301）——请先在「项目管理」的「成员」中把该成员加为「测试人员」或「测试负责人」后重新分配",
-                    BizErrorCode.FORBIDDEN);
+                    BizErrorCode.FORBIDDEN).withMessageKey("plan.assign.owner_not_tester");
         }
         String placeholders = String.join(",", input.caseIds().stream().map(x -> "?").toList());
         Long matched = jdbcTemplate.queryForObject(
                 "SELECT count(*) FROM tp_plan_case WHERE plan_id = ? AND case_id IN (" + placeholders + ")",
                 Long.class, concat(List.of(planId), input.caseIds()));
         if (matched == null || matched != input.caseIds().size()) {
-            throw new ServiceException("存在不属于该计划的用例，分配失败——请在「分配执行人」弹窗列表（仅含本计划用例）内勾选；确需执行计划外用例请先在计划详情「登记偏差」（「偏差类型」选「计划外用例执行」）后再执行", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("存在不属于该计划的用例，分配失败——请在「分配执行人」弹窗列表（仅含本计划用例）内勾选；确需执行计划外用例请先在计划详情「登记偏差」（「偏差类型」选「计划外用例执行」）后再执行", BizErrorCode.VALIDATION_ERROR).withMessageKey("plan.assign.case_out_of_plan");
         }
         return jdbcTemplate.update(
                 "UPDATE tp_plan_case SET assignee_id = ? WHERE plan_id = ? AND case_id IN (" + placeholders + ")",
@@ -358,14 +358,14 @@ public class PlanServiceImpl implements PlanService {
                 "SELECT count(*) FROM tp_plan_case WHERE plan_id = ?", Long.class, id);
         if (caseCount == null || caseCount == 0) {
             throw new ServiceException("计划内无用例，请先调整范围规则再发布——请在「新建计划」向导第 2 步「范围与环境」放宽「用例阶段」「用例优先级」等范围维度后重新创建计划",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("plan.publish.no_cases");
         }
         Long unassigned = jdbcTemplate.queryForObject(
                 "SELECT count(*) FROM tp_plan_case WHERE plan_id = ? AND assignee_id IS NULL",
                 Long.class, id);
         if (unassigned != null && unassigned > 0) {
             throw new ServiceException("还有 " + unassigned + " 条用例未分配执行人，请先完成人员分配——请在计划详情「用例明细」勾选未分配用例后点「分配执行人」",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("plan.publish.unassigned_left", unassigned);
         }
         jdbcTemplate.update("UPDATE tp_exec_plan SET status = ?, updated_at = now() WHERE id = ?",
                 STATUS_PUBLISHED, id);
@@ -378,7 +378,7 @@ public class PlanServiceImpl implements PlanService {
     public GenerateBatchResult generateBatches(long operatorId, long id) {
         PlanInfo plan = get(id);
         if (plan.status() != STATUS_PUBLISHED && plan.status() != STATUS_RUNNING) {
-            throw new ServiceException("仅已发布/执行中的计划可生成批次——草稿计划请先在「执行计划」列表该行点「发布」；已取消/已完成的计划不可生成批次", BizErrorCode.STATE_MACHINE_REJECT);
+            throw new ServiceException("仅已发布/执行中的计划可生成批次——草稿计划请先在「执行计划」列表该行点「发布」；已取消/已完成的计划不可生成批次", BizErrorCode.STATE_MACHINE_REJECT).withMessageKey("plan.batch.status_invalid");
         }
         if (plan.entryCriteria() != null && plan.entryCriteria().requireSmokePass()) {
             List<String> smokeFailed = jdbcTemplate.query("""
@@ -391,7 +391,7 @@ public class PlanServiceImpl implements PlanService {
             if (!smokeFailed.isEmpty()) {
                 throw new ServiceException("准入未过：冒烟用例「" + String.join("」「", smokeFailed)
                         + "」最近执行未通过，请先执行通过后再生成批次——可在「用例管理」页逐条执行上述冒烟用例至通过，或在「新建计划」向导第 3 步「准入准出」取消「准入：冒烟用例最近执行须全部通过」后重建计划",
-                        BizErrorCode.STATE_MACHINE_REJECT);
+                        BizErrorCode.STATE_MACHINE_REJECT).withMessageKey("plan.batch.smoke_gate_blocked", String.join("」「", smokeFailed));
             }
         }
         int batchCount = 0;
@@ -447,7 +447,7 @@ public class PlanServiceImpl implements PlanService {
                     throw new ServiceException("存在 " + unevaluatedSkips.size()
                             + " 条未通过评审用例（「" + titles + (unevaluatedSkips.size() > 3 ? "」等" : "」")
                             + "），已配置为阻止模式——请先在「评审工作台」完成上述用例评审，或在「系统设置」把未通过评审用例处理模式（参数 testpike.batch.unevaluated-mode）调整为 skip=跳过执行后重试",
-                            BizErrorCode.VALIDATION_ERROR);
+                            BizErrorCode.VALIDATION_ERROR).withMessageKey("plan.batch.review_blocked", unevaluatedSkips.size(), titles, (unevaluatedSkips.size() > 3 ? "」等" : "」"));
                 }
             }
             if (!skippedCases.isEmpty()) {
@@ -455,7 +455,7 @@ public class PlanServiceImpl implements PlanService {
                 try {
                     skipJson = objectMapper.writeValueAsString(skippedCases);
                 } catch (Exception e) {
-                    throw new ServiceException("跳过清单序列化失败——请重新点「生成批次」重试；持续失败时请携带「执行计划」名称联系管理员排查批次记录", BizErrorCode.VALIDATION_ERROR);
+                    throw new ServiceException("跳过清单序列化失败——请重新点「生成批次」重试；持续失败时请携带「执行计划」名称联系管理员排查批次记录", BizErrorCode.VALIDATION_ERROR).withMessageKey("plan.batch.skip_list_serialize_failed");
                 }
                 for (Long batchId : batchIds) {
                     jdbcTemplate.update("UPDATE tp_exec_batch SET skip_cases_json = ? WHERE id = ?",
@@ -751,7 +751,7 @@ public class PlanServiceImpl implements PlanService {
         PlanInfo plan = get(id);
         if (plan.status() != STATUS_DRAFT && plan.status() != STATUS_PUBLISHED
                 && plan.status() != STATUS_RUNNING) {
-            throw new ServiceException("仅草稿/已发布/执行中的计划可取消——可在「执行计划」列表查看该行「状态」；已完成或已取消的计划无需也无法再取消", BizErrorCode.STATE_MACHINE_REJECT);
+            throw new ServiceException("仅草稿/已发布/执行中的计划可取消——可在「执行计划」列表查看该行「状态」；已完成或已取消的计划无需也无法再取消", BizErrorCode.STATE_MACHINE_REJECT).withMessageKey("plan.cancel.status_invalid");
         }
         jdbcTemplate.update("UPDATE tp_exec_plan SET status = ?, updated_at = now() WHERE id = ?",
                 STATUS_CANCELLED, id);
@@ -776,12 +776,12 @@ public class PlanServiceImpl implements PlanService {
         PlanInfo plan = get(id);
         if (plan.status() != STATUS_DRAFT && plan.status() != STATUS_CANCELLED) {
             throw new ServiceException("仅草稿/已取消的计划可删除（已发布计划请先取消）——执行中的计划请先在计划详情页点「取消计划」；删除入口在「执行计划」该行「更多」菜单",
-                    BizErrorCode.STATE_MACHINE_REJECT);
+                    BizErrorCode.STATE_MACHINE_REJECT).withMessageKey("plan.delete.status_invalid");
         }
         DeleteCheckResult check = deleteGuard.checkPlan(id);
         if (!check.deletable() && !force) {
             throw new ServiceException("该计划被 %s 引用，无法删除——确需级联清理请在该行「删除」触发的确认弹窗点「确认级联删除」；否则请先解除上述引用",
-                    BizErrorCode.RESOURCE_CONFLICT, DeleteGuard.joinMessages(check.refs()));
+                    BizErrorCode.RESOURCE_CONFLICT, DeleteGuard.joinMessages(check.refs())).withMessageKey("plan.delete.referenced", DeleteGuard.joinMessages(check.refs()));
         }
         jdbcTemplate.update("DELETE FROM tp_exec_task WHERE batch_id IN (SELECT id FROM tp_exec_batch WHERE plan_id = ?)", id);
         jdbcTemplate.update("DELETE FROM tp_batch_param_snapshot WHERE batch_id IN (SELECT id FROM tp_exec_batch WHERE plan_id = ?)", id);
@@ -845,7 +845,7 @@ public class PlanServiceImpl implements PlanService {
                 projectEnvService.get(projectId, envId);
             } catch (ServiceException e) {
                 throw new ServiceException("环境不存在或不属于该项目（环境 ID=" + envId + "）——请在「新建计划」向导第 2 步「范围与环境」的「执行环境」重新选择本项目环境；环境需先在「项目管理」中配置",
-                        BizErrorCode.VALIDATION_ERROR);
+                        BizErrorCode.VALIDATION_ERROR).withMessageKey("plan.create.env_not_found", envId);
             }
         }
     }
@@ -853,7 +853,7 @@ public class PlanServiceImpl implements PlanService {
     private void requireDraft(PlanInfo plan, String action) {
         if (plan.status() != STATUS_DRAFT) {
             throw new ServiceException("计划已发布，范围/人员/准入准出已锁定，禁止" + action
-                    + "（如需变更请先取消计划）——可在计划详情页点「取消计划」后重新创建草稿计划（取消会同步取消关联未执行批次）", BizErrorCode.RESOURCE_CONFLICT);
+                    + "（如需变更请先取消计划）——可在计划详情页点「取消计划」后重新创建草稿计划（取消会同步取消关联未执行批次）", BizErrorCode.RESOURCE_CONFLICT).withMessageKey("plan.guard.locked_mutation", action);
         }
     }
 
@@ -908,7 +908,7 @@ public class PlanServiceImpl implements PlanService {
         try {
             return objectMapper.writeValueAsString(o);
         } catch (Exception e) {
-            throw new ServiceException("参数序列化失败——请重试保存；持续失败时请携带「计划名称」联系管理员排查", BizErrorCode.INTERNAL_ERROR);
+            throw new ServiceException("参数序列化失败——请重试保存；持续失败时请携带「计划名称」联系管理员排查", BizErrorCode.INTERNAL_ERROR).withMessageKey("plan.guard.param_serialize_failed");
         }
     }
 
@@ -945,19 +945,19 @@ public class PlanServiceImpl implements PlanService {
         PlanInfo plan = get(planId);
         if (deviationType != 1 && deviationType != 2) {
             throw new ServiceException("偏差类型仅支持 1=计划外用例执行/2=范围外变更——请在计划详情「登记偏差」弹窗的「偏差类型」下拉选择上述两项之一",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("plan.deviation.type_invalid");
         }
         if (reason == null || reason.isBlank()) {
-            throw new ServiceException("请填写偏差原因（谁/为什么/影响）——请在「登记偏差」弹窗「偏差原因」写明谁、为什么、影响，示例：客户紧急补测，未纳入本期范围", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("请填写偏差原因（谁/为什么/影响）——请在「登记偏差」弹窗「偏差原因」写明谁、为什么、影响，示例：客户紧急补测，未纳入本期范围", BizErrorCode.VALIDATION_ERROR).withMessageKey("plan.deviation.reason_required");
         }
         if (reason.length() > 500) {
-            throw new ServiceException("偏差原因长度不能超过 500 个字符——请在「登记偏差」弹窗「偏差原因」缩短到 500 个字符以内后确认", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("偏差原因长度不能超过 500 个字符——请在「登记偏差」弹窗「偏差原因」缩短到 500 个字符以内后确认", BizErrorCode.VALIDATION_ERROR).withMessageKey("plan.deviation.reason_too_long");
         }
         Long caseExists = jdbcTemplate.queryForObject(
                 "SELECT count(*) FROM tp_test_case WHERE id = ? AND project_id = ? AND deleted = 0",
                 Long.class, caseId, plan.projectId());
         if (caseExists == null || caseExists == 0) {
-            throw new ServiceException("用例不存在或不属于该项目——请在「登记偏差」弹窗的「涉及用例」下拉重新选择本项目用例", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("用例不存在或不属于该项目——请在「登记偏差」弹窗的「涉及用例」下拉重新选择本项目用例", BizErrorCode.VALIDATION_ERROR).withMessageKey("plan.deviation.case_not_found");
         }
         long devId = jdbcTemplate.queryForObject("""
                 INSERT INTO tp_plan_deviation (plan_id, case_id, deviation_type, reason, created_by)
@@ -1007,6 +1007,6 @@ public class PlanServiceImpl implements PlanService {
             return;
         }
         throw new ServiceException("严格模式：该用例不在计划范围内，请先登记偏差（类型=计划外用例执行）后再执行——可在计划详情「偏差记录」卡点「登记偏差」，「偏差类型」选「计划外用例执行」提交后重试",
-                BizErrorCode.FORBIDDEN);
+                BizErrorCode.FORBIDDEN).withMessageKey("plan.strict.case_out_of_scope");
     }
 }

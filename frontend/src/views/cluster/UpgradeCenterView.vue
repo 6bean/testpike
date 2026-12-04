@@ -530,6 +530,22 @@
                   :data-test="`upgrade-homepage-${row.componentFamily}`" />
               </template>
             </el-table-column>
+            <el-table-column :label="t('upgrade.colParked')" min-width="200">
+              <template #default="{ row }">
+                <div v-if="row.pendingConfirmationAt" class="parked-cell" :data-test="`upgrade-parked-${row.id}`">
+                  <el-tooltip :content="parkedHint(row)" placement="top">
+                    <el-tag type="warning" size="small" disable-transitions>{{ t('upgrade.parkedTag') }}</el-tag>
+                  </el-tooltip>
+                  <el-button link type="primary" size="small"
+                    :loading="rollingBackId === row.id"
+                    :data-test="`upgrade-rollback-${row.id}`"
+                    @click="rollbackFromMatrix(row)">
+                    {{ t('upgrade.actRollback') }}
+                  </el-button>
+                </div>
+                <span v-else>—</span>
+              </template>
+            </el-table-column>
             <el-table-column :label="t('upgrade.colReported')" width="170">
               <template #default="{ row }">{{ formatTime(row.reportedAt) }}</template>
             </el-table-column>
@@ -656,12 +672,86 @@
             <TableSkeleton v-else :cols="7" />
           </div>
         </el-tab-pane>
+
+        <!-- tp-scope-exempt tp-pane-fixed-view: the platform tab is a dispatch form
+             plus a bounded step tail — no data grid to configure, so the scoped
+             column control honestly disables here. -->
+        <el-tab-pane name="platform">
+          <template #label>
+            <span data-test="upgrade-platform-tab-label">
+              {{ t('upgrade.tabPlatform') }}
+              <span v-if="platformRunning" class="platform-live-dot"
+                data-test="upgrade-platform-running-dot" aria-hidden="true" />
+            </span>
+          </template>
+          <div class="insight-block" data-test="upgrade-platform-pane">
+            <div class="section-head">
+              <h3 class="section-title">{{ t('upgrade.platformTitle') }}</h3>
+              <span class="section-hint">{{ t('upgrade.platformHint') }}</span>
+            </div>
+            <div v-if="platformLoaded && platform" class="platform-anchor" data-test="upgrade-platform-anchor">
+              <el-tag size="small" effect="plain" disable-transitions data-test="upgrade-platform-running-version">
+                {{ t('upgrade.platformAnchorRunning') }}: {{ platform.runningVersion || t('upgrade.selfVersionUnknown') }}
+              </el-tag>
+              <el-tag size="small" effect="plain" type="info" disable-transitions data-test="upgrade-platform-latest">
+                {{ t('upgrade.platformAnchorLatest') }}: {{ platform.latestVersion || '—' }}
+              </el-tag>
+              <el-tag size="small" disable-transitions :type="selfVerdictTagType">
+                {{ t(`upgrade.selfVerdict.${platform.verdict}`) }}
+              </el-tag>
+            </div>
+            <div class="insight-form">
+              <el-select v-model="platformTokenId" filterable :placeholder="t('upgrade.platformHostPlaceholder')"
+                style="width: 280px" data-test="upgrade-platform-host" @change="onPlatformHostChange">
+                <el-option v-for="tk in platformHostOptions" :key="tk.id" :label="platformHostLabel(tk)" :value="tk.id" />
+              </el-select>
+              <el-select v-model="platformVersion" filterable :placeholder="t('upgrade.platformVersionPlaceholder')"
+                style="width: 220px" data-test="upgrade-platform-version">
+                <el-option v-for="m in manifests" :key="m.id" :label="m.version" :value="m.version" />
+              </el-select>
+              <el-button type="primary" data-test="upgrade-platform-dispatch"
+                :loading="platformSubmitting"
+                :disabled="!canDispatchPlatform || platformTokenId === null || !platformVersion || platformSubmitting"
+                @click="dispatchPlatformUpgradeFlow">
+                {{ t('upgrade.platformDispatch') }}
+              </el-button>
+            </div>
+            <el-alert v-if="platformSameVersion" class="confirm-cross-warn" type="info" :closable="false" show-icon
+              :title="t('upgrade.platformSameVersion')" data-test="upgrade-platform-same-version" />
+            <p v-if="platformMissingHint && !platformSameVersion" class="caliber-note" data-test="upgrade-platform-hint">{{ platformMissingHint }}</p>
+            <el-alert v-if="platformError" type="warning" :closable="false" show-icon :title="platformError" data-test="upgrade-platform-error" />
+            <div v-if="platformCommand" class="platform-status-band" data-test="upgrade-platform-status-band">
+              <el-tag :type="platformStateTagType" effect="dark" size="small" disable-transitions data-test="upgrade-platform-state">
+                {{ t(`upgrade.platformState.${platformCommand.status}`) }}
+              </el-tag>
+              <span class="platform-cmd-meta">
+                #{{ platformCommand.id }} · {{ platformCommand.payload?.target_version || '—' }} · {{ formatTime(platformCommand.createdAt) }}
+              </span>
+              <span v-if="platformRunning" class="platform-live-note" data-test="upgrade-platform-live-note">
+                {{ t('upgrade.platformLiveBadge') }}
+              </span>
+            </div>
+            <div v-if="platformFrames.length" class="platform-tail" data-test="upgrade-platform-tail" role="log" aria-live="polite">
+              <p class="platform-tail-title">{{ platformRunning ? t('upgrade.platformTailTitle') : t('upgrade.platformTailReplay') }}</p>
+              <div v-for="(f, i) in platformFrames" :key="`${f.at}-${i}`" class="platform-tail-line" data-test="upgrade-platform-tail-line">
+                <span class="tail-time">{{ f.at ? formatTime(f.at) : '—' }}</span>
+                <span class="tail-step">{{ f.step }}</span>
+                <span class="tail-msg">{{ f.message }}</span>
+              </div>
+            </div>
+            <el-alert v-if="platformCommand && platformCommand.status === 4" type="error" :closable="false" show-icon
+              :title="t('upgrade.platformFailedTitle')" :description="platformReceiptText || '—'" data-test="upgrade-platform-failure" />
+            <p v-else-if="platformCommand && platformCommand.status === 3" class="platform-receipt" data-test="upgrade-platform-receipt">{{ platformReceiptText }}</p>
+            <p v-else-if="!platformCommand && platformTokensLoaded && platformHostOptions.length"
+              class="caliber-note" data-test="upgrade-platform-none">{{ t('upgrade.platformNoCommand') }}</p>
+          </div>
+        </el-tab-pane>
       </el-tabs>
 
       <!-- Changelog drawer: pending candidates first as a gray group ,
  then the full manifest list in version-descending order with
  plain-language breaking changes and the component matrix. -->
-      <el-drawer v-model="changelogVisible" size="640px" :title="t('upgrade.drawerChangelog')"
+      <el-drawer v-model="changelogVisible" size="1080px" :title="t('upgrade.drawerChangelog')"
         data-test="upgrade-changelog-drawer">
         <div v-if="candidates.length" class="changelog-pending-group" data-test="upgrade-changelog-pending-group">
           <h4 class="release-sub">{{ t('upgrade.changelogPendingGroup') }}</h4>
@@ -703,7 +793,7 @@
       </el-drawer>
 
       
-      <el-drawer v-model="guideVisible" size="640px" :title="t('upgrade.drawerGuide')" data-test="upgrade-guide-drawer">
+      <el-drawer v-model="guideVisible" size="720px" :title="t('upgrade.drawerGuide')" data-test="upgrade-guide-drawer">
         <template v-if="latest">
           <h3 class="guide-title" data-test="upgrade-guide-version">
             {{ t('upgrade.guideTitle', { v: latest.version }) }}
@@ -736,7 +826,7 @@
  arrays). Impact preview calls the compat-diff-with endpoint and only
  counts core-scored rows; zero local re-scoring (red line 6). A
  skip-version without a path shows a yellow hint, never a hard block. -->
-      <el-drawer v-model="confirmVisible" size="640px" :title="t('upgrade.drawerConfirmTitle', { v: confirmTarget?.version || '' })"
+      <el-drawer v-model="confirmVisible" size="1080px" :title="t('upgrade.drawerConfirmTitle', { v: confirmTarget?.version || '' })"
         data-test="upgrade-confirm-drawer">
         <template v-if="confirmTarget">
           <el-descriptions :column="1" border size="small" data-test="upgrade-confirm-detected">
@@ -838,6 +928,7 @@ import { listExecutors, type ExecutorInfo } from '@/api/executor'
 import {
   abortUpgradePlan,
   confirmReleaseCandidate,
+  createRollbackPlan,
   createUpgradePlan,
   dismissReleaseCandidate,
   getCompatDiff,
@@ -855,9 +946,14 @@ import {
   reviewUpgradePlan,
   resumeUpgradePlan,
   startUpgradePlan,
+  listFleetEnrollTokens,
+  listFleetCommands,
+  dispatchPlatformUpgrade,
   type CandidatePayload,
   type ClusterComponentRow,
   type ExecutorCompatRow,
+  type FleetEnrollToken,
+  type FleetCommand,
   type PlatformVersionInfo,
   type ReleaseCandidateItem,
   type ReleaseManifestItem,
@@ -876,7 +972,7 @@ interface MatrixRow {
   pinned: string
 }
 
-const activeTab = ref<'manifest' | 'plans' | 'matrix' | 'insight'>('manifest')
+const activeTab = ref<'manifest' | 'plans' | 'matrix' | 'insight' | 'platform'>('manifest')
 
 // R25 mode 1 (TB group, scope-aware single piece): the page-level column
 // settings/density control outfits to whichever tab is active instead of
@@ -902,6 +998,7 @@ const plansPane = settingsHost.settingsFor('plans', 'upgradePlans', PLANS_COLUMN
 settingsHost.settingsFor('manifest', 'upgradeManifest', null, { disabledReasonKey: 'upgrade.manifestFixedViewHint' })
 settingsHost.settingsFor('matrix', 'upgradeMatrix', null, { disabledReasonKey: 'upgrade.matrixFixedViewHint' })
 settingsHost.settingsFor('insight', 'upgradeInsight', null, { disabledReasonKey: 'upgrade.insightFixedViewHint' })
+settingsHost.settingsFor('platform', 'upgradePlatform', null, { disabledReasonKey: 'upgrade.platformFixedViewHint' })
 const currentPane = settingsHost.currentPane
 const canRun = computed(() => auth.hasPerm('perm:cluster:upgrade:run'))
 const canRunAdvisor = computed(() => auth.hasPerm('perm:appauto:advisor:run'))
@@ -925,6 +1022,177 @@ const healthLoading = ref(false)
 const compatRows = ref<ExecutorCompatRow[]>([])
 const changelogVisible = ref(false)
 const guideVisible = ref(false)
+
+// ── platform self-upgrade dispatch face (management bridge + live step tail) ──
+interface PlatformTailFrame {
+  step: string
+  message: string
+  at: string
+}
+
+/** Structural cap for the upgrade step feed: the agent reports one frame per
+ * pipeline step, so a single run stays far below 200 and the oldest frames
+ * drop first — memory and DOM stay bounded (R62 geometry rule). */
+const PLATFORM_TAIL_CAP = 200
+
+const platformTokenId = ref<number | null>(null)
+const platformVersion = ref('')
+const platformTokens = ref<FleetEnrollToken[]>([])
+const platformTokensLoaded = ref(false)
+const platformCommand = ref<FleetCommand | null>(null)
+const platformFrames = ref<PlatformTailFrame[]>([])
+const platformSubmitting = ref(false)
+const platformError = ref('')
+const canDispatchPlatform = computed(() => auth.hasPerm('perm:cluster:platform:upgrade'))
+
+/** Only redeemed tokens with a bound fingerprint name an upgradeable host
+ * (the enrollment ledger is the single source; no second machine registry). */
+const platformHostOptions = computed(() =>
+  platformTokens.value.filter((tk) => tk.status === 1 && tk.boundFingerprint),
+)
+
+function platformHostLabel(tk: FleetEnrollToken): string {
+  const short = (tk.boundFingerprint || '').slice(0, 8)
+  return tk.remark ? `${tk.remark} · ${short} · #${tk.id}` : `${short || 'host'} · #${tk.id}`
+}
+
+const platformRunning = computed(() => {
+  const cmd = platformCommand.value
+  return cmd !== null && cmd.status <= 2
+})
+
+const platformStateTagType = computed(() => {
+  switch (platformCommand.value?.status) {
+    case 3: return 'success'
+    case 4: return 'danger'
+    case 1: return 'warning'
+    case 2: return 'warning'
+    default: return 'info'
+  }
+})
+
+const platformSameVersion = computed(() =>
+  !!platformVersion.value && platformVersion.value === platform.value?.runningVersion,
+)
+
+/** Honest disabled path: names the missing element and where to fix it, so a
+ * greyed button never leaves the operator guessing (three-element rule). */
+const platformMissingHint = computed(() => {
+  if (!canDispatchPlatform.value) return t('upgrade.platformNeedPerm')
+  if (!platformTokensLoaded.value) return ''
+  if (!platformHostOptions.value.length) return t('upgrade.platformEmptyHost')
+  if (!manifests.value.length) return t('upgrade.platformEmptyVersion')
+  return ''
+})
+
+function appendPlatformFrame(p: FleetCommand['lastProgress']) {
+  if (!p || !p.message) return
+  const at = p.at || ''
+  const step = p.step || '—'
+  const last = platformFrames.value[platformFrames.value.length - 1]
+  if (last && last.at === at && last.step === step && last.message === p.message) return
+  platformFrames.value.push({ step, message: p.message, at })
+  if (platformFrames.value.length > PLATFORM_TAIL_CAP) {
+    platformFrames.value.splice(0, platformFrames.value.length - PLATFORM_TAIL_CAP)
+  }
+}
+
+const platformReceiptText = computed(() => {
+  const cmd = platformCommand.value
+  if (!cmd) return ''
+  if (cmd.status === 3) {
+    // The agent answers an equal-version run with the ALREADY_TARGET verdict and
+    // zero pipeline steps; the ledger text maps to the operator-facing sentence.
+    if ((cmd.resultDetail || '').includes('ALREADY_TARGET')) return t('upgrade.platformAlreadyTarget')
+    return cmd.resultDetail || t('upgrade.platformDone')
+  }
+  if (cmd.status === 4) return cmd.resultDetail || ''
+  return ''
+})
+
+/** Re-reads the fleet ledger, keeps the newest upgrade of the selected host and
+ * folds its progress frame into the tail. Terminal rows stop the beat by
+ * themselves — the panel settles on its own, no manual refresh on this face. */
+async function refreshPlatformCommands() {
+  try {
+    const rows = await listFleetCommands()
+    platformError.value = ''
+    const mine = rows
+      .filter((r) => r.commandType === 'platform-upgrade' && r.targetType === 'enroll-token'
+        && (platformTokenId.value === null || r.targetId === platformTokenId.value))
+      .sort((a, b) => b.id - a.id)
+    const next = mine.length ? mine[0] : null
+    const previousId = platformCommand.value?.id
+    platformCommand.value = next
+    if (next && next.id !== previousId) platformFrames.value = []
+    if (next) appendPlatformFrame(next.lastProgress)
+    if (!next || next.status > 2) platformFollow.stop()
+  } catch (e: unknown) {
+    platformError.value = bizMessage(e)
+  }
+}
+
+const platformFollow = useListAutoFollow<FleetCommand>({
+  active: () => activeTab.value === 'platform' && platformRunning.value,
+  rows: () => (platformCommand.value ? [platformCommand.value] : []),
+  isPending: (row) => row.status <= 2,
+  reload: refreshPlatformCommands,
+  intervalMs: () => listAutoFollowMs.value,
+})
+
+async function ensurePlatformDeps() {
+  const jobs: Promise<unknown>[] = []
+  if (!platformTokensLoaded.value) {
+    jobs.push(listFleetEnrollTokens()
+      .then((rows) => {
+        platformTokens.value = rows
+        platformTokensLoaded.value = true
+      })
+      .catch((e: unknown) => { platformError.value = bizMessage(e) }))
+  }
+  if (!loaded.value) jobs.push(load())
+  await Promise.all(jobs)
+  await refreshPlatformCommands()
+}
+
+function onPlatformHostChange() {
+  platformFrames.value = []
+  void refreshPlatformCommands()
+}
+
+async function dispatchPlatformUpgradeFlow() {
+  const tokenId = platformTokenId.value
+  const version = platformVersion.value
+  if (tokenId === null || !version || platformSubmitting.value) return
+  const host = platformHostOptions.value.find((tk) => tk.id === tokenId)
+  const hostLabel = host ? platformHostLabel(host) : `#${tokenId}`
+  try {
+    await ElMessageBox.confirm(
+      t('upgrade.platformConfirm', { host: hostLabel, version }),
+      t('upgrade.platformConfirmTitle'),
+      { type: 'warning', confirmButtonText: t('upgrade.platformConfirmOk'), cancelButtonText: t('common.cancel') },
+    )
+  } catch {
+    return
+  }
+  platformSubmitting.value = true
+  try {
+    const cmd = await dispatchPlatformUpgrade(tokenId, version)
+    // A repeated dispatch while one run is live answers with that same command
+    // row (core in-flight join), so this face can never stack a second run.
+    platformCommand.value = cmd
+    platformFrames.value = []
+    appendPlatformFrame(cmd.lastProgress)
+    platformError.value = ''
+    platformFollow.start()
+    ElMessage.success(t('upgrade.platformDispatched',
+      { id: cmd.id, version: String(cmd.payload?.target_version ?? version) }))
+  } catch (e: unknown) {
+    ElMessage.error(bizMessage(e))
+  } finally {
+    platformSubmitting.value = false
+  }
+}
 
 // ── candidate confirmation surface (two-state model: detection lands in
 // the candidate table, publishing stays a human authority act) ──
@@ -1264,6 +1532,9 @@ async function onTabChange(name: string | number) {
   } else if (name === 'insight') {
     if (!windowLoaded.value) await loadWindow()
     if (!flakyLoaded.value) await loadFlakyLinks()
+  } else if (name === 'platform') {
+    await ensurePlatformDeps()
+    if (platformRunning.value) platformFollow.start()
   }
 }
 
@@ -1532,6 +1803,39 @@ async function confirmAbort(row: UpgradePlanRow) {
     return
   }
   await doTransition(abortUpgradePlan, row, t('upgrade.toastAborted'))
+}
+
+/** Per-row follow guard for the one-click rollback (single in-flight click). */
+const rollingBackId = ref<number | null>(null)
+
+/** Why the row is parked: set time plus how many landings still reported the old version. */
+function parkedHint(row: ClusterComponentRow): string {
+  return t('upgrade.parkedHint', {
+    time: formatTime(row.pendingConfirmationAt),
+    streak: row.startupFailureStreak ?? 0,
+  })
+}
+
+/**
+ * One-click rollback from the component panorama. Core builds the plan from the
+ * last-known-good versions; on success the page lands on the existing plan
+ * detail (same drawer as the plans tab) so the rollback keeps one view.
+ */
+async function rollbackFromMatrix(row: ClusterComponentRow) {
+  if (rollingBackId.value !== null) return
+  rollingBackId.value = row.id
+  try {
+    const plan = await createRollbackPlan()
+    ElMessage.success(t('upgrade.toastRollbackPlan', { id: plan.id }))
+    activeTab.value = 'plans'
+    planStep.value = 2
+    await loadPlans()
+    await openPlan(plan)
+  } catch (e: unknown) {
+    ElMessage.error(bizMessage(e))
+  } finally {
+    rollingBackId.value = null
+  }
 }
 
 async function loadMatrix() {
@@ -1988,5 +2292,83 @@ onMounted(load)
   background: var(--el-fill-color-light);
   border-radius: 6px;
   padding: 8px 10px;
+}
+/* platform upgrade dispatch face: version anchor band, status band and the
+   bounded step tail (fixed max height, oldest frames drop first — the window
+   never grows with the step count) */
+.platform-anchor {
+  display: flex;
+  gap: 12px;
+  margin: 12px 0 16px;
+  flex-wrap: wrap;
+}
+.platform-status-band {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 0 8px;
+  flex-wrap: wrap;
+}
+.platform-cmd-meta {
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+}
+.platform-live-note {
+  color: var(--el-color-warning);
+  font-size: 12px;
+}
+.platform-live-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--el-color-warning);
+  margin-left: 4px;
+  animation: platform-breathe 1.4s ease-in-out infinite;
+}
+@keyframes platform-breathe {
+  0%, 100% { opacity: 0.35; }
+  50% { opacity: 1; }
+}
+.platform-tail {
+  border: 1px solid var(--el-border-color);
+  border-radius: 6px;
+  padding: 8px 10px;
+  max-height: 220px;
+  overflow-y: auto;
+  background: var(--el-fill-color-lighter);
+}
+.platform-tail-title {
+  margin: 0 0 6px;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+.platform-tail-line {
+  display: flex;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 1.7;
+}
+.platform-tail-line .tail-time {
+  color: var(--el-text-color-secondary);
+  flex: none;
+}
+.platform-tail-line .tail-step {
+  color: var(--el-color-primary);
+  flex: none;
+  min-width: 84px;
+}
+.platform-tail-line .tail-msg {
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+.platform-receipt {
+  color: var(--el-color-success);
+  font-size: 13px;
+}
+.parked-cell {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 </style>

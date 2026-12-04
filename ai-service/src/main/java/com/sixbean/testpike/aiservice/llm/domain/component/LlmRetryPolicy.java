@@ -25,7 +25,7 @@ public class LlmRetryPolicy {
     /** Rollover ledger pointer: the exhausted detail still reaches the caller
      *  through the thrown exception, whose record lives in the task error log
      *  and the dead-letter ledger page (R53 — never silently swallowed). */
-    private static final String RETRY_LEDGER_NOTE = "明细以任务错误记录与死信台账页为账权威";
+    private static final String RETRY_LEDGER_NOTE = "Details are authoritative in the task error log and the dead-letter ledger page";
 
     private final int maxAttempts;
     private final long baseDelayMs;
@@ -105,7 +105,7 @@ public class LlmRetryPolicy {
                 return call.get();
             } catch (ServiceException e) {
                 last = e;
-                timeline.add("第" + attempt + "次(" + LocalTime.now().format(TS) + ") "
+                timeline.add("attempt " + attempt + " (" + LocalTime.now().format(TS) + ") "
                         + e.getMessage());
                 if (!isRetryable(e.getCode())) {
                     throw e;
@@ -119,8 +119,8 @@ public class LlmRetryPolicy {
         // same fingerprint inside the window emit one line; the rollover line
         // carries the count plus the task-error-ledger pointer (R53).
         LlmDegradationLogCollapse.admitAndLog(collapseWindow, warnSink, "llm-retry-exhausted",
-                RETRY_LEDGER_NOTE, "LLM 调用重试耗尽（{} 次）：{}", maxAttempts, timeline);
-        throw new ServiceException(last.getMessage() + "；重试时间线：" + String.join(" → ", timeline),
+                RETRY_LEDGER_NOTE, "LLM call retries exhausted ({} attempts): {}", maxAttempts, timeline);
+        throw new ServiceException(last.getMessage() + "; retry timeline: " + String.join(" → ", timeline),
                 last.getCode());
     }
 

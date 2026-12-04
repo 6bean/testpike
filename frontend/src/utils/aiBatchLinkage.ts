@@ -47,6 +47,34 @@ export function rowsFromGapItems(items: GapRequirementLite[], acPrefix: string):
   }))
 }
 
+/** Rows appended per animation frame when a fill materialises many textareas:
+ *  one pass stays short enough that the page never blocks on a wide render.
+ *  Measured on the worst-case fixture (240 uncovered rows, 200 served): a
+ *  40-row pass pushed the first visible frame past 600 ms, so the click still
+ *  read as frozen. 10 rows keeps one pass inside the 200 ms frame budget. */
+export const GAP_FILL_CHUNK_SIZE = 10
+
+/**
+ * Split rows into insertion chunks in document order. The caller appends one
+ * chunk per animation frame and reports progress after each chunk, so a
+ * several-hundred-row fill never lands in a single synchronous render.
+ */
+export function chunkBatchRows(rows: BatchRow[], size = GAP_FILL_CHUNK_SIZE): BatchRow[][] {
+  const step = Math.max(1, Math.floor(size))
+  const chunks: BatchRow[][] = []
+  for (let i = 0; i < rows.length; i += step) chunks.push(rows.slice(i, i + step))
+  return chunks
+}
+
+/**
+ * Uncovered requirements still missing from the batch after the rows already
+ * carried over from the gap list. The receipt and the continue-fill entry read
+ * this one source so the two numbers can never disagree on screen.
+ */
+export function gapRemainingCount(uncoveredTotal: number, filledFromGap: number): number {
+  return Math.max(uncoveredTotal - filledFromGap, 0)
+}
+
 /** Normalize rows for submit: trim, drop blank rows, preserve carried ids. */
 export function buildBatchItems(rows: BatchRow[]): AiBatchItemPayload[] {
   return rows

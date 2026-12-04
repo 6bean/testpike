@@ -58,6 +58,7 @@ class FailureClassifyServiceImplTest {
     void cleanup() {
         jdbcTemplate.update("DELETE FROM tp_ai_call_log WHERE project_id >= ? AND project_id < ?",
                 PROJECT_BASE, PROJECT_BASE + 1000L);
+        jdbcTemplate.update("DELETE FROM tp_vision_run WHERE target_id LIKE 'task-9000%'");
     }
 
     private ExecFailedEventMessage message(long projectId, long taskId, String errorDetail) {
@@ -303,6 +304,106 @@ class FailureClassifyServiceImplTest {
         String head = captor.getValue().messages().get(0).content();
         assertTrue(head.contains("你是测试执行失败归因助手"), "降级=内置契约头: " + head);
         assertEquals(1, BehaviorKernelAssembly.kernelClauseCount(head), "降级路径不变量仍恰一次: " + head);
+    }
+
+    @Test
+    void visionOn_attributionRunSealsSucceededLedgerRow() {
+        long projectId = PROJECT_BASE + 12;
+        when(coreGateway.getSysConfig("ai.classify.enabled")).thenReturn("1");
+        when(coreGateway.getSysConfig("ai.classify.model")).thenReturn("glm-4-test");
+        when(coreGateway.listRecentClassify(anyLong())).thenReturn(List.of());
+        when(coreGateway.getProject(projectId))
+                .thenReturn(new CoreGateway.ProjectBrief(projectId, "VIS", "zh-CN", 1, 1));
+        when(coreGateway.screenshotUrl(900_012L, "exec/1/step-3.png"))
+                .thenReturn("http://s3:9000/testpike/exec/1/step-3.png?X-Amz-Signature=s");
+        when(llmFallbackChain.chatHandle(any(ChatCompletionRequest.class), eq(projectId), any()))
+                .thenReturn(handle("{\"classification\":2,\"note\":\"locator drifted after page rework\"}"));
+
+        classifyService.classify(messageWithShot(projectId, 900_012L, "element not found", "exec/1/step-3.png"));
+
+        Map<String, Object> row = ledgerRow("task-900012");
+        assertEquals("failure-attribution", row.get("feature"), "ledger face is the attribution face");
+        assertEquals("execution-failure", row.get("target_type"), "target type is the execution failure record");
+        assertEquals("succeeded", row.get("status"), "a parsed answer seals the row as succeeded");
+        assertEquals(120, ((Number) row.get("prompt_tokens")).intValue());
+        assertNotNull(row.get("finished_at"), "a terminal row carries its sealing time");
+    }
+
+    @Test
+    void visionOff_leavesNoAttributionLedgerRow() {
+        long projectId = PROJECT_BASE + 13;
+        when(coreGateway.getSysConfig("ai.classify.enabled")).thenReturn("1");
+        when(coreGateway.getSysConfig("ai.classify.model")).thenReturn("glm-4-test");
+        when(coreGateway.listRecentClassify(anyLong())).thenReturn(List.of());
+        when(coreGateway.getProject(projectId))
+                .thenReturn(new CoreGateway.ProjectBrief(projectId, "VIS", "zh-CN", 1, 0));
+        when(llmFallbackChain.chatHandle(any(ChatCompletionRequest.class), eq(projectId), any()))
+                .thenReturn(handle("{\"classification\":2,\"note\":\"locator drifted\"}"));
+
+        classifyService.classify(messageWithShot(projectId, 900_013L, "element not found", "exec/1/step-3.png"));
+
+        verify(coreGateway).aiClassify(900_013L, 2, "locator drifted");
+        assertEquals(0, ledgerCount("task-900013"),
+                "a text-only classification is not a vision face run, so the ledger stays untouched");
+    }
+
+    @Test
+    void visionOn_outOfRangeAnswerSealsFailedLedgerRow() {
+        long projectId = PROJECT_BASE + 14;
+        when(coreGateway.getSysConfig("ai.classify.enabled")).thenReturn("1");
+        when(coreGateway.getSysConfig("ai.classify.model")).thenReturn("glm-4-test");
+        when(coreGateway.listRecentClassify(anyLong())).thenReturn(List.of());
+        when(coreGateway.getProject(projectId))
+                .thenReturn(new CoreGateway.ProjectBrief(projectId, "VIS", "zh-CN", 1, 1));
+        when(coreGateway.screenshotUrl(900_014L, "exec/1/step-3.png"))
+                .thenReturn("http://s3:9000/testpike/exec/1/step-3.png?X-Amz-Signature=s");
+        when(llmFallbackChain.chatHandle(any(ChatCompletionRequest.class), eq(projectId), any()))
+                .thenReturn(handle("cannot tell which class this belongs to"));
+
+        classifyService.classify(messageWithShot(projectId, 900_014L, "timeout", "exec/1/step-3.png"));
+
+        Map<String, Object> row = ledgerRow("task-900014");
+        assertEquals("failed", row.get("status"), "an out-of-range answer seals failed, never leaving a running row");
+        assertEquals("vision.failure-attribution.failed", row.get("error_key"));
+        verify(coreGateway, org.mockito.Mockito.never())
+                .aiClassify(org.mockito.ArgumentMatchers.anyLong(),
+                        org.mockito.ArgumentMatchers.anyInt(), org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    void visionOn_providerFaultSealsFailedLedgerRowThenRethrows() {
+        long projectId = PROJECT_BASE + 15;
+        when(coreGateway.getSysConfig("ai.classify.enabled")).thenReturn("1");
+        when(coreGateway.getSysConfig("ai.classify.model")).thenReturn("glm-4-test");
+        when(coreGateway.listRecentClassify(anyLong())).thenReturn(List.of());
+        when(coreGateway.getProject(projectId))
+                .thenReturn(new CoreGateway.ProjectBrief(projectId, "VIS", "zh-CN", 1, 1));
+        when(coreGateway.screenshotUrl(900_015L, "exec/1/step-3.png"))
+                .thenReturn("http://s3:9000/testpike/exec/1/step-3.png?X-Amz-Signature=s");
+        when(llmFallbackChain.chatHandle(any(ChatCompletionRequest.class), eq(projectId), any()))
+                .thenThrow(new ServiceException("LLM provider chain failed", BizErrorCode.AI_PROVIDER_ERROR));
+
+        assertThrows(ServiceException.class,
+                () -> classifyService.classify(
+                        messageWithShot(projectId, 900_015L, "element not found", "exec/1/step-3.png")));
+
+        Map<String, Object> row = ledgerRow("task-900015");
+        assertEquals("failed", row.get("status"), "a provider fault seals failed and the fault is rethrown unchanged");
+        assertEquals("vision.failure-attribution.failed", row.get("error_key"));
+    }
+
+    private Map<String, Object> ledgerRow(String targetId) {
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList(
+                "SELECT feature, target_type, status, error_key, prompt_tokens, finished_at"
+                        + " FROM tp_vision_run WHERE target_id = ?", targetId);
+        assertEquals(1, rows.size(), "the vision ledger should hold exactly one row: " + targetId);
+        return rows.get(0);
+    }
+
+    private int ledgerCount(String targetId) {
+        Integer count = jdbcTemplate.queryForObject(
+                "SELECT count(1) FROM tp_vision_run WHERE target_id = ?", Integer.class, targetId);
+        return count == null ? 0 : count;
     }
 
     private int callLogCount(long projectId) {

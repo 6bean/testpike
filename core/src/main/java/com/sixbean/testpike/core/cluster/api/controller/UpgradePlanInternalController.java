@@ -33,6 +33,16 @@ public class UpgradePlanInternalController {
         return Response.builderSuccess(upgradePlanService.create(input));
     }
 
+    /**
+     * One-click rollback entry used by the upgrade center: builds the rollback plan
+     * from the last-known-good versions through the existing plan service, so the
+     * rollback path keeps a single implementation.
+     */
+    @PostMapping("/rollback")
+    public Response<UpgradePlanInfo> rollback(@RequestParam String operator) {
+        return Response.builderSuccess(upgradePlanService.createRollbackPlan(operator));
+    }
+
     
     @GetMapping
     public Response<List<UpgradePlanInfo>> list() {

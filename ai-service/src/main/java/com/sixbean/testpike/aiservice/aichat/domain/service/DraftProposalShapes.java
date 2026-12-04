@@ -989,11 +989,30 @@ final class DraftProposalShapes {
         com.fasterxml.jackson.databind.node.ObjectNode payload = reader.createObjectNode();
         payload.put("stagingToken", token);
         payload.put("stateName", stateName);
+        // Row kinds come from the same server-side slot read, never from the
+        // model: a card row must say what the tick authorises (request header /
+        // cookie / local storage), and a transcribed guess would be a label the
+        // landing door never saw. A blank kind keeps the row unlabelled.
+        java.util.Map<String, String> kindByName = new java.util.LinkedHashMap<>();
+        if (stagedNames != null) {
+            for (com.sixbean.testpike.aiservice.aichat.domain.component.StagedLoginRow stagedRow
+                    : stagedNames.rows(token)) {
+                if (stagedRow == null || stagedRow.name() == null || stagedRow.name().isBlank()) {
+                    continue;
+                }
+                String kind = stagedRow.kind() == null ? "" : stagedRow.kind().trim();
+                kindByName.putIfAbsent(stagedRow.name().trim(), kind);
+            }
+        }
         com.fasterxml.jackson.databind.node.ArrayNode rows = payload.putArray("entries");
         for (String rowName : alignedRows) {
             com.fasterxml.jackson.databind.node.ObjectNode row = rows.addObject();
             row.put("name", rowName);
             row.put("selected", tickedRows.contains(rowName));
+            String kind = kindByName.getOrDefault(rowName, "");
+            if (!kind.isEmpty()) {
+                row.put("kind", kind);
+            }
         }
         int checked = tickedRows.size();
         String payloadJson;

@@ -1,0 +1,46 @@
+{
+ "engine": "BROWSER-KERNEL",
+ "purpose": "web execution-chain kernel for the python executor (playwright driver + chromium build); three-timepoint install/upgrade/enrollment smoke consumes this descriptor",
+ "version_pin": "chromium",
+ "source": "official playwright python package + browser build (python3 -m playwright install chromium); system dependencies resolved per distro by install-deps",
+ "hosts": {
+  "linux": {
+   "probe": [
+    "timeout ${BROWSER_KERNEL_SMOKE_TIMEOUT_S:-90} python3 -c \"from playwright.sync_api import sync_playwright; pw=sync_playwright().start(); b=pw.chromium.launch(headless=True); p=b.new_page(); p.goto('about:blank'); print('BROWSER-KERNEL-OK'); b.close(); pw.stop()\""
+   ],
+   "install": [
+    { "cmd": "python3 -m playwright install chromium" },
+    { "cmd": "python3 -m playwright install-deps chromium" }
+   ],
+   "uninstall": [
+    { "cmd": "python3 -m playwright uninstall --all || rm -rf \"${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}/chromium-*\"" }
+   ]
+  },
+  "macos": {
+   "probe": [
+    "python3 -c \"from playwright.sync_api import sync_playwright; pw=sync_playwright().start(); b=pw.chromium.launch(headless=True); p=b.new_page(); p.goto('about:blank'); print('BROWSER-KERNEL-OK'); b.close(); pw.stop()\""
+   ],
+   "install": [
+    { "cmd": "python3 -m playwright install chromium" }
+   ],
+   "uninstall": [
+    { "cmd": "rm -rf \"$HOME/Library/Caches/ms-playwright/chromium-\"*" }
+   ]
+  },
+  "windows": {
+   "probe": [
+    "py -c \"from playwright.sync_api import sync_playwright; pw=sync_playwright().start(); b=pw.chromium.launch(headless=True); p=b.new_page(); p.goto('about:blank'); print('BROWSER-KERNEL-OK'); b.close(); pw.stop()\""
+   ],
+   "install": [
+    { "cmd": "py -m playwright install chromium" }
+   ],
+   "uninstall": [
+    { "cmd": "rmdir /s /q \"%LOCALAPPDATA%\\playwright\" 2>nul & exit 0" }
+   ]
+  }
+ },
+ "manual_steps": [
+  "container-shaped executors (compose image without browsers): install the kernel overlay inside the executor image or switch to the browser-bearing executor image; the host probe above does not substitute for the container probe",
+  "offline machines: fetch the chromium build from the playwright release CDN and unpack it under the browser cache dir shown by `python3 -m playwright install --dry-run`"
+ ]
+}

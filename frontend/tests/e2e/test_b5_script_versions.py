@@ -5,14 +5,15 @@ import uuid
 import httpx
 import pytest
 from playwright.sync_api import expect
+from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 from conftest import api_client
-from conftest import assert_no_errors, logged_in, sql_query, uniq  # noqa: F401
+from conftest import assert_no_errors, core_base_url, logged_in, sql_query, uniq  # noqa: F401
 
 
 pytestmark = pytest.mark.timeout(180)
 
-CORE = "http://localhost:8083"
+CORE = core_base_url()
 
 
 def _mk_project(api, uid):
@@ -105,6 +106,7 @@ def test_b5_script_versions_diff(logged_in, api_client, collectors, uniq):
         dialog = page.locator('[data-test="script-version-diff-dialog"]')
         expect(dialog).to_be_visible()
         expect(dialog).to_contain_text("脚本变更对比（v1 → v2）")
+        print("[GAUGE]", assert_dialog_zero_phantom_scrollbar(page, '[data-test="script-version-diff-dialog"]'))
         diff_table = dialog.locator('[data-test="script-version-diff-table"]')
         expect(diff_table).to_be_visible()
         assert "测试目标" in diff_table.inner_text(), "缺 title 中文 label（FIELD_LABELS=title→测试目标）"

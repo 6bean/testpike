@@ -59,7 +59,7 @@ class CaseWriteLandingAnchorTest {
     private static CaseInfo createdCase(long id, int version) {
         return new CaseInfo(id, "C-" + id, 0L, "t", null, null, 2, 80, "web", 1, null, version,
                 null, null, 1, null, 1L, null, null, List.of(), 0, null, null, 0,
-                null, null, null, null, null, null);
+                null, null, null, null, null, null, null);
     }
 
     @Test
@@ -79,7 +79,7 @@ class CaseWriteLandingAnchorTest {
     void sessionlessCardWithoutAnchorRefusesInActionableWords() {
         ServiceException error = assertThrows(ServiceException.class, () -> strategy.land(
                 row(null, null, "{\"title\":\"t\"}"), 9L));
-        assertTrue(error.getMessage().contains("缺少所属项目"),
+        assertTrue(error.getMessage().contains("no owning project"),
                 "refusal must name the missing anchor: " + error.getMessage());
         verifyNoInteractions(caseService);
     }

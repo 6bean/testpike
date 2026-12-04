@@ -81,7 +81,9 @@ class AppautoUpgradeWindowServiceTest {
         seedPlan("RUNNING");
         ServiceException ex = assertThrows(ServiceException.class, windowService::recommend);
         assertEquals(BizErrorCode.VALIDATION_ERROR, ex.getCode());
-        assertTrue(ex.getMessage().contains("在跑"), "冲突拒答须点名在跑计划：" + ex.getMessage());
+        assertEquals("appauto.upgrade.window.err.plansBusy", ex.getMessageKey(),
+                "busy plans refusal carries the locale key: " + ex.getMessage());
+        assertTrue(ex.getMessage().contains("#"), "busy plan ids are named in the refusal: " + ex.getMessage());
     }
 
     @Test

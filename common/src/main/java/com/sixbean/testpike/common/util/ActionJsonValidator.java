@@ -103,7 +103,7 @@ public class ActionJsonValidator {
             validateSessionState(root, errors);
             validateVarChain(root, errors);
         } catch (Exception e) {
-            log.warn("动作 JSON 解析失败（容错提取后仍非法）: {}", e.getMessage());
+            log.warn("action JSON parse failed (still invalid after tolerant extraction): {}", e.getMessage());
             errors.add("动作 JSON 不是合法 JSON: " + e.getMessage());
         }
         return new ActionCheckResult(errors.isEmpty(), errors);

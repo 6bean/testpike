@@ -5,6 +5,8 @@ import { ElMessage } from 'element-plus'
 import {
   compareRuns,
   getRunSetDetail,
+  listRunProcessEvents,
+  listRunSetProcessEvents,
   listRunSets,
   previewRunSet,
   type ResponseCompareMode,
@@ -15,6 +17,8 @@ import {
   type RunSetPreviewStep,
   type RunSetStepItem,
 } from '@/api/apiTest'
+import TaskTailDrawer from '@/components/TaskTailDrawer.vue'
+import { useTailReplayDoor } from '@/composables/useTestRunTail'
 import { createDefect, DEFECT_SEVERITY_LABEL } from '@/api/defectLibrary'
 import { bizErrorMsg } from '@/utils/bizError'
 
@@ -36,10 +40,16 @@ const props = defineProps<{
   /** Owning project of the collection segment — header-context single source,
  * consumed only by the defect exit payload (never a second picker). */
   projectId: number | null
+  /** Run set to land on when the drawer opens (one-click launches pass the
+ * fresh ledger id; null keeps the newest-first default). */
+  focusRunSetId?: number | null
 }>()
 
 const emit = defineEmits<{
   (e: 'update:modelValue', v: boolean): void
+  /** Fired once when the watched ledger leaves the open states: the rail
+   *  briefs (pass strip + last outcome lamp) read this to refresh silently. */
+  (e: 'settled', runSetId: number): void
 }>()
 
 const { t } = useI18n()
@@ -227,6 +237,9 @@ function setStatusLabel(status: number): string {
 const isOpen = computed(() => detail.value !== null && (detail.value.ledger.status === 0 || detail.value.ledger.status === 1))
 
 let timer: ReturnType<typeof setInterval> | null = null
+/** Ledger id this drawer watched in an open state; used to fire `settled`
+ *  exactly once on the open -> terminal transition of the same ledger. */
+let watchedOpenId: number | null = null
 
 function stopPolling(): void {
   if (timer !== null) {
@@ -241,11 +254,17 @@ async function loadDetail(): Promise<void> {
   try {
     detail.value = await getRunSetDetail(activeId.value)
     if (isOpen.value && timer === null) {
+      watchedOpenId = activeId.value
       // Server-side progress: re-read until the ledger closes (interval, not a
       // Playwright wait — the condition is a backend state machine advance).
       timer = setInterval(() => { void loadDetail() }, 3000)
     } else if (!isOpen.value) {
       stopPolling()
+      if (watchedOpenId !== null && watchedOpenId === activeId.value) {
+        const settledId = watchedOpenId
+        watchedOpenId = null
+        emit('settled', settledId)
+      }
     }
   } catch (e) {
     bizErrorMsg(e, t('apitest.runSet.detailLoadFail'))
@@ -306,9 +325,50 @@ function toggleFlow(runId: number): void {
   flowOpen.value = next
 }
 
+/**
+ * Per-hop process tail (R62/R67 revisit door): every hop row opens the same
+ * cursor window the extraction / mock / survey faces use — one shared pump and
+ * one windowed drawer (no second copy, R40). A hop still queued or running
+ * follows the stream; a settled hop replays what landed and settles fast.
+ */
+const stepTail = useTailReplayDoor(
+  (runToken, cursor) => listRunProcessEvents(Number(runToken), cursor),
+  'apitest.run.history-frame-cap',
+)
+const { drawerProps: stepTailProps, drawerOpen: stepTailOpen, openTailRun: openStepTailRun, close: closeStepTail } = stepTail
+
+function openStepTail(step: RunSetStepItem): void {
+  const live = step.status === 0 || step.status === 1
+  closeSetTail()
+  void openStepTailRun(String(step.runId), live)
+}
+
+/**
+ * Set-level process tail: the advancer's own frames (hop started / hop
+ * suppressed / set closed) live on the run-set anchor, so the collection
+ * pager opens them through the same shared pump as a hop row — one door,
+ * one decoder, one drawer (R40). Opening one tail closes the other so the
+ * two windows never stack.
+ */
+const setTail = useTailReplayDoor(
+  (setToken, cursor) => listRunSetProcessEvents(Number(setToken), cursor),
+  'apitest.run.history-frame-cap',
+)
+const { drawerProps: setTailProps, drawerOpen: setTailOpen, openTailRun: openSetTailRun, close: closeSetTail } = setTail
+
+function openSetTail(): void {
+  const set = detail.value?.ledger
+  if (!set) return
+  const live = set.status === 0 || set.status === 1
+  closeStepTail()
+  void openSetTailRun(String(set.id), live)
+}
+
 watch(() => props.modelValue, async (open) => {
   if (!open) {
     stopPolling()
+    closeStepTail()
+    closeSetTail()
     return
   }
   detail.value = null
@@ -328,7 +388,13 @@ watch(() => props.modelValue, async (open) => {
       // preview overlay is additive — detail rows stay honest without key names
     }
   }
-  if (history.value.length > 0) await openDetail(history.value[0].id)
+  if (history.value.length > 0) {
+    const focusId = props.focusRunSetId ?? null
+    const target = focusId !== null && history.value.some((h) => h.id === focusId)
+      ? focusId
+      : history.value[0].id
+    await openDetail(target)
+  }
 })
 
 onUnmounted(stopPolling)
@@ -338,7 +404,7 @@ onUnmounted(stopPolling)
   <el-drawer
     :modelValue="props.modelValue"
     :title="t('apitest.runSet.drawerTitle')"
-    size="680px"
+    size="720px"
     data-test="apitest-runset-drawer"
     @update:modelValue="(v: boolean) => emit('update:modelValue', v)"
   >
@@ -391,6 +457,13 @@ onUnmounted(stopPolling)
           </template>
           <pre class="rsd-json mono">{{ detail.ledger.initialVarsJson }}</pre>
         </el-popover>
+        <el-button
+          link
+          type="primary"
+          data-test="apitest-runset-set-process-detail"
+          :aria-expanded="setTailOpen"
+          @click="openSetTail"
+        >{{ t('apitest.runSet.setProcessDetail') }}</el-button>
       </div>
 
       <div class="rsd-steps" data-test="apitest-runset-steps">
@@ -420,6 +493,14 @@ onUnmounted(stopPolling)
               data-test="apitest-runset-flow-toggle"
               @click="toggleFlow(s.runId)"
             >{{ t('apitest.runSet.varFlow') }}</el-button>
+            <el-button
+              link
+              type="primary"
+              size="small"
+              :aria-expanded="stepTailOpen"
+              data-test="apitest-runset-process-detail"
+              @click="openStepTail(s)"
+            >{{ t('apitest.runSet.processDetail') }}</el-button>
           </div>
           <div v-if="flowOpen.has(s.runId)" class="rsd-flow" data-test="apitest-runset-flow">
             <p v-if="previewOf(s.requestId)?.references.length" class="rsd-flow-line">
@@ -434,6 +515,18 @@ onUnmounted(stopPolling)
           </div>
         </template>
       </div>
+
+      <TaskTailDrawer
+        v-if="setTailOpen"
+        v-bind="setTailProps"
+        data-test="apitest-run-set-tail"
+      />
+
+      <TaskTailDrawer
+        v-if="stepTailOpen"
+        v-bind="stepTailProps"
+        data-test="apitest-run-process-tail"
+      />
 
       <div class="rsd-compare-bar" data-test="apitest-runset-compare-bar">
         <span class="rsd-compare-hint">{{ t('apitest.runSet.comparePick') }}</span>

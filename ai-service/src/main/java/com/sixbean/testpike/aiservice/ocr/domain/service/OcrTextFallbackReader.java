@@ -1,5 +1,6 @@
 package com.sixbean.testpike.aiservice.ocr.domain.service;
 
+import com.sixbean.testpike.aiservice.ocr.api.dto.OcrArchiveResult;
 import com.sixbean.testpike.aiservice.ocr.api.dto.OcrFallbackOutcome;
 import com.sixbean.testpike.aiservice.ocr.api.dto.OcrGridCell;
 import com.sixbean.testpike.aiservice.ocr.api.dto.OcrTextLine;
@@ -38,6 +39,8 @@ public class OcrTextFallbackReader {
     public static final String MARKER_CLOSE = "</ocr_derived>";
     /** Separator joining cells of one visual row (grid shape kept). */
     private static final String CELL_SEPARATOR = " | ";
+    /** Identifier recorded with an archived text layer (one engine ships today). */
+    public static final String ENGINE_NAME = "native-ocr-worker";
     /** Prompt-weight bound of one marked transcription block. */
     public static final int TRANSCRIPTION_MAX_CHARS = 12000;
 
@@ -56,21 +59,38 @@ public class OcrTextFallbackReader {
      * an empty transcription.
      */
     public OcrFallbackOutcome read(byte[] imageBytes, int minLines) {
+        OcrArchiveResult raw = archive(imageBytes);
+        if (raw.failureReason() != null) {
+            return OcrFallbackOutcome.failed(raw.failureReason());
+        }
+        if (raw.lineCount() < Math.max(1, minLines)) {
+            return OcrFallbackOutcome.sparse(raw.lineCount());
+        }
+        return OcrFallbackOutcome.dense(wrap(raw.text()), raw.lineCount());
+    }
+
+    /**
+     * Plain read of the OCR text layer: the same engine pass and the same
+     * grid rendering as {@link #read(byte[], int)}, without the prompt
+     * provenance markers. Archival and the fallback verdict ride one
+     * implementation (R40) so a picture can never be read two different ways.
+     */
+    public OcrArchiveResult archive(byte[] imageBytes) {
         if (imageBytes == null || imageBytes.length == 0) {
-            return OcrFallbackOutcome.failed("图片字节为空，OCR 引擎无输入");
+            return OcrArchiveResult.failed("图片字节为空，OCR 引擎无输入"); // no-cjk-keep: existing operator refusal text moved with the refactor
         }
         List<OcrTextLine> lines;
         try {
             lines = ocrEngineService.extract(imageBytes);
         } catch (RuntimeException engineFailure) {
-            return OcrFallbackOutcome.failed(engineFailure.getMessage() == null
+            return OcrArchiveResult.failed(engineFailure.getMessage() == null
                     ? engineFailure.getClass().getSimpleName() : engineFailure.getMessage());
         }
         int count = lines == null ? 0 : lines.size();
-        if (count < Math.max(1, minLines)) {
-            return OcrFallbackOutcome.sparse(count);
+        if (count == 0) {
+            return OcrArchiveResult.read(null, 0);
         }
-        return OcrFallbackOutcome.dense(wrap(renderRows(lines)), count);
+        return OcrArchiveResult.read(renderRows(lines), count);
     }
 
     /** Rows top-to-bottom, cells left-to-right, one line per visual row. */

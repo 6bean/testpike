@@ -28,13 +28,16 @@ class CaliberDefinitionTest {
     private static final List<String> PERF_CODES = List.of(
             "perf-p95", "perf-error-rate", "perf-throughput");
 
+    private static final List<String> COMPLIANCE_CODES = List.of(
+            "compliance-framework-dist", "compliance-tag-coverage");
+
     @Test
     void registeredCalibersCoverFirstBatchAndCostDims() {
         List<String> codes = CaliberService.codes();
         assertEquals(FIRST_BATCH_CODES.size() + COST_DIM_CODES.size() + REPORT_WINDOW_CODES.size()
-                        + PERF_CODES.size(),
+                        + PERF_CODES.size() + COMPLIANCE_CODES.size(),
                 codes.size(),
-                "注册口径必须恰为首批 8 + E3 四维 4 + 报表窗口 1 + 压测三口径 3，实际=" + codes);
+                "registered calibers must be exactly: first batch 8 + cost dims 4 + report window 1 + perf 3 + compliance 2, actual=" + codes);
         assertTrue(codes.containsAll(FIRST_BATCH_CODES),
                 "缺少口径: " + FIRST_BATCH_CODES.stream().filter(c -> !codes.contains(c)).toList());
         assertTrue(codes.containsAll(COST_DIM_CODES),
@@ -43,6 +46,8 @@ class CaliberDefinitionTest {
                 "缺少报表窗口口径: " + REPORT_WINDOW_CODES.stream().filter(c -> !codes.contains(c)).toList());
         assertTrue(codes.containsAll(PERF_CODES),
                 "缺少压测性能口径: " + PERF_CODES.stream().filter(c -> !codes.contains(c)).toList());
+        assertTrue(codes.containsAll(COMPLIANCE_CODES),
+                "missing compliance calibers: " + COMPLIANCE_CODES.stream().filter(c -> !codes.contains(c)).toList());
     }
 
     @Test

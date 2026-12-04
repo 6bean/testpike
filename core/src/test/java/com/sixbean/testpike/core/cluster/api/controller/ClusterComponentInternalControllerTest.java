@@ -25,20 +25,20 @@ class ClusterComponentInternalControllerTest {
         LocalDateTime now = LocalDateTime.now();
         when(service.listAll()).thenReturn(List.of(
                 new ClusterComponentInfo(1L, "node-a", "engine-runtime", "1.2.3", "1.2.3",
-                        ">=1.0", "GREEN", "已追平基准", "heartbeat", now, "https://appium.io"),
+                        ">=1.0", "GREEN", "caught up with the baseline", "heartbeat", now, "https://appium.io", null, null),
                 new ClusterComponentInfo(2L, "node-b", "executor", null, "0.9.0",
-                        ">=0.8", "UNKNOWN", "节点未上报现值（灰=缺证据禁猜绿）", "scan", now, null)));
+                        ">=0.8", "UNKNOWN", "node has not reported a version yet (grey: no evidence, never guess green)", "scan", now, null, null, null)));
         List<ClusterComponentInfo> got = controller.list().getData();
         assertEquals(2, got.size());
         ClusterComponentInfo green = got.get(0);
         assertEquals("node-a", green.nodeId());
         assertEquals("GREEN", green.supportState());
-        assertEquals("已追平基准", green.stateReason());
+        assertEquals("caught up with the baseline", green.stateReason());
         assertEquals("heartbeat", green.source());
         assertEquals(now, green.reportedAt());
         ClusterComponentInfo grey = got.get(1);
         assertEquals("UNKNOWN", grey.supportState());
-        assertEquals("节点未上报现值（灰=缺证据禁猜绿）", grey.stateReason());
+        assertEquals("node has not reported a version yet (grey: no evidence, never guess green)", grey.stateReason());
         verify(service).listAll();
     }
 

@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { AUTH_TYPES, authTypeList, validateAuth } from '@/utils/authForm'
+import { AUTH_FORM_TYPES, AUTH_TYPES, authTypeList, validateAuth } from '@/utils/authForm'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const fixture = JSON.parse(
@@ -39,8 +39,11 @@ describe('auth form kernel: negatives fail with the same plain-language anchors'
 })
 
 describe('auth form kernel: vocabulary mirrors the Java single source', () => {
-  it('lists the five executor types sorted (mirror SUPPORTED_TYPES/typeList)', () => {
-    expect(authTypeList()).toBe('api-key / basic / bearer / header / signature')
+  it('lists the form types sorted (mirror SUPPORTED_TYPES/typeList: executor five + selector)', () => {
+    expect(authTypeList()).toBe('api-key / basic / bearer / header / session-state / signature')
     expect([...AUTH_TYPES].sort()).toEqual(['api-key', 'basic', 'bearer', 'header', 'signature'])
+    expect([...AUTH_FORM_TYPES].sort()).toEqual(
+      ['api-key', 'basic', 'bearer', 'header', 'session-state', 'signature'],
+    )
   })
 })

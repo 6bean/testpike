@@ -43,7 +43,7 @@ public class ExtractionEventStreamBridge {
      * settles, the wire is aborted, or the quiet/idle guards give up.
      */
     public void stream(long documentId, long cursor, StreamFrameWriter writer) {
-        pump.tail("提取",
+        pump.tail("extraction",
                 c -> coreClient.extractionEvents(documentId, c, null).stream()
                         .map(row -> new ProcessEventRow(
                                 row.cursor(), row.level(), row.summary(), row.detail(),

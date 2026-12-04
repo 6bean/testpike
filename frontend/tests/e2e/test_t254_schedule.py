@@ -9,6 +9,7 @@ from conftest import (
     nav_to,
     sql_query,
 )
+from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 FIRE_PAGE = '[data-test="schedule-fire-page"]'
 FIRE_TABLE = '[data-test="schedule-fire-table"]'
@@ -125,6 +126,8 @@ def test_t254_schedule_fire_page_and_template_config(page, collectors, api_clien
         expect(tpl_row.locator('[data-test="batch-tpl-schedule-off"]')).to_be_visible()
         tpl_row.locator('[data-test="batch-tpl-schedule-btn"]').click()
         expect(page.locator(SCHEDULE_DLG)).to_be_visible(timeout=5000)
+        schedule_open_geo = assert_dialog_zero_phantom_scrollbar(page, SCHEDULE_DLG)
+        print(f"[GAUGE] batch-schedule-dialog open {schedule_open_geo}")
 
         page.locator('[data-test="batch-schedule-enable"]').click()
         page.locator('[data-test="batch-schedule-submit"]').click()
@@ -139,6 +142,8 @@ def test_t254_schedule_fire_page_and_template_config(page, collectors, api_clien
         expect(err).to_be_visible(timeout=10000)
         expect(err).to_contain_text("cron 表达式不合法", timeout=5000)
         expect(page.locator(SCHEDULE_DLG)).to_be_visible()
+        schedule_error_geo = assert_dialog_zero_phantom_scrollbar(page, SCHEDULE_DLG)
+        print(f"[GAUGE] batch-schedule-dialog error-state {schedule_error_geo}")
 
         page.locator('[data-test="batch-schedule-cron"]').click(click_count=3)
         page.locator('[data-test="batch-schedule-cron"]').fill("0 30 2 * * *")

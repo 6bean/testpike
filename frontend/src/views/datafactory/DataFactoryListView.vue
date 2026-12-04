@@ -203,7 +203,7 @@
       <el-dialog
         v-model="dialogVisible"
         :title="editing ? t('dataFactory.editTitle') : t('dataFactory.createTitle')"
-        width="640px"
+        class="tp-dialog--lg"
         :before-close="factoryDraftGuard.beforeClose"
         data-test="datafactory-dialog"
       >
@@ -264,7 +264,7 @@
       </el-dialog>
 
       
-      <el-drawer draggable v-model="detailVisible" size="640px" data-test="datafactory-detail-drawer" :title="t('dataFactory.detailTitle')">
+      <el-drawer draggable v-model="detailVisible" size="720px" data-test="datafactory-detail-drawer" :title="t('dataFactory.detailTitle')">
         <template v-if="current">
           <el-descriptions :column="1" border>
             <el-descriptions-item :label="t('dataFactory.name')">{{ current.name }}</el-descriptions-item>
@@ -282,7 +282,7 @@
       </el-drawer>
 
       
-      <el-drawer draggable v-model="historyVisible" size="640px" data-test="datafactory-history-drawer" :title="t('dataFactory.historyTitle')">
+      <el-drawer draggable v-model="historyVisible" size="1080px" data-test="datafactory-history-drawer" :title="t('dataFactory.historyTitle')">
         <template v-if="historyRows.length > 0">
           <DataTablePage :data="historyRows" size="small" data-test="datafactory-history-table">
             <el-table-column :label="t('dataFactory.runStatus')" width="80">

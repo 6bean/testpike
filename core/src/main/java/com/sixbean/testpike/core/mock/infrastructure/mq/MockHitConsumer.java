@@ -47,7 +47,7 @@ public class MockHitConsumer {
     @RabbitListener(queues = MockHitQueueConfig.QUEUE_NAME)
     public void onMessage(MockHitBatchMessage message) {
         if (message == null || message.batchId() == null || message.batchId().isBlank()) {
-            log.warn("Mock 命中流水批次缺 batchId——拒收进死信留痕，禁静默 ack");
+            log.warn("mock hit batch missing batchId, rejected into dead letter with a record (never silently acked)");
             throw new IllegalArgumentException("hit batch without batchId cannot be deduplicated");
         }
         String dedupKey = "mock-hit:" + message.batchId();
@@ -55,7 +55,7 @@ public class MockHitConsumer {
         ConsumeOutcome outcome = consumeSupport.consumeOnce(dedupKey, token,
                 () -> idempotentRunner.run(message, token), CONSUME_LEASE_MILLIS);
         if (outcome == ConsumeOutcome.DUPLICATE) {
-            log.info("Mock 命中流水重复投递幂等跳过 batchId={}", message.batchId());
+            log.info("duplicate mock hit delivery skipped idempotently batchId={}", message.batchId());
         }
     }
 }

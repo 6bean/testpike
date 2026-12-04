@@ -3,15 +3,13 @@ import json
 
 import pytest
 from conftest import (
-    ADMIN_PASSWORD,
-    BASE_URL,
     assert_no_errors,
-    inject_user_token,
-    open_apitest_datasource_item,
+    open_spec_import_dialog,
     pick_apitest_collection,
     pick_project_in_header,
     sql_query,
 )
+from dialog_geom import assert_dialog_zero_phantom_scrollbar
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(300)
@@ -69,17 +67,7 @@ def test_w1b_spec_import_wizard(page, collectors, api_client, uniq):
         "name": f"W1B导入项目{uniq}", "code": f"W1B{uniq[:6].upper()}"}))
     project_name = f"W1B导入项目{uniq}"
     try:
-        inject_user_token(page, "admin", ADMIN_PASSWORD)
-        page.goto(f"{BASE_URL}/#/api-test", wait_until="domcontentloaded")
-        page.reload(wait_until="domcontentloaded")
-        expect(page.locator('[data-test="api-test-page"]')).to_be_visible(timeout=15000)
-
-        # anchor migration: page-level project selector retired — after the
-        # header context lands the project, the data-source dropdown item enables.
-        pick_project_in_header(page, project_name)
-        open_apitest_datasource_item(page, "apitest-import-from-spec-btn")
-        dialog = page.locator('[data-test="spec-import-dialog"]')
-        expect(dialog).to_be_visible(timeout=5000)
+        dialog = open_spec_import_dialog(page, project_name)
 
         dialog.locator(".el-tabs__item").filter(has_text="粘贴文档").click()
         dialog.locator('[data-test="spec-import-paste"]').fill(json.dumps(_spec(uniq), ensure_ascii=False))
@@ -95,6 +83,11 @@ def test_w1b_spec_import_wizard(page, collectors, api_client, uniq):
         expect(dialog).to_contain_text("宠物")
         expect(dialog).to_contain_text("订单")
         expect(dialog.locator('[data-test="spec-import-stat"]')).to_contain_text("已勾 3")
+        # R81 door gauge: the wizard at its widest state (three detected
+        # cards, details collapsed) must not reserve a scrollbar gutter
+        # while the body stays below the height cap.
+        _gauge = assert_dialog_zero_phantom_scrollbar(page, '[data-test="spec-import-dialog"]')
+        print(f"[GAUGE] spec-import-dialog {_gauge}")
 
         dialog.locator('[data-test="spec-import-search"]').fill("/orders")
         expect(cards).to_have_count(1, timeout=5000)

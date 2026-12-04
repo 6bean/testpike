@@ -204,6 +204,47 @@ class FlowTemplateServiceTest {
         assertEquals(1, MAPPER_nullSafeRead(still.stepsSnapshotJson()).size(), "冻结快照零损失");
     }
 
+    @Test
+    void refusal_message_keys_stay_stable_across_flow_template_surfaces() {
+        ServiceException noCollection = assertThrows(ServiceException.class,
+                () -> flowTemplateService.save(1L, new FlowTemplateSaveInput(null, "tpl", null)));
+        assertEquals("apitest.flowTemplate.err.collectionRequired", noCollection.getMessageKey());
+
+        long pid = createFlowTplProject("FTK");
+        ApiCollectionInfo col = createCollection(pid, "key-domain");
+        createRequest(col.id(), "r1", "/ftk1", "[]", null, null, null);
+
+        ServiceException noName = assertThrows(ServiceException.class,
+                () -> flowTemplateService.save(1L, new FlowTemplateSaveInput(col.id(), "   ", null)));
+        assertEquals("apitest.flowTemplate.err.nameRequired", noName.getMessageKey());
+
+        ServiceException tooLong = assertThrows(ServiceException.class,
+                () -> flowTemplateService.save(1L,
+                        new FlowTemplateSaveInput(col.id(), "n".repeat(201), null)));
+        assertEquals("apitest.flowTemplate.err.nameTooLong", tooLong.getMessageKey());
+        assertEquals(201, tooLong.getParams()[0]);
+        assertEquals(200, tooLong.getParams()[1]);
+
+        ServiceException missing = assertThrows(ServiceException.class,
+                () -> flowTemplateService.get(999999999L));
+        assertEquals("apitest.flowTemplate.err.notFound", missing.getMessageKey());
+        assertEquals(999999999L, missing.getParams()[0]);
+
+        ServiceException noTarget = assertThrows(ServiceException.class,
+                () -> flowTemplateService.instantiate(1L, 1L, 0L));
+        assertEquals("apitest.flowTemplate.err.targetCollectionRequired", noTarget.getMessageKey());
+
+        Long emptySnapshotId = jdbcTemplate.queryForObject("""
+                INSERT INTO tp_apitest_flow_template (project_id, name, description,
+                        source_collection_id, steps_snapshot_json, created_by)
+                VALUES (?, 'empty-snapshot', '', ?, '[]'::jsonb, 1) RETURNING id
+                """, Long.class, pid, col.id());
+        ServiceException badSnapshot = assertThrows(ServiceException.class,
+                () -> flowTemplateService.instantiate(1L, emptySnapshotId, col.id()));
+        assertEquals("apitest.flowTemplate.err.snapshotInvalid", badSnapshot.getMessageKey());
+        assertEquals(emptySnapshotId, badSnapshot.getParams()[0]);
+    }
+
     /** readTree wrapper keeping the assertion line readable (checked exception). */
     private static JsonNode MAPPER_nullSafeRead(String json) {
         try {

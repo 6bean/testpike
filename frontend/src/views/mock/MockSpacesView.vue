@@ -194,7 +194,7 @@
       <el-dialog
         v-model="createVisible"
         :title="t('mockSpaces.createTitle')"
-        width="900px"
+        class="tp-dialog--lg"
         data-test="mock-spaces-create-dialog"
       >
         <!-- ownership echo (iron rule 1): read-only, single-sourced from the
@@ -624,7 +624,6 @@ void loadSpaces()
 .mock-spaces-page { padding: 16px 20px; }
 .page-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; margin-bottom: 12px; }
 .page-title { margin: 0; font-size: 18px; }
-.page-subtitle { margin: 4px 0 0; font-size: 12px; color: var(--el-text-color-secondary); }
 .header-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .serving-bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 6px; margin-bottom: 12px; font-size: 13px; background: var(--el-color-info-light-9); color: var(--el-text-color-primary); }
 .serving-label { flex: none; color: var(--el-text-color-secondary); font-size: 12px; }

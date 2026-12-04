@@ -110,7 +110,7 @@
         data-test="batch-detail-tail"
       />
 
-      <TableSkeleton v-if="caseLoading" :cols="8" data-test="batchdetailview-skeleton" />
+      <TableSkeleton v-if="caseLoading && !cases.length" :cols="8" data-test="batchdetailview-skeleton" />
       <el-table border :data="cases" data-test="batch-case-list" class="data-table" row-key="id" v-else>
         <el-table-column prop="sortIndex" label="#" width="56" align="center" />
         <!-- Case codes can be long; a fixed 140px column wrapped them onto two
@@ -154,7 +154,7 @@
       </el-table>
 
    
-      <el-dialog v-model="addVisible" :title="t('batch.addCasesTitle')" width="800px" data-test="batch-add-dialog">
+      <el-dialog v-model="addVisible" :title="t('batch.addCasesTitle')" class="tp-dialog--lg" data-test="batch-add-dialog">
         <div class="picker-toolbar">
           <el-input v-model="caseKeyword" size="small" style="width: 220px" data-test="batch-add-keyword"
             :placeholder="t('batch.caseSearchPlaceholder')" clearable @keyup.enter="loadCasesToAdd(1)" />
@@ -183,7 +183,7 @@
       </el-dialog>
 
    
-      <el-dialog v-model="startResultVisible" :title="t('batch.startResultTitle')" width="640px" data-test="batch-start-result-dialog">
+      <el-dialog v-model="startResultVisible" :title="t('batch.startResultTitle')" class="tp-dialog--lg" data-test="batch-start-result-dialog">
         <p class="start-message" data-test="batch-start-message">{{ startResult?.message || t('batch.startOk') }}</p>
         <el-descriptions v-if="startResult" :column="2" border class="start-meta">
           <el-descriptions-item :label="t('batch.status')">{{ startResult.statusLabel }}</el-descriptions-item>
@@ -208,7 +208,7 @@
         </template>
       </el-dialog>
       
-      <el-dialog v-model="recoverVisible" :title="t('batch.recoverTitle')" width="640px" data-test="batch-recover-dialog">
+      <el-dialog v-model="recoverVisible" :title="t('batch.recoverTitle')" class="tp-dialog--md" data-test="batch-recover-dialog">
         <p class="start-message" data-test="batch-recover-message">{{ recoverResult?.message || '-' }}</p>
         <el-descriptions v-if="recoverResult" :column="2" border class="start-meta">
           <el-descriptions-item :label="t('batch.status')">{{ recoverResult.batchStatusLabel }}</el-descriptions-item>

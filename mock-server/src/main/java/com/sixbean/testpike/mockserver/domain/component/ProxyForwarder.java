@@ -71,7 +71,7 @@ public class ProxyForwarder {
         URI target = buildTargetUri(proxyTargetUrl, relativePath, rawQuery);
         if (target == null) {
             return new ProxyForwardResult(null, Map.of(), null,
-                    "代理目标地址无法解析（space.proxyTargetUrl 值非法），拒绝转发",
+                    "proxy target address cannot be resolved (invalid space.proxyTargetUrl value); forwarding refused",
                     System.currentTimeMillis() - startedAt);
         }
         try {
@@ -92,13 +92,13 @@ public class ProxyForwarder {
                     upstream.body(), null, System.currentTimeMillis() - startedAt);
         } catch (IOException ex) {
             return new ProxyForwardResult(null, Map.of(), null,
-                    "真实依赖不可达：" + ex.getClass().getSimpleName()
+                    "real dependency unreachable: " + ex.getClass().getSimpleName()
                             + (ex.getMessage() == null ? "" : " " + ex.getMessage()),
                     System.currentTimeMillis() - startedAt);
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
             return new ProxyForwardResult(null, Map.of(), null,
-                    "转发被中断", System.currentTimeMillis() - startedAt);
+                    "forwarding interrupted", System.currentTimeMillis() - startedAt);
         }
     }
 

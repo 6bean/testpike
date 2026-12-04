@@ -165,9 +165,11 @@ public class PerfGateController {
         boolean belongs = corePerfClient.listApprovals(projectId).stream()
                 .anyMatch(row -> ((Number) row.get("id")).longValue() == approvalId);
         if (!belongs) {
-            throw new ServiceException("该压测申请单不存在或不属于当前项目，请刷新「超档审批」列表后从行内重新打开；"
-                    + "若申请单在其他项目，请先在顶栏项目切换器切到该项目",
-                    BizErrorCode.NOT_FOUND);
+            throw new ServiceException(
+                    "This load-test approval does not exist or does not belong to the current project."
+                            + " Refresh the Over-Limit Approvals list and reopen it from its row; if it"
+                            + " lives in another project, switch the header project picker to it first.",
+                    BizErrorCode.NOT_FOUND).withMessageKey("admin.perfApprovalNotFound");
         }
     }
 
@@ -338,9 +340,13 @@ public class PerfGateController {
     @GetMapping("/runs")
     @RequirePermission("perm:project:project-view")
     public Response<List<Map<String, Object>>> listRuns(@RequestParam long projectId,
-                                                        @RequestParam long scenarioId) {
+                                                        @RequestParam long scenarioId,
+                                                        @RequestParam(required = false) String keyword,
+                                                        @RequestParam(defaultValue = "0") int limit,
+                                                        @RequestParam(required = false) String mark) {
         guard.assertCanView(UserContext.current(), projectId);
-        return Response.builderSuccess(corePerfClient.listRuns(projectId, scenarioId));
+        return Response.builderSuccess(corePerfClient.searchRuns(projectId, scenarioId,
+                keyword, limit, mark));
     }
 
     /**

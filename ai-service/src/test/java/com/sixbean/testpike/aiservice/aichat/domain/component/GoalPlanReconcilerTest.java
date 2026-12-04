@@ -59,15 +59,15 @@ class GoalPlanReconcilerTest {
 
     private static List<ChatMessage> proposedTurn(String stepsArgsJson) {
         return List.of(
-                new ChatMessage("user", "帮我把用例补齐"),
-                ChatMessage.assistantWithToolCalls("我先给个计划",
+                new ChatMessage("user", "please complete the test cases for me"),
+                ChatMessage.assistantWithToolCalls("let me propose a plan first",
                         List.of(new LlmToolCall("call-1", "plan.propose", stepsArgsJson))),
-                ChatMessage.tool("call-1", "计划已记录"),
-                new ChatMessage("assistant", "以上就是我的安排"));
+                ChatMessage.tool("call-1", "plan recorded"),
+                new ChatMessage("assistant", "that is my whole arrangement"));
     }
 
     private static final String TWO_STEP_ARGS =
-            "{\"steps\":[\"收集需求\",\"生成用例\"]}";
+            "{\"steps\":[\"collect requirements\",\"generate cases\"]}";
 
     @Test
     void proposedPlanWithOpenStepsNudgesOnceThenFinishPasses() {
@@ -76,10 +76,10 @@ class GoalPlanReconcilerTest {
 
         String nudge = door.takeFinishNudge(proposedTurn(TWO_STEP_ARGS));
 
-        assertNotNull(nudge, "本轮提出了计划且账上仍有未完成步骤，首次拟收口必须收到提醒");
-        assertTrue(nudge.contains("收集需求") && nudge.contains("生成用例"),
-                "提醒必须点名未完成步骤，让模型知道该接续哪一步");
-        assertTrue(nudge.contains("目标账本"), "提醒以目标账本块注入，语义与续跑轮一致");
+        assertNotNull(nudge, "the turn proposed a plan and open steps remain, so the first finish must get a nudge");
+        assertTrue(nudge.contains("collect requirements") && nudge.contains("generate cases"),
+                "the nudge must name the unfinished steps so the model knows which one to resume");
+        assertTrue(nudge.contains("目标账本"), "the nudge is injected as the goal-ledger block, same wording as a resume round"); // no-cjk-keep: cross-file protocol marker from GoalPlanLedger.renderSystemSection section header
     }
 
     @Test
@@ -91,7 +91,7 @@ class GoalPlanReconcilerTest {
         verify(jdbc).update(anyString(), any(MapSqlParameterSource.class));
 
         assertNull(door.takeFinishNudge(proposedTurn(TWO_STEP_ARGS)),
-                "预算（缺省 1）耗尽后第二次拟收口必须放行");
+                "once the budget (factory 1) is spent the second finish attempt must pass through");
         verify(jdbc, times(1)).update(anyString(), any(MapSqlParameterSource.class));
     }
 
@@ -101,7 +101,7 @@ class GoalPlanReconcilerTest {
         GoalPlanReconciler door = underTest();
 
         assertNull(door.takeFinishNudge(proposedTurn(TWO_STEP_ARGS)),
-                "键值 0 = 用户显式关闭提醒，不得再有任何注入或落账");
+                "key value 0 means the user explicitly closed the nudge: no injection and no ledger write");
 
         verify(jdbc, never()).update(anyString(), any(MapSqlParameterSource.class));
     }
@@ -113,7 +113,7 @@ class GoalPlanReconcilerTest {
         GoalPlanReconciler door = underTest();
 
         assertNotNull(door.takeFinishNudge(proposedTurn(TWO_STEP_ARGS)),
-                "非法值回退缺省 1 次，配置写坏不能让目标半途失联");
+                "a garbage value falls back to the factory 1 nudge; a broken config must not lose the goal halfway");
         assertNull(door.takeFinishNudge(proposedTurn(TWO_STEP_ARGS)));
     }
 
@@ -122,11 +122,11 @@ class GoalPlanReconcilerTest {
         GoalPlanReconciler door = underTest();
         when(gateway.getSysConfig("ai.chat.goal-echo.enabled")).thenReturn("0");
         List<ChatMessage> plainTurn = List.of(
-                new ChatMessage("user", "今天天气如何"),
-                new ChatMessage("assistant", "我不掌握实时天气"));
+                new ChatMessage("user", "what is the weather today"),
+                new ChatMessage("assistant", "I have no access to live weather"));
 
         assertNull(door.takeFinishNudge(plainTurn),
-                "本轮未提出计划就不许提醒——跨轮追着用户不放是噪音不是续跑");
+                "no plan was proposed this turn, so no nudge is allowed — chasing the user across turns is noise, not resume");
         verifyNoInteractions(jdbc);
     }
 
@@ -135,7 +135,7 @@ class GoalPlanReconcilerTest {
         GoalPlanReconciler door = underTest();
         when(gateway.getSysConfig("ai.chat.goal-echo.enabled")).thenReturn("0");
 
-        assertNull(door.takeFinishNudge(proposedTurn("{\"steps\":\"不是数组\"")));
+        assertNull(door.takeFinishNudge(proposedTurn("{\"steps\":\"not an array\"")));
         verifyNoInteractions(jdbc);
     }
 
@@ -143,16 +143,16 @@ class GoalPlanReconcilerTest {
     void unanchoredAssertionWithoutAnyPlanGetsOneEvidenceNudgeAndStaysOffTheLedger() {
         GoalPlanReconciler door = underTest();
         List<ChatMessage> assertiveTurn = List.of(
-                new ChatMessage("user", "统计一下用例数量"),
-                new ChatMessage("assistant", "综上，共有 42 条用例"));
+                new ChatMessage("user", "count the test cases"),
+                new ChatMessage("assistant", "综上，共有 42 条用例")); // no-cjk-keep: pins the CJK assertive marker asserted by EvidenceAnchorGate.ASSERTIVE_MARKERS that arms the evidence lane
 
         String nudge = door.takeFinishNudge(assertiveTurn);
-        assertNotNull(nudge, "无锚断言收口必须收到验证段的恰一次提醒（T526 切片4）");
+        assertNotNull(nudge, "an unanchored assertive finish must receive exactly one verification nudge");
         assertTrue(nudge.contains("42") && nudge.contains("未验证"),
-                "提醒必须点名缺据数字并给出两出口（补锚或假设语气标注未验证）: " + nudge);
+                "the nudge must name the unsourced figure and offer both honest exits (attach an anchor or hedge as unverified)"); // no-cjk-keep: unverified marker emitted by EvidenceAnchorGate.reminder as the cross-file protocol literal
 
         assertNull(door.takeFinishNudge(assertiveTurn),
-                "额度（与目标续跑共用 ai.chat.goal-reconcile-nudges）耗尽后第二次拟收口放行");
+                "after the shared budget (ai.chat.goal-reconcile-nudges) is spent the second finish attempt passes");
         verifyNoInteractions(jdbc);
     }
 
@@ -161,10 +161,10 @@ class GoalPlanReconcilerTest {
         GoalPlanReconciler door = underTest();
         when(gateway.getSysConfig("ai.chat.goal-echo.enabled")).thenReturn("0");
         List<ChatMessage> anchored = List.of(
-                new ChatMessage("user", "统计一下用例数量"),
-                new ChatMessage("assistant", "综上，共有 42 条用例 [C1]"));
+                new ChatMessage("user", "count the test cases"),
+                new ChatMessage("assistant", "综上，共有 42 条用例 [C1]")); // no-cjk-keep: pins the CJK assertive marker verbatim as the EvidenceAnchorGate detection literal; [C1] is the citation anchor it must parse
 
-        assertNull(door.takeFinishNudge(anchored), "带 [C<n>] 引用锚的回答是合格收口，不得打扰");
+        assertNull(door.takeFinishNudge(anchored), "an answer carrying a [C<n>] citation anchor is a qualified finish and must not be disturbed");
         assertNull(door.takeFinishNudge(anchored));
         verifyNoInteractions(jdbc);
     }
@@ -176,12 +176,12 @@ class GoalPlanReconcilerTest {
         // answer that opens without the goal-echo line rides the echo lane
         // exactly once, spending the shared per-run nudge budget.
         List<ChatMessage> unEchoed = List.of(
-                new ChatMessage("user", "统计一下用例数量"),
-                new ChatMessage("assistant", "综上，共有 42 条用例 [C1]"));
+                new ChatMessage("user", "count the test cases"),
+                new ChatMessage("assistant", "综上，共有 42 条用例 [C1]")); // no-cjk-keep: pins the CJK assertive marker verbatim as the EvidenceAnchorGate detection literal
 
         String nudge = door.takeFinishNudge(unEchoed);
-        assertNotNull(nudge, "无回显行的引用合格回答仍属目标回显未达标");
-        assertTrue(nudge.contains("理解为"), "nudge carries the echo format");
+        assertNotNull(nudge, "a citation-valid answer without the echo line still fails the goal-echo requirement");
+        assertTrue(nudge.contains("理解为"), "nudge carries the echo format"); // no-cjk-keep: ECHO_LINE protocol marker pair carried verbatim inside GoalEchoGate.NUDGE
         assertNull(door.takeFinishNudge(unEchoed), "echo lane shares the goal-reconcile budget");
         verifyNoInteractions(jdbc);
     }
@@ -190,11 +190,11 @@ class GoalPlanReconcilerTest {
     void echoedFinishPassesTheEchoLaneUntouched() {
         GoalPlanReconciler door = underTest();
         List<ChatMessage> echoed = List.of(
-                new ChatMessage("user", "统计一下用例数量"),
+                new ChatMessage("user", "count the test cases"),
                 new ChatMessage("assistant",
-                        "理解为 统计用例数量｜约束 仅当前项目\n综上，共有 42 条用例 [C1]"));
+                        "理解为 统计用例数量｜约束 仅当前项目\n综上，共有 42 条用例 [C1]")); // no-cjk-keep: protocol frame with ECHO_LINE marker pair, CJK assertive marker and citation anchor, all parsed verbatim by GoalEchoGate and EvidenceAnchorGate
 
-        assertNull(door.takeFinishNudge(echoed), "首行回显在位时回显通道零打扰");
+        assertNull(door.takeFinishNudge(echoed), "with the first-line echo in place the echo lane must stay untouched");
         verifyNoInteractions(jdbc);
     }
 
@@ -203,22 +203,22 @@ class GoalPlanReconcilerTest {
         stubNoStoredLedger();
         GoalPlanReconciler door = underTest();
         List<ChatMessage> unanchoredFinish = List.of(
-                new ChatMessage("user", "帮我把用例补齐"),
-                ChatMessage.assistantWithToolCalls("我先给个计划",
+                new ChatMessage("user", "please complete the test cases for me"),
+                ChatMessage.assistantWithToolCalls("let me propose a plan first",
                         List.of(new LlmToolCall("call-1", "plan.propose", TWO_STEP_ARGS))),
-                ChatMessage.tool("call-1", "计划已记录"),
-                new ChatMessage("assistant", "综上，共有 42 条用例已生成"));
+                ChatMessage.tool("call-1", "plan recorded"),
+                new ChatMessage("assistant", "综上，共有 42 条用例已生成")); // no-cjk-keep: pins the CJK assertive marker asserted by EvidenceAnchorGate.ASSERTIVE_MARKERS
 
-        assertNotNull(door.takeFinishNudge(unanchoredFinish), "首轮先走目标续跑提醒");
+        assertNotNull(door.takeFinishNudge(unanchoredFinish), "the first consult takes the goal-plan resume nudge");
 
         assertNull(door.takeFinishNudge(unanchoredFinish),
-                "额度耗尽后放行，但无锚结论必须在账本落『未验证』标注");
-        assertNull(door.takeFinishNudge(unanchoredFinish), "第三次咨询不得重复落账（恰一次标注，R28）");
+                "once the budget is spent the finish passes, but the unanchored conclusion must stamp the unverified note on the ledger");
+        assertNull(door.takeFinishNudge(unanchoredFinish), "the third consult must not write the ledger again (note exactly once)");
 
         var captor = org.mockito.ArgumentCaptor.forClass(MapSqlParameterSource.class);
         verify(jdbc, times(2)).update(anyString(), captor.capture());
         String noted = String.valueOf(captor.getAllValues().get(1).getValue("steps"));
-        assertTrue(noted.contains("未验证"), "第二次落账的账本必须带未验证标注: " + noted);
+        assertTrue(noted.contains("未验证"), "the second ledger write must carry the unverified note"); // no-cjk-keep: cross-file protocol marker from GoalPlanLedger.NOTE_UNVERIFIED
         verify(gateway, times(3)).getSysConfig(GoalPlanReconciler.KEY_NUDGE_BUDGET);
         verifyNoMoreInteractions(gateway);
     }
@@ -229,11 +229,11 @@ class GoalPlanReconcilerTest {
         FrameLedgerStreamSink wired = new FrameLedgerStreamSink(gateway, SESSION_ID, 99L,
                 null, door);
         assertSame(door, wired.finishReconciler(),
-                "对话面必须把门透传给 ReAct 循环收口支路");
+                "the dialog surface must hand the door through to the ReAct finish branch");
 
         FrameLedgerStreamSink plain = new FrameLedgerStreamSink(gateway, SESSION_ID, 99L);
         assertNull(plain.finishReconciler(),
-                "未接门的旧构造逐字节保持遗留收口行为");
+                "the legacy constructor without a door keeps the legacy finish behaviour byte-for-byte");
     }
 
     // Clarify-suspension lane : a run that ends on an
@@ -243,13 +243,13 @@ class GoalPlanReconcilerTest {
 
     private static List<ChatMessage> suspendedTurn(String stepsArgsJson) {
         return List.of(
-                new ChatMessage("user", "帮我把用例补齐"),
-                ChatMessage.assistantWithToolCalls("先给计划，再确认一点",
+                new ChatMessage("user", "please complete the test cases for me"),
+                ChatMessage.assistantWithToolCalls("plan first, then one clarification",
                         List.of(new LlmToolCall("call-1", "plan.propose", stepsArgsJson),
                                 new LlmToolCall("call-2", ClarifyTool.NAME,
-                                        "{\"question\":\"给哪个项目？\",\"options\":[\"甲\",\"乙\"]}"))),
-                ChatMessage.tool("call-1", "计划已记录"),
-                ChatMessage.tool("call-2", "已挂起等待用户确认"));
+                                        "{\"question\":\"which project should this target?\",\"options\":[\"alpha\",\"beta\"]}"))),
+                ChatMessage.tool("call-1", "plan recorded"),
+                ChatMessage.tool("call-2", "suspended, waiting for the user to confirm"));
     }
 
     @Test
@@ -261,15 +261,15 @@ class GoalPlanReconcilerTest {
 
         verify(jdbc, times(1)).update(anyString(), any(MapSqlParameterSource.class));
         assertNotNull(door.takeFinishNudge(suspendedTurn(TWO_STEP_ARGS)),
-                "挂起通道落账但不耗提醒额度——随后正常拟收口仍应收到提醒");
+                "the suspension lane journals the ledger without spending the nudge budget — a later normal finish must still get its nudge");
     }
 
     @Test
     void clarifySuspensionWithoutAnyProposalWritesNothing() {
         GoalPlanReconciler door = underTest();
         List<ChatMessage> plain = List.of(
-                new ChatMessage("user", "今天天气如何"),
-                new ChatMessage("assistant", "我需要确认一点：哪个城市？"));
+                new ChatMessage("user", "what is the weather today"),
+                new ChatMessage("assistant", "I need one confirmation: which city?"));
 
         door.onRunSuspend(plain);
 

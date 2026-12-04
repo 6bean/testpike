@@ -178,7 +178,7 @@ class ExpectMatchValidatorTest {
                         + "\"pattern\":\"^ORD-\\\\d{6}$\"}", 888L);
 
         assertEquals(40301, ex.getCode());
-        assertTrue(ex.getMessage().contains("项目负责人"), "人话文案缺失：" + ex.getMessage());
+        assertEquals("script.owner.regex_owner_required", ex.getMessageKey());
         assertEquals(0, jdbcTemplate.queryForObject(
                 "SELECT count(*) FROM tp_script WHERE case_id = ?", Integer.class, caseId));
     }

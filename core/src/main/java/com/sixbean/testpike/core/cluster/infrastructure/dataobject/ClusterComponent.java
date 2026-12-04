@@ -19,6 +19,8 @@ public class ClusterComponent {
     private String stateReason;
     private String source;
     private LocalDateTime reportedAt;
+    private Integer startupFailureStreak;
+    private LocalDateTime pendingConfirmationAt;
 
     public Long getId() {
         return id;
@@ -98,5 +100,21 @@ public class ClusterComponent {
 
     public void setReportedAt(LocalDateTime reportedAt) {
         this.reportedAt = reportedAt;
+    }
+
+    public Integer getStartupFailureStreak() {
+        return startupFailureStreak;
+    }
+
+    public void setStartupFailureStreak(Integer startupFailureStreak) {
+        this.startupFailureStreak = startupFailureStreak;
+    }
+
+    public LocalDateTime getPendingConfirmationAt() {
+        return pendingConfirmationAt;
+    }
+
+    public void setPendingConfirmationAt(LocalDateTime pendingConfirmationAt) {
+        this.pendingConfirmationAt = pendingConfirmationAt;
     }
 }

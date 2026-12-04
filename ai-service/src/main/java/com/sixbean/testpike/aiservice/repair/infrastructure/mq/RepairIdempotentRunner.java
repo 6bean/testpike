@@ -16,7 +16,8 @@ public class RepairIdempotentRunner {
     }
 
     
-    @Idempotent(key = "'exec-repair:task:' + #message.execTaskId()")
+    @Idempotent(key = "T(com.sixbean.testpike.aiservice.repair.infrastructure.mq.RepairConsumer)"
+            + ".dedupKey(#message)")
     public String run(ExecFailedEventMessage message, String token) {
         scriptRepairLoopService.repair(message);
         return token;

@@ -177,7 +177,7 @@ class AppautoLeaseRunFlowTest {
     void acquire_unknownDevice_failsFast_noLeaseNoFlow() {
         ServiceException e = assertThrows(ServiceException.class,
                 () -> deviceService.acquireLease(999999999L, null, "execA"));
-        assertTrue(e.getMessage().contains("设备"), "人话文案: " + e.getMessage());
+        assertTrue(e.getMessage().contains("Device"), "unknown device refusal names the object: " + e.getMessage());
         assertEquals(0, jdbcTemplate.queryForObject(
                 "SELECT count(*) FROM tp_appauto_lease_run WHERE device_id = 999999999",
                 Integer.class));

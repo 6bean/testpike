@@ -1,5 +1,8 @@
 package com.sixbean.testpike.admin.apitest.api.controller;
 
+import com.sixbean.testpike.admin.apitest.api.dto.ApiRunEventsPage;
+import com.sixbean.testpike.admin.apitest.api.dto.RunSetClosureRunRequest;
+import com.sixbean.testpike.admin.apitest.api.dto.RunSetClosureView;
 import com.sixbean.testpike.admin.apitest.api.dto.RunSetCreateRequest;
 import com.sixbean.testpike.admin.apitest.api.dto.RunSetDetailView;
 import com.sixbean.testpike.admin.apitest.api.dto.RunSetPageView;
@@ -64,6 +67,22 @@ public class ApiRunSetController {
     }
 
     /**
+     * Whole-collection run tail window — the collection pager's "process
+     * detail" opens it. Ownership gate = the project the ledger carries,
+     * resolved here before the hop (a non-member never reaches core). An
+     * absent limit defers to the core hot key ai.stream.chunk-size.
+     */
+    @GetMapping("/{id}/process-events")
+    @RequirePermission("perm:detail:case-tag")
+    public Response<ApiRunEventsPage> processEvents(@PathVariable long id,
+                                                    @RequestParam(defaultValue = "0") long cursor,
+                                                    @RequestParam(required = false) Integer limit) {
+        RunSetDetailView detail = coreApiRunSetClient.getRunSetDetail(id);
+        guard.assertCanView(UserContext.current(), detail.ledger().projectId());
+        return Response.builderSuccess(coreApiRunSetClient.runSetProcessEvents(id, cursor, limit));
+    }
+
+    /**
  * Launch-preview card: tree order + dependency arrows for a collection
  * . Read guard = view permission on the collection's owning
  * project; the graph itself is core's single-source computation.
@@ -75,6 +94,30 @@ public class ApiRunSetController {
         guard.assertCanView(UserContext.current(),
                 accessResolver.projectIdOfCollection(collectionId));
         return Response.builderSuccess(coreApiRunSetClient.previewRunSet(collectionId));
+    }
+
+    /**
+     * Dependency closure of one request : the minimal earlier producer set
+     * and the keys that cannot be closed. Read guard = view permission on the
+     * collection's owning project; the graph itself stays core's single source.
+     * Registered as a literal path so it never collides with /{id}.
+     */
+    @GetMapping("/closures")
+    @RequirePermission("perm:detail:case-tag")
+    public Response<RunSetClosureView> closure(@RequestParam long collectionId,
+                                               @RequestParam long requestId) {
+        guard.assertCanView(UserContext.current(),
+                accessResolver.projectIdOfCollection(collectionId));
+        return Response.builderSuccess(coreApiRunSetClient.runSetClosure(collectionId, requestId));
+    }
+
+    /** Launch one interface together with its dependency closure (write guard). */
+    @PostMapping("/closure-runs")
+    @RequirePermission("perm:detail:case-tag")
+    public Response<RunSetView> createClosureRun(@RequestBody RunSetClosureRunRequest request) {
+        guard.assertCanWriteCase(UserContext.current(),
+                accessResolver.projectIdOfCollection(request.collectionId()));
+        return Response.builderSuccess(coreApiRunSetClient.createClosureRunSet(request));
     }
 
     /** One paged window of the collection's run-set history, newest first (H1 isolation). */

@@ -70,8 +70,8 @@ public class AppautoReservationController {
                                                                defaultValue = "false")
                                                        boolean includeTerminal) {
         if (projectId == null) {
-            throw new ServiceException("请先选择项目再查看设备预约（预约列表按项目隔离，"
-                    + "不支持跨项目全量拉取）", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Select a project in the top bar first, then open the Device Reservation Calendar page to view reservations"
+                    + " (reservations are isolated per project; cross-project listing is not supported)", BizErrorCode.VALIDATION_ERROR);
         }
         guard.assertCanView(UserContext.current(), projectId);
         return Response.builderSuccess(coreAppautoClient.listReservations(
@@ -91,8 +91,8 @@ public class AppautoReservationController {
                                                                       DateTimeFormat.ISO.DATE_TIME)
                                                               LocalDateTime to) {
         if (projectId == null) {
-            throw new ServiceException("请先选择项目再查看设备预约日历（日历按项目隔离，"
-                    + "不支持跨项目全量拉取）", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Select a project in the top bar first, then open the Device Reservation Calendar page to view the calendar"
+                    + " (the calendar is isolated per project; cross-project listing is not supported)", BizErrorCode.VALIDATION_ERROR);
         }
         guard.assertCanView(UserContext.current(), projectId);
         LocalDateTime windowFrom = from != null ? from : LocalDateTime.now().minusHours(1);
@@ -164,7 +164,7 @@ public class AppautoReservationController {
     
     private void applyManageGate(AppautoReservationView row) {
         if (row.projectId() == null) {
-            guard.assertSystemAdminOnly(UserContext.current(), "审批跨项目共享设备的预约");
+            guard.assertSystemAdminOnly(UserContext.current(), "approve reservations for a cross-project shared device");
         } else {
             guard.assertCanManage(UserContext.current(), row.projectId());
         }

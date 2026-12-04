@@ -97,8 +97,13 @@ public class RestCoreDataFactoryClient implements CoreDataFactoryClient {
 
 
     @Override
-    public List<GenFunctionGroupView> genkitCatalog() {
-        return call(HttpMethod.GET, "/internal/data-factories/genkit-catalog", null,
+    public List<GenFunctionGroupView> genkitCatalog(String keyword) {
+        String url = "/internal/data-factories/genkit-catalog";
+        if (keyword != null && !keyword.isBlank()) {
+            url = UriComponentsBuilder.fromPath(url)
+                    .queryParam("keyword", keyword.trim()).build().toUriString();
+        }
+        return call(HttpMethod.GET, url, null,
                 new ParameterizedTypeReference<>() {
                 });
     }

@@ -445,6 +445,45 @@ class ReportServiceTest {
     }
 
     @Test
+    void refusal_message_keys_stay_stable_across_report_surfaces() {
+        ServiceException reviewer = assertThrows(ServiceException.class,
+                () -> reportService.personalReview(1L, null));
+        assertEquals("report.review.reviewer_required", reviewer.getMessageKey());
+
+        ServiceException type = assertThrows(ServiceException.class,
+                () -> reportService.export(testerId, 1L, "unknown_type", false));
+        assertEquals("report.type.unsupported", type.getMessageKey());
+        assertEquals("unknown_type", type.getParams()[0]);
+
+        long pid = createProject("K1");
+        ServiceException missingTask = assertThrows(ServiceException.class,
+                () -> reportService.exportTaskDownload(pid, 999999));
+        assertEquals("report.export.task_missing", missingTask.getMessageKey());
+
+        Long failedId = jdbcTemplate.queryForObject("""
+                INSERT INTO tp_export_task (project_id, report_type, masked, status, created_by)
+                VALUES (?, 'coverage', 0, 3, 1) RETURNING id
+                """, Long.class, pid);
+        ServiceException failed = assertThrows(ServiceException.class,
+                () -> reportService.exportTaskDownload(pid, failedId));
+        assertEquals("report.export.task_failed", failed.getMessageKey());
+
+        ServiceException missingProject = assertThrows(ServiceException.class,
+                () -> reportService.export(testerId, 999999, "coverage", false));
+        assertEquals("report.project.missing", missingProject.getMessageKey());
+
+        ServiceException invalidCompare = assertThrows(ServiceException.class,
+                () -> reportService.compare(List.of(0L, 999993L)));
+        assertEquals("report.compare.project_id_invalid", invalidCompare.getMessageKey());
+        assertEquals(0L, invalidCompare.getParams()[0]);
+
+        ServiceException missingCompare = assertThrows(ServiceException.class,
+                () -> reportService.compare(List.of(999991L, 999992L)));
+        assertEquals("report.compare.project_missing", missingCompare.getMessageKey());
+        assertEquals(999991L, missingCompare.getParams()[0]);
+    }
+
+    @Test
     void 导出_超5000行_异步任务完成站内信通知() throws InterruptedException {
         long pid = createProject("R8");
         long c1 = createCase(pid, "大导出用例", 1);
@@ -502,6 +541,7 @@ class ReportServiceTest {
         ServiceException pending = assertThrows(ServiceException.class,
                 () -> reportService.exportTaskDownload(pid, pendingId));
         assertTrue(pending.getMessage().contains("尚未完成"), "处理中提示人话: " + pending.getMessage());
+        assertEquals("report.export.task_pending", pending.getMessageKey());
 
         ServiceException missing = assertThrows(ServiceException.class,
                 () -> reportService.exportTaskDownload(pid, 999999));

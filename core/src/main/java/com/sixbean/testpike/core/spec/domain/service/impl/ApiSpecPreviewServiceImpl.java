@@ -1,9 +1,10 @@
 package com.sixbean.testpike.core.spec.domain.service.impl;
 
+import com.sixbean.testpike.core.spec.domain.component.SpecPreviewRefusals;
+
 import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.sixbean.testpike.common.exception.BizErrorCode;
-import com.sixbean.testpike.common.exception.ServiceException;
 import com.sixbean.testpike.core.apitest.api.dto.ApiCollectionInfo;
 import com.sixbean.testpike.core.apitest.api.dto.ApiRequestInfo;
 import com.sixbean.testpike.core.apitest.api.dto.CollectionSaveInput;
@@ -114,7 +115,7 @@ public class ApiSpecPreviewServiceImpl implements ApiSpecPreviewService {
                 new MapSqlParameterSource("id", previewId),
                 (RowCallbackHandler) rs -> rows.add(toInfo(rs)));
         if (rows.isEmpty()) {
-            throw new ServiceException("导入预览不存在: " + previewId, BizErrorCode.NOT_FOUND);
+            throw SpecPreviewRefusals.previewNotFound(previewId);
         }
         return rows.get(0);
     }
@@ -126,8 +127,7 @@ public class ApiSpecPreviewServiceImpl implements ApiSpecPreviewService {
                 new MapSqlParameterSource("documentId", documentId),
                 (RowCallbackHandler) rs -> rows.add(toInfo(rs)));
         if (rows.isEmpty()) {
-            throw new ServiceException("该文档的接口清单抽取还没有结果（抽取任务可能仍在进行或尚未发起），"
-                    + "请稍后刷新或重新发起抽取", BizErrorCode.NOT_FOUND);
+            throw SpecPreviewRefusals.extractionPending();
         }
         return rows.get(0);
     }
@@ -190,8 +190,7 @@ public class ApiSpecPreviewServiceImpl implements ApiSpecPreviewService {
         Set<String> dedup = new LinkedHashSet<>();
         for (String key : selection) {
             if (!byKey.containsKey(key)) {
-                throw new ServiceException("勾选的接口「" + key + "」不在本次预览清单内（预览可能已过期或被新预览替换）——"
-                        + "请在「接口清单」重新打开预览，仅勾选当前清单内的接口", BizErrorCode.VALIDATION_ERROR);
+                throw SpecPreviewRefusals.keyNotInPreview(key);
             }
             dedup.add(key);
         }
@@ -295,21 +294,51 @@ public class ApiSpecPreviewServiceImpl implements ApiSpecPreviewService {
     
     private String headerSkeletonFromParams(String paramsSkeletonJson) {
         List<Map<String, String>> out = new ArrayList<>();
+        // The extraction channel stores whatever skeleton shape the model
+        // produced: absent, an OpenAPI-style array, or a name->definition
+        // object. All of these are legitimate inputs for the write-back and
+        // must land as requests; only unparseable content is refused with the
+        // guidance message below.
         try {
-            List<Map<String, Object>> params = objectMapper.readValue(paramsSkeletonJson,
-                    new TypeReference<List<Map<String, Object>>>() { });
-            for (Map<String, Object> p : params) {
-                if ("header".equalsIgnoreCase(String.valueOf(p.get("location")))) {
-                    Map<String, String> row = new LinkedHashMap<>();
-                    row.put("name", String.valueOf(p.getOrDefault("name", "")));
-                    row.put("value", "");
-                    out.add(row);
+            if (paramsSkeletonJson == null || paramsSkeletonJson.isBlank()) {
+                return toJson(out);
+            }
+            JsonNode root = objectMapper.readTree(paramsSkeletonJson);
+            if (root.isArray()) {
+                for (JsonNode p : root) {
+                    addHeaderRow(out, p.path("name").asText(""), paramLocation(p));
                 }
+            } else if (root.isObject()) {
+                root.properties().forEach(e ->
+                        addHeaderRow(out, e.getKey(), paramLocation(e.getValue())));
+            } else {
+                throw new IllegalArgumentException(
+                        "param skeleton is neither an array nor an object");
             }
         } catch (Exception e) {
-            throw new ServiceException("参数骨架解析失败，无法生成请求", BizErrorCode.VALIDATION_ERROR);
+            throw SpecPreviewRefusals.skeletonParseFailed();
         }
         return toJson(out);
+    }
+
+    private String paramLocation(JsonNode node) {
+        if (node == null || !node.isObject()) {
+            return "";
+        }
+        JsonNode loc = node.path("location");
+        if (loc.isMissingNode() || loc.isNull()) {
+            loc = node.path("in");
+        }
+        return loc.isTextual() ? loc.asText() : "";
+    }
+
+    private void addHeaderRow(List<Map<String, String>> out, String name, String location) {
+        if ("header".equalsIgnoreCase(location)) {
+            Map<String, String> row = new LinkedHashMap<>();
+            row.put("name", name == null ? "" : name);
+            row.put("value", "");
+            out.add(row);
+        }
     }
 
 

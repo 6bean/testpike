@@ -51,16 +51,18 @@ public class PerfArtifactInternalController {
     public Response<Map<String, Object>> grantDownload(@RequestBody Map<String, Object> body) {
         String objectKey = body == null ? null : str(body.get("objectKey"));
         if (objectKey == null || objectKey.isBlank()) {
-            throw new ServiceException("压测产物 objectKey 不能为空——请把编译回执返回的「objectKey」字段原值回传；平台侧取产物请走「压测运行台账」相应运行行「查看详情」内的下载入口",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("压测产物 objectKey 不能为空——请把编译回执返回的「objectKey」字段原值回传；平台侧取产物请走「压测运行台账」相应运行行「查看详情」内的下载入口", // no-cjk-keep: legacy refusal sentence kept verbatim; the locale sentence renders from the attached key
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("perf.artifact.object_key_required");
         }
         // Guard: only keys the perf-artifact write route could have produced
         // get signed. A foreign/escalated key (exec screenshot, another
         // scene) is rejected by name instead of signed.
         if (projectStorageLookup.parsePerfArtifactProjectId(objectKey).isEmpty()) {
-            throw new ServiceException("压测产物键非法：「" + objectKey
-                    + "」不属于压测编译产物存储域，无法签发下载地址——请回传编译回执返回的「objectKey」原值",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("压测产物键非法：「" + objectKey // no-cjk-keep: legacy refusal sentence kept verbatim; the locale sentence renders from the attached key
+                    + "」不属于压测编译产物存储域，无法签发下载地址——请回传编译回执返回的「objectKey」原值", // no-cjk-keep: legacy refusal sentence kept verbatim; the locale sentence renders from the attached key
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("perf.artifact.key_out_of_scope", objectKey);
         }
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("objectKey", objectKey);

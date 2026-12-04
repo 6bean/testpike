@@ -3,6 +3,7 @@
 from playwright.sync_api import expect
 
 from conftest import pick_project_in_header, assert_no_errors, sql_query, _set_sys_config_value, get_sys_config_value, BASE_URL
+from dialog_geom import gauge_dialog
 
 
 def _make_project(api, uniq: str) -> int:
@@ -71,6 +72,8 @@ def test_explore_app_mode_form(logged_in, collectors, api_client, uniq):
             "预发环境不该出现在 App 探索环境白名单下拉"
         menu.locator(".el-select-dropdown__item").first.click()
         expect(page.locator('[data-test="explore-env"]')).to_contain_text(f"DEV{uniq[:6]}")
+
+        gauge_dialog(page, '[data-test="explore-create-dialog"]', "explore-create-dialog")
 
         assert_no_errors(collectors, "explore App mode form")
         assert env_id > 0

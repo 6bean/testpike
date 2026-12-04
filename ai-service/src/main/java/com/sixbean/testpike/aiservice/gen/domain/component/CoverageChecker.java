@@ -81,7 +81,8 @@ public class CoverageChecker {
             } catch (ServiceException unavailable) {
                 // fail-open degrade: the verdict itself never disappears, only
                 // this round's reconciliation precision is lost (zero drift)
-                log.warn("语义覆盖对账不可用，回落片段命中旧判据 taskId={} projectId={} 原因={}",
+                log.warn("semantic coverage reconciliation unavailable, falling back to the "
+                        + "fragment-match verdict taskId={} projectId={} cause={}",
                         taskId, projectId, unavailable.getMessage());
             }
         }

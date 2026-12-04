@@ -1,6 +1,7 @@
 package com.sixbean.testpike.core.mock.domain.service;
 
 import com.sixbean.testpike.core.mock.api.dto.MockAiJobCreateInput;
+import com.sixbean.testpike.core.mock.api.dto.MockAiJobConfirmResult;
 import com.sixbean.testpike.core.mock.api.dto.MockAiJobEstimateView;
 import com.sixbean.testpike.core.mock.api.dto.MockAiJobDraftItemView;
 import com.sixbean.testpike.core.mock.api.dto.MockAiJobInfo;
@@ -48,10 +49,14 @@ public interface MockAiJobService {
      * job. Only a 'preview' job confirms; an empty selection is refused (a
      * spent preview with nothing kept is an operator decision, not a default).
      * Every stub goes through MockStubService's save-chain validation with
-     * provenance source=nl-ai + sourceRef=job:{id}; the job then seals
-     * 'consumed' — a second confirm is refused.
+     * provenance source=nl-ai + sourceRef=job:{id}.
+     * <p>Bulk-safe contract: each ticked row lands in its OWN transaction, so a
+     * row the save chain refuses is named in the receipt (index + name + the
+     * chain's plain wording) instead of aborting the whole pass. The job seals
+     * 'consumed' only when every submitted row landed — a partial pass keeps it
+     * 'preview' so the caller re-submits exactly the named failures.
      */
-    List<MockStubInfo> confirm(long jobId, List<MockStubInput> selectedStubs);
+    MockAiJobConfirmResult confirm(long jobId, List<MockStubInput> selectedStubs);
 
     /**
      * Throw a live job away (queued/running/preview → cancelled). Terminal

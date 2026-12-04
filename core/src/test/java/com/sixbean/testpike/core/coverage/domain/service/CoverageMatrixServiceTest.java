@@ -181,6 +181,48 @@ class CoverageMatrixServiceTest {
 
 
     @Test
+    void 矩阵_证据分级披露分布与列标注() {
+        long pid = createProject("M6");
+        long reqA = createRequirement(pid, "需求A", "章");
+        long g0 = createCase(pid, "无证据用例", 1, "web");
+        long g1 = createCase(pid, "站外自报用例", 1, "web");
+        long g2 = createCase(pid, "复证证据用例", 0, "mobile");
+        long g3 = createCase(pid, "平台复证用例", 0, "web");
+        jdbcTemplate.update("UPDATE tp_test_case SET evidence_grade = 1 WHERE id = ?", g1);
+        jdbcTemplate.update("UPDATE tp_test_case SET evidence_grade = 2 WHERE id = ?", g2);
+        jdbcTemplate.update("UPDATE tp_test_case SET evidence_grade = 3 WHERE id = ?", g3);
+        requirementService.linkCases(1L, reqA, List.of(g0, g3));
+
+        CoverageMatrixView v = coverageMatrixService.matrix(pid, null, null, null);
+
+        java.util.Map<Integer, Long> dist = new java.util.HashMap<>();
+        v.gradeDistribution().forEach(g -> dist.put(g.grade(), g.caseCount()));
+        assertEquals(4, v.gradeDistribution().size(), "分级轴恒为 0..3 四档（缺档补零不缺席）");
+        assertEquals(1L, dist.get(0), "无证据=1 列");
+        assertEquals(1L, dist.get(1), "站外自报=1 列");
+        assertEquals(1L, dist.get(2), "站外复证=1 列");
+        assertEquals(1L, dist.get(3), "平台复证=1 列");
+        assertEquals(4L, v.gradeDistribution().stream().mapToLong(
+                com.sixbean.testpike.core.coverage.api.dto.EvidenceGradeCount::caseCount).sum(),
+                "分布合计=矩阵列数（披露口径与列集同源）");
+
+        var g3Col = v.cases().stream().filter(c -> c.id() == g3).findFirst().orElseThrow();
+        assertEquals(3, g3Col.evidenceGrade(), "列标注=用例自身分级");
+        var g0Col = v.cases().stream().filter(c -> c.id() == g0).findFirst().orElseThrow();
+        assertEquals(0, g0Col.evidenceGrade(), "未升级用例落 0 缺省（生成未跑=无证据）");
+
+        CoverageMatrixView vm = coverageMatrixService.matrix(pid, null, null, "mobile");
+        assertEquals(1, vm.cases().size(), "终端筛选后仅 mobile 列");
+        assertEquals(1L, vm.gradeDistribution().stream().filter(g -> g.grade() == 2)
+                .mapToLong(com.sixbean.testpike.core.coverage.api.dto.EvidenceGradeCount::caseCount)
+                .findFirst().orElseThrow(), "分布随筛选列集收缩（mobile=g2）");
+        assertEquals(0L, vm.gradeDistribution().stream().filter(g -> g.grade() == 3)
+                .mapToLong(com.sixbean.testpike.core.coverage.api.dto.EvidenceGradeCount::caseCount)
+                .findFirst().orElseThrow(), "筛选外分级补零而非缺席");
+    }
+
+
+    @Test
     void 矩阵_跨项目数据隔离() {
         long pidA = createProject("MA");
         long pidB = createProject("MB");

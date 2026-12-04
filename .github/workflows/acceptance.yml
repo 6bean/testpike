@@ -1,0 +1,29 @@
+name: Acceptance window
+
+# Scheduled window for the installkit bodies that drive the real host
+# (first-run wizard preflight with package self-repair, apt-level probing,
+# mirror-key fetch, doctor/image-relay). These need a fully-provisioned
+# acceptance machine and are excluded from the per-push CI unit job.
+
+on:
+  schedule:
+    - cron: "17 19 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: acceptance-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  installer-acceptance:
+    name: Installer acceptance window (host scenarios)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run host-driven acceptance bodies
+        run: |
+          python3 -m pip install --quiet -r installkit/requirements.txt -r installkit/requirements-dev.txt
+          python3 -m pytest installkit/tests -q -m acceptance

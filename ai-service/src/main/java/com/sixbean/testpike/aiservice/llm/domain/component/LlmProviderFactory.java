@@ -7,8 +7,6 @@ import com.sixbean.testpike.aiservice.llm.domain.LlmChatResult;
 import com.sixbean.testpike.aiservice.llm.domain.LlmEmbeddingResult;
 import com.sixbean.testpike.aiservice.llm.domain.service.LlmProvider;
 import com.sixbean.testpike.aiservice.llm.infrastructure.client.OpenAiCompatClient;
-import com.sixbean.testpike.common.exception.BizErrorCode;
-import com.sixbean.testpike.common.exception.ServiceException;
 
 import java.time.Duration;
 
@@ -113,6 +111,23 @@ public class LlmProviderFactory {
                 OpenAiCompatClient.floorModelRequestBudget(timeout), objectMapper);
     }
 
+    /**
+     * Probe mint: one-shot client for the model-config test button.
+     * Named R56 exemption (inventory: a manually clicked probe is not a
+     * model-inference hop) — the exchange budget stays the explicit guardrail
+     * value (K8 llm.probe.timeout-seconds, factory 60) instead of the 800s
+     * production floor. This remains the only construction site of the
+     * client outside the class itself (red line 6: one outbound component).
+     */
+    public static OpenAiCompatClient mintProbeClient(String baseUrl, String apiKey,
+                                                     Duration probeTimeout,
+                                                     ObjectMapper objectMapper) {
+        Duration budget = probeTimeout == null
+                || probeTimeout.isZero() || probeTimeout.isNegative()
+                ? Duration.ofSeconds(60) : probeTimeout;
+        return new OpenAiCompatClient(baseUrl, apiKey, budget, objectMapper);
+    }
+
     
     public LlmChatResult chatFor(ChatCompletionRequest request, LlmEndpointConfig endpoint,
                                  Duration timeout) {
@@ -128,11 +143,7 @@ public class LlmProviderFactory {
     public LlmEmbeddingResult embedFor(EmbeddingCompletionRequest request,
                                        EmbeddingEndpointConfig endpoint, Duration timeout) {
         if (isMock()) {
-            throw new ServiceException(
-                    "embedding 服务不可用：当前为 mock 替身模式，请配置真实 embedding 供应商"
-                            + "（llm.mock-enabled=false + 大模型清单启用 embedding 模型；"
-                            + "该开关在启动时装配，改后需 docker compose up -d ai-service 重建生效）",
-                    BizErrorCode.AI_PROVIDER_ERROR);
+            throw EmbeddingAvailabilityRefusals.mockMode();
         }
         OpenAiCompatClient client = mintFlooredClient(
                 endpoint.baseUrl(), endpoint.apiKey(), timeout, objectMapper);

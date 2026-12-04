@@ -95,6 +95,12 @@ class ScriptRepairControllerTest {
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> controller.list(null, null, 1, 20));
         assertEquals(BizErrorCode.FORBIDDEN, ex.getCode());
+        org.junit.jupiter.api.Assertions.assertTrue(
+                ex.getMessage().contains("AI Repair Records")
+                        && ex.getMessage().contains("case detail page"),
+                "refusal must name both recovery entries: " + ex.getMessage());
+        assertEquals("admin.repairCrossProject", ex.getMessageKey(),
+                "refusal stays keyed for the reader's language");
         verifyNoInteractions(client);
     }
 

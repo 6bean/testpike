@@ -74,9 +74,11 @@ public class EvolutionProposalDraftStrategy implements DraftWriteStrategy {
         JsonNode body = parseBody(String.valueOf(draftRow.get("payload_json")));
         String subKind = DraftPayloadReads.text(body, "subKind");
         if (subKind == null || subKind.isBlank()) {
-            throw new ServiceException("自进化提案缺少提案类型（应为「提示词模板」「工具定义」「接地文档」之一），确认写入已拒绝；"
-                    + "请在「AI 对话」让助手补全提案类型后重新生成这条提案，或前往「提示词模板」页手动新建",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The evolution proposal carries no proposal type (it must be one of "
+                    + "prompt template, tool definition or grounding document), so the confirmed write "
+                    + "was refused: enter the proposal type in the chat dock panel, let the assistant "
+                    + "regenerate this draft, or create it by hand on the prompt template page",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.draft.evolutionProposalCarriesNo");
         }
         // Re-check the fail-closed negative list at the door itself.
         switch (subKind) {
@@ -92,17 +94,18 @@ public class EvolutionProposalDraftStrategy implements DraftWriteStrategy {
                 requireAllowed(DraftPayloadReads.text(body, "filename"));
                 return landGrounding(draftId, body, operatorId);
             }
-            default -> throw new ServiceException("未知的自进化提案类型：「" + subKind
-                    + "」，仅支持「提示词模板」「工具定义」「接地文档」三类；"
-                    + "请在「AI 对话」让助手按正确类型重新生成这条提案后再确认", BizErrorCode.VALIDATION_ERROR);
+            default -> throw new ServiceException("The evolution proposal type " + subKind
+                    + " is unknown (only prompt template, tool definition and grounding document are "
+                    + "supported): enter a valid type in the chat dock panel, let the assistant "
+                    + "regenerate this draft with it and confirm again", BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.draft.evolutionProposalTypeIs", subKind);
         }
     }
 
     /** Prompt family: append a new template version through the human save chain. */
     private Integer landPrompt(long draftId, JsonNode body, long operatorId) {
-        String name = require(DraftPayloadReads.text(body, "name"), "模板名");
-        String domain = require(DraftPayloadReads.text(body, "domain"), "业务域");
-        String content = require(DraftPayloadReads.text(body, "content"), "正文");
+        String name = require(DraftPayloadReads.text(body, "name"), "template name");
+        String domain = require(DraftPayloadReads.text(body, "domain"), "business domain");
+        String content = require(DraftPayloadReads.text(body, "content"), "body text");
         PromptTemplateItem saved = promptTemplateService.save(
                 new PromptTemplateSaveInput(name, domain, content, operatorId));
         jdbcTemplate.update("UPDATE tp_ai_chat_draft SET target_id = ?, updated_at = now() "
@@ -113,13 +116,13 @@ public class EvolutionProposalDraftStrategy implements DraftWriteStrategy {
 
     /** Tool family: file a DRAFT tool — publishing stays a deliberate human review. */
     private Integer landTool(long draftId, JsonNode body, long operatorId) {
-        String name = require(DraftPayloadReads.text(body, "name"), "工具名");
+        String name = require(DraftPayloadReads.text(body, "name"), "tool name");
         Long projectId = sessionProjectId(draftId);
         // type=1 DOC (documentation-first onboarding), submitNow=false: the
         // draft→review→publish gate is exactly what the evolution loop must
         // never shortcut, so nothing is submitted for release here.
         var created = toolService.create(operatorId, new ToolCreateInput(
-                projectId, name, 1, "自进化提案",
+                projectId, name, 1, "自进化提案", // no-cjk-keep: persisted tool category shown on the tool card (business data)
                 DraftPayloadReads.text(body, "description"), DraftPayloadReads.text(body, "body"),
                 null, null, null, null, null, null, false));
         jdbcTemplate.update("UPDATE tp_ai_chat_draft SET target_id = ?, updated_at = now() "
@@ -130,8 +133,8 @@ public class EvolutionProposalDraftStrategy implements DraftWriteStrategy {
 
     /** Grounding family: upload through the document chain (parse + ingest). */
     private Integer landGrounding(long draftId, JsonNode body, long operatorId) {
-        String filename = require(DraftPayloadReads.text(body, "filename"), "文件名");
-        String content = require(DraftPayloadReads.text(body, "content"), "正文");
+        String filename = require(DraftPayloadReads.text(body, "filename"), "file name");
+        String content = require(DraftPayloadReads.text(body, "content"), "body text");
         Long projectId = sessionProjectId(draftId);
         DocumentInfo doc = documentService.upload(operatorId, projectId, filename,
                 content.getBytes(StandardCharsets.UTF_8), null);
@@ -159,15 +162,17 @@ public class EvolutionProposalDraftStrategy implements DraftWriteStrategy {
 
     private static String require(String value, String label) {
         if (value == null || value.isBlank()) {
-            throw new ServiceException("自进化提案缺少必填字段「" + label + "」，确认写入已拒绝；"
-                    + "请在「AI 对话」让助手补全该字段后重新生成这条提案",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The evolution proposal is missing the required field " + label
+                    + ", so the confirmed write was refused: enter the field in the chat dock panel "
+                    + "and let the assistant regenerate this draft",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.draft.evolutionProposalIsMissing", label);
         }
         return value;
     }
 
     private JsonNode parseBody(String payloadJson) {
-        return DraftPayloadReads.parseOrRefuse(objectMapper, payloadJson, "自进化提案内容无法解析，确认写入已拒绝（请重新生成提案）");
+        return DraftPayloadReads.parseOrRefuse(objectMapper, payloadJson, "The evolution proposal payload could not be parsed, so the confirmed write was refused: "
+                    + "generate a fresh draft in the chat dock panel and retry");
     }
 
 }

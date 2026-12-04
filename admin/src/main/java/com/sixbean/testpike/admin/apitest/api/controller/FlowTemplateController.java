@@ -88,7 +88,10 @@ public class FlowTemplateController {
         Long targetCollectionId = body == null ? null : body.get("targetCollectionId");
         if (targetCollectionId == null) {
             throw new ServiceException(
-                    "实例化必须指定目标集合", BizErrorCode.VALIDATION_ERROR);
+                    "Instantiating a flow template must name a target collection (the request body"
+                            + " carries no targetCollectionId). Pick the target API collection in API"
+                            + " Testing first, then instantiate against that collection (API testing collection list).",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("admin.flowNeedsCollection");
         }
         guard.assertCanWriteCase(UserContext.current(),
                 accessResolver.projectIdOfCollection(targetCollectionId));

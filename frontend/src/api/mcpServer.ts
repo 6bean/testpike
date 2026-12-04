@@ -103,12 +103,6 @@ export const MCP_TRANSPORTS = [
 ]
 
 
-export const MCP_HEALTH_OPTIONS = [
-  { value: 0, get label() { return td('dict.mcp.health.untested') } },
-  { value: 1, get label() { return td('dict.mcp.health.healthy') } },
-  { value: 2, get label() { return td('dict.mcp.health.fail') } },
-]
-
 //** tools_json element wire shape (name/enabled/annotations.readOnlyHint). */
 interface SnapshotToolElement {
   name?: string

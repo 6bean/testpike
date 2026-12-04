@@ -104,8 +104,8 @@ class JobRunnerAlertWiringTest {
                     .filter(JobRunnerAlertWiringTest::hasScheduledAnnotation)
                     .toList();
         }
-        assertEquals(4, schedulers.size(),
-                "ai-service 含 @Scheduled 的调度类文件数变化=调度器扩缩，同步核对告警接线后更新期望值");
+        assertEquals(5, schedulers.size(),
+                "the scheduler file count in ai-service changed; check the alert wiring and then update the expected value");
         List<Path> unwired = new ArrayList<>();
         for (Path p : schedulers) {
             if (!Files.readString(p).contains("jobRunner")) {

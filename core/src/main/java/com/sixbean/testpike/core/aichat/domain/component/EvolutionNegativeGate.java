@@ -74,8 +74,8 @@ public final class EvolutionNegativeGate {
         for (String candidate : candidates) {
             findViolation(candidate).ifPresent(label -> {
                 throw new ServiceException(
-                        "自进化提案被拒绝：" + candidate + " 属于禁止项（" + label
-                                + "：进化环不能改平台自身代码、不能改配置闸与键值、不能代签人工确认、不能跳过评审自动发布）——这类改动需要人工处理，可在「AI 对话」调整诉求后重新提案",
+                        "the evolution proposal was refused: " + candidate + " falls in a forbidden class (" + label
+                                + ": the evolution loop cannot change platform code, configuration gates or keys, sign human confirmations on someone's behalf, or auto-publish past review) — such changes need a person; restate the goal in AI chat and propose again",
                         BizErrorCode.VALIDATION_ERROR);
             });
         }

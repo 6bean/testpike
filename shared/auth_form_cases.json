@@ -12,12 +12,16 @@
     { "auth": { "type": "api-key", "name": "apiKey", "value": "@cred/a/k" } },
     { "auth": { "type": "SIGNATURE", "assemblies": [ { "into": "header", "name": "X-Timestamp", "value": "${gen.timestamp()}" } ] } },
     { "auth": { "type": "signature", "assemblies": [ { "name": "X-Nonce", "value": "${gen.nonce()}" } ] } },
-    { "auth": { "type": "signature", "assemblies": [ { "into": "query", "name": "sign", "value": "${gen.hmacSha256(data=${gen.sortConcat(a=1)},key={{CRED:SK}})}" } ] } }
+    { "auth": { "type": "signature", "assemblies": [ { "into": "query", "name": "sign", "value": "${gen.hmacSha256(data=${gen.sortConcat(a=1)},key={{CRED:SK}})}" } ] } },
+    { "auth": { "type": "session-state", "state": "sso-prod", "why": "login-state selector: the ledger row is resolved at dispatch" } },
+    { "auth": { "type": "SESSION-STATE", "state": "captured-bff", "why": "type is case-insensitive; an unregistered name is refused at dispatch, not at save" } }
   ],
   "negatives": [
     { "auth": "not-an-object", "why": "scalar row is not an object", "errorIncludes": ["认证配置必须是对象"] },
     { "auth": ["bearer"], "why": "non-empty array", "errorIncludes": ["认证配置必须是对象"] },
-    { "auth": { "foo": "bar" }, "why": "object without type", "errorIncludes": ["缺少 type", "api-key / basic / bearer / header / signature"] },
+    { "auth": { "foo": "bar" }, "why": "object without type", "errorIncludes": ["缺少 type", "api-key / basic / bearer / header / session-state / signature"], "_noCjkKeep": "no-cjk-keep: verdict anchor mirrored verbatim from the core save gate" },
+    { "auth": { "type": "session-state" }, "why": "session-state without state", "errorIncludes": ["session-state 认证缺少登录态名称", "登录态账本"], "_noCjkKeep": "no-cjk-keep: verdict anchor is the contract data under test" },
+    { "auth": { "type": "session-state", "state": "   " }, "why": "blank state name", "errorIncludes": ["session-state 认证缺少登录态名称"], "_noCjkKeep": "no-cjk-keep: verdict anchor is the contract data under test" },
     { "auth": { "type": "oauth" }, "why": "unsupported type", "errorIncludes": ["未支持", "勿假装无认证执行"] },
     { "auth": { "type": "bearer" }, "why": "bearer without token", "errorIncludes": ["bearer 认证缺少 token"] },
     { "auth": { "type": "bearer", "token": 12345 }, "why": "numeric token is plaintext", "errorIncludes": ["必须是凭据引用"] },

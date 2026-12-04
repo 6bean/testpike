@@ -134,7 +134,7 @@ class ChatRunQuestionContextTest {
                 () -> service.openRun(SESSION_ID, USER_ID, "你好", List.of(), List.of(),
                         false, "{\"projectId\":123,\"route\":\"/cases\"}"));
         assertEquals(BizErrorCode.VALIDATION_ERROR, refusal.getCode().intValue());
-        assertTrue(refusal.getMessage().contains("跨项目"), "the refusal says which slice was crossed");
+        assertTrue(refusal.getMessage().contains("cross-project"), "the refusal says which slice was crossed");
         assertTrue(frames.calls.isEmpty());
         assertNull(publisher.published.isEmpty() ? null : "unexpected", "never published");
     }

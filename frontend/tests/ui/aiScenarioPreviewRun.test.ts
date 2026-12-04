@@ -22,7 +22,9 @@ const requestCalls: Array<Record<string, unknown>> = []
  * Everything else keeps the plain resolve-one behaviour.
  */
 const requestBehavior: { impl: ((config: Record<string, unknown>) => Promise<unknown>) | null } = { impl: null }
+import { localeStampedHeadersMock } from '../fixtures/requestMock'
 vi.mock('@/api/request', () => ({
+  ...localeStampedHeadersMock,
   request: vi.fn((config: Record<string, unknown>) => {
     requestCalls.push(config)
     return requestBehavior.impl ? requestBehavior.impl(config) : Promise.resolve(1)
@@ -81,7 +83,7 @@ describe('scenario preview per-row fault tolerance', () => {
 
   it('reports zero failures on the happy path', async () => {
     const outcome = await enumeratePreviewPlan([step(0), step(1)], async () => 0)
-    expect(outcome).toEqual({ completed: 2, failures: [] })
+    expect(outcome).toEqual({ completed: 2, failures: [], stopped: false, remaining: 0 })
   })
 
   it('wraps non-Error throws so the partial state still carries a message', async () => {
@@ -97,6 +99,93 @@ describe('scenario preview per-row fault tolerance', () => {
     )
     expect(plan.map((s) => s.seq)).toEqual([0, 1])
     expect(plan.map((s) => s.requirementText)).toEqual(['第一行', '第二行'])
+  })
+})
+
+/**
+ * Per-step progress events (pre-submit enumeration visibility). The batch
+ * submit path runs the enumeration before the cost-confirm dialog appears,
+ * so without a per-step stream the right panel has nothing to render for
+ * the whole blind window. The pass must report every settled row — success
+ * and failure alike — with elapsed time, before the pass resolves, so the
+ * caller can paint a live tail window (progress badge i/N, monotonic
+ * counters, honest failure reasons).
+ */
+describe('scenario preview progress events', () => {
+  it('emits one success event per settled row before the pass resolves', async () => {
+    const events: import('@/utils/aiScenarioSelection').PreviewStepEvent[] = []
+    const runOrder: string[] = []
+    const outcome = await enumeratePreviewPlan(
+      [step(0), step(1), step(2)],
+      async (s) => {
+        runOrder.push(`run${s.seq}`)
+        return s.seq
+      },
+      (event) => {
+        events.push(event)
+        runOrder.push(`done${event.seq}`)
+      },
+    )
+    expect(outcome.completed).toBe(3)
+    expect(events.map((e) => e.seq)).toEqual([0, 1, 2])
+    expect(events.every((e) => e.status === 'success')).toBe(true)
+    // every event lands while its own row is the newest started one:
+    // the stream is per-step, not a single flush at the end of the pass
+    expect(runOrder).toEqual(['run0', 'done0', 'run1', 'done1', 'run2', 'done2'])
+  })
+
+  it('carries duration and total on every event', async () => {
+    const events: import('@/utils/aiScenarioSelection').PreviewStepEvent[] = []
+    await enumeratePreviewPlan([step(0), step(1)], async (s) => s.seq, (e) => events.push(e))
+    expect(events).toHaveLength(2)
+    for (const e of events) {
+      expect(e.total).toBe(2)
+      expect(typeof e.durationMs).toBe('number')
+      expect(e.durationMs).toBeGreaterThanOrEqual(0)
+    }
+  })
+
+  it('records failed rows in the same stream with the plain reason', async () => {
+    const events: import('@/utils/aiScenarioSelection').PreviewStepEvent[] = []
+    const outcome = await enumeratePreviewPlan(
+      [step(0), step(1), step(2)],
+      async (s) => {
+        if (s.seq === 1) throw new Error('boom')
+        return s.seq
+      },
+      (e) => events.push(e),
+    )
+    expect(outcome.completed).toBe(2)
+    expect(events.map((e) => e.status)).toEqual(['success', 'failed', 'success'])
+    expect(events[1].message).toBe('boom')
+  })
+
+  it('keeps the progress stream monotonic while a hung row eventually fails', async () => {
+    vi.useFakeTimers()
+    requestBehavior.impl = (config) => {
+      const seq = (config.data as { seq: number }).seq
+      return seq === 1 ? hangUntilAborted(config) : Promise.resolve(seq)
+    }
+    try {
+      const events: import('@/utils/aiScenarioSelection').PreviewStepEvent[] = []
+      const pending = enumeratePreviewPlan([step(0), step(1), step(2)], runScenarioPreview, (e) => events.push(e))
+      await vi.advanceTimersByTimeAsync(0)
+      // row 0 already settled before the pass ends: the caller can paint i/N mid-run
+      expect(events.map((e) => e.seq)).toEqual([0])
+      await vi.advanceTimersByTimeAsync(SCENARIO_PREVIEW_REQUEST_TIMEOUT_MS)
+      const outcome = await pending
+      expect(outcome.completed).toBe(2)
+      expect(events.map((e) => e.status)).toEqual(['success', 'failed', 'success'])
+      expect(events[1].message).toBe(ht('http.timeout'))
+    } finally {
+      requestBehavior.impl = null
+      vi.useRealTimers()
+    }
+  })
+
+  it('stays backward compatible when no callback is passed', async () => {
+    const outcome = await enumeratePreviewPlan([step(0)], async (s) => s.seq)
+    expect(outcome).toEqual({ completed: 1, failures: [], stopped: false, remaining: 0 })
   })
 })
 

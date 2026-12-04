@@ -71,24 +71,24 @@ public class ApitestDefaultsDraftStrategy implements DraftWriteStrategy {
         long collectionId = body.path("collectionId").asLong(0L);
         if (collectionId <= 0) {
             throw new ServiceException(
-                    "AI 接口集草案缺少合法的接口集编号 setId，无法保存默认配置——请在「AI 对话」让 AI 重新生成携带该接口集编号的草案，再到「草案确认卡」点「接受」",
-                    BizErrorCode.VALIDATION_ERROR);
+                    "The API-set draft carries no valid api-set id (setId is empty), so the default settings were not saved: ask the AI in the chat to generate a new draft carrying that setId, then accept it on the draft card",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.draft.apiSetDraftCarries");
         }
         String headersJson = DraftPayloadReads.text(body, "headersJson");
         String authJson = DraftPayloadReads.text(body, "authJson");
         if ((headersJson == null || headersJson.isBlank())
                 && (authJson == null || authJson.isBlank())) {
             throw new ServiceException(
-                    "AI 接口集草案既没有默认请求头 headers 也没有默认认证配置 authConfig，没有可保存的内容——请在「AI 对话」说明要设置的默认请求头或认证方式后重新生成草案",
-                    BizErrorCode.VALIDATION_ERROR);
+                    "The API-set draft carries neither default headers nor default authConfig, so there is nothing to save: describe the default headers or auth method in the AI chat panel and generate the draft again",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.draft.apiSetDraftCarries2");
         }
         // Existence (404 free) + cross-project refusal in plain words naming
         // the collection (same posture as the report kind's ownership guard).
         ApiCollectionInfo collection = apiCollectionService.get(collectionId);
         if (collection.projectId() != projectId) {
             throw new ServiceException(
-                    "AI 接口集草案指向的接口集「" + collection.name() + "」不属于当前会话项目，已拒绝保存——请将顶栏切换到该接口集所属项目后，再到「草案确认卡」重新确认",
-                    BizErrorCode.VALIDATION_ERROR);
+                    "The API set \"" + collection.name() + "\" this draft points to does not belong to the project of the current chat session, so the save was rejected: switch the top bar project to the one owning that API set, then re-confirm the draft card in the chat dock panel",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.draft.apiSetThisDraft", collection.name());
         }
         // Full save face with patch semantics: null name/tags = keep stored.
         apiCollectionService.rename(operatorId, collectionId, null, null, headersJson, authJson);
@@ -100,7 +100,7 @@ public class ApitestDefaultsDraftStrategy implements DraftWriteStrategy {
     }
 
     private JsonNode parseBody(String payloadJson) {
-        return DraftPayloadReads.parseOrRefuse(objectMapper, payloadJson, "AI 接口集草案内容无法解析，确认写入已拒绝（请重新让 AI 生成提案）");
+        return DraftPayloadReads.parseOrRefuse(objectMapper, payloadJson, "The AI API-set draft payload could not be parsed, so the confirmed write was rejected -- ask the AI to generate a new proposal");
     }
 
 }

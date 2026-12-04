@@ -54,44 +54,57 @@ public final class PerfResidualGuide {
         out.put("mode", isolationMode);
         switch (isolationMode) {
             case "HEADER_MARK" -> {
-                out.put("sections", List.of(section("标记数据抽样核验引导", List.of(
-                        "在被测侧的访问日志/入库记录中按标记头「" + MARK_HEADER
-                                + "」筛选本次压测产生的全部请求。",
-                        "对命中的写操作抽样核验落库位置与数量，确认标记流量未混入正式业务数据。",
-                        "按核验结果清理标记流量留下的残留数据（日志、消息、临时单据）。"))));
-                out.put("boundaryNote", "标记隔离依赖被测侧对 " + MARK_HEADER
-                        + " 头的识别与处理；平台不探测被测库，以上为清理引导而非已执行的核验结果。");
+                out.put("sections", List.of(section("Marked data sampling verification guide", List.of(
+                        "Filter the requests produced by this run in the access logs or database records of the "
+                                + "system under test, selecting on the mark header \"" + MARK_HEADER + "\".",
+                        "Sample-verify where the matched write operations landed and how many rows they touched, "
+                                + "confirming marked traffic never mixed into production business data.",
+                        "Clean the residual data left by marked traffic (logs, messages, temporary records) "
+                                + "according to the verification results."))));
+                out.put("boundaryNote", "Mark isolation relies on the system under test recognizing and "
+                        + "honoring the " + MARK_HEADER + " header; the platform does not probe the tested "
+                        + "database -- this is a cleanup guide, not an executed verification result.");
             }
             case "NS_ACCOUNT" -> {
                 List<Map<String, Object>> sections = new ArrayList<>();
                 if (datasetRow == null) {
-                    sections.add(section("账号回收清单", List.of(
-                            "本次运行未绑定压测数据集（或数据集台账行已删除），无法自动生成回收清单。",
-                            "请按实际使用的压测账号来源逐一回收：注销注册、回滚密码/资料变更、清理账号名下业务数据。")));
+                    sections.add(section("Account recycle checklist", List.of(
+                            "This run binds no load-test dataset (or its ledger row has been deleted), "
+                                    + "so a recycle list cannot be generated automatically.",
+                            "Recycle the accounts from the source actually used: unregister the accounts, "
+                                    + "roll back password and profile changes, and clean the business data "
+                                    + "held under each account.")));
                 } else {
                     String name = String.valueOf(datasetRow.get("name"));
                     List<String> accountColumns = accountColumnsOf(datasetRow.get("columns_json"));
                     Object rowCount = datasetRow.get("row_count");
                     List<String> items = new ArrayList<>();
-                    items.add("本运行绑定数据集「" + name + "」共 " + rowCount
-                            + " 行，账号型列：" + (accountColumns.isEmpty()
-                                    ? "列名未呈现账号形态，请按整池账号回收"
-                                    : String.join("、", accountColumns)) + "。");
-                    items.add("按数据集行序逐行回收压测账号：注销注册关系、回滚密码与资料变更、清理该账号名下的业务单据。");
-                    items.add("回收完成后核对账号总数应回到压测前基线。");
-                    sections.add(section("账号回收清单", items));
+                    items.add("This run binds dataset \"" + name + "\" with " + rowCount
+                            + " rows; account-shaped columns: " + (accountColumns.isEmpty()
+                                    ? "no account-shaped column names detected, recycle the whole account pool"
+                                    : String.join(", ", accountColumns)) + ".");
+                    items.add("Recycle the load-test accounts row by row: remove the registration, "
+                            + "roll back passwords and profile changes, and clean the business records "
+                            + "held under each account.");
+                    items.add("After recycling, the total account count should be back at the pre-test baseline.");
+                    sections.add(section("Account recycle checklist", items));
                 }
                 out.put("sections", sections);
-                out.put("boundaryNote", "命名空间账号的数据面隔离需被测侧就位；平台不登录被测系统执行回收，"
-                        + "以上为按数据集台账生成的回收引导与计数依据。");
+                out.put("boundaryNote", "Namespace account isolation must be in place on the system under test side; "
+                        + "the platform never logs into the tested system to run the recycling -- this "
+                        + "checklist and its counts come from the dataset ledger.");
             }
             default -> {
-                out.put("sections", List.of(section("影子表残留计数引导", List.of(
-                        "请被测侧（或 DBA）统计本次压测时间窗内影子表的写入行数与残留批次数。",
-                        "按保留策略清理或归档影子表数据，并核对正式表行数在压测前后保持不变。",
-                        "将计数结果回填本运行报告的处置记录，作为数据面隔离生效的证据。"))));
-                out.put("boundaryNote", "影子表的数据面隔离需被测侧就位；平台不探测被测库，"
-                        + "以上为清理与计数引导而非已执行的扫描结果。");
+                out.put("sections", List.of(section("Shadow table residual counting guide", List.of(
+                        "Ask the team behind the system under test (or a DBA) to count the shadow table "
+                                + "writes and residual batches inside this run's time window.",
+                        "Clean or archive the shadow table data per the retention policy, and confirm the "
+                                + "production tables keep the same row counts before and after the run.",
+                        "Record the counts back into this run's report disposition notes as evidence that "
+                                + "the data-plane isolation held."))));
+                out.put("boundaryNote", "Shadow table isolation must be in place on the system under test "
+                        + "side; the platform does not probe the tested database -- this is a counting and "
+                        + "cleanup guide, not an executed scan result.");
             }
         }
         return out;

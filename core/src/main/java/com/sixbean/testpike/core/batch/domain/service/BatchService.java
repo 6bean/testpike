@@ -2,6 +2,7 @@ package com.sixbean.testpike.core.batch.domain.service;
 
 import com.sixbean.testpike.core.batch.api.dto.BadgeView;
 import com.sixbean.testpike.core.batch.api.dto.BatchCaseInfo;
+import com.sixbean.testpike.core.batch.api.dto.BatchChangeRef;
 import com.sixbean.testpike.core.batch.api.dto.BatchCreateInput;
 import com.sixbean.testpike.core.batch.api.dto.BatchFromTemplateInput;
 import com.sixbean.testpike.core.batch.api.dto.BatchInfo;
@@ -53,6 +54,17 @@ public interface BatchService {
 
     
     BatchStartResult start(long operatorId, long id, EnvOverrideInput envOverrides);
+
+    /**
+     * Start with an optional CI change set: when {@code changedRefs} names
+     * changed objects, the risk selector (exec.selection.* hot-updatable
+     * keys) may run only the risk subset of the batch and every left-out
+     * member is disclosed in the skip list and start message with its named
+     * basis. Null/empty refs keeps the exact legacy behaviour — risk
+     * selection never promises zero-miss, it only proves what was skipped.
+     */
+    BatchStartResult start(long operatorId, long id, EnvOverrideInput envOverrides,
+                           List<BatchChangeRef> changedRefs);
 
     
     BadgeView getByBadgeToken(String badgeToken);

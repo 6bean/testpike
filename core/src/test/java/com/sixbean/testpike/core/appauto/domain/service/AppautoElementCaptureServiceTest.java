@@ -217,8 +217,8 @@ class AppautoElementCaptureServiceTest {
                 () -> captureService.captureFromFrame(projectId,
                         new AppautoElementCaptureRequest(emptyTaskId, 0, "无帧取图",
                                 0, 0, 10, 10, List.of(1.0), 0.85)));
-        assertTrue(failure.getMessage().contains("实时帧"),
-                "无帧时必须说明实时帧缺失，当前：" + failure.getMessage());
+        assertEquals("appauto.element.capture.err.noLiveFrame", failure.getMessageKey(),
+                "a missing live frame must carry its locale key, current: " + failure.getMessage());
     }
 
     @Test

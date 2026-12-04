@@ -59,6 +59,12 @@ class ScheduleCronTimesNextFiresTest {
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> ScheduleCronTimes.nextFires("not a cron", NOW, 3));
         assertTrue(ex.getMessage().contains("cron"));
+        // R63: the preview refusal must name the value and point at the editable field.
+        assertTrue(ex.getMessage().contains("not a cron"),
+                "必须点名不合法的输入值: " + ex.getMessage());
+        assertTrue(ex.getMessage().contains("请检查「cron 表达式」输入框")
+                        && ex.getMessage().contains("重新保存"),
+                "必须给出修法动作与字段入口: " + ex.getMessage());
     }
 
     @Test

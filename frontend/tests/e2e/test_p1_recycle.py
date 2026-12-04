@@ -4,6 +4,7 @@ import uuid
 from playwright.sync_api import expect
 
 from conftest import nav_to, assert_no_errors
+from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 
 
@@ -53,6 +54,8 @@ def test_p1_recycle_restore_flow(logged_in, api_client, collectors, uniq):
         page.locator('[data-test="case-recycle-open"]').click()
         drawer = page.locator('[data-test="case-recycle-drawer"]')
         expect(drawer).to_be_visible()
+        gauge = assert_dialog_zero_phantom_scrollbar(page, '[data-test="case-recycle-drawer"]')
+        print(f"[GAUGE] case-recycle-drawer(rows) {gauge}")
 
         row = drawer.locator(f'[data-test="recycle-table"] tbody tr.el-table__row:has-text("{case_no}")')
         expect(row).to_have_count(1, timeout=5000)
@@ -86,6 +89,8 @@ def test_p1_purge_and_archived_projects(logged_in, api_client, collectors, uniq)
         page.locator('[data-test="case-recycle-open"]').click()
         drawer = page.locator('[data-test="case-recycle-drawer"]')
         expect(drawer).to_be_visible()
+        gauge = assert_dialog_zero_phantom_scrollbar(page, '[data-test="case-recycle-drawer"]')
+        print(f"[GAUGE] case-recycle-drawer(archived) {gauge}")
         row = drawer.locator('[data-test="recycle-table"] tbody tr.el-table__row').first
         expect(row).to_be_visible(timeout=5000)
         row.locator("button:has-text('彻底删除')").click()

@@ -76,7 +76,13 @@ public class UpgradeAdvisorServiceImpl implements UpgradeAdvisorService {
         return BehaviorKernelAssembly.assembleHeadFromGateway(coreGateway,
                 KEY_DIRECTIVES_ENABLED, TEMPLATE_NAME, TEMPLATE_DOMAIN,
                 UpgradeAdvisorPromptTemplate.SYSTEM,
-                "行为指令模板读路径不可用，本轮升级顾问回退内置契约");
+                "behaviour directive template read unavailable, upgrade advisor falls back to the built-in contract",
+                // One output-language clause per assembly from the
+                // shared directive piece (R40) — the sync internal HTTP leg
+                // resolves the UI locale from the X-Locale header via the
+                // shared resolver bound on this service's request thread.
+                org.springframework.context.i18n.LocaleContextHolder
+                        .getLocale().toLanguageTag());
     }
 
     @Override

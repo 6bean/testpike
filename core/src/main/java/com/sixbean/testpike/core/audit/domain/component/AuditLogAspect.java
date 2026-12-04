@@ -67,7 +67,7 @@ public class AuditLogAspect {
                     resolveOperatorId(ctx), null, audit.objectType(),
                     objectId, audit.action(), resolveBefore(ctx, before), after));
         } catch (Exception e) {
-            log.warn("审计记录失败（不阻断业务）: objectType={} action={} err={}",
+            log.warn("Audit record failed (business flow not blocked): objectType={} action={} err={}",
                     audit.objectType(), audit.action(), e.getMessage());
         }
     }
@@ -88,7 +88,7 @@ public class AuditLogAspect {
                     OperatorContext.currentOperatorId(), null, audit.objectType(),
                     objectId, audit.action(), resolveBefore(ctx, before), after));
         } catch (Exception e) {
-            log.warn("审计失败记录失败（不阻断业务）: objectType={} action={} err={}",
+            log.warn("Failure audit record failed (business flow not blocked): objectType={} action={} err={}",
                     audit.objectType(), audit.action(), e.getMessage());
         }
     }

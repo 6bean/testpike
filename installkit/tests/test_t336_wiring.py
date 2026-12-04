@@ -115,6 +115,7 @@ def test_install_sh_runtime_gate_respects_dry_run_and_uninstall():
 
 
 
+@pytest.mark.acceptance
 def test_repair_runtime_gap_auto_fills_and_books(tmp_path):
     state = tmp_path / "state"
     state.mkdir()
@@ -134,6 +135,7 @@ def test_repair_runtime_gap_auto_fills_and_books(tmp_path):
     assert "already completed" in proc2.stdout + proc2.stderr
 
 
+@pytest.mark.acceptance
 def test_repair_runtime_satisfied_zero_plan(tmp_path):
     pass
     state = tmp_path / "state"
@@ -163,6 +165,7 @@ def test_engines_runtime_gate_runs_between_fetch_and_apply(tmp_path):
 
 
 
+@pytest.mark.acceptance
 def test_s1_runtime_position_books_with_mobilewright(tmp_path):
     env = _env(tmp_path, INSTALLKIT_CMD_BIN="true",
                INSTALLKIT_RUNTIME_CMD_BIN="true", INSTALLKIT_COMPOSE_BIN="true")
@@ -173,6 +176,7 @@ def test_s1_runtime_position_books_with_mobilewright(tmp_path):
     assert "step:runtime-bootstrap" in booked, "默认引擎含 node 需求引擎必须走前置补齐位点"
 
 
+@pytest.mark.acceptance
 def test_s1_runtime_position_skips_without_engines(tmp_path):
     state = tmp_path / "state"
     state.mkdir()

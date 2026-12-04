@@ -102,7 +102,7 @@ class TemplateScheduleBridgeTest {
 
     private void doThrowGuard() {
         org.mockito.Mockito.doThrow(
-                new ServiceException("您不是该项目成员", BizErrorCode.FORBIDDEN))
+                new ServiceException("You are not a member of this project. Ask the owner to add you on the Members tab of the project detail page", BizErrorCode.FORBIDDEN))
                 .when(guard).assertCanView(any(CurrentUser.class), anyLong());
     }
 

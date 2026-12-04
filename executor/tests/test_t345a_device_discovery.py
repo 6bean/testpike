@@ -17,9 +17,9 @@ from device_discovery import classify_serial, collect_devices, parse_adb_devices
 _HEADER = "List of devices attached"
 _EMU = "emulator-5554          device product:sdk_gphone64_x86_64 model:sdk_gphone64_x86_64 device:emu64a transport_id:1"
 _USB = "0B123456789ABCDEF      device product:panther model:Pixel_7 device:panther transport_id:2"
-_NET = "192.168.1.5:5555       device product:heroltexx model:SM_G9810 device:herolte transport_id:3"
+_NET = "198.51.100.5:5555       device product:heroltexx model:SM_G9810 device:herolte transport_id:3"
 _UNAUTH = "R58A123456           unauthorized product:foo model:Galaxy_S8 device:foo transport_id:4"
-_OFF = "10.0.0.9:6666          offline transport_id:5"
+_OFF = "192.0.2.9:6666          offline transport_id:5"
 
 _SAMPLE = "\n".join(["* daemon started successfully *", _HEADER,
                      _EMU, _USB, _NET, _UNAUTH, _OFF, ""])
@@ -53,12 +53,12 @@ def test_parse_三形态_表头信息行跳过_model与状态如实():
     rows = parse_adb_devices(_SAMPLE)
     by_serial = {r["serial"]: r for r in rows}
     assert set(by_serial) == {"emulator-5554", "0B123456789ABCDEF",
-                              "192.168.1.5:5555", "R58A123456", "10.0.0.9:6666"}
+                              "198.51.100.5:5555", "R58A123456", "192.0.2.9:6666"}
     assert by_serial["emulator-5554"]["state"] == "device"
     assert by_serial["emulator-5554"]["model"] == "sdk_gphone64_x86_64"
     assert by_serial["0B123456789ABCDEF"]["model"] == "Pixel_7"
     assert by_serial["R58A123456"]["state"] == "unauthorized"
-    assert by_serial["10.0.0.9:6666"]["state"] == "offline"
+    assert by_serial["192.0.2.9:6666"]["state"] == "offline"
 
 
 def test_parse_仅表头_真实无机返回空():
@@ -67,7 +67,7 @@ def test_parse_仅表头_真实无机返回空():
 
 def test_判定规则_emulator网络usb三态与adbAddress():
     assert classify_serial("emulator-5554") == ("EMULATOR", None)
-    assert classify_serial("192.168.1.5:5555") == ("ADB", "192.168.1.5:5555")
+    assert classify_serial("198.51.100.5:5555") == ("ADB", "198.51.100.5:5555")
     assert classify_serial("0B123456789ABCDEF") == ("USB", None)
     assert classify_serial("hub:port:weird") == ("USB", None)
     assert classify_serial("1.2.3.4:999999") == ("USB", None)
@@ -98,11 +98,11 @@ def test_collect_在线行含建档事实_离线行creatable假(tmp_path):
     assert by_serial["emulator-5554"]["hostOs"] == device_discovery.host_os_name()
     assert by_serial["emulator-5554"]["creatable"] is True
     assert "adbAddress" not in by_serial["emulator-5554"]
-    assert by_serial["192.168.1.5:5555"]["deviceType"] == "ADB"
-    assert by_serial["192.168.1.5:5555"]["adbAddress"] == "192.168.1.5:5555"
+    assert by_serial["198.51.100.5:5555"]["deviceType"] == "ADB"
+    assert by_serial["198.51.100.5:5555"]["adbAddress"] == "198.51.100.5:5555"
     assert by_serial["0B123456789ABCDEF"]["deviceType"] == "USB"
     assert by_serial["R58A123456"]["creatable"] is False
-    assert by_serial["10.0.0.9:6666"]["creatable"] is False
+    assert by_serial["192.0.2.9:6666"]["creatable"] is False
 
 
 def test_collect_仅表头_空数组非None(tmp_path):

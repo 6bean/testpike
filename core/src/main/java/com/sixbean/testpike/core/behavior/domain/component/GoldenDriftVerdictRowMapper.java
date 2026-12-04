@@ -5,6 +5,7 @@ import org.springframework.jdbc.core.RowMapper;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.math.BigDecimal;
 import java.sql.Timestamp;
 
 /**
@@ -26,6 +27,12 @@ class GoldenDriftVerdictRowMapper implements RowMapper<GoldenDriftVerdict> {
                 rs.getInt("pass_flag") == 1, rs.getString("note"),
                 created == null ? null : created.toLocalDateTime(),
                 rs.getString("comparison_kind"), rs.getString("control_ref"),
-                rs.getString("candidate_ref"));
+                rs.getString("candidate_ref"),
+                (BigDecimal) rs.getObject("recall_percent"),
+                (BigDecimal) rs.getObject("precision_percent"),
+                (BigDecimal) rs.getObject("hallucination_percent"),
+                (BigDecimal) rs.getObject("semantic_recall_percent"),
+                (BigDecimal) rs.getObject("semantic_precision_percent"),
+                (BigDecimal) rs.getObject("semantic_hallucination_percent"));
     }
 }

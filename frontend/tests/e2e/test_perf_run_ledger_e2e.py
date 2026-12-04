@@ -116,9 +116,9 @@ def test_perf_run_ledger_worst_scale_and_doors(logged_in, ledger_env, collectors
     table = page.locator('[data-test="perf-ledger-table"]')
     expect(table).to_be_visible(timeout=15000)
 
-    # ownership echo (G clause 3): the subtitle names the current segment.
-    expect(page.locator('[data-test="perf-ledger-subtitle"]')).to_contain_text(
-        f"台账页E2E项目{uniq}", timeout=10000)
+    # RD-2 (2026-12-01 order): the work-area top row carries no description
+    # line — the retired ownership-echo subtitle must not come back.
+    expect(page.locator('[data-test="perf-ledger-subtitle"]')).to_have_count(0)
 
     # worst-scale window: page 1 = 20 rows, SQL total echoed by the pager.
     expect(page.locator('[data-test="perf-ledger-table"] .el-table__body-wrapper tbody tr'))\

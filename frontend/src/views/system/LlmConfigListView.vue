@@ -93,7 +93,7 @@
     <el-dialog
       v-model="dialogVisible"
       :title="editing ? t('llmConfig.editTitle') : t('llmConfig.create')"
-      width="640px"
+      class="tp-dialog--lg"
       destroy-on-close
       data-test="llm-dialog"
     >
@@ -176,9 +176,47 @@
           <el-input v-model="form.description" type="textarea" :rows="2" data-test="llm-desc-input" />
         </el-form-item>
       </el-form>
+      <div
+        v-if="probing || probeReceipt"
+        class="probe-live"
+        role="status"
+        aria-live="polite"
+        data-test="llm-probe-live"
+      >
+        <div v-if="probing" class="probe-running" data-test="llm-probe-running">
+          <el-icon class="is-loading"><Loading /></el-icon>
+          <span>{{ t('llmConfig.probeRunning') }}</span>
+        </div>
+        <template v-else-if="probeReceipt">
+          <div class="probe-live-head">
+            <el-tag :type="probeReceipt.ok ? 'success' : 'danger'" data-test="llm-probe-badge">
+              {{ probeReceipt.ok ? t('llmConfig.probeOk') : t('llmConfig.probeFailed') }}
+            </el-tag>
+            <span class="probe-timings" data-test="llm-probe-timings">
+              <span>{{ t('llmConfig.probeHeaders', { ms: probeReceipt.headersMs ?? '—' }) }}</span>
+              <span>{{ t('llmConfig.probeFirstByte', { ms: probeReceipt.firstByteMs ?? '—' }) }}</span>
+              <span>{{ t('llmConfig.probeComplete', { ms: probeReceipt.completeMs ?? '—' }) }}</span>
+              <span v-if="probeReceipt.promptTokens || probeReceipt.completionTokens">
+                {{ t('llmConfig.probeTokens', { p: probeReceipt.promptTokens, c: probeReceipt.completionTokens }) }}
+              </span>
+            </span>
+          </div>
+          <p v-if="probeReceipt.sample" class="probe-sample" data-test="llm-probe-sample">{{ probeReceipt.sample }}</p>
+          <p v-if="!probeReceipt.ok" class="probe-repair" data-test="llm-probe-repair">
+            {{ probeRepairText(probeReceipt.errorType) }}
+            <span v-if="probeReceipt.errorDetail" class="probe-detail">{{ probeReceipt.errorDetail }}</span>
+          </p>
+        </template>
+      </div>
       <template #footer>
-        <el-button @click="dialogVisible = false">{{ t('common.cancel') }}</el-button>
-        <el-button type="primary" :loading="saving" data-test="llm-save" @click="onSave">{{ t('common.confirm') }}</el-button>
+        <div class="llm-dialog-footer">
+          <el-button :loading="probing" :disabled="saving" data-test="llm-probe" @click="onProbe">
+            {{ t('llmConfig.probeBtn') }}
+          </el-button>
+          <span class="llm-dialog-footer-spacer" />
+          <el-button @click="dialogVisible = false">{{ t('common.cancel') }}</el-button>
+          <el-button type="primary" :loading="saving" data-test="llm-save" @click="onSave">{{ t('common.confirm') }}</el-button>
+        </div>
       </template>
     </el-dialog>
 
@@ -186,7 +224,7 @@
     <el-dialog
       v-model="ledgerVisible"
       :title="t('llmConfig.goldenLedger')"
-      width="980px"
+      class="tp-dialog--xl"
       destroy-on-close
       data-test="golden-ledger-dialog"
     >
@@ -220,6 +258,20 @@
         </el-table-column>
         <el-table-column :label="t('llmConfig.ledgerColDrift')" width="110" align="right">
           <template #default="{ row }">{{ Number(row.driftPercentPp).toFixed(2) }} / {{ row.thresholdPp }}</template>
+        </el-table-column>
+        <el-table-column :label="t('llmConfig.ledgerColExact')" width="150" align="right">
+          <template #default="{ row }">
+            <span data-test="golden-ledger-exact-cell">{{
+              tripleText(row.recallPercent, row.precisionPercent, row.hallucinationPercent)
+            }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column :label="t('llmConfig.ledgerColSemantic')" width="150" align="right">
+          <template #default="{ row }">
+            <span data-test="golden-ledger-semantic-cell">{{
+              tripleText(row.semanticRecallPercent, row.semanticPrecisionPercent, row.semanticHallucinationPercent)
+            }}</span>
+          </template>
         </el-table-column>
         <el-table-column :label="t('llmConfig.ledgerColVerdict')" width="110">
           <template #default="{ row }">
@@ -255,16 +307,18 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox, type FormInstance } from 'element-plus'
 import { useI18n } from 'vue-i18n'
-import { Plus, Tickets } from '@element-plus/icons-vue'
+import { Loading, Plus, Tickets } from '@element-plus/icons-vue'
 import {
   createLlmConfig,
   deleteLlmConfig,
   listLlmConfigs,
   listRouteReplays,
+  probeLlmDraft,
   updateLlmConfig,
   type GoldenDriftVerdict,
   type LlmConfigSavePayload,
   type LlmConfigView,
+  type LlmProbeReceipt,
 } from '@/api/llmConfig'
 import EmptyState from '@/components/EmptyState.vue'
 import ColumnSettings from '@/components/ColumnSettings.vue'
@@ -295,6 +349,10 @@ const settingsRows = computed(() =>
 )
 const loading = ref(false)
 const saving = ref(false)
+// Draft trial-run (draft-config probe): single-flight in-flight flag plus the
+// last receipt; both reset every time the dialog re-opens.
+const probing = ref(false)
+const probeReceipt = ref<LlmProbeReceipt | null>(null)
 const list = ref<LlmConfigView[]>([])
 const dialogVisible = ref(false)
 const editing = ref<LlmConfigView | null>(null)
@@ -365,6 +423,7 @@ function resetForm() {
     modelType: 1,
     embeddingDimension: null,
   })
+  probeReceipt.value = null
 }
 
 function openCreate() {
@@ -419,6 +478,55 @@ async function onSave() {
   }
 }
 
+/** Maps the core errorType token to the localized repair sentence key. */
+const PROBE_REPAIR_KEYS: Record<string, string> = {
+  connect_refused: 'repairConnectRefused',
+  timeout: 'repairTimeout',
+  auth_failed: 'repairAuthFailed',
+  model_not_found: 'repairModelNotFound',
+  rate_limited: 'repairRateLimited',
+  provider_error: 'repairProviderError',
+  invalid_config: 'repairInvalidConfig',
+}
+
+async function onProbe() {
+  if (probing.value || saving.value) return
+  probing.value = true
+  probeReceipt.value = null
+  try {
+    probeReceipt.value = await probeLlmDraft({
+      configId: editing.value?.id ?? null,
+      provider: form.provider,
+      modelName: form.modelName,
+      apiKey: form.apiKey || null,
+      baseUrl: form.baseUrl || null,
+      modelType: form.modelType,
+    })
+  } catch (error) {
+    // Transport-level failures never reach the core receipt shape; present
+    // the same live area with the error message as the detail line.
+    const message = error instanceof Error ? error.message : String(error)
+    probeReceipt.value = {
+      ok: false,
+      errorType: 'provider_error',
+      errorDetail: message,
+      headersMs: null,
+      firstByteMs: null,
+      completeMs: null,
+      sample: null,
+      promptTokens: 0,
+      completionTokens: 0,
+    }
+  } finally {
+    probing.value = false
+  }
+}
+
+function probeRepairText(errorType: string | null): string {
+  const key = errorType ? PROBE_REPAIR_KEYS[errorType] : undefined
+  return t(key ? `llmConfig.${key}` : 'llmConfig.repairProviderError')
+}
+
 
 const ledgerVisible = ref(false)
 const ledgerLoading = ref(false)
@@ -431,6 +539,20 @@ const LEDGER_PAGE_SIZE = 20
 
 function formatLedgerTime(raw: string): string {
   return (raw || '').replace('T', ' ').slice(0, 19)
+}
+
+/**
+ * Percentage triple cell for the pipeline axis: recall / precision / anchorless.
+ * Absent numbers (other axes, or a row recorded before the semantic axis) show
+ * the placeholder — a measured zero and an unmeasured cell must not look alike.
+ */
+function tripleText(
+  recall: number | null,
+  precision: number | null,
+  hallucination: number | null,
+): string {
+  if (recall == null || precision == null || hallucination == null) return '—'
+  return `${Number(recall).toFixed(2)} / ${Number(precision).toFixed(2)} / ${Number(hallucination).toFixed(2)}`
 }
 
 async function loadLedger() {
@@ -521,5 +643,59 @@ onMounted(load)
   align-items: center;
   gap: 8px;
   margin-bottom: 12px;
+}
+/* Draft trial-run live area (draft-config probe). */
+.probe-live {
+  margin-top: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 6px;
+  background: var(--el-fill-color-lighter);
+}
+.probe-running {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--tp-text-secondary);
+}
+.probe-live-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.probe-timings {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--tp-text-secondary);
+}
+.probe-sample {
+  margin: 8px 0 0;
+  max-height: 120px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-all;
+  font-size: 12px;
+}
+.probe-repair {
+  margin: 8px 0 0;
+  font-size: 13px;
+}
+.probe-detail {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--tp-text-secondary);
+  word-break: break-all;
+}
+.llm-dialog-footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.llm-dialog-footer-spacer {
+  flex: 1;
 }
 </style>

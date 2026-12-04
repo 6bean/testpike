@@ -26,7 +26,8 @@ precedent (projects are cheap namespaces, data rows are not left behind).
 import hashlib
 import json
 
-from conftest import assert_no_errors, nav_to, pick_project_in_header
+from conftest import (assert_no_errors, nav_to, pick_project_in_header,
+                      whitelist_expected_reject)
 from issues_monitor import assert_no_browser_issues
 from test_f2_extraction import sql
 from playwright.sync_api import expect
@@ -111,6 +112,7 @@ def _row_for(page, title):
 def _cleanup(pid, doc_id, chunk_id, req_ids):
     ids = ",".join(str(i) for i in req_ids if i is not None)
     if ids:
+        sql(f"DELETE FROM tp_requirement_anchor_audit WHERE requirement_id IN ({ids})")
         sql(f"DELETE FROM tp_requirement WHERE id IN ({ids})")
     if chunk_id is not None:
         sql(f"DELETE FROM tp_document_chunk WHERE id={chunk_id}")
@@ -192,6 +194,146 @@ def test_view_original_chunk_and_fallback_faces(logged_in, api_client, collector
         assert_no_browser_issues(collectors["browser_issues"], "view-original journey")
     finally:
         _cleanup(pid, doc_id, chunk_id, req_ids)
+
+
+def test_view_original_reanchor_repairs_a_dangling_anchor(logged_in, api_client, collectors, uniq):
+    """One click on the fallback card reattaches the anchor to the re-uploaded
+    document; the second visit reads the chunk directly and writes nothing."""
+    page = logged_in
+    pid = _mk_project(api_client, uniq)
+    doc_id = chunk_id = None
+    req_ids = []
+    try:
+        doc_id, chunk_id = _seed_doc_and_chunk(pid, uniq)
+        verbatim = f"{_VERBATIM} {uniq[:8]}"
+        title = f"{uniq}-reanchor"
+        dead_doc = doc_id + 700_000_001
+        point_id = _mk_requirement(
+            api_client, pid, title,
+            {"documentId": dead_doc, "chunkIds": [dead_doc + 1],
+             "evidence": "verbatim source paragraph"})
+        req_ids.append(point_id)
+        # The real delete path always leaves a disposition row for the dangling
+        # anchor; the fixture reproduces it so the closing assertion has a row.
+        sql("INSERT INTO tp_requirement_anchor_audit"
+            " (requirement_id, anchor_document_id, reason)"
+            f" VALUES ({point_id}, {dead_doc}, 'source-document-deleted')"
+            " ON CONFLICT DO NOTHING")
+
+        _open_req_page(page, f"ViewOrig{uniq[:6]}", uniq)
+        expect(_row_for(page, title)).to_be_visible(timeout=15000)
+        _row_for(page, title).locator('[data-test="req-view-source"]').click()
+        dialog = page.locator('[data-test="extract-source-dialog"]')
+        expect(dialog).to_be_visible(timeout=10000)
+        expect(dialog.locator('[data-test="extract-source-fallback-note"]')).to_be_visible()
+        # The dangling anchor's chunk read is the expected 404 that opens the
+        # fallback face (the defect state itself), not an unexpected failure.
+        dropped = whitelist_expected_reject(
+            collectors, f"/ai/documents/{dead_doc}/chunks/{dead_doc + 1}", 404)
+        assert dropped == 1, f"expected one dead-document chunk read, dropped={dropped}"
+        button = dialog.locator('[data-test="extract-source-reanchor-btn"]')
+        expect(button).to_be_visible()
+
+        button.click()
+
+        expect(dialog.locator('[data-test="extract-source-content"]')).to_have_text(
+            verbatim, timeout=15000)
+        assert dialog.locator('[data-test="extract-source-fallback-note"]').count() == 0, (
+            "a repaired anchor must leave the fallback face")
+        anchor = json.loads(sql(f"SELECT source_anchor::text FROM tp_requirement WHERE id={point_id}"))
+        assert anchor.get("documentId") == doc_id, (
+            f"anchor did not move onto the live document: {anchor}")
+        assert anchor.get("chunkIds") == [chunk_id], (
+            f"anchor did not land on the seeded chunk: {anchor}")
+        assert anchor.get("reanchoredFrom"), f"previous location not audited: {anchor}"
+        resolved = sql("SELECT resolved_at FROM tp_requirement_anchor_audit "
+                       f"WHERE requirement_id={point_id}")
+        assert resolved, "the disposition row must close after a repair"
+
+        first_updated = sql(f"SELECT updated_at FROM tp_requirement WHERE id={point_id}")
+        dialog.locator('[data-test="extract-source-close-btn"]').click()
+        _row_for(page, title).locator('[data-test="req-view-source"]').click()
+        expect(dialog).to_be_visible(timeout=10000)
+        expect(dialog.locator('[data-test="extract-source-content"]')).to_have_text(
+            verbatim, timeout=15000)
+        assert dialog.locator('[data-test="extract-source-reanchor-btn"]').count() == 0, (
+            "a readable anchor must not offer the repair button again")
+        assert sql(f"SELECT updated_at FROM tp_requirement WHERE id={point_id}") == first_updated, (
+            "revisiting a repaired anchor must not write")
+
+        assert_no_errors(collectors, page)
+        assert_no_browser_issues(collectors["browser_issues"], "view-original reanchor")
+    finally:
+        _cleanup(pid, doc_id, chunk_id, req_ids)
+
+
+def test_view_original_mixed_source_anchor_relinks_to_owning_document(logged_in, api_client, collectors, uniq):
+    """A point whose anchor names document A but cites a chunk of document B is
+    not readable and must never answer "already readable": the fallback face
+    opens, one relink click moves the anchor onto the chunk's own document, and
+    the dialog then shows that chunk verbatim instead of contradicting the
+    server sentence."""
+    page = logged_in
+    pid = _mk_project(api_client, uniq)
+    doc_a = doc_b = chunk_b = None
+    req_ids = []
+    try:
+        doc_b, chunk_b = _seed_doc_and_chunk(pid, uniq)
+        verbatim = f"{_VERBATIM} {uniq[:8]}"
+        # Declared document exists but holds no chunks: the mixed anchor cites a
+        # chunk that belongs to the second document.
+        digest = hashlib.sha256(f"vieworig-declared-{uniq}".encode()).hexdigest()
+        doc_a = _insert_id(
+            "INSERT INTO tp_document (project_id, name, file_type, file_hash,"
+            " status, chunk_count)"
+            f" VALUES ({pid}, 'VO-A-{uniq[:8]}.md', 'md', '{digest}', 1, 0)"
+            " RETURNING id")
+        title = f"{uniq}-mixed-anchor"
+        point_id = _mk_requirement(
+            api_client, pid, title,
+            {"documentId": doc_a, "chunkIds": [chunk_b], "evidence": verbatim})
+        req_ids.append(point_id)
+
+        _open_req_page(page, f"ViewOrig{uniq[:6]}", uniq)
+        expect(_row_for(page, title)).to_be_visible(timeout=15000)
+        _row_for(page, title).locator('[data-test="req-view-source"]').click()
+        dialog = page.locator('[data-test="extract-source-dialog"]')
+        expect(dialog).to_be_visible(timeout=10000)
+        # The cited chunk lives in another document, so the door may not claim
+        # the text reads back: the fallback face answers with the evidence.
+        expect(dialog.locator('[data-test="extract-source-fallback-note"]')).to_be_visible()
+        expect(dialog.locator(
+            '[data-test="extract-source-fallback-evidence"]')).to_contain_text(verbatim)
+        assert dialog.locator('[data-test="extract-source-content"]').count() == 0, (
+            "a mixed-source anchor must not render a chunk block")
+
+        dialog.locator('[data-test="extract-source-reanchor-btn"]').click()
+
+        expect(dialog.locator('[data-test="extract-source-content"]')).to_have_text(
+            verbatim, timeout=15000)
+        assert dialog.locator('[data-test="extract-source-fallback-note"]').count() == 0, (
+            "a relinked anchor must leave the fallback face")
+        anchor = json.loads(
+            sql(f"SELECT source_anchor::text FROM tp_requirement WHERE id={point_id}"))
+        assert anchor.get("documentId") == doc_b, (
+            f"anchor still names the wrong document: {anchor}")
+        assert anchor.get("chunkIds") == [chunk_b], (
+            f"anchor did not keep the cited chunk: {anchor}")
+        assert anchor.get("reanchoredFrom"), f"previous location not audited: {anchor}"
+
+        dialog.locator('[data-test="extract-source-close-btn"]').click()
+        _row_for(page, title).locator('[data-test="req-view-source"]').click()
+        expect(dialog.locator('[data-test="extract-source-content"]')).to_have_text(
+            verbatim, timeout=15000)
+        assert dialog.locator('[data-test="extract-source-reanchor-btn"]').count() == 0, (
+            "a repaired anchor must not offer the repair button again")
+
+        assert_no_errors(collectors, page)
+        assert_no_browser_issues(collectors["browser_issues"], "mixed-source anchor relink")
+    finally:
+        _cleanup(pid, doc_b, chunk_b, req_ids)
+        if doc_a is not None:
+            sql(f"DELETE FROM tp_document WHERE id={doc_a}")
 
 
 def test_view_original_id_and_fingerprint_filters(logged_in, api_client, collectors, uniq):

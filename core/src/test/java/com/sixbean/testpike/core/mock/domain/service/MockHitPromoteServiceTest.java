@@ -156,7 +156,8 @@ class MockHitPromoteServiceTest {
 
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> promoteService.promote(spaceId, hitId));
-        assertTrue(ex.getMessage().contains("响应"), ex.getMessage());
+        assertEquals("mock.runtime.hit_no_response_to_promote", ex.getMessageKey());
+        assertTrue(ex.getMessage().contains("captured no response"), ex.getMessage());
         assertEquals(0, jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM tp_mock_stub WHERE space_id = ?",
                 Integer.class, spaceId).intValue(), "refusal must not file anything");

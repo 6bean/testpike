@@ -38,11 +38,11 @@ public class WebElementRetentionScheduler {
         try {
             var result = retentionService.sweep();
             if (result.retiredCandidates() > 0 || result.purgedRows() > 0) {
-                log.info("元素账本留存清理：{} 条候选自动退役，{} 条退役到期已清理",
+                log.info("web element ledger retention cleanup auto-retired {} candidates and removed {} past retention",
                         result.retiredCandidates(), result.purgedRows());
             }
         } catch (Exception e) {
-            log.warn("元素账本留存清理失败（次日自动重试，幂等续清）: {}", e.getMessage());
+            log.warn("web element ledger retention cleanup failed (retries automatically next day, idempotent): {}", e.getMessage());
             jobRunner.alert("webElementLedgerRetentionDaily", e);
         }
     }

@@ -30,12 +30,16 @@ from step_tree_overlay_probe import expand_asset_ref_overlay
 from conftest import (
     assert_no_errors,
     sql_query,
+    BASE_URL,
 )
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(420)
 
-BASE = os.environ.get("TP_E2E_BASE_URL", "http://localhost:5173")
+# Single source: the fixture logs in on conftest's resolved origin, so the
+# page-level navigations must use that same origin (a bare "localhost"
+# default splits localStorage across two origins and bounces to /login).
+BASE = BASE_URL
 CORE = os.environ.get("TP_E2E_CORE_BASE", "http://localhost:8083")
 
 

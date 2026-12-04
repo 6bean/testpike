@@ -16,6 +16,7 @@ import com.sixbean.testpike.core.cluster.domain.service.UpgradePipelineAdvanceSe
 import com.sixbean.testpike.core.cluster.domain.service.UpgradePlanService;
 import com.sixbean.testpike.core.cluster.domain.service.UpgradeSuiteOutcome;
 import com.sixbean.testpike.core.config.domain.component.ConfigCacheHolder;
+import com.sixbean.testpike.core.config.domain.component.IntegerConfigReader;
 import com.sixbean.testpike.core.notification.api.dto.NotificationCreateInput;
 import com.sixbean.testpike.core.notification.domain.component.AdminAlertRecipients;
 import com.sixbean.testpike.core.notification.domain.service.NotificationService;
@@ -53,6 +54,14 @@ public class UpgradePipelineAdvanceServiceImpl implements UpgradePipelineAdvance
     static final String CANARY_TIMEOUT_KEY = "cluster.canary-timeout-seconds";
     static final String BATCH_TIMEOUT_KEY = "cluster.batch-timeout-seconds";
     static final String PASS_RATE_MIN_KEY = "cluster.canary-pass-rate-min";
+    static final String PRECHECK_ANCHOR_MAX_AGE_KEY = "cluster.upgrade.anchor-max-age-hours";
+    static final int DEFAULT_PRECHECK_ANCHOR_MAX_AGE_HOURS = 24;
+    static final String STARTUP_FAILURE_THRESHOLD_KEY = "cluster.upgrade.startup-failure-threshold";
+    static final int DEFAULT_STARTUP_FAILURE_THRESHOLD = 3;
+    /** Landing verdicts of one landed wave (see {@link #judgeStartupLanding}). */
+    static final int LANDING_CONFIRMED = 0;
+    static final int LANDING_HOLD = 1;
+    static final int LANDING_BRAKED = 2;
     static final int DEFAULT_CANARY_TIMEOUT = 1800;
     static final int DEFAULT_BATCH_TIMEOUT = 3600;
     static final int DEFAULT_PASS_RATE_MIN = 90;
@@ -255,6 +264,12 @@ public class UpgradePipelineAdvanceServiceImpl implements UpgradePipelineAdvance
         for (List<UpgradePlanStepView> wave : ordered) {
             // Wave fully landed: judge the next one.
             if (wave.stream().allMatch(s -> "SUCCESS".equals(s.status()))) {
+                // A landed receipt only proves the package was installed; the
+                // next wave waits until the host reports the new version as
+                // running (rollback waves are exempt — see the judge).
+                if (!rollback && judgeStartupLanding(plan, wave) != LANDING_CONFIRMED) {
+                    return;
+                }
                 continue;
             }
             // Wave in flight: wait for service-agent receipts, never jump waves.
@@ -320,6 +335,11 @@ public class UpgradePipelineAdvanceServiceImpl implements UpgradePipelineAdvance
                         + "请补齐清单 artifacts 下载清单后重建计划");
                 return;
             }
+            String precheckIssue = swapPrecheckIssue(step);
+            if (precheckIssue != null) {
+                brakeWithCanaryAlert(plan, precheckIssue);
+                return;
+            }
             Map<String, Object> payload = new LinkedHashMap<>();
             if (!"executor-agent".equals(family)) {
                 payload.put("service", family);
@@ -352,10 +372,74 @@ public class UpgradePipelineAdvanceServiceImpl implements UpgradePipelineAdvance
                             + " updated_at = now() WHERE id = :id",
                     new MapSqlParameterSource().addValue("cid", cmd.id())
                             .addValue("id", step.id()));
+            if (!rollback) {
+                // Anchor the startup judgement on the report as of dispatch time:
+                // any later heartbeat still reporting the old version is a miss.
+                jdbc.update("UPDATE tp_cluster_component SET startup_failure_seen_at ="
+                                + " COALESCE(reported_at, now())"
+                                + " WHERE node_id = :node AND component_family = :family",
+                        new MapSqlParameterSource().addValue("node", step.nodeId())
+                                .addValue("family", step.componentFamily()));
+            }
         }
         notifyAdmins("UPGRADE_STARTED", plan.id(), "平台升级波次已派发",
                 "升级计划 #" + plan.id() + "（" + scopeLabel(plan.scope()) + "）已派发波次 "
                         + ready.size() + " 台命令，等待主机 service-agent 领取回执");
+    }
+
+    /**
+     * Swap-time smoke precheck: before any command is queued for a platform
+     * wave, the ledger row of node x family must carry BOTH a version anchor
+     * (current version = the rollback baseline the one-click rollback plan
+     * consumes) and a live health anchor (the row reported inside the
+     * freshness window). Missing either one means the swap could not be
+     * judged or undone, so the plan brakes with zero commands (fail-closed).
+     */
+    private String swapPrecheckIssue(UpgradePlanStepView step) {
+        List<Map<String, Object>> rows;
+        try {
+            rows = jdbc.queryForList(
+                    "SELECT current_version, reported_at FROM tp_cluster_component"
+                            + " WHERE node_id = :node AND component_family = :family",
+                    new MapSqlParameterSource().addValue("node", step.nodeId())
+                            .addValue("family", step.componentFamily()));
+        } catch (Exception e) {
+            return "换装前冒烟预检读取部件台账失败（节点 " + step.nodeId() + "，部件 " // no-cjk-keep: upgrade-center brake reason (locale track pending, same shape as the existing brake messages)
+                    + step.componentFamily() + "）：" + e.getMessage() // no-cjk-keep: upgrade-center brake reason
+                    + "——读取失败禁猜，波次自动刹车未下发任何命令，请稍后重建计划"; // no-cjk-keep: upgrade-center brake reason
+        }
+        if (rows.isEmpty()) {
+            return "换装前冒烟预检未过：部件台账没有节点 " + step.nodeId() + " × 部件「" // no-cjk-keep: upgrade-center brake reason
+                    + step.componentFamily() + "」的记录（版本锚缺失=回滚基线未知，换装后无法一键回滚），" // no-cjk-keep: upgrade-center brake reason
+                    + "波次自动刹车未下发任何命令；请先让该主机心跳上报该部件现值版本"; // no-cjk-keep: upgrade-center brake reason
+        }
+        Map<String, Object> row = rows.get(0);
+        Object current = row.get("current_version");
+        if (current == null || String.valueOf(current).isBlank()) {
+            return "换装前冒烟预检未过：节点 " + step.nodeId() + " 的部件「" + step.componentFamily() // no-cjk-keep: upgrade-center brake reason
+                    + "」现值版本未上报（版本锚缺失=回滚基线未知），波次自动刹车未下发任何命令；" // no-cjk-keep: upgrade-center brake reason
+                    + "请先让该主机上报现值版本后再重建计划"; // no-cjk-keep: upgrade-center brake reason
+        }
+        Object reported = row.get("reported_at");
+        long ageHours = -1L;
+        if (reported instanceof java.sql.Timestamp ts) {
+            ageHours = Duration.between(ts.toLocalDateTime(), LocalDateTime.now()).toHours();
+        } else if (reported instanceof LocalDateTime ldt) {
+            ageHours = Duration.between(ldt, LocalDateTime.now()).toHours();
+        }
+        int maxAgeHours = intConfig(PRECHECK_ANCHOR_MAX_AGE_KEY, DEFAULT_PRECHECK_ANCHOR_MAX_AGE_HOURS);
+        if (ageHours < 0) {
+            return "换装前冒烟预检未过：节点 " + step.nodeId() + " 的部件「" + step.componentFamily() // no-cjk-keep: upgrade-center brake reason
+                    + "」没有上报时间（健康锚缺失，换装后无从判定启动成败），波次自动刹车未下发任何命令；" // no-cjk-keep: upgrade-center brake reason
+                    + "请先让该主机完成一次心跳上报"; // no-cjk-keep: upgrade-center brake reason
+        }
+        if (ageHours > maxAgeHours) {
+            return "换装前冒烟预检未过：节点 " + step.nodeId() + " 的部件「" + step.componentFamily() // no-cjk-keep: upgrade-center brake reason
+                    + "」最近一次上报在 " + ageHours + " 小时前，超过上限 " + maxAgeHours + " 小时" // no-cjk-keep: upgrade-center brake reason
+                    + "（健康锚过期，换装后无从判定启动成败），波次自动刹车未下发任何命令；" // no-cjk-keep: upgrade-center brake reason
+                    + "请先恢复该主机上报，或在系统设置里调整上报时效上限"; // no-cjk-keep: upgrade-center brake reason
+        }
+        return null;
     }
 
     /** Artifact row of one family inside a registered manifest; null = absent. */
@@ -691,19 +775,139 @@ public class UpgradePipelineAdvanceServiceImpl implements UpgradePipelineAdvance
         return ts == null ? LocalDateTime.now() : ts;
     }
 
-    private int intConfig(String key, int fallback) {
-        String raw = configCacheHolder.get(key);
-        if (raw != null && !raw.isBlank()) {
-            try {
-                int parsed = Integer.parseInt(raw.trim());
-                if (parsed >= 0) {
-                    return parsed;
-                }
-            } catch (NumberFormatException e) {
-                log.warn("配置键 {} 非法值「{}」，回退保守默认 {}", key, raw, fallback);
+    /**
+     * Judge whether a landed wave really came up on the new version. A receipt
+     * only proves the package was installed, so the ledger row of node x family
+     * must report the target version as the running one. A host that keeps
+     * reporting the old version after the landing is a startup failure; the
+     * consecutive count lives on that same ledger row (one attempt counts once:
+     * the counted landing time is remembered, so repeated heartbeats never
+     * inflate it). Reaching the configured threshold parks the new version as
+     * pending confirmation and brakes the plan instead of retrying or stacking
+     * further waves on a host that did not come back. Rollback waves are never
+     * judged here: the ledger legitimately still shows the version a rollback
+     * is leaving while the revert settles.
+     *
+     * @return {@link #LANDING_CONFIRMED} when every step reports the target
+     *         version, {@link #LANDING_HOLD} when a miss was counted below the
+     *         threshold, {@link #LANDING_BRAKED} once the plan was braked
+     */
+    private int judgeStartupLanding(UpgradePlanInfo plan, List<UpgradePlanStepView> wave) {
+        int threshold = Math.max(1, intConfig(STARTUP_FAILURE_THRESHOLD_KEY,
+                DEFAULT_STARTUP_FAILURE_THRESHOLD));
+        int outcome = LANDING_CONFIRMED;
+        for (UpgradePlanStepView step : wave) {
+            String family = step.componentFamily();
+            String target = step.targetVersion() == null ? null : step.targetVersion().trim();
+            if (family == null || family.isBlank() || target == null || target.isBlank()) {
+                continue;
             }
+            List<Map<String, Object>> rows;
+            try {
+                rows = jdbc.queryForList(
+                        "SELECT current_version, reported_at, startup_failure_streak,"
+                                + " startup_failure_version, startup_failure_seen_at"
+                                + " FROM tp_cluster_component"
+                                + " WHERE node_id = :node AND component_family = :family",
+                        new MapSqlParameterSource().addValue("node", step.nodeId())
+                                .addValue("family", family));
+            } catch (Exception e) {
+                // Unreadable ledger = no verdict; hold the wave instead of guessing.
+                log.warn("startup landing judge could not read the component ledger"
+                        + " (node {}, family {}), holding the wave: {}", step.nodeId(), family, e.getMessage());
+                outcome = Math.max(outcome, LANDING_HOLD);
+                continue;
+            }
+            if (rows.isEmpty()) {
+                outcome = Math.max(outcome, LANDING_HOLD);
+                continue;
+            }
+            Map<String, Object> row = rows.get(0);
+            String current = textOrNull(row.get("current_version"));
+            if (current != null && current.equalsIgnoreCase(target)) {
+                resetStartupFailure(step.nodeId(), family);
+                continue;
+            }
+            LocalDateTime reportedAt = toLocalDateTime(row.get("reported_at"));
+            if (current == null || reportedAt == null) {
+                // Nothing reported after the swap yet: wait for the heartbeat.
+                outcome = Math.max(outcome, LANDING_HOLD);
+                continue;
+            }
+            // The anchor is the report as of dispatch time (stamped by the wave
+            // dispatch), then the last counted report — so one heartbeat never
+            // counts twice and a pre-swap report is never startup evidence.
+            LocalDateTime anchor = toLocalDateTime(row.get("startup_failure_seen_at"));
+            if (anchor == null || !reportedAt.isAfter(anchor)) {
+                outcome = Math.max(outcome, LANDING_HOLD);
+                continue;
+            }
+            String streakVersion = textOrNull(row.get("startup_failure_version"));
+            int streak = target.equalsIgnoreCase(streakVersion == null ? "" : streakVersion)
+                    ? intOf(row.get("startup_failure_streak")) + 1 : 1;
+            jdbc.update("UPDATE tp_cluster_component SET startup_failure_streak = :streak,"
+                            + " startup_failure_version = :version,"
+                            + " startup_failure_seen_at = :seen, updated_at = now()"
+                            + " WHERE node_id = :node AND component_family = :family",
+                    new MapSqlParameterSource().addValue("streak", streak)
+                            .addValue("version", target).addValue("seen", reportedAt)
+                            .addValue("node", step.nodeId()).addValue("family", family));
+            if (streak >= threshold) {
+                markPendingConfirmation(step.nodeId(), family);
+                brakeWithCanaryAlert(plan, "新版启动失败：节点 " + step.nodeId() + " 的部件「" + family // no-cjk-keep: upgrade-center brake reason (locale track pending, same shape as the existing brake messages)
+                        + "」换装回执已成功，但连续 " + streak + " 次心跳仍报旧版本在跑（现值 " + current // no-cjk-keep: upgrade-center brake reason
+                        + "，目标 " + target + "，判定阈值 " + threshold + "）——该新版已标记为待确认，" // no-cjk-keep: upgrade-center brake reason
+                        + "波次自动刹车未下发后续命令；请到「升级中心」该部件行查看启动日志，" // no-cjk-keep: upgrade-center brake reason
+                        + "确认后可一键回滚到上次可用版本，或修复后重建计划"); // no-cjk-keep: upgrade-center brake reason
+                return LANDING_BRAKED;
+            }
+            outcome = LANDING_HOLD;
         }
-        return fallback;
+        return outcome;
+    }
+
+    /** Clear the startup-failure bookkeeping once the target version is observed running. */
+    private void resetStartupFailure(String node, String family) {
+        jdbc.update("UPDATE tp_cluster_component SET startup_failure_streak = 0,"
+                        + " startup_failure_version = NULL, startup_failure_seen_at = NULL,"
+                        + " pending_confirmation_at = NULL, updated_at = now()"
+                        + " WHERE node_id = :node AND component_family = :family"
+                        + " AND (startup_failure_streak <> 0 OR pending_confirmation_at IS NOT NULL)",
+                new MapSqlParameterSource().addValue("node", node).addValue("family", family));
+    }
+
+    /** Park the new version on the ledger row (the upgrade center reads this stamp). */
+    private void markPendingConfirmation(String node, String family) {
+        jdbc.update("UPDATE tp_cluster_component SET pending_confirmation_at ="
+                        + " COALESCE(pending_confirmation_at, now()), updated_at = now()"
+                        + " WHERE node_id = :node AND component_family = :family",
+                new MapSqlParameterSource().addValue("node", node).addValue("family", family));
+    }
+
+    private static String textOrNull(Object value) {
+        if (value == null) {
+            return null;
+        }
+        String text = String.valueOf(value).trim();
+        return text.isEmpty() ? null : text;
+    }
+
+    private static LocalDateTime toLocalDateTime(Object value) {
+        if (value instanceof java.sql.Timestamp ts) {
+            return ts.toLocalDateTime();
+        }
+        if (value instanceof LocalDateTime ldt) {
+            return ldt;
+        }
+        return null;
+    }
+
+    private static int intOf(Object value) {
+        return value instanceof Number number ? number.intValue() : 0;
+    }
+
+    private int intConfig(String key, int fallback) {
+        return IntegerConfigReader.read(configCacheHolder, log, key, fallback);
     }
 
     

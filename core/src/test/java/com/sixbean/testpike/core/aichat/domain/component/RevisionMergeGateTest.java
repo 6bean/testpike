@@ -50,7 +50,7 @@ class RevisionMergeGateTest {
                 base, latest, 8, Set.of("title", "precondition"), null);
 
         assertEquals(RevisionMergeStatus.CONFLICT, outcome.status());
-        assertEquals(List.of("标题"), outcome.conflictItems());
+        assertEquals(List.of("Title"), outcome.conflictItems());
         assertNull(outcome.targetVersion());
     }
 
@@ -97,7 +97,7 @@ class RevisionMergeGateTest {
                         new CaseSnapshotStep(2, "提案的新第二步", 0)));
 
         assertEquals(RevisionMergeStatus.CONFLICT, outcome.status());
-        assertEquals(List.of("步骤 2"), outcome.conflictItems());
+        assertEquals(List.of("step 2"), outcome.conflictItems());
     }
 
     @Test
@@ -117,7 +117,7 @@ class RevisionMergeGateTest {
                         new CaseSnapshotStep(2, "步骤二", 0)));
 
         assertEquals(RevisionMergeStatus.CONFLICT, outcome.status());
-        assertTrue(outcome.conflictItems().contains("步骤"));
+        assertTrue(outcome.conflictItems().contains("steps"));
     }
 
     @Test
@@ -165,7 +165,7 @@ class RevisionMergeGateTest {
                 9, Set.of("title", "acceptanceCriteria", "chapter"));
 
         assertEquals(RevisionMergeStatus.CONFLICT, outcome.status());
-        assertEquals(List.of("标题", "章节"), outcome.conflictItems());
+        assertEquals(List.of("Title", "Chapter"), outcome.conflictItems());
     }
 
     @Test

@@ -28,6 +28,7 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -62,6 +63,9 @@ class RetentionServiceTest {
     /** Perf run retention window (perf.run.retention-days; golden-marked runs are exempt). */
     private static final String PERF_RUN_KEY = "perf.run.retention-days";
     private static final int PERF_RUN_DAYS = 90;
+    /** OCR text layer window (retention.doc-image-ocr-days; text expires, picture and summary stay). */
+    private static final String OCR_TEXT_KEY = "retention.doc-image-ocr-days";
+    private static final int OCR_TEXT_DAYS = 90;
 
     
     private static final String GATE_KEY = "tp.audit_retention_allowed";
@@ -69,6 +73,8 @@ class RetentionServiceTest {
     private final List<Long> seededTaskIds = new ArrayList<>();
     private final List<Long> seededSampleIds = new ArrayList<>();
     private final List<Long> seededPerfRunIds = new ArrayList<>();
+    /** Documents created for the OCR text window test; deleting the document cascades its images. */
+    private final List<Long> seededDocumentIds = new ArrayList<>();
     /** Ambient projects created by this class only when tp_project is empty (new chain slot). */
     private final List<Long> seededProjectIds = new ArrayList<>();
 
@@ -89,6 +95,7 @@ class RetentionServiceTest {
         setRetention("retention.exec-history-days", String.valueOf(EXEC_DAYS));
         setRetention("retention.training-sample-days", String.valueOf(SAMPLE_DAYS));
         setRetention(PERF_RUN_KEY, String.valueOf(PERF_RUN_DAYS));
+        setRetention(OCR_TEXT_KEY, String.valueOf(OCR_TEXT_DAYS));
     }
 
     @AfterEach
@@ -98,6 +105,10 @@ class RetentionServiceTest {
         setRetention("retention.exec-history-days", "180");
         setRetention("retention.training-sample-days", "730");
         setRetention(PERF_RUN_KEY, "90");
+        setRetention(OCR_TEXT_KEY, "90");
+        for (Long id : seededDocumentIds) {
+            jdbcTemplate.update("DELETE FROM tp_document WHERE id = ?", id);
+        }
         for (Long id : seededSampleIds) {
             jdbcTemplate.update("DELETE FROM tp_training_sample WHERE id = ?", id);
         }
@@ -116,6 +127,7 @@ class RetentionServiceTest {
         seededSampleIds.clear();
         seededTaskIds.clear();
         seededPerfRunIds.clear();
+        seededDocumentIds.clear();
         seededProjectIds.clear();
     }
 
@@ -180,6 +192,28 @@ class RetentionServiceTest {
         return id;
     }
 
+    /**
+     * Seed one picture row whose OCR text was archived the given number of days ago.
+     * The picture itself (with its transcript summary) must survive the text window,
+     * so the document and image rows double as the "summary stays" control.
+     */
+    private long seedOcrImage(int ageDays) {
+        String token = java.util.UUID.randomUUID().toString().replace("-", "");
+        Long doc = jdbcTemplate.queryForObject(
+                "INSERT INTO tp_document (project_id, name, file_type, file_hash,"
+                        + " size_bytes, status, created_by)"
+                        + " VALUES (?, ?, 'png', ?, 2048, 1, 1) RETURNING id",
+                Long.class, anyProjectId(), "retention-ocr-" + token.substring(0, 8) + ".png", token);
+        seededDocumentIds.add(doc);
+        return FixtureInserts.insertReturningId(jdbcTemplate,
+                "INSERT INTO tp_document_image (document_id, file_name, media_type, sha256,"
+                        + " byte_size, transcribe_status, transcript_summary, ocr_text, ocr_engine,"
+                        + " ocr_at, ocr_status) VALUES (?, ?, 'image/png', ?, 2048, 'done',"
+                        + " '## page: proto', 'page 1: hello world', 'native-ocr-worker',"
+                        + " now() - (? || ' days')::interval, 1)",
+                doc, "retention-ocr-" + token.substring(0, 8) + ".png", token + token, ageDays);
+    }
+
     private void recordAudit(String action, Map<String, Object> after) {
         auditLogService.record(new AuditLogInput(1L, null, "retention-test", action, action, null, after));
     }
@@ -212,7 +246,7 @@ class RetentionServiceTest {
         seedSample(LocalDateTime.now().minusDays(1));
 
         List<RetentionItem> preview = retentionService.preview();
-        assertEquals(5, preview.size(), "五类预览行齐全");
+        assertEquals(6, preview.size(), "six preview rows expected");
         assertTrue(preview.stream().allMatch(i ->
                         i.configKey().startsWith("retention.") || i.configKey().startsWith("perf.")),
                 "键名 retention.* 或 perf.*");
@@ -366,6 +400,32 @@ class RetentionServiceTest {
         assertEquals(0L, itemOf(retentionService.run(), PERF_RUN_KEY).count(), "重跑幂等=0");
     }
 
+
+    @Test
+    void ocrTextRetentionExpiresTextButKeepsPictureAndSummary() {
+        long expiredImage = seedOcrImage(OCR_TEXT_DAYS + 5);
+        long freshImage = seedOcrImage(1);
+
+        RetentionItem item = itemOf(retentionService.preview(), OCR_TEXT_KEY);
+        assertEquals(1L, item.count(), "preview counts expired archived texts only (fresh text excluded)");
+
+        retentionService.run();
+
+        Map<String, Object> expired = jdbcTemplate.queryForMap(
+                "SELECT ocr_text, ocr_engine, ocr_at, ocr_status, transcript_summary"
+                        + " FROM tp_document_image WHERE id = ?", expiredImage);
+        assertNull(expired.get("ocr_text"), "expired archived text must be released");
+        assertNull(expired.get("ocr_engine"), "engine marker goes with the text");
+        assertNull(expired.get("ocr_at"), "archive timestamp goes with the text");
+        assertNull(expired.get("ocr_status"), "status resets to never-archived so the tab points at a re-parse");
+        assertNotNull(expired.get("transcript_summary"), "picture row and summary must survive");
+
+        Map<String, Object> fresh = jdbcTemplate.queryForMap(
+                "SELECT ocr_text FROM tp_document_image WHERE id = ?", freshImage);
+        assertEquals("page 1: hello world", fresh.get("ocr_text"), "text inside the window is kept");
+
+        assertEquals(0L, itemOf(retentionService.run(), OCR_TEXT_KEY).count(), "second run is idempotent");
+    }
 
     @Test
     void retentionConfigRejectsNonPositive() {

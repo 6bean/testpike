@@ -62,27 +62,72 @@ export function uploadApiSpec(
 }
 
 
+/**
+ * Traffic-material import door: a captured HAR archive, a Postman collection
+ * JSON or a shell file of curl commands is parsed server-side into the same
+ * ApiSpec chain view as uploadApiSpec, so the wizard continues through the
+ * shared preview/select flow instead of a second parser.
+ */
+export function importApiSpecMaterial(
+  projectId: number,
+  name: string,
+  file: File,
+  onProgress?: (p: number) => void,
+): Promise<ApiSpecView> {
+  return postMultipart<ApiSpecView>('/api-specs/import-material', file, { projectId: String(projectId), name }, onProgress, 120000)
+}
+
+
 export function listApiSpecs(params: {
   projectId: number
   page?: number
   size?: number
+  /** Name filter applied server-side, so a contract outside the first page is still reachable. */
+  keyword?: string
 }): Promise<{ list: ApiSpecView[]; total: number }> {
   return request({ url: '/api-specs', method: 'get', params })
 }
 
+/**
+ * Newest contract version of one project's list — the default pick of any
+ * endpoint-centric action (the bulk data-enrichment dialog preselects it, so a
+ * project with imported contracts never opens on an empty picker).
+ * specVersion decides first (a re-import bumps it); the row id breaks ties so
+ * the answer is deterministic when two rows carry the same version number.
+ */
+export function pickLatestSpecVersion<T extends { id: number; specVersion: number }>(
+  rows: readonly T[],
+): T | null {
+  let best: T | null = null
+  for (const row of rows) {
+    if (
+      best === null
+      || row.specVersion > best.specVersion
+      || (row.specVersion === best.specVersion && row.id > best.id)
+    ) {
+      best = row
+    }
+  }
+  return best
+}
 
-export function listApiSpecHistory(projectId: number, name: string): Promise<ApiSpecView[]> {
-  return request({ url: '/api-specs/history', method: 'get', params: { projectId, name } })
+
+/** Contract version chain. Compare pickers pass a server-side keyword (version
+ * label / creation stamp) plus a bounded newest window; the chain still rides
+ * back version-ascending so "latest" is the last element. Blank keyword with
+ * zero limit keeps the historical whole-chain read. */
+export function listApiSpecHistory(
+  projectId: number,
+  name: string,
+  keyword?: string,
+  limit?: number,
+): Promise<ApiSpecView[]> {
+  return request({ url: '/api-specs/history', method: 'get', params: { projectId, name, keyword, limit } })
 }
 
 
 export function fetchApiSpecByUrl(projectId: number, name: string, url: string): Promise<ApiSpecView> {
   return request({ url: '/api-specs/fetch-url', method: 'post', data: { projectId, name, url } })
-}
-
-
-export function getApiSpec(id: number): Promise<ApiSpecView> {
-  return request({ url: `/api-specs/${id}`, method: 'get' })
 }
 
 
@@ -185,11 +230,6 @@ export interface SpecPreviewApplyView {
 
 export function generateSpecPreview(specId: number): Promise<ApiSpecPreviewView> {
   return request({ url: `/api-spec-previews/generate/${specId}`, method: 'post' })
-}
-
-
-export function getSpecPreview(id: number): Promise<ApiSpecPreviewView> {
-  return request({ url: `/api-spec-previews/${id}`, method: 'get' })
 }
 
 

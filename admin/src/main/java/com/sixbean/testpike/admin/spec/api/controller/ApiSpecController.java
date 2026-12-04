@@ -1,5 +1,8 @@
 package com.sixbean.testpike.admin.spec.api.controller;
 
+import com.sixbean.testpike.common.storage.Upload;
+import com.sixbean.testpike.common.storage.UploadChannel;
+
 import com.sixbean.testpike.admin.auth.api.dto.CurrentUser;
 import com.sixbean.testpike.admin.auth.app.component.UserContext;
 import com.sixbean.testpike.admin.project.api.dto.PageView;
@@ -39,6 +42,7 @@ public class ApiSpecController {
     }
 
     
+    @Upload(UploadChannel.SPEC_IMPORT)
     @PostMapping
     public Response<ApiSpecView> upload(@RequestParam long projectId,
                                         @RequestParam String name,
@@ -46,6 +50,19 @@ public class ApiSpecController {
         CurrentUser user = UserContext.current();
         guard.assertCanWriteRequirement(user, projectId);
         return Response.builderSuccess(coreApiSpecClient.upload(projectId, name, file.getBytes()));
+    }
+
+    /** Import captured request material (HAR/curl/Postman) as a contract version;
+     *  same write gate as upload, format auto-detected from the payload. */
+    @Upload(UploadChannel.SPEC_IMPORT)
+    @PostMapping("/import-material")
+    public Response<ApiSpecView> importMaterial(@RequestParam long projectId,
+                                                @RequestParam String name,
+                                                @RequestPart("file") MultipartFile file) throws IOException {
+        CurrentUser user = UserContext.current();
+        guard.assertCanWriteRequirement(user, projectId);
+        return Response.builderSuccess(coreApiSpecClient.importMaterial(
+                projectId, name, file.getBytes()));
     }
 
  
@@ -61,19 +78,22 @@ public class ApiSpecController {
     @GetMapping
     public Response<PageView<ApiSpecView>> list(@RequestParam long projectId,
                                                 @RequestParam(defaultValue = "1") int page,
-                                                @RequestParam(defaultValue = "20") int size) {
+                                                @RequestParam(defaultValue = "20") int size,
+                                                @RequestParam(required = false) String keyword) {
         CurrentUser user = UserContext.current();
         guard.assertCanView(user, projectId);
-        return Response.builderSuccess(coreApiSpecClient.list(projectId, page, size));
+        return Response.builderSuccess(coreApiSpecClient.list(projectId, page, size, keyword));
     }
 
     
     @GetMapping("/history")
     public Response<List<ApiSpecView>> history(@RequestParam long projectId,
-                                               @RequestParam String name) {
+                                               @RequestParam String name,
+                                               @RequestParam(required = false) String keyword,
+                                               @RequestParam(defaultValue = "0") int limit) {
         CurrentUser user = UserContext.current();
         guard.assertCanView(user, projectId);
-        return Response.builderSuccess(coreApiSpecClient.history(projectId, name));
+        return Response.builderSuccess(coreApiSpecClient.history(projectId, name, keyword, limit));
     }
 
     

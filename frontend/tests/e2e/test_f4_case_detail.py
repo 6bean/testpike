@@ -5,6 +5,7 @@ import pytest
 from playwright.sync_api import expect
 
 from conftest import assert_no_errors
+from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 
 
@@ -96,6 +97,14 @@ def test_f4_review_pass_persist(logged_in, api_client, collectors, uniq):
         _open_detail(page, c["id"])
         expect(page.locator('[data-test="detail-status"]')).to_contain_text("待评审")
 
+        # rejection dialog: measure geometry while it holds an empty three-row remark box
+        page.locator('[data-test="detail-review-need-change"]').click()
+        expect(page.locator('[data-test="detail-reason-dialog"]')).to_be_visible(timeout=5000)
+        g_reason = assert_dialog_zero_phantom_scrollbar(page, '[data-test="detail-reason-dialog"]')
+        print(f"[GAUGE] detail-reason-dialog {g_reason}")
+        page.locator('[data-test="detail-reason-dialog"] .el-dialog__footer button').first.click()
+        expect(page.locator('[data-test="detail-reason-dialog"]')).to_be_hidden(timeout=5000)
+
         page.locator('[data-test="detail-review-pass"]').click()
         expect(page.locator(".el-message-box")).to_be_visible()
         page.locator('.el-message-box__btns button:has-text("通过")').click()
@@ -176,7 +185,8 @@ def test_f4_review_409_conflict(logged_in, api_client, collectors, uniq):
         expect(page.locator('[data-test="detail-title"]')).to_contain_text("他人改")
         expect(page.locator('[data-test="detail-version"]')).to_contain_text("v2")
 
-        conflict_url = f"http://localhost:5173/api/v1/cases/{c['id']}/review"
+        origin = page.evaluate("window.location.origin")
+        conflict_url = f"{origin}/api/v1/cases/{c['id']}/review"
         collectors["network_4xx"] = [
             e for e in collectors["network_4xx"]
             if not (e["url"] == conflict_url and e["status"] == 409)

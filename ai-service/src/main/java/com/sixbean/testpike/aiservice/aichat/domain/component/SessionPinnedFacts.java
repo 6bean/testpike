@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sixbean.testpike.common.aichat.ChatContextKeys;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -36,6 +37,19 @@ public final class SessionPinnedFacts {
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     private SessionPinnedFacts() {
+    }
+
+    /** Page route of one pinned-context payload (null = absent/unparseable). */
+    public static String routeOf(String contextJson) {
+        if (contextJson == null || contextJson.isBlank()) {
+            return null;
+        }
+        try {
+            JsonNode root = MAPPER.readTree(contextJson);
+            return root.isObject() ? scalarText(root, KEY_ROUTE) : null;
+        } catch (Exception unparsable) {
+            return null;
+        }
     }
 
     /** One line per whitelisted scalar (waterline sentence folded in); never throws. */
@@ -72,6 +86,27 @@ public final class SessionPinnedFacts {
             }
         }
         return List.copyOf(facts);
+    }
+
+    /**
+     * Retrieval-side routing pair [helpDomain, pageTitle] of the asking page
+     * (YJ batch). The write door already validated both keys; this read side
+     * only lifts the scalars, never throws, and answers [null, null] for a
+     * broken or anchorless payload so the turn keeps the legacy shape.
+     */
+    public static List<String> pageAnchor(String contextJson) {
+        if (contextJson == null || contextJson.isBlank()) {
+            return Arrays.asList(null, null);
+        }
+        try {
+            JsonNode root = MAPPER.readTree(contextJson);
+            if (!root.isObject()) {
+                return Arrays.asList(null, null);
+            }
+            return Arrays.asList(scalarText(root, "helpDomain"), scalarText(root, "pageTitle"));
+        } catch (Exception e) {
+            return Arrays.asList(null, null);
+        }
     }
 
     /** Stripped textual/numeric value, or null when absent, blank, or not scalar. */

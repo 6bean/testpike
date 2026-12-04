@@ -5,7 +5,7 @@
  * and login-state direct read={mode=state-read,stateName,checkUrl}; DB={connectionId};
  * CERT={host,port}. HTTP/ONLINE can also be prefilled from an API-test asset.
  */
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import ProjectOwnerEcho from '@/components/ProjectOwnerEcho.vue'
@@ -18,7 +18,13 @@ import {
   type ProjectEnv,
 } from '@/api/project'
 import { listCollections, listRequests, type ApiCollectionItem, type ApiRequestItem } from '@/api/apiTest'
-import { createMonitorTarget, type MonitorTargetSavePayload } from '@/api/monitor'
+import {
+  createMonitorTarget,
+  findMonitorTarget,
+  updateMonitorTarget,
+  type MonitorTargetItem,
+  type MonitorTargetSavePayload,
+} from '@/api/monitor'
 import { listSessionStates, type LoginStateRow } from '@/api/sessionState'
 import { isConsumableSessionState } from '@/utils/authForm'
 import {
@@ -31,13 +37,18 @@ import {
 } from '@/utils/loginProbeForm'
 
 const props = defineProps<{ projectId: number | null }>()
-const emit = defineEmits<{ (e: 'created'): void }>()
+const emit = defineEmits<{ (e: 'created'): void; (e: 'updated'): void }>()
 
 const { t } = useI18n()
 
 const visible = ref(false)
 const step = ref(0)
 const submitting = ref(false)
+
+/** Non-null = the wizard is editing that row; every save goes through the update door. */
+const editingId = ref<number | null>(null)
+/** Edit mode hydrates project + env together; the project watcher must not clear envId mid-fill. */
+let suppressScopeReset = false
 
 const form = reactive({
   projectId: null as number | null,
@@ -72,7 +83,7 @@ const refCollectionId = ref<number | null>(null)
 const refRequestId = ref<number | null>(null)
 
 watch(visible, (open) => {
-  if (open) resetForm()
+  if (open) void onOpened()
 })
 
 function resetForm() {
@@ -101,10 +112,85 @@ function resetForm() {
   })
 }
 
-function openWizard() {
+function openWizard(id?: number) {
+  editingId.value = id ?? null
   visible.value = true
 }
 defineExpose({ openWizard })
+
+/** Open sequence: always reset, then hydrate the row when editing. */
+async function onOpened() {
+  resetForm()
+  if (editingId.value === null) return
+  try {
+    applyDetail(await findMonitorTarget(editingId.value))
+  } catch (e) {
+    visible.value = false
+    editingId.value = null
+    void bizErrorMsg(e, t('monitor.detailLoadFail'))
+  }
+}
+
+/** Rebuild the wizard form from the stored probe_config of one row. */
+function applyDetail(item: MonitorTargetItem) {
+  let cfg: Record<string, unknown> = {}
+  try {
+    cfg = item.probeConfigJson ? (JSON.parse(item.probeConfigJson) as Record<string, unknown>) : {}
+  } catch {
+    cfg = {}
+  }
+  const str = (v: unknown): string => (typeof v === 'string' ? v : '')
+  suppressScopeReset = true
+  Object.assign(form, {
+    projectId: item.projectId,
+    envId: item.envId,
+    name: item.name,
+    targetType: item.targetType,
+    url: '',
+    expectBody: '',
+    credKey: '',
+    probeMode: LOGIN_REPLAY_MODE,
+    stateName: '',
+    checkUrl: '',
+    connectionId: null,
+    host: '',
+    port: null,
+    intervalSeconds: item.checkIntervalSeconds,
+    enabled: item.enabled,
+  })
+  if (item.targetType === 'HTTP' || item.targetType === 'ONLINE') {
+    form.url = str(cfg.url)
+    const expect = cfg.expect
+    if (expect && typeof expect === 'object') {
+      form.expectBody = str((expect as Record<string, unknown>).body)
+    }
+  } else if (item.targetType === 'LOGIN') {
+    if (isLoginStateReadMode(str(cfg.mode))) {
+      form.probeMode = LOGIN_STATE_READ_MODE
+      form.stateName = str(cfg.stateName)
+      form.checkUrl = str(cfg.checkUrl)
+    } else {
+      form.url = str(cfg.url)
+      form.credKey = str(cfg.credential).replace(/^@cred\//, '')
+    }
+  } else if (item.targetType === 'DB') {
+    form.connectionId = typeof cfg.connectionId === 'number' ? cfg.connectionId : null
+  } else if (item.targetType === 'CERT') {
+    form.host = str(cfg.host)
+    form.port = typeof cfg.port === 'number' ? cfg.port : null
+  }
+  // Same-project opens leave projectId unchanged, so the watcher never fires: load here.
+  void loadEnvs()
+  void loadConnections()
+  void loadCollections()
+  if (item.targetType === 'LOGIN') {
+    void loadLoginStates()
+    if (item.envId) void loadCredKeys()
+  }
+  void nextTick().then(() => {
+    suppressScopeReset = false
+  })
+}
 
 async function loadEnvs() {
   if (!form.projectId) {
@@ -119,11 +205,13 @@ async function loadEnvs() {
 }
 
 watch(() => form.projectId, (pid) => {
-  form.envId = null
-  connections.value = []
-  credKeys.value = []
-  loginStates.value = []
-  collections.value = []
+  if (!suppressScopeReset) {
+    form.envId = null
+    connections.value = []
+    credKeys.value = []
+    loginStates.value = []
+    collections.value = []
+  }
   if (!pid) return
   void loadEnvs()
   void loadConnections()
@@ -328,12 +416,20 @@ async function submit() {
   }
   submitting.value = true
   try {
+    if (editingId.value !== null) {
+      await updateMonitorTarget(editingId.value, buildPayload())
+      ElMessage.success(t('monitor.wizard.updatedOk'))
+      visible.value = false
+      editingId.value = null
+      emit('updated')
+      return
+    }
     await createMonitorTarget(buildPayload())
     ElMessage.success(t('monitor.wizard.createdOk'))
     visible.value = false
     emit('created')
   } catch (e) {
-    void bizErrorMsg(e, t('monitor.wizard.createFail'))
+    void bizErrorMsg(e, editingId.value !== null ? t('monitor.wizard.updateFail') : t('monitor.wizard.createFail'))
   } finally {
     submitting.value = false
   }
@@ -343,8 +439,8 @@ async function submit() {
 <template>
   <el-dialog
     v-model="visible"
-    :title="t('monitor.wizard.title')"
-    width="640px"
+    :title="editingId !== null ? t('monitor.wizard.editTitle') : t('monitor.wizard.title')"
+    class="tp-dialog--md"
     destroy-on-close
     data-test="monitor-wizard"
   >
@@ -352,7 +448,7 @@ async function submit() {
       <el-step :title="t('monitor.wizard.step1')" />
       <el-step :title="t('monitor.wizard.step2')" />
       <el-step :title="t('monitor.wizard.step3')" />
-      <el-step :title="t('monitor.wizard.step4')" />
+      <el-step :title="editingId !== null ? t('monitor.wizard.step4Edit') : t('monitor.wizard.step4')" />
     </el-steps>
 
     
@@ -506,7 +602,7 @@ async function submit() {
       <el-button data-test="wizard-cancel" @click="cancelWizard">{{ t('monitor.wizard.cancel') }}</el-button>
       <el-button v-if="step > 0" @click="step -= 1">{{ t('monitor.wizard.prev') }}</el-button>
       <el-button v-if="step < 3" type="primary" data-test="wizard-next" @click="nextStep">{{ t('monitor.wizard.next') }}</el-button>
-      <el-button v-if="step === 3" type="primary" :loading="submitting" data-test="wizard-submit" @click="submit">{{ t('monitor.wizard.submit') }}</el-button>
+      <el-button v-if="step === 3" type="primary" :loading="submitting" data-test="wizard-submit" @click="submit">{{ editingId !== null ? t('monitor.wizard.save') : t('monitor.wizard.submit') }}</el-button>
     </template>
   </el-dialog>
 </template>

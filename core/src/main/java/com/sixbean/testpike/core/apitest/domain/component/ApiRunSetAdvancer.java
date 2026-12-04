@@ -5,6 +5,7 @@ import com.sixbean.testpike.core.apitest.domain.component.ApiRunSetPlanSupport.P
 import com.sixbean.testpike.core.apitest.domain.component.ApiRunSetPlanSupport.RunSetPlan;
 import com.sixbean.testpike.core.apitest.domain.component.ApiRunSetPlanSupport.StepOutcome;
 import com.sixbean.testpike.core.executor.domain.service.ExecTaskService;
+import com.sixbean.testpike.core.executor.domain.service.ExecutorService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Lazy;
@@ -55,17 +56,23 @@ public class ApiRunSetAdvancer {
     private final ApiRunSetPlanSupport planSupport;
     private final ApiTestEnvelopeAssembler envelopeAssembler;
     private final ExecTaskService execTaskService;
+    private final ExecutorService executorService;
+    private final ApiRunEventTrail eventTrail;
     private final TransactionTemplate newTx;
 
     public ApiRunSetAdvancer(NamedParameterJdbcTemplate namedJdbc,
                              ApiRunSetPlanSupport planSupport,
                              ApiTestEnvelopeAssembler envelopeAssembler,
                              @Lazy ExecTaskService execTaskService,
+                             ExecutorService executorService,
+                             ApiRunEventTrail eventTrail,
                              PlatformTransactionManager txManager) {
         this.namedJdbc = namedJdbc;
         this.planSupport = planSupport;
         this.envelopeAssembler = envelopeAssembler;
         this.execTaskService = execTaskService;
+        this.executorService = executorService;
+        this.eventTrail = eventTrail;
         this.newTx = new TransactionTemplate(txManager);
         this.newTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
@@ -130,14 +137,20 @@ public class ApiRunSetAdvancer {
             return; // closed ledger: replayed callbacks must not resurrect hops
         }
         if (locked.envId() == null) {
-            return; // host whitelist not chosen yet: honest pending, no dispatch (single-run posture)
+            // No environment on the ledger: nothing may be dispatched. The row must
+            // state that instead of sitting at "queued" with no reason.
+            markEnvMissing(runSetId);
+            return;
         }
         RunSetPlan plan = planSupport.buildPlan(locked.pinnedJson());
         List<ApiRunChildRow> children = queryChildren(runSetId);
+        int totalHops = children.size();
 
         // Walk the queue in tree order: one dispatch per pass, suppressed rows
         // drop to the skipped terminal immediately (no envelope, no executor task).
-        for (ApiRunChildRow child : children) {
+        for (int hopIndex = 0; hopIndex < children.size(); hopIndex++) {
+            ApiRunChildRow child = children.get(hopIndex);
+            int hopNo = hopIndex + 1;
             if (child.getStatus() != 0) {
                 continue;
             }
@@ -154,33 +167,61 @@ public class ApiRunSetAdvancer {
                         """, new MapSqlParameterSource()
                         .addValue("reason", "被中断模式抑制跳过（依赖链上存在失败跳）")
                         .addValue("id", child.getId()));
+                writeFrame(() -> eventTrail.hopSkipped(runSetId, hopNo, totalHops, child.getRequestId()));
                 continue;
             }
-            dispatchNextHop(locked, child);
+            dispatchNextHop(locked, child, hopNo, totalHops);
             return; // strictly one hop in flight
         }
         close(locked, queryChildren(runSetId));
     }
 
     /** Envelope + task for the chosen hop; failure keeps the row pending and honest. */
-    private void dispatchNextHop(LockedSet locked, ApiRunChildRow child) {
+    private void dispatchNextHop(LockedSet locked, ApiRunChildRow child, int hopNo, int totalHops) {
+        if (!executorService.hasOnlineExecutor()) {
+            // Nothing to send to: creating a task now would sit unclaimed and read as
+            // a hang. The cause rides on the hop row (rewritten only when it differs,
+            // so scan rounds never churn) and the resume scan re-drives the hop once
+            // a member heartbeats again.
+            String reason = ApiRunRefusals.executorWaitAtDispatch(hopNo);
+            namedJdbc.update("""
+                    UPDATE tp_apitest_run SET error_msg = :reason
+                     WHERE id = :id AND status = 0 AND dispatched_at IS NULL
+                       AND error_msg IS DISTINCT FROM :reason
+                    """, new MapSqlParameterSource()
+                    .addValue("reason", reason)
+                    .addValue("id", child.getId()));
+            log.warn("collection run {} hop {} held back: no online executor — the cause rides on the hop row and the resume scan re-drives it",
+                    locked.id(), child.getId());
+            return;
+        }
         try {
             ApiTestEnvelopeAssembler.DispatchPayload payload = envelopeAssembler.assemble(child.getId());
             execTaskService.createApiTestRun(payload.projectId(), payload.envelopeJson());
         } catch (Exception e) {
-            log.error("集合运行 {} 跳 {} 派发失败——该行保持待执行，不重复发送（后续回传可再驱动）",
+            // The cause rides on the hop row: a log-only failure leaves the user
+            // staring at a spinner that never resolves. Status stays pending so a
+            // re-drive may resend this exact hop.
+            namedJdbc.update("""
+                    UPDATE tp_apitest_run SET error_msg = :reason
+                     WHERE id = :id AND status = 0
+                    """, new MapSqlParameterSource()
+                    .addValue("reason", ApiRunRefusals.dispatchFailed(hopNo, child.getId(), e.getMessage()))
+                    .addValue("id", child.getId()));
+            log.error("集合运行 {} 跳 {} 派发失败——原因已写回该行，保持待执行待重派（不重复发送）",
                     locked.id(), child.getId(), e);
             return;
         }
         namedJdbc.update("""
                 UPDATE tp_apitest_run
-                   SET dispatched_at = now()
+                   SET dispatched_at = now(), error_msg = ''
                  WHERE id = :id AND dispatched_at IS NULL
                 """, new MapSqlParameterSource("id", child.getId()));
         if (locked.status() == 0) {
             namedJdbc.update("UPDATE tp_apitest_run_set SET status = 1, updated_at = now() WHERE id = :id",
                     new MapSqlParameterSource("id", locked.id()));
         }
+        writeFrame(() -> eventTrail.hopStarted(locked.id(), hopNo, totalHops, child.getRequestId()));
     }
 
     /** Terminal close: aggregate the traffic lights and freeze the set status. */
@@ -212,6 +253,36 @@ public class ApiRunSetAdvancer {
                 .addValue("failed", failed)
                 .addValue("skipped", skipped)
                 .addValue("id", locked.id()));
+        int closingStatus = status;
+        int passedTotal = passed;
+        int failedTotal = failed;
+        int skippedTotal = skipped;
+        writeFrame(() -> eventTrail.setClosed(locked.id(), closingStatus, passedTotal, failedTotal, skippedTotal));
+    }
+
+    /** Once-per-row reason write for a ledger opened without an environment. */
+     private void markEnvMissing(long runSetId) {
+         namedJdbc.update("""
+                 UPDATE tp_apitest_run
+                    SET error_msg = :reason
+                  WHERE run_set_id = :setId AND status = 0
+                    AND dispatched_at IS NULL AND (error_msg IS NULL OR error_msg = '')
+                 """, new MapSqlParameterSource()
+                 .addValue("reason", ApiRunRefusals.envMissingAtAdvance())
+                 .addValue("setId", runSetId));
+     }
+
+     /** Tail frames ride the same transaction as the ledger advance, but a failed
+     * frame write must never undo a dispatch that already left for the executor:
+     * a rollback there would clear dispatched_at and let the same hop be sent
+     * twice. The failure is logged with the outcome it belongs to, never dropped.
+     */
+    private void writeFrame(Runnable frame) {
+        try {
+            frame.run();
+        } catch (RuntimeException frameFailure) {
+            log.warn("collection run tail frame write failed; the advance outcome stands", frameFailure);
+        }
     }
 
     private List<StepOutcome> terminalOutcomes(List<ApiRunChildRow> children) {

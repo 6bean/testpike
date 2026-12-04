@@ -90,4 +90,49 @@ class EvidenceChunkMatcherTest {
         matcher.attachChunkIds(chunks, List.of(item));
         assertNull(item.get("chunkId"), "no evidence → no anchor attempt");
     }
+
+    private static Map<String, Object> stampedChunk(long id, long docId, String content) {
+        Map<String, Object> map = chunk(id, 1, content);
+        map.put("documentId", docId);
+        return map;
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void jointExcerptGroupsIntoPerDocumentAnchorSources() {
+        List<Map<String, Object>> chunks = List.of(
+                stampedChunk(202L, 11L, "接口清单首行说明。\n其余内容。"),
+                stampedChunk(101L, 10L, "首段：订单提交后十分钟内未支付即自动取消。"),
+                stampedChunk(105L, 10L, "补充：订单提交后十分钟内未支付即自动取消。\n库存随后释放。"));
+        Map<String, Object> item = new LinkedHashMap<>();
+        item.put("evidence", "订单提交后十分钟内未支付即自动取消。\n接口清单首行说明。");
+        matcher.attachAnchorSources(chunks, List.of(item));
+
+        List<Map<String, Object>> sources = (List<Map<String, Object>>) item.get("anchorSources");
+        assertEquals(2, sources.size(), "two contributing documents, first-attribution order");
+        assertEquals(10L, ((Number) sources.get(0).get("documentId")).longValue());
+        assertEquals(List.of(101L, 105L),
+                ((List<Long>) sources.get(0).get("chunkIds")).stream().map(Number::longValue).toList(),
+                "same-document matches merge into one ascending distinct chunk set");
+        assertEquals("订单提交后十分钟内未支付即自动取消。", sources.get(0).get("evidence"),
+                "per-document evidence is the verbatim attributed line");
+        assertEquals(11L, ((Number) sources.get(1).get("documentId")).longValue());
+        assertEquals(List.of(202L), ((List<Long>) sources.get(1).get("chunkIds")).stream()
+                .map(Number::longValue).toList());
+    }
+
+    @Test
+    void unattributedExcerptAndUnstampedPoolGrowNoKey() {
+        Map<String, Object> miss = new LinkedHashMap<>();
+        miss.put("evidence", "这段摘录不在任何分块里。");
+        matcher.attachAnchorSources(
+                List.of(stampedChunk(1L, 9L, "别的正文。")), List.of(miss));
+        assertNull(miss.get("anchorSources"), "no match → no key, the landing gate stays honest");
+
+        Map<String, Object> legacy = new LinkedHashMap<>();
+        legacy.put("evidence", "首段正文。");
+        matcher.attachAnchorSources(List.of(chunk(2L, 1, "首段正文。")), List.of(legacy));
+        assertNull(legacy.get("anchorSources"),
+                "single-document rows carry no owner stamp, so the legacy face never grows the joint key");
+    }
 }

@@ -7,11 +7,17 @@ import com.sixbean.testpike.admin.rbac.app.component.RequirePermission;
 import com.sixbean.testpike.admin.webelement.api.dto.CensusPostingBridgeResult;
 import com.sixbean.testpike.admin.webelement.api.dto.CreateWebElementRequest;
 import com.sixbean.testpike.admin.webelement.api.dto.HealEvidencePage;
+import com.sixbean.testpike.admin.webelement.api.dto.LocateRunBridgeResult;
+import com.sixbean.testpike.admin.webelement.api.dto.TriggerLocateTestRequest;
 import com.sixbean.testpike.admin.webelement.api.dto.RenameWebElementRequest;
 import com.sixbean.testpike.admin.webelement.api.dto.SurveyBridgeResult;
 import com.sixbean.testpike.admin.webelement.api.dto.SurveyEventsPage;
+import com.sixbean.testpike.admin.webelement.api.dto.SurveyProbeBridgeResult;
+import com.sixbean.testpike.admin.webelement.api.dto.SurveyDraftBridgeResult;
+import com.sixbean.testpike.admin.webelement.api.dto.SurveyTryBridgeResult;
 import com.sixbean.testpike.admin.webelement.api.dto.TriggerCensusPostingRequest;
 import com.sixbean.testpike.admin.webelement.api.dto.TriggerSurveyRequest;
+import com.sixbean.testpike.admin.webelement.api.dto.TriggerSurveyTryRequest;
 import com.sixbean.testpike.admin.webelement.api.dto.UpdateWebElementAnchorsRequest;
 import com.sixbean.testpike.admin.webelement.api.dto.RevisionStormRow;
 import com.sixbean.testpike.admin.webelement.api.dto.WebElementHealthRow;
@@ -147,6 +153,145 @@ public class WebElementController {
         return Response.builderSuccess(tail);
     }
 
+    /**
+     * Locate tail window of one registered element: replays the per-anchor
+     * frames of the run whose token the dispatch answered. Ownership rides the
+     * element row's own project (read server-side in core), never the client's
+     * claim; the token scopes one run so two trials never share a window.
+     */
+    @GetMapping("/{id}/locate-process-events")
+    public Response<SurveyEventsPage> locateProcessEvents(
+            @PathVariable long id,
+            @RequestParam String runToken,
+            @RequestParam(defaultValue = "0") long cursor,
+            @RequestParam(required = false) Integer limit) {
+        SurveyEventsPage tail = client.locateProcessEvents(id, runToken, cursor, limit);
+        if (tail.projectId() != null) {
+            guard.assertCanView(UserContext.current(), tail.projectId());
+        }
+        return Response.builderSuccess(tail);
+    }
+
+    /**
+ * Try-one-request door of one survey session: sends the request the session
+ * froze at dispatch time (method, stored headers and body, real credential
+ * header of the bound login state) once. The write-side gates already ran at
+ * dispatch time; this door only reads a session's own frozen picture, so the
+ * membership gate on the row's own project is the whole guard. Frames land on
+ * the same survey tail the collection writes — one window, no second channel.
+ */
+    @PostMapping("/survey/{sessionId}/probe")
+    public Response<SurveyProbeBridgeResult> probeSurveySession(@PathVariable long sessionId) {
+        SurveyProbeBridgeResult answer = client.probeSurveySession(sessionId);
+        if (answer.projectId() != null) {
+            guard.assertCanView(UserContext.current(), answer.projectId());
+        }
+        return Response.builderSuccess(answer);
+    }
+
+    /**
+ * Pre-dispatch test door of the survey dialog: sends the request currently
+ * being edited (method, headers, body, login state) once, before any survey is
+ * dispatched, and answers a run token the dialog follows in its own process
+ * console. No candidate row is written and no explore session is created, so
+ * an operator can iterate on the request without polluting the ledger. The
+ * manage gate mirrors the dispatch door: what you may survey you may test.
+ */
+    @PostMapping("/survey/try")
+    @RequirePermission("perm:project:project-view")
+    public Response<SurveyTryBridgeResult> surveyTry(@RequestBody TriggerSurveyTryRequest request) {
+        if (request == null || request.projectId() == null) {
+            throw new ServiceException(
+                    "Pick a project in the header first, then press \"Survey this page\" on the"
+                            + " Page Element Library page and press \"Test\" in the survey dialog.",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("admin.surveyNeedsProject");
+        }
+        guard.assertCanManage(UserContext.current(), request.projectId());
+        return Response.builderSuccess(client.surveyTry(request));
+    }
+
+    /**
+ * Cursor window of one pre-dispatch test run (read-only). Membership of the
+ * project segment is checked before any frame reaches the browser; the segment
+ * itself was resolved from the caller's own header, never from the run token.
+ */
+    @GetMapping("/survey/try/{runToken}/process-events")
+    public Response<SurveyEventsPage> surveyTryProcessEvents(
+            @PathVariable String runToken,
+            @RequestParam long projectId,
+            @RequestParam(defaultValue = "0") long cursor,
+            @RequestParam(required = false) Integer limit) {
+        guard.assertCanView(UserContext.current(), projectId);
+        return Response.builderSuccess(
+                client.surveyTryProcessEvents(runToken, projectId, cursor, limit));
+    }
+
+    /** Recent test runs of one project, newest first (console revisit list). */
+    @GetMapping("/survey/try-runs")
+    public Response<List<com.sixbean.testpike.admin.ai.api.dto.AiTaskRunView>> surveyTryRuns(
+            @RequestParam long projectId,
+            @RequestParam(required = false) Integer limit) {
+        guard.assertCanView(UserContext.current(), projectId);
+        return Response.builderSuccess(client.surveyTryRuns(projectId, limit));
+    }
+
+    /** Audited reveal of one masked header/credential value on a test-trail row. */
+    @GetMapping("/survey/try/events/{eventId}/reveal")
+    public Response<com.sixbean.testpike.admin.project.api.dto.TrailRevealView> surveyTryReveal(
+            @PathVariable long eventId, @RequestParam long projectId,
+            @RequestParam String field) {
+        guard.assertCanView(UserContext.current(), projectId);
+        return Response.builderSuccess(client.surveyTryRevealField(projectId, eventId, field));
+    }
+
+    /** Audited read of the unclipped trail behind one over-budget marker. */
+    @GetMapping("/survey/try/events/{eventId}/full")
+    public Response<com.sixbean.testpike.admin.project.api.dto.TrailFullTextView> surveyTryFull(
+            @PathVariable long eventId, @RequestParam long projectId,
+            @RequestParam(defaultValue = "0") int from,
+            @RequestParam(required = false) Integer limit) {
+        guard.assertCanView(UserContext.current(), projectId);
+        return Response.builderSuccess(client.surveyTryFullText(projectId, eventId, from, limit));
+    }
+
+    /**
+ * Try-it failure to case draft door: files the request picture the session
+ * froze at dispatch time as a pending case card. The membership gate runs on
+ * the row's own project before the answer reaches the browser; the card still
+ * needs the generic one-click confirmation before any case is written.
+ */
+    @PostMapping("/survey/{sessionId}/draft")
+    public Response<SurveyDraftBridgeResult> surveyDraft(@PathVariable long sessionId,
+                                                        @RequestParam(defaultValue = "0") int observedStatus) {
+        SurveyDraftBridgeResult answer = client.surveyDraft(sessionId, observedStatus);
+        if (answer.projectId() != null) {
+            guard.assertCanView(UserContext.current(), answer.projectId());
+        }
+        return Response.builderSuccess(answer);
+    }
+
+    /**
+     * Locate-test door of one registered element: reads the element row for
+     * its own project (never trusts a project claimed by the caller), requires
+     * the manage role there, then files one anchor run in core. The answer
+     * carries the run token the dialog follows to watch the per-anchor result;
+     * nothing is written to the element row by a test.
+     */
+    @PostMapping("/test-locate")
+    @RequirePermission("perm:project:project-view")
+    public Response<LocateRunBridgeResult> testLocate(@RequestBody TriggerLocateTestRequest request) {
+        WebElementLedgerView row = request == null || request.elementId() <= 0
+                ? null : client.get(request.elementId());
+        if (row == null || row.projectId() == null) {
+            throw new ServiceException(
+                    "Pick a registered element in the Page Element Library first, then press"
+                            + " \"Test anchors\" in its editor to try the anchors once.",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("admin.locateNeedsElement");
+        }
+        guard.assertCanManage(UserContext.current(), row.projectId());
+        return Response.builderSuccess(client.testLocate(request));
+    }
+
     /** Register a candidate element; duplicate (project, page, name) refuses. */
     @PostMapping
     @RequirePermission("perm:project:project-view")
@@ -205,10 +350,13 @@ public class WebElementController {
     @RequirePermission("perm:project:project-view")
     public Response<SurveyBridgeResult> survey(@RequestBody TriggerSurveyRequest request) {
         if (request == null || request.projectId() == null) {
-            throw new ServiceException("请先在顶栏选择项目，再到「页面元素库」页点「测绘此页」重新发起整页测绘", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException(
+                    "Pick a project in the header first, then press \"Survey this page\" on the"
+                            + " Page Element Library page to start a full-page survey again.",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("admin.surveyNeedsProject");
         }
         guard.assertCanManage(UserContext.current(), request.projectId());
-        return Response.builderSuccess(client.survey(request.projectId(), request.startUrl()));
+        return Response.builderSuccess(client.survey(request));
     }
 
     /**
@@ -240,7 +388,10 @@ public class WebElementController {
     /** Shared refusal for both census triggers: no lens selection = no projectless scan. */
     private static void requireCensusProject(TriggerCensusPostingRequest request) {
         if (request == null || request.projectId() == null) {
-            throw new ServiceException("请先在顶栏选择项目，再到「页面元素库」页点「批量迁移入库」或「批量引用替换」重新发起存量普查迁移", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException(
+                    "Pick a project in the header first, then press \"Batch Migrate In\" or"
+                            + " \"Batch Reference Replace\" on the Page Element Library page to re-run the census migration.",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("admin.censusNeedsProject");
         }
     }
 }

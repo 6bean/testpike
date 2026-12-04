@@ -106,6 +106,11 @@ class ApiRunServiceTest {
 
         ApiRunInfo noEnv = apiRunService.create(1L, new RunCreateInput(req.id(), null));
         assertNull(noEnv.envId());
+        // A no-env run is never dispatched: the reason must ride on the record so the
+        // user reads "not sent, pick an environment" instead of a silent hang.
+        ApiRunInfo recorded = apiRunService.get(noEnv.id());
+        assertNotNull(recorded.errorMsg());
+        assertTrue(recorded.errorMsg().contains("环境档案"), "guidance names the fix: " + recorded.errorMsg());
     }
 
     @Test

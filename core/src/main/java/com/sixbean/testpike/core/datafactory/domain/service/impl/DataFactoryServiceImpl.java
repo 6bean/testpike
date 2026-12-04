@@ -95,13 +95,13 @@ public class DataFactoryServiceImpl implements DataFactoryService {
     @Audit(objectType = "data_factory", action = "factory_create", objectId = "#result.id()", after = "#input")
     public DataFactoryInfo create(long operatorId, DataFactoryCreateInput input) {
         if (input.type() < 1 || input.type() > 3) {
-            throw new ServiceException("数据生成类型取值不合法——请在「自动造数」→「新建造数脚本」弹窗重新选择「造数类型」，正确写法：1=API 2=SQL 3=脚本", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("数据生成类型取值不合法——请在「自动造数」→「新建造数脚本」弹窗重新选择「造数类型」，正确写法：1=API 2=SQL 3=脚本", BizErrorCode.VALIDATION_ERROR).withMessageKey("datafactory.create.invalid_type");
         }
         if (input.name() == null || input.name().isBlank()) {
-            throw new ServiceException("「脚本名称」不能为空——请在「自动造数」→「新建造数脚本」弹窗填写「脚本名称」后再保存，示例：订单批量造数", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("「脚本名称」不能为空——请在「自动造数」→「新建造数脚本」弹窗填写「脚本名称」后再保存，示例：订单批量造数", BizErrorCode.VALIDATION_ERROR).withMessageKey("datafactory.create.name_required");
         }
         if (input.content() == null || input.content().isBlank()) {
-            throw new ServiceException("「造数内容」不能为空——请在「新建造数脚本」弹窗按「造数类型」填写「造数内容」后再保存，示例：SQL 类型填 INSERT 语句（输入框内置有参考样例）", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("「造数内容」不能为空——请在「新建造数脚本」弹窗按「造数类型」填写「造数内容」后再保存，示例：SQL 类型填 INSERT 语句（输入框内置有参考样例）", BizErrorCode.VALIDATION_ERROR).withMessageKey("datafactory.create.content_required");
         }
         assertEnvInProject(input.projectId(), input.envId());
         assertPoolKeySavable(input.projectId(), input.envId(),
@@ -208,7 +208,7 @@ public class DataFactoryServiceImpl implements DataFactoryService {
                 """, factoryRowMapper(), id);
         if (rows.isEmpty()) {
             throw new ServiceException("造数脚本（id=" + id + "）不存在——请到「自动造数」→「造数脚本」列表确认该脚本未被删除，建议从列表重新进入",
-                    BizErrorCode.NOT_FOUND);
+                    BizErrorCode.NOT_FOUND).withMessageKey("datafactory.lookup.script_not_found", id);
         }
         return rows.get(0);
     }
@@ -259,7 +259,7 @@ public class DataFactoryServiceImpl implements DataFactoryService {
     public DataFactoryRunResult run(long operatorId, long id) {
         DataFactoryInfo factory = get(operatorId, id);
         if (factory.status() != 1) {
-            throw new ServiceException("造数脚本已停用，无法执行——请在「自动造数」→「造数脚本」列表对该脚本「编辑」，将状态改回「启用」后再点「执行」", BizErrorCode.STATE_MACHINE_REJECT);
+            throw new ServiceException("造数脚本已停用，无法执行——请在「自动造数」→「造数脚本」列表对该脚本「编辑」，将状态改回「启用」后再点「执行」", BizErrorCode.STATE_MACHINE_REJECT).withMessageKey("datafactory.run.script_disabled");
         }
         long runId = jdbcTemplate.queryForObject("""
                 INSERT INTO tp_data_factory_run (factory_id, status, created_by)
@@ -299,7 +299,7 @@ public class DataFactoryServiceImpl implements DataFactoryService {
         String method = def.path("method").asText("GET").toUpperCase();
         String url = GenTemplateResolver.resolve(def.path("url").asText(), genSeeds);
         if (url.isBlank()) {
-            throw new ServiceException("API 造数内容缺少 url 字段——请在「造数内容」的 JSON 中补充 url，示例：\"url\": \"https://api.example.com/orders\"");
+            throw new ServiceException("API 造数内容缺少 url 字段——请在「造数内容」的 JSON 中补充 url，示例：\"url\": \"https://api.example.com/orders\"").withMessageKey("datafactory.run.api_url_missing");
         }
         String extractExpr = def.path("extractExpr").asText("$.data");
         HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(15));
@@ -320,7 +320,7 @@ public class DataFactoryServiceImpl implements DataFactoryService {
         if (resp.statusCode() >= 400) {
             throw new ServiceException("API 造数请求失败 HTTP " + resp.statusCode()
                     + "：" + truncate(resp.body(), 200)
-                    + "——请核对「造数内容」中的 url、headers、body 与目标接口是否一致，修正后重新点「执行」");
+                    + "——请核对「造数内容」中的 url、headers、body 与目标接口是否一致，修正后重新点「执行」").withMessageKey("datafactory.run.api_request_failed", resp.statusCode(), truncate(resp.body(), 200));
         }
         JsonNode root = objectMapper.readTree(resp.body());
         return extractValues(root, extractExpr);
@@ -430,12 +430,12 @@ public class DataFactoryServiceImpl implements DataFactoryService {
         JsonNode def = objectMapper.readTree(content);
         String sql = GenTemplateResolver.resolve(def.path("sql").asText(), genSeeds);
         if (sql.isBlank()) {
-            throw new ServiceException("SQL 造数内容缺少 sql 字段——请在「造数内容」的 JSON 中填写 sql，示例：\"sql\": \"INSERT INTO tp_order (name) VALUES (\'x\') RETURNING id\"");
+            throw new ServiceException("SQL 造数内容缺少 sql 字段——请在「造数内容」的 JSON 中填写 sql，示例：\"sql\": \"INSERT INTO tp_order (name) VALUES (\'x\') RETURNING id\"").withMessageKey("datafactory.run.sql_field_missing");
         }
         String trimmed = sql.trim().toLowerCase();
         if (!trimmed.startsWith("insert") && !trimmed.startsWith("update")
                 && !trimmed.startsWith("delete")) {
-            throw new ServiceException("SQL 造数仅支持 INSERT/UPDATE/DELETE（禁止任意查询执行）——请把「造数内容」中的 sql 语句改为上述三种之一开头，示例：INSERT INTO tp_order (name) VALUES ('x') RETURNING id");
+            throw new ServiceException("SQL 造数仅支持 INSERT/UPDATE/DELETE（禁止任意查询执行）——请把「造数内容」中的 sql 语句改为上述三种之一开头，示例：INSERT INTO tp_order (name) VALUES ('x') RETURNING id").withMessageKey("datafactory.run.sql_kind_forbidden");
         }
         List<String> out = new ArrayList<>();
         if (trimmed.contains("returning")) {
@@ -476,12 +476,12 @@ public class DataFactoryServiceImpl implements DataFactoryService {
             String output = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
             if (!finished) {
                 p.destroyForcibly();
-                throw new ServiceException("脚本造数执行超时（超过 30 秒未结束）——请精简脚本逻辑使单次执行在 30 秒内完成，或在「造数类型」改用 API/SQL 造数");
+                throw new ServiceException("脚本造数执行超时（超过 30 秒未结束）——请精简脚本逻辑使单次执行在 30 秒内完成，或在「造数类型」改用 API/SQL 造数").withMessageKey("datafactory.run.script_timeout");
             }
             if (p.exitValue() != 0) {
                 throw new ServiceException("脚本造数执行失败（exit " + p.exitValue() + "）："
                         + truncate(output, 300)
-                        + "——请根据上方脚本输出修正「造数内容」中的 Python 脚本后重新点「执行」");
+                        + "——请根据上方脚本输出修正「造数内容」中的 Python 脚本后重新点「执行」").withMessageKey("datafactory.run.script_exit_failed", p.exitValue(), truncate(output, 300));
             }
             JsonNode arr = objectMapper.readTree(output);
             List<String> values = new ArrayList<>();
@@ -493,7 +493,7 @@ public class DataFactoryServiceImpl implements DataFactoryService {
                 }
             }
             if (values.isEmpty()) {
-                throw new ServiceException("脚本造数未输出有效 JSON 数组——请让脚本向 stdout 只输出 JSON 数组，示例：[\"acc1\",\"acc2\"]，除数组外不要打印其它内容");
+                throw new ServiceException("脚本造数未输出有效 JSON 数组——请让脚本向 stdout 只输出 JSON 数组，示例：[\"acc1\",\"acc2\"]，除数组外不要打印其它内容").withMessageKey("datafactory.run.script_output_invalid");
             }
             return values;
         } finally {
@@ -592,7 +592,7 @@ public class DataFactoryServiceImpl implements DataFactoryService {
         }
         if (!POOL_KEY_PATTERN.matcher(key).matches()) {
             throw new ServiceException("数据键名「" + key + "」不合法：仅允许字母或下划线开头的标识符"
-                    + "（字母/数字/下划线，数字不能开头，≤64 字），请更换键名，示例：order_pool_1", BizErrorCode.VALIDATION_ERROR);
+                    + "（字母/数字/下划线，数字不能开头，≤64 字），请更换键名，示例：order_pool_1", BizErrorCode.VALIDATION_ERROR).withMessageKey("datafactory.keys.name_invalid", key);
         }
         List<java.util.Map<String, Object>> rows = selfFactoryId == null
                 ? jdbcTemplate.queryForList("SELECT type, content FROM tp_data_factory"
@@ -604,7 +604,7 @@ public class DataFactoryServiceImpl implements DataFactoryService {
                     (String) row.get("content"));
             if (key.equals(other)) {
                 throw new ServiceException("数据键名「" + key + "」已被该项目环境下的其他造数脚本占用："
-                        + "键名在项目+环境内必须唯一，请换一个键名（示例：order_pool_2），或到「自动造数」→「造数脚本」列表编辑占用该键名的脚本为其改名", BizErrorCode.VALIDATION_ERROR);
+                        + "键名在项目+环境内必须唯一，请换一个键名（示例：order_pool_2），或到「自动造数」→「造数脚本」列表编辑占用该键名的脚本为其改名", BizErrorCode.VALIDATION_ERROR).withMessageKey("datafactory.keys.name_occupied", key);
             }
         }
     }
@@ -617,7 +617,7 @@ public class DataFactoryServiceImpl implements DataFactoryService {
         DataFactoryInfo factory = get(operatorId, factoryId);
         if (factory.projectId() != projectId) {
             throw new ServiceException("造数脚本（id=" + factoryId + "）不存在或不属于当前项目——请在顶栏「所属项目」切换到脚本所属项目后重试",
-                    BizErrorCode.NOT_FOUND);
+                    BizErrorCode.NOT_FOUND).withMessageKey("datafactory.scope.script_out_of_project", factoryId);
         }
         long total = jdbcTemplate.queryForObject(
                 "SELECT count(*) FROM tp_data_factory_run WHERE factory_id = ?", Long.class, factoryId);
@@ -637,7 +637,7 @@ public class DataFactoryServiceImpl implements DataFactoryService {
         DataFactoryInfo factory = get(operatorId, factoryId);
         if (factory.projectId() != projectId) {
             throw new ServiceException("造数脚本（id=" + factoryId + "）不存在或不属于当前项目——请在顶栏「所属项目」切换到脚本所属项目后重试",
-                    BizErrorCode.NOT_FOUND);
+                    BizErrorCode.NOT_FOUND).withMessageKey("datafactory.scope.script_out_of_project", factoryId);
         }
         return jdbcTemplate.query("""
                 SELECT r.id, r.factory_id, r.status, r.result_summary,
@@ -651,13 +651,31 @@ public class DataFactoryServiceImpl implements DataFactoryService {
 
 
     @Override
-    public List<GenFunctionGroupInfo> genkitCatalog() {
-        return GenFunction.groupedCatalog().entrySet().stream()
+    public List<GenFunctionGroupInfo> genkitCatalog(String keyword) {
+        String needle = keyword == null ? "" : keyword.trim().toLowerCase();
+        List<GenFunctionGroupInfo> catalog = GenFunction.groupedCatalog().entrySet().stream()
                 .map(e -> new GenFunctionGroupInfo(e.getKey(), e.getValue().stream()
                         .map(f -> new GenFunctionInfo(f.functionName(), f.description(),
                                 f.paramSchema(), f.example()))
                         .toList()))
                 .toList();
+        if (needle.isEmpty()) {
+            return catalog;
+        }
+        // Server-side narrowing keeps the option payload bounded as the
+        // registry grows; a group whose own name matches keeps all its rows.
+        return catalog.stream()
+                .filter(g -> g.group().toLowerCase().contains(needle)
+                        || g.functions().stream().anyMatch(fn -> matchesGenkitRow(fn, needle)))
+                .map(g -> g.group().toLowerCase().contains(needle) ? g
+                        : new GenFunctionGroupInfo(g.group(), g.functions().stream()
+                                .filter(fn -> matchesGenkitRow(fn, needle)).toList()))
+                .toList();
+    }
+
+    private static boolean matchesGenkitRow(GenFunctionInfo fn, String needle) {
+        return fn.name().toLowerCase().contains(needle)
+                || fn.description().toLowerCase().contains(needle);
     }
 
 
@@ -710,7 +728,7 @@ public class DataFactoryServiceImpl implements DataFactoryService {
     @Override
     public void updatePoolItemStatus(long operatorId, long projectId, long id, int status) {
         if (status < 1 || status > 3) {
-            throw new ServiceException("数据池状态取值非法（传入 " + status + "）——状态仅支持 1空闲 2占用中 3已失效，建议在「自动造数」→「数据池」列表用「回收为空闲」「标记失效」按钮操作", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("数据池状态取值非法（传入 " + status + "）——状态仅支持 1空闲 2占用中 3已失效，建议在「自动造数」→「数据池」列表用「回收为空闲」「标记失效」按钮操作", BizErrorCode.VALIDATION_ERROR).withMessageKey("datafactory.pool.state_invalid", status);
         }
         assertPoolItemInProject(projectId, id);
         jdbcTemplate.update("UPDATE tp_data_pool_item SET status = ? WHERE id = ?", status, id);
@@ -731,13 +749,13 @@ public class DataFactoryServiceImpl implements DataFactoryService {
         int status = jdbcTemplate.queryForObject(
                 "SELECT status FROM tp_data_pool_item WHERE id = ?", Integer.class, itemId);
         if (status == 3) {
-            throw new ServiceException("数据项已失效，无法占用——请到「自动造数」→「数据池」列表选择「池状态」为空闲的数据项", BizErrorCode.RESOURCE_CONFLICT);
+            throw new ServiceException("数据项已失效，无法占用——请到「自动造数」→「数据池」列表选择「池状态」为空闲的数据项", BizErrorCode.RESOURCE_CONFLICT).withMessageKey("datafactory.pool.acquire_expired");
         }
         try {
             resourceLeaseService.acquire("data", String.valueOf(itemId), projectId, null, null,
                     String.valueOf(lockedBy));
         } catch (ServiceException e) {
-            throw new ServiceException("数据项已被占用，请稍后重试，或到「自动造数」→「数据池」列表选择其他「池状态」为空闲的数据项", BizErrorCode.STATE_MACHINE_REJECT);
+            throw new ServiceException("数据项已被占用，请稍后重试，或到「自动造数」→「数据池」列表选择其他「池状态」为空闲的数据项", BizErrorCode.STATE_MACHINE_REJECT).withMessageKey("datafactory.pool.already_acquired");
         }
         jdbcTemplate.update(
                 "UPDATE tp_data_pool_item SET status = 2, locked_by = ?, locked_at = now() WHERE id = ?",
@@ -752,7 +770,7 @@ public class DataFactoryServiceImpl implements DataFactoryService {
         int status = jdbcTemplate.queryForObject(
                 "SELECT status FROM tp_data_pool_item WHERE id = ?", Integer.class, itemId);
         if (status == 3) {
-            throw new ServiceException("数据项已失效，无法释放——请到「自动造数」→「数据池」列表核对该项「池状态」，已失效数据项无需释放", BizErrorCode.RESOURCE_CONFLICT);
+            throw new ServiceException("数据项已失效，无法释放——请到「自动造数」→「数据池」列表核对该项「池状态」，已失效数据项无需释放", BizErrorCode.RESOURCE_CONFLICT).withMessageKey("datafactory.pool.release_expired");
         }
         String leaseHolderRef = currentLockedBy(itemId);
         if (leaseHolderRef != null) {
@@ -818,7 +836,7 @@ public class DataFactoryServiceImpl implements DataFactoryService {
         List<Long> project = jdbcTemplate.queryForList(
                 "SELECT project_id FROM tp_data_pool_item WHERE id = ?", Long.class, id);
         if (project.isEmpty() || project.get(0) != projectId) {
-            throw new ServiceException("数据池项（id=" + id + "）不存在或不属于当前项目——请到「自动造数」→「数据池」列表确认，必要时在顶栏「所属项目」切换项目", BizErrorCode.NOT_FOUND);
+            throw new ServiceException("数据池项（id=" + id + "）不存在或不属于当前项目——请到「自动造数」→「数据池」列表确认，必要时在顶栏「所属项目」切换项目", BizErrorCode.NOT_FOUND).withMessageKey("datafactory.pool.item_not_found", id);
         }
     }
 
@@ -847,10 +865,10 @@ public class DataFactoryServiceImpl implements DataFactoryService {
         List<Long> owner = jdbcTemplate.queryForList(
                 "SELECT project_id FROM tp_project_env WHERE id = ?", Long.class, envId);
         if (owner.isEmpty()) {
-            throw new ServiceException("所选环境不存在——请在「新建造数脚本」弹窗的「目标环境」下拉重新选择本项目已配置的环境", BizErrorCode.NOT_FOUND);
+            throw new ServiceException("所选环境不存在——请在「新建造数脚本」弹窗的「目标环境」下拉重新选择本项目已配置的环境", BizErrorCode.NOT_FOUND).withMessageKey("datafactory.env.not_found");
         }
         if (owner.get(0) != projectId) {
-            throw new ServiceException("所选环境不属于当前项目——请在顶栏「所属项目」切换到该环境所属项目，或在「目标环境」下拉改选本项目的环境", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("所选环境不属于当前项目——请在顶栏「所属项目」切换到该环境所属项目，或在「目标环境」下拉改选本项目的环境", BizErrorCode.VALIDATION_ERROR).withMessageKey("datafactory.env.foreign_project");
         }
     }
 

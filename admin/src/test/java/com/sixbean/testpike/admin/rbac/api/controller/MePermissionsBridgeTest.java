@@ -35,39 +35,39 @@ class MePermissionsBridgeTest {
     }
 
     @Test
-    void 本人权限_直透core单点_当前用户userId() {
+    void ownPermissionsPassThroughCoreUsingCurrentUserId() {
         UserContext.set(new CurrentUser(7L, "u7", "U", "D", List.of("TESTER"),
                 System.currentTimeMillis() + 3600_000, null));
         Set<String> perms = Set.of("perm:case:view", "perm:skill:approve");
         when(client.permsOfUser(7L)).thenReturn(perms);
         Response<Set<String>> resp = controller.permissions();
         assertEquals("0", resp.getCode());
-        assertEquals(perms, resp.getData(), "桥零判定：core 返回集原样透传（allow/deny 解析在 core 单点）");
+        assertEquals(perms, resp.getData(), "the bridge adds no judgement: the core result set passes through unchanged (allow/deny resolution stays single-sourced in core)");
     }
 
     @Test
-    void it_k12_03_admin全量展开_键数动态目录同源_非裸星号() {
+    void adminExpansionMatchesCatalogKeyCountWithoutBareWildcard() {
         UserContext.set(new CurrentUser(1L, "admin", "A", "D", List.of("ADMIN"),
                 System.currentTimeMillis() + 3600_000, null));
         Set<String> expanded = new HashSet<>(PermissionCatalog.allKeys());
         when(client.permsOfUser(1L)).thenReturn(expanded);
         Response<Set<String>> resp = controller.permissions();
         assertEquals(PermissionCatalog.allKeys().size(), resp.getData().size(),
-                "展开集键数=common 目录同源动态断言（硬写数字=扩表必假红）");
+                "expanded key count is asserted dynamically against the common catalog (a hard-coded number goes false-red on every catalog growth)");
         assertTrue(resp.getData().containsAll(PermissionCatalog.allKeys()));
-        assertTrue(!resp.getData().contains("*"), "ADMIN=147 键展开非裸 \"*\"（IT-K12-03）");
+        assertTrue(!resp.getData().contains("*"), "ADMIN expands to the full key set instead of a bare \"*\" (IT-K12-03)");
     }
 
     @Test
-    void 契约面_路径api_v1_me下permissions_登录即可无requirePermission() throws Exception {
+    void contractPathSitsUnderApiV1MeAndRequiresLoginOnly() throws Exception {
         RequestMapping mapping = MePermissionsController.class.getAnnotation(RequestMapping.class);
-        assertNotNull(mapping, "02 权威路径 /api/v1/me/permissions（UserController base=/api/v1/users 载不了，勿并链路）");
+        assertNotNull(mapping, "authoritative API contract path /api/v1/me/permissions (UserController base /api/v1/users cannot host it; keep the chains separate)");
         assertEquals("/api/v1/me", mapping.value()[0]);
         Method method = MePermissionsController.class.getMethod("permissions");
         GetMapping get = method.getAnnotation(GetMapping.class);
         assertNotNull(get);
         assertEquals("/permissions", get.value()[0]);
         assertNull(method.getAnnotation(RequirePermission.class),
-                "本人权限码=登录即可（02 权限列）；鉴权豁免已预登记 PublicEndpointRegistry.ME_PERMISSIONS");
+                "the own-permission endpoint needs login only (contract permission column); the auth exemption is pre-registered as PublicEndpointRegistry.ME_PERMISSIONS");
     }
 }

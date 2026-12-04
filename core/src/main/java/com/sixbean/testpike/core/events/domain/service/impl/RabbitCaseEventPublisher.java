@@ -37,10 +37,10 @@ public class RabbitCaseEventPublisher implements CaseEventPublisher {
         try {
             CaseEventType type = CaseEventType.valueOf(message.eventType());
             rabbitTemplate.convertAndSend(RabbitEventConfig.EXCHANGE, type.routingKey(), message);
-            log.info("事件已发布 eventType={} routingKey={} caseId={} projectId={} operatorId={}",
+            log.info("event published eventType={} routingKey={} caseId={} projectId={} operatorId={}",
                     type.name(), type.routingKey(), message.caseId(), message.projectId(), message.operatorId());
         } catch (RuntimeException e) {
-            log.error("事件发布失败 eventType={} caseId={} projectId={}（已记录，不阻断业务）",
+            log.error("event publish failed eventType={} caseId={} projectId={} (recorded, business flow not blocked)",
                     message.eventType(), message.caseId(), message.projectId(), e);
         }
     }

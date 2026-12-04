@@ -1,7 +1,5 @@
 package com.sixbean.testpike.core.plans.domain.component;
 
-import com.sixbean.testpike.common.exception.BizErrorCode;
-import com.sixbean.testpike.common.exception.ServiceException;
 import com.sixbean.testpike.core.config.domain.service.ConfigService;
 import com.sixbean.testpike.core.tool.domain.component.ToolAccessGate;
 import org.springframework.stereotype.Component;
@@ -55,25 +53,17 @@ public class RehearsalExecGate {
  */
     public List<String> requireAllowed(long projectId) {
         if (!switchOn(ToolAccessGate.KEY_EXEC_ENABLED, "true")) {
-            throw new ServiceException("演练批次未启动：对话执行类总闸 ai.chat.exec-enabled 当前为关闭——"
-                    + "可在「系统设置」中打开该参数后重试；未打开时批次保持原状态，不会进入执行队列",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw RehearsalRefusals.masterSwitchOff(ToolAccessGate.KEY_EXEC_ENABLED);
         }
         if (!switchOn(KEY_REHEARSAL_RUN, "false")) {
-            throw new ServiceException("演练批次未启动：回归演练执行开关 " + KEY_REHEARSAL_RUN
-                    + " 当前为关闭（出厂默认）——可在「系统设置」中打开该参数后重试；"
-                    + "未打开时演练草案仍可创建和确认，但批次不会开始执行", BizErrorCode.VALIDATION_ERROR);
+            throw RehearsalRefusals.subSwitchOff(KEY_REHEARSAL_RUN);
         }
         Set<Long> whitelist = parseWhitelist(configService.getValue(KEY_WHITELIST, ""));
         if (whitelist.isEmpty()) {
-            throw new ServiceException("演练批次未启动：执行项目白名单 " + KEY_WHITELIST
-                    + " 当前为空——需先在「系统设置」中把本项目编号加入该列表；列表为空时任何项目都不允许从对话启动执行",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw RehearsalRefusals.whitelistEmpty(KEY_WHITELIST);
         }
         if (!whitelist.contains(projectId)) {
-            throw new ServiceException("演练批次未启动：项目 " + projectId + " 不在执行项目白名单 "
-                    + KEY_WHITELIST + " 中——可在「系统设置」中加入该编号后重试；未加入时该项目批次保持原状态",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw RehearsalRefusals.projectNotListed(projectId, KEY_WHITELIST);
         }
         return List.of(
                 "对话执行类总闸 ai.chat.exec-enabled 为开启",

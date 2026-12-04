@@ -13,8 +13,142 @@ public interface DocumentService {
     DocumentInfo upload(long operatorId, long projectId, String filename, byte[] content,
                         String category);
 
+    /**
+     * Upload variant that books the new document straight into a document set
+     * (extension-round grouping). The set verdict is delegated to the single
+     * gate {@code DocSetService.requireSetForUpload} before anything is
+     * written: null setId behaves exactly like the five-argument path, a
+     * foreign or unknown set id is refused naming both sides and no row is
+     * booked. Every doc.upload facade (admin, internal, MCP) must route
+     * through this method with its optional set id - no second check per
+     * facade.
+     */
+    DocumentInfo upload(long operatorId, long projectId, String filename, byte[] content,
+                        String category, Long setId);
+
  
     DocumentInfo get(long id);
+
+    /**
+     * Internal parse-result door of the image transcription chain: applies the
+     * transcribed markdown (or the honest failure) to a still-parsing document
+     * row only while its generation token matches; returns false when the row
+     * is already terminal or the token was superseded by a re-submit — the row
+     * stays untouched, no second write path exists.
+     */
+    /**
+     * Five-arg legacy shape: writers that carry no transcription provenance
+     * send a null source type (nothing is booked on the route column).
+     */
+    default boolean applyImageParseResult(long documentId, String parseToken, boolean success,
+                                          String markdown, String errorMsg) {
+        return applyImageParseResult(documentId, parseToken, success, markdown, errorMsg, null);
+    }
+
+    /**
+     * Parse-result door with transcription provenance. {@code sourceType} must
+     * be one of the CHECK-pinned route values (vision-transcribe /
+     * ocr-transcribe / raster-pdf) or null; an off-list value is refused at
+     * the door naming the input, the row stays untouched. An accepted
+     * success write-back lands the value on tp_document.transcribe_route.
+     */
+    boolean applyImageParseResult(long documentId, String parseToken, boolean success,
+                                  String markdown, String errorMsg, String sourceType);
+
+    /**
+     * Write-back door of the embedded-picture asset channel. Books one
+     * transcription run onto its tp_document_image row: the row state is the
+     * guard (pending/failed accept a receipt, done is terminal so a late
+     * duplicate never overwrites a booked summary), and {@code sourceType}
+     * must be one of the asset legs (vision-summary / ocr-derived) or null —
+     * an off-list value is refused naming the input. Returns false when no
+     * row moved (asset gone or already booked).
+     */
+    default boolean applyImageAssetParseResult(long assetId, boolean success,
+                                               String summary, String errorMsg, String sourceType) {
+        return applyImageAssetParseResult(assetId, null, success, summary, null, errorMsg, sourceType);
+    }
+
+    /**
+     * Same booking door, carrying the validated structure the summary text was
+     * rendered from. A caller without a structure books it as absent, never as
+     * an empty object.
+     */
+    default boolean applyImageAssetParseResult(long assetId, boolean success, String summary,
+                                               String summaryJson, String errorMsg,
+                                               String sourceType) {
+        return applyImageAssetParseResult(assetId, null, success, summary, summaryJson,
+                errorMsg, sourceType);
+    }
+
+    /**
+     * Same booking door for the run that carries a generation token. The row
+     * accepts a receipt only while no newer run has taken it (the token is
+     * null on the row, or equals this one) and the row is not already booked,
+     * so a single-picture rerun can safely replace an older attempt without
+     * letting the older attempt answer last.
+     *
+     * @param parseToken generation token of the run that produced the receipt;
+     *                   null keeps the legacy posture (any receipt may book
+     *                   while the row is not done and no run owns it)
+     */
+    boolean applyImageAssetParseResult(long assetId, String parseToken, boolean success,
+                                       String summary, String summaryJson, String errorMsg,
+                                       String sourceType);
+
+    /**
+     * Booking door extended with the OCR text layer collected in the same
+     * summary run. The layer is a side record: a receipt without it books the
+     * summary exactly as before.
+     */
+    default boolean applyImageAssetParseResult(long assetId, boolean success, String summary,
+                                               String summaryJson, String errorMsg,
+                                               String sourceType, String ocrText,
+                                               String ocrEngine, Integer ocrStatus,
+                                               String ocrError) {
+        return applyImageAssetParseResult(assetId, null, success, summary, summaryJson,
+                errorMsg, sourceType, ocrText, ocrEngine, ocrStatus, ocrError);
+    }
+
+    /** Token-carrying spelling of the OCR-layer booking door. */
+    default boolean applyImageAssetParseResult(long assetId, String parseToken, boolean success,
+                                               String summary, String summaryJson, String errorMsg,
+                                               String sourceType, String ocrText,
+                                               String ocrEngine, Integer ocrStatus,
+                                               String ocrError) {
+        return applyImageAssetParseResult(assetId, parseToken, success, summary, summaryJson,
+                errorMsg, sourceType);
+    }
+
+    /**
+     * Internal original-view door of the image transcription chain: returns a
+     * presigned GET url for the stored image bytes (ai-service worker read
+     * side). Fail-closed on every shape that cannot serve bytes — a non-image
+     * row (refusal names the actual file type), a row whose object key was
+     * never persisted, and a key whose object is gone from the store all
+     * refuse with the action the operator can take from the requirement
+     * extraction page.
+     */
+    String grantImageOriginalViewUrl(long documentId);
+
+    /**
+     * Internal original-view door of the embedded-picture semantic leg:
+     * presigned GET url over one {@code tp_document_image} row's stored
+     * bytes (ai-service asset worker read side). Fail-closed — a missing
+     * row (the id is named) and a row whose object never landed (the
+     * re-upload action is named) both refuse with the operator entry point
+     * instead of serving an empty url.
+     */
+    String grantImageAssetViewUrl(long assetId);
+
+    /**
+     * Re-submit door of the image transcription chain: a failed image
+     * row re-enters parsing with a FRESH generation token and re-publishes
+     * the dispatch message, so the dead run's write-back stays refused by the
+     * generation gate. In-flight rows and non-image documents refuse with the
+     * actual state named and the door the operator can use.
+     */
+    DocumentInfo requestImageReparse(long documentId);
 
     
     PageResult<DocumentInfo> list(long projectId, Integer status, String keyword, int page, int size);
@@ -35,6 +169,15 @@ public interface DocumentService {
  */
     PageResult<DocumentInfo> list(long projectId, Integer status, String keyword, String category,
                                   int page, int size, String sortBy, String sortDir);
+
+/**
+ * Document list narrowed to one document set: a non-null set id keeps only
+ * rows whose set_id equals it inside the requested project (a foreign set id
+ * matches nothing instead of leaking rows of another project); a null set id
+ * is the historical unfiltered shape byte-for-byte.
+ */
+    PageResult<DocumentInfo> list(long projectId, Integer status, String keyword, String category,
+                                  Long setId, int page, int size, String sortBy, String sortDir);
 
  
     void delete(long operatorId, long id);

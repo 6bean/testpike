@@ -336,7 +336,7 @@ public class UserServiceImpl implements UserService {
         // Sort keys must resolve to a physical column through the shared whitelist —
         // user input never reaches the SQL string (SortColumnPolicy.require, same
         // posture as the plan/batch/requirement domains; off-list key = fail-closed 400).
-        String sortColumn = SortColumnPolicy.require(query.sortBy(), SORT_COLUMNS, "用户");
+        String sortColumn = SortColumnPolicy.require(query.sortBy(), SORT_COLUMNS, "User");
         String order = sortColumn == null
                 ? " ORDER BY id"
                 : " ORDER BY " + sortColumn

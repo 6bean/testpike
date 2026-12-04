@@ -14,6 +14,8 @@ while the expansion contract still gets a hard assertion.
 Parallel safety: the project is created per test with a unique suffix.
 """
 import json
+import os
+import time
 
 import httpx
 import pytest
@@ -31,6 +33,25 @@ from playwright.sync_api import expect
 pytestmark = pytest.mark.timeout(3600)
 
 ROW_COUNT = 30
+
+# Single-row p90 on this fixture, taken from the throughput window that measured
+# the live chain (admin -> core -> ai-service, one POST per line, width 8):
+# 82.7 s wall, p50 13.6 s, p90 28.4 s. A streaming matrix must show its first row
+# inside one line's latency envelope; anything near the whole-batch wall clock
+# means the panel still waits for the tail.
+#
+# The first row is itself one row's latency draw, so asserting a single
+# observation against the p90 of that same distribution fails roughly one run in
+# ten by construction (measured: 29.0 s, 2 % past the p90 point). The budget
+# therefore carries a 1.5x tail allowance on the p90 point - 42.6 s stays well
+# inside one line's envelope and is still an order of magnitude below the
+# tail-wait shape (whole 30-row pass was 82.7 s), which is what this guards.
+FIRST_ROW_P90_S = 28.4
+FIRST_ROW_BUDGET_S = round(FIRST_ROW_P90_S * 1.5, 1)
+FIRST_ROW_ARTIFACT = os.environ.get(
+    "TP_FIRST_ROW_ARTIFACT",
+    os.path.expanduser("~/.hermes/cache/scratch/first-row-timing.json"),
+)
 
 # Scenario boxes only. The panel header carries sibling data-tests that share the
 # "ai-gen-scenario-" prefix (count/all/none/panel), which the prefix-only selector
@@ -124,13 +145,35 @@ def test_scenario_matrix_readback_clear_repick_submit_expansion(logged_in, api_c
     # enumeration, and one mid-run 401 sends the router guard to /#/login, which
     # unmounts the view and aborts the in-page loop (window w2 failure shape).
     # Re-inject a fresh token between wait chunks WITHOUT navigating.
+    first_row_t0 = time.monotonic()
     page.locator('[data-test="ai-gen-preview-start"]').click()
     _wait_scenario_panel(page, overall_s=2700, chunk_s=240)
+    first_row_s = round(time.monotonic() - first_row_t0, 1)
+    with open(FIRST_ROW_ARTIFACT, "w", encoding="utf-8") as fh:
+        json.dump(
+            {
+                "rows": ROW_COUNT,
+                "first_row_seconds": first_row_s,
+                "budget_seconds": FIRST_ROW_BUDGET_S,
+                "measured_at": time.strftime("%F %T"),
+            },
+            fh,
+            ensure_ascii=False,
+            indent=2,
+        )
+    assert first_row_s <= FIRST_ROW_BUDGET_S, (
+        f"first matrix row arrived at {first_row_s}s, budget {FIRST_ROW_BUDGET_S}s "
+        f"(1.5x the single-row p90 of {FIRST_ROW_P90_S}s) - the panel is waiting "
+        "for the tail instead of streaming"
+    )
 
     # Hard assertions at worst-case scale (no conditional wrappers): one matrix
-    # row per source line and at least one selectable scenario per row.
+    # row per source line and at least one selectable scenario per row. The count
+    # waits for the whole pass now that rows stream in one by one: the first row
+    # lands at ~one line latency, the last only after the tail line settles, so
+    # the budget covers the measured 82.7 s wall plus slack, not one line.
     row_headers = page.locator('[data-test^="ai-gen-preview-row-"]')
-    expect(row_headers).to_have_count(ROW_COUNT, timeout=60_000)
+    expect(row_headers).to_have_count(ROW_COUNT, timeout=180_000)
     checkboxes = page.locator(CHECKBOX)
     total_scenarios = checkboxes.count()
     assert total_scenarios >= ROW_COUNT, (

@@ -31,10 +31,10 @@ public class CostOverrideExpireScheduler {
         try {
             int cleared = costService.clearExpiredOverrides();
             if (cleared > 0) {
-                log.info("熔断临时恢复到期清理：{} 行已重熔留痕", cleared);
+                log.info("expired circuit-breaker overrides cleaned: {} rows re-armed and recorded", cleared);
             }
         } catch (Exception e) {
-            log.warn("临时恢复到期清理失败（下轮自动重试，幂等续清）: {}", e.getMessage());
+            log.warn("override expiry cleanup failed (retried automatically next round, idempotent): {}", e.getMessage());
             jobRunner.alert("costOverrideExpire", e);
         }
     }

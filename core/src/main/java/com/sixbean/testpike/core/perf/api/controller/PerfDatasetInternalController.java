@@ -1,5 +1,8 @@
 package com.sixbean.testpike.core.perf.api.controller;
 
+import com.sixbean.testpike.common.storage.Upload;
+import com.sixbean.testpike.common.storage.UploadChannel;
+
 import com.sixbean.testpike.common.clientobject.Response;
 import com.sixbean.testpike.core.perf.api.dto.PerfDatasetPageView;
 import com.sixbean.testpike.core.perf.domain.service.PerfDatasetService;
@@ -36,6 +39,7 @@ public class PerfDatasetInternalController {
     }
 
     /** Upload + validate one CSV file for a project; returns the new dataset id. */
+    @Upload(UploadChannel.PERF_DATASET)
     @PostMapping
     public Response<Long> upload(@RequestParam long projectId,
                                  @RequestParam String name,

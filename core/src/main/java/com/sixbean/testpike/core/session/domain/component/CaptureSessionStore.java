@@ -70,7 +70,7 @@ public class CaptureSessionStore {
             redis.opsForValue().set(key, objectMapper.writeValueAsString(payload),
                     Duration.ofMinutes(ttlFloorMinutes(governanceKeys.captureTimeoutMinutes())));
         } catch (Exception e) {
-            log.warn("采集会话载荷序列化失败（sessionId={}）: {}", sessionId, e.getMessage());
+            log.warn("capture session payload serialization failed (sessionId={}): {}", sessionId, e.getMessage());
             throw new IllegalStateException("capture session payload serialization failed", e);
         }
     }
@@ -95,7 +95,7 @@ public class CaptureSessionStore {
             return objectMapper.readValue(raw, new TypeReference<Map<String, Object>>() {
             });
         } catch (Exception e) {
-            log.warn("采集会话载荷反序列化失败（sessionId={}）按不存在处理: {}", sessionId, e.getMessage());
+            log.warn("capture session payload deserialization failed (sessionId={}), treated as absent: {}", sessionId, e.getMessage());
             return null;
         }
     }

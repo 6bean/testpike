@@ -8,6 +8,7 @@ import com.sixbean.testpike.core.cases.api.dto.AssignResult;
 import com.sixbean.testpike.core.cases.api.dto.CaseCreateInput;
 import com.sixbean.testpike.core.cases.api.dto.CaseInfo;
 import com.sixbean.testpike.core.cases.api.dto.CaseQuery;
+import com.sixbean.testpike.core.cases.api.dto.CaseRecycleInfo;
 import com.sixbean.testpike.core.cases.api.dto.CaseStepInput;
 import com.sixbean.testpike.core.cases.api.dto.CaseUpdateInput;
 import com.sixbean.testpike.core.cases.api.dto.ReviewBatchRequest;
@@ -432,6 +433,76 @@ class CaseServiceTest {
         assertEquals(BizErrorCode.NOT_FOUND, ex.getCode());
     }
 
+    @Test
+    void batchSoftDelete_threeCases_landInRecycleBin_andRestoreBringsThemBack() {
+        long pid = createProject("bdel");
+        CaseInfo first = caseService.create(1L, input(pid, "Batch one", 1, 2, "web"));
+        CaseInfo second = caseService.create(1L, input(pid, "Batch two", 1, 2, "web"));
+        CaseInfo third = caseService.create(1L, input(pid, "Batch three", 1, 2, "web"));
+
+        caseService.delete(1L, first.id(), 3);
+        caseService.delete(1L, second.id(), 3);
+        caseService.delete(1L, third.id(), 3);
+
+        PageResult<CaseInfo> active = caseService.list(new CaseQuery(pid, null, null, null, null, null,
+                null, null, null, null, 1, 10));
+        assertEquals(0, active.total(), "deleted cases must leave the active list");
+
+        PageResult<CaseRecycleInfo> recycle = caseService.recycleBin(pid, null, 1, 50);
+        assertEquals(3, recycle.total(), "all three deleted cases must land in the recycle bin");
+        Set<Long> recycledIds = recycle.list().stream().map(CaseRecycleInfo::id).collect(Collectors.toSet());
+        assertEquals(Set.of(first.id(), second.id(), third.id()), recycledIds);
+
+        for (CaseRecycleInfo row : recycle.list()) {
+            caseService.restore(1L, row.id(), row.version());
+        }
+
+        PageResult<CaseInfo> restored = caseService.list(new CaseQuery(pid, null, null, null, null, null,
+                null, null, null, null, 1, 10));
+        assertEquals(3, restored.total(), "restored cases must be visible again");
+        assertEquals(0, caseService.recycleBin(pid, null, 1, 50).total(), "recycle bin must be empty after restore");
+        Long auditCnt = jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM tp_audit_log WHERE object_type = 'case' AND action = 'delete' AND object_id = ?",
+                Long.class, String.valueOf(first.id()));
+        assertEquals(1L, auditCnt, "each batch member writes exactly one delete audit row");
+    }
+
+    @Test
+    void batchSoftDelete_rerunOnSameSelection_staysIdempotent_andPointsAtRecycleBin() {
+        long pid = createProject("bdel2");
+        CaseInfo alive = caseService.create(1L, input(pid, "Batch rerun", 1, 2, "web"));
+        caseService.delete(1L, alive.id(), 2);
+
+        Integer deletedAfterFirst = jdbcTemplate.queryForObject(
+                "SELECT deleted FROM tp_test_case WHERE id = ?", Integer.class, alive.id());
+        java.sql.Timestamp stampAfterFirst = jdbcTemplate.queryForObject(
+                "SELECT updated_at FROM tp_test_case WHERE id = ?", java.sql.Timestamp.class, alive.id());
+
+        ServiceException rerun = assertThrows(ServiceException.class,
+                () -> caseService.delete(1L, alive.id(), 2));
+
+        assertEquals(BizErrorCode.NOT_FOUND, rerun.getCode());
+        assertTrue(rerun.getMessage().contains("id=" + alive.id()), rerun.getMessage());
+        Integer deletedAfterSecond = jdbcTemplate.queryForObject(
+                "SELECT deleted FROM tp_test_case WHERE id = ?", Integer.class, alive.id());
+        java.sql.Timestamp stampAfterSecond = jdbcTemplate.queryForObject(
+                "SELECT updated_at FROM tp_test_case WHERE id = ?", java.sql.Timestamp.class, alive.id());
+        assertEquals(deletedAfterFirst, deletedAfterSecond, "rerun must not change the soft-delete flag");
+        assertEquals(stampAfterFirst, stampAfterSecond, "rerun must not rewrite the row timestamp");
+        Long realDeletes = jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM tp_audit_log WHERE object_type = 'case' AND action = 'delete'"
+                        + " AND object_id = ? AND after_json ->> 'error' IS NULL",
+                Long.class, String.valueOf(alive.id()));
+        assertEquals(1L, realDeletes, "exactly one real deletion must be on the trail");
+        Long failedAttempts = jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM tp_audit_log WHERE object_type = 'case' AND action = 'delete'"
+                        + " AND object_id = ? AND after_json ->> 'error' IS NOT NULL",
+                Long.class, String.valueOf(alive.id()));
+        assertEquals(1L, failedAttempts, "the rerun is recorded as one rejected attempt, not a second deletion");
+        assertEquals(1, caseService.recycleBin(pid, null, 1, 50).total(),
+                "rerun must leave exactly one recycle-bin row");
+    }
+
 
 
     @Test
@@ -505,7 +576,7 @@ class CaseServiceTest {
         ServiceException ex = assertThrows(ServiceException.class, () ->
                 caseService.review(1L, c.id(), ReviewAction.REJECT, "想拒绝", r.version()));
         assertEquals(BizErrorCode.STATE_MACHINE_REJECT, ex.getCode());
-        assertEquals(true, ex.getMessage().contains("终态"), "终态提示：%s".formatted(ex.getMessage()));
+        assertEquals(true, ex.getMessage().contains("final state"), "terminal-state hint: %s".formatted(ex.getMessage()));
     }
 
 
@@ -1037,8 +1108,8 @@ class CaseServiceTest {
         assertEquals(List.of(c1.id(), c2.id()), r.succeeded(), "两条可评审成功");
         assertEquals(1, r.skipped().size(), "终态用例跳过");
         assertEquals(c3.id(), r.skipped().get(0).id());
-        assertTrue(r.skipped().get(0).reason().contains("终态"),
-                "跳过原因人话：%s".formatted(r.skipped().get(0).reason()));
+        assertTrue(r.skipped().get(0).reason().contains("final state"),
+                "skip reason names the terminal state: %s".formatted(r.skipped().get(0).reason()));
         assertEquals(3, caseService.get(c1.id()).status(), "c1 已通过");
         assertEquals(3, caseService.get(c2.id()).status(), "c2 已通过");
         assertEquals(3, caseService.get(c3.id()).status(), "c3 保持终态");
@@ -1166,8 +1237,8 @@ class CaseServiceTest {
                 new ReviewBatchRequest(pid, "pass", null, List.of(c.id()), false));
         assertTrue(r.succeeded().isEmpty(), "状态已变更不重复评审");
         assertEquals(1, r.skipped().size());
-        assertTrue(r.skipped().get(0).reason().contains("终态")
-                        || r.skipped().get(0).reason().contains("变更"),
+        assertTrue(r.skipped().get(0).reason().contains("final state")
+                        || r.skipped().get(0).reason().contains("changed"),
                 "跳过原因人话：%s".formatted(r.skipped().get(0).reason()));
         assertEquals(3, caseService.get(c.id()).status(), "终态保持");
     }

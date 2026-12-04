@@ -510,13 +510,53 @@ def _upload_pending_artifacts(client: ExecutorProtocolClient, task_id: int,
             log.warning("视觉产物上传异常: %s", e)
 
 
-def _cleanup_orphan_drivers() -> None:
+def _cleanup_task_drivers(worker_pid: int, proc_root: str = "/proc") -> list[int]:
+    """Kill only THIS task's leftover Playwright driver processes.
+
+    Replaces the machine-wide name-pattern sweep (``ps``/kill-all matching
+    "playwright/driver/node") that also killed drivers of
+    concurrently running tasks and other executor instances on the same host
+    (the cross-task collateral root cause). The task worker starts in its own
+    session (start_new_session=True), so every process it derived — including
+    reparented driver nodes — carries pgid == worker_pid; only those pids are
+    eligible, and only when their cmdline is a Playwright driver. The primary
+    reclaim stays ``_kill_task_group`` (whole group); this sweep is the
+    defensive net for survivors. Returns the pids signalled.
+    """
     pass
+    if not worker_pid:
+        return []
+    killed: list[int] = []
     try:
-        subprocess.run(["pkill", "-f", "playwright/driver/node"],
-                       capture_output=True, timeout=10)
-    except Exception:
-        pass
+        entries = os.listdir(proc_root)
+    except OSError:
+        return killed
+    for entry in entries:
+        if not entry.isdigit():
+            continue
+        pid = int(entry)
+        if pid == worker_pid:
+            continue
+        try:
+            with open(os.path.join(proc_root, entry, "stat"), "r",
+                      encoding="utf-8", errors="replace") as f:
+                # stat tail after the parenthesised comm: state ppid pgrp ...
+                stat_tail = f.read().rsplit(") ", 1)[-1].split()
+            pgid = int(stat_tail[2])
+            if pgid != worker_pid:
+                continue
+            with open(os.path.join(proc_root, entry, "cmdline"), "rb") as f:
+                cmdline = f.read().decode("utf-8", "replace")
+        except (OSError, IndexError, ValueError):
+            continue
+        if "playwright/driver/node" not in cmdline:
+            continue
+        try:
+            os.kill(pid, signal.SIGKILL)
+            killed.append(pid)
+        except OSError:
+            pass
+    return killed
 
 
 def _kill_task_group(proc) -> None:
@@ -577,6 +617,7 @@ def cancel_task_process(client: ExecutorProtocolClient, task_id: int,
             except Exception:  # noqa: BLE001
                 pass
         _kill_task_group(proc)
+        _cleanup_task_drivers(getattr(proc, "pid", 0) or 0)
     exit_code = getattr(proc, "returncode", None) if proc is not None else None
     try:
         client.submit_result(task_id, token, "cancelled",
@@ -674,7 +715,18 @@ def execute_task(client: ExecutorProtocolClient, task: dict, cfg: ExecutorConfig
                 except subprocess.TimeoutExpired:
                     stderr = _drain_after_timeout(popen)
                     log.error("任务 %s 执行卡死（>%ss 未返回）——子进程已终止", task_id, timeout_sec)
-                    _cleanup_orphan_drivers()
+                    # Terminate exactly this task: kill its session group first,
+                    # then sweep only this task's derived driver survivors (the
+                    # former machine-wide sweep killed sibling tasks' drivers).
+                    _kill_task_group(popen)
+                    survivors = _cleanup_task_drivers(getattr(popen, "pid", 0) or 0)
+                    if survivors:
+                        log.info("task %s reclaimed leftover driver pids %s",
+                                 task_id, survivors)
+                    try:
+                        popen.wait(timeout=5)
+                    except Exception:  # noqa: BLE001 — reap best effort
+                        pass
                     outcome = RunOutcome(
                         result="fail", error_type=3,
                         error_detail=f"执行器卡死防护：任务超过 {timeout_sec:.0f}s 未返回，已终止（进程级隔离）",
@@ -751,6 +803,9 @@ def execute_task(client: ExecutorProtocolClient, task: dict, cfg: ExecutorConfig
  # (03 trailing key mockNotes) web-route audit bucket passthrough
  # (empty = no key; the core-side report face counts the rows)
             mock_notes=getattr(outcome, "mock_notes", None) or None,
+ # (03 trailing key perturbNotes) assertion-validity perturbation audit rows
+ # (empty = no key, same trailing-key zero-drift discipline)
+            perturb_notes=getattr(outcome, "perturb_notes", None) or None,
  # (03 trailing key mobilePerfSummary) in-window mobile sampling rollup
  # (None/empty = no key; the numbers are computed once by the executor
  # perf modules, core only persists them)
@@ -847,6 +902,29 @@ def run_forever(cfg: Optional[ExecutorConfig] = None) -> None:
             log.warning("自愈重注册失败: %s", e2)
         reg_attempt[0] = time.time()
 
+    def _components_refresh_seconds() -> float:
+        try:
+            return max(10.0, float(os.environ.get(
+                "TP_COMPONENTS_REFRESH_SECONDS", "") or 120.0))
+        except ValueError:
+            return 120.0
+
+    next_components_due = [0.0]
+
+    def _refresh_components() -> None:
+        pass
+        nonlocal components_reported
+        try:
+            from capabilities import collect_components
+            components_reported = collect_components(executor_version=cfg.version)
+            with heartbeat_lock:
+                client.register(cfg.register_payload)
+            log.info("capability face re-reported after engine change (%d components)",
+                     len(components_reported))
+        except Exception as e:
+            log.warning("capability re-report failed (heartbeat keeps previous "
+                        "list, next cadence retries): %s", e)
+
     def _heartbeat_loop() -> None:
         while True:
             started_at = time.monotonic()
@@ -867,6 +945,13 @@ def run_forever(cfg: Optional[ExecutorConfig] = None) -> None:
                 except Exception as e:  # noqa: BLE001
                     log.warning("设备枚举异常（心跳主链零影响）: %s", e)
                     devices = None
+                # The browser-kernel live state must not freeze at
+                # registration — re-collect on a hot-update cadence (the live
+                # probe inside caches on its own TTL, so this stays cheap).
+                if time.monotonic() >= next_components_due[0]:
+                    next_components_due[0] = (
+                        time.monotonic() + _components_refresh_seconds())
+                    _refresh_components()
                 with heartbeat_lock:
                     resp = send_heartbeat(client, running_tasks[0],
                                           components=components_reported,
@@ -885,18 +970,6 @@ def run_forever(cfg: Optional[ExecutorConfig] = None) -> None:
             time.sleep(max(0.5, interval - (time.monotonic() - started_at)))
 
     threading.Thread(target=_heartbeat_loop, daemon=True, name="heartbeat").start()
-
-    def _refresh_components() -> None:
-        pass
-        nonlocal components_reported
-        try:
-            from capabilities import collect_components
-            components_reported = collect_components(executor_version=cfg.version)
-            with heartbeat_lock:
-                client.register(cfg.register_payload)
-            log.info("装/卸引擎后能力面已重报（部件 %s 项）", len(components_reported))
-        except Exception as e:
-            log.warning("能力面重报失败（心跳沿用旧清单，TTL/下轮兜底）: %s", e)
 
     command_ctx = None
     while True:

@@ -67,11 +67,6 @@ export function listSpecChangeAnalyses(params: {
   return request({ url: '/api-spec-change-analyses', method: 'get', params })
 }
 
-/** One queue row by id (deep-link landing). */
-export function getSpecChangeAnalysis(id: number): Promise<ApiSpecChangeAnalysisView> {
-  return request<ApiSpecChangeAnalysisView>({ url: `/api-spec-change-analyses/${id}`, method: 'get' })
-}
-
 /** Queue row of a contract version (badge deep link on the inventory page). */
 export function getSpecChangeAnalysisBySpec(newSpecId: number): Promise<ApiSpecChangeAnalysisView> {
   return request<ApiSpecChangeAnalysisView>({

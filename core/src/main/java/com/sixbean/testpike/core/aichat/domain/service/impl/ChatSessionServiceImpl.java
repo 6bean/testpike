@@ -66,18 +66,22 @@ public class ChatSessionServiceImpl implements ChatSessionService {
 
     private final NamedParameterJdbcTemplate named;
     private final ObjectMapper objectMapper;
+    /** Registered-help-domain reader; null only in pure unit shapes, where every domain fails verification. */
+    private final com.sixbean.testpike.core.help.domain.service.HelpService helpService;
 
-    public ChatSessionServiceImpl(NamedParameterJdbcTemplate named, ObjectMapper objectMapper) {
+    public ChatSessionServiceImpl(NamedParameterJdbcTemplate named, ObjectMapper objectMapper,
+                                  com.sixbean.testpike.core.help.domain.service.HelpService helpService) {
         this.named = named;
         this.objectMapper = objectMapper;
+        this.helpService = helpService;
     }
 
     @Override
     public ChatSessionInfo create(long projectId, long userId, String title, int source, String contextJson) {
         if (source < 1 || source > 3) {
-            throw new ServiceException("会话入口类型只能是 1 对话坞 / 2 独立页 / 3 徽标深链"
-                    + "——页面发起的对话由系统自动携带该参数；外部对接请按正确写法传 source=1、2 或 3 后重试",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The session entry type must be 1 (chat dock), 2 (standalone page) or 3"
+                    + " (badge deep link); conversations started from the page carry this parameter automatically, and API integrations must pass source as 1, 2 or 3 and retry",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.chat.session.sessionEntryTypeMust");
         }
         // A blank title is legal from on: the session lands as the empty
         // placeholder and the first sealed user question names it (applyAutoTitle).
@@ -102,8 +106,8 @@ public class ChatSessionServiceImpl implements ChatSessionService {
     public ChatSessionInfo requireOwned(long sessionId, long userId) {
         ChatSessionInfo info = findById(sessionId);
         if (info.userId() != userId) {
-            throw new ServiceException("该对话会话不属于当前用户，已拒绝访问"
-                    + "——请在「历史对话」中选择自己的会话，或点「新建对话」重新开始", BizErrorCode.FORBIDDEN);
+            throw new ServiceException("This chat session belongs to another user, so access was refused"
+                    + " -- pick one of your own sessions in the history dialog list, or start over from the new-conversation dialog", BizErrorCode.FORBIDDEN).withMessageKey("aichat.chat.session.chatSessionBelongsTo");
         }
         return info;
     }
@@ -119,8 +123,8 @@ public class ChatSessionServiceImpl implements ChatSessionService {
                 new BeanPropertyRowMapper<>(ChatSessionRow.class))
                 .stream().findFirst().orElse(null);
         if (row == null) {
-            throw new ServiceException("对话会话不存在或已删除"
-                    + "——请回到「历史对话」重新打开一个会话；列表里没有时点「新建对话」重新开始", BizErrorCode.NOT_FOUND);
+            throw new ServiceException("This chat session does not exist or was already deleted"
+                    + " -- reopen a session from the history dialog list, or start a new conversation when the list has none", BizErrorCode.NOT_FOUND).withMessageKey("aichat.chat.session.chatSessionDoesNot");
         }
         return row.toInfo();
     }
@@ -130,14 +134,14 @@ public class ChatSessionServiceImpl implements ChatSessionService {
     public ChatSessionInfo rename(long sessionId, long userId, String title) {
         requireOwned(sessionId, userId);
         if (title == null || title.isBlank()) {
-            throw new ServiceException("会话标题不能为空"
-                    + "——可在「历史对话」列表对该会话点「改名」输入标题；未命名会话会在首个问题后自动命名", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The session title cannot be empty"
+                    + " -- use Rename on the session row in the history dialog list to set a title; an untitled session is named automatically after its first question", BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.chat.session.sessionTitleCannotBe");
         }
         String stripped = title.strip();
         if (stripped.length() > TITLE_MAX_CHARS) {
-            throw new ServiceException("会话标题最长 " + TITLE_MAX_CHARS + " 字，当前 "
-                    + stripped.length() + " 字，请缩短后再保存"
-                    + "——可在「历史对话」列表对该会话点「改名」，改短到 " + TITLE_MAX_CHARS + " 字以内再提交", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The session title is limited to " + TITLE_MAX_CHARS + " characters; the current title has "
+                    + stripped.length() + ", shorten it before saving"
+                    + " -- use Rename on the session row in the history dialog list and keep it within " + TITLE_MAX_CHARS + " characters", BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.chat.session.sessionTitleIsLimited", TITLE_MAX_CHARS, stripped.length(), TITLE_MAX_CHARS);
         }
         // Deliberately no updated_at bump: the history list is ordered by
         // conversation traffic. A rename is bookkeeping — it must not jump a
@@ -181,12 +185,12 @@ public class ChatSessionServiceImpl implements ChatSessionService {
     public ChatSessionPageView listVisible(long userId, List<Long> projectIds, Integer status,
                                            Integer source, String keyword, int page, int pageSize) {
         if (page < 1) {
-            throw new ServiceException("页码从 1 开始"
-                    + "——列表翻页由页面自动携带；接口对接请传「page」为 1 或更大的整数后重试", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Page numbers start at 1"
+                    + " -- list paging carries this automatically, and API integrations must pass page as an integer of 1 or greater and retry (the session list in AI chat)", BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.chat.session.pageNumbersStartAt");
         }
         if (pageSize < 1 || pageSize > MAX_PAGE_SIZE) {
-            throw new ServiceException("每页条数只能是 1~" + MAX_PAGE_SIZE
-                    + "——列表默认分页由页面自动携带；接口对接请传「pageSize」为 1~" + MAX_PAGE_SIZE + " 的整数后重试", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The page size must be between 1 and " + MAX_PAGE_SIZE
+                    + " -- the list default paging carries this automatically, and API integrations must pass pageSize as an integer between 1 and " + MAX_PAGE_SIZE + " and retry (the session list in AI chat)", BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.chat.session.pageSizeMustBe", MAX_PAGE_SIZE, MAX_PAGE_SIZE);
         }
         // Owner scoping is structural, not a filter the caller may forget: the
         // user id is bound before any predicate is appended (AF-g horizontal line).
@@ -258,16 +262,81 @@ public class ChatSessionServiceImpl implements ChatSessionService {
         try {
             root = objectMapper.readTree(contextJson);
         } catch (Exception e) {
-            throw new ServiceException("对话上下文不是合法 JSON，已拒绝"
-                    + "——页面切换项目/进入深链时由系统自动装配该字段；接口对接请按正确写法传合法 JSON 对象（花括号内给 route、projectId 等字段）后重试", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The chat context is not valid JSON, so it was refused"
+                    + " -- the page assembles this field automatically when switching projects or opening a deep link, and API integrations must pass a JSON object (route, projectId and similar fields inside braces) and retry (the AI chat page)", BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.chat.session.chatContextIsNot");
         }
         if (!root.isObject()) {
-            throw new ServiceException("对话上下文必须是 JSON 对象（仅路由/项目/对象标识类字段）"
-                    + "——接口对接请改成 JSON 对象形态，示例：花括号内依次携带 route、projectId 字段；数组或裸文本会被拒绝",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The chat context must be a JSON object (only route, project or object identifier fields)"
+                    + " -- for API integrations switch to the JSON object shape, carrying route and projectId fields inside braces; arrays or bare text are refused (the AI chat page)",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.chat.session.chatContextMustBe");
         }
         root.fields().forEachRemaining(entry -> validateContextEntry(entry.getKey(), entry.getValue(), sessionProjectId));
-        return contextJson;
+        String sanitized = sanitizePageAnchorKeys(root);
+        return sanitized == null ? contextJson : sanitized;
+    }
+
+    /** Bound for the anchor's help domain code (registered codes are short tags). */
+    static final int HELP_DOMAIN_MAX_CHARS = 16;
+    /** Bound for the anchor's page title; longer titles are clamped, never refused. */
+    static final int PAGE_TITLE_MAX_CHARS = 120;
+
+    /**
+     * Fail-soft pass over the two page-anchor keys : a dirty
+     * anchor (blank, over-long code, unregistered domain, non-text shape, or a
+     * door without any registry to verify against) costs only the anchor — the
+     * run keeps the rest of the context untouched. A clamped title is the only
+     * in-place rewrite. Returns the new JSON text when anything changed, null
+     * when the payload passes through byte-identical (zero drift for the
+     * six-key legacy shape).
+     */
+    private String sanitizePageAnchorKeys(JsonNode root) {
+        JsonNode domain = root.get("helpDomain");
+        JsonNode title = root.get("pageTitle");
+        boolean changed = false;
+        com.fasterxml.jackson.databind.node.ObjectNode copy = null;
+        if (domain != null) {
+            String code = domain.isTextual() ? domain.asText().strip() : "";
+            boolean registered = !code.isEmpty() && code.length() <= HELP_DOMAIN_MAX_CHARS
+                    && helpService != null && helpService.hasAnyChapter(code);
+            if (!registered) {
+                copy = objectCopy(root, "helpDomain");
+                copy.remove("helpDomain");
+                changed = true;
+            }
+        }
+        if (title != null) {
+            if (!title.isTextual() || title.asText().isBlank()) {
+                copy = objectCopy(copy == null ? root : copy, "pageTitle");
+                copy.remove("pageTitle");
+                changed = true;
+            } else if (title.asText().length() > PAGE_TITLE_MAX_CHARS) {
+                copy = objectCopy(copy == null ? root : copy, "pageTitle");
+                copy.put("pageTitle", title.asText().substring(0, PAGE_TITLE_MAX_CHARS));
+                changed = true;
+            }
+        }
+        if (!changed) {
+            return null;
+        }
+        try {
+            return (copy != null ? copy : root).toString();
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** Working copy of the payload minus one key (taken lazily, only when a strip/clamp is due). */
+    private com.fasterxml.jackson.databind.node.ObjectNode objectCopy(JsonNode root, String droppingKey) {
+        if (root instanceof com.fasterxml.jackson.databind.node.ObjectNode object) {
+            return (com.fasterxml.jackson.databind.node.ObjectNode) object.deepCopy();
+        }
+        com.fasterxml.jackson.databind.node.ObjectNode rebuilt = objectMapper.createObjectNode();
+        root.fields().forEachRemaining(entry -> {
+            if (!entry.getKey().equals(droppingKey)) {
+                rebuilt.set(entry.getKey(), entry.getValue());
+            }
+        });
+        return rebuilt;
     }
 
     /**
@@ -303,19 +372,23 @@ public class ChatSessionServiceImpl implements ChatSessionService {
 
     private void validateContextEntry(String key, JsonNode value, long sessionProjectId) {
         if (!ALLOWED_CONTEXT_KEYS.contains(key)) {
-            throw new ServiceException("对话上下文字段 " + key + " 不在允许范围内（仅支持 route、projectId、objectId、executionId、analysisId、documentId）"
-                    + "——接口对接请按正确写法装配：只保留上面列出的六个字段名，删掉该字段后重试",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The chat context field " + key + " is outside the allowed set (only route, projectId, objectId, executionId, analysisId and documentId are supported)"
+                    + " -- for API integrations keep only the six field names listed above, remove this field and retry (the AI chat page)",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.chat.session.chatContextFieldIs", key);
         }
-        if (!value.isTextual() && !value.isNumber()) {
-            throw new ServiceException("对话上下文字段 " + key + " 只能是文本或数字，不接受嵌套内容"
-                    + "——接口对接请按正确写法改成标量值（一段文本或一个数字），去掉对象/数组后重试",
-                    BizErrorCode.VALIDATION_ERROR);
+        if (!value.isTextual() && !value.isNumber()
+                && !("helpDomain".equals(key) || "pageTitle".equals(key))) {
+            // The anchor keys tolerate any dirty shape (nested, blank) as a
+            // strip in sanitizePageAnchorKeys — refusing a whole run over a
+            // display hint would be the wrong trade.
+            throw new ServiceException("The chat context field " + key + " must be text or a number; nested content is not accepted"
+                    + " -- for API integrations replace it with a scalar value (a text or a number), drop objects or arrays and retry",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.chat.session.chatContextFieldMust", key);
         }
         if ("projectId".equals(key) && value.asLong() != sessionProjectId) {
-            throw new ServiceException("对话上下文字段 projectId 与当前项目不一致，跨项目上下文已拒绝"
-                    + "——请先在顶栏「选择项目」切到会话所属项目，或点「新建对话」在当前项目重新开始",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The chat context field projectId does not match the current project, so the cross-project context was refused"
+                    + " -- switch to the session project with the project selector in the top bar, or start a new conversation in the current project (the project picker in the top bar)",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.chat.session.chatContextFieldProjectid");
         }
     }
 }

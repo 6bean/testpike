@@ -134,36 +134,60 @@ public class AppautoElementServiceImpl implements AppautoElementService {
 
     // ==================== private helpers ====================
 
-    /** Archive-shape validation single point; failures carry human messages. */
+    /** Archive-shape validation single point; each failure carries its own key. */
     private MapSqlParameterSource validate(AppautoElementInput input) {
         if (input == null) {
-            throw invalid("元素档案不能为空");
+            throw invalid("appauto.element.err.archiveRequired",
+                    "The element archive is empty - fill in the element form on the"
+                            + " \"Image element library (APP)\" page and submit again");
         }
         String name = input.name() == null ? "" : input.name().trim();
         if (name.isEmpty()) {
-            throw invalid("元素名称不能为空");
+            throw invalid("appauto.element.err.nameRequired",
+                    "The element name is empty - fill in the \"Element name\" field on the"
+                            + " \"Image element library (APP)\" page and submit again");
         }
         if (name.length() > NAME_MAX_LEN) {
-            throw invalid("元素名称过长（上限 " + NAME_MAX_LEN + " 字符）");
+            throw invalid("appauto.element.err.nameTooLong",
+                    "The element name is longer than the " + NAME_MAX_LEN
+                            + " character limit - shorten it in the create form or the row"
+                            + " \"Edit\" action on the \"Image element library (APP)\" page"
+                            + " and submit again", String.valueOf(NAME_MAX_LEN));
         }
         String type = normalizeType(input.locatorType());
         if (!LOCATOR_TYPES.contains(type)) {
-            throw invalid("元素定位类型只能是 IMAGE/COORD/REGION/OCR 四态之一，收到："
-                    + input.locatorType());
+            String rawType = input.locatorType() == null || input.locatorType().isBlank()
+                    ? "(empty)" : input.locatorType();
+            throw invalid("appauto.element.err.locatorTypeInvalid",
+                    "The locator type must be one of IMAGE, COORD, REGION or OCR but the"
+                            + " request carries " + rawType
+                            + " - select a valid locator type on the"
+                            + " \"Image element library (APP)\" page and submit again",
+                    rawType);
         }
         Double confidence = input.confidenceThreshold();
         if (confidence == null || confidence < 0 || confidence > 1) {
-            throw invalid("置信阈值须在 0 到 1 之间（当前：" + confidence + "）");
+            throw invalid("appauto.element.err.confidenceOutOfRange",
+                    "The confidence threshold must be between 0 and 1 but the request carries "
+                            + confidence + " - enter a value in that range on the"
+                            + " \"Image element library (APP)\" page and submit again",
+                    String.valueOf(confidence));
         }
         if (input.locatorConfig() == null || input.locatorConfig().isEmpty()) {
-            throw invalid("定位参数（locator_config）须为非空对象");
+            throw invalid("appauto.element.err.locatorConfigRequired",
+                    "The locator settings (locator_config) must be a non-empty object - fill in"
+                            + " the locator settings on the \"Image element library (APP)\" page"
+                            + " and submit again");
         }
         List<Map<String, Object>> variants =
                 input.variants() == null ? List.of() : input.variants();
         for (Map<String, Object> variant : variants) {
             if (variant == null || isBlankValue(variant.get("resolution"))
                     || isBlankValue(variant.get("artifactKey"))) {
-                throw invalid("分辨率变体须同时填写「分辨率」与「图片归档号」");
+                throw invalid("appauto.element.err.variantIncomplete",
+                        "A resolution variant must carry both its resolution and its image"
+                                + " archive key - fill in both fields on the"
+                                + " \"Image element library (APP)\" page and submit again");
             }
         }
         try {
@@ -174,7 +198,11 @@ public class AppautoElementServiceImpl implements AppautoElementService {
                     .addValue("variants", objectMapper.writeValueAsString(variants))
                     .addValue("confidence", confidence);
         } catch (Exception e) {
-            throw invalid("元素档案序列化失败：" + e.getMessage());
+            throw invalid("appauto.element.err.archiveSerializationFailed",
+                    "The element archive could not be serialized: " + e.getMessage()
+                            + " - check the locator settings and the resolution variants on the"
+                            + " \"Image element library (APP)\" page and submit again",
+                    String.valueOf(e.getMessage()));
         }
     }
 
@@ -191,22 +219,30 @@ public class AppautoElementServiceImpl implements AppautoElementService {
                 + "FROM tp_appauto_element WHERE id = :id",
                 new MapSqlParameterSource("id", elementId));
         if (rows.isEmpty()) {
-            throw new ServiceException("元素 #" + elementId + " 不存在（可能已被删除）——请前往"
-                    + "「APP 自动化」→「图像元素库（APP）」刷新列表，改选仍在库中的元素",
-                    BizErrorCode.NOT_FOUND);
+            throw new ServiceException("Element #" + elementId + " does not exist (it may have"
+                    + " been deleted) - refresh the list on the"
+                    + " \"Image element library (APP)\" page and pick an element that is still"
+                    + " there", BizErrorCode.NOT_FOUND)
+                    .withMessageKey("appauto.element.err.notFound", elementId);
         }
         return toView(rows.get(0));
     }
 
     private ServiceException conflict(String name) {
-        return new ServiceException("本项目已存在同名元素「" + name + "」，请更换名称或编辑现有元素——"
-                + "可在「APP 自动化」→「图像元素库（APP）」搜索「" + name + "」后点击该行「编辑」",
-                BizErrorCode.RESOURCE_CONFLICT);
+        return new ServiceException("An element named \"" + name + "\" already exists in this"
+                + " project - change the name or edit the existing element; search \"" + name
+                + "\" on the \"Image element library (APP)\" page and use the row's \"Edit\""
+                + " action", BizErrorCode.RESOURCE_CONFLICT)
+                .withMessageKey("appauto.element.err.nameConflict", name);
     }
 
-    private static ServiceException invalid(String reason) {
-        return new ServiceException(reason + "——请改成合规取值后重新提交，编辑入口："
-                + "「APP 自动化」→「图像元素库（APP）」→「新建」或行内「编辑」", BizErrorCode.VALIDATION_ERROR);
+    /**
+     * Validation failure carrying the caller's own key; every call site names
+     * its own message so one key never stands for several refusal sentences.
+     */
+    private static ServiceException invalid(String messageKey, String message, Object... params) {
+        return new ServiceException(message, BizErrorCode.VALIDATION_ERROR)
+                .withMessageKey(messageKey, params);
     }
 
     private static AppautoElementView toView(Map<String, Object> row) {

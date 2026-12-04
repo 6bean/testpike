@@ -47,7 +47,8 @@ public class ProgramMemberServiceImpl implements ProgramMemberService {
                             .addValue("role", role)
                             .addValue("operatorId", operatorId));
         } catch (DuplicateKeyException e) {
-            throw new ServiceException("This user is already a member of the program",
+            throw new ServiceException("This user is already a member of the program -- check the"
+                            + " member list in the \"Members\" tab on the program detail page",
                     BizErrorCode.RESOURCE_CONFLICT);
         }
         audit(operatorId, programId, "grant", null, snapshot(userId, role));
@@ -89,14 +90,17 @@ public class ProgramMemberServiceImpl implements ProgramMemberService {
                 new MapSqlParameterSource().addValue("pid", programId).addValue("uid", userId),
                 (rs, n) -> new ProgramMemberInfo(rs.getLong("user_id"), rs.getInt("role")));
         if (rows.isEmpty()) {
-            throw new ServiceException("This user is not a member of the program", BizErrorCode.NOT_FOUND);
+            throw new ServiceException("This user is not a member of the program -- add the user in"
+                            + " the \"Members\" tab on the program detail page first",
+                    BizErrorCode.NOT_FOUND);
         }
         return rows.get(0);
     }
 
     private void requireRole(int role) {
         if (role != 1 && role != 2) {
-            throw new ServiceException("Program role must be 1 (member) or 2 (owner)",
+            throw new ServiceException("Program role must be 1 (member) or 2 (owner) -- select a role"
+                            + " in the \"Members\" tab on the program detail page",
                     BizErrorCode.VALIDATION_ERROR);
         }
     }
@@ -105,7 +109,8 @@ public class ProgramMemberServiceImpl implements ProgramMemberService {
         Integer n = jdbc.queryForObject("SELECT count(*) FROM tp_program WHERE id = :id",
                 new MapSqlParameterSource("id", programId), Integer.class);
         if (n == null || n == 0) {
-            throw new ServiceException("Program does not exist or was deleted", BizErrorCode.NOT_FOUND);
+            throw new ServiceException("Program does not exist or was deleted -- reopen the Programs"
+                            + " page to refresh the list", BizErrorCode.NOT_FOUND);
         }
     }
 

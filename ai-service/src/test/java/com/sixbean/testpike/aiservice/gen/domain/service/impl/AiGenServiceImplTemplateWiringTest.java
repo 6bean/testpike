@@ -183,6 +183,56 @@ class AiGenServiceImplTemplateWiringTest {
         verify(coreGateway, never()).pinTemplate(anyLong(), anyLong());
     }
 
+    /**
+     * Full-shape rig for the stage-2 template branch: same collaborators as the
+     * shared field, plus the prototype digest bridge wired at its real slot so the
+     * digest is non-empty. Slots 18-29 stay null exactly like the legacy
+     * 17-argument constructor does downstream (each call site is null-guarded).
+     */
+    private AiGenServiceImpl serviceWithPrototypeBridge(
+            com.sixbean.testpike.aiservice.gen.domain.component.PrototypeStepSummaryBridge bridge) {
+        return new AiGenServiceImpl(
+                llmChain, llmRouter, coreGateway, new ObjectMapper(),
+                new CaseJsonParser(new ObjectMapper()), new SelfCheckValidator(),
+                new CoverageChecker(), new PriorityRule(), new ActionJsonValidator(),
+                new ScriptLimitResolver(coreGateway),
+                null, null, null, null, null, null,
+                new PromptTemplateResolver(coreGateway),
+                null, null, null, null, null, null, null, null,
+                null, null, null, null,
+                bridge, null);
+    }
+
+    @Test
+    void 模板在场stage2原型摘要段经prototypeBlock槽注入模型() {
+        stubGenBase();
+        java.util.concurrent.atomic.AtomicReference<CoreGateway.PromptTemplateBrief> s2 =
+                new java.util.concurrent.atomic.AtomicReference<>(
+                        template(2L, PromptTemplateResolver.STAGE2_TEMPLATE_NAME,
+                                "【定制S2骨架】\n{{caseBlock}}\n{{prototypeBlock}}\n{{feedback}}"));
+        stubFullBucket(PromptTemplateResolver.STAGE2_TEMPLATE_NAME, s2);
+        com.sixbean.testpike.aiservice.gen.domain.component.PrototypeStepSummaryBridge bridge =
+                mock(com.sixbean.testpike.aiservice.gen.domain.component
+                        .PrototypeStepSummaryBridge.class);
+        when(bridge.summarySegment(any(), anyLong())).thenReturn(
+                com.sixbean.testpike.aiservice.gen.domain.component
+                        .PrototypeStepSummaryBridge.SEGMENT_ANCHOR
+                        + "\n页面名：登录页\n字段：账号 密码\n操作：点击登录");
+        stubLlm(STAGE1_JSON);
+
+        serviceWithPrototypeBridge(bridge).generate(
+                new AiGenMessage(TASK_ID, PROJECT_ID, OPERATOR_ID, 1, "登录需求", 66L, null));
+
+        String stage2 = stage2Users.get(0);
+        assertTrue(stage2.contains("【定制S2骨架】"), "定制 stage2 骨架缺失：\n" + stage2);
+        assertTrue(stage2.contains(
+                        com.sixbean.testpike.aiservice.gen.domain.component
+                                .PrototypeStepSummaryBridge.SEGMENT_ANCHOR),
+                "模板分支须渲染 {{prototypeBlock}} 摘要段（与内置默认支路同字节）：\n" + stage2);
+        assertFalse(stage2.contains("{{prototypeBlock}}"),
+                "声明变量后占位符字面不得残留（render 单源替换）：\n" + stage2);
+    }
+
     @Test
     void 读路径异常降级默认生成不失败() {
         stubGenBase();

@@ -15,14 +15,14 @@ public final class ReadTokenSigner {
     
     public static String sign(String content, String key) {
         if (key == null || key.isBlank()) {
-            throw new IllegalStateException("已读令牌密钥未配置（notify.feishu.callback.encrypt-key），拒签发");
+            throw new IllegalStateException("read token signing key is not configured (notify.feishu.callback.encrypt-key); refusing to sign");
         }
         try {
             Mac mac = Mac.getInstance("HmacSHA256");
             mac.init(new SecretKeySpec(key.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
             return Base64.getEncoder().encodeToString(mac.doFinal(content.getBytes(StandardCharsets.UTF_8)));
         } catch (Exception e) {
-            throw new IllegalStateException("已读令牌签发失败: " + e.getMessage(), e);
+            throw new IllegalStateException("read token signing failed: " + e.getMessage(), e);
         }
     }
 

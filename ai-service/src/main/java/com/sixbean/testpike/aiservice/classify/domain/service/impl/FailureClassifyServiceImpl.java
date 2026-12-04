@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sixbean.testpike.aiservice.aichat.domain.component.ChatBehaviorDirectives;
 import com.sixbean.testpike.aiservice.classify.domain.component.FailureClassifyPromptTemplate;
 import com.sixbean.testpike.aiservice.classify.domain.service.FailureClassifyService;
+import com.sixbean.testpike.aiservice.doc.domain.component.VisionOutputSchema;
 import com.sixbean.testpike.aiservice.gen.infrastructure.remote.CoreGateway;
 import com.sixbean.testpike.aiservice.llm.api.dto.ChatCompletionRequest;
 import com.sixbean.testpike.aiservice.llm.api.dto.LlmAuditRequest;
@@ -14,6 +15,9 @@ import com.sixbean.testpike.aiservice.llm.domain.component.LlmChatHandle;
 import com.sixbean.testpike.aiservice.llm.domain.component.LlmFallbackChain;
 import com.sixbean.testpike.aiservice.llm.domain.component.ProjectLlmRouter;
 import com.sixbean.testpike.aiservice.llm.pipeline.BehaviorKernelAssembly;
+import com.sixbean.testpike.aiservice.vision.domain.component.VisionFeatureRegistry;
+import com.sixbean.testpike.aiservice.vision.domain.component.VisionPromptFamilyReader;
+import com.sixbean.testpike.aiservice.vision.domain.component.VisionRunRecorder;
 import com.sixbean.testpike.common.mq.ExecFailedEventMessage;
 import com.sixbean.testpike.common.util.JsonOutputExtractor;
 import org.slf4j.Logger;
@@ -56,24 +60,60 @@ public class FailureClassifyServiceImpl implements FailureClassifyService {
     /** Template business domain of this family (tp_prompt_template domain). */
     public static final String TEMPLATE_DOMAIN = "failure-classify";
 
+    /** Reason key carried by a failed attribution run on the vision ledger. */
+    public static final String REASON_VISION_FAILED = "vision.failure-attribution.failed";
+
     private final CoreGateway coreGateway;
     private final LlmFallbackChain llmFallbackChain;
     private final ProjectLlmRouter projectLlmRouter;
     private final AiCallLogWriter aiCallLogWriter;
     private final ObjectMapper objectMapper;
     private final FailureClassifyPromptTemplate promptTemplate;
+    private final VisionRunRecorder visionRunRecorder;
+
+    /** Published family reader; {@code null} in tests keeps the legacy directive route. */
+    private final VisionPromptFamilyReader promptFamilyReader;
 
     public FailureClassifyServiceImpl(CoreGateway coreGateway, LlmFallbackChain llmFallbackChain,
                                       ProjectLlmRouter projectLlmRouter,
                                       AiCallLogWriter aiCallLogWriter,
                                       ObjectMapper objectMapper,
-                                      FailureClassifyPromptTemplate promptTemplate) {
+                                      FailureClassifyPromptTemplate promptTemplate,
+                                      VisionRunRecorder visionRunRecorder) {
+        this(coreGateway, llmFallbackChain, projectLlmRouter, aiCallLogWriter, objectMapper,
+                promptTemplate, visionRunRecorder, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public FailureClassifyServiceImpl(CoreGateway coreGateway, LlmFallbackChain llmFallbackChain,
+                                      ProjectLlmRouter projectLlmRouter,
+                                      AiCallLogWriter aiCallLogWriter,
+                                      ObjectMapper objectMapper,
+                                      FailureClassifyPromptTemplate promptTemplate,
+                                      VisionRunRecorder visionRunRecorder,
+                                      VisionPromptFamilyReader promptFamilyReader) {
         this.coreGateway = coreGateway;
         this.llmFallbackChain = llmFallbackChain;
         this.projectLlmRouter = projectLlmRouter;
         this.aiCallLogWriter = aiCallLogWriter;
         this.objectMapper = objectMapper;
         this.promptTemplate = promptTemplate;
+        this.visionRunRecorder = visionRunRecorder;
+        this.promptFamilyReader = promptFamilyReader;
+    }
+
+    /**
+     * Head for one attribution run: the face's published vision family when the
+     * face's template route is open, else the legacy directive route, else the
+     * built-in contract. The resolved tier names the family version the ledger
+     * pins; a head that came from no published family names no version.
+     */
+    VisionPromptFamilyReader.ResolvedFamily resolvePromptFamily() {
+        String gate = coreGateway.getSysConfig(KEY_DIRECTIVES_ENABLED);
+        return promptFamilyReader == null
+                ? VisionPromptFamilyReader.withoutReader(gate, this::behaviorDirectivesHead)
+                : promptFamilyReader.resolveGated(VisionOutputSchema.Feature.FAILURE_ATTRIBUTION,
+                        FailureClassifyPromptTemplate.SYSTEM, gate, this::behaviorDirectivesHead);
     }
 
     @Override
@@ -106,11 +146,20 @@ public class FailureClassifyServiceImpl implements FailureClassifyService {
             model = projectLlmRouter.route(projectId).modelName();
         }
         String visionImageUrl = resolveVisionImageUrl(message);
-        LlmChatHandle handle = llmFallbackChain.chatHandle(
-                ChatCompletionRequest.of(model, promptTemplate.messages(
-                        message.execErrorType(), message.execErrorDetail(), visionImageUrl,
-                        behaviorDirectivesHead())),
-                projectId, null);
+        VisionPromptFamilyReader.ResolvedFamily head = resolvePromptFamily();
+        long visionRunId = bookVisionRun(message, model, visionImageUrl, head.promptVersion());
+        LlmChatHandle handle;
+        try {
+            handle = llmFallbackChain.chatHandle(
+                    ChatCompletionRequest.of(model, promptTemplate.messages(
+                            message.execErrorType(), message.execErrorDetail(), visionImageUrl,
+                            head.head())),
+                    projectId, null);
+        } catch (RuntimeException providerFailure) {
+            visionRunRecorder.sealFailed(visionRunId, REASON_VISION_FAILED,
+                    VisionRunRecorder.reasonOf(providerFailure), null);
+            throw providerFailure;
+        }
         LlmChatResult result = handle.result();
 
         JsonNode parsed = parseContract(result.content());
@@ -118,14 +167,40 @@ public class FailureClassifyServiceImpl implements FailureClassifyService {
         if (classification < CLASS_MIN || classification > CLASS_MAX) {
             log.warn("C3 归因输出值域外 taskId={} 零写回 content={}",
                     message.execTaskId(), abbreviate(result.content()));
+            visionRunRecorder.sealFailed(visionRunId, REASON_VISION_FAILED,
+                    abbreviate(result.content()), VisionRunRecorder.latencyOf(handle));
             writeCallLog(projectId, message, result);
             return;
         }
+        visionRunRecorder.sealSucceeded(visionRunId, parsed.toString(),
+                result.promptTokens(), result.completionTokens(), VisionRunRecorder.latencyOf(handle));
         String note = parsed.path("note").asText("");
         coreGateway.aiClassify(message.execTaskId(), classification, note);
         writeCallLog(projectId, message, result);
         log.info("C3 归因完成 taskId={} class={} model={}",
                 message.execTaskId(), classification, result.model());
+    }
+
+    /**
+     * Books the vision ledger row for one attribution run. Only a run that
+     * actually carried the failure screenshot is a vision face run, so a
+     * text-only classification leaves the ledger untouched. The digest names
+     * exactly what the model saw: the error type, the failure text and the
+     * issued picture url (this chain forwards a url, not picture bytes).
+     */
+    private long bookVisionRun(ExecFailedEventMessage message, String model, String visionImageUrl,
+                               String promptVersion) {
+        if (visionImageUrl == null) {
+            return VisionRunRecorder.NO_ROW;
+        }
+        String material = java.util.Objects.toString(message.execErrorType(), "") + "\n"
+                + java.util.Objects.toString(message.execErrorDetail(), "") + "\n" + visionImageUrl;
+        return visionRunRecorder.begin(
+                VisionOutputSchema.Feature.FAILURE_ATTRIBUTION.token(),
+                VisionFeatureRegistry.TARGET_EXECUTION_FAILURE,
+                "task-" + message.execTaskId(),
+                VisionRunRecorder.digest(material.getBytes(StandardCharsets.UTF_8)), model,
+                promptVersion);
     }
 
     

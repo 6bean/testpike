@@ -72,7 +72,7 @@ class PerfDatasetBridgeTest {
     @Test
     void 上传数据集_非管理者_core零下发() throws IOException {
         login();
-        doThrow(new ServiceException("该操作仅项目负责人可执行", BizErrorCode.FORBIDDEN))
+        doThrow(new ServiceException("Only the project owner may perform this action. Ask the owner to run it, or have an administrator adjust the project roles on the Members tab of the project detail page", BizErrorCode.FORBIDDEN))
                 .when(guard).assertCanManage(any(CurrentUser.class), anyLong());
         MockMultipartFile file = new MockMultipartFile("file", "a.csv", "text/csv",
                 "x\n1\n".getBytes());

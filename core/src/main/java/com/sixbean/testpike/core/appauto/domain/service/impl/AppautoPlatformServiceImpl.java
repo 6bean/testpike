@@ -71,8 +71,10 @@ public class AppautoPlatformServiceImpl implements AppautoPlatformService {
                 new MapSqlParameterSource("code", code),
                 new BeanPropertyRowMapper<>(AppautoPlatform.class));
         if (rows.isEmpty()) {
-            throw new ServiceException("平台描述符「" + code
-                    + "」不存在——请从平台目录选择有效平台编码", BizErrorCode.NOT_FOUND);
+            throw new ServiceException("Platform descriptor \"" + code
+                    + "\" does not exist - pick a valid platform code from the platform catalog in the App Automation engine center page; "
+                    + "platforms are preset by the system, so if the list is empty ask an administrator to check the system initialization",
+                    BizErrorCode.NOT_FOUND).withMessageKey("appauto.platform.err.notFound", code);
         }
         return rows.get(0);
     }

@@ -32,10 +32,10 @@ public class ReportRetentionScheduler {
         try {
             int deleted = reportRetentionService.deleteExpired();
             if (deleted > 0) {
-                log.info("报表快照保留清理：{} 行已删除", deleted);
+                log.info("report snapshot retention cleanup removed {} rows", deleted);
             }
         } catch (Exception e) {
-            log.warn("报表快照保留清理失败（次日自动重试，幂等续清）: {}", e.getMessage());
+            log.warn("report snapshot retention cleanup failed (retries automatically next day, idempotent): {}", e.getMessage());
             jobRunner.alert("reportRetentionDaily", e);
         }
     }

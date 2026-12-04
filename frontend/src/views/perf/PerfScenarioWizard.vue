@@ -39,18 +39,25 @@ import {
 import {
   allocPerfDatasetPolicy,
   applyPerfApproval,
+  approvePerfApproval,
   createPerfScenario,
   createPerfWhitelist,
+  deletePerfWhitelist,
   draftPerfScenario,
   findPerfDataset,
+  listPerfApprovals,
   listPerfEngines,
   listPerfTemplates,
+  listPerfWhitelist,
   pagePerfDatasets,
   precheckPerfGate,
+  rejectPerfApproval,
   updatePerfScenario,
   uploadPerfDataset,
   PERF_ISOLATION_MODES,
   type PerfAllocPolicy,
+  type PerfApprovalItem,
+  type PerfWhitelistItem,
   type PerfEngineOption,
   type PerfDatasetItem,
   type PerfGateDecision,
@@ -288,6 +295,31 @@ const wlDialog = ref(false)
 const wlForm = reactive({ maxConcurrency: 100, allowedModes: ['SHADOW_TABLE'] as string[] })
 const apDialog = ref(false)
 const apForm = reactive({ concurrency: 100, isolationMode: 'SHADOW_TABLE', reason: '' })
+
+// Registered whitelist rows / approval tickets for the current project. Both
+// lists load when their dialog opens: the create-only forms above used to leave
+// operators blind to what was already on file (no way to review or retire a row).
+const wlRows = ref<PerfWhitelistItem[]>([])
+const wlLoading = ref(false)
+const wlBusyId = ref<number | null>(null)
+const apRows = ref<PerfApprovalItem[]>([])
+const apLoading = ref(false)
+const apBusyId = ref<number | null>(null)
+
+/** Approval ticket state codes mirror common ApprovalStatus (2 pending / 3 approved / 4 rejected). */
+function approvalStateKey(status: number): string {
+  if (status === 2) return 'pending'
+  if (status === 3) return 'approved'
+  if (status === 4) return 'rejected'
+  return 'unknown'
+}
+
+function approvalStateTag(status: number): 'warning' | 'success' | 'danger' | 'info' {
+  if (status === 2) return 'warning'
+  if (status === 3) return 'success'
+  if (status === 4) return 'danger'
+  return 'info'
+}
 
 /** Estimated machine time (seconds) — display-only projection of the declared
  * window; the scheduling authority is the core run leg. The seven-model switch
@@ -1730,10 +1762,123 @@ async function saveWhitelist() {
       allowedModes: wlForm.allowedModes,
     })
     ElMessage.success(t('perf.wl.saved'))
-    wlDialog.value = false
+    await loadWhitelist()
     await runPrecheck()
   } catch (e) {
     void bizErrorMsg(e, t('perf.opFail'))
+  }
+}
+
+/** Loads every whitelist row of the project (dialog open + after each write). */
+async function loadWhitelist(): Promise<void> {
+  if (!form.projectId) {
+    wlRows.value = []
+    return
+  }
+  wlLoading.value = true
+  try {
+    wlRows.value = await listPerfWhitelist(form.projectId)
+  } catch (e) {
+    wlRows.value = []
+    void bizErrorMsg(e, t('perf.wl.listFail'))
+  } finally {
+    wlLoading.value = false
+  }
+}
+
+/** Retires one whitelist row after a named confirmation; the precheck re-runs so
+ * the gate ladder reflects the new ceiling instead of a stale pass. */
+async function removeWhitelist(row: PerfWhitelistItem): Promise<void> {
+  if (!form.projectId) return
+  try {
+    await ElMessageBox.confirm(
+      t('perf.wl.deleteConfirm', { env: envName(row.env_id), cap: row.max_concurrency }),
+      t('perf.wl.deleteTitle'),
+      { type: 'warning', confirmButtonText: t('perf.wl.delete'), cancelButtonText: t('perf.wizard.prev') },
+    )
+  } catch {
+    return // operator cancelled — nothing to do, no fake success
+  }
+  wlBusyId.value = row.id
+  try {
+    await deletePerfWhitelist(form.projectId, row.id)
+    ElMessage.success(t('perf.wl.deleted'))
+    await loadWhitelist()
+    await runPrecheck()
+  } catch (e) {
+    void bizErrorMsg(e, t('perf.opFail'))
+  } finally {
+    wlBusyId.value = null
+  }
+}
+
+function envName(envId: number): string {
+  return envs.value.find((e) => e.id === envId)?.name ?? `#${envId}`
+}
+
+/** Loads every approval ticket of the project (dialog open + after each decision). */
+async function loadApprovals(): Promise<void> {
+  if (!form.projectId) {
+    apRows.value = []
+    return
+  }
+  apLoading.value = true
+  try {
+    apRows.value = await listPerfApprovals(form.projectId)
+  } catch (e) {
+    apRows.value = []
+    void bizErrorMsg(e, t('perf.applied.listFail'))
+  } finally {
+    apLoading.value = false
+  }
+}
+
+/** Grants one pending ticket; the server is the single decision authority (it may
+ * auto-launch a linked scenario — the outcome note comes back on reload). */
+async function approveOne(row: PerfApprovalItem): Promise<void> {
+  if (!form.projectId) return
+  apBusyId.value = row.id
+  try {
+    await approvePerfApproval(form.projectId, row.id)
+    ElMessage.success(t('perf.applied.approved'))
+    await loadApprovals()
+    await runPrecheck()
+  } catch (e) {
+    void bizErrorMsg(e, t('perf.opFail'))
+  } finally {
+    apBusyId.value = null
+  }
+}
+
+/** Rejects one pending ticket with a mandatory reason (audit trail + the applicant's feedback). */
+async function rejectOne(row: PerfApprovalItem): Promise<void> {
+  if (!form.projectId) return
+  let reason = ''
+  try {
+    const res = await ElMessageBox.prompt(
+      t('perf.applied.rejectPrompt'),
+      t('perf.applied.rejectTitle'),
+      {
+        type: 'warning',
+        inputType: 'textarea',
+        inputValidator: (v: string) => (v && v.trim().length > 0 ? true : t('perf.applied.rejectRequired')),
+        confirmButtonText: t('perf.applied.reject'),
+        cancelButtonText: t('perf.wizard.prev'),
+      },
+    )
+    reason = (res.value ?? '').trim()
+  } catch {
+    return // cancelled — no decision recorded
+  }
+  apBusyId.value = row.id
+  try {
+    await rejectPerfApproval(form.projectId, row.id, reason)
+    ElMessage.success(t('perf.applied.rejected'))
+    await loadApprovals()
+  } catch (e) {
+    void bizErrorMsg(e, t('perf.opFail'))
+  } finally {
+    apBusyId.value = null
   }
 }
 
@@ -1755,11 +1900,20 @@ async function applyApproval() {
       scenarioId: editingId.value ?? null,
     })
     ElMessage.success(t('perf.applied.saved'))
-    apDialog.value = false
+    await loadApprovals()
   } catch (e) {
     void bizErrorMsg(e, t('perf.opFail'))
   }
 }
+
+// Both dialogs carry the registered rows, so each open refreshes them — a stale
+// list after a peer handled a ticket would read as a missing row.
+watch(wlDialog, (open) => {
+  if (open) void loadWhitelist()
+})
+watch(apDialog, (open) => {
+  if (open) void loadApprovals()
+})
 
 /**
  * B-8 scheduled firing preview: fetches the next trigger instants from
@@ -1817,7 +1971,7 @@ async function submit() {
   <el-dialog
     v-model="visible"
     :title="editingId ? t('perf.wizard.titleEdit') : t('perf.wizard.title')"
-    width="1040px"
+    class="tp-dialog--lg"
     destroy-on-close
     data-test="perf-wizard"
   >
@@ -2198,7 +2352,7 @@ async function submit() {
             </template>
           </el-select>
           <el-button :loading="datasetUploading" data-test="pw-dataset-upload" @click="pickDatasetFile">{{ t('perf.wizard.datasetUpload') }}</el-button>
-          <input ref="datasetFileInput" type="file" accept=".csv,text/csv" class="pw__file-hidden" data-test="pw-dataset-file" @change="onDatasetFilePicked" />
+          <input ref="datasetFileInput" type="file" accept=".csv,.xlsx,text/csv" class="pw__file-hidden" data-test="pw-dataset-file" @change="onDatasetFilePicked" />
         </div>
         <p class="pw__hint">{{ t('perf.wizard.datasetHint') }}</p>
         <div v-if="datasetColumns.length" class="pw__var-chips" data-test="pw-dataset-columns">
@@ -2596,7 +2750,7 @@ async function submit() {
     </template>
 
     
-    <el-dialog v-model="wlDialog" :title="t('perf.wl.title')" width="480px" append-to-body data-test="pw-wl-dialog">
+    <el-dialog v-model="wlDialog" :title="t('perf.wl.title')" width="720px" append-to-body data-test="pw-wl-dialog">
       <div class="pw__field">
         <label for="pw-wl-concurrency-input">
           {{ t('perf.wl.maxConcurrency') }}
@@ -2613,6 +2767,29 @@ async function submit() {
         </el-select>
       </div>
       <p class="pw__hint">{{ t('perf.wl.hint') }}</p>
+      <!-- Registered rows: the create form above must not leave operators blind to
+           what the gate already accepts for this project. -->
+      <div class="pw__reg" data-test="pw-wl-rows">
+        <p class="pw__reg-title">{{ t('perf.wl.rowsTitle') }}</p>
+        <el-table v-loading="wlLoading" :data="wlRows" size="small" border :empty-text="t('perf.wl.rowsEmpty')" max-height="220">
+          <el-table-column :label="t('perf.wl.colEnv')" min-width="150">
+            <template #default="{ row }">{{ envName(row.env_id) }}</template>
+          </el-table-column>
+          <el-table-column prop="max_concurrency" :label="t('perf.wl.colCap')" width="150" />
+          <el-table-column :label="t('perf.wl.colModes')" min-width="180">
+            <template #default="{ row }">
+              <span>{{ (row.allowed_modes || '').split(',').filter(Boolean).map((m: string) => t(`perf.isolation.${m}`)).join(' / ') || '—' }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column :label="t('perf.wl.colActions')" width="90" fixed="right">
+            <template #default="{ row }">
+              <el-button link type="danger" :loading="wlBusyId === row.id" data-test="pw-wl-delete" @click="removeWhitelist(row)">
+                {{ t('perf.wl.delete') }}
+              </el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+      </div>
       <template #footer>
         <el-button @click="wlDialog = false">{{ t('perf.wizard.prev') }}</el-button>
         <el-button type="primary" data-test="pw-wl-save" @click="saveWhitelist">{{ t('perf.wl.save') }}</el-button>
@@ -2620,7 +2797,7 @@ async function submit() {
     </el-dialog>
 
     
-    <el-dialog v-model="apDialog" :title="t('perf.applied.title')" width="480px" append-to-body data-test="pw-ap-dialog">
+    <el-dialog v-model="apDialog" :title="t('perf.applied.title')" width="720px" append-to-body data-test="pw-ap-dialog">
       <div class="pw__field">
         <label for="pw-ap-concurrency-input">
           {{ t('perf.applied.concurrency') }}
@@ -2647,6 +2824,42 @@ async function submit() {
       <p v-if="editingId" class="pw__hint" data-test="pw-ap-scenario-link">
         {{ t('perf.applied.scenarioLink') }}
       </p>
+      <!-- Ticket list: pending rows carry the decision keys; handled rows keep the
+           outcome (approval note / reject reason) visible for audit. -->
+      <div class="pw__reg" data-test="pw-ap-rows">
+        <p class="pw__reg-title">{{ t('perf.applied.rowsTitle') }}</p>
+        <el-table v-loading="apLoading" :data="apRows" size="small" border :empty-text="t('perf.applied.rowsEmpty')" max-height="240">
+          <el-table-column :label="t('perf.wl.colEnv')" min-width="130">
+            <template #default="{ row }">{{ envName(row.env_id) }}</template>
+          </el-table-column>
+          <el-table-column prop="requested_concurrency" :label="t('perf.applied.colCap')" width="110" />
+          <el-table-column :label="t('perf.applied.colState')" width="100">
+            <template #default="{ row }">
+              <el-tag :type="approvalStateTag(row.status)" size="small" data-test="pw-ap-state">
+                {{ t(`perf.applied.state.${approvalStateKey(row.status)}`) }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column :label="t('perf.applied.colNote')" min-width="200">
+            <template #default="{ row }">
+              <span>{{ row.reject_reason || row.auto_launch_note || row.reason || '—' }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column :label="t('perf.wl.colActions')" width="130" fixed="right">
+            <template #default="{ row }">
+              <template v-if="row.status === 2">
+                <el-button link type="primary" :loading="apBusyId === row.id" data-test="pw-ap-approve" @click="approveOne(row)">
+                  {{ t('perf.applied.approve') }}
+                </el-button>
+                <el-button link type="danger" :loading="apBusyId === row.id" data-test="pw-ap-reject" @click="rejectOne(row)">
+                  {{ t('perf.applied.reject') }}
+                </el-button>
+              </template>
+              <span v-else>—</span>
+            </template>
+          </el-table-column>
+        </el-table>
+      </div>
       <template #footer>
         <el-button @click="apDialog = false">{{ t('perf.wizard.prev') }}</el-button>
         <el-button type="primary" data-test="pw-ap-save" @click="applyApproval">{{ t('perf.applied.save') }}</el-button>
@@ -2657,7 +2870,7 @@ async function submit() {
  selection across filtering, sticky action bar, chunked generation.
  Worst scale 500 requests: only the scroll window renders (pads keep
  the scrollbar honest); the action bar stays reachable without scroll. -->
-    <el-dialog v-model="importOpen" :title="t('perf.wizard.importTitle')" width="760px" append-to-body data-test="pw-import-panel">
+    <el-dialog v-model="importOpen" :title="t('perf.wizard.importTitle')" class="tp-dialog--lg" append-to-body data-test="pw-import-panel">
       <div class="pw__imp" tabindex="-1" @keydown="onImportKeydown">
         <div class="pw__imp-bar">
           <el-input v-model="importKeyword" :placeholder="t('perf.wizard.importSearchPh')" data-test="pw-import-search" clearable class="pw__imp-search" />
@@ -2722,7 +2935,7 @@ async function submit() {
  set), each row badged with its source set; duplicate method+path
  rows are flagged, never silently dropped. Commit runs only from the
  confirm button; the chunked progress line lives here. -->
-    <el-dialog v-model="importPreviewVisible" :title="t('perf.wizard.importPreviewTitle')" width="760px" append-to-body data-test="pw-import-preview">
+    <el-dialog v-model="importPreviewVisible" :title="t('perf.wizard.importPreviewTitle')" class="tp-dialog--lg" append-to-body data-test="pw-import-preview">
       <p v-if="duplicateKeys.size > 0" class="pw__imp-duphint" data-test="pw-import-dup-hint">
         {{ t('perf.wizard.importDupHint', { n: duplicateKeys.size }) }}
       </p>
@@ -2909,6 +3122,9 @@ async function submit() {
 .pw__step-note { font-size: 12px; color: var(--el-text-color-secondary); flex: 1; }
 .pw__sum-list { margin: 0; padding-left: 18px; line-height: 1.7; }
 .pw__hint { margin: 6px 0 0; font-size: 12px; color: var(--el-text-color-secondary); }
+/* registered-row block inside the whitelist / approval dialogs */
+.pw__reg { margin-top: 12px; }
+.pw__reg-title { margin: 0 0 6px; font-size: 13px; font-weight: 600; color: var(--el-text-color-primary); }
 /* Pressure-tier tooltip icon: inline after the field label, secondary tone. */
 .pw__tip-icon { vertical-align: -2px; margin-left: 4px; font-size: 14px; color: var(--el-text-color-secondary); cursor: help; }
 .pw__hint--block { display: block; margin-bottom: 16px; }

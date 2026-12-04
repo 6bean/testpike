@@ -141,7 +141,9 @@ public class SharedAssetServiceImpl implements SharedAssetService {
                 new MapSqlParameterSource("id", assetId), MAPPER);
         if (rows.isEmpty()) {
             throw new ServiceException(
-                    "Asset version row " + assetId + " does not exist", BizErrorCode.NOT_FOUND);
+                    "Asset version row " + assetId + " does not exist; reopen the shared asset"
+                            + " pool page and pick a version row from the list.",
+                    BizErrorCode.NOT_FOUND);
         }
         return rows.get(0);
     }
@@ -178,25 +180,46 @@ public class SharedAssetServiceImpl implements SharedAssetService {
     @Override
     public PageResult<SharedAssetInfo> listDiscoverable(String kind, int page, int size,
                                                         String sortBy, String sortDir) {
+        return listDiscoverable(kind, null, page, size, sortBy, sortDir);
+    }
+
+    /**
+     * Keyword -> LIKE pattern with every wildcard character in the typed text
+     * escaped, so a user searching for "a_b" or "50%" gets literal matches only.
+     * The escape character itself must be doubled first.
+     */
+    private static String likePattern(String keyword) {
+        String escaped = keyword.replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_");
+        return "%" + escaped + "%";
+    }
+
+    @Override
+    public PageResult<SharedAssetInfo> listDiscoverable(String kind, String keyword, int page,
+                                                        int size, String sortBy, String sortDir) {
         int safeSize = PageQueryPolicy.enforceSize(size);
         int safePage = Math.max(1, page);
         boolean kindFilter = kind != null && !kind.isBlank();
+        boolean keywordFilter = keyword != null && !keyword.isBlank();
 
         MapSqlParameterSource params = new MapSqlParameterSource()
                 .addValue("kind", kindFilter ? kind.trim() : null)
+                .addValue("keyword", keywordFilter ? likePattern(keyword.trim()) : null)
                 .addValue("limit", safeSize)
                 .addValue("offset", (long) (safePage - 1) * safeSize);
         String kindClause = kindFilter ? " AND t.kind = :kind" : "";
+        String keywordClause = keywordFilter ? " AND t.name ILIKE :keyword ESCAPE '\\'" : "";
 
         List<SharedAssetInfo> rows = jdbc.query(
                 "SELECT * FROM (" + SELECT_WITH_HEAD + ") t"
-                        + " WHERE t.status = :published AND t.is_head" + kindClause
+                        + " WHERE t.status = :published AND t.is_head" + kindClause + keywordClause
                         + orderClause(sortBy, sortDir) + " LIMIT :limit OFFSET :offset",
                 params.addValue("published", SharedAssetVisibilityGuard.STATUS_PUBLISHED),
                 MAPPER);
         Long total = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM (" + SELECT_WITH_HEAD + ") t"
-                        + " WHERE t.status = :published AND t.is_head" + kindClause,
+                        + " WHERE t.status = :published AND t.is_head" + kindClause + keywordClause,
                 params, Long.class);
         return new PageResult<>(rows, total == null ? 0L : total);
     }
@@ -215,7 +238,8 @@ public class SharedAssetServiceImpl implements SharedAssetService {
         if (head.isEmpty()) {
             throw new ServiceException(
                     "No asset chain for project " + projectId + ", kind " + kind
-                            + ", name " + name, BizErrorCode.NOT_FOUND);
+                            + ", name " + name + "; check the \"Shared Asset Pool\" page and"
+                            + " publish this asset first.", BizErrorCode.NOT_FOUND);
         }
         return head.get(0);
     }
@@ -233,7 +257,9 @@ public class SharedAssetServiceImpl implements SharedAssetService {
                         + ") is still pinned by consumer project(s): "
                         + activeConsumerNames(consumers)
                         + ". Withdraw blocked. Withdraw with force=true to notify every"
-                        + " consumer and mark their pinned scripts pending-update.",
+                        + " consumer and mark their pinned scripts pending-update. Review the"
+                        + " pinned consumers in the \"Shared Asset Pool\" page, then select"
+                        + " force withdraw.",
                         BizErrorCode.RESOURCE_CONFLICT);
             }
             notifier.invalidatePinnedScripts(consumers);
@@ -262,7 +288,8 @@ public class SharedAssetServiceImpl implements SharedAssetService {
                 new MapSqlParameterSource("id", projectId), String.class);
         if (names.isEmpty()) {
             throw new ServiceException("Project " + projectId
-                    + " does not exist; assets can only be published into a real project",
+                    + " does not exist; assets can only be published into a real project."
+                    + " Pick an existing project in the project picker in the top bar and retry.",
                     BizErrorCode.NOT_FOUND);
         }
         return names.get(0);
@@ -270,15 +297,16 @@ public class SharedAssetServiceImpl implements SharedAssetService {
 
     private void requirePublishableKind(String kind) {
         if (kind == null || !PUBLISHABLE_KINDS.contains(kind)) {
-            throw new ServiceException("Asset kind \"" + kind + "\" is not publishable; expected one of "
-                    + "case_fragment, action_component, login_recipe or gen_function",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Asset kind \"" + kind + "\" is not publishable; set it to "
+                    + "case_fragment, action_component, login_recipe or gen_function in the asset"
+                    + " publish dialog and retry.", BizErrorCode.VALIDATION_ERROR);
         }
     }
 
     private void requireNonBlank(String value, String label) {
         if (value == null || value.isBlank()) {
-            throw new ServiceException(label + " must not be blank", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException(label + " must not be blank; fill in the required field"
+                    + " (a value is required) and retry.", BizErrorCode.VALIDATION_ERROR);
         }
     }
 

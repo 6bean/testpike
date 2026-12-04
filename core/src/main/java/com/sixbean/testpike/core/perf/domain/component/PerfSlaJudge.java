@@ -51,7 +51,7 @@ public class PerfSlaJudge {
                 // display name; the raw code stays machine-side only, never on screen.
                 breached.add(CaliberDefinition.PERF_P95.displayName());
                 details.add(CaliberDefinition.PERF_P95.displayName()
-                        + " 实测 " + Math.round(measured) + "ms 超阈值 " + p95Limit.longValue() + "ms");
+                        + " measured " + Math.round(measured) + "ms exceeds threshold " + p95Limit.longValue() + "ms");
             }
         }
         Number errLimit = asNumber(sla.get("errorRate"));
@@ -64,8 +64,8 @@ public class PerfSlaJudge {
             }
             if (measured > errLimit.doubleValue()) {
                 breached.add(CaliberDefinition.PERF_ERROR_RATE.displayName());
-                details.add(CaliberDefinition.PERF_ERROR_RATE.displayName() + " 实测 "
-                        + Math.round(measured * 10000) / 100.0 + "% 超阈值 "
+                details.add(CaliberDefinition.PERF_ERROR_RATE.displayName() + " measured "
+                        + Math.round(measured * 10000) / 100.0 + "% exceeds threshold "
                         + Math.round(errLimit.doubleValue() * 10000) / 100.0 + "%");
             }
         }
@@ -80,20 +80,24 @@ public class PerfSlaJudge {
             }
             if (sustained < minRps.doubleValue()) {
                 breached.add(CaliberDefinition.PERF_THROUGHPUT.displayName());
-                details.add(CaliberDefinition.PERF_THROUGHPUT.displayName() + " 实测均速 "
-                        + Math.round(sustained) + " req/s 低于承诺 " + minRps.longValue() + " req/s");
+                details.add(CaliberDefinition.PERF_THROUGHPUT.displayName() + " sustained "
+                        + Math.round(sustained) + " req/s below the promised " + minRps.longValue() + " req/s");
             }
         }
 
         boolean passed = breached.isEmpty();
         // Caliber note wording: plain capability sentences, no registry jargon (O10/D6/codes).
         String caliberNote = histUsable || (bucketCaliber && totalReq > 0)
-                ? "口径=全程分桶重算（错误率按请求数加权、P95 取合并直方图最近秩）"
-                : "口径=秒窗口回退谱（帧未携带分桶字段或零完成请求，等权秒窗读数如实降级）";
+                ? "caliber: full-run bucket recompute (error rate weighted by request count, P95 taken at the"
+                + " nearest rank of the merged histogram)"
+                : "caliber: second-window fallback (frames carry no bucket fields or zero completed requests,"
+                + " equal-weight second-window readings reported honestly)";
         String conclusion = passed
-                ? "SLA 三门禁全部通过（" + caliberNote + "，run " + run.get("id") + "）"
-                : "SLA 未通过，越线门禁：" + String.join("；", details)
-                        + "（" + caliberNote + "，run " + run.get("id") + "）";
+                ? "All three SLA gates passed (" + caliberNote + ", run " + run.get("id") + ")"
+                : "SLA failed, breached gates: " + String.join("; ", details)
+                        + " (" + caliberNote + ", run " + run.get("id") + ")"
+                        + " -- review the breached gate values on the " + PerfRunRefusals.WORKBENCH_ENTRY
+                        + " and re-run the scenario from the " + PerfRunRefusals.RUNS_ENTRY;
         return new PerfAttribution(passed, conclusion, List.copyOf(breached));
     }
 

@@ -116,7 +116,7 @@ class AppautoDeviceServiceTest {
         long first = deviceService.register(projectId,
                 input("首发机", "R3CB22AA", "USB", null, List.of("pixel")));
         long again = deviceService.register(projectId,
-                input("重报同序列号", "R3CB22AA", "ADB", "192.168.1.9:5555", List.of("pixel")));
+                input("重报同序列号", "R3CB22AA", "ADB", "192.0.2.9:5555", List.of("pixel")));
 
         assertEquals(first, again, "serial 项目内冲突回读同一 id（幂等注册）");
         Integer rows = jdbcTemplate.queryForObject(
@@ -212,11 +212,11 @@ class AppautoDeviceServiceTest {
 
         ServiceException serialErr = assertThrows(ServiceException.class, () -> deviceService.register(
                 projectId, input("缺序列号", " ", "USB", null, List.of())));
-        assertTrue(serialErr.getMessage().contains("序列号"), "serial 必填人话: " + serialErr.getMessage());
+        assertTrue(serialErr.getMessage().contains("serial"), "serial is required and named: " + serialErr.getMessage());
 
         ServiceException adbErr = assertThrows(ServiceException.class, () -> deviceService.register(
                 projectId, input("远程机缺地址", "S2", "ADB", null, List.of())));
-        assertTrue(adbErr.getMessage().contains("接入地址"), "ADB 型必带 ip:port 人话: " + adbErr.getMessage());
+        assertTrue(adbErr.getMessage().contains("access address"), "ADB type must carry ip:port: " + adbErr.getMessage());
     }
 
 
@@ -321,14 +321,14 @@ class AppautoDeviceServiceTest {
 
         ServiceException err = assertThrows(ServiceException.class, () -> deviceService.update(second,
                 input("乙改名撞序列号", "U-001", "USB", null, List.of())));
-        assertTrue(err.getMessage().contains("序列号"), "撞他人 serial 人话 409: " + err.getMessage());
-        assertTrue(err.getMessage().contains("本项目"), "本项目撞号点名本项目归属: " + err.getMessage());
+        assertTrue(err.getMessage().contains("Serial"), "serial conflict reads as conflict: " + err.getMessage());
+        assertTrue(err.getMessage().contains("this project"), "same-project conflict names the scope: " + err.getMessage());
 
-        deviceService.update(second, input("乙改型号", "U-002", "ADB", "10.0.0.8:5555", List.of("改后")));
+        deviceService.update(second, input("乙改型号", "U-002", "ADB", "192.0.2.8:5555", List.of("改后")));
         AppautoDeviceInfo after = deviceService.get(second);
         assertEquals("乙改型号", after.name());
         assertEquals("ADB", after.deviceType());
-        assertEquals("10.0.0.8:5555", after.adbAddress());
+        assertEquals("192.0.2.8:5555", after.adbAddress());
     }
 
     @Test
@@ -352,7 +352,7 @@ class AppautoDeviceServiceTest {
         deviceService.delete(id);
 
         ServiceException err = assertThrows(ServiceException.class, () -> deviceService.get(id));
-        assertTrue(err.getMessage().contains("不存在"), "删除后详情人话 404: " + err.getMessage());
+        assertTrue(err.getMessage().contains("does not exist"), "deleted device reads as missing: " + err.getMessage());
     }
 
 
@@ -362,7 +362,7 @@ class AppautoDeviceServiceTest {
         deviceService.acquireLease(id, 8802L, "execDel");
 
         ServiceException err = assertThrows(ServiceException.class, () -> deviceService.delete(id));
-        assertTrue(err.getMessage().contains("占用"), "占用中删除人话拒绝（禁裸 FK 500）: " + err.getMessage());
+        assertTrue(err.getMessage().contains("leased"), "delete while leased is refused: " + err.getMessage());
 
         deviceService.releaseLease(id, "execDel", "退役前归还");
         deviceService.delete(id);

@@ -1,0 +1,106 @@
+[
+{
+"src": "",
+"html": ""
+},
+{
+"src": "hello world",
+"html": "<p>hello world</p>"
+},
+{
+"src": "para one\npara two\n\npara three",
+"html": "<p>para one<br />para two</p>\n<p>para three</p>"
+},
+{
+"src": "# Title\n\n## Sub\n\nbody text with **bold**, *em*, `code`, [link](https://a.b/c) and [bad](javascript:alert(1))",
+"html": "<h1>Title</h1>\n<h2>Sub</h2>\n<p>body text with <strong>bold</strong>, <em>em</em>, <code>code</code>, <a href=\"https://a.b/c\" target=\"_blank\" rel=\"noopener noreferrer\">link</a> and bad)</p>"
+},
+{
+"src": "```python\nprint('hi')\n# comment\n```\n\ntail",
+"html": "<pre class=\"md-code\"><code>print('hi')\n# comment</code></pre>\n<p>tail</p>"
+},
+{
+"src": "```js\nunclosed fence\nline2",
+"html": "<pre class=\"md-code\"><code>unclosed fence\nline2</code></pre>"
+},
+{
+"src": "- item a\n- item **b**\n- item c\n\n1. one\n2. two",
+"html": "<ul><li>item a</li><li>item <strong>b</strong></li><li>item c</li></ul>\n<ol><li>one</li><li>two</li></ol>"
+},
+{
+"src": "* star ul\n+ plus ul\n\n1. ol1\n2. ol2",
+"html": "<ul><li>star ul</li><li>plus ul</li></ul>\n<ol><li>ol1</li><li>ol2</li></ol>"
+},
+{
+"src": "| h1 | h2 |\n| --- | ---: |\n| a | b |\n| c | d |\n\nafter table",
+"html": "<div class=\"md-table-wrap\"><table class=\"md-table\"><thead><tr><th>h1</th><th class=\"md-cell--right\">h2</th></tr></thead><tbody><tr><td>a</td><td class=\"md-cell--right\">b</td></tr><tr><td>c</td><td class=\"md-cell--right\">d</td></tr></tbody></table></div>\n<p>after table</p>"
+},
+{
+"src": "|h1|h2|\n|:---:|---|\n|x|<script>alert(1)</script>|",
+"html": "<div class=\"md-table-wrap\"><table class=\"md-table\"><thead><tr><th class=\"md-cell--center\">h1</th><th>h2</th></tr></thead><tbody><tr><td class=\"md-cell--center\">x</td><td>&lt;script&gt;alert(1)&lt;/script&gt;</td></tr></tbody></table></div>"
+},
+{
+"src": "text then\n| a | b |\n| --- | --- |\n| 1 | 2 |",
+"html": "<p>text then</p>\n<div class=\"md-table-wrap\"><table class=\"md-table\"><thead><tr><th>a</th><th>b</th></tr></thead><tbody><tr><td>1</td><td>2</td></tr></tbody></table></div>"
+},
+{
+"src": "---\n\n***\n\nhr blocks",
+"html": "<hr />\n<hr />\n<p>hr blocks</p>"
+},
+{
+"src": "mixed 中文 content\n\n| 列 | 值 |\n|---|---|\n| 甲 | 1 |\n\n- 列表项\n- 第二项",
+"html": "<p>mixed 中文 content</p>\n<div class=\"md-table-wrap\"><table class=\"md-table\"><thead><tr><th>列</th><th>值</th></tr></thead><tbody><tr><td>甲</td><td>1</td></tr></tbody></table></div>\n<ul><li>列表项</li><li>第二项</li></ul>"
+},
+{
+"src": "weird <b>html</b> & \"quotes\" chars",
+"html": "<p>weird &lt;b&gt;html&lt;/b&gt; &amp; &quot;quotes&quot; chars</p>"
+},
+{
+"src": "emoji test 😀 surrogate and 𐍠 tail",
+"html": "<p>emoji test 😀 surrogate and 𐍠 tail</p>"
+},
+{
+"src": "1、中文序号列表项\n2、第二项\n\n- mixed\n1. break\n- back",
+"html": "<p>1、中文序号列表项<br />2、第二项</p>\n<ul><li>mixed</li></ul>\n<ol><li>break</li></ol>\n<ul><li>back</li></ul>"
+},
+{
+"src": "table\n| a | b |\n| --- | --- |\nno sep row above paragraph",
+"html": "<p>table</p>\n<div class=\"md-table-wrap\"><table class=\"md-table\"><thead><tr><th>a</th><th>b</th></tr></thead><tbody></tbody></table></div>\n<p>no sep row above paragraph</p>"
+},
+{
+"src": "```fe\nline ``` inline not close\n```",
+"html": "<pre class=\"md-code\"><code>line ``` inline not close</code></pre>"
+},
+{
+"src": "line with trailing spaces   \nnext line",
+"html": "<p>line with trailing spaces   <br />next line</p>"
+},
+{
+"src": "\n\n\nleading blanks\n",
+"html": "<p>leading blanks</p>"
+},
+{
+"src": "para\n\n# heading after blank\n\n- a\n- b\n\n| t |\n| - |\n| v |\n\n```c\ncode\n```",
+"html": "<p>para</p>\n<h1>heading after blank</h1>\n<ul><li>a</li><li>b</li></ul>\n<div class=\"md-table-wrap\"><table class=\"md-table\"><thead><tr><th>t</th></tr></thead><tbody><tr><td>v</td></tr></tbody></table></div>\n<pre class=\"md-code\"><code>code</code></pre>"
+},
+{
+"src": "| a |\n| --- |\n| 1 |\n\n\n| b |\n| --- |\n| 2 |",
+"html": "<div class=\"md-table-wrap\"><table class=\"md-table\"><thead><tr><th>a</th></tr></thead><tbody><tr><td>1</td></tr></tbody></table></div>\n<div class=\"md-table-wrap\"><table class=\"md-table\"><thead><tr><th>b</th></tr></thead><tbody><tr><td>2</td></tr></tbody></table></div>"
+},
+{
+"src": "a\n\n\nb",
+"html": "<p>a</p>\n<p>b</p>"
+},
+{
+"src": "##h not heading\n#h heading?\n###### six\n####### seven",
+"html": "<p>##h not heading<br />#h heading?</p>\n<h6>six</h6>\n<p>####### seven</p>"
+},
+{
+"src": "```\n```\n```\n```",
+"html": "<pre class=\"md-code\"><code></code></pre>\n<pre class=\"md-code\"><code></code></pre>"
+},
+{
+"src": "1.) dot ol\n1) paren ol",
+"html": "<p>1.) dot ol<br />1) paren ol</p>"
+}
+]

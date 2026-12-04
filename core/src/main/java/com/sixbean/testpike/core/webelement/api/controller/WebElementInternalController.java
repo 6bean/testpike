@@ -3,6 +3,7 @@ package com.sixbean.testpike.core.webelement.api.controller;
 import com.sixbean.testpike.common.clientobject.Response;
 import com.sixbean.testpike.common.exception.BizErrorCode;
 import com.sixbean.testpike.common.exception.ServiceException;
+import com.sixbean.testpike.core.webelement.domain.component.WebElementRefusals;
 import com.sixbean.testpike.common.mq.ExploreRunMessage;
 import com.sixbean.testpike.core.audit.domain.component.OperatorContext;
 import com.sixbean.testpike.core.events.domain.component.AiTaskEventTrimSweeper;
@@ -26,6 +27,8 @@ import com.sixbean.testpike.core.webelement.api.dto.WebElementRenameInput;
 import com.sixbean.testpike.core.webelement.api.dto.WebElementView;
 import com.sixbean.testpike.core.webelement.domain.component.WebElementSurveyCollector;
 import com.sixbean.testpike.core.webelement.domain.component.WebElementSurveyDispatch;
+import com.sixbean.testpike.core.webelement.domain.component.SurveyRequestEnvelope;
+import com.sixbean.testpike.core.webelement.domain.component.SurveyRequestSnapshot;
 import com.sixbean.testpike.core.webelement.domain.service.WebElementCensusMigrationService;
 import com.sixbean.testpike.core.webelement.domain.service.WebElementCensusScriptMigrationService;
 import com.sixbean.testpike.core.webelement.domain.service.WebElementService;
@@ -57,6 +60,7 @@ public class WebElementInternalController {
     private final WebElementEvidenceGrantQuery evidenceGrantQuery;
     private final StepHealEvidenceQuery healEvidenceQuery;
     private final WebElementSurveyDispatch surveyDispatch;
+    private final SurveyRequestEnvelope surveyEnvelope;
     private final TaskEventWriter taskEvents;
     private final AiGenPublisher aiGenPublisher;
     private final WebElementCensusMigrationService censusLedgerPosting;
@@ -64,22 +68,39 @@ public class WebElementInternalController {
     private final ExploreService exploreService;
     private final TaskEventWindowReader taskEventWindowReader;
     private final com.sixbean.testpike.core.webelement.domain.service.WebElementRetentionService retentionService;
+    /** Session-scoped try-it door (real exchange; shared probe frames). */
+    private final com.sixbean.testpike.core.webelement.domain.component.SurveySessionProbe surveySessionProbe;
+    /** Try-it failure -> pending case draft door (proposal only, no self-apply). */
+    private final com.sixbean.testpike.core.webelement.domain.service.SurveyProbeDraftService surveyProbeDraft;
+    /** Pre-dispatch test face: one real request on its own process window. */
+    private final com.sixbean.testpike.core.webelement.domain.component.SurveyTryRun surveyTryRun;
+    /** Audited read doors over the test trail (masked reveal / unclipped text). */
+    private final com.sixbean.testpike.core.events.domain.component.ExchangeTrailQuery exchangeTrailQuery;
+    /** Live locate test door: tries the element's anchors in ledger order. */
+    private final com.sixbean.testpike.core.webelement.domain.component.WebElementAnchorLocateProbe anchorLocateProbe;
 
     public WebElementInternalController(WebElementService webElementService,
                                         WebElementEvidenceGrantQuery evidenceGrantQuery,
                                         StepHealEvidenceQuery healEvidenceQuery,
                                         WebElementSurveyDispatch surveyDispatch,
+                                        SurveyRequestEnvelope surveyEnvelope,
                                         TaskEventWriter taskEvents,
                                         AiGenPublisher aiGenPublisher,
                                         WebElementCensusMigrationService censusLedgerPosting,
                                         WebElementCensusScriptMigrationService censusScriptRefPosting,
                                         ExploreService exploreService,
                                         TaskEventWindowReader taskEventWindowReader,
-                                        com.sixbean.testpike.core.webelement.domain.service.WebElementRetentionService retentionService) {
+                                        com.sixbean.testpike.core.webelement.domain.service.WebElementRetentionService retentionService,
+                                        com.sixbean.testpike.core.webelement.domain.component.SurveySessionProbe surveySessionProbe,
+                                        com.sixbean.testpike.core.webelement.domain.service.SurveyProbeDraftService surveyProbeDraft,
+                                        com.sixbean.testpike.core.webelement.domain.component.SurveyTryRun surveyTryRun,
+                                        com.sixbean.testpike.core.events.domain.component.ExchangeTrailQuery exchangeTrailQuery,
+                                        com.sixbean.testpike.core.webelement.domain.component.WebElementAnchorLocateProbe anchorLocateProbe) {
         this.webElementService = webElementService;
         this.evidenceGrantQuery = evidenceGrantQuery;
         this.healEvidenceQuery = healEvidenceQuery;
         this.surveyDispatch = surveyDispatch;
+        this.surveyEnvelope = surveyEnvelope;
         this.taskEvents = taskEvents;
         this.aiGenPublisher = aiGenPublisher;
         this.censusLedgerPosting = censusLedgerPosting;
@@ -87,6 +108,24 @@ public class WebElementInternalController {
         this.exploreService = exploreService;
         this.taskEventWindowReader = taskEventWindowReader;
         this.retentionService = retentionService;
+        this.surveySessionProbe = surveySessionProbe;
+        this.surveyProbeDraft = surveyProbeDraft;
+        this.surveyTryRun = surveyTryRun;
+        this.exchangeTrailQuery = exchangeTrailQuery;
+        this.anchorLocateProbe = anchorLocateProbe;
+    }
+
+    /**
+     * Locate-test door of one registered element: opens the page once and tries
+     * the element's anchors in ledger order, answering the filed run (task id +
+     * tail token). Per-anchor outcomes arrive as frames of that tail, so the
+     * request never rides on a page load.
+     */
+    @PostMapping("/test-locate")
+    public Response<com.sixbean.testpike.core.webelement.api.dto.WebElementLocateRunView> testLocate(
+            @RequestBody Map<String, Object> body) {
+        long elementId = body == null || !(body.get("elementId") instanceof Number id) ? 0L : id.longValue();
+        return Response.builderSuccess(anchorLocateProbe.start(elementId, body));
     }
 
     /**
@@ -98,6 +137,33 @@ public class WebElementInternalController {
     public Response<com.sixbean.testpike.core.webelement.api.dto.WebElementLedgerRetentionResult>
             runRetention() {
         return Response.builderSuccess(retentionService.sweep());
+    }
+
+    /**
+ * Try-one-request door of a survey session : sends the request the session
+ * froze at dispatch time (method, stored headers and body, real credential
+ * header of the bound login state) once and answers the outcome family.
+ * Frames land on the same survey tail the collection writes, so the operator
+ * watches the try and the run in one window instead of a second channel.
+ */
+    /**
+ * Try-it failure -> case draft door: files the request picture of one survey
+ * session as a pending case-write card, stating the answer the result card
+ * showed. The card is a proposal — the generic confirmation door still decides
+ * whether a case is ever written, and an accepted answer refuses because there
+ * is nothing to convert.
+ */
+    @PostMapping("/survey/sessions/{sessionId}/draft")
+    public Response<com.sixbean.testpike.core.webelement.api.dto.SurveyDraftView> surveyDraft(
+            @PathVariable long sessionId,
+            @RequestParam(defaultValue = "0") int observedStatus) {
+        return Response.builderSuccess(surveyProbeDraft.toCaseDraft(sessionId, observedStatus));
+    }
+
+    @PostMapping("/survey/sessions/{sessionId}/probe")
+    public Response<com.sixbean.testpike.core.webelement.api.dto.SurveyProbeView> probeSession(
+            @PathVariable long sessionId) {
+        return Response.builderSuccess(surveySessionProbe.probeSession(sessionId));
     }
 
     /**
@@ -113,31 +179,57 @@ public class WebElementInternalController {
     public Response<SurveyResultView> survey(@RequestBody SurveyTriggerInput input) {
         String url = input == null || input.startUrl() == null ? "" : input.startUrl().strip();
         if (url.isEmpty()) {
-            throw new ServiceException("测绘需要先给出页面地址——请在「发起整页测绘」弹窗的「页面 URL」填写完整地址（如 https://shop.example.com/orders）后点「开始测绘」",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw WebElementRefusals.surveyUrlMissing();
         }
         Long projectId = input == null ? null : input.projectId();
         if (projectId == null) {
-            throw new ServiceException("整页测绘需要挂靠具体项目——请先在顶栏项目选择器选择一个项目，再到「页面元素库」页点「测绘此页」重新发起", BizErrorCode.VALIDATION_ERROR);
+            throw WebElementRefusals.surveyProjectMissing();
         }
         long operatorId = OperatorContext.currentOperatorId() == null
                 ? 0L : OperatorContext.currentOperatorId();
-        long sessionId = surveyDispatch.dispatch(operatorId, projectId, url);
+        SurveyRequestSnapshot envelope = surveyEnvelope.build(
+                input == null ? null : input.method(),
+                input == null ? null : input.headers(),
+                input == null ? null : input.bodyJson(),
+                input == null ? null : input.formFields(),
+                input == null ? null : input.authMode(),
+                input == null ? null : input.loginStateName());
+        boolean confirmProductionWrite = input != null
+                && Boolean.TRUE.equals(input.confirmProductionWrite());
+        long sessionId = startSurvey(operatorId, projectId, url, envelope, confirmProductionWrite);
+        return Response.builderSuccess(new SurveyResultView(sessionId, url, envelope.method()));
+    }
+
+    /**
+ * Starts one survey session: dispatch through the shared component, publish
+ * the run kickoff and open the session's own process tail. Shared by the
+ * single-verb and matrix doors so both gather evidence in one window shape.
+ */
+    private long startSurvey(long operatorId, long projectId, String url,
+                             SurveyRequestSnapshot envelope, boolean confirmProductionWrite) {
+        long sessionId = surveyDispatch.dispatch(operatorId, projectId, url, envelope,
+                confirmProductionWrite);
         // Same kickoff as ExploreInternalController.create: the session row is
         // created without an MQ hop inside the shared dispatch component, so the
         // door publishes ai.explore.run here (controller-layer send precedent —
         // without it the survey session would sit status=1 forever, found by the
         // P5 live drill: 0 candidates relayed).
-        aiGenPublisher.publishExploreRun(new ExploreRunMessage(sessionId, projectId, operatorId));
+        // micro-4b: the thread locale rides the message (see the
+        // site-survey door) so the survey tail follows the UI language.
+        aiGenPublisher.publishExploreRun(new ExploreRunMessage(sessionId, projectId,
+                operatorId, org.springframework.context.i18n.LocaleContextHolder
+                        .getLocale().toLanguageTag()));
         taskEvents.step(AiTaskEventTrimSweeper.KIND_WEB_ELEMENT_SURVEY, String.valueOf(sessionId),
                 // R62 segment b contract: one session = one run tail, token is
                 // the session id so later step/terminal frames join this tail.
                 String.valueOf(sessionId),
                 WebElementSurveyCollector.SURVEY_GOAL_PREFIX + "已发起｜" + url
+                        + "｜请求方法 " + envelope.method()
                         + "｜正在采集页面元素，完成后自动归档（会话 " + sessionId
                         + "，操作人 " + operatorId + "）",
-                "url=" + url + " sessionId=" + sessionId + " operatorId=" + operatorId);
-        return Response.builderSuccess(new SurveyResultView(sessionId, url));
+                "url=" + url + " method=" + envelope.method() + " sessionId=" + sessionId
+                        + " operatorId=" + operatorId);
+        return sessionId;
     }
 
     /**
@@ -165,6 +257,106 @@ public class WebElementInternalController {
                 // R62 segment b single-tail contract: job_ref = run_token = session id.
                 String.valueOf(sessionId), String.valueOf(sessionId), cursor, limit);
         return Response.builderSuccess(new SurveyEventsPage(session.getProjectId(), events));
+    }
+
+    /**
+     * Pre-dispatch test door of the survey dialog: sends the request the
+     * operator is editing once and answers a run token immediately; the frames
+     * land on the test face's own process window while the response is awaited.
+     * The envelope judge and the production-write lock are the same components
+     * the dispatch door uses, so a test can never accept a request a survey
+     * would refuse (or the other way round).
+     */
+    @PostMapping("/survey/try")
+    public Response<com.sixbean.testpike.core.webelement.api.dto.SurveyTryView> surveyTry(
+            @RequestBody com.sixbean.testpike.core.webelement.api.dto.SurveyTryInput input) {
+        String url = input == null || input.startUrl() == null ? "" : input.startUrl().strip();
+        if (url.isEmpty()) {
+            throw WebElementRefusals.surveyUrlMissing();
+        }
+        Long projectId = input == null ? null : input.projectId();
+        if (projectId == null) {
+            throw WebElementRefusals.surveyProjectMissing();
+        }
+        boolean confirmProductionWrite = Boolean.TRUE.equals(input.confirmProductionWrite());
+        SurveyRequestSnapshot snapshot = surveyEnvelope.build(input.method(), input.headers(),
+                input.bodyJson(), input.formFields(), input.authMode(), input.loginStateName());
+        return Response.builderSuccess(
+                surveyTryRun.start(projectId, url, snapshot, confirmProductionWrite));
+    }
+
+    /**
+     * Cursor window of one pre-dispatch test run. The project segment rides the
+     * query because the run token alone carries no ownership; the admin bridge
+     * checks membership on it before the rows reach the browser. Unknown tokens
+     * honestly answer an empty window (same fail-soft contract as every tail).
+     */
+    @GetMapping("/survey/try/{runToken}/process-events")
+    public Response<SurveyEventsPage> surveyTryEvents(
+            @PathVariable String runToken,
+            @RequestParam long projectId,
+            @RequestParam(defaultValue = "0") long cursor,
+            @RequestParam(required = false) Integer limit) {
+        List<TaskEventRow> events = surveyTryRun.events(projectId, runToken, cursor, limit);
+        return Response.builderSuccess(new SurveyEventsPage(projectId, events));
+    }
+
+    /** Recent test runs of one project, newest first (revisit list of the console). */
+    @GetMapping("/survey/try-runs")
+    public Response<List<com.sixbean.testpike.core.events.api.dto.TaskEventRunRow>> surveyTryRuns(
+            @RequestParam long projectId,
+            @RequestParam(required = false) Integer limit) {
+        return Response.builderSuccess(surveyTryRun.runs(projectId, limit));
+    }
+
+    /**
+     * Audited reveal door of one masked value on a test-trail row; the row must
+     * belong to the addressed project's test face, so a guessed event id of
+     * another face is refused (same posture as the login-state probe doors).
+     */
+    @GetMapping("/survey/try/events/{eventId}/reveal")
+    public Response<com.sixbean.testpike.core.events.domain.component.ExchangeTrailQuery.TrailRevealView>
+            surveyTryReveal(@PathVariable long eventId,
+                            @RequestParam long projectId, @RequestParam String field) {
+        return Response.builderSuccess(exchangeTrailQuery.reveal(
+                com.sixbean.testpike.core.webelement.domain.component.SurveyTryRun.JOB_KIND,
+                com.sixbean.testpike.core.webelement.domain.component.SurveyTryRun.anchorOf(projectId),
+                eventId, field));
+    }
+
+    /** Audited read door of the unclipped trail behind one over-budget marker. */
+    @GetMapping("/survey/try/events/{eventId}/full")
+    public Response<com.sixbean.testpike.core.events.domain.component.ExchangeTrailQuery.TrailFullTextView>
+            surveyTryFull(@PathVariable long eventId,
+                          @RequestParam long projectId,
+                          @RequestParam(defaultValue = "0") int from,
+                          @RequestParam(required = false) Integer limit) {
+        return Response.builderSuccess(exchangeTrailQuery.fullText(
+                com.sixbean.testpike.core.webelement.domain.component.SurveyTryRun.JOB_KIND,
+                com.sixbean.testpike.core.webelement.domain.component.SurveyTryRun.anchorOf(projectId),
+                eventId, from, limit));
+    }
+
+    /**
+     * Locate tail read door: replay the per-anchor frames of one locate run
+     * through the shared window reader (same cursor contract as the survey
+     * tail, no second read chain). The run is addressed by its element row
+     * plus the token minted at dispatch time — the token scopes one run, so
+     * two trials of the same element never share a window. The owning project
+     * is read server-side from the element row, never claimed by the client.
+     */
+    @GetMapping("/locate/{elementId}/process-events")
+    public Response<SurveyEventsPage> locateProcessEvents(
+            @PathVariable long elementId,
+            @RequestParam String runToken,
+            @RequestParam(defaultValue = "0") long cursor,
+            @RequestParam(required = false) Integer limit) {
+        com.sixbean.testpike.core.webelement.api.dto.WebElementView element =
+                webElementService.findById(elementId);
+        List<TaskEventRow> events = taskEventWindowReader.since(
+                com.sixbean.testpike.core.webelement.domain.component.WebElementAnchorLocateProbe.JOB_KIND,
+                String.valueOf(elementId), runToken, cursor, limit);
+        return Response.builderSuccess(new SurveyEventsPage(element.projectId(), events));
     }
 
     /**
@@ -197,9 +389,11 @@ public class WebElementInternalController {
     public Response<List<WebElementView>> promptSummary(
             @RequestParam long projectId,
             @RequestParam(required = false) String pageKey,
-            @RequestParam(defaultValue = "60") int limit) {
+            @RequestParam(defaultValue = "60") int limit,
+            @RequestParam(defaultValue = "0") int prototypeLimit) {
         return Response.builderSuccess(webElementService.promptSummary(projectId,
-                Optional.ofNullable(pageKey).filter(s -> !s.isBlank()).orElse(null), limit));
+                Optional.ofNullable(pageKey).filter(s -> !s.isBlank()).orElse(null), limit,
+                prototypeLimit));
     }
 
     /** Page roll-up with lifecycle counts, ordered by folded page key. */

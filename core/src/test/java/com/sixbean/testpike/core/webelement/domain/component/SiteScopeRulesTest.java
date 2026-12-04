@@ -35,7 +35,7 @@ class SiteScopeRulesTest {
     void deriveScopeRefusesNonHttpOrUnparsableInputs() {
         ServiceException blank = assertThrows(ServiceException.class,
                 () -> SiteScopeRules.deriveScope("  "));
-        assertTrue(blank.getMessage().contains("起始地址"), blank.getMessage());
+        assertEquals("webelement.start_url.blank", blank.getMessageKey());
 
         assertThrows(ServiceException.class,
                 () -> SiteScopeRules.deriveScope("not a url"));
@@ -86,6 +86,6 @@ class SiteScopeRulesTest {
         // Foreign origins have no sibling segment: the whole link is out of scope.
         assertNull(SiteScopeRules.siblingSegment(HOST, "/pr/", "https://other.com/md/x"));
         // Unparsable links are not siblings either - callers count them elsewhere.
-        assertNull(SiteScopeRules.siblingSegment(HOST, "/pr/", "mailto:someone@xx.com"));
+        assertNull(SiteScopeRules.siblingSegment(HOST, "/pr/", "mailto:someone@example.com"));
     }
 }

@@ -38,6 +38,24 @@ public final class ExtractFidelityLedger {
     /** Plane tag of the judge QA-generation door . */
     public static final String TASK_QA_GEN = "qa-gen";
 
+    /** Material provenance of a generation that read its document as
+     *  uploaded (the factory default of tp_doc_extract_fidelity.source_type,
+     *  kept in sync with the V681 CHECK set). */
+    public static final String SOURCE_NATIVE_TEXT = "native-text";
+
+    /**
+     * Map the transcription leg stored on tp_document.transcribe_route onto
+     * the ledger provenance vocabulary. The two CHECK sets share the three
+     * machine legs (vision-transcribe / ocr-transcribe / raster-pdf); a row
+     * that was never machine-transcribed (null/blank) honestly books
+     * native-text instead of a null provenance face.
+     */
+    public static String sourceTypeOf(String transcribeRoute) {
+        return transcribeRoute == null || transcribeRoute.isBlank()
+                ? SOURCE_NATIVE_TEXT
+                : transcribeRoute.trim();
+    }
+
     private ExtractFidelityLedger() {
     }
 
@@ -67,7 +85,19 @@ public final class ExtractFidelityLedger {
                         // Ticket 1: source tokens covered this generation by
                         // cache reuse (read-by-reuse face, never a booked
                         // call - the injected face stays the call-log truth).
-                        int reusedSourceTokens) {
+                        int reusedSourceTokens,
+                        // Material provenance of the read face: native-text
+                        // for as-uploaded material, otherwise the leg that
+                        // transcribed it (tp_doc_extract_fidelity.source_type,
+                        // pinned by the V681 CHECK). An image-document run
+                        // is never booked as if a typed document were read.
+                        String sourceType,
+                        // Cross-document same-key fold account of the run
+                        // (before/after counts + merged title roster). Null
+                        // for every plane that folds nothing — single-document
+                        // runs, spec and qa doors — so the legacy replay
+                        // equality stays byte-identical for them.
+                        String foldLedgerJson) {
 
         private static final double EPS = 1e-9;
 
@@ -96,7 +126,9 @@ public final class ExtractFidelityLedger {
                     && billedTokensPerItem == e.billedTokensPerItem
                     && summaryCalls == e.summaryCalls
                     && reconcileCalls == e.reconcileCalls
-                    && reusedSourceTokens == e.reusedSourceTokens;
+                    && reusedSourceTokens == e.reusedSourceTokens
+                    && sourceType.equals(e.sourceType)
+                    && java.util.Objects.equals(foldLedgerJson, e.foldLedgerJson);
         }
 
         @Override
@@ -105,7 +137,8 @@ public final class ExtractFidelityLedger {
                     injectedTokens, sourceTokens, retentionPercent, distinctChapters,
                     itemCount, anchoredItemCount, anchorRatePercent, estimateTokens,
                     usagePromptTokens, estDriftPercent, plainJsonTokensPerItem,
-                    billedTokensPerItem, summaryCalls, reconcileCalls, reusedSourceTokens);
+                    billedTokensPerItem, summaryCalls, reconcileCalls,                    reusedSourceTokens,
+                    sourceType, foldLedgerJson);
         }
 
         @Override
@@ -114,7 +147,9 @@ public final class ExtractFidelityLedger {
                     + " injected=" + injectedTokens + "/" + sourceTokens
                     + " retention=" + retentionPercent + "%"
                     + " anchors=" + anchoredItemCount + "/" + itemCount
-                    + " reused=" + reusedSourceTokens;
+                    + " reused=" + reusedSourceTokens
+                    + " source=" + sourceType
+                    + (foldLedgerJson == null ? "" : " fold=" + foldLedgerJson);
         }
     }
 
@@ -145,7 +180,22 @@ public final class ExtractFidelityLedger {
                               int sourceTokens, int chunkCount, int nodeCount,
                               int distinctChapters, ExtractFidelityMeter meter,
                               int itemCount, int anchoredItems, int estimateTokens,
-                              PlaneLabels labels) {
+                              PlaneLabels labels, String sourceType) {
+        return entry(refId, runId, taskType, sourceTokens, chunkCount, nodeCount,
+                distinctChapters, meter, itemCount, anchoredItems, estimateTokens,
+                labels, sourceType, null);
+    }
+
+    /**
+     * Same account with the cross-document fold book attached (joint set
+     * runs only — every other door passes null and lands the legacy face).
+     */
+    public static Entry entry(long refId, String runId, String taskType,
+                              int sourceTokens, int chunkCount, int nodeCount,
+                              int distinctChapters, ExtractFidelityMeter meter,
+                              int itemCount, int anchoredItems, int estimateTokens,
+                              PlaneLabels labels, String sourceType,
+                              String foldLedgerJson) {
         int injected = meter.promptOf(labels.extractPlane()) + meter.promptOf(labels.gapPlane());
         int reused = meter.reusedSourceTokens();
         // Reuse-scoped retention (ticket 1): a generation answering a bucket
@@ -168,7 +218,9 @@ public final class ExtractFidelityLedger {
                         + meter.completionOf(labels.extractPlane()), itemCount),
                 meter.callsOf(labels.summaryPlane()),
                 meter.callsOf(labels.gapPlane()),
-                reused);
+                reused,
+                sourceTypeOf(sourceType),
+                foldLedgerJson);
     }
 
     private static double percent(long numerator, long denominator) {

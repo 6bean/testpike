@@ -9,6 +9,7 @@ import com.sixbean.testpike.common.exception.ServiceException;
 import com.sixbean.testpike.core.audit.api.dto.AuditLogInput;
 import com.sixbean.testpike.core.audit.domain.service.AuditLogService;
 import com.sixbean.testpike.core.common.clientobject.PageResult;
+import com.sixbean.testpike.core.common.domain.component.ApprovalTransitionColumns;
 import com.sixbean.testpike.core.common.domain.component.PageQueryPolicy;
 import com.sixbean.testpike.core.common.domain.component.SortColumnPolicy;
 import com.sixbean.testpike.core.tool.api.dto.ToolCreateInput;
@@ -65,12 +66,16 @@ public class ToolServiceImpl implements ToolService {
             "updated_at", "t.updated_at");
     
     private static final int MAX_OFFSET = 100_000;
-    private static final String ENTITY_LABEL = "工具";
+    private static final String ENTITY_LABEL = "Tool";
+
+    /* Full-width enumeration mark carried as a rendered parameter, kept as an escape so the code face stays ASCII. */
+    private static final String LIST_JOINER = "\u3001";
     private static final String OBJECT_TYPE = "tool";
     
     private static final String SELECT_COLUMNS = """
             SELECT t.id, t.project_id, t.name, t.type, t.category, t.description, t.body,
-                   t.tags::text AS tags_json, t.input_schema::text AS input_schema_json,
+                   t.tags::text AS tags_json, t.keywords::text AS keywords_json,
+                   t.input_schema::text AS input_schema_json,
                    t.output_schema::text AS output_schema_json, t.exec_kind,
                    t.exec_spec::text AS exec_spec_json, t.timeout_ms, t.status,
                    t.current_version, t.version, t.created_by, t.approved_by,
@@ -109,7 +114,8 @@ public class ToolServiceImpl implements ToolService {
     @Transactional
     public ToolInfo create(Long operatorId, ToolCreateInput input) {
         if (input == null) {
-            throw new ServiceException("工具内容不能为空——请在「工具管理」页点「新建工具」，填写「名称」与「类型」后提交", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Tool content is required: open the Tools page, choose New tool, and submit with at least the Name and Type fields filled in", BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("tool.create.contentEmpty");
         }
         String name = validateName(input.name());
         ToolType type = validateType(input.type());
@@ -128,6 +134,7 @@ public class ToolServiceImpl implements ToolService {
         if (tagsJson != null) {
             schemaValidator.parse("tags", tagsJson);
         }
+        String keywordsJson = schemaValidator.normalizeKeywordList("keywords", input.keywordsJson());
         boolean executable = type == ToolType.EXECUTABLE;
         checkNameUnique(input.projectId(), name);
         MapSqlParameterSource params = new MapSqlParameterSource()
@@ -138,6 +145,7 @@ public class ToolServiceImpl implements ToolService {
                 .addValue("description", description)
                 .addValue("body", blankToNull(body))
                 .addValue("tags", tagsJson)
+                .addValue("keywords", keywordsJson == null ? "[]" : keywordsJson)
                 .addValue("inputSchema", blankToNull(input.inputSchemaJson()))
                 .addValue("outputSchema", blankToNull(input.outputSchemaJson()))
                 .addValue("execKind", executable ? execKindCode : null)
@@ -149,10 +157,10 @@ public class ToolServiceImpl implements ToolService {
         try {
             id = named.queryForObject("""
                     INSERT INTO tp_tool (project_id, name, type, category, description, body,
-                        tags, input_schema, output_schema, exec_kind, exec_spec, timeout_ms,
+                        tags, keywords, input_schema, output_schema, exec_kind, exec_spec, timeout_ms,
                         status, created_by)
                     VALUES (:projectId, :name, :type, :category, :description, :body,
-                        :tags::jsonb, :inputSchema::jsonb, :outputSchema::jsonb, :execKind,
+                        :tags::jsonb, :keywords::jsonb, :inputSchema::jsonb, :outputSchema::jsonb, :execKind,
                         :execSpec::jsonb, :timeoutMs, :status, :operatorId)
                     RETURNING id
                     """, params, Long.class);
@@ -171,7 +179,8 @@ public class ToolServiceImpl implements ToolService {
     public ToolInfo get(Long id) {
         List<ToolInfo> rows = queryInfo("WHERE t.id = :id", new MapSqlParameterSource("id", id));
         if (rows.isEmpty()) {
-            throw new ServiceException("工具不存在（id=" + id + "）——请返回「工具管理」列表刷新后重新打开；已删除的工具不再可见", BizErrorCode.NOT_FOUND);
+            throw new ServiceException("Tool " + id + " does not exist: go to the Tools list, refresh it and open the tool again; deleted tools are no longer visible", BizErrorCode.NOT_FOUND)
+                    .withMessageKey("tool.read.notFound", id);
         }
         return rows.get(0);
     }
@@ -184,7 +193,7 @@ public class ToolServiceImpl implements ToolService {
         int safePage = Math.max(query.page(), 1);
         int safeSize = PageQueryPolicy.enforceSize(query.size());
         long offset = PageQueryPolicy.clampOffset(safePage, safeSize, MAX_OFFSET);
-        String sortColumn = SortColumnPolicy.require(query.sortBy(), SORT_COLUMNS, ENTITY_LABEL);
+        String sortColumn = SortColumnPolicy.require(query.sortBy(), SORT_COLUMNS, "Tool");
         if (sortColumn == null) {
             sortColumn = "t.created_at";
         }
@@ -229,12 +238,14 @@ public class ToolServiceImpl implements ToolService {
     @Transactional
     public ToolInfo update(Long operatorId, Long id, ToolUpdateInput input) {
         if (input == null) {
-            throw new ServiceException("工具编辑内容不能为空——请在工具详情点「编辑」，在「编辑工具」弹窗中至少修改一项内容后保存", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("No edit content was provided: open the tool detail, choose Edit, and change at least one field in the edit dialog before saving", BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("tool.update.contentEmpty");
         }
         ToolRow current = queryRow(id);
         if (current.getStatus() == ApprovalStatus.RETIRED.code()) {
-            throw new ServiceException("工具已终止（" + ApprovalStatus.labelOf(current.getStatus())
-                    + "），不能编辑；如需复用请在「工具管理」页点「新建工具」按原内容重建", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The tool is retired (" + ApprovalStatus.labelOf(current.getStatus())
+                    + "), so it cannot be edited; to reuse it, go to the Tools page and create a new tool from the original content", BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("tool.update.retired", ApprovalStatus.labelOf(current.getStatus()));
         }
         boolean executable = current.getType() == ToolType.EXECUTABLE.code();
         String name = input.name() == null ? current.getName() : validateName(input.name());
@@ -258,6 +269,9 @@ public class ToolServiceImpl implements ToolService {
         if (input.tagsJson() != null) {
             schemaValidator.parse("tags", input.tagsJson());
         }
+        String keywordsJson = input.keywordsJson() == null
+                ? current.getKeywordsJson()
+                : Objects.toString(schemaValidator.normalizeKeywordList("keywords", input.keywordsJson()), "[]");
         if (!name.equals(current.getName())) {
             checkNameUniqueExcept(current.getProjectId(), name, id);
         }
@@ -288,6 +302,7 @@ public class ToolServiceImpl implements ToolService {
                 .addValue("body", blankToNull(body))
                 .addValue("tags", input.tagsJson() == null
                         ? current.getTagsJson() : blankToNull(input.tagsJson()))
+                .addValue("keywords", keywordsJson == null ? "[]" : keywordsJson)
                 .addValue("inputSchema", blankToNull(inputSchema))
                 .addValue("outputSchema", blankToNull(outputSchema))
                 .addValue("execKind", executable ? execKind : null)
@@ -299,7 +314,8 @@ public class ToolServiceImpl implements ToolService {
             ApprovalStateMachine.transition(current.getStatus(), ApprovalEvent.SUBMIT, ENTITY_LABEL);
             if (named.update("""
                     UPDATE tp_tool SET name = :name, category = :category, description = :description,
-                        body = :body, tags = :tags::jsonb, input_schema = :inputSchema::jsonb,
+                        body = :body, tags = :tags::jsonb, keywords = :keywords::jsonb,
+                        input_schema = :inputSchema::jsonb,
                         output_schema = :outputSchema::jsonb, exec_kind = :execKind,
                         exec_spec = :execSpec::jsonb, timeout_ms = :timeoutMs,
                         status = :pending, current_version = current_version + 1,
@@ -313,6 +329,7 @@ public class ToolServiceImpl implements ToolService {
             if (named.update("""
                     UPDATE tp_tool SET name = :name, category = :category,
                         description = :description, tags = :tags::jsonb,
+                        keywords = :keywords::jsonb,
                         version = version + 1, updated_at = now()
                     WHERE id = :id AND version = :expected
                     """, params) == 0) {
@@ -322,6 +339,7 @@ public class ToolServiceImpl implements ToolService {
             if (named.update("""
                     UPDATE tp_tool SET name = :name, category = :category,
                         description = :description, body = :body, tags = :tags::jsonb,
+                        keywords = :keywords::jsonb,
                         input_schema = :inputSchema::jsonb, output_schema = :outputSchema::jsonb,
                         exec_kind = :execKind, exec_spec = :execSpec::jsonb,
                         timeout_ms = :timeoutMs, version = version + 1, updated_at = now()
@@ -356,13 +374,14 @@ public class ToolServiceImpl implements ToolService {
                     WHERE pt.tool_id = :id ORDER BY p.name
                     """, new MapSqlParameterSource("id", current.getId()), String.class);
             if (!boundProjects.isEmpty()) {
-                throw new ServiceException("工具「" + current.getName() + "」已被 "
-                        + boundProjects.size() + " 个项目启用（" + String.join("、", boundProjects)
-                        + "），不能删除；请先在「项目管理」进入上述项目的「工具启用」页签关闭该工具的启用开关后再删除", BizErrorCode.RESOURCE_CONFLICT);
+                throw new ServiceException("Tool \"" + current.getName() + "\" is enabled by "
+                        + boundProjects.size() + " project(s) (" + String.join(", ", boundProjects)
+                        + "), so it cannot be deleted: open Project management, enter the Tool-enablement tab of each listed project, turn this tool off, then delete", BizErrorCode.RESOURCE_CONFLICT)
+                        .withMessageKey("tool.delete.boundProjects", current.getName(), boundProjects.size(), String.join(LIST_JOINER, boundProjects));
             }
-            throw new ServiceException("已发布的工具「" + current.getName()
-                    + "」不能直接删除：请先在工具详情点「下架」后再删除，或前往「删除审批」页提交删除审批单",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Published tool \"" + current.getName()
+                    + "\" cannot be deleted directly: open the tool detail and choose Retire first, or submit a deletion approval on the Deletion approvals page",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("tool.delete.published", current.getName());
         }
         int deleted = named.update("DELETE FROM tp_tool WHERE id = :id AND version = :expected",
                 new MapSqlParameterSource("id", id).addValue("expected", expectedVersion));
@@ -402,11 +421,13 @@ public class ToolServiceImpl implements ToolService {
     @Transactional
     public ToolInfo reject(Long operatorId, Long id, int expectedVersion, String reason) {
         if (reason == null || reason.trim().isEmpty()) {
-            throw new ServiceException("拒绝必须填写原因（写清拒绝理由）——请在「审批拒绝」弹窗的「拒绝原因」中写明理由后点「确认拒绝」", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("A rejection reason is required: enter why you reject this submission in the Reject reason field of the approval-reject dialog, then confirm the rejection", BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("tool.approval.rejectReasonRequired");
         }
         String trimmed = reason.trim();
         if (trimmed.length() > REASON_MAX) {
-            throw new ServiceException("拒绝原因最长 " + REASON_MAX + " 字——请在「审批拒绝」弹窗把「拒绝原因」精简到限制字数以内", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("A rejection reason is limited to " + REASON_MAX + " characters: enter a shorter text in the Reject reason field of the approval-reject dialog to fit the limit", BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("tool.approval.rejectReasonTooLong", REASON_MAX);
         }
         return transition(operatorId, id, ApprovalEvent.REJECT, expectedVersion, trimmed, "reject");
     }
@@ -447,8 +468,9 @@ public class ToolServiceImpl implements ToolService {
                 new BeanPropertyRowMapper<>(ToolVersionRow.class))
                 .stream().map(ToolVersionRow::toDetail).toList();
         if (rows.isEmpty()) {
-            throw new ServiceException("工具版本快照不存在（id=" + id + ", v" + version + "）——请在工具详情「版本历史」页签选择列表中存在的版本后重试",
-                    BizErrorCode.NOT_FOUND);
+            throw new ServiceException("No version snapshot v" + version + " found for tool " + id
+                    + ": open the tool detail, pick a version listed under the Version history tab, and retry",
+                    BizErrorCode.NOT_FOUND).withMessageKey("tool.version.snapshotMissing", id, version);
         }
         return rows.get(0);
     }
@@ -493,12 +515,13 @@ public class ToolServiceImpl implements ToolService {
     public ToolInfo rollback(Long operatorId, Long id, ToolRollbackInput input) {
         ToolRow current = queryRow(id);
         if (current.getStatus() == ApprovalStatus.RETIRED.code()) {
-            throw new ServiceException("工具已终止（" + ApprovalStatus.labelOf(current.getStatus())
-                    + "），不能回滚；如需复用请在「工具管理」页点「新建工具」按快照内容重建", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The tool is retired (" + ApprovalStatus.labelOf(current.getStatus())
+                    + "), so it cannot be rolled back; to reuse a snapshot, go to the Tools page and create a new tool from its content", BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("tool.rollback.retired", ApprovalStatus.labelOf(current.getStatus()));
         }
         if (input.version() == current.getCurrentVersion()) {
-            throw new ServiceException("目标版本即当前版本（v" + input.version() + "），无需回滚——请在工具详情「版本历史」页签对更早版本点「回滚」发起",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Version v" + input.version() + " is already the current version, so there is nothing to roll back: start the rollback from an earlier version in the Version history tab of the tool detail",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("tool.rollback.sameVersion", input.version());
         }
         ToolVersionDetail snap = getVersionSnapshot(id, input.version());
         ApprovalStateMachine.transition(current.getStatus(), ApprovalEvent.SUBMIT, ENTITY_LABEL);
@@ -613,15 +636,7 @@ public class ToolServiceImpl implements ToolService {
         StringBuilder sql = new StringBuilder("""
                 UPDATE tp_tool SET status = :target, version = version + 1, updated_at = now()
                 """);
-        if (target == ApprovalStatus.PUBLISHED.code()) {
-            sql.append(", approved_by = :operatorId, approved_at = now(), reject_reason = NULL");
-            params.addValue("operatorId", operatorId);
-        } else if (target == ApprovalStatus.REJECTED.code()) {
-            sql.append(", reject_reason = :reason");
-            params.addValue("reason", rejectReason);
-        } else if (target == ApprovalStatus.PENDING_APPROVAL.code()) {
-            sql.append(", reject_reason = NULL");
-        }
+        ApprovalTransitionColumns.append(sql, target, params, operatorId, rejectReason);
         sql.append(" WHERE id = :id AND version = :expected");
         if (named.update(sql.toString(), params) == 0) {
             throw versionConflict(current.version());
@@ -644,32 +659,37 @@ public class ToolServiceImpl implements ToolService {
 
     private String validateName(String raw) {
         if (raw == null || raw.trim().isEmpty()) {
-            throw new ServiceException("工具名称不能为空——请在「新建工具」弹窗填写「名称」后保存", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("A tool name is required: fill in the Name field of the New tool dialog before saving", BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("tool.name.required");
         }
         String name = raw.trim();
         if (name.length() > NAME_MAX) {
-            throw new ServiceException("工具名称最长 " + NAME_MAX + " 字（当前 "
-                    + name.length() + " 字）——请在「新建工具」弹窗把「名称」缩短到限制字数以内", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("A tool name is limited to " + NAME_MAX + " characters (current: "
+                    + name.length() + "): enter a shorter Name in the New tool dialog to fit the limit", BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("tool.name.tooLong", NAME_MAX, name.length());
         }
         return name;
     }
 
     private ToolType validateType(Integer raw) {
         if (raw == null) {
-            throw new ServiceException("工具类型不能为空（可选：" + ToolType.allLabels() + "）——请在「新建工具」弹窗的「类型」中选择「文档类」或「可执行」",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("A tool type is required (options: " + ToolType.allLabels()
+                    + "): choose the document or executable type under Type in the New tool dialog",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("tool.type.required", ToolType.allLabels());
         }
         ToolType type = ToolType.of(raw);
         if (type == null) {
-            throw new ServiceException("工具类型 " + raw + " 不在合法枚举（可选："
-                    + ToolType.allLabels() + "）——请在「新建工具」弹窗的「类型」下拉改选列表中的合法类型", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Tool type " + raw + " is not a valid option (options: "
+                    + ToolType.allLabels() + "): pick one of the listed types in the Type dropdown of the New tool dialog",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("tool.type.invalid", raw, ToolType.allLabels());
         }
         return type;
     }
 
     private void validateDocBody(String body) {
         if (body == null || body.isBlank()) {
-            throw new ServiceException("文档类工具正文（body）不能为空——请在「新建工具」弹窗选择「文档类」后在「文档正文」填写 Markdown 内容", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("A document-type tool needs body content: choose the document type in the New tool dialog and write Markdown into the Document body field", BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("tool.doc.bodyRequired");
         }
     }
 
@@ -677,9 +697,9 @@ public class ToolServiceImpl implements ToolService {
     private int validateExecutable(Integer execKind, String execSpecJson) {
         int kind = validateExecKind(execKind);
         if (execSpecJson == null || execSpecJson.isBlank()) {
-            throw new ServiceException("可执行工具必须提供执行配置——请在「新建工具」弹窗选择「可执行」后填写「执行配置」（"
-                    + ToolExecKind.labelOf(kind) + " 形态所需字段见输入框占位示例）",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("An executable tool needs an execution spec: choose the executable type in the New tool dialog and fill the Execution spec field (the placeholder shows the fields required for "
+                    + ToolExecKind.labelOf(kind) + ")",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("tool.exec.specRequired", ToolExecKind.labelOf(kind));
         }
         validateExecSpec(kind, execSpecJson);
         return kind;
@@ -687,48 +707,50 @@ public class ToolServiceImpl implements ToolService {
 
     private int validateExecKind(Integer raw) {
         if (raw == null) {
-            throw new ServiceException("可执行工具必须选择执行形态（可选："
-                    + ToolExecKind.allLabels() + "）——请在「新建工具」弹窗的「执行形态」下拉选择列表中的合法形态", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("An executable tool needs an execution kind (options: "
+                    + ToolExecKind.allLabels() + "): pick one under Execution kind in the New tool dialog",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("tool.exec.kindRequired", ToolExecKind.allLabels());
         }
         ToolExecKind kind = ToolExecKind.of(raw);
         if (kind == null) {
-            throw new ServiceException("执行形态 " + raw + " 不在合法枚举（可选："
-                    + ToolExecKind.allLabels() + "）——请在「新建工具」弹窗的「执行形态」下拉改选列表中的合法形态", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Execution kind " + raw + " is not a valid option (options: "
+                    + ToolExecKind.allLabels() + "): pick one of the listed kinds under Execution kind in the New tool dialog",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("tool.exec.kindInvalid", raw, ToolExecKind.allLabels());
         }
         return kind.code();
     }
 
     
     private void validateExecSpec(int execKindCode, String execSpecJson) {
-        JsonNode spec = schemaValidator.parse("执行配置", execSpecJson);
+        JsonNode spec = schemaValidator.parse("execution spec", execSpecJson);
         ToolExecKind kind = ToolExecKind.of(execKindCode);
         if (kind == ToolExecKind.HTTP && !hasText(spec, "url")) {
-            throw new ServiceException("HTTP 执行配置缺少 url（exec_spec 需含 {url, authRef?}）——请在「执行配置」中补写 url，正确写法示例：{\"url\":\"https://api.example.com/check\"}",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The HTTP execution spec is missing url (exec_spec needs {url, authRef?}): add the url field, for example {\"url\":\"https://api.example.com/check\"}",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("tool.exec.httpMissingUrl");
         }
         if (kind == ToolExecKind.EXECUTOR && !hasText(spec, "scriptEntry")) {
-            throw new ServiceException("EXECUTOR 执行配置缺少 scriptEntry（执行器沙箱脚本入口路径）——请在「执行配置」中补写 scriptEntry，正确写法示例：{\"scriptEntry\":\"flows/login.py\"}",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The EXECUTOR execution spec is missing scriptEntry (the sandbox script path): add scriptEntry, for example {\"scriptEntry\":\"flows/login.py\"}",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("tool.exec.executorMissingScriptEntry");
         }
         if (kind == ToolExecKind.MCP_BRIDGE) {
             if (!spec.hasNonNull("serverId")) {
-                throw new ServiceException("MCP_BRIDGE 执行配置缺少 serverId（tp_mcp_server 引用）——请在「执行配置」中补写 serverId，正确写法示例：{\"serverId\":1,\"toolName\":\"query_order\"}",
-                        BizErrorCode.VALIDATION_ERROR);
+                throw new ServiceException("The MCP_BRIDGE execution spec is missing serverId (a tp-mcp-server reference): add serverId, for example {\"serverId\":1,\"toolName\":\"query_order\"}",
+                        BizErrorCode.VALIDATION_ERROR).withMessageKey("tool.exec.mcpMissingServerId");
             }
             if (!hasText(spec, "toolName")) {
-                throw new ServiceException("MCP_BRIDGE 执行配置缺少 toolName（远端工具名）——请在「执行配置」中补写 toolName，正确写法示例：{\"serverId\":1,\"toolName\":\"query_order\"}",
-                        BizErrorCode.VALIDATION_ERROR);
+                throw new ServiceException("The MCP_BRIDGE execution spec is missing toolName (the remote tool name): add toolName, for example {\"serverId\":1,\"toolName\":\"query_order\"}",
+                        BizErrorCode.VALIDATION_ERROR).withMessageKey("tool.exec.mcpMissingToolName");
             }
         }
         if (kind == ToolExecKind.GENKIT && !hasText(spec, "function")) {
-            throw new ServiceException("GENKIT 执行配置缺少 function（genkit 注册表函数名）——"
-                    + "请在「执行配置」中按格式填写：{\"function\":\"idCard\"}",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The GENKIT execution spec is missing function (a genkit function name):"
+                    + " use the shape {\"function\":\"idCard\"}",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("tool.exec.genkitMissingFunction");
         }
         if (kind == ToolExecKind.ANALYSIS && !hasText(spec, "function")) {
-            throw new ServiceException("只读分析执行配置缺少 function（分析函数注册表函数名）——"
-                    + "请在「执行配置」中按格式填写：{\"function\":\"coverageSummary\"}",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The read-only analysis spec is missing function (an analysis function name):"
+                    + " use the shape {\"function\":\"coverageSummary\"}",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("tool.exec.analysisMissingFunction");
         }
     }
 
@@ -742,11 +764,13 @@ public class ToolServiceImpl implements ToolService {
             return TIMEOUT_DEFAULT_MS;
         }
         if (raw > TIMEOUT_MAX_MS) {
-            throw new ServiceException("执行超时上限 " + TIMEOUT_MAX_MS
-                    + " 毫秒（当前 " + raw + "），请拆分步骤或精简流程，可在「新建工具」弹窗把「执行超时(ms)」改小后保存", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The execution timeout is capped at " + TIMEOUT_MAX_MS
+                    + " ms (current: " + raw + "): split the steps or simplify the flow, then set Timeout (ms) lower in the New tool dialog", BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("tool.exec.timeoutTooLarge", TIMEOUT_MAX_MS, raw);
         }
         if (raw <= 0) {
-            throw new ServiceException("执行超时必须为正整数毫秒——请在「新建工具」弹窗的「执行超时(ms)」中填写大于 0 的整数毫秒数", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The execution timeout must be a positive integer in milliseconds: enter a whole number greater than 0 under Timeout (ms) in the New tool dialog", BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("tool.exec.timeoutNotPositive");
         }
         return raw;
     }
@@ -779,8 +803,8 @@ public class ToolServiceImpl implements ToolService {
     }
 
     private ServiceException conflictName(String name) {
-        return new ServiceException("工具名称「" + name + "」已存在（同一项目/系统级内不允许重名）——请改换一个名称，或先在「工具管理」列表处理同名旧工具后重建",
-                BizErrorCode.RESOURCE_CONFLICT);
+        return new ServiceException("A tool named \"" + name + "\" already exists (names are unique within one project or the system bucket): rename it, or remove the old same-named tool from the Tools list and rebuild",
+                BizErrorCode.RESOURCE_CONFLICT).withMessageKey("tool.name.conflict", name);
     }
 
     private static String blankToNull(String value) {
@@ -805,14 +829,16 @@ public class ToolServiceImpl implements ToolService {
         List<ToolRow> rows = named.query(SELECT_COLUMNS + " WHERE t.id = :id",
                 new MapSqlParameterSource("id", id), new BeanPropertyRowMapper<>(ToolRow.class));
         if (rows.isEmpty()) {
-            throw new ServiceException("工具不存在（id=" + id + "）——请返回「工具管理」列表刷新后重新打开；已删除的工具不再可见", BizErrorCode.NOT_FOUND);
+            throw new ServiceException("Tool " + id + " does not exist: go to the Tools list, refresh it and open the tool again; deleted tools are no longer visible", BizErrorCode.NOT_FOUND)
+                    .withMessageKey("tool.read.notFound", id);
         }
         return rows.get(0);
     }
 
     private ServiceException versionConflict(int currentVersion) {
-        return new ServiceException("工具已被他人修改，请刷新后重试（当前版本 "
-                + currentVersion + "）——请返回「工具管理」列表刷新该行，或重新打开工具详情后再保存", BizErrorCode.VERSION_CONFLICT);
+        return new ServiceException("The tool was changed by someone else (current version "
+                + currentVersion + "): refresh this row in the Tools list, or reopen the tool detail, then save again", BizErrorCode.VERSION_CONFLICT)
+                .withMessageKey("tool.version.conflict", currentVersion);
     }
 
     

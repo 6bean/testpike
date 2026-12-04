@@ -73,10 +73,13 @@ class MockLoadStateBridgeTest {
     @Test
     void planeUnreachableError_propagatesUntouched_noRewrite() {
         when(client.loadState()).thenThrow(new ServiceException(
-                "Mock 流量面未响应自检口，可能尚未启动（管理口 18085 不可达）", 50301));
+                "The Mock traffic plane did not answer its health endpoint (management URL "
+                        + "http://127.0.0.1:18085 is unreachable or timed out), so its state is unknown - "
+                        + "check that the mock-server service is running and the URL is reachable "
+                        + "(the key is mockserver.management-url), then retry", 50301));
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> controller.loadState(1L));
-        assertTrue(ex.getMessage().contains("18085"), "human message passes through untouched");
+        assertTrue(ex.getMessage().contains("18085"), "error message passes through untouched");
         assertEquals(50301, ex.getCode().intValue());
     }
 

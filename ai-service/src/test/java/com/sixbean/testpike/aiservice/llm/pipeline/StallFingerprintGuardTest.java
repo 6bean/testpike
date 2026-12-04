@@ -21,7 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class StallFingerprintGuardTest {
 
     private static final String TOOL = "query_cases";
-    private static final String ARGS = "{\"keyword\":\"登录失败\"}";
+    private static final String ARGS = "{\"keyword\":\"login-failed\"}";
 
     @Test
     void freshToolIsNeverBlocked() {
@@ -53,9 +53,9 @@ class StallFingerprintGuardTest {
         String frame = verdict.guidance();
         assertNotNull(frame);
         assertTrue(frame.contains(TOOL), "frame names the offending tool");
-        assertTrue(frame.contains("换一种"), "frame offers the variant-query exit");
-        assertTrue(frame.contains("追问"), "frame offers the clarify exit");
-        assertTrue(frame.contains("如实"), "frame offers the honest-residual exit");
+        assertTrue(frame.contains("fetch differently"), "frame offers the variant-query exit");
+        assertTrue(frame.contains("ask the user"), "frame offers the clarify exit");
+        assertTrue(frame.contains("tell the user"), "frame offers the honest-residual exit");
     }
 
     @Test
@@ -83,7 +83,7 @@ class StallFingerprintGuardTest {
         guard.recordFailure(TOOL, ARGS, "read timed out");
         guard.recordFailure(TOOL, ARGS, "read timed out");
         assertTrue(guard.checkBeforeCall(TOOL, ARGS).blocked());
-        assertFalse(guard.checkBeforeCall(TOOL, "{\"keyword\":\"登录超时\"}").blocked(),
+        assertFalse(guard.checkBeforeCall(TOOL, "{\"keyword\":\"login-timeout\"}").blocked(),
                 "the sanctioned variant exit must not be locked out");
     }
 

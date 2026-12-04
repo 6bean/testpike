@@ -57,8 +57,8 @@ class StubDraftMapperSchemaExpandTest {
                     "responses": {
                       "200": {"description": "ok", "content": {"application/json": {
                         "schema": {"type": "object", "properties": {
-                          "title": {"type": "string", "example": "月度结算"},
-                          "owner": {"type": "string", "default": "未分配"},
+                          "title": {"type": "string", "example": "Monthly settlement"},
+                          "owner": {"type": "string", "default": "Unassigned"},
                           "state": {"type": "string", "enum": ["DRAFT", "SENT"]},
                           "hotline": {"type": "string", "format": "phone"},
                           "total": {"type": "number"},
@@ -101,9 +101,9 @@ class StubDraftMapperSchemaExpandTest {
     void typedFieldsExpandByPrecedence() throws Exception {
         MockStubDraft draft = reportDraft(TYPED_SPEC);
         JsonNode body = bodyOf(draft);
-        assertEquals("月度结算", body.path("title").asText(),
+        assertEquals("Monthly settlement", body.path("title").asText(),
                 "explicit example wins over every other source");
-        assertEquals("未分配", body.path("owner").asText(),
+        assertEquals("Unassigned", body.path("owner").asText(),
                 "default is the second precedence");
         assertEquals("DRAFT", body.path("state").asText(),
                 "enum falls to its first declared value");

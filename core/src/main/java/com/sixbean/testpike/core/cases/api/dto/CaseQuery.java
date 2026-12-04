@@ -25,12 +25,25 @@ import java.util.List;
  * Values are validated and folded into the WHERE by CaseFilters.
  * @param evidenceGrade Evidence grade quick filter 0..3 (null=all); out-of-range values are
  * refused in plain language .
+ * @param automationTarget Automation-target narrowing (web/app/mp/harmony; null/blank=all).
+ * Rows with no target recorded keep web semantics, matching the row mapping: the filter
+ * reads COALESCE(automation_target,'web') so unassigned cases stay visible under web.
  */
 public record CaseQuery(long projectId, Integer status, String keyword, Integer priority,
                         Integer confidence, Long assigneeId, Integer phase, List<Long> tagIds,
                         String sortBy, String sortDir, int page, int size,
                         Boolean excellentOnly, long programId,
-                        String sourceFacet, Integer evidenceGrade) {
+                        String sourceFacet, Integer evidenceGrade, String automationTarget) {
+
+    /** Keeps the 16-parameter form compiling (automation-target null = no narrowing). */
+    public CaseQuery(long projectId, Integer status, String keyword, Integer priority,
+                     Integer confidence, Long assigneeId, Integer phase, List<Long> tagIds,
+                     String sortBy, String sortDir, int page, int size,
+                     Boolean excellentOnly, long programId,
+                     String sourceFacet, Integer evidenceGrade) {
+        this(projectId, status, keyword, priority, confidence, assigneeId, phase, tagIds,
+                sortBy, sortDir, page, size, excellentOnly, programId, sourceFacet, evidenceGrade, null);
+    }
 
     /** Keeps the existing 14-parameter canonical calls compiling (facet and grade null = no filtering). */
     public CaseQuery(long projectId, Integer status, String keyword, Integer priority,
@@ -38,7 +51,7 @@ public record CaseQuery(long projectId, Integer status, String keyword, Integer 
                      String sortBy, String sortDir, int page, int size,
                      Boolean excellentOnly, long programId) {
         this(projectId, status, keyword, priority, confidence, assigneeId, phase, tagIds,
-                sortBy, sortDir, page, size, excellentOnly, programId, null, null);
+                sortBy, sortDir, page, size, excellentOnly, programId, null, null, null);
     }
 
     /** Maintains compatibility with the existing 12-parameter constructor (excellentOnly=null means no filtering; avoids ripple effects for tests and legacy callers). */

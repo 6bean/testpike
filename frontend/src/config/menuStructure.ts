@@ -129,7 +129,7 @@ export const journeyGroups: JourneyGroup[] = [
       { path: '/test-report', icon: 'Document', titleKey: 'layout.testReport', dataTest: 'menu-test-report', helpDomain: 'Q', helpTipKey: 'layout.leafHelp.testReport', helpAnchorKey: 'layout.leafHelpAnchor.testReport' },
       { path: '/report', icon: 'DataAnalysis', titleKey: 'layout.reports', dataTest: 'menu-reports', helpDomain: 'Q', helpTipKey: 'layout.leafHelp.reports', helpAnchorKey: 'layout.leafHelpAnchor.reports' },
       { path: '/program-dashboard', icon: 'Odometer', titleKey: 'layout.programDashboard', dataTest: 'menu-program-dashboard', helpDomain: 'Q', helpTipKey: 'layout.leafHelp.programDashboard', helpAnchorKey: 'layout.leafHelpAnchor.programDashboard' },
-      { path: '/defects', icon: 'Warning', titleKey: 'layout.defects', dataTest: 'menu-defects', helpDomain: 'J', helpTipKey: 'layout.leafHelp.defects' },
+      { path: '/defects', icon: 'Warning', titleKey: 'layout.defects', dataTest: 'menu-defects', helpDomain: 'J', helpTipKey: 'layout.leafHelp.defects', helpAnchorKey: 'layout.leafHelpAnchor.defects' },
       // Evaluation-set leaf (AW door): menu mirrors backend key perm:judge:evalset:view.
       // Help domain Y now carries two chapters, so both leaves pin their own anchor
       { path: '/judge/evalset', icon: 'Collection', titleKey: 'layout.judgeEvalset', dataTest: 'menu-judge-evalset', perm: 'perm:judge:evalset:view', helpDomain: 'Y', helpTipKey: 'layout.leafHelp.judgeEvalset', helpAnchorKey: 'layout.leafHelpAnchor.judgeEvalset' },
@@ -137,6 +137,13 @@ export const journeyGroups: JourneyGroup[] = [
       { path: '/judge/runs', icon: 'Timer', titleKey: 'layout.judgeRuns', dataTest: 'menu-judge-runs', perm: 'perm:judge:run:view', helpDomain: 'Y', helpTipKey: 'layout.leafHelp.judgeRuns', helpAnchorKey: 'layout.leafHelpAnchor.judgeRuns' },
       // Judge report leaf: backend single source is perm:judge:run:view (M1 migration), menu mirrors the code
       { path: '/judge/report', icon: 'DataAnalysis', titleKey: 'layout.judgeReport', dataTest: 'menu-judge-report', perm: 'perm:judge:run:view', helpDomain: 'Y', helpTipKey: 'layout.leafHelp.judgeReport', helpAnchorKey: 'layout.leafHelpAnchor.judgeReport' },
+      // Golden pack leaf: menu mirrors the backend gate perm:system:llm-config
+      // (the same door as the replay ledger); help anchor lands with the batch closure chapter.
+      { path: '/judge/golden-packs', icon: 'Files', titleKey: 'layout.judgeGoldenPacks', dataTest: 'menu-judge-golden-packs', perm: 'perm:system:llm-config', helpDomain: 'Y', helpTipKey: 'layout.leafHelp.judgeGoldenPacks', helpAnchorKey: 'layout.leafHelpAnchor.judgeGoldenPacks' },
+      // Read-only roll-up of the ten AI pipeline quality accounts (XF batch);
+      // the door itself adjudicates scope per user, so the leaf carries no
+      // static menu perm (same posture as the cost center).
+      { path: '/quality', icon: 'DataLine', titleKey: 'layout.qualityPipeline', dataTest: 'menu-quality-pipeline', helpDomain: 'Y', helpTipKey: 'layout.leafHelp.qualityPipeline', helpAnchorKey: 'layout.leafHelpAnchor.qualityPipeline' },
     ],
   },
   {

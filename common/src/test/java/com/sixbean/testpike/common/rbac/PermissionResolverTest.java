@@ -5,7 +5,9 @@ import org.junit.jupiter.api.Test;
 
 import java.util.Set;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -104,6 +106,16 @@ class PermissionResolverTest {
         assertEquals(viaTemplate, viaBaseline, "两重载必须同结果");
         Set<String> custom = PermissionResolver.resolve(Set.of(), Set.of(APPROVE_KEY), Set.of());
         assertEquals(Set.of(APPROVE_KEY), custom, "空基线+allow=自定义角色语义");
+    }
+
+    @Test
+    void unknownPermissionKeyRefusalCarriesKeyAndTheUnknownKey() {
+        ValidationException refusal = assertThrows(ValidationException.class,
+                () -> PermissionResolver.resolve(Set.of(), Set.of("perm:nosuch:thing"), Set.of()));
+        assertNotNull(refusal.refusalKey(), "the refusal must carry a stable message key");
+        assertEquals("rbac.permission.unknown_key", refusal.refusalKey().key());
+        assertArrayEquals(new Object[]{"perm:nosuch:thing"},
+                refusal.refusalKey().params(), "the key params must carry the unknown key list");
     }
 
     @Test

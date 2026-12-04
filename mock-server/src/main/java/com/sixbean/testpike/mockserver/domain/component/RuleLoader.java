@@ -8,13 +8,21 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Pull-based rule loader: polls the core version-pinned snapshot and holds the
- * last good content version. Red window: polling logic not wired yet — the
- * pin stays empty until GREEN implements the fetch.
+ * Pull-based rule loader: polls the core version-pinned snapshots and holds one
+ * pin per space. The traffic plane routes {@code /mocks/{spaceKey}/...} to the
+ * pin of that handle, so every published space is served by the same instance.
+ * <p>Two modes exist for compatibility: an explicitly configured
+ * {@code testpike.mock.load.space-key} keeps the historical single-space mode
+ * (only that handle is polled), while an empty value polls the core's published
+ * space list and refreshes each handle. A content drift swaps the whole pin;
+ * an unreachable core keeps the last good pin and reports staleness.
  */
 @Component
 public class RuleLoader {
@@ -23,68 +31,27 @@ public class RuleLoader {
     private static final ObjectMapper SNAPSHOT_MAPPER = new ObjectMapper();
 
     private final RestClient coreClient;
-    private final String spaceKey;
+    private final String configuredSpaceKey;
     private final long stalenessWarnSeconds;
-    private final MockRuleIndex ruleIndex;
+    /** Serving pins by routing handle; a retired space's pin is dropped on the next round. */
+    private final Map<String, SpacePin> pins = new ConcurrentHashMap<>();
     /** Machine parser rides the shared declaration kernel (constructed like the index). */
     private final MockScenarioMachines scenarioMachines =
             new MockScenarioMachines(new com.sixbean.testpike.common.mock.MockScenarioRules());
 
-    private volatile String pinnedVersion;
-    private volatile String pinnedSpaceKey;
-    /**
- * Space row id and owning project of the pinned snapshot :
- * the A-3 answer door is space-scoped and the generation leg needs the
- * project as its LLM routing anchor. Tolerant read — an older core
- * snapshot without these fields decodes to null, and a null identity
- * simply keeps the AI rung switched off for that pin (no guess).
- */
-    private volatile Long pinnedSpaceId;
-    private volatile Long pinnedProjectId;
-    /**
- * Open cassette box of the pinned snapshot : non-null means
- * the proxy forwarder may forward and record misses; null (field absent or
- * JSON null) is the honest open state — no box, no forwarding. Re-pinned on
- * every content drift, never carried over stale from an older pin.
- */
-    private volatile Long activeRecordingId;
-    /**
- * Gated proxy target of the pinned space row : the core
- * allowlist gate wrote it onto the space row before the box opened, so the
- * forwarder consumes this pinned value and never re-judges the allowlist
- * (single-source rule; V232 note). Null = the space was never bound.
- */
-    private volatile String proxyTargetUrl;
-    /**
- * Chaos dial of the pinned snapshot : percent of served
- * requests the fault kernel may answer with a plain 503. Tolerant read —
- * a missing or null field (older core envelope) decodes to 0 = no
- * injection, never a guess. Rides the same pin swap as the proxy target:
- * the kernel only ever sees a dial from the generation the rules were
- * served under.
- */
-    private volatile int chaosPercent;
-    /**
- * Miss ladder choice of the pinned space row : passthrough
- * forwards unmatched traffic to the bound target whenever one is set,
- * reject answers the plain 404+trace, llm-fallback (the default) runs the
- * derived pre-policy ladder. Tolerant read — an absent or unknown value
- * (older core generation) decodes to llm-fallback, never a guess that
- * silently turns forwarding or the AI rung off.
- */
-    private volatile String missPolicy =
-            com.sixbean.testpike.common.mock.MockMissPolicies.DEFAULT_POLICY;
+    /** Aggregate diagnostics for the load-state page (multi-space mode). */
     private volatile LocalDateTime lastSuccessAt;
     private volatile int consecutiveFailures;
     private volatile String lastError;
+    /** Most recently confirmed pin — the primary view when no handle is configured. */
+    private volatile SpacePin lastServedPin;
 
     public RuleLoader(RestClient coreClient,
                       @Value("${testpike.mock.load.space-key:}") String spaceKey,
                       @Value("${testpike.mock.load.staleness-warn-seconds:30}") long stalenessWarnSeconds) {
         this.coreClient = coreClient;
-        this.spaceKey = spaceKey;
+        this.configuredSpaceKey = spaceKey == null ? "" : spaceKey.trim();
         this.stalenessWarnSeconds = stalenessWarnSeconds;
-        this.ruleIndex = new MockRuleIndex();
     }
 
     /** Background poll tick; cadence comes from configuration, never hardcoded. */
@@ -93,175 +60,248 @@ public class RuleLoader {
         refresh();
     }
 
-    /** Fetch one snapshot and re-pin on content drift. */
+    /** Refresh every served handle (single configured handle, or all published spaces). */
     public void refresh() {
-        if (spaceKey == null || spaceKey.isBlank()) {
-            // no routing handle configured: stay idle; fail-closed comes from having no pin
+        if (!configuredSpaceKey.isEmpty()) {
+            refreshSpace(configuredSpaceKey);
             return;
         }
+        List<String> handles;
+        try {
+            handles = fetchPublishedHandles();
+        } catch (Exception ex) {
+            recordRoundFailure(ex.getClass().getSimpleName() + ": " + ex.getMessage());
+            return;
+        }
+        List<String> failures = new ArrayList<>();
+        for (String handle : handles) {
+            String failure = refreshSpace(handle);
+            if (failure != null) {
+                failures.add(handle + "=" + failure);
+            }
+        }
+        // A space that is no longer published stops serving at once: its pin is
+        // dropped, so the traffic plane answers fail-closed for that handle.
+        pins.keySet().retainAll(new LinkedHashSet<>(handles));
+        consecutiveFailures = failures.size();
+        lastError = failures.isEmpty() ? null : String.join("; ", failures);
+    }
+
+    private List<String> fetchPublishedHandles() {
+        String json = coreClient.get()
+                .uri(uri -> uri.path("/internal/mock/snapshot/list").build())
+                .retrieve()
+                .body(String.class);
+        JsonNode root;
+        try {
+            root = SNAPSHOT_MAPPER.readTree(json == null ? "{}" : json);
+        } catch (Exception ex) {
+            throw new IllegalStateException("published-space list is not valid JSON: " + ex.getMessage());
+        }
+        if (!"0".equals(root.path("code").asText(""))) {
+            throw new IllegalStateException("core rejected the published-space list (code="
+                    + root.path("code").asText("?") + ")");
+        }
+        List<String> handles = new ArrayList<>();
+        for (JsonNode row : root.path("data")) {
+            String handle = row.isTextual() ? row.asText() : row.path("spaceKey").asText("");
+            if (!handle.isBlank()) {
+                handles.add(handle.trim());
+            }
+        }
+        return handles;
+    }
+
+    /** Fetch one handle's snapshot and re-pin it on content drift. */
+    private String refreshSpace(String handle) {
         try {
             String json = coreClient.get()
                     .uri(uri -> uri.path("/internal/mock/snapshot")
-                            .queryParam("spaceKey", spaceKey).build())
+                            .queryParam("spaceKey", handle).build())
                     .retrieve()
                     .body(String.class);
             JsonNode root = SNAPSHOT_MAPPER.readTree(json == null ? "{}" : json);
             if (!"0".equals(root.path("code").asText(""))) {
-                recordFailure("core rejected the snapshot fetch (code="
+                return failSpace(handle, "core rejected the snapshot fetch (code="
                         + root.path("code").asText("?") + ")");
-                return;
             }
-            String version = root.path("data").path("version").asText(null);
+            JsonNode data = root.path("data");
+            String version = data.path("version").asText(null);
             if (version == null || version.isBlank()) {
-                recordFailure("snapshot arrived without a content version");
-                return;
+                return failSpace(handle, "snapshot arrived without a content version");
             }
-            if (version.equals(pinnedVersion)) {
-                // no content drift: the pinned index is already the served truth
+            SpacePin held = pins.get(handle);
+            if (held != null && version.equals(held.version())) {
+                // no content drift: the held index is already the served truth
+                held.markHealthy();
+                this.lastServedPin = held;
                 this.lastSuccessAt = LocalDateTime.now();
-                this.consecutiveFailures = 0;
                 this.lastError = null;
-                return;
+                return null;
             }
             // Parse before publishing: an unparsable row must not tear down the
             // index that live traffic is currently served from. Machines and
             // stubs swap as one unit — a rule set stepped against the previous
             // machine map would advance lanes onto undeclared states.
-            List<MockLoadedStub> loaded = MockRuleIndex.parseStubs(root.path("data").path("stubs"));
-            Map<String, MockScenarioMachine> machines =
-                    scenarioMachines.parse(root.path("data").path("scenarios"));
-            // Tolerant read of the recording slot: absent field or JSON null
-            // both decode to null (open state). The box id rides the same pin
-            // swap as the rule set — the forwarder never sees an id from a
-            // snapshot generation the rules were not served under.
-            JsonNode recordingNode = root.path("data").path("activeRecordingId");
-            Long nextRecordingId =
-                    (recordingNode.isMissingNode() || recordingNode.isNull()) ? null
-                            : recordingNode.asLong();
-            // The gated proxy target rides the same pin swap: the forwarder
-            // only ever sees a value from the snapshot generation the rules
-            // were served under (never a stale box aimed at a new target).
-            JsonNode targetNode = root.path("data").path("space").path("proxyTargetUrl");
-            String nextProxyTarget =
-                    (targetNode.isMissingNode() || targetNode.isNull()) ? null
-                            : targetNode.asText();
-            // The chaos dial rides the same pin swap: tolerant read, an absent
-            // or null field (older core generation) decodes to 0 = no injection.
-            JsonNode chaosNode = root.path("data").path("space").path("chaosPercent");
-            int nextChaos =
-                    (chaosNode.isMissingNode() || chaosNode.isNull()) ? 0
-                            : Math.max(0, Math.min(100, chaosNode.asInt(0)));
-            // The miss policy rides the same pin swap: tolerant read — an
-            // absent, null or unknown value (older core generation) decodes to
-            // the derived ladder, never a silent rung switch-off.
-            JsonNode policyNode = root.path("data").path("space").path("missPolicy");
-            String nextPolicy =
-                    (policyNode.isMissingNode() || policyNode.isNull())
-                            ? com.sixbean.testpike.common.mock.MockMissPolicies.DEFAULT_POLICY
-                            : (com.sixbean.testpike.common.mock.MockMissPolicies
-                                    .isKnown(policyNode.asText())
-                                    ? policyNode.asText()
-                                    : com.sixbean.testpike.common.mock.MockMissPolicies.DEFAULT_POLICY);
-            // Space identity rides the same pin swap : tolerant read,
-            // absent fields decode to null = the AI rung stays off for this pin.
-            JsonNode spaceNode = root.path("data").path("space");
-            JsonNode spaceIdNode = spaceNode.path("id");
-            Long nextSpaceId = (spaceIdNode.isMissingNode() || spaceIdNode.isNull())
-                    ? null : spaceIdNode.asLong();
-            JsonNode projectIdNode = spaceNode.path("projectId");
-            Long nextProjectId = (projectIdNode.isMissingNode() || projectIdNode.isNull())
-                    ? null : projectIdNode.asLong();
-            ruleIndex.replaceAll(loaded, machines);
-            this.pinnedVersion = version;
-            this.pinnedSpaceKey = spaceKey;
-            this.activeRecordingId = nextRecordingId;
-            this.proxyTargetUrl = nextProxyTarget;
-            this.chaosPercent = nextChaos;
-            this.missPolicy = nextPolicy;
-            this.pinnedSpaceId = nextSpaceId;
-            this.pinnedProjectId = nextProjectId;
+            List<MockLoadedStub> loaded = MockRuleIndex.parseStubs(data.path("stubs"));
+            Map<String, MockScenarioMachine> machines = scenarioMachines.parse(data.path("scenarios"));
+            MockRuleIndex index = new MockRuleIndex();
+            index.replaceAll(loaded, machines);
+            JsonNode space = data.path("space");
+            SpacePin next = new SpacePin(handle, version,
+                    longOrNull(space.path("id")),
+                    longOrNull(space.path("projectId")),
+                    // The open box rides the same pin swap; absent/null = open state.
+                    longOrNull(data.path("activeRecordingId")),
+                    textOrNull(space.path("proxyTargetUrl")),
+                    // Tolerant read: absent/unknown ladder decodes to the derived
+                    // default, never a silent rung switch-off.
+                    missPolicyOrNull(space.path("missPolicy")),
+                    chaosOf(space.path("chaosPercent")),
+                    index, LocalDateTime.now());
+            pins.put(handle, next);
+            this.lastServedPin = next;
             this.lastSuccessAt = LocalDateTime.now();
-            this.consecutiveFailures = 0;
             this.lastError = null;
+            return null;
         } catch (Exception ex) {
-            recordFailure(ex.getClass().getSimpleName() + ": " + ex.getMessage());
+            return failSpace(handle, ex.getClass().getSimpleName() + ": " + ex.getMessage());
         }
     }
 
-    /** The rule index fed by this loader — the traffic plane reads it per request. */
-    public MockRuleIndex ruleIndex() {
-        return ruleIndex;
+    private String failSpace(String handle, String reason) {
+        SpacePin held = pins.get(handle);
+        if (held != null) {
+            held.markFailure(reason);
+        }
+        return reason;
     }
 
-    /** Remember an unsuccessful poll; the previous good pin is never dropped. */
-    private void recordFailure(String reason) {
+    private void recordRoundFailure(String reason) {
         this.consecutiveFailures++;
         this.lastError = reason;
     }
 
+    private static Long longOrNull(JsonNode node) {
+        return (node.isMissingNode() || node.isNull()) ? null : node.asLong();
+    }
+
+    private static String textOrNull(JsonNode node) {
+        return (node.isMissingNode() || node.isNull()) ? null : node.asText();
+    }
+
+    private static String missPolicyOrNull(JsonNode node) {
+        if (node.isMissingNode() || node.isNull()
+                || !com.sixbean.testpike.common.mock.MockMissPolicies.isKnown(node.asText())) {
+            return com.sixbean.testpike.common.mock.MockMissPolicies.DEFAULT_POLICY;
+        }
+        return node.asText();
+    }
+
+    private static int chaosOf(JsonNode node) {
+        return (node.isMissingNode() || node.isNull())
+                ? 0 : Math.max(0, Math.min(100, node.asInt(0)));
+    }
+
+    /** Pin of one routing handle, or null when nothing is pinned for it yet. */
+    public SpacePin pin(String spaceKey) {
+        String key = spaceKey == null ? "" : spaceKey.trim();
+        return key.isEmpty() ? null : pins.get(key);
+    }
+
+    /** The pin the diagnostics page reads: the configured handle, else the latest confirmed one. */
+    private SpacePin primaryPin() {
+        if (!configuredSpaceKey.isEmpty()) {
+            return pins.get(configuredSpaceKey);
+        }
+        return lastServedPin;
+    }
+
+    /** The primary rule index (single-space diagnostics; traffic reads {@link #pin(String)}). */
+    public MockRuleIndex ruleIndex() {
+        SpacePin pin = primaryPin();
+        return pin == null ? new MockRuleIndex() : pin.index();
+    }
+
     public boolean everLoaded() {
-        return pinnedVersion != null;
+        return primaryPin() != null;
     }
 
     public String pinnedVersion() {
-        return pinnedVersion;
+        SpacePin pin = primaryPin();
+        return pin == null ? null : pin.version();
     }
 
     public String pinnedSpaceKey() {
-        return pinnedSpaceKey;
+        SpacePin pin = primaryPin();
+        return pin == null ? null : pin.spaceKey();
     }
 
-    /** Space row id of the held pin (null on an older snapshot = AI rung off). */
     public Long pinnedSpaceId() {
-        return pinnedSpaceId;
+        SpacePin pin = primaryPin();
+        return pin == null ? null : pin.spaceId();
     }
 
-    /** Owning project of the held pin (generation routing anchor; null = off). */
     public Long pinnedProjectId() {
-        return pinnedProjectId;
+        SpacePin pin = primaryPin();
+        return pin == null ? null : pin.projectId();
     }
 
-    /** Open cassette box id of the current pin (null = no recording runs). */
     public Long activeRecordingId() {
-        return activeRecordingId;
+        SpacePin pin = primaryPin();
+        return pin == null ? null : pin.activeRecordingId();
     }
 
-    /** Gated proxy target of the current pin (null = space never bound). */
     public String proxyTargetUrl() {
-        return proxyTargetUrl;
+        SpacePin pin = primaryPin();
+        return pin == null ? null : pin.proxyTargetUrl();
     }
 
-    /** Miss ladder of the current pin . */
     public String missPolicy() {
-        return missPolicy;
+        SpacePin pin = primaryPin();
+        return pin == null
+                ? com.sixbean.testpike.common.mock.MockMissPolicies.DEFAULT_POLICY
+                : pin.missPolicy();
     }
 
-    /** Chaos dial of the current pin 0-100 (0 = no space-level injection). */
     public int chaosPercent() {
-        return chaosPercent;
+        SpacePin pin = primaryPin();
+        return pin == null ? 0 : pin.chaosPercent();
     }
 
     public LocalDateTime lastSuccessAt() {
+        if (!configuredSpaceKey.isEmpty()) {
+            SpacePin pin = primaryPin();
+            return pin == null ? null : pin.lastSuccessAt();
+        }
         return lastSuccessAt;
     }
 
     public int consecutiveFailures() {
+        if (!configuredSpaceKey.isEmpty()) {
+            SpacePin pin = primaryPin();
+            return pin == null ? 0 : pin.consecutiveFailures();
+        }
         return consecutiveFailures;
     }
 
     public String lastError() {
+        if (!configuredSpaceKey.isEmpty()) {
+            SpacePin pin = primaryPin();
+            return pin == null ? lastError : pin.lastError();
+        }
         return lastError;
     }
 
-    /** Stale = nothing pinned, or the pin could not be confirmed on recent polls. */
+    /** Stale = the primary pin is absent, or it could not be confirmed on recent polls. */
     public boolean isStale() {
-        if (!everLoaded()) {
-            return true;
-        }
-        if (consecutiveFailures > 0) {
-            return true;
-        }
-        return lastSuccessAt == null
-                || lastSuccessAt.plusSeconds(stalenessWarnSeconds).isBefore(LocalDateTime.now());
+        SpacePin pin = primaryPin();
+        return pin == null || pin.isStale(stalenessWarnSeconds);
+    }
+
+    /** Staleness of one handle (a handle with no pin is stale by definition). */
+    public boolean isStale(String spaceKey) {
+        SpacePin pin = pin(spaceKey);
+        return pin == null || pin.isStale(stalenessWarnSeconds);
     }
 }

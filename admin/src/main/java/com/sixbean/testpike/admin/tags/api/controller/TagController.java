@@ -4,11 +4,13 @@ import com.sixbean.testpike.admin.auth.api.dto.CurrentUser;
 import com.sixbean.testpike.admin.auth.app.component.UserContext;
 import com.sixbean.testpike.admin.project.app.component.ProjectAccessGuard;
 import com.sixbean.testpike.admin.rbac.app.component.RequirePermission;
+import com.sixbean.testpike.admin.tags.api.dto.ComplianceFrameworkCoverageView;
 import com.sixbean.testpike.admin.tags.api.dto.CreateTagRequest;
 import com.sixbean.testpike.admin.tags.api.dto.MergeTagRequest;
 import com.sixbean.testpike.admin.tags.api.dto.RenameTagRequest;
 import com.sixbean.testpike.admin.tags.api.dto.SetCaseTagsRequest;
 import com.sixbean.testpike.admin.tags.api.dto.TagStatsView;
+import com.sixbean.testpike.admin.tags.api.dto.TagLinkRequest;
 import com.sixbean.testpike.admin.tags.api.dto.TagView;
 import com.sixbean.testpike.admin.tags.infrastructure.remote.client.CoreTagClient;
 import com.sixbean.testpike.common.clientobject.Response;
@@ -133,5 +135,58 @@ public class TagController {
 
     private TagView requireTag(long tagId) {
         return coreTagClient.getTag(tagId);
+    }
+
+    /** Compliance-framework vocabulary is project-independent (system bucket), so
+     *  no project scope exists to guard; the tag-domain permission key still applies. */
+    @GetMapping("/compliance")
+    @RequirePermission("perm:detail:case-tag")
+    public Response<List<TagView>> listCompliance() {
+        return Response.builderSuccess(coreTagClient.listComplianceTags());
+    }
+
+    /** Coverage column of the quality dashboard: same numbers as the report center. */
+    @GetMapping("/compliance-coverage")
+    @RequirePermission("perm:detail:case-tag")
+    public Response<ComplianceFrameworkCoverageView> complianceCoverage(@RequestParam long projectId) {
+        guard.assertCanView(UserContext.current(), projectId);
+        return Response.builderSuccess(coreTagClient.complianceCoverage(projectId));
+    }
+
+    @GetMapping("/requirements/{requirementId}/tags")
+    @RequirePermission("perm:detail:case-tag")
+    public Response<List<TagView>> requirementTags(@PathVariable long requirementId,
+                                                   @RequestParam long projectId) {
+        guard.assertCanView(UserContext.current(), projectId);
+        return Response.builderSuccess(coreTagClient.requirementTags(requirementId));
+    }
+
+    @PutMapping("/requirements/{requirementId}/tags")
+    @RequirePermission("perm:detail:case-tag")
+    public Response<List<TagView>> setRequirementTags(@PathVariable long requirementId,
+                                                      @RequestBody TagLinkRequest request) {
+        guard.assertCanWriteCase(UserContext.current(), request.projectId());
+        return Response.builderSuccess(coreTagClient.setRequirementTags(
+                requirementId, request.projectId(), request.tagIds()));
+    }
+
+    @GetMapping("/evaluation-sets/{setName}/{setVersion}/tags")
+    @RequirePermission("perm:detail:case-tag")
+    public Response<List<TagView>> evaluationSetTags(@PathVariable String setName,
+                                                     @PathVariable int setVersion,
+                                                     @RequestParam long projectId) {
+        guard.assertCanView(UserContext.current(), projectId);
+        return Response.builderSuccess(
+                coreTagClient.evaluationSetTags(setName, setVersion, projectId));
+    }
+
+    @PutMapping("/evaluation-sets/{setName}/{setVersion}/tags")
+    @RequirePermission("perm:detail:case-tag")
+    public Response<List<TagView>> setEvaluationSetTags(@PathVariable String setName,
+                                                        @PathVariable int setVersion,
+                                                        @RequestBody TagLinkRequest request) {
+        guard.assertCanWriteCase(UserContext.current(), request.projectId());
+        return Response.builderSuccess(coreTagClient.setEvaluationSetTags(
+                setName, setVersion, request.projectId(), request.tagIds()));
     }
 }

@@ -40,8 +40,8 @@ public class AuthServiceImpl implements AuthService {
 
     private static final Logger log = LoggerFactory.getLogger(AuthServiceImpl.class);
 
-    private static final String SSO_MODE_DISABLED_MSG = "当前为本地登录模式，请使用账号密码登录";
-    private static final String LOCAL_MODE_DISABLED_MSG = "当前为 SSO 登录模式，请使用 SSO 登录";
+    private static final String SSO_MODE_DISABLED_MSG = "The platform is in local login mode; sign in with your account and password";
+    private static final String LOCAL_MODE_DISABLED_MSG = "The platform is in SSO login mode; sign in through single sign-on";
  
     static final String KEY_ACCESS_TTL = "auth.access-ttl-seconds";
  
@@ -131,16 +131,18 @@ public class AuthServiceImpl implements AuthService {
         try {
             info = coreUserClient.getUser(outcome.userId());
         } catch (RuntimeException e) {
-            log.warn("refresh 用户资料读取失败 userId={}（统一 401 重登）", outcome.userId(), e);
+            log.warn("refresh profile read failed userId={} (degrades to a 401 re-login)", outcome.userId(), e);
         }
         if (outcome.replayDetected()) {
-            notifySessionRevoked(outcome.userId(),
-                    info == null ? String.valueOf(outcome.userId()) : info.username());
-            throw new ServiceException("检测到会话凭证异常复用，已注销全部登录会话，请重新登录",
+            String affectedAccount = info == null ? String.valueOf(outcome.userId()) : info.username();
+            notifySessionRevoked(outcome.userId(), affectedAccount);
+            throw new ServiceException("Detected replayed session credentials for account \"" + affectedAccount + "\" — "
+                    + "for safety every login session of this account has been revoked. Please return to the login page and sign in again to start a new session",
                     BizErrorCode.UNAUTHORIZED);
         }
         if (info == null) {
-            throw new ServiceException("会话已过期，请重新登录", BizErrorCode.UNAUTHORIZED);
+            throw new ServiceException("The session has expired (the login credential passed its validity window). "
+                    + "Please return to the login page and sign in again to start a new session", BizErrorCode.UNAUTHORIZED);
         }
         SsoUser user = toSsoUser(info);
         String access = jwtTokenService.issue(user, accessTtlSeconds());
@@ -184,7 +186,8 @@ public class AuthServiceImpl implements AuthService {
     
     public CurrentUser requireValid(String token) {
         if (token == null || token.isBlank()) {
-            throw new ServiceException("登录状态已失效，请重新登录", BizErrorCode.UNAUTHORIZED);
+            throw new ServiceException("Your login state has expired (the request carries no access token). "
+                    + "Please return to the login page and sign in again to start a new session", BizErrorCode.UNAUTHORIZED);
         }
         return jwtTokenService.parse(token);
     }
@@ -246,11 +249,11 @@ public class AuthServiceImpl implements AuthService {
     private void notifySessionRevoked(long userId, String username) {
         try {
             notifications.create(new NotificationCreateRequest(userId, null, "LOGIN_SESSION_REVOKE",
-                    "登录会话已全部注销",
-                    "检测到账号 " + username + " 的会话凭证异常复用（疑似令牌泄露），已注销全部登录会话并强制下线。如非本人操作请及时修改密码。",
+                    "All login sessions have been revoked",
+                    "Abnormal reuse of session credentials was detected for account " + username + " (possible token leak). Every login session has been revoked and the account was signed out. If this was not you, change your password promptly.",
                     "LOGIN_SESSION_REVOKE:" + userId + ":" + System.currentTimeMillis() / 60000));
         } catch (RuntimeException e) {
-            log.warn("LOGIN_SESSION_REVOKE 站内信写入失败 userId={}（吊销已生效）", userId, e);
+            log.warn("LOGIN_SESSION_REVOKE inbox notice write failed userId={} (revocation already applied)", userId, e);
         }
     }
 }

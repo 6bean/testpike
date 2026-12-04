@@ -5,7 +5,7 @@ import httpx
 from playwright.sync_api import expect
 
 from conftest import (API_BASE, add_member, api_login, assert_no_errors,
-                      inject_user_token, row_cmd)
+                      inject_user_token, open_case_advanced_filters, row_cmd)
 
 
 EXCELLENT_PERM = "perm:feedback:excellent-mark"
@@ -125,6 +125,7 @@ def test_d3_excellent_only_filter(logged_in, api_client, collectors):
         _to_case_list(page, pid, pname)
         expect(page.locator('[data-test="case-table"] tbody tr')).to_have_count(2, timeout=15000)
 
+        open_case_advanced_filters(page)
         page.locator('[data-test="case-filter-excellent"]').click()
         expect(page.locator(f'[data-test="case-excellent-badge-{good["id"]}"]')).to_be_visible(timeout=10000)
         expect(page.locator('[data-test="case-table"] tbody tr')).to_have_count(1, timeout=10000)
@@ -189,7 +190,7 @@ def test_d3_no_perm_user_negative(logged_in, api_client, collectors):
         assert r.status_code == 403, f"无权限 PUT 应 403，实际 {r.status_code}: {r.text[:300]}"
         body = r.json()
         assert str(body.get("code")) == "40301", f"业务码应 40301: {body}"
-        assert "无操作权限" in body.get("msg", ""), f"403 应人话: {body}"
+        assert "do not have the required permission" in body.get("msg", ""), f"403 should name the missing permission: {body}"
 
         assert_no_errors(collectors, "D3 无权限负例")
     finally:

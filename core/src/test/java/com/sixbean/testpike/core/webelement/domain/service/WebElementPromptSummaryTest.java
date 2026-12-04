@@ -125,4 +125,30 @@ class WebElementPromptSummaryTest {
         assertTrue(webElementService.promptSummary(projectId, "  ", 50).size() == 2,
                 "blank pageKey means the whole project slice");
     }
+
+    @Test
+    void prototypeCandidatesTravelOnlyWhenRequestedAfterConfirmedRows() {
+        long projectId = createProject();
+        WebElementLedgerFixtures.confirmed(webElementService, projectId,
+                "确定按钮", "https://shop.example.com/proto", oneAnchor("#ok-btn"));
+        // A prototype candidate carries the source marker in its anchor note;
+        // an ordinary candidate without the marker never travels.
+        webElementService.create(new com.sixbean.testpike.core.webelement.api.dto.WebElementInput(
+                projectId, "原型提交钮", "https://shop.example.com/proto",
+                List.of(new WebElementAnchorInput("css", "#proto-submit", 0.5,
+                        "来源：原型图 source=prototype imageId=9 para=heading:x"))));
+        webElementService.create(new com.sixbean.testpike.core.webelement.api.dto.WebElementInput(
+                projectId, "普通候选钮", "https://shop.example.com/proto",
+                oneAnchor("#plain-cand")));
+
+        List<WebElementView> legacy = webElementService.promptSummary(projectId, null, 50);
+        assertEquals(1, legacy.size(), "legacy three-arg shape stays confirmed-only");
+        assertEquals("确定按钮", legacy.get(0).name());
+
+        List<WebElementView> withProto = webElementService.promptSummary(projectId, null, 50, 20);
+        assertEquals(2, withProto.size(), "only the source=prototype candidate is folded in");
+        assertEquals("确定按钮", withProto.get(0).name(),
+                "confirmed rows keep the leading block");
+        assertEquals("原型提交钮", withProto.get(1).name());
+    }
 }

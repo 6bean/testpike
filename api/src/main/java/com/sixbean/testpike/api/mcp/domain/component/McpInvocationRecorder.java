@@ -47,13 +47,13 @@ public class McpInvocationRecorder implements ToolInvocationRecordClient {
                 try {
                     delegate.record(snapshot);
                 } catch (Exception e) {
-                    log.warn("MCP Server 端留痕写入失败（观测面丢失，不阻断调用应答）count={}: {}",
+                    log.warn("MCP server-side record write failed (observation face lost, the call reply is not blocked) count={}: {}",
                             snapshot.size(), e.getMessage());
                 }
             });
         } catch (Exception e) {
             long total = dropped.addAndGet(snapshot.size());
-            log.warn("MCP Server 端留痕队列已满，丢弃 {} 条（累计 {}）：{}",
+            log.warn("MCP server-side record queue is full; dropped {} entries ({} in total): {}",
                     snapshot.size(), total, e.getMessage());
         }
     }

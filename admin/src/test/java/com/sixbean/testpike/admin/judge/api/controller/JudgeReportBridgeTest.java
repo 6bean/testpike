@@ -5,6 +5,8 @@ import com.sixbean.testpike.admin.judge.api.dto.RunDiffRowView;
 import com.sixbean.testpike.admin.judge.api.dto.RunDiffView;
 import com.sixbean.testpike.admin.judge.api.dto.RunSampleCardPageView;
 import com.sixbean.testpike.admin.judge.api.dto.RunSampleCardView;
+import com.sixbean.testpike.admin.judge.api.dto.TargetComparisonRow;
+import com.sixbean.testpike.admin.judge.api.dto.TargetComparisonView;
 import com.sixbean.testpike.admin.judge.infrastructure.remote.client.CoreJudgeClient;
 import com.sixbean.testpike.admin.rbac.app.component.RequirePermission;
 import com.sixbean.testpike.common.exception.ServiceException;
@@ -98,6 +100,48 @@ class JudgeReportBridgeTest {
                 () -> controller.diffRuns(7L, 9L, 1, 50, null, null));
         assertEquals("两个运行绑定的评测集版本不同（回归集 v2 vs 回归集 v3），不可对比",
                 ex.getMessage(), "core 人话拒原文透出，桥禁吞成 50000 或改写文案");
+    }
+
+    @Test
+    void targetComparisonBridgePassesScopeThroughAndKeepsComparabilityHonest() {
+        TargetComparisonView view = new TargetComparisonView("regression-set", 3, false,
+                "rows were scored under different rubric versions", List.of(
+                        new TargetComparisonRow("pipeline", "cfg-1", 7L, "2026-10-09 11:00:00",
+                                72, 0.6, 1200L, null, false, "generation-standard", 2, "a".repeat(64)),
+                        new TargetComparisonRow("pipeline", "cfg-2", 8L, "2026-10-09 12:00:00",
+                                66, 0.5, 1300L, null, false, "generation-standard", 3, "a".repeat(64))));
+        when(coreClient.targetComparison("regression-set", 3)).thenReturn(view);
+
+        TargetComparisonView got = controller.targetComparison("regression-set", 3).getData();
+
+        assertEquals("regression-set", got.evalsetName(), "scope echoed by core stays untouched");
+        assertEquals(3, got.evalsetVersion());
+        assertFalse(got.comparable(), "comparability is a core judgement, the bridge never flips it");
+        assertEquals(2, got.targets().size(), "one row per target is core's shape, bridge keeps it");
+        assertNull(got.targets().get(0).costPerSample(), "unpriced run keeps a null amount");
+        assertEquals("rows were scored under different rubric versions", got.comparabilityNote(),
+                "the explanation reaches the screen verbatim so the user knows what to fix");
+        verify(coreClient).targetComparison("regression-set", 3);
+    }
+
+    @Test
+    void targetComparisonBridgeDoesNotSwallowCoreRefusal() {
+        when(coreClient.targetComparison("regression-set", null)).thenThrow(
+                new ServiceException("evalset version is required", 400));
+
+        ServiceException ex = assertThrows(ServiceException.class,
+                () -> controller.targetComparison("regression-set", null));
+
+        assertEquals("evalset version is required", ex.getMessage(),
+                "core refusal text reaches the user unchanged, no rewrite at the bridge");
+    }
+
+    @Test
+    void targetComparisonDoorCarriesTheReportDoorKey() throws Exception {
+        Method targetComparison = JudgeReportController.class.getMethod("targetComparison",
+                String.class, Integer.class);
+        assertEquals("perm:judge:run:view",
+                targetComparison.getAnnotation(RequirePermission.class).value());
     }
 
     /** Permission gate: all three read lanes carry perm:judge:run:view. */

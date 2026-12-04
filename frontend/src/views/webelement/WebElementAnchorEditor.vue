@@ -36,10 +36,11 @@
       <el-input
         v-model="row.note"
         class="a-note"
-        :placeholder="t('webElement.anchorEditor.note')"
         maxlength="200"
         data-test="anchor-note"
-      />
+      >
+        <template #prepend>{{ t('webElement.anchorEditor.note') }}</template>
+      </el-input>
       <div class="a-actions">
         <el-button
           :icon="Top"
@@ -141,11 +142,33 @@ defineExpose({ rows })
 }
 .anchor-row {
   display: grid;
-  grid-template-columns: 120px minmax(0, 1fr) 120px minmax(0, 1fr) auto;
+  /* Two-row anchor: the locator row keeps type/value/strength/actions, the
+     note takes its own full-width row so a narrow dialog can never squeeze
+     it to zero (R81/R65: no column collapse, no horizontal scrollbar). */
+  grid-template-columns: 120px minmax(0, 1fr) 120px auto;
+  grid-template-areas:
+    'type value strength actions'
+    'note note note note';
   gap: 8px;
   align-items: center;
 }
+.anchor-row > * {
+  min-width: 0;
+}
+.a-type {
+  grid-area: type;
+}
+.a-value {
+  grid-area: value;
+}
+.a-strength {
+  grid-area: strength;
+}
+.a-note {
+  grid-area: note;
+}
 .a-actions {
+  grid-area: actions;
   display: flex;
   gap: 4px;
 }

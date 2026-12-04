@@ -75,7 +75,10 @@ class CaseStatusMachineTest {
         ServiceException ex = assertThrows(ServiceException.class, () ->
                 CaseStatusMachine.transition(CaseStatus.APPROVED.code(), CaseEvent.REJECT));
         assertEquals(BizErrorCode.STATE_MACHINE_REJECT, ex.getCode());
-        assertEquals(true, ex.getMessage().contains("终态"), "终态消息应明确：%s".formatted(ex.getMessage()));
+        assertEquals("case.review.terminal_approved", ex.getMessageKey(),
+                "terminal refusal should carry the stable dictionary key: " + ex.getMessageKey());
+        assertEquals(true, ex.getMessage().contains("final state"),
+                "terminal refusal fallback should name the final state: " + ex.getMessage());
     }
 
     @Test

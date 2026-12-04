@@ -41,7 +41,7 @@ public interface CoreCaseClient {
                                  Integer confidence, Long assigneeId, Integer phase, List<Long> tagIds,
                                  String sortBy, String sortDir, int page, int size,
                                  Boolean excellentOnly, long programId,
-                                 String sourceFacet, Integer evidenceGrade);
+                                 String sourceFacet, Integer evidenceGrade, String automationTarget);
 
     
     CaseView getCase(long caseId);
@@ -84,6 +84,13 @@ public interface CoreCaseClient {
 
     
     long deleteCase(long caseId);
+
+    /**
+     * Soft delete as one row of a batch delete call: same single delete door,
+     * with the batch size handed to core so the emitted case event marks the
+     * bulk origin instead of looking like a one-by-one removal.
+     */
+    long deleteCaseInBatch(long caseId, int batchSize);
 
     
     BatchStartResultView quickExecute(long caseId, Long envId, String browser);

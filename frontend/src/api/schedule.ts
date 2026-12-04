@@ -16,6 +16,10 @@ export interface ScheduleFireView {
   status: string
   
   message: string | null
+  
+  messageKey: string | null
+  
+  messageParams: string | null
   createdAt: string
 }
 

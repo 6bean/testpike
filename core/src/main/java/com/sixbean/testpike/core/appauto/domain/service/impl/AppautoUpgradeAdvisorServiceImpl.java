@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sixbean.testpike.common.pipeline.DenialGuidanceFrame;
 import com.sixbean.testpike.common.exception.BizErrorCode;
 import com.sixbean.testpike.common.exception.ServiceException;
+import com.sixbean.testpike.common.util.LocaleBundleText;
 import com.sixbean.testpike.common.util.UiActionContract;
 import com.sixbean.testpike.core.appauto.api.dto.AppautoCaseFeatureProfile;
 import com.sixbean.testpike.core.appauto.api.dto.AppautoUpgradeAdviceRequest;
@@ -28,6 +29,9 @@ import java.util.TreeMap;
 @Service
 public class AppautoUpgradeAdvisorServiceImpl implements AppautoUpgradeAdvisorService {
 
+    /** Wording bundle of the advisory result line; no display sentence is composed here. */
+    private static final String BUNDLE = "locales.appauto-upgrade-advisor";
+
     private final AppautoConfigReader configReader;
     private final AiServiceUpgradeAdvisorClient advisorClient;
     private final AppAutoDispatchSupport dispatchSupport;
@@ -49,16 +53,21 @@ public class AppautoUpgradeAdvisorServiceImpl implements AppautoUpgradeAdvisorSe
     @Override
     public AppautoUpgradeAdviceView advise(AppautoUpgradeAdviceRequest request) {
         if (!configReader.upgradeAdvisorEnabled()) {
-            throw new ServiceException(DenialGuidanceFrame.switchClosed("升级顾问",
+            throw new ServiceException(DenialGuidanceFrame.switchClosedFeature("appauto.upgradeAdvisor",
                     AppautoConfigReader.KEY_UPGRADE_ADVISOR), BizErrorCode.FORBIDDEN);
         }
         if (request == null || request.projectId() == null) {
-            throw new ServiceException("升级顾问缺少项目号（用例特征画像与成本归属依据）"
-                    + "——请在「升级中心」选择具体项目后发起征询（参数 projectId）", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The upgrade advisory run is missing its project id (the case"
+                    + " feature profile and its cost attribution hang off it) - select a project on the"
+                    + " \"Upgrade center\" page and start the run again",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.upgrade.advisor.err.projectRequired");
         }
         if (request.manifestVersion() == null || request.manifestVersion().isBlank()) {
-            throw new ServiceException("升级顾问缺少目标发版本号（要升到哪一版）"
-                    + "——请到「机群 → 升级中心」选择目标版本后发起", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The upgrade advisory run is missing its target release version -"
+                    + " select the target version on the \"Upgrade center\" page and retry",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.upgrade.advisor.err.versionRequired");
         }
         List<String> breakingChanges = requireManifestRow(request.manifestVersion().trim());
         AppautoCaseFeatureProfile profile = computeProfile(request.projectId());
@@ -77,9 +86,11 @@ public class AppautoUpgradeAdvisorServiceImpl implements AppautoUpgradeAdvisorSe
                 "SELECT breaking_changes::text FROM tp_release_manifest WHERE version = ?",
                 rs -> rs.next() ? rs.getString(1) : null, version);
         if (json == null) {
-            throw new ServiceException("发布清单里没有版本「" + version + "」——升级前请先在"
-                    + "「机群 → 升级中心」登记该版本的发布清单（含破坏性变更）再征询顾问",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Release manifest has no row for version \"" + version
+                    + "\" - register that version's manifest (breaking changes included) on the"
+                    + " \"Upgrade center\" page, then retry",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.upgrade.advisor.err.manifestMissing", version);
         }
         try {
             List<String> out = new ArrayList<>();
@@ -92,9 +103,11 @@ public class AppautoUpgradeAdvisorServiceImpl implements AppautoUpgradeAdvisorSe
             }
             return List.copyOf(out);
         } catch (Exception e) {
-            throw new ServiceException("发布清单「" + version + "」的破坏性变更字段不是合法"
-                    + " JSON 数组——请到「升级中心」重新登记该版本清单"
-                    + "（字段 breakingChanges，格式：JSON 字符串数组）", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The breaking-change field of manifest \"" + version
+                    + "\" is not a valid JSON array - re-register that manifest on the"
+                    + " \"Upgrade center\" page (field breakingChanges, format: a JSON string"
+                    + " array) and retry", BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.upgrade.advisor.err.manifestMalformed", version);
         }
     }
 
@@ -165,15 +178,18 @@ public class AppautoUpgradeAdvisorServiceImpl implements AppautoUpgradeAdvisorSe
     private List<String> requireRiskRows(Map<String, Object> answer) {
         Object node = answer == null ? null : answer.get("risks");
         if (!(node instanceof List<?> list)) {
-            throw new ServiceException("模型没有产出升级风险清单（应答缺少 risks 数组）"
-                    + "——本次征询不采用，请稍后在「升级中心」重新发起征询", BizErrorCode.AI_FORMAT_ERROR);
+            throw new ServiceException("The model returned no upgrade risk list (the answer carries no"
+                    + " risks array) - this run is discarded, retry the advisory later on the"
+                    + " \"Upgrade center\" page", BizErrorCode.AI_FORMAT_ERROR)
+                    .withMessageKey("appauto.upgrade.advisor.err.risksMissing");
         }
         List<String> risks = new ArrayList<>();
         for (Object item : list) {
             if (!(item instanceof String text) || text.isBlank()) {
-                throw new ServiceException("模型产出的风险条目不是可读文本"
-                        + "——本次征询不采用，请在「升级中心」重新征询（示例：要求逐条纯文本输出）",
-                        BizErrorCode.AI_FORMAT_ERROR);
+                throw new ServiceException("The model returned a risk row that is not readable text -"
+                        + " this run is discarded, retry on the \"Upgrade center\" page (ask for"
+                        + " plain-text rows, one per line)", BizErrorCode.AI_FORMAT_ERROR)
+                        .withMessageKey("appauto.upgrade.advisor.err.riskRowInvalid");
             }
             risks.add(text);
         }
@@ -182,11 +198,9 @@ public class AppautoUpgradeAdvisorServiceImpl implements AppautoUpgradeAdvisorSe
 
  
     private String conclusion(AppautoCaseFeatureProfile profile) {
-        return profile.scriptCases() + " 个用例有现行脚本（app.* 动词 "
-                + profile.verbCounts().values().stream().mapToInt(Integer::intValue).sum()
-                + " 步、webview 混合落区 " + profile.webviewSteps()
-                + " 步），历史用过引擎 " + profile.engineUsage().size()
-                + " 种、" + profile.aiSampleCases() + " 个用例沉淀过 AI 定位样本——"
-                + "破坏性变更命中以上特征的风险条目见清单";
+        int verbSteps = profile.verbCounts().values().stream().mapToInt(Integer::intValue).sum();
+        return LocaleBundleText.text(BUNDLE, "conclusion.summary", profile.scriptCases(),
+                verbSteps, profile.webviewSteps(), profile.engineUsage().size(),
+                profile.aiSampleCases());
     }
 }

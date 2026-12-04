@@ -75,8 +75,8 @@ public class BatchInsightServiceImpl implements BatchInsightService {
                             + " FROM tp_exec_batch b JOIN tp_project p ON p.id = b.project_id"
                             + " WHERE b.id = ?", batchId);
         } catch (EmptyResultDataAccessException e) {
-            throw new ServiceException("批次不存在，失败洞察结果无法保存：batchId=" + batchId,
-                    BizErrorCode.NOT_FOUND);
+            throw new ServiceException("批次不存在，失败洞察结果无法保存：batchId=" + batchId + "（批次可能已被清理），请在执行记录行重新点击「失败根因洞察」发起", BizErrorCode.NOT_FOUND) // no-cjk-keep: legacy refusal sentence kept verbatim; the locale sentence renders from the attached key
+                    .withMessageKey("batch.insight.batch_missing", batchId);
         }
         long projectId = ((Number) batch.get("project_id")).longValue();
         int failCount = input.failCount() == null ? 0 : Math.max(0, input.failCount());

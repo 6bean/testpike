@@ -62,13 +62,16 @@ public class JudgeReviewServiceImpl implements JudgeReviewService {
     @Transactional
     public JudgeReviewView recordReview(JudgeReviewInput input) {
         if (input == null || input.recordId() == null) {
-            throw new ValidationException("必须指定被改判的评分记录（recordId 不能为空）");
+            throw new ValidationException("必须指定被改判的评分记录（recordId 不能为空）")  // no-cjk-keep: user-facing message
+                    .withMessageKey("judge.review.record_id_required");
         }
         if (input.reviewer() == null) {
-            throw new ValidationException("必须指定改判人（reviewer 不能为空——一致率统计归因到人）");
+            throw new ValidationException("必须指定改判人（reviewer 不能为空——一致率统计归因到人）")  // no-cjk-keep: user-facing message
+                    .withMessageKey("judge.review.reviewer_required");
         }
         if (input.newScore() == null || input.newScore() < 0 || input.newScore() > 100) {
-            throw new ValidationException("改判分须在 0~100 之间（收到 " + input.newScore() + "）");
+            throw new ValidationException("改判分须在 0~100 之间（收到 " + input.newScore() + "）")  // no-cjk-keep: user-facing message
+                    .withMessageKey("judge.review.score_range", input.newScore());
         }
 
         Map<String, Object> record;
@@ -78,7 +81,8 @@ public class JudgeReviewServiceImpl implements JudgeReviewService {
                     new MapSqlParameterSource("id", input.recordId()));
         } catch (EmptyResultDataAccessException e) {
             throw new ValidationException("评分记录不存在（id=" + input.recordId()
-                    + "）——改判必先有机器落分，禁凭空建人工分");
+                    + "）——改判必先有机器落分，禁凭空建人工分")  // no-cjk-keep: user-facing message
+                    .withMessageKey("judge.review.record_not_found", input.recordId());
         }
 
         String dimension = (input.dimension() == null || input.dimension().isBlank())
@@ -121,7 +125,8 @@ public class JudgeReviewServiceImpl implements JudgeReviewService {
     @Override
     public List<JudgeReviewView> listReviews(Long recordId) {
         if (recordId == null) {
-            throw new ValidationException("必须指定评分记录（recordId 不能为空）");
+            throw new ValidationException("必须指定评分记录（recordId 不能为空）")  // no-cjk-keep: user-facing message
+                    .withMessageKey("judge.review.list_record_id_required");
         }
         return named.query(SELECT_COLUMNS + " WHERE record_id = :recordId "
                         + "ORDER BY created_at DESC, id DESC",
@@ -136,11 +141,13 @@ public class JudgeReviewServiceImpl implements JudgeReviewService {
     @Override
     public List<ReviewQueueView> reviewQueue(Long runId, int page, int size) {
         if (page < 0) {
-            throw new ValidationException("页码不能为负（收到 " + page + "）——人审队列从第 0 页起");
+            throw new ValidationException("页码不能为负（收到 " + page + "）——人审队列从第 0 页起")  // no-cjk-keep: user-facing message
+                    .withMessageKey("judge.review.page_negative", page);
         }
         if (size < 1 || size > MAX_QUEUE_PAGE_SIZE) {
             throw new ValidationException("每页条数须在 1~" + MAX_QUEUE_PAGE_SIZE
-                    + " 之间（收到 " + size + "）——防全表扫拖垮人审台");
+                    + " 之间（收到 " + size + "）——防全表扫拖垮人审台")  // no-cjk-keep: user-facing message
+                    .withMessageKey("judge.review.page_size_range", MAX_QUEUE_PAGE_SIZE, size);
         }
         MapSqlParameterSource params = new MapSqlParameterSource()
                 .addValue("page", page).addValue("size", size);
@@ -212,7 +219,8 @@ public class JudgeReviewServiceImpl implements JudgeReviewService {
             Object finalScore = record.get("final_score");
             if (finalScore == null) {
                 throw new ValidationException("评分记录（id=" + recordId
-                        + "）尚无合成分——改判需有机器原分可比对，禁在无分记录上记人工分");
+                        + "）尚无合成分——改判需有机器原分可比对，禁在无分记录上记人工分")  // no-cjk-keep: user-facing message
+                        .withMessageKey("judge.review.no_composite_score", recordId);
             }
             return ((Number) finalScore).intValue();
         }
@@ -221,7 +229,9 @@ public class JudgeReviewServiceImpl implements JudgeReviewService {
         if (!(dimScore instanceof Number n)) {
             throw new ValidationException("维度「" + dimension + "」在该记录中无 LLM 原分"
                     + "（现有维度：" + (llm.isEmpty() ? "无" : String.join("、", llm.keySet()))
-                    + "）——维度级改判只能落在裁判实际打过的维度上");
+                    + "）——维度级改判只能落在裁判实际打过的维度上")  // no-cjk-keep: user-facing message
+                    .withMessageKey("judge.review.dimension_not_scored", dimension,
+                            llm.isEmpty() ? "无" : String.join("、", llm.keySet()));  // no-cjk-keep: user-facing message
         }
         return (int) Math.round(n.doubleValue());
     }

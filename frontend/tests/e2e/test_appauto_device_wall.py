@@ -1,22 +1,23 @@
 
-import subprocess
 import uuid
 
 import httpx
 import pytest
-from conftest import ADMIN_PASSWORD, BASE_URL, api_login, assert_no_errors, open_journey_leaf
+from conftest import (
+    ADMIN_PASSWORD,
+    API_ORIGIN,
+    BASE_URL,
+    api_login,
+    assert_no_errors,
+    open_journey_leaf,
+    sql_query,
+)
+from dialog_geom import gauge_dialog
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(300)
 
-API = BASE_URL.replace(":5173", ":8081")
-
-
-def sql(q):
-    r = subprocess.run(
-        ["docker", "exec", "testpike-postgres", "psql", "-U", "testpike", "-d", "testpike", "-tAc", q],
-        check=True, capture_output=True, text=True)
-    return r.stdout.strip()
+API = API_ORIGIN
 
 
 def inject_token(page):
@@ -75,7 +76,7 @@ def test_appauto_device_wall_page(page, collectors):
         page.locator('[data-test="device-wall-form-adb"]').fill("127.0.0.1:5555")
         page.locator('[data-test="device-wall-dialog-save"]').click()
         expect(dlg).to_be_hidden(timeout=8000)
-        row = sql(f"SELECT id FROM tp_appauto_device WHERE project_id={pid} AND serial='{serial}'")
+        row = sql_query(f"SELECT id FROM tp_appauto_device WHERE project_id={pid} AND serial='{serial}'")
         assert row.isdigit(), f"设备行未落库: {row}"
         dev_id = int(row)
 
@@ -84,7 +85,7 @@ def test_appauto_device_wall_page(page, collectors):
         expect(page.locator('[data-test="device-wall-table"] tbody tr').filter(has_text=dev_name)).to_have_count(1, timeout=10000)
 
         executor_id = f"dw-e2e-exec-{suffix}"
-        sql("INSERT INTO tp_appauto_lease_run (device_id, project_id, batch_id, holder_executor_id,"
+        sql_query("INSERT INTO tp_appauto_lease_run (device_id, project_id, batch_id, holder_executor_id,"
             " state, acquired_at, expires_at)"
             f" VALUES ({dev_id}, {pid}, NULL, '{executor_id}', 'ACTIVE', now(), now() + interval '30 minutes')"
             " RETURNING id")
@@ -99,7 +100,7 @@ def test_appauto_device_wall_page(page, collectors):
         page.locator('[data-test="device-wall-refresh"]').click()
         expect(page.locator('[data-test="device-wall-occupancy-free"]').first).to_be_visible(timeout=10000)
 
-        sql(f"UPDATE tp_appauto_lease_run SET state='RELEASED', released_at=now(),"
+        sql_query(f"UPDATE tp_appauto_lease_run SET state='RELEASED', released_at=now(),"
             f" release_reason='正常完成，App 会话收口归还设备' WHERE holder_executor_id='{executor_id}'")
         page.locator('[data-test="device-wall-refresh"]').click()
         occupied_row = page.locator('tbody tr').filter(has_text=dev_name).first
@@ -108,6 +109,7 @@ def test_appauto_device_wall_page(page, collectors):
         expect(drawer).to_be_visible(timeout=8000)
         lease_table = page.locator('[data-test="device-wall-lease-table"]')
         expect(lease_table).to_contain_text(executor_id, timeout=8000)
+        gauge_dialog(page, '[data-test="device-wall-lease-drawer"]', "device-wall-lease-drawer")
         expect(lease_table).to_contain_text("正常完成，App 会话收口归还设备")
         page.keyboard.press("Escape")
 
@@ -120,10 +122,11 @@ def test_appauto_device_wall_page(page, collectors):
         assert page.locator('[data-test="device-wall-form-serial"]').get_attribute("disabled") is not None \
             or "is-disabled" in (page.locator('[data-test="device-wall-form-serial"]').evaluate("e => e.className") or "")
         new_name = f"{dev_name}改"
+        gauge_dialog(page, '[data-test="device-wall-dialog"]', "device-wall-dialog-edit")
         name_input.fill(new_name)
         page.locator('[data-test="device-wall-dialog-save"]').click()
         expect(dlg2).to_be_hidden(timeout=8000)
-        assert sql(f"SELECT name FROM tp_appauto_device WHERE id={dev_id}") == new_name
+        assert sql_query(f"SELECT name FROM tp_appauto_device WHERE id={dev_id}") == new_name
         page.goto(f"{BASE_URL}/#/appauto/devices", wait_until="domcontentloaded")
         _pick_project(page, pid)
         expect(page.locator('tbody tr').filter(has_text=new_name)).to_have_count(1, timeout=10000)
@@ -134,12 +137,12 @@ def test_appauto_device_wall_page(page, collectors):
         expect(confirm).to_be_visible(timeout=5000)
         confirm.locator('button', has_text="删除").click()
         expect(page.locator('tbody tr').filter(has_text=new_name)).to_have_count(0, timeout=8000)
-        assert sql(f"SELECT count(*) FROM tp_appauto_device WHERE id={dev_id}") == "0"
+        assert sql_query(f"SELECT count(*) FROM tp_appauto_device WHERE id={dev_id}") == "0"
 
         assert_no_errors(collectors, "appauto device wall page")
     finally:
         if pid:
             r = api.delete(f"/api/v1/projects/{pid}/purge", params={"force": "true"})
             assert r.status_code == 200, f"项目清理失败: {r.status_code} {r.text[:200]}"
-            assert sql(f"SELECT count(*) FROM tp_appauto_device WHERE project_id={pid}") == "0"
-            assert sql(f"SELECT count(*) FROM tp_appauto_lease_run WHERE project_id={pid}") == "0"
+            assert sql_query(f"SELECT count(*) FROM tp_appauto_device WHERE project_id={pid}") == "0"
+            assert sql_query(f"SELECT count(*) FROM tp_appauto_lease_run WHERE project_id={pid}") == "0"

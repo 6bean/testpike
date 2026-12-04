@@ -28,11 +28,24 @@ export interface LoginStateRow {
   keepaliveEnabled: number | null
   keepaliveUrl: string | null
   keepaliveIntervalMinutes: number | null
+  /** Request verb the scheduler replays each round (GET when the row predates
+   * the switch) and the body template sent for body-carrying verbs. The
+   * template keeps {{CRED:key}} references; the server fills them at send
+   * time, so no secret ever lands in this payload. */
+  keepaliveMethod: string | null
+  keepaliveBodyTemplate: string | null
+  /** User-owned verdict rule document (JSON): which answer of a round means the
+   * login expired. Null keeps the shipped preset; the editor round-trips it. */
+  keepaliveExpiryRule?: string | null
   lastKeepaliveAt: string | null
   lastKeepaliveVerdict: string | null
   keepaliveFailStreak: number | null
   keepaliveStopReason: string | null
-  
+  /** Server-classified four-state light (VALID / EXPIRING / EXPIRED / UNKNOWN)
+   * against the hot renew-lead parameter. Absent only from a pre-upgrade core;
+   * the page then falls back to its local derivation. */
+  expiryState?: string | null
+
   extraAuthRefs: ExtraAuthRefDto[] | null
 }
 
@@ -205,7 +218,7 @@ export interface TestRunEventDto {
 export function probeLoginState(
   id: number,
   url?: string,
-  run?: { method: string; bodyTemplate?: string | null },
+  run?: { method: string; bodyTemplate?: string | null; expiryRule?: string | null },
 ): Promise<ProbeOutcomeDto> {
   return request<ProbeOutcomeDto>({
     url: `/session-states/${id}/probe`,
@@ -234,6 +247,13 @@ export interface KeepAlivePayload {
   enabled: boolean
   url?: string | null
   intervalMinutes?: number | null
+  /** Request verb (GET/POST/PUT). Omitted keeps the stored verb. */
+  method?: string | null
+  /** Body template for POST/PUT; GET never carries one. */
+  bodyTemplate?: string | null
+  /** User-authored verdict rule (JSON: onMatch + condition rows). Omitted keeps
+   * the stored rule; null/blank falls back to the shipped preset. */
+  expiryRule?: string | null
 }
 
 /**

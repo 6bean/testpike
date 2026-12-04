@@ -64,7 +64,8 @@ public class McpConfirmInternalController {
             return objectMapper.writeValueAsString(writeback);
         } catch (JsonProcessingException ex) {
             throw new ServiceException("脚本写回草案无法登记（载荷序列化失败），未产生任何变更：请按「工具勾选」弹窗中该工具的说明修正载荷后重新发起（示例：steps 传数组、caseId 传数字 ID）",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("mcp.confirm.draft_payload_invalid");
         }
     }
 

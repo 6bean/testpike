@@ -84,6 +84,26 @@ public class ExploreController {
     }
 
     /**
+     * Operator answer door of the exploration detail page: the question card
+     * posts the picked option (or free text) here, core resumes the parked run
+     * and owns the single dispatch. Membership is checked against the owning
+     * project resolved from the session row before anything is forwarded; a
+     * replayed press answers {@code dispatched=false} instead of an error so
+     * the card can seal on the first press.
+     */
+    @RequirePermission("perm:script:explore")
+    @PostMapping("/sessions/{id}/answers")
+    public Response<com.sixbean.testpike.admin.explore.api.dto.ExploreAnswerAckView> submitAnswer(
+            @PathVariable long id,
+            @RequestBody com.sixbean.testpike.admin.explore.api.dto.ExploreAnswerInput input) {
+        ExploreSessionView session = exploreClient.get(id);
+        CurrentUser user = UserContext.current();
+        accessGuard.assertCanView(user, session.projectId());
+        assertExploreRole(user, session.projectId());
+        return Response.builderSuccess(exploreClient.submitAnswer(id, input, user.userId()));
+    }
+
+    /**
      * Explore session process tail (R62 A-face): the owning project is resolved
      * server-side from the session row and guarded before any ledger row is
      * forwarded, so a non-member never tails another project's exploration run.
@@ -136,14 +156,90 @@ public class ExploreController {
     }
 
     
+    /**
+     * Roam close-list panel: run attribution and the anomaly ledger of
+     * one session merged into a single read. The owning project is resolved
+     * server-side from the session row and guarded first; a session that
+     * never became a roam run answers an empty panel, never an error, so the
+     * screen renders "no roam anomalies" without a failure toast.
+     */
+    @GetMapping("/sessions/{id}/roam")
+    public Response<com.sixbean.testpike.admin.explore.api.dto.RoamClosePanelView> roamPanel(
+            @PathVariable long id) {
+        ExploreSessionView session = exploreClient.get(id);
+        accessGuard.assertCanView(UserContext.current(), session.projectId());
+        com.sixbean.testpike.admin.explore.api.dto.RoamRunInfoView run =
+                exploreClient.roamRunOfSession(id);
+        if (run == null) {
+            return Response.builderSuccess(
+                    com.sixbean.testpike.admin.explore.api.dto.RoamClosePanelView.empty());
+        }
+        com.sixbean.testpike.admin.explore.api.dto.RoamAnomalyListView window =
+                exploreClient.roamAnomalies(run.runId());
+        return Response.builderSuccess(
+                new com.sixbean.testpike.admin.explore.api.dto.RoamClosePanelView(
+                        run, window.rows(), window.total()));
+    }
+
+    /**
+     * Raise one defect draft per still-open anomaly of this session's roam
+     * run. The run id is resolved from the ledger row (never from the
+     * caller), the same door posture as toCases: membership + project lead
+     * or tester + permission key, drafts then wait on the human confirmation
+     * gate downstream.
+     */
+    @RequirePermission("perm:script:explore")
+    @PostMapping("/sessions/{id}/roam/defect-drafts")
+    public Response<Integer> roamDefectDrafts(@PathVariable long id) {
+        long runId = resolveRoamRunForWrite(id);
+        return Response.builderSuccess(
+                exploreClient.raiseRoamDefectDrafts(runId, UserContext.currentUserId()));
+    }
+
+    /** Convert one anomaly of this session's roam run into a regression case. */
+    @RequirePermission("perm:script:explore")
+    @PostMapping("/sessions/{id}/roam/anomalies/{anomalyId}/to-case")
+    public Response<Long> roamAnomalyToCase(@PathVariable long id, @PathVariable long anomalyId) {
+        long runId = resolveRoamRunForWrite(id);
+        return Response.builderSuccess(exploreClient.roamAnomalyToCase(
+                runId, anomalyId, UserContext.currentUserId()));
+    }
+
+    /**
+     * Shared write-door posture for the two roam close actions: read the
+     * session row, guard membership, require the project lead / tester role,
+     * then resolve the run id from the roam ledger. A session without a roam
+     * run is refused with the entry path spelled out (cause names the
+     * session id, fix points at the explore screen).
+     */
+    private long resolveRoamRunForWrite(long sessionId) {
+        ExploreSessionView session = exploreClient.get(sessionId);
+        CurrentUser user = UserContext.current();
+        accessGuard.assertCanView(user, session.projectId());
+        assertExploreRole(user, session.projectId());
+        com.sixbean.testpike.admin.explore.api.dto.RoamRunInfoView run =
+                exploreClient.roamRunOfSession(sessionId);
+        if (run == null) {
+            throw new ServiceException(
+                    "Exploration session #" + sessionId + " has no roaming run records, so this action was not executed. "
+                            + "Closure actions require a target-driven roaming visit: create a session with a roaming "
+                            + "goal on the Autonomous Exploration page, finish the visit, then start this action from the closure panel.",
+                    BizErrorCode.NOT_FOUND).withMessageKey("admin.exploreNoRogueRun", sessionId);
+        }
+        return run.runId();
+    }
+
     @DeleteMapping("/sessions/{id}")
     public Response<ExploreCancelView> delete(@PathVariable long id) {
         ExploreSessionView session = exploreClient.get(id);
         CurrentUser user = UserContext.current();
         if (!accessGuard.isAdmin(user)
                 && (session.createdBy() == null || session.createdBy() != user.userId())) {
-            throw new ServiceException("仅探索会话创建人或系统管理员可取消/清理",
-                    BizErrorCode.FORBIDDEN);
+            throw new ServiceException(
+                    "Only the creator of an exploration session, or a system administrator, may cancel or clean it up: "
+                    + "check your own sessions on the Autonomous Exploration list; to manage another creator's session, "
+                    + "ask an administrator to grant the system administrator role in System Management - Role Management (Role Management page).",
+                    BizErrorCode.FORBIDDEN).withMessageKey("admin.exploreCancelNeedsOwner");
         }
         return Response.builderSuccess(exploreClient.cancelSession(id));
     }
@@ -157,6 +253,9 @@ public class ExploreController {
         if (user.roles() != null && user.roles().contains(LocalRoleMapper.ROLE_TESTER)) {
             return;
         }
-        throw new ServiceException("该操作仅项目负责人或测试人员可执行", BizErrorCode.FORBIDDEN);
+        throw new ServiceException(
+                "This action is limited to the project owner or testers: ask the project owner to grant your "
+                + "member access to this project (Project Management page), or retry with an account that already has it.",
+                BizErrorCode.FORBIDDEN).withMessageKey("admin.exploreNeedsMemberRole");
     }
 }

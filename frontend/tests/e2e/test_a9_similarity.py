@@ -120,7 +120,7 @@ def test_a9_similarity_permission_denied(logged_in, api_client, collectors):
         assert r.status_code == 403, f"无权限直调应 403，实际 {r.status_code}: {r.text[:200]}"
         body = r.json()
         assert str(body.get("code")) == "40301", f"业务码应 40301: {body}"
-        assert "无操作权限" in body.get("msg", ""), f"403 应人话: {body}"
+        assert "do not have the required permission" in body.get("msg", ""), f"403 should name the missing permission: {body}"
     finally:
         api_client.put(f"/users/{user_id}/roles", json={"roleIds": []})
         api_client.delete(f"/users/{user_id}")

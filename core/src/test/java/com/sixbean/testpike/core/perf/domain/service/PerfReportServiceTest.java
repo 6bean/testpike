@@ -1,5 +1,6 @@
 package com.sixbean.testpike.core.perf.domain.service;
 
+import com.sixbean.testpike.common.report.CaliberDefinition;
 import com.sixbean.testpike.core.CoreApplication;
 import com.sixbean.testpike.core.perf.api.dto.PerfScenarioInput;
 import com.sixbean.testpike.core.perf.domain.component.PerfMetricFrame;
@@ -153,7 +154,7 @@ class PerfReportServiceTest {
         assertThat((Boolean) verdict.get("passed")).isFalse();
         assertThat(breachedStrings(verdict.get("breachedGates"))).containsExactly("压测响应时间 P95");
         assertThat(String.valueOf(verdict.get("conclusion")))
-                .contains("压测响应时间 P95").contains("超阈值 150ms");
+                .contains(CaliberDefinition.PERF_P95.displayName()).contains("exceeds threshold 150ms");
     }
 
     @Test
@@ -163,9 +164,9 @@ class PerfReportServiceTest {
         perfRunService.finish(projectId, runId, 2, "压测运行正常结束");
         String footnote = String.valueOf(perfReportService.build(projectId, runId).get("caliberFootnote"));
 
-        assertThat(footnote).contains("采样窗口 2 秒");
+        assertThat(footnote).contains("sampling window 2 seconds");
         assertThat(footnote).contains("ceil(0.95n)");
-        assertThat(footnote).contains("预热");
+        assertThat(footnote).contains("warm-up");
     }
 
     @Test
@@ -178,14 +179,14 @@ class PerfReportServiceTest {
         // B-5: frames without host samples = no strain segment (honest absence;
         // the legacy note stands unchanged — never a fabricated reading).
         assertThat(String.valueOf(report1.get("boundaryNote")))
-                .doesNotContain("驱动侧瓶颈可疑");
+                .doesNotContain("driver-side bottleneck suspected");
 
         long undisclosed = newScenario(null, null);
         long run2 = launchAndSeedFrames(undisclosed, framesWithAuth());
         Map<String, Object> report2 = perfReportService.build(projectId, run2);
         assertThat(report2.get("driverLimit")).isNull();
         assertThat(String.valueOf(report2.get("boundaryNote")))
-                .contains("未披露").contains("被测上限");
+                .contains("not disclosed").contains("tested ceilings");
     }
 
     /** B-5 a saturated press box (sampled loadRatio above the K8 ceiling)
@@ -206,7 +207,7 @@ class PerfReportServiceTest {
         long runId = launchSeedAndRelease(scenarioId, strained);
 
         String note = String.valueOf(perfReportService.build(projectId, runId).get("boundaryNote"));
-        assertThat(note).contains("2.625").contains("0.85").contains("驱动侧瓶颈可疑");
+        assertThat(note).contains("2.625").contains("0.85").contains("driver-side bottleneck suspected");
 
         long calmScenario = newScenario(200, null);
         List<PerfMetricFrame> calm = List.of(
@@ -215,7 +216,7 @@ class PerfReportServiceTest {
                         "{\"load1\": 1.2, \"cores\": 4, \"loadRatio\": 0.3, \"memAvailMb\": 2048.0}"));
         long calmRun = launchAndSeedFrames(calmScenario, calm);
         String calmNote = String.valueOf(perfReportService.build(projectId, calmRun).get("boundaryNote"));
-        assertThat(calmNote).contains("未超阈值").contains("0.3");
+        assertThat(calmNote).contains("stays below").contains("0.3");
     }
 
     @Test

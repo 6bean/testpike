@@ -39,7 +39,11 @@ class SkillAccessGuardTest {
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> guard.assertCanManage(user(30L, "TESTER"), null));
         assertEquals(40301, ex.getCode());
-        assertTrue(ex.getMessage().contains("系统管理员"), () -> "人话须点出角色要求: " + ex.getMessage());
+        assertTrue(ex.getMessage().contains("system administrator"), () -> "refusal must name the role: " + ex.getMessage());
+        // Guidance rule: name the literal page where the role is granted
+        // instead of the dead-end "contact an administrator".
+        assertTrue(ex.getMessage().contains("System Management"), () -> "refusal must name the granting entry: " + ex.getMessage());
+        assertTrue(ex.getMessage().contains("User Management"), () -> "refusal must name the granting page: " + ex.getMessage());
 
         assertThrows(ServiceException.class,
                 () -> guard.assertCanManage(user(31L, "TEST_LEAD"), null),
@@ -70,7 +74,7 @@ class SkillAccessGuardTest {
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> guard.assertCanManage(user(21L, "TESTER"), 1L));
         assertEquals(40301, ex.getCode());
-        assertTrue(ex.getMessage().contains("项目负责人"), () -> "人话含角色要求: " + ex.getMessage());
+        assertTrue(ex.getMessage().contains("project owner"), () -> "refusal must name the role: " + ex.getMessage());
     }
 
     @Test
@@ -92,7 +96,11 @@ class SkillAccessGuardTest {
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> guard.assertCanSubmit(user(11L, "TESTER"), projectSkill(1L, 10L)));
         assertEquals(40301, ex.getCode());
-        assertTrue(ex.getMessage().contains("创建人"), () -> "人话含角色要求: " + ex.getMessage());
+        assertTrue(ex.getMessage().contains("creator"), () -> "refusal must name the role: " + ex.getMessage());
+        // Guidance rule: the recovery path is literal — the creator performs the
+        // named action on the named page, not a bare "not the creator".
+        assertTrue(ex.getMessage().contains("SKILL Management"), () -> "refusal must name the page entry: " + ex.getMessage());
+        assertTrue(ex.getMessage().contains("Submit for approval"), () -> "refusal must name the action button: " + ex.getMessage());
     }
 
     @Test

@@ -50,6 +50,20 @@ public class ChatRunConsumer {
         log.info("Chat run task consumed sessionId={} messageId={} projectId={} userId={}",
                 message.sessionId(), message.assistantMessageId(),
                 message.projectId(), message.userId());
+        // The UI locale of the asking request crossed the broker as a DTO
+        // field (XLocaleResolver single rule); binding it to this thread for
+        // the whole turn lets the ONE assembly point stamp the output-
+        // language clause, and the restore keeps a leaked locale off the
+        // next unrelated turn on this pooled thread. Bind/restore shape
+        // lives in LocaleThreadScope (shared with ExploreConsumer, R40).
+        try (com.sixbean.testpike.common.config.LocaleThreadScope ignored =
+                     com.sixbean.testpike.common.config.LocaleThreadScope
+                             .bind(message.locale())) {
+            consume(message);
+        }
+    }
+
+    private void consume(AiChatRunMessage message) {
         String dedupKey = "ai-chat-run:" + message.assistantMessageId();
         String token = UUID.randomUUID().toString();
         ConsumeOutcome outcome = consumeSupport.consumeOnce(dedupKey, token,

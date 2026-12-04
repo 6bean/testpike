@@ -35,20 +35,23 @@ public final class GoalEchoGate {
 
     /** Built-in conservative clause used when no published row carries text. */
     public static final String CLAUSE =
-            "【目标回显】每轮最终作答的首行固定输出一句理解回显，格式："
-                    + "理解为 <你复述的任务目标>｜约束 <本轮生效的前提、假设与边界>。"
-                    + "该行只占一行，写完直接换行进入正文。本轮需要向用户追问时不输出回显行"
-                    + "——回显与追问同一轮出现即为冲突，追问轮只出问题与选项。"
-                    + "低风险歧义不要追问：按最可能的理解作答，把所做假设写进约束位。";
+            "[goal-echo] Open every final answer with a one-line understanding echo in the fixed format: "
+                    + "理解为 <restated task goal>｜约束 <premises, assumptions and boundaries active this round>. " // no-cjk-keep: protocol marker pair emitted into the answer and parsed by ECHO_LINE and published template rows
+                    + "The echo occupies exactly one line; start the body on the next line. "
+                    + "When this round must ask the user back, emit no echo line — echo and clarification are mutually "
+                    + "exclusive within one turn, and a clarification round carries only its questions and options. "
+                    + "Do not ask back on low-risk ambiguity: answer under the most likely reading and write the "
+                    + "assumptions into the constraint slot.";
 
     /** Nudge handed back through the shared finish door when the line is missing. */
     public static final String NUDGE =
-            "本轮最终作答缺少首行目标回显。请重写作答：第一行固定输出"
-                    + "「理解为 <任务目标>｜约束 <本轮生效的前提、假设与边界>」，回显写完直接换行进入正文；"
-                    + "本轮需要向用户追问时不写回显行——回显与追问同一轮互斥，追问轮只出问题与选项。";
+            "This final answer is missing the first-line goal echo. Rewrite it: the first line must be exactly "
+                    + "「理解为 <task goal>｜约束 <premises, assumptions and boundaries active this round>」, then the body starts on the next line; " // no-cjk-keep: format spec carries the ECHO_LINE protocol markers the answer must reproduce
+                    + "when this round asks the user back, write no echo line — echo and clarification are mutually "
+                    + "exclusive within one turn, and a clarification round carries only its questions and options.";
 
     /** First-line echo shape: restatement slot and constraint slot both present. */
-    private static final Pattern ECHO_LINE = Pattern.compile("\\s*理解为.+｜约束.+");
+    private static final Pattern ECHO_LINE = Pattern.compile("\\s*理解为.+｜约束.+"); // no-cjk-keep: protocol marker pair matching the echo line emitted per CLAUSE/NUDGE format spec and published template rows
 
     private GoalEchoGate() {
     }
@@ -107,8 +110,8 @@ public final class GoalEchoGate {
             return false;
         }
         String rest = stripLeadingEcho(text);
-        return rest.contains("追问") || rest.contains("问题")
-                || rest.contains("？") || rest.contains("?");
+        return rest.contains("追问") || rest.contains("问题") // no-cjk-keep: clarification detection markers inside Chinese answers
+                || rest.contains("？") || rest.contains("?"); // no-cjk-keep: full-width question mark of Chinese answers
     }
 
     /**

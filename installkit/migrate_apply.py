@@ -55,7 +55,7 @@ def _db_user() -> str:
 _VNUM_RE = re.compile(r"^V(\d+)__")
 _CREATE_TABLE_RE = re.compile(
     r"CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?"
-    r"(?:[\w\".]+\.)?\"?([a-zA-Z_][\w]*)\"?", re.IGNORECASE)
+    r"(?:[\w\".]+\.)?\"?(?!(?:IF|NOT|EXISTS)\b)([a-zA-Z_][\w]*)\"?", re.IGNORECASE)
 _DROP_TABLE_RE = re.compile(
     r"DROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:[\w\".]+\.)?\"?([a-zA-Z_][\w]*)\"?",
     re.IGNORECASE)
@@ -186,10 +186,14 @@ def expected_tables(migrations_dirs) -> dict[str, int]:
 
 
 def actual_tables(db: str) -> set[str]:
+    # User schemas only: some objects legitimately live outside public (the
+    # pgvector chunk base), and listing bare names keeps the comparison with
+    # expected_tables (which also folds schema-qualified DDL to bare names).
     rows = _run_sql(
         db,
         "SELECT table_name FROM information_schema.tables "
-        "WHERE table_schema='public' AND table_type='BASE TABLE'")
+        "WHERE table_schema NOT IN ('pg_catalog', 'information_schema') "
+        "AND table_type='BASE TABLE'")
     return {r for r in rows.splitlines() if r}
 
 

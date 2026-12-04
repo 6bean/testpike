@@ -48,6 +48,9 @@ class FakePage:
     def get_by_role(self, role, name=None) -> FakeLocator:
         return self._make(f"role={role}:{name}")
 
+    def get_by_label(self, text) -> FakeLocator:
+        return self._make(f"label={text}")
+
     def get_by_placeholder(self, text) -> FakeLocator:
         return self._make(f"placeholder={text}")
 
@@ -106,6 +109,84 @@ def test_registered_but_empty_rows_fail_closed_in_plain_words():
         ex._locator(page, step)
     assert "提交按钮" in str(err.value) and "未登记" in str(err.value)
     assert page.probes == []
+
+
+# ---- prototype trial-anchor: prototype-candidate trial anchoring classification ----
+# A prototype candidate is a state-0 ledger row whose anchor note carries the
+# source=prototype marker (registered from prototype images, never verified on
+# the live page). When a first run misses on SUCH rows only, the outcome is an
+# unverified-anchor classification, not a product regression: the message
+# carries the stable token AutoDefectSupport filters on (defect-ledger split
+# point) and names the repair door in plain words. Mixed rows (any confirmed
+# row also missed) keep the legacy wording so real anchor rot still books.
+
+PROTOTYPE_NOTE = "原型图控件自动登记 source=prototype imageId=9 para=heading:card"
+
+
+def _prototype_envelope(name: str, anchors: list[dict], element_id: int = 42) -> dict:
+    row = {"elementId": element_id, "pageKey": "orders", "state": 0,
+           "confidence": 0.5,
+           "anchors": [dict(a, note=PROTOTYPE_NOTE) for a in anchors]}
+    return {"elements": {name: [row]}}
+
+
+def test_prototype_only_all_miss_raises_unverified_class():
+    page = FakePage({})
+    ex = _executor(_prototype_envelope("保存按钮", [
+        {"type": "role", "value": "button:保存", "strength": 0.95},
+        {"type": "label", "value": "备注", "strength": 0.8},
+        {"type": "text", "value": "保存", "strength": 0.75},
+    ]))
+    step = {"action": "click", "target": {"by": "element", "name": "保存按钮"}}
+    with pytest.raises(ValueError) as err:
+        ex._locator(page, step)
+    detail = str(err.value)
+    assert WebDriverExecutor.PROTOTYPE_UNVERIFIED_TOKEN in detail
+    assert "保存按钮" in detail and "页面元素库" in detail
+    # still a locator-class failure for the outcome plane (error_type 2)
+    assert ex._map_failure(detail) == 2
+
+
+def test_mixed_rows_all_miss_keeps_legacy_wording_without_token():
+    page = FakePage({})
+    envelope = _prototype_envelope("保存按钮", [
+        {"type": "role", "value": "button:保存", "strength": 0.95}])
+    # a same-name confirmed row was tried first and also missed — real anchor
+    # rot signal, the token must NOT appear (defect ledger stays fed)
+    envelope["elements"]["保存按钮"].insert(0, {
+        "elementId": 7, "pageKey": "login", "state": 1, "confidence": 0.8,
+        "anchors": [{"type": "css", "value": "#gone", "strength": 0.6,
+                     "note": None}]})
+    ex = _executor(envelope)
+    step = {"action": "click", "target": {"by": "element", "name": "保存按钮"}}
+    with pytest.raises(ValueError) as err:
+        ex._locator(page, step)
+    detail = str(err.value)
+    assert WebDriverExecutor.PROTOTYPE_UNVERIFIED_TOKEN not in detail
+    assert "锚已失效" in detail
+
+
+def test_prototype_anchor_hit_returns_locator_without_token_side_effects():
+    page = FakePage({"role=button:保存": 1})
+    ex = _executor(_prototype_envelope("保存按钮", [
+        {"type": "css", "value": "#miss", "strength": 0.6},
+        {"type": "role", "value": "button:保存", "strength": 0.95},
+    ]))
+    step = {"action": "click", "target": {"by": "element", "name": "保存按钮"}}
+    locator = ex._locator(page, step)
+    assert locator.key == "role=button:保存"
+
+
+def test_unverified_token_pinned_against_java_defect_channel():
+    """Bilateral pin (envelope-key precedent): the executor token literal must
+    equal the one AutoDefectSupport filters on, or the split point silently
+    never matches (R43③ silent-empty-branch shape)."""
+    from pathlib import Path
+    java_src = (Path(__file__).resolve().parents[2]
+                / "core" / "src" / "main" / "java" / "com" / "sixbean" / "testpike"
+                / "core" / "batch" / "domain" / "component"
+                / "AutoDefectSupport.java").read_text(encoding="utf-8")
+    assert f'"{WebDriverExecutor.PROTOTYPE_UNVERIFIED_TOKEN}"' in java_src
 
 
 def test_reference_without_envelope_fails_closed():

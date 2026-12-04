@@ -175,7 +175,7 @@ class MockHitQueryServiceTest {
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> queryService.listBySpace(999_999_999L, null, 1, 20));
         assertEquals(BizErrorCode.NOT_FOUND, ex.getCode());
-        assertTrue(ex.getMessage().contains("空间"), "rejection speaks of the missing space in plain words");
+        assertTrue(ex.getMessage().contains("Mock space"), "rejection speaks of the missing space in plain words");
     }
 
     @Test
@@ -205,7 +205,7 @@ class MockHitQueryServiceTest {
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> queryService.countBySpace(999_999_998L, null, null));
         assertEquals(BizErrorCode.NOT_FOUND, ex.getCode());
-        assertTrue(ex.getMessage().contains("空间"));
+        assertTrue(ex.getMessage().contains("Mock space"));
     }
 
     /** Full-shape row builder for the sorting spectrum (explicit verb/latency/name). */
@@ -284,7 +284,7 @@ class MockHitQueryServiceTest {
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> queryService.listBySpace(spaceId, null, 1, 10, "hit_at; DROP TABLE x", "asc"));
         assertEquals(BizErrorCode.VALIDATION_ERROR, ex.getCode());
-        assertTrue(ex.getMessage().contains("不在白名单"), ex.getMessage());
+        assertTrue(ex.getMessage().contains("is not in the allowlist"), ex.getMessage());
 
         // Off-list raw column names are refused too — only map values reach SQL.
         assertThrows(ServiceException.class,

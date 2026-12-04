@@ -1,10 +1,10 @@
 package com.sixbean.testpike.core.sched.domain.service.impl;
 
-import com.sixbean.testpike.common.exception.ServiceException;
 import com.sixbean.testpike.core.appauto.domain.component.AppautoDeviceProbeScheduler;
 import com.sixbean.testpike.core.appauto.domain.component.AppautoFlakySentinelScheduler;
 import com.sixbean.testpike.core.appauto.domain.component.AppautoLeaseSweepScheduler;
 import com.sixbean.testpike.core.audit.api.dto.AuditLogInput;
+import com.sixbean.testpike.core.sched.domain.component.SchedulerRunNowRefusals;
 import com.sixbean.testpike.core.audit.domain.service.AuditLogService;
 import com.sixbean.testpike.core.cases.domain.component.DailyDigestScheduler;
 import com.sixbean.testpike.core.cases.domain.component.FlakyDetectionScheduler;
@@ -76,6 +76,10 @@ public class SchedulerRunNowServiceImpl implements SchedulerRunNowService {
                                       com.sixbean.testpike.core.webelement.domain.component.SiteSurveyAttributionSweepJob siteSurveyAttributionSweep,
                                       com.sixbean.testpike.core.aichat.domain.component.CredentialScreenshotSweepScheduler credentialScreenshotSweep,
                                       com.sixbean.testpike.core.mock.domain.component.SpecImportVerdictRetentionScheduler specImportVerdictTrim,
+                                      com.sixbean.testpike.core.executor.domain.component.AssertionPerturbProbeScheduler assertionPerturbProbe,
+                                      com.sixbean.testpike.core.document.domain.component.DocumentImageMatchScheduler documentImageMatch,
+                                      com.sixbean.testpike.core.behavior.domain.component.GoldenPipelineReplayScheduler goldenPipelineReplay,
+                                      com.sixbean.testpike.core.judge.domain.component.HonestRefusalRegressionScheduler honestRefusalRegression,
                                       AuditLogService auditLogService) {
         this.auditLogService = auditLogService;
         this.registry = new LinkedHashMap<>();
@@ -126,24 +130,27 @@ public class SchedulerRunNowServiceImpl implements SchedulerRunNowService {
         registry.put("siteSurveyAttributionSweep", siteSurveyAttributionSweep::sweep);
         registry.put("credentialScreenshotSweep", credentialScreenshotSweep::sweep);
         registry.put("mockSpecImportVerdictTrim", specImportVerdictTrim::sweep);
+        registry.put("assertionPerturbProbeSweep", assertionPerturbProbe::sweep);
+        registry.put("documentImageMatchScan", documentImageMatch::scan);
+        registry.put("goldenPipelineReplayDispatch", goldenPipelineReplay::dispatchDueReplays);
+        registry.put("honestRefusalRegression", honestRefusalRegression::tick);
     }
 
     @Override
     public void run(String jobName, Long operatorId) {
         if (jobName == null || jobName.isBlank()) {
-            throw new ServiceException("任务名不能为空");
+            throw SchedulerRunNowRefusals.jobNameRequired();
         }
         Runnable job = registry.get(jobName.trim());
         if (job == null) {
-            throw new ServiceException("未知的定时任务：" + jobName.trim()
-                    + "（可选任务：" + String.join("、", registry.keySet()) + "）");
+            throw SchedulerRunNowRefusals.unknownJob(jobName.trim(), String.join(", ", registry.keySet()));
         }
         try {
             job.run();
         } catch (Exception e) {
             String reason = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
             recordAudit(operatorId, jobName.trim(), "RUN_NOW_FAILED", reason);
-            throw new ServiceException("定时任务 " + jobName.trim() + " 手动执行失败：" + reason);
+            throw SchedulerRunNowRefusals.runFailed(jobName.trim(), reason);
         }
         recordAudit(operatorId, jobName.trim(), "RUN_NOW", null);
     }

@@ -22,8 +22,15 @@ const props = withDefaults(
     dataTest?: string
     disabled?: boolean
     pageSize?: number
+    /** Server-side narrowing by automation target (web|app|mp|harmony); absent = all targets */
+    automationTarget?: string
+    /** Options the parent already knows (bounded local sets such as rows of the current record); rendered above server results. */
+    extraOptions?: CaseOption[]
+    extraOptionsLabel?: string
+    /** Ids held out of the server results because extraOptions already offers them. */
+    excludeIds?: number[]
   }>(),
-  { modelValue: null, multiple: false, placeholder: '', width: '100%', dataTest: '', disabled: false, pageSize: 50 },
+  { modelValue: null, multiple: false, placeholder: '', width: '100%', dataTest: '', disabled: false, pageSize: 50, automationTarget: '', extraOptions: () => [], extraOptionsLabel: '', excludeIds: () => [] },
 )
 
 const emit = defineEmits<{
@@ -51,11 +58,15 @@ async function load(reset: boolean): Promise<void> {
     const res = await listCases({
       projectId: props.projectId,
       keyword: keyword.value || undefined,
+      automationTarget: props.automationTarget,
       page: target,
       size: props.pageSize,
     })
     total.value = Number(res.total || 0)
-    const rows: CaseOption[] = (res.list || []).map((c) => ({ id: c.id, caseNo: c.caseNo, title: c.title }))
+    const excluded = new Set(props.excludeIds.map(Number))
+    const rows: CaseOption[] = (res.list || [])
+      .filter((c) => !excluded.has(Number(c.id)))
+      .map((c) => ({ id: c.id, caseNo: c.caseNo, title: c.title }))
     options.value = reset ? rows : [...options.value, ...rows]
     page.value = target
   } finally {
@@ -121,6 +132,9 @@ defineExpose({ load, options })
     @update:model-value="onUpdate"
     @change="onChange"
   >
+    <el-option-group v-if="extraOptions.length" :label="extraOptionsLabel || undefined">
+      <el-option v-for="c in extraOptions" :key="`extra-${c.id}`" :label="`${c.caseNo} ${c.title}`" :value="c.id" />
+    </el-option-group>
     <el-option v-for="c in options" :key="c.id" :label="`${c.caseNo} ${c.title}`" :value="c.id" />
     <template #empty>
       <el-empty :image-size="40" :description="t('common.noData')" />

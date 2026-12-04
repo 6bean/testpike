@@ -8,11 +8,13 @@
 #
 # Boundaries (honest degradation, documented in the install guide):
 #   - API cases run out of the box (requests/httpx/jsonschema only).
-#   - Web/device engines need browser binaries or device access (and their
-#     engine clients, which conflict with the core set's websocket-client
-#     range and ship as a separate overlay list); this image installs the
-#     resolvable core only, so those cases fail with a clear runtime error
-#     rather than pretending to work.
+#   - Web cases run out of the box too: the chromium build and the shared
+#     libraries it links against are baked at build time, so a container built
+#     from this recipe starts a page with no download step.
+#   - Device/mini-program engines still need device access (and their engine
+#     clients, which conflict with the core set's websocket-client range and
+#     ship as a separate overlay list), so those cases fail with a clear
+#     runtime error rather than pretending to work.
 #   - Credentials NEVER bake into this image: the runtime receives
 #     EXECUTOR_* values from the install .env at compose-up time.
 #
@@ -27,11 +29,31 @@ RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
 FROM python:3.11-slim
 # Non-runtime uid 10001: no root in the container, artifact scratch lives
 # under a directory the service user owns.
-RUN groupadd --gid 10001 testpike \
+# The playwright driver node (needed by the browser-kernel overlay) links
+# against libatomic, which this base image does not carry and
+# `playwright install-deps` does not pull. Without it the driver dies at load
+# with "libatomic.so.1: cannot open shared object file", which the Python
+# client reports as a closed connection. Ship it here so a newly built
+# executor never repeats that field failure.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libatomic1 \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --gid 10001 testpike \
     && useradd --uid 10001 --gid 10001 --create-home testpike \
     && mkdir -p /var/lib/testpike-executor \
     && chown -R testpike:testpike /var/lib/testpike-executor
 COPY --from=builder /install /usr/local
+# Build-time browser kernel: the web engine needs a chromium build *and* the
+# shared libraries it links against. Baking both here removes every runtime
+# network/apt dependency, so a freshly installed executor starts a page without
+# a download step. Both halves matter: a bare `install chromium` leaves the
+# browser unable to load (field finding 2026-12-03, "error while loading shared
+# libraries: libglib-2.0.so.0"), and only the driver's own libatomic rides in
+# from the layer above.
+ENV PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers
+RUN python3 -m playwright install --with-deps chromium \
+    && rm -rf /var/lib/apt/lists/* \
+    && chmod -R a+rX /opt/pw-browsers
 WORKDIR /opt/testpike
 COPY --chown=testpike:testpike executor/ ./executor/
 USER testpike

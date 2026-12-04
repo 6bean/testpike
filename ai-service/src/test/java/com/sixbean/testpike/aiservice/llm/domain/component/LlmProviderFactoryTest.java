@@ -20,7 +20,7 @@ class LlmProviderFactoryTest {
     }
 
     @Test
-    void mock替身_当前供应商名为mock() {
+    void mockProviderCurrentNameIsMock() {
         LlmProperties p = new LlmProperties();
         LlmProviderFactory factory = factory(p);
         assertEquals("mock", factory.currentProviderName());
@@ -28,17 +28,17 @@ class LlmProviderFactoryTest {
     }
 
     @Test
-    void 调用透传_结果来自当前供应商() {
+    void chatPassesThroughToCurrentProvider() {
         LlmProperties p = new LlmProperties();
         LlmProviderFactory factory = factory(p);
         var result = factory.chat(new ChatCompletionRequest("m",
-                List.of(new ChatMessage("user", "生成用例")), null, null));
-        assertTrue(result.content().startsWith("【mock 生成】"));
+                List.of(new ChatMessage("user", "generate a login case")), null, null));
+        assertTrue(result.content().startsWith("[mock-generated]"));
         assertFalse(result.content().isEmpty());
     }
 
     @Test
-    void chatFor_mock模式_忽略路由端点走本地替身_K9路由() {
+    void chatForMockModeIgnoresRoutedEndpointUsesLocalStub() {
         LlmProperties p = new LlmProperties();
         p.setModel("config-model");
         LlmProviderFactory factory = factory(p);
@@ -46,8 +46,8 @@ class LlmProviderFactoryTest {
                 "sk-project", "https://api.deepseek.com/v1", LlmEndpointConfig.SOURCE_PROJECT);
 
         var result = factory.chatFor(new ChatCompletionRequest("deepseek-chat",
-                List.of(new ChatMessage("user", "生成用例")), null, null), endpoint);
-        assertTrue(result.content().startsWith("【mock 生成】"));
-        assertEquals("deepseek-chat", endpoint.modelName(), "请求模型取路由结果（TC-K9-02）");
+                List.of(new ChatMessage("user", "generate a login case")), null, null), endpoint);
+        assertTrue(result.content().startsWith("[mock-generated]"));
+        assertEquals("deepseek-chat", endpoint.modelName(), "request model reflects the routing result");
     }
 }

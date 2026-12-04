@@ -82,10 +82,14 @@ export function useGenBatchEventTail(batch: Ref<AiBatch | null>) {
   sync()
   watch(batch, sync)
 
-  /** true while any sub-task is still pending or running (drives the drawer hint). */
+  /** true while any sub-task is still pending or running, or parked on a
+   *  clarification question (a parked run is in flight too: its tail must
+   *  stay live and the stop door stays available). */
   const live = computed(() => {
     const current = batch.value
-    return current !== null && current.pending + current.running > 0
+    if (current === null) return false
+    if (current.pending + current.running > 0) return true
+    return current.items.some((item) => item.status === 6)
   })
 
   onScopeDispose(reset)

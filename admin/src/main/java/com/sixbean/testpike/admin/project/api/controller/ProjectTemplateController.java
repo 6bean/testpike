@@ -49,7 +49,7 @@ public class ProjectTemplateController {
     @RequirePermission("perm:project:project-view")
     @PostMapping
     public Response<Long> create(@RequestBody SaveProjectTemplateRequest request) {
-        guard.assertSystemAdminOnly(UserContext.current(), "新建行业模板");
+        guard.assertSystemAdminOnly(UserContext.current(), "create an industry template");
         return Response.builderSuccess(coreProjectClient.createTemplate(request));
     }
 
@@ -58,7 +58,7 @@ public class ProjectTemplateController {
     @PutMapping("/{id}")
     public Response<ProjectTemplateView> update(@PathVariable long id,
                                                 @RequestBody SaveProjectTemplateRequest request) {
-        guard.assertSystemAdminOnly(UserContext.current(), "编辑行业模板");
+        guard.assertSystemAdminOnly(UserContext.current(), "edit an industry template");
         return Response.builderSuccess(coreProjectClient.updateTemplate(id, request));
     }
 
@@ -66,7 +66,7 @@ public class ProjectTemplateController {
     @RequirePermission("perm:project:project-view")
     @DeleteMapping("/{id}")
     public Response<Void> delete(@PathVariable long id) {
-        guard.assertSystemAdminOnly(UserContext.current(), "删除行业模板");
+        guard.assertSystemAdminOnly(UserContext.current(), "delete an industry template");
         coreProjectClient.deleteTemplate(id);
         return Response.builderSuccess(null);
     }

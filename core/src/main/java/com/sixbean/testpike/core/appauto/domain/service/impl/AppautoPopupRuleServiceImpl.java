@@ -106,14 +106,16 @@ public class AppautoPopupRuleServiceImpl implements AppautoPopupRuleService {
     @Override
     @Audit(objectType = "appauto_popup_rule", action = "confirm", objectId = "#ruleId")
     public AppautoPopupRuleView confirm(Long operatorId, long ruleId) {
-        requirePending(require(ruleId).status(), "批准入库");
+        requirePending(require(ruleId).status(), true);
         int flipped = jdbc.update("""
                 UPDATE tp_appauto_popup_rule SET status = 2, updated_at = now()
                 WHERE id = :id AND status = 1
                 """, new MapSqlParameterSource("id", ruleId));
         if (flipped == 0) {
-            throw new ServiceException("该规则草稿已被处理，本次批准未生效（请到「弹窗规则审批台」刷新查看最新状态）",
-                    BizErrorCode.RESOURCE_CONFLICT);
+            throw new ServiceException("This rule draft was already handled, so this approval did not"
+                    + " take effect - check the latest state on the popup rule approval desk page and"
+                    + " retry", BizErrorCode.RESOURCE_CONFLICT)
+                    .withMessageKey("appauto.popup.err.confirmAlreadyHandled");
         }
         return require(ruleId);
     }
@@ -121,14 +123,16 @@ public class AppautoPopupRuleServiceImpl implements AppautoPopupRuleService {
     @Override
     @Audit(objectType = "appauto_popup_rule", action = "reject", objectId = "#ruleId")
     public void reject(Long operatorId, long ruleId) {
-        requirePending(require(ruleId).status(), "驳回");
+        requirePending(require(ruleId).status(), false);
         int flipped = jdbc.update("""
                 UPDATE tp_appauto_popup_rule SET status = 3, updated_at = now()
                 WHERE id = :id AND status = 1
                 """, new MapSqlParameterSource("id", ruleId));
         if (flipped == 0) {
-            throw new ServiceException("该规则草稿已被处理，本次驳回未生效（请到「弹窗规则审批台」刷新查看最新状态）",
-                    BizErrorCode.RESOURCE_CONFLICT);
+            throw new ServiceException("This rule draft was already handled, so this rejection did not"
+                    + " take effect - check the latest state on the popup rule approval desk page and"
+                    + " retry", BizErrorCode.RESOURCE_CONFLICT)
+                    .withMessageKey("appauto.popup.err.rejectAlreadyHandled");
         }
     }
 
@@ -136,7 +140,7 @@ public class AppautoPopupRuleServiceImpl implements AppautoPopupRuleService {
  
     private void requireGateOpen() {
         if (!configReader.popupRuleLearnEnabled()) {
-            throw new ServiceException(DenialGuidanceFrame.switchClosed("弹窗规则自学",
+            throw new ServiceException(DenialGuidanceFrame.switchClosedFeature("appauto.popupRuleLearn",
                     AppautoConfigReader.KEY_POPUP_RULE_LEARN), BizErrorCode.FORBIDDEN);
         }
     }
@@ -156,10 +160,12 @@ public class AppautoPopupRuleServiceImpl implements AppautoPopupRuleService {
             }
         }
         if (images.isEmpty()) {
-            throw new ServiceException("该任务无可学习的监看帧（帧环为空/已过期断流，或全部命中敏感步"
-                    + "不打码不入模型）——请在「系统设置 → APP 自动化 → 监看帧」查看帧保留窗参数，"
-                    + "或稍后重试「从失败任务自学」",
-                    BizErrorCode.NOT_FOUND);
+            throw new ServiceException("This task has no learnable monitor frames (the frame ring is"
+                    + " empty or expired, or every frame hit a sensitive step and is never sent to the"
+                    + " model) - check the frame retention window under \"System settings -> APP"
+                    + " automation -> Monitor frames\", or retry \"Learn from a failed task\" later",
+                    BizErrorCode.NOT_FOUND)
+                    .withMessageKey("appauto.popup.err.noLearnableFrames");
         }
         return images;
     }
@@ -174,36 +180,48 @@ public class AppautoPopupRuleServiceImpl implements AppautoPopupRuleService {
     private String validateExchangeShape(Map<String, Object> response) {
         Object rule = response == null ? null : response.get("rule");
         if (!(rule instanceof Map<?, ?> ruleMap)) {
-            throw new ServiceException("弹窗识别应答缺少规则段（rule）——本次自学零落草稿，"
-                    + "请在「弹窗规则审批台」点击「从失败任务自学」对同任务重试", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The popup recognition reply is missing the rule section"
+                    + " (rule), so this learn run stored no draft - open the \"Popup rule approval"
+                    + " desk\" page, click \"Learn from a failed task\" and retry the same task",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.popup.err.ruleMissing");
         }
         Object detect = ruleMap.get("detect");
         if (!(detect instanceof Map<?, ?> detectMap) || detectMap.isEmpty()) {
-            throw new ServiceException("弹窗识别应答的命中特征（detect）为空或不成对象——"
-                    + "无定位特征的规则不可入库，本次自学零落草稿——请稍后重试「从失败任务自学」",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The popup recognition reply has an empty or non-object match"
+                    + " features section (detect) - a rule without locators cannot be stored, so this"
+                    + " learn run stored no draft - retry \"Learn from a failed task\" later",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.popup.err.detectMissing");
         }
         Object dismiss = ruleMap.get("dismiss");
         if (!(dismiss instanceof Map<?, ?> dismissMap)) {
-            throw new ServiceException("弹窗识别应答缺少处置段（dismiss）——只知弹窗不知如何关闭的"
-                    + "规则不可入库，本次自学零落草稿——请稍后重试「从失败任务自学」",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The popup recognition reply is missing the dismissal section"
+                    + " (dismiss) - a rule that knows the popup but not how to close it cannot be"
+                    + " stored, so this learn run stored no draft - retry \"Learn from a failed task\""
+                    + " later", BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.popup.err.dismissMissing");
         }
         String violation = UiActionContract.appActionViolation(String.valueOf(dismissMap.get("action")));
         if (violation != null) {
-            throw new ServiceException("弹窗处置动作不合基线：" + violation
-                    + "——请在「弹窗规则审批台」重试「从失败任务自学」", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The popup dismissal action breaks the baseline: " + violation
+                    + " - open the \"Popup rule approval desk\" page and retry \"Learn from a failed"
+                    + " task\"", BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.popup.err.dismissActionRejected", violation);
         }
         if (!(dismissMap.get("target") instanceof Map<?, ?>) || ((Map<?, ?>) dismissMap.get("target")).isEmpty()) {
-            throw new ServiceException("弹窗处置动作缺少定位对象（dismiss.target 须为对象形）——"
-                    + "本次自学零落草稿——请稍后重试「从失败任务自学」", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The popup dismissal action is missing its locator object"
+                    + " (dismiss.target must be an object) - this learn run stored no draft - retry"
+                    + " \"Learn from a failed task\" later", BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.popup.err.dismissTargetMissing");
         }
         try {
             return objectMapper.writeValueAsString(ruleMap);
         } catch (Exception e) {
-            throw new ServiceException("弹窗规则序列化失败：" + e.getMessage()
-                    + "——请稍后重试「从失败任务自学」；持续出现请联系管理员",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Serializing the popup rule failed: " + e.getMessage()
+                    + " - retry on the popup rule approval desk page later; if it keeps happening,"
+                    + " contact the administrator", BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.popup.err.serializeFailed", e.getMessage());
         }
     }
 
@@ -223,9 +241,10 @@ public class AppautoPopupRuleServiceImpl implements AppautoPopupRuleService {
                 FROM tp_appauto_popup_rule WHERE id = :id
                 """, new MapSqlParameterSource("id", ruleId));
         if (rows.isEmpty()) {
-            throw new ServiceException("弹窗规则草稿 " + ruleId + " 不存在（可能已被清理）"
-                    + "——请刷新「弹窗规则审批台」列表查看最新草稿",
-                    BizErrorCode.NOT_FOUND);
+            throw new ServiceException("Popup rule draft " + ruleId + " does not exist (it may have"
+                    + " been cleaned up) - check the drafts listed on the popup rule approval desk"
+                    + " page and retry", BizErrorCode.NOT_FOUND)
+                    .withMessageKey("appauto.popup.err.ruleNotFound", ruleId);
         }
         return toView(rows.get(0));
     }
@@ -244,11 +263,25 @@ public class AppautoPopupRuleServiceImpl implements AppautoPopupRuleService {
     }
 
     
-    private void requirePending(int status, String words) {
-        if (status != STATUS_PENDING) {
-            String state = status == STATUS_CONFIRMED ? "已入库" : "已驳回";
-            throw new ServiceException("该规则草稿" + state + "，不可重复" + words
-                    + "（请到「弹窗规则审批台」刷新查看最新状态）", BizErrorCode.RESOURCE_CONFLICT);
+    /**
+     * Refuses a second decision on a draft that already left the pending state; the four
+     * state x action branches keep their own locale keys so the shown sentence names the
+     * exact current state and the action that did not take effect.
+     */
+    private void requirePending(int status, boolean approve) {
+        if (status == STATUS_PENDING) {
+            return;
         }
+        String key = status == STATUS_CONFIRMED
+                ? (approve ? "appauto.popup.err.confirmAlreadyStored"
+                        : "appauto.popup.err.rejectAlreadyStored")
+                : (approve ? "appauto.popup.err.confirmAlreadyRejected"
+                        : "appauto.popup.err.rejectAlreadyRejected");
+        String state = status == STATUS_CONFIRMED ? "already stored" : "already rejected";
+        String action = approve ? "approval" : "rejection";
+        throw new ServiceException("This rule draft is " + state + ", so this " + action + " cannot be"
+                + " repeated - check the latest state on the popup rule approval desk page",
+                BizErrorCode.RESOURCE_CONFLICT)
+                .withMessageKey(key);
     }
 }

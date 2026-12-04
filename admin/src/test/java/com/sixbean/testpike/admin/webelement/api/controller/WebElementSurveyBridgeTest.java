@@ -43,16 +43,19 @@ class WebElementSurveyBridgeTest {
     @Test
     void survey_manage_gate_passes_first_then_forwarded_to_core() {
         LoggedUserFixture.loginAsTestLead(7L);
-        when(client.survey(42L, "https://shop.example.com/orders"))
-                .thenReturn(new SurveyBridgeResult(555L, "https://shop.example.com/orders"));
+        TriggerSurveyRequest request = new TriggerSurveyRequest(42L,
+                "https://shop.example.com/orders", "POST", java.util.Map.of("Accept", "application/json"),
+                null, null, "none", null, true);
+        when(client.survey(request))
+                .thenReturn(new SurveyBridgeResult(555L, "https://shop.example.com/orders", "POST"));
 
-        Response<SurveyBridgeResult> resp = controller.survey(
-                new TriggerSurveyRequest(42L, "https://shop.example.com/orders"));
+        Response<SurveyBridgeResult> resp = controller.survey(request);
 
         assertEquals("0", resp.getCode());
         assertEquals(555L, resp.getData().sessionId().longValue());
+        assertEquals("POST", resp.getData().method());
         verify(guard).assertCanManage(any(), eq(42L));
-        verify(client).survey(eq(42L), eq("https://shop.example.com/orders"));
+        verify(client).survey(request);
     }
 
     @Test
@@ -60,12 +63,12 @@ class WebElementSurveyBridgeTest {
         LoggedUserFixture.loginAsTestLead(7L);
         ServiceException refused = assertThrows(ServiceException.class,
                 () -> controller.survey(new TriggerSurveyRequest(null, "https://shop.example.com/orders")));
-        assertTrue(refused.getMessage().contains("顶栏"),
+        assertTrue(refused.getMessage().contains("header"),
                 "refusal must point at the header project selector: " + refused.getMessage());
-        assertTrue(refused.getMessage().contains("页面元素库"),
+        assertTrue(refused.getMessage().contains("Page Element Library"),
                 "refusal must name the page hosting the trigger: " + refused.getMessage());
-        assertTrue(refused.getMessage().contains("测绘此页"),
+        assertTrue(refused.getMessage().contains("Survey this page"),
                 "refusal must name the trigger button: " + refused.getMessage());
-        verify(client, never()).survey(anyLong(), anyString());
+        verify(client, never()).survey(any());
     }
 }

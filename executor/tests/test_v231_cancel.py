@@ -24,7 +24,11 @@ class _RecorderClient:
                       net_hits=None, db_digest=None, protocol_snapshots=None,
                       extracted_vars=None, gen_seeds=None, perf_frames=None,
                       perf_events=None, perf_status=None,
-                      record_events=None, mock_notes=None) -> dict:
+                      record_events=None, mock_notes=None, **future_keys) -> dict:
+        # **future_keys keeps this recorder resilient to trailing protocol
+        # keys (e.g. session_auth_rejections) instead of going red on every
+        # envelope growth — the assertions here target registry lifecycle,
+        # not the full submit payload.
         self.results.append({"taskId": task_id, "result": result,
                              "errorDetail": error_detail})
         return {"accepted": True}

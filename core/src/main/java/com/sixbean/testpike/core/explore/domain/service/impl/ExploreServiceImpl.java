@@ -14,7 +14,10 @@ import com.sixbean.testpike.core.common.domain.component.SortColumnPolicy;
 import com.sixbean.testpike.core.config.domain.component.SystemConfigReader;
 import com.sixbean.testpike.core.cost.domain.component.CostBreakGuard;
 import com.sixbean.testpike.common.storage.StorageGrant;
+import com.sixbean.testpike.common.util.ExploreEnvelopeContract;
 import com.sixbean.testpike.core.explore.api.dto.ExploreCancelResult;
+import com.sixbean.testpike.core.explore.api.dto.ExploreAnswerAck;
+import com.sixbean.testpike.core.explore.api.dto.ExploreAnswerInput;
 import com.sixbean.testpike.core.explore.api.dto.ExploreCreateInput;
 import com.sixbean.testpike.core.explore.api.dto.ExploreEstimate;
 import com.sixbean.testpike.core.explore.api.dto.ExploreEvidenceGrantView;
@@ -71,7 +74,8 @@ public class ExploreServiceImpl implements ExploreService {
     
     private static final Set<Integer> VALID_STATUSES = Set.of(
             ExploreSessionView.STATUS_RUNNING, ExploreSessionView.STATUS_DONE,
-            ExploreSessionView.STATUS_BUDGET_STOP, ExploreSessionView.STATUS_PARTIAL);
+            ExploreSessionView.STATUS_BUDGET_STOP, ExploreSessionView.STATUS_PARTIAL,
+            ExploreSessionView.STATUS_AWAITING_ANSWER);
 
     private static final RowMapper<ExploreSessionView> SESSION_ROW =
             new BeanPropertyRowMapper<>(ExploreSessionView.class);
@@ -103,6 +107,9 @@ public class ExploreServiceImpl implements ExploreService {
     private final WebElementSurveyNaming surveyNaming;
     private final SiteSurveyRunLedger siteSurveyRunLedger;
     private final PageWriteProfileLedger pageWriteProfileLedger;
+    // the roam detection wiring: the roam walk's five-channel anomaly detection door
+    // (booked through RoamAnomalyLedger, the one anomaly pool).
+    private final com.sixbean.testpike.core.explore.domain.component.RoamAnomalyScan roamAnomalyScan;
     // Terminal reclaim of the survey process-event face (R62 segment a pairing:
     // the survey door creates the stream, session deletion purges it).
     private final com.sixbean.testpike.core.events.domain.component.AiTaskEventTrimSweeper eventTrimSweeper;
@@ -138,6 +145,7 @@ public class ExploreServiceImpl implements ExploreService {
                               WebElementSurveyNaming surveyNaming,
                               SiteSurveyRunLedger siteSurveyRunLedger,
                               PageWriteProfileLedger pageWriteProfileLedger,
+                              com.sixbean.testpike.core.explore.domain.component.RoamAnomalyScan roamAnomalyScan,
                               com.sixbean.testpike.core.events.domain.component.AiTaskEventTrimSweeper eventTrimSweeper,
                               com.sixbean.testpike.core.events.domain.component.TaskEventWriter taskEvents) {
         this.named = named;
@@ -158,6 +166,7 @@ public class ExploreServiceImpl implements ExploreService {
         this.surveyNaming = surveyNaming;
         this.siteSurveyRunLedger = siteSurveyRunLedger;
         this.pageWriteProfileLedger = pageWriteProfileLedger;
+        this.roamAnomalyScan = roamAnomalyScan;
         this.eventTrimSweeper = eventTrimSweeper;
         this.taskEvents = taskEvents;
     }
@@ -180,13 +189,23 @@ public class ExploreServiceImpl implements ExploreService {
                 .addValue("credRef", input.credRef() != null
                         && !input.credRef().isBlank() ? input.credRef().strip() : null)
                 .addValue("loginStateName", input.loginStateName() != null
-                        && !input.loginStateName().isBlank() ? input.loginStateName().strip() : null);
+                        && !input.loginStateName().isBlank() ? input.loginStateName().strip() : null)
+                // Survey envelope: method defaults to GET on the legacy path so
+                // existing callers keep their exact row shape; the masked
+                // envelope rides its own JSONB column (never the raw secret).
+                .addValue("requestMethod", input.requestMethod() != null
+                        && !input.requestMethod().isBlank()
+                        ? input.requestMethod().strip() : "GET")
+                .addValue("requestEnvelope", input.requestEnvelopeJson() != null
+                        && !input.requestEnvelopeJson().isBlank()
+                        ? input.requestEnvelopeJson().strip() : null);
         Long id = named.queryForObject("""
                 INSERT INTO tp_explore_session (project_id, goal_text, start_url, status,
                                                 budget_snapshot, created_by, env_id, cred_ref,
-                                                login_state_name)
+                                                login_state_name, request_method, request_envelope)
                 VALUES (:projectId, :goalText, :startUrl, 1,
-                        CAST(:snapshot AS JSONB), :operatorId, :envId, :credRef, :loginStateName)
+                        CAST(:snapshot AS JSONB), :operatorId, :envId, :credRef, :loginStateName,
+                        :requestMethod, CAST(:requestEnvelope AS JSONB))
                 RETURNING id
                 """, params, Long.class);
         return id == null ? 0L : id;
@@ -235,7 +254,7 @@ public class ExploreServiceImpl implements ExploreService {
      * values; an off-list key is refused fail-closed by the shared gate.
      */
     private String orderClause(String sortBy, String sortDir) {
-        String column = SortColumnPolicy.require(sortBy, SORT_COLUMNS, "探索会话");
+        String column = SortColumnPolicy.require(sortBy, SORT_COLUMNS, "Explore session");
         if (column == null) {
             return " ORDER BY id DESC";
         }
@@ -292,7 +311,7 @@ public class ExploreServiceImpl implements ExploreService {
         String key = keys.stream().filter(java.util.Objects::nonNull).findFirst().orElse(null);
         if (key == null || key.isBlank()) {
             throw new ServiceException("步骤 " + seq + " 暂无截图产物：该步执行时未产生截图。可在「探索详情」页按「跑通」列核对这一步，仅对显示「跑通」的步骤点击「取证」查看",
-                    BizErrorCode.NOT_FOUND);
+                    BizErrorCode.NOT_FOUND).withMessageKey("explore.evidence.no_screenshot", seq);
         }
         return artifactStorage.grantViewUrl(key);
     }
@@ -303,20 +322,20 @@ public class ExploreServiceImpl implements ExploreService {
         if (!projectService.exists(projectId)) {
             throw new ServiceException("项目不存在（项目 id=" + projectId
                     + "）：请到「项目管理」页确认项目未被删除，重新选择项目后再点击「新建探索」",
-                    BizErrorCode.NOT_FOUND);
+                    BizErrorCode.NOT_FOUND).withMessageKey("explore.session.project_missing", projectId);
         }
         if (input == null || input.goalText() == null || input.goalText().isBlank()) {
             throw new ServiceException("探索目标不能为空：请在「新建自主探索」弹窗的「探索目标」输入框填写要探索的流程，再点击「确认发起」",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("explore.session.goal_blank");
         }
         if (input.goalText().strip().length() > GOAL_MAX_CHARS) {
             throw new ServiceException("探索目标不能超过 " + GOAL_MAX_CHARS + " 字，实际="
                     + input.goalText().strip().length() + " 字：请在「探索目标」输入框精简描述后再提交",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("explore.session.goal_too_long", GOAL_MAX_CHARS, input.goalText().strip().length());
         }
         if (input.startUrl() == null || input.startUrl().isBlank()) {
             throw new ServiceException("起始 URL 不能为空：请在「新建自主探索」弹窗填写完整网址（正确写法：https:// 开头的页面地址）",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("explore.session.start_url_blank");
         }
         if (AppautoExploreAccessGate.isAppStartUrl(input.startUrl())) {
             appautoAccessGate.assertSessionAllowed(projectId, input.startUrl(), input.envId());
@@ -331,11 +350,11 @@ public class ExploreServiceImpl implements ExploreService {
         ExploreSessionView session = loadSession(sessionId);
         if (seqs == null || seqs.isEmpty()) {
             throw new ServiceException("勾选步骤不能为空：请先在「探索详情」页的「步骤时间线」勾选要转正的步骤，再点击「转正式用例」",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("explore.tocases.steps_empty");
         }
         if (seqs.size() > TO_CASES_MAX) {
             throw new ServiceException("勾选步骤过多（" + seqs.size() + " 步，单次最多 " + TO_CASES_MAX
-                    + " 步），请在「步骤时间线」分批勾选，再逐批点击「转正式用例」", BizErrorCode.VALIDATION_ERROR);
+                    + " 步），请在「步骤时间线」分批勾选，再逐批点击「转正式用例」", BizErrorCode.VALIDATION_ERROR).withMessageKey("explore.tocases.steps_too_many", seqs.size(), TO_CASES_MAX);
         }
         List<Integer> unique = new ArrayList<>(new LinkedHashSet<>(seqs));
         Map<Integer, ExploreStepView> bySeq = new LinkedHashMap<>();
@@ -345,14 +364,14 @@ public class ExploreServiceImpl implements ExploreService {
         List<Integer> missing = unique.stream().filter(s -> !bySeq.containsKey(s)).toList();
         if (!missing.isEmpty()) {
             throw new ServiceException("步骤 " + joinSeqs(missing) + " 在该会话中不存在，无法转用例：请刷新「探索详情」页，按「步骤时间线」里实际存在的步序重新勾选",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("explore.tocases.steps_missing", joinSeqs(missing));
         }
         List<Integer> notPassed = unique.stream()
                 .filter(s -> !stepPassed(bySeq.get(s).getStepResult())).toList();
         if (!notPassed.isEmpty()) {
             throw new ServiceException("步骤 " + joinSeqs(notPassed)
                     + " 未真跑通（无执行成功证据），无法转用例：请在「步骤时间线」的「跑通」列确认状态，只勾选显示「跑通」的步骤",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("explore.tocases.steps_not_passed", joinSeqs(notPassed));
         }
         String sourceRef = "explore:" + sessionId;
         String precondition = "自主探索会话 #" + sessionId + "（起始 " + session.getStartUrl() + "）";
@@ -379,7 +398,9 @@ public class ExploreServiceImpl implements ExploreService {
     @Transactional
     public ExploreCancelResult cancel(long sessionId) {
         ExploreSessionView session = loadSession(sessionId);
-        if (session.getStatus() != null && session.getStatus() == ExploreSessionView.STATUS_RUNNING) {
+        if (session.getStatus() != null
+                && (session.getStatus() == ExploreSessionView.STATUS_RUNNING
+                || session.getStatus() == ExploreSessionView.STATUS_AWAITING_ANSWER)) {
             named.update("UPDATE tp_explore_session SET status = 5, updated_at = now() WHERE id = :id",
                     new MapSqlParameterSource("id", sessionId));
             appendSurveyStoppedFrame(session);
@@ -485,22 +506,143 @@ public class ExploreServiceImpl implements ExploreService {
         if (!VALID_STATUSES.contains(status)) {
             throw new ServiceException("探索会话状态只能是 1/2/3/4（1=进行中、2=已完成、3=达到上限自动停止、4=部分完成），实际="
                     + status + "：如需结束会话请在「探索详情」页点击「终止探索」，不要直接改状态值",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("explore.status.value_invalid", status);
         }
         ExploreSessionView current = loadSession(sessionId);
         if (current.isTerminal()) {
             throw new ServiceException("会话已是终态（" + statusLabel(current.getStatus())
                     + "），状态不可再变更：如需继续探索请在「智能探索」页点击「新建探索」另开会话",
-                    BizErrorCode.STATE_MACHINE_REJECT);
+                    BizErrorCode.STATE_MACHINE_REJECT).withMessageKey("explore.status.terminal_locked", statusLabel(current.getStatus()));
         }
         named.update("UPDATE tp_explore_session SET status = :status, updated_at = now() WHERE id = :id",
                 new MapSqlParameterSource("status", status).addValue("id", sessionId));
         ExploreSessionView fresh = get(sessionId);
-        // R62 segment b: terminal frame on the survey stream (reason + counts).
-        appendSurveyTerminalFrame(current, status, fresh);
-        // : the run ledger closes with the session (no-op without a row).
-        siteSurveyRunLedger.finishBySession(sessionId, status);
+        // Terminal bookkeeping only closes on a real end: parking for an answer
+        // must not emit a terminal frame nor close the survey run ledger.
+        if (fresh.isTerminal()) {
+            // R62 segment b: terminal frame on the survey stream (reason + counts).
+            appendSurveyTerminalFrame(current, status, fresh);
+            // : the run ledger closes with the session (no-op without a row).
+            siteSurveyRunLedger.finishBySession(sessionId, status);
+        }
         return fresh;
+    }
+
+    /** Machine token of the answer frame on the explore process stream. */
+    static final String ANSWER_FRAME_SUMMARY = "clarify-answer";
+
+    /**
+     * Answer door for a session parked on a clarification question. The
+     * session flips back to running under a compare-and-set on the parked
+     * state, so two concurrent submissions cannot both resume it; only the
+     * winner books the answer frame and owns the dispatch. A replay of the
+     * same answer after the resume is a no-op instead of a second round.
+     */
+    @Override
+    public ExploreAnswerAck submitAnswer(long operatorId, long sessionId, ExploreAnswerInput input) {
+        String answer = input == null || input.answer() == null ? "" : input.answer().strip();
+        if (answer.isEmpty()) {
+            throw new ServiceException("The answer is empty: pick one option or type an answer in the "
+                    + "question card on the exploration detail page, then submit again.",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("explore.answer.blank");
+        }
+        ExploreSessionView current = loadSession(sessionId);
+        if (current.isTerminal()) {
+            throw new ServiceException("The session already finished (" + statusLabel(current.getStatus())
+                    + "), so an answer cannot reopen it: start a new exploration from the exploration page.",
+                    BizErrorCode.STATE_MACHINE_REJECT)
+                    .withMessageKey("explore.answer.terminal_locked", statusLabel(current.getStatus()));
+        }
+        if (current.getStatus() != ExploreSessionView.STATUS_AWAITING_ANSWER) {
+            // Replay of the answer that already resumed this session: same
+            // text, session back to running — nothing to do, nothing to send.
+            if (current.getStatus() == ExploreSessionView.STATUS_RUNNING
+                    && answer.equals(latestAnswerText(sessionId))) {
+                return new ExploreAnswerAck(current, false);
+            }
+            throw new ServiceException("This session is not waiting for an answer (status="
+                    + statusLabel(current.getStatus())
+                    + "): answers are accepted only while the session is paused for a question, "
+                    + "check the latest question on the exploration detail page.",
+                    BizErrorCode.STATE_MACHINE_REJECT)
+                    .withMessageKey("explore.answer.no_pending_question", statusLabel(current.getStatus()));
+        }
+        int resumed = named.update("""
+                UPDATE tp_explore_session
+                   SET status = :running, updated_at = now()
+                 WHERE id = :id AND status = :parked
+                """, new MapSqlParameterSource("running", ExploreSessionView.STATUS_RUNNING)
+                .addValue("id", sessionId)
+                .addValue("parked", ExploreSessionView.STATUS_AWAITING_ANSWER));
+        if (resumed == 0) {
+            ExploreSessionView raced = get(sessionId);
+            if (raced.getStatus() == ExploreSessionView.STATUS_RUNNING
+                    && answer.equals(latestAnswerText(sessionId))) {
+                return new ExploreAnswerAck(raced, false);
+            }
+            throw new ServiceException("The session state changed while this answer was submitted (now="
+                    + statusLabel(raced.getStatus())
+                    + "): please reopen the exploration detail page to see the latest step.",
+                    BizErrorCode.STATE_MACHINE_REJECT)
+                    .withMessageKey("explore.answer.state_race", statusLabel(raced.getStatus()));
+        }
+        try {
+            taskEvents.step(com.sixbean.testpike.core.events.domain.component
+                            .AiTaskEventTrimSweeper.KIND_EXPLORE,
+                    String.valueOf(sessionId), String.valueOf(sessionId),
+                    ANSWER_FRAME_SUMMARY, answerFrameDetail(operatorId, answer, input));
+        } catch (RuntimeException bookingFailure) {
+            // The next round reads the answer from the frame: resuming without
+            // it would start a round that cannot see the answer, so the park
+            // is restored and the submission fails honestly.
+            named.update("""
+                    UPDATE tp_explore_session
+                       SET status = :parked, updated_at = now()
+                     WHERE id = :id AND status = :running
+                    """, new MapSqlParameterSource("parked", ExploreSessionView.STATUS_AWAITING_ANSWER)
+                    .addValue("id", sessionId)
+                    .addValue("running", ExploreSessionView.STATUS_RUNNING));
+            log.warn("answer frame write failed, session re-parked sessionId={}: {}",
+                    sessionId, bookingFailure.getMessage());
+            throw bookingFailure;
+        }
+        return new ExploreAnswerAck(get(sessionId), true);
+    }
+
+    private String answerFrameDetail(long operatorId, String answer, ExploreAnswerInput input) {
+        com.fasterxml.jackson.databind.node.ObjectNode node = objectMapper.createObjectNode();
+        node.put("kind", ANSWER_FRAME_SUMMARY);
+        node.put("operatorId", operatorId);
+        if (input != null && input.slot() != null && !input.slot().isBlank()) {
+            node.put("slot", input.slot().strip());
+        }
+        if (input != null && input.optionIndex() != null) {
+            node.put("optionIndex", input.optionIndex());
+        }
+        node.put("answer", answer);
+        return node.toString();
+    }
+
+    /** Answer text of the newest answer frame, or null when none exists yet. */
+    private String latestAnswerText(long sessionId) {
+        List<Map<String, Object>> rows = named.queryForList("""
+                SELECT detail FROM tp_ai_task_event
+                 WHERE job_kind = 'explore' AND job_ref = :ref AND summary = :summary
+                 ORDER BY id DESC LIMIT 1
+                """, new MapSqlParameterSource("ref", String.valueOf(sessionId))
+                .addValue("summary", ANSWER_FRAME_SUMMARY));
+        if (rows.isEmpty()) {
+            return null;
+        }
+        Object detail = rows.get(0).get("detail");
+        if (detail == null) {
+            return null;
+        }
+        try {
+            return objectMapper.readTree(String.valueOf(detail)).path("answer").asText(null);
+        } catch (Exception unreadable) {
+            return null;
+        }
     }
 
     @Override
@@ -509,7 +651,7 @@ public class ExploreServiceImpl implements ExploreService {
         if (current.isTerminal()) {
             throw new ServiceException("会话已是终态（" + statusLabel(current.getStatus())
                     + "），统计无法回写：请在执行侧停止对会话 #" + sessionId + " 提交统计，最终数据可在「探索详情」页查看",
-                    BizErrorCode.STATE_MACHINE_REJECT);
+                    BizErrorCode.STATE_MACHINE_REJECT).withMessageKey("explore.stats.terminal_locked", statusLabel(current.getStatus()), sessionId);
         }
         named.update("""
                 UPDATE tp_explore_session
@@ -532,12 +674,12 @@ public class ExploreServiceImpl implements ExploreService {
         if (session.isTerminal()) {
             throw new ServiceException("会话已是终态（" + statusLabel(session.getStatus())
                     + "），步进数据无法回写：请停止向会话 #" + sessionId + " 发送步骤，如需新一轮探索请点击「新建探索」",
-                    BizErrorCode.STATE_MACHINE_REJECT);
+                    BizErrorCode.STATE_MACHINE_REJECT).withMessageKey("explore.step.terminal_locked", statusLabel(session.getStatus()), sessionId);
         }
         if (input == null || input.seq() < 1) {
             throw new ServiceException("步序必须 ≥1，实际=" + (input == null ? "null" : input.seq())
                     + "（正确写法：从 1 开始的连续正整数）：请按「步骤时间线」当前最大步序加 1 回写",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("explore.step.seq_invalid", (input == null ? "null" : input.seq()));
         }
         MapSqlParameterSource params = new MapSqlParameterSource()
                 .addValue("sessionId", sessionId)
@@ -556,7 +698,7 @@ public class ExploreServiceImpl implements ExploreService {
                     """, params);
         } catch (DuplicateKeyException dup) {
             throw new ServiceException("步序 " + input.seq() + " 已存在（同一步骤重复回写，未再写入）：请改用「步骤时间线」当前最大步序之后的编号回写",
-                    BizErrorCode.RESOURCE_CONFLICT);
+                    BizErrorCode.RESOURCE_CONFLICT).withMessageKey("explore.step.seq_taken", input.seq());
         }
         named.update("""
                 UPDATE tp_explore_session
@@ -583,6 +725,35 @@ public class ExploreServiceImpl implements ExploreService {
             // ledger (autosave pages / failing endpoints), keyed by project so
             // the fact outlives the run the kernel prompt reads it from.
             pageWriteProfileLedger.notePageFrame(session.getProjectId(), input.stepAction());
+        }
+        // roam walk (same write-back door, one stream per dialect): the frame
+        // feeds the five-channel anomaly detection and the roam tail window.
+        if (ExploreEnvelopeContract.isRoamGoal(session.getGoalText())) {
+            int booked = roamAnomalyScan.onRoamStep(session, input);
+            appendRoamStepFrame(session, input, booked);
+        }
+    }
+
+    /**
+     * R62 process frame of one roam step: page progress plus the anomalies
+     * this frame booked, so the tail drawer narrates the walk live. Like the
+     * survey relay, a write outage only WARNs — the step fact already stands.
+     */
+    private void appendRoamStepFrame(ExploreSessionView session, ExploreStepInput input,
+                                     int booked) {
+        try {
+            String page = candidatePoolPageUrl(input.stepAction());
+            taskEvents.step(
+                    com.sixbean.testpike.core.events.domain.component
+                            .AiTaskEventTrimSweeper.KIND_ROAM_RUN,
+                    String.valueOf(session.getId()), String.valueOf(session.getId()),
+                    "步骤 " + input.seq() + "｜页面 "
+                            + (page == null ? session.getStartUrl() : page)
+                            + "｜本步新增异常 " + booked,
+                    null);
+        } catch (Exception bookkeepingFailure) {
+            log.warn("roam step frame write skipped (step fact unaffected) sessionId={} seq={}: {}",
+                    session.getId(), input.seq(), bookkeepingFailure.getMessage());
         }
     }
 
@@ -685,9 +856,9 @@ public class ExploreServiceImpl implements ExploreService {
             return;
         }
         String reason = switch (status) {
-            case ExploreSessionView.STATUS_DONE -> "测绘完成";
-            case ExploreSessionView.STATUS_BUDGET_STOP -> "达到采集步数上限自动暂停（非失败）";
-            case ExploreSessionView.STATUS_PARTIAL -> "同页连续无进展提前结束";
+            case ExploreSessionView.STATUS_DONE -> "测绘完成"; // no-cjk-keep: wire-contract SURVEY_TERMINAL_PREFIXES parsed by frontend/src/utils/serverTextWire.ts
+            case ExploreSessionView.STATUS_BUDGET_STOP -> "达到采集步数上限自动暂停（非失败）"; // no-cjk-keep: wire-contract SURVEY_TERMINAL_PREFIXES parsed by frontend/src/utils/serverTextWire.ts
+            case ExploreSessionView.STATUS_PARTIAL -> "同页连续无进展提前结束"; // no-cjk-keep: wire-contract SURVEY_TERMINAL_PREFIXES parsed by frontend/src/utils/serverTextWire.ts
             default -> null;
         };
         if (reason == null) {
@@ -713,7 +884,7 @@ public class ExploreServiceImpl implements ExploreService {
         try {
             taskEvents.step(surveyStreamKind(session),
                     String.valueOf(session.getId()), String.valueOf(session.getId()),
-                    "测绘会话已停止（操作人取消）｜" + surveyLedgerCounts(session),
+                    "测绘会话已停止（操作人取消）｜" + surveyLedgerCounts(session), // no-cjk-keep: wire-contract SURVEY_TERMINAL_PREFIXES parsed by frontend/src/utils/serverTextWire.ts
                     null);
         } catch (Exception bookkeepingFailure) {
             log.warn("测绘停止帧写入失败 sessionId={}: {}",
@@ -933,7 +1104,7 @@ public class ExploreServiceImpl implements ExploreService {
         if (session.isTerminal()) {
             throw new ServiceException("会话已是终态（" + statusLabel(session.getStatus())
                     + "），探索动作无法提交：请在「智能探索」页点击「新建探索」开启新会话后再提交动作",
-                    BizErrorCode.STATE_MACHINE_REJECT);
+                    BizErrorCode.STATE_MACHINE_REJECT).withMessageKey("explore.action.terminal_locked", statusLabel(session.getStatus()));
         }
         appautoAccessGate.assertActAllowed(actionJson);
         long projectId = session.getProjectId() == null ? 0L : session.getProjectId();
@@ -992,13 +1163,14 @@ public class ExploreServiceImpl implements ExploreService {
         ExploreSessionView view = named.query("""
                 SELECT id, project_id, goal_text, start_url, status, steps_used,
                        pages_visited, cost_cents, report_md, created_by, env_id, cred_ref,
-                       login_state_name
+                       login_state_name, request_method,
+                       request_envelope ::text AS request_envelope
                   FROM tp_explore_session WHERE id = :id
                 """, new MapSqlParameterSource("id", sessionId), SESSION_ROW)
                 .stream().findFirst().orElse(null);
         if (view == null) {
             throw new ServiceException("探索会话 #" + sessionId + " 不存在（可能已被删除）：请回到「智能探索」列表页重新选择会话，或点击「新建探索」重建",
-                    BizErrorCode.NOT_FOUND);
+                    BizErrorCode.NOT_FOUND).withMessageKey("explore.session.not_found", sessionId);
         }
         return view;
     }
@@ -1041,7 +1213,7 @@ public class ExploreServiceImpl implements ExploreService {
             objectMapper.readTree(raw);
         } catch (Exception e) {
             throw new ServiceException(field + " 不是合法 JSON，无法解析（本次回写未生效）：请改成合法 JSON 后重新提交，正确写法：形如 {\"ok\":true}",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("explore.writeback.field_not_json", field);
         }
         return raw;
     }

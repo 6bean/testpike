@@ -87,8 +87,7 @@ public class MockLlmFallbackServiceImpl implements MockLlmFallbackService {
             // over-budget falls to miss in plain words — no token is burned
             // and the traffic plane's 404+trace path stays untouched
             return MockLlmFallbackAnswer.miss(cacheKey,
-                    "AI 兜底单次 token 预算为 0（配置项 " + BUDGET_KEY
-                            + "），未命中请求按原语义回落，不调模型");
+                    MockRuntimeRefusals.fallbackBudgetZero(BUDGET_KEY));
         }
         CacheRow row = findFresh(cacheKey, request.spaceId());
         if (row == null) {
@@ -103,11 +102,11 @@ public class MockLlmFallbackServiceImpl implements MockLlmFallbackService {
         if (snapshot == null) {
             // a corrupt artifact is never served — degrade to the honest miss
             return MockLlmFallbackAnswer.miss(cacheKey,
-                    "缓存行的响应快照不可解析，拒绝充当兜底应答（数据面按未命中语义回落）");
+                    MockRuntimeRefusals.fallbackCacheRowUnparsable());
         }
         recordHit(row.id());
         return new MockLlmFallbackAnswer(true, true, snapshot.path("status").asInt(200),
-                readHeaders(snapshot), readBody(snapshot), 0, null, cacheKey);
+                readHeaders(snapshot), readBody(snapshot), 0, null, cacheKey, null, null);
     }
 
     @Override
@@ -121,8 +120,7 @@ public class MockLlmFallbackServiceImpl implements MockLlmFallbackService {
             // the ceiling guards both directions: an oversized generation is
             // refused in words, never cased as a pre-paid future answer
             return MockLlmFallbackStoreResult.refused(cacheKey,
-                    "本次生成成本 " + request.tokensSpent() + " tokens 超过单次预算 "
-                            + budget + "（配置项 " + BUDGET_KEY + "），不入库");
+                    MockRuntimeRefusals.fallbackOverBudget(request.tokensSpent(), budget, BUDGET_KEY));
         }
         LocalDateTime expiresAt = expiresHorizon();
         // one fingerprint, one row: a newer answer replaces the stale artifact
@@ -149,7 +147,7 @@ public class MockLlmFallbackServiceImpl implements MockLlmFallbackService {
                 .addValue("snapshot", snapshotJson(request))
                 .addValue("tokens", request.tokensSpent())
                 .addValue("expiresAt", expiresAt));
-        return new MockLlmFallbackStoreResult(true, cacheKey, null, expiresAt);
+        return new MockLlmFallbackStoreResult(true, cacheKey, null, expiresAt, null, null);
     }
 
     /**
@@ -166,7 +164,7 @@ public class MockLlmFallbackServiceImpl implements MockLlmFallbackService {
         Long projectId = findSpaceProjectId(request.spaceId());
         if (projectId == null) {
             return MockLlmFallbackAnswer.miss(cacheKey,
-                    "兜底空间行不存在或无归属项目，模型路由缺锚点，按未命中语义回落");
+                    MockRuntimeRefusals.fallbackNoProjectRoute());
         }
         MockLlmFallbackGenerateReply reply;
         try {
@@ -187,16 +185,16 @@ public class MockLlmFallbackServiceImpl implements MockLlmFallbackService {
             log.warn("mock llm-fallback generation leg failed for space {}: {}",
                     request.spaceId(), ex.getMessage());
             return MockLlmFallbackAnswer.miss(cacheKey,
-                    "模型代答通道当前不可用（" + ex.getClass().getSimpleName() + "），按未命中语义回落");
+                    MockRuntimeRefusals.fallbackChannelUnavailable(ex.getClass().getSimpleName()));
         }
         if (reply == null || reply.body() == null
                 || reply.status() < 100 || reply.status() > 599) {
             return MockLlmFallbackAnswer.miss(cacheKey,
-                    "模型代答产物不完整（缺正文或状态越界），拒绝充当兜底应答，按未命中语义回落");
+                    MockRuntimeRefusals.fallbackArtifactIncomplete());
         }
         return new MockLlmFallbackAnswer(true, false, reply.status(),
                 reply.headers() == null ? Map.of() : reply.headers(),
-                reply.body(), Math.max(0, reply.tokensSpent()), null, cacheKey);
+                reply.body(), Math.max(0, reply.tokensSpent()), null, cacheKey, null, null);
     }
 
     /** Owning project of the space row = LLM routing anchor (single lean read). */
@@ -211,16 +209,13 @@ public class MockLlmFallbackServiceImpl implements MockLlmFallbackService {
     /** Payload shape guard: only artifacts that could serve honestly may store. */
     private void validatePayload(MockLlmFallbackStoreRequest request) {
         if (request.spaceId() == null) {
-            throw new ServiceException(MockRuntimeRefusals.fallbackSpaceIdMissing(),
-                    BizErrorCode.VALIDATION_ERROR);
+            throw MockRuntimeRefusals.fallbackSpaceIdMissing();
         }
         if (request.status() < 100 || request.status() > 599) {
-            throw new ServiceException(MockRuntimeRefusals.fallbackStatusOutOfRange(request.status()),
-                    BizErrorCode.VALIDATION_ERROR);
+            throw MockRuntimeRefusals.fallbackStatusOutOfRange(request.status());
         }
         if (request.body() == null) {
-            throw new ServiceException(MockRuntimeRefusals.fallbackBodyNull(),
-                    BizErrorCode.VALIDATION_ERROR);
+            throw MockRuntimeRefusals.fallbackBodyNull();
         }
     }
 
@@ -240,9 +235,7 @@ public class MockLlmFallbackServiceImpl implements MockLlmFallbackService {
             snapshot.put("body", request.body());
             return objectMapper.writeValueAsString(snapshot);
         } catch (Exception ex) {
-            throw new ServiceException(
-                    MockRuntimeRefusals.fallbackSnapshotUnserializable(ex.getMessage()),
-                    BizErrorCode.VALIDATION_ERROR);
+            throw MockRuntimeRefusals.fallbackSnapshotUnserializable(ex.getMessage());
         }
     }
 
@@ -253,16 +246,15 @@ public class MockLlmFallbackServiceImpl implements MockLlmFallbackService {
     /** Dual gate, master first — an open sub-switch never overrides a closed master. */
     private void assertGatesOpen() {
         if (!configReader.getBoolean(MASTER_KEY, false)) {
-            throw gateRefusal(MASTER_KEY, "Mock 模块 AI 总闸");
+            throw gateRefusal(MASTER_KEY, "Mock module AI master switch");
         }
         if (!configReader.getBoolean(SUB_KEY, false)) {
-            throw gateRefusal(SUB_KEY, "应用点「llm-fallback」分开关");
+            throw gateRefusal(SUB_KEY, "\"llm-fallback\" application-point switch");
         }
     }
 
     private ServiceException gateRefusal(String key, String label) {
-        return new ServiceException(MockRuntimeRefusals.fallbackGateClosed(label, key),
-                BizErrorCode.FORBIDDEN);
+        return MockRuntimeRefusals.fallbackGateClosed(label, key);
     }
 
     /** Fresh row fetch: expires_at in the future (or never) and not expired by age. */

@@ -30,11 +30,11 @@ public class StubCoreCaseClient implements CoreCaseClient {
     @Override
     public List<com.sixbean.testpike.admin.cases.api.dto.FlakyRestoreProposalView>
             flakyRestoreProposals(long projectId) {
-        throw new UnsupportedOperationException("单测不触发 flaky 恢复提案查询");
+        throw new UnsupportedOperationException("flaky recovery proposal queries are not exercised by this unit test");
     }
 
     public void withCase(long caseId, long projectId) {
-        this.caseView = new CaseView(caseId, "TC-T126-" + caseId, projectId, "守卫测试用例", null, null,
+        this.caseView = new CaseView(caseId, "guard-case-" + caseId, projectId, "guard case title", null, null,
                 1, 1, "web", 1, null, 1, null, null, 3, null, 1L, null, null, null, null, 0, null, null,
                 null, 0, null, null, null, null);
     }
@@ -44,8 +44,9 @@ public class StubCoreCaseClient implements CoreCaseClient {
                                         Integer confidence, Long assigneeId, Integer phase, List<Long> tagIds,
                                         String sortBy, String sortDir, int page, int size,
                                         Boolean excellentOnly, long programId,
-                                        String sourceFacet, Integer evidenceGrade) {
-        throw new UnsupportedOperationException("单测不触发用例列表查询");
+                                        String sourceFacet, Integer evidenceGrade,
+                                        String automationTarget) {
+        throw new UnsupportedOperationException("case list queries are not exercised by this unit test");
     }
 
     @Override
@@ -53,146 +54,151 @@ public class StubCoreCaseClient implements CoreCaseClient {
         CaseView view = caseView;
         if (view == null || view.id() != caseId) {
             throw new com.sixbean.testpike.common.exception.ServiceException(
-                    "用例不存在或已被删除", com.sixbean.testpike.common.exception.BizErrorCode.NOT_FOUND);
+                    "case not found or already deleted", com.sixbean.testpike.common.exception.BizErrorCode.NOT_FOUND);
         }
         return view;
     }
 
     @Override
     public CaseView createCase(CreateCaseRequest request) {
-        throw new UnsupportedOperationException("单测不触发用例创建");
+        throw new UnsupportedOperationException("case creation are not exercised by this unit test");
     }
 
     @Override
     public CaseView updateCase(long caseId, UpdateCaseRequest request) {
-        throw new UnsupportedOperationException("单测不触发用例更新");
+        throw new UnsupportedOperationException("case updates are not exercised by this unit test");
     }
 
     @Override
     public ReviewResultView reviewCase(long caseId, ReviewCaseRequest request) {
-        throw new UnsupportedOperationException("单测不触发评审");
+        throw new UnsupportedOperationException("reviews are not exercised by this unit test");
     }
 
     @Override
     public com.sixbean.testpike.admin.cases.api.dto.ReviewLockView acquireReviewLock(long caseId) {
-        throw new UnsupportedOperationException("单测不触发评审锁（锁语义 core L2+L3 覆盖）");
+        throw new UnsupportedOperationException("review locks are not exercised by this unit test (lock semantics covered by core L2 and L3)");
     }
 
     @Override
     public com.sixbean.testpike.admin.cases.api.dto.ReviewLockView heartbeatReviewLock(long caseId) {
-        throw new UnsupportedOperationException("单测不触发评审锁心跳");
+        throw new UnsupportedOperationException("review lock heartbeats are not exercised by this unit test");
     }
 
     @Override
     public void releaseReviewLock(long caseId) {
-        throw new UnsupportedOperationException("单测不触发评审锁释放");
+        throw new UnsupportedOperationException("review lock releases are not exercised by this unit test");
     }
 
     @Override
     public BatchReviewResultView batchReviewCases(long projectId, String action, String remark,
                                                   List<Long> caseIds, Boolean confirmLowConfidence,
                                                   List<String> feedbackTypes) {
-        throw new UnsupportedOperationException("单测不触发批量评审");
+        throw new UnsupportedOperationException("batch reviews are not exercised by this unit test");
     }
 
     @Override
     public AssignResultView assignCase(long caseId, Long assigneeId) {
-        throw new UnsupportedOperationException("单测不触发分配");
+        throw new UnsupportedOperationException("assignment are not exercised by this unit test");
     }
 
     @Override
     public AssignBatchResultView batchAssignCases(long projectId, List<Long> caseIds, Long assigneeId) {
-        throw new UnsupportedOperationException("单测不触发批量分配");
+        throw new UnsupportedOperationException("batch assignment are not exercised by this unit test");
     }
 
     @Override
     public AutoAssignResultView autoAssign(long projectId, List<Long> caseIds, boolean preview) {
-        throw new UnsupportedOperationException("单测不触发自动分配");
+        throw new UnsupportedOperationException("automatic assignment are not exercised by this unit test");
     }
 
     @Override
     public BatchEditResultView batchEditCases(long projectId, List<Long> caseIds,
                                               Integer phase, Integer priority, List<Long> tagIds) {
-        throw new UnsupportedOperationException("单测不触发批量编辑");
+        throw new UnsupportedOperationException("batch edits are not exercised by this unit test");
     }
 
     @Override
     public long deleteCase(long caseId) {
-        throw new UnsupportedOperationException("单测不触发删除");
+        throw new UnsupportedOperationException("case deletion are not exercised by this unit test");
+    }
+
+    @Override
+    public long deleteCaseInBatch(long caseId, int batchSize) {
+        throw new UnsupportedOperationException("batch case deletion is not exercised by this unit test");
     }
 
     @Override
     public BatchStartResultView quickExecute(long caseId, Long envId, String browser) {
-        throw new UnsupportedOperationException("单测不触发快速执行");
+        throw new UnsupportedOperationException("quick execution are not exercised by this unit test");
     }
 
     @Override
     public CaseView cloneCase(long caseId, Long targetProjectId) {
-        throw new UnsupportedOperationException("单测不触发用例克隆");
+        throw new UnsupportedOperationException("case cloning are not exercised by this unit test");
     }
 
     @Override
     public List<CaseReviewLogView> listReviewLogs(long caseId) {
-        throw new UnsupportedOperationException("单测不触发评审历史查询");
+        throw new UnsupportedOperationException("review history queries are not exercised by this unit test");
     }
 
     @Override
     public List<CaseVersionView> listVersions(long caseId) {
-        throw new UnsupportedOperationException("单测不触发版本查询");
+        throw new UnsupportedOperationException("version queries are not exercised by this unit test");
     }
 
     @Override
     public CaseVersionDiffView diffVersion(long caseId, int version, Integer baseVersion) {
-        throw new UnsupportedOperationException("单测不触发版本 diff");
+        throw new UnsupportedOperationException("version diffs are not exercised by this unit test");
     }
 
     @Override
     public CaseRollbackResultView rollback(long caseId, int targetVersion, Integer version) {
-        throw new UnsupportedOperationException("单测不触发回滚");
+        throw new UnsupportedOperationException("rollback are not exercised by this unit test");
     }
 
     @Override
     public CaseView setFlaky(long caseId, boolean isolated, String reason) {
-        throw new UnsupportedOperationException("单测不触发 flaky 标记");
+        throw new UnsupportedOperationException("flaky marking is not exercised by this unit test");
     }
 
     @Override
     public CaseView setExcellent(long caseId, boolean excellent, int version) {
-        throw new UnsupportedOperationException("单测不触发优秀标记");
+        throw new UnsupportedOperationException("excellent marking are not exercised by this unit test");
     }
 
     @Override
     public List<String> checkReferences(long caseId) {
-        throw new UnsupportedOperationException("单测不触发引用检查");
+        throw new UnsupportedOperationException("reference checks are not exercised by this unit test");
     }
 
     @Override
     public PageView<CaseRecycleView> listRecycleBin(long projectId, String keyword, int page, int size) {
-        throw new UnsupportedOperationException("单测不触发回收站查询");
+        throw new UnsupportedOperationException("recycle bin queries are not exercised by this unit test");
     }
 
     @Override
     public CaseRecycleView recycleEntry(long caseId) {
-        throw new UnsupportedOperationException("单测不触发回收站单行查询");
+        throw new UnsupportedOperationException("recycle bin row queries are not exercised by this unit test");
     }
 
     @Override
     public CaseView restoreCase(long caseId, int version) {
-        throw new UnsupportedOperationException("单测不触发还原");
+        throw new UnsupportedOperationException("restore are not exercised by this unit test");
     }
 
     @Override
     public long purgeCase(long caseId) {
-        throw new UnsupportedOperationException("单测不触发彻底删除");
+        throw new UnsupportedOperationException("permanent deletion are not exercised by this unit test");
     }
 
     @Override
     public long clearRecycleBin(long projectId) {
-        throw new UnsupportedOperationException("单测不触发清空回收站");
+        throw new UnsupportedOperationException("purging the recycle bin are not exercised by this unit test");
     }
 
     @Override
     public CaseExportResultView exportCases(ExportCasesRequest request) {
-        throw new UnsupportedOperationException("单测不触发导出");
+        throw new UnsupportedOperationException("export are not exercised by this unit test");
     }
 }

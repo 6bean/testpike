@@ -50,7 +50,7 @@ public record MockStubDraft(
     static final int NAME_MAX = 120;
 
     static String clampName(String raw) {
-        String text = raw == null || raw.isBlank() ? "未命名规则" : raw.trim();
+        String text = raw == null || raw.isBlank() ? "Unnamed rule" : raw.trim();
         return text.length() <= NAME_MAX ? text : text.substring(0, NAME_MAX);
     }
 }

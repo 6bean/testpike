@@ -2,7 +2,7 @@
   <el-dialog
     :model-value="modelValue"
     :title="t('archivedProject.title')"
-    width="800px"
+    class="tp-dialog--lg"
     destroy-on-close
     data-test="archived-dialog"
     @update:model-value="emit('update:modelValue', $event)"

@@ -144,8 +144,8 @@ public final class MockExportSupport {
             case "template" -> pattern.replaceAll("\\{([A-Za-z0-9_]+)}",
                     dialect.equals("mockoon") ? ":$1" : "[^/]+");
             default -> {
-                notes.add("「" + stub.name() + "」path 型 " + type
-                        + "（" + dialect + " 方言不能原生表达，路径按字面导出，导入后需人工复核）");
+                notes.add("Stub \"" + stub.name() + "\" path type " + type
+                        + " (cannot be expressed natively by the " + dialect + " dialect — the path exports literally, review it manually after import)");
                 yield pattern;
             }
         };

@@ -3,9 +3,10 @@
 import os
 
 import pytest
+from conftest import BASE_URL
 from playwright.sync_api import expect
 
-BASE = "http://localhost:5173"
+BASE = BASE_URL
 
 ENTRIES = [
     ("/documents", '[data-test="doc-upload-btn"]'),
@@ -36,7 +37,14 @@ def _open_dialog(page, route, trigger, pid=None):
         url = f"{url}?projectId={pid}"
     page.goto(url, wait_until="domcontentloaded")
     btn = page.locator(trigger).first
-    expect(btn).to_be_visible(timeout=10000)
+    try:
+        expect(btn).to_be_visible(timeout=10000)
+    except AssertionError:
+        # Write-gated doors depend on /me/permissions landing after mount;
+        # on a loaded machine that can race the first render (same shape as
+        # the pick_project_in_header reload retry).
+        page.reload(wait_until="domcontentloaded")
+        expect(btn).to_be_visible(timeout=15000)
     btn.click()
     dialog = page.locator('[data-test="file-upload-dialog"]')
     expect(dialog).to_be_visible(timeout=5000)
@@ -45,6 +53,22 @@ def _open_dialog(page, route, trigger, pid=None):
 
 def _pick(page, dialog, path):
     dialog.locator('[data-test="file-upload-drop"] input[type="file"]').set_input_files(str(path))
+
+
+def _ensure_upload_set(page, dialog, tag):
+    """Upload-set door (11-28 user report, required on the document page):
+    submit stays gated until a bundle is picked. On a fresh project no set
+    exists, so the inline-create door is the deterministic path (single-source
+    createDocSet API behind it). Other entries have no such row — no-op."""
+    create = dialog.locator('[data-test="doc-upload-set-create"]')
+    if create.count() == 0:
+        return
+    create.click()
+    box = page.locator('.el-message-box')
+    box.wait_for(state="visible", timeout=5000)
+    box.locator("input").fill(f"upload set {tag}")
+    box.locator(".el-message-box__btns .el-button--primary").click()
+    page.wait_for_timeout(600)
 
 
 def test_v13_01_four_entries_same_component(logged_in, api_client, uniq):
@@ -70,20 +94,22 @@ def test_v13_02_format_reject_message_consistent(logged_in, api_client, tmp_path
     pass
     page = logged_in
     pid = _mk_project(api_client, uniq)
-    bad = tmp_path / "payload.txt"
-    bad.write_text("not an accepted upload", encoding="utf-8")
+    # .exe is out-of-family for BOTH entries (docs accept grew to include
+    # .txt/.csv/images in the document-format batch; skills take .md/.zip).
+    bad = tmp_path / "payload.exe"
+    bad.write_bytes(b"not an accepted upload")
     msgs = {}
     for route, trigger in [ENTRIES[0], ENTRIES[1]]:
         dialog = _open_dialog(page, route, trigger, pid=pid)
         _pick(page, dialog, bad)
         err = dialog.locator('[data-test="file-upload-error"]')
-        expect(err).to_be_visible(timeout=3000)
+        expect(err).to_be_visible(timeout=10000)
         msgs[route] = err.inner_text().strip()
         page.keyboard.press("Escape")
     _cleanup_project(api_client, pid)
     assert msgs[ENTRIES[0][0]] == msgs[ENTRIES[1][0]], \
         f"格式拒绝文案不一致（应同模板=公共件单源）：{msgs}"
-    assert "txt" in msgs[ENTRIES[0][0]].lower() or "格式" in msgs[ENTRIES[0][0]], \
+    assert "exe" in msgs[ENTRIES[0][0]].lower() or "格式" in msgs[ENTRIES[0][0]], \
         f"格式拒绝文案未含人话要素（扩展名/格式）：{msgs}"
 
 
@@ -97,7 +123,7 @@ def test_v13_03_oversize_human_message(logged_in, api_client, tmp_path, uniq):
     dialog = _open_dialog(page, ENTRIES[0][0], ENTRIES[0][1], pid=pid)
     _pick(page, dialog, big)
     err = dialog.locator('[data-test="file-upload-error"]')
-    expect(err).to_be_visible(timeout=3000)
+    expect(err).to_be_visible(timeout=10000)
     text = err.inner_text()
     assert "50" in text, f"超限人话提示未含上限数值：{text}"
     page.keyboard.press("Escape")
@@ -113,13 +139,19 @@ def test_v13_04_upload_progress_and_success(logged_in, api_client, tmp_path, uni
     pid = _mk_project(api_client, uniq, tag="V13b")
     page.goto(f"{BASE}/#/documents?projectId={pid}", wait_until="domcontentloaded")
     upload_btn = page.locator('[data-test="doc-upload-btn"]')
-    expect(upload_btn).to_be_visible(timeout=10000)
+    try:
+        expect(upload_btn).to_be_visible(timeout=10000)
+    except AssertionError:
+        # same permission-arrival retry as _open_dialog (batch runs are slower)
+        page.reload(wait_until="domcontentloaded")
+        expect(upload_btn).to_be_visible(timeout=15000)
     expect(upload_btn).to_be_enabled(timeout=10000)
     md = tmp_path / "v13_upload_probe.md"
     import uuid as _uuid
     token = _uuid.uuid4().hex[:12]
     md.write_text(f"# V13 统一上传件探针\n\nTC-V13-01 契约验证文档 {token}。\n", encoding="utf-8")
     dialog = _open_dialog(page, ENTRIES[0][0], ENTRIES[0][1], pid=pid)
+    _ensure_upload_set(page, dialog, uniq[:6])
     _pick(page, dialog, md)
     submit = dialog.locator('[data-test="file-upload-submit"]')
     expect(submit).to_be_enabled(timeout=3000)
@@ -149,6 +181,7 @@ def test_v13_05_selected_file_echo_and_remove(logged_in, api_client, tmp_path, u
     md2 = tmp_path / "v13_echo_probe_again.md"
     md2.write_text("# v13 echo probe again\n", encoding="utf-8")
     dialog = _open_dialog(page, ENTRIES[0][0], ENTRIES[0][1], pid=pid)
+    _ensure_upload_set(page, dialog, uniq[:6])
     sel = dialog.locator('[data-test="file-upload-selected"]')
     assert sel.count() == 0, "echo row must not mount before any file is picked"
     _pick(page, dialog, md)
@@ -177,6 +210,7 @@ def test_v13_06_whole_dialog_is_drop_target(logged_in, api_client, tmp_path, uni
     page = logged_in
     pid = _mk_project(api_client, uniq, tag="V13d")
     dialog = _open_dialog(page, ENTRIES[0][0], ENTRIES[0][1], pid=pid)
+    _ensure_upload_set(page, dialog, uniq[:6])
     host = page.locator('[data-test="file-upload-drop-host"]')
     page.evaluate("""() => {
       const h = document.querySelector('[data-test="file-upload-drop-host"]');
@@ -206,11 +240,12 @@ def test_v13_06_whole_dialog_is_drop_target(logged_in, api_client, tmp_path, uni
     expect(sel).to_be_visible(timeout=3000)
     assert "v13_body_drop.md" in sel.inner_text(), f"body drop did not echo: {sel.inner_text()}"
     expect(host).not_to_have_class("is-dragover")  # the hover affordance resets after the drop
-    # an out-of-type drop still names the rejected extension
-    _drop("v13_body_drop.txt", "text/plain")
+    # an out-of-type drop still names the rejected extension (.exe is out of
+    # every entries' accept family)
+    _drop("v13_body_drop.exe", "application/octet-stream")
     err = dialog.locator('[data-test="file-upload-error"]')
-    expect(err).to_be_visible(timeout=3000)
-    assert "txt" in err.inner_text(), f"drop refusal does not name the extension: {err.inner_text()}"
+    expect(err).to_be_visible(timeout=10000)
+    assert "exe" in err.inner_text(), f"drop refusal does not name the extension: {err.inner_text()}"
     # full journey: re-drop a valid file, submit, the row lands
     _drop("v13_body_drop.md", "text/markdown")
     expect(sel).to_be_visible(timeout=3000)

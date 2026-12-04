@@ -61,6 +61,30 @@
           <el-button :icon="Upload" :disabled="!projectId" data-test="req-import" @click="importVisible = true">
             {{ t('importDialog.import') }}
           </el-button>
+          <!-- Batch relink: one pass repairs every open anchor loss of the
+               project (the point-by-point door lives on the fallback card).
+               A data repair, not a view state, so it sits with the variant
+               actions ahead of the view-state slot members. -->
+          <el-tooltip :content="t('requirement.reanchorBatchHint')" placement="bottom">
+            <span>
+              <el-button
+                :icon="Connection"
+                :loading="reanchorBatchLoading"
+                :disabled="!projectId || !canWrite"
+                data-test="req-reanchor-batch"
+                @click="onReanchorProject"
+              >{{ t('requirement.reanchorBatch') }}</el-button>
+            </span>
+          </el-tooltip>
+          <el-tooltip
+            v-if="reanchorLastRun"
+            :content="t('requirement.reanchorRunHistoryHint', { time: reanchorLastRun.at })"
+            placement="bottom"
+          >
+            <el-button link type="primary" class="req-reanchor-history" data-test="req-reanchor-run-history" @click="openLastReanchorRun">
+              {{ t('requirement.reanchorRunHistory') }}
+            </el-button>
+          </el-tooltip>
           <ColumnSettings
             :columns="settingsRows"
             :density="colCfg.state.density"
@@ -89,9 +113,33 @@
           <el-button type="primary" size="small" :icon="MagicStick" data-test="req-batch-generate" @click="handoffToAiGenerate">
             {{ t('requirement.batchGenerate') }}
           </el-button>
+          <el-button size="small" data-test="req-clear-selection-btn" @click="clearReqSelection">
+            {{ t('common.clearSelection') }}
+          </el-button>
+          <!-- Batch delete rides the trailing slot of the batch bar (last
+               position, never adjacent to a query submit). Without the write
+               permission the button stays visible but disabled, and the
+               tooltip names who can delete instead of failing after the
+               click. -->
+          <el-tooltip :content="t('requirement.batchDeleteForbidden')" placement="bottom" :disabled="canWrite">
+            <span>
+              <el-button
+                type="danger"
+                size="small"
+                :icon="Delete"
+                :disabled="!canWrite"
+                :loading="batchDeleteLoading"
+                data-test="req-batch-delete"
+                @click="onBatchDelete"
+              >{{ t('requirement.batchDelete') }}</el-button>
+            </span>
+          </el-tooltip>
         </div>
-        <TableSkeleton v-if="loading" :cols="7" data-test="requirementlistview-skeleton" />
-        <DataTablePage :data="list" row-key="id" data-test="req-table" :size="colCfg.state.density" :column-config="colCfg" :default-sort="activeSort" @selection-change="onReqSelectionChange" @sort-change="onSortChange" v-else>
+        <!-- Skeleton only on the very first read: a later re-read must keep the
+             table instance mounted, otherwise reserve-selection loses its store
+             and the checked rows silently drop on a page change. -->
+        <TableSkeleton v-if="loading && !list.length" :cols="7" data-test="requirementlistview-skeleton" />
+        <DataTablePage ref="reqTableRef" :data="list" row-key="id" data-test="req-table" :size="colCfg.state.density" :column-config="colCfg" :default-sort="activeSort" @selection-change="onReqSelectionChange" @sort-change="onSortChange" v-else>
         <template #empty>
           <EmptyState
             :filtered="hasActiveFilter"
@@ -104,7 +152,7 @@
         </template>
           <!-- Row selection (batch hand-off source; the shared deep-link builder
                caps the ids at the server-side allow-list limit). -->
-          <el-table-column type="selection" width="42" />
+          <el-table-column type="selection" reserve-selection width="42" />
           <!-- configurable data columns (show/hide, order, width,
  density persist through the shared useColumnConfig piece). -->
           <el-table-column
@@ -180,6 +228,15 @@
                     @click="openSourceText(row)"
                   >{{ t('requirement.viewSource') }}</el-button>
                 </span>
+              </el-tooltip>
+              <el-tooltip
+                v-if="row.sourceDocumentMissing === true"
+                :content="sourceDocumentMissingTip(row)"
+                placement="top"
+              >
+                <el-tag size="small" type="warning" class="req-source-missing-tag" data-test="req-source-missing">
+                  {{ t('requirement.sourceDocumentMissingTag') }}
+                </el-tag>
               </el-tooltip>
               <RowActions :actions="reqRowActions(row)" :max="2" @command="(k: string) => onReqRowCmd(k, row)" />
             </template>
@@ -294,8 +351,8 @@
               @input="filterCandidates"
             />
           </div>
-          <DataTablePage :data="candidateRows" size="small" max-height="260" row-key="id" data-test="req-candidate-table" @selection-change="onCandidateSelect">
-            <el-table-column type="selection" width="40" :selectable="(row: RequirementCaseBrief) => !isLinked(row.id)" />
+          <DataTablePage ref="reqCandidateTableRef" :data="candidateRows" size="small" max-height="260" row-key="id" data-test="req-candidate-table" @selection-change="onCandidateSelect">
+            <el-table-column type="selection" reserve-selection width="40" :selectable="(row: RequirementCaseBrief) => !isLinked(row.id)" />
             <el-table-column prop="caseNo" :label="t('requirement.colCaseNo')" width="150">
               <template #default="{ row }"><el-button link type="primary" class="mono req-case-no-link" data-test="req-candidate-case-detail" @click="openCaseDetailDoor(row.id)">{{ row.caseNo }}</el-button></template>
             </el-table-column>
@@ -361,6 +418,33 @@
     </el-dialog>
 
  
+    <!-- Batch delete outcome: the rows that moved are counted, and every row
+         that did not land is listed with its own reason so a partial result
+         never reads as a plain success. -->
+    <el-dialog v-model="batchDeleteResultVisible" :title="t('requirement.batchDeleteTitle')" class="tp-dialog--md" destroy-on-close data-test="req-batch-delete-result">
+      <div data-test="req-batch-delete-summary">
+        {{ t('requirement.batchDeleteSuccess', { succeeded: batchDeleteSucceeded }) }}
+        {{ t('requirement.batchDeleteFailed', { failed: batchDeleteFailures.length, reasons: batchDeleteFailureReasons }) }}
+      </div>
+      <el-table :data="batchDeleteFailures" size="small" border data-test="req-batch-delete-failed-table">
+        <el-table-column prop="id" :label="t('requirement.colId')" width="120" />
+        <el-table-column :label="t('requirement.batchDeleteReasonCol')">
+          <template #default="{ row }">{{ row.reason || row.messageKey || '-' }}</template>
+        </el-table-column>
+      </el-table>
+      <template #footer>
+        <el-button type="primary" data-test="req-batch-delete-close" @click="batchDeleteResultVisible = false">{{ t('common.close') }}</el-button>
+      </template>
+    </el-dialog>
+
+    <RequirementReanchorRunDialog
+      v-model="reanchorRunVisible"
+      :run-id="reanchorRunId"
+      :total="reanchorRunTotal"
+      :live="reanchorRunLive"
+      @settled="onReanchorRunSettled"
+    />
+
     <ImportDialog v-model="importVisible" :project-id="projectId" import-type="requirement" @imported="onImported" />
 
  
@@ -371,11 +455,16 @@
     <!-- View-original door: the same shared chunk viewer the extraction preview
          dialog uses, so both entries show byte-identical source text. -->
     <SourceChunkViewerDialog
+      ref="sourceViewerRef"
       v-model="sourceVisible"
       :document-id="sourceDocId"
       v-model:chunk-id="sourceChunkId"
       :fallback-evidence="sourceEvidence"
       :subject="sourceSubject"
+      :reanchorable="canWrite"
+      :reanchor-loading="reanchoring"
+      :anchor-mismatch="sourceAnchorMismatch"
+      @reanchor="onReanchorCurrent"
     />
     <CaseDetailDialog v-model="caseDoorVisible" :case-id="caseDoorId" />
 </template>
@@ -387,16 +476,17 @@ import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import { useDraftGuard } from '@/composables/useDraftGuard'
 import { openHelp } from '@/composables/useHelpDrawer'
-import { Close, DocumentCopy, MagicStick, Plus, QuestionFilled, Refresh, Search, Upload } from '@element-plus/icons-vue'
+import { Close, Connection, Delete, DocumentCopy, MagicStick, Plus, QuestionFilled, Refresh, Search, Upload } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
 import ImportDialog from '@/components/ImportDialog.vue'
 import ColumnSettings from '@/components/ColumnSettings.vue'
 import { useColumnConfig, type ColumnDef } from '@/composables/useColumnConfig'
 import { listCases, CASE_STATUS, PRIORITY_LABEL, PRIORITY_TYPE, type CaseItem } from '@/api/case'
 import {
-  REQUIREMENT_SOURCE, REQUIREMENT_STATUS, createRequirement, deleteRequirement, linkCases,
-  listLinkedCases, listRequirements, listRequirementVersions, unlinkCase, updateRequirement,
-  type RequirementCaseBrief, type RequirementItem, type RequirementVersionItem,
+  REQUIREMENT_SOURCE, REQUIREMENT_STATUS, batchDeleteRequirements, createRequirement, deleteRequirement, linkCases,
+  listLinkedCases, listRequirements, listRequirementVersions, reanchorRequirement,
+  startRequirementReanchorRun, unlinkCase, updateRequirement,
+  type RequirementBatchDeleteFailure, type RequirementCaseBrief, type RequirementItem, type RequirementVersionItem,
 } from '@/api/requirement'
 import { getRequirementTraceChain, type TraceChainResult } from '@/api/trace'
 import { useObjectSync } from '@/composables/useObjectSync'
@@ -411,6 +501,7 @@ useObjectSync({
 import TraceChainPanel from '@/components/TraceChainPanel.vue'
 import SourceChunkViewerDialog from '@/components/SourceChunkViewerDialog.vue'
 import ProjectOwnerEcho from '@/components/ProjectOwnerEcho.vue'
+import RequirementReanchorRunDialog from '@/components/RequirementReanchorRunDialog.vue'
 import CaseDetailDialog from '@/components/CaseDetailDialog.vue'
 import { listLiveRequirementGenerations, type AiRequirementLive } from '@/api/ai'
 
@@ -548,9 +639,23 @@ const { projectId, followTick } = useProjectPageContext()
 
 /** Checked rows of the main table (source for the batch hand-off bar). */
 const reqSelection = ref<RequirementItem[]>([])
+const reqTableRef = ref<{ clearSelection: () => void }>()
+/* Candidate picker inside the link dialog: same reserve rule, and every dialog
+ * open drops the table's own checks so the count and the boxes agree. */
+const reqCandidateTableRef = ref<{ clearSelection: () => void }>()
 
 function onReqSelectionChange(rows: RequirementItem[]): void {
   reqSelection.value = rows
+}
+
+/**
+ * Batch bar cancel: drops the picked rows on both sides. Clearing only the
+ * page array would leave the table's own checked set alive, and the next page
+ * change (reserve-selection) would bring the stale checks back.
+ */
+function clearReqSelection(): void {
+  reqSelection.value = []
+  reqTableRef.value?.clearSelection()
 }
 
 /**
@@ -902,6 +1007,7 @@ async function openLinkDialog(row: RequirementItem): Promise<void> {
   allCandidates.value = []
   candidateRows.value = []
   selectedCandidates.value = []
+  reqCandidateTableRef.value?.clearSelection()
   candidateKeyword.value = ''
   try {
     const [linked, cases] = await Promise.all([
@@ -1022,6 +1128,48 @@ const sourceDocId = ref<number | null>(null)
 const sourceChunkId = ref<number | null>(null)
 const sourceEvidence = ref('')
 const sourceSubject = ref('')
+/** Row the open viewer belongs to, so the one-click relink knows its target. */
+const sourceRowId = ref<number | null>(null)
+const reanchoring = ref(false)
+/** True once the server judged this anchor readable but the re-read still
+ *  failed: the viewer then names the mismatch instead of the stale-chunk note. */
+const sourceAnchorMismatch = ref(false)
+/** The shared viewer exposes reload() so the "unchanged" answer can drop a
+ *  stale fallback face instead of contradicting the server sentence. */
+const sourceViewerRef = ref<{ reload: () => Promise<boolean> } | null>(null)
+const reanchorBatchLoading = ref(false)
+
+/** Progress window of a launched batch run (R62): the launch answers a run id,
+ *  the window follows it, and the settled terminal frame re-reads the list
+ *  silently. The last run of each project survives a page visit so the
+ *  history entry can replay it (R67). */
+const reanchorRunVisible = ref(false)
+const reanchorRunId = ref<string | null>(null)
+const reanchorRunTotal = ref(0)
+const reanchorRunLive = ref(false)
+const reanchorLastRun = ref<{ runId: string; at: string } | null>(null)
+const REANCHOR_RUN_STORE = 'tp.requirement.reanchor.last-run'
+
+/** Local wall clock of the launch, shown in the history tooltip. */
+function reanchorStamp(): string {
+  const d = new Date()
+  const pad = (n: number): string => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+/** Remembered launch of this project (one entry per project, browser-local:
+ *  the run itself lives in the server ledger, this only holds its id). */
+function readLastReanchorRun(projectIdValue: number | null): { runId: string; at: string } | null {
+  if (projectIdValue == null) return null
+  try {
+    const raw = localStorage.getItem(`${REANCHOR_RUN_STORE}.${projectIdValue}`)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as { runId?: string; at?: string }
+    return parsed.runId ? { runId: parsed.runId, at: parsed.at ?? '' } : null
+  } catch {
+    return null
+  }
+}
 
 /** Either half of an answer opens the door: a readable chunk (needs its
  *  document) or the stored verbatim excerpt. Only a fully empty anchor
@@ -1040,6 +1188,14 @@ function sourceDisabledTip(row: RequirementItem): string {
   return hasSourceAnchor(row) ? '' : t('requirement.viewSourceNoAnchor')
 }
 
+/** Sentence for the deleted-source tag: names the document the anchor points
+ *  at and the two real ways forward (re-upload the document, or keep the point
+ *  as hand-maintained content). Only a true answer paints the tag, so the
+ *  document id is always present here. */
+function sourceDocumentMissingTip(row: RequirementItem): string {
+  return t('requirement.sourceDocumentMissingHint', { docId: row.sourceAnchor?.documentId ?? '' })
+}
+
 /** Open the shared viewer door: the recorded chunk when its document is
  *  known, otherwise the stored excerpt through the viewer's fallback face. */
 function openSourceText(row: RequirementItem): void {
@@ -1049,7 +1205,143 @@ function openSourceText(row: RequirementItem): void {
   sourceChunkId.value = anchor.documentId != null ? anchor.chunkIds?.[0] ?? null : null
   sourceEvidence.value = anchor.evidence ?? ''
   sourceSubject.value = row.title ?? ''
+  sourceRowId.value = row.id
+  sourceAnchorMismatch.value = false
   sourceVisible.value = true
+}
+
+/** One-click relink from the fallback face: the server looks for the chunk that
+ *  now holds this point's text. A hit re-reads the same door on the new chunk;
+ *  an "unchanged" answer means the stored anchor already reads back, so the
+ *  dialog is re-read on that same anchor (a stale face must not sit next to a
+ *  sentence saying the text is readable); a miss shows the server sentence
+ *  verbatim (what was compared, where to retry) instead of a bare toast. */
+async function onReanchorCurrent(): Promise<void> {
+  const id = sourceRowId.value
+  if (id == null || reanchoring.value) return
+  reanchoring.value = true
+  try {
+    const result = await reanchorRequirement(id)
+    if (result.status === 'REANCHORED' && result.targetDocumentId != null && (result.chunkIds?.length ?? 0) > 0) {
+      sourceDocId.value = result.targetDocumentId
+      sourceEvidence.value = ''
+      sourceChunkId.value = result.chunkIds[0]
+      sourceAnchorMismatch.value = false
+      ElMessage.success(result.detail)
+      await load()
+    } else if (result.status === 'UNCHANGED') {
+      ElMessage.info(result.detail)
+      const readable = await sourceViewerRef.value?.reload() ?? false
+      sourceAnchorMismatch.value = !readable
+      if (!readable) ElMessage.warning(t('requirement.reanchorAnchorInconsistent'))
+      await load()
+    } else {
+      ElMessage.error(result.detail)
+    }
+  } catch (e: unknown) {
+    ElMessage.error(t('requirement.reanchorFail', { msg: (e as Error).message || t('components.networkError') }))
+  } finally {
+    reanchoring.value = false
+  }
+}
+
+/** Batch relink over the current project: the launch answers a run id at once,
+ *  the progress window follows the run, and a settled run re-reads the list
+ *  with its filters and page untouched (R62 zero-touch). */
+async function onReanchorProject(): Promise<void> {
+  if (!projectId.value || reanchorBatchLoading.value) return
+  reanchorBatchLoading.value = true
+  try {
+    const started = await startRequirementReanchorRun(projectId.value)
+    reanchorRunId.value = started.runId
+    reanchorRunTotal.value = started.total
+    reanchorRunLive.value = true
+    reanchorRunVisible.value = true
+    const entry = { runId: started.runId, at: reanchorStamp() }
+    reanchorLastRun.value = entry
+    try {
+      localStorage.setItem(`${REANCHOR_RUN_STORE}.${projectId.value}`, JSON.stringify(entry))
+    } catch {
+      // private mode blocks the store: the live window still works, only the
+      // cross-visit entry is absent
+    }
+  } catch (e: unknown) {
+    ElMessage.error(t('requirement.reanchorFail', { msg: (e as Error).message || t('components.networkError') }))
+  } finally {
+    reanchorBatchLoading.value = false
+  }
+}
+
+/** Reopen the remembered run of this project: the ledger keeps every frame, so
+ *  the window replays the whole process after the page was left and returned. */
+function openLastReanchorRun(): void {
+  const last = reanchorLastRun.value
+  if (!last) return
+  reanchorRunId.value = last.runId
+  reanchorRunTotal.value = 0
+  reanchorRunLive.value = false
+  reanchorRunVisible.value = true
+}
+
+/** Terminal frame reached: re-read the current page silently. */
+async function onReanchorRunSettled(): Promise<void> {
+  await load()
+}
+
+watch(projectId, (next) => {
+  reanchorLastRun.value = readLastReanchorRun(next)
+}, { immediate: true })
+
+/** Batch delete state: the confirm gate counts the selection, and a partial
+ *  outcome lists each refused row with its own reason. */
+const batchDeleteLoading = ref(false)
+const batchDeleteResultVisible = ref(false)
+const batchDeleteSucceeded = ref(0)
+const batchDeleteFailures = ref<RequirementBatchDeleteFailure[]>([])
+const batchDeleteFailureReasons = computed(() =>
+  batchDeleteFailures.value
+    .slice(0, 3)
+    .map((f) => f.reason || f.messageKey || `#${f.id}`)
+    .join('; '),
+)
+
+/** Moves the checked points of the current project to the recycle bin. The
+ *  server enforces the selection ceiling and the per-row project scope before
+ *  any write; this page only confirms, reports and re-reads. */
+async function onBatchDelete(): Promise<void> {
+  if (!projectId.value || batchDeleteLoading.value) return
+  const ids = reqSelection.value.map((r) => r.id)
+  if (ids.length === 0) {
+    ElMessage.warning(t('requirement.batchDeleteNone'))
+    return
+  }
+  try {
+    await ElMessageBox.confirm(
+      t('requirement.batchDeleteConfirm', { n: ids.length }),
+      t('requirement.batchDeleteTitle'),
+      { type: 'warning', confirmButtonText: t('common.confirm'), cancelButtonText: t('common.cancel') },
+    )
+  } catch {
+    return
+  }
+  batchDeleteLoading.value = true
+  try {
+    const result = await batchDeleteRequirements(projectId.value, ids)
+    batchDeleteSucceeded.value = result.succeeded?.length ?? 0
+    batchDeleteFailures.value = result.failed ?? []
+    if (batchDeleteFailures.value.length === 0) {
+      ElMessage.success(t('requirement.batchDeleteSuccess', { succeeded: batchDeleteSucceeded.value }))
+    } else {
+      batchDeleteResultVisible.value = true
+    }
+    reqSelection.value = []
+    reqTableRef.value?.clearSelection()
+    await load()
+  } catch (e: unknown) {
+    ElMessage.error((e as Error).message || t('components.networkError'))
+  } finally {
+    batchDeleteLoading.value = false
+  }
 }
 </script>
 

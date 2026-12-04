@@ -233,7 +233,7 @@ class RequirementServiceTest {
      requirementService.create(1L, reqInput(pid, "注入对照"));
      ServiceException ex = assertThrows(ServiceException.class, () ->
              requirementService.list(new RequirementQuery(pid, null, null, 1, 20, "id OR 1=1", "asc")));
-     assertTrue(ex.getMessage().contains("不在白名单"), ex.getMessage());
+     assertTrue(ex.getMessage().contains("is not in the allowlist"), ex.getMessage());
  }
 
 

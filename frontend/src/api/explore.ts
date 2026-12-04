@@ -123,6 +123,30 @@ export function postExploreToCases(id: number, seqs: number[]) {
   })
 }
 
+/** One answer to the question a parked exploration run is waiting on.
+ *  `optionIndex` is the structured press; `answer` carries the option text so
+ *  a free-form answer (or a drifted option list) still has a readable value. */
+export interface ExploreAnswerInput {
+  answer: string
+  slot?: string | null
+  optionIndex?: number | null
+}
+
+/** Outcome of an answer submission: `dispatched=false` means this answer was
+ *  a replay (already answered), so a second press never starts a second round. */
+export interface ExploreAnswerAck {
+  session: ExploreSession | null
+  dispatched: boolean
+}
+
+export function postExploreAnswer(id: number, input: ExploreAnswerInput) {
+  return request<ExploreAnswerAck>({
+    url: `/explore/sessions/${id}/answers`,
+    method: 'post',
+    data: input,
+  })
+}
+
 
 export function deleteExploreSession(id: number) {
   return request<ExploreCancelResult>({
@@ -167,6 +191,62 @@ export async function fetchExploreProcessRuns(
     params: limit === undefined ? {} : { limit },
   })
   return Array.isArray(rows) ? rows : []
+}
+
+/**
+ * Roam close-loop panel ( ③b, admin bridge `GET /api/v1/explore/sessions/
+ * {id}/roam`): the roam ledger row owning this session plus every anomaly it
+ * booked. run=null means the session never became a roam run — that renders
+ * an honest empty panel, never an error toast.
+ */
+export interface RoamRunInfo {
+  runId: number
+  projectId: number
+  targetText: string
+  startUrl: string
+  status: string
+}
+
+export interface RoamAnomalyRow {
+  id: number
+  anomalyKind: string
+  pageUrl: string
+  status: string
+  evidenceDigest: string
+  createdAt: string
+}
+
+export interface RoamClosePanel {
+  run: RoamRunInfo | null
+  anomalies: RoamAnomalyRow[]
+  /** Honest row count on the ledger side; `anomalies` is the server-windowed
+   * tail (cap hot-updatable), so total may exceed the returned list. */
+  anomalyTotal: number
+}
+
+export async function fetchRoamClosePanel(id: number): Promise<RoamClosePanel> {
+  const data = await request<RoamClosePanel | null>({
+    url: `/explore/sessions/${id}/roam`,
+    method: 'get',
+  })
+  return data ?? { run: null, anomalies: [], anomalyTotal: 0 }
+}
+
+/** Raise one defect draft per still-open anomaly (drafts wait on the human
+ * confirmation gate downstream — this door only books them). */
+export function postRoamDefectDrafts(id: number) {
+  return request<number>({
+    url: `/explore/sessions/${id}/roam/defect-drafts`,
+    method: 'post',
+  })
+}
+
+/** Convert one anomaly of this session's roam run into a regression case. */
+export function postRoamAnomalyToCase(id: number, anomalyId: number) {
+  return request<number>({
+    url: `/explore/sessions/${id}/roam/anomalies/${anomalyId}/to-case`,
+    method: 'post',
+  })
 }
 
 /**

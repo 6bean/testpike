@@ -26,7 +26,8 @@ public class LoginState {
             l.created_at, l.updated_at,
             l.keepalive_enabled, l.keepalive_url, l.keepalive_interval_minutes,
             l.last_keepalive_at, l.last_keepalive_verdict,
-            l.keepalive_fail_streak, l.keepalive_stop_reason
+            l.keepalive_fail_streak, l.keepalive_stop_reason,
+            l.keepalive_method, l.keepalive_body_template, l.keepalive_expiry_rule::text AS keepalive_expiry_rule
             """;
 
     public static final RowMapper<LoginState> ROW_MAPPER = new BeanPropertyRowMapper<>(LoginState.class);
@@ -63,7 +64,22 @@ public class LoginState {
     private Integer keepaliveFailStreak;
     private String keepaliveStopReason;
 
-    /** Parsed origin whitelist; malformed or absent json reads as empty (fail-closed). */
+    // Request shape of one keep-alive round: the verb and the body template the
+    // send path replays. Operator-owned data, projected verbatim on read.
+    private String keepaliveMethod;
+    private String keepaliveBodyTemplate;
+
+    
+    private String keepaliveExpiryRule;
+
+    public String getKeepaliveExpiryRule() {
+        return keepaliveExpiryRule;
+    }
+
+    public void setKeepaliveExpiryRule(String keepaliveExpiryRule) {
+        this.keepaliveExpiryRule = keepaliveExpiryRule;
+    }
+/** Parsed origin whitelist; malformed or absent json reads as empty (fail-closed). */
     public List<String> originsAsList() {
         if (scopeOriginsJson == null || scopeOriginsJson.isBlank()) {
             return List.of();
@@ -265,5 +281,21 @@ public class LoginState {
 
     public void setKeepaliveStopReason(String keepaliveStopReason) {
         this.keepaliveStopReason = keepaliveStopReason;
+    }
+
+    public String getKeepaliveMethod() {
+        return keepaliveMethod;
+    }
+
+    public void setKeepaliveMethod(String keepaliveMethod) {
+        this.keepaliveMethod = keepaliveMethod;
+    }
+
+    public String getKeepaliveBodyTemplate() {
+        return keepaliveBodyTemplate;
+    }
+
+    public void setKeepaliveBodyTemplate(String keepaliveBodyTemplate) {
+        this.keepaliveBodyTemplate = keepaliveBodyTemplate;
     }
 }

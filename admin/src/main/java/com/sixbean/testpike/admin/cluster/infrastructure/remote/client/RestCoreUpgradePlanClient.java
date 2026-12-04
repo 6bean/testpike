@@ -93,6 +93,20 @@ public class RestCoreUpgradePlanClient implements CoreUpgradePlanClient {
         return action(planId, "abort");
     }
 
+    /**
+     * Rollback bridge: the operator travels as a query parameter (core reads it as
+     * @RequestParam) and is URL-encoded here, the single place that knows the
+     * transport shape.
+     */
+    @Override
+    public UpgradePlanView createRollbackPlan(String operator) {
+        String encoded = java.net.URLEncoder.encode(operator == null ? "" : operator,
+                java.nio.charset.StandardCharsets.UTF_8);
+        return call(HttpMethod.POST, BASE + "/rollback?operator=" + encoded, null,
+                new ParameterizedTypeReference<>() {
+                });
+    }
+
     private UpgradePlanView action(long planId, String verb) {
         return call(HttpMethod.POST, BASE + "/" + planId + "/" + verb, null,
                 new ParameterizedTypeReference<>() {

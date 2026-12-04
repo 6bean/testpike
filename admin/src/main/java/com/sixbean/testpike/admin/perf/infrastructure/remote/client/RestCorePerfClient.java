@@ -17,6 +17,8 @@ import org.springframework.http.HttpMethod;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 
@@ -242,7 +244,24 @@ public class RestCorePerfClient implements CorePerfClient {
 
     @Override
     public List<Map<String, Object>> listRuns(long projectId, long scenarioId) {
-        return call(HttpMethod.GET, BASE + "/runs?projectId=" + projectId + "&scenarioId=" + scenarioId,
+        return searchRuns(projectId, scenarioId, null, 0, null);
+    }
+
+    @Override
+    public List<Map<String, Object>> searchRuns(long projectId, long scenarioId,
+                                                String keyword, int limit, String mark) {
+        StringBuilder url = new StringBuilder(BASE + "/runs?projectId=").append(projectId)
+                .append("&scenarioId=").append(scenarioId);
+        if (keyword != null && !keyword.isBlank()) {
+            url.append("&keyword=").append(URLEncoder.encode(keyword.trim(), StandardCharsets.UTF_8));
+        }
+        if (limit > 0) {
+            url.append("&limit=").append(limit);
+        }
+        if (mark != null && !mark.isBlank()) {
+            url.append("&mark=").append(URLEncoder.encode(mark.trim(), StandardCharsets.UTF_8));
+        }
+        return call(HttpMethod.GET, url.toString(),
                 null, new ParameterizedTypeReference<Response<List<Map<String, Object>>>>() {
                 });
     }

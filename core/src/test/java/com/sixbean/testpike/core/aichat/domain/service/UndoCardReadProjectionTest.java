@@ -127,7 +127,7 @@ class UndoCardReadProjectionTest {
                 "undo rides the existing rollback kind — no new card type");
         assertEquals(1, undo.status(),
                 "the undo card reads back pending: confirmation stays the only write door");
-        assertTrue(undo.summary().contains("版本 1"),
+        assertTrue(undo.summary().contains("version 1"),
                 "the summary names the pre-accept target version for the human: "
                         + undo.summary());
         // The payload rides back as jsonb text — parse the anchor field

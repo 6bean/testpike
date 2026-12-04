@@ -73,7 +73,7 @@ class ToolInvocationServiceTest {
 
 
     @Test
-    void 列表按工具圈定_倒序分页_成败耗时错误回显() {
+    void listScopedToToolInDescendingOrder_paginationPlusOutcomeColumns() {
         long toolId = createPublishedTool("取数助手");
         long otherTool = createPublishedTool("另一个工具");
         insertInvocation(toolId, "user", 1, 1200L, null, "interval '30 minutes'");
@@ -101,7 +101,7 @@ class ToolInvocationServiceTest {
     }
 
     @Test
-    void 时间范围过滤命中窗口内行() {
+    void timeWindowFilterKeepsRowsInsideRange() {
         long toolId = createPublishedTool("取数助手");
         insertInvocation(toolId, "user", 1, 10L, null, "interval '10 minutes'");
         insertInvocation(toolId, "user", 1, 10L, null, "interval '5 days'");
@@ -114,29 +114,30 @@ class ToolInvocationServiceTest {
 
 
     @Test
-    void 时间倒置_40001人话() {
+    void invertedTimeRangeRejectedWithReasoning() {
         long toolId = createPublishedTool("取数助手");
         LocalDateTime now = LocalDateTime.now().withNano(0);
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> toolInvocationService.list(
                         query(toolId, 1, 20, now.plusDays(1).toString(), now.toString())));
         assertEquals(40001, ex.getCode());
-        assertTrue(ex.getMessage().contains("不能晚于"), () -> "人话须点出倒置: " + ex.getMessage());
+        assertEquals("tool.invocation.rangeInverted", ex.getMessageKey());
     }
 
     @Test
-    void 跨度超90天_40001人话() {
+    void spanBeyondLimitRejectedWithLimitStated() {
         long toolId = createPublishedTool("取数助手");
         LocalDateTime now = LocalDateTime.now().withNano(0);
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> toolInvocationService.list(
                         query(toolId, 1, 20, now.minusDays(91).toString(), now.toString())));
         assertEquals(40001, ex.getCode());
-        assertTrue(ex.getMessage().contains("90"), () -> "人话须点出上限: " + ex.getMessage());
+        assertEquals("tool.invocation.spanTooLong", ex.getMessageKey());
+        assertTrue(ex.getMessage().contains("90"), () -> "message must state the 90-day limit: " + ex.getMessage());
     }
 
     @Test
-    void 跨度恰90天_放行() {
+    void spanExactlyAtLimitAccepted() {
         long toolId = createPublishedTool("取数助手");
         insertInvocation(toolId, "user", 1, 10L, null, "interval '10 minutes'");
         LocalDateTime now = LocalDateTime.now().withNano(0);
@@ -146,18 +147,18 @@ class ToolInvocationServiceTest {
     }
 
     @Test
-    void 非法时间格式_40001人话() {
+    void invalidTimeFormatRejectedWithFormatHint() {
         long toolId = createPublishedTool("取数助手");
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> toolInvocationService.list(
                         query(toolId, 1, 20, "2026/09/10 12:00", null)));
         assertEquals(40001, ex.getCode());
-        assertTrue(ex.getMessage().contains("格式"), () -> "人话须点出格式: " + ex.getMessage());
+        assertEquals("tool.invocation.startTimeFormat", ex.getMessageKey());
     }
 
 
     @Test
-    void 工具不存在_40401() {
+    void missingToolIdRejectedAsNotFound() {
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> toolInvocationService.list(query(999_999L, 1, 20, null, null)));
         assertEquals(40401, ex.getCode());

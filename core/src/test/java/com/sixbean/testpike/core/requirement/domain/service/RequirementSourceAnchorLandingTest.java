@@ -1,6 +1,7 @@
 package com.sixbean.testpike.core.requirement.domain.service;
 
 import com.sixbean.testpike.core.CoreApplication;
+import com.sixbean.testpike.core.requirement.api.dto.RequirementAnchorSource;
 import com.sixbean.testpike.core.requirement.api.dto.RequirementCreateInput;
 import com.sixbean.testpike.core.requirement.api.dto.RequirementInfo;
 import com.sixbean.testpike.core.requirement.api.dto.RequirementSourceAnchor;
@@ -103,6 +104,41 @@ class RequirementSourceAnchorLandingTest {
                 "SELECT source_anchor FROM tp_requirement WHERE id=:id",
                 new MapSqlParameterSource("id", info.id()), (rs, n) -> rs.getString(1));
         assertNull(raw);
+    }
+
+    @Test
+    void multiSourceAnchorRoundTripsAnchorsArrayAndReadsBackNormalised() {
+        RequirementSourceAnchor multi = new RequirementSourceAnchor(null, List.of(), null, null,
+                List.of(new RequirementAnchorSource(10L, List.of(1L, 2L), "excerpt doc ten"),
+                        new RequirementAnchorSource(11L, List.of(7L), "excerpt doc eleven")));
+        RequirementInfo info = create(projectId, "multi source anchor title", multi);
+        String raw = jdbcTemplate.queryForObject(
+                "SELECT source_anchor::text AS raw FROM tp_requirement WHERE id=:id",
+                new MapSqlParameterSource("id", info.id()), (rs, n) -> rs.getString("raw"));
+        assertNotNull(raw);
+        Map<String, Object> persisted = readAnchor(raw);
+        assertEquals(2, ((List<?>) persisted.get("anchors")).size());
+        RequirementInfo reread = requirementService.get(info.id());
+        List<RequirementAnchorSource> sources = reread.sourceAnchor().effectiveSources();
+        assertEquals(2, sources.size());
+        assertEquals(10L, sources.get(0).documentId());
+        assertEquals(List.of(1L, 2L), sources.get(0).chunkIds());
+        assertEquals(11L, sources.get(1).documentId());
+        assertEquals("excerpt doc eleven", sources.get(1).evidence());
+    }
+
+    @Test
+    void legacyAnchorKeepsThreeKeyJsonbWithoutAnchorsKey() {
+        RequirementInfo info = create(projectId, "legacy byte shape title",
+                new RequirementSourceAnchor(88L, List.of(41L), "legacy excerpt"));
+        String raw = jdbcTemplate.queryForObject(
+                "SELECT source_anchor::text AS raw FROM tp_requirement WHERE id=:id",
+                new MapSqlParameterSource("id", info.id()), (rs, n) -> rs.getString("raw"));
+        assertEquals(false, raw.contains("anchors"));
+        RequirementInfo reread = requirementService.get(info.id());
+        List<RequirementAnchorSource> sources = reread.sourceAnchor().effectiveSources();
+        assertEquals(1, sources.size());
+        assertEquals(88L, sources.get(0).documentId());
     }
 
     private static Map<String, Object> readAnchor(String json) {

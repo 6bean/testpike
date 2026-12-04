@@ -24,11 +24,8 @@ const mocks = vi.hoisted(() => ({
   ensureFreshAccessToken: vi.fn(async () => 'FRESH'),
   renewAccessTokenOnce: vi.fn(async () => false as boolean | 'transient'),
 }))
-vi.mock('@/api/request', () => ({
-  getToken: mocks.getToken,
-  ensureFreshAccessToken: mocks.ensureFreshAccessToken,
-  renewAccessTokenOnce: mocks.renewAccessTokenOnce,
-}))
+import { requestModuleMock } from '../fixtures/requestMock'
+vi.mock('@/api/request', () => requestModuleMock(mocks))
 
 const FRAME = 'id: 1\nevent: delta\ndata: hi\n\n'
 

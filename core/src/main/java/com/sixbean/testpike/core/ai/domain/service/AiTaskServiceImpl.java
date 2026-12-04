@@ -28,6 +28,13 @@ public class AiTaskServiceImpl implements AiTaskService {
     private static final int STATUS_DONE = 3;
     private static final int STATUS_FAILED = 4;
     private static final int STATUS_CANCELLED = 5;
+    /** Awaiting answer: a live round parked on a clarify card, not settled. */
+    private static final int STATUS_AWAITING_ANSWER = 6;
+
+    /** Task type of an adaptive multi-round run's anchor row: outside the
+     *  single (1) and script (2) generation faces, so the single-task panel,
+     *  its retry door and its process-evidence hint never read it. */
+    private static final int TASK_TYPE_ADAPTIVE = 3;
 
     private static final String COLUMNS = """
             id, project_id, operator_id, task_type, status, requirement_text, requirement_id,
@@ -65,30 +72,31 @@ public class AiTaskServiceImpl implements AiTaskService {
         if (input.projectId() <= 0) {
             throw new ServiceException("未选择项目（当前传入 projectId=" + input.projectId()
                     + "）：请先在顶栏项目切换器选中目标项目，再回到「AI 生成」页提交",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("ai.task.project_missing", input.projectId());
         }
         if (input.taskType() != 1 && input.taskType() != 2) {
             throw new ServiceException("任务类型不支持（当前传入 taskType=" + input.taskType()
                     + "）：合法取值只有 1=用例生成、2=脚本生成；用例生成在「AI 生成」页提交，"
                     + "脚本生成请从用例详情页「生成脚本」发起",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("ai.task.type_unsupported", input.taskType());
         }
         if (input.taskType() == 1) {
             if (input.requirementText() == null || input.requirementText().isBlank()) {
                 throw new ServiceException("生成需求未填写：请先在「AI 生成」页需求输入框写好需求描述，"
                         + "再点「开始生成」（单条）或「批量生成用例」（批量）提交",
-                        BizErrorCode.VALIDATION_ERROR);
+                        BizErrorCode.VALIDATION_ERROR).withMessageKey("ai.task.requirement_blank");
             }
             if (input.requirementText().length() > 5000) {
                 throw new ServiceException("生成需求过长（当前 " + input.requirementText().length()
                         + " 字，上限 5000 字）：请拆成多条分批提交，"
                         + "或到「需求提取」页上传文档提取需求点后再批量生成",
-                        BizErrorCode.VALIDATION_ERROR);
+                        BizErrorCode.VALIDATION_ERROR)
+                     .withMessageKey("ai.task.requirement_too_long", input.requirementText().length());
             }
         } else if (input.caseId() == null) {
             throw new ServiceException("脚本生成任务缺少用例（未传入 caseId）："
                     + "请打开目标用例详情页，点击「生成脚本」发起",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("ai.task.script_case_missing");
         }
  // E3 budget preflight check (contract 02): while the circuit breaker is active, reject start with 40002 and do not persist to database; each item in the batch loop passes through this single point.
         costBreakGuard.assertGenerationAllowed(input.projectId());
@@ -99,6 +107,25 @@ public class AiTaskServiceImpl implements AiTaskService {
                 """, Long.class, input.projectId(), input.operatorId(), input.taskType(),
                 STATUS_PENDING, input.requirementText(), input.requirementId(), input.caseId(),
                 input.batchId());
+        return id;
+    }
+
+    @Override
+    @Transactional
+    public long createAdaptiveAnchor(long projectId, long operatorId, String seedScenario) {
+        if (projectId <= 0) {
+            throw new ServiceException("Project is not selected (projectId=" + projectId
+                    + "): pick the target project in the top bar, then submit again on the AI Generate page",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("ai.task.project_missing", projectId);
+        }
+        // Same breaker as every generation door: an open circuit refuses the
+        // anchor before any frame can be booked, so a blocked project never
+        // sees a running row that will not run.
+        costBreakGuard.assertGenerationAllowed(projectId);
+        Long id = jdbcTemplate.queryForObject("""
+                INSERT INTO tp_ai_task (project_id, operator_id, task_type, status, requirement_text)
+                VALUES (?, ?, ?, ?, ?) RETURNING id
+                """, Long.class, projectId, operatorId, TASK_TYPE_ADAPTIVE, STATUS_RUNNING, seedScenario);
         return id;
     }
 
@@ -181,7 +208,8 @@ public class AiTaskServiceImpl implements AiTaskService {
                 throw new ServiceException("任务 #" + taskId + " 当前为「" + statusLabel(task.status())
                         + "」，无法开始生成：仅「排队中」的任务可开始；已结束的任务请在「AI 生成」页右侧"
                         + "「生成任务进度」面板点「重新生成」重新提交",
-                        BizErrorCode.STATE_MACHINE_REJECT);
+                        BizErrorCode.STATE_MACHINE_REJECT)
+                     .withMessageKey("ai.task.start_reject", taskId, statusLabel(task.status()));
             }
         }
     }
@@ -204,7 +232,8 @@ public class AiTaskServiceImpl implements AiTaskService {
             throw new ServiceException("任务 #" + taskId + " 当前为「" + statusLabel(task.status())
                     + "」，无法回报完成：仅「生成中」的任务可完成；任务若已被停止，"
                     + "请在「AI 生成」页右侧「生成任务进度」面板点「重新生成」重新发起",
-                    BizErrorCode.STATE_MACHINE_REJECT);
+                    BizErrorCode.STATE_MACHINE_REJECT)
+                 .withMessageKey("ai.task.complete_reject", taskId, statusLabel(task.status()));
         }
     }
 
@@ -215,13 +244,14 @@ public class AiTaskServiceImpl implements AiTaskService {
             throw new ServiceException("失败原因分类未填写（当前传入 errorCode=" + errorCode
                     + "）：正确写法为三选一，请按实际失败类型回报 "
                     + "MODEL_TIMEOUT（模型超时）/ FORMAT_ERROR（输出格式不合）/ SERVICE_ERROR（服务异常）",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("ai.task.error_code_missing", errorCode);
         }
         if (errorMsg == null || errorMsg.length() > 500) {
             throw new ServiceException("失败原因需填写且不超过 500 字（当前长度 "
                     + (errorMsg == null ? 0 : errorMsg.length()) + "）：请提炼关键报错摘要后回报，"
                     + "原始报错全文可在「AI 生成」页右侧「生成任务进度」面板的任务详情中查看",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR)
+                 .withMessageKey("ai.task.error_msg_invalid", (errorMsg == null ? 0 : errorMsg.length()));
         }
         int updated = jdbcTemplate.update(
                 "UPDATE tp_ai_task SET status = ?, error_code = ?, error_msg = ?, updated_at = now() "
@@ -238,8 +268,21 @@ public class AiTaskServiceImpl implements AiTaskService {
             throw new ServiceException("任务 #" + taskId + " 当前为「" + statusLabel(task.status())
                     + "」，无法回报失败：仅「生成中」的任务可置失败；如需重新生成，"
                     + "可在「AI 生成」页右侧「生成任务进度」面板点「重新生成」重新提交",
-                    BizErrorCode.STATE_MACHINE_REJECT);
+                    BizErrorCode.STATE_MACHINE_REJECT)
+                 .withMessageKey("ai.task.fail_report_reject", taskId, statusLabel(task.status()));
         }
+    }
+
+    @Override
+    @Transactional
+    public boolean restoreAwaitingAnswer(long taskId) {
+        // Answer-submission compensation: the row only returns to the parked
+        // state when it is still pending (the message never reached the
+        // queue). A row that moved on keeps its newer state.
+        int updated = jdbcTemplate.update(
+                "UPDATE tp_ai_task SET status = ?, updated_at = now() WHERE id = ? AND status = ?",
+                STATUS_AWAITING_ANSWER, taskId, STATUS_PENDING);
+        return updated > 0;
     }
 
     @Override
@@ -270,13 +313,14 @@ public class AiTaskServiceImpl implements AiTaskService {
     @Override
     @Transactional
     public void cancelTask(long taskId) {
-        // Stop door: only a live row (queued or running) may settle as
-        // cancelled. An already settled row is never rewritten — the user gets
-        // an honest rejection instead of a fake "stopped" history.
+        // Stop door: only a live row (queued, running, or parked awaiting an
+        // answer) may settle as cancelled — a parked task the operator abandons
+        // must not stay parked forever. An already settled row is never
+        // rewritten — the user gets an honest rejection instead of fake history.
         int updated = jdbcTemplate.update(
                 "UPDATE tp_ai_task SET status = ?, updated_at = now() "
-                        + "WHERE id = ? AND status IN (?, ?)",
-                STATUS_CANCELLED, taskId, STATUS_PENDING, STATUS_RUNNING);
+                        + "WHERE id = ? AND status IN (?, ?, ?)",
+                STATUS_CANCELLED, taskId, STATUS_PENDING, STATUS_RUNNING, STATUS_AWAITING_ANSWER);
         if (updated == 0) {
             AiTaskInfo task = get(taskId);
             if (task == null) {
@@ -288,8 +332,65 @@ public class AiTaskServiceImpl implements AiTaskService {
             throw new ServiceException("任务 #" + taskId + " 已是终态「" + statusLabel(task.status())
                     + "」，无需停止：停止只适用于「排队中/生成中」的任务；已生成的结果不受影响，"
                     + "可在「AI 生成」页右侧「生成任务进度」面板查看",
-                    BizErrorCode.STATE_MACHINE_REJECT);
+                    BizErrorCode.STATE_MACHINE_REJECT)
+                 .withMessageKey("ai.task.stop_settled_reject", taskId, statusLabel(task.status()));
         }
+    }
+
+    @Override
+    @Transactional
+    public boolean parkForAnswer(long taskId) {
+        // Suspend lane: a round that stopped on a clarify card keeps its row
+        // live. Only the running state parks — a redelivered writeback lands
+        // on the parked row and reports "no transition" instead of failing.
+        int updated = jdbcTemplate.update(
+                "UPDATE tp_ai_task SET status = ?, updated_at = now() WHERE id = ? AND status = ?",
+                STATUS_AWAITING_ANSWER, taskId, STATUS_RUNNING);
+        if (updated > 0) {
+            return true;
+        }
+        AiTaskInfo task = get(taskId);
+        if (task == null) {
+            throw taskMissing(taskId);
+        }
+        if (task.status() == STATUS_AWAITING_ANSWER) {
+            return false;
+        }
+        throw new ServiceException("任务 #" + taskId + " 当前为「" + statusLabel(task.status()) // no-cjk-keep: developer fallback for locale key ai.task.park_reject
+                + "」，无法暂停等待回答：仅「生成中」的任务可挂起；任务若已结束，" // no-cjk-keep: developer fallback for locale key ai.task.park_reject
+                + "可在「AI 生成」页右侧「生成任务进度」面板点「重新生成」重新提交", // no-cjk-keep: developer fallback for locale key ai.task.park_reject
+                BizErrorCode.STATE_MACHINE_REJECT)
+             .withMessageKey("ai.task.park_reject", taskId, statusLabel(task.status()));
+    }
+
+    @Override
+    @Transactional
+    public boolean resumeFromParked(long taskId) {
+        // Answer door: the parked row returns to the queue so the round resumes
+        // with the operator's answer. A row that already left the parked state
+        // answers "no transition" (replay), a settled row never reopens. The
+        // retry counter advances in the same statement: the resumed round is a
+        // new generation attempt, and the consumer dedup ledger keys on it, so
+        // a stale value would swallow the republished message as a duplicate.
+        int updated = jdbcTemplate.update(
+                "UPDATE tp_ai_task SET status = ?, retry_cnt = retry_cnt + 1, updated_at = now()"
+                        + " WHERE id = ? AND status = ?",
+                STATUS_PENDING, taskId, STATUS_AWAITING_ANSWER);
+        if (updated > 0) {
+            return true;
+        }
+        AiTaskInfo task = get(taskId);
+        if (task == null) {
+            throw taskMissing(taskId);
+        }
+        if (task.status() == STATUS_PENDING || task.status() == STATUS_RUNNING) {
+            return false;
+        }
+        throw new ServiceException("任务 #" + taskId + " 已结束（「" + statusLabel(task.status()) // no-cjk-keep: developer fallback for locale key ai.task.answer_reject
+                + "」），无法再提交回答：已生成的结果不受影响，" // no-cjk-keep: developer fallback for locale key ai.task.answer_reject
+                + "可在「AI 生成」页右侧「生成任务进度」面板点「重新生成」重新发起", // no-cjk-keep: developer fallback for locale key ai.task.answer_reject
+                BizErrorCode.STATE_MACHINE_REJECT)
+             .withMessageKey("ai.task.answer_reject", taskId, statusLabel(task.status()));
     }
 
     @Override
@@ -298,12 +399,12 @@ public class AiTaskServiceImpl implements AiTaskService {
         if (modelName == null || modelName.isBlank()) {
             throw new ServiceException("模型标识未填写（modelName 传入为空）：模型名请取"
                     + "「大模型配置」页清单中该模型的「模型名称」字段字面值",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("ai.task.model_name_missing");
         }
         if (modelName.length() > 100) {
             throw new ServiceException("模型标识过长（当前 " + modelName.length()
                     + " 字，上限 100 字）：请传「大模型配置」页「模型名称」字段的字面值，勿传描述文案",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("ai.task.model_name_too_long", modelName.length());
         }
         int updated = jdbcTemplate.update(
                 "UPDATE tp_ai_task SET model_name = ?, updated_at = now() WHERE id = ?",
@@ -333,7 +434,7 @@ public class AiTaskServiceImpl implements AiTaskService {
     private static ServiceException taskMissing(long taskId) {
         return new ServiceException("AI 生成任务 #" + taskId + " 不存在（可能已被清理）："
                 + "当前在跑与近期任务可在「AI 生成」页右侧「生成任务进度」面板查看",
-                BizErrorCode.NOT_FOUND);
+                BizErrorCode.NOT_FOUND).withMessageKey("ai.task.missing", taskId);
     }
 
     /** Plain-language task status label for user-visible messages (mirrors the on-screen status tags). */
@@ -344,6 +445,7 @@ public class AiTaskServiceImpl implements AiTaskService {
             case STATUS_DONE -> "已完成";
             case STATUS_FAILED -> "失败";
             case STATUS_CANCELLED -> "已停止";
+            case STATUS_AWAITING_ANSWER -> "等待回答"; // no-cjk-keep: developer label mirroring the on-screen status tag; locale key carries the user text
             default -> "未知状态（" + status + "）";
         };
     }

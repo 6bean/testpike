@@ -65,7 +65,7 @@ public class ClusterVersionBaselineServiceImpl implements ClusterVersionBaseline
             written += syncNode(String.valueOf(node.id()), node.capabilities(), reqByEngine, skippedKeys);
         }
         if (!skippedKeys.isEmpty()) {
-            log.info("部件基准扫描：描述符要求键 {} 不在部件族登记表，本轮诚实跳过（禁冒充纳管）", skippedKeys);
+            log.info("Component baseline scan: descriptor required keys {} are not in the component family registry, skipped this round (unregistered keys are never marked managed)", skippedKeys);
         }
         return new ClusterBaselineScanResult(online.size(), written, List.copyOf(skippedKeys));
     }
@@ -105,7 +105,7 @@ public class ClusterVersionBaselineServiceImpl implements ClusterVersionBaseline
                 landed++;
             } catch (RuntimeException e) {
  // Row-level isolation has the same semantics, so a dirty value in one family must not swallow the remaining baseline refreshes for the same node.
-                log.warn("部件基准回写单行失败（诚实跳过该族）: node={} family={} cause={}",
+                log.warn("Component baseline write-back row failed, this family is skipped: node={} family={} cause={}",
                         nodeId, entry.getKey(), e.getMessage());
             }
         }

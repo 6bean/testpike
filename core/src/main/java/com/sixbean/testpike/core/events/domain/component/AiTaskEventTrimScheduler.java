@@ -45,7 +45,7 @@ public class AiTaskEventTrimScheduler {
         try {
             sweeper.trimAll();
         } catch (Exception e) {
-            log.warn("过程事件台账裁剪失败（下轮自动重试，幂等续清）: {}", e.getMessage());
+            log.warn("process event ledger trim failed (retried automatically next round, idempotent): {}", e.getMessage());
             jobRunner.alert("aiTaskEventTrim", e);
         }
     }

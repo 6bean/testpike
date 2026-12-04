@@ -1,26 +1,21 @@
 package com.sixbean.testpike.core.mock.domain.component;
 
+import com.sixbean.testpike.common.exception.BizErrorCode;
+import com.sixbean.testpike.common.exception.ServiceException;
 import org.junit.jupiter.api.Test;
 
+import static com.sixbean.testpike.core.support.RefusalGuidanceAssertions.assertThreeElements;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * L2 contract for the R63 three-element refusal wording of the mock runtime
  * doors (recording box, hit promotion, hit-ledger landing, LLM fallback
  * store). Every sentence must echo the offending value, quote an on-screen
- * repair entry in 「」, and carry an action word — the same shape the
+ * repair entry label, and carry an action word — the same shape the
  * error-guidance gate checks mechanically, pinned here without booting
  * infrastructure.
  */
 class MockRuntimeRefusalsL2Test {
-
-    private static void assertThreeElements(String text, String... echoedValues) {
-        for (String value : echoedValues) {
-            assertTrue(text.contains(value), "offending value not echoed: " + value + " in [" + text + "]");
-        }
-        assertTrue(text.contains("请"), "missing action word 请: " + text);
-        assertTrue(text.matches(".*「[^」]+」.*"), "missing literal repair entry in 「」: " + text);
-    }
 
     @Test
     void refusesRecordingOnSpaceThatIsNotPublished() {
@@ -49,7 +44,7 @@ class MockRuntimeRefusalsL2Test {
 
     @Test
     void refusesGhostRecordingBox() {
-        assertThreeElements(MockRuntimeRefusals.recordingBoxMissing(11L), "11");
+        assertThreeElements(MockRuntimeRefusals.recordingBoxMissing(11L, BizErrorCode.NOT_FOUND), "11");
     }
 
     @Test
@@ -94,16 +89,16 @@ class MockRuntimeRefusalsL2Test {
 
     @Test
     void refusesFallbackStoreWhenSnapshotUnserializable() {
-        assertThreeElements(MockRuntimeRefusals.fallbackSnapshotUnserializable("循环引用"), "循环引用");
+        assertThreeElements(MockRuntimeRefusals.fallbackSnapshotUnserializable("reference cycle"), "reference cycle");
     }
 
     @Test
     void namesBothFallbackSwitchKeysWhenGateClosed() {
-        String master = MockRuntimeRefusals.fallbackGateClosed("Mock 模块 AI 总闸", "ai.mock.enabled");
-        String sub = MockRuntimeRefusals.fallbackGateClosed("应用点「llm-fallback」分开关", "ai.mock.llm-fallback");
+        ServiceException master = MockRuntimeRefusals.fallbackGateClosed("Mock module AI master switch", "ai.mock.enabled");
+        ServiceException sub = MockRuntimeRefusals.fallbackGateClosed("application-point switch \"llm-fallback\"", "ai.mock.llm-fallback");
         assertThreeElements(master, "ai.mock.enabled");
         assertThreeElements(sub, "ai.mock.llm-fallback");
-        assertTrue(master.contains("Mock 模块 AI 总闸"));
-        assertTrue(sub.contains("llm-fallback"));
+        assertTrue(master.getMessage().contains("Mock module AI master switch"));
+        assertTrue(sub.getMessage().contains("llm-fallback"));
     }
 }

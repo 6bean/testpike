@@ -2,7 +2,7 @@
   <el-dialog
     :model-value="visible"
     :title="title"
-    width="640px"
+    class="tp-dialog--md"
     destroy-on-close
     :close-on-click-modal="false"
     data-test="file-upload-dialog"
@@ -19,20 +19,64 @@
     >
       <slot name="extra" />
 
+      <!-- Blocking guidance (upload-set door): the reason the submit is
+           withheld shows directly under the control that owns the
+           requirement, so the reading order is prerequisite first, file
+           second (vision audit 11-29: the row sat under the drop zone and
+           read as part of it instead of as guidance for the selector). -->
+      <div v-if="submitError" class="file-upload-hint" data-test="file-upload-hint">
+        {{ submitError }}
+      </div>
+
       <!-- Selection echo (R71): picking or dropping a file must be visible in
            the dialog itself — before this fix the only cue was the footer
-           button unlocking, which reads as "the dialog does not react". -->
-      <div v-if="file" class="file-upload-selected" data-test="file-upload-selected">
+           button unlocking, which reads as "the dialog does not react".
+           Multiple mode renders one row per picked file with its own
+           remove entry, plus a single clear-all exit. -->
+      <div
+        v-for="(f, i) in echoFiles"
+        :key="`sel-${i}`"
+        class="file-upload-selected"
+        data-test="file-upload-selected"
+      >
         <el-icon class="file-upload-selected-icon"><Document /></el-icon>
-        <span class="file-upload-selected-name">{{ file.name }}</span>
-        <span class="file-upload-selected-size">{{ formatSize(file.size) }}</span>
+        <span class="file-upload-selected-name">{{ f.name }}</span>
+        <span class="file-upload-selected-size">{{ formatSize(f.size) }}</span>
         <el-button
           text
           type="primary"
           size="small"
           data-test="file-upload-remove"
-          @click="clearFile"
+          @click="removeAt(i)"
         >{{ t('uploadDialog.removeFile') }}</el-button>
+      </div>
+      <div v-if="multiple && files.length > 1" class="file-upload-clear-row">
+        <el-button
+          text
+          size="small"
+          data-test="file-upload-clear-all"
+          @click="clearAll"
+        >{{ t('uploadDialog.clearAll') }}</el-button>
+      </div>
+
+      <!-- Partial-failure surface (R63): rejected files row out with
+           name + reason + a one-click single-file retry; a bad file never
+           voids its siblings. -->
+      <div
+        v-for="f in failures"
+        :key="`fail-${f.index}`"
+        class="file-upload-failure-row"
+        data-test="file-upload-failure-row"
+      >
+        <span class="file-upload-failure-name">{{ f.fileName }}</span>
+        <span class="file-upload-failure-reason">{{ f.reason }}</span>
+        <el-button
+          size="small"
+          type="primary"
+          text
+          data-test="file-upload-retry"
+          @click="retryFile(f)"
+        >{{ t('uploadDialog.retryFile') }}</el-button>
       </div>
 
       <div class="file-upload-drop-wrap" data-test="file-upload-drop">
@@ -41,6 +85,7 @@
           drag
           :auto-upload="false"
           :accept="accept"
+          :multiple="multiple"
           :show-file-list="false"
           :on-change="onFileChange"
         >
@@ -49,12 +94,16 @@
           <template #tip>
             <div class="el-upload__tip">
               <slot name="tip">{{ tip }}</slot>
+              <!-- Batch ceiling is declared before submit, not only at
+                   rejection time. -->
+              <div v-if="multiple" class="file-upload-batch-line" data-test="file-upload-batch-hint">
+                {{ t('uploadDialog.batchMaxHint', { max: maxFiles }) }}
+              </div>
             </div>
           </template>
         </el-upload>
       </div>
 
-      
       <el-alert v-if="error" type="error" :closable="false" class="file-upload-error" data-test="file-upload-error">
         {{ error }}
       </el-alert>
@@ -71,7 +120,7 @@
       <el-button
         type="primary"
         :loading="uploading"
-        :disabled="!file"
+        :disabled="!files.length || !!submitError"
         data-test="file-upload-submit"
         @click="submit"
       >{{ submitText || t('components.uploadSubmit') }}</el-button>
@@ -88,6 +137,15 @@ import { Document, UploadFilled } from '@element-plus/icons-vue'
 
 type ProgressFn = (percent: number) => void
 
+/** One rejected file surfaced by the batch channel (mirrors the admin DTO). */
+interface BatchFailureRow {
+  index: number
+  fileName: string
+  reason: string
+  messageKey?: string | null
+  params?: unknown[]
+}
+
 const props = withDefaults(
   defineProps<{
     modelValue: boolean
@@ -99,10 +157,33 @@ const props = withDefaults(
     
     tip?: string
     submitText?: string
+    /**
+     * Optional blocking guidance from the host page: a non-empty message
+     * keeps the submit door shut and shows the reason inside the dialog
+     * (used by the document upload door to require a document set).
+     */
+    submitError?: string
     
     uploadFn: (file: File, onProgress: ProgressFn) => Promise<unknown>
+    /**
+     * Multi-select mode: when true the dialog keeps every picked file
+     * instead of collapsing to one. Default false; the other four consumers
+     * keep their proven single-file behavior untouched.
+     */
+    multiple?: boolean
+    /** Client-side pick ceiling in multiple mode; the server ceiling is
+     *  upload.batch.max-files and stays authoritative (hot-configurable). */
+    maxFiles?: number
+    /** Batch channel provided by the host (e.g. api.uploadDocumentsBatch).
+     *  When set, multiple-mode submits post the whole selection once. */
+    batchUploadFn?: (files: File[], onProgress: ProgressFn) => Promise<{
+      total: number
+      successCount: number
+      failureCount: number
+      failures?: BatchFailureRow[]
+    }>
   }>(),
-  { maxSizeMb: 50, tip: '' },
+  { maxSizeMb: 50, tip: '', submitError: '', multiple: false, maxFiles: 50 },
 )
 
 const emit = defineEmits<{
@@ -118,7 +199,13 @@ const visible = computed({
   set: (v: boolean) => emit('update:modelValue', v),
 })
 
-const file = ref<File | null>(null)
+// Single source for the selection: one File slot in classic mode, an ordered
+// set in multiple mode. `file` stays as the derived head so any external
+// assumptions (none today) keep reading the same value.
+const files = ref<File[]>([])
+const failures = ref<BatchFailureRow[]>([])
+const file = computed(() => files.value[0] ?? null)
+const echoFiles = computed(() => (props.multiple ? files.value : files.value.slice(0, 1)))
 const uploading = ref(false)
 const progress = ref(0)
 const error = ref('')
@@ -138,7 +225,8 @@ function formatSize(bytes: number): string {
 
 watch(visible, (v) => {
   if (!v) {
-    file.value = null
+    files.value = []
+    failures.value = []
     uploading.value = false
     progress.value = 0
     error.value = ''
@@ -185,8 +273,20 @@ function onHostDrop(e: DragEvent): void {
   // Drops landing on the dragger are already handled by el-upload itself
   // (the event bubbles here too) — do not double-process.
   if (host && target && host.contains(target) && target.closest('.el-upload')) return
-  const f = e.dataTransfer?.files?.[0] ?? null
-  acceptFile(f)
+  takeFiles(Array.from(e.dataTransfer?.files ?? []))
+}
+
+/**
+ * Single intake path for every selection gesture (drop, picker, tests):
+ * multiple mode keeps the whole set through the same per-file verdicts,
+ * classic mode collapses to one file; one rule ladder, no second source.
+ */
+function takeFiles(list: File[]): void {
+  if (props.multiple) {
+    acceptMany(list)
+  } else {
+    acceptFile(list[0] ?? null)
+  }
 }
 
 function rejectedByFormat(f: File): boolean {
@@ -200,7 +300,8 @@ function rejectedByFormat(f: File): boolean {
 
 function acceptFile(f: File | null): void {
   error.value = ''
-  file.value = null
+  files.value = []
+  failures.value = []
   if (!f) return
   if (rejectedByFormat(f)) {
     const dot = f.name.lastIndexOf('.')
@@ -212,29 +313,118 @@ function acceptFile(f: File | null): void {
     error.value = t('uploadDialog.sizeRejected', { mb: props.maxSizeMb })
     return
   }
-  file.value = f
+  files.value = [f]
+}
+
+/**
+ * Multi-select validation: every picked file is checked with the same
+ * format/size verdicts as single mode — no second rule ladder — and the
+ * client ceiling names both the limit and the carried count (R63). The
+ * server ceiling upload.batch.max-files stays authoritative above this.
+ */
+function acceptMany(list: File[]): void {
+  error.value = ''
+  failures.value = []
+  const good: File[] = []
+  for (const f of list) {
+    if (rejectedByFormat(f)) {
+      const dot = f.name.lastIndexOf('.')
+      const ext = dot >= 0 ? f.name.slice(dot).toLowerCase() : f.name
+      error.value = t('uploadDialog.typeRejected', { ext })
+      continue
+    }
+    if (f.size > props.maxSizeMb * 1024 * 1024) {
+      error.value = t('uploadDialog.sizeRejected', { mb: props.maxSizeMb })
+      continue
+    }
+    good.push(f)
+  }
+  if (good.length > props.maxFiles) {
+    files.value = []
+    error.value = t('uploadDialog.tooManyPicked', { max: props.maxFiles, count: good.length })
+    return
+  }
+  files.value = good
 }
 
 function onFileChange(uploadFile: UploadFile, uploadFiles: UploadFiles): void {
+  if (props.multiple) {
+    // Element Plus hands the raw set through its internal list; take every
+    // raw file observed on this change instead of collapsing to one.
+    const raws = uploadFiles
+      .map((u) => u.raw as File | undefined)
+      .filter((r): r is File => r instanceof File)
+    const picked = raws.length ? raws : ([uploadFile.raw as File | undefined].filter((r) => r instanceof File) as File[])
+    acceptMany(picked)
+    return
+  }
   if (uploadFiles.length > 1) {
     uploadFiles.splice(0, uploadFiles.length - 1)
   }
   acceptFile(uploadFile.raw ?? null)
 }
 
-function clearFile(): void {
-  file.value = null
+function removeAt(i: number): void {
+  files.value = files.value.filter((_, idx) => idx !== i)
+  if (!files.value.length) {
+    uploadRef.value?.clearFiles()
+    failures.value = []
+  }
+}
+
+function clearAll(): void {
+  files.value = []
+  failures.value = []
   error.value = ''
   uploadRef.value?.clearFiles()
 }
 
+/**
+ * Partial-failure retry: resend only the rejected file through the proven
+ * single-file channel, then re-read the selection against what the batch
+ * actually accepted (the batch's own index numbers refer to the selection).
+ */
+async function retryFile(row: BatchFailureRow): Promise<void> {
+  const target = lastSelection.value[row.index - 1]
+  uploading.value = true
+  try {
+    await props.uploadFn(target ?? { name: row.fileName } as File, (p) => { progress.value = p })
+    failures.value = failures.value.filter((f) => f !== row)
+    files.value = files.value.filter((_, idx) => idx !== row.index - 1)
+    ElMessage.success(t('uploadDialog.retryOk', { name: row.fileName }))
+  } catch (e) {
+    ElMessage.error((e as Error).message || row.reason)
+  } finally {
+    uploading.value = false
+  }
+}
+
+// Snapshot of the last submitted selection so failure rows can map their
+// 1-based index back to the real File for a retry.
+const lastSelection = ref<File[]>([])
+
 async function submit(): Promise<void> {
-  if (!file.value) return
+  if (!files.value.length) return
   uploading.value = true
   progress.value = 0
   error.value = ''
+  failures.value = []
+  lastSelection.value = [...files.value]
   try {
-    const res = await props.uploadFn(file.value, (p) => { progress.value = p })
+    if (props.multiple && props.batchUploadFn) {
+      const res = await props.batchUploadFn([...files.value], (p) => { progress.value = p })
+      emit('uploaded', res)
+      if (res.failureCount > 0 && Array.isArray(res.failures)) {
+        // Siblings landed — keep the dialog open showing exactly what to fix.
+        const bad = res.failures
+        failures.value = bad
+        files.value = files.value.filter((_, idx) => !bad.some((f) => f.index - 1 === idx))
+      } else {
+        visible.value = false
+      }
+      return
+    }
+    const res = await props.uploadFn(files.value[0], (p) => { progress.value = p })
     visible.value = false
     emit('uploaded', res)
   } catch (e) {
@@ -245,6 +435,10 @@ async function submit(): Promise<void> {
     uploading.value = false
   }
 }
+
+// Test seam: the intake path stays one function for real gestures and for
+// headless fixtures (browsers refuse to synthesize a populated DataTransfer).
+defineExpose({ takeFiles })
 </script>
 
 <style scoped>
@@ -258,14 +452,21 @@ async function submit(): Promise<void> {
   flex-direction: column;
   gap: var(--tp-band-gap);
 }
-/* Whole-dialog drop host (R71): a transparent dashed frame sits inside the
-   dialog body padding at rest and lights up while a file drag hovers the
-   dialog, so the droppable area is discoverable instead of being only the
-   inner dragger rectangle. */
+/* Whole-dialog drop host (R71): a transparent dashed frame fills the dialog
+   body at rest and lights up while a file drag hovers the dialog, so the
+   droppable area is discoverable instead of being only the inner dragger
+   rectangle.
+   Negative-margin bleed removed (R81, 11-29 user report): Element Plus keeps
+   the dialog inset on .el-dialog (root padding), so the body box is flush
+   content area; the old `margin: -10px; padding: 10px` pushed the host box
+   past the body's edges inside the theme-wide `overflow-y: auto` body. The
+   top edge got clipped and the bottom leaked ~10px of scrollable area, which
+   rendered as a permanent vertical scrollbar on a dialog holding three
+   fields. Zero margin keeps the whole frame visible and spill-free. */
 .file-upload-drop-host {
   border: 2px dashed transparent;
   border-radius: 8px;
-  margin: -10px;
+  margin: 0;
   padding: 10px;
   transition: border-color 0.15s ease, background-color 0.15s ease;
 }
@@ -300,6 +501,45 @@ async function submit(): Promise<void> {
 }
 .file-upload-drop-wrap {
   width: 100%;
+}
+/* Partial-failure rows: name + reason + retry, one row per rejected
+   file so the fix path never reads as a generic "upload failed". */
+.file-upload-failure-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 12px;
+  border-radius: 6px;
+  background: var(--el-color-danger-light-9);
+  font-size: 13px;
+}
+.file-upload-failure-name {
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.file-upload-failure-reason {
+  flex: 1;
+  min-width: 0;
+  color: var(--el-color-danger);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.file-upload-clear-row {
+  display: flex;
+  justify-content: flex-end;
+}
+/* Blocking-guidance row: same rhythm as the error alert, softer tone because
+   it is pre-submit guidance, not a failure that already happened. */
+.file-upload-hint {
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: var(--el-color-warning-light-9);
+  color: var(--el-color-warning);
+  font-size: 13px;
 }
 /* Bottom rhythm: the Element Plus defaults (40px dragger
    padding, UA-driven tip margin) left a loose zone between the drop rect and

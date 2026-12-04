@@ -21,37 +21,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-
-const SRC = join(__dirname, '..', '..', 'src')
-
-function templateOf(src: string): string {
-  const start = src.indexOf('<template>')
-  expect(start, 'page must carry a template block').toBeGreaterThan(-1)
-  let right = src.indexOf('<script', start)
-  const styleAt = src.indexOf('<style', start)
-  if (styleAt > start && (right < 0 || styleAt < right)) right = styleAt
-  return src.slice(start, right < 0 ? src.length : right)
-}
-
-function divRegion(src: string, cls: string): string[] {
-  const out: string[] = []
-  const open = new RegExp(`<div[^>]*class="[^"]*\\b${cls}\\b[^"]*"[^>]*>`, 'g')
-  let m: RegExpExecArray | null
-  while ((m = open.exec(src)) !== null) {
-    const start = m.index + m[0].length
-    let depth = 1
-    let i = start
-    const tok = /<div(?![\w-])|<\/div>/g
-    tok.lastIndex = i
-    let t: RegExpExecArray | null
-    while (depth > 0 && (t = tok.exec(src)) !== null) {
-      depth += t[0].startsWith('<div') ? 1 : -1
-      i = t.index + t[0].length
-    }
-    out.push(src.slice(start, i))
-  }
-  return out
-}
+import { SRC, divRegion, templateOf } from './support/sfcText'
 
 describe('case list page action bands (R21 three-band, FB-1/FB-2 surface)', () => {
   const tpl = templateOf(readFileSync(join(SRC, 'views/case/CaseListView.vue'), 'utf8'))

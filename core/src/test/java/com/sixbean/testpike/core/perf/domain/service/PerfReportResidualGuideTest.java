@@ -159,7 +159,7 @@ class PerfReportResidualGuideTest {
         Map<String, Object> guide = asMap(perfReportService.build(projectId, runId)
                 .get("residualGuide"));
 
-        assertThat(String.valueOf(guide)).contains("未绑定");
+        assertThat(String.valueOf(guide)).contains("binds no load-test dataset");
     }
 
     /** SHADOW_TABLE = counting sheet with the SUT-side boundary note (the
@@ -171,8 +171,8 @@ class PerfReportResidualGuideTest {
         Map<String, Object> guide = asMap(perfReportService.build(projectId, runId)
                 .get("residualGuide"));
 
-        assertThat(String.valueOf(guide.get("sections"))).contains("影子表");
-        assertThat(String.valueOf(guide.get("boundaryNote"))).contains("被测侧");
+        assertThat(String.valueOf(guide.get("sections"))).contains("Shadow table");
+        assertThat(String.valueOf(guide.get("boundaryNote"))).contains("system under test");
     }
 
     @SuppressWarnings("unchecked")

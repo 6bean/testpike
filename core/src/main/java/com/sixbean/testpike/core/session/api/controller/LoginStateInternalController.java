@@ -73,7 +73,8 @@ public class LoginStateInternalController {
     @org.springframework.web.bind.annotation.PatchMapping("/{id}/keepalive")
     public Response<Void> setKeepAlive(@PathVariable long id,
                                        @RequestBody com.sixbean.testpike.core.session.api.dto.LoginStateKeepAliveUpdate update) {
-        keepAliveEnableGate.apply(id, update.enabled(), update.url(), update.intervalMinutes());
+        keepAliveEnableGate.apply(id, update.enabled(), update.url(), update.intervalMinutes(),
+                update.method(), update.bodyTemplate(), update.expiryRule());
         return Response.builderSuccess(null);
     }
 
@@ -91,7 +92,8 @@ public class LoginStateInternalController {
                                        @RequestBody(required = false)
                                        com.sixbean.testpike.core.session.api.dto.ProbeRunInput run) {
         return Response.builderSuccess(loginStateProbeService.probe(id, url,
-                run == null ? null : run.method(), run == null ? null : run.bodyTemplate()));
+                run == null ? null : run.method(), run == null ? null : run.bodyTemplate(),
+                run == null ? null : run.expiryRule()));
     }
 
     /** Event window after cursor for one probe run (tail paging). */

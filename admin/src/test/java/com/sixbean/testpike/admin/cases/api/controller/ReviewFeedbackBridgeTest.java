@@ -38,7 +38,8 @@ class ReviewFeedbackBridgeTest {
     private final IdempotentGuard idempotentGuard = mock(IdempotentGuard.class);
 
     private final CaseController controller = new CaseController(coreCaseClient, guard,
-            coreRoleClient, coreTagClient, coreRequirementClient, idempotentGuard);
+            coreRoleClient, coreTagClient, coreRequirementClient, idempotentGuard,
+            mock(com.sixbean.testpike.admin.auth.infrastructure.remote.client.ConfigValueClient.class));
 
     @AfterEach
     void clearUser() {

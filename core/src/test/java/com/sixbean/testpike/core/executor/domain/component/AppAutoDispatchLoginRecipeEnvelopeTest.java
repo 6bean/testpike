@@ -190,7 +190,10 @@ class AppAutoDispatchLoginRecipeEnvelopeTest {
         ServiceException refusal = assertThrows(ServiceException.class,
                 () -> appAutoDispatchSupport.buildEnvelope(
                         projectId, "MOBILEWRIGHT", profileId, caseSteps()));
-        assertTrue(refusal.getMessage().contains("已下架"),
+        // Contract anchor instead of a sentence literal: the refusal is rendered from the
+        // locale dictionary, so the fallback wording is language dependent and must not be
+        // asserted as text (the key plus parameters is the stable promise).
+        assertEquals("appauto.envProfile.err.recipeUnpublished", refusal.getMessageKey(),
                 "a withdrawn recipe chain is rejected before any step reaches the executor");
     }
 

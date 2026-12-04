@@ -46,13 +46,15 @@ public class SpecUrlFetcher {
             uri = URI.create(url.trim());
         } catch (IllegalArgumentException e) {
             throw new ServiceException("订阅地址格式不正确，请改为完整链接（格式：https://host/path）",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("spec.url_fetch.malformed");
         }
         String scheme = uri.getScheme();
         if (scheme == null || uri.getHost() == null
                 || !("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme))) {
             throw new ServiceException("订阅地址仅支持 http/https 链接，请在「订阅地址」输入框填写完整链接，当前="
-                    + (scheme == null ? "（缺协议）" : scheme), BizErrorCode.VALIDATION_ERROR);
+                    + (scheme == null ? "（缺协议）" : scheme), BizErrorCode.VALIDATION_ERROR) // no-cjk-keep: fallback message
+                    .withMessageKey("spec.url_fetch.scheme_unsupported", scheme == null ? "-" : scheme);
         }
         return uri;
     }
@@ -69,7 +71,8 @@ public class SpecUrlFetcher {
         if (!allowed) {
             throw new ServiceException("地址主机 " + host + " 不在拉取白名单内"
                     + "（系统配置 exec.http.allow-hosts），请联系管理员加入后重试",
-                    BizErrorCode.FORBIDDEN);
+                    BizErrorCode.FORBIDDEN)
+                    .withMessageKey("spec.url_fetch.host_not_allowed", host, KEY_ALLOW_HOSTS);
         }
     }
 
@@ -85,24 +88,29 @@ public class SpecUrlFetcher {
             int status = conn.getResponseCode();
             if (status >= 300 && status < 400) {
                 throw new ServiceException("订阅地址发生跳转（HTTP " + status
-                        + "），出于安全不再跟随，请把「订阅地址」改为跳转后的最终链接再保存", BizErrorCode.VALIDATION_ERROR);
+                        + "），出于安全不再跟随，请把「订阅地址」改为跳转后的最终链接再保存", BizErrorCode.VALIDATION_ERROR) // no-cjk-keep: fallback message
+                        .withMessageKey("spec.url_fetch.redirect_blocked", status);
             }
             if (status != HttpURLConnection.HTTP_OK) {
                 throw new ServiceException("拉取失败：上游返回 HTTP " + status
                         + "，可先在浏览器打开该链接确认可正常返回（示例：能看到文档内容）",
-                        BizErrorCode.VALIDATION_ERROR);
+                        BizErrorCode.VALIDATION_ERROR)
+                        .withMessageKey("spec.url_fetch.upstream_status", status);
             }
             int declared = conn.getContentLength();
             if (declared > maxBytes) {
                 throw new ServiceException("订阅内容超过大小上限 " + (maxBytes / 1024 / 1024)
-                        + "MB（实际约 " + declared / 1024 + "KB），请改用拆分后的规格文件地址（示例：按模块拆分的 OpenAPI）", BizErrorCode.VALIDATION_ERROR);
+                        + "MB（实际约 " + declared / 1024 + "KB），请改用拆分后的规格文件地址（示例：按模块拆分的 OpenAPI）", BizErrorCode.VALIDATION_ERROR) // no-cjk-keep: fallback message
+                        .withMessageKey("spec.url_fetch.size_declared_exceeded", maxBytes / 1024 / 1024, declared / 1024);
             }
             return readCapped(conn.getInputStream(), maxBytes);
         } catch (ServiceException e) {
             throw e;
         } catch (IOException e) {
             throw new ServiceException("订阅地址连接失败：" + e.getMessage()
-                    + "，可先在浏览器打开「订阅地址」确认可访问后重试", BizErrorCode.VALIDATION_ERROR);
+                    + "，可先在浏览器打开「订阅地址」确认可访问后重试", BizErrorCode.VALIDATION_ERROR) // no-cjk-keep: fallback message
+                    .withMessageKey("spec.url_fetch.connect_failed",
+                            e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
         } finally {
             if (conn != null) {
                 conn.disconnect();
@@ -120,7 +128,8 @@ public class SpecUrlFetcher {
             total += n;
             if (total > maxBytes) {
                 throw new ServiceException("订阅内容超过大小上限 " + (maxBytes / 1024 / 1024)
-                        + "MB，请改用拆分后的规格文件地址（示例：按模块拆分的 OpenAPI）", BizErrorCode.VALIDATION_ERROR);
+                        + "MB，请改用拆分后的规格文件地址（示例：按模块拆分的 OpenAPI）", BizErrorCode.VALIDATION_ERROR) // no-cjk-keep: fallback message
+                        .withMessageKey("spec.url_fetch.size_stream_exceeded", maxBytes / 1024 / 1024);
             }
             buf.write(chunk, 0, n);
         }

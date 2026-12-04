@@ -1,11 +1,10 @@
 package com.sixbean.testpike.core.mcp.domain.service.impl;
 
-import com.sixbean.testpike.common.exception.BizErrorCode;
-import com.sixbean.testpike.common.exception.ServiceException;
 import com.sixbean.testpike.core.common.domain.component.DigestHex;
 import com.sixbean.testpike.core.config.domain.component.ConfigCipher;
 import com.sixbean.testpike.core.mcp.api.dto.McpAssemblyServer;
 import com.sixbean.testpike.core.mcp.api.dto.McpInvocationInput;
+import com.sixbean.testpike.core.mcp.domain.component.McpCallRefusals;
 import com.sixbean.testpike.core.mcp.domain.component.McpToolSnapshot;
 import com.sixbean.testpike.core.mcp.domain.component.ProjectMcpAuthView;
 import com.sixbean.testpike.core.mcp.domain.service.McpConsumptionService;
@@ -143,26 +142,23 @@ public class McpConsumptionServiceImpl implements McpConsumptionService {
     
     private void validateShape(McpInvocationInput inv) {
         if (inv == null) {
-            throw new ServiceException("工具调用留痕记录不能为空：请上报一条完整的留痕对象后重新提交（示例：tool_name=create_case、caller=mcp、success=1）", BizErrorCode.VALIDATION_ERROR);
+            throw McpCallRefusals.recordBlank();
         }
         if (inv.caller() == null || !CALLERS.contains(inv.caller().trim())) {
-            throw new ServiceException("工具调用留痕来源非法（caller=" + inv.caller() + "）：请把 caller 改为 mcp（外部调用）、ai（生成链）或 user（用户执行）后重新上报（正确写法：caller=mcp）", BizErrorCode.VALIDATION_ERROR);
+            throw McpCallRefusals.callerIllegal(inv.caller());
         }
         if (inv.success() == null || (inv.success() != 0 && inv.success() != 1)) {
-            throw new ServiceException("工具调用留痕成功标记非法（当前 success=" + inv.success() + "）：请把 success 改成 0（失败）或 1（成功）后重新提交（正确写法：success=1）", BizErrorCode.VALIDATION_ERROR);
+            throw McpCallRefusals.successFlagIllegal(inv.success());
         }
         if (inv.toolName() == null || inv.toolName().isBlank()) {
-            throw new ServiceException("工具调用留痕缺少工具名：请在参数 tool_name 填写实际调用的工具名后重新提交（示例：tool_name=create_case）",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw McpCallRefusals.toolNameMissing();
         }
         if (inv.toolName().trim().length() > TOOL_NAME_MAX) {
-            throw new ServiceException("工具名称最长 " + TOOL_NAME_MAX + " 字（当前 tool_name 为 "
-                    + inv.toolName().trim().length() + " 字）：请缩短 tool_name 到上限以内后重新提交（正确写法：只保留工具名，去掉描述句）", BizErrorCode.VALIDATION_ERROR);
+            throw McpCallRefusals.toolNameTooLong(TOOL_NAME_MAX, inv.toolName().trim().length());
         }
         if (inv.serverId() == null && inv.toolId() == null
                 && !"mcp".equals(inv.caller() == null ? null : inv.caller().trim())) {
-            throw new ServiceException("工具调用留痕必须携带 server_id（MCP 直调）或 tool_id"
-                    + "（HTTP/执行器工具）至少其一：server_id 可在「MCP 服务」页列表中查看，tool_id 请填写系统内工具的数字 ID", BizErrorCode.VALIDATION_ERROR);
+            throw McpCallRefusals.dimensionMissing();
         }
     }
 

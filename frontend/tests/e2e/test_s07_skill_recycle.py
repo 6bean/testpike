@@ -11,6 +11,7 @@ from conftest import (
     row_cmd,
     sql_query,
 )
+from dialog_geom import assert_dialog_zero_phantom_scrollbar
 from playwright.sync_api import expect
 
 
@@ -43,6 +44,9 @@ def _open_recycle_and_search(page, name):
     drawer.locator('[data-test="skill-recycle-search"]').press("Enter")
     row = drawer.locator('[data-test="skill-recycle-table"] tbody tr').filter(has_text=name).first
     expect(row).to_be_visible(timeout=8000)
+    recycle_geo = assert_dialog_zero_phantom_scrollbar(
+        page, '[data-test="skill-recycle-drawer"]')
+    print(f"[GAUGE] skill-recycle-drawer {recycle_geo}")
     return row
 
 

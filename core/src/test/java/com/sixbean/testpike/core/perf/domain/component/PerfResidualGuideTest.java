@@ -70,7 +70,7 @@ class PerfResidualGuideTest {
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> sections = (List<Map<String, Object>>) out.get("sections");
         String text = String.valueOf(sections);
-        assertThat(text).contains("未绑定");
+        assertThat(text).contains("binds no load-test dataset");
     }
 
     /** SHADOW_TABLE runs: the guide is a shadow-table counting instruction sheet;
@@ -82,8 +82,8 @@ class PerfResidualGuideTest {
 
         assertThat(out).isNotNull();
         assertThat(out.get("mode")).isEqualTo("SHADOW_TABLE");
-        assertThat(String.valueOf(out.get("sections"))).contains("影子表");
-        assertThat(String.valueOf(out.get("boundaryNote"))).contains("被测侧");
+        assertThat(String.valueOf(out.get("sections"))).contains("Shadow table");
+        assertThat(String.valueOf(out.get("boundaryNote"))).contains("system under test");
     }
 
     /** Not declared at launch (null isolationMode): no guide is attached — the

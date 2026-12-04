@@ -62,15 +62,17 @@ public class ApiSpecPullDraftStrategy implements DraftWriteStrategy {
     @Override
     public Integer land(Map<String, Object> draftRow, long operatorId) {
         DraftLandContext ctx = DraftLandContext.open(draftRow, sessionService, objectMapper,
-                "AI 契约拉取草案内容无法解析，确认写入已拒绝（请重新让 AI 生成提案）");
+                "The AI contract-pull draft payload could not be parsed, so the confirmed write was rejected"
+                        + " -- ask the AI to generate a new proposal");
         JsonNode body = ctx.body();
         long draftId = ctx.draftId(), sessionId = ctx.sessionId(), projectId = ctx.projectId();
         String name = body.path("name").asText("").trim();
         String url = body.path("url").asText("").trim();
         if (name.isEmpty() || url.isEmpty()) {
             throw new ServiceException(
-                    "AI 契约拉取草案缺少契约名称 name 或文档地址 url，无法入库——请在「AI 对话」写明契约名称与 OpenAPI 文档地址后重新生成提案；也可在「接口清单」页发起契约导入",
-                    BizErrorCode.VALIDATION_ERROR);
+                    "The AI contract-pull draft is missing the contract name (payload field name) or the OpenAPI document URL (payload field url), so it cannot be stored"
+                            + " -- ask the AI in the AI Chat panel to state the contract name and the OpenAPI document URL and regenerate the proposal, or start the contract import on the Interface Inventory page",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.draft.aiContractPullDraft");
         }
         // The fetch chain re-checks everything else itself (whitelist, size,
         // format, idempotency); this strategy only refuses a body that

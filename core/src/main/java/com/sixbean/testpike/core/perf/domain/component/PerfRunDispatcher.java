@@ -62,10 +62,7 @@ public class PerfRunDispatcher {
     public EngineAdapter adapterFor(String engine) {
         EngineAdapter adapter = routingTable.get(engine);
         if (adapter == null) {
-            throw new ServiceException("压测引擎暂无可用适配器（" + (engine == null || engine.isEmpty()
-                    ? "空" : engine) + "），当前支持=" + String.join("/", routingTable.keySet())
-                    + "——请在「压测工作台」打开该场景编辑，把「压测引擎」改成上述取值之一并保存后重新起压",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw PerfRunRefusals.adapterUnavailable(engine, routingTable.keySet());
         }
         return adapter;
     }
@@ -80,10 +77,8 @@ public class PerfRunDispatcher {
         try {
             artifact = adapter.compile(scenarioView);
         } catch (ServiceException compileReject) {
-            throw new ServiceException("压测运行启动失败：" + compileReject.getMessage()
-                    + "——请回到「压测工作台」的场景编辑按上述原因修正步骤，保存后重新起压",
-                    compileReject.getCode() == null ? BizErrorCode.VALIDATION_ERROR
-                            : compileReject.getCode());
+            throw PerfRunRefusals.launchCompileRejected(compileReject.getMessage(),
+                    compileReject.getCode());
         }
         Map<String, Object> envelope = new LinkedHashMap<>();
         envelope.put("kind", "perf-run");
@@ -102,9 +97,7 @@ public class PerfRunDispatcher {
         try {
             execTaskService.createPerfRunTask(projectId, objectMapper.writeValueAsString(envelope));
         } catch (JsonProcessingException jsonFailure) {
-            throw new ServiceException("压测运行启动失败：任务参数组织异常（"
-                    + jsonFailure.getMessage() + "），请重新发起压测；反复失败请到「压测场景」检查该场景配置",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw PerfRunRefusals.launchEnvelopeBroken(jsonFailure.getMessage());
         }
     }
 

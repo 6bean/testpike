@@ -1,5 +1,4 @@
 <!-- tp-sort-exempt: rows travel in contract order (method then path of the anchored version snapshot); the core bridge exposes no sort whitelist for this inventory and a client-only fake sort over a paged window would screen a lie. -->
-<!-- tp-subtitle-exempt: the subtitle carries the ownership-rule echo "this list is the current project segment" (rule G clause 3) — segment semantics the top bar (project name only) cannot express. Kept by the stage-3 exemption ledger, item 1. -->
 <!-- tp-column-config-exempt: the table is a navigation surface, not data browsing —
      every column is an action badge or deep link (freshness / requests / cases /
      mock / generate); hide-reorder per user would break "one row = one endpoint". -->
@@ -8,16 +7,10 @@
     <div class="page-card">
       <!-- R23 stage-2: empty title shell removed — the page name rides the
            global topbar, and the retired title-side "?" now lives on the
-           topbar help dot (data-test=header-help-btn). The project-slice echo
-           and the review chip (dynamic data states, exemption class) stay as
-           the first line of the card; the variant actions moved into the
-           filter-bar leading slot (R23 law 5, Ant-Pro toolbar shape). -->
-      <p class="page-subtitle" data-test="api-inventory-subtitle">
-        <template v-if="ctx.primaryName">
-          {{ t('apiInventory.pageSubtitle', { project: ctx.primaryName }) }}
-        </template>
-        <template v-else>{{ t('apiInventory.pageSubtitleNoProject') }}</template>
-      </p>
+           topbar help dot (data-test=header-help-btn). The review chip (live
+           data state) stays as the first line of the card; the variant actions
+           moved into the filter-bar leading slot (R23 law 5, Ant-Pro toolbar
+           shape). -->
       <!-- Plan-exit hint slot : pending
  contract change-review count rides along as a non-blocking glow chip —
  it never changes the freshness badges and never blocks anything; the
@@ -70,6 +63,19 @@
                 @click="urlPullVisible = true"
               >
                 {{ t('apiInventory.urlPull') }}
+              </el-button>
+            </span>
+          </el-tooltip>
+          <el-tooltip :content="t('components.ownerEcho.pickInHeader')" placement="bottom" :disabled="!!projectId">
+            <span>
+              <el-button
+                v-if="canWrite"
+                :icon="DataLine"
+                data-test="api-inventory-material-btn"
+                :disabled="!projectId"
+                @click="materialImportVisible = true"
+              >
+                {{ t('apiInventory.materialImport') }}
               </el-button>
             </span>
           </el-tooltip>
@@ -151,7 +157,7 @@
           </div>
         </div>
 
-        <TableSkeleton v-if="loading && !rows.length" :cols="7" data-test="api-inventory-skeleton" />
+        <TableSkeleton v-if="loading && !rows.length" :cols="8" data-test="api-inventory-skeleton" />
         <div v-else-if="!rows.length && !loading" class="empty-block" data-test="api-inventory-empty">
           <EmptyState :title="t('apiInventory.empty')" :hint="t('apiInventory.emptyHint')" />
         </div>
@@ -241,6 +247,24 @@
                 </el-button>
               </template>
             </el-table-column>
+            <el-table-column :label="t('apiInventory.colChange')" width="110" align="center">
+              <template #default="{ row }">
+                <!-- Version-change badge: which endpoints of the anchored
+                     version the latest change analysis touched. The map is
+                     filled from the single analysis row of that version; a
+                     version with no analysis row renders the honest dash
+                     (no diff recorded), never a fabricated "unchanged". -->
+                <el-tag
+                  v-if="changeMap[row.endpointKey]"
+                  size="small"
+                  :type="changeTagType(changeMap[row.endpointKey])"
+                  data-test="api-inventory-change-tag"
+                >{{ specChangeTypeLabel(changeMap[row.endpointKey]) }}</el-tag>
+                <span v-else class="muted" data-test="api-inventory-change-none" :title="t('apiInventory.changeNoneTip')">
+                  {{ t('apiInventory.changeNone') }}
+                </span>
+              </template>
+            </el-table-column>
             <el-table-column :label="t('apiInventory.colGenerate')" width="110" align="center">
               <template #default="{ row }">
                 <!-- suggestion-to-generate entrance moved along with the retired
@@ -283,23 +307,41 @@
       <el-drawer
         v-model="compareVisible"
         :title="t('apiInventory.compareTitle')"
-        size="72%"
+        size="1080px"
         data-test="api-inventory-compare-drawer"
       >
         <div class="compare-pick" data-test="api-inventory-compare-pick">
           <span class="pick-label">{{ t('apiInventory.comparePrev') }}</span>
-          <el-select v-model="prevPickId" style="width: 220px" data-test="api-inventory-compare-prev" filterable>
+          <el-select
+            v-model="prevPickId"
+            style="width: 220px"
+            data-test="api-inventory-compare-prev"
+            filterable
+            remote
+            reserve-keyword
+            :remote-method="searchPrevVersions"
+            :loading="versionSearching"
+          >
             <el-option
-              v-for="s in compareChain"
+              v-for="s in prevOptions"
               :key="'p' + s.id"
               :label="`v${s.specVersion} · ${s.createdAt}`"
               :value="s.id"
             />
           </el-select>
           <span class="pick-label">{{ t('apiInventory.compareNext') }}</span>
-          <el-select v-model="nextPickId" style="width: 220px" data-test="api-inventory-compare-next" filterable>
+          <el-select
+            v-model="nextPickId"
+            style="width: 220px"
+            data-test="api-inventory-compare-next"
+            filterable
+            remote
+            reserve-keyword
+            :remote-method="searchNextVersions"
+            :loading="versionSearching"
+          >
             <el-option
-              v-for="s in compareChain"
+              v-for="s in nextOptions"
               :key="'n' + s.id"
               :label="`v${s.specVersion} · ${s.createdAt}`"
               :value="s.id"
@@ -387,7 +429,7 @@
       <el-dialog
         v-model="urlPullVisible"
         :title="t('apiInventory.urlPull')"
-        width="560px"
+        class="tp-dialog--md"
         data-test="api-inventory-url-dialog"
       >
         <!-- ownership echo (iron rule 1): pulled specs land on the header-context
@@ -423,6 +465,13 @@
           >{{ t('apiInventory.urlPull') }}</el-button>
         </template>
       </el-dialog>
+
+      <SpecImportWizard
+        v-model="materialImportVisible"
+        :project-id="projectId"
+        initial-source-tab="material"
+        @imported="onMaterialImported"
+      />
     </div>
   </div>
 </template>
@@ -450,7 +499,8 @@ import { ref, watch, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { Refresh, Switch, Upload, Link } from '@element-plus/icons-vue'
+import { Refresh, Switch, Upload, Link, DataLine } from '@element-plus/icons-vue'
+import SpecImportWizard from '@/views/apitest/SpecImportWizard.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import ProjectOwnerEcho from '@/components/ProjectOwnerEcho.vue'
 import TableSkeleton from '@/components/TableSkeleton.vue'
@@ -470,7 +520,8 @@ import {
   type ApiSpecView,
 } from '@/api/apiSpec'
 import { buildVersionCompare, type CompareModel } from '@/utils/specCompare'
-import { listSpecChangeAnalyses } from '@/api/specChangeAnalysis'
+import { mergeRemoteOptions } from '@/utils/selectorRemote'
+import { getSpecChangeAnalysisBySpec, listSpecChangeAnalyses, specChangeTypeLabel } from '@/api/specChangeAnalysis'
 import {
   getInventoryCoverage,
   pageInventoryEndpoints,
@@ -529,13 +580,26 @@ async function doSpecUpload(file: File, onProgress: (p: number) => void): Promis
 
 function onSpecUploaded(res: unknown): void {
   const spec = res as ApiSpecView
-  ElMessage.success(t('apiInventory.uploadOk', { name: spec.name, version: spec.specVersion, n: spec.endpoints?.length || 0 }))
+  // The receipt now carries the handoff destination: hold it long
+  // enough for the guidance sentence to be read, not just flashed.
+  ElMessage.success({
+    message: t('apiInventory.uploadOk', { name: spec.name, version: spec.specVersion, n: spec.endpoints?.length || 0 }),
+    duration: 6000,
+  })
   // the new chain becomes selectable immediately; if it is the picked name,
   // the table re-cuts against the freshly anchored version
   void reload()
 }
 
 // ── URL pull (SSRF/timeout/size gates are core-side single source) ─────────
+const materialImportVisible = ref(false)
+
+/** Wizard finished applying: the surface refreshes silently, no extra click. */
+function onMaterialImported(): void {
+  materialImportVisible.value = false
+  void reload()
+}
+
 const urlPullVisible = ref(false)
 const urlPulling = ref(false)
 const urlPullName = ref('')
@@ -548,7 +612,12 @@ async function submitUrlPull(): Promise<void> {
   urlPullError.value = ''
   try {
     const spec = await fetchApiSpecByUrl(projectId.value, urlPullName.value.trim(), urlPullUrl.value.trim())
-    ElMessage.success(t('apiInventory.uploadOk', { name: spec.name, version: spec.specVersion, n: spec.endpoints?.length || 0 }))
+    // The receipt now carries the handoff destination: hold it long
+    // enough for the guidance sentence to be read, not just flashed.
+    ElMessage.success({
+      message: t('apiInventory.uploadOk', { name: spec.name, version: spec.specVersion, n: spec.endpoints?.length || 0 }),
+      duration: 6000,
+    })
     urlPullVisible.value = false
     urlPullName.value = ''
     urlPullUrl.value = ''
@@ -570,7 +639,7 @@ async function goGenerate(row: InventoryEndpointItem): Promise<void> {
   if (!projectId.value || !pickedSpecName.value) return
   generatingKey.value = row.endpointKey
   try {
-    const chain = await listApiSpecHistory(projectId.value, pickedSpecName.value)
+    const chain = await listApiSpecHistory(projectId.value, pickedSpecName.value, '', 50)
     const anchored = chain.length ? chain[chain.length - 1] : null
     const ep = anchored?.endpoints?.find((e) => e.endpointKey === row.endpointKey)
     if (!anchored || !ep) {
@@ -683,6 +752,38 @@ async function reload(): Promise<void> {
   await loadSpecNames()
   await loadRows()
   await refreshReviewPending()
+  await loadChangeMap()
+}
+
+/** Endpoint-key → changeType map of the anchored contract version, read from
+ * its single change-analysis row. A chain without an analysis row (never
+ * diffed, or first upload) leaves the map empty so every row shows the honest
+ * dash; a failed read degrades the same way and never blocks the inventory. */
+const changeMap = ref<Record<string, string>>({})
+
+function changeTagType(t: string): 'success' | 'warning' | 'danger' | 'info' {
+  if (t === 'add') return 'success'
+  if (t === 'changed') return 'warning'
+  if (t === 'removed') return 'danger'
+  return 'info'
+}
+
+async function loadChangeMap(): Promise<void> {
+  changeMap.value = {}
+  if (!projectId.value || !pickedSpecName.value) return
+  try {
+    const chain = await listApiSpecHistory(projectId.value, pickedSpecName.value, '', 50)
+    const anchored = chain.length ? chain[chain.length - 1] : null
+    if (!anchored) return
+    const res = await getSpecChangeAnalysisBySpec(anchored.id)
+    const map: Record<string, string> = {}
+    for (const item of res?.changes ?? []) {
+      if (item?.endpointKey) map[item.endpointKey] = item.changeType
+    }
+    changeMap.value = map
+  } catch {
+    changeMap.value = {}
+  }
 }
 
 /** Hint-chip count = the WHOLE pending review queue of the project segment
@@ -729,6 +830,41 @@ const prevPickId = ref<number | null>(null)
 const nextPickId = ref<number | null>(null)
 const expandedChanged = ref<string[]>([])
 
+/** Server-side version search for the two compare pickers (selector tier 2):
+ *  the version chain grows with every import, so the door takes a keyword and
+ *  a bounded newest window. Hits are merged into the lookup chain so a chosen
+ *  version outside the first window still resolves on both sides; the chosen
+ *  row's label is carried by the single merge helper. */
+const versionSearching = ref(false)
+const prevOptions = ref<ApiSpecView[]>([])
+const nextOptions = ref<ApiSpecView[]>([])
+
+async function searchVersions(side: 'prev' | 'next', keyword: string): Promise<void> {
+  if (!projectId.value || !pickedSpecName.value) return
+  const selected = side === 'prev' ? prevPickId.value : nextPickId.value
+  const previous = side === 'prev' ? prevOptions.value : nextOptions.value
+  versionSearching.value = true
+  try {
+    const rows = await listApiSpecHistory(projectId.value, pickedSpecName.value, keyword.trim(), 50)
+    const options = mergeRemoteOptions(rows, selected, previous)
+    compareChain.value = mergeRemoteOptions(rows, selected, compareChain.value)
+    if (side === 'prev') prevOptions.value = options
+    else nextOptions.value = options
+  } catch {
+    // keep the previous options — a failed search never empties the picker
+  } finally {
+    versionSearching.value = false
+  }
+}
+
+function searchPrevVersions(keyword: string): void {
+  void searchVersions('prev', keyword)
+}
+
+function searchNextVersions(keyword: string): void {
+  void searchVersions('next', keyword)
+}
+
 const comparePrev = computed(() => compareChain.value.find((s) => s.id === prevPickId.value) ?? null)
 const compareNext = computed(() => compareChain.value.find((s) => s.id === nextPickId.value) ?? null)
 
@@ -741,7 +877,9 @@ async function openCompare(): Promise<void> {
   if (!projectId.value || !pickedSpecName.value) return
   compareLoading.value = true
   try {
-    compareChain.value = await listApiSpecHistory(projectId.value, pickedSpecName.value)
+    compareChain.value = await listApiSpecHistory(projectId.value, pickedSpecName.value, '', 50)
+    prevOptions.value = compareChain.value.slice()
+    nextOptions.value = compareChain.value.slice()
     if (compareChain.value.length >= 2) {
       // chain arrives version-ascending; default = latest vs its predecessor
       const latest = compareChain.value[compareChain.value.length - 1]
@@ -783,7 +921,6 @@ useObjectSync({
 .api-inventory-page { padding: 16px 20px; }
 .page-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; margin-bottom: 12px; }
 .page-title { margin: 0; font-size: 18px; }
-.page-subtitle { margin: 4px 0 0; font-size: 12px; color: var(--el-text-color-secondary); }
 .review-chip { margin-top: 6px; cursor: pointer; }
 .header-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .filter-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }

@@ -219,7 +219,7 @@ public final class ToolSuiteSupport {
                 input.type(), input.category(), input.description(), input.body(),
                 input.tagsJson(), input.inputSchemaJson(), input.outputSchemaJson(),
                 input.execKind(), input.execSpecJson(), input.timeoutMs(),
-                input.submitNow());
+                input.submitNow(), input.keywordsJson());
     }
 
     /** Idempotent fixture-project create tracked for teardown. */

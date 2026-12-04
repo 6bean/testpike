@@ -43,11 +43,18 @@ public class RestCoreAiBatchClient implements CoreAiBatchClient {
         Map<String, Integer> body = RestClientInvoker.call(rest, HttpMethod.GET, "/internal/ai-batches/limit", null,
                 new ParameterizedTypeReference<>() {
                 }, null);
-        // Normalize both halves: the shipped defaults keep the page honest when
-        // an older core answers only one key (or none).
+        // Normalize all three halves: the shipped defaults keep the page honest
+        // when an older core answers only some keys (or none). The concurrency
+        // fallback equals the core shipped default (AiBatchServiceImpl
+        // DEFAULT_SCENARIO_CONCURRENCY = 3) — one table, pinned by contract.
         int maxCount = body == null || body.get("maxCount") == null ? 500 : body.get("maxCount");
         int autoEnumerate = body == null || body.get("autoEnumerate") == null ? 1 : body.get("autoEnumerate");
-        return Map.of("maxCount", maxCount, "autoEnumerate", autoEnumerate);
+        int scenarioConcurrency = body == null || body.get("scenarioConcurrency") == null ? 3 : body.get("scenarioConcurrency");
+        // Same single-table rule for the adaptive ceiling: the fallback equals
+        // the core shipped default (DEFAULT_SCENARIO_CONCURRENCY_MAX = 8).
+        int scenarioConcurrencyMax = body == null || body.get("scenarioConcurrencyMax") == null ? 8 : body.get("scenarioConcurrencyMax");
+        return Map.of("maxCount", maxCount, "autoEnumerate", autoEnumerate,
+                "scenarioConcurrency", scenarioConcurrency, "scenarioConcurrencyMax", scenarioConcurrencyMax);
     }
 
     @Override

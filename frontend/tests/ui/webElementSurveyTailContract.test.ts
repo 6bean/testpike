@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url'
 import { dirname, resolve } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { isSurveyTerminalRow } from '@/api/webElements'
+import { SURVEY_TERMINAL_PREFIXES } from '@/utils/serverTextWire'
 import { useTestRunTail, type TestRunEvent } from '@/composables/useTestRunTail'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -31,7 +32,7 @@ function event(cursor: number, summary: string, level = 'step'): TestRunEvent {
 describe('isSurveyTerminalRow：服务端终态帧四前缀单源命中', () => {
   it('完成/预算暂停/提前结束/操作人停止都算终态', () => {
     expect(isSurveyTerminalRow(event(1, '测绘完成｜候选 12 确认 3｜步 9 页 6'))).toBe(true)
-    expect(isSurveyTerminalRow(event(2, '预算耗尽自动暂停（非失败）｜候选 4 确认 0｜步 20 页 12'))).toBe(true)
+    expect(isSurveyTerminalRow(event(2, '达到采集步数上限自动暂停（非失败）｜候选 4 确认 0｜步 20 页 12'))).toBe(true) // no-cjk-keep: wire-contract frame the core emitter writes
     expect(isSurveyTerminalRow(event(3, '同页连续无进展提前结束｜候选 1 确认 0｜步 5 页 1'))).toBe(true)
     expect(isSurveyTerminalRow(event(4, '测绘会话已停止（操作人取消）｜候选 2 确认 1'))).toBe(true)
   })
@@ -39,6 +40,30 @@ describe('isSurveyTerminalRow：服务端终态帧四前缀单源命中', () => 
   it('步骤帧与命名帧不是终态（尾窗不得中途收档）', () => {
     expect(isSurveyTerminalRow(event(5, '步骤 3｜页面 http://a｜候选 8｜入账 CREATE=2'))).toBe(false)
     expect(isSurveyTerminalRow(event(6, '命名 5 枚候选已入账'))).toBe(false)
+  })
+})
+
+describe('survey terminal prefixes mirror the Java emitter (anti-drift)', () => {
+  const emitter = readFileSync(
+    resolve(
+      here,
+      '../../../core/src/main/java/com/sixbean/testpike/core/explore/domain/service/impl/ExploreServiceImpl.java'
+    ),
+    'utf-8'
+  )
+
+  it('every parsed prefix exists as a quoted literal in the emitter', () => {
+    // Self-evidence the probe reads a real emitter face (R43): an unreadable
+    // or wrong-path file would otherwise make every assertion below vacuous.
+    expect(emitter.length).toBeGreaterThan(5000)
+    expect(SURVEY_TERMINAL_PREFIXES).toHaveLength(4)
+    for (const prefix of SURVEY_TERMINAL_PREFIXES) {
+      expect(emitter, `prefix "${prefix}" is not emitted by ExploreServiceImpl`).toContain(`"${prefix}`)
+    }
+  })
+
+  it('the four end states stay distinct so the tail collapses on each of them', () => {
+    expect(new Set(SURVEY_TERMINAL_PREFIXES).size).toBe(4)
   })
 })
 
@@ -202,8 +227,10 @@ describe('R62 值面守卫：survey 域文案禁手动刷新类指令句式', ()
 // value-face extension (K side): the two degraded frames lived in the
 // backend process-event pump before this batch — heartbeat frame pushed
 // The pump feeds every tail window, so its on-screen frame strings share the
-// same sentence-family ban and are swept from this single guard file.
-describe('R62 值面守卫：后端过程事件泵上屏帧句式（K 面）', () => {
+// same sentence-family ban and are swept from this single guard file. The
+// pump frames were rendered in English on 11-30 (R79), so the sweep reads the
+// English literals and holds them to the English ban.
+describe('R62 value-face guard: backend process-event pump frames (K face)', () => {
   const pump = readFileSync(
     resolve(
       here,
@@ -212,27 +239,28 @@ describe('R62 值面守卫：后端过程事件泵上屏帧句式（K 面）', (
     'utf-8'
   )
 
-  // User-visible frames are Chinese literals passed to writer.write; pull
-  // quoted CJK segments so comments and identifiers never widen the scope.
-  function cjkLiterals(source: string): string[] {
+  // User-visible frames are plain sentence literals passed to writer.write;
+  // pull quoted multi-word segments so identifiers and comments never widen
+  // the scope.
+  function sentenceLiterals(source: string): string[] {
     const out: string[] = []
-    const re = /"([^"\\\n]*[一-鿿][^"\\\n]*)"/g
+    const re = /"([^"\\\n]*[A-Za-z][^"\\\n]* [^"\\\n]*[A-Za-z][^"\\\n]*)"/g
     let m: RegExpExecArray | null
     while ((m = re.exec(source))) out.push(m[1])
     return out
   }
 
-  it('泵上屏中文帧零手动刷新/重开指令句式', () => {
-    const frames = cjkLiterals(pump)
+  it('no pump frame tells the reader to refresh or reopen', () => {
+    const frames = sentenceLiterals(pump)
     // Self-evidence the sweep executes on a non-empty face (R43): an empty
     // capture would silently pass every assertion below.
     expect(frames.length).toBeGreaterThan(3)
-    frames.forEach(frame => expect(frame).not.toMatch(ZH_REFRESH_INSTRUCTION))
+    frames.forEach(frame => expect(frame).not.toMatch(EN_REFRESH_INSTRUCTION))
   })
 
-  it('上限帧给重连动作语义、心跳帧保留将继续跟随（终态指路不空窗）', () => {
-    expect(pump).toContain('重连后可继续跟随')
-    expect(pump).toContain('任务仍在进行，将继续跟随')
+  it('cap frame names the reconnect path, heartbeat frame keeps following', () => {
+    expect(pump).toContain('reconnect to continue following')
+    expect(pump).toContain('following continues')
   })
 
   it('负样本自证：整改前的泵旧句式必被同一判据拦下', () => {

@@ -62,7 +62,7 @@ public class DraftProjectAnchor {
     public long requireStoredAnchor(Map<String, Object> draftRow) {
         Object anchor = draftRow.get("project_id");
         if (anchor == null) {
-            throw new ServiceException("该草案缺少所属项目，无法确认写入——请将顶栏切换到该草案所属项目后，在「AI 对话」重新发起生成提案",
+            throw new ServiceException("this draft carries no owning project, so the write cannot be confirmed; switch the header project selector to the project that owns this draft, then re-generate the proposal in AI chat (the project picker in the top bar)",
                     BizErrorCode.VALIDATION_ERROR);
         }
         return ((Number) anchor).longValue();

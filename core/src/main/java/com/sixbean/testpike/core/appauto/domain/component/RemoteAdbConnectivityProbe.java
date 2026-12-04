@@ -60,7 +60,7 @@ public class RemoteAdbConnectivityProbe {
             socket.connect(new InetSocketAddress(host, port), Math.max(timeoutMs, 1));
             return true;
         } catch (IOException e) {
-            log.debug("ADB 端点探活不可达 {}：{}", trimmed, e.getMessage());
+            log.debug("ADB endpoint probe unreachable {}: {}", trimmed, e.getMessage());
             return false;
         }
     }

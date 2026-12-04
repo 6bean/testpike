@@ -65,7 +65,7 @@ public class ExportTaskSupport {
                 jdbcTemplate.update("""
                         UPDATE tp_export_task SET status = 3, error_detail = ?, finished_at = now() WHERE id = ?
                         """, msg.length() > 500 ? msg.substring(0, 500) : msg, taskId);
-                log.warn("异步导出任务失败: taskId={} err={}", taskId, msg);
+                log.warn("async export task failed: taskId={} err={}", taskId, msg);
             }
         });
     }

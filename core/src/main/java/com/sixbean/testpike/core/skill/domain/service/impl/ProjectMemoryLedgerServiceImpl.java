@@ -95,13 +95,17 @@ public class ProjectMemoryLedgerServiceImpl implements ProjectMemoryLedgerServic
     @Transactional
     public ProjectMemoryInfo create(Long operatorId, ProjectMemoryCreateInput input) {
         if (input == null || input.projectId() == null) {
-            throw new ServiceException("缺少项目参数：新建记忆必须携带 projectId，"
-                    + "请在顶栏选中项目后进入项目详情「项目记忆」页签，点击「新建记忆」重新提交",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Missing project context: creating a memory entry requires"
+                    + " projectId — pick a project in the header, open the project memory tab on the"
+                    + " project detail page and click New memory again",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("memory.createProjectRequired");
         }
         if (input.content() == null || input.content().isBlank()) {
-            throw new ServiceException("记忆内容不能为空：请在「新建项目记忆」弹窗的「记忆内容」输入框填写内容后保存",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Memory content is required — fill in the \"Memory content\""
+                    + " box of the New project memory dialog and save",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("memory.contentRequired");
         }
         requireProject(input.projectId());
         Long id = named.queryForObject("""
@@ -120,19 +124,23 @@ public class ProjectMemoryLedgerServiceImpl implements ProjectMemoryLedgerServic
     @Transactional
     public ProjectMemoryInfo setInjectStatus(Long operatorId, Long projectId, long id, int injectStatus) {
         if (injectStatus != 0 && injectStatus != 1) {
-            throw new ServiceException("注入状态只能是 1（启用）或 0（停用）：正确写法 injectStatus=1 或 0，"
-                    + "也可在项目详情「项目记忆」页签用「启用」「停用」按钮切换",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("injectStatus accepts only 1 (enabled) or 0 (disabled);"
+                    + " received " + injectStatus + " — pass injectStatus=1 or 0, or use the Enable"
+                    + " and Disable buttons on the project memory tab of the project detail page",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("memory.injectStatusInvalid", injectStatus);
         }
         ProjectMemoryInfo before = viewable(projectId, id);
         if (before.injectStatus() == 2 || before.injectStatus() == 3) {
             // Ruling section 8 : a distilled row is gated by the shared
             // confirmation door — the ledger has no power to self-activate a
             // pending entry, and a rejected one has no enable semantic.
-            throw new ServiceException("待确认或已驳回的记忆条目不在启用/停用范围："
-                    + "请在项目详情「项目记忆」页签对「待确认」条目点「采纳」或「驳回」，"
-                    + "已驳回条目请「删除」后可从「项目记忆回收站」还原",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("A memory entry awaiting confirmation or already rejected"
+                    + " cannot be enabled or disabled (current status " + before.injectStatus() + ") —"
+                    + " please adopt or reject the pending row on the project memory tab, then delete"
+                    + " and restore a rejected row from the project memory recycle bin",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("memory.stateNotToggleable", before.injectStatus());
         }
         int updated = named.update("""
                 UPDATE tp_ai_ctx_memory SET inject_status = :to, updated_at = now()
@@ -166,9 +174,11 @@ public class ProjectMemoryLedgerServiceImpl implements ProjectMemoryLedgerServic
             return before;
         }
         if (before.injectStatus() != 2) {
-            throw new ServiceException("只有「待确认」状态的记忆条目可以驳回："
-                    + "已生效或已停用条目请在项目详情「项目记忆」页签改用「停用」或「删除」",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Only a pending memory entry can be rejected (current status "
+                    + before.injectStatus() + ") — for an active or disabled entry, use Disable or"
+                    + " Delete on the project memory tab instead",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("memory.rejectStateInvalid", before.injectStatus());
         }
         int updated = named.update("""
                 UPDATE tp_ai_ctx_memory SET inject_status = 3, updated_at = now()
@@ -253,16 +263,20 @@ public class ProjectMemoryLedgerServiceImpl implements ProjectMemoryLedgerServic
 
     private void requireProject(Long projectId) {
         if (projectId == null) {
-            throw new ServiceException("缺少项目参数：请求未携带 projectId，"
-                    + "请先在顶栏选择一个项目再操作（项目清单见「项目管理」页）",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Missing project context: this request carries no projectId —"
+                    + " pick a project in the header first (the project list is on the project"
+                    + " management page)",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("memory.projectRequired");
         }
         List<Integer> exists = named.queryForList("SELECT 1 FROM tp_project WHERE id = :id",
                 new MapSqlParameterSource("id", projectId), Integer.class);
         if (exists.isEmpty()) {
-            throw new ServiceException("项目不存在（projectId=" + projectId + "）："
-                    + "请在顶栏重新选择项目，或到「项目管理」页确认该项目未被删除后重试",
-                    BizErrorCode.NOT_FOUND);
+            throw new ServiceException("Project not found (projectId=" + projectId + ") — pick another"
+                    + " project in the header, or check on the project management page that it was not"
+                    + " deleted, then retry",
+                    BizErrorCode.NOT_FOUND)
+                    .withMessageKey("memory.projectNotFound", projectId);
         }
     }
 
@@ -272,8 +286,10 @@ public class ProjectMemoryLedgerServiceImpl implements ProjectMemoryLedgerServic
     }
 
     private ServiceException notFound() {
-        return new ServiceException("项目记忆条目不存在或已被并发治理："
-                + "请回到项目详情「项目记忆」页签刷新列表，确认条目仍在后再操作",
-                BizErrorCode.NOT_FOUND);
+        return new ServiceException("Project memory entry not found or already changed by someone"
+                + " else — refresh the list on the project memory tab, confirm the row is still"
+                + " there, and retry",
+                BizErrorCode.NOT_FOUND)
+                .withMessageKey("memory.notFound");
     }
 }

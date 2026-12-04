@@ -40,11 +40,11 @@ public class LinkageUrgeScheduler {
         try {
             LinkageUrgeResult result = linkageUrgeService.scan();
             if (result.urged() > 0 || result.escalated() > 0) {
-                log.info("联动催办扫描：待处置 {} 条，催办 {} 条，升级 {} 条，同日去重跳过 {} 条",
+                log.info("change-linkage reminder scan: {} pending, {} reminded, {} escalated, {} skipped as reminded today",
                         result.scanned(), result.urged(), result.escalated(), result.deduped());
             }
         } catch (Exception e) {
-            log.warn("联动催办扫描失败（下轮自动重试）: {}", e.getMessage());
+            log.warn("change-linkage reminder scan failed (retried automatically next round): {}", e.getMessage());
             jobRunner.alert(JOB_NAME, e);
         }
     }

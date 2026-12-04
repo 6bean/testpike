@@ -35,7 +35,8 @@ public final class PageQueryPolicy {
         }
         if (size > MAX_REQUEST_SIZE) {
             throw new ValidationException(
-                    "单页最大 " + MAX_REQUEST_SIZE + " 条，当前请求 " + size + " 条，请缩小分页大小");
+                    "单页最大 " + MAX_REQUEST_SIZE + " 条，当前请求 " + size + " 条，请缩小分页大小") // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
+                    .withMessageKey("common.page.size_over_limit", MAX_REQUEST_SIZE, size);
         }
         return size;
     }

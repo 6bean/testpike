@@ -114,9 +114,16 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self._set_device_binding()
         if self.path == "/api/order":
             return self._create_order()
+        if self.path == "/api/protected":
+            return self._protected_write_echo("POST")
         if self.path.startswith("/api/"):
             return self._json(404, {"code": 404, "message": "未知接口"})
         return super().do_POST()
+
+    def do_PUT(self):
+        if self.path == "/api/protected":
+            return self._protected_write_echo("PUT")
+        return self._json(404, {"code": 404, "message": "unknown endpoint"})
 
     # ---- AV login-state fixture routes ----
 
@@ -165,10 +172,12 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             current = flag
         return self._json(200, {"code": 0, "data": {"on": current}})
 
-    def _protected(self):
+    def _auth_guard(self):
         """Bearer token or login cookie, same acceptance rules; with device
         binding on, a valid token replayed without X-Client-Fingerprint is
-        rejected (the non-replayable shape the capture chain must report honestly)."""
+        rejected (the non-replayable shape the capture chain must report honestly).
+        Returns the claims dict on success, or None after writing the honest
+        401/403 response."""
         token = None
         auth = self.headers.get("Authorization") or ""
         if auth.startswith("Bearer "):
@@ -179,20 +188,50 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 if name == SESSION_COOKIE:
                     token = value
         if not token:
-            return self._json(401, {"code": 401, "message": "login required"})
+            self._json(401, {"code": 401, "message": "login required"})
+            return None
         ok, reason, claims = _verify_jwt(token)
         if not ok:
             detail = "token expired" if reason == "expired" else "token not valid"
-            return self._json(401, {"code": 401, "message": detail,
-                                    "reason": reason or "malformed"})
+            self._json(401, {"code": 401, "message": detail,
+                             "reason": reason or "malformed"})
+            return None
         with _BINDING_LOCK:
             bound = _DEVICE_BOUND
         if bound and not (self.headers.get("X-Client-Fingerprint") or "").strip():
-            return self._json(403, {"code": 403,
-                                    "message": "device-bound session: X-Client-Fingerprint required"})
-        return self._json(200, {"code": 0, "data": {"account": (claims or {}).get("sub"),
+            self._json(403, {"code": 403,
+                             "message": "device-bound session: X-Client-Fingerprint required"})
+            return None
+        return claims or {}
+
+    def _protected(self):
+        claims = self._auth_guard()
+        if claims is None:
+            return None
+        return self._json(200, {"code": 0, "data": {"account": claims.get("sub"),
                                                     "scope": "vip",
                                                     "protected": "fixture-protected-data"}})
+
+    def _protected_write_echo(self, method: str):
+        """Write counterpart of the protected read route: the same session guard,
+        then echo the method and the parsed body so request-body assembly
+        (template placeholders substituted before the call) can be asserted on
+        the target side rather than inferred from the sender."""
+        claims = self._auth_guard()
+        if claims is None:
+            return None
+        raw = self._read_body()
+        try:
+            parsed = json.loads(raw.decode("utf-8") or "{}")
+        except Exception:  # noqa: BLE001 — echo the raw text instead of a 500
+            parsed = None
+        return self._json(200, {"code": 0, "data": {
+            "account": claims.get("sub"),
+            "method": method,
+            "body": parsed,
+            "rawBody": raw.decode("utf-8", "replace"),
+            "contentType": self.headers.get("Content-Type") or "",
+        }})
 
     def _create_order(self):
         try:

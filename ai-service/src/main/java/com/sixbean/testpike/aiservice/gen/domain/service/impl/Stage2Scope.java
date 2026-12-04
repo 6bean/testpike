@@ -37,6 +37,8 @@ record Stage2Scope(AiGenMessage message,
                    String stage2Fewshot,
                    String resourceSegment,
                    String ledgerSummarySegment,
+                   String prototypeStepSegment,
+                   String conformanceSegment,
                    List<String> lastDdl,
                    boolean[] sqlGenOn,
                    String originalSegment,
@@ -46,7 +48,9 @@ record Stage2Scope(AiGenMessage message,
     Stage2Scope forGroup(String groupNote) {
         return new Stage2Scope(message, fullCase, primary, notice, markedModel, inspectSegment,
                 appSegment, scriptGenSystem, repairLoopSystem, priorRepairSegment, stage2Fewshot,
-                resourceSegment, ledgerSummarySegment, lastDdl, sqlGenOn, originalSegment,
+                resourceSegment, ledgerSummarySegment, prototypeStepSegment, conformanceSegment,
+                lastDdl, sqlGenOn,
+                originalSegment,
                 groupNote == null ? "" : groupNote);
     }
 }

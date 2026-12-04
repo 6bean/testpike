@@ -1,10 +1,10 @@
 package com.sixbean.testpike.core.cluster.api.controller;
 
-import com.sixbean.testpike.common.exception.BizErrorCode;
-import com.sixbean.testpike.common.exception.ServiceException;
+import com.sixbean.testpike.common.util.NumericFields;
 import com.sixbean.testpike.common.clientobject.Response;
 import com.sixbean.testpike.core.cluster.api.dto.ClusterCommandInput;
 import com.sixbean.testpike.core.cluster.api.dto.ClusterCommandView;
+import com.sixbean.testpike.core.cluster.domain.component.ClusterCommandRefusals;
 import com.sixbean.testpike.core.cluster.domain.service.ClusterCommandService;
 import com.sixbean.testpike.core.cluster.domain.service.ClusterEnrollTokenService;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -73,11 +73,7 @@ public class ClusterCommandInternalController {
             return Response.builderSuccess(commandService.pollClaimedForEnroll(
                     tokenId, str(body.get("fingerprint")), limit));
         }
-        throw new ServiceException("领取命令必须携带执行器 id 或入池令牌摘要之一（本请求实收字段："
-                + body.keySet() + "）——已在池内的执行器请传 executorId（id 可在「执行器池」页面查看）；"
-                + "等待入池的机器请传 tokenDigest（入池令牌经 POST /internal/cluster/enroll-tokens 签发，"
-                + "取其明文的 SHA-256 摘要填入，格式：tokenDigest=64 位十六进制串）",
-                BizErrorCode.VALIDATION_ERROR);
+        throw ClusterCommandRefusals.claimerIdentityRequired(String.valueOf(body.keySet()));
     }
 
     /** Progress advance (1→2 idempotent refresh; step/message overwrite the node-card projection). */
@@ -95,10 +91,7 @@ public class ClusterCommandInternalController {
     public Response<Void> result(@RequestBody Map<String, Object> body) {
         Object success = body.get("success");
         if (!(success instanceof Boolean flag)) {
-            throw new ServiceException("命令回执必须携带 success 成败标志（当前：" + success + "）"
-                    + "——请在 POST /internal/cluster/commands/result 请求体以布尔值回传执行结果，"
-                    + "格式：\"success\": true（成功）或 false（失败，建议同时在 resultDetail 写明失败原因）",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw ClusterCommandRefusals.resultFlagRequired(String.valueOf(success));
         }
         commandService.complete(asLong(body.get("commandId"), "commandId"),
                 asLong(body.get("claimerId"), "claimerId"),
@@ -118,23 +111,11 @@ public class ClusterCommandInternalController {
         return value == null ? null : String.valueOf(value);
     }
 
-    /** Per-field guidance text (entry screen / issuing endpoint / format example) reused by missing & non-numeric rejections. */
-    private static final Map<String, String> FIELD_GUIDE = Map.of(
-            "limit", "取值为纯数字，示例：\"limit\": 5，不传时按每次 5 条",
-            "executorId", "执行器 id 可在「执行器池」页面查看",
-            "targetId", "目标机器 id 可在「执行器池」页面查看；升级命令也可在「升级中心」→「升级计划」的「升级范围」中选择目标机器",
-            "commandId", "命令 id 取 POST /internal/cluster/commands/poll 领取返回值中的 id，或经 GET /internal/cluster/commands 命令列表查询",
-            "claimerId", "领取方执行器 id 即成功领取该命令的执行器 id，可在「执行器池」页面查看");
-
     /** Required numeric fields (missing or non-numeric yields a field-named rejection with recovery guidance; never a bare 500). */
     private static long asLong(Object value, String field) {
         Long parsed = nullableLong(value, field);
         if (parsed == null) {
-            throw new ServiceException("命令协议请求缺少必填字段 " + field + "（格式：纯数字，示例：\""
-                    + field + "\": 12）——"
-                    + FIELD_GUIDE.getOrDefault(field, "请在请求体携带该字段")
-                    + "；请补齐后重新发起本请求",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw ClusterCommandRefusals.fieldRequired(field);
         }
         return parsed;
     }
@@ -143,18 +124,11 @@ public class ClusterCommandInternalController {
         if (value == null) {
             return null;
         }
-        if (value instanceof Number n) {
-            return n.longValue();
+        Long parsed = NumericFields.parse(value);
+        if (parsed == null) {
+            throw ClusterCommandRefusals.fieldNotNumeric(field, value);
         }
-        try {
-            return Long.parseLong(String.valueOf(value).trim());
-        } catch (NumberFormatException e) {
-            throw new ServiceException("命令协议请求字段 " + field + " 必须是数字（当前：" + value
-                    + "，格式：纯数字，示例：\"" + field + "\": 12）——"
-                    + FIELD_GUIDE.getOrDefault(field, "请在请求体携带该字段")
-                    + "；请改为纯数字后重新发起本请求",
-                    BizErrorCode.VALIDATION_ERROR);
-        }
+        return parsed;
     }
 
     @SuppressWarnings("unchecked")

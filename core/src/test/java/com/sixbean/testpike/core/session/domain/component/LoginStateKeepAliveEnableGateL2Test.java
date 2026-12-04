@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -59,6 +60,11 @@ class LoginStateKeepAliveEnableGateL2Test {
     private static final AtomicInteger SHELL_MATERIAL_HITS = new AtomicInteger();
     private static final AtomicInteger WEIRD_HITS = new AtomicInteger();
     private static final AtomicInteger SHELL_ANON_HITS = new AtomicInteger();
+    private static final AtomicInteger POST_HITS = new AtomicInteger();
+    private static final java.util.List<String> POST_BODIES =
+            java.util.Collections.synchronizedList(new java.util.ArrayList<>());
+    private static final java.util.List<String> POST_CONTENT_TYPES =
+            java.util.Collections.synchronizedList(new java.util.ArrayList<>());
 
     @Autowired LoginStateKeepAliveEnableGate gate;
     @Autowired LoginStateService loginStateService;
@@ -124,6 +130,23 @@ class LoginStateKeepAliveEnableGateL2Test {
             }
             exchange.close();
         });
+        // Request-shape echo endpoint: the material round answers 200, the
+        // material-free round 401, both bodies recorded for the double
+        // dispatch assertion.
+        server.createContext("/ka/en/protectedpost", exchange -> {
+            POST_HITS.incrementAndGet();
+            POST_BODIES.add(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            POST_CONTENT_TYPES.add(exchange.getRequestHeaders().getFirst("Content-Type"));
+            boolean withMaterial = exchange.getRequestHeaders().getFirst("Authorization") != null;
+            byte[] body = "{\"ok\":true}".getBytes(StandardCharsets.UTF_8);
+            if (withMaterial) {
+                exchange.sendResponseHeaders(200, body.length);
+                exchange.getResponseBody().write(body);
+            } else {
+                exchange.sendResponseHeaders(401, -1);
+            }
+            exchange.close();
+        });
         base = KeepAliveFixtureLifecycle.startAndGetBase(server);
     }
 
@@ -166,9 +189,29 @@ class LoginStateKeepAliveEnableGateL2Test {
                 "SELECT keepalive_stop_reason FROM tp_login_state WHERE id = ?", String.class, id);
     }
 
+    private String remarkOf(long id) {
+        return jdbc.queryForObject(
+                "SELECT remark FROM tp_login_state WHERE id = ?", String.class, id);
+    }
+
     private Integer intervalOf(long id) {
         return jdbc.queryForObject(
                 "SELECT keepalive_interval_minutes FROM tp_login_state WHERE id = ?", Integer.class, id);
+    }
+
+    private String urlOf(long id) {
+        return jdbc.queryForObject(
+                "SELECT keepalive_url FROM tp_login_state WHERE id = ?", String.class, id);
+    }
+
+    private String methodOf(long id) {
+        return jdbc.queryForObject(
+                "SELECT keepalive_method FROM tp_login_state WHERE id = ?", String.class, id);
+    }
+
+    private String bodyOf(long id) {
+        return jdbc.queryForObject(
+                "SELECT keepalive_body_template FROM tp_login_state WHERE id = ?", String.class, id);
     }
 
     private int frameCount(long id) {
@@ -180,6 +223,18 @@ class LoginStateKeepAliveEnableGateL2Test {
     private static int totalHits() {
         return PROTECTED_HITS.get() + PUBLIC_HITS.get() + DENIED_HITS.get()
                 + SHELL_MATERIAL_HITS.get() + WEIRD_HITS.get() + SHELL_ANON_HITS.get();
+    }
+
+    /**
+     * Every refusal of this door must name the row's Keep-alive door - the only
+     * place the address can be entered - instead of the edit dialog, which
+     * carries no keep-alive field (three-element error rule: cause, real entry,
+     * one-step remedy).
+     */
+    private static void assertPointsAtTheKeepAliveDoor(ServiceException refused) {
+        String message = refused.getMessage();
+        assertTrue(message.contains("Keep-alive on this row"), message);
+        assertNotNull(refused.getMessageKey(), message);
     }
 
     @Test
@@ -201,11 +256,16 @@ class LoginStateKeepAliveEnableGateL2Test {
         int frames = frameCount(id);
         ServiceException refused = assertThrows(ServiceException.class,
                 () -> gate.apply(id, true, base + "/ka/en/public", null));
-        assertTrue(refused.getMessage().contains("不校验登录态"), refused.getMessage());
+        assertTrue(refused.getMessage().contains("does not check the login session"), refused.getMessage());
+        assertEquals("sessionState.keepaliveTargetPublic", refused.getMessageKey());
+        assertPointsAtTheKeepAliveDoor(refused);
         assertEquals(0, enabledOf(id));
         assertNull(verdictOf(id));
         assertEquals(hits + 2, totalHits(), "both rounds must have run");
         assertEquals(frames, frameCount(id), "a refusal is not a transition");
+        String reason = stopReasonOf(id);
+        assertNotNull(reason, "a refused enable must leave its cause on the row (R63 three elements)");
+        assertTrue(reason.contains("不校验登录态"), reason);
     }
 
     @Test
@@ -215,8 +275,15 @@ class LoginStateKeepAliveEnableGateL2Test {
                 () -> gate.apply(id, true, base + "/ka/en/denied", null));
         assertTrue(refused.getMessage().contains("会话材料被目标拒绝"), refused.getMessage());
         assertTrue(refused.getMessage().contains("重新采集"), refused.getMessage());
+        assertEquals("sessionState.keepaliveMaterialRejected", refused.getMessageKey());
         assertEquals(0, enabledOf(id));
         assertEquals(0, statusOf(id), "EXPIRED evidence rides the single writeback door");
+        String reason = stopReasonOf(id);
+        assertNotNull(reason, "a refused enable must leave its cause on the row (R63 three elements)");
+        assertTrue(reason.contains("保活没有开启"), reason);
+        assertTrue(reason.contains("重新采集"), reason);
+        assertEquals("L2 enable-gate row", remarkOf(id),
+                "machine wording never overwrites the operator's own remark");
     }
 
     @Test
@@ -225,6 +292,7 @@ class LoginStateKeepAliveEnableGateL2Test {
         ServiceException refused = assertThrows(ServiceException.class,
                 () -> gate.apply(id, true, base + "/ka/en/shell-material", null));
         assertTrue(refused.getMessage().contains("会话材料被目标拒绝"), refused.getMessage());
+        assertEquals("sessionState.keepaliveMaterialRejected", refused.getMessageKey());
         assertEquals(0, enabledOf(id));
         assertEquals(0, statusOf(id));
     }
@@ -234,9 +302,14 @@ class LoginStateKeepAliveEnableGateL2Test {
         long id = row("gate-dead");
         ServiceException refused = assertThrows(ServiceException.class,
                 () -> gate.apply(id, true, DEAD_URL, null));
-        assertTrue(refused.getMessage().contains("没有够到目标"), refused.getMessage());
+        assertTrue(refused.getMessage().contains("could not reach the target"), refused.getMessage());
+        assertEquals("sessionState.keepaliveTargetUnreachable", refused.getMessageKey());
+        assertPointsAtTheKeepAliveDoor(refused);
         assertEquals(0, enabledOf(id));
         assertEquals(1, statusOf(id), "unreachable is not rejection evidence (D1)");
+        String reason = stopReasonOf(id);
+        assertNotNull(reason, "a refused enable must leave its cause on the row (R63 three elements)");
+        assertTrue(reason.contains("没能连上目标"), reason);
     }
 
     @Test
@@ -267,6 +340,8 @@ class LoginStateKeepAliveEnableGateL2Test {
         ServiceException refused = assertThrows(ServiceException.class,
                 () -> gate.apply(id, true, base + "/ka/en/protected", 2));
         assertTrue(refused.getMessage().contains("5~1440"), refused.getMessage());
+        assertEquals("sessionState.keepaliveIntervalOutOfRange", refused.getMessageKey());
+        assertPointsAtTheKeepAliveDoor(refused);
         assertEquals(0, enabledOf(id));
         assertEquals(hits, totalHits(), "validation must short-circuit before probing");
     }
@@ -277,8 +352,9 @@ class LoginStateKeepAliveEnableGateL2Test {
         int hits = totalHits();
         ServiceException refused = assertThrows(ServiceException.class,
                 () -> gate.apply(id, true, null, null));
-        assertTrue(refused.getMessage().contains("缺少保活地址"), refused.getMessage());
-        assertTrue(refused.getMessage().contains("编辑"), refused.getMessage());
+        assertTrue(refused.getMessage().contains("no keep-alive address"), refused.getMessage());
+        assertEquals("sessionState.keepaliveAddressMissing", refused.getMessageKey());
+        assertPointsAtTheKeepAliveDoor(refused);
         assertEquals(0, enabledOf(id));
         assertEquals(hits, totalHits());
     }
@@ -305,5 +381,150 @@ class LoginStateKeepAliveEnableGateL2Test {
         assertNull(stopReasonOf(id));
         assertEquals(hits, totalHits(), "disable never probes");
         assertTrue(frameCount(id) > frames, "disable transition writes one frame");
+    }
+
+    @Test
+    void disable_saves_the_address_and_interval_while_staying_off() {
+        long id = row("gate-disable-save");
+        gate.apply(id, true, base + "/ka/en/protected", 30);
+        int hits = totalHits();
+        gate.apply(id, false, base + "/ka/en/other", 45);
+        assertEquals(0, enabledOf(id), "switch stays off");
+        assertEquals(base + "/ka/en/other", urlOf(id), "typed address must not be dropped");
+        assertEquals(45, intervalOf(id), "typed interval must not be dropped");
+        assertEquals(hits, totalHits(), "closing never probes the target");
+        assertNull(stopReasonOf(id));
+    }
+
+    @Test
+    void disable_saves_the_request_shape_while_staying_off() {
+        long id = row("gate-disable-shape");
+        gate.apply(id, true, base + "/ka/en/protected", 30);
+        int hits = totalHits();
+        gate.apply(id, false, base + "/ka/en/protected", 30, " post ", "{\"action\":\"ping\"}");
+        assertEquals(0, enabledOf(id), "switch stays off");
+        assertEquals("POST", methodOf(id), "the selected verb is saved case-normalised");
+        assertEquals("{\"action\":\"ping\"}", bodyOf(id), "the body template is saved as typed");
+        assertEquals(hits, totalHits(), "closing never probes the target");
+    }
+
+    @Test
+    void get_round_keeps_no_body_template() {
+        long id = row("gate-get-shape");
+        gate.apply(id, false, base + "/ka/en/other", 20, "GET", "{\"action\":\"ping\"}");
+        assertEquals("GET", methodOf(id), "the verb is saved");
+        assertNull(bodyOf(id), "a GET round carries no body, so a stale template is dropped");
+    }
+
+    @Test
+    void omitted_request_shape_lands_as_bare_get() {
+        long id = row("gate-shape-default");
+        gate.apply(id, false, base + "/ka/en/other", 25);
+        assertEquals("GET", methodOf(id), "an omitted verb keeps the historical GET");
+        assertNull(bodyOf(id));
+    }
+
+    @Test
+    void disable_refuses_a_non_http_address_naming_the_input_and_the_real_entry() {
+        long id = row("gate-disable-badurl");
+        ServiceException refused = assertThrows(ServiceException.class,
+                () -> gate.apply(id, false, "example.com/api/me", null));
+        assertTrue(refused.getMessage().contains("example.com/api/me"), refused.getMessage());
+        assertTrue(refused.getMessage().contains("http://"), refused.getMessage());
+        assertEquals("sessionState.keepaliveAddressInvalid", refused.getMessageKey());
+        assertEquals(1, refused.getParams().length);
+        assertEquals("example.com/api/me", refused.getParams()[0]);
+        assertEquals(0, enabledOf(id));
+    }
+
+    @Test
+    void disable_persists_the_authored_rule_for_the_reopened_dialog() {
+        long id = row("gate-disable-rule");
+        gate.apply(id, true, base + "/ka/en/protected", 30);
+        String custom = "{\"onMatch\":\"alive\",\"rows\":[{\"type\":\"status\",\"op\":\"eq\",\"expect\":[200]}]}";
+        gate.apply(id, false, base + "/ka/en/protected", 30, "GET", null, custom);
+        assertEquals(0, enabledOf(id), "switch stays off");
+        assertSameJson(custom, ruleOf(id),
+                "an authored rule saved while the switch is off must read back identical (R88: "
+                        + "the dialog reopens with what the operator saved, not a silent drop)");
+    }
+
+    @Test
+    void disable_without_a_typed_rule_keeps_the_stored_rule_untouched() {
+        long id = row("gate-disable-keep-rule");
+        String stored = "{\"onMatch\":\"expired\",\"rows\":[{\"type\":\"bodyText\",\"op\":\"contains\",\"expect\":\"re-login\"}]}";
+        jdbc.update("UPDATE tp_login_state SET keepalive_expiry_rule = ?::jsonb WHERE id = ?", stored, id);
+        gate.apply(id, false, base + "/ka/en/other", 20, "GET", null, null);
+        assertEquals(0, enabledOf(id));
+        assertSameJson(stored, ruleOf(id),
+                "closing the switch with no rule in the payload must never overwrite what is stored "
+                        + "with the shipped preset (legacy callers send no rule field)");
+    }
+
+    /** Reads the JSON column back as text for tree comparison. */
+    private String ruleOf(long id) {
+        return jdbc.queryForObject(
+                "SELECT keepalive_expiry_rule::text FROM tp_login_state WHERE id = ?", String.class, id);
+    }
+
+    private static void assertSameJson(String expected, String actual, String message) {
+        try {
+            com.fasterxml.jackson.databind.JsonNode want =
+                    new com.fasterxml.jackson.databind.ObjectMapper().readTree(expected);
+            com.fasterxml.jackson.databind.JsonNode got = actual == null
+                    ? null : new com.fasterxml.jackson.databind.ObjectMapper().readTree(actual);
+            assertTrue(want.equals(got), message + " (want=" + expected + ", got=" + actual + ")");
+        } catch (com.fasterxml.jackson.core.JsonProcessingException broken) {
+            throw new AssertionError("fixture or column is not valid JSON: " + broken.getMessage(), broken);
+        }
+    }
+
+    @Test
+    void post_enable_runs_two_identical_post_rounds_and_saves_the_shape() {
+        long id = row("gate-post-shape");
+        String template = "{\"refresh\":\"{{CRED:ka_en_cred_gate_post_shape}}\"}";
+        gate.apply(id, true, base + "/ka/en/protectedpost", 30, "POST", template);
+        assertEquals(2, POST_HITS.get(),
+                "the enable pre-check sends the same request twice (with and without material)");
+        String filled = "{\"refresh\":\"" + TOKEN_VALUE + "\"}";
+        assertEquals(filled, POST_BODIES.get(0), "the body template is filled from the vault before sending");
+        assertEquals(filled, POST_BODIES.get(1), "both rounds carry the identical request shape");
+        assertEquals("application/json", POST_CONTENT_TYPES.get(0));
+        assertEquals(1, enabledOf(id));
+        assertEquals("POST", methodOf(id));
+        assertEquals(template, bodyOf(id), "only the template is stored, never the filled body");
+        assertEquals("VALID", verdictOf(id));
+    }
+
+    @Test
+    void unsupported_verb_is_refused_before_any_traffic() {
+        long id = row("gate-bad-verb");
+        int before = totalHits() + POST_HITS.get();
+        ServiceException refused = assertThrows(ServiceException.class,
+                () -> gate.apply(id, true, base + "/ka/en/protected", 20, "DELETE", null));
+        assertTrue(refused.getMessage().contains("DELETE"), refused.getMessage());
+        assertEquals("sessionState.keepaliveMethodUnsupported", refused.getMessageKey());
+        assertEquals(before, totalHits() + POST_HITS.get(), "an illegal verb never reaches the target");
+        assertEquals(0, enabledOf(id));
+    }
+
+    @Test
+    void non_idempotent_verb_below_the_floor_is_refused() {
+        long id = row("gate-post-floor");
+        int before = POST_HITS.get();
+        ServiceException refused = assertThrows(ServiceException.class,
+                () -> gate.apply(id, true, base + "/ka/en/protectedpost", 10, "POST", null));
+        assertTrue(refused.getMessage().contains("30"), refused.getMessage());
+        assertEquals("sessionState.keepaliveIntervalBelowFloor", refused.getMessageKey());
+        assertEquals(before, POST_HITS.get());
+        assertEquals(0, enabledOf(id));
+    }
+
+    @Test
+    void idempotent_get_below_the_floor_still_passes() {
+        long id = row("gate-get-floor");
+        gate.apply(id, true, base + "/ka/en/protected", 10, "GET", null);
+        assertEquals(1, enabledOf(id));
+        assertEquals("GET", methodOf(id));
     }
 }

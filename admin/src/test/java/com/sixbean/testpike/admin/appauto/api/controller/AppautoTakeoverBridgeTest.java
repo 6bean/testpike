@@ -133,10 +133,10 @@ class AppautoTakeoverBridgeTest {
     @Test
     void 强接_系统管理员专属闸_非管理员拒且零core副作用() {
         login(7L);
-        doThrow(new ServiceException("仅系统管理员可强制接管设备会话", BizErrorCode.FORBIDDEN))
+        doThrow(new ServiceException("Only system administrators may force-take-over a device session. Switch to a system administrator account, or grant the role to the current account on the Role Management page", BizErrorCode.FORBIDDEN))
                 .when(guard).assertSystemAdminOnly(any(), anyString());
         ServiceException ex = assertThrows(ServiceException.class, () -> takeover.force(5L));
-        assertTrue(ex.getMessage().contains("系统管理员"));
+        assertTrue(ex.getMessage().contains("system administrators"));
         verify(client, never()).forceTakeover(anyLong(), anyLong());
     }
 
@@ -219,7 +219,7 @@ class AppautoTakeoverBridgeTest {
         login(7L);
         com.sixbean.testpike.admin.appauto.api.dto.DeviceSaveRequest req =
                 new com.sixbean.testpike.admin.appauto.api.dto.DeviceSaveRequest(
-                        7L, "新设备", "S-1", "ADB", "10.0.0.9:5555",
+                        7L, "新设备", "S-1", "ADB", "192.0.2.9:5555",
                         null, null, null, null, List.of(), "ANDROID");
         when(client.registerDevice(req)).thenReturn(9L);
         assertEquals(9L, devices.register(req).getData());

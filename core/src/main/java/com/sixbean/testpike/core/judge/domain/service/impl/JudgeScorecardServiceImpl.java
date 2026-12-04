@@ -1,6 +1,7 @@
 package com.sixbean.testpike.core.judge.domain.service.impl;
 
 import com.sixbean.testpike.common.exception.ValidationException;
+import com.sixbean.testpike.core.judge.api.dto.CalibrationGroupView;
 import com.sixbean.testpike.core.judge.api.dto.GenerationSessionCardView;
 import com.sixbean.testpike.core.judge.api.dto.RunCostCardView;
 import com.sixbean.testpike.core.judge.api.dto.RunDiffRowView;
@@ -9,10 +10,17 @@ import com.sixbean.testpike.core.judge.api.dto.RunSampleCardPageView;
 import com.sixbean.testpike.core.judge.api.dto.RunSampleCardView;
 import com.sixbean.testpike.core.judge.api.dto.RunScorecardView;
 import com.sixbean.testpike.core.judge.api.dto.RunView;
+import com.sixbean.testpike.core.judge.api.dto.ScorecardCalibrationView;
 import com.sixbean.testpike.core.judge.api.dto.ScorecardTrendPointView;
+import com.sixbean.testpike.core.judge.api.dto.TargetComparisonRow;
+import com.sixbean.testpike.core.judge.api.dto.TargetComparisonView;
+import com.sixbean.testpike.core.judge.domain.component.CalibrationParams;
+import com.sixbean.testpike.core.judge.domain.component.JudgeCalibrationConfig;
+import com.sixbean.testpike.core.judge.domain.component.JudgeEvalSetScope;
 import com.sixbean.testpike.core.judge.domain.component.JudgeDiffStats;
 import com.sixbean.testpike.core.judge.domain.component.JudgeJsonCodec;
 import com.sixbean.testpike.core.judge.domain.component.JudgeReportConfig;
+import com.sixbean.testpike.core.judge.domain.service.JudgeCalibrationProfileService;
 import com.sixbean.testpike.core.judge.domain.service.JudgeRunService;
 import com.sixbean.testpike.core.judge.domain.service.JudgeScorecardService;
 import com.sixbean.testpike.core.common.domain.component.SortColumnPolicy;
@@ -28,9 +36,11 @@ import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.Function;
@@ -109,13 +119,19 @@ public class JudgeScorecardServiceImpl implements JudgeScorecardService {
     private final JudgeJsonCodec codec;
     private final JudgeRunService runService;
     private final JudgeReportConfig reportConfig;
+    private final JudgeCalibrationProfileService calibrationProfileService;
+    private final JudgeCalibrationConfig calibrationConfig;
 
     public JudgeScorecardServiceImpl(NamedParameterJdbcTemplate named, JudgeJsonCodec codec,
-                                     JudgeRunService runService, JudgeReportConfig reportConfig) {
+                                     JudgeRunService runService, JudgeReportConfig reportConfig,
+                                     JudgeCalibrationProfileService calibrationProfileService,
+                                     JudgeCalibrationConfig calibrationConfig) {
         this.named = named;
         this.codec = codec;
         this.runService = runService;
         this.reportConfig = reportConfig;
+        this.calibrationProfileService = calibrationProfileService;
+        this.calibrationConfig = calibrationConfig;
     }
 
     @Override
@@ -133,7 +149,36 @@ public class JudgeScorecardServiceImpl implements JudgeScorecardService {
                 run.rubricVersion(), run.evalsetName(), run.evalsetVersion(), run.status(),
                 passScore, sampleTotal, agg.getScored(), agg.avgFinalScore(),
                 agg.getPassCount(), agg.passRate(), agg.getTokensTotal(),
-                agg.latencyAvgMs(), dimensionAverages(runId));
+                agg.latencyAvgMs(), dimensionAverages(runId), calibrationOf(run));
+    }
+
+    /**
+     * Kappa agreement for the run's rubric group, carried over from the
+     * calibration profile service. No pair graded yet (or fewer than the
+     * baseline) keeps the honest insufficient-samples state with the real
+     * pair count instead of an invented number.
+     */
+    private ScorecardCalibrationView calibrationOf(RunView run) {
+        CalibrationParams params = calibrationConfig.load();
+        CalibrationGroupView group = calibrationProfileService
+                .profile(run.rubricName(), run.rubricDomain(), run.llmConfigId()).stream()
+                .filter(g -> Objects.equals(g.llmConfigId(), run.llmConfigId()))
+                .findFirst()
+                .orElse(null);
+        if (group == null || group.pairCount() == 0) {
+            return new ScorecardCalibrationView(ScorecardCalibrationView.INSUFFICIENT_SAMPLES,
+                    0, null, params.passThreshold(), params.kappaThreshold(),
+                    params.bootstrapSamples(), null);
+        }
+        Double kappa = Double.isNaN(group.kappaPass()) ? null : group.kappaPass();
+        String state = group.pairCount() < params.bootstrapSamples()
+                ? ScorecardCalibrationView.INSUFFICIENT_SAMPLES
+                : group.qualified() ? ScorecardCalibrationView.QUALIFIED
+                : kappa == null ? ScorecardCalibrationView.UNDEFINED
+                : ScorecardCalibrationView.BELOW_THRESHOLD;
+        return new ScorecardCalibrationView(state, group.pairCount(), kappa,
+                params.passThreshold(), params.kappaThreshold(), params.bootstrapSamples(),
+                group.note());
     }
 
     @Override
@@ -257,20 +302,24 @@ public class JudgeScorecardServiceImpl implements JudgeScorecardService {
         RunView a = requireRun(runAId, "对比运行 A");
         RunView b = requireRun(runBId, "对比运行 B");
         if (runAId.equals(runBId)) {
-            throw new ValidationException("两个对比运行不能相同（id=" + runAId
-                    + "）——请选不同时间/不同目标的两次评测");
+            throw new ValidationException("两个对比运行不能相同（id=" + runAId  // no-cjk-keep: user-facing message
+                    + "）——请选不同时间/不同目标的两次评测")  // no-cjk-keep: user-facing message
+                    .withMessageKey("judge.scorecard.runs_identical", runAId);
         }
         if (!a.evalsetName().equals(b.evalsetName())
                 || !a.evalsetVersion().equals(b.evalsetVersion())) {
-            throw new ValidationException("两次评测绑定的评测集不同源，分数不可比：运行 "
-                    + a.id() + " 绑「" + a.evalsetName() + " v" + a.evalsetVersion()
-                    + "」，运行 " + b.id() + " 绑「" + b.evalsetName() + " v"
-                    + b.evalsetVersion() + "」——同题才有涨跌语义（归因红线）");
+            throw new ValidationException("两次评测绑定的评测集不同源，分数不可比：运行 "  // no-cjk-keep: user-facing message
+                    + a.id() + " 绑「" + a.evalsetName() + " v" + a.evalsetVersion()  // no-cjk-keep: user-facing message
+                    + "」，运行 " + b.id() + " 绑「" + b.evalsetName() + " v"  // no-cjk-keep: user-facing message
+                    + b.evalsetVersion() + "」——同题才有涨跌语义（归因红线）")  // no-cjk-keep: user-facing message
+                    .withMessageKey("judge.scorecard.evalset_mismatch",
+                            a.id(), a.evalsetName(), a.evalsetVersion(),
+                            b.id(), b.evalsetName(), b.evalsetVersion());
         }
         requirePaging(page, size);
         // Fail-closed sort gate: an off-list or injection-shaped key is refused
         // before any DB read (the short-circuit itself is what the test pins).
-        String diffColumn = SortColumnPolicy.require(sortBy, DIFF_SORT_COLUMNS, "评测对比");
+        String diffColumn = SortColumnPolicy.require(sortBy, DIFF_SORT_COLUMNS, "judge comparison");
 
         Map<Long, Integer> scoreA = new TreeMap<>();
         Map<Long, Integer> scoreB = new TreeMap<>();
@@ -393,6 +442,63 @@ public class JudgeScorecardServiceImpl implements JudgeScorecardService {
                 tokensPerSample, price != null, price, est, perSample, note);
     }
 
+    private static final int COMPARE_RUN_SCAN_MAX = 200;
+
+    @Override
+    public TargetComparisonView compareTargets(String evalsetName, Integer evalsetVersion) {
+        JudgeEvalSetScope.require(evalsetName, evalsetVersion);
+        List<RunView> versionRuns = runService.listVersionRuns(evalsetName.trim(), evalsetVersion,
+                COMPARE_RUN_SCAN_MAX);
+        Map<String, RunView> newestPerTarget = new LinkedHashMap<>();
+        for (RunView run : versionRuns) {
+            if (run.status() == null || run.status() != JudgeRunServiceImpl.STATUS_DONE) {
+                continue;
+            }
+            newestPerTarget.putIfAbsent(run.targetType() + "|" + run.targetRef(), run);
+        }
+        List<TargetComparisonRow> rows = new ArrayList<>(newestPerTarget.size());
+        for (RunView run : newestPerTarget.values()) {
+            RunScorecardView card = scorecard(run.id());
+            RunCostCardView cost = costCard(run.id());
+            rows.add(new TargetComparisonRow(run.targetType(), run.targetRef(), run.id(),
+                    run.finishedAt(), card.avgFinalScore(), card.passRate(), card.tokensTotal(),
+                    cost.costPerSample(), cost.priceConfigured(), run.rubricName(),
+                    run.rubricVersion(), run.evalsetDigest()));
+        }
+        rows.sort(Comparator.comparing(TargetComparisonRow::targetRef,
+                Comparator.nullsLast(Comparator.naturalOrder())));
+        String note = comparabilityNote(rows);
+        return new TargetComparisonView(evalsetName.trim(), evalsetVersion, note == null, note, rows);
+    }
+
+    /**
+     * Explains why the rows must not be read as a ranking: either the rubric
+     * that produced the scores differs, or the sample snapshot the runs were
+     * scored against differs. Null means the rows sit on the same ruler.
+     */
+    private static String comparabilityNote(List<TargetComparisonRow> rows) {
+        if (rows.size() < 2) {
+            return null;
+        }
+        TargetComparisonRow base = rows.get(0);
+        for (TargetComparisonRow row : rows) {
+            if (!Objects.equals(base.rubricName(), row.rubricName())
+                    || !Objects.equals(base.rubricVersion(), row.rubricVersion())) {
+                return "评分标准不一致：" + base.targetRef() + " 用「" + base.rubricName()  // no-cjk-keep: user-facing message
+                        + " v" + base.rubricVersion() + "」，而 " + row.targetRef() + " 用「"  // no-cjk-keep: user-facing message
+                        + row.rubricName() + " v" + row.rubricVersion()  // no-cjk-keep: user-facing message
+                        + "」——分数不在同一把尺子上，请把各目标的评测运行改用同一评分标准版本后再对比";  // no-cjk-keep: user-facing message
+            }
+        }
+        for (TargetComparisonRow row : rows) {
+            if (!Objects.equals(base.evalsetDigest(), row.evalsetDigest())) {
+                return "样本集快照不一致：" + base.targetRef() + " 与 " + row.targetRef()  // no-cjk-keep: user-facing message
+                        + " 绑定的样本快照不同——请确认各运行绑定同一评测集版本后再对比";  // no-cjk-keep: user-facing message
+            }
+        }
+        return null;
+    }
+
     
     private static String verdict(Integer sa, Integer sb) {
         if (sa != null && sb != null) {
@@ -417,23 +523,27 @@ public class JudgeScorecardServiceImpl implements JudgeScorecardService {
 
     private RunView requireRun(Long runId, String consumer) {
         if (runId == null || runId <= 0) {
-            throw new ValidationException("必须指定评测运行（runId 须为正整数，收到 " + runId + "）");
+            throw new ValidationException("必须指定评测运行（runId 须为正整数，收到 " + runId + "）")  // no-cjk-keep: user-facing message
+                    .withMessageKey("judge.scorecard.run_id_required");
         }
         RunView run = runService.detail(runId);
         if (run == null) {
-            throw new ValidationException("评测运行不存在（id=" + runId + "）——"
-                    + consumer + "无从聚合");
+            throw new ValidationException("评测运行不存在（id=" + runId + "）——"  // no-cjk-keep: user-facing message
+                    + consumer + "无从聚合")  // no-cjk-keep: user-facing message
+                    .withMessageKey("judge.scorecard.run_not_found", runId, consumer);
         }
         return run;
     }
 
     private void requirePaging(int page, int size) {
         if (page < 1) {
-            throw new ValidationException("页码须从 1 起（收到 " + page + "）");
+            throw new ValidationException("页码须从 1 起（收到 " + page + "）")  // no-cjk-keep: user-facing message
+                    .withMessageKey("judge.run.page_invalid", page);
         }
         if (size < 1 || size > TREND_LIMIT_MAX) {
-            throw new ValidationException("页尺寸须在 1~" + TREND_LIMIT_MAX
-                    + " 之间（收到 " + size + "）——禁无界扫");
+            throw new ValidationException("页尺寸须在 1~" + TREND_LIMIT_MAX  // no-cjk-keep: user-facing message
+                    + " 之间（收到 " + size + "）——禁无界扫")  // no-cjk-keep: user-facing message
+                    .withMessageKey("judge.run.size_invalid", size, TREND_LIMIT_MAX);
         }
     }
 
@@ -443,8 +553,9 @@ public class JudgeScorecardServiceImpl implements JudgeScorecardService {
         requireText(rubricName, "评分标准族名");
         requireText(rubricDomain, "评分标准业务域");
         if (limit < 1 || limit > TREND_LIMIT_MAX) {
-            throw new ValidationException("取点数须在 1~" + TREND_LIMIT_MAX
-                    + " 之间（收到 " + limit + "）——禁无界扫");
+            throw new ValidationException("取点数须在 1~" + TREND_LIMIT_MAX  // no-cjk-keep: user-facing message
+                    + " 之间（收到 " + limit + "）——禁无界扫")  // no-cjk-keep: user-facing message
+                    .withMessageKey("judge.scorecard.trend_limit_invalid", limit, TREND_LIMIT_MAX);
         }
         List<TrendRunRow> rows = named.query(TREND_RUN_SQL,
                 new MapSqlParameterSource()
@@ -513,7 +624,8 @@ public class JudgeScorecardServiceImpl implements JudgeScorecardService {
 
     private void requireText(String value, String label) {
         if (value == null || value.isBlank()) {
-            throw new ValidationException(label + "不能为空（趋势曲线按标准族×业务域成组）");
+            throw new ValidationException(label + "不能为空（趋势曲线按标准族×业务域成组）")  // no-cjk-keep: user-facing message
+                    .withMessageKey("judge.scorecard.text_required", label);
         }
     }
 }

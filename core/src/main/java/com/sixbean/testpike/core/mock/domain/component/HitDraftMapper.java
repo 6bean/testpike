@@ -55,7 +55,7 @@ public class HitDraftMapper {
         String barePath = stripQuery(path);
         String key = method.toUpperCase(Locale.ROOT) + " " + barePath;
         return new MockStubDraft(key,
-                MockStubDraft.clampName("检视 " + key),
+                MockStubDraft.clampName("Inspect " + key),
                 method.toUpperCase(Locale.ROOT),
                 "exact",
                 barePath,

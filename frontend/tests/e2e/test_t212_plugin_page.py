@@ -2,6 +2,7 @@
 import re
 
 from conftest import BASE_URL, assert_no_errors, nav_to, sql_query
+from dialog_geom import assert_dialog_zero_phantom_scrollbar
 from playwright.sync_api import expect
 
 BUILTIN_PLUGIN = "pos-retail"
@@ -78,6 +79,8 @@ def test_plugin_apply_uninstall_roundtrip(logged_in, collectors, api_client, uni
         page.click('[data-test="plugin-apply-open"]')
         dialog = page.locator('[data-test="plugin-apply-dialog"]')
         expect(dialog).to_be_visible(timeout=5000)
+        gauge = assert_dialog_zero_phantom_scrollbar(page, '[data-test="plugin-apply-dialog"]')
+        print(f"[GAUGE] plugin-apply-dialog {gauge}")
         page.click('[data-test="plugin-apply-submit"]')
         expect(page.locator(".el-message--warning").first).to_contain_text("请先选择要装配的插件", timeout=3000)
         page.click('[data-test="plugin-apply-select"]')

@@ -3,6 +3,7 @@ import pytest
 from playwright.sync_api import expect
 
 from conftest import BASE_URL, assert_no_errors
+from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 
 
@@ -32,6 +33,8 @@ def test_project_envs_crud_reload(logged_in, collectors, project, uniq):
 
     page.click('button[data-test="env-add"]')
     page.wait_for_selector('div[data-test="env-dialog"]', timeout=5000)
+    gauge = assert_dialog_zero_phantom_scrollbar(page, '[data-test="env-dialog"]')
+    print(f"[GAUGE] env-dialog(create-open) {gauge}")
     page.fill('input[data-test="env-name-input"]', env_name)
     page.fill('input[data-test="env-url-input"]', base_url)
     with page.expect_response(lambda r: r.request.method == "POST" and "/envs" in r.url):
@@ -45,6 +48,8 @@ def test_project_envs_crud_reload(logged_in, collectors, project, uniq):
     row = rows.filter(has_text=env_name)
     row.locator('[data-test="ra-edit"]').click()
     page.wait_for_selector('div[data-test="env-dialog"]', timeout=5000)
+    gauge = assert_dialog_zero_phantom_scrollbar(page, '[data-test="env-dialog"]')
+    print(f"[GAUGE] env-dialog(edit-open) {gauge}")
     page.fill('input[data-test="env-name-input"]', f"{env_name}-改")
     with page.expect_response(lambda r: r.request.method == "PUT" and "/envs/" in r.url):
         page.click('button[data-test="env-submit"]')
@@ -87,6 +92,8 @@ def test_project_member_add_reload(logged_in, collectors, project, uniq, api_cli
 
         page.click('button[data-test="member-add"]')
         page.wait_for_selector('div[data-test="member-dialog"]', timeout=5000)
+        gauge = assert_dialog_zero_phantom_scrollbar(page, '[data-test="member-dialog"]')
+        print(f"[GAUGE] member-dialog(open) {gauge}")
         page.click('[data-test="member-user-select"]')
         page.locator('[data-test="member-user-select"] input').fill(member_name)
         user_item = page.locator('.tp-member-user-popper .el-select-dropdown__item', has_text=member_name).first

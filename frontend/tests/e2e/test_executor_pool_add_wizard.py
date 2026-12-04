@@ -17,6 +17,8 @@ interrupted runs never leak ledger noise (R57 teardown discipline).
 import pytest
 from playwright.sync_api import expect
 
+import dialog_geom
+
 from conftest import (
     assert_no_errors,
     open_journey_leaf,
@@ -67,6 +69,9 @@ def test_wizard_existing_pool_filter_issue_and_revoke(
 
         # Step 1: existing pool with instant filter over the worst case.
         expect(page.locator('[data-test="pool-wizard-pane-pool"]')).to_be_visible()
+        dialog_geom.gauge_dialog(
+            page, '[data-test="pool-wizard-dialog"]', "pool-wizard-pool-step"
+        )
         page.locator('[data-test="pool-wizard-pool-select"]').click()
         page.keyboard.type(f"WizPool-{uniq}-07")
         items = page.locator(".el-select-dropdown__item:visible")
@@ -88,6 +93,11 @@ def test_wizard_existing_pool_filter_issue_and_revoke(
         expect(ledger_rows.first).to_be_visible(timeout=10000)
         before = ledger_rows.count()
         assert before >= 1
+        # The enroll pane is the tallest step (ledger table + token block):
+        # measure it while the table still carries rows.
+        dialog_geom.gauge_dialog(
+            page, '[data-test="pool-wizard-dialog"]', "pool-wizard-enroll-step"
+        )
 
         # Revoke -> the ledger silently re-reads and this run's row is gone.
         page.locator('[data-test^="pool-wizard-revoke-"]').first.click()
@@ -97,6 +107,9 @@ def test_wizard_existing_pool_filter_issue_and_revoke(
 
         page.locator('[data-test="pool-wizard-next"]').click()
         expect(page.locator('[data-test="pool-wizard-pane-done"]')).to_be_visible()
+        dialog_geom.gauge_dialog(
+            page, '[data-test="pool-wizard-dialog"]', "pool-wizard-done-step"
+        )
         page.locator('[data-test="pool-wizard-finish"]').click()
         expect(page.locator('[data-test="pool-wizard-dialog"]')).to_be_hidden()
 
@@ -133,10 +146,16 @@ def test_wizard_create_pool_lands_without_manual_refresh(
         # data-test sits ON the input itself (repo precedent: upgrade-plan
         # window fills `input[data-test=...]` the same way).
         page.locator('[data-test="pool-wizard-pool-name"]').fill(new_name)
+        dialog_geom.gauge_dialog(
+            page, '[data-test="pool-wizard-dialog"]', "pool-wizard-create-step"
+        )
         page.locator('[data-test="pool-wizard-next"]').click()
 
         # Step 2: enroll pane reached without issuing -> skip is honest.
         expect(page.locator('[data-test="pool-wizard-pane-enroll"]')).to_be_visible()
+        dialog_geom.gauge_dialog(
+            page, '[data-test="pool-wizard-dialog"]', "pool-wizard-skip-step"
+        )
         # The skip control names the skipped action and the terminal outcome
         # (locale pool.wizardEnrollSkip) and its handler is
         # finish() itself (single source in FleetPoolWizard): the pool tag was

@@ -42,8 +42,7 @@ import com.sixbean.testpike.core.common.clientobject.PageResult;
 
 
 import com.sixbean.testpike.common.clientobject.Response;
-import com.sixbean.testpike.common.exception.BizErrorCode;
-import com.sixbean.testpike.common.exception.ServiceException;
+import com.sixbean.testpike.core.cases.domain.component.CaseInternalRefusals;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -114,11 +113,12 @@ public class CaseInternalController {
                                                @RequestParam(required = false) Boolean excellentOnly,
                                                @RequestParam(defaultValue = "0") long programId,
                                                @RequestParam(required = false) String sourceFacet,
-                                               @RequestParam(required = false) Integer evidenceGrade) {
+                                               @RequestParam(required = false) Integer evidenceGrade,
+                                               @RequestParam(required = false) String automationTarget) {
         return Response.builderSuccess(caseService.list(
                 new CaseQuery(projectId, status, keyword, priority, confidence,
                         assigneeId, phase, tagIds, sortBy, sortDir, page, size, excellentOnly,
-                        programId, sourceFacet, evidenceGrade),
+                        programId, sourceFacet, evidenceGrade, automationTarget),
                 OperatorContext.currentOperatorId()));
     }
 
@@ -206,8 +206,7 @@ public class CaseInternalController {
     public Response<CaseRollbackResult> rollback(@PathVariable long id, @PathVariable int v,
                                                  @RequestBody CaseRollbackRequest request) {
         if (request == null || request.version() == null) {
-            throw new ServiceException("缺少乐观锁版本号（version）——请在「用例管理」的版本历史重新点击回滚"
-                        + "（示例：请求体 {\"version\":3}）", BizErrorCode.VALIDATION_ERROR);
+            throw CaseInternalRefusals.rollbackVersionRequired();
         }
         return Response.builderSuccess(caseService.rollback(
                 OperatorContext.currentOperatorId(), id, v, request.version()));
@@ -217,8 +216,7 @@ public class CaseInternalController {
     @PutMapping("/{id}/flaky")
     public Response<CaseInfo> setFlaky(@PathVariable long id, @RequestBody CaseFlakyRequest request) {
         if (request == null || request.isolated() == null) {
-            throw new ServiceException("缺少隔离标记（isolated）——请在「用例管理」的不稳定用例开关重新提交"
-                        + "（示例：请求体 {\"isolated\":true,\"reason\":\"环境抖动\"}）", BizErrorCode.VALIDATION_ERROR);
+            throw CaseInternalRefusals.flakyFlagRequired();
         }
         return Response.builderSuccess(caseService.setFlaky(
                 OperatorContext.currentOperatorId(), id, request.isolated(), request.reason()));
@@ -240,12 +238,10 @@ public class CaseInternalController {
     public Response<CaseInfo> markExcellent(@PathVariable long id,
                                             @RequestBody CaseExcellentRequest request) {
         if (request == null || request.excellent() == null) {
-            throw new ServiceException("缺少优秀标记（excellent）——请在「用例管理」的用例行重新点击标星"
-                        + "（示例：请求体 {\"excellent\":true,\"version\":当前版本号}）", BizErrorCode.VALIDATION_ERROR);
+            throw CaseInternalRefusals.excellentFlagRequired();
         }
         if (request.version() == null) {
-            throw new ServiceException("缺少乐观锁版本号（version）——请在「用例管理」刷新用例后重新提交标星"
-                    + "（示例：请求体 {\"excellent\":true,\"version\":3}）", BizErrorCode.VALIDATION_ERROR);
+            throw CaseInternalRefusals.excellentVersionRequired();
         }
         return Response.builderSuccess(caseService.markExcellent(
                 OperatorContext.currentOperatorId(), id, request.excellent(), request.version()));
@@ -292,8 +288,7 @@ public class CaseInternalController {
     private long requireOperatorId() {
         Long operatorId = OperatorContext.currentOperatorId();
         if (operatorId == null) {
-            throw new ServiceException("缺少操作人上下文（X-Operator-Id）——请重新登录后再操作；接口直连调用"
-                    + "请在请求头携带 X-Operator-Id（示例：X-Operator-Id: 1001）", BizErrorCode.VALIDATION_ERROR);
+            throw CaseInternalRefusals.operatorRequired();
         }
         return operatorId;
     }
@@ -350,10 +345,14 @@ public class CaseInternalController {
                 OperatorContext.currentOperatorId(), id, request.input(), request.version()));
     }
 
-    /** Soft-delete test cases. */
+    /** Soft-delete test cases; a batch call carries its size so the emitted event marks the bulk origin. */
     @DeleteMapping("/{id}")
-    public Response<Long> delete(@PathVariable long id) {
-        return Response.builderSuccess(caseService.delete(OperatorContext.currentOperatorId(), id));
+    public Response<Long> delete(@PathVariable long id,
+                                 @RequestParam(required = false) Integer batchSize) {
+        long operatorId = OperatorContext.currentOperatorId();
+        return Response.builderSuccess(batchSize == null
+                ? caseService.delete(operatorId, id)
+                : caseService.delete(operatorId, id, batchSize));
     }
 
     /**

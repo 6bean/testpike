@@ -285,7 +285,7 @@ class MockRecordingServiceTest {
             for (String bad : new String[]{"summary_json", "id DESC; DROP TABLE tp_mock_recording"}) {
                 ServiceException ex = assertThrows(ServiceException.class,
                         () -> recordingService.listBySpacePaged(spaceId, 1, 10, bad, "asc"));
-                assertTrue(ex.getMessage().contains("白名单"),
+                assertTrue(ex.getMessage().contains("allowlist"),
                         "refusal wording names the whitelist: " + ex.getMessage());
             }
             assertEquals(2, boxCount(spaceId), "refusals touch no rows");

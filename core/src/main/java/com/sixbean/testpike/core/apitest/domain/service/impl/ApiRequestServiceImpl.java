@@ -16,6 +16,7 @@ import com.sixbean.testpike.core.apitest.domain.component.ApiStoredJsonContract;
 import com.sixbean.testpike.core.apitest.domain.component.AuthFormContract;
 import com.sixbean.testpike.core.apitest.domain.component.ValidatedRequest;
 import com.sixbean.testpike.core.apitest.domain.service.ApiRequestService;
+import com.sixbean.testpike.core.apitest.domain.component.AssertionFormViolation;
 import com.sixbean.testpike.core.apitest.infrastructure.dataobject.ApiRequestRow;
 import com.sixbean.testpike.core.audit.domain.component.Audit;
 import com.sixbean.testpike.core.spec.domain.component.ContractMatchKeyRules;
@@ -54,7 +55,7 @@ public class ApiRequestServiceImpl implements ApiRequestService {
     @Audit(objectType = "apitestRequest", action = "create", after = "#result")
     public ApiRequestInfo create(Long operatorId, RequestSaveInput input) {
         if (input == null || input.collectionId() == null || input.collectionId() <= 0) {
-            throw new ServiceException("请求必须挂在 API 测试集合下：请先在「执行测试」菜单进入「API 测试」页并选中目标集合，再新建请求", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("请求必须挂在 API 测试集合下：请先在「执行测试」菜单进入「API 测试」页并选中目标集合，再新建请求", BizErrorCode.VALIDATION_ERROR).withMessageKey("apitest.request.err.collectionRequired");
         }
         requireCollection(input.collectionId());
         ValidatedRequest v = validate(input);
@@ -75,7 +76,7 @@ public class ApiRequestServiceImpl implements ApiRequestService {
                 """, params, Long.class);
         return new ApiRequestInfo(id, input.collectionId(), v.name(), v.method(), v.urlPath(),
                 v.headersJson(), v.bodyText(), v.authJson(), v.assertionsJson(), null, false, false,
-                v.preconditionJson(), v.loopJson(), v.protocol());
+                v.preconditionJson(), v.loopJson(), v.protocol(), v.contractEndpointKey());
     }
 
     @Override
@@ -102,7 +103,7 @@ public class ApiRequestServiceImpl implements ApiRequestService {
         return new ApiRequestInfo(requestId, collectionId, v.name(), v.method(), v.urlPath(),
                 v.headersJson(), v.bodyText(), v.authJson(), v.assertionsJson(),
                 current.getPromotedCaseId(), false, false,
-                v.preconditionJson(), v.loopJson(), v.protocol());
+                v.preconditionJson(), v.loopJson(), v.protocol(), v.contractEndpointKey());
     }
 
     @Override
@@ -114,7 +115,7 @@ public class ApiRequestServiceImpl implements ApiRequestService {
                 new MapSqlParameterSource("id", requestId), Long.class);
         if (runs != null && runs > 0) {
             throw new ServiceException("该请求已有运行记录，为保追溯链不允许直接删除：请在「API 测试」页先清理该请求未升格的运行记录后再删除",
-                    BizErrorCode.RESOURCE_CONFLICT);
+                    BizErrorCode.RESOURCE_CONFLICT).withMessageKey("apitest.request.err.deleteBlockedByRuns");
         }
         namedJdbc.update("DELETE FROM tp_apitest_request WHERE id = :id",
                 new MapSqlParameterSource("id", requestId));
@@ -126,7 +127,7 @@ public class ApiRequestServiceImpl implements ApiRequestService {
         requireCollection(collectionId);
         if (orderedRequestIds == null || orderedRequestIds.isEmpty()) {
             throw new ServiceException("调序必须提交集合内全部请求的完整顺序：请在「API 测试」页对目标集合的请求列表完成调序后保存，勿提交部分顺序",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("apitest.reorder.err.fullOrderRequired");
         }
         List<Long> current = namedJdbc.query("""
                 SELECT id FROM tp_apitest_request WHERE collection_id = :collectionId
@@ -136,12 +137,12 @@ public class ApiRequestServiceImpl implements ApiRequestService {
         // foreign id must be named, not silently dropped or reordered into another set.
         if (orderedRequestIds.size() != new HashSet<>(orderedRequestIds).size()) {
             throw new ServiceException("调序列表存在重复请求，与集合成员不一致：请在「API 测试」页刷新列表后重新提交调序",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("apitest.reorder.err.duplicateRequest");
         }
         Set<Long> currentIds = new HashSet<>(current);
         if (!currentIds.equals(new HashSet<>(orderedRequestIds))) {
             throw new ServiceException("集合成员已变更，调序列表与当前成员不一致：请在「API 测试」页刷新后重新发起调序",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("apitest.reorder.err.membershipChanged");
         }
         for (int i = 0; i < orderedRequestIds.size(); i++) {
             namedJdbc.update("UPDATE tp_apitest_request SET sort_order = :pos, updated_at = now()"
@@ -173,14 +174,15 @@ public class ApiRequestServiceImpl implements ApiRequestService {
                        loop_json::text AS loopJson,
                        protocol,
                        promoted_case_id AS promotedCaseId, contract_stale AS contractStale,
-                       mock_stale AS mockStale
+                       mock_stale AS mockStale, contract_endpoint_key AS contractEndpointKey
                   FROM tp_apitest_request
                 """ + whereClause, params, new BeanPropertyRowMapper<>(ApiRequestRow.class));
         return rows.stream().map(row -> new ApiRequestInfo(row.getId(), row.getCollectionId(),
                 row.getName(), row.getMethod(), row.getUrlPath(), row.getHeadersJson(),
                 row.getBodyText(), row.getAuthJson(), row.getAssertionsJson(),
                 row.getPromotedCaseId(), row.isContractStale(), row.isMockStale(),
-                row.getPreconditionJson(), row.getLoopJson(), row.getProtocol())).toList();
+                row.getPreconditionJson(), row.getLoopJson(), row.getProtocol(),
+                row.getContractEndpointKey())).toList();
     }
 
     @Override
@@ -219,7 +221,7 @@ public class ApiRequestServiceImpl implements ApiRequestService {
                     String.valueOf(collection.get("authJson")));
         } catch (org.springframework.dao.EmptyResultDataAccessException e) {
             throw new ServiceException("接口集合不存在或已删除：请在「API 测试」页刷新后重新选择目标集合",
-                    BizErrorCode.NOT_FOUND);
+                    BizErrorCode.NOT_FOUND).withMessageKey("apitest.collection.err.notFound");
         }
     }
 
@@ -323,7 +325,7 @@ public class ApiRequestServiceImpl implements ApiRequestService {
                 """, new MapSqlParameterSource("id", id),
                 new BeanPropertyRowMapper<>(ApiRequestRow.class));
         if (rows.isEmpty()) {
-            throw new ServiceException("API 请求不存在或已删除：请在「API 测试」页刷新列表并重新选择目标请求", BizErrorCode.NOT_FOUND);
+            throw new ServiceException("API 请求不存在或已删除：请在「API 测试」页刷新列表并重新选择目标请求", BizErrorCode.NOT_FOUND).withMessageKey("apitest.request.err.notFound");
         }
         return rows.get(0);
     }
@@ -333,7 +335,7 @@ public class ApiRequestServiceImpl implements ApiRequestService {
                 "SELECT count(*) FROM tp_apitest_collection WHERE id = :id",
                 new MapSqlParameterSource("id", id), Long.class);
         if (count == null || count == 0) {
-            throw new ServiceException("API 测试集合不存在或已删除：请在「API 测试」页刷新后重新选择目标集合", BizErrorCode.NOT_FOUND);
+            throw new ServiceException("API 测试集合不存在或已删除：请在「API 测试」页刷新后重新选择目标集合", BizErrorCode.NOT_FOUND).withMessageKey("apitest.collection.err.notFound");
         }
     }
 
@@ -341,10 +343,10 @@ public class ApiRequestServiceImpl implements ApiRequestService {
     private ValidatedRequest validate(RequestSaveInput input) {
         String name = input.name() == null ? "" : input.name().trim();
         if (name.isEmpty()) {
-            throw new ServiceException("请求名称不能为空：请在「API 测试」页的请求表单填写名称后再保存", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("请求名称不能为空：请在「API 测试」页的请求表单填写名称后再保存", BizErrorCode.VALIDATION_ERROR).withMessageKey("apitest.request.err.nameBlank");
         }
         if (name.length() > MAX_NAME) {
-            throw new ServiceException("请求名称最长 " + MAX_NAME + " 字：请缩短名称，可在「API 测试」页的请求表单重新填写", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("请求名称最长 " + MAX_NAME + " 字：请缩短名称，可在「API 测试」页的请求表单重新填写", BizErrorCode.VALIDATION_ERROR).withMessageKey("apitest.request.err.nameTooLong", String.valueOf(MAX_NAME));
         }
         String method = input.method() == null ? "" : input.method().trim()
                 .toUpperCase(Locale.ROOT);
@@ -352,7 +354,7 @@ public class ApiRequestServiceImpl implements ApiRequestService {
             throw new ServiceException("HTTP 动词不合法：仅支持 "
                     + String.join(" / ", NonUiActionContract.HTTP_METHODS.stream().sorted().toList())
                     + "；正确写法：从上述列表中选择，当前值 " + method
-                    + "，请在「API 测试」页的请求表单修改方法后保存", BizErrorCode.VALIDATION_ERROR);
+                    + "，请在「API 测试」页的请求表单修改方法后保存", BizErrorCode.VALIDATION_ERROR).withMessageKey("apitest.request.err.methodInvalid", String.join(" / ", NonUiActionContract.HTTP_METHODS.stream().sorted().toList()), method);
         }
         validateUrlPath(input.urlPath());
         String headersJson = normalizeJson(input.headersJson(), "[]", "请求头", true);
@@ -370,10 +372,13 @@ public class ApiRequestServiceImpl implements ApiRequestService {
         // keep exact behavior); unknown values fail closed naming the offender.
         String protocol = ApiWsContract.normalize(input.protocol());
         if (protocol == null) {
-            throw new ServiceException("传输协议不合法：正确写法为「http」或「ws」，当前值 "
+            throw new ServiceException("传输协议不合法：正确写法为「http」「https」「ws」或「wss」，当前值 " // no-cjk-keep: user-facing rejection guidance (R63), locale migration tracked in the code-CJK debt ticket
                     + input.protocol() + "，请在「API 测试」页的请求表单修改协议后保存",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("apitest.request.err.protocolInvalid", input.protocol());
         }
+        // URL scheme is the truth source: an absolute https:// or wss:// URL corrects
+        // the family transport silently (11-28 rule: full https support).
+        protocol = ApiWsContract.alignWithUrl(protocol, input.urlPath());
         validateAssertionRows(assertionsJson, protocol);
         // orchestration gate: precondition/loop forms are validated by
         // the single-source vocabulary contract (same posture as the assertion gate;
@@ -402,16 +407,20 @@ public class ApiRequestServiceImpl implements ApiRequestService {
     private void validateUrlPath(String raw) {
         String path = raw == null ? "" : raw.trim();
         if (path.isEmpty()) {
-            throw new ServiceException("请求 URL 路径不能为空：请在「API 测试」页的请求表单填写以 / 开头的路径（示例 /api/v1/orders）", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("请求 URL 路径不能为空：请在「API 测试」页的请求表单填写以 / 开头的路径（示例 /api/v1/orders）", BizErrorCode.VALIDATION_ERROR).withMessageKey("apitest.request.err.pathBlank");
         }
+        // SSRF design stands (locked by test_ssrf_absolute_url_rejected_at_save):
+        // saves carry path segments only — the host comes from the environment
+        // profile, whose baseUrl may be https:// (11-28 full-https rule: TLS is
+        // first-class via the environment + the four-value transport vocabulary).
         if (path.contains("://") || path.startsWith("//") || !path.startsWith("/")) {
             throw new ServiceException("请求 URL 只能填路径段（以 / 开头，示例 /api/v1/orders），当前值 "
-                    + path + "；域名请在「API 测试」页选择环境档案决定，勿写绝对地址",
-                    BizErrorCode.VALIDATION_ERROR);
+                    + path + "；域名（含 http/https）请在「API 测试」页选择环境档案决定", // no-cjk-keep: user-facing rejection guidance (R63), locale migration tracked in the code-CJK debt ticket
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("apitest.request.err.pathMustBeRelative", path);
         }
         if (path.length() > MAX_URL_PATH) {
             throw new ServiceException("请求 URL 路径最长 " + MAX_URL_PATH + " 字：请在「API 测试」页的请求表单缩短路径后保存",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("apitest.request.err.pathTooLong", String.valueOf(MAX_URL_PATH));
         }
     }
 
@@ -441,12 +450,16 @@ public class ApiRequestServiceImpl implements ApiRequestService {
         try {
             rows = MAPPER.readTree(assertionsJson);
         } catch (Exception e) {
-            throw new ServiceException("断言不是合法 JSON：请在「API 测试」页的请求表单按行填写断言（正确写法为数组结构，JSON 由系统生成）", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("断言不是合法 JSON：请在「API 测试」页的请求表单按行填写断言（正确写法为数组结构，JSON 由系统生成）", BizErrorCode.VALIDATION_ERROR).withMessageKey("apitest.request.err.assertionMalformedJson");
         }
         for (JsonNode row : rows) {
-            String violation = ApiAssertionFormContract.rowViolation(row, protocol);
-            if (violation != null) {
-                throw new ServiceException(violation, BizErrorCode.VALIDATION_ERROR);
+            AssertionFormViolation detail = ApiAssertionFormContract.rowViolationDetail(row, protocol);
+            if (detail != null) {
+                ServiceException rejection = new ServiceException(detail.message(), BizErrorCode.VALIDATION_ERROR);
+                if (detail.messageKey() != null) {
+                    rejection.withMessageKey(detail.messageKey(), detail.params());
+                }
+                throw rejection;
             }
         }
     }

@@ -25,6 +25,7 @@ import com.sixbean.testpike.core.judge.api.dto.RuleVerdict;
 import com.sixbean.testpike.core.judge.api.dto.RunView;
 import com.sixbean.testpike.core.judge.api.dto.SampleView;
 import com.sixbean.testpike.core.judge.api.dto.ScorecardTrendPointView;
+import com.sixbean.testpike.core.judge.api.dto.TargetComparisonView;
 import com.sixbean.testpike.core.judge.domain.service.JudgeDispatchService;
 import com.sixbean.testpike.core.judge.domain.service.JudgeRecordService;
 import com.sixbean.testpike.core.judge.domain.service.JudgeRubricService;
@@ -100,7 +101,8 @@ public class JudgeInternalController {
     @PostMapping("/runs")
     public Response<RunView> createRun(@RequestBody RunCreateInput input) {
         if (input == null) {
-            throw new ValidationException("评测运行创建请求体不能为空（需评分标准版本、评测集名与版本号、被评目标）");
+            throw new ValidationException("评测运行创建请求体不能为空（需评分标准版本、评测集名与版本号、被评目标）")  // no-cjk-keep: user-facing message
+                    .withMessageKey("judge.internal.run_body_required");
         }
         return Response.builderSuccess(runService.createRun(input));
     }
@@ -110,6 +112,19 @@ public class JudgeInternalController {
     public Response<List<SampleView>> samples(@RequestParam String setName,
                                               @RequestParam int version) {
         return Response.builderSuccess(sampleService.listSamples(setName, version));
+    }
+
+    /** Variant-lineage ledger door (thin forward; grouping stays in core). */
+    @GetMapping("/evalset/variant-batches")
+    public Response<List<com.sixbean.testpike.core.judge.api.dto.GenerationBatchView>> variantBatches() {
+        return Response.builderSuccess(sampleService.listGenerationBatches());
+    }
+
+    /** Exact-batch rollback door: removes only rows carrying this generation batch id. */
+    @PostMapping("/evalset/variant-batch/remove")
+    public Response<Integer> removeVariantBatch(@RequestParam String genBatch,
+                                                @RequestParam(required = false) Long operatorId) {
+        return Response.builderSuccess(sampleService.removeGenerationBatch(genBatch));
     }
 
     /**
@@ -166,7 +181,8 @@ public class JudgeInternalController {
     @PostMapping("/evalset/publish")
     public Response<EvalSetVersionView> publishEvalSet(@RequestBody EvalSetPublishInput input) {
         if (input == null) {
-            throw new ValidationException("入库请求体不能为空（需评测集名与勾选样本清单）");
+            throw new ValidationException("入库请求体不能为空（需评测集名与勾选样本清单）")  // no-cjk-keep: user-facing message
+                    .withMessageKey("judge.internal.evalset_body_required");
         }
         return Response.builderSuccess(sampleService.publish(
                 input.setName(), input.samples(), input.createdBy()));
@@ -232,6 +248,17 @@ public class JudgeInternalController {
         return Response.builderSuccess(scorecardService.diffRuns(a, b, page, size, sortBy, sortDir));
     }
 
+    /**
+     * Scope is passed through as received (nulls included) so the service stays
+     * the single place that decides what a usable scope is and how to say so.
+     */
+    @GetMapping("/reports/target-comparison")
+    public Response<TargetComparisonView> targetComparison(
+            @RequestParam(required = false) String evalsetName,
+            @RequestParam(required = false) Integer evalsetVersion) {
+        return Response.builderSuccess(scorecardService.compareTargets(evalsetName, evalsetVersion));
+    }
+
     
     @GetMapping("/runs/{runId}/cost-card")
     public Response<RunCostCardView> costCard(@PathVariable long runId) {
@@ -242,7 +269,8 @@ public class JudgeInternalController {
     @PostMapping("/dispatch")
     public Response<DispatchReceipt> dispatch(@RequestBody JudgeDispatchInput input) {
         if (input == null) {
-            throw new ValidationException("派发请求体不能为空（需 runId 与被评目标厂商可空位）");
+            throw new ValidationException("派发请求体不能为空（需 runId 与被评目标厂商可空位）")  // no-cjk-keep: user-facing message
+                    .withMessageKey("judge.internal.dispatch_body_required");
         }
         return Response.builderSuccess(
                 dispatchService.dispatch(input.runId(), input.evaluatedProvider()));

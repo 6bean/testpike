@@ -1,6 +1,9 @@
 # testPike Python 执行器
 # 运行：python3 runner.py（配置经环境变量，禁内联）
-playwright>=1.40
+# Pinned, not a range: the browser build a given playwright release asks for is
+# fixed (1.62.0 -> chromium 1234), and a drifting range installs a newer client
+# whose browsers are absent from both the local mirror and the host cache.
+playwright==1.62.0
 requests>=2.31
 pytest>=7.4
 pillow>=10,<13

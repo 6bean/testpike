@@ -56,8 +56,10 @@ class ReActRunnerClarifyWiringTest {
         verify(chain).chatStreamHandle(req.capture(), anyLong(), any(), any());
         assertNotNull(req.getValue().tools(), "对话面必须带工具清单");
         assertTrue(req.getValue().tools().stream()
-                        .anyMatch(t -> ClarifyTool.NAME.equals(t.function().name())),
-                "chat.clarify 必须随对话面流式计划挂载: " + req.getValue().tools());
+                        .anyMatch(t -> FcWireNames.assign(List.of(ClarifyTool.NAME))
+                                .get(ClarifyTool.NAME).equals(t.function().name())),
+                "chat.clarify must ride the streamed dialog plan (provider-legal wire alias): "
+                        + req.getValue().tools());
     }
 
     @Test

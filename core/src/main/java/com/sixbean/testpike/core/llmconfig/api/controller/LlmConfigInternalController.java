@@ -5,6 +5,9 @@ import com.sixbean.testpike.core.audit.domain.component.OperatorContext;
 import com.sixbean.testpike.core.llmconfig.api.dto.LlmConfigBrief;
 import com.sixbean.testpike.core.llmconfig.api.dto.LlmConfigInfo;
 import com.sixbean.testpike.core.llmconfig.api.dto.LlmConfigInput;
+import com.sixbean.testpike.core.llmconfig.api.dto.LlmConfigProjection;
+import com.sixbean.testpike.core.llmconfig.api.dto.LlmProbeDraftInput;
+import com.sixbean.testpike.core.llmconfig.api.dto.LlmProbeReceipt;
 import com.sixbean.testpike.core.llmconfig.api.dto.ProjectLlmConfigInfo;
 import com.sixbean.testpike.core.llmconfig.api.dto.ProjectLlmConfigInput;
 import com.sixbean.testpike.core.llmconfig.domain.service.LlmConfigService;
@@ -50,6 +53,12 @@ public class LlmConfigInternalController {
         return Response.builderSuccess(llmConfigService.get(id));
     }
 
+    /** Credential-free projection row for the dialog pass-through door (YK batch). */
+    @GetMapping("/llm-configs/{id}/projection")
+    public Response<LlmConfigProjection> projection(@PathVariable long id) {
+        return Response.builderSuccess(llmConfigService.projection(id));
+    }
+
     @PostMapping("/llm-configs")
     public Response<LlmConfigInfo> create(@RequestBody LlmConfigInput input,
                                           @RequestHeader(value = "X-Operator-Id", required = false) Long operatorId) {
@@ -66,6 +75,13 @@ public class LlmConfigInternalController {
     public Response<Void> delete(@PathVariable long id) {
         llmConfigService.delete(id);
         return Response.builderSuccess(null);
+    }
+
+    /** Trial-run a draft config without saving it (draft-config trial-run twin endpoint). */
+    @PostMapping("/llm-configs/probe")
+    public Response<LlmProbeReceipt> probe(@RequestBody LlmProbeDraftInput draft,
+                                           @RequestHeader(value = "X-Operator-Id", required = false) Long operatorId) {
+        return Response.builderSuccess(llmConfigService.probeDraft(resolveOperator(operatorId), draft));
     }
 
  

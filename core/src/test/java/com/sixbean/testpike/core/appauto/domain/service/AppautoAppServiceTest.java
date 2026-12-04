@@ -86,12 +86,14 @@ class AppautoAppServiceTest {
         ServiceException noName = assertThrows(ServiceException.class, () ->
                 appService.create(projectId, new AppautoAppInput(
                         "  ", "com.shop.demo", "1.0.0", "android", null)));
-        assertTrue(noName.getMessage().contains("应用名称"), "实际=" + noName.getMessage());
+        assertEquals("appauto.app.err.nameRequired", noName.getMessageKey(),
+                "actual=" + noName.getMessage());
 
         ServiceException noPkg = assertThrows(ServiceException.class, () ->
                 appService.create(projectId, new AppautoAppInput(
                         "商城App", null, "1.0.0", "android", null)));
-        assertTrue(noPkg.getMessage().contains("包名"), "实际=" + noPkg.getMessage());
+        assertEquals("appauto.app.err.packageNameRequired", noPkg.getMessageKey(),
+                "actual=" + noPkg.getMessage());
     }
 
 
@@ -160,8 +162,11 @@ class AppautoAppServiceTest {
                     appService.uploadPackage(id,
                             "THIS-PAYLOAD-IS-CERTAINLY-OVER-TEN-BYTES".getBytes(StandardCharsets.UTF_8),
                             "big.apk"));
-            assertTrue(tooBig.getMessage().contains("超过"), "实际=" + tooBig.getMessage());
-            assertTrue(tooBig.getMessage().contains("上限"), "实际=" + tooBig.getMessage());
+            assertEquals("appauto.app.err.packageTooLarge", tooBig.getMessageKey(),
+                    "actual=" + tooBig.getMessage());
+            assertEquals("THIS-PAYLOAD-IS-CERTAINLY-OVER-TEN-BYTES".getBytes(StandardCharsets.UTF_8).length,
+                    (int) ((Object[]) tooBig.getParams())[0],
+                    "the reported size is the uploaded byte count");
             assertNull(appService.get(id).artifactKey());
         } finally {
             configCacheHolder.remove(AppautoConfigReader.KEY_PKG_MAX_SIZE);
@@ -174,7 +179,8 @@ class AppautoAppServiceTest {
                 "商城App", "com.shop.demo", "1.2.3", "android", null));
         ServiceException empty = assertThrows(ServiceException.class, () ->
                 appService.uploadPackage(id, new byte[0], "empty.apk"));
-        assertTrue(empty.getMessage().contains("空"), "实际=" + empty.getMessage());
+        assertEquals("appauto.app.err.packageEmpty", empty.getMessageKey(),
+                "actual=" + empty.getMessage());
     }
 
 
@@ -189,7 +195,8 @@ class AppautoAppServiceTest {
                 "SELECT count(*) FROM tp_appauto_app WHERE id = ?", Integer.class, id);
         assertEquals(0, rows);
         ServiceException gone = assertThrows(ServiceException.class, () -> appService.get(id));
-        assertTrue(gone.getMessage().contains("不存在"), "实际=" + gone.getMessage());
+        assertEquals("appauto.app.err.notFound", gone.getMessageKey(),
+                "actual=" + gone.getMessage());
     }
 
 
@@ -205,7 +212,8 @@ class AppautoAppServiceTest {
         assertEquals("com.a.demo", mine.get(0).packageName());
 
         ServiceException missing = assertThrows(ServiceException.class, () -> appService.get(999999999L));
-        assertTrue(missing.getMessage().contains("不存在"), "实际=" + missing.getMessage());
+        assertEquals("appauto.app.err.notFound", missing.getMessageKey(),
+                "actual=" + missing.getMessage());
     }
 
     private static String sha256Hex(byte[] content) {

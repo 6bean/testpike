@@ -69,14 +69,16 @@ public class AiGenBatchDraftStrategy implements DraftWriteStrategy {
     @Override
     public Integer land(Map<String, Object> draftRow, long operatorId) {
         DraftLandContext ctx = DraftLandContext.open(draftRow, sessionService, objectMapper,
-                "AI 生成批次草案内容无法解析，确认提交已拒绝（请重新让 AI 生成提案）");
+                "The AI generation-batch draft payload could not be parsed, so the confirmed submit was rejected"
+                        + " -- ask the AI to generate a new proposal");
         JsonNode body = ctx.body();
         long draftId = ctx.draftId(), sessionId = ctx.sessionId(), projectId = ctx.projectId();
         List<String> requirements = readRequirements(body);
         if (requirements.isEmpty()) {
             throw new ServiceException(
-                    "AI 生成批次草案没有可用的需求条目，无法提交生成——请将顶栏切换到有需求条目的项目后在「AI 对话」重新发起；也可到「需求点管理」页勾选需求点后再生成",
-                    BizErrorCode.VALIDATION_ERROR);
+                    "The AI generation-batch draft has no usable requirement entries, so generation cannot be submitted"
+                            + " -- switch to a project that has requirement entries with the project picker in the top bar and start it again in the AI Chat panel, or tick the requirement points on the Requirements page and generate from there",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.draft.aiGenerationBatchDraft");
         }
         // The enqueue chain owns every legality decision (blank line, line
         // length, batch ceiling); this door only refuses a body that cannot
@@ -87,7 +89,11 @@ public class AiGenBatchDraftStrategy implements DraftWriteStrategy {
         List<Long> taskIds = result.taskIds();
         for (int i = 0; i < taskIds.size(); i++) {
             aiGenPublisher.publish(new AiGenMessage(taskIds.get(i), projectId, operatorId, 1,
-                    requirements.get(i), null, null));
+                    requirements.get(i), null, null, 0,
+                    // The chat landing thread carries the session
+                    // locale resolved across the admin hop (X-Locale chain).
+                    org.springframework.context.i18n.LocaleContextHolder
+                            .getLocale().toLanguageTag()));
         }
         jdbcTemplate.update("UPDATE tp_ai_chat_draft SET target_id = ?, updated_at = now() "
                 + "WHERE id = ?", result.batchId(), draftId);

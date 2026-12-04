@@ -4,12 +4,16 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sixbean.testpike.common.exception.BizErrorCode;
 import com.sixbean.testpike.common.exception.ServiceException;
+import com.sixbean.testpike.common.util.LocaleBundleText;
 import com.sixbean.testpike.core.config.domain.service.ConfigService;
 import com.sixbean.testpike.core.events.domain.component.ProbeExchangeRunner;
+import com.sixbean.testpike.core.events.domain.component.ProbeRequestMethods;
 import com.sixbean.testpike.core.events.domain.component.ProbeTrailRecorder;
 import com.sixbean.testpike.core.events.domain.component.TaskEventWriter;
 import com.sixbean.testpike.core.executor.domain.component.StorageRouter;
 import com.sixbean.testpike.core.session.api.dto.LoginStateInfo;
+import com.sixbean.testpike.core.session.domain.component.KeepAliveVerdictRule;
+import com.sixbean.testpike.core.session.domain.component.LoginStateBodyShellWindow;
 import com.sixbean.testpike.core.session.domain.component.SessionStateSupport;
 import com.sixbean.testpike.core.session.domain.service.LoginStateProbeService;
 import com.sixbean.testpike.core.session.domain.service.LoginStateService;
@@ -40,6 +44,7 @@ public class LoginStateProbeServiceImpl implements LoginStateProbeService {
     /** Kind token inside the shared event ledger. */
     public static final String EVENT_JOB_KIND = "login-state-probe";
 
+    private static final String BUNDLE = "locales.session-probe";
     private static final DateTimeFormatter TS = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
     private static final String TIMEOUT_KEY = "session.probe.timeout-ms";
     private static final int TIMEOUT_DEFAULT_MS = 10000;
@@ -47,6 +52,7 @@ public class LoginStateProbeServiceImpl implements LoginStateProbeService {
     private final LoginStateService loginStateService;
     private final StorageRouter storageRouter;
     private final SessionStateSupport sessionStateSupport;
+    private final com.sixbean.testpike.core.session.domain.component.SessionGovernanceKeys governanceKeys;
     private final ProbeTrailRecorder trail;
     private final ProbeExchangeRunner runner;
     private final ConfigService configService;
@@ -55,11 +61,13 @@ public class LoginStateProbeServiceImpl implements LoginStateProbeService {
 
     public LoginStateProbeServiceImpl(LoginStateService loginStateService, StorageRouter storageRouter,
                                       SessionStateSupport sessionStateSupport,
+                                      com.sixbean.testpike.core.session.domain.component.SessionGovernanceKeys governanceKeys,
                                       TaskEventWriter events, ProbeExchangeRunner runner,
                                       ConfigService configService, NamedParameterJdbcTemplate jdbc) {
         this.loginStateService = loginStateService;
         this.storageRouter = storageRouter;
         this.sessionStateSupport = sessionStateSupport;
+        this.governanceKeys = governanceKeys;
         this.trail = new ProbeTrailRecorder(events, EVENT_JOB_KIND, runner);
         this.runner = runner;
         this.configService = configService;
@@ -68,46 +76,54 @@ public class LoginStateProbeServiceImpl implements LoginStateProbeService {
 
     @Override
     public ProbeResult probe(long id, String targetUrl) {
-        return probe(id, targetUrl, null, null);
+        return probe(id, targetUrl, null, null, null);
     }
 
     /** Accepted request shapes for the probe door (same whitelist family as the vault test door). */
-    static final java.util.Set<String> PROBE_METHODS = java.util.Set.of("GET", "POST", "PUT");
+    static final java.util.Set<String> PROBE_METHODS = ProbeRequestMethods.SUPPORTED_SET;
 
     @Override
     public ProbeResult probe(long id, String targetUrl, String method, String bodyTemplate) {
+        return probe(id, targetUrl, method, bodyTemplate, null);
+    }
+
+    @Override
+    public ProbeResult probe(long id, String targetUrl, String method, String bodyTemplate,
+                             String expiryRule) {
         LoginStateInfo info = loginStateService.get(id);
         String token = trail.newRunToken();
         String ref = String.valueOf(id);
-        String verb = method == null || method.isBlank()
-                ? "GET" : method.strip().toUpperCase(java.util.Locale.ROOT);
-        if (!PROBE_METHODS.contains(verb)) {
-            return fail(token, ref, "请求方式不支持",
-                    "只接受 GET / POST / PUT，收到：" + method
-                            + "——请在「立即测试」对话框的请求方式里选择其一。");
+        String verb = ProbeRequestMethods.normalize(method, "GET");
+        if (!ProbeRequestMethods.supports(verb)) {
+            return fail(token, ref, text("probe.refusal.method.title"),
+                    text("probe.refusal.method.detail", method));
         }
-        trail.step(token, ref, "探测开始：" + info.stateName() + "（" + info.kind() + "）",
-                "项目 #" + info.projectId()
-                        + "\n形态: " + info.kind()
-                        + "\n声明过期: " + (info.expiresAt() == null ? "未声明" : info.expiresAt().format(TS))
-                        + "\n上次验证: " + (info.lastVerifiedAt() == null ? "从未" : info.lastVerifiedAt().format(TS)));
+        String declaredExpiry = info.expiresAt() == null
+                ? text("probe.meta.undeclared") : info.expiresAt().format(TS);
+        String lastVerified = info.lastVerifiedAt() == null
+                ? text("probe.meta.never") : info.lastVerifiedAt().format(TS);
+        trail.step(token, ref, text("probe.begin.title", info.stateName(), info.kind()),
+                text("probe.begin.detail", String.valueOf(info.projectId()), info.kind(),
+                        declaredExpiry, lastVerified));
 
         String url = ProbeExchangeRunner.normalizedHttpUrl(targetUrl);
-        String urlSource = "页面指定的地址";
+        String urlSource = text("probe.source.page");
         if (targetUrl != null && !targetUrl.isBlank() && url == null) {
-            return fail(token, ref, "地址格式不可用", "只接受 http:// 或 https:// 开头的地址，收到：" + targetUrl);
+            return fail(token, ref, text("probe.refusal.url.title"),
+                    text("probe.refusal.url.detail", targetUrl));
         }
         if (url == null) {
             url = firstHttpOrigin(info.scopeOrigins());
-            urlSource = "账本作用源列表（scope origins）的第一条";
+            urlSource = text("probe.source.scopeFirst");
         }
         if (url == null) {
-            return fail(token, ref, "找不到探测目标地址",
-                    "这一行没有登记作用源（scope origins 为空），请在表单里手动填写目标地址后再试。");
+            return fail(token, ref, text("probe.refusal.target.title"),
+                    text("probe.refusal.target.detail"));
         }
-        trail.step(token, ref, "探测目标：" + url, "地址来源：" + urlSource
-                + "\n作用源全集: " + (info.scopeOrigins() == null || info.scopeOrigins().isEmpty()
-                ? "（无）" : String.join(", ", info.scopeOrigins())));
+        String originScope = info.scopeOrigins() == null || info.scopeOrigins().isEmpty()
+                ? text("probe.meta.originNone") : String.join(", ", info.scopeOrigins());
+        trail.step(token, ref, text("probe.target.title", url),
+                text("probe.target.detail", urlSource, originScope));
 
         // Request-body template (11-19 user command): GET never carries a body
         // (protocol semantics, same treatment as the vault test door — hint
@@ -116,9 +132,8 @@ public class LoginStateProbeServiceImpl implements LoginStateProbeService {
         // through the same vault materialisation as combined headers, and the
         // trail only ever echoes the template source with placeholders intact.
         String bodyTemplateSource = bodyTemplate == null ? "" : bodyTemplate;
-        if ("GET".equals(verb) && !bodyTemplateSource.isEmpty()) {
-            trail.step(token, ref, "提示：GET 请求不携带请求体",
-                    "表单里的请求体内容本次被忽略（协议语义）。需要携带请求体的接口请把请求方式改为 POST 或 PUT。");
+        if (!ProbeRequestMethods.carriesBody(verb) && !bodyTemplateSource.isEmpty()) {
+            trail.step(token, ref, text("probe.bodyHint.title"), text("probe.bodyHint.detail"));
             bodyTemplateSource = "";
         }
         int bodyReferences = 0;
@@ -132,7 +147,7 @@ public class LoginStateProbeServiceImpl implements LoginStateProbeService {
             try {
                 bodyToSend = sessionStateSupport.materialiseTemplate(info.projectId(), bodyTemplateSource);
             } catch (ServiceException unresolved) {
-                return fail(token, ref, "请求体引用无法装配", unresolved.getMessage());
+                return fail(token, ref, text("probe.refusal.body.title"), unresolved.getMessage());
             }
         }
 
@@ -144,39 +159,43 @@ public class LoginStateProbeServiceImpl implements LoginStateProbeService {
         Map<String, String> headers = new LinkedHashMap<>();
         String materialSource = null;
         if (info.credentialId() != null) {
-            String revealed = sessionStateSupport.revealStateValue(info.projectId(), info.stateName());
+            // Verification-purpose read: this door exists to re-check material, so a
+            // row parked invalid by an earlier verdict must still be testable (status
+            // is a conclusion, not a precondition). Consumption paths keep the strict
+            // resolver.
+            String revealed = sessionStateSupport.revealStateValueForVerification(
+                    info.projectId(), info.stateName());
             if (revealed != null && !revealed.isBlank()) {
                 try {
                     headers.putAll(sessionStateSupport.vaultReplayHeaders(
                             info.kind(), info.stateName(), revealed));
-                    materialSource = "保险库凭据（credKey=" + info.credKey() + "）";
+                    materialSource = text("probe.source.vault", info.credKey());
                 } catch (ServiceException unusable) {
-                    return fail(token, ref, "会话材料无法解析", unusable.getMessage());
+                    return fail(token, ref, text("probe.refusal.material.title"), unusable.getMessage());
                 }
             }
         }
         if (materialSource == null) {
             if (info.stateObjectKey() == null || info.stateObjectKey().isBlank()) {
-                return fail(token, ref, "没有可重放的会话材料",
-                        "登录态「" + info.stateName() + "」的保险库与快照桶里都没有会话材料——"
-                                + "请在「登录态账本」重新登记（填写凭据值）或到采集页完成一次登录采集，再对本行点「立即测试」。");
+                return fail(token, ref, text("probe.refusal.noMaterial.title"),
+                        text("probe.refusal.noMaterial.detail", info.stateName()));
             }
             byte[] rawState;
             try {
                 rawState = storageRouter.systemProvider().get(info.stateObjectKey());
             } catch (RuntimeException unreadable) {
-                return fail(token, ref, "快照对象读取失败",
-                        "对象存储不可达或对象已不存在：" + unreadable.getMessage() + "\n（可先跑「存储连通测试」定位对象存储链路）");
+                return fail(token, ref, text("probe.refusal.snapshotRead.title"),
+                        text("probe.refusal.snapshotRead.detail", unreadable.getMessage()));
             }
             try {
                 buildAuthHeaders(info.kind(), rawState, headers);
             } catch (ServiceException malformed) {
-                return fail(token, ref, "快照内容无法解析", malformed.getMessage());
+                return fail(token, ref, text("probe.refusal.snapshotMalformed.title"), malformed.getMessage());
             }
-            materialSource = "桶快照（旧形态兼容读点）";
+            materialSource = text("probe.source.bucket");
         }
-        trail.step(token, ref, "会话材料：" + materialSource,
-                "取值形态=" + info.kind() + "；值不回显（明文不进事件流）");
+        trail.step(token, ref, text("probe.material.title", materialSource),
+                text("probe.material.detail", info.kind()));
 
         // dispatch assembly: the combined-session refs ride AFTER the
         // kind primary header, each value decrypted from the vault at this
@@ -192,26 +211,23 @@ public class LoginStateProbeServiceImpl implements LoginStateProbeService {
                 extraSecretNames = extras.keySet().stream()
                         .map(name -> name.toLowerCase(java.util.Locale.ROOT))
                         .collect(java.util.stream.Collectors.toUnmodifiableSet());
-                trail.step(token, ref, "附加会话头：" + extras.size() + " 条已随派发注入",
-                        "头名=" + String.join(", ", extras.keySet())
-                                + "；实值只进瞬时请求，不进事件流正文（保险库派发前解密，解显走受门审计）");
+                trail.step(token, ref, text("probe.headers.title", String.valueOf(extras.size())),
+                        text("probe.headers.detail", String.join(", ", extras.keySet())));
             } catch (ServiceException unresolved) {
-                return fail(token, ref, "附加会话头无法装配", unresolved.getMessage());
+                return fail(token, ref, text("probe.refusal.headers.title"), unresolved.getMessage());
             }
         }
 
         // Same protocol default as the vault test door: body-carrying verbs
         // ride JSON (a user-registered Content-Type combined header wins).
-        if (!"GET".equals(verb)) {
-            headers.putIfAbsent("Content-Type", "application/json");
-        }
+        ProbeRequestMethods.applyBodyDefaults(verb, headers);
 
         ProbeExchangeRunner.TrailPiece requestTrail = runner.renderRequestTrail(verb, url, headers, extraSecretNames);
         String requestDetail = requestTrail.text()
                 + (bodyTemplateSource.isEmpty() ? ""
-                        : "\n请求体（模板原文，" + bodyReferences + " 处保险库引用）:\n" + bodyTemplateSource)
-                + "\n协议语义：浏览器会话快照重放，跟随重定向已关闭（3xx 落点原样呈现）";
-        trail.step(token, ref, "构造请求：" + verb + " " + url, requestDetail, requestTrail.sealed());
+                        : text("probe.request.bodyHeader", String.valueOf(bodyReferences)) + bodyTemplateSource)
+                + text("probe.request.redirectNote");
+        trail.step(token, ref, text("probe.request.title", verb, url), requestDetail, requestTrail.sealed());
 
         int timeoutMs = timeoutMs();
         ProbeExchangeRunner.ExchangeResult result;
@@ -223,18 +239,58 @@ public class LoginStateProbeServiceImpl implements LoginStateProbeService {
         }
 
         String location = result.firstHeader("Location");
-        Verdict verdict = trail.responseStepAndVerdict(token, ref, result);
+        String answeredBody = LoginStateBodyShellWindow.text(result);
+        // Echo the full exchange frame first; the verdict itself comes from the one
+        // shared rule judgement so the trial, the enable pre-check and the scheduled
+        // round can never disagree (the trial used to read the wire only and answered
+        // VALID for an envelope that said the token had expired).
+        trail.responseStepAndVerdict(token, ref, result);
+        KeepAliveVerdictRule.Rule verdictRule;
+        try {
+            verdictRule = KeepAliveVerdictRule.parse(effectiveRuleDocument(info, expiryRule));
+        } catch (ServiceException unusableRule) {
+            return fail(token, ref, text("probe.refusal.rule.title"), unusableRule.getMessage());
+        }
+        Verdict verdict = KeepAliveVerdictRule.verdict(verdictRule, result.statusCode(), location,
+                answeredBody);
+        String matchedRow = KeepAliveVerdictRule.matchedRowLabel(verdictRule, result.statusCode(),
+                location, answeredBody);
+        if (!matchedRow.isEmpty()) {
+            trail.step(token, ref, text("probe.verdict.ruleHit", matchedRow),
+                    text("probe.verdict.ruleHitDetail", verdict.human()));
+        }
         String note = switch (verdict) {
-            case VALID -> "会话在目标处放行（2xx）。注意：若该地址本身免登录，请换受保护资源地址复核。";
-            case EXPIRED -> "判定为已失效；请在采集页重新登录采集，账本会自动更新。";
-            case UNKNOWN -> "目标返回了非决定性状态（" + result.statusCode()
-                    + (location == null ? "" : "，Location=" + location) + "），请人工核对被测系统。";
+            case VALID -> text("probe.verdict.validNote");
+            case EXPIRED -> text("probe.verdict.expiredNote");
+            case UNKNOWN -> text("probe.verdict.unknownNote",
+                    String.valueOf(result.statusCode()),
+                    location == null ? "" : text("probe.verdict.location", location));
             case FAILED -> "";
         };
-        trail.step(token, ref, "判定：" + verdict.human(), note);
+        trail.step(token, ref, text("probe.verdict.title", verdict.human()), note);
         if (verdict == Verdict.VALID) {
-            jdbc.update("UPDATE tp_login_state SET last_verified_at = now(), updated_at = now() WHERE id = :id",
+            // Fresh evidence also heals a row parked invalid by an earlier verdict (same
+            // self-heal the enable pre-check performs), so the light and the five
+            // consumption gates follow the newest proof instead of a stale conclusion.
+            jdbc.update("UPDATE tp_login_state SET last_verified_at = now(),"
+                            + " status = 1, last_keepalive_verdict = 'VALID', updated_at = now() WHERE id = :id",
                     new MapSqlParameterSource("id", id));
+        }
+        if (verdict == Verdict.EXPIRED) {
+            // Expiry evidence is handled as expiry, not only displayed: the row is
+            // marked invalid through the shared verified door (every consumption gate
+            // follows) and a running keep-alive parks itself with the cause, so no
+            // scheduler keeps polling a dead session.
+            loginStateService.markVerified(id, false);
+            String reason = text("probe.verdict.expiredAction",
+                    matchedRow.isEmpty() ? verdict.human() : matchedRow);
+            jdbc.update("UPDATE tp_login_state SET"
+                            + " last_keepalive_verdict = 'EXPIRED',"
+                            + " keepalive_enabled = CASE WHEN keepalive_enabled = 1 THEN 0 ELSE keepalive_enabled END,"
+                            + " keepalive_stop_reason = CASE WHEN keepalive_enabled = 1 THEN :reason ELSE keepalive_stop_reason END,"
+                            + " keepalive_fail_streak = 0, updated_at = now() WHERE id = :id",
+                    new MapSqlParameterSource("id", id).addValue("reason", reason));
+            trail.step(token, ref, text("probe.verdict.expiredHandled"), reason);
         }
         return closed(token, ref, verdict);
     }
@@ -245,8 +301,36 @@ public class LoginStateProbeServiceImpl implements LoginStateProbeService {
     }
 
     private ProbeResult closed(String token, String ref, Verdict verdict) {
-        trail.step(token, ref, "探测结束：" + verdict.human(), null);
-        return new ProbeResult(token, verdict);
+        trail.step(token, ref, text("probe.end.title", verdict.human()), null);
+        return new ProbeResult(token, verdict, verdict.human());
+    }
+
+    /**
+     * Effective verdict rule for this trial: the document the operator is editing
+     * wins, then the row's stored rule, then the hot shipped preset. A stored
+     * document that is still one of the shipped presets follows the CURRENT preset,
+     * so a preset upgrade reaches rows the enable door stamped earlier.
+     */
+    private String effectiveRuleDocument(LoginStateInfo info, String expiryRule) {
+        String fallback = governanceKeys.keepaliveDefaultExpiryRule();
+        String authored = expiryRule == null || expiryRule.isBlank()
+                ? info.keepaliveExpiryRule() : expiryRule;
+        if (authored == null || authored.isBlank()) {
+            return fallback;
+        }
+        try {
+            return KeepAliveVerdictRule.looksLikeShippedPreset(KeepAliveVerdictRule.parse(authored))
+                    ? fallback : authored;
+        } catch (RuntimeException unreadable) {
+            // Keep the document as-is: the parse at the call site refuses it with the
+            // offending row named.
+            return authored;
+        }
+    }
+
+    /** Resolves one probe sentence from the probe bundle. */
+    private static String text(String key, Object... args) {
+        return LocaleBundleText.text(BUNDLE, key, args);
     }
 
     private static String firstHttpOrigin(List<String> origins) {
@@ -273,7 +357,7 @@ public class LoginStateProbeServiceImpl implements LoginStateProbeService {
     private void buildAuthHeaders(String kind, byte[] rawState, Map<String, String> headers) {
         String content = new String(rawState, StandardCharsets.UTF_8).strip();
         if (content.isEmpty()) {
-            throw new ServiceException("快照对象内容为空，无法构造会话头——请到「登录态账本」对该行点「立即测试」重试；若仍为空，请在「AI 对话」重新粘贴 DevTools 面板截图登记该登录态。", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException(text("probe.error.emptySnapshot"), BizErrorCode.VALIDATION_ERROR);
         }
         if ("token".equals(kind)) {
             String token = content.startsWith("{") ? jsonText(content, "token") : content;
@@ -315,8 +399,7 @@ public class LoginStateProbeServiceImpl implements LoginStateProbeService {
             }
         }
         if (pairs.isEmpty()) {
-            throw new ServiceException("快照里解析不出任何 cookie（形态=" + kind
-                    + "），请到「登录态账本」该行重新采集后再点「立即测试」重试；也可确认采集内容或改用页面指定地址＋手工核对。", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException(text("probe.error.noCookie", kind), BizErrorCode.VALIDATION_ERROR);
         }
         return pairs;
     }
@@ -325,13 +408,14 @@ public class LoginStateProbeServiceImpl implements LoginStateProbeService {
         try {
             String value = objectMapper.readTree(content).path(field).asText("");
             if (value.isEmpty()) {
-                throw new ServiceException("快照 JSON 里缺少 " + field + " 字段——请到「登录态账本」重新登记令牌类登录态，使快照包含 " + field + " 字段，再点「立即测试」重试。", BizErrorCode.VALIDATION_ERROR);
+                throw new ServiceException(text("probe.error.missingField", field, field),
+                        BizErrorCode.VALIDATION_ERROR);
             }
             return value;
         } catch (ServiceException explicit) {
             throw explicit;
         } catch (Exception malformed) {
-            throw new ServiceException("token 快照不是可解析的 JSON 或明文——请到「登录态账本」重新登记令牌类登录态（直接粘贴 JSON 或令牌明文均可），再点「立即测试」重试。", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException(text("probe.error.notJson"), BizErrorCode.VALIDATION_ERROR);
         }
     }
 

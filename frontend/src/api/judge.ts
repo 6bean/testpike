@@ -22,6 +22,19 @@ export interface RunScorecard {
   latencyAvgMs: number | null
   
   dimensionAverages: Record<string, number>
+  
+  calibration: ScorecardCalibration | null
+}
+
+/** Judge agreement of the rubric group, read through from the backend. */
+export interface ScorecardCalibration {
+  state: 'QUALIFIED' | 'BELOW_THRESHOLD' | 'INSUFFICIENT_SAMPLES' | 'UNDEFINED'
+  pairs: number
+  kappaPass: number | null
+  passThreshold: number
+  kappaThreshold: number
+  requiredPairs: number
+  note: string | null
 }
 
 
@@ -183,5 +196,46 @@ export function getSessionCards(
     url: '/judge/scorecard/session-cards',
     method: 'get',
     params: { rubricName, rubricDomain, limit },
+  })
+}
+
+/** One row per target under test, newest completed run only. */
+export interface TargetComparisonRow {
+  targetType: string
+  targetRef: string
+  runId: number
+  finishedAt: string | null
+  avgFinalScore: number | null
+  passRate: number | null
+  tokensTotal: number | null
+  costPerSample: number | null
+  priceConfigured: boolean
+  rubricName: string | null
+  rubricVersion: number | null
+  evalsetDigest: string | null
+}
+
+/**
+ * Target comparison over one evaluation-set version. `comparable=false`
+ * means the rows sit on different rulers (rubric version or sample
+ * snapshot) and `comparabilityNote` names both sides; core owns that
+ * decision, the page only echoes it.
+ */
+export interface TargetComparison {
+  evalsetName: string
+  evalsetVersion: number
+  comparable: boolean
+  comparabilityNote: string | null
+  targets: TargetComparisonRow[]
+}
+
+export function getTargetComparison(
+  evalsetName: string,
+  evalsetVersion: number,
+): Promise<TargetComparison> {
+  return request<TargetComparison>({
+    url: '/judge/reports/target-comparison',
+    method: 'get',
+    params: { evalsetName, evalsetVersion },
   })
 }

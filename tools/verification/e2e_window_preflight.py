@@ -122,7 +122,10 @@ def find_artifact(repo_root, module):
             stamp = os.stat(os.path.join(base, name)).st_mtime
             if stamp > best[0]:
                 best = (stamp, os.path.join(base, name))
-    return best
+    # (0, None) would survive the caller's None guard and grade the artifact
+    # against epoch 0, printing an epoch-scale staleness age; a target dir that
+    # exists but holds no jar means "no artifact", not "artifact from 1970".
+    return (best[0] or None, best[1])
 
 
 def artifact_verdict(module, origin, change_stamp, art_stamp, art_path, accept_stale=""):

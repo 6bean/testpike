@@ -52,8 +52,8 @@ def _stub_ensures(monkeypatch, seen, centers=None):
 
 
 def test_seed_demo_command_shape_and_zero_credentials(monkeypatch, tmp_path):
-    cmd = s1_bootstrap.seed_demo_command("http://10.0.0.9:8081")
-    assert "s1_bootstrap.py" in cmd and "seed-demo" in cmd and "http://10.0.0.9:8081" in cmd
+    cmd = s1_bootstrap.seed_demo_command("http://192.0.2.9:8081")
+    assert "s1_bootstrap.py" in cmd and "seed-demo" in cmd and "http://192.0.2.9:8081" in cmd
     joined = cmd.lower()
     for banned in ("password", "token", "密码", "令牌"):
         assert banned not in joined, "红线 4：播种命令零内联凭据（口令从 .env/环境变量读）"
@@ -83,7 +83,7 @@ def test_seed_demo_consumes_three_seed_entries_in_order(monkeypatch, capsys):
     seen = []
     monkeypatch.setattr(s1_bootstrap, "admin_ready", lambda url, **kw: True)
     _stub_ensures(monkeypatch, seen)
-    rc = s1_bootstrap.cmd_seed_demo(_args(base_url="http://10.0.0.9:8081"))
+    rc = s1_bootstrap.cmd_seed_demo(_args(base_url="http://192.0.2.9:8081"))
     out = capsys.readouterr().out
     assert rc == 0
     assert seen == ["sample", "journey", "centers"], "消费序=样例→旅程→剧本 各恰一次（禁重复/漏段）"
@@ -145,18 +145,18 @@ def test_probe_is_login_identity_not_port_answer(monkeypatch):
         return _Resp({"data": {"accessToken": "opaque"}})
 
     monkeypatch.setattr(httpx, "post", fake_post)
-    assert s1_bootstrap.admin_ready("http://10.1.2.3:8081/") is True
-    assert captured["url"].startswith("http://10.1.2.3:8081/"), "探测与播种同 host:port，禁换目标冒充就绪"
+    assert s1_bootstrap.admin_ready("http://203.0.113.3:8081/") is True
+    assert captured["url"].startswith("http://203.0.113.3:8081/"), "探测与播种同 host:port，禁换目标冒充就绪"
     assert "username" in captured["body"] and "password" in captured["body"], "探测必须是真登录形态（凭据可用性并入判据）"
 
     monkeypatch.setattr(httpx, "post", lambda url, **kw: _Resp(None))
-    assert s1_bootstrap.admin_ready("http://10.1.2.3:8081") is False, "端口有应答但登录被拒=目标不可信（别的服务占端口的形态）"
+    assert s1_bootstrap.admin_ready("http://203.0.113.3:8081") is False, "端口有应答但登录被拒=目标不可信（别的服务占端口的形态）"
 
     def refuse(url, **kw):
         raise httpx.ConnectError("connection refused")
 
     monkeypatch.setattr(httpx, "post", refuse)
-    assert s1_bootstrap.admin_ready("http://10.1.2.3:8081") is False
+    assert s1_bootstrap.admin_ready("http://203.0.113.3:8081") is False
 
 
 def test_seed_channel_resolves_band_key_from_process_env(monkeypatch, tmp_path, capsys):

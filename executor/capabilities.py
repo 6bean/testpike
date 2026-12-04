@@ -5,7 +5,111 @@ import os
 import platform
 import shutil
 import subprocess
+import sys
+import time
 from typing import Callable, Optional
+
+# : the cluster component ledger already carried a browser-kernel
+# family with no producer, so the fleet page could never tell a machine whose
+# playwright driver dies mid-run from one that simply never probed. The live
+# probe below runs the same smoke the install-time selftest does (launch ->
+# about:blank -> teardown) but inside the executor heartbeat loop: cached,
+# budgeted, and honest-absent on any non-green outcome.
+_BROWSER_KERNEL_FAMILY = "browser-kernel"
+_KERNEL_SMOKE_TOKEN = "BROWSER-KERNEL-LIVE-OK"
+_KERNEL_SMOKE_CODE = (
+    "from playwright.sync_api import sync_playwright\n"
+    "pw = sync_playwright().start()\n"
+    "b = pw.chromium.launch(headless=True)\n"
+    "p = b.new_page()\n"
+    "p.goto('about:blank')\n"
+    "b.close()\n"
+    "pw.stop()\n"
+    "print('%s')\n" % _KERNEL_SMOKE_TOKEN
+)
+
+
+def _env_float(key: str, default: float) -> float:
+    try:
+        return float(os.environ.get(key, "") or default)
+    except ValueError:
+        return default
+
+
+def classify_kernel_failure(text: Optional[str]) -> str:
+    """Map a playwright failure message to a ledger state (fingerprints match
+    the installkit browser_kernel_selftest vocabulary; a subprocess-isolated
+    in-reach smoke reports the same strings)."""
+    low = (text or "").lower()
+    if "no module named" in low and "playwright" in low:
+        return "PIP_ABSENT"
+    if "executable doesn't exist" in low or "please run" in low:
+        return "MISSING_KERNEL"
+    if ("connection closed while reading from the driver" in low
+            or "target closed" in low
+            or "context or browser has closed" in low
+            or "browser has crashed" in low):
+        return "DRIVER_DEAD"
+    return "UNKNOWN"
+
+
+def _run_kernel_smoke(timeout_s: float) -> dict:
+    """One bounded live kernel attempt in a subprocess (killable, no driver
+    leak into the runner process; R57: the child dies with the timeout)."""
+    try:
+        proc = subprocess.run([sys.executable, "-c", _KERNEL_SMOKE_CODE],
+                              capture_output=True, text=True,
+                              timeout=timeout_s)
+    except subprocess.TimeoutExpired:
+        return {"state": "DRIVER_DEAD",
+                "detail": "kernel smoke exceeded TP_BROWSER_KERNEL_PROBE_TIMEOUT_SECONDS"}
+    except OSError as exc:
+        return {"state": "UNKNOWN", "detail": "%s: %s" % (type(exc).__name__, exc)}
+    if proc.returncode == 0 and _KERNEL_SMOKE_TOKEN in (proc.stdout or ""):
+        from importlib import metadata
+        try:
+            version = metadata.version("playwright")
+        except Exception:
+            version = "live"
+        return {"state": "OK", "version": version}
+    text = (proc.stderr or "") + (proc.stdout or "")
+    return {"state": classify_kernel_failure(text), "detail": text[-300:]}
+
+
+_kernel_probe_cache: dict = {"deadline": None, "result": None, "runner": None}
+
+
+def browser_kernel_probe(runner: Callable = _run_kernel_smoke,
+                         now: Callable = time.monotonic,
+                         ttl_s: Optional[float] = None,
+                         budget_s: Optional[float] = None,
+                         force: bool = False) -> dict:
+    """Cached live kernel state: OK / MISSING_KERNEL / DRIVER_DEAD /
+    PIP_ABSENT / UNKNOWN (UNKNOWN also when the channel itself is disabled or
+    broken — an unknown never becomes a lie in either direction). Period and
+    budget are hot-update env keys (TP_BROWSER_KERNEL_PROBE_TTL_SECONDS /
+    TP_BROWSER_KERNEL_PROBE_TIMEOUT_SECONDS)."""
+    if os.environ.get("TP_BROWSER_KERNEL_PROBE_DISABLED", "").strip().lower() \
+            in ("1", "true", "yes"):
+        return {"state": "UNKNOWN", "detail": "probe disabled by "
+                "TP_BROWSER_KERNEL_PROBE_DISABLED"}
+    ttl = ttl_s if ttl_s is not None \
+        else _env_float("TP_BROWSER_KERNEL_PROBE_TTL_SECONDS", 600.0)
+    stamp = now()
+    cache = _kernel_probe_cache
+    if (not force and cache["runner"] is runner and cache["deadline"] is not None
+            and stamp < cache["deadline"]):
+        return cache["result"]
+    timeout = budget_s if budget_s is not None \
+        else _env_float("TP_BROWSER_KERNEL_PROBE_TIMEOUT_SECONDS", 60.0)
+    try:
+        result = runner(timeout)
+        if not isinstance(result, dict) or "state" not in result:
+            result = {"state": "UNKNOWN", "detail": "probe contract broken"}
+    except Exception as exc:  # noqa: BLE001 — probe failure = unknown, never a claim
+        result = {"state": "UNKNOWN", "detail": "%s: %s" % (type(exc).__name__, exc)}
+    cache.update(deadline=stamp + ttl, result=result, runner=runner)
+    return result
 
 ENGINE_REQUIREMENTS: dict = {
     "MOBILEWRIGHT": {"tools": ["mobilecli"], "runtimes": {"node": "22.12"}},
@@ -120,7 +224,8 @@ def host_os_name() -> str:
 
 def probe_capabilities(which: Callable = shutil.which,
                        run_version: Callable = _run_version_cmd,
-                       host_os: Optional[str] = None) -> dict:
+                       host_os: Optional[str] = None,
+                       kernel_probe: Callable = browser_kernel_probe) -> dict:
     pass
     os_name = host_os or host_os_name()
     tool_names = ["adb", "mobilecli", "maestro", "appium", "hdc", "xcrun", "k6"]
@@ -188,6 +293,18 @@ def probe_capabilities(which: Callable = shutil.which,
     if found["wx_devtools_cli"]:
         device_kinds.append("DEVTOOLS_IDE")
 
+    # Live browser-kernel state rides the capability face so the core dispatch
+    # side can refuse queueing browser work onto a machine whose driver dies
+    # (UNKNOWN passes — absence is never read as red, same posture as the
+    # perf capability gate).
+    try:
+        kernel = kernel_probe()
+        state = kernel.get("state") if isinstance(kernel, dict) else None
+        kernel_state = state if state in (
+            "OK", "MISSING_KERNEL", "DRIVER_DEAD", "PIP_ABSENT") else "UNKNOWN"
+    except Exception:  # noqa: BLE001 — broken probe channel = UNKNOWN
+        kernel_state = "UNKNOWN"
+
     return {
         "hostOs": os_name,
         "tools": found,
@@ -196,6 +313,7 @@ def probe_capabilities(which: Callable = shutil.which,
         "platforms": platforms_,
         "deviceKinds": device_kinds,
         "kvm": kvm_present,
+        "browserKernel": kernel_state,
     }
 
 
@@ -248,7 +366,8 @@ def _pkg_version(name: str) -> Optional[str]:
 def collect_components(which: Callable = shutil.which,
                        run_version: Callable = _run_version_cmd,
                        pkg_version: Callable = _pkg_version,
-                       executor_version: Optional[str] = None) -> list:
+                       executor_version: Optional[str] = None,
+                       kernel_probe: Callable = browser_kernel_probe) -> list:
     pass
     rows = []
 
@@ -271,4 +390,14 @@ def collect_components(which: Callable = shutil.which,
     add("engine-runtime.gatling", _gatling_lib_version())
 
     add("executor-agent", _first_version(executor_version))
+
+    # browser-kernel ledger row: green live probe only (honest absence on
+    # every red/unknown outcome — a missing row reads as "no proof", never
+    # as a false claim that would dispatch work onto a dying driver).
+    try:
+        kernel = kernel_probe()
+    except Exception:  # noqa: BLE001
+        kernel = None
+    if isinstance(kernel, dict) and kernel.get("state") == "OK":
+        add(_BROWSER_KERNEL_FAMILY, kernel.get("version"))
     return rows

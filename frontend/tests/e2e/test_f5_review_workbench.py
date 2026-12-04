@@ -5,7 +5,7 @@ import httpx
 import pytest
 from playwright.sync_api import expect
 
-from conftest import API_BASE, add_member, assert_no_errors, mk_tester, nav_to
+from conftest import API_BASE, add_member, assert_no_errors, mk_tester, nav_to, open_case_advanced_filters
 
 
 
@@ -193,6 +193,7 @@ def test_f5_assign_single_and_unassigned_view(logged_in, api_client, collectors,
         _select_project(page, "project-ctx-select", pname)
         expect(page.locator('[data-test="case-table"]')).to_contain_text(tester_nick)
 
+        open_case_advanced_filters(page)
         page.locator('[data-test="case-filter-assignee"]').click()
         page.locator(".el-select-dropdown:visible .el-select-dropdown__item:visible").filter(has_text="未分配").first.click()
         expect(page.locator('[data-test="case-table"] tbody tr.el-table__row')).to_have_count(1)
@@ -204,6 +205,7 @@ def test_f5_assign_single_and_unassigned_view(logged_in, api_client, collectors,
         page.reload(wait_until="domcontentloaded")
         nav_to(page, "用例管理", "/cases", '[data-test="case-page"]', submenu="设计用例")
         _select_project(page, "project-ctx-select", pname)
+        open_case_advanced_filters(page)
         page.locator('[data-test="case-filter-assignee"]').click()
         page.locator(".el-select-dropdown:visible .el-select-dropdown__item:visible").filter(has_text="分配给我").first.click()
         expect(page.locator('[data-test="case-table"] tbody tr.el-table__row')).to_have_count(1)
@@ -252,6 +254,7 @@ def test_f5_batch_assign_persist(logged_in, api_client, collectors, uniq):
         page.reload(wait_until="domcontentloaded")
         _select_project(page, "project-ctx-select", pname)
         expect(page.locator('[data-test="case-table"]')).to_contain_text(tester_nick)
+        open_case_advanced_filters(page)
         page.locator('[data-test="case-filter-assignee"]').click()
         page.locator(".el-select-dropdown:visible .el-select-dropdown__item:visible").filter(has_text="未分配").first.click()
         expect(page.locator('[data-test="case-table"] tbody tr.el-table__row')).to_have_count(1)

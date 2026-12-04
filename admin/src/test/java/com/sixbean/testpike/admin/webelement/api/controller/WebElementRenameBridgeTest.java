@@ -6,7 +6,7 @@ import com.sixbean.testpike.admin.webelement.api.dto.RenameWebElementRequest;
 import com.sixbean.testpike.admin.webelement.api.dto.WebElementLedgerView;
 import com.sixbean.testpike.admin.webelement.infrastructure.remote.client.CoreWebElementClient;
 import com.sixbean.testpike.common.clientobject.Response;
-import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -26,14 +26,11 @@ import static org.mockito.Mockito.when;
  */
 class WebElementRenameBridgeTest {
 
-    private final CoreWebElementClient client = mock(CoreWebElementClient.class);
-    private final ProjectAccessGuard guard = mock(ProjectAccessGuard.class);
-    private final WebElementController controller = new WebElementController(client, guard);
-
-    @AfterEach
-    void tearDown() {
-        LoggedUserFixture.logout();
-    }
+    @RegisterExtension
+    final WebElementBridgeScaffold bridge = new WebElementBridgeScaffold();
+    private final CoreWebElementClient client = bridge.client;
+    private final ProjectAccessGuard guard = bridge.guard;
+    private final WebElementController controller = bridge.controller;
 
     @Test
     void rename_gatesOnTheRowsOwnProject_then_forwardsToken() {

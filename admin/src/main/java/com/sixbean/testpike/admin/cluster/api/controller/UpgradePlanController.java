@@ -42,6 +42,17 @@ public class UpgradePlanController {
         return Response.builderSuccess(coreUpgradePlanClient.impact(withLoginOperator(request)));
     }
 
+    /**
+     * One-click rollback from the upgrade center: the rollback plan is built by core
+     * from last-known-good versions; the operator is the login-context username.
+     */
+    @PostMapping("/rollback")
+    @RequirePermission("perm:cluster:upgrade:run")
+    public Response<UpgradePlanView> rollback() {
+        return Response.builderSuccess(
+                coreUpgradePlanClient.createRollbackPlan(UserContext.current().username()));
+    }
+
     
     @GetMapping
     @RequirePermission("perm:project:executor-pool")

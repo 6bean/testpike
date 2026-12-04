@@ -119,15 +119,15 @@ class ReActRunnerStallReflectionTest {
         fx.script.add(withTools(List.of(call("c1", ARGS_A))));
         fx.script.add(withTools(List.of(call("c1", ARGS_A))));
         fx.script.add(withTools(List.of(call("c1", ARGS_A))));
-        fx.script.add(finalAnswer("已按新策略收尾"));
+        fx.script.add(finalAnswer("closed with the new strategy"));
 
-        ReActOutcome outcome = runner().run(baseRequest("查日活"), PROJECT_ID,
+        ReActOutcome outcome = runner().run(baseRequest("daily active count"), PROJECT_ID,
                 null, ACTOR_ID, TASK_ID, null);
 
         assertEquals(2, dispatchCount.get(), "third identical call must not dispatch");
-        assertTrue(toolTranscript(outcome).contains("已被系统拒绝"),
+        assertTrue(toolTranscript(outcome).contains("blocked by the system"),
                 "refusal frame must reach the model through the tool message");
-        assertTrue(toolTranscript(outcome).contains("换一种方式"),
+        assertTrue(toolTranscript(outcome).contains("fetch differently"),
                 "frame lists the variant-query exit");
         assertFalse(outcome.limitReached());
     }
@@ -141,13 +141,13 @@ class ReActRunnerStallReflectionTest {
         fx.script.add(withTools(List.of(call("c1", ARGS_A))));
         fx.script.add(withTools(List.of(call("c1", ARGS_A))));
         fx.script.add(withTools(List.of(call("c1", ARGS_B))));
-        fx.script.add(finalAnswer("换形重试达成"));
+        fx.script.add(finalAnswer("changed-shape retry succeeded"));
 
-        ReActOutcome outcome = runner().run(baseRequest("查日活"), PROJECT_ID,
+        ReActOutcome outcome = runner().run(baseRequest("daily active count"), PROJECT_ID,
                 null, ACTOR_ID, TASK_ID, null);
 
         assertEquals(3, dispatchCount.get(), "variant shape must still dispatch");
-        assertFalse(toolTranscript(outcome).contains("已被系统拒绝"));
+        assertFalse(toolTranscript(outcome).contains("blocked by the system"));
     }
 
     /** ③ an intervening success clears the streak for that shape. */
@@ -171,14 +171,14 @@ class ReActRunnerStallReflectionTest {
         for (int i = 0; i < 5; i++) {
             fx.script.add(withTools(List.of(call("c1", ARGS_A))));
         }
-        fx.script.add(finalAnswer("清账后终答"));
+        fx.script.add(finalAnswer("final answer after clearing the ledger"));
 
-        ReActOutcome outcome = runner().run(baseRequest("查日活"), PROJECT_ID,
+        ReActOutcome outcome = runner().run(baseRequest("daily active count"), PROJECT_ID,
                 null, ACTOR_ID, TASK_ID, null);
 
         // fail, success, fail, fail → the 5th same-shape call is barred.
         assertEquals(4, dispatchCount.get());
-        assertTrue(toolTranscript(outcome).contains("已被系统拒绝"));
+        assertTrue(toolTranscript(outcome).contains("blocked by the system"));
     }
 
     /** ④a the K8 hot bar is honored per run (raised to 3 allows a third try). */
@@ -193,12 +193,12 @@ class ReActRunnerStallReflectionTest {
         for (int i = 0; i < 4; i++) {
             fx.script.add(withTools(List.of(call("c1", ARGS_A))));
         }
-        fx.script.add(finalAnswer("bar=3 收尾"));
+        fx.script.add(finalAnswer("bar=3 close"));
 
-        ReActOutcome raised = runner().run(baseRequest("查日活"), PROJECT_ID,
+        ReActOutcome raised = runner().run(baseRequest("daily active count"), PROJECT_ID,
                 null, ACTOR_ID, TASK_ID, null);
         assertEquals(3, dispatchCount.get(), "raised bar allows a third try");
-        assertTrue(toolTranscript(raised).contains("已被系统拒绝"));
+        assertTrue(toolTranscript(raised).contains("blocked by the system"));
     }
 
     /** ④b an invalid K8 value falls back to the shipped default 2. */
@@ -210,12 +210,12 @@ class ReActRunnerStallReflectionTest {
         fx.script.add(withTools(List.of(call("c1", ARGS_A))));
         fx.script.add(withTools(List.of(call("c1", ARGS_A))));
         fx.script.add(withTools(List.of(call("c1", ARGS_A))));
-        fx.script.add(finalAnswer("默认 bar 收尾"));
+        fx.script.add(finalAnswer("default bar close"));
 
-        ReActOutcome fallback = runner().run(baseRequest("查日活"), PROJECT_ID,
+        ReActOutcome fallback = runner().run(baseRequest("daily active count"), PROJECT_ID,
                 null, ACTOR_ID, TASK_ID, null);
         assertEquals(2, dispatchCount.get(), "invalid K8 value falls back to 2");
-        assertTrue(toolTranscript(fallback).contains("已被系统拒绝"));
+        assertTrue(toolTranscript(fallback).contains("blocked by the system"));
     }
 
     /** ⑤ refusals ride the rejection counter, never the dispatch counter. */
@@ -227,9 +227,9 @@ class ReActRunnerStallReflectionTest {
         fx.script.add(withTools(List.of(call("c1", ARGS_A))));
         fx.script.add(withTools(List.of(call("c1", ARGS_A))));
         fx.script.add(withTools(List.of(call("c1", ARGS_A))));
-        fx.script.add(finalAnswer("计数收尾"));
+        fx.script.add(finalAnswer("count close"));
 
-        ReActOutcome outcome = runner().run(baseRequest("查日活"), PROJECT_ID,
+        ReActOutcome outcome = runner().run(baseRequest("daily active count"), PROJECT_ID,
                 null, ACTOR_ID, TASK_ID, null);
 
         // Loop counters keep the dispatcher semantics: executed failures are

@@ -40,39 +40,20 @@ class DocumentSpecExtractionTailTest {
     @Autowired
     private DocumentExtractionTestRig rig;
 
-    private Long docId;
-
     @AfterEach
     void cleanUpFixtures() {
-        if (docId != null) {
-            rig.jdbcTemplate.update(
-                    "DELETE FROM tp_ai_task_event WHERE job_kind=? AND job_ref=?",
-                    KIND, String.valueOf(docId));
-            docId = null;
-        }
-    }
-
-    /** Fresh synthetic channel-B anchor: the ledger face keys on the
-     *  document id string only, no task-state row exists for this kind. */
-    private long freshAnchor() {
-        docId = System.currentTimeMillis() * 31 + Math.floorMod(docId == null ? 0 : docId.hashCode(), 7);
-        return docId;
+        rig.purgeEventTail(KIND);
     }
 
     private void landEvents(long documentId, String token, int rows) {
-        for (int i = 1; i <= rows; i++) {
-            rig.jdbcTemplate.update("INSERT INTO tp_ai_task_event"
-                            + " (job_kind, job_ref, run_token, level, summary, detail)"
-                            + " VALUES (?,?,?,?,?,?)",
-                    KIND, String.valueOf(documentId), token,
-                    i % 3 == 0 ? "error" : i % 2 == 0 ? "step" : "thinking",
-                    "契约提取事件 " + i, "{\"seq\":" + i + "}");
-        }
+        rig.landTaskEvents(KIND, documentId, token, rows,
+                i -> i % 3 == 0 ? "error" : i % 2 == 0 ? "step" : "thinking",
+                "契约提取事件 ");
     }
 
     @Test
     void implicitWindowStaysNewestRunWhenHistoryDoorIsWired() {
-        long id = freshAnchor();
+        long id = rig.freshEventAnchor();
         String oldToken = UUID.randomUUID().toString();
         String liveToken = UUID.randomUUID().toString();
         landEvents(id, oldToken, 5);
@@ -90,7 +71,7 @@ class DocumentSpecExtractionTailTest {
 
     @Test
     void explicitRunTokenReplaysHistoricalRunSameCursorNoSkipNoDup() {
-        long id = freshAnchor();
+        long id = rig.freshEventAnchor();
         String oldToken = UUID.randomUUID().toString();
         landEvents(id, oldToken, 12);
         landEvents(id, UUID.randomUUID().toString(), 2);
@@ -111,7 +92,7 @@ class DocumentSpecExtractionTailTest {
 
     @Test
     void runHistoryDoorAggregatesNewestFirstWithCountsAndErrorFlags() {
-        long id = freshAnchor();
+        long id = rig.freshEventAnchor();
         String oldToken = UUID.randomUUID().toString();
         String liveToken = UUID.randomUUID().toString();
         landEvents(id, oldToken, 5);
@@ -134,7 +115,7 @@ class DocumentSpecExtractionTailTest {
 
     @Test
     void unknownDocumentAnswersEmptyListsHonestly() {
-        long id = freshAnchor();
+        long id = rig.freshEventAnchor();
         assertTrue(rig.extractionService.specExtractionRuns(id, 10).isEmpty(),
                 "未发起过的文档=空历史，不报错");
         assertTrue(rig.extractionService.specExtractionEvents(id, 0L, 10).isEmpty(),

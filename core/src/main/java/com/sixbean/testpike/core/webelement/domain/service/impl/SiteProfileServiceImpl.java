@@ -146,8 +146,9 @@ public class SiteProfileServiceImpl implements SiteProfileService {
         List<SiteProfileView> rows = jdbc.query(SELECT_COLUMNS + " WHERE id = :id",
                 Map.of("id", id), this::mapRow);
         if (rows.isEmpty()) {
-            throw new ServiceException("站点档案不存在（可能已被删除），请刷新「站点档案」抽屉确认；需要重新测绘时可在「页面元素库」页重新新建档案",
-                    BizErrorCode.NOT_FOUND);
+            throw new ServiceException("站点档案不存在（可能已被删除），请刷新「站点档案」抽屉确认；需要重新测绘时可在「页面元素库」页重新新建档案", // no-cjk-keep: localized fallback sentence kept for clients without the dictionary
+                    BizErrorCode.NOT_FOUND)
+                    .withMessageKey("webElement.site.not_found");
         }
         return rows.get(0);
     }
@@ -221,40 +222,46 @@ public class SiteProfileServiceImpl implements SiteProfileService {
                 """, Map.of("pid", projectId, "name", name, "keepId", keepId == null ? 0L : keepId),
                 Integer.class);
         if (hits != null && hits > 0) {
-            throw new ServiceException("本项目里已有同名站点档案「%s」，请换一个名称；同一主机下的不同路径段（如 /pr/ 与 /md/）建议各建一份档案"
-                    .formatted(name), BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("本项目里已有同名站点档案「%s」，请换一个名称；同一主机下的不同路径段（如 /pr/ 与 /md/）建议各建一份档案" // no-cjk-keep: localized fallback sentence kept for clients without the dictionary
+                    .formatted(name), BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("webElement.site.name_clash", name);
         }
     }
 
     private ServiceException refusedStale(SiteProfileView row) {
-        return new ServiceException("站点档案「%s」已被他人更新（当前版本 %d），请刷新档案抽屉后基于最新版本重试"
-                .formatted(row.name(), row.revision()), BizErrorCode.VERSION_CONFLICT);
+        return new ServiceException("站点档案「%s」已被他人更新（当前版本 %d），请刷新档案抽屉后基于最新版本重试" // no-cjk-keep: localized fallback sentence kept for clients without the dictionary
+                .formatted(row.name(), row.revision()), BizErrorCode.VERSION_CONFLICT)
+                .withMessageKey("webElement.site.stale_version", row.name(), row.revision());
     }
 
     private long requireProject(SiteProfileInput input) {
         if (input.projectId() == null) {
-            throw new ServiceException("请先在顶栏「项目」下拉选择项目后，再新建站点档案", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("请先在顶栏「项目」下拉选择项目后，再新建站点档案", BizErrorCode.VALIDATION_ERROR) // no-cjk-keep: localized fallback sentence kept for clients without the dictionary
+                    .withMessageKey("webElement.site.project_missing");
         }
         return input.projectId();
     }
 
     private String requireName(String name) {
         if (name == null || name.isBlank()) {
-            throw new ServiceException("档案名称不能为空，请使用团队看得懂的名字（如「商城前台」）",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("档案名称不能为空，请使用团队看得懂的名字（如「商城前台」）", // no-cjk-keep: localized fallback sentence kept for clients without the dictionary
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("webElement.site.name_blank");
         }
         String trimmed = name.trim();
         if (trimmed.length() > 100) {
-            throw new ServiceException("档案名称「%s」超过 100 字，请缩短后重试".formatted(trimmed),
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("档案名称「%s」超过 100 字，请缩短后重试" // no-cjk-keep: localized fallback sentence kept for clients without the dictionary
+                    .formatted(trimmed), BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("webElement.site.name_too_long", trimmed);
         }
         return trimmed;
     }
 
     private String requireStartUrl(String startUrl) {
         if (startUrl == null || startUrl.isBlank()) {
-            throw new ServiceException("起始地址不能为空，请输入完整网址，示例：https://xx.com/pr/",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("起始地址不能为空，请输入完整网址，示例：https://xx.com/pr/", // no-cjk-keep: localized fallback sentence kept for clients without the dictionary
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("webElement.site.start_url_blank");
         }
         return startUrl.trim();
     }
@@ -267,8 +274,9 @@ public class SiteProfileServiceImpl implements SiteProfileService {
         try {
             return mapper.writeValueAsString(value);
         } catch (Exception e) {
-            throw new ServiceException("规则清单无法保存（内容格式不被支持），请检查「路径排除清单」「忽略参数」与「预算覆盖」后重试",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("规则清单无法保存（内容格式不被支持），请检查「路径排除清单」「忽略参数」与「预算覆盖」后重试", // no-cjk-keep: localized fallback sentence kept for clients without the dictionary
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("webElement.site.rules_format_unsupported");
         }
     }
 

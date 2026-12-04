@@ -321,4 +321,74 @@ class WebElementDispatchSnapshotTest {
         return "{\"elementAnchors\":{\"viewportClass\":\"" + viewportClass + "\"},"
                 + "\"setup\":[],\"steps\":[{\"action\":\"click\",\"target\":\"{{ELEM:移动登录按钮}}\"}]}";
     }
+
+    /** Anchor note that marks a row as prototype-derived (prototype origin marker). */
+    private static final String PROTO_NOTE =
+            "原型图控件自动登记 source=prototype imageId=9 para=heading:card";
+
+    private long insertPrototypeCandidate(long projectId, String name, String pageKey,
+                                          String anchorsJson) {
+        Long id = jdbcTemplate.queryForObject(
+                "INSERT INTO tp_web_element (project_id, name, page_key, anchors, state)"
+                        + " VALUES (?, ?, ?, ?::jsonb, 0) RETURNING id",
+                Long.class, projectId, name, pageKey, anchorsJson);
+        assert id != null;
+        return id;
+    }
+
+    @Test
+    void prototypeCandidatesRideDispatchEnvelopeWithoutAllowCandidate() {
+        long projectId = createProject();
+        confirmedElement(projectId, "登录按钮", "https://shop.example.com/login",
+                List.of(new WebElementAnchorInput("css", "#login", 0.6, null)));
+        insertPrototypeCandidate(projectId, "保存按钮", "https://shop.example.com/orders",
+                "[{\"type\":\"role\",\"value\":\"button:保存\",\"strength\":0.95,"
+                        + "\"note\":\"" + PROTO_NOTE + "\"},"
+                        + "{\"type\":\"label\",\"value\":\"备注\",\"strength\":0.8,"
+                        + "\"note\":\"" + PROTO_NOTE + "\"}]");
+        // allowCandidate is NOT declared: confirmed rows travel as before and
+        // prototype-sourced candidates fold in (prototype trial-anchor — trial anchor
+        // immediately; a never-verified prototype asset has no other path
+        // onto the live page)
+        ElementAnchorsClaimBinding env = dispatchSnapshot.assemble(projectId, 1,
+                clickAction("\"{{ELEM:登录按钮}}\"", "\"{{ELEM:保存按钮}}\"")).anchors();
+        assertNotNull(env);
+        assertEquals(1, env.elements().get("登录按钮").size());
+        List<ElementSnapshot> proto = env.elements().get("保存按钮");
+        assertEquals(1, proto.size(), "prototype candidate must dispatch without allowCandidate");
+        assertEquals(0, proto.get(0).state());
+        assertEquals(2, proto.get(0).anchors().size(),
+                "role/label prototype anchors travel for the trial sequence");
+    }
+
+    @Test
+    void genericCandidatesStillNeedAllowCandidate_andGateOffDropsPrototypeFold() {
+        long projectId = createProject();
+        // generic candidate (no source=prototype note): legacy read shape, never folds
+        createElement(projectId, "草稿按钮", "https://shop.example.com/draft",
+                List.of(new WebElementAnchorInput("css", ".draft", 0.6, null)));
+        insertPrototypeCandidate(projectId, "原型按钮", "https://shop.example.com/orders",
+                "[{\"type\":\"text\",\"value\":\"提交\",\"strength\":0.75,"
+                        + "\"note\":\"" + PROTO_NOTE + "\"}]");
+        String action = clickAction("\"{{ELEM:草稿按钮}}\"", "\"{{ELEM:原型按钮}}\"");
+        ElementAnchorsClaimBinding on = dispatchSnapshot.assemble(projectId, 1, action).anchors();
+        assertNotNull(on);
+        assertTrue(on.elements().get("草稿按钮").isEmpty(),
+                "generic candidate stays undeliverable without allowCandidate (zero drift)");
+        assertEquals(1, on.elements().get("原型按钮").size());
+        try {
+            jdbcTemplate.update("INSERT INTO tp_sys_config"
+                            + " (config_key, config_value, group_name, value_type, encrypt_flag, description)"
+                            + " VALUES ('element.dispatch.prototype-candidates.enabled','0','系统','int',0,"
+                            + "'hot gate: fold prototype candidates into the dispatch envelope')"
+                            + " ON CONFLICT (config_key) DO UPDATE SET config_value = EXCLUDED.config_value");
+            ElementAnchorsClaimBinding off = dispatchSnapshot.assemble(projectId, 1, action).anchors();
+            assertNotNull(off);
+            assertTrue(off.elements().get("原型按钮").isEmpty(),
+                    "gate off = pre-feature dispatch shape (legacy path byte-identical)");
+        } finally {
+            jdbcTemplate.update("DELETE FROM tp_sys_config"
+                    + " WHERE config_key = 'element.dispatch.prototype-candidates.enabled'");
+        }
+    }
 }

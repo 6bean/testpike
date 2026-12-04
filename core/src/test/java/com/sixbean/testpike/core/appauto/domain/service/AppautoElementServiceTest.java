@@ -92,6 +92,7 @@ class AppautoElementServiceTest {
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> elementService.create(projectId, bad));
         assertEquals(BizErrorCode.VALIDATION_ERROR, ex.getCode());
+        assertEquals("appauto.element.err.locatorTypeInvalid", ex.getMessageKey());
         assertTrue(ex.getMessage().contains("IMAGE"));
     }
 
@@ -112,6 +113,7 @@ class AppautoElementServiceTest {
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> elementService.create(projectId, blank));
         assertEquals(BizErrorCode.VALIDATION_ERROR, ex.getCode());
+        assertEquals("appauto.element.err.nameRequired", ex.getMessageKey());
     }
 
     @Test
@@ -120,6 +122,7 @@ class AppautoElementServiceTest {
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> elementService.create(projectId, imageInput("same-name")));
         assertEquals(BizErrorCode.RESOURCE_CONFLICT, ex.getCode());
+        assertEquals("appauto.element.err.nameConflict", ex.getMessageKey());
     }
 
     @Test
@@ -161,6 +164,7 @@ class AppautoElementServiceTest {
         ServiceException missing = assertThrows(ServiceException.class,
                 () -> elementService.find(id));
         assertEquals(BizErrorCode.NOT_FOUND, missing.getCode());
+        assertEquals("appauto.element.err.notFound", missing.getMessageKey());
         assertThrows(ServiceException.class, () -> elementService.delete(id));
         assertThrows(ServiceException.class, () -> elementService.update(id, imageInput("ghost")));
     }

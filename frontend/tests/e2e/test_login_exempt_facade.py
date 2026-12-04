@@ -28,6 +28,8 @@ from conftest import (
 )
 from playwright.sync_api import expect
 
+from dialog_geom import assert_dialog_zero_phantom_scrollbar
+
 pytestmark = pytest.mark.timeout(300)
 
 ACCOUNT = "lx_probe_account"
@@ -80,6 +82,10 @@ def test_login_exempt_facade_four_states(logged_in, collectors, api_client, uniq
         # State 1: honest undeclared — the light says nothing was registered.
         status_tag = page.locator('[data-test="exempt-status-tag"]')
         expect(status_tag).to_have_text("未登记", timeout=10000)
+        gauge = assert_dialog_zero_phantom_scrollbar(
+            page, '[data-test="login-exempt-dialog"]')
+        print(f"[GAUGE] login-exempt-dialog(undeclared) {gauge}")
+        assert gauge["kind"] == "dialog", f"unexpected door kind: {gauge}"
 
         # State 2: whitelist declaration lands as pending re-check (server truth).
         declare(page, KIND_WHITELIST_LABEL, fill_accounts=[ACCOUNT])
@@ -91,6 +97,9 @@ def test_login_exempt_facade_four_states(logged_in, collectors, api_client, uniq
         expect(status_tag).to_have_text("复核通过", timeout=10000)
         expect(page.locator('[data-test="exempt-review-detail"]')).to_be_visible()
         expect(page.locator('[data-test="exempt-reviewed-at"]')).to_be_visible()
+        gauge = assert_dialog_zero_phantom_scrollbar(
+            page, '[data-test="login-exempt-dialog"]')
+        print(f"[GAUGE] login-exempt-dialog(passed) {gauge}")
 
         # State 4: master_code with an unregistered vault key is refused and the
         # passed declaration is not overwritten.

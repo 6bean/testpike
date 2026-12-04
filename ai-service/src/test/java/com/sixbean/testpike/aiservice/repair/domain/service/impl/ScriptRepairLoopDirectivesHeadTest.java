@@ -28,7 +28,7 @@ class ScriptRepairLoopDirectivesHeadTest {
     private final ScriptRepairLoopServiceImpl service = new ScriptRepairLoopServiceImpl(
             coreGateway, mock(LlmFallbackChain.class), mock(ProjectLlmRouter.class),
             mock(RepairPromptTemplate.class), mock(AiCallLogWriter.class),
-            mock(ActionJsonValidator.class), new ObjectMapper());
+            mock(ActionJsonValidator.class), new ObjectMapper(), null);
 
     @Test
     void publishedTemplateRowReplacesBuiltinContractAndKernelClauseAppearsOnce() {

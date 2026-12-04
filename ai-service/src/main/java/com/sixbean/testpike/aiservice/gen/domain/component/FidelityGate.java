@@ -212,6 +212,10 @@ public class FidelityGate {
     private static final Pattern EXPECTED_LITERAL =
             Pattern.compile("\"expected[^\"]*\"\\s*:\\s*\"([^\"]{2,})\"");
 
+    /** Reviewer-facing step wording: every "description":"..." text in a step. */
+    private static final Pattern DESCRIPTION_TEXT =
+            Pattern.compile("\"description\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"");
+
     /**
  * Control-reference family with the honest-marking channel.
  * <p>When the candidate segment is present the backed/unbacked rule above
@@ -262,7 +266,104 @@ public class FidelityGate {
     }
 
     /**
- * Confidence-side honest-mark signal : how many step chunks of
+ * Prototype citation checker (picture plane tail of the same faithfulness
+  * family — no second loop component, R40): when the injected prototype
+  * cards name control identifiers, at least ONE of them must appear
+  * verbatim inside a step description. The review plane shows step wording,
+  * so a selector-only citation leaves no prototype evidence there — the
+  * anywhere-in-draft check let batch-33 through with the identifier parked
+  * in a css target while all 23 stored step descriptions stayed semantic.
+  * A draft without any description-bearing step chunk (unparseable prose or
+  * non-step payloads) keeps the legacy anywhere check byte-for-byte, and a
+  * blank segment or a card without identifiers audits nothing and passes
+  * silently, so the no-picture stock flows keep their exact old shape.
+  * A zero-citation step draft yields one named dispute that rides the
+  * existing targeted-revision feedback (no second loop).
+  */
+ public List<String> prototypeCitationDisputes(String draftText, String prototypeSegment) {
+     if (draftText == null || draftText.isBlank()) {
+         return List.of();
+     }
+     List<String> ids = PrototypeStepSummaryBridge.controlIdentifiers(prototypeSegment);
+     if (ids.isEmpty()) {
+         return List.of();
+     }
+     List<String> descriptions = stepDescriptionTexts(draftText);
+     if (descriptions.isEmpty()) {
+         if (citesAnyIdentifier(draftText, ids)) {
+             return List.of();
+         }
+     } else {
+         for (String description : descriptions) {
+             if (citesAnyIdentifier(description, ids)) {
+                 return List.of();
+             }
+         }
+     }
+     List<String> named = ids.subList(0, Math.min(4, ids.size()));
+     return List.of("原型图摘要卡点名了控件标识（" + String.join("、", named) // no-cjk-keep: LLM revision feedback corpus
+             + "）但步骤描述零引用：至少一个控件标识必须逐字出现在某步骤 description（步骤描述）中并标注来源 图#编号，" // no-cjk-keep: LLM revision feedback corpus
+             + "只写在选择器或其它字段、或只写语义称呼都不算"); // no-cjk-keep: LLM revision feedback corpus
+ }
+
+ /** Reviewer-facing texts of the draft's step descriptions (same chunk walker, R40). */
+ private static List<String> stepDescriptionTexts(String draft) {
+     List<String> texts = new ArrayList<>();
+     for (String step : stepChunks(draft)) {
+         Matcher matcher = DESCRIPTION_TEXT.matcher(step);
+         while (matcher.find()) {
+             texts.add(matcher.group(1));
+         }
+     }
+     return texts;
+ }
+
+ /** True when the text quotes at least one card identifier verbatim. */
+ private static boolean citesAnyIdentifier(String text, List<String> ids) {
+     for (String id : ids) {
+         if (text.contains(id)) {
+             return true;
+         }
+     }
+     return false;
+ }
+
+ /**
+  * Unmeasured-candidate mark checker (picture plane, same faithfulness
+  * family — one source for the candidate list, R40): every {{ELEM:name}}
+  * reference that points at a prototype-candidate row (state 0, never
+  * field-verified) must carry the literal unmeasured wording inside its
+  * step, so reviewers and executors see the evidence grade of the anchor.
+  * A ledger segment without a candidate block audits nothing and passes
+  * silently, so legacy confirmed-only prompt flows keep their exact shape.
+  */
+ public List<String> unmeasuredCandidateMarkDisputes(String draftText, String ledgerSegment) {
+     if (draftText == null || draftText.isBlank() || ledgerSegment == null) {
+         return List.of();
+     }
+     List<String> candidates =
+             WebElementLedgerSummaryBridge.prototypeCandidateNames(ledgerSegment);
+     if (candidates.isEmpty()) {
+         return List.of();
+     }
+     List<String> disputes = new ArrayList<>();
+     for (String step : stepChunks(draftText)) {
+         Set<String> hit = new LinkedHashSet<>();
+         for (String name : candidates) {
+             if (step.contains("{{ELEM:" + name + "}}")) {
+                 hit.add(name);
+             }
+         }
+         if (!hit.isEmpty() && !step.contains("未实测")) {
+             disputes.add("原型候选元素引用未标「未实测」：" + String.join("、", hit)
+                     + "（候选锚来自原型图而非现场测绘：请为步骤描述补「未实测」字面；"
+                     + "该元素真实执行命中晋升为已确认元素后方可摘除标注）");
+         }
+     }
+     return disputes;
+ }
+
+ /** Confidence-side honest-mark signal : how many step chunks of
  * the same primitives the dispute channel walks — one source, no second
  * rule (R40): a marked claim must never read differently for the loop
  * and for the confidence level. A mark without any claim is not a hit

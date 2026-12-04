@@ -75,10 +75,23 @@
         </div>
 
         
+        <!-- Evidence-grade disclosure strip: how much of THIS column set
+             rests on platform-proven cases. Reads the same fixed 0..3
+             bucket vector the matrix payload carries (shared strip face). -->
+        <GradeDistributionStrip
+          class="grade-dist"
+          :title="t('coverageMatrix.gradeDistTitle')"
+          :items="gradeStripItems"
+          test-id="matrix-grade-distribution"
+          chip-prefix="matrix-grade-chip"
+          effect="plain"
+        />
+
         <div class="matrix-legend" data-test="matrix-legend">
           <span class="legend-item"><span class="legend-chip legend-check">✔</span>{{ t('coverageMatrix.legendCovered') }}</span>
           <span class="legend-item"><span class="legend-chip legend-uncovered">+</span>{{ t('coverageMatrix.legendUncovered') }}</span>
           <span class="legend-item">{{ t('coverageMatrix.legendColumnHint') }}</span>
+          <span class="legend-item" data-test="matrix-legend-killrate">{{ t('coverageMatrix.legendKillRateHint') }}</span>
         </div>
 
         
@@ -127,6 +140,23 @@
             label-class-name="matrix-case-header"
             class-name="matrix-case-cell"
           >
+            <template #header>
+              <div class="matrix-case-head" :title="col.title" data-test="matrix-case-head">
+                <span>{{ col.caseNo }}</span>
+                <el-tag
+                  size="small"
+                  effect="plain"
+                  class="matrix-grade-tag"
+                  :type="EVIDENCE_GRADE_TYPE[col.evidenceGrade] ?? 'info'"
+                  :title="t('coverageMatrix.gradeBadgeHint', { label: EVIDENCE_GRADE_LABEL[col.evidenceGrade] ?? col.evidenceGrade })"
+                 data-test="matrix-grade-badge">{{ EVIDENCE_GRADE_LABEL[col.evidenceGrade] ?? col.evidenceGrade }}</el-tag>
+                <span
+                  class="matrix-killrate"
+                  :class="killRates[col.id] ? 'is-probed' : 'is-unprobed'"
+                  :title="killRates[col.id] ? t('coverageMatrix.matrixKillRateTitle') : t('coverageMatrix.matrixKillRateUnprobed')"
+                 data-test="matrix-killrate">{{ formatKillRate(killRates[col.id]?.killRate) ?? '—' }}</span>
+              </div>
+            </template>
             <template #default="{ row }">
               <a
                 v-if="!row.isGroup && row.caseIds.includes(col.id)"
@@ -181,8 +211,11 @@ import { ElMessage } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import { getProjects, type Project } from '@/api/project'
 import { getCoverageMatrix, type CoverageMatrixView, type MatrixCaseColumn } from '@/api/coverage'
+import { EVIDENCE_GRADE_LABEL, EVIDENCE_GRADE_TYPE } from '@/api/case'
+import GradeDistributionStrip from '@/components/GradeDistributionStrip.vue'
 import { ArrowDown, ArrowRight } from '@element-plus/icons-vue'
 import { useProjectPageContext } from '@/composables/useProjectPageContext'
+import { fetchAssertPerturbSummaries, formatKillRate, type AssertPerturbSummary } from '@/api/executor'
 
 // Embedded mode : hosted by the reports page coverage tab —
 // the host card already frames the content, so the inner page-card drops.
@@ -215,6 +248,26 @@ const chapterFilter = ref<string>('')
 const priorityFilter = ref<number | null>(null)
 const endTypeFilter = ref<string>('')
 const expandAll = ref(true)
+const killRates = ref<Record<number, AssertPerturbSummary>>({})
+
+/** Batch pull kill-rate rows for every case column currently rendered.
+ * Unprobed columns keep the em-dash empty state; the read never invents
+ * a 0% for cases the mutation probe never touched. */
+async function loadKillRates(): Promise<void> {
+  const ids = (view.value?.cases ?? []).map((c) => c.id)
+  if (!projectId.value || !ids.length) {
+    killRates.value = {}
+    return
+  }
+  try {
+    const rows = await fetchAssertPerturbSummaries(projectId.value, ids)
+    const map: Record<number, AssertPerturbSummary> = {}
+    for (const r of rows) map[r.caseId] = r
+    killRates.value = map
+  } catch {
+    killRates.value = {}
+  }
+}
 
 const collapsed = ref<Set<string>>(new Set())
 
@@ -233,6 +286,12 @@ const chapterOptions = computed(() => {
 })
 
 const uncoveredCount = computed(() => view.value?.uncoveredRequirementIds?.length ?? 0)
+
+// Strip face maps the payload's fixed 0..3 bucket vector onto the shared
+// GradeDistributionStrip item shape (count key differs; no wording derived).
+const gradeStripItems = computed(() =>
+  (view.value?.gradeDistribution ?? []).map((g) => ({ grade: g.grade, count: g.caseCount })),
+)
 
 const coverageRate = computed(() => {
   const total = view.value?.totalRequirements ?? 0
@@ -305,6 +364,7 @@ async function loadMatrix(): Promise<void> {
       priority: priorityFilter.value ?? undefined,
       endType: endTypeFilter.value || undefined,
     })
+    void loadKillRates()
   } catch (e: any) {
     ElMessage.error(e?.message || t('coverageMatrix.loadFailed'))
   } finally {
@@ -461,6 +521,30 @@ watch(followTick, () => {
     background: rgba(245, 158, 11, 0.18);
     font-size: 11px;
   }
+}
+
+.matrix-case-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.matrix-killrate {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--tp-success);
+  /* Keep percentages and dashes on one baseline column grid so the
+     header markers align vertically across columns. */
+  font-variant-numeric: tabular-nums;
+}
+
+.matrix-killrate.is-unprobed {
+  color: var(--el-text-color-secondary);
+  font-weight: 400;
+}
+.grade-dist {
+  margin: 0 0 12px;
 }
 
 </style>

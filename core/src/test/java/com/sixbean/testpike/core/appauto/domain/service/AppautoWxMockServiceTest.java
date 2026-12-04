@@ -81,15 +81,19 @@ class AppautoWxMockServiceTest {
                         new AppautoWxMockRequest(null, "/api/order/list", "POST",
                                 Map.of("response", Map.of("a", "string")))));
         assertEquals(BizErrorCode.VALIDATION_ERROR, noProject.getCode());
+        assertEquals("appauto.wxmock.err.projectRequired", noProject.getMessageKey(),
+                "refusal must carry its own key so the UI renders the localized sentence");
         ServiceException noPath = assertThrows(ServiceException.class,
                 () -> wxMockService.generate(
                         new AppautoWxMockRequest(7L, " ", "POST",
                                 Map.of("response", Map.of("a", "string")))));
-        assertTrue(noPath.getMessage().contains("接口"), "缺路径文案须人话点名接口路径：" + noPath.getMessage());
+        assertEquals("appauto.wxmock.err.apiPathRequired", noPath.getMessageKey(),
+                "missing-path refusal names the API path with its own key");
         ServiceException noContract = assertThrows(ServiceException.class,
                 () -> wxMockService.generate(
                         new AppautoWxMockRequest(7L, "/api/order/list", "POST", Map.of())));
-        assertTrue(noContract.getMessage().contains("契约"), "缺契约文案须人话点名契约样例：" + noContract.getMessage());
+        assertEquals("appauto.wxmock.err.contractRequired", noContract.getMessageKey(),
+                "missing-contract refusal names the contract sample with its own key");
         verifyNoInteractions(aiServiceWxMockClient);
     }
 
@@ -135,7 +139,9 @@ class AppautoWxMockServiceTest {
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> wxMockService.generate(request()));
         assertEquals(BizErrorCode.AI_FORMAT_ERROR, ex.getCode());
-        assertTrue(ex.getMessage().contains("没有产出"), "空应答文案须人话：" + ex.getMessage());
+        assertEquals("appauto.wxmock.err.mocksMissing", ex.getMessageKey(),
+                "empty-answer refusal carries the keyed channel");
+        assertTrue(ex.getMessage().contains("mocks"), "fallback sentence stays readable: " + ex.getMessage());
     }
 
     @Test
@@ -155,7 +161,9 @@ class AppautoWxMockServiceTest {
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> wxMockService.generate(request()));
         assertEquals(BizErrorCode.VALIDATION_ERROR, ex.getCode());
-        assertTrue(ex.getMessage().contains("gen."), "全剪文案须引导占位符写法：" + ex.getMessage());
-        assertTrue(ex.getMessage().contains("身份证"), "全剪文案须点名号型：" + ex.getMessage());
+        assertEquals("appauto.wxmock.err.idCardAllPruned", ex.getMessageKey(),
+                "all-pruned refusal carries the keyed channel");
+        assertTrue(ex.getMessage().contains("gen.idCard"), "fallback keeps the placeholder form: " + ex.getMessage());
+        assertEquals("1", String.valueOf(ex.getParams()[0]), "pruned count travels as a locale param");
     }
 }

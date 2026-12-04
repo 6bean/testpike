@@ -47,6 +47,13 @@ class McpConnectivityServiceTest {
 
     private MockMcpServerFixture fixture;
 
+    private String currentTest = "unspecified";
+
+    @BeforeEach
+    void captureTestName(org.junit.jupiter.api.TestInfo info) {
+        currentTest = info.getDisplayName();
+    }
+
     /** Fixture server ids created by this run; teardown deletes only these rows (R37). */
     private final java.util.List<Long> serverIds = new java.util.ArrayList<>();
 
@@ -62,7 +69,7 @@ class McpConnectivityServiceTest {
     }
 
     private MockMcpServerFixture startFixture(String mode) throws IOException, InterruptedException {
-        fixture = MockMcpServerFixture.start(mode);
+        fixture = MockMcpServerFixture.start(mode, currentTest);
         return fixture;
     }
 

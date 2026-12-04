@@ -99,6 +99,42 @@ public class RestExploreCoreClient implements ExploreCoreClient {
     }
 
     @Override
+    public com.sixbean.testpike.admin.explore.api.dto.RoamRunInfoView roamRunOfSession(
+            long sessionId) {
+        return RestClientInvoker.call(rest, HttpMethod.GET,
+                "/internal/explore/roam/by-session/" + sessionId, null,
+                new ParameterizedTypeReference<>() {
+                }, null);
+    }
+
+    @Override
+    public com.sixbean.testpike.admin.explore.api.dto.RoamAnomalyListView roamAnomalies(
+            long runId) {
+        return RestClientInvoker.call(rest, HttpMethod.GET,
+                "/internal/explore/roam/" + runId + "/anomalies", null,
+                new ParameterizedTypeReference<>() {
+                }, null);
+    }
+
+    @Override
+    public int raiseRoamDefectDrafts(long runId, long operatorId) {
+        Integer raised = RestClientInvoker.call(rest, HttpMethod.POST,
+                "/internal/explore/roam/" + runId + "/defect-drafts", null,
+                new ParameterizedTypeReference<>() {
+                }, operatorId);
+        return raised == null ? 0 : raised;
+    }
+
+    @Override
+    public long roamAnomalyToCase(long runId, long anomalyId, long operatorId) {
+        Long caseId = RestClientInvoker.call(rest, HttpMethod.POST,
+                "/internal/explore/roam/" + runId + "/anomalies/" + anomalyId + "/to-case", null,
+                new ParameterizedTypeReference<>() {
+                }, operatorId);
+        return caseId == null ? 0L : caseId;
+    }
+
+    @Override
     public String screenshotUrl(long sessionId, int seq) {
         return RestClientInvoker.call(rest, HttpMethod.GET,
                 "/internal/explore/sessions/" + sessionId + "/steps/" + seq + "/screenshot", null,
@@ -110,6 +146,16 @@ public class RestExploreCoreClient implements ExploreCoreClient {
     public List<Long> toCases(long sessionId, ExploreToCasesRequest request, long operatorId) {
         return RestClientInvoker.call(rest, HttpMethod.POST,
                 "/internal/explore/sessions/" + sessionId + "/to-cases", request,
+                new ParameterizedTypeReference<>() {
+                }, operatorId);
+    }
+
+    @Override
+    public com.sixbean.testpike.admin.explore.api.dto.ExploreAnswerAckView submitAnswer(
+            long sessionId, com.sixbean.testpike.admin.explore.api.dto.ExploreAnswerInput input,
+            long operatorId) {
+        return RestClientInvoker.call(rest, HttpMethod.POST,
+                "/internal/explore/sessions/" + sessionId + "/answers", input,
                 new ParameterizedTypeReference<>() {
                 }, operatorId);
     }

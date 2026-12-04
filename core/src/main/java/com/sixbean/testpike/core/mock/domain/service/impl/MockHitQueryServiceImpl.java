@@ -7,6 +7,7 @@ import com.sixbean.testpike.common.exception.ServiceException;
 import com.sixbean.testpike.core.common.domain.component.SortColumnPolicy;
 import com.sixbean.testpike.core.mock.api.dto.MockHitInfo;
 import com.sixbean.testpike.core.mock.api.dto.MockHitPageView;
+import com.sixbean.testpike.core.mock.domain.component.MockRuntimeRefusals;
 import com.sixbean.testpike.core.mock.domain.component.PageWindow;
 import com.sixbean.testpike.core.mock.domain.service.MockHitQueryService;
 import com.sixbean.testpike.core.mock.infrastructure.dataobject.MockHitDO;
@@ -123,7 +124,7 @@ public class MockHitQueryServiceImpl implements MockHitQueryService {
      * gate — only map VALUES (columns/jsonb facets) ever reach the SQL string.
      */
     private static String orderClause(String sortBy, String sortDir) {
-        String column = SortColumnPolicy.require(sortBy, SORT_COLUMNS, "Mock命中流水");
+        String column = SortColumnPolicy.require(sortBy, SORT_COLUMNS, "Mock hit ledger");
         if (column == null) {
             return " ORDER BY hit_at DESC, id DESC";
         }
@@ -160,8 +161,7 @@ public class MockHitQueryServiceImpl implements MockHitQueryService {
         Integer count = jdbc.queryForObject("SELECT COUNT(*) FROM tp_mock_space WHERE id = :id",
                 new MapSqlParameterSource("id", spaceId), Integer.class);
         if (count == null || count == 0) {
-            throw new ServiceException("该 Mock 空间不存在或已被删除，命中流水无从查起",
-                    BizErrorCode.NOT_FOUND);
+            throw MockRuntimeRefusals.hitLedgerSpaceMissing(spaceId);
         }
     }
 

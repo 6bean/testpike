@@ -245,4 +245,48 @@ class WebElementAnchorStatWritebackTest {
         assertEquals(expected[0], actual[0], "hits");
         assertEquals(expected[1], actual[1], "misses");
     }
+
+    // ---- prototype trial-anchor: execution-verified promotion of prototype candidates ----
+
+    private long insertPrototypeCandidate(String name) {
+        Long id = jdbcTemplate.queryForObject(
+                "INSERT INTO tp_web_element (project_id, name, page_key, anchors, state)"
+                        + " VALUES (?, ?, ?, ?::jsonb, 0) RETURNING id",
+                Long.class, projectId, name, "orders",
+                "[{\"type\":\"role\",\"value\":\"button:提交\",\"strength\":0.95,"
+                        + "\"note\":\"原型图控件自动登记 source=prototype imageId=9 para=heading:card\"}]");
+        assert id != null;
+        return id;
+    }
+
+    private int stateOf(long elementId) {
+        Integer s = jdbcTemplate.queryForObject(
+                "SELECT state FROM tp_web_element WHERE id = ?", Integer.class, elementId);
+        return s == null ? -1 : s;
+    }
+
+    @Test
+    void executionHitPromotesPrototypeCandidateAndLeavesConfirmedUntouched() {
+        long protoHitId = insertPrototypeCandidate("原型提交按钮");
+        long protoMissId = insertPrototypeCandidate("原型取消按钮");
+        long confirmedId = element("下单按钮");
+        webElementService.changeState(confirmedId, 1, jdbcTemplate.queryForObject(
+                "SELECT revision FROM tp_web_element WHERE id = ?", Integer.class, confirmedId));
+        long confirmedRevBefore = jdbcTemplate.queryForObject(
+                "SELECT revision FROM tp_web_element WHERE id = ?", Long.class, confirmedId);
+
+        writeback.onResultSubmitted(task(31L, 1), relay(List.of(
+                hitRow(protoHitId, "1440x900", "role", true, true),
+                hitRow(protoMissId, "1440x900", "role", false, true),
+                hitRow(confirmedId, "1440x900", "css", true, true))));
+
+        assertEquals(1, stateOf(protoHitId),
+                "a real hit on a prototype candidate crosses the execution-verified edge (execution-verified edge)");
+        assertEquals(0, stateOf(protoMissId),
+                "a first-run miss stays an unverified candidate — no demotion, no invention");
+        assertEquals(1, stateOf(confirmedId));
+        assertEquals(confirmedRevBefore, jdbcTemplate.queryForObject(
+                "SELECT revision FROM tp_web_element WHERE id = ?", Long.class, confirmedId),
+                "confirmed rows replay with zero lifecycle writes (存量逐字节零漂移)");
+    }
 }

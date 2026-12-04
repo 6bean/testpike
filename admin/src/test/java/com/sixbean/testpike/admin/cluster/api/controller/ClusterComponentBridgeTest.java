@@ -26,9 +26,9 @@ class ClusterComponentBridgeTest {
         LocalDateTime now = LocalDateTime.now();
         when(client.listComponents()).thenReturn(List.of(
                 new ClusterComponentView(1L, "node-a", "engine-runtime", "1.2.3", "1.2.3",
-                        ">=1.0", "GREEN", "已追平基准", "heartbeat", now, "https://appium.io"),
+                        ">=1.0", "GREEN", "caught up with the baseline", "heartbeat", now, "https://appium.io", null, null),
                 new ClusterComponentView(2L, "node-b", "executor", null, "0.9.0",
-                        ">=0.8", "UNKNOWN", "节点未上报现值（灰=缺证据禁猜绿）", "scan", now, null)));
+                        ">=0.8", "UNKNOWN", "the node has not reported its running version yet", "scan", now, null, 3, now)));
         List<ClusterComponentView> got = controller.list().getData();
         assertEquals(2, got.size());
         ClusterComponentView green = got.get(0);
@@ -37,11 +37,11 @@ class ClusterComponentBridgeTest {
         assertEquals("1.2.3", green.currentVersion());
         assertEquals(">=1.0", green.requirement());
         assertEquals("GREEN", green.supportState());
-        assertEquals("已追平基准", green.stateReason());
+        assertEquals("caught up with the baseline", green.stateReason());
         assertEquals("heartbeat", green.source());
         assertEquals(now, green.reportedAt());
         assertNull(got.get(1).currentVersion(), "灰态现值=null 桥面禁填占位谎报");
-        assertEquals("节点未上报现值（灰=缺证据禁猜绿）", got.get(1).stateReason());
+        assertEquals("the node has not reported its running version yet", got.get(1).stateReason());
         verify(client).listComponents();
     }
 

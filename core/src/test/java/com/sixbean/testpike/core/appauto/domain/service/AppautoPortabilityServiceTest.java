@@ -182,8 +182,8 @@ class AppautoPortabilityServiceTest {
         caseId = createAppCase("TC-PORT-00005", "MOBILEWRIGHT", FULL_IR_STEPS, null);
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> portabilityService.precheck(projectId, caseId, "HYPIUM"));
-        assertTrue(ex.getMessage().contains("停用") || ex.getMessage().contains("下架"),
-                "停用引擎人话点名: " + ex.getMessage());
+        assertEquals("appauto.rerun.err.engineDisabled", ex.getMessageKey(),
+                "disabled engine refusal carries the locale key: " + ex.getMessage());
     }
 
     @Test
@@ -191,7 +191,9 @@ class AppautoPortabilityServiceTest {
         caseId = createAppCase("TC-PORT-00006", "MOBILEWRIGHT", WEB_MIXED_STEPS, null);
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> portabilityService.precheck(projectId, caseId, "APPIUM"));
-        assertTrue(ex.getMessage().contains("app."), "未编排文案点名 IR 动词: " + ex.getMessage());
+        assertEquals("appauto.rerun.err.appStepsRequired", ex.getMessageKey(),
+                "missing app step refusal carries the locale key: " + ex.getMessage());
+        assertTrue(ex.getMessage().contains("app."), "refusal names the IR verb prefix: " + ex.getMessage());
     }
 
     @Test
@@ -213,6 +215,7 @@ class AppautoPortabilityServiceTest {
         caseId = createAppCase("TC-PORT-00009", "MOBILEWRIGHT", FULL_IR_STEPS, null);
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> portabilityService.precheck(projectId, caseId, "  "));
-        assertTrue(ex.getMessage().contains("引擎"), "缺目标引擎人话点名: " + ex.getMessage());
+        assertEquals("appauto.rerun.err.engineRequired", ex.getMessageKey(),
+                "missing target engine refusal carries the locale key: " + ex.getMessage());
     }
 }

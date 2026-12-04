@@ -120,7 +120,7 @@ class McpServerServiceTest {
                 () -> mcpServerService.create(1L,
                         input("黑名单探针", "http://jira.prod.example.com/mcp", 2, null)));
         assertEquals(BizErrorCode.VALIDATION_ERROR, blacklisted.getCode());
-        assertTrue(blacklisted.getMessage().contains("黑名单"), blacklisted.getMessage());
+        assertTrue(blacklisted.getMessage().contains("blacklist"), blacklisted.getMessage());
 
         assertEquals(0, countServers(), "SSRF 拦截零落库");
     }
@@ -216,7 +216,9 @@ class McpServerServiceTest {
         ServiceException badSort = assertThrows(ServiceException.class,
                 () -> mcpServerService.list(new McpServerQuery(1, 20, null, null, null, "drop table", null)));
         assertEquals(BizErrorCode.VALIDATION_ERROR, badSort.getCode());
-        assertTrue(badSort.getMessage().contains("白名单"), badSort.getMessage());
+        // SortColumnPolicy renders this refusal in English since the 11-30
+        // refactor; assert the listed-options marker instead of the old CJK word.
+        assertTrue(badSort.getMessage().contains("allowlist"), badSort.getMessage());
         List<McpServerInfo> asc = mcpServerService.list(
                 new McpServerQuery(1, 20, token, null, null, "name", "asc")).list();
         assertEquals(token + "-Alpha 知识库", asc.get(0).name());

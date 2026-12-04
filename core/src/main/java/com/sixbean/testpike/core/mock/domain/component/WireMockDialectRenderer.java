@@ -44,7 +44,7 @@ public class WireMockDialectRenderer {
         try {
             content = MockExportSupport.MAPPER.writerWithDefaultPrettyPrinter().writeValueAsString(root);
         } catch (Exception e) {
-            throw new IllegalStateException("WireMock 方言导出序列化失败: " + e.getMessage(), e);
+            throw new IllegalStateException("WireMock dialect export serialization failed: " + e.getMessage(), e);
         }
         return new ExportDialectResult(FORMAT, content, notes);
     }
@@ -55,7 +55,7 @@ public class WireMockDialectRenderer {
         node.put("priority", stub.priority() == null ? 5 : stub.priority());
         if (!Boolean.TRUE.equals(stub.enabled())) {
             node.put("persistent", false);
-            notes.add("「" + stub.name() + "」处于停用态：WireMock 无停用旗，导出保留映射但不生效，导入后请按需删除");
+            notes.add("Stub \"" + stub.name() + "\" is disabled: WireMock has no disabled flag — the mapping is exported but inactive, delete it after import if not needed");
         }
         node.set("request", request(space, stub, notes));
         node.set("response", response(stub, notes));
@@ -96,8 +96,8 @@ public class WireMockDialectRenderer {
             switch (kind) {
                 case "query" -> putMatcher(request.withObject("queryParams"), key, row, matchType, value);
                 case "header" -> putMatcher(request.withObject("headers"), key, row, matchType, value);
-                default -> notes.add("「" + stub.name() + "」匹配器 " + kind
-                        + "：本方言导出未覆盖（body 匹配器与平台 JSONPath 子集语义不 1:1），导入后需人工补");
+                default -> notes.add("Stub \"" + stub.name() + "\" matcher " + kind
+                        + ": not covered by this dialect export (body matchers are not 1:1 with the platform JSONPath subset semantics), patch it manually after import");
             }
         }
         return request;
@@ -134,8 +134,8 @@ public class WireMockDialectRenderer {
             node.put("body", body);
         }
         if (MockExportSupport.isTemplateBody(payload)) {
-            notes.add("「" + stub.name() + "」响应正文是平台模板（{{mock.*}}/{{gen.*}}）："
-                    + "WireMock 用自身 transformer 体系，占位符按原文导出需手工替换");
+            notes.add("Stub \"" + stub.name() + "\" response body is a platform template ({{mock.*}}/{{gen.*}}): "
+                    + "WireMock uses its own transformer system — placeholders export verbatim and must be replaced by hand");
         }
         JsonNode fault = payload.path("fault");
         String faultType = fault.path("type").asText("");
@@ -144,8 +144,8 @@ public class WireMockDialectRenderer {
             }
             case "delay" -> node.put("fixedDelayMilliseconds", fault.path("minMs").asInt(0));
             case "disconnect" -> node.put("fault", "CONNECTION_RESET_BY_PEER");
-            default -> notes.add("「" + stub.name() + "」故障注入 " + faultType
-                    + "：WireMock 无 1:1 形态（概率型/畸形/慢速 dribble 参数域不同），导入后需改写");
+            default -> notes.add("Stub \"" + stub.name() + "\" fault injection " + faultType
+                    + ": WireMock has no 1:1 form (probabilistic/malformed/slow dribble parameter domains differ), rewrite it after import");
         }
         return node;
     }

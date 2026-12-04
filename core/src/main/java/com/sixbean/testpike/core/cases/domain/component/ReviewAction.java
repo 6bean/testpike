@@ -49,7 +49,8 @@ public enum ReviewAction {
         if (action == null) {
             throw new ServiceException("评审动作仅支持 pass/need_change/reject（当前提交：" + code + "）"
                     + "——请直接在「评审工作台」点击「通过」「需修改」「拒绝」按钮发起评审，无需手工填写动作码",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("case.review.action_unsupported", code); // no-cjk-keep: legacy refusal sentence kept verbatim; the locale sentence renders from the attached key
         }
         return action;
     }

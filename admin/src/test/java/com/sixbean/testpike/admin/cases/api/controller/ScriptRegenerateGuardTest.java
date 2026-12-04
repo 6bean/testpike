@@ -62,7 +62,7 @@ class ScriptRegenerateGuardTest {
 
 
     @Test
-    void regenerate_手编无force_needConfirm人话_不落任务不写审计() {
+    void regenerateManualWithoutForceNeedsConfirmWithoutTaskOrAudit() {
         login();
         givenCase(11L);
         when(coreScriptClient.getScript(101L)).thenReturn(script(4, 3));
@@ -70,11 +70,18 @@ class ScriptRegenerateGuardTest {
         Response<Map<String, Object>> resp = controller.regenerate(101L, false);
 
         Map<String, Object> data = resp.getData();
-        assertEquals(Boolean.TRUE, data.get("need_confirm"), "键名=契约字面 need_confirm: " + data);
-        assertNull(data.get("taskId"), "确认态不得返回任务号: " + data);
+        assertEquals(Boolean.TRUE, data.get("need_confirm"), "contract key need_confirm: " + data);
+        assertNull(data.get("taskId"), "confirm state must not leak a task id: " + data);
+        assertEquals("admin.scriptRegenOverwriteConfirm", data.get("message_key"),
+                "confirm payload rides the locale-key channel like error responses: " + data);
+        Object params = data.get("params");
+        assertTrue(params instanceof List<?> list && list.contains("v3"),
+                "params must carry the current version label: " + data);
         String message = (String) data.get("message");
-        assertTrue(message != null && message.contains("手工编辑") && message.contains("v3"),
-                "人话应含覆盖提示与当前版本: " + message);
+        assertTrue(message != null && message.contains("v3"),
+                "fallback message names the current version: " + message);
+        assertTrue(message != null && message.codePoints().allMatch(cp -> cp < 0x80),
+                "fallback message stays ASCII English; CJK only via locale resources: " + message);
         verify(coreScriptClient, never()).regenerateScript(anyLong(), anyLong(), anyLong());
         verify(coreAuditClient, never())
                 .writeScriptRegenOverwrite(any(), anyLong(), anyLong(), anyLong(), anyLong());

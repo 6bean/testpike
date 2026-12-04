@@ -33,9 +33,11 @@ import java.util.List;
  * {@code linkage-escalate:{impactId}:{day}:{ownerId}} enforced through
  * the NotificationService dedup check before create (same accounting
  * as Q4, no second pipeline);</li>
- * <li>rows whose upstream object cannot be resolved (unknown kind, deleted
- * row) are skipped and reported as one aggregate WARN per round —
- * never a silent hole, never a per-row log storm.</li>
+ * <li>rows whose upstream object cannot be resolved at all (unknown kind,
+ * deleted row) are skipped and reported as one aggregate WARN per round —
+ * never a silent hole, never a per-row log storm; rows that resolve but have
+ * no creator column (mock stub, perf scenario) are NOT counted there: stage 1
+ * is skipped for them, stage 2 still reaches the project owners.</li>
  * </ul>
  */
 @Service
@@ -95,12 +97,22 @@ public class LinkageUrgeServiceImpl implements LinkageUrgeService {
                 continue;
             }
             UpstreamOwnership owner = ownership.resolve(c.upstreamType(), c.upstreamId()).orElse(null);
-            if (owner == null || owner.createdBy() == null) {
+            if (owner == null) {
                 unresolvable++;
                 continue;
             }
+            // A resolved row may legitimately carry no creator: tp_mock_stub has
+            // no owner column and tp_perf_scenario has none either (column-shape
+            // facts live in LinkageUpstreamOwnership). Such rows are not
+            // unresolvable garbage — the stage-1 urge has nobody to address so
+            // it is skipped, while the stage-2 escalation still reaches the
+            // project owners with an honest "unrecorded" executor clause.
+            boolean hasCreator = owner.createdBy() != null;
+            if (!hasCreator && !escalateStage) {
+                continue;
+            }
             String subject = describe(c, owner);
-            if (urgeStage) {
+            if (urgeStage && hasCreator) {
                 int[] r = deliver("linkage-urge:" + c.impactId() + ":" + day,
                         owner.createdBy(), owner.projectId(), "LINKAGE_URGE",
                         "联动影响待处置提醒",
@@ -111,9 +123,9 @@ public class LinkageUrgeServiceImpl implements LinkageUrgeService {
                 deduped += r[1];
             }
             if (escalateStage) {
-                String executorName = displayName(owner.createdBy());
+                String executorName = hasCreator ? displayName(owner.createdBy()) : "未登记";
                 for (Long ownerId : projectOwners.resolve(owner.projectId())) {
-                    if (ownerId.equals(owner.createdBy())) {
+                    if (hasCreator && ownerId.equals(owner.createdBy())) {
                         continue;
                     }
                     int[] r = deliver("linkage-escalate:" + c.impactId() + ":" + day + ":" + ownerId,

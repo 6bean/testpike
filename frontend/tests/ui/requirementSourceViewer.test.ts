@@ -87,16 +87,58 @@ describe('requirement view-original single-source viewer', () => {
   })
 
   it('the fallback wording names the cause and the way out on both tracks', () => {
-    for (const key of ['extractSourceFallbackTitle', 'extractSourceFallbackNote']) {
+    for (const key of ['extractSourceFallbackTitle', 'extractSourceFallbackNote', 'extractSourceReanchor']) {
       expect(lookupLocale(zhCN, `document.${key}`), `zh missing ${key}`).toBeTruthy()
       expect(lookupLocale(enUS, `document.${key}`), `en missing ${key}`).toBeTruthy()
     }
     const note = String(lookupLocale(zhCN, 'document.extractSourceFallbackNote'))
-    // Three-element guidance: names what is gone, shows the excerpt, and
-    // points at the literal entry that can rebuild a real anchor.
-    expect(note).toContain('来源块')
-    // The literal way-out must name the real sidebar leaf (R63: guidance that
-    // points at a non-existent entry is a defect; renamed leaf landed 11-22).
-    expect(note).toContain('需求提取')
+    // Three-element guidance: names what is gone, shows the excerpt, and names
+    // the one-click action that rebuilds a real anchor.
+    expect(note).toContain('逐字证据')
+    expect(note).toContain('重新关联原文')
+    // The old wording pointed at "re-extract", which only creates new points and
+    // leaves the broken one broken - the very defect this batch repairs.
+    expect(note).not.toContain('请到侧栏「需求提取」页对该文档重新提取')
+  })
+
+  it('the fallback card carries a one-click relink door wired to the write side', () => {
+    // One door on the shared viewer (both callers get it via props), emitted to
+    // the caller that owns the row id and the API call.
+    expect(viewer).toMatch(/data-test="extract-source-reanchor-btn"/)
+    expect(viewer).toContain('reanchorLoading')
+    expect(reqView).toMatch(/@reanchor="onReanchorCurrent"/)
+    expect(reqView).toMatch(/:reanchorable="canWrite"/)
+    expect(reqApi).toContain('reanchorRequirement')
+    expect(reqApi).toContain('startRequirementReanchorRun')
+    // The batch entry lives on the page, not inside the dialog: it repairs the
+    // whole project in one pass.
+    expect(reqView).toMatch(/data-test="req-reanchor-batch"/)
+    for (const key of ['reanchorBatch', 'reanchorBatchHint', 'reanchorRunTitle', 'reanchorRunHistory', 'reanchorFail']) {
+      expect(lookupLocale(zhCN, `requirement.${key}`), `zh missing ${key}`).toBeTruthy()
+      expect(lookupLocale(enUS, `requirement.${key}`), `en missing ${key}`).toBeTruthy()
+    }
+  })
+
+  it('an "unchanged" relink re-reads the same anchor instead of leaving the stale fallback', () => {
+    // The server now answers "unchanged" only when the anchor really reads back
+    // (document row live + every recorded chunk owned by it), so the dialog has
+    // to re-read that same anchor: an unre-read face would keep showing the
+    // unreadable note right next to a sentence saying the text is readable.
+    expect(viewer).toMatch(/defineExpose\(\{ reload \}\)/)
+    expect(viewer).toMatch(/async function reload\(\): Promise<boolean>/)
+    expect(viewer).toMatch(/async function loadChunk\(id: number\): Promise<boolean>/)
+    expect(reqView).toMatch(/const readable = await sourceViewerRef\.value\?\.reload\(\) \?\? false/)
+    expect(reqView).toMatch(/sourceAnchorMismatch\.value = !readable/)
+    expect(reqView).toMatch(/t\('requirement\.reanchorAnchorInconsistent'\)/)
+    // The mismatch face is a distinct sentence on the shared viewer, driven by
+    // the caller's flag, and both tracks carry it.
+    expect(viewer).toMatch(/:description="anchorMismatch \? t\('document\.extractSourceAnchorMismatchNote'\)/)
+    for (const key of ['document.extractSourceAnchorMismatchNote', 'requirement.reanchorAnchorInconsistent']) {
+      expect(lookupLocale(zhCN, key), `zh missing ${key}`).toBeTruthy()
+      expect(lookupLocale(enUS, key), `en missing ${key}`).toBeTruthy()
+    }
+    const mismatchNote = String(lookupLocale(zhCN, 'document.extractSourceAnchorMismatchNote'))
+    expect(mismatchNote).toContain('批量重新关联原文')
+    expect(mismatchNote).not.toEqual(String(lookupLocale(zhCN, 'document.extractSourceFallbackNote')))
   })
 })

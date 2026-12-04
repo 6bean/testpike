@@ -1,6 +1,7 @@
 package com.sixbean.testpike.core.appauto.domain.component;
 
 import com.sixbean.testpike.common.defect.DefectLabels;
+import com.sixbean.testpike.common.util.LocaleBundleText;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -13,6 +14,8 @@ public class AppautoHealthSamples {
 
  
     private static final int AI_UNCLASSIFIED = 0;
+
+    private static final String BUNDLE = "locales.appauto-health";
 
     private int total;
     private int pass;
@@ -53,13 +56,13 @@ public class AppautoHealthSamples {
 
     private static String aiFailureLabel(Integer aiClass) {
         if (aiClass == null) {
-            return "未归类";
+            return LocaleBundleText.text(BUNDLE, "label.unclassified");
         }
         return switch (aiClass) {
-            case 1 -> "产品缺陷";
-            case 2 -> "AI定位错误";
-            case 3 -> "环境问题";
-            default -> "未归类";
+            case 1 -> LocaleBundleText.text(BUNDLE, "label.productDefect");
+            case 2 -> LocaleBundleText.text(BUNDLE, "label.aiLocateError");
+            case 3 -> LocaleBundleText.text(BUNDLE, "label.envIssue");
+            default -> LocaleBundleText.text(BUNDLE, "label.unclassified");
         };
     }
 }

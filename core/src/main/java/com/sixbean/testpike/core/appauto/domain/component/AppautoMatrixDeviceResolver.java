@@ -147,9 +147,9 @@ public class AppautoMatrixDeviceResolver {
                 new MapSqlParameterSource("rid", reservationId));
         if (rows.isEmpty()) {
             throw new ServiceException(
-                    "绑定的设备预约不存在或已被删除（预约号 " + reservationId
-                            + "）——请先在「设备预约日历」页确认预约有效，或取消绑定后重新扇出",
-                    BizErrorCode.NOT_FOUND);
+                    "The bound device reservation does not exist or has been deleted (reservation id " + reservationId
+                            + ") - check the reservation on the device reservation calendar page, or unbind it and fan out again",
+                    BizErrorCode.NOT_FOUND).withMessageKey("appauto.matrix.err.reservationGone", reservationId);
         }
         Map<String, Object> r = rows.get(0);
         if (!"ACTIVE".equals(r.get("state"))) {

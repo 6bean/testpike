@@ -39,6 +39,13 @@ public interface PerfRunService {
     List<Map<String, Object>> listByScenario(long projectId, long scenarioId);
 
     /**
+     * Bounded, keyword-narrowed run window for the report compare picker;
+     * optional mark narrows to one footing (golden baseline lookup).
+     */
+    List<Map<String, Object>> searchByScenario(long projectId, long scenarioId,
+                                               String keyword, int limit, String mark);
+
+    /**
  * One paged window of a scenario's runs the run drawer
  * consumes this door; clamp and the truthful total are core semantics,
  * order stays the historical newest-first id DESC because a headerless

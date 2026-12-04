@@ -2,11 +2,16 @@ package com.sixbean.testpike.aiservice.goldenreplay.domain.service.impl;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sixbean.testpike.aiservice.gen.domain.component.PairwiseSimilarity;
+import com.sixbean.testpike.aiservice.gen.domain.component.SemanticMatcher;
 import com.sixbean.testpike.aiservice.gen.infrastructure.remote.CoreGateway;
+import com.sixbean.testpike.aiservice.doc.domain.component.ExtractJsonParser;
 import com.sixbean.testpike.aiservice.goldenreplay.api.dto.GoldenHeadReplayRequest;
+import com.sixbean.testpike.aiservice.goldenreplay.api.dto.GoldenPipelineReplayRequest;
 import com.sixbean.testpike.aiservice.goldenreplay.api.dto.GoldenReplayRequest;
 import com.sixbean.testpike.aiservice.goldenreplay.api.dto.GoldenReplayResult;
 import com.sixbean.testpike.aiservice.goldenreplay.api.dto.GoldenRouteReplayRequest;
+import com.sixbean.testpike.aiservice.goldenreplay.api.dto.GoldenSelectionReplayRequest;
 import com.sixbean.testpike.aiservice.goldenreplay.domain.component.GoldenPack;
 import com.sixbean.testpike.aiservice.goldenreplay.domain.component.OutputDriftDigest;
 import com.sixbean.testpike.aiservice.goldenreplay.domain.service.GoldenReplayService;
@@ -15,15 +20,29 @@ import com.sixbean.testpike.aiservice.judge.infrastructure.remote.JudgeSampleBri
 import com.sixbean.testpike.aiservice.llm.api.dto.ChatCompletionRequest;
 import com.sixbean.testpike.aiservice.llm.api.dto.ChatMessage;
 import com.sixbean.testpike.aiservice.llm.domain.LlmChatResult;
+import com.sixbean.testpike.aiservice.llm.domain.LlmToolCall;
 import com.sixbean.testpike.aiservice.llm.domain.component.LlmFallbackChain;
 import com.sixbean.testpike.aiservice.llm.domain.component.LlmFallbackNotice;
 import com.sixbean.testpike.aiservice.llm.domain.component.ProjectLlmRouter;
+import com.sixbean.testpike.aiservice.llm.domain.component.SysConfigDoubles;
 import com.sixbean.testpike.aiservice.llm.pipeline.BehaviorKernelAssembly;
+import com.sixbean.testpike.aiservice.tool.domain.FcPlan;
+import com.sixbean.testpike.aiservice.tool.domain.component.LlmFunctionCalling;
+import com.sixbean.testpike.aiservice.tool.domain.component.ToolSelectionActual;
+import com.sixbean.testpike.aiservice.tool.domain.component.ToolSelectionGoldenSample;
+import com.sixbean.testpike.aiservice.tool.domain.component.ToolSelectionGoldenSetLoader;
+import com.sixbean.testpike.aiservice.tool.domain.component.ToolSelectionPair;
+import com.sixbean.testpike.aiservice.tool.domain.component.ToolSelectionReplay;
+import com.sixbean.testpike.aiservice.tool.domain.component.ToolSelectionReplayOutcome;
+import com.sixbean.testpike.aiservice.tool.domain.component.ToolSelectionReport;
+import com.sixbean.testpike.common.exception.ServiceException;
 import com.sixbean.testpike.common.exception.ValidationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -55,6 +74,12 @@ public class GoldenReplayServiceImpl implements GoldenReplayService {
 
     /** Single-source registry: template domain -> golden pack (judge eval-set). */
     public static final String KEY_PACK_MAPPING = "ai.behavior.golden-pack.mapping";
+    /** Hot threshold for "the two titles say the same thing" on the golden pipeline axis. */
+    public static final String KEY_SEMANTIC_THRESHOLD = "ai.behavior.golden-semantic-threshold";
+    /** Shipped default and the interval a hand-typed value must stay inside. */
+    static final double SHIPPED_SEMANTIC_THRESHOLD = 0.82;
+    static final double SEMANTIC_THRESHOLD_MIN = 0.5;
+    static final double SEMANTIC_THRESHOLD_MAX = 0.99;
     /** Full-release row status (mirrors core PromptTemplateStatus.FULL). */
     static final int TEMPLATE_STATUS_FULL = 2;
     /** Head-axis control side: the legacy assembly, bare template body sent as-is. */
@@ -64,6 +89,24 @@ public class GoldenReplayServiceImpl implements GoldenReplayService {
     /** Wire literals mirroring the core ledger axis kinds (HTTP boundary, same mirroring precedent as TEMPLATE_STATUS_FULL). */
     private static final String AXIS_ROUTE = "route";
     private static final String AXIS_HEAD = "head";
+    private static final String AXIS_PIPELINE = "pipeline";
+    private static final String AXIS_SELECTION = "selection";
+    /** Ledger subject of the selection axis: the assistant's tool choice, not a prompt template family. */
+    static final String SELECTION_DOMAIN = "tool";
+    static final String SELECTION_NAME = "intent-selection";
+    /** The shipped pack carries no version field; bump this when the pack file itself changes. */
+    static final String SELECTION_PACK_NAME = "tool-selection-golden";
+    static final int SELECTION_PACK_VERSION = 1;
+    /**
+     * Instruction both sides receive — the control variable of the selection
+     * axis. Identical text on both sides is what makes the drift number mean
+     * the model route.
+     */
+    static final String SELECTION_SYSTEM = "You are the product assistant. Decide whether the user's request"
+            + " needs one of the provided tools. Call at most one tool, with the arguments its schema requires."
+            + " When no tool is needed (greetings, thanks, capability questions), answer without calling any tool.";
+    /** JSON fields an annotation list may hide behind (frozen eval-pack shapes). */
+    private static final String[] ANNOTATION_ARRAY_FIELDS = {"requirements", "titles", "items", "cases"};
 
     private static final Logger log = LoggerFactory.getLogger(GoldenReplayServiceImpl.class);
 
@@ -71,16 +114,21 @@ public class GoldenReplayServiceImpl implements GoldenReplayService {
     private final JudgeCoreGateway judgeCoreGateway;
     private final LlmFallbackChain llmFallbackChain;
     private final ProjectLlmRouter projectLlmRouter;
+    private final LlmFunctionCalling llmFunctionCalling;
     private final ObjectMapper objectMapper;
+    private final SemanticMatcher semanticMatcher;
 
     public GoldenReplayServiceImpl(CoreGateway coreGateway, JudgeCoreGateway judgeCoreGateway,
                                    LlmFallbackChain llmFallbackChain, ProjectLlmRouter projectLlmRouter,
-                                   ObjectMapper objectMapper) {
+                                   LlmFunctionCalling llmFunctionCalling, ObjectMapper objectMapper,
+                                   SemanticMatcher semanticMatcher) {
         this.coreGateway = coreGateway;
         this.judgeCoreGateway = judgeCoreGateway;
         this.llmFallbackChain = llmFallbackChain;
         this.projectLlmRouter = projectLlmRouter;
+        this.llmFunctionCalling = llmFunctionCalling;
         this.objectMapper = objectMapper;
+        this.semanticMatcher = semanticMatcher;
     }
 
     @Override
@@ -171,6 +219,325 @@ public class GoldenReplayServiceImpl implements GoldenReplayService {
                 "head axis model=" + model + " pin=" + (hintPinned ? "explicit" : "project-routing")
                         + " control=" + HEAD_REF_LEGACY + " candidate=" + HEAD_REF_KERNEL
                         + " samples=" + samples.size());
+    }
+
+    /**
+     * Pipeline axis replay (piece 3 of the pipeline-wide golden evaluation):
+     * the golden pack's document material is pushed through the live
+     * extraction shape — the released template behind the production kernel
+     * head on the project's effective route, outputs parsed by the same
+     * {@link ExtractJsonParser} the extraction chain uses (no second parser)
+     * — and the annotation/produced pair list lands on the core
+     * pipeline-verdict face where the three rates are re-derived. The verdict
+     * row is pinned with the live replay-input fingerprint (watch watermark),
+     * so a landed replay immediately satisfies the change-watch until the
+     * inputs move again.
+     */
+    @Override
+    public GoldenReplayResult replayPipeline(GoldenPipelineReplayRequest request) {
+        String domain = requireText(request.domain(), "pipeline template domain");
+        String name = requireText(request.templateName(), "pipeline template name");
+        CoreGateway.PromptTemplateBrief released = requireReleasedRow(name, domain);
+        GoldenPack pack = resolvePack(domain);
+        List<JudgeSampleBrief> samples = requireSamples(pack);
+        List<String> expectedTitles = new ArrayList<>();
+        for (JudgeSampleBrief sample : samples) {
+            expectedTitles.addAll(annotationTitles(sample.expected()));
+        }
+        if (expectedTitles.isEmpty()) {
+            throw new ValidationException("golden pack " + pack.setName() + " version " + pack.version()
+                    + " carries no annotation titles — record the expected requirement titles on the"
+                    + " samples in the eval management page before a pipeline replay");
+        }
+        long projectId = request.projectId() == null ? 0L : request.projectId();
+        CoreGateway.GoldenPipelineWatchBrief watch =
+                coreGateway.goldenPipelineWatch(projectId, domain, name);
+        String fingerprint = watch == null || watch.currentFingerprint() == null
+                ? "unknown-input-" + OutputDriftDigest.packDigest(samples).substring(0, 12)
+                : watch.currentFingerprint();
+        String lastDigest = watch == null ? null : watch.lastReplayDigest();
+        String controlRef = lastDigest == null || lastDigest.isBlank()
+                ? "never-replayed" : "last@" + head12(lastDigest);
+        String candidateRef = "replay@" + head12(fingerprint);
+        LlmFallbackNotice notice = new LlmFallbackNotice(null, request.projectId(),
+                "流水线黄金回放漂移对比（" + domain + "）");
+        String head = BehaviorKernelAssembly.prefixKernelClause(
+                released.content() == null ? "" : released.content());
+        String model = projectLlmRouter.route(projectId).modelName();
+        ExtractJsonParser parser = new ExtractJsonParser(objectMapper);
+        List<Map<String, Object>> producedItems = new ArrayList<>();
+        for (JudgeSampleBrief sample : samples) {
+            String raw = callHead(head, sample.input(), model, projectId, notice);
+            List<Map<String, Object>> items;
+            try {
+                items = parser.parse(raw);
+            } catch (RuntimeException parseRefusal) {
+                log.warn("pipeline replay sample {} output not parseable ({}), measured as zero items",
+                        sample.id(), parseRefusal.getMessage());
+                continue;
+            }
+            for (Map<String, Object> item : items) {
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("title", item.get("title"));
+                row.put("evidenceAnchored", item.get("evidence") != null);
+                producedItems.add(row);
+            }
+        }
+        Map<String, Object> body = axisBody(domain, name, AXIS_PIPELINE, controlRef, candidateRef);
+        body.put("packName", pack.setName());
+        body.put("packVersion", pack.version());
+        body.put("snapshotDigest", fingerprint);
+        body.put("expectedTitles", expectedTitles);
+        body.put("producedItems", producedItems);
+        Map<String, Object> semanticRates = semanticRates(expectedTitles, producedItems, projectId, domain, name);
+        if (semanticRates != null) {
+            body.put("semanticRates", semanticRates);
+        }
+        body.put("note", "pipeline axis samples=" + samples.size() + " produced=" + producedItems.size()
+                + " control=" + controlRef + " model=" + model
+                + (semanticRates == null ? " semantic=unavailable(exact fallback)" : " semantic=on"));
+        coreGateway.postGoldenPipelineVerdict(body);
+        log.info("golden pipeline replay landed domain={} name={} samples={} produced={} digest={}",
+                domain, name, samples.size(), producedItems.size(), head12(fingerprint));
+        return new GoldenReplayResult(domain, name, pack.setName(), pack.version(),
+                fingerprint, samples.size(), producedItems.size());
+    }
+
+    /**
+     * Semantic reading of the same pair lists the exact columns were measured
+     * on: one batched embedding round-trip through {@link SemanticMatcher} (the
+     * repository's only embedding/cosine source) and the hot threshold decides
+     * which title counts as covered. A missing annotation title or an empty
+     * output measures as zero coverage rather than being skipped. When the
+     * embedding route refuses (no model row, provider error, dimension drift),
+     * the method answers null: the ledger then judges on the exact reading and
+     * the note says so — never a fabricated semantic number, never a silent pass.
+     */
+    private Map<String, Object> semanticRates(List<String> expectedTitles,
+                                              List<Map<String, Object>> producedItems,
+                                              long projectId, String domain, String name) {
+        List<String> producedTitles = new ArrayList<>();
+        int unanchored = 0;
+        for (Map<String, Object> item : producedItems) {
+            Object title = item.get("title");
+            if (title != null && !String.valueOf(title).isBlank()) {
+                producedTitles.add(String.valueOf(title));
+            }
+            if (!Boolean.TRUE.equals(item.get("evidenceAnchored"))) {
+                unanchored++;
+            }
+        }
+        if (producedTitles.isEmpty()) {
+            Map<String, Object> zero = new LinkedHashMap<>();
+            zero.put("recallPercent", BigDecimal.ZERO.setScale(2));
+            zero.put("precisionPercent", BigDecimal.ZERO.setScale(2));
+            zero.put("hallucinationPercent", percent(unanchored, producedItems.size()));
+            return zero;
+        }
+        double threshold = SysConfigDoubles.parse(coreGateway.getSysConfig(KEY_SEMANTIC_THRESHOLD),
+                SHIPPED_SEMANTIC_THRESHOLD, SEMANTIC_THRESHOLD_MIN, SEMANTIC_THRESHOLD_MAX);
+        try {
+            PairwiseSimilarity match = semanticMatcher.bestMatches(expectedTitles, producedTitles, projectId);
+            int covered = 0;
+            for (Double best : match.expectedBest()) {
+                if (best != null && best >= threshold) {
+                    covered++;
+                }
+            }
+            int outputCovered = 0;
+            for (Double best : match.producedBest()) {
+                if (best != null && best >= threshold) {
+                    outputCovered++;
+                }
+            }
+            Map<String, Object> rates = new LinkedHashMap<>();
+            rates.put("recallPercent", percent(covered, expectedTitles.size()));
+            rates.put("precisionPercent", percent(outputCovered, producedTitles.size()));
+            rates.put("hallucinationPercent", percent(unanchored, producedItems.size()));
+            return rates;
+        } catch (ServiceException unavailable) {
+            log.warn("golden pipeline semantic comparison unavailable, verdict falls back to the exact reading"
+                    + " domain={} name={} projectId={} cause={}", domain, name, projectId, unavailable.getMessage());
+            return null;
+        }
+    }
+
+    /** Percentage with the ledger's 2-decimal form; a zero total measures as zero, not as a division error. */
+    private static BigDecimal percent(int part, int total) {
+        if (total <= 0) {
+            return BigDecimal.ZERO.setScale(2);
+        }
+        return BigDecimal.valueOf(part)
+                .multiply(BigDecimal.valueOf(100))
+                .divide(BigDecimal.valueOf(total), 2, RoundingMode.HALF_UP);
+    }
+
+    /**
+     * Selection axis replay: the shipped intent-selection golden pack runs
+     * through two model routes on the project's own tool assembly. Each sample
+     * becomes one function-calling turn per side; the selected tool name and
+     * its arguments canonicalize into the shared digest shape, and both judged
+     * reports ride along in the note. The ledger never receives a self-declared
+     * pass — only digests plus the three measured rates.
+     */
+    @Override
+    public GoldenReplayResult replaySelection(GoldenSelectionReplayRequest request) {
+        String controlModel = requireText(request.controlModel(), "control model route");
+        String candidateModel = requireText(request.candidateModel(), "candidate model route");
+        if (controlModel.equals(candidateModel)) {
+            throw new ValidationException("an intent-selection comparison needs two different model routes"
+                    + " (both sides are \"" + candidateModel + "\")");
+        }
+        long projectId = request.projectId() == null ? 0L : request.projectId();
+        List<ToolSelectionGoldenSample> samples = new ToolSelectionGoldenSetLoader(objectMapper).load();
+        FcPlan plan = llmFunctionCalling.assemblePlan(projectId, null);
+        if (plan.isEmpty()) {
+            throw new ValidationException("project " + projectId + " assembles no executable tool, so an"
+                    + " intent-selection replay would measure nothing. Enable at least one executable tool on"
+                    + " that project's tool assembly page, then replay.");
+        }
+        LlmFallbackNotice notice = new LlmFallbackNotice(null, request.projectId(),
+                "intent selection golden replay drift comparison");
+        ToolSelectionReplayOutcome outcome = ToolSelectionReplay.run(samples,
+                sample -> selectOnce(sample, controlModel, projectId, plan, notice),
+                sample -> selectOnce(sample, candidateModel, projectId, plan, notice));
+        Map<String, Object> body = axisBody(SELECTION_DOMAIN, SELECTION_NAME, AXIS_SELECTION,
+                controlModel, candidateModel);
+        body.put("packName", SELECTION_PACK_NAME);
+        body.put("packVersion", SELECTION_PACK_VERSION);
+        body.put("snapshotDigest", outcome.snapshotDigest());
+        body.put("pairs", pairMaps(outcome.pairs()));
+        body.put("note", "selection axis samples=" + samples.size()
+                + " drifted=" + outcome.driftedCount()
+                + " control[" + rates(outcome.control()) + "]"
+                + " candidate[" + rates(outcome.candidate()) + "]");
+        coreGateway.postGoldenDriftVerdict(body);
+        log.info("golden selection replay landed control={} candidate={} samples={} drifted={} digest={}",
+                controlModel, candidateModel, samples.size(), outcome.driftedCount(),
+                head12(outcome.snapshotDigest()));
+        return new GoldenReplayResult(SELECTION_DOMAIN, SELECTION_NAME, SELECTION_PACK_NAME,
+                SELECTION_PACK_VERSION, outcome.snapshotDigest(), samples.size(), outcome.driftedCount());
+    }
+
+    /**
+     * One selection turn: the shared instruction plus the project's assembled
+     * tool definitions, the utterance as user turn. The first tool call is the
+     * selection (a turn without calls is how silence is measured); the wire
+     * name is mapped back to its catalog name through the plan index, so a
+     * provider-side alias never reads as a wrong tool.
+     */
+    private ToolSelectionActual selectOnce(ToolSelectionGoldenSample sample, String model, long projectId,
+                                          FcPlan plan, LlmFallbackNotice notice) {
+        List<ChatMessage> messages = List.of(
+                new ChatMessage("system", SELECTION_SYSTEM),
+                new ChatMessage("user", sample.utterance()));
+        ChatCompletionRequest decorated = llmFunctionCalling.decorate(
+                new ChatCompletionRequest(model, messages, null, null), plan);
+        LlmChatResult result = llmFallbackChain.chat(decorated, projectId, notice, true);
+        List<LlmToolCall> calls = result == null ? null : result.toolCalls();
+        if (calls == null || calls.isEmpty()) {
+            return new ToolSelectionActual(sample.id(), "", null);
+        }
+        LlmToolCall call = calls.get(0);
+        return new ToolSelectionActual(sample.id(), catalogName(plan, call.name()),
+                argumentsOf(sample, call));
+    }
+
+    /** Wire name back to the catalog name (identity unless an alias was assigned). */
+    private static String catalogName(FcPlan plan, String wireName) {
+        if (wireName == null || wireName.isBlank()) {
+            return "";
+        }
+        var item = plan.index().get(wireName);
+        return item == null ? wireName : item.name();
+    }
+
+    /** Argument AST of one call; a broken payload reads as "no arguments" and is logged, never guessed. */
+    private JsonNode argumentsOf(ToolSelectionGoldenSample sample, LlmToolCall call) {
+        String raw = call.argumentsJson();
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        try {
+            return objectMapper.readTree(raw);
+        } catch (Exception broken) {
+            log.warn("selection replay sample {} carried an unparsable argument payload ({}), measured as no arguments",
+                    sample.id(), broken.getMessage());
+            return null;
+        }
+    }
+
+    private static List<Map<String, Object>> pairMaps(List<ToolSelectionPair> pairs) {
+        List<Map<String, Object>> rows = new ArrayList<>(pairs.size());
+        for (ToolSelectionPair pair : pairs) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("sampleKey", pair.sampleKey());
+            row.put("controlDigest", pair.controlDigest());
+            row.put("candidateDigest", pair.candidateDigest());
+            rows.add(row);
+        }
+        return rows;
+    }
+
+    /** One side's three rates as percentage points, kept apart so an argument drop never hides inside tool accuracy. */
+    private static String rates(ToolSelectionReport report) {
+        return "tool=" + pp(report.toolAccuracy()) + " args=" + pp(report.argumentAccuracy())
+                + " silence=" + pp(report.silenceHonesty());
+    }
+
+    private static String pp(double rate) {
+        return Math.round(rate * 100) + "pp";
+    }
+
+    /** Annotation titles of one sample: JSON array/object forms first, plain lines as fallback. */
+    private List<String> annotationTitles(String expected) {
+        if (expected == null || expected.isBlank()) {
+            return List.of();
+        }
+        List<String> titles = new ArrayList<>();
+        try {
+            JsonNode root = objectMapper.readTree(expected);
+            if (root.isArray()) {
+                collectTitleEntries(root, titles);
+            } else {
+                for (String field : ANNOTATION_ARRAY_FIELDS) {
+                    JsonNode array = root.path(field);
+                    if (array.isArray()) {
+                        collectTitleEntries(array, titles);
+                        break;
+                    }
+                }
+            }
+        } catch (Exception notJson) {
+            titles.clear();
+        }
+        if (!titles.isEmpty()) {
+            return titles;
+        }
+        for (String line : expected.split("\\R")) {
+            String trimmed = line.trim();
+            if (!trimmed.isEmpty()) {
+                titles.add(trimmed);
+            }
+        }
+        return titles;
+    }
+
+    private static void collectTitleEntries(JsonNode array, List<String> out) {
+        for (JsonNode element : array) {
+            if (element.isTextual() && !element.asText().isBlank()) {
+                out.add(element.asText().trim());
+            } else if (element.isObject()) {
+                String title = element.path("title").asText(element.path("name").asText(""));
+                if (!title.isBlank()) {
+                    out.add(title.trim());
+                }
+            }
+        }
+    }
+
+    private static String head12(String value) {
+        return value.length() <= 12 ? value : value.substring(0, 12);
     }
 
     private CoreGateway.PromptTemplateBrief resolveControl(GoldenReplayRequest request,

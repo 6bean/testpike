@@ -18,14 +18,14 @@ class OpenAiCompatClientParseTest {
             java.time.Duration.ofSeconds(5), mapper);
 
     @Test
-    void 正常响应_提取内容模型与Token用量() {
+    void normalResponseExtractsContentModelAndTokenUsage() {
         String body = """
                 {"id":"chatcmpl-1","object":"chat.completion","model":"gpt-4o-mini","choices":[
-                  {"index":0,"message":{"role":"assistant","content":"生成结果文本"},"finish_reason":"stop"}],
+                  {"index":0,"message":{"role":"assistant","content":"generated result text"},"finish_reason":"stop"}],
                  "usage":{"prompt_tokens":120,"completion_tokens":45,"total_tokens":165}}
                 """;
         LlmChatResult r = client.parse(body, "openai", "gpt-4o-mini", 88L);
-        assertEquals("生成结果文本", r.content());
+        assertEquals("generated result text", r.content());
         assertEquals("openai", r.provider());
         assertEquals("gpt-4o-mini", r.model());
         assertEquals(120, r.promptTokens());
@@ -34,7 +34,7 @@ class OpenAiCompatClientParseTest {
     }
 
     @Test
-    void 空choices_内容空兜底不报错() {
+    void emptyChoicesYieldsEmptyContentWithoutError() {
         String body = "{\"choices\":[],\"usage\":{\"prompt_tokens\":1,\"completion_tokens\":1}}";
         LlmChatResult r = client.parse(body, "openai", "m", 1L);
         assertEquals("", r.content());
@@ -78,26 +78,26 @@ class OpenAiCompatClientParseTest {
     // ------------------------------------------------------------------
 
     @Test
-    void tool_calls响应_解析调用清单() {
+    void toolCallResponseParsesCallList() {
         String body = """
                 {"model":"gpt-4o-mini","choices":[
                   {"index":0,"finish_reason":"tool_calls",
                    "message":{"role":"assistant","content":null,"tool_calls":[
                      {"id":"call_1","type":"function",
-                      "function":{"name":"kb_search","arguments":"{\\"query\\":\\"登录\\"}"}}]}}],
+                      "function":{"name":"kb_search","arguments":"{\\"query\\":\\"login\\"}"}}]}}],
                  "usage":{"prompt_tokens":80,"completion_tokens":12}}
                 """;
         LlmChatResult r = client.parse(body, "openai", "gpt-4o-mini", 5L);
         assertEquals(1, r.toolCalls().size());
         assertEquals("call_1", r.toolCalls().get(0).id());
         assertEquals("kb_search", r.toolCalls().get(0).name());
-        assertEquals("{\"query\":\"登录\"}", r.toolCalls().get(0).argumentsJson());
+        assertEquals("{\"query\":\"login\"}", r.toolCalls().get(0).argumentsJson());
         assertEquals("", r.content());
         assertEquals(80, r.promptTokens());
     }
 
     @Test
-    void 多tool_calls_按响应序全量保留() {
+    void multipleToolCallsPreservedInResponseOrder() {
         String body = """
                 {"choices":[{"message":{"role":"assistant","tool_calls":[
                   {"id":"a","function":{"name":"t1","arguments":"{}"}},
@@ -110,22 +110,22 @@ class OpenAiCompatClientParseTest {
     }
 
     @Test
-    void 无tool_calls字段_toolCalls为null消费侧免判空集() {
-        String body = "{\"choices\":[{\"message\":{\"content\":\"纯文本\"}}]}";
+    void missingToolCallsFieldParsesAsNullForConsumerSide() {
+        String body = "{\"choices\":[{\"message\":{\"content\":\"plain text\"}}]}";
         LlmChatResult r = client.parse(body, "openai", "m", 1L);
         assertEquals(null, r.toolCalls());
-        assertEquals("纯文本", r.content());
+        assertEquals("plain text", r.content());
     }
 
     @Test
-    void tool_calls空数组_解析空清单() {
+    void emptyToolCallsArrayParsesAsEmptyList() {
         String body = "{\"choices\":[{\"message\":{\"content\":\"x\",\"tool_calls\":[]}}]}";
         LlmChatResult r = client.parse(body, "openai", "m", 1L);
         assertEquals(0, r.toolCalls().size());
     }
 
     @Test
-    void 缺usage字段_按0兜底() {
+    void missingUsageDefaultsToZeroTokenCounters() {
         String body = "{\"choices\":[{\"message\":{\"content\":\"x\"}}]}";
         LlmChatResult r = client.parse(body, "openai", "m", 1L);
         assertEquals("x", r.content());
@@ -134,14 +134,14 @@ class OpenAiCompatClientParseTest {
     }
 
     @Test
-    void 响应非JSON_抛格式校验失败50003() {
+    void nonJsonResponseThrowsFormatValidationError() {
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> client.parse("not-json{{{", "openai", "m", 1L));
         assertEquals(BizErrorCode.AI_FORMAT_ERROR, ex.getCode().intValue());
     }
 
     @Test
-    void 响应缺choices字段_空内容不抛错() {
+    void missingChoicesFieldYieldsEmptyContentWithoutThrow() {
         LlmChatResult r = client.parse("{\"model\":\"m\"}", "openai", "m", 1L);
         assertEquals("", r.content());
         assertEquals("m", r.model());

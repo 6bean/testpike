@@ -54,7 +54,10 @@ public class MatrixSampleServiceImpl implements MatrixSampleService {
         return BehaviorKernelAssembly.assembleHeadFromGateway(coreGateway,
                 KEY_DIRECTIVES_ENABLED, TEMPLATE_NAME, TEMPLATE_DOMAIN,
                 MatrixSamplePromptTemplate.SYSTEM,
-                "行为指令模板读路径不可用，本轮抽样推荐回退内置契约");
+                "behavior-directive template read path unavailable; this sampling "
+                        + "recommendation round falls back to the built-in contract",
+                org.springframework.context.i18n.LocaleContextHolder
+                        .getLocale().toLanguageTag());
     }
 
     

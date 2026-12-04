@@ -166,11 +166,22 @@ public class SessionStateSupport {
      * candidates. Disabled rows are never consumable.
      */
     public LoginState resolve(long projectId, String stateName, String roleScope) {
+        return resolveForVerification(projectId, stateName, roleScope, false);
+    }
+
+    /** Resolver for verification paths: the disabled flag never blocks the lookup. */
+    public LoginState resolveForVerification(long projectId, String stateName, boolean forVerification) {
+        return resolveForVerification(projectId, stateName, null, forVerification);
+    }
+
+    private LoginState resolveForVerification(long projectId, String stateName, String roleScope,
+                                              boolean forVerification) {
         boolean byName = stateName != null && !stateName.isBlank();
         boolean byRole = roleScope != null && !roleScope.isBlank();
         if (!byName && !byRole) {
             throw new ServiceException(
-                    "A login state must be selected by name or by test role.",
+                    "A login state must be selected by name or by test role; pick a login state"
+                            + " by name (the login state field) or set a test role and retry.",
                     BizErrorCode.VALIDATION_ERROR);
         }
         if (byName) {
@@ -181,12 +192,12 @@ public class SessionStateSupport {
             if (row == null) {
                 throw new ServiceException(
                         "登录态「" + stateName + "」在本项目不存在——请到「登录态账本」页点「新建登录态」登记，或改用已登记的名称。",
-                        BizErrorCode.NOT_FOUND);
+                        BizErrorCode.NOT_FOUND).withMessageKey("session.resolve.state_missing", stateName);
             }
-            if (row.getStatus() != null && row.getStatus() == 0) {
+            if (!forVerification && row.getStatus() != null && row.getStatus() == 0) {
                 throw new ServiceException(
                         "登录态「" + stateName + "」已停用，不能用于消费——请到「登录态账本」页找到该行点「启用」，或点「新建登录态」重新登记。",
-                        BizErrorCode.NOT_FOUND);
+                        BizErrorCode.NOT_FOUND).withMessageKey("session.resolve.state_disabled", stateName);
             }
             return row;
         }
@@ -199,7 +210,7 @@ public class SessionStateSupport {
         if (rows.isEmpty()) {
             throw new ServiceException(
                     "角色「" + roleScope + "」在本项目没有可用登录态——请到「登录态账本」页点「新建登录态」登记该角色的登录态。",
-                    BizErrorCode.NOT_FOUND);
+                    BizErrorCode.NOT_FOUND).withMessageKey("session.resolve.role_no_state", roleScope);
         }
         if (rows.size() > 1) {
             String candidates = rows.stream().map(LoginState::getStateName)
@@ -207,7 +218,8 @@ public class SessionStateSupport {
             throw new ServiceException(
                     "角色「" + roleScope + "」下存在多个登录态（" + candidates
                             + "），请从上述清单中指定一个登录态名称填入引用处的「登录态」栏，系统不代为挑选。",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR)
+                 .withMessageKey("session.resolve.role_ambiguous", roleScope, candidates);
         }
         return rows.get(0);
     }
@@ -237,18 +249,19 @@ public class SessionStateSupport {
             throw new ServiceException(
                     "登录态「" + row.getStateName() + "」是 token 类型，不能注入浏览器上下文——"
                             + "请到「登录态账本」页点「新建登录态」，类型选 storage_state（浏览器会话快照整体重放）重新采集该账号的浏览器快照（token 供接口用例使用）。",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR)
+                 .withMessageKey("session.inject.token_kind_rejected", row.getStateName());
         }
         if (row.getCredentialId() == null) {
             throw new ServiceException(
                     "登录态「" + row.getStateName() + "」没有可取回的快照内容——请到「登录态账本」页点「新建登录态」重新采集后再试。",
-                    BizErrorCode.NOT_FOUND);
+                    BizErrorCode.NOT_FOUND).withMessageKey("session.inject.snapshot_absent", row.getStateName());
         }
         String raw = credentialService.revealSecret(row.getCredentialId());
         if (raw == null || raw.isBlank()) {
             throw new ServiceException(
                     "登录态「" + row.getStateName() + "」的快照内容为空，请到「登录态账本」页点「新建登录态」重新采集。",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("session.inject.snapshot_empty", row.getStateName());
         }
         String trimmed = raw.strip();
         return trimmed.startsWith("[")
@@ -287,7 +300,8 @@ public class SessionStateSupport {
                     throw new ServiceException(
                             "登录态「" + stateName + "」里的 Cookie「" + name
                                     + "」没有可用的来源站点，无法注入浏览器——请到「登录态账本」页点「新建登录态」重新采集该条目。",
-                            BizErrorCode.VALIDATION_ERROR);
+                            BizErrorCode.VALIDATION_ERROR)
+                         .withMessageKey("session.inject.cookie_no_origin", stateName, name);
                 }
                 ObjectNode cookie = cookies.addObject();
                 cookie.put("name", name);
@@ -304,7 +318,8 @@ public class SessionStateSupport {
                     throw new ServiceException(
                             "登录态「" + stateName + "」里的本地存储「" + name
                                     + "」没有可用的来源站点，无法注入浏览器——请到「登录态账本」页点「新建登录态」重新采集该条目。",
-                            BizErrorCode.VALIDATION_ERROR);
+                            BizErrorCode.VALIDATION_ERROR)
+                         .withMessageKey("session.inject.storage_no_origin", stateName, name);
                 }
                 storageByOrigin.computeIfAbsent(origin, key -> JSON.createArrayNode()).addObject()
                         .put("name", name)
@@ -320,7 +335,7 @@ public class SessionStateSupport {
         if (cookies.isEmpty() && origins.isEmpty()) {
             throw new ServiceException(
                     "登录态「" + stateName + "」的快照不含浏览器可注入的 Cookie 或本地存储，请到「登录态账本」页点「新建登录态」重新采集。",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("session.inject.no_injectable", stateName);
         }
         return state.toString();
     }
@@ -366,11 +381,28 @@ public class SessionStateSupport {
      * Callers must never log or echo the returned value.
      */
     public String revealStateValue(long projectId, String stateName) {
-        LoginState row = resolve(projectId, stateName, null);
+        return revealStateValue(projectId, stateName, false);
+    }
+
+    /**
+     * Material read for verification purposes (keep-alive pre-check, keep-alive rounds,
+     * the manual "test now" door): the disabled flag does not block here.
+     * <p>Status is a conclusion drawn from earlier probes, so using it as a precondition
+     * for probing again creates a closed door — a row parked invalid by a wrong verdict
+     * could never be proven alive, and the only way out was re-capturing material that
+     * was never broken. Consumption paths keep the strict resolver; a verification round
+     * either produces fresh evidence (and the row heals) or refuses by its own rule.
+     */
+    public String revealStateValueForVerification(long projectId, String stateName) {
+        return revealStateValue(projectId, stateName, true);
+    }
+
+    private String revealStateValue(long projectId, String stateName, boolean forVerification) {
+        LoginState row = resolveForVerification(projectId, stateName, forVerification);
         if (row.getCredentialId() == null) {
             throw new ServiceException(
                     "登录态「" + stateName + "」没有保险库引用，只有快照对象，不能按密文直读——请到「登录态账本」页点「新建登录态」，类型选 token（访问令牌随请求头递交）或 cookie_set（Cookie 集合重放）重新登记。",
-                    BizErrorCode.NOT_FOUND);
+                    BizErrorCode.NOT_FOUND).withMessageKey("session.vault.no_vault_ref", stateName);
         }
         return credentialService.revealSecret(row.getCredentialId());
     }
@@ -467,7 +499,8 @@ public class SessionStateSupport {
         if (credentialId < 0) {
             throw new ServiceException("引用「" + credKey + "」指向的凭据在本项目保险库已不存在，无法装配"
                     + "（附加会话头与请求体占位符共用此校验）——请到「凭据保险箱」重新建档，"
-                    + "再回到「登录态账本」复核这条引用。", BizErrorCode.NOT_FOUND);
+                    + "再回到「登录态账本」复核这条引用。", BizErrorCode.NOT_FOUND) // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
+                 .withMessageKey("session.vault.credential_missing", credKey);
         }
         return credentialService.revealSecret(credentialId);
     }
@@ -493,7 +526,7 @@ public class SessionStateSupport {
         throw new ServiceException(
                 "登录态「" + stateName + "」是 storage_state 快照形态，没有接口请求头形态可用于直读——"
                         + "请到「登录态账本」选取类型为 token（访问令牌随请求头递交）或 cookie_set（Cookie 集合重放）的条目，或点「新建登录态」按这两种类型重新登记。",
-                BizErrorCode.VALIDATION_ERROR);
+                BizErrorCode.VALIDATION_ERROR).withMessageKey("session.header.snapshot_form_rejected", stateName);
     }
 
     /**
@@ -514,12 +547,102 @@ public class SessionStateSupport {
         if (text.isEmpty()) {
             throw new ServiceException(
                     "登录态「" + stateName + "」的保险库值是空的，请在「登录态账本」重新登记或重新采集。",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("session.vault.value_empty", stateName);
         }
         if ("token".equals(kind)) {
-            return Map.of("Authorization", "Bearer " + text);
+            // Never reshape what the user captured: a value that already carries its
+            // scheme (Bearer / Basic / Token ...) is replayed byte for byte, only a
+            // bare token gets the historical Bearer prefix.
+            String lower = text.toLowerCase(java.util.Locale.ROOT);
+            boolean hasScheme = lower.startsWith("bearer ") || lower.startsWith("basic ")
+                    || lower.startsWith("token ") || lower.startsWith("digest ");
+            return Map.of("Authorization", hasScheme ? text : "Bearer " + text);
+        }
+        if (text.startsWith("[")) {
+            return captureEntryReplayHeaders(stateName, text);
         }
         return Map.of("Cookie", cookieLineFromMaterial(stateName, text));
+    }
+
+    /** Headers managed by the HTTP client itself — never replayed from capture. */
+    private static final java.util.Set<String> MANAGED_REPLAY_HEADERS = java.util.Set.of(
+            "cookie", "host", "content-length", "connection", "transfer-encoding");
+
+    private static final int MAX_HEADER_NAME_CHARS = 64;
+    private static final int MAX_HEADER_VALUE_CHARS = 8192;
+
+    /**
+     * Replay headers of a capture-lineage entry array: one {@code Cookie} line
+     * rebuilt from the cookie entries plus every observed credential header
+     * entry, in capture order. This is the single place where a captured
+     * header becomes a transport header — consumers merge the returned map and
+     * never re-derive it. Invalid names / values are skipped rather than sent,
+     * and an array that yields nothing replayable refuses with the remedy.
+     */
+    private Map<String, String> captureEntryReplayHeaders(String stateName, String text) {
+        JsonNode entries;
+        try {
+            entries = JSON.readTree(text);
+        } catch (Exception malformed) {
+            throw untranslatableMaterial(stateName, text);
+        }
+        if (!entries.isArray()) {
+            throw untranslatableMaterial(stateName, text);
+        }
+        Map<String, String> headers = new LinkedHashMap<>();
+        StringBuilder cookiePairs = new StringBuilder();
+        int skipped = 0;
+        for (JsonNode entry : entries) {
+            String kind = entry.path("kind").asText("");
+            String name = entry.path("name").asText("");
+            String value = entry.path("value").asText("");
+            if ("cookie".equals(kind)) {
+                if (name.isEmpty() || value.isEmpty()) {
+                    continue;
+                }
+                if (cookiePairs.length() > 0) {
+                    cookiePairs.append("; ");
+                }
+                cookiePairs.append(name).append('=').append(value);
+            } else if ("header".equals(kind)) {
+                if (!isReplayableHeader(name, value)) {
+                    skipped++;
+                    continue;
+                }
+                headers.putIfAbsent(name, value);
+            }
+        }
+        if (cookiePairs.length() > 0) {
+            headers.put("Cookie", cookiePairs.toString());
+        }
+        if (headers.isEmpty()) {
+            throw new ServiceException(
+                    "登录态「" + stateName + "」的快照里没有可重放的 Cookie 或请求头"
+                            + (skipped > 0 ? "（有 " + skipped + " 条请求头名称或内容不合规，已跳过）" : "")
+                            + "——请到「登录态账本」重新采集，或改用浏览器执行通道。",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("session.header.no_replayable", stateName);
+        }
+        return headers;
+    }
+
+    /** ASCII token name, no CR/LF in the value, managed headers excluded. */
+    private static boolean isReplayableHeader(String name, String value) {
+        if (name == null || name.isEmpty() || name.length() > MAX_HEADER_NAME_CHARS) {
+            return false;
+        }
+        for (int i = 0; i < name.length(); i++) {
+            char c = name.charAt(i);
+            boolean ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+                    || (c >= '0' && c <= '9') || c == '-';
+            if (!ok) {
+                return false;
+            }
+        }
+        if (MANAGED_REPLAY_HEADERS.contains(name.toLowerCase(java.util.Locale.ROOT))) {
+            return false;
+        }
+        return value != null && !value.isEmpty() && value.length() <= MAX_HEADER_VALUE_CHARS
+                && value.indexOf('\n') < 0 && value.indexOf('\r') < 0;
     }
 
     /** Cookie header line from any stored vault shape of a browser session. */
@@ -572,7 +695,7 @@ public class SessionStateSupport {
             throw new ServiceException(
                     "登录态「" + stateName + "」的会话材料里没有可用于请求头重放的 Cookie"
                             + "（本地存储无法以请求头重放）——请在「登录态账本」重新采集含 Cookie 的快照，或改用浏览器执行通道。",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("session.header.no_cookie_replay", stateName);
         }
         return pairs.toString();
     }

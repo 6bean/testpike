@@ -58,8 +58,22 @@ public interface WebElementService {
      * when the draft trial run opted in via allowCandidate; stale/retired rows
      * never travel. Ordered by page key for a stable grouping input.
      */
+    default List<WebElementView> findForDispatch(long projectId, java.util.Collection<String> names,
+                                                 boolean allowCandidate) {
+        return findForDispatch(projectId, names, allowCandidate, false);
+    }
+
+    /**
+     * Same read plus the prototype-candidate fold (prototype trial-anchor): when
+     * {@code includePrototypeCandidates} is set, state-0 rows whose anchors
+     * carry the {@code source=prototype} marker qualify even without
+     * allowCandidate — prototype assets exist to be trial-anchored against
+     * the live page. Generic candidates still need an explicit opt-in and
+     * stale/retired rows never travel (legacy shape zero drift).
+     */
     List<WebElementView> findForDispatch(long projectId, java.util.Collection<String> names,
-                                         boolean allowCandidate);
+                                         boolean allowCandidate,
+                                         boolean includePrototypeCandidates);
 
     /**
  * Prompt-summary read (WE batch S5, piece A): the generation prompts
@@ -70,4 +84,13 @@ public interface WebElementService {
  * the limit clamps into 1..500 server-side whatever the caller sends.
  */
     List<WebElementView> promptSummary(long projectId, String pageKey, int limit);
+
+    /**
+     * Prompt summary that may additionally fold the prototype-candidate rows
+     * (state 0, anchors whose note carries the source=prototype marker) right
+     * after the confirmed block, oldest first and separately capped. A
+     * non-positive prototypeLimit keeps the confirmed-only shape byte-for-byte.
+     */
+    List<WebElementView> promptSummary(long projectId, String pageKey, int limit,
+                                       int prototypeLimit);
 }

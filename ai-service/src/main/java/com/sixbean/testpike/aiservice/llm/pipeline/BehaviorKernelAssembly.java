@@ -117,6 +117,24 @@ public final class BehaviorKernelAssembly {
     }
 
     /**
+ * Locale-carrying variant of the supplier door : exactly one
+ * output-language clause from the single source
+ * {@link ChatBehaviorDirectives#outputLanguageClause} is appended after
+ * the assembled head — published row, built-in contract or degraded
+ * shape — mirroring the seven-argument gateway door above so every
+ * upgraded leg shares one clause rule (R40, opt-in per leg).
+ */
+    public static String assembleHead(String governanceRawValue,
+                                      Supplier<CoreGateway.PromptTemplateBrief> publishedRowRead,
+                                      String conservativeContract,
+                                      String degradeLogPrefix,
+                                      String localeTag) {
+        return assembleHead(governanceRawValue, publishedRowRead,
+                conservativeContract, degradeLogPrefix)
+                + ChatBehaviorDirectives.outputLanguageClause(localeTag);
+    }
+
+    /**
      * Read-side wrapper for upgraded domains: owns the CoreGateway read
      * sequence (governance gate → published row of the family while the gate
      * is open) so a newly upgraded domain delegates in a single line instead
@@ -135,6 +153,29 @@ public final class BehaviorKernelAssembly {
                 () -> gateway.promptTemplateLatestByStatus(templateName,
                         templateDomain, ChatBehaviorDirectives.PUBLISHED_STATUS),
                 conservativeContract, degradeLogPrefix);
+    }
+
+    /**
+ * Locale-carrying variant for the upgraded on-screen legs : the
+ * assembled head — published row, built-in contract or degraded shape —
+ * gets exactly one output-language clause from the single source
+ * {@link ChatBehaviorDirectives#outputLanguageClause}, so generated
+ * prose follows the UI locale of the originating request instead of the
+ * language baked into the prompt contract. Legs whose output is content
+ * fidelity (structured action JSON, source-document prose) stay on the
+ * six-argument door above and keep zero clause drift (R40: one clause
+ * source, opt-in per leg).
+ */
+    public static String assembleHeadFromGateway(CoreGateway gateway,
+                                                 String governanceKey,
+                                                 String templateName,
+                                                 String templateDomain,
+                                                 String conservativeContract,
+                                                 String degradeLogPrefix,
+                                                 String localeTag) {
+        return assembleHeadFromGateway(gateway, governanceKey, templateName,
+                templateDomain, conservativeContract, degradeLogPrefix)
+                + ChatBehaviorDirectives.outputLanguageClause(localeTag);
     }
 
     /**

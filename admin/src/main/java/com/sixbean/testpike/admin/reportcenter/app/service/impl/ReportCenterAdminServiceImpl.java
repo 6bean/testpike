@@ -36,7 +36,7 @@ public class ReportCenterAdminServiceImpl implements ReportCenterAdminService {
     @Override
     public PageView<ReportCenterListItemView> list(CurrentUser user, ReportCenterQueryInput query) {
         if (query.scopeId() == null && query.programId() <= 0) {
-            requireAdmin(user, "跨项目报表列表仅系统管理员可查看");
+            requireAdmin(user, "Cross-project report lists are visible to system administrators only.", "admin.reportCrossProjectAdmin");
         } else if (query.scopeId() != null) {
             guard.assertCanView(user, query.scopeId());
         }
@@ -64,7 +64,7 @@ public class ReportCenterAdminServiceImpl implements ReportCenterAdminService {
 
     @Override
     public ReportCenterDetailView generate(CurrentUser user, ReportCenterGenerateInput input) {
-        requireAdmin(user, "报表手动补生成仅系统管理员可操作");
+        requireAdmin(user, "Manual report regeneration is restricted to system administrators.", "admin.reportManualRegenAdmin");
         return coreReportCenterClient.generate(user.userId(), input);
     }
 
@@ -78,11 +78,11 @@ public class ReportCenterAdminServiceImpl implements ReportCenterAdminService {
     
     private void assertCanViewRow(CurrentUser user, ReportCenterDetailView view) {
         if (view.scopeType() != null && view.scopeType() == SCOPE_GLOBAL) {
-            requireAdmin(user, "全局维报表仅系统管理员可查看");
+            requireAdmin(user, "Global-scope reports are visible to system administrators only.", "admin.reportGlobalScopeAdmin");
             return;
         }
         if (view.scopeType() != null && view.scopeType() == SCOPE_PROGRAM) {
-            requireAdmin(user, "项目集维报表仅系统管理员可查看");
+            requireAdmin(user, "Project-set-scope reports are visible to system administrators only.", "admin.reportSetScopeAdmin");
             return;
         }
         if (view.scopeId() != null) {
@@ -90,9 +90,9 @@ public class ReportCenterAdminServiceImpl implements ReportCenterAdminService {
         }
     }
 
-    private void requireAdmin(CurrentUser user, String message) {
+    private void requireAdmin(CurrentUser user, String message, String messageKey) {
         if (!guard.isAdmin(user)) {
-            throw new ServiceException(message, BizErrorCode.FORBIDDEN);
+            throw new ServiceException(message, BizErrorCode.FORBIDDEN).withMessageKey(messageKey);
         }
     }
 }

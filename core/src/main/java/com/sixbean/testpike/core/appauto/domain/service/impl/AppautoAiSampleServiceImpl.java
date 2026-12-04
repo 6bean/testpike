@@ -166,7 +166,7 @@ public class AppautoAiSampleServiceImpl implements AppautoAiSampleService {
     @Override
     public long recordFromExecutor(AppautoAiSampleRecordRequest request) {
         ExecTaskInfo task = resolveTask(request == null ? null : request.taskId(),
-                "回灌定位样本");
+                "appauto.aiSample.err.taskRequiredRecord");
         return recordSample(new AppautoAiSampleInput(task.projectId(), task.caseId(),
                 request.deviceId(), request.stepNo(), request.anchor(),
                 request.hitSource(), request.reviewResult(), request.x(), request.y(),
@@ -176,11 +176,13 @@ public class AppautoAiSampleServiceImpl implements AppautoAiSampleService {
     @Override
     public Map<String, Object> cacheHitForExecutor(AppautoAiSampleCacheHitRequest request) {
         ExecTaskInfo task = resolveTask(request == null ? null : request.taskId(),
-                "读取同屏历史样本");
+                "appauto.aiSample.err.taskRequiredCacheHit");
         if (request.stepNo() == null) {
-            throw new ServiceException("读取同屏历史样本缺少步序，无法核对同屏锚，已拒绝读票"
-                    + "——请在「定位样本库」查询时补填步序后重试",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The same-screen history read is missing its step number, so the"
+                    + " anchor cannot be checked and the read is refused - fill in the step number in the"
+                    + " query on the \"Locator sample library\" list, then retry",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.aiSample.err.stepNoRequired");
         }
         Map<String, Object> hit = findCacheHit(task.caseId(), request.deviceId(),
                 request.stepNo(), request.anchor());
@@ -188,47 +190,58 @@ public class AppautoAiSampleServiceImpl implements AppautoAiSampleService {
     }
 
     
-    private ExecTaskInfo resolveTask(Long taskId, String actionWords) {
+    private ExecTaskInfo resolveTask(Long taskId, String missingTaskMessageKey) {
         if (taskId == null) {
-            throw new ServiceException(actionWords + "缺少执行任务号，无法核对用例归属，已拒绝"
-                    + "——请补传执行任务号（可在「执行监看」查看当前任务号）",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The request is missing the exec task id, so the case ownership"
+                    + " cannot be checked and it is refused - retry with the exec task id included (copy it from"
+                    + " the \"Execution monitor\" page)", BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey(missingTaskMessageKey);
         }
         return execTaskService.get(taskId);
     }
 
     private void validate(AppautoAiSampleInput input) {
         if (input.projectId() == null || input.caseId() == null) {
-            throw new ServiceException("定位样本缺少项目或用例号，无法入库"
-                    + "——请从具体用例的「用例详情」发起采集，项目与用例号随入口带入",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The locator sample is missing its project or case id, so it"
+                    + " cannot be stored - start the capture from \"Case details\" of a specific case so"
+                    + " both ids come with the entry (\"Case details\" page)",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.aiSample.err.projectOrCaseRequired");
         }
         if (input.stepNo() == null || input.stepNo() < 0) {
-            throw new ServiceException("定位样本步号非法（须 ≥0）——请把步号改成 0 或更大整数"
-                    + "（正确写法示例：1），步号可在「用例详情」步骤列表核对",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The locator sample step number is invalid (it must be 0 or"
+                    + " larger) - set it to 0 or a bigger integer (write it as e.g. 1) and check the step"
+                    + " list on the \"Case details\" page", BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.aiSample.err.stepNoInvalid");
         }
         if (input.anchor() == null || input.anchor().isBlank()) {
-            throw new ServiceException("定位样本缺少同屏锚签名（读写样同源锚，缺锚=样本不可用）"
-                    + "——请在采集入口保留锚签名，或到「定位样本库」手工补录时粘贴锚值",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The locator sample is missing its same-screen anchor signature"
+                    + " (reads and writes share one anchor, and a sample without it is unusable) - keep the"
+                    + " anchor on the capture entry, or paste it when adding the sample by hand on the"
+                    + " \"Locator sample library\" page, then retry", BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.aiSample.err.anchorRequired");
         }
         String source = normalize(input.hitSource());
         if (!HIT_SOURCES.contains(source)) {
-            throw new ServiceException("定位样本出处非法：" + input.hitSource()
-                    + "（合法值 vision/a11y/cache/manual）——请在「定位样本库」表单的出处选择框改成合法值",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The locator sample source is invalid: " + input.hitSource()
+                    + " - select one of vision/a11y/cache/manual in the source field of the form on the"
+                    + " \"Locator sample library\" page", BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.aiSample.err.hitSourceInvalid", input.hitSource());
         }
         String result = normalize(input.reviewResult());
         if (!REVIEW_RESULTS.contains(result)) {
-            throw new ServiceException("定位样本复核结论非法：" + input.reviewResult()
-                    + "（合法值 confirmed/rejected）——请在「定位样本库」复核表单改成合法值",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The locator sample review result is invalid: "
+                    + input.reviewResult() + " - select confirmed or rejected in the review form on the"
+                    + " \"Locator sample library\" page", BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.aiSample.err.reviewResultInvalid", input.reviewResult());
         }
         if ("confirmed".equals(result) && (input.x() == null || input.y() == null)) {
-            throw new ServiceException("复核确认样本缺少坐标——确认票必须带可复用的点击点位"
-                    + "（无坐标=仅可作驳回留痕样本）——请在「定位样本库」复核弹窗先在画面取点再确认",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("A confirmed sample is missing its coordinates - a confirmation"
+                    + " must carry a reusable click point (without coordinates the sample is kept as a"
+                    + " rejection record only) - pick the click point on the screen in the review dialog"
+                    + " on the \"Locator sample library\" page, then confirm",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.aiSample.err.confirmNeedsCoords");
         }
     }
 

@@ -83,7 +83,7 @@ public class MockHitLedgerServiceImpl implements MockHitLedgerService {
                     (:spaceId, :stubId, CAST(:snapshot AS jsonb), CAST(:response AS jsonb), :matched,
                      CAST(:trace AS jsonb), :latencyMs, :faultApplied, :sessionId, :source, :hitAt)
                 """, params);
-        log.info("Mock 命中流水落账 batch={} space={} rows={}",
+        log.info("mock hit ledger written batch={} space={} rows={}",
                 batch.batchId(), batch.spaceKey(), landed.length);
     }
 
@@ -91,15 +91,13 @@ public class MockHitLedgerServiceImpl implements MockHitLedgerService {
     private long requireSpaceId(String spaceKey) {
         String key = spaceKey == null ? null : spaceKey.trim();
         if (key == null || key.isEmpty()) {
-            throw new ServiceException(MockRuntimeRefusals.hitLedgerSpaceKeyBlank(),
-                    BizErrorCode.VALIDATION_ERROR);
+            throw MockRuntimeRefusals.hitLedgerSpaceKeyBlank();
         }
         List<Long> ids = jdbc.queryForList(
                 "SELECT id FROM tp_mock_space WHERE space_key = :key",
                 new MapSqlParameterSource("key", key), Long.class);
         if (ids.isEmpty()) {
-            throw new ServiceException(MockRuntimeRefusals.hitLedgerSpaceKeyUnknown(key),
-                    BizErrorCode.NOT_FOUND);
+            throw MockRuntimeRefusals.hitLedgerSpaceKeyUnknown(key);
         }
         return ids.get(0);
     }

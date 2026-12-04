@@ -16,7 +16,7 @@
  * SSE frames carry no server timestamp, so a tailed row is stamped with the
  * local observation time; poll windows bring the server landedAt as-is.
  */
-import { getToken, request, ensureFreshAccessToken, renewAccessTokenOnce } from './request'
+import { getToken, localeStampedHeaders, request, ensureFreshAccessToken, renewAccessTokenOnce } from './request'
 import { createSseFrameDecoder } from './sseFrameParser'
 
 /** One process step as shown in the tail drawer. */
@@ -132,6 +132,32 @@ export async function fetchTaskProcessEvents(
   limit?: number,
 ): Promise<ExtractionEvent[]> {
   return fetchEventWindow(`/ai/tasks/${taskId}/process-events`, cursor, limit)
+}
+
+/**
+ * Cursor window GET of one document's image-document transcription attempt
+ * (admin relay door GET /api/v1/ai/documents/{id}/image-parse-events). A
+ * non-empty runToken replays that historical parse generation (R67 revisit
+ * door); an absent token keeps the standing latest-run window unchanged.
+ * Same row shape as every other process door — one shared fetchEventWindow,
+ * no second decoder copy (R40).
+ */
+export async function fetchImageParseEvents(
+  documentId: number,
+  cursor: number,
+  limit?: number,
+  runToken?: string,
+): Promise<ExtractionEvent[]> {
+  return fetchEventWindow(`/ai/documents/${documentId}/image-parse-events`, cursor, limit,
+    runToken ? { runToken } : undefined)
+}
+
+/**
+ * Run history of one document's image transcription ledger (newest first,
+ * same shared row shape as every other run door — no second view type).
+ */
+export function fetchDocumentImageParseRuns(documentId: number): Promise<AiTaskRunRow[]> {
+  return request<AiTaskRunRow[]>({ url: `/ai/documents/${documentId}/image-parse-runs`, method: 'get' })
 }
 
 /**
@@ -303,7 +329,7 @@ function openEventTail(
     try {
       return await fetch(
         `${streamUrl}?cursor=${lastCursor}`,
-        { headers: { Authorization: `Bearer ${authToken}` }, signal: controller.signal },
+        { headers: localeStampedHeaders({ Authorization: `Bearer ${authToken}` }), signal: controller.signal },
       )
     } catch {
       return null

@@ -88,4 +88,5 @@ describe('request.ts 非 axios 门的续期单源（JWT exp 事前续 + 401 兜�
     expect(decodeJwtExpMs('not.a.jwt')).toBeNull()
     expect(decodeJwtExpMs('')).toBeNull()
   })
-})
+// Dynamic request-module import needs headroom while parallel chains load the box.
+}, 30000)

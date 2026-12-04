@@ -44,6 +44,17 @@ public interface DocumentExtractionService {
                          String dimensionHint, boolean preempt, java.util.List<Long> chunkIds);
 
     /**
+     * Joint extraction of a whole document set: the run rides the existing
+     * single-document status machine on the MAIN document (lowest row id =
+     * the set's document order) and the dispatched message additionally
+     * carries the set id, so the consumer merges every member's chunks.
+     * A missing or empty set and a member that was never parsed (or is
+     * switched off for extraction) are refused up-front naming the offender
+     * and the entry door; no status row moves before the verdicts pass.
+     */
+    DocumentInfo extractSet(long operatorId, long setId, String modelHint);
+
+    /**
  * ③: explicit cancel of a running extraction (02 POST
  * /ai/documents/{id}/extraction-cancel). Rotates the generation token so
  * the in-flight run self-aborts at its seams and any late writeback stays
@@ -112,6 +123,33 @@ public interface DocumentExtractionService {
             specExtractionRuns(long documentId, Integer limit);
 
     /**
+     * Cursor window of the newest image-document transcription attempt
+     * (tp_ai_task_event kind "doc-image-parse"). Same ledger-anchored
+     * posture as the spec tail: no task-state row holds the parse token,
+     * so the latest attempt is resolved from the ledger itself; read-only,
+     * fail-soft empty window for never-transcribed documents.
+     */
+    java.util.List<com.sixbean.testpike.core.document.api.dto.ExtractionEventRow>
+            imageParseEvents(long documentId, long cursor, Integer limit);
+
+    /**
+     * Same image-parse tail window with an optional historical parse token
+     * (the revisit door of R67): a non-blank runToken replays that attempt's
+     * frames, an absent token keeps the standing latest-run semantics
+     * byte-identical.
+     */
+    java.util.List<com.sixbean.testpike.core.document.api.dto.ExtractionEventRow>
+            imageParseEvents(long documentId, long cursor, Integer limit, String runToken);
+
+    /**
+     * Per-run revisit door of the image transcription process ledger (R67):
+     * aggregated run rows for this document, newest run first, shared row
+     * shape — no second view type, honest empty list for unknown documents.
+     */
+    java.util.List<com.sixbean.testpike.core.events.api.dto.TaskEventRunRow>
+            imageParseRuns(long documentId, Integer limit);
+
+    /**
  * Run-history revisit door (R67): per-run aggregation of this document's
  * extraction process ledger, newest run first. The preview dialog answers an
  * empty replay window with these rows so aged-out frames stay distinguishable
@@ -151,4 +189,15 @@ public interface DocumentExtractionService {
 
     
     void markExtractionFailed(long documentId, String errorMsg, String extractToken);
+
+    /**
+     * One-click adoption of one face of a booked cross-document conflict
+     * card: the chosen document's verbatim expression becomes the acceptance
+     * criteria on every preview row carrying a card with this title, and the
+     * card records the adopted document id so the preview reads it as closed
+     * instead of silently dropping it. Replaying the same adoption writes
+     * nothing. An unknown title or a document outside the card's faces is an
+     * honest refusal naming the offending input and the recovery entry.
+     */
+    void resolveExtractionConflict(long documentId, String cardTitle, long chosenDocumentId);
 }

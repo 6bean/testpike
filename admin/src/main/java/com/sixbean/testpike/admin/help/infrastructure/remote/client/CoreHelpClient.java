@@ -8,8 +8,8 @@ import java.util.List;
 public interface CoreHelpClient {
 
     
-    List<HelpDocView> list();
+    List<HelpDocView> list(String lang);
 
     
-    List<HelpDocView> detail(String domainCode);
+    List<HelpDocView> detail(String domainCode, String lang);
 }

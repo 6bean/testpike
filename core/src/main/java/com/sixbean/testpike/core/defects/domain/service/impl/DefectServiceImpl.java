@@ -55,16 +55,19 @@ public class DefectServiceImpl implements DefectService {
     public DefectInfo link(long operatorId, DefectLinkInput input) {
         String key = input.defectKey() == null ? "" : input.defectKey().trim();
         if (key.isEmpty()) {
-            throw new ServiceException("缺陷 key 不能为空，请在「缺陷库」新建缺陷表单填写 key（正确写法：BUG-123）", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("缺陷 key 不能为空，请在「缺陷库」新建缺陷表单填写 key（正确写法：BUG-123）", BizErrorCode.VALIDATION_ERROR)  // no-cjk-keep: refusal text kept verbatim, line split only to chain the key
+                .withMessageKey("defect.link.key_required");
         }
         if (key.length() > 50) {
-            throw new ServiceException("缺陷 key 长度不能超过 50 个字符，请在「缺陷库」新建缺陷表单精简 key 后提交", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("缺陷 key 长度不能超过 50 个字符，请在「缺陷库」新建缺陷表单精简 key 后提交", BizErrorCode.VALIDATION_ERROR)  // no-cjk-keep: refusal text kept verbatim, line split only to chain the key
+                .withMessageKey("defect.link.key_too_long");
         }
         Long caseId = jdbcTemplate.query(
                 "SELECT id FROM tp_test_case WHERE id = ? AND deleted = 0",
                 rs -> rs.next() ? rs.getLong(1) : null, input.caseId());
         if (caseId == null) {
-            throw new ServiceException("用例不存在，请在「用例管理」确认该用例是否在当前顶栏项目下", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("用例不存在，请在「用例管理」确认该用例是否在当前顶栏项目下", BizErrorCode.VALIDATION_ERROR)  // no-cjk-keep: refusal text kept verbatim, line split only to chain the key
+                .withMessageKey("defect.link.case_not_found");
         }
         String status = normalizeStatus(input.defectStatus(), "open");
         Long existing = jdbcTemplate.query(
@@ -87,7 +90,8 @@ public class DefectServiceImpl implements DefectService {
         String status = normalizeStatus(input.defectStatus(), null);
         DefectInfo current = getById(id);
         if (current == null) {
-            throw new ServiceException("缺陷关联记录不存在，请在「缺陷库」刷新列表确认该记录是否已被删除", BizErrorCode.NOT_FOUND);
+            throw new ServiceException("缺陷关联记录不存在，请在「缺陷库」刷新列表确认该记录是否已被删除", BizErrorCode.NOT_FOUND)  // no-cjk-keep: refusal text kept verbatim, line split only to chain the key
+                .withMessageKey("defect.link.record_missing");
         }
         int rows = jdbcTemplate.update("""
                 UPDATE tp_case_defect
@@ -98,7 +102,8 @@ public class DefectServiceImpl implements DefectService {
                 WHERE id = ? AND version = ?
                 """, status, status, id, input.version());
         if (rows == 0) {
-            throw new ServiceException("该缺陷关联记录已被他人修改（版本号已更新）；请在「测试用例」打开该用例的缺陷列表，刷新到最新记录后重新提交本次修改", BizErrorCode.VERSION_CONFLICT);
+            throw new ServiceException("该缺陷关联记录已被他人修改（版本号已更新）；请在「测试用例」打开该用例的缺陷列表，刷新到最新记录后重新提交本次修改", BizErrorCode.VERSION_CONFLICT)  // no-cjk-keep: refusal text kept verbatim, line split only to chain the key
+                .withMessageKey("defect.link.revision_conflict");
         }
         DefectInfo updated = getById(id);
         if ("closed".equals(status)) {
@@ -134,7 +139,8 @@ public class DefectServiceImpl implements DefectService {
     public DefectInfo get(long id) {
         DefectInfo info = getById(id);
         if (info == null) {
-            throw new ServiceException("缺陷关联记录不存在，请在「缺陷库」刷新列表确认该记录是否已被删除", BizErrorCode.NOT_FOUND);
+            throw new ServiceException("缺陷关联记录不存在，请在「缺陷库」刷新列表确认该记录是否已被删除", BizErrorCode.NOT_FOUND)  // no-cjk-keep: refusal text kept verbatim, line split only to chain the key
+                .withMessageKey("defect.link.record_missing");
         }
         return info;
     }
@@ -147,16 +153,19 @@ public class DefectServiceImpl implements DefectService {
         try {
             caseInfo = caseService.get(caseId);
         } catch (ServiceException e) {
-            throw new ServiceException("用例不存在，请在「用例管理」确认该用例是否在当前顶栏项目下", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("用例不存在，请在「用例管理」确认该用例是否在当前顶栏项目下", BizErrorCode.VALIDATION_ERROR)  // no-cjk-keep: refusal text kept verbatim, line split only to chain the key
+                .withMessageKey("defect.link.case_not_found");
         }
         ScriptInfo script = scriptService.getByCaseId(caseId);
         if (script == null || script.actionJson() == null || script.actionJson().isBlank()) {
             throw new ServiceException("该用例还没有可执行的脚本，请先生成脚本再重跑；入口：「用例管理」打开该用例的脚本区生成脚本",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR)
+                .withMessageKey("defect.rerun.script_missing");
         }
         if (script.status() == 2) {
             throw new ServiceException("脚本处于「待更新」状态（用例已修改），请重新生成后再重跑",
-                    BizErrorCode.STATE_MACHINE_REJECT);
+                    BizErrorCode.STATE_MACHINE_REJECT)
+                .withMessageKey("defect.rerun.script_outdated");
         }
         Long envId = jdbcTemplate.query("""
                 SELECT id FROM tp_project_env WHERE project_id = ?
@@ -164,7 +173,8 @@ public class DefectServiceImpl implements DefectService {
                 """, rs -> rs.next() ? rs.getLong(1) : null, caseInfo.projectId());
         if (envId == null) {
             throw new ServiceException("项目暂无可用执行环境，请先在环境配置中添加（开发/测试/预发）；可在「环境配置」页新增环境后重跑",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR)
+                .withMessageKey("defect.rerun.env_missing");
         }
         execTaskService.create(new ExecTaskCreateInput(caseInfo.projectId(), caseId,
                 script.schemaVersion(), script.actionJson(), envId));
@@ -191,13 +201,15 @@ public class DefectServiceImpl implements DefectService {
         String s = raw == null ? "" : raw.trim();
         if (s.isEmpty()) {
             if (defaultVal == null) {
-                throw new ServiceException("缺陷状态不能为空，请在「缺陷库」缺陷详情完成状态流转", BizErrorCode.VALIDATION_ERROR);
+                throw new ServiceException("缺陷状态不能为空，请在「缺陷库」缺陷详情完成状态流转", BizErrorCode.VALIDATION_ERROR)  // no-cjk-keep: refusal text kept verbatim, line split only to chain the key
+                    .withMessageKey("defect.link.status_required");
             }
             return defaultVal;
         }
         if (!DEFECT_STATUSES.contains(s)) {
             throw new ServiceException("缺陷状态仅支持 open/in_progress/closed，实际: " + s + "；请改成上述三值之一（可在「缺陷库」状态流转弹窗选择）",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR)
+                .withMessageKey("defect.link.status_invalid", s);
         }
         return s;
     }

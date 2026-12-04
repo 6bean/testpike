@@ -18,7 +18,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
-import java.sql.Timestamp;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
@@ -89,6 +88,14 @@ class LoginStateProbeServiceL2Test {
             RECEIVED_COOKIE.set(String.valueOf(exchange.getRequestHeaders().getFirst("Cookie")));
             RECEIVED_AUTH.set(String.valueOf(exchange.getRequestHeaders().getFirst("Authorization")));
             byte[] body = "{\"dashboard\":\"ok\"}".getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+        // 200 envelope carrying the target's own expiry sentence.
+        server.createContext("/expiry-word", exchange -> {
+            byte[] body = ("{\"code\":\"401\",\"message\":\"令牌已过期或验证不正确\"}") // no-cjk-keep: fixture mirrors the target's real expiry envelope
+                    .getBytes(StandardCharsets.UTF_8);
             exchange.sendResponseHeaders(200, body.length);
             exchange.getResponseBody().write(body);
             exchange.close();
@@ -339,17 +346,47 @@ class LoginStateProbeServiceL2Test {
     }
 
     @Test
-    void loginBounceIsVerdictExpiredAndLeavesTheStampAlone() {
+    void loginBounceIsVerdictExpiredAndMarksTheRowInvalid() {
         long id = stateId();
         jdbc.update("UPDATE tp_login_state SET last_verified_at = NULL WHERE id = ?", id);
         ProbeResult result = probeService.probe(id, base + "/bounce");
         assertEquals(Verdict.EXPIRED, result.verdict());
+        assertEquals(Verdict.EXPIRED.human(), result.verdictHuman(),
+                "the outcome carries the verdict wording, not only the raw enum");
         String all = trailOf(result.runToken());
         assertTrue(all.contains("HTTP 302"));
         assertTrue(all.toLowerCase().contains("location"), "the bounce target must be visible for analysis");
-        assertNull(jdbc.queryForObject(
-                "SELECT last_verified_at FROM tp_login_state WHERE id = ?", Timestamp.class, id),
-                "an EXPIRED verdict must not move the verification clock");
+        assertEquals(0, jdbc.queryForObject(
+                "SELECT status FROM tp_login_state WHERE id = ?", Integer.class, id),
+                "expiry evidence is handled as expiry: the row is marked invalid");
+    }
+
+    @Test
+    void expiry_wording_in_a_200_envelope_is_handled_as_expired() {
+        // The reported case: HTTP 200 with {"code":"401","message":"token expired"}.
+        // The trial judges by the same rule as the round, says EXPIRED, and handles it
+        // as expiry (row invalid, running keep-alive parked with a named reason).
+        long id = stateId(TOKEN_STATE);
+        jdbc.update("UPDATE tp_login_state SET keepalive_enabled = 1, keepalive_interval_minutes = 30,"
+                + " keepalive_url = ?, status = 1 WHERE id = ?", base + "/expiry-word", id);
+        ProbeResult result = probeService.probe(id, base + "/expiry-word");
+        assertEquals(Verdict.EXPIRED, result.verdict());
+        assertNotNull(result.verdictHuman());
+        String all = trailOf(result.runToken());
+        assertTrue(all.contains("命中判活规则"), "the trail names the rule row that matched"); // no-cjk-keep: user-facing wording kept in the core trail, locale sweep pending
+        assertEquals(0, jdbc.queryForObject(
+                "SELECT status FROM tp_login_state WHERE id = ?", Integer.class, id));
+        assertEquals("EXPIRED", jdbc.queryForObject(
+                "SELECT last_keepalive_verdict FROM tp_login_state WHERE id = ?", String.class, id),
+                "the row's verdict column follows the handled expiry");
+        assertEquals(0, jdbc.queryForObject(
+                "SELECT keepalive_enabled FROM tp_login_state WHERE id = ?", Integer.class, id),
+                "a running keep-alive is parked instead of polling a dead session");
+        assertNotNull(jdbc.queryForObject(
+                "SELECT keepalive_stop_reason FROM tp_login_state WHERE id = ?", String.class, id));
+        // restore the shared fixture row to enabled for the remaining cases
+        jdbc.update("UPDATE tp_login_state SET status = 1, keepalive_enabled = 0,"
+                + " keepalive_stop_reason = NULL, keepalive_url = NULL WHERE id = ?", id);
     }
 
     @Test

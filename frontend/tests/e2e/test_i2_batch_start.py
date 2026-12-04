@@ -4,32 +4,10 @@ import subprocess
 
 from playwright.sync_api import expect
 
-from conftest import BASE_URL, assert_no_errors, nav_to
+from conftest import BASE_URL, assert_no_errors, inject_token, nav_to, sql_query as sql
+from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 BATCH_MENU = "执行批次"
-
-
-def sql(q):
-    subprocess.run(
-        ["docker", "exec", "testpike-postgres", "psql", "-U", "testpike", "-d", "testpike", "-tAc", q],
-        check=True, capture_output=True, text=True)
-
-
-def inject_token(page):
-    pass
-    from conftest import ADMIN_PASSWORD, api_login
-    for attempt in (1, 2):
-        token = api_login("admin", ADMIN_PASSWORD)
-        page.goto(f"{BASE_URL}/#/login", wait_until="domcontentloaded")
-        page.evaluate(f"() => {{ localStorage.setItem('tp_access_token', '{token}'); localStorage.setItem('tp_onboarding_dismissed', '1') }}")
-        page.goto(f"{BASE_URL}/#/dashboard", wait_until="domcontentloaded")
-        try:
-            expect(page.locator('[data-test="my-project-table"]').first).to_be_visible(timeout=15000)
-            return page
-        except AssertionError:
-            if attempt == 2:
-                raise AssertionError("inject_token 注入后未进入工作台（/users/me 疑似网络抖动被踢回登录）")
-    raise AssertionError("unreachable")
 
 
 def create_start_dataset(api, uniq):
@@ -115,6 +93,8 @@ def test_i2_batch_start_flow(page, collectors, api_client, uniq):
         skip_rows = page.locator('[data-test="batch-skip-table"] .el-table__body tbody tr')
         expect(skip_rows).to_have_count(2, timeout=5000)
         expect(page.locator('[data-test="batch-skip-table"]')).to_contain_text("已隔离（不稳定）")
+        start_geo = assert_dialog_zero_phantom_scrollbar(page, '[data-test="batch-start-result-dialog"]')
+        print(f"[GAUGE] batch-start-result-dialog {start_geo}")
 
         expect(page.locator('.el-message--success').first).to_contain_text("批次已启动，进入排队执行", timeout=10000)
         page.locator('[data-test="batch-start-result-close"]').click()

@@ -146,6 +146,43 @@ class CaseSourceFacetQueryTest {
         assertEquals(offAgentGrade2, idSetOf(CaseSourceFacet.OFF_AGENT, 2));
     }
 
+    /** Narrowing by automation target rides the same server-side where as the other facets. */
+    private Set<Long> idSetOfTarget(String target) {
+        CaseQuery query = new CaseQuery(projectId, null, null, null, null, null, null, null,
+                null, null, 1, 500, null, 0L, null, null, target);
+        return caseService.list(query, null).list().stream()
+                .map(CaseInfo::id).collect(Collectors.toSet());
+    }
+
+    @Test
+    void listFilterByAutomationTargetTreatsUnsetRowsAsWeb() {
+        long appId = firstCaseId + 500;
+        long mpId = firstCaseId + 501;
+        insertTargetCase(appId, "app");
+        insertTargetCase(mpId, "mp");
+        // app narrows to exactly the app-target row: if the predicate were absent the
+        // whole seeded grid would come back and this assertion would fail.
+        assertEquals(Set.of(appId), idSetOfTarget("app"));
+        assertEquals(Set.of(mpId), idSetOfTarget("mp"));
+        // Unset rows keep web semantics (single source with the row mapping), so the
+        // web filter is the seeded grid plus nothing from the app/mp rows.
+        Set<Long> expectedWeb = new java.util.HashSet<>();
+        for (int i = 0; i < rows.size(); i++) {
+            expectedWeb.add(firstCaseId + i);
+        }
+        assertEquals(expectedWeb, idSetOfTarget("web"));
+        ServiceException refused = assertThrows(ServiceException.class, () -> idSetOfTarget("desktop"));
+        assertTrue(refused.getMessage().contains("desktop"), "the refusal must echo the offending value");
+    }
+
+    private void insertTargetCase(long id, String target) {
+        jdbcTemplate.update(
+                "INSERT INTO tp_test_case (id, case_no, project_id, title, priority, status, "
+                        + "deleted, source, evidence_grade, automation_target, created_at, updated_at) "
+                        + "OVERRIDING SYSTEM VALUE VALUES (?, ?, ?, ?, 1, 1, 0, 4, 0, ?, now(), now())",
+                id, "FCT-T-" + id, projectId, "target fixture " + target, target);
+    }
+
     @Test
     void unknownFacetOrGradeRejectedWithPlainLanguage() {
         ServiceException facetError = assertThrows(ServiceException.class,

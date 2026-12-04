@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -464,6 +465,41 @@ class RestMcpToolGatewayTest {
     }
 
     @Test
+    void docUploadForwardsOptionalSetIdIntoTheMultipartQuery() {
+        core.enqueue(StubCoreHttpServer.ok("null")); // member gate
+        core.enqueue(StubCoreHttpServer.ok(DOC_ROW_3001)); // multipart upload
+        core.enqueue(StubCoreHttpServer.ok(
+                "{\"id\":3001,\"projectId\":11,\"status\":3}")); // extract hop
+
+        gateway.invoke("doc.upload", Map.of(
+                "project_id", 11, "name", "login-spec.pdf",
+                "content_base64", base64Of("payload".getBytes(StandardCharsets.UTF_8)),
+                "set_id", 77), McpCaller.unrestricted(OPERATOR));
+
+        StubCoreHttpServer.RecordedCall upload = core.call(1);
+        assertTrue(upload.query().contains("setId=77"),
+                "set_id 必须骑同一上传门（核心单源闸裁决），禁另起第二条入库路径: "
+                        + upload.query());
+        assertEquals(3, core.callCount(), "归属校验不因 set_id 增加额外跳数");
+    }
+
+    @Test
+    void docUploadWithoutSetIdKeepsUploadQueryUnchanged() {
+        core.enqueue(StubCoreHttpServer.ok("null"));
+        core.enqueue(StubCoreHttpServer.ok(DOC_ROW_3001));
+        core.enqueue(StubCoreHttpServer.ok(
+                "{\"id\":3001,\"projectId\":11,\"status\":3}"));
+
+        gateway.invoke("doc.upload", Map.of(
+                "project_id", 11, "name", "login-spec.pdf",
+                "content_base64", base64Of("payload".getBytes(StandardCharsets.UTF_8))),
+                McpCaller.unrestricted(OPERATOR));
+
+        assertFalse(core.call(1).query().contains("setId"),
+                "未声明文档集时查询串零漂移（存量单文档语义不变）: " + core.call(1).query());
+    }
+
+    @Test
     void docUploadOverSizeLimitRefusesNamingCurrentBytesLimitAndKey() {
         RestMcpToolGateway tinyCap = new RestMcpToolGateway(core.baseUrl(), () -> 8L);
         core.enqueue(StubCoreHttpServer.ok("null")); // member gate runs first
@@ -491,6 +527,35 @@ class RestMcpToolGatewayTest {
         assertEquals(1, core.callCount(), "预检半拍不入库、不入队");
         assertTrue(result.contains("\"dry_run\":true"), result);
         assertTrue(result.contains("\"accepted\":true"), result);
+    }
+
+    @Test
+    void docUploadDryRunAcceptsOfficeFormatsWithNoWriteHop() {
+        for (String name : new String[] {"spec.docx", "dict.xlsx", "deck.pptx", "note.md"}) {
+            core.enqueue(StubCoreHttpServer.ok("null")); // member gate only
+            String result = gateway.invoke("doc.upload", Map.of(
+                    "project_id", 11, "name", name,
+                    "content_base64", base64Of("payload".getBytes(StandardCharsets.UTF_8)),
+                    "dry_run", true), McpCaller.unrestricted(OPERATOR));
+            assertTrue(result.contains("\"accepted\":true"),
+                    "office 三型与 md 必须过预检（与站内同一白名单）: " + name + " -> " + result);
+        }
+        assertEquals(4, core.callCount(), "预检半拍全程零写外呼");
+    }
+
+    @Test
+    void docUploadLegacyOle2RefusesWithSaveAsGuidance() {
+        core.enqueue(StubCoreHttpServer.ok("null")); // member gate runs first
+
+        ServiceException ex = assertThrows(ServiceException.class, () -> gateway.invoke(
+                "doc.upload", Map.of("project_id", 11, "name", "legacy.doc",
+                        "content_base64", base64Of("payload".getBytes(StandardCharsets.UTF_8))),
+                McpCaller.unrestricted(OPERATOR)));
+
+        assertTrue(ex.getMessage().contains(".doc"), "点名输入扩展名: " + ex.getMessage());
+        assertTrue(ex.getMessage().contains("另存为") && ex.getMessage().contains(".docx"),
+                "老格式三要素=另存为目标的入口路径字面: " + ex.getMessage());
+        assertEquals(1, core.callCount(), "拒件零写外呼");
     }
 
     @Test

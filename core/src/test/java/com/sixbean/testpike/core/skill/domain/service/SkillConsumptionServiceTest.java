@@ -193,7 +193,7 @@ class SkillConsumptionServiceTest {
 
         ServiceException badStage = assertThrows(ServiceException.class,
                 () -> skillConsumptionService.recordUsages(List.of(usage(1L, skill, 1, 9, 0))));
-        assertTrue(badStage.getMessage().contains("阶段"), "人话点名阶段：" + badStage.getMessage());
+        assertEquals("skill.consumption.stageInvalid", badStage.getMessageKey(), "refusal must name the stage: " + badStage.getMessage());
         assertEquals(BizErrorCode.VALIDATION_ERROR, badStage.getCode());
 
         assertThrows(ServiceException.class,

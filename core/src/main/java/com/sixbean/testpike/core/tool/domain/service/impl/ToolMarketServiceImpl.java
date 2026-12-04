@@ -76,7 +76,7 @@ public class ToolMarketServiceImpl implements ToolMarketService {
         int safePage = Math.max(query.page(), 1);
         int safeSize = PageQueryPolicy.enforceSize(query.size());
         long offset = PageQueryPolicy.clampOffset(safePage, safeSize, MAX_OFFSET);
-        String sortColumn = SortColumnPolicy.require(query.sortBy(), SORT_COLUMNS, "工具市场");
+        String sortColumn = SortColumnPolicy.require(query.sortBy(), SORT_COLUMNS, "Tool market");
         if (sortColumn == null) {
             sortColumn = "t.created_at";
         }
@@ -130,20 +130,25 @@ public class ToolMarketServiceImpl implements ToolMarketService {
     public ToolMarketDownloadView download(Long toolId, String format) {
         ToolInfo tool = toolService.get(toolId);
         if (!ApprovalStateMachine.isPublished(tool.status())) {
-            throw new ServiceException("仅已发布的工具可下载（当前状态：" + tool.statusLabel()
-                    + "）；未发布内容请通过详情查看（列表与下载入口：「工具管理」）", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Only published tools can be downloaded (current status: " + tool.statusLabel()
+                    + "): check the tool detail on the Tool management page and retry the download once it is published",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("tool.market.downloadNotPublished", tool.statusLabel());
         }
         String fmt = format == null ? "" : format.trim().toLowerCase();
         if (!FORMAT_MD.equals(fmt) && !FORMAT_ZIP.equals(fmt)) {
-            throw new ServiceException("下载格式「" + format + "」不支持（可选：md=文档正文 / zip=契约包）；请改成 md 或 zip 后重试（下载入口：「工具管理」）",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Download format \"" + format + "\" is not supported (options: md = document body"
+                    + " / zip = contract package): change it to md or zip and retry on the Tool management page",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("tool.market.downloadFormatUnsupported", format);
         }
         Map<String, Object> row = contractRow(toolId);
         boolean doc = tool.type() == ToolType.DOC.code();
         String body = row.get("body") == null ? null : row.get("body").toString();
         if (FORMAT_MD.equals(fmt) && !doc) {
-            throw new ServiceException("可执行工具无 Markdown 正文，请改用 zip 契约包下载"
-                    + "（可选：md=文档正文 / zip=契约包）；在「工具管理」选择该工具后改用 zip 下载", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("An executable tool has no Markdown body: change the download to zip"
+                    + " on the Tool management page", BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("tool.market.markdownUnavailable");
         }
         String baseName = tool.name() + "." + fmt;
         byte[] content;
@@ -172,7 +177,9 @@ public class ToolMarketServiceImpl implements ToolMarketService {
     @Transactional
     public ToolInfo importTool(Long operatorId, Long projectId, String filename, byte[] content) {
         if (content == null || content.length == 0) {
-            throw new ServiceException("导入文件内容为空——请重新选择非空的工具契约文件后再导入（导入入口：「工具管理」）", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The import file is empty: select a non-empty tool contract file on the Tool"
+                    + " management page and retry the import", BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("tool.market.importEmpty");
         }
         ToolCreateInput input = toolPackSupport.parseToCreateInput(projectId, filename, content);
         return toolService.create(operatorId, input);

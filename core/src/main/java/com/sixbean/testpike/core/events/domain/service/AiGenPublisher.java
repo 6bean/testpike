@@ -24,6 +24,14 @@ public interface AiGenPublisher {
  
     String ROUTING_DOC_EXTRACT = "ai.doc.extract";
 
+    /**
+     * Async image-document transcription dispatch. The routing
+     * key literal lives on the message record so producer and the ai-service
+     * queue config share one source.
+     */
+    String ROUTING_DOC_IMAGE_PARSE =
+            com.sixbean.testpike.common.mq.AiDocImageParseMessage.ROUTING_KEY;
+
  
     String ROUTING_EXPLORE_RUN = "ai.explore.run";
 
@@ -54,6 +62,12 @@ public interface AiGenPublisher {
 
  
     void publishExtract(AiDocExtractMessage message);
+
+    /**
+     * Dispatch one image-document transcription job. Implementation sends to
+     * the events exchange under {@link #ROUTING_DOC_IMAGE_PARSE}.
+     */
+    void publishImageParse(com.sixbean.testpike.common.mq.AiDocImageParseMessage message);
 
  
     void publishExploreRun(ExploreRunMessage message);

@@ -159,6 +159,9 @@ class FavoriteServiceTest {
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> favoriteService.favorite(owner, "case", 999999L));
         assertTrue(ex.getMessage().contains("500"), "上限提示人话含数字：" + ex.getMessage());
+        assertEquals("favorite.limit", ex.getMessageKey(),
+                "limit refusal should carry the stable dictionary key: " + ex.getMessageKey());
+        assertTrue(ex.getMessage().contains("My Favorites"), "cleaning entry must appear literally: " + ex.getMessage());
         assertEquals(500, countFavorites(owner), "超限请求不落库");
     }
 
@@ -175,7 +178,12 @@ class FavoriteServiceTest {
     void invalidEntityTypeRejected() {
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> favoriteService.favorite(owner, "widget", 1L));
-        assertTrue(ex.getMessage().contains("收藏类型"), "非法类型 400 人话：" + ex.getMessage());
+        assertEquals("favorite.type", ex.getMessageKey(),
+                "unsupported type should carry the stable dictionary key: " + ex.getMessageKey());
+        assertTrue(ex.getMessage().contains("cannot be favorited"),
+                "refusal should name the unsupported type: " + ex.getMessage());
+        assertTrue(ex.getMessage().contains("widget"), "refusal must quote the offending value: " + ex.getMessage());
+        assertTrue(ex.getMessage().contains("star"), "refusal must name the literal repair entry: " + ex.getMessage());
         assertThrows(ServiceException.class, () -> favoriteService.unfavorite(owner, "", 1L));
     }
 

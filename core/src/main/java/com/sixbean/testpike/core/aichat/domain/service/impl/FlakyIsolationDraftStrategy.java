@@ -63,14 +63,18 @@ public class FlakyIsolationDraftStrategy implements DraftWriteStrategy {
         long projectId = sessionService.findById(sessionId).projectId();
         Object targetRaw = draftRow.get("target_id");
         if (!(targetRaw instanceof Number caseAnchor)) {
-            throw new ServiceException("隔离草案缺少目标用例编号 caseId，无法确认写入——请在「执行中心」对失败任务发起 AI 失败分析，生成新的隔离草案后再确认",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The isolation draft carries no target case id (caseId is empty), so the "
+                    + "confirmed write was refused: start the AI failure analysis on the failed task in the "
+                    + "execution center to produce a fresh isolation draft, then confirm that card",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.draft.isolationDraftCarriesNo");
         }
         long caseId = caseAnchor.longValue();
         CaseInfo current = caseService.get(caseId);
         if (current.projectId() != projectId) {
-            throw new ServiceException("该草案指向的用例不属于当前会话所在项目，确认写入已拒绝——请将顶栏切换到该用例所属项目后，再到「草案确认卡」重新确认",
-                    BizErrorCode.FORBIDDEN);
+            throw new ServiceException("The case this draft targets does not belong to the project of this chat "
+                    + "session, so the confirmed write was refused: switch the top bar project to the one owning "
+                    + "that case, then re-confirm the draft card in the chat dock panel",
+                    BizErrorCode.FORBIDDEN).withMessageKey("aichat.draft.caseThisDraftTargets2");
         }
         Object anchorRaw = draftRow.get("base_version");
         // Since the card-time anchor is re-read server-side (AM batch
@@ -79,10 +83,11 @@ public class FlakyIsolationDraftStrategy implements DraftWriteStrategy {
         // same posture as the case-write revision-merge conflict refusal.
         if (anchorRaw instanceof Number base && current.version() != base.intValue()
                 && !DraftWriteStrategy.ACTION_FORCE.equals(selectedAction)) {
-            throw new ServiceException("用例已被他人修改（草案基于版本 " + base.intValue()
-                    + "，当前版本 " + current.version() + "），本次隔离未写入——"
-                    + "请基于最新版本重新确认，或选择「以本次为准」让本次隔离直接生效",
-                    BizErrorCode.VERSION_CONFLICT);
+            throw new ServiceException("The case was modified by someone else (draft anchored on version "
+                    + base.intValue() + ", live version " + current.version() + "), so this isolation was not "
+                    + "written: re-confirm against the latest version, or choose keep-this-quarantine on the "
+                    + "draft card to let this isolation land directly",
+                    BizErrorCode.VERSION_CONFLICT).withMessageKey("aichat.draft.caseWasModifiedBy", base.intValue(), current.version());
         }
         String reason = readReason(draftRow);
         CaseInfo landed = caseService.setFlaky(operatorId, caseId, true, reason);

@@ -9,6 +9,8 @@ import com.sixbean.testpike.core.apitest.api.dto.CollectionSaveInput;
 import com.sixbean.testpike.core.apitest.api.dto.RequestSaveInput;
 import com.sixbean.testpike.core.apitest.api.dto.RunSetCreateInput;
 import com.sixbean.testpike.core.apitest.domain.component.ApiRunSetAdvancer;
+import com.sixbean.testpike.core.apitest.domain.component.ApiRequestSnapshotSupport;
+import com.sixbean.testpike.common.exception.ServiceException;
 import com.sixbean.testpike.core.executor.api.dto.ClaimTaskView;
 import com.sixbean.testpike.core.executor.api.dto.ExecResultInput;
 import com.sixbean.testpike.core.executor.api.dto.ExecutorRegisterInput;
@@ -29,6 +31,7 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -87,8 +90,8 @@ class ApiRunSetAdvanceTest {
     @AfterEach
     void cleanTables() {
         SharedDbFixtureSweep.byProjectList(jdbcTemplate, projectIds);
-        // Executor rows carry no project key: purge this suite's fixed name.
-        jdbcTemplate.update("DELETE FROM tp_executor WHERE name = 'ex-adv'");
+        // Executor rows carry no project key: purge this suite's fixture family.
+        SharedDbFixtureSweep.executorsByNamePrefixes(jdbcTemplate, "ex-adv");
     }
 
     /** login(extract token) → order(uses token) → health(independent) — the classic chain. */
@@ -107,12 +110,49 @@ class ApiRunSetAdvanceTest {
         long envId = jdbcTemplate.queryForObject("INSERT INTO tp_project_env (project_id, name, "
                 + "base_url) VALUES (?, ?, ?) RETURNING id", Long.class,
                 pid, "env-" + code, "http://adv-" + code + ".test");
+        // Launch preflight requires an online executor inside the heartbeat window.
+        SharedDbFixtureSweep.seedCapableExecutor(jdbcTemplate, "ex-adv");
         ApiRunSetInfo set = apiRunSetService.create(1L,
                 new RunSetCreateInput(col.id(), envId, "推进" + code, mode));
         return new Seed(set.id(), apiRunSetService.childRunIds(set.id()), pid);
     }
 
     private record Seed(long setId, List<Long> childRunIds, long projectId) {
+    }
+
+    /**
+     * A ledger opened without an environment may never dispatch, and the pending
+     * hop must say why (missing input + repair entry) instead of reading as a bare
+     * "queued" row that the user takes for a hang.
+     */
+    @Test
+    void test_ledger_without_environment_names_the_missing_input_on_pending_hops() {
+        long pid = createProject("RSG1");
+        ApiCollectionInfo col = apiCollectionService.create(1L,
+                new CollectionSaveInput(pid, 0L, "无环境域", null));
+        ApiRequestInfo req = apiRequestService.create(1L, new RequestSaveInput(col.id(), "静态", "GET", // no-cjk-keep: fixture business text
+                "/api/a", null, null, null, "[]"));
+        // Legacy ledger opened before the launch preflight existed: env NULL, one pending hop.
+        long setId = jdbcTemplate.queryForObject(
+                "INSERT INTO tp_apitest_run_set (collection_id, project_id, env_id, name, "
+                        + "interruption_mode, status, pinned_json, initial_vars_json, total_steps, created_by) "
+                        + "VALUES (?, ?, NULL, ?, 'STOP_ON_ASSERT_FAIL', 0, ?::jsonb, '{}'::jsonb, 1, 1) "
+                        + "RETURNING id",
+                Long.class, col.id(), pid, "无环境", ApiRequestSnapshotSupport.pin(List.of(req))); // no-cjk-keep: fixture business text
+        jdbcTemplate.update("INSERT INTO tp_apitest_run (request_id, env_id, status, run_set_id, "
+                + "seq_no, created_by) VALUES (?, NULL, 0, ?, 1, 1)", req.id(), setId);
+
+        apiRunSetAdvancer.advance(setId);
+
+        List<String> reasons = jdbcTemplate.queryForList(
+                "SELECT error_msg FROM tp_apitest_run WHERE run_set_id = ? AND status = 0",
+                String.class, setId);
+        assertEquals(1, reasons.size());
+        assertNotNull(reasons.get(0), "the pending hop carries a reason, never a bare queued row");
+        assertTrue(reasons.get(0).contains("环境档案"),
+                "reason names the missing input and the repair entry: " + reasons.get(0));
+        assertEquals(0, apiRunSetService.get(setId).status(),
+                "without an environment the ledger stays queued — now with a named reason");
     }
 
     private ClaimTaskView claimOne() {
@@ -224,15 +264,21 @@ class ApiRunSetAdvanceTest {
     }
 
     @Test
-    void test_run_without_env_stays_queued_without_dispatch() {
+    void test_create_without_environment_is_refused_by_name() {
         long pid = createProject("A6");
         ApiCollectionInfo col = apiCollectionService.create(1L,
                 new CollectionSaveInput(pid, 0L, "空跑域", null));
         apiRequestService.create(1L, new RequestSaveInput(col.id(), "健康", "GET", "/api/health",
                 null, null, null, "[]"));
-        ApiRunSetInfo set = apiRunSetService.create(1L,
-                new RunSetCreateInput(col.id(), null, "未选环境", "STOP_ON_ASSERT_FAIL"));
-        assertEquals(0, set.status(), "未选环境=排队 0 不派发（同单请求口径：白名单未定禁派发）");
+
+        ServiceException refused = assertThrows(ServiceException.class, () -> apiRunSetService.create(1L,
+                new RunSetCreateInput(col.id(), null, "未选环境", "STOP_ON_ASSERT_FAIL"))); // no-cjk-keep: fixture business text
+        assertTrue(refused.getMessage().contains("环境档案"), // no-cjk-keep: fixture business text
+                "reason names the missing input: " + refused.getMessage());
+        assertEquals(0, jdbcTemplate.queryForObject(
+                        "SELECT count(*) FROM tp_apitest_run_set WHERE collection_id = ?",
+                        Integer.class, col.id()),
+                "refused launch writes no ledger row");
         assertEquals(0, taskCount(pid));
     }
 }

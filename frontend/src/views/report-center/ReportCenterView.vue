@@ -90,7 +90,7 @@
     </div>
 
  
-    <el-drawer v-model="detailVisible" size="640px" data-test="rc-detail-drawer" :title="t('reportCenter.detailTitle')">
+    <el-drawer v-model="detailVisible" size="720px" data-test="rc-detail-drawer" :title="t('reportCenter.detailTitle')">
       <template v-if="detail">
         <el-descriptions :column="2" border size="small" class="detail-meta" data-test="rc-detail-meta">
           <el-descriptions-item :label="t('reportCenter.reportType')">{{ detail.reportType === 2 ? t('reportCenter.monthly') : t('reportCenter.weekly') }}</el-descriptions-item>
@@ -121,7 +121,9 @@
                 <CaliberTooltip :code="row.code" :override-text="row.snapshotHover">{{ row.displayName }}</CaliberTooltip>
               </template>
             </el-table-column>
-            <el-table-column prop="bucket" :label="t('reportCenter.rejectTypeBucket')" min-width="140" show-overflow-tooltip />
+            <el-table-column :label="t('reportCenter.rejectTypeBucket')" min-width="140" show-overflow-tooltip>
+              <template #default="{ row }"><span data-test="rc-dist-bucket">{{ row.bucket ?? t('reportCenter.untaggedBucket') }}</span></template>
+            </el-table-column>
             <el-table-column prop="count" :label="t('reportCenter.count')" width="90" align="right" />
           </el-table>
         </template>
@@ -518,11 +520,6 @@ function nextDay(dateStr: string): string {
 }
 .page-title {
   font-size: 18px;
-}
-.page-subtitle {
-  font-size: 12px;
-  color: var(--el-text-color-secondary);
-  margin-top: 4px;
 }
 .detail-meta {
   margin-bottom: 16px;

@@ -173,7 +173,7 @@ class UndoCaseDraftServiceImplTest {
         ServiceException error = assertThrows(ServiceException.class,
                 () -> service.undoLastAcceptedWrite(7L));
         assertEquals(BizErrorCode.VALIDATION_ERROR, error.getCode().intValue());
-        assertTrue(error.getMessage().contains("版本"),
+        assertTrue(error.getMessage().contains("version"),
                 "the refusal names the version situation for the human");
         assertNoLedgerInsert();
     }

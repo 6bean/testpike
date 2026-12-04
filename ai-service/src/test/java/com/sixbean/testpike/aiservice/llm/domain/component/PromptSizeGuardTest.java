@@ -17,14 +17,14 @@ class PromptSizeGuardTest {
     private final PromptSizeGuard guard = new PromptSizeGuard(counter);
 
     private static List<ChatMessage> messages(int zhChars) {
-        return List.of(new ChatMessage("system", "你是助手"),
-                new ChatMessage("user", "字".repeat(zhChars)));
+        return List.of(new ChatMessage("system", "You are an assistant"),
+                new ChatMessage("user", "字".repeat(zhChars))); // no-cjk-keep: cjk corpus is the measurement subject of the token estimate under test
     }
 
     
     @Test
-    void withinLimit_直通() {
-        List<ChatMessage> msgs = messages(100); // ≈75 token+4
+    void withinLimitPassesThrough() {
+        List<ChatMessage> msgs = messages(100); // ~75 tokens + 4
         PromptSizeGuard.Verdict v = guard.check(msgs, 512, true);
         assertEquals(PromptSizeGuard.Decision.PASS, v.decision());
         assertTrue(v.estTokens() > 0 && v.estTokens() <= 512);
@@ -32,8 +32,8 @@ class PromptSizeGuardTest {
 
     
     @Test
-    void 临界两侧行为翻转() {
-        List<ChatMessage> atLimit = messages(1000); // 750+4 token
+    void decisionFlipsOnBothSidesOfBoundary() {
+        List<ChatMessage> atLimit = messages(1000); // 750+4 tokens
         int est = guard.estimate(atLimit);
         PromptSizeGuard.Verdict pass = guard.check(atLimit, est, true);
         assertEquals(PromptSizeGuard.Decision.PASS, pass.decision());
@@ -43,30 +43,30 @@ class PromptSizeGuardTest {
 
     
     @Test
-    void 超限分块链_判压缩不抛() {
+    void overLimitChunkedChainDecidesCompressWithoutThrow() {
         PromptSizeGuard.Verdict v = guard.check(messages(400000), 1024, true);
         assertEquals(PromptSizeGuard.Decision.COMPRESS, v.decision());
     }
 
     
     @Test
-    void 超限非分块_failFast人话含数字() {
+    void overLimitNonChunkedFailFastCarriesNumbers() {
         List<ChatMessage> msgs = messages(400000);
         int estBefore = guard.estimate(msgs);
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> guard.check(msgs, 1024, false));
         assertEquals(com.sixbean.testpike.common.exception.BizErrorCode.AI_PROMPT_TOO_LARGE, ex.getCode());
-        assertTrue(ex.getMessage().contains("提示词超出模型上限"), ex.getMessage());
+        assertTrue(ex.getMessage().contains("提示词超出模型上限"), ex.getMessage()); // no-cjk-keep: matches the chinese ServiceException literal emitted by PromptSizeGuard, its englishization rides the java main family segment
         assertTrue(ex.getMessage().contains(String.valueOf(estBefore)),
-                "报错须含实际 token 数: " + ex.getMessage());
+                "error message carries the actual token count: " + ex.getMessage());
         assertTrue(ex.getMessage().contains(String.valueOf(1024)),
-                "报错须含上限: " + ex.getMessage());
+                "error message carries the budget limit: " + ex.getMessage());
         assertEquals(estBefore, guard.estimate(msgs));
     }
 
     
     @Test
-    void 生效预算取小() {
+    void effectiveLimitPicksSmallerBudget() {
         assertEquals(1024, PromptSizeGuard.effectiveLimit(5000, 1024));
         assertEquals(5000, PromptSizeGuard.effectiveLimit(5000, 1048576));
         assertEquals(5000, PromptSizeGuard.effectiveLimit(5000, null));
@@ -74,19 +74,19 @@ class PromptSizeGuardTest {
 
     
     @Test
-    void null上限_仅文档预算生效() {
+    void nullModelLimitUsesDocumentBudgetOnly() {
         PromptSizeGuard.Verdict v = guard.check(messages(400000), 1024, true, null);
         assertEquals(PromptSizeGuard.Decision.COMPRESS, v.decision());
     }
 
     
     @Test
-    void estimate_用jTokkit非常量法() {
+    void estimateUsesJTokkitNotConstantHeuristic() {
         List<ChatMessage> msgs = messages(1000);
-        int exact = counter.countTexts(List.of("你是助手", "字".repeat(1000)));
+        int exact = counter.countTexts(List.of("You are an assistant", "字".repeat(1000))); // no-cjk-keep: same cjk fixture as messages(), the count being compared is over cjk text
         assertEquals(exact, guard.estimate(msgs));
         long constantStyle = Math.round(msgs.get(1).content().length() * 512.0 / 480);
         assertTrue(counter.countTexts(List.of(msgs.get(1).content())) < constantStyle,
-                "中文下常量法必高估（方向钉，IT-CTX-04）");
+                "the constant heuristic must overestimate cjk text");
     }
 }

@@ -29,12 +29,13 @@ public class TrainingSampleController {
     @GetMapping
     public Response<PageView<TrainingSampleView>> list(@RequestParam(required = false) Long projectId,
                                                        @RequestParam(required = false) String sampleType,
+                                                       @RequestParam(required = false) String keyword,
                                                        @RequestParam(defaultValue = "1") int page,
                                                        @RequestParam(defaultValue = "20") int size,
                                                        @RequestParam(required = false) String sortBy,
                                                        @RequestParam(required = false) String sortDir) {
         return Response.builderSuccess(
-                coreClient.listSamples(projectId, sampleType, page, size, sortBy, sortDir));
+                coreClient.listSamples(projectId, sampleType, keyword, page, size, sortBy, sortDir));
     }
 
     

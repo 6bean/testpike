@@ -40,10 +40,10 @@ public class MonitorScanScheduler {
         try {
             int scanned = monitorTargetService.scanDueTargets();
             if (scanned > 0) {
-                log.info("监控探测：本轮扫描 {} 个到期目标", scanned);
+                log.info("monitor probe: scanned {} due targets this round", scanned);
             }
         } catch (Exception e) {
-            log.warn("监控探测扫描失败（下轮自动重试）: {}", e.getMessage());
+            log.warn("monitor probe scan failed (auto retry next round): {}", e.getMessage());
             jobRunner.alert("monitorScan", e);
         }
     }
@@ -57,10 +57,10 @@ public class MonitorScanScheduler {
                     * configReader.intValue(MonitorConfigReader.KEY_STALL_MULTIPLIER);
             int sent = monitorEpisodeService.alertIfStalled(grace);
             if (sent > 0) {
-                log.warn("监控中心失联：已向 {} 位系统管理员告警", sent);
+                log.warn("monitor center unreachable: alerted {} system admins", sent);
             }
         } catch (Exception e) {
-            log.warn("监控失联巡检失败（下轮自动重试）: {}", e.getMessage());
+            log.warn("monitor unreachable sweep failed (auto retry next round): {}", e.getMessage());
             jobRunner.alert("monitorLostWatchdog", e);
         }
     }
@@ -72,10 +72,10 @@ public class MonitorScanScheduler {
         try {
             int reset = monitorTargetService.resetStaleSnapshots();
             if (reset > 0) {
-                log.info("监控调度复位：{} 个目标因环境档案变更退回基准频率", reset);
+                log.info("monitor schedule reset: {} targets reverted to baseline frequency due to environment profile changes", reset);
             }
         } catch (Exception e) {
-            log.warn("监控环境档案漂移检查失败（下轮自动重试）: {}", e.getMessage());
+            log.warn("monitor environment profile drift check failed (auto retry next round): {}", e.getMessage());
             jobRunner.alert("monitorEnvVersionRecheck", e);
         }
     }

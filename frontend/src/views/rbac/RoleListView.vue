@@ -69,7 +69,7 @@
     <el-dialog
       v-model="dialogVisible"
       :title="editing ? t('rbac.editRole') : t('rbac.createRole')"
-      width="480px"
+      class="tp-dialog--md"
       destroy-on-close
       data-test="role-dialog"
     >
@@ -113,7 +113,7 @@
     <el-dialog
       v-model="permsVisible"
       :title="`${t('rbac.permConfig')} · ${permsTarget?.name ?? ''}`"
-      width="760px"
+      class="tp-dialog--md"
       destroy-on-close
       data-test="role-perms-dialog"
     >
@@ -339,12 +339,6 @@ onMounted(() => {
   margin-bottom: 16px;
   flex-wrap: wrap;
   gap: 12px;
-}
-
-.page-subtitle {
-  margin-left: 12px;
-  font-size: 12px;
-  color: var(--tp-text-secondary, #8b9bb4);
 }
 
 .role-code {

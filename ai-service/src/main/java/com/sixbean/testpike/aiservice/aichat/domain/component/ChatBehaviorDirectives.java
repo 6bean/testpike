@@ -64,4 +64,29 @@ public final class ChatBehaviorDirectives {
         }
         return publishedRow.content();
     }
+
+    /** Line anchor of the output-language clause; assembly counts on it. */
+    public static final String OUTPUT_LANGUAGE_LINE = "Output language:";
+
+    /**
+     * The output-language clause for one turn : the single source every
+     * head assembly appends, so reply prose, draft-card titles/steps/
+     * summaries/suggestions and receipt sentences all follow the UI locale
+     * of the request instead of the mixed language of the user message.
+     * The clause names only the locale tag (no language word), keeping the
+     * code face ASCII and both tracks on one sentence shape; an
+     * unresolvable tag falls back to the Chinese default through the same
+     * entry rule the HTTP door uses (R40: no second normalisation here).
+     */
+    public static String outputLanguageClause(String localeTag) {
+        String track = com.sixbean.testpike.common.config.XLocaleResolver
+                .normalizeTag(localeTag);
+        boolean english = "en-US".equals(track);
+        return "\n" + OUTPUT_LANGUAGE_LINE + " answer this turn in "
+                + (english ? "English" : "Chinese") + " (" + track + "). "
+                + "Every user-facing sentence — replies, reasoning summaries, "
+                + "draft-card titles, steps, outcomes and suggestions — uses "
+                + track + ", regardless of the language of the user message. "
+                + "Keep code, identifiers, URLs and tool arguments unchanged.";
+    }
 }

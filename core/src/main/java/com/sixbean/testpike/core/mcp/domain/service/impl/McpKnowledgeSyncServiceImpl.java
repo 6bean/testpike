@@ -123,7 +123,8 @@ public class McpKnowledgeSyncServiceImpl implements McpKnowledgeSyncService {
         } catch (DuplicateKeyException e) {
             throw new ServiceException("项目内已存在同名同步订阅「" + input.name().trim()
                     + "」，请更换名称：在「新建同步订阅」的「订阅名称」输入框改用其它名称（项目内不可重复）",
-                    BizErrorCode.RESOURCE_CONFLICT);
+                    BizErrorCode.RESOURCE_CONFLICT)
+                 .withMessageKey("mcp.sync.create.name_duplicate", input.name().trim());
         }
         return detail(id);
     }
@@ -157,7 +158,8 @@ public class McpKnowledgeSyncServiceImpl implements McpKnowledgeSyncService {
         } catch (DuplicateKeyException e) {
             throw new ServiceException("项目内已存在同名同步订阅「" + input.name().trim()
                     + "」，请更换名称：在「编辑同步订阅」的「订阅名称」输入框改用其它名称（项目内不可重复）",
-                    BizErrorCode.RESOURCE_CONFLICT);
+                    BizErrorCode.RESOURCE_CONFLICT)
+                 .withMessageKey("mcp.sync.update.name_duplicate", input.name().trim());
         }
         return detail(id);
     }
@@ -191,7 +193,7 @@ public class McpKnowledgeSyncServiceImpl implements McpKnowledgeSyncService {
         if (found.isEmpty()) {
             throw new ServiceException("同步订阅不存在（id=" + id
                     + "）：该订阅可能已被删除，请回到「MCP 服务」页该行「同步订阅」清单刷新确认",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("mcp.sync.query.not_found", id);
         }
         return found.get(0);
     }
@@ -243,7 +245,7 @@ public class McpKnowledgeSyncServiceImpl implements McpKnowledgeSyncService {
         if (updated == 0) {
             throw new ServiceException("同步订阅不存在（id=" + id
                     + "）：该订阅可能已被删除，请在「MCP 服务」页「同步订阅」清单刷新后对仍在的订阅行重试「暂停订阅」或「恢复订阅」",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("mcp.sync.toggle.not_found", id);
         }
     }
 
@@ -251,16 +253,17 @@ public class McpKnowledgeSyncServiceImpl implements McpKnowledgeSyncService {
     private void validate(McpKnowledgeSyncSaveRequest input) {
         if (input == null) {
             throw new ServiceException("同步订阅内容不能为空：请在「MCP 服务」页「同步订阅」抽屉点「新建订阅」填写表单后提交",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("mcp.sync.validate.payload_empty");
         }
         if (input.name() == null || input.name().isBlank()) {
             throw new ServiceException("订阅名称不能为空：请在「新建同步订阅」的「订阅名称」输入框填写（项目内不可重复）",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("mcp.sync.validate.name_blank");
         }
         if (input.projectId() == null || !projectService.exists(input.projectId())) {
             throw new ServiceException("订阅所属项目不存在（id=" + input.projectId()
                     + "）：请先在顶栏「选择项目」下拉选中项目再配置订阅，接口调用请传 projectId=数字项目ID",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR)
+                 .withMessageKey("mcp.sync.validate.project_missing", input.projectId());
         }
         List<String> snapshots = named.queryForList(
                 "SELECT tools_json::text FROM tp_mcp_server WHERE id = :id",
@@ -268,7 +271,8 @@ public class McpKnowledgeSyncServiceImpl implements McpKnowledgeSyncService {
         if (snapshots.isEmpty() || snapshots.get(0) == null) {
             throw new ServiceException("MCP 服务不存在（id=" + input.serverId()
                     + "）：服务可能已从清单移除，请回到「MCP 服务」列表确认后再配置，接口调用请传 serverId=数字服务ID",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR)
+                 .withMessageKey("mcp.sync.validate.server_missing", input.serverId());
         }
         String toolsJson = snapshots.get(0);
         validateToolSnapshot(toolsJson, input.toolName());
@@ -281,19 +285,21 @@ public class McpKnowledgeSyncServiceImpl implements McpKnowledgeSyncService {
                     + MAX_INTERVAL_MINUTES + " 分钟之间（当前 " + explicitInterval + " 分钟）"
                     + "：请在「同步周期（分钟）」输入框改填该区间内的整数，留空则按默认周期"
                     + "（可在系统设置 ai.mcp.sync.interval-minutes 调整）",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR)
+                 .withMessageKey("mcp.sync.validate.interval_out_of_range", MIN_INTERVAL_MINUTES, MAX_INTERVAL_MINUTES, explicitInterval);
         }
         if (input.targetProjectId() != 0L && !projectService.exists(input.targetProjectId())) {
             throw new ServiceException("知识入库目标项目不存在（id=" + input.targetProjectId()
                     + "），0 表示全局台账：请在「目标知识库」下拉重选，选「全局知识台账」即 targetProjectId=0",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR)
+                 .withMessageKey("mcp.sync.validate.target_project_missing", input.targetProjectId());
         }
     }
 
     private void validateToolSnapshot(String toolsJson, String toolName) {
         if (toolName == null || toolName.isBlank()) {
             throw new ServiceException("请选择要同步的工具：在「新建同步订阅」的「同步工具」下拉选择，仅列出「工具勾选」中开放的只读工具",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("mcp.sync.tools.none_selected");
         }
         if (McpToolSnapshot.isEnabledReadOnly(toolsJson, toolName)) {
             return;
@@ -302,11 +308,11 @@ public class McpKnowledgeSyncServiceImpl implements McpKnowledgeSyncService {
             throw new ServiceException("工具「" + toolName
                     + "」未标记为只读（read-only），自动同步只允许只读工具"
                     + "：请在「MCP 服务」页该服务的「工具勾选」中开放该工具，或改选其它只读工具",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("mcp.sync.tools.not_readonly", toolName);
         }
         throw new ServiceException("工具「" + toolName + "」不在该服务快照的已启用工具清单中"
                 + "：请先对该服务点「连接测试」刷新工具快照，再在「同步工具」下拉重选",
-                BizErrorCode.VALIDATION_ERROR);
+                BizErrorCode.VALIDATION_ERROR).withMessageKey("mcp.sync.tools.not_in_snapshot", toolName);
     }
 
     private String writeMapping(Map<String, Object> mapping) {
@@ -317,7 +323,7 @@ public class McpKnowledgeSyncServiceImpl implements McpKnowledgeSyncService {
             return objectMapper.writeValueAsString(mapping);
         } catch (Exception e) {
             throw new ServiceException("参数映射必须是合法的键值对象：请在「工具参数」区逐行填写「参数名」「参数值」，接口调用请传 paramMapping=JSON 对象",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("mcp.sync.mapping.invalid");
         }
     }
 
@@ -526,7 +532,7 @@ public class McpKnowledgeSyncServiceImpl implements McpKnowledgeSyncService {
         if (rows.isEmpty()) {
             throw new ServiceException("同步订阅不存在（id=" + id
                     + "）：订阅可能已被删除，可在「MCP 服务」页「同步订阅」抽屉点「新建订阅」重新配置",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("mcp.sync.row.not_found", id);
         }
         return rows.get(0);
     }

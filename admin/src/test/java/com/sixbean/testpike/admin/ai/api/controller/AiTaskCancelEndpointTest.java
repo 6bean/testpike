@@ -66,7 +66,7 @@ class AiTaskCancelEndpointTest {
     void writeGateRefusalStopsBeforeAnyForwardReachesCore() {
         wiring.loginMember();
         when(wiring.taskClient.getTask(9L)).thenReturn(task(9, 42));
-        doThrow(new IllegalStateException("开发人员为只读角色，无法执行该操作"))
+        doThrow(new IllegalStateException("The Developer role is read-only and cannot perform this action. Switch to an account with write access, or ask an administrator to adjust the role on the Roles page"))
                 .when(wiring.guard).assertCanWriteCase(any(CurrentUser.class), eq(42L));
 
         assertThrows(IllegalStateException.class, () -> wiring.aiController.cancel(9L));
@@ -104,7 +104,7 @@ class AiTaskCancelEndpointTest {
     void batchDoorEchoesTheCancelledCountToTheViewer() {
         wiring.loginMember();
         when(wiring.batchClient.getBatch(3L)).thenReturn(new AiBatchView(3L, 42L, 5L, 10,
-                0, 0, 6, 1, 3, "2026-11-12T10:00:00", List.of(), null));
+                0, 0, 6, 1, 3, 0, "2026-11-12T10:00:00", List.of(), null));
 
         Response<AiBatchView> resp = wiring.aiController.getBatch(3L);
 

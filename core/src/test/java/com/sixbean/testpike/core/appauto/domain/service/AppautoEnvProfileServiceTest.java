@@ -90,7 +90,8 @@ class AppautoEnvProfileServiceTest {
         envProfileService.create(projectId, mpInput("同名档案"));
         ServiceException e = assertThrows(ServiceException.class,
                 () -> envProfileService.create(projectId, mpInput("同名档案")));
-        assertTrue(e.getMessage().contains("同名"), e.getMessage());
+        assertEquals("appauto.envProfile.err.duplicateName", e.getMessageKey());
+        assertTrue(e.getMessage().contains("同名档案"), e.getMessage()); // no-cjk-keep: fixture profile name
     }
 
     @Test
@@ -156,6 +157,7 @@ class AppautoEnvProfileServiceTest {
                 () -> envProfileService.update(second,
                         new AppautoEnvProfileInput("占用名", "ANDROID_SDK", Map.of(), null)));
         assertTrue(e.getMessage().contains("占用名"), e.getMessage());
+        assertEquals("appauto.envProfile.err.duplicateName", e.getMessageKey());
     }
 
 
@@ -164,6 +166,7 @@ class AppautoEnvProfileServiceTest {
         long id = envProfileService.create(projectId, mpInput("待删档"));
         envProfileService.delete(id);
         ServiceException e = assertThrows(ServiceException.class, () -> envProfileService.get(id));
-        assertTrue(e.getMessage().contains("环境档案"), e.getMessage());
+        assertEquals("appauto.envProfile.err.notFound", e.getMessageKey());
+        assertTrue(e.getMessage().contains("does not exist"), e.getMessage());
     }
 }

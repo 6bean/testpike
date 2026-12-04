@@ -54,14 +54,27 @@ class SchedulerAdminServiceImplTest {
     }
 
     @Test
+    void blankJobNameRejectedWithEntryGuidance() {
+        ServiceException e = assertThrows(ServiceException.class, () -> service.run("  ", 9L));
+        assertTrue(e.getMessage().contains("must not be blank"), e.getMessage());
+        // R63: guard refusal must name the page and button entry literally.
+        assertTrue(e.getMessage().contains("Scheduler Health card")
+                        && e.getMessage().contains("Run Now"),
+                "refusal must name the literal entry points: " + e.getMessage());
+        verifyNoInteractions(coreClient);
+        verifyNoInteractions(aiClient);
+    }
+
+    @Test
     void unknownJobFallsThroughToCoreHumanRejection() {
         when(aiClient.jobs()).thenReturn(Set.of("usageCalibrationRefresh"));
-        when(coreClient.runNow(eq("不存在"), anyLong()))
-                .thenThrow(new ServiceException("未知的定时任务：不存在（可选任务：…）", 500));
+        when(coreClient.runNow(eq("missing"), anyLong()))
+                .thenThrow(new ServiceException(
+                        "Unknown scheduled job: missing - select one of the available jobs", 500));
         ServiceException e = assertThrows(ServiceException.class,
-                () -> service.run("不存在", 9L));
-        assertTrue(e.getMessage().contains("未知的定时任务"),
-                "core 人话拒单消息必须原样上浮: " + e.getMessage());
+                () -> service.run("missing", 9L));
+        assertTrue(e.getMessage().contains("Unknown scheduled job"),
+                "the core refusal must surface unchanged: " + e.getMessage());
     }
 
     @Test

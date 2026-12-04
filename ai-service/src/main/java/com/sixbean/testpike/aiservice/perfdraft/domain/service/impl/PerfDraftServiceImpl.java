@@ -77,10 +77,19 @@ public class PerfDraftServiceImpl implements PerfDraftService {
      * to the built-in contract and never takes the drafting run down.
      */
     String behaviorDirectivesHead() {
+        // The seven-argument door appends exactly one shared
+        // output-language clause (ChatBehaviorDirectives single source) after
+        // the assembled head, following the thread locale the sync HTTP path
+        // bound from X-Locale, so drafted step sentences follow the wizard's
+        // UI language instead of the prompt's baked-in Chinese contract
+        // (same shape as rows 14-16; content-fidelity legs stay on the
+        // six-argument door).
         return BehaviorKernelAssembly.assembleHeadFromGateway(coreGateway,
                 KEY_DIRECTIVES_ENABLED, TEMPLATE_NAME, TEMPLATE_DOMAIN,
                 PerfDraftPromptTemplate.SYSTEM,
-                "行为指令模板读路径不可用，本轮压测草拟回退内置契约");
+                "行为指令模板读路径不可用，本轮压测草拟回退内置契约", // no-cjk-keep: pre-existing degrade note string, bytes untouched by this change
+                org.springframework.context.i18n.LocaleContextHolder
+                        .getLocale().toLanguageTag());
     }
 
     private final CoreGateway coreGateway;

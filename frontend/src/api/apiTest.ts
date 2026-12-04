@@ -1,4 +1,5 @@
 import { request } from './request'
+import type { ExtractionEvent } from './taskEvents'
 
 
 
@@ -44,6 +45,8 @@ export interface ApiRequestItem {
   contractStale: boolean
   /** Mock twin badge (contract diff hit + derived openapi stub exists; cleared on edit). */
   mockStale: boolean
+  /** Normalized contract match key written by the save chain (null = no contract match). */
+  contractEndpointKey: string | null
 }
 
 
@@ -398,6 +401,43 @@ export function listRunSets(collectionId: number, page = 1, pageSize = 20): Prom
 }
 
 /**
+ * Dependency closure of one request: the earlier producers its variables need
+ * (tree order) plus the keys no one can supply. Core owns the graph walk — the
+ * page only renders the counts and disables the one-click when keys are open.
+ */
+export interface RunSetClosureView {
+  collectionId: number
+  requestId: number
+  predecessors: RunSetPreviewStep[]
+  /** Referenced keys with neither an earlier producer nor a pool value. */
+  missingKeys: string[]
+  /** How many additional interfaces the one-click would run (0 = none). */
+  extraRuns: number
+}
+
+export function getRunSetClosure(collectionId: number, requestId: number): Promise<RunSetClosureView> {
+  return request<RunSetClosureView>({
+    url: '/apitest/run-sets/closures',
+    method: 'get',
+    params: { collectionId, requestId },
+  })
+}
+
+/** Closure-run launch payload: predecessors + target are pinned in core. */
+export interface RunSetClosurePayload {
+  collectionId: number
+  envId: number | null
+  name: string
+  interruptionMode: string
+  requestId: number
+}
+
+export function createClosureRunSet(payload: RunSetClosurePayload): Promise<RunSetItem> {
+  return request<RunSetItem>({ url: '/apitest/run-sets/closure-runs', method: 'post', data: payload })
+}
+
+
+/**
  * Response-compare wire mirror (core apitest read model, W-c5). The tri-state
  * and the four-color vocabulary are core-owned — these literal unions lock the
  * wire shape so a rename on either side fails here instead of silently
@@ -433,4 +473,163 @@ export interface ResponseCompareView {
  */
 export function compareRuns(left: number, right: number): Promise<ResponseCompareView> {
   return request<ResponseCompareView>({ url: '/apitest/runs/compare', method: 'get', params: { left, right } })
+}
+
+/**
+ * Single-request run doors (admin /api/v1/apitest/runs mirror; the mirrored
+ * record is the admin RunView — status decoding lives in utils/apiRunStatus).
+ *
+ * Payload shape is the controller's: `{requestId, envId}`. A null envId is
+ * accepted by the server (the run row is recorded) but the dispatch needs an
+ * environment, so the page pre-checks and names the missing input instead of
+ * leaving a queued row behind.
+ */
+export interface RunCreatePayload {
+  requestId: number
+  envId: number | null
+}
+
+/** Ledger status: 0=queued 1=passed 2=assert-failed 3=execution-error 4=skipped. */
+export interface ApiRunItem {
+  id: number
+  requestId: number
+  envId: number | null
+  status: number
+  durationMs: number | null
+  assertDetail: string
+  artifactRef: string
+  errorMsg: string
+  /** saved | draft — a draft run never rewrote the request definition. */
+  source?: string
+}
+
+export function createRun(payload: RunCreatePayload): Promise<ApiRunItem> {
+  return request<ApiRunItem>({ url: '/apitest/runs', method: 'post', data: payload })
+}
+
+/**
+ * Re-judge the recorded snapshot of one run against an edited assertion
+ * payload: the executor replays its own judge on the stored response, so the
+ * request is not sent again and the verdict rules stay in one place. The
+ * returned row is a new run record (source=rejudge) that the history shows.
+ */
+export function rejudgeRun(runId: number, assertionsJson: string): Promise<ApiRunItem> {
+  return request<ApiRunItem>({
+    url: `/apitest/runs/${runId}/rejudge`,
+    method: 'post',
+    data: { assertionsJson },
+  })
+}
+
+/**
+ * Draft run: dispatch the editor's current form without writing the request
+ * definition. The run stays anchored on the edited request so the per-request
+ * history still lists it; `draftJson` is the editor payload (method / urlPath /
+ * headers / body / auth / assertions / precondition / loop / protocol).
+ */
+export interface DraftRunCreatePayload {
+  requestId: number
+  envId: number | null
+  draftJson: string
+}
+
+export function createDraftRun(payload: DraftRunCreatePayload): Promise<ApiRunItem> {
+  return request<ApiRunItem>({ url: '/apitest/runs/draft', method: 'post', data: payload })
+}
+
+/**
+ * "What will be sent": the server-resolved request of the editor's current
+ * form (variables, credentials and login-state material already folded in,
+ * sensitive values masked) plus the assertion rows. Read-only — nothing is
+ * queued and no definition row is written.
+ */
+export interface RunPreviewView {
+  request: string
+  assertions: string
+}
+
+export function previewDraftRun(payload: DraftRunCreatePayload): Promise<RunPreviewView> {
+  return request<RunPreviewView>({ url: '/apitest/runs/preview-draft', method: 'post', data: payload })
+}
+
+export function getRun(id: number): Promise<ApiRunItem> {
+  return request<ApiRunItem>({ url: `/apitest/runs/${id}`, method: 'get' })
+}
+
+/** Request-level history (newest first; the door carries no paging contract,
+ *  the page keeps the window small and reads it after every terminal state). */
+export function listRunsByRequest(requestId: number): Promise<ApiRunItem[]> {
+  return request<ApiRunItem[]>({ url: '/apitest/runs', method: 'get', params: { requestId } })
+}
+
+export function deleteRun(id: number): Promise<void> {
+  return request<void>({ url: `/apitest/runs/${id}`, method: 'delete' })
+}
+
+/**
+ * Recorded exchange of one run: what was actually sent and what came back.
+ * Payloads are stored JSON text with sensitive header values already masked by
+ * the write-time sanitizer on the server side — the client never re-renders or
+ * unmasks them. `truncated` + `rawBytes` describe an over-budget payload so the
+ * panel can name the original size instead of silently showing a clipped body.
+ */
+export interface ApiRunExchange {
+  taskId: number
+  request: string
+  response: string
+  assertions: string
+  truncated: boolean
+  rawBytes: number
+}
+
+/** Exchange detail of one run (guarded admin bridge; a run without a recorded
+ *  snapshot answers 400 in plain words and the panel shows that sentence). */
+export function getRunExchange(id: number): Promise<ApiRunExchange> {
+  return request<ApiRunExchange>({ url: `/apitest/runs/${id}/exchange`, method: 'get' })
+}
+
+/**
+ * Cursor window over one interface run's process tail (R62/R67 revisit door,
+ * admin GET /api/v1/apitest/runs/{id}/process-events). Rows share the
+ * ExtractionEvent shape every other tail consumes — one decoder, no second
+ * copy (R40). The limit stays server-side when omitted; an empty window while
+ * the run has not landed its first frame is a valid answer, never an error.
+ */
+export async function listRunProcessEvents(
+  runId: number,
+  cursor: number,
+  limit?: number,
+): Promise<ExtractionEvent[]> {
+  const page = await request<{ events?: ExtractionEvent[] }>({
+    url: `/apitest/runs/${runId}/process-events`,
+    method: 'get',
+    params: limit === undefined ? { cursor } : { cursor, limit },
+  })
+  return Array.isArray(page?.events) ? page.events : []
+}
+
+/**
+ * Cursor window over one whole-collection run's process tail (admin
+ * GET /api/v1/apitest/run-sets/{id}/process-events). Same row shape and the
+ * same shared pump as the per-hop door — the collection pager opens it to
+ * replay the set-level frames (hop started / suppressed / set closed) its
+ * hops never carry. An empty window while the set has not landed its first
+ * frame is a valid answer, never an error.
+ */
+export async function listRunSetProcessEvents(
+  setId: number,
+  cursor: number,
+  limit?: number,
+): Promise<ExtractionEvent[]> {
+  const page = await request<{ events?: ExtractionEvent[] }>({
+    url: `/apitest/run-sets/${setId}/process-events`,
+    method: 'get',
+    params: limit === undefined ? { cursor } : { cursor, limit },
+  })
+  return Array.isArray(page?.events) ? page.events : []
+}
+
+/** Clear every recorded run of one request (explicit user action only). */
+export function clearRuns(requestId: number): Promise<void> {
+  return request<void>({ url: '/apitest/runs', method: 'delete', params: { requestId } })
 }

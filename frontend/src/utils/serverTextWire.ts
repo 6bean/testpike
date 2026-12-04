@@ -53,7 +53,7 @@ export const SPEC_EXTRACT_TERMINAL_PREFIXES = ['接口文档抽取完成|', '接
  * early stop / operator cancel. Step and naming frames never match, so the
  * tail window can never collapse mid-run.
  */
-export const SURVEY_TERMINAL_PREFIXES = ['测绘完成', '预算耗尽自动暂停', '同页连续无进展提前结束', '测绘会话已停止'] as const
+export const SURVEY_TERMINAL_PREFIXES = ['测绘完成', '达到采集步数上限自动暂停', '同页连续无进展提前结束', '测绘会话已停止'] as const // no-cjk-keep: wire-contract values, mirrored from ExploreServiceImpl and asserted there by webElementSurveyTailContract.test.ts
 
 /**
  * Terminal-frame prefixes of the bulk spec-enrichment tail — emitter is

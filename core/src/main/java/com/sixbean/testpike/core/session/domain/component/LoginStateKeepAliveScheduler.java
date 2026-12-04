@@ -40,10 +40,10 @@ public class LoginStateKeepAliveScheduler {
         try {
             int fired = runner.runRound();
             if (fired > 0) {
-                log.info("登录态保活轮：{} 行到点已探测", fired);
+                log.info("login keep-alive round probed {} due rows", fired);
             }
         } catch (Exception e) {
-            log.warn("登录态保活轮失败（下轮自动重试，行级节奏锚保证不重复外发）: {}", e.getMessage());
+            log.warn("login keep-alive round failed (retried automatically next round; per-row pacing anchor prevents duplicate outbound calls): {}", e.getMessage());
             jobRunner.alert("loginStateKeepAlive", e);
         }
     }

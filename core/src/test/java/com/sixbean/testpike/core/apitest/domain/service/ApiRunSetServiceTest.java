@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sixbean.testpike.common.exception.ServiceException;
 import com.sixbean.testpike.core.CoreApplication;
 import com.sixbean.testpike.core.support.ProjectFixtureRig;
+import com.sixbean.testpike.core.support.SharedDbFixtureSweep;
 import com.sixbean.testpike.core.apitest.api.dto.ApiCollectionInfo;
 import com.sixbean.testpike.core.apitest.api.dto.ApiRequestInfo;
 import com.sixbean.testpike.core.apitest.api.dto.ApiRunSetInfo;
@@ -62,6 +63,17 @@ class ApiRunSetServiceTest {
     @AfterEach
     void sweepRunSetProjectFixtures() {
         ProjectFixtureRig.sweep(jdbcTemplate, projectIds);
+    }
+
+    /** Launch preflight requires an online executor: seed one inside the heartbeat window. */
+    @BeforeEach
+    void seedOnlineExecutor() {
+        SharedDbFixtureSweep.seedCapableExecutor(jdbcTemplate, "ex-rs");
+    }
+
+    @AfterEach
+    void sweepOnlineExecutor() {
+        SharedDbFixtureSweep.executorsByNamePrefixes(jdbcTemplate, "ex-rs");
     }
 
     private long createRunSetProject(String code) {
@@ -169,16 +181,66 @@ class ApiRunSetServiceTest {
         createRequest(col.id(), "静态", "/api/a", "[]");
         jdbcTemplate.update("UPDATE tp_apitest_collection SET vars_json = '{\"seed\":\"v1\"}'::jsonb WHERE id = ?",
                 col.id());
+        long envId = createEnv(pid, "https://rs2.test");
 
         ApiRunSetInfo set = apiRunSetService.create(1L,
-                new RunSetCreateInput(col.id(), null, "", null));
+                new RunSetCreateInput(col.id(), envId, "", null));
         assertEquals("STOP_ON_ASSERT_FAIL", set.interruptionMode(), "缺省=停止档（最保守）");
         assertTrue(set.initialVarsJson().contains("seed"), "开池快照=发起瞬间集合池原文（记账面）");
-        assertNullValue(set.envId());
+        assertEquals(envId, set.envId());
     }
 
-    private static void assertNullValue(Object value) {
-        assertEquals(null, value, "envId 可空=先建后选旧形一致");
+    /**
+     * Launch refused before any ledger row exists: without an environment the run
+     * would sit at pending with no dispatchable hop, so the sentence names the
+     * missing input and the repair entry instead of opening a shell ledger.
+     */
+    @Test
+    void test_create_refuses_when_environment_not_selected() {
+        long pid = createRunSetProject("RS4");
+        ApiCollectionInfo col = createCollection(pid, "无环境域"); // no-cjk-keep: fixture business text
+        createRequest(col.id(), "静态", "/api/a", "[]"); // no-cjk-keep: fixture business text
+
+        ServiceException refused = assertThrows(ServiceException.class, () ->
+                apiRunSetService.create(1L, new RunSetCreateInput(col.id(), null, "", null)));
+        assertTrue(refused.getMessage().contains("环境档案"), // no-cjk-keep: fixture business text
+                "reason names the missing input: " + refused.getMessage());
+        assertEquals(0, jdbcTemplate.queryForObject(
+                        "SELECT count(*) FROM tp_apitest_run_set WHERE collection_id = ?",
+                        Integer.class, col.id()),
+                "refused launch writes no ledger row");
+    }
+
+    /**
+     * A hop referencing a key that no earlier hop extracts and the pool does not
+     * carry would send a literal placeholder — refused at the door by name.
+     */
+    @Test
+    void test_create_refuses_variable_without_source() {
+        long pid = createRunSetProject("RS5");
+        ApiCollectionInfo col = createCollection(pid, "缺来源域"); // no-cjk-keep: fixture business text
+        createRequest(col.id(), "查订单", "/api/order/{{VAR:token}}", "[]"); // no-cjk-keep: fixture business text
+        long envId = createEnv(pid, "https://rs5.test");
+
+        ServiceException refused = assertThrows(ServiceException.class, () ->
+                apiRunSetService.create(1L, new RunSetCreateInput(col.id(), envId, "", null)));
+        assertTrue(refused.getMessage().contains("token"),
+                "reason names the unsourced key: " + refused.getMessage());
+        assertTrue(refused.getMessage().contains("查订单"), "and the hop that references it"); // no-cjk-keep: fixture business text
+    }
+
+    /** A profile without a target domain leaves the executor no whitelist. */
+    @Test
+    void test_create_refuses_environment_without_target_domain() {
+        long pid = createRunSetProject("RS6");
+        ApiCollectionInfo col = createCollection(pid, "无域名域"); // no-cjk-keep: fixture business text
+        createRequest(col.id(), "静态", "/api/a", "[]"); // no-cjk-keep: fixture business text
+        long envId = createEnv(pid, "");
+
+        ServiceException refused = assertThrows(ServiceException.class, () ->
+                apiRunSetService.create(1L, new RunSetCreateInput(col.id(), envId, "", null)));
+        assertTrue(refused.getMessage().contains("目标域名"), // no-cjk-keep: fixture business text
+                "reason names the empty field: " + refused.getMessage());
     }
 
     @Test

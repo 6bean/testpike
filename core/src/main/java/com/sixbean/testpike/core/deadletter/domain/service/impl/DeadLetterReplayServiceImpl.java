@@ -122,7 +122,8 @@ public class DeadLetterReplayServiceImpl implements DeadLetterReplayService {
         requireOperator(operator);
         requireQueueName(deadLetterQueueName);
         if (failureClass == null) {
-            throw new ValidationException("补投必须指定失败分型（pending 行按分型圈定范围）");
+            throw new ValidationException("补投必须指定失败分型（pending 行按分型圈定范围）") // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
+                    .withMessageKey("deadletter.replay.failure_class_required");
         }
         if (failureClass == DeadLetterFailureClass.ENTITY_GONE) {
             throw new ServiceException(DeadLetterReplayRefusals.batchBannedClass(deadLetterQueueName));
@@ -154,7 +155,8 @@ public class DeadLetterReplayServiceImpl implements DeadLetterReplayService {
     @Override
     public boolean voidLedger(long ledgerId, String reason, String operator) {
         if (reason == null || reason.isBlank()) {
-            throw new ValidationException("作废必须填写原因（账面上永久保留，供后续追查）");
+            throw new ValidationException("作废必须填写原因（账面上永久保留，供后续追查）") // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
+                    .withMessageKey("deadletter.void.reason_required");
         }
         requireOperator(operator);
         int updated = namedJdbc.update(
@@ -248,7 +250,8 @@ public class DeadLetterReplayServiceImpl implements DeadLetterReplayService {
 
     private static void requireOperator(String operator) {
         if (operator == null || operator.isBlank()) {
-            throw new ValidationException("操作人身份缺失，补投/作废必须记录操作人；请从管理页面操作或补充调用方身份");
+            throw new ValidationException("操作人身份缺失，补投/作废必须记录操作人；请从管理页面操作或补充调用方身份") // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
+                    .withMessageKey("deadletter.replay.operator_required");
         }
     }
 
@@ -256,7 +259,8 @@ public class DeadLetterReplayServiceImpl implements DeadLetterReplayService {
     private static void requireQueueName(String deadLetterQueueName) {
         if (deadLetterQueueName == null || deadLetterQueueName.isBlank()) {
             throw new ValidationException("批量补投必须指定死信队列（队列名圈定账本范围）；"
-                    + "请先在队列分组中选择目标队列");
+                    + "请先在队列分组中选择目标队列") // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
+                    .withMessageKey("deadletter.replay.queue_required");
         }
     }
 }

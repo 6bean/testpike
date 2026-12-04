@@ -38,6 +38,9 @@ const DRAFT_KEYS = [
   'layout.chatDock.draft.loginStateCount',
   'layout.chatDock.draft.loginStateUnreadable',
   'layout.chatDock.draft.appliedLoginState',
+  'layout.chatDock.draft.loginStateKindHeader',
+  'layout.chatDock.draft.loginStateKindCookie',
+  'layout.chatDock.draft.loginStateKindLocalStorage',
 ]
 
 describe('login-state draft card (checked-subset door)', () => {
@@ -67,7 +70,19 @@ describe('login-state draft card (checked-subset door)', () => {
     expect(cardRaw).toContain(':model-value="loginChecked.has(row.name)"')
     expect(cardRaw).toContain('@change="toggleLoginStateRow(row.name)"')
     // the fold keeps unselected rows (selected:false) — unticked, never dropped
-    expect(cardRaw).toContain('out.push({ name, selected: row.selected === true })')
+    expect(cardRaw).toContain('out.push({ name, kind, selected: row.selected === true })')
+  })
+
+  it('labels each row with the kind of material the tick authorises', () => {
+    // a header row and a cookie row read the same otherwise — the label is the
+    // only thing that tells the human what the tick is about
+    expect(cardRaw).toContain('data-test="chat-draft-loginstate-kind"')
+    expect(cardRaw).toContain('loginStateKindWord(row.kind)')
+    // the key is stable across re-renders and cannot collide when two rows
+    // share a name across kinds (legacy snapshots)
+    expect(cardRaw).toContain(':key="`${row.kind}:${row.name}`"')
+    // an absent kind leaves the row unlabelled (no invented label)
+    expect(cardRaw).toContain('const kind = typeof row.kind === \'string\' ? row.kind.trim() : \'\'')
   })
 
   it('writes the re-ticked subset back strictly before the confirm ticket', () => {

@@ -4,6 +4,7 @@ import com.sixbean.testpike.admin.auth.api.dto.CurrentUser;
 import com.sixbean.testpike.admin.auth.app.component.UserContext;
 import com.sixbean.testpike.admin.rbac.infrastructure.remote.client.StubCoreRoleClient;
 import com.sixbean.testpike.common.exception.ServiceException;
+import com.sixbean.testpike.common.rbac.PermissionCatalog;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -57,65 +58,78 @@ class PermissionInterceptorTest {
     }
 
     @Test
-    void 有权限点_放行() throws Exception {
+    void grantedPermissionPointAllowsTheCall() throws Exception {
         login(1L, "ADMIN");
         client.perms(Set.of("role:manage"));
         assertDoesNotThrow(() -> interceptor.preHandle(null, null, method("manageRole")),
-                "拥有 role:manage 权限点放行（TC-K4-01 授权 200 语义）");
+                "holding role:manage lets the request through (TC-K4-01 granted-200 semantics)");
     }
 
     @Test
-    void 无权限点_403人话指明权限点() throws Exception {
+    void missingPermissionPointThrows403NamingTheRequiredKey() throws Exception {
         login(2L, "TESTER");
         client.perms(Set.of("executor:view"));
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> interceptor.preHandle(null, null, method("manageRole")),
-                "无 role:manage → 403（TC-K4-01 无权限 403 语义）");
+                "without role:manage the call must fail 403 (TC-K4-01 denied-403 semantics)");
         assertEquals(40301, ex.getCode());
-        assertTrue(ex.getMessage().contains("role:manage"), "人话指明所需权限点: " + ex.getMessage());
+        assertTrue(ex.getMessage().contains("role:manage"), "refusal names the required permission point: " + ex.getMessage());
+        // Error-state guidance rule: the refusal must name the literal place where the
+        // permission can be granted, not just tell the user to contact an administrator.
+        assertTrue(ex.getMessage().contains("System"), "refusal points at the granting entry (System settings): " + ex.getMessage());
+        assertTrue(ex.getMessage().contains("Roles"), "refusal points at the granting entry (Roles page): " + ex.getMessage());
     }
 
     @Test
-    void 多权限点_拥有其一即可() throws Exception {
+    void aggregatedPermissionsPassWhenAnyOneMatches() throws Exception {
         login(3L, "TEST_LEAD");
         client.perms(Set.of("config:manage", "case:review"));
         assertDoesNotThrow(() -> interceptor.preHandle(null, null, method("manageConfig")),
-                "权限聚合含 config:manage 放行");
+                "permission aggregate containing config:manage lets the call through");
     }
 
     @Test
-    void 新键注解_有键放行_无键403人话含中文名与键() throws Exception {
+    void namespacedKeyPassesWhenGrantedAndDeniedRefusalCarriesLabelAndKey() throws Exception {
         login(5L, "TEST_LEAD");
         client.perms(Set.of("perm:skill:approve"));
         assertDoesNotThrow(() -> interceptor.preHandle(null, null, method("approveSkill")),
-                "新键命中放行（perm: 命名空间直通裁决）");
+                "namespaced key hit lets the call through (perm: namespace resolves straight to the catalog)");
         client.perms(Set.of("perm:case:case-generate"));
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> interceptor.preHandle(null, null, method("approveSkill")));
         assertEquals(40301, ex.getCode());
-        assertTrue(ex.getMessage().contains("perm:skill:approve"), "人话含权限键: " + ex.getMessage());
-        assertTrue(ex.getMessage().contains("SKILL 审批流"), "目录在册键附中文名: " + ex.getMessage());
+        assertTrue(ex.getMessage().contains("perm:skill:approve"), "refusal carries the permission key: " + ex.getMessage());
+        // The human-readable catalog label is business data owned by the common catalog
+        // family, so pin the behaviour through the enum instead of a language literal.
+        assertTrue(ex.getMessage().contains(PermissionCatalog.APPROVE.label()),
+                "cataloged keys render with their human label: " + ex.getMessage());
     }
 
     @Test
-    void 未标注注解_放行() throws Exception {
+    void handlerWithoutAnnotationAllowsAnyLoggedInUser() throws Exception {
         login(4L, "DEVELOPER");
         client.perms(Set.of());
         assertDoesNotThrow(() -> interceptor.preHandle(null, null, method("noAnnotation")),
-                "未标注 @RequirePermission = 登录即可访问");
+                "no @RequirePermission annotation means login is sufficient");
     }
 
     @Test
-    void 未登录_401() throws Exception {
+    void anonymousRequestThrows401WithReLoginGuidance() throws Exception {
         client.perms(Set.of("role:manage"));
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> interceptor.preHandle(null, null, method("manageRole")),
-                "无 UserContext → 40101");
+                "empty UserContext must fail 40101");
         assertEquals(40101, ex.getCode());
+        // Same re-login guidance as the auth session refusals: name the reason and the
+        // literal entry, so the user can actually recover without guessing.
+        assertTrue(ex.getMessage().contains("no valid login credential was recognized"),
+                "refusal names the reason: " + ex.getMessage());
+        assertTrue(ex.getMessage().contains("sign in again from the login page"),
+                "refusal gives the literal recovery entry: " + ex.getMessage());
     }
 
     @Test
-    void 异步派发不重复鉴权_sse收口派发放行() throws Exception {
+    void asyncSseRedispatchSkipsReAuthentication() throws Exception {
         // SseEmitter completion re-dispatches the request with DispatcherType.ASYNC.
         // JwtAuthFilter (OncePerRequestFilter) does not run again on that dispatch, so
         // UserContext is empty even though the first dispatch authenticated — a second
@@ -125,7 +139,7 @@ class PermissionInterceptorTest {
         async.setDispatcherType(DispatcherType.ASYNC);
         client.perms(Set.of("role:manage"));
         assertDoesNotThrow(() -> interceptor.preHandle(async, null, method("manageRole")),
-                "ASYNC 派发=首次派发已鉴权，二次鉴权必误判未登录");
+                "ASYNC dispatch means the first dispatch already authenticated; re-checking would misjudge it as logged out");
         // REQUEST dispatch keeps the original semantics: still 40101 without a
         // login — this ASYNC exemption never widens access.
         MockHttpServletRequest request = new MockHttpServletRequest();

@@ -96,6 +96,24 @@ class JudgeRunSnapshotTest {
     }
 
     @Test
+    void decomposedTemplateRidesTheRunSnapshotSoReplaysKeepTheirTemplate() {
+        RubricView rubric = judgeRubricService.save(new RubricSaveInput("t278j1rk.tpl", "case-gen",
+                List.of(new RubricDimension("relevance", "output stays on the requirement", 1.0,
+                        List.of())),
+                List.of(), "decomposed-evidence", 60,
+                new BigDecimal("0.400"), new BigDecimal("0.600"), 9101L));
+        EvalSetVersionView set = newEvalSet("t278j1rs.tpl");
+
+        RunView run = judgeRunService.createRun(new RunCreateInput(rubric.id(),
+                set.setName(), set.version(), null, "pipeline", "t278j1r-tpl", null, 9101L));
+
+        assertEquals("decomposed-evidence", run.rubricSnapshot().get("verdictTemplate"),
+                "the judge reads the template off the frozen snapshot, not the live rubric row");
+        assertEquals("decomposed-evidence",
+                judgeRunService.detail(run.id()).rubricSnapshot().get("verdictTemplate"));
+    }
+
+    @Test
     void 回读校验_传错锚与未知版本_人话点名() {
         RubricView rubric = newRubric("t278j1rk.digest");
         EvalSetVersionView set = newEvalSet("t278j1rs.digest");

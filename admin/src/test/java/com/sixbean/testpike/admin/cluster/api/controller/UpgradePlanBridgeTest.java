@@ -33,7 +33,7 @@ class UpgradePlanBridgeTest {
 
     @BeforeEach
     void login() {
-        UserContext.set(new CurrentUser(7L, "bowen", "名", "部", List.of("TEST_ADMIN"), 0L, null));
+        UserContext.set(new CurrentUser(7L, "tester", "名", "部", List.of("TEST_ADMIN"), 0L, null));
     }
 
     @AfterEach
@@ -48,7 +48,7 @@ class UpgradePlanBridgeTest {
                 List.of("MOBILEWRIGHT"), List.of("node-a"), 2, "suite-7", "0.0.63",null,null, null);
         UpgradePlanView saved = new UpgradePlanView(9L, "engine", "[\"MOBILEWRIGHT\"]",
                 "{\"canaryNodeIds\":[\"node-a\"],\"batchSize\":2,\"cool\":300,\"baselineRef\":\"suite-7\"}",
-                "0.0.63",null,null,null,null, "PREVIEW", null, "bowen", now);
+                "0.0.63",null,null,null,null, "PREVIEW", null, "tester", now);
         when(client.create(any())).thenReturn(saved);
 
         UpgradePlanView got = controller.create(request).getData();
@@ -69,7 +69,7 @@ class UpgradePlanBridgeTest {
         assertEquals(2, sent.batchSize());
         assertEquals("suite-7", sent.baselineRef());
         assertEquals("0.0.63", sent.manifestVersion());
-        assertEquals("bowen", sent.operator());
+        assertEquals("tester", sent.operator());
     }
 
     @Test
@@ -85,8 +85,8 @@ class UpgradePlanBridgeTest {
         verify(client).create(cap.capture());
         verify(client).impact(cap.capture());
         List<UpgradePlanCreateRequest> sent = cap.getAllValues();
-        assertEquals("bowen", sent.get(0).operator(), "谎报值不得透传给 core");
-        assertEquals("bowen", sent.get(1).operator());
+        assertEquals("tester", sent.get(0).operator(), "谎报值不得透传给 core");
+        assertEquals("tester", sent.get(1).operator());
         assertEquals("hacker", lying.operator(), "入参对象不回改（转发副本覆盖）");
     }
 

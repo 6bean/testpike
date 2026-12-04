@@ -22,6 +22,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * T294c wiring: the autoscaler demand spectrum must be assembled from live fleet state
  * (online executors) and the real pending-dispatch queue, never from fabricated counts.
  *
+ * <p>Shared-database hygiene (2026-11-27 tranche): every fixture pool uses a private
+ * end-type token that no resident or ambient executor declares, so online-executor rows
+ * outside this suite can never join the pool lines asserted here. The exact pending-depth
+ * assertions additionally assume an empty ambient pending backlog, which holds on a fresh
+ * install and on the quiesced verification window.
+ *
  * <p>Contracts pinned here:
  * 1) pools come from the end-type tokens of ONLINE executors only (stale heartbeat = pool
  *    absent, same online semantics as {@code ExecutorService.listOnline()});
@@ -44,6 +50,10 @@ class ExecutorPoolDemandServiceTest {
 
     private static final long MARKER_PROJECT = 93100001L;
 
+    /** Private end-type tokens: no ambient executor declares them, so pool lines are hermetic. */
+    private static final String POOL_A = "demweb";
+    private static final String POOL_B = "demmob";
+
     @Autowired
     private ExecutorPoolDemandService demandService;
 
@@ -55,7 +65,8 @@ class ExecutorPoolDemandServiceTest {
     void cleanFixtures() {
         jdbcTemplate.update("DELETE FROM tp_exec_task WHERE project_id = ?", MARKER_PROJECT);
         jdbcTemplate.update("DELETE FROM tp_executor WHERE name LIKE 't294-demand-%'");
-        jdbcTemplate.update("DELETE FROM tp_cluster_scale_event WHERE pool_key IN ('web', 'mobile')");
+        jdbcTemplate.update("DELETE FROM tp_cluster_scale_event WHERE pool_key IN (?, ?)",
+                POOL_A, POOL_B);
     }
 
     private long insertExecutor(String name, String endTypes, int runningCnt,
@@ -100,39 +111,40 @@ class ExecutorPoolDemandServiceTest {
 
     @Test
     void appTaskBeyondPoolCapabilities_notCountedInDepth() {
-        insertExecutor("t294-demand-web", "web", 0,
+        insertExecutor("t294-demand-web", POOL_A, 0,
                 "{\"engines\":[\"appium\"],\"platforms\":[\"android\"],\"deviceKinds\":[\"phone\"]}",
                 true);
         insertPendingTask("{\"kind\":\"web\",\"steps\":[]}");
         insertPendingTask(appEnvelope("ios"));   // pool covers android only -> not claimable
 
-        ExecutorPoolDemand web = poolMap().get("web");
-        assertEquals(1, web.pendingDispatchDepth());
+        ExecutorPoolDemand poolA = poolMap().get(POOL_A);
+        assertEquals(1, poolA.pendingDispatchDepth());
     }
 
     @Test
     void sharedEndTypeToken_taskCountedInBothPoolLines() {
-        insertExecutor("t294-demand-a", "web", 0, "{\"platforms\":[\"android\"]}", true);
-        insertExecutor("t294-demand-b", "web,mobile", 0, "{\"platforms\":[\"android\"]}", true);
+        insertExecutor("t294-demand-a", POOL_A, 0, "{\"platforms\":[\"android\"]}", true);
+        insertExecutor("t294-demand-b", POOL_A + "," + POOL_B, 0,
+                "{\"platforms\":[\"android\"]}", true);
         insertPendingTask("{\"kind\":\"web\",\"steps\":[]}");
 
         Map<String, ExecutorPoolDemand> pools = poolMap();
-        assertEquals(1, pools.get("web").pendingDispatchDepth());
-        assertEquals(1, pools.get("mobile").pendingDispatchDepth());
-        // the web pool is backed by BOTH executors (the second declares "web,mobile")
-        assertEquals(2, pools.get("web").currentReplicas());
-        assertEquals(1, pools.get("mobile").currentReplicas());
+        assertEquals(1, pools.get(POOL_A).pendingDispatchDepth());
+        assertEquals(1, pools.get(POOL_B).pendingDispatchDepth());
+        // the first pool is backed by BOTH executors (the second declares the shared token too)
+        assertEquals(2, pools.get(POOL_A).currentReplicas());
+        assertEquals(1, pools.get(POOL_B).currentReplicas());
     }
 
     @Test
     void p95Wait_secondsOfClaimableSet() {
-        insertExecutor("t294-demand-web", "web", 0, "{}", true);
+        insertExecutor("t294-demand-web", POOL_A, 0, "{}", true);
         insertPendingTask("{\"kind\":\"web\",\"steps\":[]}");
         backdatePendingTaskSeconds(100);
 
-        ExecutorPoolDemand web = poolMap().get("web");
-        assertTrue(web.p95WaitSeconds() >= 90 && web.p95WaitSeconds() <= 130,
-                "single 100s-old claimable task must yield a p95 near 100, got " + web.p95WaitSeconds());
+        ExecutorPoolDemand poolA = poolMap().get(POOL_A);
+        assertTrue(poolA.p95WaitSeconds() >= 90 && poolA.p95WaitSeconds() <= 130,
+                "single 100s-old claimable task must yield a p95 near 100, got " + poolA.p95WaitSeconds());
     }
 
     private void insertScaleEvent(String poolKey, int ageSeconds) {
@@ -146,44 +158,44 @@ class ExecutorPoolDemandServiceTest {
 
     @Test
     void lastScaleEpochSeconds_consumesScaleEventLedgerPerPool() {
-        insertExecutor("t294-demand-web", "web", 0, "{}", true);
-        insertExecutor("t294-demand-mob", "mobile", 0, "{}", true);
-        insertScaleEvent("web", 120);
+        insertExecutor("t294-demand-web", POOL_A, 0, "{}", true);
+        insertExecutor("t294-demand-mob", POOL_B, 0, "{}", true);
+        insertScaleEvent(POOL_A, 120);
 
         Map<String, ExecutorPoolDemand> pools = poolMap();
         long expectedEpoch = System.currentTimeMillis() / 1000L - 120;
-        assertTrue(Math.abs(pools.get("web").lastScaleEpochSeconds() - expectedEpoch) <= 2,
-                "the web pool line must carry the newest ledger event epoch, got "
-                        + pools.get("web").lastScaleEpochSeconds());
-        assertEquals(0L, pools.get("mobile").lastScaleEpochSeconds(),
+        assertTrue(Math.abs(pools.get(POOL_A).lastScaleEpochSeconds() - expectedEpoch) <= 2,
+                "the first pool line must carry the newest ledger event epoch, got "
+                        + pools.get(POOL_A).lastScaleEpochSeconds());
+        assertEquals(0L, pools.get(POOL_B).lastScaleEpochSeconds(),
                 "a pool without scale events must still report never-recently-scaled");
     }
 
     @Test
     void staleHeartbeatExecutor_poolAbsent() {
-        insertExecutor("t294-demand-web", "web", 0, "{}", false);   // heartbeat 2h old
+        insertExecutor("t294-demand-web", POOL_A, 0, "{}", false);   // heartbeat 2h old
 
-        assertFalse(poolMap().containsKey("web"),
+        assertFalse(poolMap().containsKey(POOL_A),
                 "an executor with a stale heartbeat must not create a pool line");
     }
 
     @Test
     void activeExecutors_countsRunningPositiveInstances() {
-        insertExecutor("t294-demand-w1", "web", 0, "{}", true);
-        insertExecutor("t294-demand-w2", "web", 2, "{}", true);
+        insertExecutor("t294-demand-w1", POOL_A, 0, "{}", true);
+        insertExecutor("t294-demand-w2", POOL_A, 2, "{}", true);
 
-        ExecutorPoolDemand web = poolMap().get("web");
-        assertEquals(2, web.currentReplicas());
-        assertEquals(1, web.activeExecutors());
+        ExecutorPoolDemand poolA = poolMap().get(POOL_A);
+        assertEquals(2, poolA.currentReplicas());
+        assertEquals(1, poolA.activeExecutors());
     }
 
     @Test
     void onlinePoolWithoutPendingTasks_depthZero() {
-        insertExecutor("t294-demand-web", "web", 0, "{}", true);
+        insertExecutor("t294-demand-web", POOL_A, 0, "{}", true);
 
-        ExecutorPoolDemand web = poolMap().get("web");
-        assertEquals(0, web.pendingDispatchDepth());
-        assertEquals(0.0, web.p95WaitSeconds());
-        assertEquals(0, web.lastScaleEpochSeconds());
+        ExecutorPoolDemand poolA = poolMap().get(POOL_A);
+        assertEquals(0, poolA.pendingDispatchDepth());
+        assertEquals(0.0, poolA.p95WaitSeconds());
+        assertEquals(0, poolA.lastScaleEpochSeconds());
     }
 }

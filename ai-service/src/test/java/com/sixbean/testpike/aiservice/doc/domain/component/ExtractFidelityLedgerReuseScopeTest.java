@@ -35,7 +35,8 @@ class ExtractFidelityLedgerReuseScopeTest {
         }
         meter.bookReusedSourceTokens(reusedTokens);
         return ExtractFidelityLedger.entry(DOC, TOKEN, TASK_TYPE, sourceTokens, 94, 4,
-                12, meter, 617, 564, injected, LABELS);
+                12, meter, 617, 564, injected, LABELS,
+                ExtractFidelityLedger.SOURCE_NATIVE_TEXT);
     }
 
     @Test

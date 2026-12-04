@@ -10,6 +10,8 @@ import com.sixbean.testpike.core.audit.domain.service.AuditLogService;
 import com.sixbean.testpike.core.config.domain.component.SystemConfigReader;
 import com.sixbean.testpike.core.executor.domain.component.ArtifactStorage;
 import com.sixbean.testpike.core.mock.api.dto.MockAiJobCreateInput;
+import com.sixbean.testpike.core.mock.api.dto.MockAiJobConfirmFailure;
+import com.sixbean.testpike.core.mock.api.dto.MockAiJobConfirmResult;
 import com.sixbean.testpike.core.mock.api.dto.MockAiJobDraftItemView;
 import com.sixbean.testpike.core.mock.api.dto.MockAiJobEstimateView;
 import com.sixbean.testpike.core.mock.api.dto.MockAiJobInfo;
@@ -17,6 +19,7 @@ import com.sixbean.testpike.core.mock.api.dto.MockDraftArtifactGrantView;
 import com.sixbean.testpike.core.mock.api.dto.MockSpaceInfo;
 import com.sixbean.testpike.core.mock.api.dto.MockStubInput;
 import com.sixbean.testpike.core.mock.api.dto.MockStubInfo;
+import com.sixbean.testpike.core.mock.domain.component.MockAiJobRefusals;
 import com.sixbean.testpike.core.mock.domain.service.MockAiJobService;
 import com.sixbean.testpike.core.spec.domain.service.ApiSpecService;
 import com.sixbean.testpike.core.mock.domain.service.MockSpaceService;
@@ -26,7 +29,10 @@ import org.springframework.jdbc.core.BeanPropertyRowMapper;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -126,11 +132,18 @@ public class MockAiJobServiceImpl implements MockAiJobService {
     private final ArtifactStorage artifactStorage;
     private final ObjectMapper objectMapper;
     private final ApiSpecService apiSpecService;
+    /**
+     * Per-row confirm transaction (REQUIRES_NEW, ApiRunSetAdvancer precedent):
+     * a bulk confirm writes many rules at once, so one refused row must lose
+     * only its own row — never the rows that already passed.
+     */
+    private final TransactionTemplate rowTx;
 
     public MockAiJobServiceImpl(NamedParameterJdbcTemplate jdbc, MockSpaceService spaceService,
                                 MockStubService stubService, SystemConfigReader configReader,
                                 AuditLogService auditLogService, ArtifactStorage artifactStorage,
-                                ObjectMapper objectMapper, ApiSpecService apiSpecService) {
+                                ObjectMapper objectMapper, ApiSpecService apiSpecService,
+                                PlatformTransactionManager txManager) {
         this.jdbc = jdbc;
         this.spaceService = spaceService;
         this.stubService = stubService;
@@ -139,6 +152,8 @@ public class MockAiJobServiceImpl implements MockAiJobService {
         this.artifactStorage = artifactStorage;
         this.objectMapper = objectMapper;
         this.apiSpecService = apiSpecService;
+        this.rowTx = new TransactionTemplate(txManager);
+        this.rowTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
     @Override
@@ -146,15 +161,12 @@ public class MockAiJobServiceImpl implements MockAiJobService {
     public MockAiJobInfo createJob(MockAiJobCreateInput input) {
         String prompt = input.prompt() == null ? "" : input.prompt().trim();
         if (prompt.isBlank()) {
-            throw new ServiceException("AI 草稿任务的提示词不能为空：请用一句话描述期望的 Mock 行为"
-                    + "（如「订单接口超时返回 5001」）", BizErrorCode.VALIDATION_ERROR);
+            throw MockAiJobRefusals.promptBlank();
         }
         String jobType = input.jobType() == null ? "" : input.jobType().trim();
         if (!SUPPORTED_TYPES.contains(jobType)) {
-            throw new ServiceException("不支持的 AI 草稿类型 " + jobType + "，本期可选值："
-                    + String.join(" / ", SUPPORTED_TYPES)
-                    + "——请在「发起 AI 草稿任务」弹窗的「应用点（草稿类型）」中改选其一后重新提交",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw MockAiJobRefusals.jobTypeUnsupported(jobType,
+                    String.join(" / ", SUPPORTED_TYPES));
         }
         // Cassette binding spectrum runs AFTER the gate matrix so a
         // closed switch still wins with FORBIDDEN (the abuse-resistance order is
@@ -169,10 +181,10 @@ public class MockAiJobServiceImpl implements MockAiJobService {
         String closedLabel = null;
         if (!configReader.getBoolean(MASTER_KEY, false)) {
             closedKey = MASTER_KEY;
-            closedLabel = "Mock 模块 AI 总闸";
+            closedLabel = "The Mock module AI master switch";
         } else if (!configReader.getBoolean(SUB_SWITCH_KEYS.get(jobType), false)) {
             closedKey = SUB_SWITCH_KEYS.get(jobType);
-            closedLabel = "应用点「" + jobType + "」分开关";
+            closedLabel = "The sub-switch of application point \"" + jobType + "\"";
         }
         if (closedKey != null) {
             refuseAtGate(space, jobType, prompt, closedKey, closedLabel);
@@ -209,40 +221,28 @@ public class MockAiJobServiceImpl implements MockAiJobService {
     private void requireCassetteBinding(String jobType, long spaceId, Long recordingId) {
         if (!TYPE_RECORD_SUMMARIZE.equals(jobType)) {
             if (recordingId != null) {
-                throw new ServiceException("录制盒只允许由「record-summarize」归纳任务绑定，"
-                        + "应用点 " + jobType + " 是纯文本起草，无需录制盒——请在「发起 AI 草稿任务」弹窗不选录制盒直接提交",
-                        BizErrorCode.VALIDATION_ERROR);
+                throw MockAiJobRefusals.cassetteStrayBinding(jobType);
             }
             return;
         }
         if (recordingId == null) {
-            throw new ServiceException("录制归纳必须指定一个已封盒的录制盒（recordingId）："
-                    + "请先在「录制回放」页点「封盒」停止录制，再回到「发起 AI 草稿任务」弹窗重新发起归纳",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw MockAiJobRefusals.cassetteMissingForInduction();
         }
         List<Map<String, Object>> rows = jdbc.queryForList(
                 "SELECT space_id, status, cassette_ref FROM tp_mock_recording WHERE id = :id",
                 new MapSqlParameterSource("id", recordingId));
         if (rows.isEmpty()) {
-            throw new ServiceException("录制盒不存在或已被删除（录制盒 ID " + recordingId
-                    + "）——请在「录制回放」页改选列表中仍在的录制盒后重试",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw MockAiJobRefusals.cassetteGone(recordingId);
         }
         Map<String, Object> box = rows.get(0);
         if (spaceId != ((Number) box.get("space_id")).longValue()) {
-            throw new ServiceException("录制盒 " + recordingId + " 不属于当前 Mock 空间——"
-                    + "归纳产物只能落回录制发生的那个空间，请在「录制回放」页改选本空间下的录制盒",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw MockAiJobRefusals.cassetteForeignSpace(recordingId);
         }
         if ("recording".equals(box.get("status"))) {
-            throw new ServiceException("录制盒 " + recordingId + " 仍在录制中——未封盒的流量还在变化，"
-                    + "归纳结果不可复现，请先在「录制回放」页点「封盒」后再发起归纳",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw MockAiJobRefusals.cassetteStillRecording(recordingId);
         }
         if (box.get("cassette_ref") == null || String.valueOf(box.get("cassette_ref")).isBlank()) {
-            throw new ServiceException("录制盒 " + recordingId + " 没有录制到任何流量，"
-                    + "无样本可归纳——请在「录制回放」页确认代理链路已有流量进入后重新开盒录制",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw MockAiJobRefusals.cassetteEmpty(recordingId);
         }
     }
 
@@ -258,31 +258,23 @@ public class MockAiJobServiceImpl implements MockAiJobService {
     private void requireSpecEnrichTarget(String jobType, Long specId) {
         if (!TYPE_SPEC_ENRICH.equals(jobType)) {
             if (specId != null) {
-                throw new ServiceException("契约版本行只允许由「AI 数据完善」任务绑定，"
-                        + "应用点 " + jobType + " 从提示词直接起草——请在「发起 AI 草稿任务」弹窗不选契约版本后重新提交",
-                        BizErrorCode.VALIDATION_ERROR);
+                throw MockAiJobRefusals.specStrayBinding(jobType);
             }
             return;
         }
         if (specId == null) {
-            throw new ServiceException("批量完善任务必须指定一个已解析的契约版本行（specId）："
-                    + "请在「导入契约·批量生成」向导先选择或上传契约版本，再发起完善任务",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw MockAiJobRefusals.specMissingForBulk();
         }
         int endpoints;
         try {
             endpoints = apiSpecService.get(specId).endpoints().size();
         } catch (ServiceException e) {
-            throw new ServiceException("契约版本不存在或已被清理（ID " + specId
-                    + "）——请在「导入契约·批量生成」向导改选列表中仍在的契约版本后重试",
-                    e.getCode());
+            throw MockAiJobRefusals.specGone(specId, e.getCode());
         }
         int cap = configReader.getInt(BULK_ENDPOINT_LIMIT_KEY, BULK_ENDPOINT_LIMIT_DEFAULT);
         if (endpoints > cap) {
-            throw new ServiceException("该契约版本共 " + endpoints + " 个接口，超过单次批量任务上限 "
-                    + cap + "：请在「发起 AI 草稿任务」弹窗按资源路径筛选后分批发起（如先做「/orders」开头的接口），"
-                    + "或在「系统配置」页搜索 mock.spec-import.bulk-endpoint-limit 调高上限后重试",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw MockAiJobRefusals.specOverCap(endpoints, cap,
+                    BULK_ENDPOINT_LIMIT_KEY);
         }
     }
 
@@ -310,10 +302,8 @@ public class MockAiJobServiceImpl implements MockAiJobService {
                 String.valueOf(space.id()), AUDIT_GATE_REFUSED,
                 Map.of("jobType", jobType, "prompt", prompt),
                 Map.of("closedKey", key, "label", label,
-                        "hint", "请在 系统配置 → AI 配置 中打开该项后重试")));
-        throw new ServiceException(label + "当前为关闭状态（配置项 " + key
-                + "）：AI 草稿功能默认关——请前往「系统配置」页搜索 " + key
-                + " 打开该项后重新提交",
+                        "hint", MockAiJobRefusals.gateAuditHint())));
+        throw new ServiceException(MockAiJobRefusals.gateClosed(label, key),
                 BizErrorCode.FORBIDDEN);
     }
 
@@ -344,20 +334,21 @@ public class MockAiJobServiceImpl implements MockAiJobService {
     }
 
     @Override
-    @Transactional
-    public List<MockStubInfo> confirm(long jobId, List<MockStubInput> selectedStubs) {
+    public MockAiJobConfirmResult confirm(long jobId, List<MockStubInput> selectedStubs) {
         MockAiJobDO job = findJob(jobId);
         if (!STATUS_PREVIEW.equals(job.getStatus())) {
-            throw new ServiceException("只有「待勾选确认」状态的 AI 任务可以确认入库（当前状态 "
-                    + job.getStatus() + "）——AI 草稿永不直接进规则库；任务若已被忽略或已入库，请在「发起 AI 草稿任务」弹窗重新发起",
+            throw new ServiceException(MockAiJobRefusals.confirmWrongStatus(job.getStatus()),
                     BizErrorCode.VALIDATION_ERROR);
         }
         if (selectedStubs == null || selectedStubs.isEmpty()) {
-            throw new ServiceException("请至少勾选一条草稿规则再确认入库；整批丢弃请改用「忽略」",
+            throw new ServiceException(MockAiJobRefusals.confirmEmptySelection(),
                     BizErrorCode.VALIDATION_ERROR);
         }
         List<MockStubInfo> landed = new ArrayList<>(selectedStubs.size());
-        for (MockStubInput draft : selectedStubs) {
+        List<MockAiJobConfirmFailure> failed = new ArrayList<>();
+        boolean enrichAnchor = TYPE_SPEC_ENRICH.equals(job.getJobType());
+        for (int index = 0; index < selectedStubs.size(); index++) {
+            MockStubInput draft = selectedStubs.get(index);
             // Provenance is service-enforced, not caller-supplied: every rule
             // born from a job row is traceable back to it (badges + stale flags).
             // A bulk spec-enrich job improves rules that already exist as
@@ -371,12 +362,31 @@ public class MockAiJobServiceImpl implements MockAiJobService {
                     draft.matchersJson(), draft.responseJson(), draft.scenarioName(),
                     draft.requiredState(), draft.newState(),
                     "nl-ai", "job:" + jobId, draft.enabled(), null,
-                    TYPE_SPEC_ENRICH.equals(job.getJobType()) ? "job:" + jobId : null);
-            long stubId = stubService.create(job.getSpaceId(), traced);
-            landed.add(stubService.get(stubId));
+                    enrichAnchor ? "job:" + jobId : null);
+            try {
+                Long stubId = rowTx.execute(status -> stubService.create(job.getSpaceId(), traced));
+                landed.add(stubService.get(stubId));
+            } catch (RuntimeException refused) {
+                // A refused row keeps its identity and the save chain's own
+                // wording; the rows around it are already committed, so the
+                // receipt — not a rollback — is what the operator acts on.
+                failed.add(new MockAiJobConfirmFailure(index,
+                        draft.name() == null ? "" : draft.name(), reasonOf(refused)));
+            }
         }
-        sealStatus(jobId, STATUS_CONSUMED);
-        return landed;
+        String status = job.getStatus();
+        if (failed.isEmpty()) {
+            sealStatus(jobId, STATUS_CONSUMED);
+            status = STATUS_CONSUMED;
+        }
+        return new MockAiJobConfirmResult(jobId, status, selectedStubs.size(), landed, failed);
+    }
+
+    /** Blank-safe reason text: an exception without a sentence contributes an
+     *  empty string and the caller shows its own locale fallback. */
+    private static String reasonOf(RuntimeException refused) {
+        String message = refused.getMessage();
+        return message == null ? "" : message.trim();
     }
 
     @Override
@@ -384,8 +394,7 @@ public class MockAiJobServiceImpl implements MockAiJobService {
     public MockAiJobInfo ignore(long jobId) {
         MockAiJobDO job = findJob(jobId);
         if (!CANCELLABLE.contains(job.getStatus())) {
-            throw new ServiceException("任务已处于终态 " + job.getStatus()
-                    + "，不能忽略——历史不可改写；「忽略任务」只适用于排队中/生成中/待勾选确认的任务，请在「AI 起草任务」列表刷新确认状态",
+            throw new ServiceException(MockAiJobRefusals.ignoreTerminal(job.getStatus()),
                     BizErrorCode.VALIDATION_ERROR);
         }
         sealStatus(jobId, STATUS_CANCELLED);
@@ -401,7 +410,7 @@ public class MockAiJobServiceImpl implements MockAiJobService {
     @Override
     @Transactional
     public MockAiJobInfo markRunning(long jobId) {
-        transition(jobId, STATUS_QUEUED, STATUS_RUNNING, "AI 任务只有排队中才能开始执行");
+        transition(jobId, STATUS_QUEUED, STATUS_RUNNING, MockAiJobRefusals.whyQueuedToRun());
         return get(jobId);
     }
 
@@ -410,16 +419,15 @@ public class MockAiJobServiceImpl implements MockAiJobService {
     public MockAiJobInfo markPreview(long jobId, String resultPreviewRef) {
         String ref = resultPreviewRef == null ? "" : resultPreviewRef.trim();
         if (ref.isBlank()) {
-            throw new ServiceException("AI 草稿回写缺少产物内容：预览引用不能为空——请在「AI 起草任务」列表重新发起该任务，待执行方产出后回写",
+            throw new ServiceException(MockAiJobRefusals.previewRefBlank(),
                     BizErrorCode.VALIDATION_ERROR);
         }
         if (ref.length() > RESULT_PREVIEW_REF_MAX) {
-            throw new ServiceException("AI 草稿回写产物过长（" + ref.length() + " 字符，上限 "
-                    + RESULT_PREVIEW_REF_MAX + "）：正确写法是只回写草稿工件的地址——请把完整产物改存工件后重新回写",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException(MockAiJobRefusals.previewRefTooLong(ref.length(),
+                    RESULT_PREVIEW_REF_MAX), BizErrorCode.VALIDATION_ERROR);
         }
         transition(jobId, STATUS_RUNNING, STATUS_PREVIEW,
-                "AI 草稿必须先开始执行（running）才能回写预览——排队中的任务未经消费领取不允许直接产出");
+                MockAiJobRefusals.whyRunToPreview());
         jdbc.update("UPDATE tp_mock_ai_job SET result_preview_ref = :ref, updated_at = :now WHERE id = :id",
                 new MapSqlParameterSource().addValue("ref", ref)
                         .addValue("now", LocalDateTime.now()).addValue("id", jobId));
@@ -430,13 +438,13 @@ public class MockAiJobServiceImpl implements MockAiJobService {
     @Transactional
     public MockAiJobInfo markFailed(long jobId, String errorMessage) {
         String reason = errorMessage == null || errorMessage.isBlank()
-                ? "模型执行失败（未提供具体原因）"
+                ? MockAiJobRefusals.failReasonFallback()
                 : errorMessage.trim();
         if (reason.length() > ERROR_MESSAGE_MAX) {
             reason = reason.substring(0, ERROR_MESSAGE_MAX);
         }
         transition(jobId, STATUS_RUNNING, STATUS_FAILED,
-                "AI 任务只有执行中才能标记失败（当前状态由转换闸点名）——终态历史不可改写");
+                MockAiJobRefusals.whyRunToFail());
         jdbc.update("UPDATE tp_mock_ai_job SET error_message = :msg, updated_at = :now WHERE id = :id",
                 new MapSqlParameterSource().addValue("msg", reason)
                         .addValue("now", LocalDateTime.now()).addValue("id", jobId));
@@ -453,9 +461,8 @@ public class MockAiJobServiceImpl implements MockAiJobService {
     private void transition(long jobId, String from, String to, String why) {
         MockAiJobDO job = findJob(jobId);
         if (!from.equals(job.getStatus())) {
-            throw new ServiceException(why + "（当前状态 " + job.getStatus() + "，要求 " + from
-                    + "）——请在「AI 起草任务」列表刷新查看该任务当前状态后重试",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException(why + MockAiJobRefusals.transitionSuffix(
+                    job.getStatus(), from), BizErrorCode.VALIDATION_ERROR);
         }
         sealStatus(jobId, to);
     }
@@ -490,16 +497,14 @@ public class MockAiJobServiceImpl implements MockAiJobService {
         MockAiJobDO job = findJob(jobId);
         String status = job.getStatus();
         if (!STATUS_PREVIEW.equals(status) && !STATUS_CONSUMED.equals(status)) {
-            throw new ServiceException("AI 草稿任务尚未产出预览，没有可回读的草稿条目"
-                    + "（当前状态 " + status + "，可回读状态为 preview / consumed）——请在「AI 起草任务」列表待任务转为「待勾选确认」后再打开",
+            throw new ServiceException(MockAiJobRefusals.draftsNotReadable(status),
                     BizErrorCode.VALIDATION_ERROR);
         }
         String ref = job.getResultPreviewRef();
         byte[] bundle = ref == null || ref.isBlank()
                 ? null : artifactStorage.readBytesQuietly(ref.trim());
         if (bundle == null) {
-            throw new ServiceException("草稿产物缺失（工件 " + ref
-                    + " 不可读），无法回读草稿条目——请在「AI 起草任务」列表重新发起起草",
+            throw new ServiceException(MockAiJobRefusals.draftArtifactUnreadable(ref),
                     BizErrorCode.VALIDATION_ERROR);
         }
         try {
@@ -521,8 +526,8 @@ public class MockAiJobServiceImpl implements MockAiJobService {
         } catch (ServiceException e) {
             throw e;
         } catch (Exception e) {
-            throw new ServiceException("草稿产物内容不是合法 JSON 束，无法回读草稿条目——"
-                    + "请在「AI 起草任务」列表重新发起起草", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException(MockAiJobRefusals.draftArtifactUnparseable(),
+                    BizErrorCode.VALIDATION_ERROR);
         }
     }
 
@@ -531,8 +536,8 @@ public class MockAiJobServiceImpl implements MockAiJobService {
                 + " FROM tp_mock_ai_job WHERE id = :id",
                 new MapSqlParameterSource("id", id), JOB_MAPPER);
         if (rows.isEmpty()) {
-            throw new ServiceException("AI 草稿任务不存在或已被删除——请在「AI 起草任务」列表确认任务仍在；"
-                    + "如需新的草稿，请点「AI 起草」重新发起", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException(MockAiJobRefusals.jobGone(),
+                    BizErrorCode.VALIDATION_ERROR);
         }
         return rows.get(0);
     }
@@ -575,8 +580,8 @@ public class MockAiJobServiceImpl implements MockAiJobService {
         try {
             return objectMapper.writeValueAsString(body);
         } catch (Exception e) {
-            throw new ServiceException("AI 任务载荷序列化失败——请在「发起 AI 草稿任务」弹窗稍后重试；"
-                    + "持续失败时请在「系统配置」页检查模型服务配置", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException(MockAiJobRefusals.payloadUnserializable(),
+                    BizErrorCode.VALIDATION_ERROR);
         }
     }
 

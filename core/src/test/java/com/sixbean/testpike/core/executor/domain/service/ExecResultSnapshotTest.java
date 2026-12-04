@@ -220,7 +220,7 @@ class ExecResultSnapshotTest {
                                         "secret-note", "sn-777",
                                         "phone", "13812345678",
                                         "email", "zhangsan@example.com"))),
-                "response", Map.of("status", 200, "body", "contact support@demo.com ok"),
+                "response", Map.of("status", 200, "body", "contact support@example.com ok"),
                 "assertions", List.of()));
 
         submit(taskId, view, snapshots);
@@ -241,7 +241,7 @@ class ExecResultSnapshotTest {
         assertFalse(request.contains("13812345678"), "E5 手机号脱敏: " + request);
         assertFalse(request.contains("zhangsan@example.com"), "E5 邮箱脱敏: " + request);
         assertTrue(request.contains("138****5678"), "手机号打码形态: " + request);
-        assertFalse(response.contains("support@demo.com"), "响应体邮箱 E5 脱敏: " + response);
+        assertFalse(response.contains("support@example.com"), "响应体邮箱 E5 脱敏: " + response);
     }
 
 

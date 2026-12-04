@@ -3,6 +3,7 @@
 import json
 
 from conftest import BASE_URL, assert_no_errors, nav_to, sql_query
+from dialog_geom import assert_dialog_zero_phantom_scrollbar
 from playwright.sync_api import expect
 
 TPL = (
@@ -88,6 +89,8 @@ def _open_drawer(page, plugin_id):
     page.click(f'[data-test="plugin-view-open-{plugin_id}"]')
     drawer = page.locator('[data-test="plugin-detail-drawer"]')
     expect(drawer).to_be_visible(timeout=8000)
+    print("[GAUGE] plugin-detail-drawer",
+          assert_dialog_zero_phantom_scrollbar(page, '[data-test="plugin-detail-drawer"]'))
     return drawer
 
 

@@ -18,8 +18,20 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import com.sixbean.testpike.aiservice.doc.domain.component.VisionOutputSchema;
+import com.sixbean.testpike.aiservice.vision.api.dto.VisionRunFinishRequest;
+import com.sixbean.testpike.aiservice.vision.api.dto.VisionRunOpenRequest;
+import com.sixbean.testpike.aiservice.vision.api.dto.VisionRunView;
+import com.sixbean.testpike.aiservice.vision.domain.component.VisionFeatureRegistry;
+import com.sixbean.testpike.aiservice.vision.domain.component.VisionRunLedger;
+import com.sixbean.testpike.aiservice.vision.domain.component.VisionRunRecorder;
+import com.sixbean.testpike.aiservice.vision.domain.service.VisionRunService;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 
@@ -57,6 +69,7 @@ class VisualLocateServiceImplTest {
     void cleanup() {
         jdbcTemplate.update("DELETE FROM tp_ai_call_log WHERE project_id >= ? AND project_id < ?",
                 PROJECT_BASE, PROJECT_BASE + 1000L);
+        jdbcTemplate.update("DELETE FROM tp_vision_material WHERE target_id = ?", "task-902");
     }
 
     private void switchesOn() {
@@ -186,6 +199,135 @@ class VisualLocateServiceImplTest {
     }
 
     
+    private static VisionRunView runningRow(long id, String feature, String targetType,
+                                            String targetId) {
+        return new VisionRunView(id, feature, targetType, targetId, "digest", null, "vision-test",
+                VisionRunLedger.STATUS_RUNNING, null, null, null, null, null, null, null, null);
+    }
+
+    @Test
+    void locateFaceBooksOneLedgerRowAndSealsItWithTheBilledNumbers() {
+        switchesOn();
+        when(coreGateway.getSysConfig("ai.vision.model")).thenReturn("vision-test");
+        when(visionRunService.open(any(VisionRunOpenRequest.class))).thenReturn(runningRow(51L,
+                VisionOutputSchema.Feature.VISUAL_LOCATE.token(),
+                VisionFeatureRegistry.TARGET_EXECUTION_FAILURE, "task-902"));
+        when(llmFallbackChain.chatHandle(any(ChatCompletionRequest.class), anyLong(), any()))
+                .thenReturn(handle("{\"x\":320,\"y\":540,\"label\":\"submit\",\"confidence\":0.91}"));
+
+        visualLocateService.locate(request(PROJECT_BASE + 61));
+
+        ArgumentCaptor<VisionRunOpenRequest> booking = ArgumentCaptor.forClass(VisionRunOpenRequest.class);
+        verify(visionRunService).open(booking.capture());
+        assertEquals(VisionOutputSchema.Feature.VISUAL_LOCATE.token(), booking.getValue().feature());
+        assertEquals(VisionFeatureRegistry.TARGET_EXECUTION_FAILURE, booking.getValue().targetType());
+        assertEquals("task-902", booking.getValue().targetId(), "the row must name the failing task");
+        assertEquals("vision-test", booking.getValue().model());
+        assertEquals(64, booking.getValue().inputDigest().length(),
+                "the booking must hash the decoded picture bytes");
+
+        ArgumentCaptor<VisionRunFinishRequest> sealing = ArgumentCaptor.forClass(VisionRunFinishRequest.class);
+        verify(visionRunService).finish(eq(51L), sealing.capture());
+        assertEquals(VisionRunLedger.STATUS_SUCCEEDED, sealing.getValue().status());
+        assertEquals(120, sealing.getValue().promptTokens());
+        assertEquals(30, sealing.getValue().completionTokens());
+        assertEquals(800, sealing.getValue().durationMs());
+    }
+
+    @Test
+    void locateFaceArchivesTheScreenshotTheModelSawForALaterRerun() {
+        switchesOn();
+        when(coreGateway.getSysConfig("ai.vision.model")).thenReturn("vision-test");
+        when(visionRunService.open(any(VisionRunOpenRequest.class))).thenReturn(runningRow(56L,
+                VisionOutputSchema.Feature.VISUAL_LOCATE.token(),
+                VisionFeatureRegistry.TARGET_EXECUTION_FAILURE, "task-902"));
+        when(llmFallbackChain.chatHandle(any(ChatCompletionRequest.class), anyLong(), any()))
+                .thenReturn(handle("{\"x\":320,\"y\":540,\"label\":\"submit\",\"confidence\":0.91}"));
+
+        visualLocateService.locate(request(PROJECT_BASE + 62));
+
+        Integer archived = jdbcTemplate.queryForObject(
+                "SELECT count(1) FROM tp_vision_material WHERE feature = ? AND target_id = ?",
+                Integer.class, VisionOutputSchema.Feature.VISUAL_LOCATE.token(), "task-902");
+        assertEquals(1, archived,
+                "the screenshot handed to the model is archived so the face can be re-run");
+        String archivedDigest = jdbcTemplate.queryForObject(
+                "SELECT digest FROM tp_vision_material WHERE feature = ? AND target_id = ?",
+                String.class, VisionOutputSchema.Feature.VISUAL_LOCATE.token(), "task-902");
+        assertEquals(VisionRunRecorder.digest("hi".getBytes(StandardCharsets.UTF_8)),
+                archivedDigest, "the archived bytes are the exact ones the model saw");
+    }
+
+    @Test
+    void locateFaceSealsTheRowAsFailedNamingTheReasonKeyWhenTheProviderFails() {
+        switchesOn();
+        when(coreGateway.getSysConfig("ai.vision.model")).thenReturn("vision-test");
+        when(visionRunService.open(any(VisionRunOpenRequest.class))).thenReturn(runningRow(52L,
+                VisionOutputSchema.Feature.VISUAL_LOCATE.token(),
+                VisionFeatureRegistry.TARGET_EXECUTION_FAILURE, "task-902"));
+        when(llmFallbackChain.chatHandle(any(ChatCompletionRequest.class), anyLong(), any()))
+                .thenThrow(new IllegalStateException("provider timeout"));
+
+        assertThrows(IllegalStateException.class,
+                () -> visualLocateService.locate(request(PROJECT_BASE + 62)));
+
+        ArgumentCaptor<VisionRunFinishRequest> sealing = ArgumentCaptor.forClass(VisionRunFinishRequest.class);
+        verify(visionRunService).finish(eq(52L), sealing.capture());
+        assertEquals(VisionRunLedger.STATUS_FAILED, sealing.getValue().status());
+        assertEquals("vision.locate.failed", sealing.getValue().errorKey(),
+                "the sealed failure must carry the reason key, not a free sentence");
+        assertEquals("provider timeout", sealing.getValue().errorText());
+    }
+
+    @Test
+    void refusedBookingLeavesTheLocateAnalysisUntouched() {
+        switchesOn();
+        when(coreGateway.getSysConfig("ai.vision.model")).thenReturn("vision-test");
+        when(visionRunService.open(any(VisionRunOpenRequest.class)))
+                .thenReturn(VisionRunView.refused(VisionOutputSchema.Feature.VISUAL_LOCATE.token(),
+                        VisionFeatureRegistry.TARGET_EXECUTION_FAILURE, "task-902",
+                        "vision.run.already_running", "a live run exists"));
+        when(llmFallbackChain.chatHandle(any(ChatCompletionRequest.class), anyLong(), any()))
+                .thenReturn(handle("{\"x\":320,\"y\":540,\"label\":\"submit\",\"confidence\":0.91}"));
+
+        Map<String, Object> located = visualLocateService.locate(request(PROJECT_BASE + 63));
+
+        assertEquals(320, ((Number) located.get("x")).intValue(),
+                "a refused ledger booking must not block the analysis");
+        verify(visionRunService, never()).finish(anyLong(), any(VisionRunFinishRequest.class));
+    }
+
+    @Test
+    void publishedVisionFamilyHeadIsPinnedOnTheLedgerRow() {
+        switchesOn();
+        when(coreGateway.getSysConfig("ai.vision.model")).thenReturn("vision-test");
+        String family = "vision family contract for locate";
+        when(coreGateway.promptTemplateLatestByStatus("visual-locate-directives", "vision", 2))
+                .thenReturn(new CoreGateway.PromptTemplateBrief(77L, "visual-locate-directives",
+                        "vision", 4, family, 2));
+        when(visionRunService.open(any(VisionRunOpenRequest.class))).thenReturn(runningRow(58L,
+                VisionOutputSchema.Feature.VISUAL_LOCATE.token(),
+                VisionFeatureRegistry.TARGET_EXECUTION_FAILURE, "task-902"));
+        when(llmFallbackChain.chatHandle(any(ChatCompletionRequest.class), anyLong(), any()))
+                .thenReturn(handle("{\"x\":10,\"y\":20,\"label\":\"submit\",\"confidence\":0.5}"));
+
+        visualLocateService.locate(request(PROJECT_BASE + 11));
+
+        ArgumentCaptor<VisionRunOpenRequest> booking =
+                ArgumentCaptor.forClass(VisionRunOpenRequest.class);
+        verify(visionRunService).open(booking.capture());
+        assertEquals("4", booking.getValue().promptVersion(),
+                "the ledger must pin the family version actually sent");
+        ArgumentCaptor<ChatCompletionRequest> captor =
+                ArgumentCaptor.forClass(ChatCompletionRequest.class);
+        verify(llmFallbackChain).chatHandle(captor.capture(), anyLong(), any());
+        String head = captor.getValue().messages().get(0).content();
+        assertTrue(head.contains(family), "published family body is the head: " + head);
+        assertTrue(!head.contains(com.sixbean.testpike.aiservice.locate.domain.component
+                        .VisualLocatePromptTemplate.SYSTEM.strip()),
+                "a published family replaces the built-in contract: " + head);
+    }
+
     @Test
     void 内核接线_已发布模板行替换内置契约且不变量恰一次() {
         switchesOn();
@@ -254,4 +396,10 @@ class VisualLocateServiceImplTest {
         assertEquals(1, BehaviorKernelAssembly.kernelClauseCount(head), "降级路径不变量仍恰一次: " + head);
     }
 
+    /**
+     * Ledger seam under test: locate face books one row per model round-trip
+     * and seals it with the billed numbers; kept beside the tests that read it.
+     */
+    @MockitoBean
+    private VisionRunService visionRunService;
 }

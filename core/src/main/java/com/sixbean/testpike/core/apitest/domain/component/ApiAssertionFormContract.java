@@ -13,9 +13,16 @@ import java.util.Set;
 
 public final class ApiAssertionFormContract {
 
-    /** Assertion type vocabulary (five plus the schema type added for JSON Schema checks; free-form script assertions stay refused). */
-    public static final Set<String> ASSERTION_TYPES =
-            Set.of("status", "duration", "body", "header", "extract", "schema");
+    /** Assertion type vocabulary (HTTP face): five plus the schema type for JSON Structure checks;
+     *  the four agent-trajectory kinds pin what the AI application under test actually called
+     *  (executor kernel driver/agent_trajectory stays the judging single source, this gate only
+     *  refuses row shapes that could never be judged); free-form script assertions stay refused. */
+    public static final Set<String> ASSERTION_TYPES = Set.of(
+            "status", "duration", "body", "header", "extract", "schema",
+            "tool_called", "call_order", "call_count_max", "terminal_closed");
+
+    /** Order modes accepted by the call_order row (mirrors the executor kernel; no second copy of semantics). */
+    public static final Set<String> TRAJECTORY_ORDER_MODES = Set.of("subsequence", "exact");
 
     /** Schema-source dialects: inline = pasted schema text/object, contract = reference the endpoint's responseSchemas from the parsed spec. */
     public static final Set<String> SCHEMA_VIAS = Set.of("inline", "contract");
@@ -35,7 +42,7 @@ public final class ApiAssertionFormContract {
 
     /**
  * Protocol-crossed row check : the transport discriminator picks
- * the grammar — http face keeps the six-type vocabulary, ws face accepts only
+ * the grammar — http face keeps the ten-type vocabulary, ws face accepts only
  * the three ws.* types (vocabulary single source ApiWsContract, no second copy).
  * Cross-face rows are refused naming both the type and the way back, so a
  * status row saved on a ws request (or ws.receive on http) never reaches the
@@ -50,7 +57,7 @@ public final class ApiAssertionFormContract {
             return "断言每行必须是对象（type/op/expect 表单行）";
         }
         String type = row.path("type").asText("");
-        if ("ws".equals(protocol)) {
+        if (ApiWsContract.isWs(protocol)) {
             return wsRowViolation(row, type);
         }
         if (ApiWsContract.WS_ASSERTION_TYPES.contains(type)) {
@@ -68,8 +75,48 @@ public final class ApiAssertionFormContract {
             case "body" -> bodyViolation(row);
             case "header" -> headerViolation(row);
             case "schema" -> schemaViolation(row);
+            case "tool_called" -> messageOf(trajectoryToolViolation(row));
+            case "call_order" -> messageOf(trajectoryOrderViolation(row));
+            case "call_count_max" -> messageOf(trajectoryBoundViolation(row));
+            case "terminal_closed" -> messageOf(trajectoryTerminalViolation(row));
             default -> extractViolation(row);
         };
+    }
+
+    /**
+     * Keyed row check: agent-trajectory rejections carry a stable
+     * {@code trajAssert.*} message key plus the positional params the UI
+     * locale sentences interpolate (the same namespace the frontend inline
+     * gate renders, so both faces keep one wording source). Every other
+     * family and every legal row keeps the legacy plain wording with a null
+     * key — the two-field error contract is never broken. The judgment
+     * itself stays single-source: this router only dispatches to the same
+     * violation functions {@link #rowViolation} uses.
+     */
+    public static AssertionFormViolation rowViolationDetail(JsonNode row, String rawProtocol) {
+        AssertionFormViolation keyed = trajectoryKeyViolation(row, rawProtocol);
+        return keyed != null ? keyed : AssertionFormViolation.ofPlain(rowViolation(row, rawProtocol));
+    }
+
+    /** Trajectory-face dispatch: keyed verdict only for http-face trajectory
+     *  rows that the violation functions reject; null elsewhere. */
+    private static AssertionFormViolation trajectoryKeyViolation(JsonNode row, String rawProtocol) {
+        if (!"http".equals(ApiWsContract.normalize(rawProtocol))) {
+            return null;
+        }
+        String type = row.path("type").asText("");
+        return switch (type) {
+            case "tool_called" -> trajectoryToolViolation(row);
+            case "call_order" -> trajectoryOrderViolation(row);
+            case "call_count_max" -> trajectoryBoundViolation(row);
+            case "terminal_closed" -> trajectoryTerminalViolation(row);
+            default -> null;
+        };
+    }
+
+    /** Plain-message view of a keyed verdict (null-safe). */
+    private static String messageOf(AssertionFormViolation violation) {
+        return violation == null ? null : violation.message();
     }
 
     /**
@@ -198,6 +245,121 @@ public final class ApiAssertionFormContract {
     
     public static List<String> typeOptions() {
         return ASSERTION_TYPES.stream().sorted().toList();
+    }
+
+    /**
+     * tool_called row: the wanted tool name rides expect (or the explicit
+     * tool/name fields). Without any operand the executor kernel could never
+     * judge the row, so the shape is refused here with the fill-in named.
+     */
+    private static AssertionFormViolation trajectoryToolViolation(JsonNode row) {
+        if (hasTextOperand(row, "expect", "tool", "name")) {
+            return null;
+        }
+        return AssertionFormViolation.of("trajAssert.toolMissing",
+                "tool_called assertion still needs the tool name: put the exact tool name into "
+                        + "expect (example: {\"type\":\"tool_called\",\"expect\":\"query_orders\"})");
+    }
+
+    /**
+     * call_order row: a non-empty expected sequence (array of names, a
+     * comma-separated text, or the tools field) plus an optional mode from
+     * TRAJECTORY_ORDER_MODES (default subsequence).
+     */
+    private static AssertionFormViolation trajectoryOrderViolation(JsonNode row) {
+        String mode = row.path("mode").asText("");
+        if (!mode.isBlank() && !TRAJECTORY_ORDER_MODES.contains(mode)) {
+            return AssertionFormViolation.of("trajAssert.orderBadMode",
+                    "call_order assertion mode only supports subsequence (default) / exact, "
+                            + "current value '" + mode + "'", mode);
+        }
+        JsonNode sequence = row.hasNonNull("tools") ? row.get("tools") : row.get("expect");
+        if (sequence == null || sequence.isNull()) {
+            return AssertionFormViolation.of("trajAssert.orderMissing",
+                    "call_order assertion still needs the expected sequence: put a non-empty "
+                            + "tool-name list into expect (example: "
+                            + "{\"type\":\"call_order\",\"expect\":[\"search\",\"quote\"]})");
+        }
+        if (sequence.isArray()) {
+            if (sequence.isEmpty()) {
+                return AssertionFormViolation.of("trajAssert.orderEmptyArray",
+                        "call_order assertion expect must be a non-empty array of tool names, "
+                                + "current value []");
+            }
+            for (JsonNode item : sequence) {
+                if (!item.isTextual() && !item.isNumber()) {
+                    return AssertionFormViolation.of("trajAssert.orderBadItem",
+                            "call_order assertion expect items must be tool-name strings, "
+                                    + "current item '" + item.asText() + "'", item.asText());
+                }
+            }
+            return null;
+        }
+        if (sequence.isTextual() && !sequence.asText().isBlank()) {
+            return null; // comma-separated single-string dialect
+        }
+        return AssertionFormViolation.of("trajAssert.orderBadShape",
+                "call_order assertion expect must be a non-empty array of tool names or a "
+                        + "comma-separated tool-name string, current value '"
+                        + sequence.asText() + "'", sequence.asText());
+    }
+
+    /**
+     * call_count_max row: a whole-number upper bound >= 0 riding expect (or
+     * the max field). Negative or non-numeric bounds can never be judged.
+     */
+    private static AssertionFormViolation trajectoryBoundViolation(JsonNode row) {
+        JsonNode value = row.hasNonNull("max") ? row.get("max") : row.get("expect");
+        if (value == null || value.isNull()) {
+            return AssertionFormViolation.of("trajAssert.boundMissing",
+                    "call_count_max assertion still needs the upper bound: put a whole number into "
+                            + "expect (example: {\"type\":\"call_count_max\",\"expect\":5})");
+        }
+        Integer bound = parseWholeNumber(value);
+        if (bound == null) {
+            return AssertionFormViolation.of("trajAssert.boundNotWhole",
+                    "call_count_max assertion expect must be a whole number >= 0, current value '"
+                            + truncate(value.asText()) + "'", truncate(value.asText()));
+        }
+        if (bound < 0) {
+            return AssertionFormViolation.of("trajAssert.boundNegative",
+                    "call_count_max assertion expect must be a whole number >= 0, current value "
+                            + bound, String.valueOf(bound));
+        }
+        return null;
+    }
+
+    /** terminal_closed row: no operand -- the executor kernel reads closure from the payload itself. */
+    private static AssertionFormViolation trajectoryTerminalViolation(JsonNode row) {
+        return null;
+    }
+
+    private static boolean hasTextOperand(JsonNode row, String... keys) {
+        for (String key : keys) {
+            JsonNode value = row.get(key);
+            if (value != null && value.isTextual() && !value.asText().isBlank()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Whole-number slot: integral node or a digits-only text (mirrors the contract-code rule). */
+    private static Integer parseWholeNumber(JsonNode value) {
+        if (value.isIntegralNumber()) {
+            return value.asInt();
+        }
+        if (value.isTextual()) {
+            String text = value.asText().trim();
+            if (text.matches("-?\\d+")) {
+                try {
+                    return Integer.parseInt(text);
+                } catch (NumberFormatException e) {
+                    return null;
+                }
+            }
+        }
+        return null;
     }
 
     private static String statusViolation(JsonNode row) {

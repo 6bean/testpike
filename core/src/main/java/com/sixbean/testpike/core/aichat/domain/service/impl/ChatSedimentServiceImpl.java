@@ -59,8 +59,10 @@ public class ChatSedimentServiceImpl implements ChatSedimentService {
 
         // An empty dialog must not become a header-only shell document.
         if (export.turnCount() == 0) {
-            throw new ServiceException("这段对话还没有问答内容，请先在下方输入框发出至少一问并收到回答，"
-                    + "再点击「把本对话存为知识文档，供检索与生成参考」重试",
+            throw new ServiceException("This conversation has no question-and-answer content yet, so "
+                    + "a knowledge document cannot be saved: enter the first question in the input box "
+                    + "below the chat dock panel, wait for the answer to finish, then click the Save "
+                    + "conversation as knowledge document button again",
                     BizErrorCode.VALIDATION_ERROR);
         }
 
@@ -73,9 +75,10 @@ public class ChatSedimentServiceImpl implements ChatSedimentService {
             // speaks in file terms, which would confuse a dialog user, so the
             // 409 is re-phrased with the dialog context before it rides out.
             if (Integer.valueOf(BizErrorCode.RESOURCE_CONFLICT).equals(e.getCode())) {
-                throw new ServiceException("这段对话刚才已经存过知识了（内容相同：「"
-                        + displayOf(export.filename()) + "」），请继续聊出新内容后"
-                        + "再点击「把本对话存为知识文档，供检索与生成参考」重新保存",
+                throw new ServiceException("This conversation was just saved as knowledge (identical "
+                        + "content " + displayOf(export.filename()) + "), so nothing was stored again: "
+                        + "keep chatting until new content appears, then click the Save conversation "
+                        + "as knowledge document button again",
                         BizErrorCode.RESOURCE_CONFLICT);
             }
             throw e;
@@ -84,10 +87,13 @@ public class ChatSedimentServiceImpl implements ChatSedimentService {
         // Parsing failed inside the sync pipeline (status=2): the document row
         // exists but is unsearchable — tell the user why instead of claiming success.
         if (doc.status() != 1) {
-            throw new ServiceException("对话内容未能解析成知识片段："
-                    + (doc.errorMsg() == null ? "未记录具体原因" : doc.errorMsg())
-                    + "；请按该原因调整对话内容后，再点击「把本对话存为知识文档，供检索与生成参考」"
-                    + "重新保存（本次失败文档「" + doc.name() + "」可在「需求提取」页查看处置）",
+            throw new ServiceException("The conversation content could not be parsed into knowledge "
+                    + "fragments: "
+                    + (doc.errorMsg() == null ? "no failure reason was recorded" : doc.errorMsg())
+                    + ", so the document stays unsearchable: adjust the conversation per that reason "
+                    + "and click the Save conversation as knowledge document button again (door: the "
+                    + "failed document " + doc.name() + " is listed on the requirement extraction "
+                    + "page for handling)",
                     BizErrorCode.VALIDATION_ERROR);
         }
 

@@ -112,6 +112,7 @@ class ExecutorProtocolClient:
                       perf_status: Optional[int] = None,
                       record_events: Optional[dict] = None,
                       mock_notes: Optional[list[dict]] = None,
+                      perturb_notes: Optional[list[dict]] = None,
                       mobile_perf_summary: Optional[dict] = None,
                       session_auth_rejections: Optional[list[dict]] = None,
                       element_anchor_hits: Optional[list[dict]] = None,
@@ -150,6 +151,10 @@ class ExecutorProtocolClient:
  # the old-core deserialization untouched .
         if mock_notes:
             payload["mockNotes"] = mock_notes
+ # (03 result trailing key perturbNotes) assertion-validity perturbation
+ # audit rows {family,path,applied[,before,after|reason]}; empty = no key.
+        if perturb_notes:
+            payload["perturbNotes"] = perturb_notes
  # W5 phase-two (03 trailing key mobilePerfSummary): in-window mobile
  # sampling rollup numbers computed once by the executor perf modules —
  # core stores them without re-parsing raw rows. Empty = no key (

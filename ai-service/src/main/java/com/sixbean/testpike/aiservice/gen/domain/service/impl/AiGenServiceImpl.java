@@ -9,15 +9,26 @@ import com.sixbean.testpike.aiservice.gen.api.dto.GeneratedCase;
 import com.sixbean.testpike.aiservice.gen.api.dto.GeneratedStep;
 import com.sixbean.testpike.aiservice.gen.domain.component.AppStepGenBridge;
 import com.sixbean.testpike.aiservice.gen.domain.component.CaseJsonParser;
+import com.sixbean.testpike.aiservice.gen.domain.component.CaseScenarioCoverageGuard;
+import com.sixbean.testpike.aiservice.gen.domain.component.CaseScenarioKindPlanner;
+import com.sixbean.testpike.aiservice.gen.domain.component.GenClarifyResume;
 import com.sixbean.testpike.aiservice.gen.domain.component.GenStructuredOutput;
 import com.sixbean.testpike.aiservice.gen.domain.component.CoverageChecker;
 import com.sixbean.testpike.aiservice.gen.domain.component.CoverageResult;
 import com.sixbean.testpike.aiservice.gen.domain.component.OriginalTextBlockAssembler;
+import com.sixbean.testpike.aiservice.gen.domain.component.StepBodyContract;
+import com.sixbean.testpike.common.util.StepVariableContract;
+import com.sixbean.testpike.aiservice.gen.domain.component.StepVariableKeySets;
 import com.sixbean.testpike.aiservice.gen.domain.component.RuleLedgerOutcome;
 import com.sixbean.testpike.aiservice.gen.domain.component.RuleLedgerReconciler;
 import com.sixbean.testpike.aiservice.gen.domain.component.RuleSourceBlock;
 import com.sixbean.testpike.aiservice.gen.domain.component.PageInspectBridge;
 import com.sixbean.testpike.aiservice.gen.domain.component.WebElementLedgerSummaryBridge;
+import com.sixbean.testpike.aiservice.tool.domain.component.ClarifyAsk;
+import com.sixbean.testpike.aiservice.tool.domain.component.ClarifyAskBridge;
+import com.sixbean.testpike.aiservice.tool.domain.component.ClarifyParkSignal;
+import com.sixbean.testpike.aiservice.gen.domain.component.PrototypeConformanceBridge;
+import com.sixbean.testpike.aiservice.gen.domain.component.PrototypeStepSummaryBridge;
 import com.sixbean.testpike.aiservice.gen.domain.component.PriorityRule;
 import com.sixbean.testpike.aiservice.gen.domain.component.PromptTemplateResolver;
 import com.sixbean.testpike.aiservice.gen.domain.component.PromptWordingAdoption;
@@ -193,6 +204,17 @@ public class AiGenServiceImpl implements AiGenService {
     /** WE piece C: confirmed page-element summary source for the stage-2
      * prompt (null = zero injection = legacy bytes). */
     private final WebElementLedgerSummaryBridge ledgerSummaryBridge;
+    /** Prototype-picture digest source for
+     * the stage-2 prompt (null = zero injection = legacy bytes). */
+    private final PrototypeStepSummaryBridge prototypeStepBridge;
+    /** Prototype-conformance raw-material source for
+     * the stage-2 prompt (null = zero injection = legacy bytes). */
+    private final PrototypeConformanceBridge conformanceBridge;
+    /**
+     * Read gate for the project's real variable key sets; null = legacy wiring
+     * without the gate (the save-time check is then skipped, never faked).
+     */
+    private final StepVariableKeySets stepVariableKeySets;
 
     /**
      * Output-shape capability ledger (V615): null on the zero-injection legacy
@@ -560,7 +582,10 @@ public class AiGenServiceImpl implements AiGenService {
                             WebElementLedgerSummaryBridge ledgerSummaryBridge,
                             com.sixbean.testpike.aiservice.llm.domain.component
                                     .LlmOutputCapabilityLedger capabilityLedger,
-                            RuleLedgerReconciler ruleLedgerReconciler) {
+                            RuleLedgerReconciler ruleLedgerReconciler,
+                            PrototypeStepSummaryBridge prototypeStepBridge,
+                            PrototypeConformanceBridge conformanceBridge,
+                            StepVariableKeySets stepVariableKeySets) {
         this.llmFallbackChain = llmFallbackChain;
         this.projectLlmRouter = projectLlmRouter;
         this.coreGateway = coreGateway;
@@ -592,6 +617,103 @@ public class AiGenServiceImpl implements AiGenService {
         this.ledgerSummaryBridge = ledgerSummaryBridge;
         this.capabilityLedger = capabilityLedger;
         this.ruleLedgerReconciler = ruleLedgerReconciler;
+        this.prototypeStepBridge = prototypeStepBridge;
+        this.conformanceBridge = conformanceBridge;
+        this.stepVariableKeySets = stepVariableKeySets;
+    }
+
+    /**
+     * Pre-variable-gate full assembly (compat): Spring picks the constructor
+     * above. Wiring suites that predate the save-time variable gate keep their
+     * argument ladder unchanged — a null gate slot skips the check instead of
+     * pretending it passed.
+     */
+    public AiGenServiceImpl(LlmFallbackChain llmFallbackChain, ProjectLlmRouter projectLlmRouter,
+                            CoreGateway coreGateway,
+                            ObjectMapper objectMapper, CaseJsonParser caseJsonParser,
+                            SelfCheckValidator selfCheckValidator, CoverageChecker coverageChecker,
+                            PriorityRule priorityRule, ActionJsonValidator actionJsonValidator,
+                            ScriptLimitResolver scriptLimitResolver,
+                            SkillAssemblyBridge skillBridge,
+                            com.sixbean.testpike.aiservice.mcp.domain.component.McpKnowledgeBridge mcpBridge,
+                            com.sixbean.testpike.aiservice.mcp.domain.component.McpClientPool mcpPool,
+                            com.sixbean.testpike.aiservice.tool.domain.component.ReActRunner reactRunner,
+                            com.sixbean.testpike.aiservice.knowledge.domain.component.StyleFewshotBridge fewshotBridge,
+                            com.sixbean.testpike.aiservice.knowledge.domain.component.DdlDictBridge ddlBridge,
+                            PromptTemplateResolver promptTemplateResolver,
+                            PromptWordingAdoption wordingAdoption,
+                            PageInspectBridge pageInspectBridge,
+                            AppStepGenBridge appStepGenBridge,
+                            com.sixbean.testpike.aiservice.gen.domain.component
+                                    .OriginalTextBlockAssembler originalTextBlockAssembler,
+                            com.sixbean.testpike.aiservice.gen.domain.component
+                                    .FidelityGate fidelityGate,
+                            com.sixbean.testpike.aiservice.gen.domain.component
+                                    .ConfidenceMeasurer confidenceMeasurer,
+                            com.sixbean.testpike.aiservice.gen.domain.component
+                                    .ContractTruthSourceBridge contractBridge,
+                            com.sixbean.testpike.aiservice.llm.domain.component
+                                    .LoopContextFitting loopFitting,
+                            com.sixbean.testpike.aiservice.taskstream.domain.component
+                                    .TaskProcessEventStore processEvents,
+                            WebElementLedgerSummaryBridge ledgerSummaryBridge,
+                            com.sixbean.testpike.aiservice.llm.domain.component
+                                    .LlmOutputCapabilityLedger capabilityLedger,
+                            RuleLedgerReconciler ruleLedgerReconciler,
+                            PrototypeStepSummaryBridge prototypeStepBridge,
+                            PrototypeConformanceBridge conformanceBridge) {
+        this(llmFallbackChain, projectLlmRouter, coreGateway, objectMapper, caseJsonParser,
+                selfCheckValidator, coverageChecker, priorityRule, actionJsonValidator,
+                scriptLimitResolver, skillBridge, mcpBridge, mcpPool, reactRunner,
+                fewshotBridge, ddlBridge, promptTemplateResolver, wordingAdoption,
+                pageInspectBridge, appStepGenBridge, originalTextBlockAssembler,
+                fidelityGate, confidenceMeasurer, contractBridge, loopFitting, processEvents,
+                ledgerSummaryBridge, capabilityLedger, ruleLedgerReconciler,
+                prototypeStepBridge, conformanceBridge, null);
+    }
+
+    /** Pre-prototype full assembly (compat): Spring never picks it — the
+     *  @Autowired constructor above carries the prototype-picture slot.
+     *  Wiring suites keep the pre-picture slot shape = legacy bytes byte-for-byte. */
+    public AiGenServiceImpl(LlmFallbackChain llmFallbackChain, ProjectLlmRouter projectLlmRouter,
+                            CoreGateway coreGateway,
+                            ObjectMapper objectMapper, CaseJsonParser caseJsonParser,
+                            SelfCheckValidator selfCheckValidator, CoverageChecker coverageChecker,
+                            PriorityRule priorityRule, ActionJsonValidator actionJsonValidator,
+                            ScriptLimitResolver scriptLimitResolver,
+                            SkillAssemblyBridge skillBridge,
+                            com.sixbean.testpike.aiservice.mcp.domain.component.McpKnowledgeBridge mcpBridge,
+                            com.sixbean.testpike.aiservice.mcp.domain.component.McpClientPool mcpPool,
+                            com.sixbean.testpike.aiservice.tool.domain.component.ReActRunner reactRunner,
+                            com.sixbean.testpike.aiservice.knowledge.domain.component.StyleFewshotBridge fewshotBridge,
+                            com.sixbean.testpike.aiservice.knowledge.domain.component.DdlDictBridge ddlBridge,
+                            PromptTemplateResolver promptTemplateResolver,
+                            PromptWordingAdoption wordingAdoption,
+                            PageInspectBridge pageInspectBridge,
+                            AppStepGenBridge appStepGenBridge,
+                            com.sixbean.testpike.aiservice.gen.domain.component
+                                    .OriginalTextBlockAssembler originalTextBlockAssembler,
+                            com.sixbean.testpike.aiservice.gen.domain.component
+                                    .FidelityGate fidelityGate,
+                            com.sixbean.testpike.aiservice.gen.domain.component
+                                    .ConfidenceMeasurer confidenceMeasurer,
+                            com.sixbean.testpike.aiservice.gen.domain.component
+                                    .ContractTruthSourceBridge contractBridge,
+                            com.sixbean.testpike.aiservice.llm.domain.component
+                                    .LoopContextFitting loopFitting,
+                            com.sixbean.testpike.aiservice.taskstream.domain.component
+                                    .TaskProcessEventStore processEvents,
+                            WebElementLedgerSummaryBridge ledgerSummaryBridge,
+                            com.sixbean.testpike.aiservice.llm.domain.component
+                                    .LlmOutputCapabilityLedger capabilityLedger,
+                            RuleLedgerReconciler ruleLedgerReconciler) {
+        this(llmFallbackChain, projectLlmRouter, coreGateway, objectMapper, caseJsonParser,
+                selfCheckValidator, coverageChecker, priorityRule, actionJsonValidator,
+                scriptLimitResolver, skillBridge, mcpBridge, mcpPool, reactRunner,
+                fewshotBridge, ddlBridge, promptTemplateResolver, wordingAdoption,
+                pageInspectBridge, appStepGenBridge, originalTextBlockAssembler,
+                fidelityGate, confidenceMeasurer, contractBridge, loopFitting, processEvents,
+                ledgerSummaryBridge, capabilityLedger, ruleLedgerReconciler, null, null);
     }
 
     /** Pre-ledger full assembly (compat): Spring never picks it — the
@@ -704,6 +826,51 @@ public class AiGenServiceImpl implements AiGenService {
             CoreGateway.RequirementBrief requirement = message.requirementId() == null
                     ? null : coreGateway.getRequirement(message.requirementId());
             String acceptanceCriteria = requirement == null ? null : requirement.acceptanceCriteria();
+            // One case per (requirement, scenario kind): a repeat submit or a
+            // reworded restatement is refused here, before any model call, and
+            // the refusal names the case already on record. The same read also
+            // names the kind this run should aim at, so a requirement walks
+            // through the five kinds instead of repeating one of them. A read
+            // failure lets the run proceed — this guard must never take
+            // generation down; switching the guard itself off is not an
+            // operator option (refusing duplicates is the correct behaviour).
+            String kindDirective = "";
+            if (message.requirementId() != null) {
+                List<CaseScenarioCoverageGuard.ExistingCase> onRecord = null;
+                double dedupThreshold = CaseScenarioCoverageGuard.FACTORY_THRESHOLD;
+                try {
+                    onRecord = existingCases(message.requirementId());
+                    dedupThreshold = CaseScenarioCoverageGuard.threshold(
+                            coreGateway.getSysConfig(CaseScenarioCoverageGuard.KEY_DEDUP_THRESHOLD));
+                } catch (Exception unreadable) {
+                    log.warn("AI generation dedupe skipped (case record unreadable) requirementId={} reason={}",
+                            message.requirementId(), unreadable.getMessage());
+                    onRecord = null;
+                }
+                CaseScenarioCoverageGuard.Verdict duplicate = onRecord == null ? null
+                        : CaseScenarioCoverageGuard.evaluate(onRecord, message.requirementText(),
+                                dedupThreshold);
+                if (duplicate != null && duplicate.blocked()) {
+                    String refusal = CaseScenarioCoverageGuard.refusalMessage(duplicate);
+                    log.info("AI generation refused (scenario kind already on record) taskId={} kind={}"
+                                    + " existingCaseNo={} score={}",
+                            taskId, duplicate.kind(), duplicate.existingCaseNo(),
+                            String.format("%.2f", duplicate.score()));
+                    coreGateway.markFailed(taskId, "DUPLICATE_CASE", truncate(refusal, 495));
+                    coreGateway.createNotification(operatorId, projectId, "AI_GEN_FAILED",
+                            "AI 用例生成未重复执行", refusal, "ai-gen-fail:" + taskId); // no-cjk-keep: zh notification title shown in the in-app notice list
+                    return;
+                }
+                if (onRecord != null) {
+                    CaseScenarioKindPlanner.Plan plan = CaseScenarioKindPlanner.plan(onRecord);
+                    kindDirective = plan.directive();
+                    if (plan.targeted()) {
+                        log.info("AI generation targets scenario kind {} requirementId={} coveredKinds={}"
+                                        + " taskId={}", plan.target().code(),
+                                message.requirementId(), plan.coveredKinds(), taskId);
+                    }
+                }
+            }
             // (design 3.2): anchored points pull their source chunk
             // (±1 neighbours) as an isolated original-text block; every failure
             // path (no anchor / core unreachable / empty pull) yields "" and the
@@ -716,9 +883,26 @@ public class AiGenServiceImpl implements AiGenService {
             AtomicReference<com.sixbean.testpike.aiservice.gen.domain.component.ConfidenceMeasure>
                     measuredConfidence = new AtomicReference<>();
             GeneratedCase generated = stage1(message.requirementText(), lang, acceptanceCriteria,
-                    message, endpoint, markedModel, originalSegment, requirement,
+                    message, endpoint, markedModel, originalSegment, requirement, kindDirective,
                     measuredConfidence);
             String caseTitle = generated.title();
+
+            // Save-time variable gate: a step that pulls a key the project does
+            // not define is not runnable, so the case is refused here instead of
+            // being persisted as a dead end. The refusal names every rejected
+            // token with its completion entry (three-element guidance); nothing
+            // is written to the case table on this path.
+            String templateRefusal = templateVariableRefusal(message, generated);
+            if (!templateRefusal.isEmpty()) {
+                log.info("AI generation refused (step template variables undefined) taskId={} projectId={}",
+                        taskId, projectId);
+                coreGateway.markFailed(taskId, "TEMPLATE_VARIABLE_UNDEFINED",
+                        truncate(templateRefusal, 495));
+                coreGateway.createNotification(operatorId, projectId, "AI_GEN_FAILED",
+                        "AI 用例生成未执行：步骤变量无法解析", templateRefusal, // no-cjk-keep: zh notice text shown in the in-app notice list
+                        "ai-gen-variable:" + taskId);
+                return;
+            }
 
             long caseId = persistCase(message, generated, requirement);
             log.info("AI generated case persisted taskId={} caseId={} caseNo=TC-{}", taskId, caseId, caseTitle);
@@ -753,6 +937,12 @@ public class AiGenServiceImpl implements AiGenService {
                     "需求「" + truncate(caseTitle, 40) + "」已生成用例并生成脚本，等待评审",
                     "ai-gen-done:" + taskId);
             log.info("AI generation task finished taskId={} caseId={}", taskId, caseId);
+        } catch (ClarifyParkSignal parked) {
+            // The run stopped on a clarification card: the task waits for the
+            // operator's answer, and that pause is the expected outcome — the
+            // failure write-back would report a healthy pause as a broken run.
+            log.info("AI generation parked on a clarification card taskId={} question={}",
+                    taskId, ClarifyAskBridge.question(parked.argumentsJson()));
         } catch (ServiceException e) {
             handleFailure(taskId, projectId, operatorId, message.requirementText(), e);
             throw e;
@@ -760,6 +950,22 @@ public class AiGenServiceImpl implements AiGenService {
             handleFailure(taskId, projectId, operatorId, message.requirementText(), e);
             throw new ServiceException("AI 生成服务异常: " + e.getMessage(), BizErrorCode.AI_FORMAT_ERROR);
         }
+    }
+
+    /**
+     * The cases one requirement already carries, mapped onto the guard's row
+     * shape. The caller owns the failure boundary: a read failure must not
+     * block legitimate work while the core ledger is briefly unavailable.
+     */
+    private List<CaseScenarioCoverageGuard.ExistingCase> existingCases(long requirementId) {
+        List<CaseScenarioCoverageGuard.ExistingCase> onRecord = new ArrayList<>();
+        for (Map<String, Object> row : coreGateway.listRequirementCases(requirementId)) {
+            onRecord.add(new CaseScenarioCoverageGuard.ExistingCase(
+                    textFromRowValue(row.get("caseNo"), ""),
+                    textFromRowValue(row.get("title"), ""),
+                    textFromRowValue(row.get("expectedResult"), "")));
+        }
+        return onRecord;
     }
 
     
@@ -1163,10 +1369,15 @@ public class AiGenServiceImpl implements AiGenService {
     private GeneratedCase stage1(String requirementText, String lang, String acceptanceCriteria,
                                  AiGenMessage message, LlmEndpointConfig primary,
                                  AtomicReference<String> markedModel, String originalSegment,
-                                 CoreGateway.RequirementBrief requirement,
+                                 CoreGateway.RequirementBrief requirement, String kindDirective,
                                  AtomicReference<com.sixbean.testpike.aiservice.gen.domain.component
                                          .ConfidenceMeasure> measuredConfidenceOut) {
         long taskId = message.taskId();
+        // A round resumed from a parked question carries the operator's answer
+        // into the requirement block; a fresh round keeps the legacy prompt
+        // bytes unchanged (empty directive).
+        String promptRequirement = GenClarifyResume.promptRequirement(processEvents, taskId,
+                requirementText);
         LlmFallbackNotice notice = new LlmFallbackNotice(message.operatorId(),
                 message.projectId(), "AI 生成任务#" + taskId);
 
@@ -1203,6 +1414,13 @@ public class AiGenServiceImpl implements AiGenService {
                 stage1System = skillBridge.composeSystem(stage1System, SkillStage.CASE_GEN,
                         message.projectId(), taskId, primary);
             }
+            // Scenario kind the run aims at rides the tail of the system block:
+            // skill section keeps its head bytes (provider prefix cache), and an
+            // empty directive (dedupe switch off / record unreadable / all five
+            // kinds on record) leaves the legacy prompt bytes untouched.
+            if (kindDirective != null && !kindDirective.isBlank()) {
+                stage1System = stage1System + "\n\n" + kindDirective;
+            }
             final String frozenStage1System = stage1System;
             // : the stage1 main judgement runs through the shared kernel
             // deliberation ring — propose over the requirement, verify claim by
@@ -1234,7 +1452,7 @@ public class AiGenServiceImpl implements AiGenService {
                             coreGateway.getSysConfig(com.sixbean.testpike.aiservice.llm.pipeline
                                     .DeliberationLoop.GOVERNANCE_KEY),
                             SELF_CHECK_RETRY + 1,
-                            brief -> askStage1(requirementText, lang, acceptanceCriteria, knowledge,
+                            brief -> askStage1(promptRequirement, lang, acceptanceCriteria, knowledge,
                                     fewshot, wording, contract, riskFeedback, originalSegment, message, primary, notice,
                                     markedModel, bag, frozenStage1System, List.of(),
                                     stage1StructuredMounted, stage1MountedForm),
@@ -1267,7 +1485,7 @@ public class AiGenServiceImpl implements AiGenService {
                                 }
                                 return disputes;
                             },
-                            (draft, disputes) -> askStage1(requirementText, lang, acceptanceCriteria,
+                            (draft, disputes) -> askStage1(promptRequirement, lang, acceptanceCriteria,
                                     knowledge, fewshot, wording, contract, riskFeedback, originalSegment, message, primary,
                                     notice, markedModel, bag, frozenStage1System, disputes,
                                     stage1StructuredMounted, stage1MountedForm));
@@ -1555,6 +1773,10 @@ public class AiGenServiceImpl implements AiGenService {
             return List.of();
         }
         CoreGateway.SourceAnchor stored = requirement.sourceAnchor();
+        if (stored.anchors() != null && !stored.anchors().isEmpty()) {
+            // joint anchor (document set): reconcile over every contributing source
+            return jointRuleSourceBlocks(requirement, stored);
+        }
         OriginalTextBlockAssembler.Anchor anchor = new OriginalTextBlockAssembler.Anchor(
                 stored.documentId(), stored.chunkIds(), stored.evidence());
         if (anchor.empty()) {
@@ -1596,7 +1818,7 @@ public class AiGenServiceImpl implements AiGenService {
             // dialog loops use (NONE on legacy assemblies = send as built).
             return stage1ChatDirect(request, message, primary, notice, markedModel);
         }
-        var outcome = reactRunner.run(request, message.projectId(), notice,
+        var outcome = reactRunner.runWithClarify(request, message.projectId(), notice,
                 message.operatorId(), message.taskId(), bag);
         backfillModelOnFallback(message.taskId(), primary, outcome.activeEndpoint(), markedModel);
         if (outcome.limitReached()) {
@@ -1604,9 +1826,39 @@ public class AiGenServiceImpl implements AiGenService {
                             + " the last output still goes through the validation chain (final answer may be missing)",
                     message.taskId(), outcome.dispatched(), outcome.rejected());
         }
+        if (outcome.awaitingAnswer()) {
+            // The round ended on the clarification card instead of an answer:
+            // the task waits for the operator, it did not fail, and the card
+            // body must never reach the draft parser as if it were content.
+            parkOnCard(message.taskId(), outcome.ask());
+        }
         log.info("Stage-1 FC tool loop taskId={} rounds={} dispatched={} rejected={}",
                 message.taskId(), outcome.rounds(), outcome.dispatched(), outcome.rejected());
         return outcome.result();
+    }
+
+    /**
+     * Parks a generation run that ended its stage-1 tool round on the clarify
+     * card: the ask frame (card body plus the pause point) lands on the
+     * steps-gen stream, core moves the row to awaiting-answer, and the park
+     * signal ends this attempt as an expected pause. A park that core refuses
+     * is raised as a real failure — a task left running with nobody waiting
+     * on it would hang silently.
+     */
+    private void parkOnCard(long taskId, ClarifyAsk ask) {
+        recordProcessEvent(taskId, ClarifyAskBridge.LEVEL_ASK,
+                ClarifyAskBridge.question(ask.argumentsJson()),
+                ClarifyAskBridge.askDetail(ask.argumentsJson(), ask.stepSeq()));
+        try {
+            coreGateway.parkTask(taskId);
+        } catch (RuntimeException parkRefused) {
+            // A task nobody is waiting on would hang silently: let the failure
+            // leg record the run as broken instead of leaving it in-flight.
+            log.error("AI generation park write-back refused taskId={} reason={}",
+                    taskId, parkRefused.getMessage());
+            throw parkRefused;
+        }
+        throw new ClarifyParkSignal(taskId, ask.argumentsJson());
     }
 
     /**
@@ -1662,8 +1914,9 @@ public class AiGenServiceImpl implements AiGenService {
                     + "\n草案：\n" + (working.length() <= cap ? working : working.substring(0, cap));
             ChatCompletionRequest shaped = GenStructuredOutput.decorate(
                     new ChatCompletionRequest(primary.modelName(), List.of(
-                            new ChatMessage("system", "你是测试用例数据修复器，只输出一个完整 JSON 对象，"
-                                    + "不输出任何其它文本。"),
+                            new ChatMessage("system", tailLanguageClause(
+                                    "你是测试用例数据修复器，只输出一个完整 JSON 对象，" // no-cjk-keep: frozen prompt literal, byte-stable for provider prompt cache
+                                            + "不输出任何其它文本。")), // no-cjk-keep: frozen prompt literal, byte-stable for provider prompt cache
                             new ChatMessage("user", prompt)), null, null),
                     primary, GenStructuredOutput.gateOn(coreGateway),
                     GenStructuredOutput.CASE_CONTRACT);
@@ -1781,8 +2034,9 @@ public class AiGenServiceImpl implements AiGenService {
                     + "\n草案：\n" + (working.length() <= cap ? working : working.substring(0, cap));
             ChatCompletionRequest shaped = GenStructuredOutput.decorate(
                     new ChatCompletionRequest(primary.modelName(), List.of(
-                            new ChatMessage("system", "你是测试脚本数据修复器，"
-                                    + "只输出一个完整动作 JSON 对象，不输出任何其它文本。"),
+                            new ChatMessage("system", tailLanguageClause(
+                                    "你是测试脚本数据修复器，" // no-cjk-keep: frozen prompt literal, byte-stable for provider prompt cache
+                                            + "只输出一个完整动作 JSON 对象，不输出任何其它文本。")), // no-cjk-keep: frozen prompt literal, byte-stable for provider prompt cache
                             new ChatMessage("user", prompt)), null, null),
                     primary, GenStructuredOutput.gateOn(coreGateway),
                     GenStructuredOutput.SCRIPT_CONTRACT);
@@ -1858,6 +2112,19 @@ public class AiGenServiceImpl implements AiGenService {
         // single point — no second judgement here).
         String ledgerSummarySegment = ledgerSummaryBridge == null
                 ? "" : ledgerSummaryBridge.summarySegment(message.projectId(), message.taskId());
+        // Prototype-picture digest computed once per task and
+        // frozen into the scope (AP-6 stable bytes, same discipline as the
+        // ledger segment) — a group pass must never re-probe the core door.
+        String prototypeStepSegment = prototypeStepBridge == null
+                ? "" : prototypeStepBridge.summarySegment(message.requirementId(), message.taskId());
+        // Prototype-conformance raw material computed once per task and
+        // frozen into the scope too (AP-6 stable bytes, same discipline): the
+        // bridge pairs the step plan's goto pages against the confirmed
+        // element ledger; null bridge / gate off / empty planes = "" = legacy.
+        String conformanceSegment = conformanceBridge == null
+                ? "" : conformanceBridge.conformanceSegment(message.projectId(),
+                        message.requirementId(), gotoPageCandidates(generated),
+                        message.taskId());
         // AP-6 prefix stability: SCRIPT_GEN (proposal) and REPAIR_LOOP (revision
         // rounds = repair semantics; executor-side L1 self-healing belongs to M3)
         // are each assembled once per task and frozen for every ring round, so the
@@ -1871,7 +2138,9 @@ public class AiGenServiceImpl implements AiGenService {
         boolean[] sqlGenOn = new boolean[1];
         Stage2Scope frozen = new Stage2Scope(message, generated, primary, notice, markedModel,
                 inspectSegment, appSegment, scriptGenSystem, repairLoopSystem, priorRepairSegment,
-                stage2Fewshot, resourceSegment, ledgerSummarySegment, lastDdl, sqlGenOn,
+                stage2Fewshot, resourceSegment, ledgerSummarySegment, prototypeStepSegment,
+                conformanceSegment,
+                lastDdl, sqlGenOn,
                 originalSegment == null ? "" : originalSegment, "");
         // S4 segment C: per-group dispatch. A case wider than the segment width
         // is generated group by group — the SAME deliberation ring invoked once
@@ -2034,6 +2303,14 @@ public class AiGenServiceImpl implements AiGenService {
         // sliced shape), mirroring the stage-1 discipline.
         final String[] stage2MountedForm = new String[1];
         final boolean[] stage2NoticeDone = {false};
+        // Citation-checker loop state: the zero-citation dispute is fed
+        // exactly once (one targeted revision round through the existing
+        // ring); a draft still citing nothing afterwards records one honest
+        // process event instead of looping the dispute again.
+        final boolean[] citationFed = {false};
+        final boolean[] citationNoted = {false};
+        final boolean[] unmeasuredFed = {false};
+        final boolean[] unmeasuredNoted = {false};
         com.sixbean.testpike.aiservice.llm.pipeline.DeliberationOutcome ring =
                 com.sixbean.testpike.aiservice.llm.pipeline.DeliberationLoop.deliberate(
                         brief,
@@ -2055,6 +2332,72 @@ public class AiGenServiceImpl implements AiGenService {
                                 if (capabilityLedger != null) {
                                     capabilityLedger.observeNotEnforced(
                                             scope.primary().modelName(), stage2MountedForm[0]);
+                                }
+                            }
+                            // Prototype citation checker (picture plane, same
+                            // fidelity family — no second loop component, R40):
+                            // an injected card that names control identifiers
+                            // must be cited verbatim at least once. The dispute
+                            // rides the ring's existing targeted revision, so
+                            // the feedback happens exactly once; a draft still
+                            // citing nothing afterwards records one honest
+                            // process event and is NOT rejected (the checker
+                            // strengthens quality, it never regresses the no-
+                            // picture stock flows). Master switch = the shared
+                            // fidelity-gate key, hot-read per round.
+                            if (fidelityGate != null
+                                    && !scope.prototypeStepSegment().isBlank()
+                                    && com.sixbean.testpike.aiservice.llm.domain.component
+                                            .SysConfigBooleans.parse(
+                                                    coreGateway.getSysConfig(FIDELITY_GATE_KEY),
+                                                    true)) {
+                                List<String> citationDisputes = fidelityGate
+                                        .prototypeCitationDisputes(draft,
+                                                scope.prototypeStepSegment());
+                                if (!citationDisputes.isEmpty()) {
+                                    if (!citationFed[0]) {
+                                        citationFed[0] = true;
+                                        disputes = new ArrayList<>(disputes);
+                                        disputes.addAll(citationDisputes);
+                                    } else if (!citationNoted[0]) {
+                                        citationNoted[0] = true;
+                                        recordProcessEvent(scope.message().taskId(), "step",
+                                                "原型控件引用检查：已反馈修正一轮，脚本仍未逐字引用摘要卡控件标识（本次结果已保留，可在原型对照中人工复核）");
+                                        log.warn("prototype citation still absent after one feedback round taskId={}",
+                                                scope.message().taskId());
+                                    }
+                                }
+                            }
+                            // Unmeasured-candidate mark checker (same fidelity
+                            // family, rides the existing one-shot targeted
+                            // revision channel): a {{ELEM:}} reference into a
+                            // prototype-candidate row must keep the literal
+                            // unmeasured wording until a real run promotes the
+                            // anchor. Still unmarked after the feedback round
+                            // records one honest process event and is NOT
+                            // rejected — the checker strengthens quality, it
+                            // never regresses confirmed-only stock flows.
+                            if (fidelityGate != null
+                                    && !scope.ledgerSummarySegment().isBlank()
+                                    && com.sixbean.testpike.aiservice.llm.domain.component
+                                            .SysConfigBooleans.parse(
+                                                    coreGateway.getSysConfig(FIDELITY_GATE_KEY),
+                                                    true)) {
+                                List<String> markDisputes = fidelityGate
+                                        .unmeasuredCandidateMarkDisputes(draft,
+                                                scope.ledgerSummarySegment());
+                                if (!markDisputes.isEmpty()) {
+                                    if (!unmeasuredFed[0]) {
+                                        unmeasuredFed[0] = true;
+                                        disputes = new ArrayList<>(disputes);
+                                        disputes.addAll(markDisputes);
+                                    } else if (!unmeasuredNoted[0]) {
+                                        unmeasuredNoted[0] = true;
+                                        recordProcessEvent(scope.message().taskId(), "step",
+                                                "原型候选未实测标注检查：已反馈修正一轮，脚本引用候选元素仍未带「未实测」字面（本次结果已保留，可在原型对照中人工复核）");
+                                        log.warn("unmeasured candidate mark still absent after one feedback round taskId={}",
+                                                scope.message().taskId());
+                                    }
                                 }
                             }
                             return disputes;
@@ -2209,7 +2552,8 @@ public class AiGenServiceImpl implements AiGenService {
         String prompt = scope.sliceNote()
                 + buildStage2Prompt(caseView, new ArrayList<>(disputes), sqlGenOn[0],
                 ddlSegment, ddlInjectionOn, message.projectId(), message.taskId(),
-                scope.ledgerSummarySegment(), scope.originalSegment())
+                scope.ledgerSummarySegment(), scope.prototypeStepSegment(),
+                scope.conformanceSegment(), scope.originalSegment())
                 // G4 (P2): template and built-in paths share one suffix splice (empty = no change)
                 + inspectSegment
                 // A5: template and built-in paths share one suffix splice for APP steps
@@ -2280,14 +2624,29 @@ public class AiGenServiceImpl implements AiGenService {
         return handle.result().content();
     }
 
+    /**
+ * Single tail splice for the frozen system prefixes this generator sends
+ * outside the stage1 template assembly :
+ * exactly one shared output-language clause from
+ * {@link ChatBehaviorDirectives}, bound to the thread locale the MQ
+ * consumer restored from the message. Same tail shape as the stage1
+ * assembly point and the classify/repair precedents (R40) — no second
+ * language rule, no double splice on paths the template assembly already
+ * carries.
+ */
+    static String tailLanguageClause(String systemHead) {
+        return systemHead + ChatBehaviorDirectives.outputLanguageClause(
+                org.springframework.context.i18n.LocaleContextHolder.getLocale().toLanguageTag());
+    }
+
     /** segment3: SKILL composition for one stage2 prefix family (single assembly per task each). */
-    private String composeStage2System(AiGenMessage message, LlmEndpointConfig primary,
-                                       SkillStage stage) {
+    String composeStage2System(AiGenMessage message, LlmEndpointConfig primary,
+                               SkillStage stage) {
         String scriptSystemBase = "你是测试脚本专家，请按动作 JSON v2 格式输出可执行脚本（标记 "
                 + LlmExtractMarkers.STAGE2_ACTION + "；元素定位用 CSS 单策略，按动作 JSON v2 格式）。";
-        return skillBridge == null ? scriptSystemBase
+        return tailLanguageClause(skillBridge == null ? scriptSystemBase
                 : skillBridge.composeSystem(scriptSystemBase, stage,
-                        message.projectId(), message.taskId(), primary);
+                        message.projectId(), message.taskId(), primary));
     }
 
     /** segment3: evidence blocks for the stage2 ring (case brief + per-run segments). */
@@ -2390,6 +2749,40 @@ public class AiGenServiceImpl implements AiGenService {
         }
     }
 
+    /**
+     * Save-time gate for template variables: every {@code {{ENV:key}}} and
+     * {@code {{DATA:key}}} in the generated steps must exist in the project's
+     * real key sets, and a platform-unparsed dialect is refused outright. The
+     * reference scan rides the same cleaner the persist path uses, so the text
+     * checked is the text stored. A null gate slot (legacy wiring) or an
+     * unreadable source (null answer, already journalled by the read gate)
+     * keeps the run going: refusing on an outage would block healthy work.
+     *
+     * @return one line per offending step, empty = every reference resolves
+     */
+    private String templateVariableRefusal(AiGenMessage message, GeneratedCase generated) {
+        if (stepVariableKeySets == null) {
+            return "";
+        }
+        StepVariableKeySets.KeySets keySets = stepVariableKeySets.load(message.projectId());
+        if (keySets == null) {
+            log.warn("Save-time template variable gate skipped (key source unreachable)"
+                    + " taskId={} projectId={}", message.taskId(), message.projectId());
+            return "";
+        }
+        List<String> refusals = new ArrayList<>();
+        for (GeneratedStep step : generated.steps()) {
+            String body = StepBodyContract.clean(step.description()).body();
+            List<StepVariableContract.Violation> violations =
+                    StepVariableContract.validate(body, keySets.envKeys(), keySets.dataKeys());
+            if (!violations.isEmpty()) {
+                String prefix = "第 " + step.stepNo() + " 步："; // no-cjk-keep: zh operator-facing step prefix in the refusal
+                refusals.add(prefix + StepVariableContract.refusalMessage(violations));
+            }
+        }
+        return String.join("\n", refusals);
+    }
+
     private long persistCase(AiGenMessage message, GeneratedCase generated,
                              CoreGateway.RequirementBrief requirement) {
         Map<String, Object> input = new LinkedHashMap<>();
@@ -2415,7 +2808,16 @@ public class AiGenServiceImpl implements AiGenService {
         for (GeneratedStep step : generated.steps()) {
             Map<String, Object> stepMap = new LinkedHashMap<>();
             stepMap.put("stepNo", step.stepNo());
-            stepMap.put("description", step.description());
+            // step-body contract: internal narration and ledger codes leave the
+            // wording; the evidence already rides the anchor field above, so
+            // nothing is lost. A metadata-only description keeps its original
+            // bytes and is reported for the accounting scan.
+            StepBodyContract.CleanResult cleaned = StepBodyContract.clean(step.description());
+            if (cleaned.relaxed() && !cleaned.relocatedCodes().isEmpty()) {
+                log.warn("Step body is metadata only, kept as-is for review taskId={} stepNo={} codes={}",
+                        message.taskId(), step.stepNo(), cleaned.relocatedCodes());
+            }
+            stepMap.put("description", cleaned.body());
             stepMap.put("isAssert", step.isAssert());
             if (evidenceAnchor != null) {
                 stepMap.put("anchor", evidenceAnchor);
@@ -2484,7 +2886,7 @@ public class AiGenServiceImpl implements AiGenService {
         CoreGateway.PromptTemplateBrief stage1Template =
                 templateRowOrNull(PromptTemplateResolver.STAGE1_TEMPLATE_NAME, projectId, taskId, true);
         if (stage1Template != null) {
-            return promptTemplateResolver.render(stage1Template.content(), Map.of(
+            String rendered = promptTemplateResolver.render(stage1Template.content(), Map.of(
                     "requirement", requirementText,
                     "acceptanceCriteria", acceptanceCriteria == null || acceptanceCriteria.isBlank()
                             ? "" : "验收标准（必须逐条覆盖，生成相应步骤）：\n" + acceptanceCriteria + "\n",
@@ -2502,12 +2904,17 @@ public class AiGenServiceImpl implements AiGenService {
                     "originalBlock", originalSegment == null ? "" : originalSegment,
                     "lang", lang,
                     "feedback", feedbackBlock(feedback, "上次生成反馈（请修正）：")));
+            // The step-body contract rides the prompt tail for every generation
+            // run; templates that already spliced {{stepRules}} are not doubled.
+            return rendered.contains(StepBodyContract.BLOCK)
+                    ? rendered : rendered + "\n" + StepBodyContract.BLOCK;
         }
         StringBuilder sb = new StringBuilder();
         sb.append("请针对以下需求生成 1 条结构化测试用例：\n").append(requirementText).append('\n');
         sb.append("输出字段：title（测试目标）、precondition（前置条件）、steps（步骤数组，元素含 "
                 + "description 与 isAssert 0=操作 1=断言，编号从 1 连续）、expectedResult（预期结果）、"
                 + "priority（0=P0 1=P1 2=P2）、confidence（1=高 2=中 3=低）、endType（web/mobile/pos/multi）。\n");
+        sb.append(StepBodyContract.BLOCK).append('\n');
         if (acceptanceCriteria != null && !acceptanceCriteria.isBlank()) {
             sb.append("验收标准（必须逐条覆盖，生成相应步骤）：\n").append(acceptanceCriteria).append('\n');
         }
@@ -2550,6 +2957,8 @@ public class AiGenServiceImpl implements AiGenService {
                                      boolean ddlInjectionOn,
                                      long projectId, long taskId,
                                      String ledgerSummarySegment,
+                                     String prototypeStepSegment,
+                                     String conformanceSegment,
                                      String originalSegment) {
         CoreGateway.PromptTemplateBrief stage2Template =
                 templateRowOrNull(PromptTemplateResolver.STAGE2_TEMPLATE_NAME, projectId, taskId, false);
@@ -2562,6 +2971,19 @@ public class AiGenServiceImpl implements AiGenService {
             // : template authors opt in with {{originalBlock}} — rows
             // without the placeholder are unchanged (render is content-driven).
             stage2Vars.put("originalBlock", originalSegment == null ? "" : originalSegment);
+            // Prototype picture digest: the template branch must carry the
+            // same segment bytes the built-in default branch appends unconditionally,
+            // otherwise the factory template row silently drops prototype context.
+            // Template authors opt in with {{prototypeBlock}} — rows without the
+            // placeholder are unchanged; the factory row gets the slot from its seed migration.
+            stage2Vars.put("prototypeBlock",
+                    prototypeStepSegment == null ? "" : prototypeStepSegment);
+            // Conformance raw material: the template branch carries the same
+            // segment bytes the built-in tail appends, otherwise the factory
+            // template row would silently drop the conformance plane. Opt-in
+            // via {{conformanceBlock}} — seeded by the factory migration.
+            stage2Vars.put("conformanceBlock",
+                    conformanceSegment == null ? "" : conformanceSegment);
             return promptTemplateResolver.render(stage2Template.content(), stage2Vars);
         }
         StringBuilder sb = new StringBuilder();
@@ -2696,7 +3118,47 @@ public class AiGenServiceImpl implements AiGenService {
         if (ledgerSummarySegment != null && !ledgerSummarySegment.isBlank()) {
             sb.append(ledgerSummarySegment);
         }
+        // The confirmed prototype digest cards ride the same
+        // built-in tail (page-element summary shape) — template-path contract slots stay
+        // untouched; null requirement / gate off / empty door = "" = legacy.
+        if (prototypeStepSegment != null && !prototypeStepSegment.isBlank()) {
+            sb.append(prototypeStepSegment);
+        }
+        // The conformance raw material rides the same built-in tail after the
+        // prototype digest (diff material makes most sense beside the cards);
+        // null bridge / gate off / no pages = "" = legacy bytes.
+        if (conformanceSegment != null && !conformanceSegment.isBlank()) {
+            sb.append(conformanceSegment);
+        }
         return sb.toString();
+    }
+
+    /** Pattern of page identifiers the stage-1 step plan visits: url-shaped
+     *  tokens, hash routes and letter-led paths. The conformance bridge pairs
+     *  them with ledger page keys by scheme-stripped containment. */
+    private static final java.util.regex.Pattern GOTO_PAGE_TOKEN =
+            java.util.regex.Pattern.compile(
+                    "https?://\\S+|#/[A-Za-z0-9_/-]+|/[A-Za-z][A-Za-z0-9_/-]*");
+
+    private static List<String> gotoPageCandidates(GeneratedCase generated) {
+        List<String> out = new ArrayList<>();
+        if (generated == null || generated.steps() == null) {
+            return out;
+        }
+        for (GeneratedStep step : generated.steps()) {
+            String text = step.description();
+            if (text == null || text.isBlank()) {
+                continue;
+            }
+            java.util.regex.Matcher m = GOTO_PAGE_TOKEN.matcher(text);
+            while (m.find()) {
+                String token = m.group();
+                if (!out.contains(token)) {
+                    out.add(token);
+                }
+            }
+        }
+        return out;
     }
 
  
@@ -2726,6 +3188,10 @@ public class AiGenServiceImpl implements AiGenService {
             return "";
         }
         CoreGateway.SourceAnchor stored = requirement.sourceAnchor();
+        if (stored.anchors() != null && !stored.anchors().isEmpty()) {
+            // joint anchor (document set): one section, per-document headers
+            return jointOriginalSegmentFor(requirement, stored);
+        }
         OriginalTextBlockAssembler.Anchor anchor = new OriginalTextBlockAssembler.Anchor(
                 stored.documentId(), stored.chunkIds(), stored.evidence());
         if (anchor.empty()) {
@@ -2744,24 +3210,8 @@ public class AiGenServiceImpl implements AiGenService {
                     anchor.documentId(), requirement.id());
             return "";
         }
-        String rawBudget = coreGateway.getSysConfig(
-                OriginalTextBlockAssembler.KEY_ORIGINAL_BLOCK_MAX_TOKENS);
-        Integer budgetTokens = OriginalTextBlockAssembler.tokensOrNull(rawBudget);
-        if (budgetTokens == null && rawBudget != null && !rawBudget.isBlank()) {
-            log.warn("Original-block injection budget key {} invalid or out of range (current {}), falling back to shipped default {} (hot-reload applies)",
-                    OriginalTextBlockAssembler.KEY_ORIGINAL_BLOCK_MAX_TOKENS, rawBudget,
-                    OriginalTextBlockAssembler.DEFAULT_ORIGINAL_BLOCK_MAX_TOKENS);
-        }
-        int budgetChars = OriginalTextBlockAssembler.budgetCharsOf(
-                budgetTokens != null ? budgetTokens
-                        : OriginalTextBlockAssembler.DEFAULT_ORIGINAL_BLOCK_MAX_TOKENS);
-        // : the widened chapter-aligned window rides its own hot key
-        // (factory off = legacy ±1 bytes); absent/dirty rows read off via the
-        // shared boolean reader, so the zero-drift face never depends on the
-        // row existing at all.
-        boolean chapterAligned = com.sixbean.testpike.aiservice.llm.domain.component
-                .SysConfigBooleans.on(coreGateway.getSysConfig(
-                        OriginalTextBlockAssembler.KEY_CHAPTER_ALIGNED_WINDOW));
+        int budgetChars = originalBlockBudgetChars();
+        boolean chapterAligned = chapterAlignedWindow();
         String block = originalTextBlockAssembler.assemble(anchor, chunks, budgetChars,
                 chapterAligned);
         if (block.isEmpty()) {
@@ -2774,6 +3224,138 @@ public class AiGenServiceImpl implements AiGenService {
                     budgetChars, anchor.chunkIds());
         }
         return block;
+    }
+
+    /**
+ * Joint injection face (P batch piece A, second half): every contributing
+ * document of a document-set anchor gets its own pull and window, rendered
+ * under ONE isolated section with per-document block headers. A source that
+ * cannot be read is skipped with a WARN (per-source fail-soft - the rest
+ * keep flowing, the generation chain never blocks); nothing readable at all
+ * answers "" so the stage-1 prompt stays byte-identical to the legacy shape.
+ */
+    private String jointOriginalSegmentFor(CoreGateway.RequirementBrief requirement,
+                                           CoreGateway.SourceAnchor stored) {
+        List<OriginalTextBlockAssembler.SourceInput> inputs = new ArrayList<>();
+        int pulledRows = 0;
+        for (CoreGateway.AnchorSourceBrief source : stored.effectiveSources()) {
+            OriginalTextBlockAssembler.Anchor anchor = new OriginalTextBlockAssembler.Anchor(
+                    source.documentId(), source.chunkIds(), source.evidence());
+            if (anchor.empty()) {
+                continue;
+            }
+            List<Map<String, Object>> chunks;
+            try {
+                chunks = coreGateway.getDocumentChunks(anchor.documentId());
+            } catch (Exception e) {
+                log.warn("Original-block joint lookup fetch failed requirementId={} documentId={} (this source skipped, generation continues): {}",
+                        requirement.id(), anchor.documentId(), e.getMessage());
+                continue;
+            }
+            if (chunks == null || chunks.isEmpty()) {
+                log.info("Original-block joint lookup documentId={} requirementId={} blocks=0 source skipped",
+                        anchor.documentId(), requirement.id());
+                continue;
+            }
+            pulledRows += chunks.size();
+            inputs.add(new OriginalTextBlockAssembler.SourceInput(
+                    anchorDocumentLabel(anchor.documentId()), anchor, chunks));
+        }
+        if (inputs.isEmpty()) {
+            return "";
+        }
+        int budgetChars = originalBlockBudgetChars();
+        String block = originalTextBlockAssembler.assembleSources(inputs, budgetChars,
+                chapterAlignedWindow());
+        if (block.isEmpty()) {
+            log.warn("Original-block injection gap requirementId={} sources={} blocks={} injected=0 budget-chars={} (joint sources produced no window, zero injection this round, prompt unchanged)",
+                    requirement.id(), inputs.size(), pulledRows, budgetChars);
+        } else {
+            log.info("Original-block lookup requirementId={} sources={} blocks={} injected=1 budget-chars={}",
+                    requirement.id(), inputs.size(), pulledRows, budgetChars);
+        }
+        return block;
+    }
+
+    /**
+ * Joint ledger face (P batch piece A): the rule ledger reconciles over
+ * every contributing document's window rows; a source that fails to read is
+ * skipped with a WARN - per-source fail-soft, an empty ledger still costs
+ * zero outbound calls.
+ */
+    private List<RuleSourceBlock> jointRuleSourceBlocks(
+            CoreGateway.RequirementBrief requirement, CoreGateway.SourceAnchor stored) {
+        List<RuleSourceBlock> blocks = new ArrayList<>();
+        boolean chapterAligned = chapterAlignedWindow();
+        for (CoreGateway.AnchorSourceBrief source : stored.effectiveSources()) {
+            OriginalTextBlockAssembler.Anchor anchor = new OriginalTextBlockAssembler.Anchor(
+                    source.documentId(), source.chunkIds(), source.evidence());
+            if (anchor.empty()) {
+                continue;
+            }
+            List<Map<String, Object>> chunks;
+            try {
+                chunks = coreGateway.getDocumentChunks(anchor.documentId());
+            } catch (Exception e) {
+                log.warn("Rule-ledger joint block fetch failed requirementId={} documentId={} (this source skipped, generation continues): {}",
+                        requirement.id(), anchor.documentId(), e.getMessage());
+                continue;
+            }
+            if (chunks == null || chunks.isEmpty()) {
+                continue;
+            }
+            for (Map<String, Object> row : originalTextBlockAssembler.windowRows(
+                    anchor, chunks, chapterAligned)) {
+                if (row.get("id") instanceof Number id
+                        && row.get("content") instanceof String text
+                        && !text.isBlank()) {
+                    blocks.add(new RuleSourceBlock(id.longValue(), text));
+                }
+            }
+        }
+        return blocks;
+    }
+
+    /** Display name for a joint block header (document-set extraction
+ * precedent): the document row's own name, with an honest id label when the
+ * read door is unreachable or the row carries none. */
+    private String anchorDocumentLabel(long documentId) {
+        try {
+            Object name = coreGateway.getDocument(documentId).get("name");
+            if (name != null && !String.valueOf(name).isBlank()) {
+                return String.valueOf(name).strip();
+            }
+        } catch (Exception unreadable) {
+            log.warn("Joint-anchor document-name read unavailable documentId={}: {}",
+                    documentId, unreadable.getMessage());
+        }
+        return "文档 " + documentId;
+    }
+
+    /** Hot-key read of the injection budget (factory 8,000 tokens, window
+ * 256~100,000): garbage or out-of-window fails closed to the factory value
+ * and names the key in a WARN. Single config source for both the legacy and
+ * the joint face (R40). */
+    private int originalBlockBudgetChars() {
+        String rawBudget = coreGateway.getSysConfig(
+                OriginalTextBlockAssembler.KEY_ORIGINAL_BLOCK_MAX_TOKENS);
+        Integer budgetTokens = OriginalTextBlockAssembler.tokensOrNull(rawBudget);
+        if (budgetTokens == null && rawBudget != null && !rawBudget.isBlank()) {
+            log.warn("Original-block injection budget key {} invalid or out of range (current {}), falling back to shipped default {} (hot-reload applies)",
+                    OriginalTextBlockAssembler.KEY_ORIGINAL_BLOCK_MAX_TOKENS, rawBudget,
+                    OriginalTextBlockAssembler.DEFAULT_ORIGINAL_BLOCK_MAX_TOKENS);
+        }
+        return OriginalTextBlockAssembler.budgetCharsOf(
+                budgetTokens != null ? budgetTokens
+                        : OriginalTextBlockAssembler.DEFAULT_ORIGINAL_BLOCK_MAX_TOKENS);
+    }
+
+    /** Chapter-aligned window flag: factory off keeps the legacy ±1 window
+ * byte-identical (shared boolean reader, no row-existence dependency). */
+    private boolean chapterAlignedWindow() {
+        return com.sixbean.testpike.aiservice.llm.domain.component
+                .SysConfigBooleans.on(coreGateway.getSysConfig(
+                        OriginalTextBlockAssembler.KEY_CHAPTER_ALIGNED_WINDOW));
     }
 
     
@@ -2825,7 +3407,14 @@ public class AiGenServiceImpl implements AiGenService {
                         STAGE1_TEMPLATE_DOMAIN, ChatBehaviorDirectives.PUBLISHED_STATUS),
                 contract,
                 "用例生成 stage1 行为指令模板读路径不可用，本轮生成改用内置指令模板")
-                + "\n" + langInstruction(lang);
+                + "\n" + langInstruction(lang)
+                // One output-language clause per assembly from the
+                // shared directive piece (R40) — the generation prose follows
+                // the UI locale the consumer bound from the message, while the
+                // per-task business language line above keeps its own bytes.
+                + ChatBehaviorDirectives.outputLanguageClause(
+                        org.springframework.context.i18n.LocaleContextHolder
+                                .getLocale().toLanguageTag());
     }
 
     private String langInstruction(String lang) {
@@ -2935,6 +3524,24 @@ public class AiGenServiceImpl implements AiGenService {
         }
         processEvents.record(PROCESS_JOB_KIND, String.valueOf(taskId),
                 String.valueOf(taskId), level, summary, null);
+    }
+
+    private void recordProcessEvent(long taskId, String level, String summary,
+                                    java.util.Map<String, Object> detail) {
+        if (processEvents == null) {
+            return;
+        }
+        String detailJson = null;
+        if (detail != null) {
+            try {
+                detailJson = objectMapper.writeValueAsString(detail);
+            } catch (Exception unprintable) {
+                log.warn("Process event detail unprintable, frame lands without it taskId={} level={}",
+                        taskId, level);
+            }
+        }
+        processEvents.record(PROCESS_JOB_KIND, String.valueOf(taskId),
+                String.valueOf(taskId), level, summary, detailJson);
     }
 
     private String truncate(String s, int max) {

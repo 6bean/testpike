@@ -4,6 +4,7 @@ import com.sixbean.testpike.common.exception.BizErrorCode;
 import com.sixbean.testpike.common.exception.ServiceException;
 import com.sixbean.testpike.core.CoreApplication;
 import com.sixbean.testpike.core.support.ProjectFixtureRig;
+import com.sixbean.testpike.core.support.SharedDbFixtureSweep;
 import com.sixbean.testpike.core.apitest.api.dto.ApiCollectionInfo;
 import com.sixbean.testpike.core.apitest.api.dto.ApiRequestInfo;
 import com.sixbean.testpike.core.apitest.api.dto.ApiRunSetDetail;
@@ -61,6 +62,17 @@ class ApiRunSetDetailTest {
         ProjectFixtureRig.sweep(jdbcTemplate, setDetailTrackedProjects);
     }
 
+    /** Launch preflight requires an online executor: seed one inside the heartbeat window. */
+    @BeforeEach
+    void seedOnlineExecutor() {
+        SharedDbFixtureSweep.seedCapableExecutor(jdbcTemplate, "ex-detail");
+    }
+
+    @AfterEach
+    void sweepOnlineExecutor() {
+        SharedDbFixtureSweep.executorsByNamePrefixes(jdbcTemplate, "ex-detail");
+    }
+
     private long createDetailProject(String code) {
         return ProjectFixtureRig.createSelfHeal(jdbcTemplate, projectService, 1L,
                 setDetailTrackedProjects, "项目" + code, code);
@@ -75,6 +87,11 @@ class ApiRunSetDetailTest {
                 path, null, null, null, null));
     }
 
+    private long createEnv(long projectId, String baseUrl) {
+        return jdbcTemplate.queryForObject("INSERT INTO tp_project_env (project_id, name, base_url) "
+                + "VALUES (?, ?, ?) RETURNING id", Long.class, projectId, "env-" + baseUrl, baseUrl);
+    }
+
     @Test
     void detail_子行按seq_no升序_请求名方法红绿灯全量回显() {
         long projectId = createDetailProject("DT1");
@@ -83,8 +100,9 @@ class ApiRunSetDetailTest {
         ApiRequestInfo order = createRequest(collection.id(), "下单", "POST", "/orders");
         ApiRequestInfo query = createRequest(collection.id(), "查单", "GET", "/orders/1");
 
+        long envId = createEnv(projectId, "https://dt1.test");
         ApiRunSetInfo created = apiRunSetService.create(1L,
-                new RunSetCreateInput(collection.id(), null, "冒烟一轮", "CONTINUE_AND_SUMMARY"));
+                new RunSetCreateInput(collection.id(), envId, "冒烟一轮", "CONTINUE_AND_SUMMARY")); // no-cjk-keep: fixture business text
 
         // Simulate results landing out-of-order (dispatch hop 2 finished before 1):
         // detail must still read back in seq_no order, not completion order.
@@ -133,8 +151,9 @@ class ApiRunSetDetailTest {
         ApiRequestInfo wsReq = createRequest(collection.id(), "行情推送", "GET", "/quote");
         jdbcTemplate.update("UPDATE tp_apitest_request SET protocol = 'ws' WHERE id = ?", wsReq.id());
 
+        long envId = createEnv(projectId, "https://dt3.test");
         ApiRunSetInfo created = apiRunSetService.create(1L,
-                new RunSetCreateInput(collection.id(), null, "归因一轮", "CONTINUE_AND_SUMMARY"));
+                new RunSetCreateInput(collection.id(), envId, "归因一轮", "CONTINUE_AND_SUMMARY")); // no-cjk-keep: fixture business text
 
         // http row passes with 2 assertions landed; ws row passes with zero
         // assertions (connection-reachable only) — the read model must carry
@@ -161,8 +180,9 @@ class ApiRunSetDetailTest {
         long projectId = createDetailProject("DT2");
         ApiCollectionInfo collection = createCollection(projectId, "空历史");
         ApiRequestInfo req = createRequest(collection.id(), "健康检查", "GET", "/health");
+        long envId = createEnv(projectId, "https://dt2.test");
         ApiRunSetInfo created = apiRunSetService.create(1L,
-                new RunSetCreateInput(collection.id(), null, null, "STOP_ON_ASSERT_FAIL"));
+                new RunSetCreateInput(collection.id(), envId, null, "STOP_ON_ASSERT_FAIL"));
 
         // Orphan the children directly (cleanup fixture posture): the ledger
         // detail must honestly report an empty step list, never a null crash.

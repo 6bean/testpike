@@ -43,13 +43,53 @@ class HelpServiceTest {
                 domain, title, body, sort);
     }
 
+    private void seed(String domain, int sort, String title, String body, String lang) {
+        jdbcTemplate.update(
+                "INSERT INTO tp_help_doc (domain_code, title, body_md, sort_no, lang) VALUES (?, ?, ?, ?, ?)",
+                domain, title, body, sort, lang);
+    }
+
+    @Test
+    void langChannelKeepsEachLocaleSeparate() {
+        seed("TEST", 1, "English chapter", "english body", "en");
+        seed("TEST", 1, "Chinese chapter", "chinese body", "zh");
+        List<HelpDocInfo> en = helpService.detail("TEST", "en");
+        List<HelpDocInfo> zh = helpService.detail("TEST", " ZH ");
+        assertEquals(1, en.size(), "en channel sees only the english chapter");
+        assertEquals("English chapter", en.get(0).title());
+        assertEquals("en", en.get(0).lang(), "lang travels with every row");
+        assertEquals(1, zh.size(), "lang is matched case-folded and trimmed");
+        assertEquals("Chinese chapter", zh.get(0).title());
+        assertEquals(1, helpService.list("en").stream()
+                .filter(d -> d.domainCode().equals("TEST")).count(),
+                "list channel filters by lang too");
+    }
+
+    @Test
+    void blankLangKeepsChineseCorpusDefault() {
+        seed("TEST", 1, "legacy row without lang", "body");
+        assertEquals("zh", helpService.detail("TEST", null).get(0).lang(),
+                "callers that predate the lang parameter still read the zh corpus");
+        assertEquals("zh", helpService.detail("TEST", "   ").get(0).lang());
+    }
+
+    @Test
+    void duplicateDomainSortAcrossLangAllowedSameLangRejected() {
+        seed("TEST", 7, "first zh row", "a", "zh");
+        seed("TEST", 7, "same sort in en", "b", "en");
+        org.junit.jupiter.api.Assertions.assertThrows(
+                org.springframework.dao.DuplicateKeyException.class,
+                () -> seed("TEST", 7, "dup zh row", "c", "zh"),
+                "unique key (domain_code, sort_no, lang) still rejects an exact triple");
+    }
+
     @Test
     void 章节列表域内sort升序_列表态不带正文() {
         seed("TEST", 2, "第二章", "正文二");
         seed("TEST", 1, "第一章", "正文一");
         seed("TEST", 3, "第三章", "正文三");
         seed("TEST2", 1, "另一域", "正文X");
-        List<HelpDocInfo> mine = helpService.list().stream()
+        List<HelpDocInfo> mine = helpService.list(null).stream()
                 .filter(d -> d.domainCode().startsWith("TEST")).toList();
         assertEquals(4, mine.size(), "TEST/TEST2 种子行全在列");
         assertEquals("TEST", mine.get(0).domainCode(), "列表按域码升序归组");
@@ -65,11 +105,17 @@ class HelpServiceTest {
     void 域详情含正文_不存在域空列表() {
         seed("TEST", 2, "第二章", "正文二\n含换行");
         seed("TEST", 1, "第一章", "正文一");
-        List<HelpDocInfo> docs = helpService.detail("TEST");
+        List<HelpDocInfo> docs = helpService.detail("TEST", null);
         assertEquals(2, docs.size());
         assertEquals(1, docs.get(0).sortNo(), "详情同序=sort_no 升序");
         assertEquals("正文二\n含换行", docs.get(1).bodyMd());
-        assertTrue(helpService.detail("NO_SUCH_DOMAIN").isEmpty(), "不存在域=空列表非异常");
+        assertTrue(helpService.detail("NO_SUCH_DOMAIN", null).isEmpty(), "missing domain = empty list, not an error");
+        ServiceException emptyCode = assertThrows(ServiceException.class,
+                () -> helpService.detail("  ", null));
+        assertTrue(emptyCode.getMessage().contains("顶栏"),
+                "拒件须给字面入口路径：" + emptyCode.getMessage());
+        assertTrue(emptyCode.getMessage().contains("帮助入口"),
+                "拒件须点名入口名称：" + emptyCode.getMessage());
     }
 
     @Test
@@ -81,7 +127,10 @@ class HelpServiceTest {
             assertEquals("2.41-test", updated);
             assertEquals("2.41-test", configService.getValue("help.doc-version", null),
                     "K8 写路径同步缓存=读侧零重启见新值（TC-K8-02 基径）");
-            assertThrows(ServiceException.class, () -> helpService.refreshVersion("   "));
+            ServiceException blank = assertThrows(ServiceException.class,
+                    () -> helpService.refreshVersion("   "));
+            assertTrue(blank.getMessage().contains("示例"),
+                    "必填句须给正确写法示例：" + blank.getMessage());
             assertThrows(ServiceException.class, () -> helpService.refreshVersion(null));
             assertEquals("2.41-test", configService.getValue("help.doc-version", null),
                     "400 拒绝不得半写");

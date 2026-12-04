@@ -78,14 +78,15 @@ class ApiSpecControllerTest {
     }
 
     @Test
-    void 列表读路径_成员闸先过_分页参数按位透传() {
+    void 列表读路径_成员闸先过_分页与检索词按位透传() {
         LoggedUserFixture.loginAsTestLead(7L);
-        when(client.list(3L, 2, 20)).thenReturn(new PageView<>(List.of(specRow(12L, 3L)), 1L));
-        Response<PageView<ApiSpecView>> resp = controller.list(3L, 2, 20);
+        when(client.list(3L, 2, 20, "order"))
+                .thenReturn(new PageView<>(List.of(specRow(12L, 3L)), 1L));
+        Response<PageView<ApiSpecView>> resp = controller.list(3L, 2, 20, "order");
         assertEquals("0", resp.getCode());
         assertEquals(1, resp.getData().list().size());
         verify(guard).assertCanView(any(CurrentUser.class), eq(3L));
-        verify(client).list(3L, 2, 20);
+        verify(client).list(3L, 2, 20, "order");
     }
 
     @Test
@@ -109,12 +110,20 @@ class ApiSpecControllerTest {
     @Test
     void 版本链读路径_成员闸先过_契约名原样透传桥层编码() {
         LoggedUserFixture.loginAsTestLead(7L);
-        when(client.history(3L, "订单中心契约")).thenReturn(List.of(specRow(11L, 3L), specRow(12L, 3L)));
-        Response<List<ApiSpecView>> resp = controller.history(3L, "订单中心契约");
+        when(client.history(3L, "订单中心契约", null, 0)).thenReturn(List.of(specRow(11L, 3L), specRow(12L, 3L)));
+        Response<List<ApiSpecView>> resp = controller.history(3L, "订单中心契约", null, 0);
         assertEquals("0", resp.getCode());
         assertEquals(2, resp.getData().size());
         verify(guard).assertCanView(any(CurrentUser.class), eq(3L));
-        verify(client).history(3L, "订单中心契约");
+        verify(client).history(3L, "订单中心契约", null, 0);
+    }
+
+    @Test
+    void specHistoryForwardsKeywordAndLimit() {
+        LoggedUserFixture.loginAsTestLead(7L);
+        when(client.history(3L, "订单中心契约", "v3", 50)).thenReturn(List.of());
+        assertEquals(0, controller.history(3L, "订单中心契约", "v3", 50).getData().size());
+        verify(client).history(3L, "订单中心契约", "v3", 50);
     }
 
     @Test

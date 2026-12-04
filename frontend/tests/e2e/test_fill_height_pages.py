@@ -32,11 +32,11 @@ import re
 from pathlib import Path
 
 import pytest
+from conftest import BASE_URL
 
 pytestmark = pytest.mark.timeout(600)
 
 MENU_SRC = Path(__file__).resolve().parents[2] / "src" / "config" / "menuStructure.ts"
-BASE_URL = "http://localhost:5173"
 
 MAX_GUTTER = 16
 # route -> (bound, reason). Keep in sync with the repayment ledger; the

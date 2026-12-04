@@ -1,9 +1,8 @@
 
 from playwright.sync_api import expect
 
-from conftest import BASE_URL, assert_no_errors, nav_to, pick_project_in_header
-
-import subprocess
+from conftest import BASE_URL, assert_no_errors, nav_to, pick_project_in_header, sql_query
+from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 BATCH_MENU = "执行批次"
 
@@ -35,9 +34,7 @@ def select_visible_option(page, text):
 
 
 def sql(q):
-    subprocess.run(
-        ["docker", "exec", "testpike-postgres", "psql", "-U", "testpike", "-d", "testpike", "-tAc", q],
-        check=True, capture_output=True, text=True)
+    return sql_query(q)
 
 
 def create_batch_dataset(api, uniq):
@@ -88,6 +85,9 @@ def test_i1_batch_create_edit_reload(page, collectors, api_client, uniq):
 
         page.locator('[data-test="batch-create-btn"]').click()
         expect(page.locator('[data-test="batch-create-dialog"]')).to_be_visible(timeout=5000)
+        create_geo = assert_dialog_zero_phantom_scrollbar(
+            page, '[data-test="batch-create-dialog"]')
+        print("[GAUGE] batch-create-dialog", create_geo)
         page.locator('[data-test="batch-form-name"]').fill(f"回归批次{uniq[:6]}")
         page.locator('[data-test="batch-form-env"]').click()
         select_visible_option(page, f"Web测试环境{uniq}").click()
@@ -111,6 +111,8 @@ def test_i1_batch_create_edit_reload(page, collectors, api_client, uniq):
 
         page.locator('[data-test="batch-add-case-btn"]').click()
         expect(page.locator('[data-test="batch-add-dialog"]')).to_be_visible(timeout=5000)
+        add_geo = assert_dialog_zero_phantom_scrollbar(page, '[data-test="batch-add-dialog"]')
+        print(f"[GAUGE] batch-add-dialog {add_geo}")
         add_rows = page.locator('[data-test="batch-add-table"] .el-table__body tbody tr')
         expect(add_rows).to_have_count(3, timeout=10000)
         add_rows.nth(2).locator('.el-checkbox').click()
@@ -161,9 +163,15 @@ def test_i1_batch_template_save_reuse(page, collectors, api_client, uniq):
 
         page.locator('[data-test="batch-template-btn"]').click()
         expect(page.locator('[data-test="batch-template-dialog"]')).to_be_visible(timeout=5000)
+        template_geo = assert_dialog_zero_phantom_scrollbar(
+            page, '[data-test="batch-template-dialog"]')
+        print("[GAUGE] batch-template-dialog", template_geo)
         expect(page.locator('[data-test="batch-template-table"] tbody tr')).to_have_count(1, timeout=5000)
         page.locator('[data-test="batch-tpl-reuse-btn"]').first.click()
         expect(page.locator('[data-test="batch-reuse-dialog"]')).to_be_visible(timeout=5000)
+        reuse_geo = assert_dialog_zero_phantom_scrollbar(
+            page, '[data-test="batch-reuse-dialog"]')
+        print("[GAUGE] batch-reuse-dialog", reuse_geo)
         page.locator('[data-test="batch-reuse-env"]').click()
         select_visible_option(page, f"Web测试环境{uniq}").click()
         page.locator('[data-test="batch-reuse-submit"]').click()

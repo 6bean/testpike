@@ -1,5 +1,8 @@
 package com.sixbean.testpike.core.document.api.controller;
 
+import com.sixbean.testpike.common.storage.Upload;
+import com.sixbean.testpike.common.storage.UploadChannel;
+
 import com.sixbean.testpike.core.audit.domain.component.OperatorContext;
 import com.sixbean.testpike.core.common.clientobject.PageResult;
 import com.sixbean.testpike.core.document.api.dto.ChunkContext;
@@ -30,18 +33,25 @@ import java.util.Map;
 public class DocumentInternalController {
 
     private final DocumentService documentService;
+    private final com.sixbean.testpike.core.document.domain.service.DocumentImageLinkService
+            documentImageLinkService;
 
-    public DocumentInternalController(DocumentService documentService) {
+    public DocumentInternalController(DocumentService documentService,
+            com.sixbean.testpike.core.document.domain.service.DocumentImageLinkService
+                    documentImageLinkService) {
         this.documentService = documentService;
+        this.documentImageLinkService = documentImageLinkService;
     }
 
     
+    @Upload(UploadChannel.DOC_CHAIN)
     @PostMapping
     public Response<DocumentInfo> upload(@RequestParam long projectId,
                                          @RequestParam(required = false) String category,
+                                         @RequestParam(required = false) Long setId,
                                          @RequestPart("file") MultipartFile file) throws IOException {
         return Response.builderSuccess(documentService.upload(OperatorContext.currentOperatorId(),
-                projectId, file.getOriginalFilename(), file.getBytes(), category));
+                projectId, file.getOriginalFilename(), file.getBytes(), category, setId));
     }
 
     /**
@@ -51,18 +61,25 @@ public class DocumentInternalController {
                                                    @RequestParam(required = false) Integer status,
                                                    @RequestParam(required = false) String keyword,
                                                    @RequestParam(required = false) String category,
+                                                   @RequestParam(required = false) Long setId,
                                                    @RequestParam(defaultValue = "1") int page,
                                                    @RequestParam(defaultValue = "20") int size,
                                                    @RequestParam(required = false) String sortBy,
                                                    @RequestParam(required = false) String sortDir) {
         return Response.builderSuccess(
-                documentService.list(projectId, status, keyword, category, page, size, sortBy, sortDir));
+                documentService.list(projectId, status, keyword, category, setId, page, size, sortBy, sortDir));
     }
 
     
     @GetMapping("/{id}")
     public Response<DocumentInfo> get(@PathVariable long id) {
         return Response.builderSuccess(documentService.get(id));
+    }
+
+    /** Re-parse door for failed image rows (fresh generation + re-dispatch). */
+    @PostMapping("/{id}/reparse")
+    public Response<DocumentInfo> reparse(@PathVariable long id) {
+        return Response.builderSuccess(documentService.requestImageReparse(id));
     }
 
  
@@ -96,6 +113,37 @@ public class DocumentInternalController {
     @GetMapping("/{id}/chunks")
     public Response<List<Map<String, Object>>> chunks(@PathVariable long id) {
         return Response.builderSuccess(documentService.chunks(id));
+    }
+
+    /**
+     * Linked picture summaries per chunk for the extraction context plane:
+     * effective matches only, topK per chunk (clamped 1..10 in the ledger
+     * door). A non-positive topK falls back to the default 3 rather than
+     * erroring, so a mistyped query string never blocks the caller's run.
+     */
+    @GetMapping("/{id}/image-digests")
+    public Response<List<com.sixbean.testpike.core.document.api.dto.LinkedImageView>> imageDigests(
+            @PathVariable long id,
+            @RequestParam(name = "topK", defaultValue = "3") int topK) {
+        return Response.builderSuccess(documentImageLinkService
+                .linkedDigestsByChunk(id, topK <= 0 ? 3 : topK));
+    }
+
+    /**
+     * Requirement-anchored picture digests for the case-generation stage-2
+     * context plane (steps visual enhancement): only the assets this very
+     * requirement cited on landing, transcribed cards, ascending, capped.
+     * A non-positive topK falls back to the door default (3) rather than
+     * erroring; a missing requirement, a corrupt anchor or pictureless flow
+     * all answer an empty list — generation is never blocked by a picture
+     * citation that no longer resolves.
+     */
+    @GetMapping("/image-digests/by-requirement")
+    public Response<List<com.sixbean.testpike.core.document.api.dto.LinkedImageView>> requirementImageDigests(
+            @RequestParam long requirementId,
+            @RequestParam(name = "topK", defaultValue = "5") int topK) {
+        return Response.builderSuccess(documentImageLinkService
+                .digestsByRequirementAnchors(requirementId, topK));
     }
 
     /**

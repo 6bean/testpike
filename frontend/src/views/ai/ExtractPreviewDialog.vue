@@ -2,8 +2,7 @@
   <el-dialog
     :model-value="modelValue"
     :title="t('document.extractDialogTitle', { name: doc?.name || '' })"
-    width="960px"
-    class="extract-dialog"
+    class="extract-dialog tp-dialog--lg"
     data-test="extract-dialog"
     @update:model-value="emit('update:modelValue', $event)"
     @open="onOpen"
@@ -133,6 +132,24 @@
         </el-tooltip>
       </div>
       
+      <div v-if="assetCandidates > 0" class="extract-fidelity-row" data-test="extract-asset-candidate-row">
+        <el-tag type="info" size="small" data-test="extract-asset-candidate-tag">
+          {{ t('document.extractAssetCandidateHint', { count: assetCandidates }) }}
+        </el-tag>
+      </div>
+
+      <div v-if="mergeGroups.length > 0" class="extract-fidelity-row" data-test="extract-merge-candidate-row">
+        <el-tag type="warning" size="small" data-test="extract-merge-candidate-tag">
+          {{ t('document.extractMergeCandidateHint', { count: mergeGroups.length }) }}
+        </el-tag>
+      </div>
+
+      <div v-if="transcribeRouteLabel" class="extract-fidelity-row" data-test="extract-transcribe-row">
+        <el-tag type="info" size="small" data-test="extract-transcribe-tag">
+          {{ t('document.extractTranscribeTag', { route: transcribeRouteLabel }) }}
+        </el-tag>
+      </div>
+
       <div v-if="fidelity" class="extract-fidelity-row" data-test="extract-fidelity-row">
         <el-tag type="info" size="small" data-test="extract-fidelity-retention">
           {{ t('document.extractFidelityRetention', {
@@ -158,7 +175,9 @@
           </el-tag>
         </el-tooltip>
       </div>
-      <el-table border
+      <el-table
+        ref="extractTableRef"
+        border
         v-loading="loading"
         :data="items"
         data-test="extract-table"
@@ -166,8 +185,23 @@
         row-key="id"
         @selection-change="onSelectionChange"
       >
-        <el-table-column type="selection" width="46" :selectable="isSelectable" />
-        <el-table-column prop="title" :label="t('document.extractColTitle')" min-width="200" show-overflow-tooltip />
+        <el-table-column type="selection" reserve-selection width="46" :selectable="isSelectable" />
+        <el-table-column :label="t('document.extractColTitle')" min-width="200">
+          <template #default="{ row }">
+            <span :title="row.title">{{ row.title }}</span>
+            <!-- ambiguity spans booked at extraction: the count marker stays
+                 visible without a hover hunt, the full texts ride the tooltip -->
+            <el-tooltip
+              v-if="row.ambiguity && row.ambiguity.length"
+              :content="row.ambiguity.join('；')"
+              placement="top"
+            >
+              <el-tag type="warning" size="small" class="extract-ambiguity-tag" data-test="extract-ambiguity-tag">
+                {{ t('document.extractAmbiguityChip') }} {{ row.ambiguity.length }}
+              </el-tag>
+            </el-tooltip>
+          </template>
+        </el-table-column>
         <el-table-column prop="acceptanceCriteria" :label="t('document.extractColAc')" min-width="240" show-overflow-tooltip />
         <!-- remnant ⑧: the chapter label itself opens the owning chunk.
  Same single door as the source column (openSource -> one shared
@@ -254,6 +288,45 @@
             >
               {{ t('document.dispositionDefault') }}
             </el-tag>
+          </template>
+        </el-table-column>
+        <!-- Conflict adoption door (joint-set runs only): each booked card shows
+             its clashing faces and closes with ONE click per face — choosing a
+             face submits it, no wizard sits between the decision and the door.
+             Adopted cards read a closed mark and offer nothing further, so a
+             decision can never look half-done. -->
+        <el-table-column
+          v-if="conflictRowCount > 0"
+          :label="t('document.extractColConflict')"
+          width="280"
+        >
+          <template #default="{ row }">
+            <div v-for="(card, ci) in row.conflict || []" :key="`${card.title}-${ci}`" class="extract-conflict-card" data-test="extract-conflict-card">
+              <el-tag
+                v-if="card.resolvedDocumentId != null"
+                type="success"
+                size="small"
+                data-test="extract-conflict-adopted"
+              >
+                {{ t('document.extractConflictAdopted') }}
+              </el-tag>
+              <div v-else class="extract-conflict-faces">
+                <div v-for="(face, fi) in card.clash || []" :key="fi" class="extract-conflict-face">
+                  <span class="extract-conflict-face-text" :title="face.expression">{{ faceSummary(face) }}</span>
+                  <el-button
+                    size="small"
+                    type="primary"
+                    :loading="conflictResolving === conflictGateKey(card, face)"
+                    :disabled="conflictResolving !== null"
+                    data-test="extract-conflict-adopt"
+                    @click="adoptConflict(card, face)"
+                  >
+                    {{ t('document.extractConflictAdopt') }}
+                  </el-button>
+                </div>
+              </div>
+            </div>
+            <span v-if="!row.conflict || !row.conflict.length">-</span>
           </template>
         </el-table-column>
         <!-- AP-4 jump-back-to-source: chunkId present = open the owning chunk verbatim;
@@ -361,6 +434,13 @@
         {{ t('document.extractConfirm') }}({{ selectedItems.length }})
       </el-button>
       <el-button
+        v-if="canWrite && state === 4 && selectedItems.length > 0"
+        data-test="extract-clear-selection"
+        @click="clearPickedSelection"
+      >
+        {{ t('common.clearSelection') }}
+      </el-button>
+      <el-button
         v-if="canWrite && state === 4"
         type="primary"
         :loading="submitting"
@@ -377,6 +457,7 @@
 import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import type { TableInstance } from 'element-plus'
 import { Loading } from '@element-plus/icons-vue'
 import { computed, onScopeDispose } from 'vue'
 import { bizErrorMsg } from '@/utils/bizError'
@@ -388,10 +469,14 @@ import {
   confirmExtraction,
   extractDocument,
   getExtraction,
+  resolveExtractionConflict,
   type DocumentView,
+  type ExtractionConflictCard,
+  type ExtractionConflictClash,
   type ExtractionItem,
   type ExtractionDispositionName,
   type ExtractionGap,
+  type ExtractionMergeGroup,
   type ExtractionStage,
   type ExtractionFidelity,
 } from '@/api/document'
@@ -440,6 +525,16 @@ const submitting = ref(false)
 const canceling = ref(false)
 const modelHint = ref('')
 const selectedItems = ref<ExtractionItem[]>([])
+const extractTableRef = ref<TableInstance>()
+
+/**
+ * Drop every checked row: the table instance and the page-level picked
+ * collection move together, so a cancelled pick leaves no checked rows behind.
+ */
+function clearPickedSelection(): void {
+  selectedItems.value = []
+  extractTableRef.value?.clearSelection()
+}
 
 // Per-row disposition decisions (re-extract tri-state door): preview item id
 // -> reviewer choice. Absent keeps the server default update-proposal path.
@@ -461,6 +556,14 @@ const uncoveredIds = ref<number[]>([])
 // keeps its count and the viewer hides the reason card, never an invented why.
 const uncoveredGaps = ref<ExtractionGap[]>([])
 const dimensionSuggestions = ref<string[]>([])
+// Rows of the whole generation that read like element or field statements
+// rather than testable behaviour (server-computed hint, pagination-independent).
+// Read-only advice: the rows stay untouched and the reviewer decides.
+const assetCandidates = ref(0)
+// Near-duplicate groups of the whole generation (server-computed, candidate
+// only): the line names how many groups look like the same rule; nothing is
+// folded and every member row stays tickable.
+const mergeGroups = ref<ExtractionMergeGroup[]>([])
 const reviewPercentText = computed(() => Math.round(reviewThreshold.value * 100))
 const reviewTipText = computed(() => t('document.extractReviewTip', { percent: reviewPercentText.value }))
 /** Visible-id cap keeps a hundred-step gap from blowing the banner layout. */
@@ -483,6 +586,17 @@ const nowTick = ref(Date.now())
 // single call seam. The client only formats numbers for the eye — retention,
 // anchor fill and per-item coefficients are never recomputed here.
 const fidelity = ref<ExtractionFidelity | null>(null)
+// Transcription provenance badge: the leg that produced an image upload's
+// text is booked server-side; the client only echoes it, never re-derives.
+const transcribeRoute = ref<string | null>(null)
+const transcribeRouteLabel = computed(() => {
+  const r = transcribeRoute.value
+  if (!r) return ''
+  if (r === 'vision-transcribe') return t('document.extractTranscribeVision')
+  if (r === 'ocr-transcribe') return t('document.extractTranscribeOcr')
+  if (r === 'raster-pdf') return t('document.extractTranscribeRaster')
+  return t('document.extractTranscribeGeneric')
+})
 function tokenText(n: number): string {
   return n.toLocaleString()
 }
@@ -644,7 +758,7 @@ function onOpen(): void {
   extractError.value = null
   items.value = []
   total.value = 0
-  selectedItems.value = []
+  clearPickedSelection()
   // Clear the echoed threshold and the gap ledger on every open,
   // a reopened dialog must never show the previous document's numbers
   reviewThreshold.value = DEFAULT_REVIEW_FLAG_THRESHOLD
@@ -652,10 +766,13 @@ function onOpen(): void {
   uncoveredIds.value = []
   uncoveredGaps.value = []
   dimensionSuggestions.value = []
+  assetCandidates.value = 0
+  mergeGroups.value = []
   // Same rule for the stage ledger : drop the previous document's steps
   stageLedger.value = []
   lastActivityAt.value = null
   fidelity.value = null
+  transcribeRoute.value = null
   stageHistoryOpen.value = false
   if (state.value === 1 || state.value === 3 || state.value === 4) {
     void loadPreview()
@@ -685,12 +802,15 @@ async function loadPreview(p = page.value): Promise<void> {
     uncoveredIds.value = res.uncoveredChunkIds || []
     uncoveredGaps.value = res.uncoveredChunks || []
     dimensionSuggestions.value = res.dimensionSuggestions || []
+    assetCandidates.value = res.assetCandidates || 0
+    mergeGroups.value = res.mergeCandidateGroups || []
     // Stage ledger : replayed rows of this generation + server activity clock
     stageLedger.value = res.stageLedger || []
     lastActivityAt.value = res.lastActivityAt ?? null
     // Fidelity ledger : the run's own account, echoed verbatim;
     // null before the row lands = the line stays hidden, never a guessed ratio.
     fidelity.value = res.fidelity ?? null
+    transcribeRoute.value = res.transcribeRoute ?? null
     if (res.status === 3) {
       schedulePoll()
       scheduleTicker(true)
@@ -841,6 +961,51 @@ function isRowSelected(row: ExtractionItem): boolean {
 
 /** Confirm-store through the tri-state door; the toast names the drafted
  *  proposals so the reviewer knows cards await one-click confirmation. */
+/** Adoption door state: single in-flight gate — while one face is being
+ *  submitted every other adopt button is disabled, so a double click can
+ *  never book two decisions for the same card. */
+const conflictResolving = ref<string | null>(null)
+
+/** The conflict column only exists while the current preview page books
+ *  cards — a clean roster never grows an empty column. */
+const conflictRowCount = computed(() =>
+  items.value.filter((row) => (row.conflict || []).length > 0).length,
+)
+
+function conflictGateKey(card: ExtractionConflictCard, face: ExtractionConflictClash): string {
+  return `${card.title}#${face.documentId}`
+}
+
+/** Face summary on the button line: bound/unit ride the tail, the verbatim
+ *  expression stays whole in the tooltip (no truncation of the truth). */
+function faceSummary(face: ExtractionConflictClash): string {
+  const expr = face.expression && face.expression.length > 24
+    ? `${face.expression.slice(0, 24)}…`
+    : (face.expression || '-')
+  const parts = [face.bound, face.unit].filter(Boolean).join(' ')
+  return parts ? `${expr}（${parts}）` : expr
+}
+
+/** One-click adoption: choosing a face submits it immediately (the reviewer's
+ *  pick IS the confirmation — no second prompt). On success the preview
+ *  re-reads silently so the rewritten criteria and the closed card land
+ *  without any manual refresh; a refusal keeps the row untouched and shows
+ *  the server reason naming the offending value. */
+async function adoptConflict(card: ExtractionConflictCard, face: ExtractionConflictClash): Promise<void> {
+  if (!props.doc || face.documentId == null || conflictResolving.value !== null) return
+  conflictResolving.value = conflictGateKey(card, face)
+  try {
+    await resolveExtractionConflict(props.doc.id, card.title, face.documentId)
+    ElMessage.success(t('document.extractConflictAdoptedToast', { title: card.title }))
+    await loadPreview(page.value)
+    emit('updated')
+  } catch (e: unknown) {
+    ElMessage.error(bizErrorMsg(e, t('document.extractConflictAdoptFailed', { title: card.title })))
+  } finally {
+    conflictResolving.value = null
+  }
+}
+
 async function submitConfirm(): Promise<void> {
   if (!props.doc || selectedItems.value.length === 0) return
   submitting.value = true
@@ -999,4 +1164,10 @@ async function submitConfirmAll(): Promise<void> {
 }
 /* reason card + neighbour context (theme tokens only; focus ring
  stays on the global :focus-visible, R29 — no page-local outline patches) */
+
+/* conflict adoption door: face line = summary text + one adopt button */
+.extract-conflict-card { padding: 2px 0; }
+.extract-conflict-face { display: flex; align-items: center; gap: 6px; }
+.extract-conflict-face-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.extract-ambiguity-tag { margin-left: 4px; }
 </style>

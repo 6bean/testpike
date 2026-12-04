@@ -24,6 +24,7 @@ Three zero-tolerance checks (4xx/5xx + console error/warning + Issues panel)
 run on every face; --headless=new posture comes from conftest.
 """
 
+import json
 import re
 import uuid
 
@@ -171,5 +172,49 @@ def test_explore_tail_operator_cancel_closes(logged_in, collectors, api_client, 
 
         assert_no_errors(collectors, "explore tail window")
         assert_no_browser_issues(collectors["browser_issues"], "explore tail window")
+    finally:
+        _cleanup(sid, pid)
+
+
+ASK_FRAME_QUESTION = "登录成功后先看哪一块？"
+ASK_FRAME_OPTIONS = ["工作台概览", "待办列表"]
+
+
+def test_explore_parked_question_card_cold_load(logged_in, collectors, api_client, uniq):
+    """Revisit door of a parked run: the question card must be on screen after a
+    cold page load (parked status, nothing streaming), and one press on an
+    option must ride the real answer door to un-park the session."""
+    page = logged_in
+    pid, _ = _make_project(api_client, "ask")
+    sid = _create_session(api_client, pid)
+    try:
+        _seed(sid, "step", "步骤 1｜提问前置帧")
+        detail = json.dumps(
+            {"kind": "clarify-ask", "question": ASK_FRAME_QUESTION,
+             "options": ASK_FRAME_OPTIONS, "slot": "home.landing"},
+            ensure_ascii=False,
+        )
+        _seed(sid, "ask", "clarify-ask", detail.replace("'", "''"))
+        sql_query(f"UPDATE tp_explore_session SET status = 6 WHERE id = {sid}")
+
+        _open_detail(page, sid)
+        card = page.locator('[data-test="explore-clarify-card"]')
+        expect(card).to_be_visible(timeout=15000)
+        expect(page.locator('[data-test="chat-clarify-question"]')).to_have_text(ASK_FRAME_QUESTION)
+        expect(page.locator('[data-test^="chat-clarify-option-"]')).to_have_count(len(ASK_FRAME_OPTIONS))
+
+        page.locator('[data-test="chat-clarify-option-0"]').click()
+        expect(card).to_be_hidden(timeout=15000)
+
+        resumed = sql_query(f"SELECT status FROM tp_explore_session WHERE id = {sid}")
+        assert resumed.strip() == "1", f"session must resume to running: {resumed!r}"
+        answered = sql_query(
+            "SELECT count(*) FROM tp_ai_task_event WHERE job_kind = 'explore'"
+            f" AND job_ref = '{sid}' AND summary = 'clarify-answer'"
+            f" AND detail LIKE '%{ASK_FRAME_OPTIONS[0]}%'")
+        assert answered.strip() == "1", f"the answer frame must land through the real door: {answered!r}"
+
+        assert_no_errors(collectors, "explore parked question")
+        assert_no_browser_issues(collectors["browser_issues"], "explore parked question")
     finally:
         _cleanup(sid, pid)

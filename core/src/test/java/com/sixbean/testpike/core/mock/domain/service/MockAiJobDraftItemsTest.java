@@ -213,7 +213,7 @@ class MockAiJobDraftItemsTest {
     private void assertQueuedReadRefused(long jobId) {
         ServiceException e = assertThrows(ServiceException.class,
                 () -> aiJobService.previewDraftItems(jobId));
-        assertTrue(e.getMessage().contains("预览"),
+        assertTrue(e.getMessage().contains("preview"),
                 "refusal must name the missing preview state, got: " + e.getMessage());
     }
 
@@ -244,7 +244,7 @@ class MockAiJobDraftItemsTest {
     private void assertMissingArtifactRefused(long jobId) {
         ServiceException e = assertThrows(ServiceException.class,
                 () -> aiJobService.previewDraftItems(jobId));
-        assertTrue(e.getMessage().contains("草稿产物缺失"),
+        assertTrue(e.getMessage().contains("cannot be read"),
                 "refusal must name the missing artifact, got: " + e.getMessage());
     }
 
@@ -253,7 +253,7 @@ class MockAiJobDraftItemsTest {
     void ghostJobReadIsRefused() {
         ServiceException e = assertThrows(ServiceException.class,
                 () -> aiJobService.previewDraftItems(999_999_902L));
-        assertTrue(e.getMessage().contains("不存在"),
+        assertTrue(e.getMessage().contains("no longer exists"),
                 "refusal must name the missing row, got: " + e.getMessage());
     }
 

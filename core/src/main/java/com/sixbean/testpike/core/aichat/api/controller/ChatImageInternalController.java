@@ -1,5 +1,8 @@
 package com.sixbean.testpike.core.aichat.api.controller;
 
+import com.sixbean.testpike.common.storage.Upload;
+import com.sixbean.testpike.common.storage.UploadChannel;
+
 import com.sixbean.testpike.common.clientobject.Response;
 import com.sixbean.testpike.core.aichat.api.dto.ChatImageInfo;
 import com.sixbean.testpike.core.aichat.domain.service.ChatImageService;
@@ -31,6 +34,7 @@ public class ChatImageInternalController {
     }
 
     /** Store one user image under the project segment and return the minted key. */
+    @Upload(UploadChannel.CHAT_IMAGE)
     @PostMapping
     public Response<ChatImageInfo> upload(@RequestParam long projectId,
                                           @RequestPart("file") MultipartFile file)

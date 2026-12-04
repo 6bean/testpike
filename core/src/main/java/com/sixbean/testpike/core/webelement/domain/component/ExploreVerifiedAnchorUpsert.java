@@ -168,6 +168,20 @@ public class ExploreVerifiedAnchorUpsert {
     }
 
     /**
+     * Execution-path door for an already-known ledger row (prototype trial-anchor): the
+     * ordinary case run reported a real anchor hit on this element id (the
+     * outcome arrives through the elementAnchorHits relay, whose rows carry no
+     * anchor value), so the promotion side of {@link #upsert} is taken
+     * directly — same lifecycle door, same CAS and audit, no second state
+     * machine. Callers scope which rows qualify (here: prototype candidates
+     * that just proved themselves on the live page).
+     */
+    public Action promoteKnownElement(long elementId) {
+        WebElementView row = webElementService.findById(elementId);
+        return row == null ? Action.IGNORED : settleOnHit(row).action();
+    }
+
+    /**
      * Same-name row missing this anchor: prepend it (freshly execution-proved,
      * strongest tier) over the retained old anchors, then promote when the
      * lifecycle allows. Both writes consume the CAS token returned by the

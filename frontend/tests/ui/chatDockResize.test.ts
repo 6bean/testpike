@@ -92,7 +92,9 @@ describe('grab strip and keyboard equivalent', () => {
   })
 
   it('releasing a drag persists through the clamp (live width is transform-cheap)', () => {
-    expect(dockRaw).toMatch(/pointerup|pointermove/)
+    // The window listener pair moved into the single session fold — release
+    // (and cancel) land on ONE onEnd that persists through the clamp writer.
+    expect(dockRaw).toContain('startPointerDragSession')
     expect(dockRaw).toContain('writeDockWidth')
   })
 })

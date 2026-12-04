@@ -61,9 +61,10 @@ public class PerfRunInsightServiceImpl implements PerfRunInsightService {
     public Map<String, Object> insight(long projectId, long runId) {
         switchGate.requireOpen(PerfAiSwitchGate.POINT_INSIGHT);
         if (runId <= 0) {
-            throw new ServiceException("压测归因解读缺少有效的运行号，无法取数——请在「压测运行台账」点开一条运行行，"
+            throw new ServiceException("压测归因解读缺少有效的运行号，无法取数——请在「压测运行台账」点开一条运行行，" // no-cjk-keep: legacy fallback sentence; the locale sentence renders from the attached key
                     + "从该行进入解读后重试",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("perf.insight.run_missing", runId);
         }
 
         // Ownership + judge in one hop (ciVerdict rides the run-view single point).

@@ -13,6 +13,7 @@ import com.sixbean.testpike.core.audit.domain.component.AuditSnapshot;
 import com.sixbean.testpike.core.audit.domain.service.AuditLogService;
 import com.sixbean.testpike.core.batch.api.dto.BadgeView;
 import com.sixbean.testpike.core.batch.api.dto.BatchCaseInfo;
+import com.sixbean.testpike.core.batch.api.dto.BatchChangeRef;
 import com.sixbean.testpike.core.batch.api.dto.BatchCreateInput;
 import com.sixbean.testpike.core.batch.api.dto.BatchFromTemplateInput;
 import com.sixbean.testpike.core.batch.api.dto.BatchInfo;
@@ -124,6 +125,7 @@ public class BatchServiceImpl implements BatchService {
     private final com.sixbean.testpike.core.executor.domain.component.SessionStateDeclarationSupport sessionStateDeclarationSupport;
     private final com.sixbean.testpike.core.session.domain.component.SessionStateSupport sessionStateSupport;
     private final com.sixbean.testpike.core.session.domain.component.SessionGovernanceKeys sessionGovernanceKeys;
+    private final com.sixbean.testpike.core.plans.domain.service.RiskSelectionService riskSelectionService;
 
     public BatchServiceImpl(JdbcTemplate jdbcTemplate, CaseService caseService,
                             ProjectEnvService projectEnvService,
@@ -144,7 +146,8 @@ public class BatchServiceImpl implements BatchService {
                             com.sixbean.testpike.core.program.domain.component.ProgramLensScope programLensScope,
                             com.sixbean.testpike.core.executor.domain.component.SessionStateDeclarationSupport sessionStateDeclarationSupport,
                             com.sixbean.testpike.core.session.domain.component.SessionStateSupport sessionStateSupport,
-                            com.sixbean.testpike.core.session.domain.component.SessionGovernanceKeys sessionGovernanceKeys) {
+                            com.sixbean.testpike.core.session.domain.component.SessionGovernanceKeys sessionGovernanceKeys,
+                            com.sixbean.testpike.core.plans.domain.service.RiskSelectionService riskSelectionService) {
         this.jdbcTemplate = jdbcTemplate;
         this.caseService = caseService;
         this.projectEnvService = projectEnvService;
@@ -168,6 +171,7 @@ public class BatchServiceImpl implements BatchService {
         this.sessionStateDeclarationSupport = sessionStateDeclarationSupport;
         this.sessionStateSupport = sessionStateSupport;
         this.sessionGovernanceKeys = sessionGovernanceKeys;
+        this.riskSelectionService = riskSelectionService;
     }
 
 
@@ -176,11 +180,11 @@ public class BatchServiceImpl implements BatchService {
     @Audit(objectType = "exec_batch", action = "batch_create", objectId = "#result.id", after = "#result")
     public BatchInfo create(long operatorId, BatchCreateInput input) {
         if (input.name() == null || input.name().isBlank()) {
-            throw new ServiceException("批次名称不能为空——请在「执行批次」建批表单填写「批次名称」后再提交", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("批次名称不能为空——请在「执行批次」建批表单填写「批次名称」后再提交", BizErrorCode.VALIDATION_ERROR).withMessageKey("batch.create.nameRequired");
         }
         if (input.caseIds() == null || input.caseIds().isEmpty()) {
             throw new ServiceException("请至少勾选一条用例（从用例库选择后创建批次）——请在「执行批次」建批表单的用例列表勾选至少 1 条后保存",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("batch.create.casesRequired");
         }
         ProjectEnvInfo env = resolveEnvOfProject(input.envId(), input.projectId());
         List<CaseInfo> cases = loadOwnedCases(input.projectId(), input.caseIds());
@@ -190,14 +194,14 @@ public class BatchServiceImpl implements BatchService {
         String batchNo = "B-" + UUID.randomUUID().toString().substring(0, 8);
         Integer notifyFeishu = input.notifyFeishu();
         if (notifyFeishu != null && (notifyFeishu < 0 || notifyFeishu > 1)) {
-            throw new ServiceException("飞书群通知开关仅接受 0=仅站内 1=开——请在「执行批次」建批表单把「飞书群通知」改成 0 或 1（0=仅站内通知，1=同时推送飞书群）", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("飞书群通知开关仅接受 0=仅站内 1=开——请在「执行批次」建批表单把「飞书群通知」改成 0 或 1（0=仅站内通知，1=同时推送飞书群）", BizErrorCode.VALIDATION_ERROR).withMessageKey("batch.create.feishuFlagInvalid");
         }
         assertPoolTagOfProject(input.poolTagId(), input.projectId());
         String browser = input.browser() == null || input.browser().isBlank()
                 ? null : BrowserKernelSupport.resolve(input.browser(), env);
         Integer cleanAppData = input.cleanAppData();
         if (cleanAppData != null && (cleanAppData < 0 || cleanAppData > 1)) {
-            throw new ServiceException("跑批自动清机开关仅接受 0=关 1=开——请在「执行批次」建批表单把「跑批后自动清机」改成 0 或 1（0=不清机，1=跑批后自动清空应用数据）", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("跑批自动清机开关仅接受 0=关 1=开——请在「执行批次」建批表单把「跑批后自动清机」改成 0 或 1（0=不清机，1=跑批后自动清空应用数据）", BizErrorCode.VALIDATION_ERROR).withMessageKey("batch.autoWipe.flagInvalid");
         }
         long batchId = jdbcTemplate.queryForObject("""
                 INSERT INTO tp_exec_batch (project_id, env_id, batch_no, name, status,
@@ -227,7 +231,7 @@ public class BatchServiceImpl implements BatchService {
         AuditLogContext.setBefore(AuditSnapshot.snapshot(batch));
         if (batch.status() != STATUS_DRAFT) {
             throw new ServiceException("仅草稿态批次可编辑用例集（当前状态：" + batch.statusLabel()
-                    + "；请在「执行批次」列表新建草稿批次后编辑，已启动批次请先取消再重建）", BizErrorCode.STATE_MACHINE_REJECT);
+                    + "；请在「执行批次」列表新建草稿批次后编辑，已启动批次请先取消再重建）", BizErrorCode.STATE_MACHINE_REJECT).withMessageKey("batch.edit.onlyDraft", batch.statusLabel());
         }
         assertVersionFresh(batch, expectedVersion);
         ProjectEnvInfo env = batchEnv(id);
@@ -254,7 +258,7 @@ public class BatchServiceImpl implements BatchService {
         if (input.cleanAppData() != null) {
             if (input.cleanAppData() < 0 || input.cleanAppData() > 1) {
                 throw new ServiceException("跑批自动清机开关仅接受 0=关 1=开——请在「执行批次」建批表单把「跑批后自动清机」改成 0 或 1（0=不清机，1=跑批后自动清空应用数据）",
-                        BizErrorCode.VALIDATION_ERROR);
+                        BizErrorCode.VALIDATION_ERROR).withMessageKey("batch.autoWipe.flagInvalid");
             }
             jdbcTemplate.update("UPDATE tp_exec_batch SET clean_app_data = ?, updated_at = now()"
                     + " WHERE id = ?", input.cleanAppData(), id);
@@ -285,7 +289,7 @@ public class BatchServiceImpl implements BatchService {
         List<BatchInfo> rows = jdbcTemplate.query(BATCH_COLUMNS + " WHERE b.id = ?",
                 (rs, n) -> mapBatch(rs), id);
         if (rows.isEmpty()) {
-            throw new ServiceException("批次不存在——请在「执行批次」刷新列表确认该批次仍在（可能已被删除）", BizErrorCode.NOT_FOUND);
+            throw new ServiceException("批次不存在——请在「执行批次」刷新列表确认该批次仍在（可能已被删除）", BizErrorCode.NOT_FOUND).withMessageKey("batch.common.notFound");
         }
         return withEnvOngoingEpisode(rows.get(0));
     }
@@ -314,7 +318,7 @@ public class BatchServiceImpl implements BatchService {
             token = UUID.fromString(badgeToken == null ? "" : badgeToken.trim());
         } catch (IllegalArgumentException e) {
             throw new ServiceException("徽章地址无效（应为批次徽章链接，请核对来源）——请在「执行批次」详情页直接打开该批次徽章，或复制页面展示的完整链接重试",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("batch.badge.urlInvalid");
         }
         return queryBadge(" WHERE b.badge_token = CAST(? AS uuid)", token.toString(),
                 "徽章不存在（批次可能已删除）");
@@ -332,7 +336,7 @@ public class BatchServiceImpl implements BatchService {
                 "SELECT status, plan_id FROM tp_exec_batch WHERE id = ?",
                 (rs, n) -> new Object[]{rs.getInt("status"), rs.getObject("plan_id")}, batchId);
         if (rows.isEmpty()) {
-            throw new ServiceException("批次不存在——请在「执行批次」刷新列表确认该批次仍在（可能已被删除）", BizErrorCode.NOT_FOUND);
+            throw new ServiceException("批次不存在——请在「执行批次」刷新列表确认该批次仍在（可能已被删除）", BizErrorCode.NOT_FOUND).withMessageKey("batch.common.notFound");
         }
         Long planId = (Long) rows.get(0)[1];
         return ciGatePolicy.evaluate(batchId, (Integer) rows.get(0)[0], planId);
@@ -348,7 +352,7 @@ public class BatchServiceImpl implements BatchService {
                         BatchInfo.statusLabel(rs.getInt("status")),
                         (java.math.BigDecimal) rs.getObject("pass_rate")), arg);
         if (rows.isEmpty()) {
-            throw new ServiceException(notFoundMessage, BizErrorCode.NOT_FOUND);
+            throw new ServiceException(notFoundMessage, BizErrorCode.NOT_FOUND).withMessageKey("batch.badge.dataMissing", notFoundMessage);
         }
         return rows.get(0);
     }
@@ -364,7 +368,7 @@ public class BatchServiceImpl implements BatchService {
                         + " FROM tp_batch_report WHERE batch_id = ?", batchId);
         if (rows.isEmpty()) {
             throw new ServiceException("该批次暂无汇总报告（批次结束后自动生成；"
-                    + "草稿/在跑/已取消批次不产生报告）——请在「执行批次」详情页等批次跑完后再打开「汇总报告」", BizErrorCode.NOT_FOUND);
+                    + "草稿/在跑/已取消批次不产生报告）——请在「执行批次」详情页等批次跑完后再打开「汇总报告」", BizErrorCode.NOT_FOUND).withMessageKey("batch.report.unavailable");
         }
         Map<String, Object> r = rows.get(0);
         int status = ((Number) r.get("batch_status")).intValue();
@@ -389,7 +393,7 @@ public class BatchServiceImpl implements BatchService {
     }
 
     /**
- * Mobile performance rollup = the V486 snapshot column deserialized as-is.
+ * Mobile performance rollup = the materialized snapshot column deserialized as-is.
      * <p>The DTO property names are the snapshot keys written by BatchReportSupport at
      * finalization, so forwarding adds no arithmetic and no second calculation site
      * (recomputation at query time is banned on this read path — same-row discipline as
@@ -409,7 +413,7 @@ public class BatchServiceImpl implements BatchService {
             return objectMapper.readValue(json,
                     com.sixbean.testpike.core.batch.api.dto.MobilePerfRollupView.class);
         } catch (Exception e) {
-            throw new ServiceException("批次移动性能汇总数据解析失败——请在「执行批次」详情页刷新「移动性能」区域重试；持续异常请携带批次号反馈", BizErrorCode.INTERNAL_ERROR);
+            throw new ServiceException("批次移动性能汇总数据解析失败——请在「执行批次」详情页刷新「移动性能」区域重试；持续异常请携带批次号反馈", BizErrorCode.INTERNAL_ERROR).withMessageKey("batch.mobile.perfParseFailed");
         }
     }
 
@@ -451,7 +455,7 @@ public class BatchServiceImpl implements BatchService {
             return objectMapper.readValue(json, new TypeReference<Map<String, Integer>>() {
             });
         } catch (Exception e) {
-            throw new ServiceException("报告分布数据解析失败——请在「执行批次」详情页刷新「汇总报告」重试；持续异常请携带批次号反馈", BizErrorCode.INTERNAL_ERROR);
+            throw new ServiceException("报告分布数据解析失败——请在「执行批次」详情页刷新「汇总报告」重试；持续异常请携带批次号反馈", BizErrorCode.INTERNAL_ERROR).withMessageKey("batch.report.distributionParseFailed");
         }
     }
 
@@ -473,7 +477,7 @@ public class BatchServiceImpl implements BatchService {
  // Sort keys must resolve to a physical column (or select alias) through the
  // shared whitelist — user input never reaches the SQL string (SortColumnPolicy.require,
  // same posture as the mcp/skill/tool domains; off-list key = fail-closed 400).
-        String sortColumn = SortColumnPolicy.require(query.sortBy(), SORT_COLUMNS, "批次");
+        String sortColumn = SortColumnPolicy.require(query.sortBy(), SORT_COLUMNS, "Batch");
         String order = sortColumn == null
                 ? " ORDER BY b.id DESC"
                 : " ORDER BY " + sortColumn
@@ -548,27 +552,35 @@ public class BatchServiceImpl implements BatchService {
     @Override
     @Transactional
     public BatchStartResult start(long operatorId, long id, EnvOverrideInput envOverrides) {
+        return this.start(operatorId, id, envOverrides, null);
+    }
+
+    @Override
+    @Transactional
+    @Audit(objectType = "exec_batch", action = "batch_start", objectId = "#id", after = "#result")
+    public BatchStartResult start(long operatorId, long id, EnvOverrideInput envOverrides,
+            List<BatchChangeRef> changedRefs) {
         assertEnvOverrides(envOverrides);
         List<Integer> locked = jdbcTemplate.query(
                 "SELECT status FROM tp_exec_batch WHERE id = ? FOR UPDATE",
                 (rs, n) -> rs.getInt(1), id);
         if (locked.isEmpty()) {
-            throw new ServiceException("批次不存在——请在「执行批次」刷新列表确认该批次仍在（可能已被删除）", BizErrorCode.NOT_FOUND);
+            throw new ServiceException("批次不存在——请在「执行批次」刷新列表确认该批次仍在（可能已被删除）", BizErrorCode.NOT_FOUND).withMessageKey("batch.common.notFound");
         }
         BatchInfo batch = get(id);
         if (batch.status() != STATUS_DRAFT) {
             throw new ServiceException("仅草稿态批次可启动（当前状态：" + batch.statusLabel()
-                    + "；请在「执行批次」列表选择草稿态批次启动，已启动批次请先取消再重建）", BizErrorCode.STATE_MACHINE_REJECT);
+                    + "；请在「执行批次」列表选择草稿态批次启动，已启动批次请先取消再重建）", BizErrorCode.STATE_MACHINE_REJECT).withMessageKey("batch.start.onlyDraft", batch.statusLabel());
         }
         ProjectEnvInfo env = batchEnv(id);
         if (env == null) {
-            throw new ServiceException("请选择执行环境后再启动批次——请在「执行批次」建批表单选择「执行环境」（环境可在「项目环境」页维护）", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("请选择执行环境后再启动批次——请在「执行批次」建批表单选择「执行环境」（环境可在「项目环境」页维护）", BizErrorCode.VALIDATION_ERROR).withMessageKey("batch.start.envRequired");
         }
         if (BatchPrecheckSupport.rejectInsecureTls(
                 configCacheHolder.get(BatchPrecheckSupport.CFG_REJECT_INSECURE_TLS),
                 envTlsSupport.readMode(env.configJson()))) {
             throw new ServiceException(
-                    BatchPrecheckSupport.insecureBlockMessage(env.name()), BizErrorCode.VALIDATION_ERROR);
+                    BatchPrecheckSupport.insecureBlockMessage(env.name()), BizErrorCode.VALIDATION_ERROR).withMessageKey("batch.start.insecureTlsBlocked", BatchPrecheckSupport.insecureBlockMessage(env.name()));
         }
         List<BatchPrecheckRow> alive = new ArrayList<>();
         List<SkipItem> deletedSkips = new ArrayList<>();
@@ -598,13 +610,13 @@ public class BatchServiceImpl implements BatchService {
             }
         }, id);
         if (versions.isEmpty()) {
-            throw new ServiceException("批次内无用例，请先添加用例再启动——请在「执行批次」打开该批次，在建批表单勾选用例保存后再启动", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("批次内无用例，请先添加用例再启动——请在「执行批次」打开该批次，在建批表单勾选用例保存后再启动", BizErrorCode.VALIDATION_ERROR).withMessageKey("batch.start.noCases");
         }
         BatchPrecheckResult pre = BatchPrecheckSupport.classify(alive,
                 configCacheHolder.get(BatchPrecheckSupport.CFG_UNEVALUATED_MODE));
         if (pre.blockedByUnevaluated()) {
             throw new ServiceException(BatchPrecheckSupport.blockMessage(pre.unevaluatedSkips()),
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("batch.start.unevaluatedBlocked", BatchPrecheckSupport.blockMessage(pre.unevaluatedSkips()));
         }
         // Exit-plan mock ban (honesty chain D2, ruling M-f/U-c): simulated traffic
         // may never stand as real-integration exit evidence. Precheck-stage refusal
@@ -615,7 +627,57 @@ public class BatchServiceImpl implements BatchService {
                 mockBoundCount[0])) {
             throw new ServiceException(
                     BatchPrecheckSupport.mockBoundBlockMessage(mockBoundCount[0]),
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("batch.start.mockBoundBlocked", BatchPrecheckSupport.mockBoundBlockMessage(mockBoundCount[0]));
+        }
+        // Change-driven risk selection (segment ④ consumer seam): a CI/API trigger
+        // that names its changed objects may run only the risk subset while the
+        // hot-updatable exec.selection.* knobs say so. Left-out members become
+        // disclosed skip rows naming their basis (score vs cutline, or that the
+        // traceability closure never reached the case) plus the parameter to
+        // flip for a full re-run — risk selection never promises zero-miss, so
+        // what it hid must stay visible in the report. No change refs, full
+        // mode, or a dirty mode keeps today's all-cases start byte-for-byte.
+        List<Long> approvedIds = new ArrayList<>(pre.approvedCaseIds());
+        List<SkipItem> riskSkips = new ArrayList<>();
+        if (changedRefs != null && !changedRefs.isEmpty()) {
+            List<com.sixbean.testpike.core.plans.domain.component.TraceObjectRef> refs = changedRefs.stream()
+                    .filter(ref -> ref != null && ref.objectType() != null
+                            && !ref.objectType().isBlank() && ref.objectId() != null)
+                    .map(ref -> new com.sixbean.testpike.core.plans.domain.component.TraceObjectRef(
+                            ref.objectType().trim().toLowerCase(), ref.objectId()))
+                    .toList();
+            if (!refs.isEmpty()) {
+                com.sixbean.testpike.core.plans.domain.component.RiskSelectionDecision decision =
+                        riskSelectionService.decideForChange(refs, java.time.LocalTime.now());
+                if (!decision.fullSweep()) {
+                    java.util.Set<Long> keep = new java.util.HashSet<>();
+                    decision.outcome().selected().forEach(item -> keep.add(item.caseId()));
+                    java.util.Map<Long, Double> cutScores = new java.util.HashMap<>();
+                    decision.outcome().skipped().forEach(item -> cutScores.put(item.caseId(), item.score()));
+                    String cutline = String.format("%.1f", decision.cutlineScore());
+                    java.util.Map<Long, BatchPrecheckRow> rowByCase = new java.util.HashMap<>();
+                    alive.forEach(row -> rowByCase.put(row.caseId(), row));
+                    List<Long> retained = new ArrayList<>();
+                    for (Long caseId : approvedIds) {
+                        if (keep.contains(caseId)) {
+                            retained.add(caseId);
+                            continue;
+                        }
+                        BatchPrecheckRow row = rowByCase.get(caseId);
+                        if (row == null) {
+                            retained.add(caseId);
+                            continue;
+                        }
+                        Double score = cutScores.get(caseId);
+                        String guide = "（变更触发选测跳过；需要全量时在「系统配置」将 exec.selection.mode 改为 full 后重跑）";
+                        String reason = score == null
+                                ? "变更追溯闭包未覆盖该用例" + guide
+                                : "风险分 " + String.format("%.1f", score) + " 低于截断线 " + cutline + guide;
+                        riskSkips.add(new SkipItem(caseId, row.caseNo(), row.title(), row.status(), reason));
+                    }
+                    approvedIds = retained;
+                }
+            }
         }
         // AV3 trigger 1 (login-state start gate): every sessionState declared in a
         // case's action JSON must resolve to a usable ledger row whose expiry light
@@ -626,13 +688,15 @@ public class BatchServiceImpl implements BatchService {
         // Classification and refusal wording stay in SessionPreflightSupport —
         // this class only assembles the rows (single source, red line 6).
         SessionPreflightOutcome sessionPreflight = sessionStatePreflight(
-                batch.projectId(), alive, pre.approvedCaseIds());
+                batch.projectId(), alive, approvedIds);
         if (sessionPreflight.refused()) {
             throw new ServiceException(SessionPreflightSupport.refusalMessage(sessionPreflight,
-                    sessionGovernanceKeys.renewLeadMinutes()), BizErrorCode.VALIDATION_ERROR);
+                    sessionGovernanceKeys.renewLeadMinutes()), BizErrorCode.VALIDATION_ERROR).withMessageKey("batch.start.sessionPreflightRefused", SessionPreflightSupport.refusalMessage(sessionPreflight,
+                    sessionGovernanceKeys.renewLeadMinutes()));
         }
         List<SkipItem> skips = new ArrayList<>(deletedSkips);
         skips.addAll(pre.skips());
+        skips.addAll(riskSkips);
         List<Map<String, Object>> snap = versions.entrySet().stream()
                 .map(e -> Map.<String, Object>of("caseId", e.getKey(), "version", e.getValue()))
                 .toList();
@@ -640,12 +704,12 @@ public class BatchServiceImpl implements BatchService {
         int created = 0;
         String urlOverride = envOverrides == null ? null : envOverrides.url();
         Map<Long, com.sixbean.testpike.core.executor.domain.component.AppAutoCaseTarget>
-                appTargets = appAutoTargetsOf(pre.approvedCaseIds());
+                appTargets = appAutoTargetsOf(approvedIds);
         int appQueued = 0;
         int appStepSkips = 0;
         String appQueueNote = null;
         List<Long> appSkipCaseIds = new java.util.ArrayList<>();
-        for (Long caseId : pre.approvedCaseIds()) {
+        for (Long caseId : approvedIds) {
             ScriptInfo script = scriptService.getByCaseId(caseId);
             var target = appTargets.get(caseId);
             boolean appBranch = target != null && target.automationTarget() != null
@@ -690,6 +754,7 @@ public class BatchServiceImpl implements BatchService {
         long estMinutes = queueEstimateSupport.estimateMinutes(ahead, capacity);
         jdbcTemplate.update("""
                 UPDATE tp_exec_batch SET status = ?, queue_pos = ?, started_at = now(),
+                       watchdog_anchor_at = now(),
                        case_version_snapshot = ?::jsonb, env_version_snapshot = ?,
                        skip_cases_json = ?, version = version + 1, updated_at = now()
                 WHERE id = ?
@@ -708,6 +773,7 @@ public class BatchServiceImpl implements BatchService {
                 + BatchPrecheckSupport.skipPhrase(deletedSkips, "已删除用例")
                 + BatchPrecheckSupport.skipPhrase(pre.unevaluatedSkips(), "未通过评审用例")
                 + BatchPrecheckSupport.skipPhrase(pre.flakySkips(), "不稳定隔离用例")
+                + BatchPrecheckSupport.skipPhrase(riskSkips, "风险选测用例")
                 + SessionPreflightSupport.warningPhrase(sessionPreflight);
         if (urlOverride != null || (envOverrides != null && envOverrides.accountRef() != null)) {
             auditLogService.record(new AuditLogInput(operatorId, batch.projectId(), "exec_batch",
@@ -829,7 +895,7 @@ public class BatchServiceImpl implements BatchService {
         assertOwnerLevel(batch, operatorId, "暂停");
         if (batch.status() != STATUS_RUNNING) {
             throw new ServiceException("仅执行中批次可暂停（当前状态：" + batch.statusLabel()
-                    + "；请在「执行批次」列表选择执行中的批次点击暂停（暂停只停止派发，不强杀在跑任务））", BizErrorCode.STATE_MACHINE_REJECT);
+                    + "；请在「执行批次」列表选择执行中的批次点击暂停（暂停只停止派发，不强杀在跑任务））", BizErrorCode.STATE_MACHINE_REJECT).withMessageKey("batch.pause.onlyRunning", batch.statusLabel());
         }
         assertVersionFresh(batch, expectedVersion);
         jdbcTemplate.update("UPDATE tp_exec_batch SET status = ?, version = version + 1,"
@@ -855,11 +921,13 @@ public class BatchServiceImpl implements BatchService {
             String suffix = batch.status() == STATUS_CANCELLED
                     ? "；已取消为终态，请在「执行批次」新建批次重建执行集" : "";
             throw new ServiceException("仅已暂停批次可续跑——请在「执行批次」列表选择「已暂停」状态的批次（当前状态：" + batch.statusLabel()
-                    + suffix, BizErrorCode.STATE_MACHINE_REJECT);
+                    + suffix, BizErrorCode.STATE_MACHINE_REJECT).withMessageKey("batch.resume.onlyPaused", batch.statusLabel(), suffix);
         }
         assertVersionFresh(batch, expectedVersion);
+        // Resuming re-pins the total-timeout clock so the paused stretch does not
+        // count against the execution budget; the watchdog reads this anchor.
         jdbcTemplate.update("UPDATE tp_exec_batch SET status = ?, version = version + 1,"
-                        + " updated_at = now() WHERE id = ? AND version = ?",
+                        + " watchdog_anchor_at = now(), updated_at = now() WHERE id = ? AND version = ?",
                 STATUS_RUNNING, id, expectedVersion);
         return get(id);
     }
@@ -873,9 +941,13 @@ public class BatchServiceImpl implements BatchService {
         if (batch.status() != STATUS_RUNNING && batch.status() != STATUS_PAUSED) {
             throw new ServiceException("仅执行中/已暂停批次可崩溃恢复——请在「执行批次」列表选择这两种状态的批次（当前状态：" + batch.statusLabel()
                     + "；待执行请直接启动，已完成/部分失败/已取消为终态不可恢复）",
-                    BizErrorCode.STATE_MACHINE_REJECT);
+                    BizErrorCode.STATE_MACHINE_REJECT).withMessageKey("batch.recover.stateInvalid", batch.statusLabel());
         }
         int recovered = execTaskService.redistributeTasksOfBatch(batchId);
+        // Crash recovery re-pins the total-timeout clock: the batch resumes from
+        // the tasks it just reclaimed, so the pre-crash stretch is not charged to
+        // the new attempt.
+        jdbcTemplate.update("UPDATE tp_exec_batch SET watchdog_anchor_at = now() WHERE id = ?", batchId);
         batchFinalizeSupport.onTasksTimedOut(java.util.List.of(batchId));
         int running = count("SELECT count(*) FROM tp_exec_task WHERE batch_id = ? AND status = ?",
                 batchId, TASK_RUNNING);
@@ -884,7 +956,7 @@ public class BatchServiceImpl implements BatchService {
         int terminal = count("SELECT count(*) FROM tp_exec_task WHERE batch_id = ?"
                 + " AND status IN (3, 4, 5, 6, 7)", batchId);
         // Sweep-vs-manual reconciliation: tasks the 15s offline sweep reclaimed before
-        // this click and that are still queued (V270 trace). The two reclaim paths race
+        // this click and that are still queued. The two reclaim paths race
         // on the same candidate set, so without this the report would say "nothing to
         // reclaim" while the user's dangling tasks quietly sat in the pending queue.
         int sweepReclaimed = execTaskService.countSweepReclaimedOfBatch(batchId);
@@ -925,7 +997,7 @@ public class BatchServiceImpl implements BatchService {
         if (batch.status() != STATUS_QUEUED && batch.status() != STATUS_ENV_UNAVAILABLE
                 && batch.status() != STATUS_RUNNING && batch.status() != STATUS_PAUSED) {
             throw new ServiceException("仅待执行/环境不可用/执行中/已暂停批次可取消——请在「执行批次」列表选择上述状态的批次（当前状态："
-                    + batch.statusLabel() + "）", BizErrorCode.STATE_MACHINE_REJECT);
+                    + batch.statusLabel() + "）", BizErrorCode.STATE_MACHINE_REJECT).withMessageKey("batch.cancel.stateInvalid", batch.statusLabel());
         }
         assertVersionFresh(batch, expectedVersion);
         int released = jdbcTemplate.update(
@@ -949,7 +1021,7 @@ public class BatchServiceImpl implements BatchService {
         assertOwnerLevel(batch, operatorId, "跳过用例");
         if (batch.status() != STATUS_RUNNING && batch.status() != STATUS_PAUSED) {
             throw new ServiceException("仅执行中/已暂停批次可跳过当前用例——请在「执行批次」详情页对这两种状态的批次点击「跳过当前用例」（当前状态："
-                    + batch.statusLabel() + "）", BizErrorCode.STATE_MACHINE_REJECT);
+                    + batch.statusLabel() + "）", BizErrorCode.STATE_MACHINE_REJECT).withMessageKey("batch.skip.stateInvalid", batch.statusLabel());
         }
         List<Map<String, Object>> running = jdbcTemplate.queryForList("""
                 SELECT t.id, t.executor_id, c.title FROM tp_exec_task t
@@ -958,7 +1030,7 @@ public class BatchServiceImpl implements BatchService {
                 """, id, TASK_RUNNING);
         if (running.isEmpty()) {
             throw new ServiceException("当前没有执行中的用例可跳过（可能刚派发完或已全部结束），"
-                    + "请稍后刷新查看进度——请在「执行批次」详情页刷新「执行进度」后重试", BizErrorCode.STATE_MACHINE_REJECT);
+                    + "请稍后刷新查看进度——请在「执行批次」详情页刷新「执行进度」后重试", BizErrorCode.STATE_MACHINE_REJECT).withMessageKey("batch.skip.noneRunning");
         }
         Map<String, Object> task = running.get(0);
         long taskId = ((Number) task.get("id")).longValue();
@@ -989,7 +1061,7 @@ public class BatchServiceImpl implements BatchService {
         if (batch.status() != STATUS_PARTIAL_FAILED && batch.status() != STATUS_DONE) {
             throw new ServiceException("仅部分失败/已完成批次可重跑失败集（当前状态："
                     + batch.statusLabel() + "；执行中批次请先暂停或等待结束，其余状态请在「执行批次」列表选择对应批次操作）",
-                    BizErrorCode.STATE_MACHINE_REJECT);
+                    BizErrorCode.STATE_MACHINE_REJECT).withMessageKey("batch.rerunFailed.stateInvalid", batch.statusLabel());
         }
         List<Long> failedTaskIds = jdbcTemplate.query(
                 "SELECT id FROM tp_exec_task WHERE batch_id = ? AND status IN (?, ?) ORDER BY id",
@@ -1025,13 +1097,13 @@ public class BatchServiceImpl implements BatchService {
     public BatchTemplateInfo saveAsTemplate(long operatorId, long batchId, String templateName) {
         BatchInfo batch = get(batchId);
         if (templateName == null || templateName.isBlank()) {
-            throw new ServiceException("模板名称不能为空——请在「执行批次」的「存为模板」弹窗填写「模板名称」后再保存", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("模板名称不能为空——请在「执行批次」的「存为模板」弹窗填写「模板名称」后再保存", BizErrorCode.VALIDATION_ERROR).withMessageKey("batch.template.nameRequired");
         }
         List<Long> caseIds = jdbcTemplate.query(
                 "SELECT case_id FROM tp_batch_case WHERE batch_id = ? ORDER BY sort_order, id",
                 (rs, n) -> rs.getLong("case_id"), batchId);
         if (caseIds.isEmpty()) {
-            throw new ServiceException("批次内无用例，无法保存为模板——请在「执行批次」建批表单勾选用例保存后再「存为模板」", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("批次内无用例，无法保存为模板——请在「执行批次」建批表单勾选用例保存后再「存为模板」", BizErrorCode.VALIDATION_ERROR).withMessageKey("batch.template.noCases");
         }
         Long id = jdbcTemplate.queryForObject("""
                 INSERT INTO tp_batch_template (project_id, name, case_ids, created_by, clean_app_data)
@@ -1061,14 +1133,14 @@ public class BatchServiceImpl implements BatchService {
         ProjectEnvInfo env = resolveEnvOfProject(input.envId(), tpl.projectId());
         if (env == null) {
             throw new ServiceException("请选择执行环境（模板复用须指定本项目的目标环境）——请在「执行批次」「模板复用建批」弹窗选择「执行环境」（环境可在「项目环境」页维护）",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("batch.template.envRequired");
         }
         List<CaseInfo> cases = caseService.listByIds(tpl.caseIds()).stream()
                 .filter(c -> c.projectId() == tpl.projectId()).toList();
         int pruned = tpl.caseIds().size() - cases.size();
         if (cases.isEmpty()) {
             throw new ServiceException("模板内用例已全部删除或失效，无法复用建批——请在「执行批次」建批表单从「用例库」重新勾选在用用例，或先在「执行批次」把有效用例「存为模板」",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("batch.template.casesStale");
         }
         assertEndTypesMatch(env, cases);
         String name = input.name() == null || input.name().isBlank()
@@ -1102,18 +1174,18 @@ public class BatchServiceImpl implements BatchService {
                 || ProjectRoleResolver.isOwnerRole(
                         projectAccessService.getMemberRole(tpl.projectId(), operatorId));
         if (!owner) {
-            throw new ServiceException("仅模板创建人或项目负责人可配置定时复用——请在「执行批次」模板列表用创建人或负责人账号点击「定时复用」配置", BizErrorCode.FORBIDDEN);
+            throw new ServiceException("仅模板创建人或项目负责人可配置定时复用——请在「执行批次」模板列表用创建人或负责人账号点击「定时复用」配置", BizErrorCode.FORBIDDEN).withMessageKey("batch.template.scheduleForbidden");
         }
         boolean enable = input.enabled() != null && input.enabled() == 1;
         ScheduleCronTimes.validate(input.cronExpr());
         if (enable) {
             if (input.cronExpr() == null || input.cronExpr().isBlank()) {
                 throw new ServiceException("启用定时复用必须填写 cron 表达式——请在「执行批次」模板「定时复用」表单填写「cron 表达式」（6 段格式：秒 分 时 日 月 周，"
-                        + "例如 0 30 2 * * * 表示每日 02:30）", BizErrorCode.VALIDATION_ERROR);
+                        + "例如 0 30 2 * * * 表示每日 02:30）", BizErrorCode.VALIDATION_ERROR).withMessageKey("batch.template.cronRequired");
             }
             if (input.scheduleEnvId() == null) {
                 throw new ServiceException("启用定时复用必须选择目标环境（无人值守执行须预先钉住）——请在「执行批次」模板「定时复用」表单选择「目标环境」（环境可在「项目环境」页维护）",
-                        BizErrorCode.VALIDATION_ERROR);
+                        BizErrorCode.VALIDATION_ERROR).withMessageKey("batch.template.scheduleEnvRequired");
             }
             resolveEnvOfProject(input.scheduleEnvId(), tpl.projectId());
         }
@@ -1134,13 +1206,13 @@ public class BatchServiceImpl implements BatchService {
                         + "WHERE id = ?",
                 (rs, n) -> new long[]{rs.getLong("project_id"), rs.getLong("created_by")}, templateId);
         if (owners.isEmpty()) {
-            throw new ServiceException("批次模板不存在——请在「执行批次」模板列表刷新确认（可能已被删除）", BizErrorCode.NOT_FOUND);
+            throw new ServiceException("批次模板不存在——请在「执行批次」模板列表刷新确认（可能已被删除）", BizErrorCode.NOT_FOUND).withMessageKey("batch.template.notFound");
         }
         boolean owner = owners.get(0)[1] == operatorId
                 || ProjectRoleResolver.isOwnerRole(
                         projectAccessService.getMemberRole(owners.get(0)[0], operatorId));
         if (!owner) {
-            throw new ServiceException("仅模板创建人或项目负责人可删除模板——请在「执行批次」模板列表用创建人或负责人账号点击删除", BizErrorCode.FORBIDDEN);
+            throw new ServiceException("仅模板创建人或项目负责人可删除模板——请在「执行批次」模板列表用创建人或负责人账号点击删除", BizErrorCode.FORBIDDEN).withMessageKey("batch.template.deleteForbidden");
         }
         jdbcTemplate.update("DELETE FROM tp_batch_template WHERE id = ?", templateId);
     }
@@ -1152,7 +1224,8 @@ public class BatchServiceImpl implements BatchService {
         int timeoutHours = timeoutConfigSupport.batchTimeoutHours();
         List<Long> overdue = jdbcTemplate.query("""
                 SELECT id FROM tp_exec_batch
-                WHERE status IN (?, ?, ?) AND started_at < now() - make_interval(hours => ?)
+                WHERE status IN (?, ?, ?)
+                  AND COALESCE(watchdog_anchor_at, started_at) < now() - make_interval(hours => ?)
                 ORDER BY id
                 """, (rs, n) -> rs.getLong("id"),
                 STATUS_QUEUED, STATUS_RUNNING, STATUS_PAUSED, timeoutHours);
@@ -1191,24 +1264,24 @@ public class BatchServiceImpl implements BatchService {
         }
         if (value.isBlank()) {
             throw new ServiceException(label + "不能为空串（不需要覆盖请传 null）——请在「执行批次」覆盖项里填写",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("batch.override.blank", label);
         }
         if (value.length() > maxLen) {
             throw new ServiceException(label + "过长（上限 " + maxLen + " 字符）——请在「执行批次」覆盖项里把该值缩短到 " + maxLen + " 字符以内再提交",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("batch.override.tooLong", label, maxLen, maxLen);
         }
         if (value.chars().anyMatch(Character::isWhitespace)) {
             throw new ServiceException(label + "含空白字符（空格/换行/制表符），已拒绝——请在「执行批次」覆盖项里删除该值中的空格/换行/制表符后重新填写",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("batch.override.whitespace", label);
         }
         if (value.contains("{{") || value.contains("}}") || value.contains("${")) {
             throw new ServiceException(label + "含占位符/表达式语法，已拒绝（防止模板注入）——请在「执行批次」覆盖项里把该值改成真实值（正确写法：不含 {{ 或 ${ 符号）",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("batch.override.placeholderSyntax", label);
         }
         if (requireHttp && !value.regionMatches(true, 0, "http://", 0, 7)
                 && !value.regionMatches(true, 0, "https://", 0, 8)) {
             throw new ServiceException(label + "必须以 http:// 或 https:// 开头——请在「执行批次」覆盖项里把该值改为完整链接（示例：https://api.example.com/health）",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("batch.override.urlScheme", label);
         }
     }
 
@@ -1224,7 +1297,7 @@ public class BatchServiceImpl implements BatchService {
                 "SELECT status FROM tp_exec_batch WHERE id = ? FOR UPDATE",
                 (rs, n) -> rs.getInt(1), id);
         if (locked.isEmpty()) {
-            throw new ServiceException("批次不存在——请在「执行批次」刷新列表确认该批次仍在（可能已被删除）", BizErrorCode.NOT_FOUND);
+            throw new ServiceException("批次不存在——请在「执行批次」刷新列表确认该批次仍在（可能已被删除）", BizErrorCode.NOT_FOUND).withMessageKey("batch.common.notFound");
         }
         return get(id);
     }
@@ -1234,7 +1307,7 @@ public class BatchServiceImpl implements BatchService {
         if (!ProjectRoleResolver.isOwnerRole(
                 projectAccessService.getMemberRole(batch.projectId(), operatorId))) {
             throw new ServiceException("仅项目负责人或创建人可" + action
-                    + "——请在「执行批次」用项目负责人或创建人账号操作（普通成员可重跑失败集，只读查看进度）", BizErrorCode.FORBIDDEN);
+                    + "——请在「执行批次」用项目负责人或创建人账号操作（普通成员可重跑失败集，只读查看进度）", BizErrorCode.FORBIDDEN).withMessageKey("batch.access.ownerOnly", action);
         }
     }
 
@@ -1250,7 +1323,7 @@ public class BatchServiceImpl implements BatchService {
     private void assertMemberLevel(BatchInfo batch, long operatorId, String action) {
         if (!ProjectRoleResolver.isMemberRole(
                 projectAccessService.getMemberRole(batch.projectId(), operatorId))) {
-            throw new ServiceException("仅项目成员可" + action + "——请在顶栏「项目切换」进入本项目操作；如仍被拒，请在「项目管理」中申请加入该项目后重试", BizErrorCode.FORBIDDEN);
+            throw new ServiceException("仅项目成员可" + action + "——请在顶栏「项目切换」进入本项目操作；如仍被拒，请在「项目管理」中申请加入该项目后重试", BizErrorCode.FORBIDDEN).withMessageKey("batch.access.memberOnly", action);
         }
     }
 
@@ -1314,15 +1387,15 @@ public class BatchServiceImpl implements BatchService {
                 poolTagId);
         if (tags.isEmpty()) {
             throw new ServiceException("资源池标签不存在（可能已被删除，请重新选择）——请在「执行批次」建批表单重新选择「资源池」（标签可在「用例标签」页维护）",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("batch.pool.tagMissing");
         }
         if (tags.get(0).type() != 7) {
             throw new ServiceException("批次资源池仅可选择「资源池」类型标签（当前所选为普通标签）——请在「执行批次」建批表单把「资源池」改成资源池类型标签（可在「用例标签」页新建）",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("batch.pool.tagTypeWrong");
         }
         if (tags.get(0).projectId() != projectId) {
             throw new ServiceException("资源池标签不属于该项目（跨项目引用已拒绝）——请在「执行批次」把「资源池」改为当前项目下的资源池标签",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("batch.pool.crossProject");
         }
     }
 
@@ -1334,7 +1407,7 @@ public class BatchServiceImpl implements BatchService {
         ProjectEnvInfo env = projectEnvService.getByEnvId(envId);
         if (env.projectId() == null || env.projectId() != projectId) {
             throw new ServiceException("执行环境不属于该项目（跨项目引用已拒绝）——请在「执行批次」建批表单把「执行环境」改为当前项目的环境（环境可在「项目环境」页维护）",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("batch.env.crossProject");
         }
         return env;
     }
@@ -1345,11 +1418,11 @@ public class BatchServiceImpl implements BatchService {
         List<CaseInfo> found = caseService.listByIds(distinct);
         if (found.size() != distinct.size()) {
             throw new ServiceException("存在已删除或不存在的用例，请刷新用例库后重试——请在「执行批次」建批表单刷新用例列表后重新勾选",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("batch.cases.deletedMissing");
         }
         if (found.stream().anyMatch(c -> c.projectId() != projectId)) {
             throw new ServiceException("存在不属于该项目的用例，已拒绝跨项目引用——请在顶栏「项目切换」确认当前项目，并在「执行批次」重新勾选本项目用例",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("batch.cases.crossProject");
         }
         return found;
     }
@@ -1368,7 +1441,7 @@ public class BatchServiceImpl implements BatchService {
             throw new ServiceException("用例端属性与环境支持端不匹配：「" + titles
                     + (bad.size() > 3 ? "」等 " + bad.size() + " 条" : "」")
                     + "（环境「" + env.name() + "」支持端：" + env.endTypes()
-                    + "），请调整用例集或更换环境", BizErrorCode.VALIDATION_ERROR);
+                    + "），请调整用例集或更换环境", BizErrorCode.VALIDATION_ERROR).withMessageKey("batch.cases.platformMismatch", titles, (bad.size() > 3 ? "」等 " + bad.size() + " 条" : "」"), env.name(), env.endTypes());
         }
     }
 
@@ -1400,7 +1473,7 @@ public class BatchServiceImpl implements BatchService {
                 rs.getString("cron_expr"), rs.getInt("enabled"),
                 (Long) rs.getObject("schedule_env_id"), rs.getInt("clean_app_data")), id);
         if (rows.isEmpty()) {
-            throw new ServiceException("批次模板不存在——请在「执行批次」模板列表刷新确认（可能已被删除）", BizErrorCode.NOT_FOUND);
+            throw new ServiceException("批次模板不存在——请在「执行批次」模板列表刷新确认（可能已被删除）", BizErrorCode.NOT_FOUND).withMessageKey("batch.template.notFound");
         }
         return rows.get(0);
     }
@@ -1463,7 +1536,7 @@ public class BatchServiceImpl implements BatchService {
         try {
             return objectMapper.writeValueAsString(o);
         } catch (Exception e) {
-            throw new ServiceException("参数序列化失败——请在「执行批次」重试保存；持续异常请携带批次号反馈", BizErrorCode.INTERNAL_ERROR);
+            throw new ServiceException("参数序列化失败——请在「执行批次」重试保存；持续异常请携带批次号反馈", BizErrorCode.INTERNAL_ERROR).withMessageKey("batch.serialize.failed");
         }
     }
 
@@ -1472,7 +1545,7 @@ public class BatchServiceImpl implements BatchService {
             return objectMapper.readValue(json, new TypeReference<List<Long>>() {
             });
         } catch (Exception e) {
-            throw new ServiceException("模板数据解析失败——请在「执行批次」模板列表刷新重试；持续异常请删除该模板后重新「存为模板」", BizErrorCode.INTERNAL_ERROR);
+            throw new ServiceException("模板数据解析失败——请在「执行批次」模板列表刷新重试；持续异常请删除该模板后重新「存为模板」", BizErrorCode.INTERNAL_ERROR).withMessageKey("batch.template.parseFailed");
         }
     }
 

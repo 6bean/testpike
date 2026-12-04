@@ -14,7 +14,20 @@ const emit = defineEmits<{
   (e: 'update:modelValue', v: string): void
   (e: 'registerAlias', payload: { aliasName: string; target: string }): void
 }>()
-const { t } = useI18n()
+const { t, te } = useI18n()
+
+/** Meta text may carry an i18n key (trajectory vocabulary is locale-owned);
+ *  legacy inline text is not a key and falls through untouched. */
+function metaText(raw: string | undefined): string {
+  const value = raw ?? ''
+  return value !== '' && te(value) ? t(value) : value
+}
+
+/** Types that judge the payload itself take no expected value: the operand
+ *  input stays visible but disabled (scope truth = container position). */
+function noOperandRow(type: string): boolean {
+  return ASSERTION_TYPE_META[type]?.noOperand === true
+}
 
 /** Transport face (single source = the page's formProtocol via prop; the
  *  crossed grammar mirrors core ApiAssertionFormContract.rowViolation). */
@@ -147,6 +160,18 @@ function buildAssertion(row: FormRow): Record<string, unknown> {
       } catch {
         out.expect = e.split(',').map((s) => s.trim()).filter((s) => s !== '')
       }
+    } else if (row.type === 'call_order') {
+      // Trajectory sequence: same two-dialect normalization as ws.order
+      // (paste-in JSON array wins, comma lists map to the same shape).
+      try {
+        const parsed: unknown = JSON.parse(e)
+        out.expect = Array.isArray(parsed) ? parsed : e.split(',').map((s) => s.trim()).filter((s) => s !== '')
+      } catch {
+        out.expect = e.split(',').map((s) => s.trim()).filter((s) => s !== '')
+      }
+    } else if (row.type === 'call_count_max') {
+      const bound = Number.parseInt(e, 10)
+      out.expect = Number.isNaN(bound) ? e : bound
     } else if (row.type === 'duration' || row.op === 'range') {
       try {
         out.expect = JSON.parse(e)
@@ -162,8 +187,16 @@ function buildAssertion(row: FormRow): Record<string, unknown> {
   return out
 }
 
+/** Blank row = nothing the user meant: no type AND no operand text. Typed
+ *  zero-operand rows (terminal_closed) are real content and must survive the
+ *  save — dropping them silently makes the face disagree with the stored value.
+ *  Single source for this judgement (flush; the save gate validates every row). */
+function isBlankRow(row: FormRow): boolean {
+  return row.type.trim() === '' && Object.keys(buildAssertion(row)).length <= 1
+}
+
 function flush(): void {
-  const built = rows.value.map(buildAssertion).filter((r) => Object.keys(r).length > 1)
+  const built = rows.value.filter((r) => !isBlankRow(r)).map(buildAssertion)
   lastEmitted = JSON.stringify(built)
   emit('update:modelValue', lastEmitted)
 }
@@ -219,15 +252,9 @@ function removeRow(i: number): void {
 
 function validateAll(): string | null {
   for (let i = 0; i < rows.value.length; i += 1) dirty.value[i] = true
-  const built = rows.value.map(buildAssertion).filter((r) => Object.keys(r).length > 1)
-  for (const r of built) {
-    const err = validateAssertionRow(r, props.protocol)
-    if (err) return err
-  }
   for (const row of rows.value) {
-    if (Object.keys(buildAssertion(row)).length <= 1) {
-      return validateAssertionRow(buildAssertion(row), props.protocol)
-    }
+    const err = validateAssertionRow(buildAssertion(row), props.protocol)
+    if (err) return err
   }
   return null
 }
@@ -255,7 +282,7 @@ watch(rows, () => flush(), { deep: true })
             v-for="ty in typeOptions"
             :key="ty"
             :value="ty"
-            :label="ASSERTION_TYPE_META[ty].label"
+            :label="metaText(ASSERTION_TYPE_META[ty].label)"
           />
         </el-select>
         <el-select
@@ -351,12 +378,13 @@ watch(rows, () => flush(), { deep: true })
           v-if="row.type !== 'extract'"
           v-model="row.expectText"
           :data-test="`assertion-expect-${i}`"
+          :disabled="noOperandRow(row.type)"
           class="ab-field"
-          :placeholder="ASSERTION_TYPE_META[row.type]?.expectHint ?? ''"
+          :placeholder="metaText(ASSERTION_TYPE_META[row.type]?.expectHint)"
           @blur="markDirty(i)"
         />
         <span class="ab-example" :data-test="`assertion-example-${i}`">
-          {{ row.type ? ASSERTION_TYPE_META[row.type]?.example ?? '' : '' }}
+          {{ row.type ? metaText(ASSERTION_TYPE_META[row.type]?.example) : '' }}
         </span>
         <el-button
           text

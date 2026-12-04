@@ -1,7 +1,5 @@
 package com.sixbean.testpike.core.cases.domain.component;
 
-import com.sixbean.testpike.common.exception.BizErrorCode;
-import com.sixbean.testpike.common.exception.ServiceException;
 import com.sixbean.testpike.core.common.domain.component.LikePattern;
 import com.sixbean.testpike.core.common.domain.component.SqlPlaceholders;
 import com.sixbean.testpike.core.rbac.domain.service.RoleService;
@@ -22,6 +20,9 @@ import java.util.Set;
  *
  */
 public final class CaseFilters {
+
+    /** The automation-target value set (row mapping and query filter read the same list). */
+    private static final Set<String> AUTOMATION_TARGET_VALUES = Set.of("web", "app", "mp", "harmony");
 
     private CaseFilters() {
     }
@@ -57,21 +58,24 @@ public final class CaseFilters {
                                  List<Long> tagIds, Boolean excellentOnly,
                                  Long operatorId, RoleService roleService) {
         return build(projectId, programProjectIds, status, keyword, priority, confidence,
-                assigneeId, phase, tagIds, excellentOnly, null, null, operatorId, roleService);
+                assigneeId, phase, tagIds, excellentOnly, null, null, null, operatorId, roleService);
     }
 
     /**
- * Same WHERE with the provenance facet and evidence-grade quick filters .
+ * Same WHERE with the provenance facet, evidence-grade and automation-target quick filters .
  *
  * @param sourceFacet One of CaseSourceFacet.FACET_VALUES (null/blank=all); any other
  * value is refused in plain language instead of silently matching nothing.
  * @param evidenceGrade 0..3 (null=all); outside the range is refused the same way.
+ * @param automationTarget web/app/mp/harmony (null/blank=all); any other value is refused
+ * in plain language. Rows without a recorded target keep web semantics (single source with
+ * the row mapping), so COALESCE(automation_target,'web') is the compared expression.
  */
     public static CaseFilteredWhere build(long projectId, Set<Long> programProjectIds,
                                  Integer status, String keyword, Integer priority,
                                  Integer confidence, Long assigneeId, Integer phase,
                                  List<Long> tagIds, Boolean excellentOnly,
-                                 String sourceFacet, Integer evidenceGrade,
+                                 String sourceFacet, Integer evidenceGrade, String automationTarget,
                                  Long operatorId, RoleService roleService) {
         int dataScope = operatorId != null ? roleService.dataScopeOfUser(operatorId) : 2;
         StringBuilder where = new StringBuilder(" WHERE deleted = 0");
@@ -92,9 +96,7 @@ public final class CaseFilters {
             // All projects: allowed when data scope=all, or when a program lens already
             // narrowed the set to the caller's visible projects.
             if (programProjectIds == null && dataScope != 1) {
-                throw new ServiceException("仅数据范围为「全部项目」的角色可跨项目查看用例——"
-                        + "请改用具体项目筛选，或由管理员在「系统管理」→「角色管理」中调整该角色的数据范围",
-                        BizErrorCode.FORBIDDEN);
+                throw CaseFilterRefusals.allProjectsForbidden();
             }
         } else {
             where.append(" AND project_id = ?");
@@ -141,15 +143,12 @@ public final class CaseFilters {
             where.append(" AND excellent_flag = 1");
         }
         if (evidenceGrade != null && (evidenceGrade < 0 || evidenceGrade > 3)) {
-            throw new ServiceException("证据级筛选仅支持 0~3（0=无证据 1=站外自报 2=站外实证 3=平台复证），当前值："
-                    + evidenceGrade + "——请在用例列表筛选区把「证据级」改成 0~3 内的单个数字", BizErrorCode.VALIDATION_ERROR);
+            throw CaseFilterRefusals.evidenceGradeUnsupported(evidenceGrade);
         }
         if (sourceFacet != null && !sourceFacet.isBlank()) {
             String facet = sourceFacet.trim().toLowerCase(Locale.ROOT);
             if (!CaseSourceFacet.FACET_VALUES.contains(facet)) {
-                throw new ServiceException("来源筛选仅支持 chat(站内对话)/off_agent(站外代理)/import(导入)/"
-                        + "manual(人工) 四值，当前值：" + sourceFacet
-                        + "——请在用例列表筛选区的「来源」下拉中选择上述四值之一", BizErrorCode.VALIDATION_ERROR);
+                throw CaseFilterRefusals.sourceFacetUnsupported(sourceFacet);
             }
             // Same expression the row mapping and the facet column use: one source, no drift.
             where.append(" AND (").append(CaseSourceFacet.FACET_CASE_SQL).append(") = ?");
@@ -158,6 +157,15 @@ public final class CaseFilters {
         if (evidenceGrade != null) {
             where.append(" AND evidence_grade = ?");
             args.add(evidenceGrade);
+        }
+        if (automationTarget != null && !automationTarget.isBlank()) {
+            String target = automationTarget.trim().toLowerCase(Locale.ROOT);
+            if (!AUTOMATION_TARGET_VALUES.contains(target)) {
+                throw CaseFilterRefusals.automationTargetUnsupported(automationTarget);
+            }
+            // Same expression as the row mapping (null target = web semantics): one source, no drift.
+            where.append(" AND COALESCE(automation_target, 'web') = ?");
+            args.add(target);
         }
         String kw = LikePattern.normalize(keyword);
         if (kw != null) {

@@ -33,12 +33,19 @@ public final class ChatContextKeys {
 
     /** Navigation identifiers the context door accepts; anything else refuses. */
     public static final Set<String> DOOR_KEYS = Set.of(
-            "route", "projectId", "objectId", "executionId", "analysisId", "documentId");
+            "route", "projectId", "objectId", "executionId", "analysisId", "documentId",
+            "helpDomain", "pageTitle");
 
-    /** Whitelisted render order for pinned fact lines (door keys + folded origin). */
+    /**
+     * Whitelisted render order for pinned fact lines (door keys plus the
+     * folded origin, minus helpDomain — that one is a retrieval routing code
+     * for the grounding side, surfacing it in the prompt would only add
+     * machine noise, while pageTitle names the page in the user's own words
+     * so the answer side reads it as a fact).
+     */
     public static final List<String> PINNED_RENDER_ORDER = List.of(
             "route", "projectId", "objectId", "executionId",
-            "analysisId", "documentId", "origin_route");
+            "analysisId", "documentId", "pageTitle", "origin_route");
 
     private ChatContextKeys() {
     }

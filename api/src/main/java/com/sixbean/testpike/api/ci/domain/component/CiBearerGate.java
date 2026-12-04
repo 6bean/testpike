@@ -28,8 +28,8 @@ public class CiBearerGate {
         }
         McpPrincipal principal = result.principal();
         if (principal == null || principal.scopes().stream().noneMatch(CI_SCOPE::equals)) {
-            throw new ServiceException("当前 API Token 未开通 ci 范围：请在 testPike 管理页"
-                    + "「API Token」创建或编辑时勾选 CI 触发（ci）范围后重试",
+            throw new ServiceException("This API Token has no ci scope: open the API Token page in "
+                    + "the testPike console, check the CI trigger (ci) scope when creating or editing the token, then retry",
                     BizErrorCode.FORBIDDEN);
         }
         return principal;

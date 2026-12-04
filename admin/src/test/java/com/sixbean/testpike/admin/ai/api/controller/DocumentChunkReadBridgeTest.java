@@ -51,7 +51,8 @@ class DocumentChunkReadBridgeTest {
 
     private static DocumentInfoView docFixture(long docId, long projectId) {
         return new DocumentInfoView(docId, projectId, "PRD-v2.md", "markdown",
-                "hash", 2048L, "k", 4, 12, null, null, true, true, true, 0, null, null, null);
+                "hash", 2048L, "k", 4, 12, null, null, true, true, true, 0, null, null, null,
+                null /* setId: document lives on its own */);
     }
 
     private static ChunkContextView contextFixture() {

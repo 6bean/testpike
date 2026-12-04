@@ -1,5 +1,8 @@
 package com.sixbean.testpike.admin.plugin.api.controller;
 
+import com.sixbean.testpike.common.storage.Upload;
+import com.sixbean.testpike.common.storage.UploadChannel;
+
 import com.sixbean.testpike.admin.auth.app.component.UserContext;
 import com.sixbean.testpike.admin.plugin.api.dto.AppliedProjectView;
 import com.sixbean.testpike.admin.plugin.api.dto.PluginEnableInput;
@@ -45,6 +48,7 @@ public class PluginAdminController {
 
     
     @RequirePermission("perm:project:plugin-framework")
+    @Upload(UploadChannel.PLUGIN_REGISTRY)
     @PostMapping
     public Response<PluginView> register(@RequestPart("file") MultipartFile file) throws IOException {
         String content;

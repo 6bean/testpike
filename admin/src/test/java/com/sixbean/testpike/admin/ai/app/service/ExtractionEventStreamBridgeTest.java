@@ -38,7 +38,7 @@ class ExtractionEventStreamBridgeTest {
 
     private static ExtractionPreviewView preview(int status) {
         return new ExtractionPreviewView(7L, status, null, 1, 1, 0, List.of(),
-                null, 0, List.of(), List.of(), List.of(), null, null, List.of());
+                null, 0, List.of(), List.of(), List.of(), null, null, List.of(), null, 0, List.of());
     }
 
     @Test

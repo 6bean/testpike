@@ -25,9 +25,9 @@ import java.util.regex.Pattern;
 
 /**
  * QuerySpec interpreter: compiles the controlled DSL into one named-parameter
- * SELECT over a registered read-only target (AO batch P3 ,
- * mechanism for the ruling "the model only composes intent — the server
- * computes the numbers, zero raw SQL and zero reflection surface").
+ * SELECT over a registered read-only target (mechanism for the ruling "the
+ * model only composes intent — the server computes the numbers, zero raw SQL
+ * and zero reflection surface).
  * <p>Four hard boundaries, all fail-closed at compile time before any
  * statement runs (contract = QuerySpecAggregateBoundaryTest):
  * <ol>
@@ -86,8 +86,9 @@ public class QuerySpecServiceImpl implements QuerySpecService {
         try {
             return runJson(MAPPER.writeValueAsString(spec), projectId, actorId);
         } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
-            throw new ServiceException("查询规格无法序列化，已拒绝执行——请在对话中改述查询需求重新发起，"
-                    + "格式：{\"target\":\"test_case\",\"groupBy\":[\"status\"]}", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("the query spec could not be serialized, execution refused — "
+                    + "please restate the query in the conversation and retry, format: "
+                    + "{\"target\":\"test_case\",\"groupBy\":[\"status\"]}", BizErrorCode.VALIDATION_ERROR);
         }
     }
 
@@ -99,9 +100,10 @@ public class QuerySpecServiceImpl implements QuerySpecService {
 
         String targetKey = text(root.get("target"));
         QueryTargetRow target = registry.find(targetKey).orElseThrow(() ->
-                new ServiceException("只读查询目标「" + targetKey + "」尚未登记——"
-                        + "请改问已开放的统计目标（如「test_case」「exec_batch」「defect」），"
-                        + "或在对话中重新描述要统计的内容", BizErrorCode.VALIDATION_ERROR));
+                new ServiceException("read-only query target '" + targetKey + "' is not registered — "
+                        + "pick one of the open statistics targets, example: test_case, exec_batch or "
+                        + "defect; or describe what to count again in the conversation",
+                        BizErrorCode.VALIDATION_ERROR));
 
         Set<String> dims = splitRegistryList(target.dimensionColumns());
         Set<String> measures = splitRegistryList(target.measureColumns());
@@ -109,27 +111,29 @@ public class QuerySpecServiceImpl implements QuerySpecService {
         JsonNode filters = arrayNode(root.get("filters"), "filters");
         List<String> whereParts = new ArrayList<>();
         MapSqlParameterSource params = new MapSqlParameterSource();
-        whereParts.add(quote(requireIdentifier(target.scopeColumn(), "登记表 scope 列")) + " = :__scope");
+        whereParts.add(quote(requireIdentifier(target.scopeColumn(), "registry scope column")) + " = :__scope");
         params.addValue("__scope", projectId);
         appendHardFilter(target, whereParts);
         int idx = 0;
         for (JsonNode f : filters) {
             if (!f.isObject()) {
-                throw new ServiceException("filters 每个条件必须是含 field 与 value 的对象——"
-                        + "请改为格式：{\"field\":\"status\",\"value\":\"passed\"}"
-                        + "（field 取自该目标登记的维度列）", BizErrorCode.VALIDATION_ERROR);
+                throw new ServiceException("every filters entry must be an object holding field and value — "
+                        + "change it to the format: field plus value, e.g. status passed; field must be a "
+                        + "dimension column registered for this target",
+                        BizErrorCode.VALIDATION_ERROR);
             }
             String field = text(f.get("field"));
             if (!SAFE_IDENTIFIER.matcher(field).matches() || !dims.contains(field)) {
-                throw new ServiceException("过滤字段「" + field + "」不是目标「" + targetKey
-                        + "」登记的维度列——该目标登记的维度列为 " + String.join("、", dims)
-                        + "，请从中选择一个重写条件，示例：\"field\":\"status\"",
+                throw new ServiceException("filter field '" + field + "' is not a registered dimension column "
+                        + "of target '" + targetKey + " — the registered dimensions are " + String.join(", ", dims)
+                        + ", rewrite the condition; use one of them, example: field = status",
                         BizErrorCode.VALIDATION_ERROR);
             }
             JsonNode value = f.get("value");
             if (value == null || !value.isValueNode()) {
-                throw new ServiceException("过滤字段「" + field + "」的值必须是标量（字符串/数字/布尔）——"
-                        + "请改为形如「passed」或 3 或 true 的单值，不要写成数组或对象",
+                throw new ServiceException("the value of filter field '" + field + "' must be a scalar "
+                        + "(string, number or boolean) — use a single value, example: passed, 3 or true; "
+                        + "an array or object here is rejected",
                         BizErrorCode.VALIDATION_ERROR);
             }
             whereParts.add(quote(field) + " = :f" + idx);
@@ -141,9 +145,9 @@ public class QuerySpecServiceImpl implements QuerySpecService {
         for (JsonNode g : arrayNode(root.get("groupBy"), "groupBy")) {
             String col = text(g);
             if (!SAFE_IDENTIFIER.matcher(col).matches() || !dims.contains(col)) {
-                throw new ServiceException("分组列「" + col + "」不是目标「" + targetKey
-                        + "」登记的维度列——该目标登记的维度列为 " + String.join("、", dims)
-                        + "，请从中选择一个，示例：\"groupBy\":[\"status\"]",
+                throw new ServiceException("groupBy column '" + col + "' is not a registered dimension column "
+                        + "of target '" + targetKey + " — the registered dimensions are " + String.join(", ", dims)
+                        + ", pick one of them, example: groupBy = status",
                         BizErrorCode.VALIDATION_ERROR);
             }
             if (!groupBy.contains(col)) {
@@ -156,14 +160,15 @@ public class QuerySpecServiceImpl implements QuerySpecService {
         JsonNode aggs = arrayNode(root.get("aggregations"), "aggregations");
         for (JsonNode a : aggs) {
             if (!a.isObject()) {
-                throw new ServiceException("aggregations 每项必须是含 function 与 column 的对象——"
-                        + "请改为格式：{\"function\":\"count\",\"column\":\"\"}",
+                throw new ServiceException("every aggregations entry must be an object holding function "
+                        + "and column — change it to the format: function plus column, e.g. count with "
+                        + "an empty column",
                         BizErrorCode.VALIDATION_ERROR);
             }
             String fn = text(a.get("function"));
             if (fn == null || !QueryAggregation.FUNCTIONS.contains(fn)) {
-                throw new ServiceException("聚合函数「" + fn + "」不在封闭词表内——"
-                        + "请改为「count/sum/avg/min/max」之一（只读代理不提供其它计算）",
+                throw new ServiceException("aggregate function '" + fn + "' is outside the closed vocabulary — "
+                        + "change it to one of count/sum/avg/min/max (the read-only proxy computes nothing else)",
                         BizErrorCode.VALIDATION_ERROR);
             }
             String col = text(a.get("column"));
@@ -171,26 +176,28 @@ public class QuerySpecServiceImpl implements QuerySpecService {
             String expr;
             if (col == null || col.isBlank()) {
                 if (!"count".equals(fn)) {
-                    throw new ServiceException("聚合「" + fn + "」必须指定列名——"
-                            + "请补 column 字段，示例：{\"function\":\"avg\",\"column\":\"priority\"}"
-                            + "（仅 count 可省略列名）", BizErrorCode.VALIDATION_ERROR);
+                    throw new ServiceException("aggregate '" + fn + "' requires a column name — "
+                            + "add the column field, example: avg over priority; "
+                            + "(only count may omit the column)", BizErrorCode.VALIDATION_ERROR);
                 }
                 label = "count";
                 expr = "count(*)";
             } else {
                 if (!SAFE_IDENTIFIER.matcher(col).matches() || !measures.contains(col)) {
-                    throw new ServiceException("聚合列「" + col + "」不是目标「" + targetKey
-                            + "」登记的度量列——该目标登记的度量列为 "
-                            + (measures.isEmpty() ? "（无，此目标仅支持 count 计数）" : String.join("、", measures))
-                            + "，请从中选择，示例：{\"function\":\"sum\",\"column\":\"review_fail_cnt\"}",
+                    throw new ServiceException("aggregate column '" + col + "' is not a registered measure "
+                            + "column of target '" + targetKey + " — the registered measures are "
+                            + (measures.isEmpty() ? "none, this target only supports count"
+                                    : String.join(", ", measures))
+                            + ", pick one, example: sum over review_fail_cnt",
                             BizErrorCode.VALIDATION_ERROR);
                 }
                 label = fn + "_" + col;
                 expr = fn + "(" + quote(col) + ")";
             }
             if (aggSelects.containsKey(label)) {
-                throw new ServiceException("聚合「" + label + "」重复——请删掉其中一条，"
-                        + "或改为对不同的度量列分别聚合（如「review_fail_cnt」求和与「confidence」求平均）",
+                throw new ServiceException("aggregate '" + label + "' is duplicated — remove one of the two "
+                        + "entries, or aggregate different measure columns separately, example: sum of "
+                        + "review_fail_cnt plus average of confidence",
                         BizErrorCode.VALIDATION_ERROR);
             }
             aggSelects.put(label, expr);
@@ -199,8 +206,8 @@ public class QuerySpecServiceImpl implements QuerySpecService {
             aggSelects.put("count", "count(*)");
         }
         if (groupBy.isEmpty() && aggSelects.isEmpty()) {
-            throw new ServiceException("查询规格至少需要 groupBy 或 aggregations 之一——"
-                    + "请补一项，示例：\"groupBy\":[\"status\"]",
+            throw new ServiceException("the query spec needs at least one of groupBy or aggregations — "
+                    + "add one, example: groupBy = status",
                     BizErrorCode.VALIDATION_ERROR);
         }
 
@@ -214,7 +221,7 @@ public class QuerySpecServiceImpl implements QuerySpecService {
         }
         aggSelects.forEach((label, expr) -> selects.add(expr + " AS " + quote(label)));
         sql.append(String.join(", ", selects));
-        sql.append(" FROM ").append(quote(requireIdentifier(target.baseTable(), "登记表 base 表")));
+        sql.append(" FROM ").append(quote(requireIdentifier(target.baseTable(), "registry base table")));
         sql.append(" WHERE ").append(String.join(" AND ", whereParts));
         if (!groupBy.isEmpty()) {
             sql.append(" GROUP BY ")
@@ -238,9 +245,11 @@ public class QuerySpecServiceImpl implements QuerySpecService {
             return;
         }
         if (!SAFE_HARD_FILTER.matcher(hard).matches()) {
-            throw new ServiceException("只读查询目标「" + target.targetKey()
-                    + "」登记的 hard_filter 含非法字符，该目标已停用——"
-                    + "该谓词由运维在数据表 tp_query_target 的「hard_filter」列维护，请运维核对该行登记值后重试",
+            throw new ServiceException("read-only query target '" + target.targetKey()
+                    + "' has an illegal character in its registered hard_filter and is disabled — "
+                    + "that predicate is maintained by operators in the hard_filter column of table "
+                    + "tp_query_target; ask an operator to check the registered value of that row, "
+                    + "then retry",
                     BizErrorCode.VALIDATION_ERROR);
         }
         whereParts.add("(" + hard + ")");
@@ -252,8 +261,9 @@ public class QuerySpecServiceImpl implements QuerySpecService {
             return;
         }
         if (!orderBy.isArray()) {
-            throw new ServiceException("orderBy 必须是数组——请改为形如 [\"status:asc\"] 的数组，"
-                    + "元素为「列名:asc」或「列名:desc」", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("orderBy must be an array — change it to the format: one entry "
+                    + "per sort key, e.g. status:asc; the suffix is asc or desc",
+                    BizErrorCode.VALIDATION_ERROR);
         }
         List<String> clauses = new ArrayList<>();
         for (JsonNode o : orderBy) {
@@ -261,15 +271,16 @@ public class QuerySpecServiceImpl implements QuerySpecService {
             String col = spec == null ? "" : spec.split(":", 2)[0].trim();
             String dir = spec != null && spec.contains(":") ? spec.split(":", 2)[1].trim() : "asc";
             if (!columns.contains(col)) {
-                throw new ServiceException("排序列「" + col + "」不在目标「" + targetKey
-                        + "」的结果列内——请改为本次查询的结果列之一："
-                        + String.join("、", columns)
-                        + "（只能按已选出的分组列或聚合label排序，如「status」）",
+                throw new ServiceException("sort column '" + col + "' is not among the result columns of "
+                        + "target '" + targetKey + " — pick one of this query's result columns: "
+                        + String.join(", ", columns)
+                        + "; only a selected groupBy column or aggregate label can be sorted, "
+                        + "example: status",
                         BizErrorCode.VALIDATION_ERROR);
             }
             if (!dir.equalsIgnoreCase("asc") && !dir.equalsIgnoreCase("desc")) {
-                throw new ServiceException("排序方向「" + dir + "」非法——请改为「asc」或「desc」，"
-                        + "如 \"status:desc\"", BizErrorCode.VALIDATION_ERROR);
+                throw new ServiceException("sort direction '" + dir + "' is illegal — change it to asc or "
+                        + "desc, example: status:desc", BizErrorCode.VALIDATION_ERROR);
             }
             clauses.add(quote(col) + " " + dir.toUpperCase());
         }
@@ -283,8 +294,9 @@ public class QuerySpecServiceImpl implements QuerySpecService {
             return maxRows;
         }
         if (!limit.isIntegralNumber() || limit.asInt() < 1) {
-            throw new ServiceException("limit 必须是 ≥1 的整数——请改为正整数（如「50」），"
-                    + "或删除 limit 由服务端按该目标登记的最大行数返回", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("limit must be an integer of at least 1 — change it to a positive "
+                    + "integer (e.g. 50) or remove limit so the server returns up to the target's "
+                    + "registered maximum rows", BizErrorCode.VALIDATION_ERROR);
         }
         return Math.min(limit.asInt(), maxRows);
     }
@@ -297,29 +309,31 @@ public class QuerySpecServiceImpl implements QuerySpecService {
             }
         });
         if (!offenders.isEmpty()) {
-            throw new ServiceException("查询规格包含不存在的字段 " + String.join("、", offenders)
-                    + "——只读 DSL 仅支持「target」「filters」「groupBy」「aggregations」「orderBy」「limit」六个键，"
-                    + "请删去越界字段后重试（无写原语、无 join、无表名直达）",
+            throw new ServiceException("the query spec contains unknown fields " + String.join(", ", offenders)
+                    + " — the read-only DSL supports exactly six keys, example: target with groupBy; "
+                    + "remove the out-of-bound keys and retry (no joins or writes)",
                     BizErrorCode.VALIDATION_ERROR);
         }
     }
 
     private static JsonNode parse(String rawJson) {
         if (rawJson == null || rawJson.isBlank()) {
-            throw new ServiceException("查询规格不能为空——请在对话中说明要统计的内容"
-                    + "（如「按状态统计用例数」），格式：{\"target\":\"test_case\",\"groupBy\":[\"status\"]}",
+            throw new ServiceException("the query spec cannot be empty — please describe what to count in "
+                    + "the conversation, example: case counts grouped by status; the format is a JSON object "
+                    + "holding target and groupBy",
                     BizErrorCode.VALIDATION_ERROR);
         }
         JsonNode root;
         try {
             root = MAPPER.readTree(rawJson);
         } catch (Exception e) {
-            throw new ServiceException("查询规格不是合法 JSON，已拒绝执行——请改为合法 JSON 对象后重试，"
-                    + "格式：{\"target\":\"test_case\",\"groupBy\":[\"status\"]}", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("the query spec is not valid JSON, execution refused — retry with a "
+                    + "valid JSON object, format: target plus groupBy, e.g. target test_case grouped by status",
+                    BizErrorCode.VALIDATION_ERROR);
         }
         if (!root.isObject()) {
-            throw new ServiceException("查询规格必须是 JSON 对象——请改为格式："
-                    + "{\"target\":\"test_case\",\"groupBy\":[\"status\"]}（对象而非数组或标量）",
+            throw new ServiceException("the query spec must be a JSON object — change it to the format: "
+                    + "a JSON object holding target and groupBy (an array or scalar here is rejected)",
                     BizErrorCode.VALIDATION_ERROR);
         }
         return root;
@@ -341,9 +355,11 @@ public class QuerySpecServiceImpl implements QuerySpecService {
 
     private static String requireIdentifier(String value, String what) {
         if (value == null || !SAFE_IDENTIFIER.matcher(value).matches()) {
-            throw new ServiceException(what + "「" + value + "」不是合法标识符，登记表数据异常——"
-                    + "请运维核对数据表 tp_query_target 该目标行的「base_table」「scope_column」登记值"
-                    + "（须为小写字母开头的表/列名）", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException(what + " '" + value + "' is not a legal identifier — registry data "
+                    + "is broken; ask an operator to check the base_table and scope_column values of "
+                    + "this target's row in table tp_query_target, format: a table or column name "
+                    + "starting with a lower-case letter",
+                    BizErrorCode.VALIDATION_ERROR);
         }
         return value;
     }
@@ -353,8 +369,9 @@ public class QuerySpecServiceImpl implements QuerySpecService {
             return MAPPER.createArrayNode();
         }
         if (!node.isArray()) {
-            throw new ServiceException(key + " 必须是数组——请改为格式：[\"status\"]"
-                    + "（无此项时请整体删除该键）", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException(key + " must be an array — change it to the format: a list like "
+                    + "[status]; remove the whole key when this entry is not needed",
+                    BizErrorCode.VALIDATION_ERROR);
         }
         return node;
     }

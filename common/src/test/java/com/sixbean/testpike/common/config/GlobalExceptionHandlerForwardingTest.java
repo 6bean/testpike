@@ -73,17 +73,17 @@ class GlobalExceptionHandlerForwardingTest {
         // Caller-visible contract unchanged: 500 + 50000 "system busy", no internal leak.
         assertEquals(HttpStatus.INTERNAL_SERVER_ERROR, resp.getStatusCode());
         assertEquals(String.valueOf(BizErrorCode.INTERNAL_ERROR), resp.getBody().getCode());
-        assertTrue(!resp.getBody().getMsg().contains("8083"), "响应不泄露下游地址细节");
+        assertTrue(!resp.getBody().getMsg().contains("8083"), "response must not leak downstream address details");
 
         List<ILoggingEvent> events = appender.list;
-        assertEquals(1, events.size(), "首现应产出一条分型行");
+        assertEquals(1, events.size(), "first occurrence must emit one classified line");
         ILoggingEvent first = events.get(0);
         assertEquals(Level.ERROR, first.getLevel());
         String msg = first.getFormattedMessage();
-        assertTrue(msg.contains("下游服务不可达"), "分型行必须点名故障类别: " + msg);
-        assertTrue(msg.contains("localhost:8083/internal/executors/register"), "分型行必须点名下游目标: " + msg);
-        assertTrue(msg.contains("ConnectException"), "分型行必须点名根因类型: " + msg);
-        assertNull(first.getThrowableProxy(), "转发失败类禁倾倒完整堆栈（风暴本体）");
+        assertTrue(msg.contains("下游服务不可达"), "classified line names the failure category: " + msg); // no-cjk-keep: pins the Chinese category wording still emitted by GlobalExceptionHandler until that family is translated
+        assertTrue(msg.contains("localhost:8083/internal/executors/register"), "classified line names the downstream target: " + msg);
+        assertTrue(msg.contains("ConnectException"), "classified line names the root-cause type: " + msg);
+        assertNull(first.getThrowableProxy(), "forwarding failures must not dump the full stack (storm body)");
     }
 
     @Test
@@ -99,14 +99,14 @@ class GlobalExceptionHandlerForwardingTest {
             clock.set(1_000L + i * 2_000L);               // ~every 2s like the real storm
             handler.handleDownstreamFailure(ex);
         }
-        assertEquals(1, appender.list.size(), "60s 窗内同指纹 30 次只出 1 行");
+        assertEquals(1, appender.list.size(), "30 hits of one fingerprint inside the 60s window print one line");
 
         clock.set(61_001L);                               // window expired, next hit rolls over
         handler.handleDownstreamFailure(ex);
-        assertEquals(2, appender.list.size(), "超窗后下一条必须补报折叠账，禁静默吞");
+        assertEquals(2, appender.list.size(), "the first hit after the window must report the collapse ledger, never silent");
         String rollover = appender.list.get(1).getFormattedMessage();
-        assertTrue(rollover.contains("窗内折叠"), "换行必标注折叠语义: " + rollover);
-        assertTrue(rollover.contains("29"), "换行必带被折叠条数: " + rollover);
+        assertTrue(rollover.contains("collapsed"), "rollover line states the collapse semantics: " + rollover);
+        assertTrue(rollover.contains("29"), "rollover line carries the suppressed count: " + rollover);
     }
 
     @Test
@@ -118,7 +118,7 @@ class GlobalExceptionHandlerForwardingTest {
         handler.handleDownstreamFailure(stormLike("POST request for \"http://localhost:8083/a\""));
         handler.handleDownstreamFailure(stormLike("POST request for \"http://localhost:8083/b\""));
 
-        assertEquals(2, appender.list.size(), "不同下游目标=不同指纹，禁互相吞");
+        assertEquals(2, appender.list.size(), "different downstream targets are different fingerprints, never suppressing each other");
     }
 
     @Test
@@ -126,10 +126,10 @@ class GlobalExceptionHandlerForwardingTest {
         GlobalExceptionHandler handler =
                 new GlobalExceptionHandler(new DownstreamForwardingGuard(System::currentTimeMillis, 60_000L));
 
-        handler.handleException(new IllegalStateException("真实缺陷样例"));
+        handler.handleException(new IllegalStateException("genuine defect sample"));
 
         assertEquals(1, appender.list.size());
-        assertNotNull(appender.list.get(0).getThrowableProxy(), "真未预期异常必须保留完整堆栈");
+        assertNotNull(appender.list.get(0).getThrowableProxy(), "a truly unexpected exception keeps the full stack");
         assertNotNull(handler.handleDownstreamFailure(
                 stormLike("GET request for \"http://localhost:8083/c\"")));
     }

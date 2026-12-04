@@ -3,11 +3,11 @@ import pytest
 from playwright.sync_api import expect
 
 from conftest import BASE_URL, assert_no_errors
+from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 
 
 def test_project_crud_with_reload(logged_in, collectors, api_client, uniq):
-    pass
     page = logged_in
     name = f"E2E项目{uniq}"
     code = f"E2E{uniq.upper()}"
@@ -15,6 +15,8 @@ def test_project_crud_with_reload(logged_in, collectors, api_client, uniq):
     page.goto(f"{BASE_URL}/#/projects", wait_until="domcontentloaded")
     page.click('button[data-test="project-create"]')
     page.wait_for_selector('div[data-test="project-dialog"]', timeout=5000)
+    gauge = assert_dialog_zero_phantom_scrollbar(page, '[data-test="project-dialog"]')
+    print(f"[GAUGE] project-dialog(create-open) {gauge}")
     page.fill('input[data-test="project-name-input"]', name)
     page.fill('input[data-test="project-code-input"]', code)
     page.click('button[data-test="project-submit"]')
@@ -32,6 +34,8 @@ def test_project_crud_with_reload(logged_in, collectors, api_client, uniq):
     row = rows.filter(has_text=name)
     row.locator('[data-test="ra-edit"]').click()
     page.wait_for_selector('div[data-test="project-dialog"]', timeout=5000)
+    gauge = assert_dialog_zero_phantom_scrollbar(page, '[data-test="project-dialog"]')
+    print(f"[GAUGE] project-dialog(edit-open) {gauge}")
     page.fill('input[data-test="project-name-input"]', f"{name}-改")
     with page.expect_response(lambda r: r.request.method == "PUT" and "/api/v1/projects/" in r.url):
         page.click('button[data-test="project-submit"]')

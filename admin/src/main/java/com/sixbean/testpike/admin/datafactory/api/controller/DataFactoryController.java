@@ -63,8 +63,9 @@ public class DataFactoryController {
 
  
     @GetMapping("/genkit-catalog")
-    public Response<List<GenFunctionGroupView>> genkitCatalog() {
-        return Response.builderSuccess(coreDataFactoryClient.genkitCatalog());
+    public Response<List<GenFunctionGroupView>> genkitCatalog(
+            @RequestParam(required = false) String keyword) {
+        return Response.builderSuccess(coreDataFactoryClient.genkitCatalog(keyword));
     }
 
     

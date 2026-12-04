@@ -115,6 +115,43 @@ class JudgeRubricVersionTest {
     }
 
     @Test
+    void decomposedTemplateRoundTripsAndCloneCarriesIt() {
+        RubricView saved = judgeRubricService.save(new RubricSaveInput("t278j1.tpl", "case-gen",
+                List.of(new RubricDimension("relevance", "output stays on the requirement", 1.0,
+                        List.of())),
+                List.of(), "decomposed-evidence", 60,
+                new BigDecimal("0.400"), new BigDecimal("0.600"), 9101L));
+
+        assertEquals("decomposed-evidence", saved.verdictTemplate(), "saved view echoes the template");
+        assertEquals("decomposed-evidence",
+                judgeRubricService.detail(saved.id()).verdictTemplate(), "reread keeps the template");
+
+        RubricView cloned = judgeRubricService.cloneVersion(saved.id(), 9102L);
+        assertEquals("decomposed-evidence", cloned.verdictTemplate(),
+                "a cloned version keeps grading under the same template");
+    }
+
+    @Test
+    void blankTemplateFallsBackToDirectAndUnknownValuesAreRefused() {
+        RubricView plain = judgeRubricService.save(new RubricSaveInput("t278j1.plain", "case-gen",
+                List.of(new RubricDimension("relevance", "output stays on the requirement", 1.0,
+                        List.of())),
+                List.of(), "  ", 60, new BigDecimal("0.400"), new BigDecimal("0.600"), 9101L));
+        assertEquals("direct", plain.verdictTemplate(), "blank template keeps the direct default");
+
+        ValidationException e = assertThrows(ValidationException.class,
+                () -> judgeRubricService.save(new RubricSaveInput("t278j1.bad-tpl", "case-gen",
+                        List.of(new RubricDimension("relevance", "output stays on the requirement",
+                                1.0, List.of())),
+                        List.of(), "freeform", 60,
+                        new BigDecimal("0.400"), new BigDecimal("0.600"), 9101L)));
+        assertTrue(e.getMessage().contains("decomposed-evidence"), e.getMessage());
+        assertEquals(0, jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM tp_judge_rubric WHERE name LIKE 't278j1.bad-tpl%'",
+                Integer.class), "a refused template writes no row");
+    }
+
+    @Test
     void 迁移落库实证_五表在位() {
         for (String table : List.of("tp_judge_rubric", "tp_judge_sample", "tp_judge_run",
                 "tp_judge_record", "tp_judge_review")) {

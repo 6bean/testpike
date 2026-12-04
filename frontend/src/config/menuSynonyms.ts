@@ -49,6 +49,7 @@ export const menuSynonyms: Record<string, string[]> = {
   // its search words ride the host path so ⌘K still lands on the tab.
   '/report': ['报表', '统计报表', 'reports', '覆盖率', '覆盖矩阵', 'coverage', '报表中心', 'report center'],
   '/program-dashboard': ['项目集大盘', '质量大盘', '集报表', 'program dashboard', 'program-set dashboard'],
+  '/quality': ['AI 质量概览', '管线质量', '质量仪表盘', '生成质量', 'AI quality overview', 'pipeline quality'],
   '/defects': ['bug', '缺陷', '问题单', 'defect'],
   '/judge/report': ['评测', '大模型评测', 'judge'],
   '/judge/evalset': ['评测集', '造题', 'QA 集'],

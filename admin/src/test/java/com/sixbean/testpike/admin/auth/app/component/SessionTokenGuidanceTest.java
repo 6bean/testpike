@@ -58,8 +58,9 @@ class SessionTokenGuidanceTest {
 
     private static void assertGuidedRefusal(ServiceException e, String causeFragment) {
         String msg = e.getMessage();
-        assertTrue(msg.contains("「"), "refusal carries a bracketed literal entry: " + msg);
-        assertTrue(msg.contains("请"), "refusal carries an action word: " + msg);
+        assertTrue(msg.contains("Sign out") || msg.contains("login page") || msg.contains("Users page"),
+                "refusal carries a literal navigation entry: " + msg);
+        assertTrue(msg.contains("Please"), "refusal carries an action word: " + msg);
         assertTrue(msg.contains(causeFragment),
                 "refusal names the concrete failure (" + causeFragment + "): " + msg);
     }
@@ -70,8 +71,8 @@ class SessionTokenGuidanceTest {
                 .when(valueOps).set(anyString(), anyString(), any(Duration.class));
         ServiceException e = assertThrows(ServiceException.class,
                 () -> service.revokeJti("jti-abc", 900));
-        assertGuidedRefusal(e, "登出");
-        assertTrue(e.getMessage().contains("「退出登录」"),
+        assertGuidedRefusal(e, "sign-out");
+        assertTrue(e.getMessage().contains("Sign out"),
                 "retry entry is the literal avatar-menu item: " + e.getMessage());
     }
 
@@ -81,8 +82,8 @@ class SessionTokenGuidanceTest {
                 .when(valueOps).set(anyString(), anyString(), any(Duration.class));
         ServiceException e = assertThrows(ServiceException.class,
                 () -> service.issueRefresh(42L, 7));
-        assertGuidedRefusal(e, "建立会话");
-        assertTrue(e.getMessage().contains("「登录页」"),
+        assertGuidedRefusal(e, "could not be established");
+        assertTrue(e.getMessage().contains("login page"),
                 "repair entry is the login page: " + e.getMessage());
     }
 
@@ -105,7 +106,7 @@ class SessionTokenGuidanceTest {
                 .thenThrow(new RuntimeException("connection refused"));
         ServiceException e = assertThrows(ServiceException.class,
                 () -> service.rotateRefresh(token, 7));
-        assertGuidedRefusal(e, "续期");
+        assertGuidedRefusal(e, "renewal did not complete");
         assertFalseTokenEchoed(e.getMessage(), token);
     }
 
@@ -116,7 +117,7 @@ class SessionTokenGuidanceTest {
                 .thenReturn(null);
         ServiceException e = assertThrows(ServiceException.class,
                 () -> service.rotateRefresh(token, 7));
-        assertGuidedRefusal(e, "过期");
+        assertGuidedRefusal(e, "expired or been revoked");
         assertFalseTokenEchoed(e.getMessage(), token);
     }
 
@@ -127,7 +128,7 @@ class SessionTokenGuidanceTest {
                 .thenReturn("{}");
         ServiceException e = assertThrows(ServiceException.class,
                 () -> service.rotateRefresh(token, 7));
-        assertGuidedRefusal(e, "归属用户");
+        assertGuidedRefusal(e, "owning user cannot be resolved");
         assertFalseTokenEchoed(e.getMessage(), token);
     }
 
@@ -138,7 +139,7 @@ class SessionTokenGuidanceTest {
                 .thenReturn("{\"userId\":42,\"consumedAt\":" + System.currentTimeMillis() + "}");
         ServiceException e = assertThrows(ServiceException.class,
                 () -> service.rotateRefresh(token, 7));
-        assertGuidedRefusal(e, "重复");
+        assertGuidedRefusal(e, "replayed within");
         assertTrue(e.getMessage().contains(String.valueOf(SessionTokenService.REPLAY_GRACE_MILLIS)),
                 "grace window travels as a literal number: " + e.getMessage());
         assertFalseTokenEchoed(e.getMessage(), token);
@@ -150,8 +151,8 @@ class SessionTokenGuidanceTest {
                 .thenThrow(new RuntimeException("connection refused"));
         ServiceException e = assertThrows(ServiceException.class,
                 () -> service.revokeAllSessions(7L));
-        assertGuidedRefusal(e, "登录会话");
-        assertTrue(e.getMessage().contains("「退出登录」"),
+        assertGuidedRefusal(e, "could not be revoked");
+        assertTrue(e.getMessage().contains("Sign out"),
                 "retry entry is the literal avatar-menu item: " + e.getMessage());
         assertTrue(e.getMessage().contains("7"), "refusal quotes the account id: " + e.getMessage());
     }

@@ -58,6 +58,16 @@ export function getLocale(): TpLocale {
   return i18n.global.locale.value as unknown as TpLocale
 }
 
+/**
+ * Bare language tag used by stored content rows (tp_help_doc.lang and the
+ * language-track tables): "en" for the English UI track, "zh" otherwise.
+ * Single mapping source — content doors must not re-derive the tag per call
+ * site, so the DB tag and the UI locale stay one rule (R40).
+ */
+export function getContentLang(): string {
+  return i18n.global.locale.value === 'en-US' ? 'en' : 'zh'
+}
+
 
 function applyDocumentLang(locale: TpLocale): void {
   try {

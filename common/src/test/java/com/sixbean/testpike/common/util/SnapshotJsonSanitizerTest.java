@@ -89,6 +89,23 @@ class SnapshotJsonSanitizerTest {
     }
 
     @Test
+    void value_form_credentials_mask_under_any_key_name() {
+        Map<String, Object> input = new LinkedHashMap<>();
+        input.put("X-Cred-Embedded", "Bearer abc123def456");
+        input.put("X-Trace", "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJl");
+        input.put("note", "plain prose without any credential");
+        Map<String, Object> out = sanitize(input);
+
+        assertEquals("Bearer " + SnapshotJsonSanitizer.MASKED, out.get("X-Cred-Embedded"),
+                "a bearer token under a caller-named header must be masked by its shape, "
+                        + "not only by the key name");
+        assertEquals(SnapshotJsonSanitizer.MASKED, out.get("X-Trace"),
+                "a JWT value must be masked even when the key carries no sensitive token");
+        assertEquals("plain prose without any credential", out.get("note"),
+                "ordinary text stays untouched (zero collateral masking)");
+    }
+
+    @Test
     void 列表嵌套与标量透传() {
         List<Object> list = new ArrayList<>();
         list.add(42);

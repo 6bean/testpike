@@ -469,6 +469,19 @@ def main(argv=None):
     p_store.add_argument("--answers-file", required=True)
     p_store.add_argument("--repo-root", default=str(REPO_ROOT))
     p_store.set_defaults(func=cmd_storage)
+
+    def _kernel(argv_rest=None):
+        import browser_kernel_selftest
+        return browser_kernel_selftest.main(argv_rest or ["ensure"])
+
+    p_kernel = sub.add_parser(
+        "kernel-selftest",
+        help="execution-chain browser kernel live smoke + autonomous repair "
+             "(launches chromium, opens a blank page, tears down; repairs on the spot when missing)")
+    p_kernel.add_argument("--probe-only", dest="probe_only", action="store_true",
+                          help="report the live state without running repair commands")
+    p_kernel.set_defaults(
+        func=lambda args: _kernel(["probe"] if args.probe_only else ["ensure"]))
     args = parser.parse_args(argv)
     return args.func(args)
 

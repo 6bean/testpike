@@ -6,6 +6,7 @@ import com.sixbean.testpike.core.executor.api.dto.ExecResultInput;
 import com.sixbean.testpike.core.executor.api.dto.ExecTaskInfo;
 import com.sixbean.testpike.core.project.api.dto.ProjectCreateInput;
 import com.sixbean.testpike.core.project.domain.service.ProjectService;
+import com.sixbean.testpike.core.support.ExecProbeFixtures;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -76,19 +77,14 @@ class StepHealEvidenceWritebackTest {
 
     @AfterEach
     void removeFixtures() {
-        // Evidence rows follow the task via the V554 FK cascade — the task
-        // delete below is the single cleanup anchor (R57 terminal deletion).
-        jdbcTemplate.update("DELETE FROM tp_exec_task WHERE id = ?", taskId);
-        jdbcTemplate.update("DELETE FROM tp_user_project WHERE project_id = ?", projectId);
-        jdbcTemplate.update("DELETE FROM tp_project WHERE id = ?", projectId);
+        // Evidence rows follow the task via the V554 FK cascade — the shared
+        // purge fixture is the single cleanup anchor (R57 terminal deletion).
+        ExecProbeFixtures.purgeTaskThenProject(jdbcTemplate, taskId, projectId);
     }
 
     private ExecTaskInfo task(int taskType) {
-        Map<String, Object> shape = new LinkedHashMap<>();
-        shape.put("id", taskId);
-        shape.put("projectId", projectId);
-        shape.put("taskType", taskType);
-        return objectMapper.convertValue(shape, ExecTaskInfo.class);
+        // No case anchor on this face: the rig omits the key outright.
+        return ExecProbeFixtures.taskInfo(objectMapper, taskId, projectId, null, taskType);
     }
 
     private ExecResultInput input(Object evidence) {

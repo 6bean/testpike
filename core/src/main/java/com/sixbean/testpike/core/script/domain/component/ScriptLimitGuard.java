@@ -37,26 +37,22 @@ public class ScriptLimitGuard {
         walk(steps, 1, counts);
         int maxSteps = limitsReader.maxSteps();
         if (counts.nodes > maxSteps) {
-            throw new ServiceException("脚本步骤超限：" + counts.nodes + " 步，上限 " + maxSteps
-                    + "（ai.script.max-steps，请拆分用例或调整系统参数）", BizErrorCode.SCRIPT_LIMIT_EXCEEDED);
+            throw ScriptLimitRefusals.stepsExceeded(counts.nodes, maxSteps);
         }
         int maxLoop = limitsReader.maxLoop();
         if (counts.loops > maxLoop) {
-            throw new ServiceException("脚本「循环」超限：" + counts.loops + " 个，上限 " + maxLoop
-                    + "（ai.script.max-loop，可在「系统设置 > 参数配置」调整）", BizErrorCode.SCRIPT_LIMIT_EXCEEDED);
+            throw ScriptLimitRefusals.loopsExceeded(counts.loops, maxLoop);
         }
         int maxDepth = limitsReader.maxNestDepth();
         if (counts.maxDepth > maxDepth) {
-            throw new ServiceException("脚本嵌套超限：深度 " + counts.maxDepth + "，上限 " + maxDepth
-                    + "（ai.script.max-nest-depth，可在「系统设置 > 参数配置」调整）", BizErrorCode.SCRIPT_LIMIT_EXCEEDED);
+            throw ScriptLimitRefusals.depthExceeded(counts.maxDepth, maxDepth);
         }
     }
 
  
     private void walk(JsonNode stepArray, int depth, ScriptWalkCounts counts) {
         if (depth > 1000) {
-            throw new ServiceException("脚本嵌套超限：步骤层级加深已超过 1000 层——请在「用例管理」打开该用例的脚本编辑页，"
-                    + "把「动作 JSON」内层子步骤平铺到外层 steps 数组后重新保存", BizErrorCode.SCRIPT_LIMIT_EXCEEDED);
+            throw ScriptLimitRefusals.depthHardCap();
         }
         for (JsonNode step : stepArray) {
             if (!step.isObject()) {

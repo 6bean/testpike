@@ -106,7 +106,8 @@ public class ChangeLinkageEdgeServiceImpl implements ChangeLinkageEdgeService {
             throw new ServiceException("联动边 " + edgeKey
                     + " 不存在或已被清理，该关联的下游影响不再出现在「待处置的未提交改动」面板；"
                     + "请打开对应上游对象重新保存一次，联动影响会自动重建；仍失败请联系管理员核对联动配置",
-                    BizErrorCode.NOT_FOUND);
+                    BizErrorCode.NOT_FOUND) // no-cjk-keep: legacy refusal sentence kept verbatim; the locale sentence renders from the attached key
+                    .withMessageKey("linkage.edge.notFound", edgeKey);
         }
         return row.toInfo();
     }
@@ -121,7 +122,8 @@ public class ChangeLinkageEdgeServiceImpl implements ChangeLinkageEdgeService {
             throw new ServiceException("停用失败：联动边 " + edgeKey
                     + " 不存在，该关联此前已被清理；请打开「待处置的未提交改动」面板确认，"
                     + "其中已无该条目即表示已生效，无需重复操作",
-                    BizErrorCode.NOT_FOUND);
+                    BizErrorCode.NOT_FOUND) // no-cjk-keep: legacy refusal sentence kept verbatim; the locale sentence renders from the attached key
+                    .withMessageKey("linkage.edge.disableNotFound", edgeKey);
         }
         return findByEdgeKey(edgeKey);
     }

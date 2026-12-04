@@ -209,6 +209,7 @@
           <el-form label-width="110px" class="llm-form">
             <el-form-item :label="t('project.llmCurrentModel')">
               <el-select
+                ref="llmSelectRef"
                 v-model="llmConfigId"
                 :placeholder="t('project.llmSelectPlaceholder')"
                 clearable
@@ -225,6 +226,17 @@
               </el-select>
               <span v-if="llmConfigName" class="llm-current" data-test="llm-config-name">
                 {{ t('project.llmUsing', { name: llmConfigName }) }}
+              </span>
+              <span v-else-if="llmConfigMissing && llmConfigId" class="llm-current llm-dangling" data-test="llm-config-dangling">
+                {{ t('project.llmDangling', { id: llmConfigId }) }}
+                <el-button
+                  link
+                  type="primary"
+                  data-test="llm-config-dangling-fix"
+                  @click="llmSelectRef?.focus()"
+                >
+                  {{ t('project.llmDanglingFix') }}
+                </el-button>
               </span>
               <span v-else class="llm-current muted">{{ t('project.llmNotSelected') }}</span>
             </el-form-item>
@@ -573,7 +585,7 @@
     <el-dialog
       v-model="paramsDialogVisible"
       :title="t('project.envParamsTitle', { name: paramsTarget?.name || '' })"
-      width="640px"
+      class="tp-dialog--lg"
       destroy-on-close
       data-test="env-params-dialog"
     >
@@ -640,7 +652,7 @@
     </el-dialog>
 
     
-    <el-dialog v-model="deployDialogVisible" :title="t('project.deployRecordTitle')" width="640px" destroy-on-close data-test="deploy-dialog">
+    <el-dialog v-model="deployDialogVisible" :title="t('project.deployRecordTitle')" class="tp-dialog--lg" destroy-on-close data-test="deploy-dialog">
       <div class="deploy-env-name">
         {{ deployEnvName }}
         <el-tag v-if="deployMap[deployTarget?.id ?? -1]?.deployedVersion" size="small" type="info" data-test="deploy-current-version">
@@ -714,7 +726,7 @@
     <el-dialog
       v-model="pluginApplyVisible"
       :title="t('project.pluginApplyBtn')"
-      width="640px"
+      class="tp-dialog--lg"
       destroy-on-close
       data-test="plugin-apply-dialog"
     >
@@ -766,7 +778,7 @@
     <el-drawer
       v-model="skillDetailVisible"
       :title="t('project.skillDetailTitle', { name: skillDetailName })"
-      size="640px"
+      size="720px"
       destroy-on-close
       data-test="skill-detail-drawer"
     >
@@ -823,7 +835,7 @@
     <el-drawer
       v-model="toolDetailVisible"
       :title="t('project.toolDetailTitle', { name: toolDetailName })"
-      size="640px"
+      size="720px"
       destroy-on-close
       data-test="tool-detail-drawer"
     >
@@ -1053,6 +1065,8 @@ const llmLoading = ref(false)
 const llmSaving = ref(false)
 const llmConfigId = ref<number | null>(null)
 const llmConfigName = ref<string | null>(null)
+const llmConfigMissing = ref(false)
+const llmSelectRef = ref<{ focus: () => void } | null>(null)
 const llmOptions = ref<LlmOption[]>([])
 
 async function loadLlmConfig(): Promise<void> {
@@ -1061,6 +1075,7 @@ async function loadLlmConfig(): Promise<void> {
     const view = await getProjectLlmConfig(projectId.value)
     llmConfigId.value = view.llmConfigId
     llmConfigName.value = view.llmConfigName
+    llmConfigMissing.value = view.configRowMissing === true
     llmOptions.value = view.options || []
   } catch (err: any) {
     if (err instanceof BizError) {
@@ -1079,6 +1094,7 @@ async function onLlmSave(): Promise<void> {
     const view = await updateProjectLlmConfig(projectId.value, llmConfigId.value)
     llmConfigId.value = view.llmConfigId
     llmConfigName.value = view.llmConfigName
+    llmConfigMissing.value = view.configRowMissing === true
     llmOptions.value = view.options || []
     ElMessage.success(llmConfigId.value ? t('project.llmSaveSuccess') : t('project.llmResetDefaultSuccess'))
   } catch (err: any) {
@@ -1870,6 +1886,12 @@ onBeforeUnmount(() => {
   margin-left: 12px;
   font-size: 13px;
   color: var(--el-color-primary);
+}
+
+.llm-dangling {
+  color: var(--el-color-warning);
+  max-width: 560px;
+  line-height: 1.5;
 }
 
 .muted {

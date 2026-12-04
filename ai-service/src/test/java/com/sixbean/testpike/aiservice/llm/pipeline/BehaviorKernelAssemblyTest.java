@@ -19,7 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class BehaviorKernelAssemblyTest {
 
-    private static final String FALLBACK = "内置保守条款";
+    private static final String FALLBACK = "built-in conservative clause";
 
     private static CoreGateway.PromptTemplateBrief rowWith(String content) {
         return new CoreGateway.PromptTemplateBrief(1L,
@@ -29,8 +29,8 @@ class BehaviorKernelAssemblyTest {
 
     @Test
     void publishedTemplateContentRemainsTheHeadSource() {
-        String head = BehaviorKernelAssembly.systemHead(rowWith("模板正文条款"), FALLBACK);
-        assertTrue(head.contains("模板正文条款"),
+        String head = BehaviorKernelAssembly.systemHead(rowWith("template body clause"), FALLBACK);
+        assertTrue(head.contains("template body clause"),
                 "the domain head is single-sourced from the template, not re-hardcoded");
         assertTrue(head.contains(BehaviorKernelAssembly.KERNEL_CLAUSE),
                 "the invariant clause rides along on every assembled head");
@@ -54,14 +54,14 @@ class BehaviorKernelAssemblyTest {
      * Domain-specific template text follows it, never precedes it. */
     @Test
     void kernelClauseIsTheSharedStablePrefixAcrossDomains() {
-        String headA = BehaviorKernelAssembly.systemHead(rowWith("域甲条款正文"), FALLBACK);
-        String headB = BehaviorKernelAssembly.systemHead(rowWith("域乙条款正文"), FALLBACK);
+        String headA = BehaviorKernelAssembly.systemHead(rowWith("domain-A clause body"), FALLBACK);
+        String headB = BehaviorKernelAssembly.systemHead(rowWith("domain-B clause body"), FALLBACK);
         assertTrue(headA.startsWith(BehaviorKernelAssembly.KERNEL_CLAUSE),
                 "the stable clause opens the head so cross-call prefixes match");
         assertTrue(headB.startsWith(BehaviorKernelAssembly.KERNEL_CLAUSE),
                 "every domain head shares the same cached prefix");
-        assertTrue(headA.contains("域甲条款正文"), "the domain text still rides the head");
-        assertTrue(headB.contains("域乙条款正文"), "the domain text still rides the head");
+        assertTrue(headA.contains("domain-A clause body"), "the domain text still rides the head");
+        assertTrue(headB.contains("domain-B clause body"), "the domain text still rides the head");
         assertEquals(headA.substring(0, BehaviorKernelAssembly.KERNEL_CLAUSE.length()),
                 headB.substring(0, BehaviorKernelAssembly.KERNEL_CLAUSE.length()),
                 "the leading block is byte-identical across domains");
@@ -77,7 +77,7 @@ class BehaviorKernelAssemblyTest {
 
     @Test
     void invariantClauseIsPrefixedExactlyOnce() {
-        String once = BehaviorKernelAssembly.prefixKernelClause("域条款");
+        String once = BehaviorKernelAssembly.prefixKernelClause("domain clause");
         String twice = BehaviorKernelAssembly.prefixKernelClause(once);
         assertEquals(once, twice, "re-assembly never duplicates the invariant block");
         assertEquals(1, BehaviorKernelAssembly.kernelClauseCount(once));
@@ -100,10 +100,10 @@ class BehaviorKernelAssemblyTest {
         boolean[] consulted = {false};
         String head = BehaviorKernelAssembly.assembleHead("0", () -> {
             consulted[0] = true;
-            return rowWith("不该被读到的模板行");
-        }, "  内置保守条款  ", "降级测试前缀");
+            return rowWith("template row that must never be read");
+        }, "  built-in conservative clause  ", "degrade test prefix");
         assertFalse(consulted[0], "governance gate closed = the template endpoint is never consulted");
-        assertTrue(head.contains("内置保守条款"), "source-layout indentation never reaches the model: " + head);
+        assertTrue(head.contains("built-in conservative clause"), "source-layout indentation never reaches the model: " + head);
         assertEquals(1, BehaviorKernelAssembly.kernelClauseCount(head));
     }
 
@@ -111,8 +111,8 @@ class BehaviorKernelAssemblyTest {
     @Test
     void assembleHeadReadFailureDegradesToContractWithInvariantOnce() {
         String head = BehaviorKernelAssembly.assembleHead(null, () -> {
-            throw new IllegalStateException("模板端点不可达");
-        }, FALLBACK, "降级测试前缀");
+            throw new IllegalStateException("template endpoint unreachable");
+        }, FALLBACK, "degrade test prefix");
         assertTrue(head.contains(FALLBACK), "degraded head keeps the conservative contract");
         assertEquals(1, BehaviorKernelAssembly.kernelClauseCount(head),
                 "the invariant rides along exactly once on the degrade path");
@@ -121,9 +121,9 @@ class BehaviorKernelAssemblyTest {
     /** single-source assembly: open gate + published row = row + invariant. */
     @Test
     void assembleHeadOpenGateUsesPublishedRow() {
-        String head = BehaviorKernelAssembly.assembleHead("1", () -> rowWith("模板正文条款"),
-                FALLBACK, "降级测试前缀");
-        assertTrue(head.contains("模板正文条款"));
+        String head = BehaviorKernelAssembly.assembleHead("1", () -> rowWith("template body clause"),
+                FALLBACK, "degrade test prefix");
+        assertTrue(head.contains("template body clause"));
         assertEquals(1, BehaviorKernelAssembly.kernelClauseCount(head));
     }
 }

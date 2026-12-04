@@ -193,9 +193,9 @@ class McpServerHandlerTest {
     }
 
     @Test
-    void 无认证上下文_请求一律拒_防绕过transport() {
+    void tools_list_missingAuthenticationContext_rejectsEveryRequest() {
         assertRpcError(call(context(null, null), McpSchema.METHOD_TOOLS_LIST, Map.of()),
-                McpSchema.ErrorCodes.INVALID_REQUEST, "认证");
+                McpSchema.ErrorCodes.INVALID_REQUEST, "authentication");
     }
 
     @Test
@@ -314,11 +314,11 @@ class McpServerHandlerTest {
     }
 
     @Test
-    void tools_call_令牌用量件无令牌身份诚实拒止零外呼() {
+    void tools_call_tokenUsageWithoutTokenIdentity_refusesWithoutCallingGateway() {
         McpSchema.JSONRPCResponse response = callTool(
                 context(new McpPrincipal(9L, List.of("mcp.read")), null),
                 "tokens.usage", Map.of());
-        assertRpcError(response, McpSchema.ErrorCodes.INVALID_PARAMS, "Token");
+        assertRpcError(response, McpSchema.ErrorCodes.INVALID_PARAMS, "API token");
         assertEquals(0, gateway.tokenUsageCalls, "未达执行面的拒止零外呼");
         assertEquals(0, gateway.calls, "拒止不产生任何网关调用");
     }
@@ -447,8 +447,9 @@ class McpServerHandlerTest {
         McpTransportContext ctx = context(new McpPrincipal(9L, List.of("mcp.case")), null);
         Map<String, Object> args = Map.of("project_id", 1, "title", "t", "steps", "s", "expected", "e");
         String message = callTool(ctx, "create_case", args).error().message();
-        assertTrue(message.contains(McpIdempotencyKey.ARGUMENT), "拒因须点名可照做的参数: " + message);
-        assertTrue(message.contains("重复"), "拒因须说明同键与换键的后果: " + message);
+        assertTrue(message.contains(McpIdempotencyKey.ARGUMENT), "rejection must name the argument the client can send: " + message);
+        assertTrue(message.contains("same key") && message.contains("new key"),
+                "rejection must state the same-key and new-key outcomes: " + message);
     }
 
     @Test

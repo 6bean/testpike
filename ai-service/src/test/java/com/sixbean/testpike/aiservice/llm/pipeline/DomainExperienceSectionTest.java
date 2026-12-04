@@ -34,17 +34,17 @@ class DomainExperienceSectionTest {
     @Test
     void injectedLinesCarryConfidenceAndFreshnessAnnotations() {
         String section = DomainExperienceSection.render(List.of(
-                memory("接口用例的断言必须校验业务码字段", 5, "2026-11-01"),
-                skillUsage("登录流检查", 12, "2026-11-05")), 20);
+                memory("API case assertions must validate the business code field", 5, "2026-11-01"),
+                skillUsage("login flow check", 12, "2026-11-05")), 20);
 
         assertTrue(section.startsWith("\n\n"), "the section lands as its own block");
-        assertTrue(section.contains("—— 项目经验"), "section header names the block");
-        assertTrue(section.contains("接口用例的断言必须校验业务码字段"));
-        assertTrue(section.contains("置信：历史装配命中 5 次"), "memory rows show hit ledger");
-        assertTrue(section.contains("时效：2026-11-01"), "memory rows show their freshness");
-        assertTrue(section.contains("SKILL《登录流检查》"), "skill rows render as skill usage");
-        assertTrue(section.contains("置信：近 30 天调用 12 次"), "skill rows show the usage ledger");
-        assertTrue(section.contains("时效：最后使用 2026-11-05"));
+        assertTrue(section.contains("—— 项目经验"), "section header names the block"); // no-cjk-keep: pins the chinese HEADER literal emitted by DomainExperienceSection (renderer-side englishization rides the java main family segment)
+        assertTrue(section.contains("API case assertions must validate the business code field"));
+        assertTrue(section.contains("置信：历史装配命中 5 次"), "memory rows show hit ledger"); // no-cjk-keep: pins the chinese confidence annotation emitted by the renderer
+        assertTrue(section.contains("时效：2026-11-01"), "memory rows show their freshness"); // no-cjk-keep: pins the chinese freshness annotation emitted by the renderer
+        assertTrue(section.contains("SKILL《login flow check》"), "skill rows render as skill usage"); // no-cjk-keep: SKILL wrapper brackets are a renderer chinese literal around english corpus
+        assertTrue(section.contains("置信：近 30 天调用 12 次"), "skill rows show the usage ledger"); // no-cjk-keep: pins the chinese usage ledger annotation emitted by the renderer
+        assertTrue(section.contains("时效：最后使用 2026-11-05")); // no-cjk-keep: pins the chinese last-used annotation emitted by the renderer
     }
 
     @Test
@@ -52,7 +52,7 @@ class DomainExperienceSectionTest {
         assertEquals("", DomainExperienceSection.render(List.of(), 20));
         assertEquals("", DomainExperienceSection.render(null, 20));
         assertEquals("", DomainExperienceSection.render(
-                List.of(memory("任何行", 1, "2026-11-01")), 0),
+                List.of(memory("any row", 1, "2026-11-01")), 0),
                 "a non-positive cap cannot emit a section");
     }
 
@@ -60,14 +60,14 @@ class DomainExperienceSectionTest {
     void overCapKeepsTheNewestHeadAndDisclosesTheCutTail() {
         List<DomainExperienceLine> lines = new ArrayList<>();
         for (int i = 0; i < 30; i++) {
-            lines.add(memory("经验第" + i + "条", i, "2026-11-01"));
+            lines.add(memory("memory line " + i, i, "2026-11-01"));
         }
         String section = DomainExperienceSection.render(lines, 20);
 
         long bullets = section.lines().filter(l -> l.startsWith("- ")).count();
         assertEquals(20, bullets, "exactly the cap of lines is injected");
-        assertTrue(section.contains("经验第0条"), "the head is kept");
-        assertFalse(section.contains("经验第29条"), "the stale tail is cut");
-        assertTrue(section.contains("另有 10 条"), "the cut is honestly disclosed");
+        assertTrue(section.contains("memory line 0"), "the head is kept");
+        assertFalse(section.contains("memory line 29"), "the stale tail is cut");
+        assertTrue(section.contains("另有 10 条"), "the cut is honestly disclosed"); // no-cjk-keep: pins the chinese cut-disclosure annotation emitted by the renderer
     }
 }

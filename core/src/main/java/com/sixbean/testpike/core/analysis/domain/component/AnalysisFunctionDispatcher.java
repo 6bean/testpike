@@ -72,19 +72,22 @@ public class AnalysisFunctionDispatcher {
         if (name.isEmpty()) {
             throw new ServiceException("未指定分析函数，已拒绝执行——可调用："
                     + String.join("、", callableFunctions())
-                    + "；请在「AI 对话」中说明要分析的对象，让 AI 从上述函数中选一个重新发起", BizErrorCode.VALIDATION_ERROR);
+                    + "；请在「AI 对话」中说明要分析的对象，让 AI 从上述函数中选一个重新发起", BizErrorCode.VALIDATION_ERROR) // no-cjk-keep: fallback message
+                        .withMessageKey("analysis.dispatch.function_required", String.join(", ", callableFunctions()));
         }
         GenFunction registryFunction = GenFunction.byName(name);
         if (registryFunction == null) {
             throw new ServiceException("分析函数「" + name + "」不在函数注册表内——可调用："
                     + String.join("、", callableFunctions())
-                    + "；请在「AI 对话」中改用上述函数名重新提问", BizErrorCode.VALIDATION_ERROR);
+                    + "；请在「AI 对话」中改用上述函数名重新提问", BizErrorCode.VALIDATION_ERROR) // no-cjk-keep: fallback message
+                        .withMessageKey("analysis.dispatch.function_unknown", name, String.join(", ", callableFunctions()));
         }
         if (!registryFunction.isAnalysis()) {
             throw new ServiceException("函数「" + name + "」不是只读分析函数（造数函数在数据工厂模板内"
                     + "生成参数值，不在此通道执行）——本通道可调用："
                     + String.join("、", callableFunctions())
-                    + "；如需造数，请前往「自动造数」页在数据工厂模板内生成", BizErrorCode.VALIDATION_ERROR);
+                    + "；如需造数，请前往「自动造数」页在数据工厂模板内生成", BizErrorCode.VALIDATION_ERROR) // no-cjk-keep: fallback message
+                        .withMessageKey("analysis.dispatch.function_not_analysis", name, String.join(", ", callableFunctions()));
         }
         JsonNode filters = requireFilterObject(name, args);
         return switch (registryFunction) {
@@ -99,7 +102,8 @@ public class AnalysisFunctionDispatcher {
             default -> throw new ServiceException("分析函数「" + name + "」尚未接通服务端取数，"
                     + "当前可调用：" + String.join("、", callableFunctions())
                     + "；请在「AI 对话」中改用上述已接通的函数重新提问",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR)
+                        .withMessageKey("analysis.dispatch.function_not_wired", name, String.join(", ", callableFunctions()));
         };
     }
 
@@ -111,7 +115,8 @@ public class AnalysisFunctionDispatcher {
         if (!args.isObject()) {
             throw new ServiceException("分析函数「" + name + "」的入参需要 JSON 对象（如 "
                     + "{\"chapter\":\"登录\"}），当前形态无法解析；请在「AI 对话」中按上述示例改成对象形态后重新发起",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR)
+                        .withMessageKey("analysis.dispatch.args_not_object", name);
         }
         Set<String> declared = DECLARED_ARGS.getOrDefault(name, Set.of());
         for (String key : new TreeSet<>(iterableKeys(args)) ) {
@@ -120,7 +125,8 @@ public class AnalysisFunctionDispatcher {
                         + "（忽略它会让结果变成项目全量口径，与提问范围不符）——该函数支持的参数："
                         + (declared.isEmpty() ? "无" : String.join("、", declared))
                         + "；请在「AI 对话」中删去该参数或改用上列参数重新发起",
-                        BizErrorCode.VALIDATION_ERROR);
+                        BizErrorCode.VALIDATION_ERROR)
+                            .withMessageKey("analysis.dispatch.arg_unsupported", name, key, String.join(", ", declared));
             }
         }
         return args;
@@ -147,7 +153,8 @@ public class AnalysisFunctionDispatcher {
         if (!node.isTextual()) {
             throw new ServiceException("分析函数「" + name + "」的参数 " + key
                     + " 需要文本值（如 \"登录\"），当前无法作为筛选条件；请在「AI 对话」中把该筛选值改成文本后重新发起",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR)
+                        .withMessageKey("analysis.dispatch.text_value_required", name, key);
         }
         String value = node.asText().trim();
         return value.isEmpty() ? null : value;
@@ -171,12 +178,14 @@ public class AnalysisFunctionDispatcher {
             } catch (NumberFormatException ignored) {
                 throw new ServiceException("分析函数「" + name + "」的参数 " + key
                         + " 需要整数 ID（如 77），当前值「" + node.asText() + "」无法作为编号；请在「AI 对话」中改成整数编号后重新发起",
-                        BizErrorCode.VALIDATION_ERROR);
+                        BizErrorCode.VALIDATION_ERROR)
+                            .withMessageKey("analysis.dispatch.id_value_invalid", name, key, node.asText());
             }
         }
         throw new ServiceException("分析函数「" + name + "」的参数 " + key
                 + " 需要整数 ID（如 77），当前形态无法解析；请在「AI 对话」中改成整数编号（示例：77）后重新发起",
-                BizErrorCode.VALIDATION_ERROR);
+                BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("analysis.dispatch.id_shape_invalid", name, key);
     }
 
     /** Callable set plus its filter vocabulary, read straight off the registry. */

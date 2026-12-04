@@ -27,7 +27,7 @@ public class KnowledgeVectorStoreConfig {
                                               EmbeddingProperties embeddingProperties) {
         int dimension = embeddingProperties.getDimension();
         assertEmbeddingColumnDimension(jdbcTemplate, SCHEMA_NAME, TABLE_NAME, dimension);
-        log.info("知识库向量存储装配 schema={} table={} dimension={}",
+        log.info("knowledge vector store assembled schema={} table={} dimension={}",
                 SCHEMA_NAME, TABLE_NAME, dimension);
         return PgVectorStore.builder(jdbcTemplate, embeddingModel)
                 .schemaName(SCHEMA_NAME)
@@ -53,15 +53,17 @@ public class KnowledgeVectorStoreConfig {
                     Integer.class, schemaName + "." + tableName);
         } catch (org.springframework.dao.DataAccessException e) {
             throw new IllegalStateException(
-                    "知识库向量表不存在：" + schemaName + "." + tableName
-                            + "，请先执行 V64 迁移（db/migration/V64__knowledge_vector_base.sql）", e);
+                    "Knowledge vector table is missing: " + schemaName + "." + tableName
+                            + "; apply db/migration/V64__knowledge_vector_base.sql first", e);
         }
         if (actual == null || actual != expectedDimension) {
             throw new IllegalStateException(
-                    "embedding 模型维度与向量表列不一致：期望 " + expectedDimension
-                            + "（llm.embedding.dimension），实际 vector(" + actual + ")——"
-                            + "换 embedding 模型需重建向量表（" + schemaName + "." + tableName
-                            + "）：向量可随源数据重建（PRD 6.6），重建后重跑入库管线（T177 全量重建入口）");
+                    "The configured embedding dimension does not match the vector table column:"
+                            + " expected " + expectedDimension + " (llm.embedding.dimension),"
+                            + " actual vector(" + actual + "); switching the embedding model"
+                            + " requires rebuilding the vector table (" + schemaName + "."
+                            + tableName + "): vectors are regenerable from source data, trigger"
+                            + " the full rebuild entry, then re-run the ingest pipeline");
         }
     }
 }

@@ -73,6 +73,8 @@ class AppautoNlStepServiceTest {
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> nlStepService.generate(request("MOBILEWRIGHT", "   ")));
         assertEquals(BizErrorCode.VALIDATION_ERROR, ex.getCode());
+        assertEquals("appauto.nlstep.err.descriptionRequired", ex.getMessageKey(),
+                "blank description carries the locale key");
         verifyNoInteractions(aiServiceNlStepClient);
     }
 
@@ -81,6 +83,8 @@ class AppautoNlStepServiceTest {
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> nlStepService.generate(request(null, "点击登录按钮")));
         assertEquals(BizErrorCode.VALIDATION_ERROR, ex.getCode());
+        assertEquals("appauto.nlstep.err.engineRequired", ex.getMessageKey(),
+                "missing engine carries the locale key");
         verifyNoInteractions(aiServiceNlStepClient);
     }
 
@@ -97,7 +101,8 @@ class AppautoNlStepServiceTest {
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> nlStepService.generate(request("HYPIUM", "点击登录按钮")));
         assertEquals(BizErrorCode.VALIDATION_ERROR, ex.getCode());
-        assertTrue(ex.getMessage().contains("下架"), "须点名引擎已下架：" + ex.getMessage());
+        assertEquals("appauto.nlstep.err.engineOffline", ex.getMessageKey(),
+                "retired engine carries the locale key");
         verifyNoInteractions(aiServiceNlStepClient);
     }
 
@@ -155,6 +160,8 @@ class AppautoNlStepServiceTest {
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> nlStepService.generate(request("MOBILEWRIGHT", "点击登录按钮")));
         assertEquals(BizErrorCode.VALIDATION_ERROR, ex.getCode());
+        assertEquals("appauto.nlstep.err.emptyAnswer", ex.getMessageKey(),
+                "empty answer carries the locale key");
     }
 
     @Test

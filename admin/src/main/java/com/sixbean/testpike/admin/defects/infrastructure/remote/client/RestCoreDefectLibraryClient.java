@@ -4,6 +4,8 @@ import com.sixbean.testpike.admin.auth.app.component.UserContext;
 import com.sixbean.testpike.admin.defects.api.dto.DefectCreateRequest;
 import com.sixbean.testpike.admin.defects.api.dto.DefectExportResultView;
 import com.sixbean.testpike.admin.defects.api.dto.DefectLibraryView;
+import com.sixbean.testpike.admin.defects.api.dto.DefectRetestConclusionRequest;
+import com.sixbean.testpike.admin.defects.api.dto.DefectRetestView;
 import com.sixbean.testpike.admin.defects.api.dto.DefectSummaryView;
 import com.sixbean.testpike.admin.defects.api.dto.DefectTransitionRequest;
 import com.sixbean.testpike.admin.defects.api.dto.DefectUpdateRequest;
@@ -90,6 +92,27 @@ public class RestCoreDefectLibraryClient implements CoreDefectLibraryClient {
         return call(HttpMethod.POST, "/internal/defect-library/export", request,
                 new ParameterizedTypeReference<>() {
                 });
+    }
+
+    @Override
+    public DefectRetestView initiateRetest(long id) {
+        return call(HttpMethod.POST, "/internal/defect-library/" + id + "/retest", null, retestType());
+    }
+
+    @Override
+    public DefectRetestView recordRetestConclusion(long id, DefectRetestConclusionRequest request) {
+        return call(HttpMethod.POST, "/internal/defect-library/" + id + "/retest-conclusion", request,
+                retestType());
+    }
+
+    @Override
+    public DefectRetestView retest(long id) {
+        return call(HttpMethod.GET, "/internal/defect-library/" + id + "/retest", null, retestType());
+    }
+
+    private ParameterizedTypeReference<com.sixbean.testpike.common.clientobject.Response<DefectRetestView>> retestType() {
+        return new ParameterizedTypeReference<>() {
+        };
     }
 
     private ParameterizedTypeReference<com.sixbean.testpike.common.clientobject.Response<DefectLibraryView>> defType() {

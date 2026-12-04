@@ -35,13 +35,15 @@ public class AppautoVisualLocateServiceImpl implements AppautoVisualLocateServic
     @Override
     public Map<String, Object> locate(AppautoVisualLocateRequest request) {
         if (request.taskId() == null) {
-            throw new ServiceException("视觉定位请求缺少执行任务号，无法核对任务归属，已拒绝",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Visual locate request carries no execution task id (taskId is empty), "
+                    + "so the system cannot match this call to an execution. Open the executions page, "
+                    + "find this run and start the locate again with the task id shown on that row",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("appauto.visualLocate.err.taskIdRequired");
         }
         Map<String, String> gates = configReader.visualFallbackKeys();
         if (!GATE_ON.equals(gates.get(AppautoConfigReader.KEY_VISION_MASTER))
                 || !GATE_ON.equals(gates.get(AppautoConfigReader.KEY_VISION_APPAUTO_LOCATE))) {
-            throw new ServiceException(DenialGuidanceFrame.switchClosed("视觉定位兜底",
+            throw new ServiceException(DenialGuidanceFrame.switchClosedFeature("appauto.visualLocate",
                     AppautoConfigReader.KEY_VISION_MASTER,
                     AppautoConfigReader.KEY_VISION_APPAUTO_LOCATE), BizErrorCode.FORBIDDEN);
         }

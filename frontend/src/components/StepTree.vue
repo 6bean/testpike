@@ -271,6 +271,8 @@
                       class="ste-gen-ref-select"
                       size="small"
                       filterable
+                      remote
+                      :remote-method="searchGenCatalog"
                       :loading="genCatalogLoading"
                       :placeholder="t('stepTree.genRefPlaceholder')"
                       @visible-change="onGenRefDropdownOpen"
@@ -292,25 +294,16 @@
  Catalog single source = admin /shared-assets (core resolves the version chain,
  no client-side chain re-resolve); lazy load on first dropdown open. -->
                   <div v-if="projectId" class="ste-asset-ref" data-test="step-tree-asset-ref">
-                    <el-select
+                    <SharedAssetPicker
                       v-model="assetRefPick"
                       class="ste-asset-ref-select"
+                      grouped
                       size="small"
-                      filterable
-                      :loading="assetCatalogLoading"
                       :placeholder="t('stepTree.assetRefPlaceholder')"
-                      @visible-change="onAssetRefDropdownOpen"
-                      @change="onAssetRefChange(field)"
-                    >
-                      <el-option-group v-for="g in assetRefGroups" :key="g.kind" :label="t(`stepTree.assetKind.${g.kind}`)">
-                        <el-option v-for="o in g.options" :key="o.assetRowId" :value="String(o.assetRowId)" :label="o.name" :data-test="`step-tree-asset-opt-${o.assetRowId}`">
-                          <div class="ste-asset-ref-opt">
-                            <span class="ste-asset-ref-opt-name">{{ o.name }}</span>
-                            <span class="ste-asset-ref-opt-owner">{{ t('stepTree.assetRefOwnerVersion', { owner: o.ownerProjectName, version: o.assetVersion }) }}</span>
-                          </div>
-                        </el-option>
-                      </el-option-group>
-                    </el-select>
+                      data-test="step-tree-asset-select"
+                      option-test-prefix="step-tree-asset-opt"
+                      @picked="(option) => onAssetPicked(field, option)"
+                    />
                   </div>
                 </div>
               </el-form-item>
@@ -396,7 +389,7 @@
       v-model="nlDialogVisible"
       append-to-body
       :title="t('stepTree.nl.dialogTitle')"
-      width="640px"
+      class="tp-dialog--md"
       data-test="step-tree-nl-dialog"
     >
       <div class="ste-nl">
@@ -679,6 +672,7 @@ import { useDraftGuard } from '@/composables/useDraftGuard'
 import { applyAutoDraftData, autoDraftKey, clearAutoDraft, useAutoDraft, type AutoDraftRecord } from '@/composables/useAutoDraft'
 import DraftRestoreBar from '@/components/DraftRestoreBar.vue'
 import DataTablePage from '@/components/DataTablePage.vue'
+import SharedAssetPicker from '@/components/SharedAssetPicker.vue'
 import { listConfigs } from '@/api/config'
 import { BizError } from '@/api/request'
 import { generateNlStep, generateRecordFlow, listRecordDrafts, findRecordDraft, confirmRecordDraft, rejectRecordDraft, type RecordDraftView } from '@/api/appauto'
@@ -694,12 +688,9 @@ import { buildPoolRefOptions, dataRefToken, type PoolRefItem } from '@/utils/dat
 import { buildGenGroups, type GenOptionGroup } from '@/utils/genRef'
 import { getGenkitCatalog, listPoolItems, type GenFunctionGroup } from '@/api/dataFactory'
 import {
-  buildAssetGroups,
   type AssetOption,
-  type AssetOptionGroup,
-  type AssetRowLike,
 } from '@/utils/assetRef'
-import { listSharedAssets, pinSharedAsset } from '@/api/sharedAsset'
+import { pinSharedAsset } from '@/api/sharedAsset'
 import { makeCodeShell, makeIfShell, makeLoopShell } from '@/utils/stepShellFactory'
 import { applyFieldEdit, LOCATOR_FIELDS, toControlValue, type LocatorModel } from '@/utils/stepFormField'
 import { buildStepNodes, flattenStepNodes, newStepOf, nodePathOf, scanStaleRefs, type StepTreeNode } from '@/utils/stepTreeModel'
@@ -1222,6 +1213,31 @@ async function ensureGenCatalog(): Promise<void> {
 function onGenRefDropdownOpen(visible: boolean): void {
   if (visible) void ensureGenCatalog()
 }
+
+let genSearchTimer: ReturnType<typeof setTimeout> | null = null
+
+/**
+ * Server-side keyword narrowing shared with the tool function picker: the
+ * registry grows with the platform, so filtering happens on the server.
+ */
+async function searchGenCatalog(keyword: string): Promise<void> {
+  if (genSearchTimer) clearTimeout(genSearchTimer)
+  if (!keyword.trim()) {
+    await ensureGenCatalog()
+    return
+  }
+  await new Promise<void>((resolve) => {
+    genSearchTimer = setTimeout(resolve, 250)
+  })
+  genCatalogLoading.value = true
+  try {
+    genCatalog.value = await getGenkitCatalog(keyword)
+  } catch {
+    genCatalog.value = []
+  } finally {
+    genCatalogLoading.value = false
+  }
+}
 const genRefGroups = computed<GenOptionGroup[]>(() => buildGenGroups(genCatalog.value))
 
 function onGenRefChange(field: VocabField) {
@@ -1234,38 +1250,10 @@ function onGenRefChange(field: VocabField) {
 }
 
 // ---------- Shared-asset overlay : catalog heads -> step/text inserts + case pin ----------
-const assetCatalog = ref<AssetRowLike[]>([])
-const assetCatalogLoading = ref(false)
-const assetCatalogLoaded = ref(false)
-const assetRefPick = ref('')
-
-async function ensureAssetCatalog(): Promise<void> {
-  if (!props.projectId) return
-  if (assetCatalogLoaded.value || assetCatalogLoading.value) return
-  assetCatalogLoading.value = true
-  try {
-    const res = await listSharedAssets({ size: 200 })
-    assetCatalog.value = res.list ?? []
-    assetCatalogLoaded.value = true
-  } catch {
-    // catalog load failure = empty dropdown, never blocks the editor main flow
-    assetCatalog.value = []
-  } finally {
-    assetCatalogLoading.value = false
-  }
-}
-function onAssetRefDropdownOpen(visible: boolean): void {
-  if (visible) void ensureAssetCatalog()
-}
-const assetRefGroups = computed<AssetOptionGroup[]>(() => buildAssetGroups(assetCatalog.value))
-
-function findAssetOption(assetRowId: string): AssetOption | undefined {
-  for (const group of assetRefGroups.value) {
-    const hit = group.options.find((o) => String(o.assetRowId) === assetRowId)
-    if (hit) return hit
-  }
-  return undefined
-}
+// The option set and its server-side keyword search live in SharedAssetPicker
+// (single implementation shared with the journey target field); this block only
+// consumes the picked descriptor and registers the case-level pin.
+const assetRefPick = ref<number | null>(null)
 
 /**
  * Pick a catalog row -> insert its content (steps through the shared
@@ -1273,12 +1261,8 @@ function findAssetOption(assetRowId: string): AssetOption | undefined {
  * register the case-level pin. Invalid payload inserts nothing and says so;
  * a pin failure keeps the insert and surfaces the server message (never swallowed).
  */
-async function onAssetRefChange(field: VocabField): Promise<void> {
-  const picked = assetRefPick.value
-  assetRefPick.value = ''
-  if (!picked) return
-  const option = findAssetOption(picked)
-  if (!option) return
+async function onAssetPicked(field: VocabField, option: AssetOption): Promise<void> {
+  assetRefPick.value = null
   if (option.insert.mode === 'invalid') {
     ElMessage.warning(t('stepTree.assetRefInvalid'))
     return
@@ -2105,18 +2089,6 @@ function onCancel() {
 }
 .ste-asset-ref-select {
   max-width: 240px;
-}
-.ste-asset-ref-opt {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-}
-.ste-asset-ref-opt-name {
-  font-weight: 600;
-}
-.ste-asset-ref-opt-owner {
-  font-size: 12px;
-  color: var(--el-text-color-secondary);
 }
 .ste-preview {
   border-top: 1px solid var(--el-border-color-lighter);

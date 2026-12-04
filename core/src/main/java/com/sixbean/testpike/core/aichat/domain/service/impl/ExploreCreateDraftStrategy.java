@@ -66,15 +66,17 @@ public class ExploreCreateDraftStrategy implements DraftWriteStrategy {
     @Override
     public Integer land(Map<String, Object> draftRow, long operatorId) {
         DraftLandContext ctx = DraftLandContext.open(draftRow, sessionService, objectMapper,
-                "AI 探索草案内容无法解析，确认写入已拒绝（请重新让 AI 生成提案）");
+                "The AI exploration draft payload could not be parsed, so the confirmed write was rejected"
+                        + " -- ask the AI to generate a new proposal");
         JsonNode body = ctx.body();
         long draftId = ctx.draftId(), sessionId = ctx.sessionId(), projectId = ctx.projectId();
         String goal = body.path("goalText").asText("").trim();
         String startUrl = body.path("startUrl").asText("").trim();
         if (goal.isEmpty() || startUrl.isEmpty()) {
             throw new ServiceException(
-                    "AI 探索草案缺少探索目标 goal 或起始地址 startUrl，无法发起——请在「AI 对话」写明要探索的目标与入口网址后重新生成提案；也可在「自主探索」页新建探索任务",
-                    BizErrorCode.VALIDATION_ERROR);
+                    "The AI exploration draft is missing the exploration goal (payload field goal) or the start URL (payload field startUrl), so exploration cannot be started"
+                            + " -- ask the AI in the AI Chat panel to state the goal and the entry URL and regenerate the proposal, or create the exploration task on the Autonomous Explore page",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.draft.aiExplorationDraftIs");
         }
         // The budget fuse, the goal length cap, the SSRF floor and the
         // mobile env whitelist are NOT re-decided here — the create chain

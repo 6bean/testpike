@@ -29,7 +29,7 @@ public final class BrowserKernelSupport {
         if (!KERNELS.contains(value)) {
             throw new ServiceException("浏览器 " + requested + " 不受支持，平台仅支持 "
                     + "chromium / firefox / webkit——请在发起执行弹窗的「浏览器」下拉改选其一后重新提交",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("executor.browser.unsupported", requested);
         }
         if (env == null) {
             return value;
@@ -41,7 +41,7 @@ public final class BrowserKernelSupport {
             throw new ServiceException("所选环境「" + env.name() + "」的浏览器矩阵（"
                     + (matrix.isEmpty() ? DEFAULT_KERNEL : env.browsers()) + "）不包含 " + value
                     + "——请在「项目」详情页的环境列表中编辑该环境，把「浏览器」字段补上 " + value
-                    + "（逗号分隔）并保存，再重新发起执行", BizErrorCode.VALIDATION_ERROR);
+                    + "（逗号分隔）并保存，再重新发起执行", BizErrorCode.VALIDATION_ERROR).withMessageKey("executor.browser.matrix_missing", (matrix.isEmpty() ? DEFAULT_KERNEL : env.browsers()), value); // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
         }
         return value;
     }

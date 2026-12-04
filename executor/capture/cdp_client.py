@@ -88,6 +88,38 @@ class CdpCaptureClient:
         # from the browser context); both return {cookies: [...]}.
         return (await self.send("Storage.getCookies")).get("cookies", [])
 
+    async def enable_network(self, session_id: str) -> None:
+        """Turn on request events for one attached page (header observation)."""
+        await self.send("Network.enable", {"maxPostDataSize": 0}, session_id=session_id)
+
+    async def drain_request_events(self, window_s: float) -> list[dict]:
+        """Collect requestWillBeSent params for a bounded window.
+
+        Only events are consumed here — any command reply that races into the
+        window has no caller waiting for it (all commands are issued before
+        this method runs), so unknown frames are dropped.
+        """
+        if self._ws is None:
+            raise CaptureError("capture session is not open")
+        params_list: list[dict] = []
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + max(0.0, window_s)
+        while True:
+            remaining = deadline - loop.time()
+            if remaining <= 0:
+                break
+            try:
+                raw = await asyncio.wait_for(self._ws.recv(), remaining)
+            except asyncio.TimeoutError:
+                break
+            try:
+                message = json.loads(raw)
+            except json.JSONDecodeError:
+                continue
+            if message.get("method") == "Network.requestWillBeSent":
+                params_list.append(message.get("params") or {})
+        return params_list
+
     async def attach_page(self, target_id: str) -> str:
         result = await self.send("Target.attachToTarget", {"targetId": target_id, "flatten": True})
         session_id = result.get("sessionId")

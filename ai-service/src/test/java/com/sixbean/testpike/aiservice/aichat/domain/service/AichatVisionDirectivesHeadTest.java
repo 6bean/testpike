@@ -7,6 +7,7 @@ import com.sixbean.testpike.aiservice.gen.infrastructure.remote.CoreGateway;
 import com.sixbean.testpike.aiservice.llm.domain.component.AiCallLogWriter;
 import com.sixbean.testpike.aiservice.llm.domain.component.LlmFallbackChain;
 import com.sixbean.testpike.aiservice.llm.pipeline.BehaviorKernelHeadProbe;
+import com.sixbean.testpike.aiservice.vision.domain.component.VisionRunRecorder;
 import org.junit.jupiter.api.Test;
 
 import static org.mockito.Mockito.mock;
@@ -31,11 +32,13 @@ class AichatVisionDirectivesHeadTest {
 
     private final ChatUserImageResolver userImageResolver = new ChatUserImageResolver(
             coreGateway, mock(LlmFallbackChain.class), mock(AiCallLogWriter.class),
-            new ChatUserImagePromptTemplate(), mock(FailureScreenshotBytesFetcher.class));
+            new ChatUserImagePromptTemplate(), mock(FailureScreenshotBytesFetcher.class),
+            mock(VisionRunRecorder.class));
 
     private final FailureScreenshotResolver failureSceneResolver = new FailureScreenshotResolver(
             coreGateway, mock(LlmFallbackChain.class), mock(AiCallLogWriter.class),
-            new FailureScenePromptTemplate(), mock(FailureScreenshotBytesFetcher.class));
+            new FailureScenePromptTemplate(), mock(FailureScreenshotBytesFetcher.class),
+            mock(VisionRunRecorder.class));
 
     @Test
     void userImagePublishedRowBecomesHeadAndClauseAppearsOnce() {

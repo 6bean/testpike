@@ -1,6 +1,7 @@
 package com.sixbean.testpike.core.judge.domain.service.impl;
 
 import com.sixbean.testpike.common.exception.ValidationException;
+import com.sixbean.testpike.core.judge.domain.component.RefusalText;
 import com.sixbean.testpike.core.cases.api.dto.CaseInfo;
 import com.sixbean.testpike.core.cases.domain.component.CaseStatus;
 import com.sixbean.testpike.core.cases.domain.service.CaseService;
@@ -9,6 +10,7 @@ import com.sixbean.testpike.core.common.domain.component.ViewFormats;
 import com.sixbean.testpike.core.executor.api.dto.ExecTaskInfo;
 import com.sixbean.testpike.core.executor.domain.service.ExecTaskService;
 import com.sixbean.testpike.core.judge.api.dto.EvalSetVersionView;
+import com.sixbean.testpike.core.judge.api.dto.GenerationBatchView;
 import com.sixbean.testpike.core.judge.api.dto.SampleInput;
 import com.sixbean.testpike.core.judge.api.dto.SampleView;
 import com.sixbean.testpike.core.judge.domain.component.AdoptedCaseRaiseMapper;
@@ -42,7 +44,7 @@ public class JudgeSampleServiceImpl implements JudgeSampleService {
 
  
     private static final Set<String> SOURCES =
-            Set.of("manual", "batch-export", "training-raise", "ai-generated");
+            Set.of("manual", "batch-export", "training-raise", "ai-generated", "honest-regression");
 
  
     private static final int EXEC_FAILED = 4;
@@ -55,7 +57,7 @@ public class JudgeSampleServiceImpl implements JudgeSampleService {
     private static final String SELECT_COLUMNS = """
             SELECT id, set_name, version, snapshot_digest, input, expected,
                    reference_docs::text AS reference_docs_json, source, sensitive,
-                   created_by, created_at
+                   created_by, created_at, gen_batch
             FROM tp_judge_sample
             """;
 
@@ -91,17 +93,23 @@ public class JudgeSampleServiceImpl implements JudgeSampleService {
     @Override
     @Transactional
     public EvalSetVersionView publish(String setName, List<SampleInput> samples, Long createdBy) {
-        String setNameTrimmed = requireText(setName, "评测集名");
+        String setNameTrimmed = RefusalText.require(setName, "评测集名",  // no-cjk-keep: user-facing message
+                "judge.sample.set_name_required");
         if (samples == null || samples.isEmpty()) {
-            throw new ValidationException("评测集「" + setNameTrimmed + "」样本不能为空——"
-                    + "空集发布无意义（删空请停用该集而非发新版本）");
+            throw new ValidationException("评测集「" + setNameTrimmed + "」样本不能为空——"  // no-cjk-keep: user-facing message
+                    + "空集发布无意义（删空请停用该集而非发新版本）")  // no-cjk-keep: user-facing message
+                    .withMessageKey("judge.sample.samples_required", setNameTrimmed);
         }
         for (SampleInput s : samples) {
-            requireText(s.input(), "样本输入（input）");
+            RefusalText.require(s.input(), "样本输入（input）",  // no-cjk-keep: user-facing message
+                    "judge.sample.input_required");
             if (s.source() == null || !SOURCES.contains(s.source())) {
-                throw new ValidationException("样本来源非法（可选 manual 手工 / batch-export "
-                        + "批次导出 / training-raise 训练样本提升 / ai-generated AI 造题，收到 "
-                        + s.source() + "）");
+                throw new ValidationException("Unknown sample origin \"" + s.source()
+                        + "\" -- supported origins are manual (hand-authored), batch-export (raised from a "
+                        + "run batch), training-raise (promoted from training samples), ai-generated (AI "
+                        + "question expansion) and honest-regression (seeded by the honest-refusal "
+                        + "regression spectrum); fix the origin value on that sample row and publish again")
+                        .withMessageKey("judge.sample.origin_unknown", s.source());
             }
         }
         int next = nextVersion(setNameTrimmed);
@@ -109,9 +117,9 @@ public class JudgeSampleServiceImpl implements JudgeSampleService {
         for (SampleInput s : samples) {
             named.update("INSERT INTO tp_judge_sample "
                             + "(set_name, version, snapshot_digest, input, expected, "
-                            + "reference_docs, source, sensitive, created_by) "
+                            + "reference_docs, source, sensitive, created_by, gen_batch) "
                             + "VALUES (:setName, :version, :digest, :input, :expected, "
-                            + "CAST(:refs AS jsonb), :source, :sensitive, :createdBy)",
+                            + "CAST(:refs AS jsonb), :source, :sensitive, :createdBy, :genBatch)",
                     new MapSqlParameterSource()
                             .addValue("setName", setNameTrimmed)
                             .addValue("version", next)
@@ -121,7 +129,8 @@ public class JudgeSampleServiceImpl implements JudgeSampleService {
                             .addValue("refs", codec.write(s.referenceDocs()))
                             .addValue("source", s.source())
                             .addValue("sensitive", s.sensitive() == null ? 0 : s.sensitive())
-                            .addValue("createdBy", createdBy));
+                            .addValue("createdBy", createdBy)
+                            .addValue("genBatch", s.genBatch()));
         }
         return new EvalSetVersionView(setNameTrimmed, next, digest, samples.size());
     }
@@ -135,8 +144,9 @@ public class JudgeSampleServiceImpl implements JudgeSampleService {
                 new BeanPropertyRowMapper<>(JudgeSampleRow.class))
                 .stream().map(this::toView).toList();
         if (rows.isEmpty()) {
-            throw new ValidationException("评测集「" + setName + "」版本 " + version
-                    + " 不存在或无样本（fail-closed：禁空列表假绿，被评目标派发前必校验版本在位）");
+            throw new ValidationException("评测集「" + setName + "」版本 " + version  // no-cjk-keep: user-facing message
+                    + " 不存在或无样本（fail-closed：禁空列表假绿，被评目标派发前必校验版本在位）")  // no-cjk-keep: user-facing message
+                    .withMessageKey("judge.sample.version_missing", setName, version);
         }
         return rows;
     }
@@ -163,15 +173,17 @@ public class JudgeSampleServiceImpl implements JudgeSampleService {
     public EvalSetVersionView raiseFromTrainingSamples(String setName, List<Long> sampleIds,
                                                        Long createdBy) {
         if (sampleIds == null || sampleIds.isEmpty()) {
-            throw new ValidationException("提升训练样本为空——请从训练样本台账勾选至少一条"
-                    + "再发布（空提升不产生任何评测样本）");
+            throw new ValidationException("提升训练样本为空——请从训练样本台账勾选至少一条"  // no-cjk-keep: user-facing message
+                    + "再发布（空提升不产生任何评测样本）")  // no-cjk-keep: user-facing message
+                    .withMessageKey("judge.sample.training_samples_required");
         }
         List<TrainingSampleItem> rows = trainingSampleService.listByIds(sampleIds);
         Set<Long> found = rows.stream().map(TrainingSampleItem::id).collect(Collectors.toSet());
         List<Long> missing = sampleIds.stream().filter(id -> id != null && !found.contains(id)).toList();
         if (!missing.isEmpty()) {
-            throw new ValidationException("训练样本不存在（id=" + missing
-                    + "）——请刷新训练样本台账后重选（整请求拒绝，不落半截版本）");
+            throw new ValidationException("训练样本不存在（id=" + missing  // no-cjk-keep: user-facing message
+                    + "）——请刷新训练样本台账后重选（整请求拒绝，不落半截版本）")  // no-cjk-keep: user-facing message
+                    .withMessageKey("judge.sample.training_samples_missing", missing);
         }
         List<Long> rejectCaseIds = rows.stream()
                 .filter(r -> TrainingSampleRaiseMapper.TYPE_REJECT.equals(r.sampleType()))
@@ -189,23 +201,28 @@ public class JudgeSampleServiceImpl implements JudgeSampleService {
     public EvalSetVersionView raiseFromBatchResults(String setName, List<Long> taskIds,
                                                      Long createdBy) {
         if (taskIds == null || taskIds.isEmpty()) {
-            throw new ValidationException("导出执行结果为空——请从批次结果页勾选至少一条失败/超时"
-                    + "任务再发布（空导出不产生任何评测样本）");
+            throw new ValidationException("导出执行结果为空——请从批次结果页勾选至少一条失败/超时"  // no-cjk-keep: user-facing message
+                    + "任务再发布（空导出不产生任何评测样本）")  // no-cjk-keep: user-facing message
+                    .withMessageKey("judge.sample.batch_results_required");
         }
         List<ExecTaskInfo> tasks = execTaskService.listByIds(taskIds);
         Set<Long> found = tasks.stream().map(ExecTaskInfo::id).collect(Collectors.toSet());
         List<Long> missing = taskIds.stream().filter(id -> id != null && !found.contains(id)).toList();
         if (!missing.isEmpty()) {
-            throw new ValidationException("执行任务不存在（id=" + missing
-                    + "）——请刷新批次结果页后重选（整请求拒绝，不落半截版本）");
+            throw new ValidationException("执行任务不存在（id=" + missing  // no-cjk-keep: user-facing message
+                    + "）——请刷新批次结果页后重选（整请求拒绝，不落半截版本）")  // no-cjk-keep: user-facing message
+                    .withMessageKey("judge.sample.tasks_missing", missing);
         }
         List<ExecTaskInfo> notFail = tasks.stream()
                 .filter(t -> t.status() != EXEC_FAILED && t.status() != EXEC_TIMEOUT).toList();
         if (!notFail.isEmpty()) {
-            throw new ValidationException("仅失败/超时的执行任务可导出为评测样本（"
-                    + notFail.stream().map(t -> "任务 " + t.id() + "（当前" + execStatusText(t) + "）")
-                            .collect(Collectors.joining("；"))
-                    + "）——跑通的用例请走手工录入，驳回意见面请走训练样本提升");
+            String notFailText = notFail.stream()
+                    .map(t -> "任务 " + t.id() + "（当前" + execStatusText(t) + "）")  // no-cjk-keep: user-facing message
+                    .collect(Collectors.joining("；"));  // no-cjk-keep: user-facing message
+            throw new ValidationException("仅失败/超时的执行任务可导出为评测样本（"  // no-cjk-keep: user-facing message
+                    + notFailText
+                    + "）——跑通的用例请走手工录入，驳回意见面请走训练样本提升")  // no-cjk-keep: user-facing message
+                    .withMessageKey("judge.sample.tasks_not_failed", notFailText);
         }
         Map<Long, CaseInfo> caseById = caseService.listByIds(
                         tasks.stream().map(ExecTaskInfo::caseId).distinct().toList()).stream()
@@ -213,8 +230,9 @@ public class JudgeSampleServiceImpl implements JudgeSampleService {
         List<Long> lostCases = tasks.stream().map(ExecTaskInfo::caseId)
                 .filter(id -> !caseById.containsKey(id)).distinct().toList();
         if (!lostCases.isEmpty()) {
-            throw new ValidationException("任务关联用例不存在或已删除（caseId=" + lostCases
-                    + "）——被评上下文缺失无法导出（整请求拒绝，不落半截版本）");
+            throw new ValidationException("任务关联用例不存在或已删除（caseId=" + lostCases  // no-cjk-keep: user-facing message
+                    + "）——被评上下文缺失无法导出（整请求拒绝，不落半截版本）")  // no-cjk-keep: user-facing message
+                    .withMessageKey("judge.sample.task_cases_missing", lostCases);
         }
         List<SampleInput> samples = tasks.stream()
                 .map(t -> batchRaiseMapper.toSample(t, caseById.get(t.caseId())))
@@ -233,15 +251,17 @@ public class JudgeSampleServiceImpl implements JudgeSampleService {
     public EvalSetVersionView raiseFromAdoptedCases(String setName, List<Long> caseIds,
                                                     Long createdBy) {
         if (caseIds == null || caseIds.isEmpty()) {
-            throw new ValidationException("收采纳入用例为空——请从采纳台账/用例列表勾选至少一条"
-                    + "「AI 生成且优秀已通过」的用例再收采（空收采不产生任何黄金样本）");
+            throw new ValidationException("收采纳入用例为空——请从采纳台账/用例列表勾选至少一条"  // no-cjk-keep: user-facing message
+                    + "「AI 生成且优秀已通过」的用例再收采（空收采不产生任何黄金样本）")  // no-cjk-keep: user-facing message
+                    .withMessageKey("judge.sample.adopted_cases_required");
         }
         List<CaseInfo> cases = caseService.listByIds(caseIds);
         Set<Long> found = cases.stream().map(CaseInfo::id).collect(Collectors.toSet());
         List<Long> missing = caseIds.stream().filter(id -> id != null && !found.contains(id)).toList();
         if (!missing.isEmpty()) {
-            throw new ValidationException("用例不存在或已删除（id=" + missing
-                    + "）——请刷新台账后重选（整请求拒绝，不落半截黄金版本）");
+            throw new ValidationException("用例不存在或已删除（id=" + missing  // no-cjk-keep: user-facing message
+                    + "）——请刷新台账后重选（整请求拒绝，不落半截黄金版本）")  // no-cjk-keep: user-facing message
+                    .withMessageKey("judge.sample.cases_missing", missing);
         }
         // Eligibility triple named row by row: AI source / excellent mark /
         // review approved. The golden answer must be exactly the batch a human
@@ -253,17 +273,20 @@ public class JudgeSampleServiceImpl implements JudgeSampleService {
                 .map(c -> "用例 " + c.caseNo() + "（" + eligibilityGapText(c) + "）")
                 .collect(Collectors.toList());
         if (!ineligible.isEmpty()) {
-            throw new ValidationException("仅「AI 生成＋优秀标记＋评审通过」的用例可收采为黄金样本（"
-                    + String.join("；", ineligible)
-                    + "）——不达标项请先到用例页补齐标记/评审，或改走手工录入评测集");
+            String ineligibleText = String.join("；", ineligible);  // no-cjk-keep: user-facing message
+            throw new ValidationException("仅「AI 生成＋优秀标记＋评审通过」的用例可收采为黄金样本（"  // no-cjk-keep: user-facing message
+                    + ineligibleText
+                    + "）——不达标项请先到用例页补齐标记/评审，或改走手工录入评测集")  // no-cjk-keep: user-facing message
+                    .withMessageKey("judge.sample.cases_ineligible", ineligibleText);
         }
         List<SampleInput> samples = new ArrayList<>(cases.size());
         for (CaseInfo c : cases) {
             List<RequirementInfo> reqs = requirementService.listByCaseId(c.id());
             if (reqs.isEmpty()) {
-                throw new ValidationException("用例 " + c.caseNo()
-                        + " 未关联任何需求——黄金样本的输入面=需求上下文，无锚不造题"
-                        + "（整请求拒绝；请先在需求-用例关联面补齐后重选）");
+                throw new ValidationException("用例 " + c.caseNo()  // no-cjk-keep: user-facing message
+                        + " 未关联任何需求——黄金样本的输入面=需求上下文，无锚不造题"  // no-cjk-keep: user-facing message
+                        + "（整请求拒绝；请先在需求-用例关联面补齐后重选）")  // no-cjk-keep: user-facing message
+                        .withMessageKey("judge.sample.case_requirement_missing", c.caseNo());
             }
             samples.add(adoptedRaiseMapper.toSample(c, reqs));
         }
@@ -322,13 +345,35 @@ public class JudgeSampleServiceImpl implements JudgeSampleService {
         return new SampleView(row.getId(), row.getSetName(), row.getVersion(),
                 row.getSnapshotDigest(), row.getInput(), row.getExpected(),
                 codec.readStringList(row.getReferenceDocsJson()), row.getSource(),
-                row.getSensitive(), row.getCreatedBy(), ViewFormats.formatTs(row.getCreatedAt()));
+                row.getSensitive(), row.getCreatedBy(), ViewFormats.formatTs(row.getCreatedAt()),
+                row.getGenBatch());
     }
 
-    private String requireText(String value, String label) {
-        if (value == null || value.isBlank()) {
-            throw new ValidationException(label + "不能为空");
-        }
-        return value.trim();
+    @Override
+    public List<GenerationBatchView> listGenerationBatches() {
+        return named.queryForList(
+                        "SELECT gen_batch, set_name, version, count(*) AS sample_count "
+                        + "FROM tp_judge_sample WHERE gen_batch IS NOT NULL "
+                        + "GROUP BY gen_batch, set_name, version ORDER BY max(id) DESC",
+                        new MapSqlParameterSource()).stream()
+                .map(row -> new GenerationBatchView(
+                        (String) row.get("gen_batch"),
+                        (String) row.get("set_name"),
+                        (Integer) row.get("version"),
+                        ((Number) row.get("sample_count")).intValue()))
+                .toList();
     }
+
+    @Override
+    @Transactional
+    public int removeGenerationBatch(String genBatch) {
+        if (genBatch == null || genBatch.isBlank()) {
+            throw new ValidationException("generation batch ID is blank - pass the exact batch ID "
+                    + "shown on the variant batch ledger of the evaluation-set page; nothing was removed")
+                    .withMessageKey("judge.sample.gen_batch_required");
+        }
+        return named.update("DELETE FROM tp_judge_sample WHERE gen_batch = :batch",
+                new MapSqlParameterSource().addValue("batch", genBatch.trim()));
+    }
+
 }

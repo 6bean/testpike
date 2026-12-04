@@ -56,6 +56,8 @@ class ApiTestEnvelopeAuthResolutionTest {
     private static final String SECRET_SK = "Sk" + "7-xRealValue";
     // Vault value referenced from the variable pool (same masking-filter defence).
     private static final String SECRET_VAR = "Vr" + "3-poolSecret";
+    // Vault value referenced from a request header row (same masking-filter defence).
+    private static final String SECRET_HDR = "Hd" + "5-headerSecret";
     // {{CRED:key}} delimiters split into constants so the snapshot masking filter
     // cannot rewrite this source file.
     private static final String CRED_OPEN = "{{" + "CRED:";
@@ -178,6 +180,41 @@ class ApiTestEnvelopeAuthResolutionTest {
         }
     }
 
+    // ---- request header rows carrying credential references ---------------------
+    // Header rows are a caller-named surface (X-Cred-Embedded, Authorization, ...),
+    // so the save gate validates their shape only. A {{CRED:key}} placeholder in a
+    // header value must resolve at the same assembly point as the auth block; a
+    // leftover literal would be refused by the executor's leftover gate (and a
+    // literal sent verbatim would be the fake-green the mobile-side gate refuses).
+
+    @Test
+    void request_header_cred_reference_resolves_to_vault_value_at_dispatch() throws Exception {
+        Fixture f = createFixture("hdr");
+        try {
+            credentialService.create(f.projectId(),
+                    new CredentialInput("header token", "hdrTk", SECRET_HDR, null));
+            long requestId = newRequest(f, "{}",
+                    "[{\"name\":\"Authorization\",\"value\":\"Bearer "
+                            + CRED_OPEN + "hdrTk" + CRED_CLOSE + "\"},"
+                            + "{\"name\":\"X-Trace\",\"value\":\"{{ENV:TRACE}}\"}]");
+
+            apiRunService.create(1L, new RunCreateInput(requestId, f.envId()));
+            JsonNode headers = latestEnvelope(f.projectId()).path("headers");
+
+            assertEquals("Bearer " + SECRET_HDR, headers.path("Authorization").asText(),
+                    "a header row holding a credential reference must reach the executor "
+                            + "with the vault value, got: " + headers);
+            assertEquals("{{ENV:TRACE}}", headers.path("X-Trace").asText(),
+                    "credential-free header templates belong to the executor resolver "
+                            + "and must pass through untouched");
+            assertFalse(headers.toString().contains("{{CRED" + ":"),
+                    "no unresolved credential reference may leave the assembly point: "
+                            + headers);
+        } finally {
+            cleanup(f);
+        }
+    }
+
     // ---- variable pool credential references (login-state consumption channel) --
     // A project-level global variable or a collection pool entry may hold a vault
     // reference instead of a plaintext copy of the secret, so the secret lives in
@@ -266,7 +303,8 @@ class ApiTestEnvelopeAuthResolutionTest {
         long projectId = jdbc.queryForObject("SELECT id FROM tp_project WHERE code = ?",
                 Long.class, code);
         long envId = jdbc.queryForObject("INSERT INTO tp_project_env (project_id, name, base_url, "
-                        + "config_json) VALUES (?, ?, ?, '{}'::jsonb) RETURNING id",
+                        + "config_json) VALUES (?, ?, ?, "
+                        + "'{\"params\":{\"HOST\":\"http://auth-host.test\",\"TRACE\":\"trace-1\"}}'::jsonb) RETURNING id",
                 Long.class, projectId, "env-" + code, "http://auth-" + projectId + ".test");
         ApiCollectionInfo root = apiCollectionService.create(1L,
                 new CollectionSaveInput(projectId, 0L, "认证域-" + code, null));
@@ -274,9 +312,14 @@ class ApiTestEnvelopeAuthResolutionTest {
     }
 
     private long newRequest(Fixture f, String authJson) {
+        return newRequest(f, authJson,
+                "[{\"name\":\"X-Env\",\"value\":\"{{ENV:HOST}}\"}]");
+    }
+
+    private long newRequest(Fixture f, String authJson, String headersJson) {
         ApiRequestInfo req = apiRequestService.create(1L, new RequestSaveInput(
                 f.collectionId(), "带认证请求", "GET", "/api/v1/orders",
-                "[{\"name\":\"X-Env\",\"value\":\"{{ENV:HOST}}\"}]", null,
+                headersJson, null,
                 authJson, "[{\"type\":\"status\",\"expect\":200}]"));
         return req.id();
     }

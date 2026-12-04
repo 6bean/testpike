@@ -6,8 +6,13 @@ import com.sixbean.testpike.core.apiaccess.api.dto.ApiEndpointSpec;
 import com.sixbean.testpike.core.config.domain.component.SystemConfigReader;
 import org.springframework.stereotype.Component;
 
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Decides whether the pass-through door may serve one cataloged endpoint.
@@ -49,6 +54,16 @@ public class ApiAccessPolicy {
      * transfer doors and the dialog's own surfaces.
      */
     private static final Map<String, String> EXCLUDED_PREFIXES = excludedPrefixes();
+
+    /**
+     * Exact-entry exceptions inside otherwise-closed families. What is listed here is a single
+     * field-projected read whose response type has no credential component at all — absence is
+     * structural, not a masking filter, so the family's data-leak rationale never applies to it.
+     * The exception never bypasses the governance overlay: the entry still needs a verified,
+     * reachable row to be served. Adding an entry requires an explicit adjudication.
+     */
+    private static final Set<String> FAMILY_PROJECTION_EXCEPTIONS = Set.of(
+            "GET /internal/llm-configs/{id}/projection");
 
     private final SystemConfigReader configReader;
 
@@ -106,6 +121,19 @@ public class ApiAccessPolicy {
      */
     public ApiAccessVerdict decide(ApiEndpointSpec spec, Map<String, ApiAccessGovernanceView> governance,
                                    boolean changeLanding) {
+        return decide(spec, governance, changeLanding, List.of());
+    }
+
+    /**
+     * Verdict with the closed-family roster appended to an excluded-family refusal.
+     *
+     * <p>The extra sweep is the live catalog; when present, a hit on a registered
+     * closed family answers with the whole family in one refusal (count + one line
+     * per endpoint) so the dialog model stops probing the closed faces one by one.
+     * Callers without the catalog in hand keep the legacy single-line refusal.
+     */
+    public ApiAccessVerdict decide(ApiEndpointSpec spec, Map<String, ApiAccessGovernanceView> governance,
+                                   boolean changeLanding, Collection<ApiEndpointSpec> catalogSweep) {
         if (!enabled()) {
             return ApiAccessVerdict.deny("接口直通当前已关闭，可在" + SWITCH_PAGE
                     + "打开参数 " + KEY_ENABLED + "（即时生效）后重试");
@@ -144,7 +172,13 @@ public class ApiAccessPolicy {
         }
         for (Map.Entry<String, String> excluded : EXCLUDED_PREFIXES.entrySet()) {
             if (covers(excluded.getKey(), spec.pathPattern())) {
-                return ApiAccessVerdict.deny("该面不在直通可达集：" + excluded.getValue());
+                if (FAMILY_PROJECTION_EXCEPTIONS.contains(spec.key())) {
+                    // Registered single-entry exception: fall through to the governance overlay,
+                    // which still has to verify and keep this entry reachable.
+                    break;
+                }
+                return ApiAccessVerdict.deny("该面不在直通可达集：" + excluded.getValue() // no-cjk-keep: zh refusal corpus pinned until locale-key migration
+                        + familyClosureNote(excluded.getKey(), catalogSweep));
             }
         }
         ApiAccessGovernanceView row = governance.get(spec.key());
@@ -174,6 +208,98 @@ public class ApiAccessPolicy {
         return pathPattern.equals(familyPrefix) || pathPattern.startsWith(familyPrefix + "/");
     }
 
+    /** Rows of one excluded-family roster inside a refusal (caps prompt growth). */
+    static final int FAMILY_NOTE_ROW_CAP = 12;
+
+    /** Lines of the closed-family map injected into the dialog tool skeleton. */
+    static final int CLOSED_LINE_CAP = 32;
+
+    /** Registered closed families as the single derivation source (never copy). */
+    public static Map<String, String> excludedFamilies() {
+        return EXCLUDED_PREFIXES;
+    }
+
+    /**
+     * Roster appended to an excluded-family refusal: endpoint count plus one
+     * line per closed endpoint, derived live from the catalog sweep passed by
+     * the caller (governance-single-source posture — no hand-written list).
+     */
+    static String familyClosureNote(String prefix, Collection<ApiEndpointSpec> sweep) {
+        List<ApiEndpointSpec> members = familyMembers(prefix, sweep);
+        if (members.isEmpty()) {
+            return "";
+        }
+        StringBuilder note = new StringBuilder("；同前缀封闭族共 ") // no-cjk-keep: roster header, zh refusal corpus
+                .append(members.size()).append(" 个端点："); // no-cjk-keep: roster header, zh refusal corpus
+        int shown = Math.min(members.size(), FAMILY_NOTE_ROW_CAP);
+        for (int i = 0; i < shown; i++) {
+            note.append("\n- ").append(members.get(i).key());
+        }
+        if (members.size() > shown) {
+            note.append("\n- 另有 ").append(members.size() - shown).append(" 个同族端点未列出"); // no-cjk-keep: residual counter
+        }
+        note.append("\n该域已定性封闭，改用可达面或到对应功能页面操作。"); // no-cjk-keep: closure guidance, zh refusal corpus until locale keys
+        return note.toString();
+    }
+
+    /**
+     * One summary line per closed family for the dialog tool-skeleton section
+     * (page-anchor aware: the current page's family sorts first, matching keeps
+     * registration order). Hard-capped — this rides every dialog turn, the
+     * full endpoint roster never does (catalog-stays-out-of-prompt ruling).
+     */
+    public static List<String> closedFamilyLines(Collection<ApiEndpointSpec> sweep, String routeHint) {
+        Set<String> segments = routeSegments(routeHint);
+        List<String> matched = new ArrayList<>();
+        List<String> rest = new ArrayList<>();
+        for (Map.Entry<String, String> family : EXCLUDED_PREFIXES.entrySet()) {
+            String count = "（" + familyMembers(family.getKey(), sweep).size() + " 个端点）："; // no-cjk-keep: zh count template on map lines
+            String line = "- " + family.getKey() + count + family.getValue();
+            String token = familyToken(family.getKey());
+            // Exact path-segment equality: the /llm-configs page anchors the
+            // llm-configs family only — a substring match would also drag in the
+            // unrelated system-configs family and bury the page line's priority.
+            if (!token.isEmpty() && segments.contains(token)) {
+                matched.add(line);
+            } else {
+                rest.add(line);
+            }
+        }
+        matched.addAll(rest);
+        return matched.size() > CLOSED_LINE_CAP
+                ? List.copyOf(matched.subList(0, CLOSED_LINE_CAP)) : List.copyOf(matched);
+    }
+
+    /** Lowercased non-empty path segments of one route hint (null-safe). */
+    private static Set<String> routeSegments(String routeHint) {
+        Set<String> segments = new java.util.HashSet<>();
+        if (routeHint != null) {
+            for (String part : routeHint.toLowerCase(Locale.ROOT).split("[^a-z0-9_-]+")) {
+                if (!part.isBlank()) {
+                    segments.add(part);
+                }
+            }
+        }
+        return segments;
+    }
+
+    /** Page-comparable token of a family prefix (/internal//storage spellings). */
+    private static String familyToken(String prefix) {
+        String trimmed = prefix.startsWith("/internal/")
+                ? prefix.substring("/internal/".length()) : prefix;
+        return trimmed.toLowerCase(Locale.ROOT);
+    }
+
+    private static List<ApiEndpointSpec> familyMembers(String prefix, Collection<ApiEndpointSpec> sweep) {
+        List<ApiEndpointSpec> members = new ArrayList<>();
+        for (ApiEndpointSpec spec : sweep) {
+            if (covers(prefix, spec.pathPattern())) {
+                members.add(spec);
+            }
+        }
+        return members;
+    }
+
     /** Registered exclusion families (insertion order kept so rejections read predictably). */
     private static Map<String, String> excludedPrefixes() {
         Map<String, String> prefixes = new LinkedHashMap<>();
@@ -186,6 +312,9 @@ public class ApiAccessPolicy {
         prefixes.put("/storage/files", "对象存储走带签直传直下，签名即凭证，不由本门代持");
         prefixes.put("/internal/ai/chat", "对话自身接口，开放会造成对话套对话的递归");
         prefixes.put("/internal/ai-chat", "对话自身接口（草稿、图片、工具产物），开放会造成对话套对话的递归");
-        return Map.copyOf(prefixes);
+        // Order-preserving view: the Map.copyOf form silently reordered families
+        // (HashMap buckets), breaking both the documented refusal predictability and
+        // the closed-family map's page-anchor-first contract.
+        return java.util.Collections.unmodifiableMap(new LinkedHashMap<>(prefixes));
     }
 }

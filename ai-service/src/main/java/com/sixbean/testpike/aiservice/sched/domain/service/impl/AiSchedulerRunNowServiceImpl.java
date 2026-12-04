@@ -1,6 +1,7 @@
 package com.sixbean.testpike.aiservice.sched.domain.service.impl;
 
 import com.sixbean.testpike.aiservice.aictx.domain.component.CtxDistillScheduler;
+import com.sixbean.testpike.aiservice.doc.domain.component.ImageMatchRescanScheduler;
 import com.sixbean.testpike.aiservice.gen.infrastructure.remote.CoreGateway;
 import com.sixbean.testpike.aiservice.knowledge.domain.component.KnowledgeReconcileScheduler;
 import com.sixbean.testpike.aiservice.llm.api.dto.LlmAuditRequest;
@@ -26,6 +27,7 @@ public class AiSchedulerRunNowServiceImpl implements AiSchedulerRunNowService {
                                         UsageCalibrationRefresher usageRefresher,
                                         CtxDistillScheduler distillScheduler,
                                         com.sixbean.testpike.aiservice.llm.domain.component.LlmCapabilityReprobeScheduler capabilityReprobeScheduler,
+                                        ImageMatchRescanScheduler imageMatchRescanScheduler,
                                         CoreGateway coreGateway) {
         this.coreGateway = coreGateway;
         this.registry = new LinkedHashMap<>();
@@ -33,6 +35,7 @@ public class AiSchedulerRunNowServiceImpl implements AiSchedulerRunNowService {
         registry.put("usageCalibrationRefresh", usageRefresher::refresh);
         registry.put("aiCtxDistillDaily", distillScheduler::distillDaily);
         registry.put("llmCapabilityReprobe", capabilityReprobeScheduler::reprobeHourly);
+        registry.put("imageMatchRescanSweep", imageMatchRescanScheduler::sweep);
     }
 
     @Override

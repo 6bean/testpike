@@ -6,8 +6,7 @@ import com.sixbean.testpike.common.exception.BizErrorCode;
 import com.sixbean.testpike.common.exception.ServiceException;
 import com.sixbean.testpike.core.aichat.domain.component.DraftObjectType;
 import com.sixbean.testpike.core.aichat.domain.component.DraftPayloadReads;
-import com.sixbean.testpike.core.aichat.domain.component.DraftLandContext;
-import com.sixbean.testpike.core.aichat.domain.service.ChatSessionService;
+import com.sixbean.testpike.core.aichat.domain.component.DraftProjectAnchor;
 import com.sixbean.testpike.core.aichat.domain.service.DraftWriteStrategy;
 import com.sixbean.testpike.core.defects.api.dto.DefectCreateInput;
 import com.sixbean.testpike.core.defects.api.dto.DefectTransitionInput;
@@ -49,16 +48,16 @@ import java.util.Map;
 public class DefectWriteDraftStrategy implements DraftWriteStrategy {
 
     private final DefectLibraryService defectLibraryService;
-    private final ChatSessionService sessionService;
+    private final DraftProjectAnchor draftProjectAnchor;
     private final JdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public DefectWriteDraftStrategy(DefectLibraryService defectLibraryService,
-                                    ChatSessionService sessionService,
-                                    JdbcTemplate jdbcTemplate) {
+                                    JdbcTemplate jdbcTemplate,
+                                    DraftProjectAnchor draftProjectAnchor) {
         this.defectLibraryService = defectLibraryService;
-        this.sessionService = sessionService;
         this.jdbcTemplate = jdbcTemplate;
+        this.draftProjectAnchor = draftProjectAnchor;
     }
 
     @Override
@@ -68,10 +67,15 @@ public class DefectWriteDraftStrategy implements DraftWriteStrategy {
 
     @Override
     public Integer land(Map<String, Object> draftRow, long operatorId) {
-        DraftLandContext ctx = DraftLandContext.open(draftRow, sessionService, objectMapper,
-                "AI 缺陷草案内容无法解析，确认写入已拒绝（请重新让 AI 生成提案）");
-        JsonNode body = ctx.body();
-        long draftId = ctx.draftId(), sessionId = ctx.sessionId(), projectId = ctx.projectId();
+        // Project resolution is origin-aware and single-sourced: a dialog card
+        // keeps its session anchor, a system-origin card (page-level producer)
+        // carries the row anchor instead — the shared read refuses an unanchored
+        // row rather than crashing on the missing session.
+        long draftId = ((Number) draftRow.get("id")).longValue();
+        long projectId = draftProjectAnchor.resolveForLanding(draftRow);
+        JsonNode body = DraftPayloadReads.parseOrRefuse(objectMapper,
+                String.valueOf(draftRow.get("payload_json")),
+                "The AI defect draft payload could not be parsed, so the confirmed write was rejected -- ask the AI to generate a new proposal");
         if (body.hasNonNull("toStatus")) {
             return landTransition(draftRow, projectId, body, operatorId);
         }
@@ -87,10 +91,10 @@ public class DefectWriteDraftStrategy implements DraftWriteStrategy {
         String title = DraftPayloadReads.text(body, "title");
         if (title == null) {
             throw new ServiceException(
-                    "AI 缺陷草案缺少缺陷标题（草案载荷 title 为空），无法建单"
-                            + "——请在右侧对话坞重新让 AI 生成带标题的缺陷提案，本卡无需再确认；"
-                            + "也可在左侧菜单「缺陷库」页直接新建缺陷",
-                    BizErrorCode.VALIDATION_ERROR);
+                    "The AI defect draft is missing the defect title (field title is empty), so the defect cannot be created"
+                            + " -- ask the AI in the chat dock on the right to generate a titled defect proposal; this card needs no further confirmation."
+                            + " You can also create the defect directly on the Defects page in the left menu",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.draft.aiDefectDraftIs");
         }
         var created = defectLibraryService.create(operatorId, new DefectCreateInput(
                 projectId,
@@ -116,10 +120,10 @@ public class DefectWriteDraftStrategy implements DraftWriteStrategy {
         String title = DraftPayloadReads.text(body, "title");
         if (title == null) {
             throw new ServiceException(
-                    "AI 缺陷编辑草案缺少缺陷标题（草案载荷 title 为空），缺陷 #" + defectId + " 的改名未执行"
-                            + "——请在右侧对话坞重新让 AI 生成带标题的编辑提案，本卡无需再确认；"
-                            + "也可在左侧菜单「缺陷库」页打开该缺陷直接编辑",
-                    BizErrorCode.VALIDATION_ERROR);
+                    "The AI defect edit draft is missing the defect title (field title is empty), so the rename of defect #" + defectId + " was not run"
+                            + " -- ask the AI in the chat dock on the right to generate a titled edit proposal; this card needs no further confirmation."
+                            + " You can also open the defect on the Defects page in the left menu and edit it there",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.draft.aiDefectEditDraft", defectId);
         }
         Integer baseVersion = ((Number) draftRow.get("base_version")).intValue();
         var updated = defectLibraryService.update(operatorId, defectId, new DefectUpdateInput(
@@ -144,11 +148,11 @@ public class DefectWriteDraftStrategy implements DraftWriteStrategy {
             // A payload that moved away from the anchor the card was emitted
             // with is a tampered snapshot — refuse instead of guessing.
             throw new ServiceException(
-                    "AI 缺陷流转草案的目标缺陷与草案卡锚点不一致（草案载荷 defectId=" + defectId
-                            + "，草案卡 targetId=" + anchored + "），流转未执行"
-                            + "——本卡请勿再确认，请在右侧对话坞重新让 AI 生成流转提案；"
-                            + "也可在左侧菜单「缺陷库」页对该缺陷点「流转」按钮直接操作",
-                    BizErrorCode.VALIDATION_ERROR);
+                    "The AI defect transition draft targets a different defect than this card is anchored on (payload defectId=" + defectId
+                            + ", card targetId=" + anchored + "), so the transition was not run"
+                            + " -- do not confirm this card; ask the AI in the chat dock on the right to generate a new transition proposal,"
+                            + " or use the Transition button for the defect on the Defects page in the left menu",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.draft.aiDefectTransitionDraft", defectId, anchored);
         }
         requireSameProject(defectId, projectId);
         Integer baseVersion = ((Number) draftRow.get("base_version")).intValue();
@@ -164,11 +168,11 @@ public class DefectWriteDraftStrategy implements DraftWriteStrategy {
         long ownerProjectId = defectLibraryService.get(defectId).projectId();
         if (ownerProjectId != projectId) {
             throw new ServiceException(
-                    "该草案指向的缺陷（缺陷 #" + defectId + "，归属项目 #" + ownerProjectId
-                            + "）不属于当前会话所在项目（#" + projectId + "），确认写入已拒绝"
-                            + "——请先在顶栏「选择项目」切换到该项目，"
-                            + "再回到右侧对话坞重新生成提案或直接进入左侧菜单「缺陷库」页处理该缺陷",
-                    BizErrorCode.FORBIDDEN);
+                    "The defect this draft targets (defect #" + defectId + ", owning project #" + ownerProjectId
+                            + ") is not in the current session project (#" + projectId + "), so the confirmed write was rejected"
+                            + " -- switch to that project with the project selector in the top bar first, then regenerate the proposal in the chat dock on the right"
+                            + " or open the Defects page in the left menu to handle the defect there",
+                    BizErrorCode.FORBIDDEN).withMessageKey("aichat.draft.defectThisDraftTargets", defectId, ownerProjectId, projectId);
         }
     }
 

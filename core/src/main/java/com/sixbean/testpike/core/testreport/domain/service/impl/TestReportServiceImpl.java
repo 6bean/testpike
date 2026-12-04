@@ -10,6 +10,7 @@ import com.sixbean.testpike.core.common.clientobject.PageResult;
 import com.sixbean.testpike.core.common.domain.component.SortColumnPolicy;
 import com.sixbean.testpike.core.common.domain.component.PdfHtmlRenderer;
 import com.sixbean.testpike.common.defect.DefectLabels;
+import com.sixbean.testpike.common.evidence.EvidenceGradeLabels;
 import com.sixbean.testpike.core.testreport.api.dto.ReportDetailView;
 import com.sixbean.testpike.core.testreport.api.dto.ReportGenerateInput;
 import com.sixbean.testpike.core.testreport.api.dto.ReportQuery;
@@ -175,7 +176,7 @@ public class TestReportServiceImpl implements TestReportService {
      * off-list key is refused fail-closed before any read.
      */
     private String orderClause(String sortBy, String sortDir) {
-        String column = SortColumnPolicy.require(sortBy, SORT_COLUMNS, "总结报告");
+        String column = SortColumnPolicy.require(sortBy, SORT_COLUMNS, "Summary report");
         if (column == null) {
             return " ORDER BY r.id DESC";
         }
@@ -276,6 +277,26 @@ public class TestReportServiceImpl implements TestReportService {
                         + "JOIN tp_test_case c ON c.id = pc.case_id "
                         + "WHERE " + planIdSql + " AND c.flaky = 1 AND c.deleted = 0";
         int unstableSkipped = jdbcTemplate.queryForObject(unstableSql, Integer.class, scopeArgs.toArray());
+
+        // Evidence grade disclosure over exactly the cases the results table
+        // counts (same plan-case rows, no extra filters), so the four-bucket
+        // sum always equals the report's own totals. Fixed 0..3 axis with
+        // zero-filled missing buckets, same vocabulary as the coverage matrix.
+        String gradeSql = input.rangeType() == 1
+                ? "SELECT c.evidence_grade, count(*) FROM tp_plan_case pc JOIN tp_test_case c ON c.id = pc.case_id "
+                        + "WHERE " + planIdSql + " GROUP BY c.evidence_grade"
+                : "SELECT c.evidence_grade, count(*) FROM tp_plan_case pc JOIN tp_exec_plan p ON p.id = pc.plan_id "
+                        + "JOIN tp_test_case c ON c.id = pc.case_id "
+                        + "WHERE " + planIdSql + " GROUP BY c.evidence_grade";
+        Map<Integer, Integer> gradeCount = new LinkedHashMap<>();
+        jdbcTemplate.query(gradeSql, (RowCallbackHandler) rs -> gradeCount.put(rs.getInt(1), rs.getInt(2)),
+                scopeArgs.toArray());
+        List<ReportDetailView.GradeCount> byEvidenceGrade = new ArrayList<>();
+        for (int grade = EvidenceGradeLabels.MIN; grade <= EvidenceGradeLabels.MAX; grade++) {
+            byEvidenceGrade.add(new ReportDetailView.GradeCount(
+                    EvidenceGradeLabels.label(grade), gradeCount.getOrDefault(grade, 0), grade));
+        }
+
         double passRate = passed + failed == 0 ? 0.0
                 : BigDecimal.valueOf(passed * 100.0 / (passed + failed)).setScale(1, RoundingMode.HALF_UP).doubleValue();
 
@@ -348,7 +369,7 @@ public class TestReportServiceImpl implements TestReportService {
         return new ReportDetailView(0, input.projectId(),
                 input.rangeType() == 1 ? input.planId() : null, planName,
                 input.title() == null || input.title().isBlank() ? "" : input.title().trim(),
-                input.rangeType(), rangeLabel, scope, results, defectDist, envVersions,
+                input.rangeType(), rangeLabel, scope, results, defectDist, byEvidenceGrade, envVersions,
                 conclusion, "", "");
     }
 
@@ -399,6 +420,7 @@ public class TestReportServiceImpl implements TestReportService {
                 "passRate", d.results().passRate(), "unstableSkipped", d.results().unstableSkipped()));
         json.put("defectDist", Map.of("total", d.defectDist().total(), "openCount", d.defectDist().openCount(),
                 "bySeverity", d.defectDist().bySeverity(), "byStatus", d.defectDist().byStatus()));
+        json.put("byEvidenceGrade", d.byEvidenceGrade());
         json.put("envVersions", d.envVersions());
         json.put("conclusion", Map.of("pass", d.conclusion().pass(), "summary", d.conclusion().summary()));
         return json;
@@ -414,6 +436,12 @@ public class TestReportServiceImpl implements TestReportService {
             Map<String, Object> results = asMap(root.get("results"));
             Map<String, Object> defect = asMap(root.get("defectDist"));
             Map<String, Object> conclusion = asMap(root.get("conclusion"));
+            // Legacy rows persisted before grade disclosure simply have no
+            // key: an empty disclosure is the honest replay, never a re-run.
+            List<ReportDetailView.GradeCount> grades = objectMapper.convertValue(
+                    root.getOrDefault("byEvidenceGrade", List.of()),
+                    new TypeReference<List<ReportDetailView.GradeCount>>() {
+                    });
             List<ReportDetailView.EnvVersion> envs = objectMapper.convertValue(
                     root.getOrDefault("envVersions", List.of()),
                     new TypeReference<List<ReportDetailView.EnvVersion>>() {
@@ -436,6 +464,7 @@ public class TestReportServiceImpl implements TestReportService {
                             objectMapper.convertValue(defect.getOrDefault("byStatus", List.of()),
                                     new TypeReference<List<ReportDetailView.StatusCount>>() {
                                     })),
+                    grades,
                     envs,
                     new ReportDetailView.Conclusion(boolOf(conclusion.get("pass")), str(conclusion.get("summary"))),
                     createdByName, createdAt);
@@ -495,6 +524,9 @@ public class TestReportServiceImpl implements TestReportService {
             for (ReportDetailView.StatusCount s : d.defectDist().byStatus()) {
                 distRows.add(List.of("状态", s.label(), s.count()));
             }
+            for (ReportDetailView.GradeCount g : d.byEvidenceGrade()) {
+                distRows.add(List.of("证据分级", g.label(), g.count()));
+            }
             EasyExcel.write(out).head(distHead).sheet("缺陷分布").doWrite(distRows);
             return out.toByteArray();
         } catch (Exception e) {
@@ -536,7 +568,6 @@ public class TestReportServiceImpl implements TestReportService {
                 <h2>二、执行结果</h2>
                 <table><tr><th>总用例</th><th>未执行</th><th>执行中</th><th>通过</th><th>失败</th><th>跳过</th><th>不稳定跳过</th><th>通过率</th></tr>
                 <tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s%%</td></tr></table>
-                <h2>三、缺陷分布</h2>
                 """.formatted(esc(d.title()), esc(d.rangeLabel()), esc(d.createdAt()), esc(d.createdByName()),
                 esc(d.scope().planName() == null || d.scope().planName().isBlank() ? "—" : d.scope().planName()),
                 esc(d.scope().targetVersion() == null || d.scope().targetVersion().isBlank() ? "—" : d.scope().targetVersion()),
@@ -544,7 +575,20 @@ public class TestReportServiceImpl implements TestReportService {
                 d.results().total(), d.results().notRun(), d.results().running(), d.results().passed(),
                 d.results().failed(), d.results().skipped(), d.results().unstableSkipped(),
                 trimRate(d.results().passRate())));
-        sb.append("<table><tr><th>严重级别</th>");
+        sb.append("<h2>三、证据分级披露</h2><table><tr><th>分级</th>");
+        if (d.byEvidenceGrade().isEmpty()) {
+            sb.append("<td>该报告生成于分级披露上线前，无分级数据</td></tr>");
+        } else {
+            for (ReportDetailView.GradeCount g : d.byEvidenceGrade()) {
+                sb.append("<th>").append(esc(g.label())).append("</th>");
+            }
+            sb.append("</tr><tr><td>用例数</td>");
+            for (ReportDetailView.GradeCount g : d.byEvidenceGrade()) {
+                sb.append("<td>").append(g.count()).append("</td>");
+            }
+            sb.append("</tr>");
+        }
+        sb.append("</table><h2>四、缺陷分布</h2><table><tr><th>严重级别</th>");
         for (ReportDetailView.SeverityCount s : d.defectDist().bySeverity()) {
             sb.append("<th>").append(s.label()).append("</th>");
         }
@@ -554,7 +598,7 @@ public class TestReportServiceImpl implements TestReportService {
         }
         sb.append("<td>").append(d.defectDist().total()).append("</td><td>")
                 .append(d.defectDist().openCount()).append("</td></tr></table>");
-        sb.append("<h2>四、环境版本</h2><table><tr><th>环境</th><th>版本</th><th>批次</th><th>通过</th><th>失败</th></tr>");
+        sb.append("<h2>五、环境版本</h2><table><tr><th>环境</th><th>版本</th><th>批次</th><th>通过</th><th>失败</th></tr>");
         if (d.envVersions().isEmpty()) {
             sb.append("<tr><td colspan=\"5\">—</td></tr>");
         }
@@ -563,7 +607,7 @@ public class TestReportServiceImpl implements TestReportService {
                     .append("</td><td>").append(e.batchCount()).append("</td><td>").append(e.passed())
                     .append("</td><td>").append(e.failed()).append("</td></tr>");
         }
-        sb.append("</table><h2>五、结论建议</h2><div class=\"summary\">").append(esc(d.conclusion().summary()))
+        sb.append("</table><h2>六、结论建议</h2><div class=\"summary\">").append(esc(d.conclusion().summary()))
                 .append("</div></body></html>");
         return sb.toString();
     }

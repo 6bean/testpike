@@ -1,5 +1,6 @@
 package com.sixbean.testpike.core.sched.domain.service.impl;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sixbean.testpike.common.exception.BizErrorCode;
 import com.sixbean.testpike.common.exception.ServiceException;
 import com.sixbean.testpike.core.common.domain.component.SortColumnPolicy;
@@ -41,17 +42,20 @@ public class ScheduleFireServiceImpl implements ScheduleFireService {
     private static final Duration CATCHUP_MARK = Duration.ofSeconds(90);
 
     private final JdbcTemplate jdbcTemplate;
+    private final ObjectMapper objectMapper;
     private final RegressionSuiteService suiteService;
     private final BatchService batchService;
     private final PerfRunService perfRunService;
     private final int catchupMinutes;
 
     public ScheduleFireServiceImpl(JdbcTemplate jdbcTemplate,
+                                   ObjectMapper objectMapper,
                                    RegressionSuiteService suiteService,
                                    BatchService batchService,
                                    PerfRunService perfRunService,
                                    @Value("${testpike.schedule.catchup-minutes:120}") int catchupMinutes) {
         this.jdbcTemplate = jdbcTemplate;
+        this.objectMapper = objectMapper;
         this.suiteService = suiteService;
         this.batchService = batchService;
         this.perfRunService = perfRunService;
@@ -127,8 +131,10 @@ public class ScheduleFireServiceImpl implements ScheduleFireService {
             fireOne(KIND_TEMPLATE, c.id(), c.projectId(), fireTime.get(), now, () -> {
                 if (c.scheduleEnvId() == null) {
                     throw new ServiceException(
-                            "定时复用未配置目标环境，请在批次模板中指定定时执行环境后启用",
-                            BizErrorCode.VALIDATION_ERROR);
+                            "定时复用未配置目标环境（模板 id=" + c.id()
+                                    + "）：请在「批次模板」的「定时配置」中选择「定时执行环境」后重新启用",
+                            BizErrorCode.VALIDATION_ERROR)
+                            .withMessageKey("scheduler.template_fire.env_missing", c.id());
                 }
                 BatchInfo batch = batchService.createFromTemplate(c.createdBy(),
                         new BatchFromTemplateInput(c.id(), null, c.scheduleEnvId()));
@@ -189,7 +195,10 @@ public class ScheduleFireServiceImpl implements ScheduleFireService {
             recordResult(kind, refId, fireTime, "success", withCatchupNote(message, fireTime, now));
         } catch (Exception e) {
             log.warn("定时触发失败 kind={} ref={}: {}", kind, refId, e.getMessage());
-            recordResult(kind, refId, fireTime, "failed", withCatchupNote(e.getMessage(), fireTime, now));
+            ServiceException refusal = e instanceof ServiceException se ? se : null;
+            recordResult(kind, refId, fireTime, "failed", withCatchupNote(e.getMessage(), fireTime, now),
+                    refusal == null ? null : refusal.getMessageKey(),
+                    refusal == null ? null : paramsJson(refusal.getParams()));
         }
     }
 
@@ -202,6 +211,22 @@ public class ScheduleFireServiceImpl implements ScheduleFireService {
     }
 
     
+    /**
+     * Positional values for the locale sentence, stored as a JSON array so the
+     * list passes them straight through. Absent values stay null.
+     */
+    private String paramsJson(Object[] params) {
+        if (params == null || params.length == 0) {
+            return null;
+        }
+        try {
+            return objectMapper.writeValueAsString(params);
+        } catch (Exception e) {
+            log.warn("scheduled fire refusal params could not be serialised: {}", e.getMessage());
+            return null;
+        }
+    }
+
     private String withCatchupNote(String message, Instant fireTime, Instant now) {
         return Duration.between(fireTime, now).compareTo(CATCHUP_MARK) > 0
                 ? "（补偿触发：原计划 " + fireTime + "）" + message
@@ -219,10 +244,16 @@ public class ScheduleFireServiceImpl implements ScheduleFireService {
 
     @Override
     public void recordResult(String kind, long refId, Instant fireTime, String status, String message) {
+        recordResult(kind, refId, fireTime, status, message, null, null);
+    }
+
+    @Override
+    public void recordResult(String kind, long refId, Instant fireTime, String status, String message,
+                             String messageKey, String messageParams) {
         jdbcTemplate.update("""
-                UPDATE tp_schedule_fire SET status = ?, message = ?
+                UPDATE tp_schedule_fire SET status = ?, message = ?, message_key = ?, message_params = ?
                 WHERE kind = ? AND ref_id = ? AND fire_time = ?
-                """, status, message, kind, refId, Timestamp.from(fireTime));
+                """, status, message, messageKey, messageParams, kind, refId, Timestamp.from(fireTime));
     }
 
     /**
@@ -246,7 +277,7 @@ public class ScheduleFireServiceImpl implements ScheduleFireService {
      * stays deterministic under equal timestamps.
      */
     private static String orderClause(String sortBy, String sortDir) {
-        String column = SortColumnPolicy.require(sortBy, SORT_COLUMNS, "定时触发留痕");
+        String column = SortColumnPolicy.require(sortBy, SORT_COLUMNS, "Scheduled fire record");
         if (column == null) {
             return " ORDER BY fire_time DESC, id DESC";
         }
@@ -279,14 +310,15 @@ public class ScheduleFireServiceImpl implements ScheduleFireService {
         List<ScheduleFireInfo> list = jdbcTemplate.query("""
                 SELECT id, kind, ref_id, project_id,
                        to_char(fire_time, 'YYYY-MM-DD HH24:MI:SS') AS fire_time,
-                       status, message,
+                       status, message, message_key, message_params,
                        to_char(created_at, 'YYYY-MM-DD HH24:MI:SS') AS created_at
                 FROM tp_schedule_fire""" + where
                 + orderClause(query.sortBy(), query.sortDir()) + " LIMIT ? OFFSET ?",
                 (rs, n) -> new ScheduleFireInfo(rs.getLong("id"), rs.getString("kind"),
                         rs.getLong("ref_id"), rs.getLong("project_id"),
                         rs.getString("fire_time"), rs.getString("status"),
-                        rs.getString("message"), rs.getString("created_at")),
+                        rs.getString("message"), rs.getString("created_at"),
+                        rs.getString("message_key"), rs.getString("message_params")),
                 pageArgs.toArray());
         return new PageResult<>(list, total == null ? 0 : total);
     }

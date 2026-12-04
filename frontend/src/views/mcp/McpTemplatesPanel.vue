@@ -2,9 +2,6 @@
   <div class="mcp-auth-panel" data-test="mcp-auth-panel">
     
     <div class="panel-toolbar">
-      <div class="toolbar-left">
-        <span class="panel-subtitle">{{ t('mcp.authPanelSubtitle') }}</span>
-      </div>
       <div class="toolbar-right">
         <el-button type="primary" data-test="mcp-tpl-create-open" @click="openCreate">
           <el-icon><Plus /></el-icon>{{ t('mcp.authCreateBtn') }}
@@ -95,7 +92,7 @@
     <el-drawer
       v-model="formVisible"
       :title="editingId ? t('mcp.authEditTitle') : t('mcp.authCreateBtn')"
-      size="520px"
+      size="720px"
       destroy-on-close
       data-test="mcp-tpl-form-drawer"
     >
@@ -144,7 +141,7 @@
     <el-dialog
       v-model="applyVisible"
       :title="t('mcp.authApplyTitle', { name: applyTarget?.name || '' })"
-      width="560px"
+      class="tp-dialog--md"
       destroy-on-close
       data-test="mcp-apply-dialog"
     >
@@ -183,7 +180,7 @@
     <el-dialog
       v-model="inheritEditVisible"
       :title="t('mcp.authInheritEditTitle')"
-      width="460px"
+      class="tp-dialog--sm"
       destroy-on-close
       data-test="mcp-inherit-dialog"
     >

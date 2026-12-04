@@ -50,11 +50,11 @@ public class RetryingWebhookSender {
                 return true;
             } catch (Exception e) {
                 lastError = e;
-                log.warn("{} 发送失败（第 {} 次，共 {} 次尝试）: url={} err={}",
+                log.warn("{} delivery failed (attempt {} of {}): url={} err={}",
                         channelLabel, attempt + 1, MAX_ATTEMPTS, url, e.getMessage());
             }
         }
-        log.error("{} 发送失败（重试 3 次后放弃）: url={} err={}",
+        log.error("{} delivery failed (giving up after 3 retries): url={} err={}",
                 channelLabel, url, lastError == null ? "unknown" : lastError.getMessage());
         return false;
     }

@@ -105,12 +105,12 @@ def test_q2_red_cell_and_rowhead_direct(logged_in, api_client, collectors):
         red_cell.click()
         page.wait_for_url("**/#/ai/generate**", timeout=15000)
         expect(page.locator('[data-test="ai-gen-form"]')).to_be_visible(timeout=10000)
-        # T396b: deep link lands the header context (selector retired) — reload
-        # refreshes the visible-domain snapshot before echoing the name.
+        # T396b + 2026-12-01: the deep link lands the header context (page
+        # selector and echo row both retired) — reload refreshes the
+        # visible-domain snapshot, so the header selector carries the name.
         page.reload(wait_until="domcontentloaded")
-        echo = page.locator('[data-test="owner-echo"]').first
-        expect(echo).to_be_visible(timeout=10000)
-        expect(echo.locator('[data-test="owner-echo-value"]')).to_have_text(name, timeout=10000)
+        expect(page.locator('[data-test="project-ctx-select"]')).to_contain_text(name, timeout=10000)
+        expect(page.locator('[data-test="owner-echo"]')).to_have_count(0)
         expect(page.locator('[data-test="ai-gen-requirement-select"]')).to_contain_text("需求B-结算直达", timeout=10000)
 
         page.goto(f"{BASE_URL}/#/coverage", wait_until="domcontentloaded")

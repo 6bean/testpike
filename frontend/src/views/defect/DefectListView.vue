@@ -11,7 +11,7 @@
             clearable
             style="width: 130px"
             data-test="defect-filter-status"
-            @change="load(1)"
+            @change="onFilterChange"
           >
             <el-option v-for="(label, s) in DEFECT_STATUS_LABEL" :key="s" :label="label" :value="Number(s)" />
           </el-select>
@@ -21,7 +21,7 @@
             clearable
             style="width: 140px"
             data-test="defect-filter-severity"
-            @change="load(1)"
+            @change="onFilterChange"
           >
             <el-option v-for="(label, s) in DEFECT_SEVERITY_LABEL" :key="s" :label="label" :value="Number(s)" />
           </el-select>
@@ -31,8 +31,8 @@
             clearable
             style="width: 200px"
             data-test="defect-filter-keyword"
-            @keyup.enter="load(1)"
-            @clear="load(1)"
+            @keyup.enter="onFilterChange"
+            @clear="onFilterChange"
           />
         <div class="filter-bar-actions">
           <el-tooltip
@@ -81,8 +81,9 @@
         </el-empty>
       </div>
 
-      <TableSkeleton v-else-if="loading" :cols="11" data-test="defectlistview-skeleton" />
+      <TableSkeleton v-else-if="loading && !rows.length" :cols="11" data-test="defectlistview-skeleton" />
       <DataTablePage
+        ref="defectTableRef"
         v-else
         :data="rows"
         data-test="defect-table"
@@ -93,7 +94,7 @@
         @selection-change="onSelectionChange"
         @sort-change="onSortChange"
       >
-        <el-table-column type="selection" width="42" />
+        <el-table-column type="selection" reserve-selection width="42" />
         <el-table-column
           v-for="col in colCfg.visibleColumns.value"
           :key="col.key"
@@ -179,7 +180,7 @@
       </div>
 
    
-      <el-dialog v-model="createVisible" :title="t('defect.createTitle')" width="640px" :before-close="defectCreateGuard.beforeClose" data-test="defect-create-dialog">
+      <el-dialog v-model="createVisible" :title="t('defect.createTitle')" class="tp-dialog--lg" :before-close="defectCreateGuard.beforeClose" data-test="defect-create-dialog">
         <!-- ownership echo (iron rule 1): read-only, single-sourced from the
  header project context - the record lands on the visible segment -->
         <ProjectOwnerEcho />
@@ -198,12 +199,27 @@
             </el-select>
           </el-form-item>
           <el-form-item :label="t('defect.case')">
-            <el-select v-model="form.caseId" clearable filterable style="width: 320px" data-test="defect-form-case">
-              <el-option v-for="c in cases" :key="c.id" :label="c.caseNo + ' ' + c.title" :value="c.id" />
-            </el-select>
+            <!-- Case binding reuses the shared remote-search selector: a capped
+                 preload page cannot reach later cases of a large project. -->
+            <CaseSelect
+              v-model="form.caseId"
+              :project-id="projectId"
+              width="320px"
+              data-test="defect-form-case"
+            />
           </el-form-item>
           <el-form-item :label="t('defect.plan')">
-            <el-select v-model="form.planId" clearable filterable style="width: 320px" data-test="defect-form-plan">
+            <el-select
+              v-model="form.planId"
+              clearable
+              filterable
+              remote
+              reserve-keyword
+              :remote-method="onPlanRemoteSearch"
+              :loading="planLoading"
+              style="width: 320px"
+              data-test="defect-form-plan"
+            >
               <el-option v-for="p in plans" :key="p.id" :label="p.name" :value="p.id" />
             </el-select>
           </el-form-item>
@@ -226,7 +242,7 @@
       </el-dialog>
 
    
-      <el-dialog v-model="editVisible" :title="t('defect.editTitle')" width="640px" :before-close="defectEditGuard.beforeClose" data-test="defect-edit-dialog">
+      <el-dialog v-model="editVisible" :title="t('defect.editTitle')" class="tp-dialog--lg" :before-close="defectEditGuard.beforeClose" data-test="defect-edit-dialog">
         <el-form ref="editFormRef" :model="editForm" :rules="rules" label-width="110px" class="defect-form" scroll-to-error>
           <el-form-item :label="t('defect.title')" prop="title">
             <el-input v-model="editForm.title" :maxlength="200" data-test="defect-edit-title" />
@@ -286,7 +302,37 @@
       </el-dialog>
 
       
-      <el-drawer draggable v-model="detailVisible" :title="t('defect.detailTitle')" size="640px" data-test="defect-detail-drawer">
+      <el-dialog v-model="retestConclusionVisible" :title="t('defect.retestConclusionTitle')" class="tp-dialog--md" destroy-on-close data-test="defect-retest-conclusion-dialog">
+        <el-form label-width="96px" class="defect-form">
+          <!-- for=""/id="" opts out of the generated label[for] association: the
+               el-radio-group root is a DIV, so the auto for= trips the Chromium
+               FormLabelForMatchesNonExistingIdError audit (same shape as the
+               pinned precedent in JourneyPlanDetailView). -->
+          <el-form-item :label="t('defect.retestConclusion')" required for="">
+            <el-radio-group id="" v-model="retestForm.conclusion" data-test="defect-retest-conclusion-radio">
+              <el-radio :value="1">{{ t('defect.retestReproducible') }}</el-radio>
+              <el-radio :value="2">{{ t('defect.retestFixed') }}</el-radio>
+              <el-radio :value="3">{{ t('defect.retestInconclusive') }}</el-radio>
+            </el-radio-group>
+          </el-form-item>
+          <el-form-item :label="t('defect.retestReason')" :required="retestForm.conclusion === 2">
+            <el-input v-model="retestForm.reason" type="textarea" :rows="3" :maxlength="500" show-word-limit
+              :placeholder="t('defect.retestReasonPlaceholder')" data-test="defect-retest-reason" />
+          </el-form-item>
+          <el-form-item :label="t('defect.retestEvidence')">
+            <el-input v-model="retestForm.evidence" :maxlength="500"
+              :placeholder="t('defect.retestEvidencePlaceholder')" data-test="defect-retest-evidence" />
+          </el-form-item>
+        </el-form>
+        <template #footer>
+          <el-button data-test="defect-retest-cancel" @click="retestConclusionVisible = false">{{ t('defect.cancel') }}</el-button>
+          <el-button type="primary" :loading="retestSaving" data-test="defect-retest-submit" @click="submitRetestConclusion">
+            {{ t('defect.retestSubmit') }}
+          </el-button>
+        </template>
+      </el-dialog>
+
+      <el-drawer draggable v-model="detailVisible" :title="t('defect.detailTitle')" size="720px" data-test="defect-detail-drawer">
         <template v-if="current">
           <el-descriptions :column="1" border class="defect-desc">
             <el-descriptions-item :label="t('defect.title')">
@@ -330,6 +376,64 @@
             <el-descriptions-item :label="t('defect.createdAt')">{{ current.createdAt }}</el-descriptions-item>
             <el-descriptions-item :label="t('defect.updatedAt')">{{ current.updatedAt }}</el-descriptions-item>
           </el-descriptions>
+          <div class="retest-block" data-test="defect-retest-block">
+            <div class="retest-head">
+              <span class="retest-title">{{ t('defect.retestTitle') }}</span>
+              <el-tooltip :content="t('defect.retestClosedHint')" placement="top" :disabled="current.status !== 5">
+                <span>
+                  <el-button
+                    size="small"
+                    type="primary"
+                    plain
+                    :loading="retestLaunching"
+                    :disabled="current.status === 5"
+                    data-test="defect-retest-launch"
+                    @click="launchRetest"
+                  >
+                    {{ t('defect.retestLaunch') }}
+                  </el-button>
+                </span>
+              </el-tooltip>
+              <el-button size="small" link type="primary" data-test="defect-retest-record" @click="openRetestConclusion">
+                {{ t('defect.retestRecord') }}
+              </el-button>
+            </div>
+            <div v-if="retestView?.planId" class="retest-plan" data-test="defect-retest-plan">
+              <span class="retest-plan-label">{{ t('defect.retestPlan') }}</span>
+              <el-link type="primary" data-test="defect-retest-plan-link" @click="openRetestPlan">
+                {{ retestView.planName || '#' + retestView.planId }}
+              </el-link>
+              <el-tag v-if="retestView.planStatus" size="small" :type="planStatusTag(retestView.planStatus)" data-test="defect-retest-plan-status">
+                {{ planStatusLabel(retestView.planStatus) }}
+              </el-tag>
+            </div>
+            <div v-else class="retest-plan-empty" data-test="defect-retest-plan-empty">{{ t('defect.retestNoPlan') }}</div>
+            <div class="retest-history-head">{{ t('defect.retestHistory') }}</div>
+            <div v-if="retestHistoryShown.length === 0" class="retest-history-empty" data-test="defect-retest-history-empty">
+              {{ t('defect.retestHistoryEmpty') }}
+            </div>
+            <el-timeline v-else class="retest-timeline" data-test="defect-retest-timeline">
+              <el-timeline-item
+                v-for="(h, i) in retestHistoryShown"
+                :key="i"
+                :timestamp="h.at"
+                :type="retestConclusionTag(h.conclusion)"
+              >
+                <div class="retest-entry" data-test="defect-retest-entry">
+                  <el-tag size="small" :type="retestConclusionTag(h.conclusion)">{{ retestConclusionLabel(h.conclusion) }}</el-tag>
+                  <span class="retest-entry-plan">{{ h.planName || '#' + (h.planId ?? '-') }}</span>
+                  <span class="retest-entry-operator">{{ h.operatorName || '-' }}</span>
+                  <div v-if="h.reason" class="retest-entry-note">{{ h.reason }}</div>
+                  <div v-if="h.evidence" class="retest-entry-note">{{ h.evidence }}</div>
+                </div>
+              </el-timeline-item>
+            </el-timeline>
+            <el-button v-if="retestHistoryRest > 0" size="small" link type="primary" data-test="defect-retest-more"
+              @click="retestHistoryLimit += 20">
+              {{ t('defect.retestMore', { n: retestHistoryRest }) }}
+            </el-button>
+            <div v-if="retestView?.reused" class="retest-message" data-test="defect-retest-message">{{ t('defect.retestLaunchReused') }}</div>
+          </div>
           <div class="drawer-actions">
             <el-button
               v-for="s in nextActions(current.status)"
@@ -349,7 +453,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useDraftGuard } from '@/composables/useDraftGuard'
@@ -359,14 +463,15 @@ import ColumnSettings from '@/components/ColumnSettings.vue'
 import DataTablePage from '@/components/DataTablePage.vue'
 import { useColumnConfig, type ColumnDef } from '@/composables/useColumnConfig'
 import ProjectOwnerEcho from '@/components/ProjectOwnerEcho.vue'
+import CaseSelect from '@/components/CaseSelect.vue'
 import { ArrowDown, Download, Plus } from '@element-plus/icons-vue'
 import { ElMessage, type FormInstance, type FormRules } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
 import { hasQueryScope, lensEmptyCopy, listProjectScope, programIdParam, watchProgramLens } from '@/composables/useProgramLens'
 import CommentPanel from '@/components/CommentPanel.vue'
 import { getProjectMembers, type ProjectMember } from '@/api/project'
-import { listCases } from '@/api/case'
-import { listPlans } from '@/api/plan'
+import { listPlans, planStatusLabel, planStatusTag } from '@/api/plan'
+import { mergeRemoteOptions } from '@/utils/selectorRemote'
 import { useObjectSync } from '@/composables/useObjectSync'
 
 // : a landed defect write silently re-reads this list as-is —
@@ -383,10 +488,14 @@ import {
   DEFECT_STATUS_TAG,
   createDefect,
   exportDefects,
+  getDefectRetest,
+  initiateDefectRetest,
   listDefectLibrary,
+  recordDefectRetestConclusion,
   transitionDefect,
   updateDefect,
   type DefectLibraryView,
+  type DefectRetestView,
   type DefectTransitionPayload,
 } from '@/api/defectLibrary'
 import FavoriteButton from '@/components/FavoriteButton.vue'
@@ -433,8 +542,12 @@ const page = ref(1)
 const size = ref(20)
 const loading = ref(false)
 const members = ref<ProjectMember[]>([])
-const cases = ref<{ id: number; caseNo: string; title: string }[]>([])
 const plans = ref<{ id: number; name: string }[]>([])
+const planKeyword = ref('')
+const planLoading = ref(false)
+const PLAN_SEARCH_DEBOUNCE_MS = 250
+let planSearchSeq = 0
+let planSearchTimer: ReturnType<typeof setTimeout> | null = null
 const saving = ref(false)
 
 const filters = reactive<{ status: number | null; severity: number | null; keyword: string }>({
@@ -456,9 +569,22 @@ const query = reactive<{ sortBy: string; sortDir: string }>({ sortBy: '', sortDi
 
 const selection = ref<DefectLibraryView[]>([])
 const exporting = ref(false)
+const defectTableRef = ref<{ clearSelection: () => void }>()
 
 function onSelectionChange(rowsSel: DefectLibraryView[]): void {
   selection.value = rowsSel
+}
+
+function clearPickedSelection(): void {
+  selection.value = []
+  defectTableRef.value?.clearSelection()
+}
+
+/* Filter-scope changes drop the checked rows: the picked set belongs to the
+ * previous scope, and a count over hidden rows would mislead the export menu. */
+function onFilterChange(): void {
+  clearPickedSelection()
+  void load(1)
 }
 
 
@@ -500,6 +626,101 @@ const detailVisible = ref(false)
 const current = ref<DefectLibraryView | null>(null)
 const transitionTarget = ref<number>(2)
 const transitionReason = ref('')
+
+// Retest closure surface (launch batch, archive conclusions, timeline).
+const retestView = ref<DefectRetestView | null>(null)
+const retestLaunching = ref(false)
+const retestConclusionVisible = ref(false)
+const retestSaving = ref(false)
+const retestHistoryLimit = ref(5)
+const retestForm = reactive<{ conclusion: number; reason: string; evidence: string }>({
+  conclusion: 2,
+  reason: '',
+  evidence: '',
+})
+const RETEST_CONCLUSION_KEYS: Record<number, string> = {
+  1: 'defect.retestReproducible',
+  2: 'defect.retestFixed',
+  3: 'defect.retestInconclusive',
+}
+// Worst-scale guard: the server keeps up to 50 conclusions, the drawer opens
+// the newest few and pages in 20 at a time (a long defect never floods the page).
+const retestHistoryShown = computed(() => (retestView.value?.history ?? []).slice(0, retestHistoryLimit.value))
+const retestHistoryRest = computed(() => Math.max(0, (retestView.value?.history?.length ?? 0) - retestHistoryShown.value.length))
+
+function retestConclusionLabel(conclusion: number): string {
+  return t(RETEST_CONCLUSION_KEYS[conclusion] || 'defect.retestInconclusive')
+}
+
+function retestConclusionTag(conclusion: number): 'danger' | 'success' | 'info' {
+  return conclusion === 1 ? 'danger' : conclusion === 2 ? 'success' : 'info'
+}
+
+async function loadRetest(id: number): Promise<void> {
+  try {
+    retestView.value = await getDefectRetest(id)
+  } catch {
+    retestView.value = null
+  }
+}
+
+async function launchRetest(): Promise<void> {
+  if (!current.value || retestLaunching.value) return
+  retestLaunching.value = true
+  try {
+    const view = await initiateDefectRetest(current.value.id)
+    retestView.value = view
+    // Launching bumps the defect version server-side; refresh the loaded row so
+    // a conclusion recorded right after the launch does not conflict on a stale
+    // version (the drawer sends the version it is showing).
+    current.value = await getDetail(current.value.id)
+    ElMessage.success(view.reused ? t('defect.retestLaunchReused') : t('defect.retestLaunchOk'))
+  } catch (e: unknown) {
+    ElMessage.error(bizErrorMsg(e, t('defect.retestLaunchFail')))
+  } finally {
+    retestLaunching.value = false
+  }
+}
+
+function openRetestConclusion(): void {
+  retestForm.conclusion = 2
+  retestForm.reason = ''
+  retestForm.evidence = ''
+  retestConclusionVisible.value = true
+}
+
+async function submitRetestConclusion(): Promise<void> {
+  if (!current.value || retestSaving.value) return
+  if (retestForm.conclusion === 2 && !retestForm.reason.trim()) {
+    ElMessage.warning(t('defect.retestReasonRequired'))
+    return
+  }
+  retestSaving.value = true
+  try {
+    const view = await recordDefectRetestConclusion(current.value.id, {
+      conclusion: retestForm.conclusion,
+      version: current.value.version,
+      reason: retestForm.reason.trim() || null,
+      evidence: retestForm.evidence.trim() || null,
+    })
+    retestView.value = view
+    retestConclusionVisible.value = false
+    ElMessage.success(t('defect.retestOk'))
+    const detail = await getDetail(current.value.id)
+    current.value = detail
+    load()
+  } catch (e: unknown) {
+    ElMessage.error(bizErrorMsg(e, t('defect.retestFail')))
+  } finally {
+    retestSaving.value = false
+  }
+}
+
+function openRetestPlan(): void {
+  const planId = retestView.value?.planId
+  if (!planId) return
+  void router.push({ path: '/plans', query: { id: String(planId) } })
+}
 
 
 const favSet = useFavoriteSet('defect')
@@ -615,11 +836,49 @@ function onSortChange({ prop, order }: { prop: string; order: string | null }): 
 async function loadOptions(): Promise<void> {
   if (!projectId.value) return
   members.value = (await getProjectMembers(projectId.value)) as ProjectMember[]
-  const caseRes = await listCases({ projectId: projectId.value, page: 1, size: 50 })
-  cases.value = (caseRes.list || []).map((c) => ({ id: c.id, caseNo: c.caseNo || String(c.id), title: c.title }))
-  const planRes = await listPlans({ projectId: projectId.value, page: 1, size: 50 })
-  plans.value = (planRes.list || []).map((p) => ({ id: p.id, name: p.name }))
+  await searchPlans()
 }
+
+/**
+ * Server-side plan search (debounced while typing). A narrowed page replaces
+ * the option list; the picked plan is merged back in front so the edit form
+ * never loses its label. Responses apply in order — a slow earlier request
+ * never overwrites a newer page.
+ */
+function onPlanRemoteSearch(keyword: string): void {
+  planKeyword.value = keyword
+  if (planSearchTimer !== null) clearTimeout(planSearchTimer)
+  planSearchTimer = setTimeout(() => {
+    planSearchTimer = null
+    void searchPlans()
+  }, PLAN_SEARCH_DEBOUNCE_MS)
+}
+
+async function searchPlans(): Promise<void> {
+  const pid = projectId.value
+  if (pid == null) return
+  const seq = ++planSearchSeq
+  planLoading.value = true
+  try {
+    const planRes = await listPlans({
+      projectId: pid,
+      keyword: planKeyword.value.trim() || undefined,
+      page: 1,
+      size: 50,
+    })
+    if (seq !== planSearchSeq) return
+    const page = (planRes.list || []).map((p) => ({ id: p.id, name: p.name }))
+    plans.value = mergeRemoteOptions(page, form.planId, plans.value)
+  } catch (err: any) {
+    if (seq === planSearchSeq) ElMessage.warning(err?.message || t('defect.planLoadFailed'))
+  } finally {
+    if (seq === planSearchSeq) planLoading.value = false
+  }
+}
+
+onBeforeUnmount(() => {
+  if (planSearchTimer !== null) clearTimeout(planSearchTimer)
+})
 
 
 function openCreate(): void {
@@ -702,10 +961,13 @@ async function getDetail(id: number): Promise<DefectLibraryView> {
 }
 
 function openDetail(id: number): void {
+  retestView.value = null
+  retestHistoryLimit.value = 5
   void getDetail(id).then((d) => {
     current.value = d
     detailVisible.value = true
     if (d) recordVisit('defect', id, d.title)
+    void loadRetest(id)
   })
 }
 
@@ -814,5 +1076,64 @@ function clearDefectFilters(): void { filters.status = null; filters.severity = 
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+.retest-block {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--el-border-color-lighter);
+}
+.retest-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.retest-title {
+  font-weight: 600;
+  color: var(--el-text-color-primary);
+}
+.retest-plan {
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.retest-plan-label,
+.retest-plan-empty,
+.retest-history-empty {
+  color: var(--el-text-color-secondary);
+  font-size: 13px;
+}
+.retest-history-head {
+  margin-top: 12px;
+  font-size: 13px;
+  color: var(--el-text-color-secondary);
+}
+.retest-timeline {
+  margin-top: 8px;
+}
+.retest-entry {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.retest-entry-plan,
+.retest-entry-operator {
+  font-size: 13px;
+  color: var(--el-text-color-regular);
+}
+.retest-entry-note {
+  width: 100%;
+  font-size: 13px;
+  color: var(--el-text-color-secondary);
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+.retest-message {
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--el-text-color-secondary);
 }
 </style>

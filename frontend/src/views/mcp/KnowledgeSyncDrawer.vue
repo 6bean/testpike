@@ -2,7 +2,7 @@
   <el-drawer
     v-model="visible"
     :title="t('mcp.syncDrawerTitle', { name: server?.name ?? '' })"
-    size="880px"
+    size="1080px"
     data-test="ksync-drawer"
   >
     <div class="ksync-toolbar">
@@ -97,7 +97,7 @@
     <el-dialog
       v-model="formVisible"
       :title="editingId ? t('mcp.syncFormTitleEdit') : t('mcp.syncFormTitleCreate')"
-      width="640px"
+      class="tp-dialog--md"
       destroy-on-close
       data-test="ksync-form-dialog"
     >

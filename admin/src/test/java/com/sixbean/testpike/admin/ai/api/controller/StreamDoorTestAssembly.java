@@ -3,6 +3,7 @@ package com.sixbean.testpike.admin.ai.api.controller;
 import com.sixbean.testpike.admin.aichat.app.component.SseWindowSettings;
 import com.sixbean.testpike.admin.ai.app.service.ExtractionEventStreamBridge;
 import com.sixbean.testpike.admin.ai.app.service.StepsGenEventStreamBridge;
+import com.sixbean.testpike.admin.ai.infrastructure.remote.client.CoreAiAdaptiveRoundClient;
 import com.sixbean.testpike.admin.ai.infrastructure.remote.client.CoreAiBatchClient;
 import com.sixbean.testpike.admin.ai.infrastructure.remote.client.CoreAiScenarioPreviewClient;
 import com.sixbean.testpike.admin.ai.infrastructure.remote.client.CoreAiTaskClient;
@@ -28,12 +29,15 @@ final class StreamDoorTestAssembly {
     final CoreAiBatchClient batchClient = mock(CoreAiBatchClient.class);
     final CoreAiScenarioPreviewClient previewClient =
             mock(CoreAiScenarioPreviewClient.class);
+    final CoreAiAdaptiveRoundClient adaptiveRoundClient =
+            mock(CoreAiAdaptiveRoundClient.class);
     final ProjectAccessGuard guard = mock(ProjectAccessGuard.class);
     final IdempotentGuard idempotentGuard = mock(IdempotentGuard.class);
     final StepsGenEventStreamBridge stepsBridge =
             mock(StepsGenEventStreamBridge.class);
     final AiController aiController = aiController(
-            taskClient, batchClient, previewClient, guard, idempotentGuard, stepsBridge);
+            taskClient, batchClient, previewClient, adaptiveRoundClient, guard, idempotentGuard,
+            stepsBridge);
 
     final CoreDocumentClient coreDocumentClient = mock(CoreDocumentClient.class);
     final ExtractionEventStreamBridge extractBridge =
@@ -50,14 +54,24 @@ final class StreamDoorTestAssembly {
                                      CoreAiScenarioPreviewClient previewClient,
                                      ProjectAccessGuard guard, IdempotentGuard idempotentGuard,
                                      StepsGenEventStreamBridge stepsBridge) {
-        return new AiController(taskClient, batchClient, previewClient, guard,
+        return aiController(taskClient, batchClient, previewClient,
+                mock(CoreAiAdaptiveRoundClient.class), guard, idempotentGuard, stepsBridge);
+    }
+
+    static AiController aiController(CoreAiTaskClient taskClient, CoreAiBatchClient batchClient,
+                                     CoreAiScenarioPreviewClient previewClient,
+                                     CoreAiAdaptiveRoundClient adaptiveRoundClient,
+                                     ProjectAccessGuard guard, IdempotentGuard idempotentGuard,
+                                     StepsGenEventStreamBridge stepsBridge) {
+        return new AiController(taskClient, batchClient, previewClient, adaptiveRoundClient, guard,
                 idempotentGuard, stepsBridge, legacyWindow());
     }
 
     static DocumentController documentController(CoreDocumentClient coreDocumentClient,
                                                  ProjectAccessGuard guard,
                                                  ExtractionEventStreamBridge eventStreamBridge) {
-        return new DocumentController(coreDocumentClient, guard, eventStreamBridge, legacyWindow());
+        return new DocumentController(coreDocumentClient, guard, eventStreamBridge, legacyWindow(),
+                org.mockito.Mockito.mock(com.sixbean.testpike.admin.auth.infrastructure.remote.client.ConfigValueClient.class));
     }
 
     /** Login as a plain project member (the guard mock decides the verdict). */

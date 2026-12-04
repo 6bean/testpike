@@ -86,7 +86,7 @@ class PerfWorkbenchBridgeTest {
     @Test
     void 非管理者_场景写操作拒且core零下发() {
         login();
-        doThrow(new ServiceException("该操作仅项目负责人可执行", BizErrorCode.FORBIDDEN))
+        doThrow(new ServiceException("Only the project owner may perform this action. Ask the owner to run it, or have an administrator adjust the project roles on the Members tab of the project detail page", BizErrorCode.FORBIDDEN))
                 .when(guard).assertCanManage(any(CurrentUser.class), anyLong());
         assertThrows(ServiceException.class, () -> controller.createScenario(scenarioRequest()));
         verify(client, never()).createScenario(any());
@@ -120,10 +120,19 @@ class PerfWorkbenchBridgeTest {
     @Test
     void 运行列表_成员可读_按场景寻址() {
         login();
-        when(client.listRuns(11L, 3L)).thenReturn(List.of(Map.of("id", 77L, "status", 1)));
-        assertEquals(1, controller.listRuns(11L, 3L).getData().size());
+        when(client.searchRuns(11L, 3L, null, 0, null))
+                .thenReturn(List.of(Map.of("id", 77L, "status", 1)));
+        assertEquals(1, controller.listRuns(11L, 3L, null, 0, null).getData().size());
         verify(guard).assertCanView(any(CurrentUser.class), eq(11L));
-        verify(client).listRuns(11L, 3L);
+        verify(client).searchRuns(11L, 3L, null, 0, null);
+    }
+
+    @Test
+    void runListForwardsKeywordAndLimit() {
+        login();
+        when(client.searchRuns(11L, 3L, "77", 50, "GOLDEN")).thenReturn(List.of());
+        assertEquals(0, controller.listRuns(11L, 3L, "77", 50, "GOLDEN").getData().size());
+        verify(client).searchRuns(11L, 3L, "77", 50, "GOLDEN");
     }
 
     @Test

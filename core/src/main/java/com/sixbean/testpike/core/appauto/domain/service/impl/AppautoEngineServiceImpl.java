@@ -61,8 +61,9 @@ public class AppautoEngineServiceImpl implements AppautoEngineService {
     @Audit(objectType = "appauto_engine", action = "update", objectId = "#code")
     public void update(String code, AppautoEngineUpdateInput input) {
         if (input.name() == null || input.name().isBlank()) {
-            throw new ServiceException("引擎展示名称必填（目录与建单下拉按名展示）",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Engine display name is required - open Manage on that engine in the App Automation engine center page, "
+                    + "fill in the Name field and save (the catalog and case dropdowns show engines by name)",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("appauto.engine.err.nameRequired");
         }
         statusRules.requireValidStatus(input.status());
         findOr404(code);
@@ -82,8 +83,10 @@ public class AppautoEngineServiceImpl implements AppautoEngineService {
                 new MapSqlParameterSource("code", code),
                 new BeanPropertyRowMapper<>(AppautoEngine.class));
         if (rows.isEmpty()) {
-            throw new ServiceException("引擎描述符「" + code
-                    + "」不存在——请从引擎目录选择有效引擎编码", BizErrorCode.NOT_FOUND);
+            throw new ServiceException("Engine descriptor \"" + code
+                    + "\" does not exist - pick a valid engine code from the engine catalog in the App Automation engine center page; "
+                    + "if the catalog is empty, ask an administrator to check the system initialization",
+                    BizErrorCode.NOT_FOUND).withMessageKey("appauto.engine.err.notFound", code);
         }
         return rows.get(0);
     }

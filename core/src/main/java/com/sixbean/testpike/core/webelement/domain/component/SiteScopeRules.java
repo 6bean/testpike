@@ -118,19 +118,16 @@ public final class SiteScopeRules {
 
     private static URI requireHttp(String startUrl) {
         if (startUrl == null || startUrl.isBlank()) {
-            throw new ServiceException("起始地址不能为空，请输入完整网址，示例：https://xx.com/pr/",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw WebElementRefusals.startUrlBlank();
         }
         URI uri;
         try {
             uri = new URI(startUrl.trim());
         } catch (URISyntaxException e) {
-            throw new ServiceException("起始地址「%s」不是可识别的网址，请检查拼写（如 https://xx.com/pr/）",
-                    BizErrorCode.VALIDATION_ERROR, startUrl.trim());
+            throw WebElementRefusals.startUrlUnrecognized(startUrl.trim());
         }
         if (originOf(uri) == null) {
-            throw new ServiceException("起始地址「%s」不是可用的网址，请改成以 http:// 或 https:// 开头且带域名的完整写法，示例：https://xx.com/pr/",
-                    BizErrorCode.VALIDATION_ERROR, startUrl.trim());
+            throw WebElementRefusals.startUrlUnusable(startUrl.trim());
         }
         return uri;
     }

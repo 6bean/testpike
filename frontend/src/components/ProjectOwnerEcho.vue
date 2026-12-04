@@ -1,12 +1,14 @@
 <!--
   Read-only ownership echo (T396b, ownership-echo iron rule 1).
-  What it does: renders the owning project name (labelled, with a switch-the-header
-  hint) inside a create/write dialog so the user always sees who the record belongs to.
+  What it does: renders the owning project name (labelled) inside a create/write
+  dialog so the user always sees who the record belongs to.
   Why: the AK batch moved project selection to the header (global context), which made
   dialog-side ownership invisible - the root cause behind the space-create report.
   Contract: the value is single-sourced from the projectContext store (primaryName);
   this component never hosts a selector (rule 1: no second channel) and shows a plain
   "pick a project in the header" hint when the context is empty (rule 2 wording).
+  No switch hint: "change it in the header" restates a system-wide default that the
+  header already makes obvious, so the echo stays a bare name (2026-12-01 user report).
   Boundary: display only - callers still read projectId from useProjectPageContext for
   their payload; nothing here authorizes anything (context = filter state, not credentials).
 -->
@@ -16,7 +18,6 @@
     <span v-if="ctx.primaryName" class="owner-echo__value mono" data-test="owner-echo-value">
       {{ ctx.primaryName }}
     </span>
-    <span v-if="ctx.primaryName" class="owner-echo__hint">{{ t('components.ownerEcho.switchHint') }}</span>
     <span v-else class="owner-echo__none" data-test="owner-echo-none">{{ t('components.ownerEcho.pickInHeader') }}</span>
   </div>
 </template>
@@ -50,9 +51,6 @@ const ctx = useProjectContextStore()
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.owner-echo__hint {
-  flex-shrink: 0;
 }
 .owner-echo__none {
   color: var(--el-color-warning, #e6a23c);

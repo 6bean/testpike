@@ -14,6 +14,15 @@ public class JudgeRecordRow {
     private Long latencyMs;
     private Integer tokens;
     private Integer manualFinalScore;
+    private String evidenceTableJson;
+
+    public String getEvidenceTableJson() {
+        return evidenceTableJson;
+    }
+
+    public void setEvidenceTableJson(String evidenceTableJson) {
+        this.evidenceTableJson = evidenceTableJson;
+    }
 
     public Long getId() {
         return id;

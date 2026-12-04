@@ -10,8 +10,8 @@ public class McpBearerAuthenticator {
 
     private static final String BEARER_PREFIX = "Bearer ";
     private static final String MISSING_MESSAGE =
-            "缺少访问凭据：请在 Authorization 头携带 Bearer <API Token>"
-                    + "（Token 在 testPike 管理页「API Token」创建，明文仅展示一次）";
+            "Missing credentials: send the API token in the Authorization header as 'Bearer <API Token>'. "
+                    + "Create a token on the testPike API Token page; the plaintext value is shown only once.";
 
     private final ApiTokenVerifyClient verifyClient;
 
@@ -26,22 +26,24 @@ public class McpBearerAuthenticator {
         }
         if (!authorizationHeader.startsWith(BEARER_PREFIX)
                 || authorizationHeader.substring(BEARER_PREFIX.length()).isBlank()) {
-            return McpAuthResult.reject("Authorization 头格式不正确：须为「Bearer <API Token>」形态");
+            return McpAuthResult.reject("Malformed Authorization header: use the form 'Bearer <API Token>'.");
         }
         String plaintext = authorizationHeader.substring(BEARER_PREFIX.length()).trim();
         McpVerifyOutcome outcome;
         try {
             outcome = verifyClient.verify(plaintext);
         } catch (Exception ex) {
-            return McpAuthResult.reject("认证服务暂不可用，请稍后重试（原因："
-                    + (ex.getMessage() == null ? ex.getClass().getSimpleName() : ex.getMessage()) + "）");
+            return McpAuthResult.reject("The authentication service is unavailable; retry in a moment (cause: "
+                    + (ex.getMessage() == null ? ex.getClass().getSimpleName() : ex.getMessage()) + ").");
         }
         if (outcome == null) {
-            return McpAuthResult.reject("Token 无效或属主已停用");
+            return McpAuthResult.reject("Invalid API token: the token is unknown, revoked or its owner is disabled."
+                    + " Create a new token on the testPike API Token page and retry.");
         }
         if (!outcome.ok()) {
             String message = outcome.message() == null || outcome.message().isBlank()
-                    ? "Token 无效或属主已停用" : outcome.message();
+                    ? "Invalid API token: the token is unknown, revoked or its owner is disabled."
+                            + " Create a new token on the testPike API Token page and retry." : outcome.message();
             return McpAuthResult.reject(message);
         }
         List<String> scopes = outcome.scopes() == null ? List.of() : outcome.scopes();

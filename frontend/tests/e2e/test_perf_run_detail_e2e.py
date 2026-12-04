@@ -12,16 +12,11 @@ from conftest import (
     pick_project_in_header,
     sql_query,
 )
+from dialog_geom import assert_dialog_zero_phantom_scrollbar
+from api_envelope import ok as _ok
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(180)
-
-
-def _ok(resp, what):
-    assert resp.status_code == 200, f"{what} HTTP {resp.status_code}: {resp.text[:200]}"
-    body = resp.json()
-    assert body.get("code") == "0", f"{what} 业务失败: {body.get('msg')}"
-    return body["data"]
 
 
 @pytest.fixture()
@@ -180,6 +175,8 @@ def test_perf_run_detail_stop_report_compare(logged_in, collectors, api_client, 
 
     page.locator('[data-test="perf-run-events-btn"]').click()
     expect(page.locator('[data-test="perf-run-events-drawer"]')).to_be_visible(timeout=10000)
+    events_gauge = assert_dialog_zero_phantom_scrollbar(page, '[data-test="perf-run-events-drawer"]')
+    print(f"[GAUGE] perf-run-events-drawer {events_gauge}", flush=True)
     # R67: the drawer read-out renders through the shared tail foundation, not a
     # view-local row list — the foundation's own window and empty wording prove it.
     tail_window = page.locator('[data-test="perf-run-events-drawer"] [data-test="task-tail-list"]')

@@ -43,9 +43,9 @@ public record McpCaller(long userId, List<String> projectScope) {
             return;
         }
         throw new ServiceException(
-                "当前 API Token 限定项目 " + String.join("、", projectScope) + "，目标项目 "
-                        + projectId + " 不在限定范围内：本次调用已被拒绝，未读取也未写入任何数据。"
-                        + "如需访问该项目，请在 API Token 管理页调整该令牌的限定项目。",
+                "This API token is limited to project " + String.join(", ", projectScope) + "; the target project "
+                        + projectId + " is outside that list, so this call was rejected and nothing was read or written."
+                        + " To allow that project, edit the token project scope on the API Token page.",
                 BizErrorCode.FORBIDDEN);
     }
 }

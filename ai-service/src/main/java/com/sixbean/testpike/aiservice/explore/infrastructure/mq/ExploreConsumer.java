@@ -40,8 +40,18 @@ public class ExploreConsumer {
                 message.sessionId(), message.projectId());
         String dedupKey = "ai-explore:" + message.sessionId();
         String token = UUID.randomUUID().toString();
-        ConsumeOutcome outcome = consumeSupport.consumeOnce(dedupKey, token,
-                () -> idempotentRunner.run(message, token), CONSUME_LEASE_MILLIS);
+        // The UI locale of the originating request crossed the broker as a
+        // DTO field (XLocaleResolver single rule); binding it to this thread
+        // for the whole run lets the ONE assembly point stamp the output-
+        // language clause on the exploration legs, and the restore keeps a
+        // leaked locale off the next unrelated task on this pooled thread.
+        ConsumeOutcome outcome;
+        try (com.sixbean.testpike.common.config.LocaleThreadScope ignored =
+                     com.sixbean.testpike.common.config.LocaleThreadScope
+                             .bind(message.locale())) {
+            outcome = consumeSupport.consumeOnce(dedupKey, token,
+                    () -> idempotentRunner.run(message, token), CONSUME_LEASE_MILLIS);
+        }
         if (outcome == ConsumeOutcome.DUPLICATE) {
             log.info("B9 探索任务重复投递幂等跳过 sessionId={}", message.sessionId());
             Map<String, Object> before = new LinkedHashMap<>();

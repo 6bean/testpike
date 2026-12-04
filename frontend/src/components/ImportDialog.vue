@@ -2,7 +2,7 @@
   <el-dialog
     v-model="visible"
     :title="importType === 'case' ? t('importDialog.caseTitle') : t('importDialog.reqTitle')"
-    width="640px"
+    class="tp-dialog--md"
     destroy-on-close
     :close-on-click-modal="false"
     data-test="import-dialog"

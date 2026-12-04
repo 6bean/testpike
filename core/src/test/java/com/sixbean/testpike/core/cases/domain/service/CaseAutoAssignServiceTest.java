@@ -175,8 +175,8 @@ class CaseAutoAssignServiceTest {
         ServiceException noCandidate = assertThrows(ServiceException.class,
                 () -> autoAssignService.autoAssign(1L, new AutoAssignRequest(projectId, null, false)));
         assertEquals(BizErrorCode.VALIDATION_ERROR, noCandidate.getCode());
-        assertTrue(noCandidate.getMessage().contains("项目内暂无可承接的测试成员"),
-                "人话消息：" + noCandidate.getMessage());
+        assertTrue("case.autoAssign.no_candidates".equals(noCandidate.getMessageKey()),
+                "refusal must carry its dictionary key");
 
         long foreign = createUnassignedCase(otherProject, "他项目单", 1);
         CaseTestMembers.addMemberWithRole(jdbcTemplate, projectId, 9322L, "tester");
@@ -184,8 +184,8 @@ class CaseAutoAssignServiceTest {
                 () -> autoAssignService.autoAssign(1L,
                         new AutoAssignRequest(projectId, List.of(c1, foreign), false)));
         assertEquals(BizErrorCode.VALIDATION_ERROR, cross.getCode());
-        assertTrue(cross.getMessage().contains("跨项目") || cross.getMessage().contains("不属于该项目"),
-                "跨项目人话消息：" + cross.getMessage());
+        assertTrue("case.autoAssign.case_foreign_project".equals(cross.getMessageKey()),
+                "refusal must carry its dictionary key");
 
         seedAssignedCase(projectId, 9323L, 70201);
         AutoAssignResultView result = autoAssignService.autoAssign(1L,

@@ -73,8 +73,7 @@ public class McpConfirmGrantStore {
                     Duration.ofSeconds(ttl));
         } catch (Exception e) {
             log.warn("MCP confirm grant could not be stored: {}", e.getMessage());
-            throw new ServiceException("写确认服务暂不可用（确认码无法保存，缓存服务未响应），未产生任何变更：请过一分钟后重新发起写操作获取确认码；连续多次失败请联系系统管理员在「系统设置」页排查缓存服务配置",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw McpConfirmRefusals.storeUnavailable();
         }
         return new McpConfirmGrantTicket(ref, envelope.summary(), ttl);
     }
@@ -90,8 +89,7 @@ public class McpConfirmGrantStore {
             raw = redis.opsForValue().getAndDelete(KEY_PREFIX + confirmRef);
         } catch (RuntimeException e) {
             log.warn("MCP confirm grant state unreadable (Redis unavailable): {}", e.getMessage());
-            throw new ServiceException("写确认服务暂不可用（确认码无法校验，缓存服务未响应），本次确认未生效：请重新发起写操作获取新确认码后再确认；连续多次失败请联系系统管理员在「系统设置」页排查缓存服务配置",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw McpConfirmRefusals.unreadable();
         }
         if (raw == null) {
             return null;
@@ -101,8 +99,7 @@ public class McpConfirmGrantStore {
         } catch (Exception e) {
             // A corrupt value is already removed; refusing loudly is fail-closed.
             log.warn("MCP confirm grant value is corrupt: {}", e.getMessage());
-            throw new ServiceException("确认码状态异常（无法解析），本次确认未生效：请重新发起写操作获取新的 confirm_ref，或在「AI 对话」面板的草案卡中确认",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw McpConfirmRefusals.corrupt(confirmRef);
         }
     }
 

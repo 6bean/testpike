@@ -64,12 +64,12 @@ public class JwtAuthFilter extends OncePerRequestFilter {
         try {
             if (token == null || token.isBlank()) {
                 throw new com.sixbean.testpike.common.exception.ServiceException(
-                        "登录状态已失效，请重新登录", BizErrorCode.UNAUTHORIZED);
+                        "Your login state has expired; please sign in again", BizErrorCode.UNAUTHORIZED);
             }
             CurrentUser user = jwtTokenService.parse(token);
             if (!authProperties.isSso() && sessionTokens.isJtiRevoked(user.jti())) {
                 throw new com.sixbean.testpike.common.exception.ServiceException(
-                        "会话已失效，请重新登录", BizErrorCode.UNAUTHORIZED);
+                        "Your session has ended; please sign in again", BizErrorCode.UNAUTHORIZED);
             }
             if (!authProperties.isSso() && user.pwdIat() != null
                     && !isExpiryWhitelisted(request.getRequestURI())
@@ -102,7 +102,7 @@ public class JwtAuthFilter extends OncePerRequestFilter {
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         response.setCharacterEncoding(StandardCharsets.UTF_8.name());
         response.getWriter().write(objectMapper.writeValueAsString(Response.builderFail(
-                String.valueOf(BizErrorCode.PASSWORD_EXPIRED), "密码已过期，请先修改密码")));
+                String.valueOf(BizErrorCode.PASSWORD_EXPIRED), "Your password has expired; please change your password first")));
     }
 
     

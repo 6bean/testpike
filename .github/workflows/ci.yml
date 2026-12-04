@@ -325,4 +325,7 @@ jobs:
           DB_URL: jdbc:postgresql://localhost:15432/testpike
         run: |
           python3 -m pip install --quiet -r installkit/requirements.txt -r installkit/requirements-dev.txt
-          python3 -m pytest installkit/tests -q
+          # Host-provisioning bodies (first-run wizard preflight, repair engine
+          # doctor/image-relay) live in the scheduled acceptance window instead
+          # of this per-push job; see .github/workflows/acceptance.yml.
+          python3 -m pytest installkit/tests -q -m "not acceptance"

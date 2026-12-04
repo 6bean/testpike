@@ -115,6 +115,25 @@ class CaseServiceKbCleanupEventTest {
         assertEquals(cid, evt.caseId());
         assertEquals(pid, evt.projectId(), "projectId 贯穿（H1，清理链路台账定位键组成）");
         assertEquals(9L, evt.operatorId(), "操作人透传");
+        assertNull(evt.remark(), "single-row delete carries no batch origin");
+        assertNull(evt.batchSize(), "single-row delete carries no batch size");
+    }
+
+    @Test
+    void batchRowDeleteMarksEventWithBatchSize() {
+        long pid = createProject("kbbatch");
+        long cid = approveCase(pid, createCase(pid));
+        Queue queue = declareTempQueue(CaseEventType.DELETED.routingKey());
+
+        caseService.delete(9L, cid, 3);
+
+        CaseEventMessage evt = awaitMessage(queue);
+        assertNotNull(evt, "a batch row delete must still emit case.deleted");
+        assertEquals(CaseEventType.DELETED.name(), evt.eventType());
+        assertEquals(cid, evt.caseId());
+        assertEquals(9L, evt.operatorId());
+        assertEquals("batch-delete", evt.remark(), "the event names the bulk origin for tracing");
+        assertEquals(3, evt.batchSize(), "the event carries the size of the batch it belonged to");
     }
 
 

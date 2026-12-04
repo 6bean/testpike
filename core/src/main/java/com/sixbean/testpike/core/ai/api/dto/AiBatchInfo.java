@@ -8,6 +8,10 @@ import java.util.List;
  */
 public record AiBatchInfo(long id, long projectId, long operatorId, int total,
                           int pending, int running, int done, int failed, int cancelled,
+                          // Parked items waiting for an answer keep their own bucket:
+                          // the six counts always add up to the batch total, so the
+                          // progress line can never lose a row.
+                          int awaiting,
                           String createdAt, List<AiBatchItemInfo> items,
                           // Three-part queue-waiting notice (null while nothing is
                           // worth telling): reason, current backlog, recovery estimate.

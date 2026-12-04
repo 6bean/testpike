@@ -262,9 +262,12 @@
           />
         </div>
         <div class="probe-row">
+          <label class="probe-field-label" for="login-state-keepalive-url">{{ t('sessionState.keepaliveUrlLabel') }}</label>
           <el-input
+            id="login-state-keepalive-url"
             v-model="kaUrl"
             class="probe-url-input"
+            :aria-label="t('sessionState.keepaliveUrlLabel')"
             :placeholder="t('sessionState.keepaliveUrlPlaceholder')"
             data-test="login-state-keepalive-url"
             clearable
@@ -284,6 +287,80 @@
           />
           <span class="keepalive-interval-hint" data-test="login-state-keepalive-interval-hint">{{ t('sessionState.keepaliveIntervalHint') }}</span>
         </div>
+        <!-- Request shape of the scheduled round: the same three-verb family and
+           the same body template grammar the "test now" door uses. GET never
+           carries a body, so the template input stays disabled and says why. -->
+        <div class="probe-row keepalive-method-row">
+          <label class="probe-field-label" for="login-state-keepalive-method">{{ t('sessionState.keepaliveMethodLabel') }}</label>
+          <el-select id="login-state-keepalive-method" v-model="kaMethod" class="probe-method-select"
+            data-test="login-state-keepalive-method" data-se1-exempt="static closed enumeration of three HTTP verbs">
+            <el-option value="GET" :label="t('sessionState.probeMethodOptionGet')" />
+            <el-option value="POST" :label="t('sessionState.probeMethodOptionPost')" />
+            <el-option value="PUT" :label="t('sessionState.probeMethodOptionPut')" />
+          </el-select>
+        </div>
+        <p v-if="kaMethod !== 'GET'" class="keepalive-side-effect" data-test="login-state-keepalive-side-effect">
+          {{ t('sessionState.keepaliveDoubleSend') }}
+        </p>
+        <div class="probe-row probe-body-wrap">
+          <label class="probe-field-label" for="login-state-keepalive-body">{{ t('sessionState.keepaliveBodyLabel') }}</label>
+          <p class="probe-body-hint" data-test="login-state-keepalive-body-hint">
+            {{ kaMethod === 'GET' ? t('sessionState.keepaliveBodyGetHint') : t('sessionState.keepaliveBodyHint') }}
+          </p>
+          <el-input id="login-state-keepalive-body" v-model="kaBody" type="textarea" :rows="4"
+            :disabled="kaMethod === 'GET'" :placeholder="t('sessionState.probeBodyPlaceholder')"
+            data-test="login-state-keepalive-body" />
+        </div>
+        <div class="probe-row keepalive-rule-row">
+          <!-- Group caption for the whole rule editor row (two selects plus
+               the rule table below); it belongs to no single control, so it
+               renders as text instead of a form label. -->
+          <span class="probe-field-label">{{ t('sessionState.ruleLabel') }}</span>
+          <el-select v-model="kaRuleOnMatch" class="probe-method-select" data-test="login-state-rule-onmatch">
+            <el-option value="expired" :label="t('sessionState.ruleOnMatchExpired')" />
+            <el-option value="alive" :label="t('sessionState.ruleOnMatchAlive')" />
+          </el-select>
+          <el-select :model-value="''" class="probe-method-select" :placeholder="t('sessionState.rulePresetPick')"
+            data-test="login-state-rule-preset" @change="applyRulePreset">
+            <el-option value="preset" :label="t('sessionState.rulePresetDefault')" />
+            <el-option value="whitelist" :label="t('sessionState.rulePresetWhitelist')" />
+            <el-option value="loginText" :label="t('sessionState.rulePresetLoginText')" />
+          </el-select>
+        </div>
+        <div class="keepalive-rule-list" data-test="login-state-rule-rows">
+          <div v-for="(row, idx) in kaRuleRows" :key="idx" class="keepalive-rule-item">
+            <el-select v-model="row.type" class="rule-type-select" data-test="login-state-rule-type">
+              <el-option v-for="tp in RULE_TYPES" :key="tp" :value="tp" :label="t('sessionState.ruleType_' + tp)" />
+            </el-select>
+            <el-select v-model="row.op" class="rule-op-select" filterable data-test="login-state-rule-op">
+              <el-option v-for="op in RULE_OPS" :key="op" :value="op" :label="t('sessionState.ruleOp_' + op)" />
+            </el-select>
+            <el-input v-if="row.type === 'bodyCode'" v-model="row.path" class="rule-path-input"
+              :placeholder="t('sessionState.rulePathPlaceholder')" data-test="login-state-rule-path" />
+            <el-input v-model="row.expect" class="rule-expect-input"
+              :placeholder="['in', 'notIn'].includes(row.op) ? t('sessionState.ruleExpectList') : t('sessionState.ruleExpectSingle')"
+              data-test="login-state-rule-expect" />
+            <el-button link type="danger" data-test="login-state-rule-remove" @click="kaRuleRows.splice(idx, 1)">
+              {{ t('common.delete') }}
+            </el-button>
+          </div>
+          <el-button link type="primary" data-test="login-state-rule-add"
+            @click="kaRuleRows.push({ type: 'status', op: 'in', path: '', expect: '' })">
+            {{ t('sessionState.ruleAddRow') }}
+          </el-button>
+        </div>
+        <p v-if="rulePreview.length" class="probe-body-hint keepalive-rule-preview" data-test="login-state-rule-preview">
+          {{ t('sessionState.rulePreviewLead') }}{{ rulePreview.join('；') }}
+        </p>
+        <p v-else class="probe-body-hint" data-test="login-state-rule-preview-empty">
+          {{ t('sessionState.rulePreviewEmpty') }}
+        </p>
+        <p v-if="kaLastVerdict" class="probe-body-hint keepalive-test-verdict" data-test="login-state-keepalive-test-verdict">
+          {{ t('sessionState.keepaliveTestVerdict', { verdict: kaLastVerdict }) }}
+        </p>
+        <p v-if="kaTestBlockedReason" class="keepalive-side-effect" data-test="login-state-keepalive-test-blocked">
+          {{ kaTestBlockedReason }}
+        </p>
         <TaskTailDrawer
           v-if="kaTailOpen"
           :events="kaEvents"
@@ -293,7 +370,14 @@
           retention-param="ai.stream.event-retention-days"
         />
         <template #footer>
-          <el-button data-test="login-state-keepalive-history" @click="openKaHistory">
+          <el-button data-test="login-state-keepalive-test" :loading="kaTesting" :disabled="!!kaTestBlockedReason" @click="runKaTest">
+            {{ t('sessionState.keepaliveTestNow') }}
+          </el-button>
+          <!-- Revisit door of the transition trail: only rendered when this row
+               actually has recorded keep-alive runs. Periodic rounds write no
+               frames, so on a row that never stopped the button would be a dead
+               click into an empty list — absent is the honest state there. -->
+          <el-button v-if="kaRunsExist" data-test="login-state-keepalive-history" @click="openKaHistory">
             {{ t('sessionState.keepaliveHistory') }}
           </el-button>
           <el-button data-test="login-state-keepalive-cancel" @click="kaVisible = false">{{ t('common.close') }}</el-button>
@@ -304,12 +388,13 @@
       </el-dialog>
 
       <!-- R67 revisit entry of the keep-alive trail: run list + cursor replay
-           through the shared history base (same component, different door). -->
+           through the shared history base (same component, different door).
+           Opened from the settings dialog only when the row has runs. -->
       <RunHistoryDialog
         v-model="kaHistVisible"
         :load-runs="loadKaRuns"
         :fetch-frames="fetchKaFrames"
-        :doors="kaDoors"
+        :doors="kaHistDoors"
         retention-param="ai.stream.event-retention-days"
       />
 
@@ -320,6 +405,7 @@
         :load-runs="loadHistRuns"
         :fetch-frames="fetchHistFrames"
         :doors="histDoors"
+        show-source
         retention-param="ai.stream.event-retention-days"
       />
 
@@ -536,13 +622,21 @@ type LightKey = 'DISABLED' | 'EXPIRED' | 'EXPIRING' | 'VALID' | 'UNKNOWN'
 
 /**
  * Display-side light. The authoritative four-state classification is the
- * server-side SessionPreflightSupport/ExpiryState single source; the light
- * here mirrors it for the ledger rows (status gate first, then expiry).
- * EXPIRING is a display estimate (one hour ahead) — the batch start gate
- * refuses on the server value, never on this pixel.
+ * server-side ExpiryState single source (computed in the ledger read path
+ * against the hot session.renew-lead-minutes key), so the page renders that
+ * value verbatim — it never re-derives a window of its own (that drift is how
+ * this column once said "expiring" for 15..60 minutes left while the server
+ * and the batch gate said VALID). The status gate stays first: a disabled row
+ * is DISABLED no matter what the expiry says.
  */
 function lightOf(row: LoginStateRow): LightKey {
   if (row.status === 0) return 'DISABLED'
+  const server = (row.expiryState || '').toUpperCase()
+  if (server === 'VALID' || server === 'EXPIRING' || server === 'EXPIRED' || server === 'UNKNOWN') {
+    return server
+  }
+  // Pre-upgrade core (no expiryState in the payload): keep the historical
+  // local estimate so an un-restarted backend never blanks the column.
   if (!row.expiresAt) return 'UNKNOWN'
   const expiry = Date.parse(row.expiresAt)
   if (Number.isNaN(expiry)) return 'UNKNOWN'
@@ -589,8 +683,14 @@ function keepaliveStopped(row: LoginStateRow): boolean {
 }
 
 function keepaliveText(row: LoginStateRow): string {
-  if (row.keepaliveEnabled === 1) return t('sessionState.keepaliveOn')
-  if (keepaliveStopped(row)) return t('sessionState.keepalivePaused')
+  // The tag carries the verb so a POST/PUT row reads differently from a GET
+  // row at a glance (same address, different side effect).
+  const verb = row.keepaliveMethod || 'GET'
+  if (row.keepaliveEnabled === 1) return t('sessionState.keepaliveOnWithVerb', { method: verb })
+  // A row that never completed a round was refused at enable time or never
+  // started; calling that "auto-paused" would name an event that never
+  // happened. The reason block below the tag carries the cause either way.
+  if (keepaliveStopped(row) && row.lastKeepaliveAt) return t('sessionState.keepalivePaused')
   return t('sessionState.keepaliveOff')
 }
 
@@ -975,13 +1075,34 @@ function openHistory(row: LoginStateRow) {
   histRow.value = row
   histVisible.value = true
 }
+/** Which kind one history row came from, so its frames are fetched from the right door. */
+const histKindByRun = new Map<string, 'probe' | 'keepalive'>()
+/**
+ * One ledger row's execution history = manual trials ∪ automatic keep-alive rounds.
+ * The keep-alive scheduler writes one frame per round, so this list shows the real
+ * cadence (every N minutes) next to manual tests instead of looking like the
+ * schedule never ran. Source is carried per row so the replay hits the matching door.
+ */
 async function loadHistRuns() {
   if (!histRow.value) return []
-  return listProbeRuns(histRow.value.id)
+  const id = histRow.value.id
+  const [probes, keepalives] = await Promise.all([listProbeRuns(id), listKeepaliveRuns(id)])
+  histKindByRun.clear()
+  const tag = (runs: Array<{ runToken: string; eventCount: number; hasError: boolean; firstAt: string; lastAt: string }>,
+               kind: 'probe' | 'keepalive', label: string) => runs.map((run) => {
+    histKindByRun.set(run.runToken, kind)
+    return { ...run, sourceLabel: label }
+  })
+  return [
+    ...tag(probes, 'probe', t('sessionState.historySourceProbe')),
+    ...tag(keepalives, 'keepalive', t('sessionState.historySourceKeepalive')),
+  ].sort((a, b) => String(b.lastAt).localeCompare(String(a.lastAt)))
 }
 async function fetchHistFrames(runToken: string, cursor: number) {
   if (!histRow.value) return []
-  const rows = await listProbeEvents(histRow.value.id, runToken, cursor)
+  const rows = histKindByRun.get(runToken) === 'keepalive'
+    ? await listKeepaliveEvents(histRow.value.id, runToken, cursor)
+    : await listProbeEvents(histRow.value.id, runToken, cursor)
   return rows.map((row) => ({
     cursor: row.cursor, level: row.level, summary: row.summary, detail: row.detail, landedAt: row.landedAt,
   }))
@@ -1023,20 +1144,125 @@ const kaEnabled = ref(false)
 const kaUrl = ref('')
 /** Raw text of the cadence override: blank = follow the global key. */
 const kaInterval = ref('')
+/** Request shape stored on the row: verb plus the body template it replays. */
+const kaMethod = ref('GET')
+const kaBody = ref('')
+
+const kaRuleOnMatch = ref<'expired' | 'alive'>('expired')
+const kaRuleRows = ref<Array<{ type: string; op: string; path: string; expect: string }>>([])
+const RULE_TYPES = ['status', 'bodyCode', 'bodyText', 'location']
+const RULE_OPS = ['in', 'notIn', 'eq', 'ne', 'gt', 'gte', 'lt', 'lte', 'contains', 'notContains', 'regex']
+function defaultRuleRows() {
+  return [
+    { type: 'status', op: 'in', path: '', expect: '401,403' },
+    // Mirrors the server shipped preset: the target's own expiry wording is
+    // unambiguous evidence, while a bare envelope code is left to the operator.
+    // no-cjk-keep: shipped rule value matches the target platform's own expiry wording
+    { type: 'bodyText', op: 'regex', path: '', expect: '令牌已过期|令牌过期|登录已过期|登录状态已失效|会话已过期|会话失效|请先登录|请重新登录|token expired|token is expired|session expired|session has expired|not logged in|login required' }, // no-cjk-keep: user-facing wording kept in the core trail, locale sweep pending
+  ]
+}
+
+/** The two shapes the server shipped as presets (wire-only, and the current one). */
+function isShippedPresetDoc(onMatch: string, rows: Array<{ type: string; op: string; path: string; expect: string }>): boolean {
+  if (onMatch !== 'expired' || !rows.length) return false
+  const normalized = rows.map((r) => `${r.type}|${r.op}|${r.path || ''}|${(r.expect || '').replace(/\s/g, '')}`)
+  const wireOnly = ['status|in||401,403']
+  if (normalized.length === wireOnly.length && normalized.every((v, i) => v === wireOnly[i])) return true
+  const current = defaultRuleRows().map((r) => `${r.type}|${r.op}|${r.path || ''}|${(r.expect || '').replace(/\s/g, '')}`)
+  return normalized.length === current.length && normalized.every((v, i) => v === current[i])
+}
+
+function ruleJson(): string | null {
+  const rows = kaRuleRows.value.filter((r) => r.type && r.op && (r.expect || '').trim())
+  if (!rows.length) return null
+  return JSON.stringify({
+    onMatch: kaRuleOnMatch.value,
+    rows: rows.map((r) => ({
+      type: r.type,
+      op: r.op,
+      ...(r.type === 'bodyCode' && r.path ? { path: r.path } : {}),
+      expect: ['in', 'notIn'].includes(r.op)
+        ? r.expect.split(',').map((v) => v.trim()).filter(Boolean)
+        : ['gt', 'gte', 'lt', 'lte'].includes(r.op)
+          ? [Number(r.expect.trim())]
+          : r.expect,
+    })),
+  })
+}
+/**
+ * Mirror of the server save door for unfinished rows: a row that carries any
+ * input must have type, op and expect; bodyCode needs a dotted path, the
+ * comparison ops need a number and in/notIn need at least one list item.
+ * A half-written row blocks the trial with its position named, so the user
+ * does not discover the refusal only when saving.
+ */
+function ruleRowUsable(r: { type: string; op: string; path: string; expect: string }): boolean {
+  const expect = (r.expect || '').trim()
+  if (!r.type || !r.op || !expect) return false
+  if (r.type === 'bodyCode' && !(r.path || '').trim()) return false
+  if (['gt', 'gte', 'lt', 'lte'].includes(r.op)) return Number.isFinite(Number(expect))
+  if (['in', 'notIn'].includes(r.op)) return expect.split(',').map((v) => v.trim()).filter(Boolean).length > 0
+  return true
+}
+/** 1-based positions of rows with input but no usable shape. */
+const kaRuleInvalidRows = computed(() =>
+  kaRuleRows.value
+    .map((r, i) => ({ r, i }))
+    .filter(({ r }) => (r.type || r.op || (r.expect || '').trim() || (r.path || '').trim()) && !ruleRowUsable(r))
+    .map(({ i }) => i + 1),
+)
+/**
+ * R63 block reason for the trial door: empty address first, then incomplete
+ * rule rows named by position. Rendered inside the dialog, not as a hover
+ * tooltip, so a disabled button never becomes a silent dead control.
+ */
+const kaTestBlockedReason = computed(() => {
+  if (!(kaUrl.value || '').trim()) return t('sessionState.keepaliveTestUrlRequired')
+  if (kaRuleInvalidRows.value.length) {
+    return `${t('sessionState.ruleLabel')} ${kaRuleInvalidRows.value.join(', ')}: ${t('sessionState.rulePreviewEmpty')}`
+  }
+  return ''
+})
+
+const rulePreview = computed(() =>
+  kaRuleRows.value
+    .filter((r) => ruleRowUsable(r))
+    .map((r) => {
+      const subject = r.type === 'status' ? t('sessionState.ruleSubjectStatus')
+        : r.type === 'bodyCode' ? t('sessionState.ruleSubjectBodyCode', { path: r.path || 'code' })
+          : r.type === 'bodyText' ? t('sessionState.ruleSubjectBodyText')
+            : t('sessionState.ruleSubjectLocation')
+      const verb = t('sessionState.ruleOp_' + r.op)
+      return kaRuleOnMatch.value === 'alive'
+        ? t('sessionState.ruleChipAlive', { clause: subject + ' ' + verb + ' ' + r.expect })
+        : t('sessionState.ruleChipExpired', { clause: subject + ' ' + verb + ' ' + r.expect })
+    }),
+)
+function applyRulePreset(kind: string) {
+  if (kind === 'preset') {
+    kaRuleOnMatch.value = 'expired'
+    kaRuleRows.value = defaultRuleRows()
+  } else if (kind === 'whitelist') {
+    kaRuleOnMatch.value = 'expired'
+    kaRuleRows.value = [{ type: 'bodyCode', op: 'notIn', path: 'code', expect: '0' }]
+  } else if (kind === 'loginText') {
+    kaRuleOnMatch.value = 'expired'
+    kaRuleRows.value = [{ type: 'bodyText', op: 'regex', path: '', expect: '登录|sign in' }] // no-cjk-keep: user-facing wording kept in the core trail, locale sweep pending
+  }
+}
 const kaSaving = ref(false)
 const kaEvents = ref<TestRunEvent[]>([])
 const kaTailOpen = ref(false)
+const kaLastVerdict = ref('')
 /** Runs existed but the window came back empty = the trail aged out (R67). */
 const kaTrailExpired = ref(false)
+/** gated read doors over the trial run's probe trail (same base as the row door) */
+const kaDoors = computed(() => (kaRow.value ? probeTrailDoors(kaRow.value.id) : undefined))
+/** gated read doors over the keep-alive transition trail (history dialog) */
+const kaHistDoors = computed(() => (kaRow.value ? keepaliveTrailDoors(kaRow.value.id) : undefined))
 const kaHistVisible = ref(false)
-/** gated read doors over the keep-alive trail : follow the open row */
-const kaDoors = computed(() => (kaRow.value ? keepaliveTrailDoors(kaRow.value.id) : undefined))
-
-function toTailRows(items: { cursor: number; level: string; summary: string; detail: string | null; landedAt: string }[]): TestRunEvent[] {
-  return items.map((row) => ({
-    cursor: row.cursor, level: row.level, summary: row.summary, detail: row.detail, landedAt: row.landedAt,
-  }))
-}
+/** This row has at least one recorded keep-alive run (stop transition). */
+const kaRunsExist = ref(false)
 
 /**
  * Open the row's keep-alive door. `presetEnabled` is only ever true when the
@@ -1048,27 +1274,57 @@ async function openKeepAlive(row: LoginStateRow, presetEnabled: boolean | null) 
   kaEnabled.value = row.keepaliveEnabled === 1 || presetEnabled === true
   kaUrl.value = row.keepaliveUrl ?? ''
   kaInterval.value = row.keepaliveIntervalMinutes == null ? '' : String(row.keepaliveIntervalMinutes)
+  kaMethod.value = row.keepaliveMethod || 'GET'
+  kaBody.value = row.keepaliveBodyTemplate ?? ''
+  const storedRule = (row as any).keepaliveExpiryRule as string | null | undefined
+  if (storedRule) {
+    try {
+      const parsed = JSON.parse(storedRule)
+      const rows = (parsed.rows || []).map((r: any) => ({
+        type: r.type || 'status',
+        op: r.op || 'in',
+        path: r.path || '',
+        expect: Array.isArray(r.expect) ? r.expect.join(',') : String(r.expect ?? ''),
+      }))
+      // A stored document that is still one of the shipped presets follows the
+      // current preset — the dialog must show what the round will actually judge by.
+      if (isShippedPresetDoc(parsed.onMatch === 'alive' ? 'alive' : 'expired', rows)) {
+        kaRuleRows.value = defaultRuleRows()
+        kaRuleOnMatch.value = 'expired'
+      } else {
+        kaRuleOnMatch.value = parsed.onMatch === 'alive' ? 'alive' : 'expired'
+        kaRuleRows.value = rows
+      }
+    } catch {
+      kaRuleRows.value = defaultRuleRows()
+      kaRuleOnMatch.value = 'expired'
+    }
+  } else {
+    kaRuleRows.value = defaultRuleRows()
+    kaRuleOnMatch.value = 'expired'
+  }
   kaEvents.value = []
   kaTailOpen.value = false
+  kaLastVerdict.value = ''
   kaTrailExpired.value = false
+  kaRunsExist.value = false
   kaVisible.value = true
-  await loadKeepaliveTrail()
+  await probeKaRunsExist()
 }
 
-/** Replay of the newest keep-alive transition run, read through the shared
- *  event door (state transitions only — periodic rounds write no frames). */
-async function loadKeepaliveTrail() {
+/** Does this row have any recorded keep-alive run? Decides whether the
+ *  settings dialog offers the history door at all: every due round stamps
+ *  one frame, but a row that has never run has none, so an unconditional
+ *  button would open an empty list (honest absence instead of a dead click).
+ *  A failed run read keeps the door: open it and the history dialog names the
+ *  read failure with its pointer, which beats hiding a broken read behind a
+ *  missing button. */
+async function probeKaRunsExist() {
   if (!kaRow.value) return
   try {
-    const runs = await listKeepaliveRuns(kaRow.value.id)
-    const latest = runs[0]
-    if (!latest) return
-    const frames = toTailRows(await listKeepaliveEvents(kaRow.value.id, latest.runToken, 0))
-    kaEvents.value = frames
-    kaTrailExpired.value = frames.length === 0 && latest.eventCount > 0
-    kaTailOpen.value = frames.length > 0 || kaTrailExpired.value
-  } catch (e) {
-    ElMessage.error(bizErrorMsg(e, t('sessionState.keepaliveTrailFailed')))
+    kaRunsExist.value = (await listKeepaliveRuns(kaRow.value.id)).length > 0
+  } catch {
+    kaRunsExist.value = true
   }
 }
 
@@ -1083,7 +1339,59 @@ async function loadKaRuns() {
 
 async function fetchKaFrames(runToken: string, cursor: number) {
   if (!kaRow.value) return []
-  return toTailRows(await listKeepaliveEvents(kaRow.value.id, runToken, cursor))
+  return (await listKeepaliveEvents(kaRow.value.id, runToken, cursor)).map((row) => ({
+    cursor: row.cursor, level: row.level, summary: row.summary, detail: row.detail, landedAt: row.landedAt,
+  }))
+}
+
+
+const kaTesting = ref(false)
+async function runKaTest() {
+  const row = kaRow.value
+  if (!row) return
+  const url = (kaUrl.value || '').trim()
+  if (!url) {
+    ElMessage.warning(t('sessionState.keepaliveTestUrlRequired'))
+    return
+  }
+  kaTesting.value = true
+  try {
+    const outcome = await probeLoginState(row.id, url, {
+      method: kaMethod.value,
+      bodyTemplate: kaMethod.value === 'GET' ? null : (kaBody.value.trim() || null),
+      // The rule being edited is what the trial must judge by — the scheduled round
+      // uses the same document, so pretesting a rule here predicts the round.
+      expiryRule: ruleJson(),
+    })
+    kaEvents.value = []
+    kaTailOpen.value = true
+    kaTrailExpired.value = false
+    let cursor = 0
+    for (let i = 0; i < 40; i += 1) {
+      const frames = await listProbeEvents(row.id, outcome.runToken, cursor)
+      if (!frames.length) break
+      kaEvents.value = [...kaEvents.value, ...frames]
+      cursor = frames[frames.length - 1].cursor
+      if (frames.length < 20) break
+    }
+    kaLastVerdict.value = outcome.verdict ? verdictText(outcome.verdict) : (outcome.verdictHuman || '')
+    const doneText = t('sessionState.keepaliveTestDone', { verdict: kaLastVerdict.value })
+    if (outcome.verdict === 'EXPIRED' || outcome.verdict === 'FAILED') {
+      ElMessage.warning(doneText)
+    } else {
+      ElMessage.info(doneText)
+    }
+    // The server handles expiry evidence as expiry (row marked invalid, keep-alive
+    // parked). Pull the fresh row into the dialog so the light and the stop reason
+    // match what just happened instead of the pre-test copy.
+    await reload()
+    const refreshed = rows.value.find((r) => r.id === row.id)
+    if (refreshed) kaRow.value = refreshed
+  } catch (e: any) {
+    ElMessage.error(e?.message || t('sessionState.keepaliveTestFailed'))
+  } finally {
+    kaTesting.value = false
+  }
 }
 
 async function saveKeepAlive() {
@@ -1099,17 +1407,27 @@ async function saveKeepAlive() {
     interval = parsed
   }
   kaSaving.value = true
+  const savedUrl = kaUrl.value.trim()
   try {
     await setSessionStateKeepAlive(kaRow.value.id, {
       enabled: kaEnabled.value,
-      url: kaUrl.value.trim() || null,
+      url: savedUrl || null,
       intervalMinutes: interval,
+      method: kaMethod.value,
+      // GET never carries a body: drop any stored template so the row cannot
+      // keep a payload the send path would silently ignore.
+      bodyTemplate: kaMethod.value === 'GET' ? null : (kaBody.value.trim() || null),
+      expiryRule: ruleJson(),
     })
     const name = kaRow.value.stateName
     kaVisible.value = false
     ElMessage.success(kaEnabled.value
       ? t('sessionState.keepaliveTurnedOn', { name })
-      : t('sessionState.keepaliveTurnedOff', { name }))
+      : savedUrl
+        ? t('sessionState.keepaliveTurnedOffSaved', { name, url: savedUrl })
+        : interval !== null
+          ? t('sessionState.keepaliveTurnedOffSavedInterval', { name, minutes: interval })
+          : t('sessionState.keepaliveTurnedOff', { name }))
     await reload()
   } catch (e) {
     // core owns every refusal sentence (double pre-check, range, address
@@ -1231,11 +1549,58 @@ async function doDelete(row: LoginStateRow) {
 .probe-body-wrap {
   display: flex;
   flex-direction: column;
+  align-items: stretch;
   gap: 6px;
   margin-bottom: 12px;
 }
+/* Hint lines read as a normal paragraph: full width, left aligned, never a narrow
+   centred column squeezed by the row's align-items. */
 .probe-body-hint {
   margin: 0;
+  width: 100%;
+  text-align: left;
+  line-height: 1.7;
   color: var(--tp-text-muted, inherit);
+}
+
+/* Body-carrying rounds repeat the same request every round; the notice sits
+   above the template input so the side effect is read before typing. No
+   negative margins here — the dialog body is the scroll container. */
+.keepalive-rule-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.keepalive-rule-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.rule-type-select {
+  width: 150px;
+}
+.rule-op-select {
+  width: 120px;
+}
+.rule-path-input {
+  width: 140px;
+}
+.rule-expect-input {
+  flex: 1;
+}
+.keepalive-rule-preview {
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: var(--tp-fill-muted, rgba(0, 0, 0, 0.03));
+}
+.keepalive-side-effect {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border-left: 3px solid var(--tp-warning, #e6a23c);
+  background: var(--tp-warning-bg, rgba(230, 162, 60, 0.08));
+  color: var(--tp-text-muted, inherit);
+  font-size: 12px;
+  line-height: 1.5;
 }
 </style>

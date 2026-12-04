@@ -27,7 +27,8 @@ public final class IdListUtils {
                 ids.add(Long.parseLong(token));
             } catch (NumberFormatException e) {
                 throw new ServiceException("项目 ID 必须为数字，实际: " + token,
-                        BizErrorCode.VALIDATION_ERROR);
+                        BizErrorCode.VALIDATION_ERROR)
+                        .withMessageKey("common.id_list.not_numeric", token); // no-cjk-keep: legacy refusal sentence kept verbatim; the locale sentence renders from the attached key
             }
         }
         return ids;

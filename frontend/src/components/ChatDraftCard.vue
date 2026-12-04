@@ -109,12 +109,14 @@
         {{ t('layout.chatDock.draft.loginStateUnreadable') }}
       </p>
       <ul v-else class="draft-diff draft-fields" data-test="chat-draft-loginstate-rows">
-        <li v-for="row in loginStateRows" :key="row.name" class="draft-diff-row">
+        <li v-for="row in loginStateRows" :key="`${row.kind}:${row.name}`" class="draft-diff-row">
           <el-checkbox
             :model-value="loginChecked.has(row.name)"
             :disabled="stage !== 'idle' || terminalFailure"
             data-test="chat-draft-loginstate-tick"
             @change="toggleLoginStateRow(row.name)">
+            <span v-if="row.kind" class="draft-field" data-test="chat-draft-loginstate-kind">{{
+              loginStateKindWord(row.kind) }}</span>
             {{ row.name }}
           </el-checkbox>
         </li>
@@ -523,25 +525,41 @@ const stepCountLine = computed(() => {
  * EVERY parsed row (unticked ones with selected:false); the card renders the
  * whole table and the human re-ticks before the door opens. Names are the
  * only thing read and written — values live server-side in the transient
- * capture slot and never appear on screen.
+ * capture slot and never appear on screen. The row kind ({@code header} /
+ * {@code cookie} / {@code local_storage}) rides along so the human can read
+ * WHAT a tick authorises; an unknown or absent kind leaves the row unlabelled
+ * instead of guessing.
  */
-const loginStateRows = computed<Array<{ name: string; selected: boolean }>>(() => {
+const loginStateRows = computed<Array<{ name: string; kind: string; selected: boolean }>>(() => {
   if (props.card.objectType !== 'LOGIN_STATE_WRITE') return []
   try {
     const payload = JSON.parse(props.card.actionJson) as { entries?: unknown }
     const rows = Array.isArray(payload.entries) ? payload.entries : []
-    const out: Array<{ name: string; selected: boolean }> = []
+    const out: Array<{ name: string; kind: string; selected: boolean }> = []
     for (const raw of rows) {
       const row = raw as Record<string, unknown>
       const name = typeof row.name === 'string' ? row.name.trim() : ''
       if (!name) continue
-      out.push({ name, selected: row.selected === true })
+      const kind = typeof row.kind === 'string' ? row.kind.trim() : ''
+      out.push({ name, kind, selected: row.selected === true })
     }
     return out
   } catch {
     return []
   }
 })
+
+/** Row kind in the reader's language; an unknown kind stays verbatim. */
+const LOGIN_STATE_KIND_KEYS: Record<string, string> = {
+  header: 'layout.chatDock.draft.loginStateKindHeader',
+  cookie: 'layout.chatDock.draft.loginStateKindCookie',
+  local_storage: 'layout.chatDock.draft.loginStateKindLocalStorage',
+}
+
+function loginStateKindWord(kind: string): string {
+  const key = LOGIN_STATE_KIND_KEYS[kind]
+  return key ? t(key) : kind
+}
 
 /** State name the receipt prints (payload anchor; '' keeps the honest fallback). */
 const loginStateName = computed<string>(() => {

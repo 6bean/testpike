@@ -2,6 +2,7 @@
 from playwright.sync_api import expect
 
 from conftest import assert_no_errors, nav_to, sql_query
+from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 
 def test_q6_retention_preview_and_run(logged_in, collectors, api_client, uniq):
@@ -56,6 +57,7 @@ def test_q6_retention_preview_and_run(logged_in, collectors, api_client, uniq):
         expect(page.locator('[data-test="config-page"]')).to_be_visible()
         page.locator('[data-test="config-retention-preview"]').click()
         expect(page.locator('[data-test="retention-dialog"]')).to_be_visible()
+        print(f"[GAUGE] {assert_dialog_zero_phantom_scrollbar(page, '[data-test=\"retention-dialog\"]')}")
         row = page.locator('[data-test="retention-table"] tbody tr').filter(has_text="执行历史")
         expect(row.locator('[data-test="retention-count"]')).to_have_text("0", timeout=10000)
         page.locator('[data-test="retention-dialog"] button:has-text("关闭")').click()

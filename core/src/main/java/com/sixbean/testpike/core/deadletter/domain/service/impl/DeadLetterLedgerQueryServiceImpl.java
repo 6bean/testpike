@@ -131,7 +131,8 @@ public class DeadLetterLedgerQueryServiceImpl implements DeadLetterLedgerQuerySe
         if (!FAILURE_CLASS_NAMES.contains(upper)) {
             throw new ValidationException("死信失败分型仅支持 "
                     + String.join("/", FAILURE_CLASS_NAMES.stream().sorted().toList())
-                    + "，当前请求：" + failureClass);
+                    + "，当前请求：" + failureClass) // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
+                    .withMessageKey("deadletter.query.failure_class_invalid", failureClass);
         }
         return upper;
     }

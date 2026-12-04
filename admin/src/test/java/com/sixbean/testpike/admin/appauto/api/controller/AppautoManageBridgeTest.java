@@ -42,11 +42,11 @@ class AppautoManageBridgeTest {
         catalog.updateEngine("MOBILEWRIGHT", request);
         verify(client).updateEngine(eq("MOBILEWRIGHT"), eq(request));
 
-        doThrow(new ServiceException("引擎描述符「NOPE」不存在——请从引擎目录选择有效引擎编码",
+        doThrow(new ServiceException("引擎描述符「NOPE」不存在——请前往「APP 自动化 → 引擎中心」从「引擎目录」选择有效引擎编码",
                 BizErrorCode.NOT_FOUND)).when(client).updateEngine(eq("NOPE"), eq(request));
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> catalog.updateEngine("NOPE", request));
-        assertTrue(ex.getMessage().contains("引擎目录选择"), "core 人话文案禁加工禁吞");
+        assertTrue(ex.getMessage().contains("引擎目录"), "core 人话文案禁加工禁吞");
     }
 
     @Test
@@ -91,7 +91,7 @@ class AppautoManageBridgeTest {
 
     private com.sixbean.testpike.admin.appauto.api.dto.AppautoDeviceView sharedDevice(long id) {
         return new com.sixbean.testpike.admin.appauto.api.dto.AppautoDeviceView(
-                id, null, "实验室公共机-Pad", "SHARED-PAD-01", "ADB", "10.0.0.9:5555",
+                id, null, "实验室公共机-Pad", "SHARED-PAD-01", "ADB", "192.0.2.9:5555",
                 "Pixel Pad", "14", "2560x1600", 320, List.of("lab"),
                 "GREEN", 0, LocalDateTime.now(), LocalDateTime.now(), null, null);
     }
@@ -104,11 +104,11 @@ class AppautoManageBridgeTest {
 
     @Test
     void 注册共享位档案_无项目归属_走系统管理员专属闸不拆箱NPE() {
-        doThrow(new ServiceException("仅系统管理员可登记跨项目共享设备", BizErrorCode.FORBIDDEN))
+        doThrow(new ServiceException("Only system administrators may register a cross-project shared device. Switch to a system administrator account, or grant the role to the current account on the Role Management page", BizErrorCode.FORBIDDEN))
                 .when(guard).assertSystemAdminOnly(
                         org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyString());
         ServiceException ex = assertThrows(ServiceException.class, () -> devices.register(saveReq(null)));
-        assertTrue(ex.getMessage().contains("系统管理员"), "共享位写入闸人话文案");
+        assertTrue(ex.getMessage().contains("system administrators"), "shared-slot write gate refusal text");
         verify(client, org.mockito.Mockito.never()).registerDevice(org.mockito.ArgumentMatchers.any());
     }
 

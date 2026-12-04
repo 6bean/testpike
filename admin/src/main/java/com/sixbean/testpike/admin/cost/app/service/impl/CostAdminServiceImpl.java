@@ -33,7 +33,9 @@ public class CostAdminServiceImpl implements CostAdminService {
     public CostOverviewView overview(CurrentUser user, String month, Long projectId) {
         if (projectId == null) {
             if (!guard.isAdmin(user)) {
-                throw new ServiceException("全局成本聚合仅系统管理员可查看", BizErrorCode.FORBIDDEN);
+                throw new ServiceException(
+                        "Platform-wide cost aggregation is visible to system administrators only: switch to a single project in Cost Center; for a global view, ask an administrator to grant the system administrator role in System Management - Role Management.",
+                        BizErrorCode.FORBIDDEN).withMessageKey("admin.costGlobalAggregateAdmin");
             }
         } else {
             guard.assertCanManage(user, projectId);
@@ -49,7 +51,9 @@ public class CostAdminServiceImpl implements CostAdminService {
         // month shape and paging bounds fail-closed; this layer keeps zero judgments.
         if (projectId == null) {
             if (!guard.isAdmin(user)) {
-                throw new ServiceException("全局会话归因仅系统管理员可查看", BizErrorCode.FORBIDDEN);
+                throw new ServiceException(
+                        "Platform-wide session attribution is visible to system administrators only: check usage per project in Cost Center (usage per project); for a global view, ask an administrator to grant the system administrator role in System Management - Role Management.",
+                        BizErrorCode.FORBIDDEN).withMessageKey("admin.costSessionAttributionAdmin");
             }
         } else {
             guard.assertCanManage(user, projectId);
@@ -72,7 +76,9 @@ public class CostAdminServiceImpl implements CostAdminService {
     @Override
     public BreakOverrideView breakOverride(CurrentUser user, long projectId, BreakOverrideInput input) {
         if (!guard.isAdmin(user)) {
-            throw new ServiceException("熔断临时恢复仅系统管理员可操作", BizErrorCode.FORBIDDEN);
+            throw new ServiceException(
+                        "Temporary breaker recovery is restricted to system administrators: check the project budget level in Cost Center (project budget level) and ask an administrator to handle it; to run it yourself, ask an administrator to grant the system administrator role in System Management - Role Management.",
+                        BizErrorCode.FORBIDDEN).withMessageKey("admin.costBreakerRestoreAdmin");
         }
         return coreCostClient.breakOverride(user.userId(), projectId, input);
     }

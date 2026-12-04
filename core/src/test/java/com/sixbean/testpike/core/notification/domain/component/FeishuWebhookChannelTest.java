@@ -233,7 +233,7 @@ class FeishuWebhookChannelTest {
     void 读侧二次校验_http非loopback与元数据端点_拒发零请求() {
         long batchId = seedBatch();
         setConfig(KEY_ENABLED, "1");
-        configCacheHolder.put(KEY_WEBHOOK, "http://10.0.0.8/hook");
+        configCacheHolder.put(KEY_WEBHOOK, "http://192.0.2.8/hook");
         assertFalse(feishuWebhookChannel.sendBatchNotice(batchId),
                 "IT-V6-01：http 非 loopback 地址读侧二次拒发");
         configCacheHolder.put(KEY_WEBHOOK, "https://169.254.169.254/hook");

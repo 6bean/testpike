@@ -21,10 +21,13 @@ public class EmbeddingDimensionGuard {
             int actual = vectors.get(i) == null ? 0 : vectors.get(i).length;
             if (actual != expectedDimension) {
                 throw new ServiceException(
-                        "embedding 模型返回向量维度 " + actual + " 与配置维度 " + expectedDimension
-                                + " 不符（模型=" + result.model() + " 第" + (i + 1) + "条）。"
-                                + "向量维度与向量表绑定：更换 embedding 模型必须重建向量表后重新入库，"
-                                + "请先核对大模型清单的向量维度配置",
+                        "The embedding provider returned vector dimension " + actual
+                                + " but the configured dimension is " + expectedDimension
+                                + " (model=" + result.model() + ", entry " + (i + 1) + ")."
+                                + " Vector dimensions are bound to the vector table: switching the"
+                                + " embedding model requires rebuilding the vector table and"
+                                + " re-ingesting the documents; first check the vector dimension"
+                                + " setting in System settings - Model catalogue.",
                         BizErrorCode.VALIDATION_ERROR);
             }
         }

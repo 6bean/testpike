@@ -3,6 +3,7 @@ package com.sixbean.testpike.aiservice.tool.domain.component;
 import com.sixbean.testpike.aiservice.llm.api.dto.ChatCompletionRequest;
 import com.sixbean.testpike.aiservice.llm.api.dto.ChatMessage;
 import com.sixbean.testpike.aiservice.llm.api.dto.ChatToolDef;
+import com.sixbean.testpike.aiservice.llm.api.dto.ChatToolFunction;
 import com.sixbean.testpike.aiservice.llm.domain.LlmChatResult;
 import com.sixbean.testpike.aiservice.llm.domain.LlmToolCall;
 import com.sixbean.testpike.aiservice.llm.domain.component.LlmChatHandle;
@@ -20,6 +21,7 @@ import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 
 @Component
@@ -51,6 +53,15 @@ public class ReActRunner {
     /** Stall reflection ( item 8 wiring; null bean = the loop dispatches
  * every call unguarded - the legacy shape all pre-item-8 wiring rides). */
     private final StallBlockPolicy stallPolicy;
+    /** Same-call replay (dialog loop guard set ① wiring; null bean = every
+ *  identical call dispatches again, the legacy shape). */
+    private final FcDedupPolicy dedupPolicy;
+    /** Empty-result convergence (dialog loop guard set ② wiring; null bean =
+     *  every empty call keeps scanning, the legacy shape). */
+    private final EmptyResultConvergePolicy emptyConvergePolicy;
+    /** Read-only process trace search built-in (null bean = the dialog can
+ *  not look up earlier runs, the legacy shape). */
+    private final TraceSearchTool traceSearchTool;
 
     public ReActRunner(LlmFallbackChain llmFallbackChain, LlmFunctionCalling functionCalling,
                        ToolDispatcher dispatcher, FcRoundPolicy roundPolicy,
@@ -101,7 +112,7 @@ public class ReActRunner {
                 loopFitting, retrievalTool, catalog, fanout, null);
     }
 
-    @org.springframework.beans.factory.annotation.Autowired
+    /** Pre-dedup wiring (10-arg seam): the guard stays absent, legacy shape. */
     public ReActRunner(LlmFallbackChain llmFallbackChain, LlmFunctionCalling functionCalling,
                        ToolDispatcher dispatcher, FcRoundPolicy roundPolicy,
                        AggregateQueryTool aggregateQueryTool,
@@ -111,6 +122,23 @@ public class ReActRunner {
                        FcToolCatalog catalog,
                        ReadOnlyToolFanout fanout,
                        StallBlockPolicy stallPolicy) {
+        this(llmFallbackChain, functionCalling, dispatcher, roundPolicy, aggregateQueryTool,
+                loopFitting, retrievalTool, catalog, fanout, stallPolicy, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public ReActRunner(LlmFallbackChain llmFallbackChain, LlmFunctionCalling functionCalling,
+                       ToolDispatcher dispatcher, FcRoundPolicy roundPolicy,
+                       AggregateQueryTool aggregateQueryTool,
+                       com.sixbean.testpike.aiservice.llm.domain.component.LoopContextFitting
+                               loopFitting,
+                       ToolResultRetrievalTool retrievalTool,
+                       FcToolCatalog catalog,
+                       ReadOnlyToolFanout fanout,
+                       StallBlockPolicy stallPolicy,
+                       FcDedupPolicy dedupPolicy,
+                       TraceSearchTool traceSearchTool,
+                       EmptyResultConvergePolicy emptyConvergePolicy) {
         this.llmFallbackChain = llmFallbackChain;
         this.functionCalling = functionCalling;
         this.dispatcher = dispatcher;
@@ -121,6 +149,42 @@ public class ReActRunner {
         this.catalog = catalog;
         this.fanout = fanout;
         this.stallPolicy = stallPolicy;
+        this.dedupPolicy = dedupPolicy;
+        this.traceSearchTool = traceSearchTool;
+        this.emptyConvergePolicy = emptyConvergePolicy;
+    }
+
+    /** Pre-convergence wiring (12-arg seam): the empty-result guard stays
+     *  absent, the legacy scanning shape. */
+    public ReActRunner(LlmFallbackChain llmFallbackChain, LlmFunctionCalling functionCalling,
+                       ToolDispatcher dispatcher, FcRoundPolicy roundPolicy,
+                       AggregateQueryTool aggregateQueryTool,
+                       com.sixbean.testpike.aiservice.llm.domain.component.LoopContextFitting
+                               loopFitting,
+                       ToolResultRetrievalTool retrievalTool,
+                       FcToolCatalog catalog,
+                       ReadOnlyToolFanout fanout,
+                       StallBlockPolicy stallPolicy,
+                       FcDedupPolicy dedupPolicy,
+                       TraceSearchTool traceSearchTool) {
+        this(llmFallbackChain, functionCalling, dispatcher, roundPolicy, aggregateQueryTool,
+                loopFitting, retrievalTool, catalog, fanout, stallPolicy, dedupPolicy,
+                traceSearchTool, null);
+    }
+
+    /** Pre-trace-search wiring: the built-in stays absent, legacy shape. */
+    public ReActRunner(LlmFallbackChain llmFallbackChain, LlmFunctionCalling functionCalling,
+                       ToolDispatcher dispatcher, FcRoundPolicy roundPolicy,
+                       AggregateQueryTool aggregateQueryTool,
+                       com.sixbean.testpike.aiservice.llm.domain.component.LoopContextFitting
+                               loopFitting,
+                       ToolResultRetrievalTool retrievalTool,
+                       FcToolCatalog catalog,
+                       ReadOnlyToolFanout fanout,
+                       StallBlockPolicy stallPolicy,
+                       FcDedupPolicy dedupPolicy) {
+        this(llmFallbackChain, functionCalling, dispatcher, roundPolicy, aggregateQueryTool,
+                loopFitting, retrievalTool, catalog, fanout, stallPolicy, dedupPolicy, null);
     }
 
     
@@ -140,7 +204,20 @@ public class ReActRunner {
                             LlmFallbackNotice notice, Long actorId, Long taskId,
                             McpTaskToolBag mcpBag, Long chatSessionId) {
         return runInternal(baseRequest, projectId, notice, actorId, taskId, mcpBag,
-                chatSessionId, null);
+                chatSessionId, null, false);
+    }
+
+    /**
+ * Headless clarify variant: the same loop, no viewer sink, but the built-in
+ * chat.clarify card rides the plan. Batch execution bodies ask through it
+ * instead of guessing a missing slot; a round that ends on the card comes
+ * back with {@link ReActOutcome#ask()} so the caller parks its work item.
+ */
+    public ReActOutcome runWithClarify(ChatCompletionRequest baseRequest, long projectId,
+                                       LlmFallbackNotice notice, Long actorId, Long taskId,
+                                       McpTaskToolBag mcpBag) {
+        return runInternal(baseRequest, projectId, notice, actorId, taskId, mcpBag, null, null,
+                true);
     }
 
     /**
@@ -154,7 +231,8 @@ public class ReActRunner {
     public ReActOutcome runStreaming(ChatCompletionRequest baseRequest, long projectId,
                                      LlmFallbackNotice notice, Long actorId, Long taskId,
                                      McpTaskToolBag mcpBag, ReActStreamSink sink) {
-        return runInternal(baseRequest, projectId, notice, actorId, taskId, mcpBag, null, sink);
+        return runInternal(baseRequest, projectId, notice, actorId, taskId, mcpBag, null, sink,
+                false);
     }
 
     /**
@@ -167,13 +245,13 @@ public class ReActRunner {
                                      McpTaskToolBag mcpBag, Long chatSessionId,
                                      ReActStreamSink sink) {
         return runInternal(baseRequest, projectId, notice, actorId, taskId, mcpBag,
-                chatSessionId, sink);
+                chatSessionId, sink, false);
     }
 
     private ReActOutcome runInternal(ChatCompletionRequest baseRequest, long projectId,
                                      LlmFallbackNotice notice, Long actorId, Long taskId,
                                      McpTaskToolBag mcpBag, Long chatSessionId,
-                                     ReActStreamSink sink) {
+                                     ReActStreamSink sink, boolean clarifyMounted) {
         // Chat-abort checkpoint at the run head : an abort that
         // landed before this run started must cost zero provider calls.
         if (sink != null && sink.aborted()) {
@@ -190,12 +268,15 @@ public class ReActRunner {
             // package 2: plan.propose rides every streamed plan too —
             // the multi-step card only ever appears on the dialog surface.
             plan = withBuiltInPlanTool(plan);
-            // chat.clarify rides every streamed plan as well —
-            // the honest-suspension card only ever appears on the dialog.
-            plan = withBuiltInClarifyTool(plan);
             // chat.suggest rides every streamed plan too — the
             // proactive-extension chips only ever appear on the dialog.
             plan = withBuiltInSuggestTool(plan);
+        }
+        if (sink != null || clarifyMounted) {
+            // chat.clarify rides every streamed plan, and the headless batch
+            // plans that opt in: the card replaces a guess about a missing
+            // slot with one question to the operator.
+            plan = withBuiltInClarifyTool(plan);
         }
         if (plan.isEmpty()) {
             LlmChatHandle plain = callLlm(baseRequest, projectId, notice, sink);
@@ -209,6 +290,22 @@ public class ReActRunner {
             // above stays byte-identical legacy semantics.
             plan = withBuiltInRetrievalTool(plan);
         }
+        if (traceSearchTool != null) {
+            // Process trace search rides every plan that actually runs (both
+            // surfaces): the model can look up earlier steps or dialog frames
+            // with a bounded preview and a page anchor. Scope is stamped by
+            // the run context, so mounting it never widens what is visible.
+            plan = withBuiltInTraceSearchTool(plan);
+        }
+        // Wire names single source (FcWireNames): the built-ins mounted above
+        // carry dotted capability names (plan.propose, trace.search, ...) while
+        // strict providers accept only ^[A-Za-z0-9_-]{1,64}$ for
+        // tools[].function.name and reject the WHOLE request otherwise. The
+        // plan keeps contract names for routing; every outbound request ships
+        // wire names and the response side maps the echoed alias back before
+        // the route decision (see the per-round dispatch below).
+        Map<String, String> wireByContract = FcWireNames.assign(routableToolNames(plan));
+        Map<String, String> contractByWire = FcWireNames.invert(wireByContract);
         ChatCompletionRequest decorated = functionCalling.decorate(baseRequest, plan);
         List<ChatMessage> messages = new ArrayList<>(decorated.messages());
         // AP-5 the resident list is MUTABLE per round — search_tools
@@ -232,7 +329,21 @@ public class ReActRunner {
         // are per-run state, a mid-run switch would mean nothing anyway).
         final StallFingerprintGuard stallGuard = stallPolicy == null ? null
                 : new StallFingerprintGuard(stallPolicy.blockAfterAttempts());
+        // Same-call replay : one guard per run, the K8 switch is read at
+        // run start (the served map is per-run state, a mid-run switch would
+        // mean nothing anyway). Failures never enter it — they stay on the
+        // stall-reflection route so the strategy-change frame keeps firing.
+        final SameCallReplayGuard dedupGuard = dedupPolicy == null || !dedupPolicy.enabled()
+                ? null : new SameCallReplayGuard();
+        // Empty-result convergence : one guard per run, the K8 bar is read at
+        // run start. Once it fires the tool list closes for the rest of the
+        // turn, so the next provider call can only answer - the loop never
+        // keeps scanning a source that already proved dry.
+        final EmptyResultConvergeGuard convergeGuard = emptyConvergePolicy == null
+                ? null : new EmptyResultConvergeGuard(emptyConvergePolicy.max());
+        boolean toolsClosed = false;
         boolean clarifySuspended = false;
+        ClarifyAsk ask = null;
         LlmChatHandle handle = null;
         while (true) {
             if (sink != null) {
@@ -247,7 +358,9 @@ public class ReActRunner {
                             handle == null ? null : handle.activeEndpoint());
                 }
             }
-            handle = callLlm(rebuild(decorated, messages, activeTools), projectId, notice, sink);
+            handle = callLlm(rebuild(decorated, messages,
+                    wireTools(toolsClosed ? List.of() : activeTools, wireByContract)),
+                    projectId, notice, sink);
             LlmChatResult result = handle.result();
             List<LlmToolCall> calls = result.toolCalls();
             if (calls == null || calls.isEmpty()) {
@@ -279,6 +392,13 @@ public class ReActRunner {
             }
             rounds++;
             messages.add(ChatMessage.assistantWithToolCalls(result.content(), calls));
+            if (toolsClosed) {
+                // Converged turn: the tool list was closed, so a residual call
+                // shape is answered from the transcript instead of being
+                // dispatched - scanning never resumes within this turn.
+                return new ReActOutcome(result, List.copyOf(messages), rounds,
+                        counts[0], counts[1], false, handle.activeEndpoint());
+            }
             int cursor = 0;
             while (cursor < calls.size()) {
                 List<LlmToolCall> run = fanout == null ? List.of()
@@ -295,40 +415,50 @@ public class ReActRunner {
                         }
                     }
                     List<ToolCallOutcome> outcomes = fanout.dispatch(run,
-                            member -> guardedDispatch(stallGuard, member,
+                            member -> guardedDispatch(stallGuard, dedupGuard, member,
                                     () -> dispatcher.dispatch(roundPlan, member, actorId,
                                             taskId, mcpBag, null, projectId, chatSessionId)));
                     for (int i = 0; i < run.size(); i++) {
                         backfill(run.get(i), outcomes.get(i), sink, messages, counts);
+                        toolsClosed |= noteConverge(convergeGuard, outcomes.get(i), messages);
                     }
                     cursor += run.size();
                     continue;
                 }
                 LlmToolCall call = calls.get(cursor);
+                // The provider echoes the wire alias; route on the contract name
+                // the plan and the built-in predicates speak (single table).
+                String routed = contractByWire.getOrDefault(call.name(), call.name());
                 if (sink != null) {
                     sink.onToolStart(call.name());
                 }
-                ToolCallOutcome outcome = guardedDispatch(stallGuard, call,
-                        () -> AggregateQueryTool.isAggregateCall(call.name())
+                ToolCallOutcome outcome = guardedDispatch(stallGuard, dedupGuard, call,
+                        () -> AggregateQueryTool.isAggregateCall(routed)
                         ? aggregateQueryTool.execute(projectId, actorId, call.argumentsJson())
-                        : PlanProposeTool.isPlanCall(call.name())
+                        : PlanProposeTool.isPlanCall(routed)
                                 ? PlanProposeTool.propose(call.argumentsJson())
-                                : ClarifyTool.isClarifyCall(call.name())
+                                : ClarifyTool.isClarifyCall(routed)
                                         ? ClarifyTool.clarify(call.argumentsJson())
-                                        : SuggestTool.isSuggestCall(call.name())
+                                        : SuggestTool.isSuggestCall(routed)
                                                 ? SuggestTool.suggest(call.argumentsJson())
                                                 : retrievalTool != null
-                                        && ToolResultRetrievalTool.isRetrievalCall(call.name())
+                                        && ToolResultRetrievalTool.isRetrievalCall(routed)
                                         ? retrievalTool.execute(call.argumentsJson(), taskId,
                                                 projectId)
+                                        : traceSearchTool != null
+                                        && TraceSearchTool.isTraceSearchCall(routed)
+                                        ? traceSearchTool.execute(call.argumentsJson(), projectId,
+                                                actorId, taskId)
                                         : catalog != null
-                                                && FcToolCatalog.isSearchCall(call.name())
+                                                && FcToolCatalog.isSearchCall(routed)
                                                 ? expandFromCatalog(call, catalogPool, activeTools)
                                                 : dispatcher.dispatch(roundPlan, call, actorId, taskId,
                                                         mcpBag, null, projectId, chatSessionId));
                 backfill(call, outcome, sink, messages, counts);
-                if (ClarifyTool.isClarifyCall(call.name()) && outcome.success()) {
+                toolsClosed |= noteConverge(convergeGuard, outcome, messages);
+                if (ClarifyTool.isClarifyCall(routed) && outcome.success()) {
                     clarifySuspended = true;
+                    ask = new ClarifyAsk(call.argumentsJson(), rounds);
                 }
                 cursor++;
             }
@@ -350,7 +480,7 @@ public class ReActRunner {
                     }
                 }
                 return new ReActOutcome(result, List.copyOf(messages), rounds,
-                        counts[0], counts[1], false, handle.activeEndpoint());
+                        counts[0], counts[1], false, handle.activeEndpoint(), ask);
             }
             if (rounds >= maxRounds) {
                 log.warn("ReAct 工具循环达轮次上限（{}={}），停止续跑取末次输出"
@@ -371,10 +501,22 @@ public class ReActRunner {
      * shape, failure feeds the fingerprint). Null guard = legacy route.
      */
     private static ToolCallOutcome guardedDispatch(StallFingerprintGuard guard,
+                                                   SameCallReplayGuard dedup,
                                                    LlmToolCall call,
                                                    java.util.function.Supplier<ToolCallOutcome> route) {
+        if (dedup != null) {
+            String replay = dedup.replayContent(call.name(), call.argumentsJson());
+            if (replay != null) {
+                log.info("fc dedup replayed identical call tool={}", call.name());
+                return new ToolCallOutcome(call.name(), true, replay);
+            }
+        }
         if (guard == null) {
-            return route.get();
+            ToolCallOutcome plain = route.get();
+            if (dedup != null && plain.success()) {
+                dedup.recordSuccess(call.name(), call.argumentsJson(), plain.content());
+            }
+            return plain;
         }
         StallVerdict verdict = guard.checkBeforeCall(call.name(), call.argumentsJson());
         if (verdict.blocked()) {
@@ -385,6 +527,9 @@ public class ReActRunner {
         ToolCallOutcome outcome = route.get();
         if (outcome.success()) {
             guard.recordSuccess(call.name(), call.argumentsJson());
+            if (dedup != null) {
+                dedup.recordSuccess(call.name(), call.argumentsJson(), outcome.content());
+            }
         } else {
             guard.recordFailure(call.name(), call.argumentsJson(), outcome.content());
         }
@@ -435,6 +580,24 @@ public class ReActRunner {
      * write-back happens once per round in the caller, so this stays the only
      * place that defines how a result is paired (single source).
      */
+    /**
+     * Feeds one tool outcome to the empty-result convergence guard; true when
+     * the turn just converged, in which case the reason line (entries tried,
+     * missing material, next step) joins the transcript as a system message.
+     * Single call site shape for both routes (R40) - null guard = legacy.
+     */
+    private static boolean noteConverge(EmptyResultConvergeGuard guard, ToolCallOutcome outcome,
+                                        List<ChatMessage> messages) {
+        if (guard == null || guard.fired() || outcome == null) {
+            return false;
+        }
+        if (!guard.record(outcome)) {
+            return false;
+        }
+        messages.add(new ChatMessage("system", guard.reasonLine()));
+        return true;
+    }
+
     private static void backfill(LlmToolCall call, ToolCallOutcome outcome,
                                  ReActStreamSink sink, List<ChatMessage> messages,
                                  int[] counts) {
@@ -485,6 +648,36 @@ public class ReActRunner {
                 decorated.temperature(), decorated.maxTokens(),
                 List.copyOf(activeTools), decorated.toolChoice(),
                 null, null, null, decorated.responseFormat());
+    }
+
+    /**
+     * Every tool this run can ever ship — resident plan defs plus the deferred
+     * catalog pool. The wire table is computed over this union once per run so
+     * a capability keeps one provider-legal name across rounds, including when
+     * {@code search_tools} expands a deferred tool mid-run.
+     */
+    private static List<String> routableToolNames(FcPlan plan) {
+        List<String> names = new ArrayList<>(plan.tools().size() + plan.deferred().size());
+        plan.tools().forEach(def -> names.add(def.function().name()));
+        plan.deferred().forEach(item -> names.add(item.name()));
+        return names;
+    }
+
+    /**
+     * The same definitions under their provider-legal wire names (single
+     * source: {@link FcWireNames}). Internal bookkeeping keeps contract names —
+     * only the outbound payload is translated.
+     */
+    private static List<ChatToolDef> wireTools(List<ChatToolDef> tools,
+                                               Map<String, String> wireByContract) {
+        List<ChatToolDef> wired = new ArrayList<>(tools.size());
+        for (ChatToolDef def : tools) {
+            ChatToolFunction fn = def.function();
+            String wire = wireByContract.getOrDefault(fn.name(), fn.name());
+            wired.add(new ChatToolDef(new ChatToolFunction(wire, fn.description(),
+                    fn.parameters())));
+        }
+        return wired;
     }
 
     /**
@@ -571,7 +764,7 @@ public class ReActRunner {
     public static java.util.Set<String> dialogBuiltinCapabilityNames() {
         return java.util.Set.of(PlanProposeTool.NAME, ClarifyTool.NAME,
                 SuggestTool.NAME, AggregateQueryTool.NAME,
-                FcToolCatalog.NAME, ToolResultRetrievalTool.NAME);
+                FcToolCatalog.NAME, ToolResultRetrievalTool.NAME, TraceSearchTool.NAME);
     }
 
     /**
@@ -593,6 +786,10 @@ public class ReActRunner {
         java.util.Set<String> allowed = new java.util.HashSet<>(plan.index().keySet());
         plan.deferred().forEach(item -> allowed.add(item.name()));
         allowed.addAll(dialogBuiltinCapabilityNames());
+        // The model only ever sees provider-legal wire names, so a suggestion
+        // may name the wire form of a mounted built-in; accept both spellings
+        // of one capability (the chip itself only displays the sentence).
+        allowed.addAll(FcWireNames.assign(dialogBuiltinCapabilityNames()).values());
         return java.util.Set.copyOf(allowed);
     }
 
@@ -606,6 +803,18 @@ public class ReActRunner {
     private FcPlan withBuiltInRetrievalTool(FcPlan plan) {
         List<ChatToolDef> tools = new ArrayList<>(plan.tools());
         tools.add(retrievalTool.toolDef());
+        return new FcPlan(List.copyOf(tools), plan.index(), plan.deferred());
+    }
+
+    /**
+ * Plan + built-in trace.search tool: same synthetic-surface posture as the
+ * retrieval meta-tool — the definition rides the plan and the loop answers
+ * the call locally, so a process lookup never routes through the
+ * registered-tool dispatcher and never sees a model-supplied project.
+ */
+    private FcPlan withBuiltInTraceSearchTool(FcPlan plan) {
+        List<ChatToolDef> tools = new ArrayList<>(plan.tools());
+        tools.add(traceSearchTool.toolDef());
         return new FcPlan(List.copyOf(tools), plan.index(), plan.deferred());
     }
 }

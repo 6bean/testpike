@@ -36,7 +36,7 @@ class ExecutorSelfCheckBridgeTest {
                 3L,
                 List.of(new ClusterComponentView(11L, "node-7", "k6", "0.58.0", "0.58.0",
                         ">=0.55", "GREEN", "满足当前发布要求", "heartbeat",
-                        LocalDateTime.of(2026, 10, 11, 20, 1, 33), null)));
+                        LocalDateTime.of(2026, 10, 11, 20, 1, 33), null, null, null)));
     }
 
     @Test

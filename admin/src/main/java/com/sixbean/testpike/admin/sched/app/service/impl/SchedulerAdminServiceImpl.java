@@ -27,7 +27,10 @@ public class SchedulerAdminServiceImpl implements SchedulerAdminService {
     @Override
     public String run(String jobName, Long operatorId) {
         if (jobName == null || jobName.isBlank()) {
-            throw new ServiceException("任务名不能为空");
+            throw new ServiceException(
+                    "The job name must not be blank. Open the Scheduler Health card, press Run Now,"
+                            + " and choose the job in the Run Scheduled Job dialog.")
+                    .withMessageKey("admin.schedNeedsJobName");
         }
         String job = jobName.trim();
         if (aiClient.jobs().contains(job)) {

@@ -9,13 +9,6 @@
  moved to the leading slot of the same row (R23 law 5) and carries
  NO selector there — the project rides the global header context
  (AK/ layout law). -->
-      <!-- segment visibility (ownership iron rule 3); the standalone page shows
- it as the first line of the card (the embedded tab host already
- echoes the space segment on the workbench header) -->
-      <p v-if="!embedded" class="page-subtitle">
-        {{ t('mockRecording.pageSubtitle', { project: ctx.primaryName || '—' }) }}
-      </p>
-
       <div
         v-if="projectId && (spaces.length || !loadingSpaces)"
         class="filter-bar"
@@ -146,7 +139,7 @@
         <el-dialog
           v-model="startVisible"
           :title="t('mockRecording.startTitle')"
-          width="560px"
+          class="tp-dialog--md"
           data-test="mock-recording-start-dialog"
         >
           <!-- ownership echo (iron rule 1): read-only, header context single source -->
@@ -186,7 +179,7 @@
         <el-drawer
           v-model="previewVisible"
           :title="t('mockRecording.previewTitle')"
-          size="620px"
+          size="720px"
           data-test="mock-recording-preview-drawer"
         >
           <div class="preview-bar" data-test="mock-recording-preview-bar">
@@ -544,7 +537,6 @@ void loadSpaces()
 .mock-recording-page { padding: 16px 20px; }
 .page-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; margin-bottom: 12px; }
 .page-title { margin: 0; font-size: 18px; }
-.page-subtitle { margin: 4px 0 0; font-size: 12px; color: var(--el-text-color-secondary); }
 .mono { font-family: var(--el-font-family-mono, monospace); font-size: 12px; }
 /* Long proxy target URLs must wrap instead of overflowing the column. */
 .mock-recording-page .mono { word-break: break-all; overflow-wrap: anywhere; }

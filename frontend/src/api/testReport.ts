@@ -32,6 +32,9 @@ export interface ReportDetailView {
     bySeverity: { label: string; count: number }[]
     byStatus: { label: string; count: number }[]
   }
+  // Numeric axis mirrors the server GradeCount: rows persisted before the axis
+  // was published replay with grade=null and keep the stored wording.
+  byEvidenceGrade: { label: string; count: number; grade: number | null }[]
   envVersions: { envName: string; version: string; batchCount: number; passed: number; failed: number }[]
   conclusion: { pass: boolean; summary: string }
   createdByName: string

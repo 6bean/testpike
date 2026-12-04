@@ -49,15 +49,15 @@ class McpRateLimiterTest {
     }
 
     @Test
-    void 第31次拒绝_人话含等待时长与上限() {
+    void thirtyFirstCallRejected_messageNamesTheWaitAndTheLimit() {
         for (int i = 0; i < 30; i++) {
             assertTrue(limiter.tryAcquire(token).allowed());
         }
         McpRateLimitDecision blocked = limiter.tryAcquire(token);
-        assertFalse(blocked.allowed(), "第 31 次必须拒");
-        assertTrue(blocked.message().contains("30"), "人话须含上限 30: " + blocked.message());
-        assertTrue(blocked.message().contains("秒") || blocked.message().contains("重"),
-                "人话须含等待/重试指引: " + blocked.message());
+        assertFalse(blocked.allowed(), "the 31st call must be rejected");
+        assertTrue(blocked.message().contains("30"), "message must name the limit 30: " + blocked.message());
+        assertTrue(blocked.message().contains("seconds") || blocked.message().contains("retry"),
+                "message must carry the wait and retry guidance: " + blocked.message());
         assertTrue(blocked.retryAfterSeconds() >= 1, "retryAfter 至少 1 秒: " + blocked.retryAfterSeconds());
     }
 

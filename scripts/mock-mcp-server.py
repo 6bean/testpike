@@ -5,6 +5,7 @@ import hashlib
 import json
 import threading
 import time
+import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 TOOLS = [
@@ -38,6 +39,13 @@ def _digest(input_schema: dict) -> str:
 
 
 class Handler(BaseHTTPRequestHandler):
+    # A real MCP endpoint answers over HTTP/1.1 and keeps the connection open.
+    # The default HTTP/1.0 handler closes the socket after every response, and
+    # the shared JDK HttpClient pool can then hand a request to that closed
+    # socket: the client sees a reset, the server logs no request at all, and a
+    # test fails for a reason the stub invented rather than the product's.
+    protocol_version = "HTTP/1.1"
+
     mode = "normal"
     auth_log = None
     results_mode = "plain"
@@ -48,8 +56,44 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, format, *args):
         pass
 
+    def _note(self, text):
+        """
+        Request-level trace. Without it the stub log only proves the server
+        started: a client that sees "Connection reset" may have been answered
+        by a socket no handler ever touched, and that is indistinguishable from
+        a request that arrived and was served.
+        """
+        print(f"{time.strftime('%H:%M:%S')} {text}", flush=True)
+
+    def handle_error(self, request, client_address):
+        self._note(f"ERROR from={client_address[0]}:{client_address[1]}")
+        traceback.print_exc()
+        try:
+            self.wfile.flush()
+        except Exception:
+            pass
+
+    def setup(self):
+        """
+        Accept-level trace. A request log alone cannot separate "the handshake
+        never reached this server" from "a connection was accepted but no
+        request line followed"; both look like a silent stub from the client
+        side, and the difference decides whether the fault is on the transport
+        face or on the client's socket reuse.
+        """
+        super().setup()
+        self._note(f"CONN from={self.client_address[0]}:{self.client_address[1]}")
+
+    def finish(self):
+        try:
+            super().finish()
+        finally:
+            self._note(f"CONN-CLOSE from={self.client_address[0]}:{self.client_address[1]}")
+
     def do_POST(self):
         length = int(self.headers.get("Content-Length", 0))
+        self._note(f"REQ POST {self.path} from={self.client_address[0]}:{self.client_address[1]}"
+                   f" len={length} auth={'yes' if self.headers.get('Authorization') else 'no'}")
         body = self.rfile.read(length).decode("utf-8", "replace")
 
         if Handler.auth_log:
@@ -118,6 +162,7 @@ class Handler(BaseHTTPRequestHandler):
                 "code": -32601, "message": "Method not found: " + method}})
 
     def do_GET(self):
+        self._note(f"REQ GET {self.path} from={self.client_address[0]}:{self.client_address[1]}")
         self._raw(200, b"ok")
 
     def _json(self, status, obj):
@@ -132,6 +177,7 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         if data:
             self.wfile.write(data)
+        self._note(f"RESP status={status} bytes={len(data)} keep_alive={not self.close_connection}")
 
 
 def main():
@@ -146,6 +192,8 @@ def main():
                     help="file recording incoming tools/call calls (L4 assertion face)")
     ap.add_argument("--args-log", default=None,
                     help="tools/call received arguments file (T455 L3 outbound gate face)")
+    ap.add_argument("--test-name", default="unnamed",
+                    help="capability label of the calling test, stamped into the stub log")
     args = ap.parse_args()
     Handler.mode = args.mode
     Handler.auth_log = args.auth_log
@@ -159,6 +207,10 @@ def main():
         request_queue_size = 128
 
     server = Server(("127.0.0.1", args.port), Handler)
+    # The label is printed by this process so it lands in its own append stream;
+    # a writer on the test side keeps its own file offset and silently overwrote
+    # earlier lines (observed as a truncated "port=<n>" tail fragment).
+    print(f"TEST {args.test_name} port={args.port}", flush=True)
     print(f"mock-mcp-server listening on 127.0.0.1:{args.port} mode={args.mode}", flush=True)
     try:
         server.serve_forever()

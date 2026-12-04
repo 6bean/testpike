@@ -27,6 +27,15 @@ public interface ApiAccessService {
     List<ApiAccessEndpointView> catalog(String keyword, boolean onlyReachable);
 
     /**
+     * One summary line per closed endpoint family for the dialog tool-skeleton
+     * section (page anchor first, hard line cap). Read-only derivation of the
+     * pass-through registry — nothing here opens or closes a family.
+     *
+     * @param routeHint current page route (null = registration order)
+     */
+    java.util.List<String> closedFamilySummary(String routeHint);
+
+    /**
      * The external tool face: read entries the door already allows, projected as MCP tools.
      *
      * <p>Generated from the same catalog the dialog reads, so an endpoint that appears in the

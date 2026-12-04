@@ -6,12 +6,13 @@
     <parent>
         <groupId>com.sixbean.testpike</groupId>
         <artifactId>testpike-parent</artifactId>
-        <version>0.1.0-SNAPSHOT</version>
+        <version>0.2.0-SNAPSHOT</version>
     </parent>
 
     <artifactId>testpike-api</artifactId>
     <name>testPike api</name>
-    <description>面向接口对接（外部集成 /open/** + 执行器协议 /internal/executor/**）</description>
+    <description>Integration-facing service (external APIs under /open/** + executor protocol
+        under /internal/executor/**)</description>
 
     <dependencies>
         <dependency>
@@ -27,16 +28,18 @@
             <artifactId>micrometer-registry-prometheus</artifactId>
             <scope>runtime</scope>
         </dependency>
-        <!-- testPike common（统一响应/异常/RestClientInvoker，T04C 执行器协议入口复用） -->
+        <!-- testPike common (unified response/exceptions + RestClientInvoker, reused by the
+             executor protocol entry) -->
         <dependency>
             <groupId>com.sixbean.testpike</groupId>
             <artifactId>testpike-common</artifactId>
             <version>${project.version}</version>
         </dependency>
- <!-- G6 /mcp：MCP Java SDK（spring-ai 1.1.8 内核同源版本， 实核：
-             WebMvcStatelessServerTransport 在 mcp-spring-webmvc 0.18.3，逐请求
-             McpTransportContext=scope/readonly 动态 tools/list 的装配基座；显式钉版本，
- spring-ai BOM 未进父 pom（api 仅用 SDK 不用 starter 自动装配， 路线 B） -->
+ <!-- MCP Java SDK (kernel version aligned with spring-ai 1.1.8; verified that
+             WebMvcStatelessServerTransport ships in mcp-spring-webmvc 0.18.3; the per-request
+             McpTransportContext carrying scope/readonly is the assembly base of dynamic
+             tools/list; version pinned explicitly — the spring-ai BOM is not imported into
+             the parent pom because this module uses the SDK directly, not starter auto-config) -->
         <dependency>
             <groupId>io.modelcontextprotocol.sdk</groupId>
             <artifactId>mcp</artifactId>
@@ -47,8 +50,9 @@
             <artifactId>mcp-spring-webmvc</artifactId>
             <version>0.18.3</version>
         </dependency>
-        <!-- Redis：mcp.rate-limit/min 窗口计数 + 写工具 Idempotency-Key 幂等
-             （IdempotentGuard 装配自 common，宿主须供 StringRedisTemplate） -->
+        <!-- Redis: mcp.rate-limit/min window counter + Idempotency-Key replay guard for write
+             tools (IdempotentGuard is assembled from common, so the host must provide
+             StringRedisTemplate) -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-data-redis</artifactId>

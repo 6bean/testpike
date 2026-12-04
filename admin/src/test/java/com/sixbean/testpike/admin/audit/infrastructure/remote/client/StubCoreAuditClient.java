@@ -21,7 +21,7 @@ public class StubCoreAuditClient implements CoreAuditClient {
     @Override
     public void writeAccessDenied(AccessDeniedAuditRequest request) {
         if (fail) {
-            throw new IllegalStateException("core 审计端点不可达");
+            throw new IllegalStateException("core audit endpoint unreachable");
         }
         denials.add(request);
     }
@@ -30,7 +30,7 @@ public class StubCoreAuditClient implements CoreAuditClient {
     public void writeScriptRegenOverwrite(Long operatorId, long projectId, long caseId,
                                           long scriptVersion, long taskId) {
         if (fail) {
-            throw new IllegalStateException("core 审计端点不可达");
+            throw new IllegalStateException("core audit endpoint unreachable");
         }
         denials.add(new AccessDeniedAuditRequest(operatorId, projectId, "script",
                 String.valueOf(caseId), "script_regen_overwrite",
@@ -42,27 +42,27 @@ public class StubCoreAuditClient implements CoreAuditClient {
     public PageView<AuditLogView> query(Long operatorId, Long projectId, String objectType,
                                         String objectId, String action, int page, int size,
                                         String sortBy, String sortDir) {
-        throw new UnsupportedOperationException("守卫单测不触发");
+        throw new UnsupportedOperationException("guard unit tests do not exercise this method");
     }
 
     @Override
     public CursorView<AuditLogView> queryCursor(Long operatorId, Long projectId, String objectType,
                                                 String objectId, String action, Long afterId, int size) {
-        throw new UnsupportedOperationException("守卫单测不触发");
+        throw new UnsupportedOperationException("guard unit tests do not exercise this method");
     }
 
     @Override
     public boolean verifyChain() {
-        throw new UnsupportedOperationException("守卫单测不触发");
+        throw new UnsupportedOperationException("guard unit tests do not exercise this method");
     }
 
     @Override
     public ChainVerifyResult verifyChainStructured() {
-        throw new UnsupportedOperationException("守卫单测不触发");
+        throw new UnsupportedOperationException("guard unit tests do not exercise this method");
     }
 
     @Override
     public ChainVerifyResult chainVerifyTask(long taskId) {
-        throw new UnsupportedOperationException("守卫单测不触发");
+        throw new UnsupportedOperationException("guard unit tests do not exercise this method");
     }
 }

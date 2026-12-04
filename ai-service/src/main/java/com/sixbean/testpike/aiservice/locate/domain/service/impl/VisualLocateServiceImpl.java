@@ -3,8 +3,10 @@ package com.sixbean.testpike.aiservice.locate.domain.service.impl;
 import com.sixbean.testpike.common.pipeline.DenialGuidanceFrame;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sixbean.testpike.aiservice.aichat.domain.component.ChatBehaviorDirectives;
+import com.sixbean.testpike.aiservice.doc.domain.component.VisionOutputParser;
+import com.sixbean.testpike.aiservice.doc.domain.component.VisionOutputSchema;
+import com.sixbean.testpike.aiservice.doc.domain.component.VisionParseResult;
 import com.sixbean.testpike.aiservice.gen.infrastructure.remote.CoreGateway;
 import com.sixbean.testpike.aiservice.llm.api.dto.ChatCompletionRequest;
 import com.sixbean.testpike.aiservice.llm.domain.component.AiCallLogWriter;
@@ -14,11 +16,15 @@ import com.sixbean.testpike.aiservice.llm.pipeline.BehaviorKernelAssembly;
 import com.sixbean.testpike.aiservice.locate.api.dto.VisualLocateRequest;
 import com.sixbean.testpike.aiservice.locate.domain.component.VisualLocatePromptTemplate;
 import com.sixbean.testpike.aiservice.locate.domain.service.VisualLocateService;
+import com.sixbean.testpike.aiservice.vision.domain.component.VisionFeatureRegistry;
+import com.sixbean.testpike.aiservice.vision.domain.component.VisionMaterialArchive;
+import com.sixbean.testpike.aiservice.vision.domain.component.VisionPromptFamilyReader;
+import com.sixbean.testpike.aiservice.vision.domain.component.VisionRunRecorder;
 import com.sixbean.testpike.common.exception.BizErrorCode;
 import com.sixbean.testpike.common.exception.ServiceException;
-import com.sixbean.testpike.common.util.JsonOutputExtractor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.util.LinkedHashMap;
@@ -56,17 +62,44 @@ public class VisualLocateServiceImpl implements VisualLocateService {
     private final CoreGateway coreGateway;
     private final LlmFallbackChain llmFallbackChain;
     private final AiCallLogWriter aiCallLogWriter;
-    private final ObjectMapper objectMapper;
     private final VisualLocatePromptTemplate promptTemplate;
+    private final VisionRunRecorder visionRunRecorder;
+    private final VisionMaterialArchive visionMaterialArchive;
+    private final VisionPromptFamilyReader promptFamilyReader;
 
+    /** Seam without the material archive (pure-chain tests). */
     public VisualLocateServiceImpl(CoreGateway coreGateway, LlmFallbackChain llmFallbackChain,
-                                   AiCallLogWriter aiCallLogWriter, ObjectMapper objectMapper,
-                                   VisualLocatePromptTemplate promptTemplate) {
+                                   AiCallLogWriter aiCallLogWriter,
+                                   VisualLocatePromptTemplate promptTemplate,
+                                   VisionRunRecorder visionRunRecorder) {
+        this(coreGateway, llmFallbackChain, aiCallLogWriter, promptTemplate, visionRunRecorder,
+                null, null);
+    }
+
+    /** Seam with the material archive but without the prompt-family reader. */
+    public VisualLocateServiceImpl(CoreGateway coreGateway, LlmFallbackChain llmFallbackChain,
+                                   AiCallLogWriter aiCallLogWriter,
+                                   VisualLocatePromptTemplate promptTemplate,
+                                   VisionRunRecorder visionRunRecorder,
+                                   VisionMaterialArchive visionMaterialArchive) {
+        this(coreGateway, llmFallbackChain, aiCallLogWriter, promptTemplate, visionRunRecorder,
+                visionMaterialArchive, null);
+    }
+
+    @Autowired
+    public VisualLocateServiceImpl(CoreGateway coreGateway, LlmFallbackChain llmFallbackChain,
+                                   AiCallLogWriter aiCallLogWriter,
+                                   VisualLocatePromptTemplate promptTemplate,
+                                   VisionRunRecorder visionRunRecorder,
+                                   VisionMaterialArchive visionMaterialArchive,
+                                   VisionPromptFamilyReader promptFamilyReader) {
         this.coreGateway = coreGateway;
         this.llmFallbackChain = llmFallbackChain;
         this.aiCallLogWriter = aiCallLogWriter;
-        this.objectMapper = objectMapper;
         this.promptTemplate = promptTemplate;
+        this.visionRunRecorder = visionRunRecorder;
+        this.visionMaterialArchive = visionMaterialArchive;
+        this.promptFamilyReader = promptFamilyReader;
     }
 
     @Override
@@ -90,23 +123,68 @@ public class VisualLocateServiceImpl implements VisualLocateService {
         String dataUrl = "data:" + (request.screenshotMime() == null
                 || request.screenshotMime().isBlank() ? "image/png" : request.screenshotMime())
                 + ";base64," + request.screenshotB64();
-        LlmChatHandle handle = llmFallbackChain.chatHandle(
-                ChatCompletionRequest.of(model, promptTemplate.messages(request, dataUrl,
-                        behaviorDirectivesHead())),
-                request.projectId(), null);
+        VisionPromptFamilyReader.ResolvedFamily promptFamily = resolvePromptFamily();
+        long runId = visionRunRecorder.begin(
+                VisionOutputSchema.Feature.VISUAL_LOCATE.token(),
+                VisionFeatureRegistry.TARGET_EXECUTION_FAILURE,
+                "task-" + request.taskId(),
+                VisionRunRecorder.digestBase64(request.screenshotB64()), model,
+                promptFamily.promptVersion());
+        if (visionMaterialArchive != null) {
+            Map<String, Object> rerunContext = new java.util.LinkedHashMap<>();
+            rerunContext.put("taskId", request.taskId());
+            rerunContext.put("projectId", request.projectId());
+            rerunContext.put("a11yCandidates", request.a11yCandidates());
+            rerunContext.put("step", request.step());
+            rerunContext.put("action", request.action());
+            rerunContext.put("verb", request.verb());
+            visionMaterialArchive.archiveInlineBase64ForRun(runId,
+                    VisionOutputSchema.Feature.VISUAL_LOCATE.token(),
+                    VisionFeatureRegistry.TARGET_EXECUTION_FAILURE, "task-" + request.taskId(),
+                    request.screenshotMime() == null || request.screenshotMime().isBlank()
+                            ? "image/png" : request.screenshotMime(),
+                    request.screenshotB64(), rerunContext);
+        }
+        LlmChatHandle handle;
+        try {
+            handle = llmFallbackChain.chatHandle(
+                    ChatCompletionRequest.of(model, promptTemplate.messages(request, dataUrl,
+                            promptFamily.head())),
+                    request.projectId(), null);
+        } catch (RuntimeException providerFailure) {
+            visionRunRecorder.sealFailed(runId, "vision.locate.failed",
+                    VisionRunRecorder.reasonOf(providerFailure), null);
+            throw providerFailure;
+        }
         writeCallLog(request, handle);
 
-        JsonNode parsed = parseStrict(request.taskId(), handle.result().content());
-        double confidence = parsed.path("confidence").asDouble(0.0);
+        VisionParseResult parsed = VisionOutputParser.parse(handle.result().content(),
+                VisionOutputSchema.Feature.VISUAL_LOCATE);
+        if (!parsed.structured()) {
+            visionRunRecorder.sealFailed(runId, "vision.locate.failed",
+                    String.join("; ", parsed.defects()), VisionRunRecorder.latencyOf(handle));
+            throw new ServiceException("视觉模型未给出有效坐标（任务#" + request.taskId() // no-cjk-keep: user-facing refusal, keyed with the surface i18n batch
+                    + "，问题：" + String.join("；", parsed.defects()) // no-cjk-keep: user-facing refusal, keyed with the surface i18n batch
+                    + "），不采用猜测点位，保持原样报错", BizErrorCode.AI_FORMAT_ERROR); // no-cjk-keep: user-facing refusal, keyed with the surface i18n batch
+        }
+        JsonNode answer = parsed.json();
+        double confidence = answer.path("confidence").asDouble(0.0);
         Map<String, Object> point = new LinkedHashMap<>();
-        point.put("x", parsed.path("x").numberValue());
-        point.put("y", parsed.path("y").numberValue());
-        point.put("label", parsed.path("label").asText(""));
+        point.put("x", answer.path("x").numberValue());
+        point.put("y", answer.path("y").numberValue());
+        point.put("label", answer.path("label").asText(""));
         point.put("confidence", confidence);
+        visionRunRecorder.sealSucceeded(runId, answer.toString(),
+                handle.result().promptTokens(), handle.result().completionTokens(),
+                VisionRunRecorder.latencyOf(handle));
         log.info("视觉定位应答 taskId={} x={} y={} confidence={} model={}",
                 request.taskId(), point.get("x"), point.get("y"), confidence,
                 handle.result().model());
         return point;
+    }
+
+    private static Long taskId(VisualLocateRequest request) {
+        return request.taskId();
     }
 
     
@@ -117,23 +195,6 @@ public class VisualLocateServiceImpl implements VisualLocateService {
         }
     }
 
-    
-    private JsonNode parseStrict(Long taskId, String content) {
-        JsonNode parsed;
-        try {
-            parsed = objectMapper.readTree(JsonOutputExtractor.extractJson(content));
-        } catch (Exception e) {
-            throw new ServiceException("视觉模型返回的不是可解析的点位 JSON，无法采用（任务#"
-                    + taskId + "），保持原样报错", BizErrorCode.AI_FORMAT_ERROR);
-        }
-        if (parsed == null || !parsed.isObject()
-                || !parsed.path("x").isNumber() || !parsed.path("y").isNumber()) {
-            throw new ServiceException("视觉模型未给出有效坐标（任务#" + taskId
-                    + "），不采用猜测点位，保持原样报错", BizErrorCode.AI_FORMAT_ERROR);
-        }
-        return parsed;
-    }
-
     private void writeCallLog(VisualLocateRequest request, LlmChatHandle handle) {
         aiCallLogWriter.insert(request.projectId(), handle.result().provider(),
                 handle.result().model(), FUNCTION_NAME,
@@ -142,12 +203,30 @@ public class VisualLocateServiceImpl implements VisualLocateService {
     }
 
     /**
- * Behaviour-kernel head for one locate answer , R40: gate/
- * read/degrade sequence single-sourced in the assembly piece). A failing
- * read degrades to the built-in contract and never takes the locate answer
- * chain down (the coordinate contract itself stays enforced by the strict
- * parser above).
- */
+     * Head for this run: the published vision family when one exists, else the
+     * legacy directive route, else the built-in contract. The resolved tier
+     * carries the version the ledger pins, so a stored run names the family
+     * version only when one was really used.
+     */
+    private VisionPromptFamilyReader.ResolvedFamily resolvePromptFamily() {
+        boolean templateRouteOpen = BehaviorKernelAssembly.directivesEnabled(
+                coreGateway.getSysConfig(KEY_DIRECTIVES_ENABLED));
+        if (promptFamilyReader == null) {
+            return new VisionPromptFamilyReader.ResolvedFamily(behaviorDirectivesHead(), null,
+                    templateRouteOpen ? VisionPromptFamilyReader.SOURCE_LEGACY
+                            : VisionPromptFamilyReader.SOURCE_BUILTIN);
+        }
+        return promptFamilyReader.resolve(VisionOutputSchema.Feature.VISUAL_LOCATE,
+                VisualLocatePromptTemplate.SYSTEM,
+                templateRouteOpen ? this::behaviorDirectivesHead : null, templateRouteOpen);
+    }
+
+    /**
+     * Behaviour-kernel head for one locate answer (single-sourced gate, read
+     * and degrade sequence in the assembly piece). A failing read degrades to
+     * the built-in contract and never takes the locate answer chain down (the
+     * coordinate contract itself stays enforced by the shared vision parser).
+     */
     private String behaviorDirectivesHead() {
         return BehaviorKernelAssembly.assembleHead(
                 coreGateway.getSysConfig(KEY_DIRECTIVES_ENABLED),

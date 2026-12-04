@@ -34,6 +34,8 @@ from conftest import (
     sql_query,
 )
 
+from dialog_geom import gauge_dialog
+
 pytestmark = pytest.mark.timeout(420)
 
 STATUS_200_ASSERT = '[{"type":"status","op":"equals","expect":200}]'
@@ -131,6 +133,8 @@ def test_t373_compare_diff_and_defect_exit(logged_in, collectors, api_client, un
     defect_btn.click()
     dialog = page.locator('[data-test="apitest-runset-defect-dialog"]')
     expect(dialog).to_be_visible(timeout=10000)
+    gauge_dialog(page, '[data-test="apitest-runset-defect-dialog"]',
+                 "apitest-runset-defect-dialog")
     marker = f"cmpdef{uniq}"
     page.locator('[data-test="apitest-runset-defect-title"]').fill(f"比对转缺陷-{marker}")
     page.locator('[data-test="apitest-runset-defect-submit"]').click()

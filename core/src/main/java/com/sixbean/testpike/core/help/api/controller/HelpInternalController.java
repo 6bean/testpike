@@ -8,6 +8,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -26,14 +27,15 @@ public class HelpInternalController {
 
     
     @GetMapping
-    public Response<List<HelpDocInfo>> list() {
-        return Response.builderSuccess(helpService.list());
+    public Response<List<HelpDocInfo>> list(@RequestParam(name = "lang", required = false) String lang) {
+        return Response.builderSuccess(helpService.list(lang));
     }
 
     
     @GetMapping("/{domainCode}")
-    public Response<List<HelpDocInfo>> detail(@PathVariable String domainCode) {
-        return Response.builderSuccess(helpService.detail(domainCode));
+    public Response<List<HelpDocInfo>> detail(@PathVariable String domainCode,
+            @RequestParam(name = "lang", required = false) String lang) {
+        return Response.builderSuccess(helpService.detail(domainCode, lang));
     }
 
     

@@ -116,33 +116,42 @@ class AppautoMatrixSampleServiceTest {
         ServiceException noProject = assertThrows(ServiceException.class,
                 () -> matrixSampleService.recommend(new AppautoMatrixSampleRequest(null, 1L, null)));
         assertEquals(BizErrorCode.VALIDATION_ERROR, noProject.getCode());
+        assertEquals("appauto.matrix.err.projectRequired", noProject.getMessageKey(),
+                "missing project id must carry a localizable key");
 
         long caseId = seedCase("app", APP_ACTION_JSON);
         ServiceException noCase = assertThrows(ServiceException.class,
                 () -> matrixSampleService.recommend(new AppautoMatrixSampleRequest(projectId, null, null)));
-        assertTrue(noCase.getMessage().contains("用例"), "缺用例号文案须人话点名用例：" + noCase.getMessage());
+        assertEquals("appauto.matrix.err.caseRequired", noCase.getMessageKey(),
+                "missing case id must carry a localizable key");
 
         ServiceException unknown = assertThrows(ServiceException.class,
                 () -> matrixSampleService.recommend(request(990000999L, null)));
-        assertTrue(unknown.getMessage().contains("当前项目"), "跨项目/不存在须人话拒：" + unknown.getMessage());
+        assertEquals("appauto.matrix.err.notFound", unknown.getMessageKey(),
+                "absent or cross-project case must carry a localizable key");
 
         long webCase = seedCase("web", WEB_ACTION_JSON);
         ServiceException noTarget = assertThrows(ServiceException.class,
                 () -> matrixSampleService.recommend(request(webCase, null)));
-        assertTrue(noTarget.getMessage().contains("目标"), "未挂 App/小程序目标须人话指引：" + noTarget.getMessage());
+        assertEquals("appauto.matrix.err.targetRequired", noTarget.getMessageKey(),
+                "case without an automation target must carry a localizable key");
 
         long bareCase = seedCase("app", null);
         ServiceException noSteps = assertThrows(ServiceException.class,
                 () -> matrixSampleService.recommend(request(bareCase, null)));
-        assertTrue(noSteps.getMessage().contains("app."), "未编排 app.* 步骤须人话指引：" + noSteps.getMessage());
+        assertEquals("appauto.matrix.err.stepsRequired", noSteps.getMessageKey(),
+                "case without app steps must carry a localizable key");
 
         long topNCase = seedCase("app", APP_ACTION_JSON);
         ServiceException tooBig = assertThrows(ServiceException.class,
                 () -> matrixSampleService.recommend(request(topNCase, 999)));
-        assertTrue(tooBig.getMessage().contains("上限"), "Top-N 越扇出上限须人话点名上限：" + tooBig.getMessage());
+        assertEquals("appauto.matrix.err.topNAboveFanout", tooBig.getMessageKey(),
+                "top-N above the fan-out cap must carry a localizable key");
         ServiceException nonPositive = assertThrows(ServiceException.class,
                 () -> matrixSampleService.recommend(request(topNCase, 0)));
         assertEquals(BizErrorCode.VALIDATION_ERROR, nonPositive.getCode());
+        assertEquals("appauto.matrix.err.topNInvalid", nonPositive.getMessageKey(),
+                "non-positive top-N must carry a localizable key");
 
         verifyNoInteractions(aiServiceMatrixSampleClient);
     }
@@ -204,11 +213,15 @@ class AppautoMatrixSampleServiceTest {
         ServiceException missing = assertThrows(ServiceException.class,
                 () -> matrixSampleService.recommend(request(caseId, null)));
         assertEquals(BizErrorCode.AI_FORMAT_ERROR, missing.getCode());
+        assertEquals("appauto.matrix.err.recommendationsMissing", missing.getMessageKey(),
+                "answer without a recommendations array must carry a localizable key");
 
-        when(aiServiceMatrixSampleClient.sample(any())).thenReturn(Map.of("recommendations", "不是数组"));
+        when(aiServiceMatrixSampleClient.sample(any())).thenReturn(Map.of("recommendations", "not an array"));
         ServiceException notArray = assertThrows(ServiceException.class,
                 () -> matrixSampleService.recommend(request(caseId, null)));
         assertEquals(BizErrorCode.AI_FORMAT_ERROR, notArray.getCode());
+        assertEquals("appauto.matrix.err.recommendationsMissing", notArray.getMessageKey(),
+                "non-array recommendations must carry a localizable key");
     }
 
     @Test

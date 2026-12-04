@@ -319,4 +319,28 @@ class AutoDefectSupportTest {
                 : jdbcTemplate.queryForObject(sql, Long.class, id);
         return v == null ? 0 : v;
     }
+
+    /**
+     * prototype trial-anchor split point: an executor outcome classified as an
+     * unverified prototype anchor (never field-verified asset, first run) is
+     * ledger knowledge, not a product defect — it must not create a defect.
+     * A regular anchor-rot failure with the same error_type still files one
+     * (the exclusion branch must have a hit AND a miss case, R43③).
+     */
+    @Test
+    void 原型锚未验证首跑不入缺陷账_常规锚失效照常立单() {
+        long pid = createProject("ADP");
+        long caseProto = createCase(pid, "原型试锚冒烟");
+        long caseRot = createCase(pid, "确认锚失效冒烟");
+        long batchId = failingBatch(pid, new Object[][]{
+                {caseProto, 4, 2, "元素「保存按钮」" + AutoDefectSupport.PROTOTYPE_UNVERIFIED_TOKEN
+                        + "（首跑全锚失手，尝试 3 个：role=button:保存）——请在「页面元素库」核对该原型控件", 3},
+                {caseRot, 4, 2, "元素「提交按钮」全部锚定位失手（尝试 2 个：css=.x）——页面元素库锚已失效，等待修复建议单", 3},
+        });
+        autoDefectSupport.onBatchPartialFailed(batchId);
+        assertEquals(0, defectsOf(caseProto).size(),
+                "unverified-anchor classification never pollutes the defect ledger");
+        assertEquals(1, defectsOf(caseRot).size(),
+                "regular locator rot still files a defect — the filter is not a blanket");
+    }
 }

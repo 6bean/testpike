@@ -6,7 +6,6 @@ import com.sixbean.testpike.common.exception.BizErrorCode;
 import com.sixbean.testpike.common.exception.ServiceException;
 import org.springframework.stereotype.Component;
 
-import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -55,7 +54,9 @@ public class MockScenarioRules {
         try {
             root = objectMapper.readTree(definitionJson == null ? "" : definitionJson.trim());
         } catch (Exception e) {
-            throw new ServiceException("场景定义不是合法 JSON 对象（应含 states 数组）",
+            throw new ServiceException("The scenario definition is not valid JSON, so it cannot be"
+                    + " read as an object with a \"states\" array; open the scenario form on the"
+                    + " Scenarios page, correct the JSON text and save again",
                     BizErrorCode.VALIDATION_ERROR);
         }
         return declaredStates(root);
@@ -64,50 +65,66 @@ public class MockScenarioRules {
     /** Same validation over an already-parsed node (loader/traffic side reuses it). */
     public Set<String> declaredStates(JsonNode root) {
         if (root == null || !root.isObject()) {
-            throw new ServiceException("场景定义必须是 JSON 对象（states/initial/scope/transitions 键）",
+            throw new ServiceException("The scenario definition must be a JSON object with the keys"
+                    + " states / initial / scope / transitions; open the scenario form on the"
+                    + " Scenarios page and save a well-formed object",
                     BizErrorCode.VALIDATION_ERROR);
         }
         JsonNode states = root.path("states");
         if (!states.isArray() || states.isEmpty()) {
-            throw new ServiceException("场景状态集合 states 必须是非空 JSON 数组——没有状态的机器无法步进",
+            throw new ServiceException("The states field must be a non-empty JSON array — a machine"
+                    + " without declared states cannot advance; add at least one state in the"
+                    + " scenario form on the Scenarios page and save again",
                     BizErrorCode.VALIDATION_ERROR);
         }
         Set<String> declared = new LinkedHashSet<>();
         for (JsonNode s : states) {
             String label = s.isTextual() ? s.asText() : null;
             if (label == null || !STATE_LABEL.matcher(label).matches()) {
-                throw new ServiceException("状态名只能用字母、数字、下划线、连字符和点，且以字母或数字开头"
-                        + "（它会进入 Redis 键与检视轨迹）：「" + s.asText("?") + "」不符合",
+                throw new ServiceException("A state name may only contain letters, digits,"
+                        + " underscore, hyphen and dot and must start with a letter or digit"
+                        + " (it travels inside Redis keys and the inspector text): \""
+                        + s.asText("?") + "\" does not match; rename it in the scenario form on"
+                        + " the Scenarios page and save again",
                         BizErrorCode.VALIDATION_ERROR);
             }
             if (!declared.add(label)) {
-                throw new ServiceException("状态「" + label + "」在 states 中重复声明",
+                throw new ServiceException("The state \"" + label + "\" is declared twice in"
+                        + " states; keep every state name unique in the scenario form on the"
+                        + " Scenarios page and save again",
                         BizErrorCode.VALIDATION_ERROR);
             }
         }
         String initial = root.path("initial").asText(null);
         if (initial != null && !declared.contains(initial)) {
-            throw new ServiceException("初始状态「" + initial + "」不在已声明状态集合之内",
+            throw new ServiceException("The initial state \"" + initial + "\" is not one of the"
+                    + " declared states; pick a declared state as initial in the scenario form on"
+                    + " the Scenarios page and save again",
                     BizErrorCode.VALIDATION_ERROR);
         }
         String scope = root.path("scope").asText(null);
         if (scope != null && !SCOPES.contains(scope)) {
-            throw new ServiceException("泳道范围不支持「" + scope + "」，可选值："
-                    + String.join(" / ", SCOPES), BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The scope value \"" + scope + "\" is not supported;"
+                    + " choose one of " + String.join(" / ", SCOPES)
+                    + " in the scenario form on the Scenarios page and save again",
+                    BizErrorCode.VALIDATION_ERROR);
         }
         JsonNode transitions = root.path("transitions");
         if (!transitions.isMissingNode() && !transitions.isNull()) {
             if (!transitions.isArray()) {
-                throw new ServiceException("transitions 必须是 JSON 数组（每项含 from/to）",
+                throw new ServiceException("The transitions field must be a JSON array where every"
+                        + " entry carries from and to; fix the scenario definition in the scenario"
+                        + " form on the Scenarios page and save again",
                         BizErrorCode.VALIDATION_ERROR);
             }
-            List<String> edges = new ArrayList<>();
             for (JsonNode t : transitions) {
                 String from = t.path("from").asText(null);
                 String to = t.path("to").asText(null);
-                edges.add(from + "->" + to);
                 if (from == null || !declared.contains(from) || to == null || !declared.contains(to)) {
-                    throw new ServiceException("转换端点必须落在已声明状态集合内：" + from + "->" + to,
+                    throw new ServiceException("The transition " + from + "->" + to
+                            + " points to a state that is not declared; add the state to states or"
+                            + " correct the endpoints in the scenario form on the Scenarios page"
+                            + " and save again",
                             BizErrorCode.VALIDATION_ERROR);
                 }
             }
@@ -126,8 +143,11 @@ public class MockScenarioRules {
             return; // absent column = fires in any state
         }
         if (!declared.contains(state)) {
-            throw new ServiceException("场景「" + scenarioName + "」未声明状态「" + state + "」（"
-                    + column + "）——请先在场景定义 states 中声明该状态", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The scenario \"" + scenarioName + "\" never declares"
+                    + " the state \"" + state + "\" in its \"States\" list (this value was"
+                    + " submitted as " + column + "); open the scenario form on the Scenarios"
+                    + " page, add the state under \"States\" or pick a declared one, then save"
+                    + " again", BizErrorCode.VALIDATION_ERROR);
         }
     }
 }

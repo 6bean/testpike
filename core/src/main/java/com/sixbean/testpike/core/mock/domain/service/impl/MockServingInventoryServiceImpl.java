@@ -147,7 +147,7 @@ public class MockServingInventoryServiceImpl implements MockServingInventoryServ
      * map VALUES (physical columns/aliases) ever reach the SQL string.
      */
     private static String orderClause(String sortBy, String sortDir) {
-        String column = SortColumnPolicy.require(sortBy, SORT_COLUMNS, "Mock接口清单");
+        String column = SortColumnPolicy.require(sortBy, SORT_COLUMNS, "Mock Endpoint Inventory");
         if (column == null) {
             return " ORDER BY sp.priority, sp.id, st.priority, st.id";
         }

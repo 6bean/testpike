@@ -114,7 +114,7 @@ final class GoalPlanOrchestratorFixtures {
         when(router.route(anyLong())).thenReturn(new com.sixbean.testpike.aiservice.llm.domain.component.LlmEndpointConfig(
                 "p", "m-test", "k", "http://x",
                 com.sixbean.testpike.aiservice.llm.domain.component.LlmEndpointConfig.SOURCE_DEFAULT));
-        when(grounding.assemble(anyLong(), any(), anyBoolean()))
+        when(grounding.assemble(anyLong(), any(), anyBoolean(), any(), any(), any()))
                 .thenReturn(com.sixbean.testpike.aiservice.aichat.domain.component.GroundingOutcome.none());
         when(runner.runStreaming(any(), anyLong(), any(), anyLong(), isNull(), isNull(), anyLong(), any(com.sixbean.testpike.aiservice.tool.domain.component.ReActStreamSink.class)))
                 .thenReturn(outcome());

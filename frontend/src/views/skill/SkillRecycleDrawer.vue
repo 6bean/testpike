@@ -2,7 +2,7 @@
   <el-drawer draggable
     :model-value="modelValue"
     :title="t('skill.recycleTitle')"
-    size="640px"
+    size="720px"
     data-test="skill-recycle-drawer"
     @update:model-value="emit('update:modelValue', $event)"
     @open="load(1)"

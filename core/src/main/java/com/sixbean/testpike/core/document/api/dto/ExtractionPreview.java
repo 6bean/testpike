@@ -30,6 +30,23 @@ import java.util.List;
  * tp_document_chunk). Empty when nothing is pending or
  * the ledger is absent — the same fail-soft posture as
  * the uncovered count.
+ * @param transcribeRoute Which transcription leg produced this document's text
+ * (image uploads only: vision-transcribe / ocr-transcribe /
+ * raster-pdf, booked when the parse-result door claims a
+ * generation). Null for text uploads and between reparse
+ * generations — the preview never invents provenance.
+ * @param assetCandidates How many rows of this whole generation read as
+ * asset-layer material (element anchor, field definition,
+ * document meta) per the shared shape judge. A candidate
+ * hint for the reviewer only: no row is dropped or rewritten,
+ * the count covers every row rather than the current page,
+ * and a generation holding none answers 0.
+ * @param mergeCandidateGroups Near-duplicate row groups of this whole generation
+ * (two or more rows restating the same rule, per the shared
+ * rule similarity measure). A candidate list for the reviewer
+ * only: no row is dropped or folded, the groups cover every
+ * row rather than the current page, and the list is empty
+ * when the semantic cut is switched off or nothing repeats.
  */
 public record ExtractionPreview(long documentId, int status, String extractError,
                                 int page, int size, long total,
@@ -41,5 +58,8 @@ public record ExtractionPreview(long documentId, int status, String extractError
                                 List<ExtractionStageRow> stageLedger,
                                 String lastActivityAt,
                                 ExtractionFidelityRow fidelity,
-                                List<ExtractionGapRow> uncoveredChunks) {
+                                List<ExtractionGapRow> uncoveredChunks,
+                                String transcribeRoute,
+                                int assetCandidates,
+                                List<ExtractionMergeGroup> mergeCandidateGroups) {
 }

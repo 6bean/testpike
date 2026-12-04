@@ -13,11 +13,14 @@ package com.sixbean.testpike.admin.ai.api.dto;
  * @param lineageSeq 1-based in-group version ordinal computed server-side
  * (null = ungrouped; the UI renders this value, never re-derives it)
  * @param lineageSize total versions in the lineage group (null = ungrouped)
+ * @param setId owning document set id (null = document lives on its own;
+ * the list page groups and filters by this server-side value)
  */
 public record DocumentInfoView(Long id, Long projectId, String name, String fileType,
                                String fileHash, Long sizeBytes, String storageKey,
                                int status, int chunkCount, String errorMsg, String category,
                                boolean useForExtraction, boolean useInCasePrompt,
                                boolean useInGrounding, int revision,
-                               Long lineageGroupId, Integer lineageSeq, Integer lineageSize) {
+                               Long lineageGroupId, Integer lineageSeq, Integer lineageSize,
+                               Long setId) {
 }

@@ -49,7 +49,7 @@ public class WebhookChannel {
             try {
                 send(input);
             } catch (Exception e) {
-                log.error("webhook 异步发送异常已兜底: eventType={} err={}", input.eventType(), e.getMessage());
+                log.error("webhook async send exception absorbed by fallback: eventType={} err={}", input.eventType(), e.getMessage());
             } finally {
                 pending.decrementAndGet();
             }
@@ -69,12 +69,12 @@ public class WebhookChannel {
     
     public boolean send(NotificationCreateInput input) {
         if (!isEnabled(configCacheHolder.get(KEY_ENABLED))) {
-            log.debug("webhook 渠道未启用（{}），跳过发送", KEY_ENABLED);
+            log.debug("webhook channel disabled ({}), skipping send", KEY_ENABLED);
             return false;
         }
         String url = configCacheHolder.get(KEY_URL);
         if (url == null || url.isBlank()) {
-            log.warn("webhook 渠道已启用但未配置 URL，通知 {} 降级为仅站内信", input.eventType());
+            log.warn("webhook channel enabled but URL not configured, notification {} degraded to inbox message only", input.eventType());
             return false;
         }
 

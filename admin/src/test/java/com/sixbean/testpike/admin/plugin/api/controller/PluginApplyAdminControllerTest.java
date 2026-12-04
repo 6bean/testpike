@@ -77,7 +77,7 @@ class PluginApplyAdminControllerTest {
     @Test
     void 越权403先拒_不打core桥() {
         login(7L);
-        doThrow(new ServiceException("该操作仅项目负责人可执行", BizErrorCode.FORBIDDEN))
+        doThrow(new ServiceException("Only the project owner may perform this action. Ask the owner to run it, or have an administrator adjust the project roles on the Members tab of the project detail page", BizErrorCode.FORBIDDEN))
                 .when(guard).assertCanManage(any(CurrentUser.class), eq(3L));
         assertThrows(ServiceException.class,
                 () -> controller.apply(3L, 9L, new PluginApplyInput(false)));
@@ -114,7 +114,7 @@ class PluginApplyAdminControllerTest {
     @Test
     void uninstall越权403先拒_不打core桥() {
         login(7L);
-        doThrow(new ServiceException("该操作仅项目负责人可执行", BizErrorCode.FORBIDDEN))
+        doThrow(new ServiceException("Only the project owner may perform this action. Ask the owner to run it, or have an administrator adjust the project roles on the Members tab of the project detail page", BizErrorCode.FORBIDDEN))
                 .when(guard).assertCanManage(any(CurrentUser.class), eq(3L));
         assertThrows(ServiceException.class, () -> controller.uninstall(3L, 9L));
         verifyNoInteractions(client);

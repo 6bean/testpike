@@ -197,7 +197,7 @@ class EvolutionProposalRollbackTest {
         int versionsAfterFirstRollback = countFamilyRowsOfSession(cardId);
         ServiceException refused = assertThrows(ServiceException.class,
                 () -> proposalService.rollback(cardId, userId));
-        assertTrue(refused.getMessage().contains("已回滚"), "plain refusal names the state");
+        assertTrue(refused.getMessage().contains("already rolled back"), "plain refusal names the state");
         assertEquals(versionsAfterFirstRollback, countFamilyRowsOfSession(cardId),
                 "the refused retry created no template row");
     }
@@ -213,7 +213,7 @@ class EvolutionProposalRollbackTest {
 
         ServiceException refused = assertThrows(ServiceException.class,
                 () -> proposalService.rollback(cardId, userId));
-        assertTrue(refused.getMessage().contains("未生效") || refused.getMessage().contains("确认"),
+        assertTrue(refused.getMessage().contains("has not been confirmed"),
                 "the refusal says the card was never applied");
         assertEquals(0, countAuditRows("evolution-proposal-rollback", String.valueOf(cardId)),
                 "a refused rollback leaves no audit trail of a write");
@@ -233,7 +233,7 @@ class EvolutionProposalRollbackTest {
 
         ServiceException refused = assertThrows(ServiceException.class,
                 () -> proposalService.rollback(cardId, otherId));
-        assertTrue(refused.getMessage().contains("不属于当前用户"),
+        assertTrue(refused.getMessage().contains("belongs to another user"),
                 "horizontal access refusal stays the same sentence family as apply");
     }
 
@@ -252,7 +252,7 @@ class EvolutionProposalRollbackTest {
 
         ServiceException refused = assertThrows(ServiceException.class,
                 () -> proposalService.rollback(toolCard, userId));
-        assertTrue(refused.getMessage().contains("不支持"),
+        assertTrue(refused.getMessage().contains("no version chain"),
                 "the refusal says this family has no version chain to roll back");
         try {
             jdbcTemplate.update("DELETE FROM tp_tool WHERE name = ?", failingTool);

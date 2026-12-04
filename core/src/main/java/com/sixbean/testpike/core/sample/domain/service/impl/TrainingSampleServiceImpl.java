@@ -53,8 +53,15 @@ public class TrainingSampleServiceImpl implements TrainingSampleService {
     @Override
     public PageResult<TrainingSampleItem> list(Long projectId, String sampleType, int page, int size,
                                                String sortBy, String sortDir) {
+        return list(projectId, sampleType, null, page, size, sortBy, sortDir);
+    }
+
+    @Override
+    public PageResult<TrainingSampleItem> list(Long projectId, String sampleType, String keyword,
+                                               int page, int size, String sortBy, String sortDir) {
         if (sampleType != null && !SAMPLE_TYPES.contains(sampleType)) {
-            throw new ValidationException("样本类型仅支持 驳回/修改差异，当前请求：" + sampleType);
+            throw new ValidationException("样本类型仅支持 驳回/修改差异，当前请求：" + sampleType) // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
+                    .withMessageKey("sample.type.unsupported", sampleType);
         }
         int safeSize = PageQueryPolicy.enforceSize(size);
         long offset = (long) Math.max(page - 1, 0) * safeSize;
@@ -68,6 +75,10 @@ public class TrainingSampleServiceImpl implements TrainingSampleService {
         if (sampleType != null) {
             where.append(" AND s.sample_type = :sampleType");
             params.addValue("sampleType", sampleType);
+        }
+        if (keyword != null && !keyword.isBlank()) {
+            where.append(" AND (c.case_no ILIKE :keyword OR s.sample_json::text ILIKE :keyword)");
+            params.addValue("keyword", "%" + keyword.trim() + "%");
         }
         Long total = named.queryForObject(
                 "SELECT count(*) FROM tp_training_sample s"
@@ -106,7 +117,7 @@ public class TrainingSampleServiceImpl implements TrainingSampleService {
      * values); an off-list key is refused fail-closed before any read.
      */
     private String orderClause(String sortBy, String sortDir) {
-        String column = SortColumnPolicy.require(sortBy, SORT_COLUMNS, "训练样本");
+        String column = SortColumnPolicy.require(sortBy, SORT_COLUMNS, "Training sample");
         if (column == null) {
             return " ORDER BY s.id DESC";
         }
@@ -144,13 +155,15 @@ public class TrainingSampleServiceImpl implements TrainingSampleService {
     @Override
     public void updateAdoption(long sampleId, int adopted) {
         if (adopted != 0 && adopted != 1) {
-            throw new ValidationException("采纳状态仅支持 1=采纳 / 0=撤销，当前请求：" + adopted);
+            throw new ValidationException("采纳状态仅支持 1=采纳 / 0=撤销，当前请求：" + adopted) // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
+                    .withMessageKey("sample.adoption.status_unsupported", adopted);
         }
         int updated = named.update("UPDATE tp_training_sample SET adopted = :adopted WHERE id = :id",
                 new MapSqlParameterSource().addValue("adopted", adopted).addValue("id", sampleId));
         if (updated == 0) {
-            throw new ServiceException("训练样本不存在（id=" + sampleId + "），无法变更采纳状态",
-                    BizErrorCode.NOT_FOUND);
+            throw new ServiceException("训练样本不存在（id=" + sampleId + "），无法变更采纳状态；"
+                    + "请前往「训练样本」页刷新列表后重试（样本可能已按保留期清理）",
+                    BizErrorCode.NOT_FOUND).withMessageKey("sample.adoption.sample_missing", sampleId);
         }
     }
 

@@ -28,8 +28,11 @@ public class SkillAccessGuard {
     public void assertCanManage(CurrentUser user, Long projectId) {
         if (projectId == null) {
             if (!projectAccessGuard.isAdmin(user)) {
-                throw new ServiceException("系统级 SKILL 仅系统管理员可管理，请联系管理员",
-                        BizErrorCode.FORBIDDEN);
+                throw new ServiceException(
+                        "System-level SKILLs are restricted to system administrators (the signed-in account is not one). "
+                        + "Ask a system administrator to grant this account the system administrator role from "
+                        + "System Management - User Management, then retry.",
+                        BizErrorCode.FORBIDDEN).withMessageKey("admin.skillSystemLevelAdmin");
             }
             return;
         }
@@ -39,8 +42,10 @@ public class SkillAccessGuard {
     
     public void assertCanSubmit(CurrentUser user, SkillView skill) {
         if (!Objects.equals(skill.createdBy(), user.userId())) {
-            throw new ServiceException("仅 SKILL 创建人可提交审批（当前登录人不是创建人）",
-                    BizErrorCode.FORBIDDEN);
+            throw new ServiceException(
+                        "Only the creator of this SKILL can submit it for approval (the signed-in account is not the creator). "
+                        + "Ask the creator to sign in and press \"Submit for approval\" on the matching row in SKILL Management.",
+                        BizErrorCode.FORBIDDEN).withMessageKey("admin.skillSubmitNeedsCreator");
         }
     }
 }

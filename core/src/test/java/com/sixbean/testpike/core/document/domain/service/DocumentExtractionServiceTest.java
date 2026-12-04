@@ -284,6 +284,34 @@ class DocumentExtractionServiceTest {
                 "阶段落账必须推进最后活动时间");
     }
 
+    @Test
+    void test_f2_preview_echoes_image_transcribe_route() {
+        long projectId = createProject();
+        long docId = uploadDoc(projectId);
+        extractionService.extract(1L, docId, null);
+
+        // A text upload never ran the image transcription legs, so the preview
+        // answers null provenance instead of inventing one.
+        ExtractionPreview textDoc = extractionService.extraction(docId, 1, 10);
+        org.junit.jupiter.api.Assertions.assertNull(textDoc.transcribeRoute(),
+                "Text-type documents have no transcription route, the preview honestly returns null");
+
+        // The booked route (landed by the parse-result door when a generation
+        // is claimed) must reach the preview through the same echo path as the
+        // other ledger faces: one read, no second channel.
+        jdbcTemplate.update("UPDATE tp_document SET transcribe_route = 'ocr-transcribe' WHERE id = ?", docId);
+        ExtractionPreview booked = extractionService.extraction(docId, 1, 10);
+        org.junit.jupiter.api.Assertions.assertEquals("ocr-transcribe", booked.transcribeRoute(),
+                "The booked transcription route must be echoed by the preview");
+
+        // A reparse rotates the generation and clears the booking; the preview
+        // follows the cleared value instead of showing the previous leg's badge.
+        jdbcTemplate.update("UPDATE tp_document SET transcribe_route = NULL WHERE id = ?", docId);
+        ExtractionPreview rotated = extractionService.extraction(docId, 1, 10);
+        org.junit.jupiter.api.Assertions.assertNull(rotated.transcribeRoute(),
+                "After the booking is cleared the preview must echo null again");
+    }
+
     /**
  * EE batch the preview echoes the fidelity ledger row of the
  * CURRENT generation (injected/source tokens, retention, anchor fill,

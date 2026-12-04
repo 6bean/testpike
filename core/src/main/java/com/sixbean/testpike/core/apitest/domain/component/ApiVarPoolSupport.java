@@ -42,7 +42,7 @@ public class ApiVarPoolSupport {
                     (key.startsWith(GLOBAL_PREFIX) ? key.substring(GLOBAL_PREFIX.length()) : key);
             if (body.isEmpty() || body.length() > EnvParamCipherSupport.KEY_MAX_LEN
                     || !EnvParamCipherSupport.KEY_PATTERN.matcher(body).matches()) {
-                log.warn("变量池键「{}」不合命名规范（字母/下划线开头，可选 global. 前缀），本次不入池", key);
+                log.warn("Variable pool key \"{}\" violates naming rules (must start with a letter or underscore, optional global. prefix), skipped this time", key);
                 return;
             }
             node.put(key, encryptValue(value));
@@ -145,7 +145,7 @@ public class ApiVarPoolSupport {
                         out.put(e.getKey(), e.getValue().asText(e.getValue().toString())));
             }
         } catch (Exception e) {
-            log.warn("变量池回传载荷非合法对象形，本次不入池: {}", e.getMessage());
+            log.warn("Variable pool return payload is not a valid object, skipped this time: {}", e.getMessage());
         }
         return out;
     }

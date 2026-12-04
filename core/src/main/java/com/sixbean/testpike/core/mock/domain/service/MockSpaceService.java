@@ -41,6 +41,13 @@ public interface MockSpaceService {
     MockRuleSnapshotView snapshot(String spaceKey);
 
     /**
+     * Routing handles of every published space, in routing order. The traffic
+     * plane polls each one, so a newly published space serves without
+     * restarting the mock server; draft and retired spaces are absent.
+     */
+    java.util.List<String> listPublishedSpaceKeys();
+
+    /**
      * Three-state lifecycle transition (draft 0 → published 1 → retired 2).
      * The legal edge set is exactly those two edges: unpublish and revive are
      * refused (retired is terminal — copy the space instead), the optimistic

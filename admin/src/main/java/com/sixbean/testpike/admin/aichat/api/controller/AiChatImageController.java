@@ -1,5 +1,8 @@
 package com.sixbean.testpike.admin.aichat.api.controller;
 
+import com.sixbean.testpike.common.storage.Upload;
+import com.sixbean.testpike.common.storage.UploadChannel;
+
 import com.sixbean.testpike.admin.aichat.api.dto.ChatImageView;
 import com.sixbean.testpike.admin.aichat.infrastructure.remote.client.CoreChatImageClient;
 import com.sixbean.testpike.admin.auth.api.dto.CurrentUser;
@@ -39,6 +42,7 @@ public class AiChatImageController {
     }
 
     /** Upload one chat image into the caller's project segment. */
+    @Upload(UploadChannel.CHAT_IMAGE)
     @PostMapping
     @RequirePermission("perm:aichat:use")
     public Response<ChatImageView> upload(@RequestParam long projectId,

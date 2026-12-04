@@ -12,6 +12,8 @@ from typing import Any, Callable, Optional
 
 from playwright.sync_api import Page, TimeoutError as PlaywrightTimeoutError
 
+from driver.anchor_locate import (MAX_ANCHORS_DEFAULT, locate_anchors,
+                                  normalize_anchors)
 from driver.code_step_contract import (DEFAULT_TIMEOUT_MS, CodeStepViolation,
                                        validate_code_step)
 from driver.condition_expr import ConditionError, evaluate_condition
@@ -72,6 +74,9 @@ log = logging.getLogger("testpike.executor")
 
 
 from driver.http_gate import HttpExecError, check_url_gates
+from driver.driver_death import (classify_driver_death,
+                                 plain_driver_death_detail,
+                                 default_executor_name)
 
 
 
@@ -203,6 +208,9 @@ class RunOutcome:
  # to state "this case passed under N mock answers". Empty = no key (
  # trailing-key zero-drift; unbound tasks never grow the bucket).
     mock_notes: list = field(default_factory=list)
+    # one audit row per requested response perturbation (assertion-validity
+    # replay); empty list = no key, same trailing-key zero-drift discipline
+    perturb_notes: list = field(default_factory=list)
  # W5 phase-two (03 result trailing key mobilePerfSummary): in-window
  # aggregate numbers of the mobile sampling sinks
  # {metrics:{<metric>:{median,count}}, sampleCount}. Readings and unit
@@ -261,6 +269,9 @@ class RunOutcome:
  # mock audit bucket trails (empty = no key, zero-drift for old core)
         if self.mock_notes:
             out["mock_notes"] = self.mock_notes
+ # perturbation audit rows trail (empty = no key, same discipline)
+        if self.perturb_notes:
+            out["perturb_notes"] = self.perturb_notes
  # mobile perf window rollup trails (None/empty = no key, same discipline)
         if self.mobile_perf_summary:
             out["mobile_perf_summary"] = self.mobile_perf_summary
@@ -303,6 +314,7 @@ class RunOutcome:
             perf_status=data.get("perf_status"),
             record_events=data.get("record_events"),
             mock_notes=list(data.get("mock_notes") or []),
+            perturb_notes=list(data.get("perturb_notes") or []),
             mobile_perf_summary=data.get("mobile_perf_summary"),
             element_anchor_hits=list(data.get("element_anchor_hits") or []),
             heal_evidence=list(data.get("heal_evidence") or []),
@@ -469,6 +481,19 @@ class WebDriverExecutor:
         self.db_pool.close_all()
         self._tls_material.cleanup()
 
+    def _death_detail(self, text: object) -> Optional[str]:
+        """Plain three-element message when text is a driver-death fingerprint.
+
+        Single source is ``driver/driver_death.py`` (R40); returns None for
+        unrelated errors so existing wording stays untouched. The executor
+        identity prefers the worker-provided registered name.
+        """
+        kind = classify_driver_death(text)
+        if kind is None:
+            return None
+        name = getattr(self, "executor_name", None) or default_executor_name()
+        return plain_driver_death_detail(kind, name, str(text))
+
     def run(self, action_json: str, case_title: str = "",
             env_base_url: Optional[str] = None,
             env_vars: Optional[dict] = None,
@@ -559,10 +584,15 @@ class WebDriverExecutor:
             guard_rows = self._guard_outcome_rows(steps)
             if ctx.failed:
                 first_no, first_action, first_detail = ctx.failed[0]
+                death = self._death_detail(first_detail)
+                summary = (
+                    f"{death}（首个受影响步骤 {first_no} [{first_action}]）"  # no-cjk-keep: user-facing failure copy pending locale channel
+                    if death else
+                    f"失败 {len(ctx.failed)} 步，首个失败步骤 {first_no}"  # no-cjk-keep: user-facing failure copy pending locale channel
+                    f" [{first_action}]: {first_detail}")
                 return RunOutcome(
                     result="fail", error_type=self._map_failure(first_detail),
-                    error_detail=f"失败 {len(ctx.failed)} 步，首个失败步骤 {first_no}"
-                                 f" [{first_action}]: {first_detail}",
+                    error_detail=summary,
                     steps_timeline=steps, screenshots=ctx.screenshots,
                     duration_ms=duration, console_logs=console_obs.lines + [report],
                     loop_count=count_script_tree(doc)[1], loop_iterations=ctx.iterations,
@@ -597,8 +627,9 @@ class WebDriverExecutor:
                               mock_notes=list(self.mock_notes),
                               **self._guard_outcome_rows(steps))
         except Exception as e:
+            death = self._death_detail(e)
             return RunOutcome(result="fail", error_type=3,
-                              error_detail=f"执行异常: {e}",
+                              error_detail=death or f"执行异常: {e}",  # no-cjk-keep: pre-existing fallback wording, zero drift
                               steps_timeline=steps, screenshots=ctx.screenshots,
                               duration_ms=int((time.time() - start_ts) * 1000),
                               console_logs=console_obs.lines,
@@ -742,6 +773,9 @@ class WebDriverExecutor:
                 # absent = default tier only). See driver.element_candidates.
                 sr.detail = collect_element_candidates(
                     page, step.get(VIEWPORT_CLASSES_STEP_KEY) or ())
+                sr.end_at = _now_iso()
+            elif action == "locate-anchors":
+                sr.detail = self._locate_anchors_step(page, step)
                 sr.end_at = _now_iso()
             elif action == "http.request":
                 sr.detail = self._http_request(step, sr.step_no)
@@ -1455,6 +1489,11 @@ class WebDriverExecutor:
     # Value domain of tp_web_element.anchors[].type (V544 COMMENT contract).
     ANCHOR_TYPES = ("css", "xpath", "text", "placeholder", "alt", "testid",
                     "rel", "role", "label")
+    # prototype trial-anchor: stable classification token (bilateral-pinned against
+    # AutoDefectSupport.PROTOTYPE_UNVERIFIED_TOKEN by the reference-locator
+    # test). A first-run miss on prototype-sourced rows only is an unverified
+    # anchor outcome — ledger knowledge, never a product defect.
+    PROTOTYPE_UNVERIFIED_TOKEN = "原型锚未验证"
     # Single source for the browser viewport: the context build and the
     # hit-report rows must state the same bucket — a second literal drifts
     # silently the moment one side changes.
@@ -1512,9 +1551,35 @@ class WebDriverExecutor:
         healed = self._try_equivalent_reanchor(page, name, rows)
         if healed is not None:
             return healed
+        if all(self._prototype_sourced(row) for row in rows):
+            # Every tried row came from prototype-image registration and was
+            # never field-verified: honest unverified-anchor classification,
+            # not anchor rot. AutoDefectSupport filters on this token so the
+            # first run of a prototype-derived draft never files a product
+            # defect; the ledger still books the misses via the hit rows.
+            raise ValueError(
+                f"元素「{name}」{self.PROTOTYPE_UNVERIFIED_TOKEN}"
+                f"（首跑全部锚未命中，尝试 {len(tried)} 个："
+                + "；".join(tried)
+                + "）——该元素由原型图自动登记、尚未经实测确认，此失败不计产品缺陷；"
+                "请到「页面元素库」核对该原型控件：确认页面确有该控件时人工转正，"
+                "确认原型与页面不符时删除候选后重新生成")
         raise ValueError(
             f"元素「{name}」全部锚定位失手（尝试 {len(tried)} 个："
             + "；".join(tried) + "）——页面元素库锚已失效，等待修复建议单或人工重锚")
+
+    @staticmethod
+    def _prototype_sourced(row: dict) -> bool:
+        """state-0 ledger row whose anchors carry the source=prototype marker.
+
+        The zero check uses an explicit None guard: state 0 is a legitimate
+        domain value, truthiness would swallow exactly the rows that qualify.
+        """
+        raw_state = row.get("state")
+        if raw_state is None or int(raw_state) != 0:
+            return False
+        return any("source=prototype" in str(anchor.get("note") or "")
+                   for anchor in row.get("anchors") or [])
 
     # ---- WE equivalent re-anchor (design 8.1, two scales) ----
     # One candidate scan collects visible interactive nodes; identity
@@ -1661,6 +1726,32 @@ class WebDriverExecutor:
         pass
         return resolve_url_template(url, self.env_vars, self.env_base_url)
 
+    def _locate_anchors_step(self, page: Page, step: dict) -> str:
+        """Try the element's anchors in the ledger order on the opened page.
+
+        Reports one row per anchor (hit / candidate count / elapsed ms /
+        failure reason) so the element editor can show which anchor actually
+        works. Ordering is server-side; nothing is re-scored here.
+        """
+        cap = step.get("maxAnchors")
+        anchors, dropped = normalize_anchors(
+            step.get("anchors") or [],
+            cap=cap if isinstance(cap, int) else MAX_ANCHORS_DEFAULT)
+        if not anchors:
+            raise ValueError(
+                "no usable anchors: the element's anchor set is empty; "
+                "enroll at least one anchor in the page element library, "
+                "then retry the locate test")
+        rows, first_hit = locate_anchors(
+            lambda anchor_type, value: self._anchor_locator(
+                page, anchor_type, value).count(), anchors)
+        detail = {"viewport": self._VIEWPORT_LABEL,
+                  "anchors": rows,
+                  "firstHitIndex": first_hit,
+                  "dropped": dropped,
+                  "hitCount": sum(1 for row in rows if row["hit"])}
+        return json.dumps(detail, ensure_ascii=False)
+
     def _snapshot(self, page: Page, step_no: int, action: str) -> Optional[str]:
         pass
         if not self.screenshots_dir:
@@ -1701,6 +1792,11 @@ class WebDriverExecutor:
         pass
         if "断言不满足" in detail:
             return 1
+        if WebDriverExecutor.PROTOTYPE_UNVERIFIED_TOKEN in detail:
+            # unverified prototype anchor is a locator-class outcome (03 §2.1.2
+            # domain stays 1/2/3 — no fourth code); the token itself is what
+            # the core defect channel splits on, not the numeric bucket
+            return 2
         locator_hint = ("定位", "locator", "Timeout", "等待", "get_by", "Locator")
         return 2 if any(h in detail for h in locator_hint) else 3
 

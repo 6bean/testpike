@@ -7,7 +7,6 @@ import org.springframework.stereotype.Component;
 import java.util.List;
 import java.util.Map;
 
-import com.sixbean.testpike.common.exception.BizErrorCode;
 import com.sixbean.testpike.common.exception.ServiceException;
 
 /**
@@ -45,23 +44,19 @@ public class MockSpaceBindingGate {
                 SELECT project_id, status FROM tp_mock_space WHERE id = :id
                 """, new MapSqlParameterSource("id", spaceId));
         if (rows.isEmpty()) {
-            throw new ServiceException(MockRuleRefusals.bindingSpaceMissing(spaceId),
-                    BizErrorCode.VALIDATION_ERROR);
+            throw MockRuleRefusals.bindingSpaceMissing(spaceId);
         }
         Map<String, Object> row = rows.get(0);
         long ownerId = ((Number) row.get("project_id")).longValue();
         if (ownerId != projectId) {
-            throw new ServiceException(MockRuleRefusals.bindingSpaceOtherProject(spaceId),
-                    BizErrorCode.VALIDATION_ERROR);
+            throw MockRuleRefusals.bindingSpaceOtherProject(spaceId);
         }
         int status = ((Number) row.get("status")).intValue();
         if (status == 0) {
-            throw new ServiceException(MockRuleRefusals.bindingSpaceDraft(spaceId),
-                    BizErrorCode.VALIDATION_ERROR);
+            throw MockRuleRefusals.bindingSpaceDraft(spaceId);
         }
         if (status == 2) {
-            throw new ServiceException(MockRuleRefusals.bindingSpaceRetired(spaceId),
-                    BizErrorCode.VALIDATION_ERROR);
+            throw MockRuleRefusals.bindingSpaceRetired(spaceId);
         }
     }
 }

@@ -139,11 +139,11 @@ class AppautoReservationApprovalTest {
         assertEquals("该时段已有维护计划", rejected.releaseReason(), "驳回理由必须留痕可读回");
         ServiceException repeat = assertThrows(ServiceException.class,
                 () -> reservationService.approve(pending.id(), approverUserId));
-        assertTrue(repeat.getMessage().contains("待审批"),
+        assertTrue(repeat.getMessage().contains("pending approval"),
                 "终态重复批准应 409 人话点名态闸，实际=" + repeat.getMessage());
         ServiceException ghost = assertThrows(ServiceException.class,
                 () -> reservationService.reject(999999999L, approverUserId, "幽灵单"));
-        assertTrue(ghost.getMessage().contains("预约"),
+        assertTrue(ghost.getMessage().contains("Reservation"),
                 "幽灵号驳回应人话点名预约，实际=" + ghost.getMessage());
     }
 

@@ -3,6 +3,7 @@ package com.sixbean.testpike.core.cost.domain.component;
 import com.sixbean.testpike.common.exception.BizErrorCode;
 import com.sixbean.testpike.common.exception.ServiceException;
 import com.sixbean.testpike.core.common.domain.component.AfterCommitExecutor;
+import com.sixbean.testpike.core.cost.api.dto.CostGateView;
 import com.sixbean.testpike.core.cost.api.dto.CostWaterView;
 import com.sixbean.testpike.core.cost.domain.service.CostService;
 import com.sixbean.testpike.core.notification.api.dto.NotificationCreateInput;
@@ -44,19 +45,47 @@ public class CostBreakGuard {
     
     public void assertGenerationAllowed(long projectId) {
         CostWaterView water = costService.waterLevel(projectId);
+        notifyOnAlert(projectId, water);
+        String refusal = refusalOf(water);
+        if (refusal != null) {
+            throw new ServiceException(refusal, BizErrorCode.COST_BUDGET_EXCEEDED);
+        }
+    }
+
+    /**
+     * Read-only verdict of the same judgement: callers that gate a loop before
+     * each spend (the adaptive round generator) ask this instead of re-deriving
+     * the policy. A refusal carries the message the generation door would throw.
+     */
+    public CostGateView gate(long projectId) {
+        CostWaterView water = costService.waterLevel(projectId);
+        notifyOnAlert(projectId, water);
+        String refusal = refusalOf(water);
+        return new CostGateView(refusal == null, refusal, water.costCents(), water.budgetCents());
+    }
+
+    /** The one place the exhaustion policy lives; null means spending is allowed. */
+    private String refusalOf(CostWaterView water) {
+        if (water.budgetCents() <= 0) {
+            return null;
+        }
+        boolean exhausted = water.costCents() >= water.budgetCents();
+        if (exhausted && water.breakEnabled() && !water.overrideActive()) {
+            return "本月 Token 预算已用尽（" // no-cjk-keep: user-facing budget refusal copy, keying waits for the paused i18n batch
+                    + CostWaterView.yuan(water.costCents()) + "/" + CostWaterView.yuan(water.budgetCents())
+                    + "），AI 生成已暂停；请项目管理员前往「成本中心」页点击「编辑预算」上调月度预算，" // no-cjk-keep: user-facing budget refusal copy
+                    + "或设置临时恢复放行当前窗口（到期自动重新暂停）"; // no-cjk-keep: user-facing budget refusal copy
+        }
+        return null;
+    }
+
+    private void notifyOnAlert(long projectId, CostWaterView water) {
         if (water.budgetCents() <= 0) {
             return;
         }
         boolean reachedAlert = water.costCents() * 100 >= water.budgetCents() * water.alertPct();
-        boolean exhausted = water.costCents() >= water.budgetCents();
         if (reachedAlert) {
             afterCommitExecutor.execute(() -> sendAlertQuietly(projectId, water));
-        }
-        if (exhausted && water.breakEnabled() && !water.overrideActive()) {
-            throw new ServiceException("本月 Token 预算已用尽（"
-                    + CostWaterView.yuan(water.costCents()) + "/" + CostWaterView.yuan(water.budgetCents())
-                    + "），AI 生成已暂停，请管理员评估后恢复（成本看板可临时恢复）",
-                    BizErrorCode.COST_BUDGET_EXCEEDED);
         }
     }
 

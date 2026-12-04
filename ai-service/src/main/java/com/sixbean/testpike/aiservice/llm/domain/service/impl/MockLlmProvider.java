@@ -97,7 +97,7 @@ public class MockLlmProvider implements LlmProvider {
         } else if (system.contains(MOCK_LLM_FALLBACK_MARKER)) {
             content = mockFallbackJson(lastUser);
         } else {
-            content = "【mock 生成】" + (lastUser.length() > 80 ? lastUser.substring(0, 80) + "…" : lastUser);
+            content = "[mock-generated] " + (lastUser.length() > 80 ? lastUser.substring(0, 80) + "…" : lastUser);
         }
         return new LlmChatResult(content, "mock", model == null ? "mock-model" : model,
                 10, 20, 3L);
@@ -109,14 +109,14 @@ public class MockLlmProvider implements LlmProvider {
         if (prompt != null) {
             for (String raw : prompt.split("\n")) {
                 String line = raw.trim();
-                if (line.startsWith("正文：")) {
+                if (line.startsWith("正文：")) { // no-cjk-keep: body prefix protocol emitted by the DocExtract/SpecDraft/EvalQuestionGen prompt builders
                     body = line.substring(3);
                     break;
                 }
             }
         }
         StringBuilder items = new StringBuilder();
-        for (String raw : body.split("[。；;\n]")) {
+        for (String raw : body.split("[。；;\n]")) { // no-cjk-keep: CJK sentence delimiters over Chinese requirement corpus
             String sentence = raw.trim();
             if (sentence.isEmpty()) {
                 continue;
@@ -137,17 +137,17 @@ public class MockLlmProvider implements LlmProvider {
         if (prompt != null) {
             for (String raw : prompt.split("\n")) {
                 String line = raw.trim();
-                if (line.startsWith("正文：") && line.length() > 3) {
+                if (line.startsWith("正文：") && line.length() > 3) { // no-cjk-keep: same body prefix protocol
                     String body = line.substring(3);
-                    int cut = body.indexOf('。');
+                    int cut = body.indexOf('。'); // no-cjk-keep: CJK full stop bounds the first summary sentence
                     heads.add(cut > 0 ? body.substring(0, cut + 1) : body);
                 }
             }
         }
         if (heads.isEmpty()) {
-            return "该组摘要：无有效正文。";
+            return "Group summary: no usable body text.";
         }
-        return "该组摘要：" + String.join("", heads);
+        return "Group summary: " + String.join("", heads);
     }
 
     
@@ -168,7 +168,7 @@ public class MockLlmProvider implements LlmProvider {
         if (prompt != null) {
             for (String raw : prompt.split("\n")) {
                 String line = raw.trim();
-                if (line.startsWith("需求描述：")) {
+                if (line.startsWith("需求描述：")) { // no-cjk-keep: requirement-line prefix emitted by MockDraftGenServiceImpl
                     req = line.substring(5);
                     break;
                 }
@@ -189,10 +189,10 @@ public class MockLlmProvider implements LlmProvider {
         String title = firstLine.substring(0, Math.min(30, firstLine.length()));
         String anchor = firstLine.substring(0, Math.min(60, firstLine.length()));
         String path = "/mock/endpoint-" + Integer.toHexString(firstLine.hashCode());
-        if (system != null && system.contains("应用点=edge-scenarios")) {
+        if (system != null && system.contains("application-point=edge-scenarios")) {
             return edgeScenarioPack(method, path, title, anchor);
         }
-        if (system != null && system.contains("应用点=spec-sync")) {
+        if (system != null && system.contains("application-point=spec-sync")) {
             return specSyncPack(method, path, title, anchor);
         }
         return "{\"items\":[{\"name\":\"" + esc(title) + "\",\"method\":\"" + method
@@ -215,8 +215,8 @@ public class MockLlmProvider implements LlmProvider {
         if (prompt != null) {
             for (String raw : prompt.split("\n")) {
                 String line = raw.trim();
-                if (line.startsWith("未命中的请求：")) {
-                    String head = line.substring("未命中的请求：".length()).trim();
+                if (line.startsWith("未命中的请求：")) { // no-cjk-keep: unmatched-request prefix emitted by MockLlmFallbackGenServiceImpl
+                    String head = line.substring("未命中的请求：".length()).trim(); // no-cjk-keep: length of the same protocol prefix
                     int sp = head.indexOf(' ');
                     if (sp > 0) {
                         method = head.substring(0, sp).toUpperCase(java.util.Locale.ROOT);
@@ -244,13 +244,13 @@ public class MockLlmProvider implements LlmProvider {
         // level of the response-builder document (MockFaultInjector reads it
         // from the root), never nested inside the body.
         String[][] shapes = {
-            {"400 参数错误", "400", "{\"status\":400,\"body\":{\"code\":\"BAD_REQUEST\"}}"},
-            {"401 未认证", "401", "{\"status\":401,\"body\":{\"code\":\"UNAUTHORIZED\"}}"},
-            {"403 无权限", "403", "{\"status\":403,\"body\":{\"code\":\"FORBIDDEN\"}}"},
-            {"429 限流", "429", "{\"status\":429,\"body\":{\"code\":\"TOO_MANY_REQUESTS\"}}"},
-            {"500 服务异常", "500", "{\"status\":500,\"body\":{\"code\":\"INTERNAL_ERROR\"}}"},
-            {"响应缓慢", "200", "{\"status\":200,\"fault\":{\"type\":\"delay\",\"minMs\":1500,\"maxMs\":3000}}"},
-            {"连接中断", "200", "{\"status\":200,\"fault\":{\"type\":\"disconnect\"}}"},
+            {"400 bad-request", "400", "{\"status\":400,\"body\":{\"code\":\"BAD_REQUEST\"}}"},
+            {"401 unauthorized", "401", "{\"status\":401,\"body\":{\"code\":\"UNAUTHORIZED\"}}"},
+            {"403 forbidden", "403", "{\"status\":403,\"body\":{\"code\":\"FORBIDDEN\"}}"},
+            {"429 rate-limited", "429", "{\"status\":429,\"body\":{\"code\":\"TOO_MANY_REQUESTS\"}}"},
+            {"500 server-error", "500", "{\"status\":500,\"body\":{\"code\":\"INTERNAL_ERROR\"}}"},
+            {"slow-response", "200", "{\"status\":200,\"fault\":{\"type\":\"delay\",\"minMs\":1500,\"maxMs\":3000}}"},
+            {"connection-drop", "200", "{\"status\":200,\"fault\":{\"type\":\"disconnect\"}}"},
         };
         StringBuilder items = new StringBuilder();
         for (String[] shape : shapes) {
@@ -273,7 +273,7 @@ public class MockLlmProvider implements LlmProvider {
      * state "this rule syncs the contract" honestly.
      */
     private String specSyncPack(String method, String path, String title, String anchor) {
-        return "{\"items\":[{\"name\":\"" + esc(title + " 契约同步桩")
+        return "{\"items\":[{\"name\":\"" + esc(title + " contract-sync stub")
                 + "\",\"method\":\"" + method + "\",\"path\":\"" + path
                 + "\",\"pathMatchType\":\"exact\",\"responseJson\":"
                 + jsonString("{\"status\":200,\"body\":{\"contractSync\":true,\"endpoint\":\""
@@ -291,7 +291,7 @@ public class MockLlmProvider implements LlmProvider {
         if (prompt != null) {
             for (String raw : prompt.split("\n")) {
                 String line = raw.trim();
-                if (line.startsWith("正文：")) {
+                if (line.startsWith("正文：")) { // no-cjk-keep: body prefix protocol emitted by the DocExtract/SpecDraft/EvalQuestionGen prompt builders
                     body = line.substring(3);
                     break;
                 }
@@ -323,18 +323,18 @@ public class MockLlmProvider implements LlmProvider {
         if (prompt != null) {
             for (String raw : prompt.split("\n")) {
                 String line = raw.trim();
-                if (line.startsWith("【第") && line.contains("章节：")) {
-                    int cs = line.indexOf("章节：") + 3;
-                    int ce = line.indexOf('】', cs);
+                if (line.startsWith("【第") && line.contains("章节：")) { // no-cjk-keep: section-header protocol emitted by DocExtractServiceImpl
+                    int cs = line.indexOf("章节：") + 3; // no-cjk-keep: offset inside the same protocol header
+                    int ce = line.indexOf('】', cs); // no-cjk-keep: full-width close bracket of the same protocol header
                     String chapter = ce > cs ? line.substring(cs, ce) : "";
-                    if ("（无章节）".equals(chapter)) {
+                    if ("（无章节）".equals(chapter)) { // no-cjk-keep: no-chapter placeholder emitted by DocExtractServiceImpl
                         chapter = "";
                     }
                     entries.add(new String[]{chapter, ""});
-                } else if (!entries.isEmpty() && line.startsWith("正文：")) {
+                } else if (!entries.isEmpty() && line.startsWith("正文：")) { // no-cjk-keep: same body prefix protocol
                     int last = entries.size() - 1;
                     entries.set(last, new String[]{entries.get(last)[0], line.substring(3)});
-                } else if (!entries.isEmpty() && !line.isEmpty() && !line.startsWith("输出字段")) {
+                } else if (!entries.isEmpty() && !line.isEmpty() && !line.startsWith("输出字段")) { // no-cjk-keep: field-scaffold literal emitted by the extraction prompt builder
                     int last = entries.size() - 1;
                     entries.set(last, new String[]{entries.get(last)[0],
                             entries.get(last)[1] + line});
@@ -342,12 +342,12 @@ public class MockLlmProvider implements LlmProvider {
             }
         }
         if (entries.isEmpty()) {
-            entries.add(new String[]{"", "需求点提取占位"});
+            entries.add(new String[]{"", "requirement extraction placeholder"});
         }
         StringBuilder items = new StringBuilder();
         for (String[] entry : entries) {
             String body = entry[1];
-            String title = body.isEmpty() ? ("「" + entry[0] + "」章节需求验证")
+            String title = body.isEmpty() ? ("Requirement verification for chapter " + entry[0])
                     : body.substring(0, Math.min(30, body.length()));
             String criteria = body.isEmpty() ? null : body.substring(0, Math.min(60, body.length()));
             if (items.length() > 0) {
@@ -386,7 +386,7 @@ public class MockLlmProvider implements LlmProvider {
     private String stage1Json(String requirement) {
         String text = extractRequirement(requirement);
         String title = text.length() > 30 ? text.substring(0, 30) : text;
-        String[] sentences = text.split("[。；;\n]");
+        String[] sentences = text.split("[。；;\n]"); // no-cjk-keep: CJK sentence delimiters over Chinese requirement corpus
         StringBuilder steps = new StringBuilder();
         int no = 1;
         for (String s : sentences) {
@@ -407,29 +407,29 @@ public class MockLlmProvider implements LlmProvider {
             }
         }
         if (steps.length() == 0) {
-            steps.append("{\"stepNo\":1,\"description\":\"").append(esc("执行" + title)).append("\",\"isAssert\":0}");
+            steps.append("{\"stepNo\":1,\"description\":\"").append(esc("Execute " + title)).append("\",\"isAssert\":0}");
         }
-        String priority = title.contains("登录") || title.contains("支付") ? "0" : "1";
-        return "{\"title\":\"" + esc(title) + "\",\"precondition\":\"系统登录页可访问\","
-                + "\"steps\":[" + steps + "],\"expectedResult\":\"" + esc(title) + " 执行成功\","
+        String priority = title.contains("登录") || title.contains("支付") ? "0" : "1"; // no-cjk-keep: P0 heuristic over Chinese requirement corpus tokens
+        return "{\"title\":\"" + esc(title) + "\",\"precondition\":\"Login page is reachable\","
+                + "\"steps\":[" + steps + "],\"expectedResult\":\"" + esc(title) + " execution succeeded\","
                 + "\"priority\":" + priority + ",\"confidence\":2,\"endType\":\"web\"}";
     }
 
     
     private String extractRequirement(String prompt) {
         if (prompt == null || prompt.isBlank()) {
-            return "用户登录功能";
+            return "user login feature";
         }
-        String marker = "请针对以下需求生成 1 条结构化测试用例：";
+        String marker = "请针对以下需求生成 1 条结构化测试用例："; // no-cjk-keep: stage-1 prompt mirror emitted by AiGenServiceImpl
         int start = prompt.indexOf(marker);
         if (start < 0) {
             return prompt.trim();
         }
         int reqStart = start + marker.length();
-        int end = prompt.indexOf("输出字段：", reqStart);
+        int end = prompt.indexOf("输出字段：", reqStart); // no-cjk-keep: stage-1 field-scaffold cut point from the same builder
         String req = end > reqStart ? prompt.substring(reqStart, end) : prompt.substring(reqStart);
         String trimmed = req.trim();
-        return trimmed.isEmpty() ? "用户登录功能" : trimmed;
+        return trimmed.isEmpty() ? "user login feature" : trimmed;
     }
 
  
@@ -450,9 +450,9 @@ public class MockLlmProvider implements LlmProvider {
     
     private String extractCaseTitle(String prompt) {
         if (prompt == null || prompt.isBlank()) {
-            return "测试用例";
+            return "test case";
         }
-        String marker = "用例标题：";
+        String marker = "用例标题："; // no-cjk-keep: stage-2 prompt mirror emitted by AiGenServiceImpl
         int start = prompt.indexOf(marker);
         if (start < 0) {
             return prompt.trim();
@@ -460,7 +460,7 @@ public class MockLlmProvider implements LlmProvider {
         int titleStart = start + marker.length();
         int end = prompt.indexOf('\n', titleStart);
         String title = (end > titleStart ? prompt.substring(titleStart, end) : prompt.substring(titleStart)).trim();
-        return title.isEmpty() ? "测试用例" : title;
+        return title.isEmpty() ? "test case" : title;
     }
 
     

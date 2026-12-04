@@ -92,8 +92,8 @@ public record DraftGroupScope(boolean dialogScoped, long messageId,
     }
 
     private static ServiceException refusal() {
-        return new ServiceException("草案分组标识无法识别（合法形态：message:123 或 "
-                + "system:7:SCRIPT_REPAIR），本次确认未生效，确认票未消耗——请在「草案确认卡」重新勾选要落地的分组后再确认",
+        return new ServiceException("the draft group scope is not recognizable (legal shapes: message:123 or "
+                + "system:7:SCRIPT_REPAIR); this confirmation did not take effect and the ticket was not consumed — re-select the groups to land on the draft confirmation card, then confirm again (the draft card in AI chat)",
                 BizErrorCode.VALIDATION_ERROR);
     }
 }

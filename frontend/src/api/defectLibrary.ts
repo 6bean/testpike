@@ -83,6 +83,37 @@ export interface DefectTransitionPayload {
   version: number
 }
 
+/** One archived retest conclusion on the defect detail timeline. */
+export interface DefectRetestEntryView {
+  conclusion: number
+  planId: number | null
+  planName: string | null
+  reason: string | null
+  evidence: string | null
+  operatorName: string | null
+  at: string
+}
+
+/** Linked retest batch plus the archived conclusion timeline. */
+export interface DefectRetestView {
+  defectId: number
+  planId: number | null
+  planName: string | null
+  planStatus: number | null
+  reused: boolean
+  history: DefectRetestEntryView[]
+  message: string | null
+}
+
+export interface DefectRetestConclusionPayload {
+  /** 1 = still reproducible, 2 = fixed, 3 = inconclusive */
+  conclusion: number
+  /** Defect version the drawer was opened with; required on the fixed path. */
+  version?: number | null
+  reason?: string | null
+  evidence?: string | null
+}
+
 export interface DefectSummaryView {
   caseId: number
   total: number
@@ -125,6 +156,21 @@ export function updateDefect(id: number, data: DefectUpdatePayload): Promise<Def
 
 export function transitionDefect(id: number, data: DefectTransitionPayload): Promise<DefectLibraryView> {
   return request<DefectLibraryView>({ url: `/defect-library/${id}/transition`, method: 'post', data })
+}
+
+/** Linked retest batch and archived conclusion timeline for the detail drawer. */
+export function getDefectRetest(id: number): Promise<DefectRetestView> {
+  return request<DefectRetestView>({ url: `/defect-library/${id}/retest`, method: 'get' })
+}
+
+/** Launch a retest batch; an in-flight batch is returned instead of a new one. */
+export function initiateDefectRetest(id: number): Promise<DefectRetestView> {
+  return request<DefectRetestView>({ url: `/defect-library/${id}/retest`, method: 'post' })
+}
+
+/** Archive one retest conclusion; the fixed path advances the defect state machine. */
+export function recordDefectRetestConclusion(id: number, data: DefectRetestConclusionPayload): Promise<DefectRetestView> {
+  return request<DefectRetestView>({ url: `/defect-library/${id}/retest-conclusion`, method: 'post', data })
 }
 
 

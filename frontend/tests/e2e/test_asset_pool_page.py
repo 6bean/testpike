@@ -1,7 +1,7 @@
 """Shared asset pool page E2E .
 
 Chain: API-seeded owner/consumer projects and 34 published heads (server-paged,
-worst-case scale) -> pin a stale version -> fail-closed withdrawal probe on the
+worst-case scale; the total asserted is that window on top of the baseline heads) -> pin a stale version -> fail-closed withdrawal probe on the
 API bridge (names the active referrer) -> browser list renders a paged window ->
 kind filter -> reference roster drawer shows the pinned version with a stale
 marker -> withdrawal door honest-disabled outside the owner project (R25) ->
@@ -23,6 +23,7 @@ from conftest import (
     pick_project_in_header,
     sql_query,
 )
+from dialog_geom import assert_dialog_zero_phantom_scrollbar
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(420)
@@ -62,6 +63,14 @@ def test_asset_pool_page(page, collectors, api_client, uniq):
     cid = _api_ok(api_client.post("/projects", json={"name": cons_name, "code": f"YPC{uniq[:6]}"}))
     v1_id = v2_id = None
     try:
+        # The pool read is global by product rule, so the factory component pack that the
+        # baseline keeps resident is part of the total. Read the pre-existing head count and
+        # assert the seeded window on top of it; an absolute number would redden on any
+        # baseline change and invites someone to purge factory rows to get a green run.
+        baseline_heads = int(sql_query(
+            "SELECT count(*) FROM tp_asset a WHERE a.status = 1"
+            " AND a.asset_version = (SELECT MAX(b.asset_version) FROM tp_asset b"
+            " WHERE b.project_id = a.project_id AND b.kind = a.kind AND b.name = a.name)"))
         # ---- seed: one chain (two versions, stale pin) + worst-case scale ----
         v1 = _publish(api_client, oid, "case_fragment", a_name, "[]")
         v1_id = v1["id"]
@@ -95,7 +104,8 @@ def test_asset_pool_page(page, collectors, api_client, uniq):
         expect(table).to_be_visible(timeout=10000)
         page1_rows = table.locator("tbody tr").count()
         assert page1_rows == 20, f"server-paged window expected 20 rows, got {page1_rows}"
-        expect(page.locator('[data-test="asset-pool-pagination"]')).to_contain_text("34", timeout=10000)
+        expect(page.locator('[data-test="asset-pool-pagination"]')).to_contain_text(
+            str(baseline_heads + 34), timeout=10000)
 
         # ---- kind filter narrows to the four login recipes ----
         page.locator('[data-test="asset-kind-select"]').click()
@@ -114,6 +124,10 @@ def test_asset_pool_page(page, collectors, api_client, uniq):
         row.locator('[data-test="asset-refs-open"]').click()
         drawer = page.locator('[data-test="asset-refs-drawer"]')
         expect(drawer).to_be_visible(timeout=10000)
+        refs_gauge = assert_dialog_zero_phantom_scrollbar(
+            page, '[data-test="asset-refs-drawer"]')
+        print(f"[GAUGE] refs-drawer {refs_gauge}", flush=True)
+        assert refs_gauge["kind"] == "drawer", f"unexpected door kind: {refs_gauge}"
         expect(drawer.locator('[data-test="asset-ref-count"]')).to_contain_text("1", timeout=5000)
         expect(drawer.locator('[data-test="asset-pin-version"]')).to_have_text("v1", timeout=5000)
         expect(drawer.locator('[data-test="asset-refs-table"] tbody tr')).to_contain_text(cons_name)
@@ -144,6 +158,10 @@ def test_asset_pool_page(page, collectors, api_client, uniq):
         row.locator('[data-test="asset-withdraw-open"]').click()
         dialog = page.locator('[data-test="asset-withdraw-dialog"]')
         expect(dialog).to_be_visible(timeout=5000)
+        withdraw_gauge = assert_dialog_zero_phantom_scrollbar(
+            page, '[data-test="asset-withdraw-dialog"]')
+        print(f"[GAUGE] withdraw-dialog {withdraw_gauge}", flush=True)
+        assert withdraw_gauge["kind"] == "dialog", f"unexpected door kind: {withdraw_gauge}"
         expect(dialog).to_contain_text(a_name)
         dialog.locator('[data-test="asset-withdraw-force"]').click()
         dialog.locator('[data-test="asset-withdraw-confirm"]').click()

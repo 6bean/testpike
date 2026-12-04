@@ -12,23 +12,14 @@
            action, so the trailing slot carries the settings control ahead of
            refresh, and the case screening select stays in the condition flow. -->
       <div class="filter-bar" data-test="ai-samples-filter-bar">
-        <el-select
+        <CaseSelect
           v-model="caseId"
-          filterable
-          clearable
-          :loading="casesLoading"
-          :placeholder="t('appauto.samples.selectCase')"
-          style="width: 240px"
+          :project-id="projectId"
+          width="240px"
           data-test="ai-samples-case-select"
+          :placeholder="t('appauto.samples.selectCase')"
           @change="load"
-        >
-          <el-option
-            v-for="c in caseOptions"
-            :key="c.id"
-            :label="`${c.caseNo} · ${c.title}`"
-            :value="c.id"
-          />
-        </el-select>
+        />
         <div class="filter-bar-actions">
           <ColumnSettings
             :columns="settingsRows"
@@ -154,7 +145,7 @@ import {
   type AiSample,
   type AiSampleHitRate,
 } from '@/api/appauto'
-import { listCases, type CaseItem } from '@/api/case'
+import CaseSelect from '@/components/CaseSelect.vue'
 
 const { t } = useI18n()
 
@@ -187,10 +178,8 @@ const settingsRows = computed(() =>
 const { projectId, followTick } = useProjectPageContext()
 const caseId = ref<number | null>(null)
 const loading = ref(false)
-const casesLoading = ref(false)
 const rows = ref<AiSample[]>([])
 const stats = ref<AiSampleHitRate | null>(null)
-const caseOptions = ref<CaseItem[]>([])
 
 
 const ratePercent = computed(() => {
@@ -225,17 +214,6 @@ async function onProjectChange() {
   caseId.value = null
   rows.value = []
   stats.value = null
-  caseOptions.value = []
-  if (!projectId.value) return
-  casesLoading.value = true
-  try {
-    const r = await listCases({ projectId: projectId.value, page: 1, size: 200 })
-    caseOptions.value = r.list || []
-  } catch (e) {
-    ElMessage.error(bizErrorMsg(e, t('appauto.samples.loadFailed')))
-  } finally {
-    casesLoading.value = false
-  }
 }
 
 // : a header context switch reloads from the new segment (in-page

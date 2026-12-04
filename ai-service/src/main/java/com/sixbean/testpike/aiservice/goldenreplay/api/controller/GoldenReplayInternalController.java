@@ -1,9 +1,11 @@
 package com.sixbean.testpike.aiservice.goldenreplay.api.controller;
 
 import com.sixbean.testpike.aiservice.goldenreplay.api.dto.GoldenHeadReplayRequest;
+import com.sixbean.testpike.aiservice.goldenreplay.api.dto.GoldenPipelineReplayRequest;
 import com.sixbean.testpike.aiservice.goldenreplay.api.dto.GoldenReplayRequest;
 import com.sixbean.testpike.aiservice.goldenreplay.api.dto.GoldenReplayResult;
 import com.sixbean.testpike.aiservice.goldenreplay.api.dto.GoldenRouteReplayRequest;
+import com.sixbean.testpike.aiservice.goldenreplay.api.dto.GoldenSelectionReplayRequest;
 import com.sixbean.testpike.aiservice.goldenreplay.domain.service.GoldenReplayService;
 import com.sixbean.testpike.common.clientobject.Response;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -44,5 +46,21 @@ public class GoldenReplayInternalController {
     @PostMapping("/run-head")
     public Response<GoldenReplayResult> runHead(@RequestBody GoldenHeadReplayRequest request) {
         return Response.builderSuccess(replayService.replayHeadSwitch(request));
+    }
+
+    /**
+     * Pipeline axis : the domain's golden pack replayed through the live
+     * extraction shape, landing the fingerprint-pinned three-rate verdict
+     * (the counterpart of the core auto-replay dispatch leg).
+     */
+    @PostMapping("/run-pipeline")
+    public Response<GoldenReplayResult> runPipeline(@RequestBody GoldenPipelineReplayRequest request) {
+        return Response.builderSuccess(replayService.replayPipeline(request));
+    }
+
+    /** Selection axis: the intent-selection golden pack replayed through two model routes. */
+    @PostMapping("/run-selection")
+    public Response<GoldenReplayResult> runSelection(@RequestBody GoldenSelectionReplayRequest request) {
+        return Response.builderSuccess(replayService.replaySelection(request));
     }
 }

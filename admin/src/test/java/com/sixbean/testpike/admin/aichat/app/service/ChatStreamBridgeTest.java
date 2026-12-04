@@ -5,6 +5,7 @@ import com.sixbean.testpike.admin.aichat.api.dto.ChatInjectLanding;
 import com.sixbean.testpike.admin.aichat.api.dto.ChatInjectView;
 import com.sixbean.testpike.admin.aichat.app.component.StreamFrameRecorder;
 import com.sixbean.testpike.admin.aichat.infrastructure.remote.client.CoreAiChatClient;
+import com.sixbean.testpike.common.aichat.ChatDocAttachment;
 import com.sixbean.testpike.common.aichat.ChatImageAttachment;
 import com.sixbean.testpike.common.aichat.ChatObjectRef;
 import org.junit.jupiter.api.Test;
@@ -54,6 +55,8 @@ class ChatStreamBridgeTest {
 
         /** Last attachment list seen by the run door . */
         List<ChatImageAttachment> lastAttachments;
+        /** Last doc list seen by the run door (chat-doc mirror). */
+        List<ChatDocAttachment> lastDocAttachments;
         /** Last vertical verdict seen by the run door . */
         Boolean lastSystemManager;
         /** Last page anchor seen by the run door . */
@@ -70,11 +73,12 @@ class ChatStreamBridgeTest {
         public long startRun(long sessionId, long userId, String prompt,
                              List<ChatObjectRef> refObjects,
                              List<ChatImageAttachment> attachments, boolean systemManager,
-                             String questionContext) {
+                             String questionContext, List<ChatDocAttachment> docAttachments) {
             startRunCalls++;
             lastPrompt = prompt;
             lastRefs = refObjects;
             lastAttachments = attachments;
+            lastDocAttachments = docAttachments;
             lastSystemManager = systemManager;
             lastQuestionContext = questionContext;
             return 9L;
@@ -424,6 +428,36 @@ class ChatStreamBridgeTest {
         assertEquals(1, client.lastAttachments.size());
         assertEquals("tp/7/chat-image/202610/a1b2c3d4-shot.png",
                 client.lastAttachments.get(0).objectKey());
+    }
+
+    /** mirror: docs ride the fresh question to the core door untouched. */
+    @Test
+    void freshRunCarriesDocAttachmentsIntoTheCoreDoor() {
+        FakeClient client = new FakeClient();
+        client.arrivals.add(List.of(frame(1, "done", "{}")));
+        StreamFrameRecorder writer = new StreamFrameRecorder();
+
+        bridge(client).stream(7L, 3L, "按这份规格书评审", null, null,
+                null, writer, false, null,
+                List.of(new ChatDocAttachment("tp/7/chat-doc/202611/a1b2c3d4-spec.docx",
+                        "spec.docx")));
+
+        assertEquals(1, client.lastDocAttachments.size());
+        assertEquals("tp/7/chat-doc/202611/a1b2c3d4-spec.docx",
+                client.lastDocAttachments.get(0).objectKey());
+    }
+
+    /** The pre-doc pump shape stays byte-compatible: core door sees no doc list. */
+    @Test
+    void oldNineArgPumpRelaysNoDocs() {
+        FakeClient client = new FakeClient();
+        client.arrivals.add(List.of(frame(1, "done", "{}")));
+        StreamFrameRecorder writer = new StreamFrameRecorder();
+
+        bridge(client).stream(7L, 3L, "hi", null, null, null, writer, false, null);
+
+        assertEquals(null, client.lastDocAttachments,
+                "the pre-doc pump shape reaches core with no doc list");
     }
 
     /** A resume re-attaches to a run that already holds its chips — none are resent. */

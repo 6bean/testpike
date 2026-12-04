@@ -78,6 +78,17 @@ final class FcWireNames {
         return table;
     }
 
+    /**
+     * Reverse view of one assignment table: wire name to contract name. The
+     * response side needs it to turn a provider-echoed alias back into the
+     * capability it was issued for before the route decision runs.
+     */
+    static Map<String, String> invert(Map<String, String> table) {
+        Map<String, String> reverse = new LinkedHashMap<>();
+        table.forEach((contract, wire) -> reverse.putIfAbsent(wire, contract));
+        return reverse;
+    }
+
     /** Charset substitution plus bounded length; the digest tail keeps
      *  prefix-sharing overlong names apart. */
     private static String base(String raw) {

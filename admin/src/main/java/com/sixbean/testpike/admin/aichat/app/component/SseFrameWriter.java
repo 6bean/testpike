@@ -34,7 +34,9 @@ public class SseFrameWriter implements StreamFrameWriter {
 
     /** Human-readable degrade sentence carried by {@link #WINDOW_EXPIRED_EVENT}. */
     public static final String WINDOW_EXPIRED_NOTICE =
-            "实时进度推送窗口已到时关闭；任务仍在后台继续，页面会自动改用轮询续读进度，无需手动操作。";
+            "The live progress push window has closed; the task is still running in the"
+                    + " background and the page switches to polling automatically to continue"
+                    + " reading progress - no manual action is needed.";
 
     private final SseEmitter emitter;
     /** Raw servlet response the door wrote its frames through, captured so the

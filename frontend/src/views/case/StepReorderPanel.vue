@@ -26,7 +26,7 @@
     <el-dialog
       v-model="diffVisible"
       :title="t('stepReorder.diffTitle')"
-      width="800px"
+      class="tp-dialog--lg"
       destroy-on-close
       data-test="flow-diff-dialog"
     >
@@ -59,7 +59,7 @@
     <el-dialog
       v-model="aliasVisible"
       :title="t('stepReorder.renameTitle', { n: aliasStepNo })"
-      width="480px"
+      class="tp-dialog--sm"
       destroy-on-close
       data-test="step-alias-dialog"
     >

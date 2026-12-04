@@ -33,8 +33,9 @@ public class DialectRegistry {
         Dialect entry = dialect == null ? null : DIALECTS.get(dialect.trim().toLowerCase());
         if (entry == null) {
             throw new ServiceException("不支持的数据库方言「" + dialect + "」，当前支持："
-                    + String.join("、", DIALECTS.values().stream().map(Dialect::label).toList()),
-                    BizErrorCode.VALIDATION_ERROR);
+                    + String.join("、", DIALECTS.values().stream().map(Dialect::label).toList())
+                    + "——请在「数据源管理」编辑该连接，把方言改成上述支持项之一后重新保存",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("dbconnection.dialect.unsupported", dialect, String.join("、", DIALECTS.values().stream().map(Dialect::label).toList())); // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
         }
         return entry;
     }
@@ -44,8 +45,10 @@ public class DialectRegistry {
         Dialect entry = require(dialect);
         if (jdbcUrl == null || !jdbcUrl.trim().toLowerCase().startsWith(entry.urlPrefix())) {
             throw new ServiceException("JDBC 地址与方言 " + entry.label()
-                    + " 不匹配（" + dialect + " 须以 " + entry.urlPrefix() + " 开头）",
-                    BizErrorCode.VALIDATION_ERROR);
+                    + " 不匹配（" + dialect + " 须以 " + entry.urlPrefix() + " 开头）"
+                    + "——请在「数据源管理」把连接地址改成该前缀开头的完整串，"
+                    + "示例：jdbc:postgresql://主机:5432/库名（PostgreSQL）、jdbc:mysql://主机:3306/库名（MySQL）",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("dbconnection.dialect.url_mismatch", entry.label(), dialect, entry.urlPrefix());
         }
     }
 }

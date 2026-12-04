@@ -138,6 +138,38 @@ class TrainingSampleServiceTest {
     }
 
 
+    /**
+     * RED anchor: the keyword narrows the window to rows whose case number or
+     * sample payload contains it, so a picker can reach a sample that sits
+     * beyond the first page; a blank keyword keeps the whole window.
+     */
+    @Test
+    void keywordNarrowsWindowAndBlankKeepsAll() {
+        seedProject(96160, "SMP-KW");
+        seedCase(96161, 96160, "KW-ALPHA-1", 0);
+        seedCase(96162, 96160, "KW-BETA-2", 0);
+        seedSample(96161, "驳回", 1, "{\"review\":{\"remark\":\"wording alpha\"}}");
+        seedSample(96162, "驳回", 1, "{\"review\":{\"remark\":\"wording beta\"}}");
+
+        PageResult<TrainingSampleItem> byCaseNo =
+                trainingSampleService.list(96160L, null, "ALPHA", 1, 20, null, null);
+        assertEquals(1L, byCaseNo.total());
+        assertEquals(96161L, byCaseNo.list().get(0).caseId());
+
+        PageResult<TrainingSampleItem> byPayload =
+                trainingSampleService.list(96160L, null, "beta", 1, 20, null, null);
+        assertEquals(1L, byPayload.total());
+        assertEquals(96162L, byPayload.list().get(0).caseId());
+
+        PageResult<TrainingSampleItem> miss =
+                trainingSampleService.list(96160L, null, "no-such-token", 1, 20, null, null);
+        assertEquals(0L, miss.total());
+
+        PageResult<TrainingSampleItem> blank =
+                trainingSampleService.list(96160L, null, "   ", 1, 20, null, null);
+        assertEquals(2L, blank.total());
+    }
+
     private long seedCaseIn(long caseId, long projectId) {
         seedProject(projectId, "WD-" + projectId);
         seedCase(caseId, projectId, "WDC-" + caseId, 0);

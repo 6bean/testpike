@@ -1,6 +1,7 @@
 package com.sixbean.testpike.core.events.domain.component;
 
 import com.sixbean.testpike.core.CoreApplication;
+import com.sixbean.testpike.core.apitest.domain.component.ApiRunEventTrail;
 import com.sixbean.testpike.core.config.domain.component.ConfigCacheHolder;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -328,6 +329,30 @@ class AiTaskEventTrimSweeperTest {
         sweeper.trimOverflow();
         assertEquals(200, countUnderKind(SITE, siteRef),
                 "family ceiling bites at its floor: 205 rows trimmed to the newest 200");
+    }
+
+    /**
+     * API-test family ceiling: a collection run's frames ride their own cap
+     * (shipped 400) instead of the global per-run key, so one long collection
+     * keeps its promised replay window while the global bucket still bounds
+     * every other kind.
+     */
+    @Test
+    void trimOverflow_apitestRunRidesItsOwnFrameCap() {
+        writeKey("ai.stream.event-retention-days", "90");
+        writeKey(SITE_DAYS_KEY, "90");
+        writeKey("ai.stream.max-events-per-task", "100");
+        writeKey(AiTaskEventTrimSweeper.APITEST_HISTORY_FRAME_CAP_KEY, "400");
+        String setRef = "l2-apitest-set-" + UUID.randomUUID();
+        String token = "l2-apitest-token-" + UUID.randomUUID();
+        for (int i = 0; i < 450; i++) {
+            insertEventUnderKind(ApiRunEventTrail.JOB_KIND, setRef, token, "step", "hop-frame " + i, 0);
+        }
+        sweeper.trimOverflow();
+        assertEquals(400, countUnderKind(ApiRunEventTrail.JOB_KIND, setRef),
+                "450 apitest frames are trimmed to the newest 400, not the 100-row global ceiling");
+        jdbcTemplate.update("DELETE FROM tp_ai_task_event WHERE job_kind = ? AND job_ref = ?",
+                ApiRunEventTrail.JOB_KIND, setRef);
     }
 
     /** Fixture refs of the site family carry a distinct prefix so teardown can never hit real runs. */

@@ -2,6 +2,8 @@ package com.sixbean.testpike.core.aichat.domain.service.impl;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sixbean.testpike.common.aichat.ChatDocAttachment;
+import com.sixbean.testpike.common.aichat.ChatDocAttachments;
 import com.sixbean.testpike.common.aichat.ChatImageAttachment;
 import com.sixbean.testpike.common.aichat.ChatImageAttachments;
 import com.sixbean.testpike.common.aichat.ChatObjectRef;
@@ -69,14 +71,23 @@ public class ChatRunServiceImpl implements ChatRunService {
     public ChatRunInfo openRun(long sessionId, long userId, String prompt,
                                List<ChatObjectRef> refObjects,
                                List<ChatImageAttachment> attachments,
-                               boolean systemManager, String questionContextJson) {
+                               boolean systemManager, String questionContextJson,
+                               List<ChatDocAttachment> docAttachments) {
         if (prompt == null || prompt.isBlank()) {
-            throw new ServiceException("对话问题内容不能为空——请在「AI 对话」输入框输入问题后发送", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The chat question is empty, so the run was refused: enter the "
+                    + "question in the input box of the chat dock panel and click Send",
+                    BizErrorCode.VALIDATION_ERROR);
         }
         List<ChatObjectRef> canonicalRefs = ChatObjectRefs.canonicalize(
-                refObjects, maxRefsPerQuestion());
+                refObjects, intConfig(ChatObjectRefs.KEY_MAX_REFS, ChatObjectRefs.DEFAULT_MAX_REFS));
         List<ChatImageAttachment> canonicalImages = ChatImageAttachments.canonicalize(
-                attachments, maxImagesPerQuestion());
+                attachments, intConfig(ChatImageAttachments.KEY_MAX_IMAGES,
+                        ChatImageAttachments.DEFAULT_MAX_IMAGES));
+        // Document attachments obey the SAME composer cap number (no second
+        // key exists) and the SAME single validation point.
+        List<ChatDocAttachment> canonicalDocs = ChatDocAttachments.canonicalize(
+                docAttachments, intConfig(ChatImageAttachments.KEY_MAX_IMAGES,
+                        ChatImageAttachments.DEFAULT_MAX_IMAGES));
         ChatSessionInfo session = sessionService.requireOwned(sessionId, userId);
         // H1 at the run door : a chat-image key carries its
         // issuing project segment — a key minted under another project is a
@@ -84,8 +95,20 @@ public class ChatRunServiceImpl implements ChatRunService {
         for (ChatImageAttachment attachment : canonicalImages) {
             long issuerProject = ChatImageAttachments.projectIdOf(attachment.objectKey());
             if (issuerProject != session.projectId()) {
-                throw new ServiceException("图片附件不属于当前项目（存储键："
-                        + attachment.objectKey() + "）——请在「AI 对话」重新选择并上传当前项目内的图片后发送",
+                throw new ServiceException("The image attachment belongs to another project (storage "
+                        + "key " + attachment.objectKey() + "), so sending was refused: upload the "
+                        + "picture again from the chat dock and click Send",
+                        BizErrorCode.VALIDATION_ERROR);
+            }
+        }
+        // H1 same posture for the chat-doc channel : the key's project
+        // segment must equal the session's segment before any row lands.
+        for (ChatDocAttachment attachment : canonicalDocs) {
+            long issuerProject = ChatDocAttachments.projectIdOf(attachment.objectKey());
+            if (issuerProject != session.projectId()) {
+                throw new ServiceException("The document attachment belongs to another project "
+                        + "(storage key " + attachment.objectKey() + "), so sending was refused: "
+                        + "upload the document again from the chat dock and click Send",
                         BizErrorCode.VALIDATION_ERROR);
             }
         }
@@ -109,8 +132,17 @@ public class ChatRunServiceImpl implements ChatRunService {
         // zero visual drift, frame-granularity replay semantics unchanged).
         if (!canonicalImages.isEmpty()) {
             frameService.appendFrame(sessionId, userMessageId, ChatFrameType.STATE,
-                    "本问附带图片 " + canonicalImages.size() + " 枚",
+                    "This question carries " + canonicalImages.size() + " image attachments",
                     imageLedgerMetaJson(canonicalImages));
+        }
+        // Same ledger posture for the chat-doc channel: the (objectKey,
+        // fileName) pairs book ONE state frame on the user turn so a later
+        // turn or an audit read can tell exactly which documents shipped
+        // with the question (no new frame type, no schema change).
+        if (!canonicalDocs.isEmpty()) {
+            frameService.appendFrame(sessionId, userMessageId, ChatFrameType.STATE,
+                    "This question carries " + canonicalDocs.size() + " document attachments",
+                    docLedgerMetaJson(canonicalDocs));
         }
         frameService.closeMessage(userMessageId, "done");
         long assistantMessageId = frameService.openMessage(sessionId, "assistant", null);
@@ -128,7 +160,9 @@ public class ChatRunServiceImpl implements ChatRunService {
         }
         runPublisher.publishRun(new AiChatRunMessage(sessionId, assistantMessageId,
                 session.projectId(), userId, prompt.strip(), canonicalRefs,
-                executionPointer, canonicalImages, systemManager));
+                executionPointer, canonicalImages, canonicalDocs, systemManager,
+                org.springframework.context.i18n.LocaleContextHolder
+                        .getLocale().toLanguageTag()));
         return new ChatRunInfo(userMessageId, assistantMessageId);
     }
 
@@ -147,6 +181,23 @@ public class ChatRunServiceImpl implements ChatRunService {
             booked.addObject()
                     .put("objectKey", image.objectKey())
                     .put("fileName", image.fileName());
+        }
+        return root.toString();
+    }
+
+    /**
+     * Structured value of the chat-doc ledger frame — the canonical
+     * (objectKey, fileName) pairs under the {@code chatDocs} meta key, the
+     * same typed-meta posture as the image ledger (built with Jackson so a
+     * user-chosen file name can never break out of the JSON).
+     */
+    private String docLedgerMetaJson(List<ChatDocAttachment> docs) {
+        var root = objectMapper.createObjectNode();
+        var booked = root.putArray("chatDocs");
+        for (ChatDocAttachment doc : docs) {
+            booked.addObject()
+                    .put("objectKey", doc.objectKey())
+                    .put("fileName", doc.fileName());
         }
         return root.toString();
     }
@@ -174,25 +225,18 @@ public class ChatRunServiceImpl implements ChatRunService {
         }
     }
 
-    /** Hot-readable chip cap (K8); unreadable value falls back to the seeded default. */
-    private int maxRefsPerQuestion() {
+    /**
+     * Hot-readable integer cap (K8): one fallback posture for all three run-door
+     * bounds (chips, images, documents share the reader — no second copy of the
+     * parse-and-fallback logic). An unreadable value falls back to the seeded
+     * default instead of blocking the question.
+     */
+    private int intConfig(String key, int fallback) {
         try {
             return Math.max(1, Integer.parseInt(configService
-                    .getValue(ChatObjectRefs.KEY_MAX_REFS,
-                            String.valueOf(ChatObjectRefs.DEFAULT_MAX_REFS)).trim()));
+                    .getValue(key, String.valueOf(fallback)).trim()));
         } catch (NumberFormatException brokenValue) {
-            return ChatObjectRefs.DEFAULT_MAX_REFS;
-        }
-    }
-
-    /** Hot-readable image cap (K8, P4 ; same fallback posture as the chip cap. */
-    private int maxImagesPerQuestion() {
-        try {
-            return Math.max(1, Integer.parseInt(configService
-                    .getValue(ChatImageAttachments.KEY_MAX_IMAGES,
-                            String.valueOf(ChatImageAttachments.DEFAULT_MAX_IMAGES)).trim()));
-        } catch (NumberFormatException brokenValue) {
-            return ChatImageAttachments.DEFAULT_MAX_IMAGES;
+            return fallback;
         }
     }
 }

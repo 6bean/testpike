@@ -499,4 +499,34 @@ class ClusterCommandServiceTest {
         assertTrue(wrongChannel.getMessage().contains("enroll-token"),
                 "agent-consumed types must never queue against the executor channel");
     }
+
+    @Test
+    void platformUpgradeCommand_requiresHostTargetAndPinnedVersion_joinsWhileInFlight() {
+        long hostId = hostToken();
+        ClusterCommandView up = enqueue("platform-upgrade", "enroll-token", hostId,
+                Map.of("target_version", "2026.11.27-r1"));
+        assertEquals(0, up.status(),
+                "a pinned whole-platform upgrade starts as pending-dispatch");
+
+        ServiceException noPin = assertThrows(ServiceException.class, () -> enqueue(
+                "platform-upgrade", "enroll-token", hostId, Map.of()));
+        assertTrue(noPin.getMessage().contains("target_version"),
+                "missing version pin refused naming the payload key: " + noPin.getMessage());
+
+        long exId = registerExecutor("cmd-platform-ex");
+        ServiceException wrongChannel = assertThrows(ServiceException.class, () -> enqueue(
+                "platform-upgrade", "executor", exId, Map.of("target_version", "1.0")));
+        assertTrue(wrongChannel.getMessage().contains("enroll-token"),
+                "the unified upgrade pipeline is consumed by the host agent channel only");
+
+        ClusterCommandView again = enqueue("platform-upgrade", "enroll-token", hostId,
+                Map.of("target_version", "2026.11.27-r1"));
+        assertEquals(up.id(), again.id(),
+                "a repeated click joins the in-flight command instead of queueing a second run");
+        Integer live = jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM tp_cluster_command WHERE command_type = 'platform-upgrade'"
+                        + " AND target_type = 'enroll-token' AND target_id = ? AND status IN (0, 1, 2)",
+                Integer.class, hostId);
+        assertEquals(1, live, "in-flight guard keeps exactly one live upgrade row per host");
+    }
 }

@@ -10,6 +10,7 @@ import com.sixbean.testpike.core.mock.domain.component.WireMockDialectRenderer;
 import com.sixbean.testpike.core.mock.domain.service.MockDialectExportService;
 import com.sixbean.testpike.core.mock.domain.service.MockSpaceService;
 import com.sixbean.testpike.core.mock.domain.service.MockStubService;
+import com.sixbean.testpike.core.mock.domain.component.MockAiJobRefusals;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -52,8 +53,8 @@ public class MockDialectExportServiceImpl implements MockDialectExportService {
         if (WireMockDialectRenderer.FORMAT.equals(dialect)) {
             return wireMockRenderer.renderResult(space, rulesOf(spaceId));
         }
-        throw new ServiceException("导出方言「" + format + "」不支持，可选值：mockoon（Mockoon 文档）"
-                + " 或 wiremock（WireMock stub mappings）", BizErrorCode.VALIDATION_ERROR);
+        throw new ServiceException(MockAiJobRefusals.unsupportedDialect(format),
+                BizErrorCode.VALIDATION_ERROR);
     }
 
     /**

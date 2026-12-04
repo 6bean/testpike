@@ -71,8 +71,8 @@ class MqListenerFailureCollapseHandlerTest {
                 () -> handler.handleError(rejection("ai.case.generate", "LLM timeout after attempt 3")));
         assertEquals(2, capture.errors().size(), "first hit after the window rolls over");
         String rollover = capture.errors().get(1);
-        assertTrue(rollover.contains("1 条同指纹重复"), "rollover carries the suppressed count: " + rollover);
-        assertTrue(rollover.contains("死信台账"),
+        assertTrue(rollover.contains("collapsed 1 repeat"), "rollover carries the suppressed count: " + rollover);
+        assertTrue(rollover.contains("dead-letter ledger"),
                 "rollover points at the authoritative dead-letter ledger (never silent): " + rollover);
     }
 

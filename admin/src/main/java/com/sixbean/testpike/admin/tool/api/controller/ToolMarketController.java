@@ -1,5 +1,8 @@
 package com.sixbean.testpike.admin.tool.api.controller;
 
+import com.sixbean.testpike.common.storage.Upload;
+import com.sixbean.testpike.common.storage.UploadChannel;
+
 import com.sixbean.testpike.admin.auth.app.component.UserContext;
 import com.sixbean.testpike.admin.project.api.dto.PageView;
 import com.sixbean.testpike.admin.tool.api.dto.ToolMarketDownloadView;
@@ -53,6 +56,7 @@ public class ToolMarketController {
     }
 
     
+    @Upload(UploadChannel.TOOL_MARKET)
     @PostMapping("/import")
     public Response<ToolView> importTool(@RequestPart("file") MultipartFile file,
                                          @RequestParam(required = false) Long projectId)

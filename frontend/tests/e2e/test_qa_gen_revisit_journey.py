@@ -31,6 +31,7 @@ from conftest import (
     assert_no_errors,
     seed_project,
 )
+from dialog_geom import assert_dialog_zero_phantom_scrollbar
 from issues_monitor import assert_no_browser_issues
 from playwright.sync_api import expect
 from test_f2_extraction import sql
@@ -164,6 +165,11 @@ def test_qa_gen_revisit_journey(logged_in, collectors, api_client, uniq):
         page.locator('[data-test="evalset-qaruns-btn"]').click()
         dialog = page.locator('[data-test="qagen-runs-dialog"]')
         expect(dialog).to_be_visible(timeout=15000)
+        # R81 door repayment : the run-history dialog opens on its
+        # picker state, far below the height cap.
+        gauge = assert_dialog_zero_phantom_scrollbar(
+            page, '[data-test="qagen-runs-dialog"]')
+        print(f"[GAUGE] qagen-runs-dialog {gauge}")
 
         doc_sel = dialog.locator('[data-test="qagen-runs-doc"]')
         doc_sel.click()
@@ -179,6 +185,12 @@ def test_qa_gen_revisit_journey(logged_in, collectors, api_client, uniq):
 
         window = page.locator('[data-test="qagen-runs-tail-window"]')
         expect(window).to_be_visible(timeout=15000)
+        # R81 door repayment : the replay dialog's fixed-height body
+        # must not reserve a scrollbar gutter while the frames fit, and the
+        # nested window keeps the same gauge single source.
+        tail_gauge = assert_dialog_zero_phantom_scrollbar(
+            page, '[data-test="qagen-runs-tail-dialog"]')
+        print(f"[GAUGE] qagen-runs-tail-dialog {tail_gauge}")
         page.wait_for_selector(".task-tail-empty, .task-tail-row", timeout=25000)
         dom_rows = 0
         deadline = time.time() + 30

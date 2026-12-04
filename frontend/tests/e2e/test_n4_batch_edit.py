@@ -6,6 +6,7 @@ import httpx
 from playwright.sync_api import expect
 
 from conftest import API_BASE, BASE_URL, assert_no_errors, nav_to
+from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 
 
@@ -68,6 +69,8 @@ def test_n4_batch_edit(page, collectors):
     expect(page.locator("[data-test=case-batch-bar]")).to_be_visible(timeout=5000)
     page.locator("[data-test=case-batch-edit]").click()
     expect(page.locator("[data-test=batch-edit-dialog]")).to_be_visible(timeout=5000)
+    g_open = assert_dialog_zero_phantom_scrollbar(page, "[data-test=batch-edit-dialog]")
+    print(f"[GAUGE] batch-edit-dialog(open) {g_open}")
 
     page.locator("[data-test=batch-edit-phase]").click()
     page.locator(".el-select-dropdown:visible .el-select-dropdown__item:visible").filter(has_text="功能").first.click()
@@ -77,6 +80,8 @@ def test_n4_batch_edit(page, collectors):
     for tag_name in (f"标签甲_{uniq}", f"标签乙_{uniq}"):
         page.locator(".el-select-dropdown:visible .el-select-dropdown__item:visible").filter(has_text=tag_name).first.click()
     page.keyboard.press("Escape")
+    g_filled = assert_dialog_zero_phantom_scrollbar(page, "[data-test=batch-edit-dialog]")
+    print(f"[GAUGE] batch-edit-dialog(filled) {g_filled}")
     page.locator("[data-test=batch-edit-submit]").click()
 
     expect(page.locator(".el-message--success").first).to_contain_text("批量编辑成功", timeout=10000)
@@ -100,6 +105,8 @@ def test_n4_batch_edit(page, collectors):
 
     page.locator("[data-test=case-batch-edit]").click()
     expect(page.locator("[data-test=batch-edit-dialog]")).to_be_visible(timeout=5000)
+    g_reopen = assert_dialog_zero_phantom_scrollbar(page, "[data-test=batch-edit-dialog]")
+    print(f"[GAUGE] batch-edit-dialog(partial-failure reopen) {g_reopen}")
     page.locator("[data-test=batch-edit-phase]").click()
     page.locator(".el-select-dropdown:visible .el-select-dropdown__item:visible").filter(has_text="回归").first.click()
     page.locator("[data-test=batch-edit-submit]").click()

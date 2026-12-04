@@ -36,7 +36,7 @@ public class SkillMarketRow {
         return new SkillMarketItem(id, projectId, name, typeCode, SkillType.labelOf(typeCode),
                 ApprovalStatus.labelOf(statusCode),
                 currentVersion == null ? 0 : currentVersion,
-                authorName == null || authorName.isBlank() ? "佚名" : authorName,
+                authorName == null || authorName.isBlank() ? null : authorName,
                 downloadCount == null ? 0 : downloadCount,
                 refProjectCount == null ? 0 : refProjectCount,
                 call30dCount == null ? 0 : call30dCount,

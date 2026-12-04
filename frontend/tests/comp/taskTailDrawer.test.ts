@@ -3,21 +3,16 @@ import 'element-plus/dist/index.css'
 import { mount } from '@vue/test-utils'
 import ElementPlus from 'element-plus'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { requestModuleMock } from '../fixtures/requestMock'
 import { createI18n } from 'vue-i18n'
 import zhCN from '@/utils/locales/zh-CN'
+import enUS from '@/utils/locales/en-US'
 import type { ExtractionEvent } from '@/api/taskEvents'
 
-vi.mock('@/api/request', () => ({
-  getToken: () => 'test-token',
+vi.mock('@/api/request', () => requestModuleMock({
   getRefreshToken: () => 'test-refresh',
   setToken: vi.fn(),
   clearToken: vi.fn(),
-  request: vi.fn(),
-  // Mirror every export the tail module graph names at import time (browser
-  // mode hard-fails collection on a missing named export; r19 renewal fix
-  // added these two to taskEvents.ts — pre-existing red cleared 11-22).
-  ensureFreshAccessToken: vi.fn(async () => 'test-token'),
-  renewAccessTokenOnce: vi.fn(async () => false),
 }))
 // d: the drawer now consumes tailWindowConfig for the heartbeat default,
 // which imports the auth store (the store imports the token helpers above).
@@ -65,12 +60,24 @@ describe('TaskTailDrawer 组件契约', () => {
     expect(rows).toEqual(['step 1'])
   })
 
-  it('全灭回弹：逐一关掉三级后自动恢复全选', async () => {
+  it('closing every level chip restores the full selection', async () => {
     const w = await factory([ev(1, 'step')])
-    for (const level of ['thinking', 'step', 'error']) {
-      await w.get(`[data-test="task-tail-chip-${level}"]`).trigger('click')
+    const chips = w.findAll('[data-test^="task-tail-chip-"]')
+    expect(chips.length).toBeGreaterThanOrEqual(5)
+    for (const chip of chips) {
+      await chip.trigger('click')
     }
     expect(w.findAll('.task-tail-summary').map(el => el.text())).toEqual(['step 1'])
+  })
+
+  it('ask level joins the closed set with a bilingual label', async () => {
+    const w = await factory([ev(1, 'step'), ev(2, 'ask', 'need the target environment')])
+    const chip = w.get('[data-test="task-tail-chip-ask"]')
+    expect(chip.text()).toBe(zhCN.document.tailLevelAsk)
+    expect(w.findAll('.task-tail-level').map(el => el.text())).toContain(zhCN.document.tailLevelAsk)
+    expect(zhCN.document.tailLevelAsk.trim().length).toBeGreaterThan(0)
+    expect(enUS.document.tailLevelAsk.trim().length).toBeGreaterThan(0)
+    expect(enUS.document.tailLevelAsk).not.toBe(zhCN.document.tailLevelAsk)
   })
 
   it('错误红锚显示计数并可点击定位', async () => {

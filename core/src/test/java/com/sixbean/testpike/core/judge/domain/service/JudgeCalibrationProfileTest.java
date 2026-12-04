@@ -65,6 +65,10 @@ class JudgeCalibrationProfileTest {
 
     @BeforeEach
     void cleanFixture() {
+        jdbcTemplate.update("DELETE FROM tp_review_log WHERE case_id IN "
+                + "(SELECT id FROM tp_test_case WHERE case_no LIKE 't759c%')");
+        jdbcTemplate.update("DELETE FROM tp_test_case WHERE case_no LIKE 't759c%'");
+        jdbcTemplate.update("DELETE FROM tp_project WHERE code LIKE 't759c%'");
         jdbcTemplate.update("DELETE FROM tp_judge_review WHERE run_id IN "
                 + "(SELECT id FROM tp_judge_run WHERE target_ref LIKE 't278j4c%')");
         jdbcTemplate.update("DELETE FROM tp_judge_record WHERE run_id IN "
@@ -225,5 +229,61 @@ class JudgeCalibrationProfileTest {
 
         CalibrationGroupView g = find(profileService.profile("t278j4c.k.r5", "用例生成", null), "r5", m1);
         assertEquals(1, g.pairCount(), "κ/Spearman 配对只认总改判行（维度流水 org/new 不同口径禁入档案）");
+    }
+
+    /**
+     * Review-reflow wiring: once a human reviews an intake-pre-reviewed case, the
+     * (machine route, first human verdict) pair must land in the calibration
+     * profile as its own group, computed by the single-source statistics —
+     * no new table, no new write path, no second kappa. Machine side: route
+     * 1 = pass signal, route 2 = priority-manual (not-pass) signal. Human
+     * side: the FIRST review log verdict (later verdicts answer
+     * human-corrected content and must not retroactively re-pair the intake
+     * judgement). Route 0 rows and un-reviewed cases contribute nothing, and
+     * the synthetic group never leaks into a real-rubric filtered profile
+     * (the plan exit predicate stays untouched).
+     */
+    @Test
+    void 入库预审判据与人审首裁配对入校准档案_kappa单源实算() {
+        Long projectId = jdbcTemplate.queryForObject(
+                "INSERT INTO tp_project (name, code) VALUES ('t759c 校准夹具项目', ?) RETURNING id",
+                Long.class, "t759c" + System.nanoTime() % 100000000L);
+        // route1 + pass -> agree; route2 + reject -> agree
+        intakeCase(projectId, "a", 1, "通过");
+        intakeCase(projectId, "b", 2, "拒绝");
+        // route1 + need_change first, pass later -> disagree (first-verdict window)
+        intakeCase(projectId, "c", 1, "需修改", "通过");
+        // route 0 with a verdict -> never part of the pair ledger
+        intakeCase(projectId, "d", 0, "通过");
+        // pre-reviewed but never humanly reviewed -> no pair yet
+        intakeCase(projectId, "e", 2);
+
+        List<CalibrationGroupView> all = profileService.profile(null, null, null);
+        CalibrationGroupView g = all.stream()
+                .filter(v -> INTAKE_GROUP.equals(v.rubricName()))
+                .findFirst().orElseThrow(() -> new AssertionError("入库预审配对组缺失=人审回灌未接线"));
+        assertEquals(3, g.pairCount(), "只有 route1/2 且有评审流水的用例成对（route0 与未评审各排除一条）");
+        assertEquals(0.4, g.kappaPass(), 1e-9, "po=2/3 pe=4/9 → κ=0.4（JudgeCalibrationStats 单源面值锚）");
+        assertEquals(0.5, g.spearman(), 1e-9, "二值档中位秩 Spearman=0.5");
+        String domain = configService.getValue("judge.prereview.intake.rubric-domain", "");
+        assertEquals(domain.isBlank() ? "case" : domain.trim(), g.rubricDomain(),
+                "组域标签=入库预审配置键单源，禁第二把尺");
+        assertFalse(g.qualified(), "配对 3 远低于基线=观察态，禁虚过准出门禁");
+        assertTrue(profileService.profile("t759c.不存在族", null, null).stream()
+                .noneMatch(v -> INTAKE_GROUP.equals(v.rubricName())),
+                "族名过滤位生效=入库组不混入真实 rubric 档案");
+    }
+
+    private static final String INTAKE_GROUP = "case-intake-pre-review";
+
+    private void intakeCase(Long projectId, String tag, int route, String... reviewLabels) {
+        Long caseId = jdbcTemplate.queryForObject(
+                "INSERT INTO tp_test_case (case_no, project_id, title, source, pre_review_route) "
+                        + "VALUES (?, ?, '校准回灌夹具', 1, ?) RETURNING id",
+                Long.class, "t759c." + tag + System.nanoTime(), projectId, route);
+        for (String label : reviewLabels) {
+            jdbcTemplate.update("INSERT INTO tp_review_log (case_id, user_id, action) VALUES (?, 9102, ?)",
+                    caseId, label);
+        }
     }
 }

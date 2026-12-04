@@ -1,4 +1,5 @@
 
+import re
 import uuid
 
 import httpx
@@ -114,12 +115,12 @@ def test_coverage_matrix_page(logged_in, collectors, prep_matrix):
     uncovered_row.locator('[data-test="matrix-generate-btn"]').click()
     page.wait_for_url(f"**/#/ai/generate**", timeout=15000)
     expect(page.locator('[data-test="ai-gen-form"]')).to_be_visible(timeout=10000)
-    # T396b: project lands via the header context deep link (in-page selector
-    # retired) — reload refreshes the visible-domain snapshot, echo asserts name.
+    # T396b + 2026-12-01: project lands via the header context deep link (the
+    # in-page selector and the echo row both retired) — reload refreshes the
+    # visible-domain snapshot, so the header selector itself carries the name.
     page.reload(wait_until="domcontentloaded")
-    echo = page.locator('[data-test="owner-echo"]').first
-    expect(echo).to_be_visible(timeout=10000)
-    expect(echo.locator('[data-test="owner-echo-value"]')).to_have_text(name, timeout=10000)
+    expect(page.locator('[data-test="project-ctx-select"]')).to_contain_text(name, timeout=10000)
+    expect(page.locator('[data-test="owner-echo"]')).to_have_count(0)
     expect(page.locator('[data-test="ai-gen-requirement-select"]')).to_contain_text("需求B-结算", timeout=10000)
 
     page.goto(f"{BASE_URL}/#/coverage", wait_until="domcontentloaded")
@@ -127,5 +128,69 @@ def test_coverage_matrix_page(logged_in, collectors, prep_matrix):
     expect(page.locator('[data-test="matrix-total"]')).to_have_text("2", timeout=15000)
     expect(page.locator('[data-test="matrix-covered"]')).to_have_text("1")
     expect(page.locator('[data-test="matrix-uncovered"]')).to_have_text("1")
+
+    assert_no_errors(collectors, test_name)
+
+
+def test_coverage_matrix_grade_disclosure(logged_in, collectors, prep_matrix, api_client):
+    """Evidence-grade disclosure: the fixed 0..3 distribution strip and the
+    per-column header badge must agree with the matrix payload cell by cell,
+    and the strip must shrink together with the filtered column set."""
+    page = logged_in
+    pid, name, req_a, case_id = prep_matrix
+    test_name = "J4 覆盖矩阵证据分级披露"
+
+    r = api_client.get(f"/projects/{pid}/coverage")
+    assert r.status_code == 200 and r.json().get("code") == "0", f"覆盖矩阵接口失败: {r.text[:300]}"
+    payload = r.json()["data"]
+    dist = payload["gradeDistribution"]
+    assert [d["grade"] for d in dist] == [0, 1, 2, 3], f"分级向量必须固定 0..3 补零: {dist}"
+    assert sum(d["caseCount"] for d in dist) == len(payload["cases"]), f"分级合计应等于列数: {dist}"
+    assert "evidenceGrade" in payload["cases"][0], f"用例列缺 evidenceGrade: {payload['cases'][0]}"
+
+    page.goto(f"{BASE_URL}/#/coverage", wait_until="domcontentloaded")
+    expect(page.locator('[data-test="coverage-page"]')).to_be_visible(timeout=15000)
+    pick_project_in_header(page, name)
+    expect(page.locator('[data-test="matrix-total"]')).to_have_text("2", timeout=15000)
+
+    strip = page.locator('[data-test="matrix-grade-distribution"]')
+    expect(strip).to_be_visible()
+    for d in dist:
+        chip = strip.locator(f'[data-test="matrix-grade-chip-{d["grade"]}"]')
+        expect(chip).to_be_visible(timeout=5000)
+        assert chip.inner_text().strip().endswith(str(d["caseCount"])), (
+            f"分级格 {d['grade']} 文案应落账 {d['caseCount']}: {chip.inner_text()!r}")
+
+    badge = page.locator('[data-test="matrix-grade-badge"]').first
+    expect(badge).to_be_visible()
+    assert badge.inner_text().strip(), "列头分级徽标不应为空"
+    badge_cls = badge.get_attribute("class") or ""
+    assert "el-tag--danger" in badge_cls, (
+        f"新建立案 grade=0 应走红标（单源型别映射）: {badge_cls}")
+
+    # Filter by an end type with no case: columns shrink (chapter filters
+    # only rows), the vector keeps its 0..3 shape and every bucket is zero.
+    r2 = api_client.get(f"/projects/{pid}/coverage", params={"endType": "mobile"})
+    assert r2.status_code == 200 and r2.json().get("code") == "0", f"端型筛选接口失败: {r2.text[:300]}"
+    dist2 = r2.json()["data"]["gradeDistribution"]
+    assert [d["grade"] for d in dist2] == [0, 1, 2, 3], f"筛选后分级向量形态应守恒: {dist2}"
+    assert all(d["caseCount"] == 0 for d in dist2), f"无列筛选下各档应为 0: {dist2}"
+
+    page.locator('[data-test="matrix-endtype-filter"]').click()
+    page.locator('.el-select-dropdown:visible .el-select-dropdown__item:has-text("Mobile")').first.click()
+    # Wait for the filtered payload to land (skeleton up, then the vector
+    # itself shrinks). Reading chip text before the reload completes reads
+    # the pre-filter vector, which is a sync gap, not a product defect.
+    expect(strip.locator('[data-test="matrix-grade-chip-0"]')).to_have_text(
+        re.compile(r"0$"), timeout=10000)
+    expect(page.locator('[data-test="matrix-grade-badge"]')).to_have_count(0, timeout=10000)
+    for d in dist2:
+        chip = strip.locator(f'[data-test="matrix-grade-chip-{d["grade"]}"]')
+        expect(chip).to_be_visible(timeout=5000)
+        assert chip.inner_text().strip().endswith("0"), (
+            f"收缩后分级格 {d['grade']} 应归零: {chip.inner_text()!r}")
+    page.locator('[data-test="matrix-endtype-filter"]').hover()
+    page.locator('[data-test="matrix-endtype-filter"] .el-select__clear').click()
+    expect(page.locator('[data-test="matrix-grade-badge"]')).to_have_count(1, timeout=10000)
 
     assert_no_errors(collectors, test_name)

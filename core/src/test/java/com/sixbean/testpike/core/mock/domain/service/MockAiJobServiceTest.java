@@ -6,6 +6,7 @@ import com.sixbean.testpike.common.mq.MockRecordingFrameMessage;
 import com.sixbean.testpike.core.CoreApplication;
 import com.sixbean.testpike.core.config.domain.component.ConfigCacheHolder;
 import com.sixbean.testpike.core.mock.api.dto.MockAiJobCreateInput;
+import com.sixbean.testpike.core.mock.api.dto.MockAiJobConfirmResult;
 import com.sixbean.testpike.core.mock.api.dto.MockAiJobEstimateView;
 import com.sixbean.testpike.core.mock.api.dto.MockAiJobInfo;
 import com.sixbean.testpike.core.mock.api.dto.MockSpaceInput;
@@ -22,6 +23,7 @@ import java.util.Map;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -238,7 +240,7 @@ class MockAiJobServiceTest {
                     () -> aiJobService.createJob(new MockAiJobCreateInput(
                             spaceId, "spec-enrich", "补全场景响应", null, null)));
             assertEquals(BizErrorCode.VALIDATION_ERROR, e.getCode());
-            assertTrue(e.getMessage().contains("契约版本"),
+            assertTrue(e.getMessage().contains("Contract version"),
                     "refusal must name the missing input in plain words, got: " + e.getMessage());
             assertEquals(0, jobCount(spaceId));
         } finally {
@@ -263,7 +265,7 @@ class MockAiJobServiceTest {
             String msg = e.getMessage();
             assertTrue(msg.contains("3") && msg.contains("2"),
                     "refusal must name the real endpoint count and the cap, got: " + msg);
-            assertTrue(msg.contains("分批"),
+            assertTrue(msg.contains("split by resource path"),
                     "refusal must point at the batching path, got: " + msg);
             assertEquals(0, jobCount(spaceId), "over-cap refusal never queues");
         } finally {
@@ -359,14 +361,14 @@ class MockAiJobServiceTest {
             ServiceException open = assertThrows(ServiceException.class,
                     () -> aiJobService.createJob(
                             new MockAiJobCreateInput(pSpace, "record-summarize", "归纳", openBox)));
-            assertTrue(open.getMessage().contains("封"),
+            assertTrue(open.getMessage().contains("Seal"),
                     "refusal must explain the box is still open: " + open.getMessage());
 
             long sealedEmpty = recordingService.stop(openBox).id();
             ServiceException empty = assertThrows(ServiceException.class,
                     () -> aiJobService.createJob(
                             new MockAiJobCreateInput(pSpace, "record-summarize", "归纳", sealedEmpty)));
-            assertTrue(empty.getMessage().contains("没有录制到"),
+            assertTrue(empty.getMessage().contains("captured no traffic"),
                     "an empty cassette must be refused, not summarized into zero-sample lies: " + empty.getMessage());
             assertEquals(0, jobCount(pSpace));
 
@@ -375,13 +377,13 @@ class MockAiJobServiceTest {
             ServiceException mix = assertThrows(ServiceException.class,
                     () -> aiJobService.createJob(
                             new MockAiJobCreateInput(pSpace, "record-summarize", "归纳", foreign)));
-            assertTrue(mix.getMessage().contains("不属于"),
+            assertTrue(mix.getMessage().contains("another Mock space"),
                     "the cassette box must belong to the job's space: " + mix.getMessage());
 
             ServiceException ghost = assertThrows(ServiceException.class,
                     () -> aiJobService.createJob(
                             new MockAiJobCreateInput(pSpace, "record-summarize", "归纳", 999_999_999L)));
-            assertTrue(ghost.getMessage().contains("不存在"), "ghost box refused in plain words");
+            assertTrue(ghost.getMessage().contains("no longer exists"), "ghost box refused in plain words");
 
             ServiceException stray = assertThrows(ServiceException.class,
                     () -> aiJobService.createJob(
@@ -531,10 +533,13 @@ class MockAiJobServiceTest {
         long spaceId = newSpace();
         try {
             long jobId = seedJob(spaceId, "nl-stub", "preview", "p");
-            List<MockStubInfo> landed = aiJobService.confirm(jobId,
+            MockAiJobConfirmResult receipt = aiJobService.confirm(jobId,
                     List.of(stubInput("c-a"), stubInput("c-b")));
-            assertEquals(2, landed.size());
-            for (MockStubInfo s : landed) {
+            assertEquals(2, receipt.landed().size());
+            assertEquals(2, receipt.submitted());
+            assertEquals("consumed", receipt.jobStatus());
+            assertTrue(receipt.complete(), "no refused row means the job sealed");
+            for (MockStubInfo s : receipt.landed()) {
                 assertEquals("nl-ai", s.source());
                 assertEquals("job:" + jobId, s.sourceRef());
             }
@@ -544,6 +549,53 @@ class MockAiJobServiceTest {
                     () -> aiJobService.confirm(jobId, List.of(stubInput("c-c"))));
             assertEquals(2, jdbcTemplate.queryForObject(
                     "SELECT COUNT(*) FROM tp_mock_stub WHERE space_id = ?", Integer.class, spaceId));
+        } finally {
+            jdbcTemplate.update("DELETE FROM tp_mock_stub WHERE space_id = ?", spaceId);
+            jdbcTemplate.update("DELETE FROM tp_mock_ai_job WHERE space_id = ?", spaceId);
+            jdbcTemplate.update("DELETE FROM tp_mock_space WHERE id = ?", spaceId);
+        }
+    }
+
+    /**
+     * Bulk confirm is per-row: one refused draft names itself in the receipt and
+     * keeps the job in preview; the rows around it land. This is the closure the
+     * "AI data enrichment · bulk" dialog needs — an operator who ticked 200
+     * drafts must not lose 199 of them to one illegal name.
+     */
+    @Test
+    void confirmNamesRefusedRowsAndKeepsPreviewSoTheRestCanBeRetried() {
+        long spaceId = newSpace();
+        try {
+            long jobId = seedJob(spaceId, "spec-enrich", "preview", "p");
+            MockStubInput ok = stubInput("bulk-ok");
+            // The save chain refuses an empty rule name (single-point validation).
+            MockStubInput refused = new MockStubInput("", 10, "GET", "exact",
+                    "/bulk-refused", "[]", "{}", null, null, null,
+                    "manual", null, true);
+
+            MockAiJobConfirmResult receipt = aiJobService.confirm(jobId, List.of(ok, refused));
+
+            assertEquals(1, receipt.landed().size(), "the legal row lands");
+            assertEquals("bulk-ok", receipt.landed().get(0).name());
+            assertEquals(1, receipt.failed().size());
+            assertEquals(1, receipt.failed().get(0).index(), "index points at the submitted position");
+            assertEquals("", receipt.failed().get(0).name());
+            assertFalse(receipt.failed().get(0).reason().isBlank(),
+                    "the save chain's own wording rides the receipt");
+            assertEquals("preview", receipt.jobStatus(), "a partial pass must not seal the job");
+            assertEquals("preview", statusOf(jobId));
+            assertEquals(1, jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM tp_mock_stub WHERE space_id = ?", Integer.class, spaceId),
+                    "the landed row stays committed beside the refused one");
+
+            // Retry of just the refused row (now legal) completes and seals.
+            MockAiJobConfirmResult retried = aiJobService.confirm(jobId,
+                    List.of(new MockStubInput("bulk-retried", 10, "GET", "exact",
+                            "/bulk-retried", "[]", "{}", null, null, null,
+                            "manual", null, true)));
+            assertTrue(retried.complete());
+            assertEquals("consumed", retried.jobStatus());
+            assertEquals("consumed", statusOf(jobId));
         } finally {
             jdbcTemplate.update("DELETE FROM tp_mock_stub WHERE space_id = ?", spaceId);
             jdbcTemplate.update("DELETE FROM tp_mock_ai_job WHERE space_id = ?", spaceId);

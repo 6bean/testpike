@@ -93,7 +93,7 @@ public class JourneyRunServiceImpl implements JourneyRunService {
         PlanSnapshot plan = readPlan(journeyId);
         if (plan.segments().isEmpty()) {
             throw new ServiceException("Journey " + journeyId + " has no segments; "
-                    + "add at least one segment before starting a run");
+                    + "add at least one segment on the (Segments tab) before starting a run");
         }
         List<JourneySegmentRow> remaining = createRunRows(plan);
         long runId = remaining.get(0).runId();
@@ -127,7 +127,7 @@ public class JourneyRunServiceImpl implements JourneyRunService {
         JourneyRunInfo header = first(jdbc.query(
                 "SELECT id, journey_id, status, signed_by, signed_at FROM tp_journey_run WHERE id = :id",
                 new MapSqlParameterSource("id", runId), RUN_MAPPER),
-                () -> new ServiceException("Journey run " + runId + " does not exist"));
+                () -> new ServiceException("Journey run " + runId + " does not exist; pick a run in the (Journey runs list)"));
         List<JourneyRunSegmentInfo> segments = jdbc.query(
                 "SELECT id, segment_id, seq_no, project_id, batch_id, status, "
                         + "failure_code, failure_message FROM tp_journey_run_segment "
@@ -142,12 +142,14 @@ public class JourneyRunServiceImpl implements JourneyRunService {
         JourneyRunInfo run = getRun(runId);
         if (run.status() == RUN_RUNNING) {
             throw new ServiceException("Journey run " + runId + " is still running; "
-                    + "exit sign-off only applies to a finished run");
+                    + "exit sign-off only applies to a finished run; wait for it in the (Journey runs list),"
+                    + " then sign off");
         }
         if (run.signedBy() != null) {
             throw new ServiceException("Journey run " + runId + " is already signed at "
                     + run.signedAt() + " by user " + run.signedBy()
-                    + "; exit sign-off happens exactly once per run");
+                    + "; exit sign-off happens exactly once per run; check the sign-off line in the"
+                    + " (Journey runs list)");
         }
         // Exit authority is exactly the journey owner — tp_journey.owner_user_id,
         // re-checked service-side on every attempt (no second permission source).
@@ -158,7 +160,8 @@ public class JourneyRunServiceImpl implements JourneyRunService {
         if (ownerUserId == null || !ownerUserId.equals(operatorId)) {
             throw new ServiceException("Exit sign-off for journey run " + runId
                     + " belongs to the journey owner (user " + ownerUserId + "); caller "
-                    + operatorId + " is not the owner and cannot sign", BizErrorCode.FORBIDDEN);
+                    + operatorId + " is not the owner and cannot sign; have the journey owner press Sign off in the"
+                    + " (Journey runs list)", BizErrorCode.FORBIDDEN);
         }
         jdbc.update("UPDATE tp_journey_run SET signed_by = :signer, signed_at = now(), "
                         + "updated_at = now() WHERE id = :id AND signed_by IS NULL",
@@ -210,6 +213,7 @@ public class JourneyRunServiceImpl implements JourneyRunService {
             return objectMapper.readTree(json);
         } catch (Exception e) {
             throw new ServiceException("Segment params_override_json is not valid JSON: "
+                    + "; set params_override_json to valid JSON in the (Segments tab) segment form: "
                     + e.getMessage());
         }
     }
@@ -221,7 +225,8 @@ public class JourneyRunServiceImpl implements JourneyRunService {
                 (rs, n) -> new long[]{rs.getLong(1), rs.getLong(2)});
         if (header.isEmpty()) {
             throw new ServiceException("Journey " + journeyId
-                    + " does not exist or is archived; a run needs an active journey plan");
+                    + " does not exist or is archived; a run needs an active journey plan -- pick an"
+                    + " active journey plan in the (Journeys list)");
         }
         String journeyName = jdbc.queryForObject(
                 "SELECT name FROM tp_journey WHERE id = :id",

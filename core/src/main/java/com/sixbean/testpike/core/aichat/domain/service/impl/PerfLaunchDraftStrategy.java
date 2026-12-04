@@ -68,8 +68,9 @@ public class PerfLaunchDraftStrategy implements DraftWriteStrategy {
         long scenarioId = body.path("scenarioId").asLong(0L);
         if (scenarioId <= 0) {
             throw new ServiceException(
-                    "AI 压测发起草案缺少场景编号 scenarioId，无法发起运行——请在「AI 对话」指定要运行的压测场景后重新生成提案；也可在「压测工作台」直接发起运行",
-                    BizErrorCode.VALIDATION_ERROR);
+                    "The AI perf-launch draft is missing the scenario id (payload field scenarioId), so the run cannot be started"
+                            + " -- ask the AI in the AI Chat panel to name the perf scenario to run and regenerate the proposal, or start the run directly on the Perf Workbench page",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.draft.aiPerfLaunchDraft");
         }
         Long envId = body.hasNonNull("envId") ? body.get("envId").asLong() : null;
         // Every legality decision (scenario ownership, safety gate, ceiling,
@@ -81,6 +82,6 @@ public class PerfLaunchDraftStrategy implements DraftWriteStrategy {
     }
 
     private JsonNode parseBody(String payloadJson) {
-        return DraftPayloadReads.parseOrRefuse(objectMapper, payloadJson, "AI 压测发起草案内容无法解析，确认发起已拒绝（请重新让 AI 生成提案）");
+        return DraftPayloadReads.parseOrRefuse(objectMapper, payloadJson, "The AI perf-launch draft payload could not be parsed, so the confirmed launch was rejected -- ask the AI to generate a new proposal");
     }
 }

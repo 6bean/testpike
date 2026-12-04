@@ -384,4 +384,58 @@ class MockTrafficControllerTest {
         assertNull(lastRecorder.bufferedRows().get(0).faultApplied(),
                 "no fault rides a normal response — null is the honest annotation");
     }
+
+    /** One published space with a single exact rule, built through the mapper (no hand-escaped JSON). */
+    private String spaceSnapshot(String version, String spaceKey, String bodyText) throws Exception {
+        ObjectMapper mapper = new ObjectMapper();
+        var data = mapper.createObjectNode();
+        data.put("version", version);
+        data.putObject("space").put("spaceKey", spaceKey);
+        var stub = data.putArray("stubs").addObject();
+        stub.put("id", Math.abs(spaceKey.hashCode()));
+        stub.put("name", spaceKey + " health");
+        stub.put("priority", 10);
+        stub.put("method", "GET");
+        stub.put("pathMatchType", "exact");
+        stub.put("pathPattern", "/health");
+        stub.put("matchersJson", "[]");
+        stub.put("responseJson", mapper.writeValueAsString(
+                Map.of("status", 200, "bodyMode", "static", "body", bodyText)));
+        var root = mapper.createObjectNode();
+        root.put("code", "0");
+        root.set("data", data);
+        return mapper.writeValueAsString(root);
+    }
+
+    /**
+     * Every handle is matched on its own path below {@code /mocks/{handle}}.
+     * Two published spaces are pinned in one round; the request must be judged
+     * against the pin named in the URL, never against whichever space the
+     * loader last refreshed (multi-space mode pins the whole list, so a single
+     * "current" space is not a fact the plane may rely on).
+     */
+    @Test
+    void matchesEachHandleOnItsOwnPathInMultiSpaceMode() throws Exception {
+        RestClient.Builder builder = RestClient.builder().baseUrl(CORE_URL);
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        RuleLoader loader = new RuleLoader(builder.build(), "", 30);
+        server.expect(requestTo(CORE_URL + "/internal/mock/snapshot/list"))
+                .andRespond(withSuccess("{\"code\":\"0\",\"data\":[\"beta\",\"alpha\"]}",
+                        MediaType.APPLICATION_JSON));
+        server.expect(requestTo(CORE_URL + "/internal/mock/snapshot?spaceKey=beta"))
+                .andRespond(withSuccess(spaceSnapshot("b1", "beta", "beta-ok"), MediaType.APPLICATION_JSON));
+        server.expect(requestTo(CORE_URL + "/internal/mock/snapshot?spaceKey=alpha"))
+                .andRespond(withSuccess(spaceSnapshot("a1", "alpha", "alpha-ok"), MediaType.APPLICATION_JSON));
+        loader.refresh(); // refresh order: beta then alpha, so alpha is the last confirmed pin
+        MockTrafficController controller = controller(loader);
+
+        var beta = controller.serve(mocked("GET", "/mocks/beta/health", null), new MockHttpServletResponse());
+        assertEquals(HttpStatus.OK, beta.getStatusCode(),
+                "the beta handle must match the beta rule at /health");
+        assertEquals("beta-ok", beta.getBody());
+
+        var alpha = controller.serve(mocked("GET", "/mocks/alpha/health", null), new MockHttpServletResponse());
+        assertEquals(HttpStatus.OK, alpha.getStatusCode());
+        assertEquals("alpha-ok", alpha.getBody());
+    }
 }

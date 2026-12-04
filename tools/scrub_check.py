@@ -42,7 +42,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # Literals are assembled from fragments so this scanner stays clean under
 # its own scan (zero-exemption invariant: the gate file must pass itself).
 IDENTITY_LITERALS = [
-    "/home/" + "bowen",
+    "/home/" + "user",
     "HQITL" + "0239",
     "10." + "212.",
     "bow" + "en@",

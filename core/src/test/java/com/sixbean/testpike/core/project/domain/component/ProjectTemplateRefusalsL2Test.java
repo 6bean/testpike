@@ -2,7 +2,8 @@ package com.sixbean.testpike.core.project.domain.component;
 
 import org.junit.jupiter.api.Test;
 
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static com.sixbean.testpike.core.common.domain.component.RefusalAssertions.assertKey;
+import static com.sixbean.testpike.core.support.RefusalGuidanceAssertions.assertThreeElements;
 
 /**
  * L2 contract for the R63 three-element refusal wording of the industry
@@ -12,14 +13,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * in 「」, and carry an action word — pinned without booting infrastructure.
  */
 class ProjectTemplateRefusalsL2Test {
-
-    private static void assertThreeElements(String text, String... echoedValues) {
-        for (String value : echoedValues) {
-            assertTrue(text.contains(value), "offending value not echoed: " + value + " in [" + text + "]");
-        }
-        assertTrue(text.contains("请"), "missing action word 请: " + text);
-        assertTrue(text.matches(".*「[^」]+」.*"), "missing literal repair entry in 「」: " + text);
-    }
 
     @Test
     void echoesSubmittedNameLengthWhenInvalid() {
@@ -80,5 +73,17 @@ class ProjectTemplateRefusalsL2Test {
     @Test
     void namesContentFieldWhenSerializationFails() {
         assertThreeElements(ProjectTemplateRefusals.contentSerializeFailed(), "内容");
+    }
+
+    @Test
+    void nameTakenCarriesTheKeyAndTheSubmittedName() {
+        assertKey(ProjectTemplateRefusals.nameTaken("Retail order platform"),
+                "project.template.name_taken", "Retail order platform");
+    }
+
+    @Test
+    void envTypeInvalidCarriesTheKeyAndTheSubmittedType() {
+        assertKey(ProjectTemplateRefusals.envTypeInvalid(9),
+                "project.template.env_type_invalid", "9");
     }
 }

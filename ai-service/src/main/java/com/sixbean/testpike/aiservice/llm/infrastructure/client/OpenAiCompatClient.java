@@ -237,6 +237,94 @@ public class OpenAiCompatClient {
     }
 
     /**
+     * Probe shape for the model-config test button: one streaming chat
+     * call against a draft endpoint, reporting the connect/headers → first
+     * delta → completion stage split plus a reply sample. Failures surface as
+     * {@link LlmProbeFailureException} typed by HTTP status or transport cause
+     * — classification stays in this house (red line 6), the caller never
+     * parses exception text. The draft key only builds the Authorization
+     * header; it appears in no outcome field, detail string or log line.
+     */
+    public LlmProbeOutcome probeChat(ChatCompletionRequest request, String provider) {
+        long start = System.currentTimeMillis();
+        ChatCompletionRequest streamRequest = request.asStreaming();
+        java.util.concurrent.atomic.AtomicLong headersAt =
+                new java.util.concurrent.atomic.AtomicLong(-1);
+        java.util.concurrent.atomic.AtomicLong firstDeltaAt =
+                new java.util.concurrent.atomic.AtomicLong(-1);
+        try {
+            LlmChatResult result = restClient.post()
+                    .uri("/chat/completions")
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + apiKey)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .accept(MediaType.TEXT_EVENT_STREAM)
+                    .body(streamRequest)
+                    .exchange((clientRequest, clientResponse) -> {
+                        headersAt.set(System.currentTimeMillis() - start);
+                        int status = clientResponse.getStatusCode().value();
+                        if (status >= 400) {
+                            String errorBody = new String(clientResponse.getBody()
+                                    .readAllBytes(), StandardCharsets.UTF_8);
+                            throw LlmProbeFailureException.forStatus(status,
+                                    "provider refused the probe call (HTTP " + status + "): "
+                                            + extractProviderError(errorBody));
+                        }
+                        return consumeStream(clientResponse.getBody(),
+                                event -> firstDeltaAt.compareAndSet(-1,
+                                        System.currentTimeMillis() - start),
+                                provider, streamRequest.model(), headersAt.get());
+                    });
+            return new LlmProbeOutcome(headersAt.get(), firstDeltaAt.get(),
+                    System.currentTimeMillis() - start,
+                    result.content(), result.promptTokens(), result.completionTokens());
+        } catch (LlmProbeFailureException typed) {
+            throw typed;
+        } catch (ResourceAccessException e) {
+            throw LlmProbeFailureException.forIo(timeoutSignal(e.getCause()),
+                    "the endpoint did not answer before the probe budget ran out: "
+                            + e.getMessage());
+        } catch (Exception e) {
+            throw new LlmProbeFailureException(LlmProbeFailureException.PROVIDER_ERROR,
+                    "probe call failed: " + e.getMessage());
+        }
+    }
+
+    /** Embedding-face counterpart of {@link #probeChat}: shape report, no delta stage. */
+    public LlmProbeOutcome probeEmbed(EmbeddingCompletionRequest request, String provider) {
+        long start = System.currentTimeMillis();
+        try {
+            String body = restClient.post()
+                    .uri("/embeddings")
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + apiKey)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .accept(MediaType.APPLICATION_JSON)
+                    .body(request)
+                    .retrieve()
+                    .body(String.class);
+            long headers = System.currentTimeMillis() - start;
+            LlmEmbeddingResult parsed = parseEmbeddings(body, provider, request.model(), headers);
+            int dim = parsed.embeddings().isEmpty() ? 0 : parsed.embeddings().get(0).length;
+            return new LlmProbeOutcome(headers, -1, System.currentTimeMillis() - start,
+                    "vectors=" + parsed.embeddings().size() + " dim=" + dim
+                            + " model=" + parsed.model(),
+                    parsed.totalTokens(), 0);
+        } catch (LlmProbeFailureException typed) {
+            throw typed;
+        } catch (RestClientResponseException e) {
+            throw LlmProbeFailureException.forStatus(e.getStatusCode().value(),
+                    "provider refused the probe call (HTTP " + e.getStatusCode().value()
+                            + "): " + extractProviderError(e.getResponseBodyAsString()));
+        } catch (ResourceAccessException e) {
+            throw LlmProbeFailureException.forIo(timeoutSignal(e.getCause()),
+                    "the endpoint did not answer before the probe budget ran out: "
+                            + e.getMessage());
+        } catch (Exception e) {
+            throw new LlmProbeFailureException(LlmProbeFailureException.PROVIDER_ERROR,
+                    "probe call failed: " + e.getMessage());
+        }
+    }
+
+    /**
      * Reads the SSE byte stream line by line: ignores comment/blank lines, decodes
      * {@code data:} payloads, stops at {@code [DONE]}. EOF before {@code [DONE]}
      * means the upstream was cut — the error is raised after the handler already
@@ -418,13 +506,17 @@ public class OpenAiCompatClient {
 
     /** Shared failure taxonomy for unreachable/timeout upstreams (chat and embed alike). */
     private ServiceException translateAccessError(ResourceAccessException e) {
-        Throwable cause = e.getCause();
-        if (cause instanceof SocketTimeoutException
-                || cause instanceof java.net.http.HttpTimeoutException
-                || cause instanceof java.util.concurrent.TimeoutException) {
+        if (timeoutSignal(e.getCause())) {
             return new ServiceException("模型调用超时", BizErrorCode.AI_TIMEOUT);
         }
         return new ServiceException("AI 供应商不可达: " + e.getMessage(), BizErrorCode.AI_PROVIDER_ERROR);
+    }
+
+    /** Cause shapes the shared taxonomy reads as a timeout (probe tokenization too). */
+    static boolean timeoutSignal(Throwable cause) {
+        return cause instanceof SocketTimeoutException
+                || cause instanceof java.net.http.HttpTimeoutException
+                || cause instanceof java.util.concurrent.TimeoutException;
     }
 
     

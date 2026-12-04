@@ -5,6 +5,7 @@ import com.sixbean.testpike.admin.aichat.api.dto.ChatInjectLanding;
 import com.sixbean.testpike.admin.aichat.api.dto.ChatInjectView;
 import com.sixbean.testpike.admin.aichat.app.component.StreamFrameWriter;
 import com.sixbean.testpike.admin.aichat.infrastructure.remote.client.CoreAiChatClient;
+import com.sixbean.testpike.common.aichat.ChatDocAttachment;
 import com.sixbean.testpike.common.aichat.ChatImageAttachment;
 import com.sixbean.testpike.common.aichat.ChatObjectRef;
 import org.springframework.stereotype.Service;
@@ -68,6 +69,21 @@ public class ChatStreamBridge {
                        List<ChatImageAttachment> attachments, Long resumeCursor,
                        StreamFrameWriter writer, boolean systemManager,
                        String questionContext) {
+        stream(sessionId, userId, prompt, refObjects, attachments, resumeCursor, writer,
+                systemManager, questionContext, null);
+    }
+
+    /**
+ * Same pump with the chat-doc mirror : docAttachments
+ * rides untouched to core's single validation point
+ * (mirror-only, the same posture as the image list); a
+ * resume carries none — the run it re-attaches to already holds its own.
+ */
+    public void stream(long sessionId, long userId, String prompt,
+                       List<ChatObjectRef> refObjects,
+                       List<ChatImageAttachment> attachments, Long resumeCursor,
+                       StreamFrameWriter writer, boolean systemManager,
+                       String questionContext, List<ChatDocAttachment> docAttachments) {
         int heartbeatSeconds = coreClient.readConfigInt("ai.chat.heartbeat-seconds", 10);
         int firstFrameBudgetSeconds = coreClient.readConfigInt("ai.chat.first-frame-budget-seconds", 5);
         int idleTimeoutSeconds = coreClient.readConfigInt("ai.chat.stream-idle-timeout-seconds", 60);
@@ -82,7 +98,7 @@ public class ChatStreamBridge {
         // the worker seals the run before our first poll, those frames stay pulled.
         long runMessageId = resuming ? 0L
                 : coreClient.startRun(sessionId, userId, prompt, refObjects, attachments,
-                        systemManager, questionContext);
+                        systemManager, questionContext, docAttachments);
 
         long openedAt = System.currentTimeMillis();
         long lastActivityAt = openedAt;
@@ -133,13 +149,18 @@ public class ChatStreamBridge {
                 if (idleOverrun || budgetOverrun) {
                     if (idleOverrun) {
                         injectTerminalError(writer, cursor + 1,
-                                "等待新内容超时：自上一条消息后 " + idleTimeoutSeconds
-                                        + " 秒内没有收到新的回答内容，可能是模型排队过长或本次回答已中断，可重新提问。");
+                                "Timed out waiting for new content: no answer content arrived within "
+                                        + idleTimeoutSeconds
+                                        + " seconds after the last message - the model queue may be"
+                                        + " too long or this answer was interrupted. Ask the"
+                                        + " question again to retry.");
                         return;
                     }
                     injectTerminalError(writer, cursor + 1,
-                            "等待首个响应超时：" + firstFrameBudgetSeconds
-                                    + " 秒内未收到任何回答内容，AI 服务可能繁忙或未启动，请稍后重试。");
+                            "Timed out waiting for the first response: no answer content arrived"
+                                    + " within " + firstFrameBudgetSeconds
+                                    + " seconds - the AI service may be busy or not running."
+                                    + " Please retry later.");
                     return;
                 }
                 if (sinceActivity >= heartbeatMillis && now - lastBeatAt >= heartbeatMillis) {

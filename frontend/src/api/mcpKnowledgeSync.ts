@@ -82,11 +82,6 @@ export function listKnowledgeSyncs(
   })
 }
 
-/** One subscription with its bookkeeping columns. */
-export function getKnowledgeSync(serverId: number, id: number): Promise<KnowledgeSyncItem> {
-  return request<KnowledgeSyncItem>({ url: `/mcp-servers/${serverId}/knowledge-syncs/${id}`, method: 'get' })
-}
-
 /** Register a subscription under the server (auto_activate defaults off). */
 export function createKnowledgeSync(
   serverId: number,

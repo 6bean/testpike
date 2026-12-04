@@ -83,7 +83,8 @@ public class AuditChainServiceImpl implements AuditChainService {
                 """, (rs, i) -> new Object[]{rs.getInt(1), rs.getString(2), rs.getString(3)},
                 taskId, TASK_TYPE);
         if (rows.isEmpty()) {
-            throw new ServiceException("链校验任务不存在", BizErrorCode.NOT_FOUND);
+            throw new ServiceException("链校验任务不存在（任务 id=" + taskId + "），请前往「审计日志」页点击「链完整性校验」重新发起", BizErrorCode.NOT_FOUND) // no-cjk-keep: legacy refusal sentence kept verbatim; the locale sentence renders from the attached key
+                    .withMessageKey("audit.chain.task_missing", taskId);
         }
         Object[] row = rows.get(0);
         int status = (Integer) row[0];

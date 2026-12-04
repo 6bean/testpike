@@ -56,41 +56,57 @@ public class AppautoRecordFlowServiceImpl implements AppautoRecordFlowService {
     @Override
     public AppautoRecordFlowView generate(AppautoRecordFlowRequest request) {
         if (!configReader.recordToFlowEnabled()) {
-            throw new ServiceException(DenialGuidanceFrame.switchClosed("录制转流程",
+            throw new ServiceException(DenialGuidanceFrame.switchClosedFeature("appauto.recordToFlow",
                     AppautoConfigReader.KEY_RECORD_TO_FLOW), BizErrorCode.FORBIDDEN);
         }
         if (request == null || request.taskId() == null) {
-            throw new ServiceException("录制反推缺少来源任务号（项目归属由任务行权威反查）"
-                    + "——请在「录制转流程」面板从录制会话发起反推", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The record-to-flow run is missing its source task id (the"
+                    + " owning project is resolved from the task row) - start the run from the"
+                    + " \"Record to flow\" panel so the recording session supplies it",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.record.flow.err.taskRequired");
         }
         if (request.engineCode() == null || request.engineCode().isBlank()) {
-            throw new ServiceException("录制反推缺少目标引擎——不同引擎能用的动作不一样，"
-                    + "裁剪需要引擎依据——请在「录制转流程」面板选择目标引擎后重试", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The record-to-flow run is missing its target engine - engines"
+                    + " differ in the actions they accept and the draft must be trimmed against one -"
+                    + " select a target engine on the \"Record to flow\" panel and retry",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.record.flow.err.engineRequired");
         }
         String eventSource = request.eventSource() == null ? ""
                 : request.eventSource().trim().toLowerCase(Locale.ROOT);
         if (!AppautoRecordDraftService.EVENT_SOURCES.contains(eventSource)) {
-            throw new ServiceException("录制反推缺少采集档位（native 引擎原生事件流 / "
-                    + "scrcpy 安卓回落输入注入流）——档位由执行器录制装配层判定，"
-                    + "请到「引擎中心」核对该引擎支持的档位",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The record-to-flow run is missing its capture mode (native"
+                    + " engine event stream or scrcpy Android fallback input injection) - the mode is"
+                    + " decided by the executor recording layer, so check the modes that engine"
+                    + " supports on the engine center page and retry",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.record.flow.err.captureModeRequired");
         }
         if (request.events() == null || request.events().isEmpty()) {
-            throw new ServiceException("录制反推缺少事件序列（无录制素材不烧模型）"
-                    + "——请先完成一次录制会话，再在「录制转流程」发起反推", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The record-to-flow run is missing its event sequence (no model"
+                    + " calls are made without recorded material) - finish a recording session first,"
+                    + " then start the run from the \"Record to flow\" panel",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.record.flow.err.eventsRequired");
         }
         String engineCode = request.engineCode().trim().toUpperCase(Locale.ROOT);
         AppautoEngineInfo engine = engineService.getByCode(engineCode);
         if (engine.status() != 1) {
-            throw new ServiceException("引擎「" + engine.name() + "（" + engine.code()
-                    + "）」已下架，不能作为反推目标——请换用引擎目录里在架的引擎",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Engine \"" + engine.name() + "\" (" + engine.code()
+                    + ") is offline, so it cannot be a record-to-flow target - switch to an engine"
+                    + " that is still listed on the engine center page and retry",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.record.flow.err.engineOffline",
+                            engine.name(), engine.code());
         }
         List<String> allowedVerbs = stepGate.allowedVerbs(engine);
         if (allowedVerbs.isEmpty()) {
-            throw new ServiceException("引擎「" + engine.name() + "」能力位图未登记任何 IR 基线动词，"
-                    + "无法裁剪反推范围——请到「引擎中心」核对该引擎能力位图后重试",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Engine \"" + engine.name() + "\" has no IR baseline verb"
+                    + " registered in its capability bitmap, so the draft range cannot be trimmed -"
+                    + " check that engine's capability bitmap on the engine center page and retry",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.record.flow.err.engineVerbsMissing", engine.name());
         }
         ExecTaskInfo task = execTaskService.get(request.taskId());
 
@@ -98,8 +114,11 @@ public class AppautoRecordFlowServiceImpl implements AppautoRecordFlowService {
                 new AppautoRecordFlowLlmRequest(task.projectId(), engineCode, eventSource,
                         request.events(), allowedVerbs));
         if (steps == null || steps.isEmpty()) {
-            throw new ServiceException("模型没有反推出任何步骤（应答为空）——请到「录制转流程」确认录制事件序列"
-                    + "覆盖有效操作，或稍后重试", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The model answered with no steps (empty answer) - check that"
+                    + " the recorded event sequence on the \"Record to flow\" panel covers real"
+                    + " operations, or retry later",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.record.flow.err.emptyAnswer");
         }
         List<AppautoRecordDraftStepInput> draftSteps = new ArrayList<>(steps.size());
         for (int i = 0; i < steps.size(); i++) {
@@ -110,7 +129,6 @@ public class AppautoRecordFlowServiceImpl implements AppautoRecordFlowService {
         return new AppautoRecordFlowView(draftId, draftSteps.size());
     }
 
-    
     private AppautoRecordDraftStepInput toDraftStep(Map<String, Object> step,
                                                     List<String> allowedVerbs, int stepNo) {
         stepGate.checkStep(step, allowedVerbs, stepNo);
@@ -122,15 +140,22 @@ public class AppautoRecordFlowServiceImpl implements AppautoRecordFlowService {
             try {
                 target = objectMapper.writeValueAsString(locator);
             } catch (Exception e) {
-                throw new ServiceException("模型应答第 " + stepNo
-                        + " 步的定位器对象无法序列化（" + e.getMessage() + "），本次反推不采用"
-                        + "——请在「录制转流程」重试；持续失败请简化该步定位",
-                        BizErrorCode.VALIDATION_ERROR);
+                throw new ServiceException("Step " + stepNo + " of the model answer has a locator"
+                        + " object that cannot be serialized (" + e.getMessage()
+                        + "), so this run stored no draft - retry on the \"Record to flow\" panel;"
+                        + " if it keeps happening, simplify the locator of that step",
+                        BizErrorCode.VALIDATION_ERROR)
+                        .withMessageKey("appauto.record.flow.err.locatorSerializeFailed",
+                                stepNo, e.getMessage());
             }
         } else {
-            throw new ServiceException("模型应答第 " + stepNo + " 步的定位策略不是定位器对象"
-                    + "（当前=" + rawTarget + "）——草稿入库要求对象形（正确写法示例 {\"text\":\"登录\"}），"
-                    + "本次反推已整体拒绝，请重试", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Step " + stepNo + " of the model answer has a locator"
+                    + " strategy that is not a locator object (current=" + rawTarget + ") - a draft"
+                    + " step needs an object form (example: {\"resourceId\":\"...\"}), so this run"
+                    + " was rejected as a whole - please retry",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.record.flow.err.locatorNotObject",
+                            stepNo, rawTarget);
         }
         Object value = step.get("value");
         Object reason = step.get("reason");

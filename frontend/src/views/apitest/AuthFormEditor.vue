@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
-  AUTH_TYPES, AUTH_PLACEMENTS, validateAuth,
-  sessionStateAuthTemplate, isConsumableSessionState, type ConsumableSessionState,
+  AUTH_FORM_TYPES, AUTH_PLACEMENTS, validateAuth, SESSION_STATE_TYPE,
+  sessionStateAuthTemplate, isConsumableSessionState, sessionStateHeaderPreview,
+  type ConsumableSessionState,
 } from '@/utils/authForm'
 import { listAuthPresets, type AuthPresetItem } from '@/api/apiTest'
 import { listSessionStates } from '@/api/sessionState'
@@ -49,6 +50,7 @@ const headerValue = ref('')
 const keyName = ref('')
 const keyValue = ref('')
 const placement = ref('header')
+const stateRef = ref('')
 const assemblies = reactive<AssemblyRow[]>([])
 const parseFailed = ref(false)
 const presets = ref<AuthPresetItem[]>([])
@@ -80,7 +82,8 @@ function loadFrom(): void {
   authOn.value = a !== null
   if (!a) return
   const rawType = textOf(a.type).trim().toLowerCase()
-  authType.value = (AUTH_TYPES as readonly string[]).includes(rawType) ? rawType : ''
+  authType.value = (AUTH_FORM_TYPES as readonly string[]).includes(rawType) ? rawType : ''
+  stateRef.value = textOf(a.state)
   token.value = textOf(a.token)
   username.value = textOf(a.username)
   password.value = textOf(a.password)
@@ -106,6 +109,9 @@ function buildAuth(): Record<string, unknown> {
   if (!authOn.value) return {}
   const out: Record<string, unknown> = { type: authType.value }
   switch (authType.value) {
+    case SESSION_STATE_TYPE:
+      out.state = stateRef.value.trim()
+      break
     case 'bearer':
       out.token = token.value.trim()
       break
@@ -132,7 +138,7 @@ function buildAuth(): Record<string, unknown> {
 function emitAuth(): void {
   emit('update:auth', JSON.stringify(buildAuth()))
 }
-watch([authOn, authType, token, username, password, headerName, headerValue, keyName, keyValue, placement], emitAuth)
+watch([authOn, authType, token, username, password, headerName, headerValue, keyName, keyValue, placement, stateRef], emitAuth)
 watch(assemblies, emitAuth, { deep: true })
 
 /** Preset dropdown: picking one replaces the assembly rows with its template text. */
@@ -178,26 +184,28 @@ watch(
   { immediate: true },
 )
 
-/** Pick a login state: the shared builder decides the auth shape, then the
- *  form slots carry {{CRED:...}} references only — never a secret value. */
+/** Pick a login state: the shared builder decides the auth shape. The block
+ *  names the ledger row only — the dispatch assembler reveals the vault
+ *  material and folds the kind's headers, so no secret lands in this form. */
 function applySessionTemplate(stateName: string): void {
   const state = sessionStates.value.find((s) => s.stateName === stateName)
   const tpl = state ? sessionStateAuthTemplate(state) : null
   if (!tpl) return
   authOn.value = true
-  authType.value = String(tpl.type)
-  if (authType.value === 'bearer') {
-    token.value = String(tpl.token)
-  } else if (authType.value === 'header') {
-    headerName.value = String(tpl.name)
-    headerValue.value = String(tpl.value)
-  }
+  authType.value = SESSION_STATE_TYPE
+  stateRef.value = String(tpl.state)
 }
 
 /** Save pre-gate (page save calls this): first plain-language verdict, null = ok. */
 function validateAll(): string | null {
   return validateAuth(buildAuth())
 }
+
+/** Ledger row behind the current selector value, for the read-only preview. */
+const statePreview = computed(() => {
+  const row = sessionStates.value.find((s) => s.stateName === stateRef.value)
+  return row ? sessionStateHeaderPreview(row) : null
+})
 
 defineExpose({ validateAll })
 </script>
@@ -224,9 +232,21 @@ defineExpose({ validateAll })
       <div class="afe-line">
         <label for="af-type">{{ t('apitest.authType') }}</label>
         <el-select id="af-type" v-model="authType" data-test="auth-type-select" class="afe-type">
-          <el-option v-for="ty in AUTH_TYPES" :key="ty" :value="ty" :label="ty" />
+          <el-option v-for="ty in AUTH_FORM_TYPES" :key="ty" :value="ty" :label="ty" />
         </el-select>
       </div>
+
+      <template v-if="authType === SESSION_STATE_TYPE">
+        <div class="afe-line">
+          <label for="af-session-name">{{ t('apitest.sessionStateName') }}</label>
+          <el-input id="af-session-name" v-model="stateRef" data-test="auth-session-state-name"
+            :placeholder="t('apitest.sessionRefPh')" />
+        </div>
+        <div v-if="statePreview" class="afe-hint" data-test="auth-session-head-preview">
+          {{ t('apitest.sessionStatePreview', { name: statePreview.headerName }) }}<template
+            v-if="statePreview.extraCount > 0">{{ t('apitest.sessionStateExtra', { count: statePreview.extraCount }) }}</template>
+        </div>
+      </template>
 
       <div v-if="authType === 'bearer'" class="afe-line">
         <label for="af-token">{{ t('apitest.authToken') }}</label>

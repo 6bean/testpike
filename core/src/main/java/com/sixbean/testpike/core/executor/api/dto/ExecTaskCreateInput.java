@@ -3,12 +3,19 @@ package com.sixbean.testpike.core.executor.api.dto;
 
 public record ExecTaskCreateInput(long projectId, long caseId, String schemaVersion,
                                   String actionJson, Long envId, Long batchId,
-                                  String envBaseUrlOverride, String browser) {
+                                  String envBaseUrlOverride, String browser, Integer taskType) {
+
+    
+    public ExecTaskCreateInput(long projectId, long caseId, String schemaVersion,
+                               String actionJson, Long envId, Long batchId,
+                               String envBaseUrlOverride, String browser) {
+        this(projectId, caseId, schemaVersion, actionJson, envId, batchId, envBaseUrlOverride, browser, null);
+    }
 
     
     public ExecTaskCreateInput(long projectId, long caseId, String schemaVersion,
                                String actionJson, Long envId, Long batchId) {
-        this(projectId, caseId, schemaVersion, actionJson, envId, batchId, null, null);
+        this(projectId, caseId, schemaVersion, actionJson, envId, batchId, null, null, null);
     }
 
     

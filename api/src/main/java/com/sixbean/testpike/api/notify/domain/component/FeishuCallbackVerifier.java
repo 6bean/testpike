@@ -67,7 +67,7 @@ public final class FeishuCallbackVerifier {
             mac.init(new SecretKeySpec(key.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
             return Base64.getEncoder().encodeToString(mac.doFinal(data.getBytes(StandardCharsets.UTF_8)));
         } catch (Exception e) {
-            throw new IllegalStateException("飞书回调签名计算失败: " + e.getMessage(), e);
+            throw new IllegalStateException("Feishu callback signature computation failed: " + e.getMessage(), e);
         }
     }
 }

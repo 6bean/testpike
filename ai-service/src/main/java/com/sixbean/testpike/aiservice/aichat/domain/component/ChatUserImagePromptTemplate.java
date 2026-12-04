@@ -25,6 +25,16 @@ public class ChatUserImagePromptTemplate {
 请只描述图片中肉眼可见的事实：当前在哪个页面/视图、有哪些弹窗或提示文案、按钮处于什么\
 状态（可点/置灰）、是否有报错信息或空白区域。用不超过三句中文陈述，禁止推测代码原因、\
 禁止编造图中不存在的内容。
+
+            Answer with one JSON object and nothing else, shape:
+            {"schema":"vision.user-image/v1","sections":[
+            {"key":"content","title":"...","lines":["..."]},
+            {"key":"text","title":"...","lines":["..."]},
+            {"key":"uncertainties","title":"...","lines":["..."]}]}
+            Required section keys in this order: content, text, uncertainties. Each line is one
+            visible fact; anything you cannot confirm from the picture goes to uncertainties.
+            Never invent structure: if you cannot answer in this shape, answer the plain
+            statements above instead.
             """;
 
     /**

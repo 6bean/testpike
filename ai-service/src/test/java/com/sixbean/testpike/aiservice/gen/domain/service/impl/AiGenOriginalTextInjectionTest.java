@@ -147,6 +147,64 @@ class AiGenOriginalTextInjectionTest {
                 "injection keeps ascending document order");
     }
 
+    /**
+ * Joint anchor (P batch piece A, second half): a document-set requirement
+ * point carries one entry per contributing document; the stage-1 prompt
+ * must inject every readable source under ONE isolated section, each block
+ * set headed by its document name. A source whose pull fails is skipped
+ * without dragging the rest down (per-source fail-soft).
+ */
+    @Test
+    void jointAnchorInjectsEverySourceUnderOneHeaderedSection() {
+        Rig rig = newRig();
+        when(rig.gateway().getRequirement(REQUIREMENT_ID)).thenReturn(
+                new CoreGateway.RequirementBrief(REQUIREMENT_ID, "登录需求", "登录成功跳转首页",
+                        new CoreGateway.SourceAnchor(DOCUMENT_ID, List.of(12L),
+                                "连续三次密码错误账号锁定十分钟", null, List.of(
+                                new CoreGateway.AnchorSourceBrief(DOCUMENT_ID, List.of(12L),
+                                        "连续三次密码错误账号锁定十分钟"),
+                                new CoreGateway.AnchorSourceBrief(8L, List.of(31L),
+                                        "夜间对账批次每天两点执行")))));
+        when(rig.gateway().getDocumentChunks(DOCUMENT_ID))
+                .thenReturn(GenTestFixtures.loginDocumentChunks());
+        when(rig.gateway().getDocumentChunks(8L)).thenReturn(List.of(
+                GenTestFixtures.chunkRow(31L, 1, "3.1 对账", "夜间对账批次每天两点执行")));
+        when(rig.gateway().getDocument(DOCUMENT_ID)).thenReturn(Map.of("name", "会员手册.docx"));
+        when(rig.gateway().getDocument(8L)).thenReturn(Map.of("name", "运营流程.docx"));
+
+        rig.service().generate(message(REQUIREMENT_ID));
+
+        String prompt = stage1Prompt(rig);
+        assertTrue(prompt.contains("【文档：会员手册.docx】"), "first source names its document");
+        assertTrue(prompt.contains("【文档：运营流程.docx】"), "second source names its document");
+        assertTrue(prompt.contains("连续三次密码错误账号锁定十分钟"), "first source text injected");
+        assertTrue(prompt.contains("夜间对账批次每天两点执行"), "second source text injected");
+        assertEquals(prompt.indexOf("<original_text>"), prompt.lastIndexOf("<original_text>"),
+                "one isolated section, never one per source");
+    }
+
+    @Test
+    void jointSourceReadFailureKeepsTheRemainingSourcesFlowing() {
+        Rig rig = newRig();
+        when(rig.gateway().getRequirement(REQUIREMENT_ID)).thenReturn(
+                new CoreGateway.RequirementBrief(REQUIREMENT_ID, "登录需求", "登录成功跳转首页",
+                        new CoreGateway.SourceAnchor(DOCUMENT_ID, List.of(12L), "摘录", null, List.of(
+                                new CoreGateway.AnchorSourceBrief(DOCUMENT_ID, List.of(12L), "摘录"),
+                                new CoreGateway.AnchorSourceBrief(8L, List.of(31L),
+                                        "夜间对账批次每天两点执行")))));
+        when(rig.gateway().getDocumentChunks(DOCUMENT_ID))
+                .thenThrow(new IllegalStateException("core unreachable for doc 7"));
+        when(rig.gateway().getDocumentChunks(8L)).thenReturn(List.of(
+                GenTestFixtures.chunkRow(31L, 1, "3.1 对账", "夜间对账批次每天两点执行")));
+        when(rig.gateway().getDocument(8L)).thenReturn(Map.of("name", "运营流程.docx"));
+
+        rig.service().generate(message(REQUIREMENT_ID));
+
+        String prompt = stage1Prompt(rig);
+        assertTrue(prompt.contains("夜间对账批次每天两点执行"),
+                "the surviving source still injects - one dead pull never blanks the section");
+    }
+
     @Test
     void unanchoredRequirementKeepsPromptByteForByteUnchanged() {
         String legacy = legacyPrompt();

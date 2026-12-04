@@ -3,6 +3,7 @@ package com.sixbean.testpike.core.appauto.domain.service.impl;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sixbean.testpike.common.exception.BizErrorCode;
 import com.sixbean.testpike.common.exception.ServiceException;
+import com.sixbean.testpike.common.util.LocaleBundleText;
 import com.sixbean.testpike.core.appauto.api.dto.AppautoDeviceThumbnailView;
 import com.sixbean.testpike.core.appauto.domain.component.AppautoConfigReader;
 import com.sixbean.testpike.core.appauto.domain.component.MonitorFrameBuffer;
@@ -49,6 +50,9 @@ public class AppautoDeviceThumbnailServiceImpl implements AppautoDeviceThumbnail
     /** Ceiling of running tasks probed per device call (wall poll reads the newest). */
     private static final int RUNNING_TASK_SCAN_LIMIT = 200;
 
+    /** Display wording of the cell states (one bundle, no sentences in code). */
+    private static final String BUNDLE = "locales.appauto-device-thumbnail";
+
     /** JPEG quality for wall cells — pictures are small, legibility beats fidelity. */
     private static final float THUMB_JPEG_QUALITY = 0.75f;
 
@@ -89,13 +93,14 @@ public class AppautoDeviceThumbnailServiceImpl implements AppautoDeviceThumbnail
         Long taskId = findRunningTask(deviceId, projectId);
         if (taskId == null) {
             return AppautoDeviceThumbnailView.withoutFrame(deviceId, null,
-                    AppautoDeviceThumbnailView.STATE_IDLE, "该设备当前无在跑任务");
+                    AppautoDeviceThumbnailView.STATE_IDLE,
+                    LocaleBundleText.text(BUNDLE, "idle.noRunningTask"));
         }
         BufferedImage frame = newestFrame(taskId);
         if (frame == null) {
             return AppautoDeviceThumbnailView.withoutFrame(deviceId, taskId,
                     AppautoDeviceThumbnailView.STATE_NO_FRAME,
-                    "任务 #" + taskId + " 暂无实时帧：执行器未推流或画面超过保活窗口");
+                    LocaleBundleText.text(BUNDLE, "noFrame.reason", String.valueOf(taskId)));
         }
         AppautoDeviceThumbnailView view = buildLive(deviceId, taskId, frame);
         writeCache(deviceId, view);
@@ -106,8 +111,10 @@ public class AppautoDeviceThumbnailServiceImpl implements AppautoDeviceThumbnail
         List<Map<String, Object>> rows = jdbcTemplate.queryForList(
                 "SELECT id, project_id, serial FROM tp_appauto_device WHERE id = ?", deviceId);
         if (rows.isEmpty()) {
-            throw new ServiceException("设备 #" + deviceId + " 不存在，请在「设备墙」页重新选择设备",
-                    BizErrorCode.NOT_FOUND);
+            throw new ServiceException("Device #" + deviceId
+                    + " does not exist. Select another device in the Device Wall page.",
+                    BizErrorCode.NOT_FOUND)
+                    .withMessageKey("appauto.deviceThumbnail.err.notFound", deviceId);
         }
         return rows.get(0);
     }
@@ -143,7 +150,8 @@ public class AppautoDeviceThumbnailServiceImpl implements AppautoDeviceThumbnail
         try {
             return ImageIO.read(new ByteArrayInputStream(Base64.getDecoder().decode(payload)));
         } catch (Exception e) {
-            log.warn("设备墙缩略：任务 #{} 最新帧解码失败（按无画面如实上报）：{}", taskId, e.getMessage());
+            log.warn("Device wall thumbnail: newest frame of task #{} failed to decode (reported as no frame): {}",
+                    taskId, e.getMessage());
             return null;
         }
     }
@@ -164,8 +172,13 @@ public class AppautoDeviceThumbnailServiceImpl implements AppautoDeviceThumbnail
             ImageIO.write(thumb, "jpg", out);
             base64 = Base64.getEncoder().encodeToString(out.toByteArray());
         } catch (Exception e) {
-            throw new ServiceException("设备墙缩略图生成失败，请稍后刷新设备墙重试",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Thumbnail encoding for device " + deviceId
+                    + " failed while running task " + taskId + " ("
+                    + e.getClass().getSimpleName() + "). Retry from the Device Wall page; "
+                    + "if the device still shows no frame, start a new run to capture a fresh screenshot.",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.deviceThumbnail.err.encodeFailed",
+                            deviceId, taskId, e.getClass().getSimpleName());
         }
         return new AppautoDeviceThumbnailView(deviceId, taskId,
                 AppautoDeviceThumbnailView.STATE_LIVE, null, base64,
@@ -180,7 +193,8 @@ public class AppautoDeviceThumbnailServiceImpl implements AppautoDeviceThumbnail
         try {
             return objectMapper.readValue(raw, AppautoDeviceThumbnailView.class);
         } catch (Exception e) {
-            log.warn("设备墙缩略缓存解析失败（重装配覆盖）：{}", e.getMessage());
+            log.warn("Device wall thumbnail cache entry could not be parsed (rebuilt on overwrite): {}",
+                    e.getMessage());
             return null;
         }
     }
@@ -191,7 +205,8 @@ public class AppautoDeviceThumbnailServiceImpl implements AppautoDeviceThumbnail
                     objectMapper.writeValueAsString(view),
                     Duration.ofSeconds(configReader.wallThumbTtlSeconds()));
         } catch (Exception e) {
-            log.warn("设备墙缩略缓存写入失败（下次轮询重装配）：{}", e.getMessage());
+            log.warn("Device wall thumbnail cache write failed (rebuilt on the next poll): {}",
+                    e.getMessage());
         }
     }
 }

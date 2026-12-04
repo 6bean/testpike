@@ -35,11 +35,11 @@ public class PromptAdoptionSummaryScheduler {
         try {
             List<WordingAdoptionStat> stats = trainingSampleService.summaryWordingAdoption();
             if (!stats.isEmpty()) {
-                log.info("D5 措辞采纳每日汇总：{} 个项目有采纳量（项目/措辞驳回/差异配对）={}",
+                log.info("Daily wording-adoption summary: {} projects with adoptions (project/wording rejections/diff pairs)={}",
                         stats.size(), stats);
             }
         } catch (Exception e) {
-            log.warn("措辞采纳汇总失败（下轮自动重试，只读幂等）: {}", e.getMessage());
+            log.warn("Wording-adoption summary failed, auto retry next round, read-only idempotent: {}", e.getMessage());
             jobRunner.alert("promptAdoptionSummaryDaily", e);
         }
     }

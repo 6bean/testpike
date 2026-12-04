@@ -134,8 +134,12 @@ class BatchWatchdogTest {
     }
 
     private void ageBatch(long batchId, int hours) {
-        jdbcTemplate.update("UPDATE tp_exec_batch SET started_at = now() - make_interval(hours => ?) WHERE id = ?",
-                hours, batchId);
+        // Both clocks move together: the watchdog reads the anchor written by the
+        // latest start / resume / recovery / first dispatch, falling back to the
+        // creation timestamp only for rows that never carried one.
+        jdbcTemplate.update("UPDATE tp_exec_batch SET started_at = now() - make_interval(hours => ?),"
+                        + " watchdog_anchor_at = now() - make_interval(hours => ?) WHERE id = ?",
+                hours, hours, batchId);
     }
 
     private int taskStatus(long taskId) {
@@ -207,5 +211,49 @@ class BatchWatchdogTest {
                 draft.id());
         assertEquals(0, batchService.sweepWatchdogTimeoutBatches(), "草稿(1)不在看门狗域（仅 2/4/5 运行域）");
         assertEquals(1, batchService.get(draft.id()).status(), "草稿态零触碰");
+    }
+
+    @Test
+    void test_watchdog_resume_reanchors_total_timeout_clock() {
+        long pid = createProject("WD4");
+        long env = createEnv(pid);
+        BatchInfo batch = startedBatch(pid, env, 2, "resume-clock batch");
+        long exId = executorService.register(new ExecutorRegisterInput(
+                "ex-wd4", null, null, "web", "chromium", 2, "1.0.0", 0));
+        assertNotNull(execTaskService.claim(exId), "first claim moves the batch into running (4)");
+        ageBatch(batch.id(), 6);
+        assertEquals(4, batchService.get(batch.id()).status());
+
+        batchService.pause(1L, batch.id());
+        batchService.resume(1L, batch.id());
+        assertEquals(4, batchService.get(batch.id()).status(), "resume returns the batch to running (4)");
+        assertEquals(0, batchService.sweepWatchdogTimeoutBatches(),
+                "resume re-pins the clock: the stale pre-pause anchor no longer counts against the budget");
+
+        ageBatch(batch.id(), 5);
+        assertEquals(1, batchService.sweepWatchdogTimeoutBatches(),
+                "overdue again after the re-pin: the watchdog still closes the batch");
+        assertEquals(8, batchService.get(batch.id()).status());
+    }
+
+    @Test
+    void test_watchdog_first_dispatch_reanchors_total_timeout_clock() {
+        long pid = createProject("WD5");
+        long env = createEnv(pid);
+        BatchInfo aged = startedBatch(pid, env, 1, "undispatched batch");
+        ageBatch(aged.id(), 5);
+        assertEquals(2, batchService.get(aged.id()).status(), "not claimed = queued (2)");
+        assertEquals(1, batchService.sweepWatchdogTimeoutBatches(),
+                "overdue queue with no dispatch stays in the watchdog domain");
+        assertEquals(8, batchService.get(aged.id()).status());
+
+        BatchInfo queued = startedBatch(pid, env, 1, "dispatch batch");
+        ageBatch(queued.id(), 5);
+        long exId = executorService.register(new ExecutorRegisterInput(
+                "ex-wd5", null, null, "web", "chromium", 1, "1.0.0", 0));
+        assertNotNull(execTaskService.claim(exId), "first dispatch takes the task");
+        assertEquals(4, batchService.get(queued.id()).status());
+        assertEquals(0, batchService.sweepWatchdogTimeoutBatches(),
+                "first dispatch re-pins the clock: queue time does not count as execution time");
     }
 }

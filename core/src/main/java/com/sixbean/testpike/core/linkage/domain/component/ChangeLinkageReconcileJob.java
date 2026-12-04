@@ -64,7 +64,7 @@ public class ChangeLinkageReconcileJob {
             LinkageReconcileSummary summary = reconcile();
             report(summary);
         } catch (Exception e) {
-            log.warn("联动边账每日对账失败（只读扫描，下轮自动重试）: {}", e.getMessage());
+            log.warn("daily linkage-edge reconciliation failed (read-only scan, auto retry next round): {}", e.getMessage());
             jobRunner.alert(JOB_NAME, e);
         }
     }
@@ -86,20 +86,20 @@ public class ChangeLinkageReconcileJob {
  */
     private void report(LinkageReconcileSummary summary) {
         if (summary.findingsTotal() == 0) {
-            log.info("联动边账每日对账：无发现（已武装成员 {} 个，覆盖外键 {} 项）",
+            log.info("daily linkage-edge reconciliation: clean ({} armed members, {} foreign keys covered)",
                     summary.armedMembers().size(), summary.coveredForeignKeys());
             return;
         }
         if (!summary.orphans().isEmpty()) {
-            log.warn("联动边账每日对账：{} 个外键列未登记联动边（修复位=变更联动边登记，逐列表见孤儿边扫描账）",
+            log.warn("daily linkage-edge reconciliation: {} foreign-key columns lack a registered linkage edge (fix entry: change-linkage edge registration; per-column detail in the orphan-edge scan ledger)",
                     summary.orphans().size());
         }
         if (!summary.deadEdges().isEmpty()) {
-            log.warn("联动边账每日对账：{} 条边的上游类型不在总线成员内，任何保存都不会触发它们（修复位=总线补类型或停用该边）",
+            log.warn("daily linkage-edge reconciliation: {} edges reference upstream types outside the bus roster, no save can trigger them (fix entry: add the type to the bus or disable the edge)",
                     summary.deadEdges().size());
         }
         if (!summary.busMembersWithoutEdges().isEmpty()) {
-            log.warn("联动边账每日对账：{} 个总线成员尚无任何启用边（计划内欠账，见批次边扇出登记）",
+            log.warn("daily linkage-edge reconciliation: {} bus members have no enabled edge yet (planned backlog, see batch edge-fanout registration)",
                     summary.busMembersWithoutEdges().size());
         }
     }

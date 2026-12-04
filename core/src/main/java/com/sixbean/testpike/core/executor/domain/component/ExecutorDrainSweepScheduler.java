@@ -34,10 +34,10 @@ public class ExecutorDrainSweepScheduler {
         try {
             int settled = coordinator.sweepStaleDrains();
             if (settled > 0) {
-                log.warn("排空超时兜底：本轮处理 {} 个过期排空令牌（续期/回池明细见上游日志）", settled);
+                log.warn("drain expiry fallback settled {} expired drain tokens this round (renewal and pool-return details in upstream logs)", settled);
             }
         } catch (Exception e) {
-            log.warn("排空超时兜底扫描失败: {}", e.getMessage());
+            log.warn("drain expiry fallback scan failed: {}", e.getMessage());
             jobRunner.alert("executorDrainSweep", e);
         }
     }

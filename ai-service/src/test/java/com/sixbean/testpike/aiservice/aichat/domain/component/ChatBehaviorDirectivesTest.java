@@ -70,4 +70,26 @@ class ChatBehaviorDirectivesTest {
         assertEquals("chat-behavior", ChatBehaviorDirectives.TEMPLATE_DOMAIN);
         assertEquals(2, ChatBehaviorDirectives.PUBLISHED_STATUS);
     }
+
+    @Test
+    void outputLanguageClauseFollowsTheRunLocaleTrack() {
+        // The clause names the locale tag, never a language word, so the
+        // code side stays ASCII and both tracks share one sentence shape.
+        assertTrue(ChatBehaviorDirectives.outputLanguageClause("en-US")
+                .contains("en-US"));
+        assertTrue(ChatBehaviorDirectives.outputLanguageClause("zh-CN")
+                .contains("zh-CN"));
+        assertTrue(ChatBehaviorDirectives.outputLanguageClause(null)
+                .contains("zh-CN"), "missing locale = Chinese default track");
+        assertTrue(ChatBehaviorDirectives.outputLanguageClause("")
+                .contains("zh-CN"), "blank locale = Chinese default track");
+        assertTrue(ChatBehaviorDirectives.outputLanguageClause("fr-FR")
+                .contains("zh-CN"), "unsupported locale = Chinese default track");
+    }
+
+    @Test
+    void outputLanguageClauseIsAlwaysNonBlankForTheHead() {
+        assertTrue(ChatBehaviorDirectives.outputLanguageClause("en-US").isBlank() == false);
+        assertTrue(ChatBehaviorDirectives.outputLanguageClause("garbage").isBlank() == false);
+    }
 }

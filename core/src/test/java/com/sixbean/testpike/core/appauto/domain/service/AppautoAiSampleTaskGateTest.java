@@ -72,7 +72,8 @@ class AppautoAiSampleTaskGateTest {
                 aiSampleService.recordFromExecutor(
                         new AppautoAiSampleRecordRequest(null, deviceId, 1, "step1|a|fp",
                                 "vision", "confirmed", 5, 5)));
-        assertTrue(e.getMessage().contains("任务"), e.getMessage());
+        assertEquals("appauto.aiSample.err.taskRequiredRecord", e.getMessageKey(),
+                "actual=" + e.getMessage());
         assertThrows(ServiceException.class, () ->
                 aiSampleService.cacheHitForExecutor(
                         new AppautoAiSampleCacheHitRequest(null, deviceId, 1, "step1|a|fp")));

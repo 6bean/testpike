@@ -51,7 +51,8 @@ class DocChangeAnalysisControllerTest {
     void 重传分析写路径_权限源走新文档归属_先取文档后验权() {
         LoggedUserFixture.loginAsTestLead(7L);
         DocumentInfoView doc = new DocumentInfoView(12L, 42L, "PRD.docx", "docx",
-                "hash", 1024L, "k", 1, 3, null, null, true, true, true, 0, null, null, null);
+                "hash", 1024L, "k", 1, 3, null, null, true, true, true, 0, null, null, null,
+                null /* setId: document lives on its own */);
         when(documentClient.get(12L)).thenReturn(doc);
         when(client.analyze(12L)).thenReturn(rowFixture(1L, 42L));
         Response<DocChangeAnalysisView> resp = controller.reanalyze(new ReanalyzeRequest(12L));

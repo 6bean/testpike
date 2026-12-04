@@ -75,27 +75,22 @@ public class MockRecordingServiceImpl implements MockRecordingService {
         Integer status = jdbc.queryForObject("SELECT status FROM tp_mock_space WHERE id = :sid",
                 new MapSqlParameterSource("sid", spaceId), Integer.class);
         if (status == null || status != 1) {
-            throw new ServiceException(MockRuntimeRefusals.recordingSpaceNotPublished(spaceId),
-                    BizErrorCode.VALIDATION_ERROR);
+            throw MockRuntimeRefusals.recordingSpaceNotPublished(spaceId);
         }
         // Gate 3 — target shape: absolute http(s) URL with a host.
         String target = targetBaseUrl == null ? "" : targetBaseUrl.trim();
         if (target.isBlank()) {
-            throw new ServiceException(MockRuntimeRefusals.recordingTargetBlank(),
-                    BizErrorCode.VALIDATION_ERROR);
+            throw MockRuntimeRefusals.recordingTargetBlank();
         }
         URI parsed = parseHttpUri(target);
         String host = ProdBlacklistGuard.hostOf(target);
         if (parsed == null || host == null) {
-            throw new ServiceException(MockRuntimeRefusals.recordingTargetIllegal(target),
-                    BizErrorCode.VALIDATION_ERROR);
+            throw MockRuntimeRefusals.recordingTargetIllegal(target);
         }
         // Gate 4 — fail-closed SSRF pre-gate: no allowlist configured = proxy off.
         String allowlist = configReader.getString(ALLOWLIST_KEY, "");
         if (allowlist.isBlank()) {
-            throw new ServiceException("录制/代理默认关闭：系统配置「mock.proxy.allowlist」尚未配置允许的上游主机白名单，"
-                    + "请先由管理员配置白名单（逗号分隔，支持 *.example.com 通配）",
-                    BizErrorCode.FORBIDDEN);
+            throw MockRuntimeRefusals.recordingAllowlistMissing();
         }
         // Gate 5 — host must match one allow pattern (same matcher as blacklist).
         boolean allowed = false;
@@ -106,9 +101,7 @@ public class MockRecordingServiceImpl implements MockRecordingService {
             }
         }
         if (!allowed) {
-            throw new ServiceException("录制目标主机「" + host + "」不在允许白名单（mock.proxy.allowlist）内，"
-                    + "已拒绝以防服务端请求伪造；需要录制该上游请管理员先加入白名单",
-                    BizErrorCode.FORBIDDEN);
+            throw MockRuntimeRefusals.recordingHostNotAllowlisted(host);
         }
         // Gate 6 — one open box per space: seal the old one before opening anew.
         Integer open = jdbc.queryForObject(
@@ -116,8 +109,7 @@ public class MockRecordingServiceImpl implements MockRecordingService {
                 new MapSqlParameterSource().addValue("sid", spaceId).addValue("st", STATUS_RECORDING),
                 Integer.class);
         if (open != null && open > 0) {
-            throw new ServiceException(MockRuntimeRefusals.recordingBoxAlreadyOpen(spaceId),
-                    BizErrorCode.VALIDATION_ERROR);
+            throw MockRuntimeRefusals.recordingBoxAlreadyOpen(spaceId);
         }
         // Gate 7 — persist the open box and bind the space's proxy target.
         LocalDateTime now = LocalDateTime.now();
@@ -142,9 +134,7 @@ public class MockRecordingServiceImpl implements MockRecordingService {
     public MockRecordingInfo stop(long recordingId) {
         MockRecordingDO box = findBox(recordingId);
         if (!STATUS_RECORDING.equals(box.getStatus())) {
-            throw new ServiceException(
-                    MockRuntimeRefusals.recordingBoxAlreadySealed(recordingId, box.getStatus()),
-                    BizErrorCode.VALIDATION_ERROR);
+            throw MockRuntimeRefusals.recordingBoxAlreadySealed(recordingId, box.getStatus());
         }
         LocalDateTime now = LocalDateTime.now();
         jdbc.update("""
@@ -235,7 +225,7 @@ public class MockRecordingServiceImpl implements MockRecordingService {
      * the shared fail-closed gate — only map VALUES reach the SQL string.
      */
     private static String orderClause(String sortBy, String sortDir) {
-        String column = SortColumnPolicy.require(sortBy, SORT_COLUMNS, "录制盒列表");
+        String column = SortColumnPolicy.require(sortBy, SORT_COLUMNS, "Recording box list");
         if (column == null) {
             return " ORDER BY id DESC";
         }
@@ -249,8 +239,7 @@ public class MockRecordingServiceImpl implements MockRecordingService {
                 + " FROM tp_mock_recording WHERE id = :id",
                 new MapSqlParameterSource("id", id), BOX_MAPPER);
         if (rows.isEmpty()) {
-            throw new ServiceException(MockRuntimeRefusals.recordingBoxMissing(id),
-                    BizErrorCode.VALIDATION_ERROR);
+            throw MockRuntimeRefusals.recordingBoxMissing(id, BizErrorCode.VALIDATION_ERROR);
         }
         return rows.get(0);
     }

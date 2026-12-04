@@ -12,6 +12,7 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -25,6 +26,17 @@ class RestClientInvokerTest {
     @BeforeAll
     static void startServer() throws Exception {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/fail-keyed", exchange -> {
+            byte[] body = ("{\"code\":\"40904\",\"msg\":\"config key e2e.demo already exists\","
+                    + "\"data\":null,\"success\":false,"
+                    + "\"message_key\":\"config.write.duplicateKey\",\"params\":[\"e2e.demo\"]}")
+                    .getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, body.length);
+            try (OutputStream os = exchange.getResponseBody()) {
+                os.write(body);
+            }
+        });
         server.createContext("/slow", exchange -> {
             try {
                 Thread.sleep(3000);
@@ -73,6 +85,21 @@ class RestClientInvokerTest {
     }
 
     
+    @Test
+    void failedEnvelopeKeepsLocalizedErrorContractAcrossBridge() {
+        var rest = RestClientInvoker.defaultRestClient("http://127.0.0.1:" + port);
+        com.sixbean.testpike.common.exception.ServiceException ex = assertThrows(
+                com.sixbean.testpike.common.exception.ServiceException.class,
+                () -> RestClientInvoker.call(rest,
+                        org.springframework.http.HttpMethod.GET, "/fail-keyed", null,
+                        new ParameterizedTypeReference<com.sixbean.testpike.common.clientobject.Response<String>>() {
+                        }, null));
+        assertEquals("config.write.duplicateKey", ex.getMessageKey(),
+                "bridge must carry the stable error key out of the failed envelope");
+        assertArrayEquals(new Object[]{"e2e.demo"}, ex.getParams(),
+                "bridge must carry the positional params out of the failed envelope");
+    }
+
     @Test
     void defaultFactoryStillWorks() {
         var rest = RestClientInvoker.defaultRestClient("http://127.0.0.1:" + port);

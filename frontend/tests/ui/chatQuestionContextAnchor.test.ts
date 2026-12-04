@@ -20,7 +20,7 @@ import enRaw from '@/utils/locales/en-US.ts?raw'
 describe('send-door anchor', () => {
   it('send stamps the question anchor through the shared whitelist builder', () => {
     expect(panelRaw).toMatch(
-      /questionContext: buildPageContext\(route\.path, route\.query, ctx\.primaryId\)/,
+      /questionContext: buildPageContext\(route\.path, route\.query, ctx\.primaryId, null, currentPageTitle\.value\)/,
     )
   })
 

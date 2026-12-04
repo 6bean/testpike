@@ -575,6 +575,22 @@
           </div>
 
  
+          <div class="detail-block" data-test="case-assert-quality">
+            <h3 class="section-title" :title="t('caseDetail.assertQualityTitleHint')">{{ t('caseDetail.assertQualitySection') }}</h3>
+            <div v-if="assertSummary && formatKillRate(assertSummary.killRate) !== null" class="history-empty">
+              <span data-test="case-assert-killrate">{{ t('caseDetail.assertKillRate') }}: <strong>{{ formatKillRate(assertSummary.killRate) }}</strong></span>
+              ·
+              <span>{{ t('caseDetail.assertApplied') }} {{ assertSummary.applied }}</span>
+              ·
+              <span>{{ t('caseDetail.assertKilled') }} {{ assertSummary.killed }}</span>
+              ·
+              <span>{{ t('caseDetail.assertInvalid') }} {{ assertSummary.invalid }}</span>
+            </div>
+            <div v-else class="history-empty" data-test="case-assert-unprobed">
+              {{ t('caseDetail.assertUnprobed') }}
+            </div>
+          </div>
+
           <div class="history-block" data-test="repair-block">
             <h3 class="section-title">
               {{ t('caseDetail.repairPanel') }}
@@ -582,6 +598,26 @@
                 {{ t('caseDetail.countRepair', { n: repairTotal }) }}
               </el-tag>
             </h3>
+            <ChatClarifyCard
+              v-if="repairAskCard"
+              :key="`repair-ask-${repairAskKey}`"
+              data-test="case-repair-ask-card"
+              :card="repairAskCard"
+              :running="repairAnswerBusy"
+              @answer="answerRepairAsk"
+            />
+            <!-- R67 retention exit: the repair history proves rounds ran while
+                 the cursor window came back empty, so the panel names the
+                 retention parameter and its settings entry instead of leaving
+                 an unexplained blank above the records. -->
+            <div
+              v-if="repairTailExpired"
+              class="history-empty repair-tail-expired"
+              data-test="case-repair-tail-expired"
+            >
+              <el-icon :size="16"><InfoFilled /></el-icon>
+              <span>{{ t('runHistory.tailExpired', { param: 'ai.stream.event-retention-days' }) }}</span>
+            </div>
             <DataTablePage
               v-if="repairList.length"
               v-loading="repairLoading"
@@ -643,6 +679,12 @@
               <el-tag v-if="pendingBaselineCount > 0" size="small" type="warning" data-test="baseline-pending-count">
                 {{ t('caseDetail.baselinePendingCount', { n: pendingBaselineCount }) }}
               </el-tag>
+              <el-tag v-if="baselineProgress.running.value" size="small" type="info" data-test="baseline-url-progress">
+                {{ t('caseDetail.baselineUrlProgress', { done: baselineProgress.done.value, total: baselineProgress.total.value }) }}
+              </el-tag>
+              <el-tag v-else-if="baselineProgress.finishedWithFailures.value" size="small" type="danger" data-test="baseline-url-failed-count">
+                {{ t('caseDetail.baselineUrlFailedCount', { n: baselineProgress.failureCount.value }) }}
+              </el-tag>
             </h3>
             <DataTablePage
               v-if="baselineList.length"
@@ -664,6 +706,20 @@
                     class="history-shot"
                     :data-test="`baseline-shot-${row.id}`"
                   />
+                  <template v-else-if="baselineProgress.failures.value[row.id]">
+                    <el-tooltip :content="baselineProgress.failures.value[row.id]" placement="top">
+                      <span class="history-muted" :data-test="`baseline-shot-failed-${row.id}`">
+                        {{ t('caseDetail.baselineShotFailed') }}
+                      </span>
+                    </el-tooltip>
+                    <el-button
+                      link
+                      type="primary"
+                      size="small"
+                      :data-test="`baseline-shot-retry-${row.id}`"
+                      @click="retryBaselineUrl(row)"
+                    >{{ t('caseDetail.baselineShotRetry') }}</el-button>
+                  </template>
                   <span v-else class="history-muted">—</span>
                 </template>
               </el-table-column>
@@ -754,7 +810,7 @@
               data-test="case-history-table"
               @selection-change="onHistorySelectionChange"
              :loading="historyLoading">
-              <el-table-column type="selection" width="42" :selectable="() => true" />
+              <el-table-column type="selection" reserve-selection width="42" :selectable="() => true" />
               <el-table-column :label="t('caseDetail.colFinishedAt')" min-width="150">
                 <template #default="{ row }">
                   <TimeCell data-test="history-time" :iso="row.finishedAt || row.startedAt" />
@@ -1063,7 +1119,7 @@
     </div>
 
  
-    <el-dialog v-model="versionDiffVisible" :title="versionDiffTitle" width="800px" destroy-on-close data-test="version-diff-dialog">
+    <el-dialog v-model="versionDiffVisible" :title="versionDiffTitle" class="tp-dialog--lg" destroy-on-close data-test="version-diff-dialog">
       <el-alert
         v-if="versionDiff?.truncated"
         type="warning"
@@ -1090,7 +1146,7 @@
     </el-dialog>
 
  
-    <el-dialog v-model="scriptVersionDiffVisible" :title="scriptVersionDiffTitle" width="800px" destroy-on-close data-test="script-version-diff-dialog">
+    <el-dialog v-model="scriptVersionDiffVisible" :title="scriptVersionDiffTitle" class="tp-dialog--lg" destroy-on-close data-test="script-version-diff-dialog">
       <el-alert
         v-if="scriptVersionDiff?.corrupted"
         type="error"
@@ -1175,7 +1231,7 @@
     <el-dialog
       v-model="envSelectVisible"
       :title="t(envSelectMode === 'quick' ? 'exec.envSelectTitleQuick' : 'exec.envSelectTitle')"
-      width="640px"
+      class="tp-dialog--lg"
       destroy-on-close
       data-test="env-select-dialog"
     >
@@ -1220,7 +1276,7 @@
     <el-dialog
       v-model="quickResultVisible"
       :title="t('exec.quickResultTitle')"
-      width="640px"
+      class="tp-dialog--lg"
       destroy-on-close
       data-test="quick-result-dialog"
     >
@@ -1253,7 +1309,7 @@
     <el-dialog
       v-model="cloneVisible"
       :title="t('caseDetail.cloneTitle')"
-      width="640px"
+      class="tp-dialog--md"
       destroy-on-close
       data-test="clone-dialog"
     >
@@ -1283,7 +1339,7 @@
     <el-dialog
       v-model="historyCompareVisible"
       :title="t('exec.historyCompareTitle')"
-      width="900px"
+      class="tp-dialog--lg"
       data-test="history-compare-dialog"
     >
       <DataTablePage :data="historyCompareMetrics" size="small" border>
@@ -1351,7 +1407,7 @@
     <el-dialog
       v-model="trialVisible"
       :title="t('exec.taskDetail')"
-      width="640px"
+      class="tp-dialog--lg"
       destroy-on-close
       data-test="trial-result-dialog"
     >
@@ -1407,9 +1463,10 @@ import { caseLibraryRoute, classifyCaseLoadFailure, offersRecycleBinAction } fro
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules, type TableInstance as ElTableInstance } from 'element-plus'
 import {
-  ArrowLeft, CircleCheck, Clock, CloseBold, Delete, Document, DocumentChecked, DocumentCopy, Edit, Histogram, Link, MagicStick, Operation, Picture, Plus,
+  ArrowLeft, CircleCheck, Clock, CloseBold, Delete, Document, DocumentChecked, DocumentCopy, Edit, Histogram, InfoFilled, Link, MagicStick, Operation, Picture, Plus,
   Promotion, Rank, RefreshRight, VideoPlay, WarningFilled,
 } from '@element-plus/icons-vue'
+import { replayExpiryVerdict } from '@/composables/useTestRunTail'
 import {
   CASE_STATUS, CONFIDENCE_LABEL, CONFIDENCE_TYPE, END_TYPE_LABEL, PHASE_LABEL, PHASE_TYPE,
   PRIORITY_LABEL, PRIORITY_TYPE, REVIEW_ACTION_LABEL, SOURCE_LABEL, diffCaseVersion, getCase,
@@ -1434,9 +1491,16 @@ import {
 } from '@/api/defect'
 import { AI_TASK_STATUS, cancelAiTask } from '@/api/ai'
 import { listCaseRequirements, REQUIREMENT_STATUS, unlinkCaseRequirement, type RequirementItem } from '@/api/requirement'
-import { AI_FAILURE_CLASS, EXEC_TASK_STATUS, getCaseExecHistory, getExecTask, trialRunCase,
-  type BatchCaseRerunResult, type CaseExecHistoryItem, type ExecTask } from '@/api/executor'
-import { listScriptRepairs, type ScriptRepairView } from '@/api/scriptRepair'
+import { AI_FAILURE_CLASS, EXEC_TASK_STATUS, fetchAssertPerturbSummaries, formatKillRate, getCaseExecHistory, getExecTask, trialRunCase,
+  type AssertPerturbSummary, type BatchCaseRerunResult, type CaseExecHistoryItem, type ExecTask } from '@/api/executor'
+import {
+  answerScriptRepair,
+  listRepairProcessEvents,
+  listScriptRepairs,
+  type ScriptRepairView,
+} from '@/api/scriptRepair'
+import ChatClarifyCard from '@/components/ChatClarifyCard.vue'
+import { latestClarifyAsk } from '@/utils/clarifyAsk'
 import { listAppautoEnvProfiles, type AppautoEnvProfile } from '@/api/appauto'
 import AppautoEnginePicker from '@/components/AppautoEnginePicker.vue'
 import AppautoEngineRerunDialog from '@/components/AppautoEngineRerunDialog.vue'
@@ -1452,6 +1516,7 @@ import { envTypeLabel, envTypeTag, getProjectEnvs, getProjectMembers, type Proje
 import { useAuthStore } from '@/stores/auth'
 import { useAppStore } from '@/stores/app'
 import { useAiTaskPolling } from '@/composables/useAiTaskPolling'
+import { useBatchProgress } from '@/composables/useBatchProgress'
 import { useGoBack } from '@/composables/useGoBack'
 import { useDraftGuard } from '@/composables/useDraftGuard'
 import { applyAutoDraftData, autoDraftKey, clearAutoDraft, useAutoDraft, type AutoDraftRecord } from '@/composables/useAutoDraft'
@@ -1898,6 +1963,7 @@ async function load(): Promise<void> {
       members.value = []
     }
     void loadHistory()
+    void loadAssertSummary()
     void loadVersions()
     void loadVisualBaselines()
     void loadTraceChain()
@@ -1907,6 +1973,24 @@ async function load(): Promise<void> {
     loadFailure.value = (e as Error).message || t('caseDetail.loadFailed')
   } finally {
     loading.value = false
+  }
+}
+
+const assertSummary = ref<AssertPerturbSummary | null>(null)
+
+/** Fetch the assertion kill-rate row for this case from the shared batch
+ * read face. A failed read or a missing row both land in the same honest
+ * empty state — the block never fabricates a percentage. */
+async function loadAssertSummary(): Promise<void> {
+  if (!detail.value) {
+    assertSummary.value = null
+    return
+  }
+  try {
+    const rows = await fetchAssertPerturbSummaries(detail.value.projectId, [caseId])
+    assertSummary.value = rows.find((r) => r.caseId === caseId) ?? null
+  } catch {
+    assertSummary.value = null
   }
 }
 
@@ -2020,11 +2104,105 @@ async function loadRepairRecords(): Promise<void> {
   }
 }
 
+/** Frames of the newest repair run of this case. The question card is folded
+ *  from them by the shared utility, so this face never re-derives the parked
+ *  state from timestamps or record rows. */
+const repairEvents = ref<ExtractionEvent[]>([])
+const repairAskKey = ref(0)
+const repairAnswerBusy = ref(false)
+const repairAskCard = computed(() => latestClarifyAsk(repairEvents.value))
+let repairCursor = 0
+let repairTailTimer: ReturnType<typeof setInterval> | null = null
+let repairIdlePolls = 0
+/** Poll cadence while a repair round may still be producing frames, and the
+ *  number of quiet polls after which the panel stops asking (a finished or
+ *  never-started face must not keep a timer alive). */
+const REPAIR_TAIL_INTERVAL_MS = 5000
+const REPAIR_TAIL_IDLE_POLLS = 6
+
+async function loadRepairEvents(): Promise<void> {
+  try {
+    const rows = await listRepairProcessEvents(caseId, repairCursor)
+    if (rows.length) {
+      repairCursor = Math.max(repairCursor, ...rows.map((row) => row.cursor))
+      repairEvents.value = mergeEvents(repairEvents.value, rows)
+    }
+    repairIdlePolls = rows.length ? 0 : repairIdlePolls + 1
+  } catch {
+    // A failed window is retried on the next tick; the card simply stays as
+    // it was instead of claiming the round ended.
+    repairIdlePolls += 1
+  }
+}
+
+function stopRepairTail(): void {
+  if (repairTailTimer !== null) {
+    clearInterval(repairTailTimer)
+    repairTailTimer = null
+  }
+}
+
+/**
+ * R67 retention exit for the repair panel. The repair records are the run
+ * history of this face: once that history reports rounds while the cursor
+ * window came back empty, the sweeper retired the frames and the shared
+ * replayExpiryVerdict formula (single source) flips the pointer on. Frames
+ * landing later clear it again, so an in-flight round never wears the
+ * retirement sentence.
+ */
+const repairTailExpired = ref(false)
+
+async function assessRepairTailExpiry(): Promise<void> {
+  repairTailExpired.value = false
+  if (repairLoading.value || repairEvents.value.length > 0) return
+  if (repairTotal.value <= 0) return
+  repairTailExpired.value = replayExpiryVerdict(repairEvents.value.length, repairTotal.value)
+}
+
+/** Watches the repair process stream until a question card asks for the
+ *  operator or the round stays quiet for the idle budget. */
+function startRepairTail(): void {
+  stopRepairTail()
+  repairIdlePolls = 0
+  repairTailTimer = setInterval(() => {
+    void loadRepairEvents().then(() => {
+      if (repairAskCard.value !== null || repairIdlePolls >= REPAIR_TAIL_IDLE_POLLS) {
+        stopRepairTail()
+      }
+    })
+  }, REPAIR_TAIL_INTERVAL_MS)
+}
+
+async function answerRepairAsk(option: string): Promise<void> {
+  const card = repairAskCard.value
+  if (!card || repairAnswerBusy.value) return
+  repairAnswerBusy.value = true
+  try {
+    await answerScriptRepair(caseId, option)
+    // Silent re-read: the answer frame clears the card and the resumed round's
+    // records land in the panel — no manual refresh anywhere.
+    await Promise.all([loadRepairRecords(), loadRepairEvents()])
+    repairTailExpired.value = false
+    startRepairTail()
+  } catch (e) {
+    // The card seals on the first press; a failed submission must be
+    // answerable again, so remount it and name the failure.
+    repairAskKey.value += 1
+    ElMessage.error(bizErrorMsg(e, t('caseDetail.repairAnswerFailed')))
+  } finally {
+    repairAnswerBusy.value = false
+  }
+}
+
 const baselineList = ref<VisualBaselineView[]>([])
 const baselineLoading = ref(false)
 
 const baselineViewUrls = ref<Record<number, string>>({})
 const baselineBusy = ref<Record<number, boolean>>({})
+/** R62: the per-row view-url fetch is a >2s fan-out for long histories, so
+ *  it rides the shared batch-progress ledger (done/total badge, named row
+ *  failures, one-click retry) instead of the old silent empty catch. */
+const baselineProgress = useBatchProgress()
 const canVisualAssert = computed(() => auth.hasPerm('perm:script:visual-assert'))
 
 const pendingBaselineCount = computed(() => baselineList.value.filter((b) => b.status === 1).length)
@@ -2045,15 +2223,28 @@ async function loadVisualBaselines(): Promise<void> {
 
 async function refreshBaselineUrls(): Promise<void> {
   const rows = [...baselineList.value]
-  const map: Record<number, string> = {}
+  baselineProgress.begin(rows.length)
   for (const row of rows) {
-    try {
-      map[row.id] = await getVisualBaselineViewUrl(row.id)
-    } catch {
-      
-    }
+    await fetchOneBaselineUrl(row, false)
   }
-  baselineViewUrls.value = map
+}
+
+/** Fetch one row's signed view url. Retry passes keep the ledger totals and
+ *  only re-arm the cursor, so a repaired row disappears from the failure tag. */
+async function fetchOneBaselineUrl(row: VisualBaselineView, isRetry: boolean): Promise<void> {
+  if (isRetry) baselineProgress.retryStart(row.id)
+  try {
+    const url = await getVisualBaselineViewUrl(row.id)
+    baselineViewUrls.value = { ...baselineViewUrls.value, [row.id]: url }
+    baselineProgress.succeed(row.id)
+  } catch (e) {
+    const reason = e instanceof Error && e.message ? e.message : t('caseDetail.baselineShotFailedGeneric')
+    baselineProgress.fail(row.id, reason)
+  }
+}
+
+async function retryBaselineUrl(row: VisualBaselineView): Promise<void> {
+  await fetchOneBaselineUrl(row, true)
 }
 
 
@@ -2584,7 +2775,12 @@ async function loadScript(): Promise<void> {
     scriptLoading.value = false
   }
   void loadScriptVersions()
-  void loadRepairRecords()
+  void loadRepairRecords().then(() => assessRepairTailExpiry())
+  void loadRepairEvents().then(() => {
+    if (repairEvents.value.length > 0) repairTailExpired.value = false
+    if (repairAskCard.value === null) startRepairTail()
+    void assessRepairTailExpiry()
+  })
   void loadFlowchart()
 }
 
@@ -2832,6 +3028,7 @@ function startTrialPolling(taskId: number): void {
         }
       }
     } catch {
+      // trial-run polling is best-effort; the visible task card reports state
     }
   }
   void fetchOnce()
@@ -2862,6 +3059,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   stopTrialPolling()
   closeScriptTail()
+  stopRepairTail()
   dropReviewLock()
   setBreadcrumbTitle('CaseDetail', null)
 })
@@ -2910,6 +3108,12 @@ onBeforeUnmount(() => {
   border-radius: 8px;
   background: var(--tp-bg-hover);
   border: 1px solid var(--tp-border);
+
+  /* Probe counters render as tabular digits so successive detail
+     renders keep the summary row on a stable column grid. */
+  .history-empty {
+    font-variant-numeric: tabular-nums;
+  }
 
   .detail-block-label {
     font-size: 12px;

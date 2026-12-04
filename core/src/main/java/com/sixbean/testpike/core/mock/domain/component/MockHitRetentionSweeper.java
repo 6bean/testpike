@@ -61,10 +61,10 @@ public class MockHitRetentionSweeper {
         try {
             int deleted = purgeExpiredHits();
             if (deleted > 0) {
-                log.info("Mock 命中流水保留清理：{} 行超窗已删除", deleted);
+                log.info("mock hit flow retention sweep: {} rows beyond window deleted", deleted);
             }
         } catch (Exception e) {
-            log.warn("Mock 命中流水保留清理失败（下轮自动重试，幂等续清）: {}", e.getMessage());
+            log.warn("mock hit flow retention sweep failed (auto retry next round, idempotent continuation): {}", e.getMessage());
             jobRunner.alert("mockHitSweep", e);
         }
     }
@@ -87,7 +87,7 @@ public class MockHitRetentionSweeper {
      */
     public int sweepWithWindow(int days) {
         if (days <= 0) {
-            log.warn("Mock 命中流水保留窗非法（days={}）：本轮拒绝清理，保持全量", days);
+            log.warn("invalid mock hit retention window (days={}): cleanup skipped this round, data retained", days);
             return 0;
         }
         return jdbc.update("DELETE FROM tp_mock_hit_log "

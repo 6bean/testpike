@@ -35,7 +35,7 @@ public interface CoreDataFactoryClient {
 
 
     
-    List<GenFunctionGroupView> genkitCatalog();
+    List<GenFunctionGroupView> genkitCatalog(String keyword);
 
 
     PageView<DataPoolItemView> listPoolItems(long projectId, Long envId, String type, Integer status,

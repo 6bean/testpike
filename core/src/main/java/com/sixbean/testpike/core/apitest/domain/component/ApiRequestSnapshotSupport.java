@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.sixbean.testpike.common.util.ApiWsContract;
 import com.sixbean.testpike.core.apitest.api.dto.ApiRequestInfo;
 
 import java.util.List;
@@ -53,9 +54,11 @@ public final class ApiRequestSnapshotSupport {
             if (!loop.isEmpty()) {
                 node.set("loopJson", loop);
             }
-            // Transport discriminator : only a non-default (ws)
-            // row gets the key, so historical http snapshots stay unchanged.
-            if (req.protocol() != null && !req.protocol().isBlank() && !"http".equals(req.protocol())) {
+            // Transport discriminator: only the plain-http default stays unstamped
+            // (historical snapshots unchanged); https/ws/wss rows all carry the key
+            // so replay keeps the TLS choice.
+            if (req.protocol() != null && !req.protocol().isBlank()
+                    && !ApiWsContract.DEFAULT_PROTOCOL.equals(req.protocol())) {
                 node.put("protocol", req.protocol());
             }
         }

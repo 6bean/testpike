@@ -556,7 +556,6 @@ void reload()
 .mock-endpoints-page { padding: 16px 20px; }
 .page-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; margin-bottom: 12px; }
 .page-title { margin: 0; font-size: 18px; }
-.page-subtitle { margin: 4px 0 0; font-size: 12px; color: var(--el-text-color-secondary); }
 .header-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .filter-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
 .mono { font-family: var(--el-font-family-mono, monospace); font-size: 12px; }

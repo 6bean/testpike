@@ -3,23 +3,32 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import type { TableInstance } from 'element-plus'
 import { ArrowLeft } from '@element-plus/icons-vue'
 import { useGoBack } from '@/composables/useGoBack'
 import {
   deleteExploreSession,
   fetchExploreProcessEvents,
   fetchExploreProcessRuns,
+  fetchRoamClosePanel,
   getExploreDetail,
   getExploreScreenshotUrl,
   isExploreTerminalRow,
+  postExploreAnswer,
   postExploreToCases,
+  postRoamAnomalyToCase,
+  postRoamDefectDrafts,
   type ExploreSession,
   type ExploreStep,
+  type RoamAnomalyRow,
+  type RoamClosePanel,
 } from '@/api/explore'
 import { envTypeLabel, getProjectEnvs } from '@/api/project'
 import { bizErrorMsg } from '@/utils/bizError'
 import { useAuthStore } from '@/stores/auth'
 import TaskTailDrawer from '@/components/TaskTailDrawer.vue'
+import ChatClarifyCard from '@/components/ChatClarifyCard.vue'
+import { latestExploreAsk } from './exploreAsk'
 import { useTestRunTail } from '@/composables/useTestRunTail'
 import {
   loadTailWindowConfig,
@@ -43,6 +52,7 @@ const session = ref<ExploreSession | null>(null)
 const steps = ref<ExploreStep[]>([])
 const loading = ref(false)
 const selectedSeqs = ref<number[]>([])
+const stepsTableRef = ref<TableInstance>()
 
 
 const canToCases = computed(() => auth.hasPerm('perm:script:explore'))
@@ -80,7 +90,20 @@ const {
  *  a stale cursor loop never re-reads or re-arms the wrong session. */
 let tailRunEpoch = 0
 
+/** Parked-for-answer status: the run waits on a question instead of streaming. */
+const EXPLORE_AWAITING_ANSWER = 6
+
 function ensureTailRun(id: number, status: number): void {
+  if (status === EXPLORE_AWAITING_ANSWER) {
+    // Parked on a question: read the frames that already landed once, so the
+    // card is on screen after a revisit; nothing is being written, so no
+    // follow loop is armed here. Answering flips the run back to running and
+    // the ordinary window takes over.
+    if (!exploreTail.running.value && !exploreTail.pending.value) {
+      void exploreTail.readSnapshot(String(id))
+    }
+    return
+  }
   if (status !== 1 || exploreTail.running.value || exploreTail.pending.value) return
   const myEpoch = ++tailRunEpoch
   void exploreTail.openRun({ runToken: String(id) }).then(() => {
@@ -102,6 +125,38 @@ function ensureTailRun(id: number, status: number): void {
   })
 }
 
+
+// ---------- parked question card (the answer door of a suspended run) ----------
+// The loop parks on the built-in clarifier instead of guessing; this card is
+// the one door that un-parks it. The answer lands on the session's answer door,
+// then the detail re-reads silently and the tail keeps following the resumed
+// round — no manual refresh anywhere.
+const askCard = computed(() => latestExploreAsk(tailEvents.value))
+const askKey = ref(0)
+const answerBusy = ref(false)
+
+async function answerParkedQuestion(option: string) {
+  const card = askCard.value
+  if (!card || answerBusy.value) return
+  answerBusy.value = true
+  try {
+    const index = card.options.indexOf(option)
+    const ack = await postExploreAnswer(sessionId.value, {
+      answer: option,
+      slot: card.missingSlot || null,
+      optionIndex: index >= 0 ? index : null,
+    })
+    if (ack.session) session.value = ack.session
+    await load()
+  } catch (e) {
+    // the card seals on the first press; a failed submission must be
+    // answerable again, so remount it and say why in the user's words
+    askKey.value += 1
+    ElMessage.error(bizErrorMsg(e, t('explore.answerFailed')))
+  } finally {
+    answerBusy.value = false
+  }
+}
 
 function stepOk(step: ExploreStep): boolean {
   if (!step.stepResult) return false
@@ -131,8 +186,9 @@ async function load() {
     const data = await getExploreDetail(sessionId.value)
     session.value = data.session
     steps.value = data.steps
-    selectedSeqs.value = []
+    clearPickedSelection()
     loadEnvName(data.session)
+    void loadRoamPanel()
     ensureTailRun(data.session.id, data.session.status)
   } catch (e) {
     ElMessage.error(bizErrorMsg(e, t('explore.detailLoadFailed')))
@@ -183,6 +239,137 @@ function onSelectionChange(rows: ExploreStep[]) {
   selectedSeqs.value = rows.map((r) => r.seq)
 }
 
+function clearPickedSelection(): void {
+  selectedSeqs.value = []
+  stepsTableRef.value?.clearSelection()
+}
+
+// ---------- Roam close-loop panel ----------
+// The admin bridge merges the roam ledger row with its anomaly close list in
+// one read keyed by the session id; attribution is resolved server-side, so
+// the screen never trusts a caller-stated run. A session that never became a
+// roam run answers an empty panel (no error toast, per the read door).
+const roamPanel = ref<RoamClosePanel | null>(null)
+const roamLoading = ref(false)
+const roamBusy = ref(false)
+
+async function loadRoamPanel() {
+  if (!Number.isFinite(sessionId.value) || sessionId.value <= 0) return
+  roamLoading.value = true
+  try {
+    roamPanel.value = await fetchRoamClosePanel(sessionId.value)
+  } catch (e) {
+    roamPanel.value = null
+    ElMessage.error(bizErrorMsg(e, t('explore.roamLoadFailed')))
+  } finally {
+    roamLoading.value = false
+  }
+}
+
+const openAnomalies = computed(() =>
+  (roamPanel.value?.anomalies ?? []).filter((a) => a.status === 'open'))
+
+// Status filter + client-side paging over the server-windowed tail: the read
+// door caps the list (explore.roam.anomaly-list-cap), the screen pages through
+// what arrived so a 200-row window never renders as one long scroll.
+const anomalyFilter = ref<'all' | 'open' | 'handled'>('all')
+const anomalyPage = ref(1)
+const ANOMALY_PAGE_SIZE = 20
+
+const filteredAnomalies = computed(() =>
+  (roamPanel.value?.anomalies ?? []).filter((a) =>
+    (anomalyFilter.value === 'all'
+      ? true
+      : anomalyFilter.value === 'open'
+        ? a.status === 'open'
+        : a.status !== 'open')))
+
+const pagedAnomalies = computed(() => {
+  const start = (anomalyPage.value - 1) * ANOMALY_PAGE_SIZE
+  return filteredAnomalies.value.slice(start, start + ANOMALY_PAGE_SIZE)
+})
+
+// Ledger-side honest total; falls back to the returned window when absent.
+const anomalyTotalShown = computed(() =>
+  roamPanel.value?.anomalyTotal ?? roamPanel.value?.anomalies.length ?? 0)
+
+function onAnomalyFilterChange() {
+  anomalyPage.value = 1
+}
+
+watch(roamPanel, () => {
+  anomalyPage.value = 1
+})
+
+function anomalyKindLabel(kind: string): string {
+  // Wire enum → locale label with an honest raw fallback: an unmapped kind
+  // must still render (visible value), never a blank cell.
+  const key = `explore.anomalyKind.${kind}`
+  const label = t(key)
+  return label === key ? kind : label
+}
+
+function runStatusLabel(status: string): string {
+  const key = `explore.runStatus.${status}`
+  const label = t(key)
+  return label === key ? status : label
+}
+
+function anomalyStatusLabel(status: string): string {
+  const key = `explore.anomalyStatus.${status}`
+  const label = t(key)
+  return label === key ? status : label
+}
+
+async function raiseDefectDrafts() {
+  const n = openAnomalies.value.length
+  if (!n) {
+    ElMessage.warning(t('explore.roamDraftsEmpty'))
+    return
+  }
+  try {
+    await ElMessageBox.confirm(
+      t('explore.roamDraftsConfirm', { n }),
+      t('explore.roamDraftsTitle'),
+      { type: 'warning', confirmButtonText: t('explore.roamDraftsGo'), cancelButtonText: t('explore.cancel') },
+    )
+  } catch {
+    return
+  }
+  roamBusy.value = true
+  try {
+    const raised = await postRoamDefectDrafts(sessionId.value)
+    ElMessage.success(t('explore.roamDraftsDone', { n: raised }))
+    await loadRoamPanel()
+  } catch (e) {
+    ElMessage.error(bizErrorMsg(e, t('explore.roamDraftsFailed')))
+  } finally {
+    roamBusy.value = false
+  }
+}
+
+async function anomalyToCase(row: RoamAnomalyRow) {
+  try {
+    await ElMessageBox.confirm(
+      t('explore.roamToCaseConfirm', { id: row.id, kind: anomalyKindLabel(row.anomalyKind) }),
+      t('explore.roamToCaseTitle'),
+      { type: 'warning', confirmButtonText: t('explore.roamToCaseGo'), cancelButtonText: t('explore.cancel') },
+    )
+  } catch {
+    return
+  }
+  roamBusy.value = true
+  try {
+    const caseId = await postRoamAnomalyToCase(sessionId.value, row.id)
+    ElMessage.success(t('explore.roamToCaseDone', { id: caseId }))
+    await loadRoamPanel()
+  } catch (e) {
+    ElMessage.error(bizErrorMsg(e, t('explore.roamToCaseFailed')))
+  } finally {
+    roamBusy.value = false
+  }
+}
+
 async function toCases() {
   if (!selectedSeqs.value.length) {
     ElMessage.warning(t('explore.pickStepsFirst'))
@@ -192,7 +379,7 @@ async function toCases() {
     await ElMessageBox.confirm(
       t('explore.toCasesConfirm', { n: selectedSeqs.value.length }),
       t('explore.toCasesTitle'),
-      { type: 'warning', confirmButtonText: t('explore.confirm'), cancelButtonText: t('explore.cancel') },
+      { type: 'warning', confirmButtonText: t('explore.toCasesGo'), cancelButtonText: t('explore.cancel') },
     )
   } catch {
     return
@@ -200,7 +387,7 @@ async function toCases() {
   try {
     const ids = await postExploreToCases(sessionId.value, selectedSeqs.value)
     ElMessage.success(t('explore.toCasesDone', { n: ids.length }))
-    selectedSeqs.value = []
+    clearPickedSelection()
   } catch (e) {
     ElMessage.error(bizErrorMsg(e, t('explore.toCasesFailed')))
   }
@@ -213,7 +400,7 @@ async function onCancel() {
   try {
     await ElMessageBox.confirm(t('explore.cancelConfirm', { id: session.value.id, label }), t('explore.cancelTitle'), {
       type: 'warning',
-      confirmButtonText: t('explore.confirm'),
+      confirmButtonText: running ? t('explore.cancelGoRunning') : t('explore.cancelGoTerminal'),
       cancelButtonText: t('explore.cancel'),
     })
   } catch {
@@ -278,6 +465,18 @@ async function onCancel() {
         </el-descriptions-item>
       </el-descriptions>
 
+      <!-- Parked question card: the run suspended on a clarifier waits here for
+           one press; the tail below keeps following the resumed round. -->
+      <ChatClarifyCard
+        v-if="askCard"
+        :key="askKey"
+        :card="askCard"
+        :running="false"
+        :show-hint="false"
+        data-test="explore-clarify-card"
+        @answer="answerParkedQuestion"
+      />
+
       <!-- (R62): the process tail window — constant height from
  the shared drawer, scroll-up pauses the follow, terminal frame
  collapses it and the detail re-reads silently -->
@@ -294,6 +493,109 @@ async function onCancel() {
         data-test="explore-detail-tail"
       />
 
+      <!-- Roam close list: anomaly ledger of this session's roam run.
+           run absent = honest empty text (the read door never errors), rows
+           stay visible after drafting so the operator sees what was consumed. -->
+      <div class="section-head" data-test="roam-close-head">
+        <span class="section-title">{{ t('explore.roamTitle') }}</span>
+        <el-radio-group
+          v-if="roamPanel && roamPanel.anomalies.length"
+          v-model="anomalyFilter"
+          size="small"
+          class="roam-anomaly-filter"
+          data-test="roam-anomaly-filter"
+          @change="onAnomalyFilterChange"
+        >
+          <el-radio-button value="all">{{ t('explore.roamFilterAll') }}</el-radio-button>
+          <el-radio-button value="open">{{ t('explore.roamFilterOpen') }}</el-radio-button>
+          <el-radio-button value="handled">{{ t('explore.roamFilterHandled') }}</el-radio-button>
+        </el-radio-group>
+        <el-button
+          v-if="canToCases"
+          type="primary"
+          plain
+          :loading="roamBusy"
+          :disabled="!openAnomalies.length"
+          data-test="roam-defect-drafts"
+          @click="raiseDefectDrafts"
+        >
+          {{ t('explore.roamDrafts') }}
+        </el-button>
+      </div>
+      <div v-if="roamPanel?.run" class="roam-run-line mono" data-test="roam-run-line">
+        {{ t('explore.roamRunLine', { runId: roamPanel.run.runId, status: runStatusLabel(roamPanel.run.status) }) }}
+        · {{ roamPanel.run.targetText || roamPanel.run.startUrl }}
+      </div>
+      <div
+        v-if="roamPanel && roamPanel.anomalies.length"
+        class="roam-count-line muted"
+        data-test="roam-anomaly-count"
+      >
+        {{ anomalyTotalShown > roamPanel.anomalies.length
+          ? t('explore.roamCountWindowed', { total: anomalyTotalShown, shown: roamPanel.anomalies.length })
+          : t('explore.roamCountTotal', { total: anomalyTotalShown }) }}
+      </div>
+      <el-table
+        v-if="roamPanel && roamPanel.anomalies.length"
+        border
+        :data="pagedAnomalies"
+        row-key="id"
+        size="small"
+        v-loading="roamLoading"
+        data-test="roam-anomaly-table"
+      >
+        <el-table-column prop="id" :label="t('explore.roamColId')" width="72" />
+        <el-table-column :label="t('explore.roamColKind')" width="130">
+          <template #default="{ row }">
+            <el-tag size="small" :type="row.anomalyKind === 'network' || row.anomalyKind === 'dead-link' ? 'danger' : 'warning'">
+              {{ anomalyKindLabel(row.anomalyKind) }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column prop="pageUrl" :label="t('explore.roamColPage')" min-width="220" show-overflow-tooltip />
+        <el-table-column :label="t('explore.roamColStatus')" width="96">
+          <template #default="{ row }">
+            <!-- Settling-state tone stays amber: red is reserved for real error
+                 kinds (network / dead-link) so severity never competes with workflow state. -->
+            <el-tag size="small" :type="row.status === 'open' ? 'warning' : 'info'" :data-test="`roam-anomaly-status-${row.id}`">
+              {{ anomalyStatusLabel(row.status) }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column prop="evidenceDigest" :label="t('explore.roamColEvidence')" min-width="180" show-overflow-tooltip />
+        <el-table-column prop="createdAt" :label="t('explore.roamColTime')" width="170" />
+        <el-table-column v-if="canToCases" :label="t('explore.roamColAction')" width="120" fixed="right">
+          <template #default="{ row }">
+            <el-button
+              v-if="row.status === 'open'"
+              link
+              type="primary"
+              :data-test="`roam-to-case-${row.id}`"
+              @click="anomalyToCase(row)"
+            >
+              {{ t('explore.roamToCase') }}
+            </el-button>
+            <span v-else class="muted">-</span>
+          </template>
+        </el-table-column>
+      </el-table>
+      <el-empty
+        v-else-if="!roamLoading"
+        :image-size="60"
+        :description="roamPanel?.run ? t('explore.roamAnomaliesEmpty') : t('explore.roamNoRun')"
+        data-test="roam-anomaly-empty"
+      />
+      <div v-if="filteredAnomalies.length > ANOMALY_PAGE_SIZE" class="pagination-bar roam-anomaly-pager">
+        <el-pagination
+          v-model:current-page="anomalyPage"
+          size="small"
+          layout="prev, pager, next"
+          :page-size="ANOMALY_PAGE_SIZE"
+          :total="filteredAnomalies.length"
+          data-test="roam-anomaly-pager"
+        />
+      </div>
+
       <div class="section-head">
         <span class="section-title">{{ t('explore.stepsTitle') }}</span>
         <el-button v-if="canToCases" type="primary" :disabled="!selectedSeqs.length" data-test="explore-to-cases" @click="toCases">
@@ -301,8 +603,8 @@ async function onCancel() {
         </el-button>
       </div>
 
-      <el-table border v-if="steps.length" :data="steps" row-key="seq" size="small" @selection-change="onSelectionChange" data-test="explore-steps-table">
-        <el-table-column type="selection" width="46" :selectable="(row: ExploreStep) => stepOk(row)" />
+      <el-table ref="stepsTableRef" border v-if="steps.length" :data="steps" row-key="seq" size="small" @selection-change="onSelectionChange" data-test="explore-steps-table">
+        <el-table-column type="selection" reserve-selection width="46" :selectable="(row: ExploreStep) => stepOk(row)" />
         <el-table-column prop="seq" :label="t('explore.colSeq')" width="60" />
         <el-table-column :label="t('explore.colAction')" min-width="240">
           <template #default="{ row }"><span class="mono">{{ actionSummary(row) }}</span></template>
@@ -348,7 +650,7 @@ async function onCancel() {
           </template>
         </el-table-column>
       </el-table>
-      <el-empty v-else-if="!loading" :description="t('explore.stepsEmpty')" />
+      <el-empty v-else-if="!loading" :description="session && session.status === 1 ? t('explore.stepsEmptyRunning') : t('explore.stepsEmptyEnded')" data-test="explore-steps-empty" />
 
       
       <el-timeline v-if="Object.keys(shotUrls).filter((k) => shotUrls[Number(k)]).length" class="shots">
@@ -404,6 +706,21 @@ async function onCancel() {
 .section-title {
   font-size: 14px;
   font-weight: 600;
+}
+.roam-run-line {
+  margin: 0 0 8px;
+  color: var(--el-text-color-secondary);
+}
+.roam-anomaly-filter {
+  margin-left: auto;
+  margin-right: 12px;
+}
+.roam-count-line {
+  margin: 0 0 8px;
+  font-size: 12px;
+}
+.roam-anomaly-pager {
+  margin-top: 8px;
 }
 .mono {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;

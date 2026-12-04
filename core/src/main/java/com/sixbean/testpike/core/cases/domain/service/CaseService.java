@@ -69,6 +69,13 @@ public interface CaseService {
 
     public long delete(Long operatorId, long id);
 
+    /**
+     * Soft delete as one row of a batch: same soft delete rules, plus the batch
+     * size is carried on the emitted case event so the delete of a single row
+     * stays distinguishable from a bulk removal when tracing later.
+     */
+    public long delete(Long operatorId, long id, int batchSize);
+
     
     CaseExportResult export(Long operatorId, CaseExportRequest request);
 

@@ -79,7 +79,7 @@ class AiChatMentionBridgeTest {
     @Test
     void nonMemberIsRefusedByTheGuardBeforeAnyCoreFetch() {
         login(7L);
-        doThrow(new ServiceException("您不是该项目成员，无权访问该项目资源", BizErrorCode.FORBIDDEN))
+        doThrow(new ServiceException("You are not a member of this project, so its resources are not accessible. Ask the project owner to add you on the Members tab of the project detail page, or switch to an account that is already a member", BizErrorCode.FORBIDDEN))
                 .when(guard).assertCanView(any(), eq(3L));
 
         assertThrows(ServiceException.class, () -> controller.candidates(3L));

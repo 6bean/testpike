@@ -10,6 +10,11 @@ import com.sixbean.testpike.aiservice.llm.api.dto.ChatCompletionRequest;
 import com.sixbean.testpike.aiservice.llm.api.dto.ChatMessage;
 import com.sixbean.testpike.aiservice.llm.api.dto.ChatToolDef;
 import com.sixbean.testpike.aiservice.llm.api.dto.ChatToolFunction;
+import com.sixbean.testpike.aiservice.llm.domain.component.LlmEndpointConfig;
+import com.sixbean.testpike.aiservice.llm.domain.component.ProjectLlmRouter;
+import com.sixbean.testpike.aiservice.llm.domain.component.TokenEstimator;
+import com.sixbean.testpike.aiservice.llm.domain.component.TokenEstimatorRegistry;
+import com.sixbean.testpike.aiservice.llm.domain.component.ToolDefinitionTokenMeter;
 import com.sixbean.testpike.aiservice.tool.domain.FcPlan;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -39,18 +44,37 @@ public class LlmFunctionCalling {
     private final ObjectMapper objectMapper;
     /** AP-5 catalog (nullable: absent = every tool stays resident, legacy shape). */
     private final FcToolCatalog catalog;
+    /** Assembly read window (nullable: absent = every plan reads core directly). */
+    private final ToolFcAssemblyCache assemblyCache;
+    /** Routed endpoint (nullable: absent = the count tier alone gates the catalog). */
+    private final ProjectLlmRouter llmRouter;
 
     /** Legacy 2-field wiring (tests/pre-AP-5 call sites): catalog inactive. */
     public LlmFunctionCalling(CoreGateway coreGateway, ObjectMapper objectMapper) {
-        this(coreGateway, objectMapper, null);
+        this(coreGateway, objectMapper, null, null, null);
+    }
+
+    /** Catalog-only wiring (catalog suites): the assembly read stays direct. */
+    public LlmFunctionCalling(CoreGateway coreGateway, ObjectMapper objectMapper,
+                              FcToolCatalog catalog) {
+        this(coreGateway, objectMapper, catalog, null, null);
+    }
+
+    /** Catalog + read-window wiring without a router: count tier only. */
+    public LlmFunctionCalling(CoreGateway coreGateway, ObjectMapper objectMapper,
+                              FcToolCatalog catalog, ToolFcAssemblyCache assemblyCache) {
+        this(coreGateway, objectMapper, catalog, assemblyCache, null);
     }
 
     @Autowired
     public LlmFunctionCalling(CoreGateway coreGateway, ObjectMapper objectMapper,
-                              FcToolCatalog catalog) {
+                              FcToolCatalog catalog, ToolFcAssemblyCache assemblyCache,
+                              ProjectLlmRouter llmRouter) {
         this.coreGateway = coreGateway;
         this.objectMapper = objectMapper;
         this.catalog = catalog;
+        this.assemblyCache = assemblyCache;
+        this.llmRouter = llmRouter;
     }
 
     /**
@@ -63,8 +87,12 @@ public class LlmFunctionCalling {
  * the index (authorization surface never shrinks with the prompt).
  */
     public FcPlan assemblePlan(long projectId, Long actorId) {
-        List<ToolFcAssemblyRemoteItem> candidates =
-                coreGateway.getProjectFcAssembly(projectId, actorId);
+        // One project+actor read serves every round of a turn inside the window;
+        // the revision core stamps on each row decides when the entry is replaced.
+        List<ToolFcAssemblyRemoteItem> candidates = assemblyCache == null
+                ? coreGateway.getProjectFcAssembly(projectId, actorId)
+                : assemblyCache.assembly(projectId, actorId,
+                        () -> coreGateway.getProjectFcAssembly(projectId, actorId));
         List<ToolFcAssemblyRemoteItem> valid = new ArrayList<>();
         Map<Long, JsonNode> paramsByToolId = new LinkedHashMap<>();
         for (ToolFcAssemblyRemoteItem item : candidates) {
@@ -105,7 +133,28 @@ public class LlmFunctionCalling {
         }
         List<ChatToolDef> tools = new ArrayList<>();
         List<ToolFcAssemblyRemoteItem> deferred = List.of();
-        if (catalog != null && catalog.active(valid.size())) {
+        int definitionTokens = 0;
+        Integer contextWindowTokens = null;
+        if (catalog != null && llmRouter != null && catalog.windowRatioPercent() > 0) {
+            LlmEndpointConfig endpoint = routeQuietly(projectId);
+            if (endpoint != null && endpoint.promptLimitTokens() != null
+                    && endpoint.promptLimitTokens() > 0) {
+                TokenEstimator estimator = TokenEstimatorRegistry.resolve(
+                        endpoint.tokenizerFamily(), endpoint.modelName());
+                definitionTokens = ToolDefinitionTokenMeter.measure(
+                        estimator, List.copyOf(defsByName.values()));
+                contextWindowTokens = endpoint.promptLimitTokens();
+            }
+        }
+        FcToolCatalog.CatalogGate gate = catalog == null
+                ? null : catalog.decide(valid.size(), definitionTokens, contextWindowTokens);
+        if (gate != null && gate.active()) {
+            if (gate.ratioTier()) {
+                log.debug("tool catalog opened by the definition share: projectId={} tokens={}"
+                                + " window={} ratio={}% count={} threshold={}",
+                        projectId, gate.definitionTokens(), gate.contextWindowTokens(),
+                        gate.ratioPercent(), gate.executableCount(), gate.threshold());
+            }
             Set<String> coreNames = catalog.coreToolNames();
             List<ToolFcAssemblyRemoteItem> deferredItems = new ArrayList<>();
             for (ToolFcAssemblyRemoteItem item : valid) {
@@ -125,6 +174,21 @@ public class LlmFunctionCalling {
 
     
     private static final int TYPE_EXECUTABLE = 2;
+
+    /**
+     * Routed endpoint or null: the ratio tier is an optional guard, so a route
+     * that cannot answer leaves the count tier in charge instead of failing the
+     * assembly (visible in the log line, never silent).
+     */
+    private LlmEndpointConfig routeQuietly(long projectId) {
+        try {
+            return llmRouter.route(projectId);
+        } catch (RuntimeException e) {
+            log.warn("tool catalog ratio tier skipped: endpoint route failed for projectId={}: {}",
+                    projectId, e.getMessage());
+            return null;
+        }
+    }
 
     
     public ChatCompletionRequest decorate(ChatCompletionRequest request, FcPlan plan) {

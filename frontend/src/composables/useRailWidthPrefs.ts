@@ -30,3 +30,29 @@ export function readRailWidth(userId: number | string | null | undefined): numbe
 export function writeRailWidth(userId: number | string | null | undefined, width: number): void {
   localStorage.setItem(`${RAIL_WIDTH_KEY}:${userId ?? ANON_BUCKET}`, String(clampRailWidth(width)))
 }
+
+/**
+ * Results panel share of the workbench width (percent). The panel opens at
+ * four tenths of the bench; the drag range keeps the editor usable on a
+ * desktop and the same per-user bucketing applies as the rail width.
+ */
+export const RESULT_PANEL_DEFAULT_PCT = 40
+export const RESULT_PANEL_MIN_PCT = 28
+export const RESULT_PANEL_MAX_PCT = 55
+
+const RESULT_PANEL_KEY = 'tp_apitest_result_panel_pct'
+
+export function clampResultPanelPct(raw: number): number {
+  if (!Number.isFinite(raw)) return RESULT_PANEL_DEFAULT_PCT
+  return Math.min(RESULT_PANEL_MAX_PCT, Math.max(RESULT_PANEL_MIN_PCT, Math.round(raw)))
+}
+
+export function readResultPanelPct(userId: number | string | null | undefined): number {
+  const raw = localStorage.getItem(`${RESULT_PANEL_KEY}:${userId ?? ANON_BUCKET}`)
+  if (raw === null) return RESULT_PANEL_DEFAULT_PCT
+  return clampResultPanelPct(Number(raw))
+}
+
+export function writeResultPanelPct(userId: number | string | null | undefined, pct: number): void {
+  localStorage.setItem(`${RESULT_PANEL_KEY}:${userId ?? ANON_BUCKET}`, String(clampResultPanelPct(pct)))
+}

@@ -83,10 +83,10 @@ class StepsGenEventStreamBridgeTest {
         new StepsGenEventStreamBridge(core, fastConfigDoor()).stream(9L, 0L, writer);
 
         assertEquals(List.of("error"), writer.frameTypes);
-        assertTrue(writer.payloads.get(0).contains("生成"),
+        assertTrue(writer.payloads.get(0).contains("generation"),
                 "the failure frame must name which job face was unreadable");
-        assertFalse(writer.payloads.get(0).contains("步骤生成"),
-                "the level chip already says 步骤; the sentence must not repeat it");
+        assertFalse(writer.payloads.get(0).contains("step generation"),
+                "the level chip already says step; the sentence must not repeat it");
         assertTrue(writer.completed);
     }
 
@@ -100,7 +100,7 @@ class StepsGenEventStreamBridgeTest {
         new StepsGenEventStreamBridge(core, fastConfigDoor()).stream(9L, 0L, writer);
 
         assertEquals(List.of("error"), writer.frameTypes);
-        assertTrue(writer.payloads.get(0).contains("任务状态"),
+        assertTrue(writer.payloads.get(0).contains("task status"),
                 "the failure frame must name the state probe as the cause");
         assertTrue(writer.completed);
     }

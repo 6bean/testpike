@@ -94,28 +94,28 @@ public class DefectLibraryServiceImpl implements DefectLibraryService {
     public DefectLibraryInfo create(long operatorId, DefectCreateInput input) {
         if (input.projectId() == null || input.projectId() <= 0) {
             throw new ServiceException("所属项目不能为空——请先在顶栏「选择项目」切换到目标项目，"
-                    + "或在「新建缺陷」弹窗的「选择项目」下拉选定项目后提交", BizErrorCode.VALIDATION_ERROR);
+                    + "或在「新建缺陷」弹窗的「选择项目」下拉选定项目后提交", BizErrorCode.VALIDATION_ERROR).withMessageKey("defect.create.project_required");
         }
         String title = input.title() == null ? "" : input.title().trim();
         if (title.isEmpty()) {
             throw new ServiceException("缺陷标题不能为空——请在「新建缺陷」弹窗的「缺陷标题」输入框填写标题后提交",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("defect.create.title_required");
         }
         if (title.length() > 200) {
             throw new ServiceException("缺陷标题长度不能超过 200 个字符——请在「新建缺陷」弹窗的「缺陷标题」输入框"
-                    + "删减到 200 字以内后重新提交", BizErrorCode.VALIDATION_ERROR);
+                    + "删减到 200 字以内后重新提交", BizErrorCode.VALIDATION_ERROR).withMessageKey("defect.create.title_too_long");
         }
         int severity = input.severity() == null ? 2 : input.severity();
         if (severity < 1 || severity > 4) {
             throw new ServiceException("严重级别仅支持 P0(1)/P1(2)/P2(3)/P3(4)，实际: " + severity
                     + "——请在「新建缺陷」弹窗的「严重级别」下拉重新选择（P0 最严重，P3 最轻）",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("defect.create.severity_invalid", severity);
         }
         Long projectId = jdbcTemplate.query("SELECT id FROM tp_project WHERE id = ?",
                 rs -> rs.next() ? rs.getLong(1) : null, input.projectId());
         if (projectId == null) {
             throw new ServiceException("项目不存在——请在「新建缺陷」弹窗的「选择项目」重新选择有效项目；"
-                    + "项目已被删除时请先到「项目管理」新建或恢复项目", BizErrorCode.VALIDATION_ERROR);
+                    + "项目已被删除时请先到「项目管理」新建或恢复项目", BizErrorCode.VALIDATION_ERROR).withMessageKey("defect.create.project_not_found");
         }
         if (input.caseId() != null) {
             Long caseProject = jdbcTemplate.query(
@@ -123,11 +123,11 @@ public class DefectLibraryServiceImpl implements DefectLibraryService {
                     rs -> rs.next() ? rs.getLong(1) : null, input.caseId());
             if (caseProject == null) {
                 throw new ServiceException("关联用例不存在——请在「新建缺陷」弹窗的「关联用例」下拉"
-                        + "选择本项目下的有效用例后提交", BizErrorCode.VALIDATION_ERROR);
+                        + "选择本项目下的有效用例后提交", BizErrorCode.VALIDATION_ERROR).withMessageKey("defect.create.case_not_found");
             }
             if (caseProject.longValue() != projectId.longValue()) {
                 throw new ServiceException("关联用例不属于该项目——请在「新建缺陷」弹窗把「选择项目」切到该用例所属项目，"
-                        + "或在「关联用例」改选当前项目下的用例", BizErrorCode.VALIDATION_ERROR);
+                        + "或在「关联用例」改选当前项目下的用例", BizErrorCode.VALIDATION_ERROR).withMessageKey("defect.create.case_project_mismatch");
             }
         }
         if (input.planId() != null) {
@@ -136,11 +136,11 @@ public class DefectLibraryServiceImpl implements DefectLibraryService {
                     rs -> rs.next() ? rs.getLong(1) : null, input.planId());
             if (planProject == null) {
                 throw new ServiceException("关联计划不存在——请在「新建缺陷」弹窗的「关联计划」下拉"
-                        + "选择本项目下的执行计划后提交", BizErrorCode.VALIDATION_ERROR);
+                        + "选择本项目下的执行计划后提交", BizErrorCode.VALIDATION_ERROR).withMessageKey("defect.create.plan_not_found");
             }
             if (planProject.longValue() != projectId.longValue()) {
                 throw new ServiceException("关联计划不属于该项目——请在「新建缺陷」弹窗把「选择项目」切到该计划所属项目，"
-                        + "或在「关联计划」改选当前项目下的执行计划", BizErrorCode.VALIDATION_ERROR);
+                        + "或在「关联计划」改选当前项目下的执行计划", BizErrorCode.VALIDATION_ERROR).withMessageKey("defect.create.plan_project_mismatch");
             }
         }
         Long assigneeId = input.assigneeId();
@@ -150,7 +150,7 @@ public class DefectLibraryServiceImpl implements DefectLibraryService {
         String externalKey = input.externalKey() == null ? "" : input.externalKey().trim();
         if (externalKey.length() > 50) {
             throw new ServiceException("外部缺陷 key 长度不能超过 50 个字符——请在「新建缺陷」弹窗的「外部 Jira key」输入框"
-                    + "改为 50 字符以内，格式：JIRA-101", BizErrorCode.VALIDATION_ERROR);
+                    + "改为 50 字符以内，格式：JIRA-101", BizErrorCode.VALIDATION_ERROR).withMessageKey("defect.create.external_key_too_long");
         }
         if (assigneeId == null) {
             Long devOwner = jdbcTemplate.query(
@@ -195,7 +195,7 @@ public class DefectLibraryServiceImpl implements DefectLibraryService {
         // stays the historical 400 — a lens alone never falls through to a cross-tenant dump.
         if ((query.projectId() == null || query.projectId() <= 0) && query.programId() <= 0) {
             throw new ServiceException("所属项目不能为空——请在顶栏「选择项目」选择项目，"
-                    + "或在顶栏项目集切换器改选项目集后查看缺陷列表", BizErrorCode.VALIDATION_ERROR);
+                    + "或在顶栏项目集切换器改选项目集后查看缺陷列表", BizErrorCode.VALIDATION_ERROR).withMessageKey("defect.lookup.project_required");
         }
         int safePage = Math.max(query.page(), 1);
         int safeSize = Math.min(Math.max(query.size(), 1), 100);
@@ -203,7 +203,7 @@ public class DefectLibraryServiceImpl implements DefectLibraryService {
         // Sort keys must resolve to a physical column through the shared whitelist —
         // user input never reaches the SQL string (SortColumnPolicy.require, same posture
         // as the plan/suite/batch domains; off-list key = fail-closed 400).
-        String sortColumn = SortColumnPolicy.require(query.sortBy(), SORT_COLUMNS, "缺陷");
+        String sortColumn = SortColumnPolicy.require(query.sortBy(), SORT_COLUMNS, "Defect");
         String order = sortColumn == null
                 ? " ORDER BY d.id DESC"
                 : " ORDER BY " + sortColumn
@@ -233,7 +233,7 @@ public class DefectLibraryServiceImpl implements DefectLibraryService {
     public DefectExportResult export(long operatorId, DefectExportRequest request) {
         if (request.projectId() <= 0) {
             throw new ServiceException("所属项目不能为空——请在顶栏「选择项目」选定项目后，再到「缺陷库」"
-                    + "勾选行用「导出勾选」或使用「导出当前筛选结果」", BizErrorCode.VALIDATION_ERROR);
+                    + "勾选行用「导出勾选」或使用「导出当前筛选结果」", BizErrorCode.VALIDATION_ERROR).withMessageKey("defect.export.project_required");
         }
         boolean hasFilter = request.status() != null || request.severity() != null
                 || request.assigneeId() != null || request.caseId() != null
@@ -304,7 +304,7 @@ public class DefectLibraryServiceImpl implements DefectLibraryService {
         DefectLibraryInfo info = getById(id);
         if (info == null) {
             throw new ServiceException("缺陷不存在——请返回「缺陷库」列表刷新后重新选择缺陷；刚被删除的缺陷无法再打开详情",
-                    BizErrorCode.NOT_FOUND);
+                    BizErrorCode.NOT_FOUND).withMessageKey("defect.detail.not_found");
         }
         return info;
     }
@@ -317,26 +317,26 @@ public class DefectLibraryServiceImpl implements DefectLibraryService {
         AuditLogContext.setBefore(AuditSnapshot.snapshot(current));
         if (current.status() == STATUS_CLOSED) {
             throw new ServiceException("已关闭的缺陷不可编辑——请先在「缺陷详情」点「流转」，在「缺陷状态流转」弹窗"
-                    + "把「目标状态」选为「重新打开」并填写「原因」提交，再回到「编辑缺陷」修改", BizErrorCode.STATE_MACHINE_REJECT);
+                    + "把「目标状态」选为「重新打开」并填写「原因」提交，再回到「编辑缺陷」修改", BizErrorCode.STATE_MACHINE_REJECT).withMessageKey("defect.update.closed_locked");
         }
         if (input.version() == null || input.version() <= 0) {
             throw new ServiceException("版本号不能为空——请携带打开「编辑缺陷」弹窗时加载的最新版本号提交；"
-                    + "版本号缺失时请关闭弹窗重新打开后再保存", BizErrorCode.VALIDATION_ERROR);
+                    + "版本号缺失时请关闭弹窗重新打开后再保存", BizErrorCode.VALIDATION_ERROR).withMessageKey("defect.update.version_required");
         }
         String title = input.title() == null ? "" : input.title().trim();
         if (title.isEmpty()) {
             throw new ServiceException("缺陷标题不能为空——请在「编辑缺陷」弹窗的「缺陷标题」输入框填写标题后保存",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("defect.update.title_required");
         }
         if (title.length() > 200) {
             throw new ServiceException("缺陷标题长度不能超过 200 个字符——请在「编辑缺陷」弹窗的「缺陷标题」输入框"
-                    + "删减到 200 字以内后重新保存", BizErrorCode.VALIDATION_ERROR);
+                    + "删减到 200 字以内后重新保存", BizErrorCode.VALIDATION_ERROR).withMessageKey("defect.update.title_too_long");
         }
         int severity = input.severity() == null ? current.severity() : input.severity();
         if (severity < 1 || severity > 4) {
             throw new ServiceException("严重级别仅支持 P0(1)/P1(2)/P2(3)/P3(4)，实际: " + severity
                     + "——请在「编辑缺陷」弹窗的「严重级别」下拉重新选择（P0 最严重，P3 最轻）",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("defect.update.severity_invalid", severity);
         }
         Long assigneeId = input.assigneeId();
         if (assigneeId != null && !assigneeId.equals(current.assigneeId())) {
@@ -345,7 +345,7 @@ public class DefectLibraryServiceImpl implements DefectLibraryService {
         String externalKey = input.externalKey() == null ? "" : input.externalKey().trim();
         if (externalKey.length() > 50) {
             throw new ServiceException("外部缺陷 key 长度不能超过 50 个字符——请在「编辑缺陷」弹窗的「外部 Jira key」输入框"
-                    + "改为 50 字符以内，格式：JIRA-101", BizErrorCode.VALIDATION_ERROR);
+                    + "改为 50 字符以内，格式：JIRA-101", BizErrorCode.VALIDATION_ERROR).withMessageKey("defect.update.external_key_too_long");
         }
         int rows = jdbcTemplate.update("""
                 UPDATE tp_defect SET title = ?, description = ?, severity = ?, assignee_id = ?,
@@ -355,7 +355,7 @@ public class DefectLibraryServiceImpl implements DefectLibraryService {
                 externalKey.isEmpty() ? null : externalKey, id, input.version());
         if (rows == 0) {
             throw new ServiceException("缺陷已被他人修改——请刷新「缺陷库」列表后重新打开「编辑缺陷」弹窗，"
-                    + "加载最新版本号再保存", BizErrorCode.VERSION_CONFLICT);
+                    + "加载最新版本号再保存", BizErrorCode.VERSION_CONFLICT).withMessageKey("defect.update.revision_conflict");
         }
         return get(id);
     }
@@ -368,33 +368,33 @@ public class DefectLibraryServiceImpl implements DefectLibraryService {
         AuditLogContext.setBefore(AuditSnapshot.snapshot(current));
         if (input.toStatus() == null) {
             throw new ServiceException("目标状态不能为空——请在「缺陷状态流转」弹窗的「目标状态」下拉选择要流转到的状态",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("defect.transition.target_required");
         }
         int to = input.toStatus();
         if (to < 2 || to > 6) {
             throw new ServiceException("目标状态仅支持处理中(2)/已修复(3)/验证中(4)/已关闭(5)/重新打开(6)——"
                     + "请在「缺陷状态流转」弹窗的「目标状态」下拉重新选择上述状态",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("defect.transition.target_invalid");
         }
         Set<Integer> allowed = TRANSITIONS.getOrDefault(current.status(), Set.of());
         if (!allowed.contains(to)) {
             throw new ServiceException("非法状态流转：当前「" + statusLabel(current.status())
                     + "」不可流转到「" + statusLabel(to) + "」——请在「缺陷状态流转」弹窗的「目标状态」改选允许流转的状态；"
-                    + "已关闭的缺陷需先流转到「重新打开」", BizErrorCode.STATE_MACHINE_REJECT);
+                    + "已关闭的缺陷需先流转到「重新打开」", BizErrorCode.STATE_MACHINE_REJECT).withMessageKey("defect.transition.path_invalid", statusLabel(current.status()), statusLabel(to));
         }
         if (input.version() == null || input.version() <= 0) {
             throw new ServiceException("版本号不能为空——请携带打开「缺陷状态流转」弹窗时加载的最新版本号提交；"
-                    + "版本号缺失时请关闭弹窗重新打开后再提交", BizErrorCode.VALIDATION_ERROR);
+                    + "版本号缺失时请关闭弹窗重新打开后再提交", BizErrorCode.VALIDATION_ERROR).withMessageKey("defect.transition.version_required");
         }
         String reason = input.closedReason() == null ? "" : input.closedReason().trim();
         if (to == STATUS_CLOSED || to == STATUS_REOPENED) {
             if (reason.isEmpty()) {
                 throw new ServiceException("关闭/重新打开必须填写原因——请在「缺陷状态流转」弹窗的「原因」输入框"
-                        + "填写处理说明后提交", BizErrorCode.VALIDATION_ERROR);
+                        + "填写处理说明后提交", BizErrorCode.VALIDATION_ERROR).withMessageKey("defect.transition.reason_required");
             }
             if (reason.length() > 500) {
                 throw new ServiceException("原因长度不能超过 500 个字符——请在「缺陷状态流转」弹窗的「原因」输入框"
-                        + "删减到 500 字以内后提交", BizErrorCode.VALIDATION_ERROR);
+                        + "删减到 500 字以内后提交", BizErrorCode.VALIDATION_ERROR).withMessageKey("defect.transition.reason_too_long");
             }
         }
         int rows = jdbcTemplate.update("""
@@ -403,7 +403,7 @@ public class DefectLibraryServiceImpl implements DefectLibraryService {
                 """, to, reason.isEmpty() ? null : reason, id, input.version());
         if (rows == 0) {
             throw new ServiceException("缺陷已被他人修改——请刷新「缺陷库」列表后重新打开「缺陷状态流转」弹窗，"
-                    + "加载最新版本号再提交", BizErrorCode.VERSION_CONFLICT);
+                    + "加载最新版本号再提交", BizErrorCode.VERSION_CONFLICT).withMessageKey("defect.transition.revision_conflict");
         }
         return get(id);
     }
@@ -457,7 +457,7 @@ public class DefectLibraryServiceImpl implements DefectLibraryService {
         if (!isProjectMember(userId, projectId)) {
             throw new ServiceException("该用户不是本项目成员，不能作为" + roleLabel
                     + "——请到「项目管理」打开本项目详情的「成员管理」把该用户加为成员，"
-                    + "或改选一名项目成员担任" + roleLabel, BizErrorCode.VALIDATION_ERROR);
+                    + "或改选一名项目成员担任" + roleLabel, BizErrorCode.VALIDATION_ERROR).withMessageKey("defect.assign.member_not_project", roleLabel, roleLabel);
         }
     }
 

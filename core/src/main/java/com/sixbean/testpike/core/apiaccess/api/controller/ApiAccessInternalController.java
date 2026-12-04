@@ -61,6 +61,18 @@ public class ApiAccessInternalController {
     }
 
     /**
+     * Closed-family map for the dialog tool-skeleton section: one line per
+     * registered closed family, derived live from the same registry the refusal
+     * door consults. The page-anchor route (when known) sorts its family first.
+     */
+    @GetMapping("/closed-families")
+    public Response<List<String>> closedFamilies(@RequestParam(required = false) String route) {
+        String safe = route == null || route.isBlank() ? null
+                : route.length() > 256 ? route.substring(0, 256) : route.trim();
+        return Response.builderSuccess(apiAccessService.closedFamilySummary(safe));
+    }
+
+    /**
      * The external tool face (MCP reads this): catalog entries the door already allows, shaped as
      * tool definitions. GET for a plain poller, POST twin because this project's tool form can only
      * dial POST.

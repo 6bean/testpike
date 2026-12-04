@@ -302,6 +302,84 @@ export function qaItemToPublishSample(item: QaGenItem): EvalPublishSampleInput {
   }
 }
 
+// ---- Variant-expansion doors (strategy catalog read port + batch ledger) --
+
+/** One registered variant strategy as the catalog read port returns it.
+ *  Deterministic rows always run and carry no enabledKey; model-driven
+ *  rows carry their switch key so a closed row can name it on screen. */
+export interface VariantStrategy {
+  code: string
+  kind: 'deterministic' | 'llm'
+  description: string
+  enabledKey: string | null
+  enabled: boolean
+}
+
+/** Row of the variant-lineage ledger: one accepted expansion batch. */
+export interface VariantBatchRow {
+  genBatch: string
+  setName: string
+  version: number | null
+  sampleCount: number
+}
+
+/** Submit body of the expansion door (identity rides the session). */
+export interface VariantExpandInput {
+  projectId: number
+  sourceType: 'evalset' | 'requirement'
+  setName: string
+  requirementId?: number | null
+  strategies: string[]
+  count: number
+}
+
+/** Relay of the ai-service strategy catalog (zero recomputation here). */
+export function listVariantStrategies(): Promise<VariantStrategy[]> {
+  return request<VariantStrategy[]>({ url: '/eval-sets/variant-strategies', method: 'get' })
+}
+
+/** Accept one expansion batch; the answer doubles as tail token +
+ *  rollback key (which seeds qualify is decided inside ai-service). */
+export function submitVariantExpand(input: VariantExpandInput): Promise<string> {
+  return request<string>({ url: '/eval-sets/variant-expand', method: 'post', data: input })
+}
+
+/** Cursor tail of one expansion batch (same event view as the QA lane;
+ *  a null limit defers to the ai-service hot key — no second default). */
+export function getVariantExpandEvents(
+  batchId: string, cursor = 0, limit?: number,
+): Promise<QaGenEvent[]> {
+  return request<QaGenEvent[]>({
+    url: '/eval-sets/variant-expand-events', method: 'get',
+    params: { batchId, cursor, limit },
+  })
+}
+
+/** Which generation batches still own rows in the current sets. */
+export function listVariantBatches(): Promise<VariantBatchRow[]> {
+  return request<VariantBatchRow[]>({ url: '/eval-sets/variant-batches', method: 'get' })
+}
+
+/** Exact rollback of one batch's produced rows (never a whole-set rebuild;
+ *  core removes by the generation-batch anchor and returns the row count). */
+export function removeVariantBatch(genBatch: string): Promise<number> {
+  return request<number>({
+    url: '/eval-sets/variant-batches/remove', method: 'post',
+    params: { genBatch },
+  })
+}
+
+/**
+ * Door state of one catalog row in the strategy picker (pure so the
+ * gating contract is testable without a browser): a closed model-driven
+ * strategy stays visible but unselectable and its hint names the very
+ * parameter key plus the settings path (R32/R63 three-element guidance).
+ */
+export function strategyDoorState(s: VariantStrategy): { disabled: boolean; hintText: string | null } {
+  if (s.enabled) return { disabled: false, hintText: null }
+  return { disabled: true, hintText: s.enabledKey ?? null }
+}
+
 /**
  * Echo a stored sample back as a publish input (carrying the current
  * version forward when a door appends rows). Single-source helper shared

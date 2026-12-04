@@ -55,8 +55,15 @@ public class CaliberBlockRunner {
         block.put("version", def.version());
         List<Map<String, Object>> rows = named.query(query.sql(),
                 new MapSqlParameterSource(query.params()),
-                (rs, n) -> Map.of("value", rs.getString("value"),
-                        "extra", rs.getString("extra")));
+                (rs, n) -> {
+                    // A distribution's remainder bucket carries a NULL value (it is
+                    // the "not in any bucket" row), so the row map must accept nulls;
+                    // Map.of would throw on it.
+                    Map<String, Object> row = new java.util.LinkedHashMap<>();
+                    row.put("value", rs.getString("value"));
+                    row.put("extra", rs.getString("extra"));
+                    return row;
+                });
         block.set("rows", objectMapper.valueToTree(rows));
         return block;
     }

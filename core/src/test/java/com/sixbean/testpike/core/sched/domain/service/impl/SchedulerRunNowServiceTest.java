@@ -123,6 +123,18 @@ class SchedulerRunNowServiceTest {
     private final com.sixbean.testpike.core.mock.domain.component.SpecImportVerdictRetentionScheduler
             specImportVerdictRetention =
             mock(com.sixbean.testpike.core.mock.domain.component.SpecImportVerdictRetentionScheduler.class);
+    private final com.sixbean.testpike.core.executor.domain.component.AssertionPerturbProbeScheduler
+            assertionPerturbProbe =
+            mock(com.sixbean.testpike.core.executor.domain.component.AssertionPerturbProbeScheduler.class);
+    private final com.sixbean.testpike.core.document.domain.component.DocumentImageMatchScheduler
+            documentImageMatch =
+            mock(com.sixbean.testpike.core.document.domain.component.DocumentImageMatchScheduler.class);
+    private final com.sixbean.testpike.core.behavior.domain.component.GoldenPipelineReplayScheduler
+            goldenPipelineReplay =
+            mock(com.sixbean.testpike.core.behavior.domain.component.GoldenPipelineReplayScheduler.class);
+    private final com.sixbean.testpike.core.judge.domain.component.HonestRefusalRegressionScheduler
+            honestRefusalRegression =
+            mock(com.sixbean.testpike.core.judge.domain.component.HonestRefusalRegressionScheduler.class);
 
     private final SchedulerRunNowServiceImpl service = new SchedulerRunNowServiceImpl(
             dailyDigest, flakyDetection, flakyProbe, reviewRemind, costOverrideExpire, executorOffline,
@@ -135,7 +147,8 @@ class SchedulerRunNowServiceTest {
             executorDrainSweep, aiTaskEventTrim, loginStateRetention,
             executorPoolWatermarkSampler, loginStateKeepAlive, aiTaskRunningStallSweeper,
             siteSurveyAttributionSweep, credentialScreenshotSweep, specImportVerdictRetention,
-            auditLogService);
+            assertionPerturbProbe, documentImageMatch, goldenPipelineReplay,
+            honestRefusalRegression, auditLogService);
 
     @Test
     void webElementLedgerRetentionJobRoutesToItsSweep() {
@@ -147,6 +160,12 @@ class SchedulerRunNowServiceTest {
     void linkageUrgeJobRoutesToItsScanMethod() {
         service.run("linkageUrgeHourly", 7L);
         verify(linkageUrge).scanHourly();
+    }
+
+    @Test
+    void honestRefusalJobRoutesToItsSchedulingShellTick() {
+        service.run("honestRefusalRegression", 7L);
+        verify(honestRefusalRegression).tick();
     }
 
     @Test
@@ -197,6 +216,12 @@ class SchedulerRunNowServiceTest {
                 () -> service.run("不存在的任务", 1L));
         assertTrue(e.getMessage().contains("不存在的任务"),
                 "人话消息必须带未知任务名便于定位: " + e.getMessage());
+        // R63 three elements: entry path literal + fix action words.
+        assertTrue(e.getMessage().contains("「调度健康卡」")
+                        && e.getMessage().contains("「立即执行定时任务」"),
+                "拒件必须给字面入口路径: " + e.getMessage());
+        assertTrue(e.getMessage().contains("请在"),
+                "拒件必须含修法动作: " + e.getMessage());
         verifyNoInteractions(auditLogService);
         verifyNoInteractions(dailyDigest, flakyDetection, reviewRemind, costOverrideExpire,
                 executorOffline, timeoutWatchdog, envHealthScan, reportGenerate,
@@ -206,8 +231,14 @@ class SchedulerRunNowServiceTest {
 
     @Test
     void blankJobNameRejected() {
-        assertThrows(ServiceException.class, () -> service.run("  ", 1L));
-        assertThrows(ServiceException.class, () -> service.run(null, 1L));
+        ServiceException blank = assertThrows(ServiceException.class, () -> service.run("  ", 1L));
+        ServiceException nullish = assertThrows(ServiceException.class, () -> service.run(null, 1L));
+        // R63: even the guard refusal must point at the real dialog entry.
+        for (ServiceException e : List.of(blank, nullish)) {
+            assertTrue(e.getMessage().contains("「调度健康卡」")
+                            && e.getMessage().contains("「立即执行定时任务」"),
+                    "拒件必须给字面入口路径: " + e.getMessage());
+        }
     }
 
     @Test
@@ -217,6 +248,10 @@ class SchedulerRunNowServiceTest {
                 () -> service.run("envHealthScan", 7L));
         assertTrue(e.getMessage().contains("db down"),
                 "失败原因必须上浮给调用方（人话）: " + e.getMessage());
+        // R63: retry entry + where the failure reason is recorded.
+        assertTrue(e.getMessage().contains("「调度健康卡」")
+                        && e.getMessage().contains("「审计日志」"),
+                "失败态必须给重试入口与留痕位置: " + e.getMessage());
 
         ArgumentCaptor<AuditLogInput> captor = ArgumentCaptor.forClass(AuditLogInput.class);
         verify(auditLogService).record(captor.capture());

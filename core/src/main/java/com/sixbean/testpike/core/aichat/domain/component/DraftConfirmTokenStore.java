@@ -122,8 +122,8 @@ public class DraftConfirmTokenStore {
         } catch (RuntimeException e) {
             log.warn("draft ticket issue failed (Redis unavailable) boundId={}: {}",
                     boundId, e.getMessage());
-            throw new ServiceException("AI 草案确认票暂时无法保存（缓存服务不可用）；请稍后在「AI 对话」重新发起这条草案的确认，持续失败时请联系管理员检查 Redis 缓存服务",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("the AI draft confirmation ticket could not be saved right now (cache service unavailable); re-confirm this draft on its card in AI chat later, and if it keeps failing ask an administrator to check the Redis cache service",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.gate.ticket.aiDraftConfirmationTicket");
         }
         return token;
     }
@@ -136,16 +136,16 @@ public class DraftConfirmTokenStore {
         } catch (RuntimeException e) {
             log.warn("draft ticket consume failed (Redis unavailable) boundId={}: {}",
                     boundId, e.getMessage());
-            throw new ServiceException("AI 草案确认票暂时无法校验（缓存服务不可用）；请稍后在「AI 对话」重新发起这条草案的确认，持续失败时请联系管理员检查 Redis 缓存服务",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("the AI draft confirmation ticket could not be verified right now (cache service unavailable); re-confirm this draft on its card in AI chat later, and if it keeps failing ask an administrator to check the Redis cache service",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.gate.ticket.aiDraftConfirmationTicket2");
         }
         if (bound == null) {
-            throw new ServiceException("AI 草案确认票无效或已过期——草案需在「AI 对话」的草案卡上确认后才会写入，"
-                    + "请在「AI 对话」重新打开该草案的「草案确认卡」点「接受」获取新确认票", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("the AI draft confirmation ticket is invalid or expired; a draft is only written after it "
+                    + "is accepted on its card — re-open this draft's confirmation card in AI chat and press Accept to get a fresh ticket (the draft card in AI chat)", BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.gate.ticket.aiDraftConfirmationTicket3");
         }
         if (!boundId.equals(bound)) {
-            throw new ServiceException("AI 草案确认票与本案草案不匹配，已拒绝写入——请回到「AI 对话」打开该草案的「草案确认卡」重新确认，旧确认票不会写入",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("the AI draft confirmation ticket does not belong to this draft, so the write was refused; go back to AI chat, reopen this draft's confirmation card (the draft card in AI chat) and confirm again — an old ticket never writes",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.gate.ticket.aiDraftConfirmationTicket4");
         }
     }
 }

@@ -35,7 +35,8 @@ public class JudgeReviewInternalController {
     @PostMapping("/review")
     public Response<JudgeReviewView> review(@RequestBody JudgeReviewInput input) {
         if (input == null) {
-            throw new ValidationException("改判请求体不能为空（需 recordId/reviewer/newScore）");
+            throw new ValidationException("改判请求体不能为空（需 recordId/reviewer/newScore）")  // no-cjk-keep: user-facing message
+                    .withMessageKey("judge.internal.review_body_required");
         }
         return Response.builderSuccess(reviewService.recordReview(input));
     }

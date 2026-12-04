@@ -12,37 +12,34 @@
 <template>
   <div class="page-root" data-test="journey-wall-page">
     <div class="page-card">
-      <!-- Filter band (R21): conditions left with the inline query button last,
- page-level action (create) merged into the tail slot ahead of view
- state. The program picker is a query-parameter selector (R30
- exemption ②): journeys are walls of one program at a time and the
- program console is not shipped yet, so the choice is this
- page's filter, never a second global segment switch. -->
-      <div class="filter-bar">
-        <el-select
-          v-model="programId"
-          :placeholder="t('journeys.programPlaceholder')"
-          style="width: 200px"
-          filterable
-          data-test="journey-program-select"
-          @change="onProgramChange"
-        >
-          <el-option v-for="p in programs" :key="p.id" :label="p.name" :value="p.id" />
-        </el-select>
+      <!-- Filter band (R21): conditions left with the inline query button last.
+ The program segment has exactly one switch — the header program lens
+ (R30/R40). This page never renders a second picker: it only READS
+ useProgramContextStore.activeProgramId, lands a ?programId= deep link
+ through the header, and reloads when the header flips the lens. -->
+      <div class="filter-bar" data-test="journey-filter-bar">
         <el-input
           v-model="keyword"
           :placeholder="t('journeys.keywordPlaceholder')"
+          :prefix-icon="Search"
           clearable
-          style="width: 220px"
+          style="width: 240px"
           data-test="journey-keyword-input"
           @keyup.enter="search"
           @clear="search"
         />
-        <el-button data-test="journey-query" @click="search">
-          <el-icon><Search /></el-icon>{{ t('journeys.query') }}
-        </el-button>
-        <div class="band-tail">
-          <el-tooltip v-if="!programId" :content="t('journeys.createNeedProgram')" placement="top">
+        <el-button data-test="journey-query" @click="search">{{ t('journeys.query') }}</el-button>
+        <!-- Tail slot: view-state actions (refresh) ride the right edge, and the
+             page-level variant action (create) merges into the same band per the
+             merged tier (no batch bar, filter controls <= 4). -->
+        <div class="filter-bar-actions">
+          <el-button
+            :icon="Refresh"
+            :loading="loading"
+            data-test="journey-refresh"
+            @click="loadList"
+          >{{ t('journeys.refresh') }}</el-button>
+          <el-tooltip v-if="programId == null" :content="t('journeys.createNeedProgram')" placement="top">
             <span>
               <el-button type="primary" disabled data-test="journey-create-disabled">
                 <el-icon><Plus /></el-icon>{{ t('journeys.create') }}
@@ -60,8 +57,8 @@
         v-else
         :data="rows"
         row-key="id"
-        :empty-title="t('journeys.emptyTitle')"
-        :empty-hint="t('journeys.emptyHint')"
+        :empty-title="emptyCopy.title"
+        :empty-hint="emptyCopy.hint"
         data-test="journey-table"
       >
         <el-table-column :label="t('journeys.colName')" min-width="220" show-overflow-tooltip>
@@ -91,20 +88,25 @@
           </template>
         </el-table-column>
       </DataTablePage>
+      <!-- Worst-scale contract: the wall always shows ONE page of 20 rows and
+           offers the 20/50/100 ladder; the filtered count stays visible on the
+           pager label (server total, never a window-only count). -->
       <div class="pagination-bar" data-test="journey-pagination">
         <el-pagination
           v-model:current-page="page"
-          :page-size="pageSize"
+          v-model:page-size="pageSize"
+          :page-sizes="DEFAULT_PAGE_SIZES"
           :total="total"
-          layout="total, prev, pager, next"
+          layout="total, sizes, prev, pager, next, jumper"
           background
           @current-change="loadList"
+          @size-change="onSizeChange"
         />
       </div>
     </div>
 
-    <!-- Create dialog: the owning program is echoed read-only from the band
-         selection (G4 single source — no second picker inside the form). -->
+    <!-- Create dialog: the owning program is echoed read-only from the header
+         lens (G4 single source — no picker inside the form either). -->
     <el-dialog v-model="createVisible" :title="t('journeys.createTitle')" width="480px" data-test="journey-create-dialog">
       <el-form label-position="top" @submit.prevent>
         <el-form-item :label="t('journeys.fieldName')">
@@ -134,8 +136,8 @@
 
 <script setup lang="ts">
 /**
- * Journey wall : paged list of journey plans under one
- * program, with the worst-scale contract served by the core page bridge
+ * Journey wall: paged list of journey plans under the header-selected program,
+ * with the worst-scale contract served by the core page bridge
  * (page/pageSize/keyword, total = whole filtered count). Creating a journey
  * lands straight on its segment-table plan page — a plan without segments is
  * the expected empty shape, and expansion needs at least one segment.
@@ -144,11 +146,13 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { Plus, Search } from '@element-plus/icons-vue'
+import { Plus, Refresh, Search } from '@element-plus/icons-vue'
 import DataTablePage from '@/components/DataTablePage.vue'
 import TableSkeleton from '@/components/TableSkeleton.vue'
 import { useAuthStore } from '@/stores/auth'
-import { listPrograms, type ProgramView } from '@/api/program'
+import { useProgramContextStore } from '@/stores/programContext'
+import { DEFAULT_PAGE_SIZES } from '@/composables/useClientPagination'
+import { watchProgramLens } from '@/composables/useProgramLens'
 import {
   createJourney,
   pageJourneys,
@@ -160,22 +164,45 @@ const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
 
-const PAGE_SIZE = 20
-const programs = ref<ProgramView[]>([])
-const programId = ref<number>(Number(route.query.programId) || 0)
+/** Header program lens = the single owner of the segment. The page keeps no copy
+ * (no local program ref, no in-page selector): it reads the store and reloads
+ * on every flip, the same R30/R40 consumption posture as the other lens pages. */
+const progCtx = useProgramContextStore()
+const programId = computed<number | null>(() => progCtx.activeProgramId)
+
 const keyword = ref<string>(String(route.query.keyword ?? ''))
 const page = ref<number>(Number(route.query.page) || 1)
-const pageSize = PAGE_SIZE
+const pageSize = ref<number>(DEFAULT_PAGE_SIZES[0])
 const rows = ref<JourneyView[]>([])
 const total = ref(0)
 const loading = ref(false)
 
 const currentUserId = computed(() => auth.user?.userId ?? 0)
-const programName = computed(() => programs.value.find((p) => p.id === programId.value)?.name ?? '')
+/** Owning-program echo source = the lens store's option list (login snapshot,
+ *  the same single source the header switcher renders): no second /programs call. */
+const programName = computed(
+  () => progCtx.programOptions.find((p) => p.programId === programId.value)?.name ?? '',
+)
 
 const createVisible = ref(false)
 const creating = ref(false)
 const createForm = reactive({ name: '' })
+
+/**
+ * Empty copy branch table. lensEmptyCopy does not fit here: that resolver reads
+ * a MISSING lens as "legacy page, keep your own copy", while this page can list
+ * nothing without a program — so the absent-lens branch must name the way out
+ * (header switcher) instead of staying silent.
+ */
+const emptyCopy = computed(() => {
+  if (programId.value == null) {
+    return { title: t('journeys.noProgramTitle'), hint: t('common.lensEmptyHint') }
+  }
+  if (keyword.value) {
+    return { title: t('journeys.emptyFilteredTitle'), hint: t('common.emptyFilteredHint') }
+  }
+  return { title: t('journeys.emptyTitle'), hint: t('journeys.emptyHint') }
+})
 
 /** Owner column shows the account number (user roster mapping is a later ledger note); the create dialog echoes it as the signer. */
 function ownerLabel(userId: number): string {
@@ -185,7 +212,7 @@ function ownerLabel(userId: number): string {
 function syncQuery() {
   router.replace({
     query: {
-      ...(programId.value ? { programId: String(programId.value) } : {}),
+      ...(programId.value != null ? { programId: String(programId.value) } : {}),
       ...(keyword.value ? { keyword: keyword.value } : {}),
       ...(page.value > 1 ? { page: String(page.value) } : {}),
     },
@@ -193,9 +220,10 @@ function syncQuery() {
 }
 
 async function loadList() {
-  if (!programId.value) {
+  if (programId.value == null) {
     rows.value = []
     total.value = 0
+    syncQuery()
     return
   }
   loading.value = true
@@ -203,7 +231,7 @@ async function loadList() {
     const view = await pageJourneys({
       programId: programId.value,
       page: page.value,
-      pageSize,
+      pageSize: pageSize.value,
       keyword: keyword.value || undefined,
     })
     rows.value = view.list
@@ -220,12 +248,12 @@ async function loadList() {
 
 function search() {
   page.value = 1
-  loadList()
+  void loadList()
 }
 
-function onProgramChange() {
+function onSizeChange() {
   page.value = 1
-  loadList()
+  void loadList()
 }
 
 function openJourney(row: JourneyView) {
@@ -239,7 +267,7 @@ function openCreate() {
 
 async function submitCreate() {
   const name = createForm.name.trim()
-  if (!name || !programId.value) return
+  if (!name || programId.value == null) return
   creating.value = true
   try {
     const id = await createJourney({ programId: programId.value, name, ownerUserId: currentUserId.value })
@@ -251,38 +279,37 @@ async function submitCreate() {
   }
 }
 
-// Deep links (/journeys?programId=…) survive reload: the URL is the single source of page state (R22).
+// Deep links (/journeys?programId=…&page=2) survive reload: the URL stays the
+// single source of page state (R22). The programId half is landed by the header
+// (MainLayout parses the query into the lens store); this page owns the
+// keyword/page half of the same URL.
 watch(
-  () => [route.query.programId, route.query.keyword, route.query.page],
+  () => [route.query.keyword, route.query.page],
   () => {
-    const qProgram = Number(route.query.programId) || 0
     const qKeyword = String(route.query.keyword ?? '')
     const qPage = Number(route.query.page) || 1
-    const reload =
-      qProgram !== programId.value || qKeyword !== keyword.value || qPage !== page.value
-    if (qProgram !== programId.value) programId.value = qProgram
+    const reload = qKeyword !== keyword.value || qPage !== page.value
     if (qKeyword !== keyword.value) keyword.value = qKeyword
     if (qPage !== page.value) page.value = qPage
-    // A query-only navigation (deep link, browser back) must re-fetch: updating the
-    // refs without reloading left the table showing the previous segment — the
-    // "changed but nothing reacted" silence this page's contract forbids (R25).
+    // A query-only navigation (deep link, browser back) must re-fetch: updating
+    // the refs without reloading left the table showing the previous segment —
+    // the "changed but nothing reacted" silence this page's contract forbids (R25).
     // Only when the URL differs from local state, so loadList's own syncQuery
     // (identical query) never re-triggers a fetch.
-    if (reload) loadList()
+    if (reload) void loadList()
   },
 )
 
-onMounted(async () => {
-  // The programs fetch is only for the selector and the single-program default;
-  // it must not gate the table (a slow /programs/page used to stall loadList).
-  const programsLoad = listPrograms()
-    .then((ps) => { programs.value = ps.filter((p) => p.state === 1) })
-    .catch(() => { programs.value = [] })
-  if (!programId.value) {
-    await programsLoad
-    if (programs.value.length === 1) programId.value = programs.value[0].id
-  }
-  await loadList()
+// Header lens flip (pick / switch / detach) → refetch from page 1.
+watchProgramLens(() => {
+  page.value = 1
+  void loadList()
+})
+
+onMounted(() => {
+  // No programs fetch on mount: the lens store already carries the option list
+  // from the login snapshot, and a slow /programs call used to stall loadList.
+  void loadList()
 })
 </script>
 

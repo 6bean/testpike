@@ -23,11 +23,11 @@ project purge (perf tables cascade). The 500-row set is seeded by SQL bulk
 (data-only, t413 precedent) under a real API project.
 """
 import json
-import subprocess
 import time
 
 import pytest
-from conftest import BASE_URL, assert_no_errors
+from conftest import BASE_URL, assert_no_errors, sql_query
+from dialog_geom import assert_dialog_zero_phantom_scrollbar
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(600)
@@ -43,14 +43,6 @@ def _ok(resp, what):
     body = resp.json()
     assert body.get("code") == "0", f"{what} business failure: {body.get('msg')}"
     return body["data"]
-
-
-def _psql(q):
-    r = subprocess.run(["docker", "exec", "testpike-postgres", "psql", "-U", "testpike",
-                        "-d", "testpike", "-tAc", q],
-                       capture_output=True, text=True, check=False)
-    assert r.returncode == 0, f"sql failed: {r.stderr[:200]}"
-    return r.stdout.strip()
 
 
 @pytest.fixture()
@@ -69,24 +61,24 @@ def t443_env(api_client, uniq):
         "allowedModes": ["HEADER_MARK"]}), "whitelist")
     # set A: 500 frozen-order requests, collection-level default header,
     # request #7 overrides the same key (merge rule: request level wins).
-    _psql(f"INSERT INTO tp_apitest_collection (project_id, parent_id, name, tags, headers_json) "
+    sql_query(f"INSERT INTO tp_apitest_collection (project_id, parent_id, name, tags, headers_json) "
           f"VALUES ({pid}, 0, '规模甲集{uniq}', '', "
           f"""'[{{"name": "{SET_HEADER}", "value": "set-a"}}]')""")
-    ca = int(_psql(f"SELECT id FROM tp_apitest_collection WHERE project_id={pid} "
+    ca = int(sql_query(f"SELECT id FROM tp_apitest_collection WHERE project_id={pid} "
                    f"AND name='规模甲集{uniq}'"))
-    _psql(f"INSERT INTO tp_apitest_request (collection_id, name, method, url_path, headers_json, "
+    sql_query(f"INSERT INTO tp_apitest_request (collection_id, name, method, url_path, headers_json, "
           f"body_text, assertions_json, sort_order) "
           f"SELECT {ca}, '规模请求' || gs, 'GET', '/scale/' || gs, '[]', '', '[]', gs "
           f"FROM generate_series(1, {N}) gs")
-    _psql(f"UPDATE tp_apitest_request SET headers_json = "
+    sql_query(f"UPDATE tp_apitest_request SET headers_json = "
           f"""'[{{"name": "{SET_HEADER}", "value": "request-own"}}]' """
           f"WHERE collection_id = {ca} AND url_path = '{OVERRIDE_URL}'")
     # set B: 3 rows, one duplicating a set-A method+path (flagged, not dropped).
-    _psql(f"INSERT INTO tp_apitest_collection (project_id, parent_id, name, tags) "
+    sql_query(f"INSERT INTO tp_apitest_collection (project_id, parent_id, name, tags) "
           f"VALUES ({pid}, 0, '规模乙集{uniq}', '')")
-    cb = int(_psql(f"SELECT id FROM tp_apitest_collection WHERE project_id={pid} "
+    cb = int(sql_query(f"SELECT id FROM tp_apitest_collection WHERE project_id={pid} "
                    f"AND name='规模乙集{uniq}'"))
-    _psql(f"INSERT INTO tp_apitest_request (collection_id, name, method, url_path, headers_json, "
+    sql_query(f"INSERT INTO tp_apitest_request (collection_id, name, method, url_path, headers_json, "
           f"body_text, assertions_json, sort_order) VALUES "
           f"({cb}, '乙集请求甲', 'GET', '/scale/101', '[]', '', '[]', 1), "
           f"""({cb}, '乙集请求乙', 'POST', '/scale/order', '[{{"name": "X-B-Own", "value": "b"}}]', '', '[]', 2), """
@@ -142,6 +134,8 @@ def test_t443_set_import_worst_scale(logged_in, collectors, api_client, t443_env
     door.click()
     panel = page.locator('[data-test="pw-import-panel"]')
     expect(panel).to_be_visible(timeout=15000)
+    panel_gauge = assert_dialog_zero_phantom_scrollbar(page, '[data-test="pw-import-panel"]')
+    print(f"[GAUGE] pw-import-panel {panel_gauge}", flush=True)
     rows_box = page.locator('[data-test="pw-import-rows"]')
     expect(rows_box).to_be_visible()
 
@@ -175,7 +169,7 @@ def test_t443_set_import_worst_scale(logged_in, collectors, api_client, t443_env
     expect(page.locator('[data-test="pw-import-rows"]')).to_be_visible()
     rows_box.click(position={"x": 10, "y": 10})  # move focus inside the panel body
     page.keyboard.press("Control+a")
-    expected_ids = _psql(
+    expected_ids = sql_query(
         f"SELECT count(*) FROM tp_apitest_request WHERE collection_id={t443_env['ca']} "
         f"AND url_path LIKE '/scale/1%'")
     assert int(expected_ids) >= 10
@@ -186,6 +180,8 @@ def test_t443_set_import_worst_scale(logged_in, collectors, api_client, t443_env
     page.keyboard.press("Enter")
     preview = page.locator('[data-test="pw-import-preview"]')
     expect(preview).to_be_visible(timeout=5000)
+    preview_gauge = assert_dialog_zero_phantom_scrollbar(page, '[data-test="pw-import-preview"]')
+    print(f"[GAUGE] pw-import-preview {preview_gauge}", flush=True)
     # Esc closes the preview WITHOUT dropping the selection (two-door rule)
     page.keyboard.press("Escape")
     expect(preview).to_be_hidden(timeout=5000)
@@ -246,7 +242,7 @@ def test_t443_set_import_worst_scale(logged_in, collectors, api_client, t443_env
 
     # ---- DB reconciliation: frozen order + header merge (set default, request wins) ----
     scenario_name = f"规模引入闭环{uniq}"
-    raw = _psql(f"SELECT steps_json::text FROM tp_perf_scenario WHERE name='{scenario_name}'")
+    raw = sql_query(f"SELECT steps_json::text FROM tp_perf_scenario WHERE name='{scenario_name}'")
     steps = json.loads(raw)
     assert len(steps) == N, f"steps not persisted at 500: {len(steps)}"
     for i, probe in ((0, 1), (99, 100), (499, 500)):
@@ -358,5 +354,5 @@ def test_t443_step_ceiling_plain_words_refusal(api_client, t443_env):
         "pressureConfig": {"targetRps": 1, "durationSeconds": 1},
         "steps": steps_of(500)}), "save exactly-500 scenario")
     assert ok_id is not None
-    raw = _psql(f"SELECT steps_json::text FROM tp_perf_scenario WHERE id={ok_id}")
+    raw = sql_query(f"SELECT steps_json::text FROM tp_perf_scenario WHERE id={ok_id}")
     assert len(json.loads(raw)) == 500, "exactly-500 scenario did not persist"

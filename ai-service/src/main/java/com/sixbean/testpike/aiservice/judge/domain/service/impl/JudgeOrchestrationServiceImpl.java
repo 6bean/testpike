@@ -3,8 +3,10 @@ package com.sixbean.testpike.aiservice.judge.domain.service.impl;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sixbean.testpike.aiservice.gen.infrastructure.remote.CoreGateway;
 import com.sixbean.testpike.aiservice.judge.domain.component.EvalTargetAdapterRegistry;
+import com.sixbean.testpike.aiservice.judge.domain.component.JudgeEvidenceRow;
 import com.sixbean.testpike.aiservice.judge.domain.component.JudgeLlmVerdictParser;
 import com.sixbean.testpike.aiservice.judge.domain.component.JudgePromptComposer;
+import com.sixbean.testpike.aiservice.judge.domain.component.JudgeRubricTemplate;
 import com.sixbean.testpike.aiservice.judge.domain.component.JudgeVerdict;
 import com.sixbean.testpike.aiservice.judge.domain.service.JudgeOrchestrationService;
 import com.sixbean.testpike.aiservice.judge.infrastructure.remote.JudgeArtifactGateway;
@@ -103,6 +105,7 @@ public class JudgeOrchestrationServiceImpl implements JudgeOrchestrationService 
 
         LlmConfigBrief config = resolveJudgeConfig(message.llmConfigId());
         List<String> dimensionNames = promptComposer.dimensionNames(run.rubricSnapshot());
+        boolean decomposed = JudgeRubricTemplate.decomposed(run.rubricSnapshot());
         String evidenceText = evidenceText(evaluatedOutput, sample);
         LlmEndpointConfig endpoint = new LlmEndpointConfig(config.provider(),
                 config.modelName(), config.apiKey(), config.baseUrl(),
@@ -114,12 +117,14 @@ public class JudgeOrchestrationServiceImpl implements JudgeOrchestrationService 
 
         long startedAt = System.currentTimeMillis();
         LlmChatResult first = providerFactory.chatFor(request, endpoint);
-        JudgeVerdict verdict = verdictParser.parse(first.content(), dimensionNames, evidenceText);
+        JudgeVerdict verdict = verdictParser.parse(first.content(), dimensionNames, evidenceText,
+                decomposed);
         int tokens = first.promptTokens() + first.completionTokens();
         LlmChatResult second = null;
         if (verdict.llmScores().isEmpty() && !verdict.orphanDimensions().isEmpty()) {
             second = providerFactory.chatFor(request, endpoint);
-            JudgeVerdict retried = verdictParser.parse(second.content(), dimensionNames, evidenceText);
+            JudgeVerdict retried = verdictParser.parse(second.content(), dimensionNames,
+                    evidenceText, decomposed);
             tokens += second.promptTokens() + second.completionTokens();
             if (retried.llmScores().isEmpty()) {
                 auditReject("JUDGE_NO_EVIDENCE", run, message,
@@ -141,7 +146,11 @@ public class JudgeOrchestrationServiceImpl implements JudgeOrchestrationService 
         judgeGateway.writeRecord(new JudgeRecordWrite(run.id(), sample.id(),
                 ruleVerdict == null ? null : ruleVerdict.ruleScore(),
                 nullSafeHits(ruleVerdict), verdict.llmScores(), reasons,
-                latencyMs, tokens));
+                latencyMs, tokens, evidenceRows(verdict)));
+    }
+
+    private List<Map<String, Object>> evidenceRows(JudgeVerdict verdict) {
+        return verdict.evidenceTable().stream().map(JudgeEvidenceRow::toMap).toList();
     }
 
     

@@ -54,6 +54,16 @@ public class CoreGateway {
         call(HttpMethod.POST, "/internal/ai-tasks/" + taskId + "/failed", body, null, 0L);
     }
 
+    /**
+     * Parks the task on a clarification card: core moves the running row to
+     * the awaiting-answer state so a redelivered message does not restart the
+     * round from scratch. Core answers an already-parked or no-longer-running
+     * row as a no-op, which keeps redelivery safe.
+     */
+    public void parkTask(long taskId) {
+        call(HttpMethod.POST, "/internal/ai-tasks/" + taskId + "/park", null, null, 0L);
+    }
+
     
     public ProjectBrief getProject(long projectId) {
         return call(HttpMethod.GET, "/internal/projects/" + projectId, null,
@@ -68,6 +78,84 @@ public class CoreGateway {
                 new ParameterizedTypeReference<com.sixbean.testpike.common.clientobject.Response<List<EnvBrief>>>() {
                 }, 0L);
         return data == null ? List.of() : data;
+    }
+
+    /** Environment type value that excludes production targets (core enum mirror). */
+    public static final int ENV_TYPE_PRODUCTION = 4;
+
+    /**
+     * Project environment selection single source: the lowest-id environment
+     * that carries a base URL and is not production. Probe-like callers wrap
+     * this in their own fail-soft posture; a read-path failure propagates so
+     * the caller keeps its verdict instead of reading an outage as "no env".
+     */
+    public EnvBrief pickProjectEnv(long projectId) {
+        return listProjectEnvs(projectId).stream()
+                .filter(env -> env != null && env.baseUrl() != null
+                        && !env.baseUrl().isBlank()
+                        && !Integer.valueOf(ENV_TYPE_PRODUCTION).equals(env.envType()))
+                .min(java.util.Comparator.comparing(EnvBrief::id))
+                .orElse(null);
+    }
+
+    /**
+     * Draft-run dispatch door (core POST /internal/apitest/runs/draft): sends
+     * one frozen draft payload without writing the saved request definition,
+     * so an adaptive round leaves zero trace on the request row while the run
+     * row keeps the request anchor for history grouping. A core refusal
+     * surfaces as ServiceException instead of an empty row.
+     */
+    public ApiRunBrief createDraftRun(long requestId, Long envId, String draftJson) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("requestId", requestId);
+        body.put("envId", envId);
+        body.put("draftJson", draftJson);
+        return call(HttpMethod.POST, "/internal/apitest/runs/draft", body,
+                new ParameterizedTypeReference<com.sixbean.testpike.common.clientobject.Response<ApiRunBrief>>() {
+                }, 0L);
+    }
+
+    /** Run row read door (core GET /internal/apitest/runs/{id}). */
+    public ApiRunBrief getApiRun(long runId) {
+        return call(HttpMethod.GET, "/internal/apitest/runs/" + runId, null,
+                new ParameterizedTypeReference<com.sixbean.testpike.common.clientobject.Response<ApiRunBrief>>() {
+                }, 0L);
+    }
+
+    /**
+     * Await the terminal state of one run (status 1..4 is terminal; 0 is still
+     * queued). Same posture as {@link #pollExecTaskResult}: a read-path failure
+     * returns the last known row instead of throwing, and an exhausted window
+     * returns the still-queued row so the caller names the timeout honestly
+     * instead of guessing an outcome.
+     */
+    public ApiRunBrief awaitApiRun(long runId, long capMs) {
+        return awaitApiRun(runId, capMs, 2000L);
+    }
+
+    /** Poll body with a caller-derived cap and interval (tests use a short pair). */
+    public ApiRunBrief awaitApiRun(long runId, long capMs, long intervalMs) {
+        long deadline = System.currentTimeMillis() + capMs;
+        ApiRunBrief last = null;
+        while (System.currentTimeMillis() < deadline) {
+            try {
+                last = getApiRun(runId);
+            } catch (Exception e) {
+                org.slf4j.LoggerFactory.getLogger(CoreGateway.class)
+                        .warn("run read path failed runId={}: {}", runId, e.getMessage());
+                return last;
+            }
+            if (last != null && last.status() >= 1) {
+                return last;
+            }
+            try {
+                Thread.sleep(Math.max(1L, intervalMs));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return last;
+            }
+        }
+        return last;
     }
 
     /**
@@ -89,17 +177,17 @@ public class CoreGateway {
     }
 
     /**
- * Read-only enabled database-connection NAME door for the stage-2
- * mechanical gap fill ( knife 2; core rows via the existing
- * {@code GET /internal/projects/{id}/env-connections}): keeps status=1
- * rows, resolves the draft's env NAME through the same envs door the
- * probe already rides (case-insensitive), and mirrors ONLY
- * envId/name/status — jdbcUrl/username/password never cross this edge.
- * A core refusal throws instead of folding into an empty list, so the
- * caller keeps its original verdict rather than reading a door outage as
- * "the project has no database" (P18 three-state posture). Blank envName
- * = project-wide enabled names (the unambiguous-fill posture).
- */
+     * Read-only enabled database-connection NAME door for the stage-2
+     * mechanical gap fill (knife 2; core rows via the existing
+     * {@code GET /internal/projects/{id}/env-connections}): keeps status=1
+     * rows, resolves the draft's env NAME through the same envs door the
+     * probe already rides (case-insensitive), and mirrors ONLY
+     * envId/name/status — jdbcUrl/username/password never cross this edge.
+     * A core refusal throws instead of folding into an empty list, so the
+     * caller keeps its original verdict rather than reading a door outage as
+     * "the project has no database" (P18 three-state posture). Blank envName
+     * = project-wide enabled names (the unambiguous-fill posture).
+     */
     public List<String> listEnabledConnectionNames(long projectId, String envName) {
         List<DbConnectionBrief> rows = call(HttpMethod.GET,
                 "/internal/projects/" + projectId + "/env-connections", null,
@@ -128,24 +216,64 @@ public class CoreGateway {
     }
 
     /**
- * Help-chapter index over the existing core internal endpoint (AO batch
- * grounding source; zero core change — HelpDocBrief mirrors the
- * {@code HelpDocInfo} line names, index rows carry no body by contract).
- * Callers fail-soft: a core outage degrades the dialog to honest
- * zero-grounding, never to a failed turn.
- */
+     * Help-chapter index over the existing core internal endpoint (AO batch
+     * grounding source; zero core change — HelpDocBrief mirrors the
+     * {@code HelpDocInfo} line names, index rows carry no body by contract).
+     * Callers fail-soft: a core outage degrades the dialog to honest
+     * zero-grounding, never to a failed turn.
+     */
     public List<HelpDocBrief> listHelpDocs() {
-        List<HelpDocBrief> data = call(HttpMethod.GET, "/internal/help/docs", null,
+        return listHelpDocs(null);
+    }
+
+    /** Index rows on one language track (null = core's shipped default read). */
+    public List<HelpDocBrief> listHelpDocs(String lang) {
+        List<HelpDocBrief> data = call(HttpMethod.GET, "/internal/help/docs" + langQuery(lang), null,
                 new ParameterizedTypeReference<com.sixbean.testpike.common.clientobject.Response<List<HelpDocBrief>>>() {
                 }, 0L);
         return data == null ? List.of() : data;
     }
 
+    /** Query suffix carrying the language track; absent for the default read. */
+    private static String langQuery(String lang) {
+        return lang == null || lang.isBlank()
+                ? ""
+                : "?lang=" + java.net.URLEncoder.encode(lang.strip(),
+                        java.nio.charset.StandardCharsets.UTF_8);
+    }
+
     /** Chapters of one help domain WITH bodies (detail state of the same endpoint). */
     public List<HelpDocBrief> getHelpDomainChapters(String domainCode) {
-        List<HelpDocBrief> data = call(HttpMethod.GET, "/internal/help/docs/" + domainCode, null,
+        return getHelpDomainChapters(domainCode, null);
+    }
+
+    /** Domain chapters on one language track (null = core's shipped default read). */
+    public List<HelpDocBrief> getHelpDomainChapters(String domainCode, String lang) {
+        List<HelpDocBrief> data = call(HttpMethod.GET, "/internal/help/docs/" + domainCode
+                + langQuery(lang), null,
                 new ParameterizedTypeReference<com.sixbean.testpike.common.clientobject.Response<List<HelpDocBrief>>>() {
                 }, 0L);
+        return data == null ? List.of() : data;
+    }
+
+    /**
+     * Graph grounding material rows for one dialog turn: the saved objects the
+     * question names by title, each with a compact reach line (core
+     * LinkageGraphQueryService.groundingRows over the internal graph door).
+     * Read failures surface as ServiceException via RestClientInvoker — the
+     * grounding pool degrades fail-soft, the turn never fails over this source.
+     */
+    public List<com.sixbean.testpike.common.linkage.LinkageGraphGroundingRow> graphGroundingRows(
+            long projectId, String question, int budget) {
+        String query = "/internal/linkage-impacts/graph/grounding?projectId=" + projectId
+                + "&question=" + java.net.URLEncoder.encode(question == null ? "" : question,
+                        java.nio.charset.StandardCharsets.UTF_8)
+                + "&budget=" + budget;
+        List<com.sixbean.testpike.common.linkage.LinkageGraphGroundingRow> data =
+                call(HttpMethod.GET, query, null,
+                        new ParameterizedTypeReference<com.sixbean.testpike.common.clientobject.Response<
+                                List<com.sixbean.testpike.common.linkage.LinkageGraphGroundingRow>>>() {
+                        }, 0L);
         return data == null ? List.of() : data;
     }
 
@@ -154,6 +282,15 @@ public class CoreGateway {
         return call(HttpMethod.GET, "/internal/requirements/" + requirementId, null,
                 new ParameterizedTypeReference<com.sixbean.testpike.common.clientobject.Response<RequirementBrief>>() {
                 }, 0L);
+    }
+
+    /** Cases the requirement already carries (read-only view of the core ledger rows). */
+    public List<Map<String, Object>> listRequirementCases(long requirementId) {
+        List<Map<String, Object>> data = call(HttpMethod.GET,
+                "/internal/requirements/" + requirementId + "/cases", null,
+                new ParameterizedTypeReference<com.sixbean.testpike.common.clientobject.Response<List<Map<String, Object>>>>() {
+                }, 0L);
+        return data == null ? List.of() : data;
     }
 
     
@@ -202,12 +339,12 @@ public class CoreGateway {
     }
 
  /**
-  * Honest-mark confidence clamp write-back: raises a stored confidence to the
-  * cap ONLY when the row claims a tighter level (1 = top), riding the
-  * field-level case door PUT /internal/cases/{id} (all other fields null =
-  * untouched) with the optimistic version read from the same row. A replay
-  * after the clamp reads the capped value and writes nothing (idempotent).
-  */
+     * Honest-mark confidence clamp write-back: raises a stored confidence to the
+     * cap ONLY when the row claims a tighter level (1 = top), riding the
+     * field-level case door PUT /internal/cases/{id} (all other fields null =
+     * untouched) with the optimistic version read from the same row. A replay
+     * after the clamp reads the capped value and writes nothing (idempotent).
+     */
  public void clampCaseConfidence(long caseId, int levelCap, long operatorId) {
      Map<String, Object> caseInfo = getCase(caseId);
      if (caseInfo == null) {
@@ -263,12 +400,12 @@ public class CoreGateway {
     }
 
     /**
- *
- * <p>Scope = generation domain only ({@code modelType=1}): an unscoped read also
- * returns embedding rows, and handing one to the chat chain makes the provider
- * reject the call, cool down the gateway deployment and break the embedding calls
- * behind it.
- */
+     *
+     * <p>Scope = generation domain only ({@code modelType=1}): an unscoped read also
+     * returns embedding rows, and handing one to the chat chain makes the provider
+     * reject the call, cool down the gateway deployment and break the embedding calls
+     * behind it.
+     */
     public List<LlmConfigBrief> listEnabledLlmConfigs() {
         try {
             // Generation domain only: an unscoped read returns every enabled row,
@@ -344,10 +481,10 @@ public class CoreGateway {
     }
 
     /**
- * acked a message whose target row is already deleted — the drop must stay
- * traceable, never silent. Same posture as writeDuplicateDrop (write failure
- * only warns, never blocks the ack).
- */
+     * acked a message whose target row is already deleted — the drop must stay
+     * traceable, never silent. Same posture as writeDuplicateDrop (write failure
+     * only warns, never blocks the ack).
+     */
     public void writeEntityGoneSkip(String objectId, long projectId, Long operatorId,
                                     java.util.Map<String, Object> before) {
         writeAudit(new LlmAuditRequest(operatorId, projectId, "mq_consume", objectId,
@@ -372,19 +509,30 @@ public class CoreGateway {
     }
 
     /**
- * Page element library prompt-summary rows (WE S5, piece B): the
- * core door answers confirmed elements, confidence desc, capped rows
- * {name, pageKey, anchors:[{type,value,...}]}. Read failures surface as
- * ServiceException via RestClientInvoker — the caller (bridge) degrades
- * to the empty segment (fail-soft, generation never blocks).
- */
+     * Page element library prompt-summary rows (WE S5, piece B): the
+     * core door answers confirmed elements, confidence desc, capped rows
+     * {name, pageKey, anchors:[{type,value,...}]}. Read failures surface as
+     * ServiceException via RestClientInvoker — the caller (bridge) degrades
+     * to the empty segment (fail-soft, generation never blocks).
+     */
     public List<Map<String, Object>> getLedgerPromptSummary(long projectId, String pageKey,
                                                             int limit) {
+        return getLedgerPromptSummary(projectId, pageKey, limit, 0);
+    }
+
+    /**
+     * Prototype-candidate variant: a non-positive prototypeLimit sends no
+     * prototypeLimit segment at all, so the door request stays byte-identical
+     * to the confirmed-only shape callers used before this family existed.
+     */
+    public List<Map<String, Object>> getLedgerPromptSummary(long projectId, String pageKey,
+                                                            int limit, int prototypeLimit) {
         String query = "/internal/web-elements/prompt-summary?projectId=" + projectId
                 + (pageKey == null || pageKey.isBlank() ? ""
                         : "&pageKey=" + java.net.URLEncoder.encode(pageKey,
                                 java.nio.charset.StandardCharsets.UTF_8))
-                + "&limit=" + limit;
+                + "&limit=" + limit
+                + (prototypeLimit > 0 ? "&prototypeLimit=" + prototypeLimit : "");
         return call(HttpMethod.GET, query, null,
                 new ParameterizedTypeReference<com.sixbean.testpike.common.clientobject.Response<List<Map<String, Object>>>>() {
                 }, 0L);
@@ -393,6 +541,39 @@ public class CoreGateway {
     
     public List<Map<String, Object>> getDocumentChunks(long documentId) {
         return call(HttpMethod.GET, "/internal/documents/" + documentId + "/chunks", null,
+                new ParameterizedTypeReference<com.sixbean.testpike.common.clientobject.Response<List<Map<String, Object>>>>() {
+                }, 0L);
+    }
+
+    /**
+     * Member documents of one set in the joint-extraction order (rows
+     * {id, name}, row id ascending — the core facade owns the ordering
+     * rule). Read door for the consumer-side set merge.
+     */
+    public List<Map<String, Object>> getSetDocuments(long setId) {
+        return call(HttpMethod.GET, "/internal/doc-sets/" + setId + "/documents", null,
+                new ParameterizedTypeReference<com.sixbean.testpike.common.clientobject.Response<List<Map<String, Object>>>>() {
+                }, 0L);
+    }
+
+    /** Linked picture summaries of one document, chunk-grouped: effective
+     * matches only, per-chunk ceiling topK (extraction context read). */
+    public List<Map<String, Object>> getChunkImageDigests(long documentId, int topK) {
+        return call(HttpMethod.GET, "/internal/documents/" + documentId + "/image-digests?topK=" + topK,
+                null,
+                new ParameterizedTypeReference<com.sixbean.testpike.common.clientobject.Response<List<Map<String, Object>>>>() {
+                }, 0L);
+    }
+
+    /** Requirement-anchored prototype digest door: confirmed prototype digest cards of one
+     * requirement through its picture anchors (rows {imageId, anchorHeading,
+     * summary, confidence, channel}, top-k capped, stable order). Read
+     * failures surface as ServiceException — the bridge degrades to the
+     * empty segment (fail-soft, generation never blocks). */
+    public List<Map<String, Object>> requirementImageDigests(long requirementId, int topK) {
+        return call(HttpMethod.GET, "/internal/documents/image-digests/by-requirement"
+                + "?requirementId=" + requirementId + "&topK=" + topK,
+                null,
                 new ParameterizedTypeReference<com.sixbean.testpike.common.clientobject.Response<List<Map<String, Object>>>>() {
                 }, 0L);
     }
@@ -412,11 +593,141 @@ public class CoreGateway {
     }
 
     /**
- * Batch detail for dialog @-mention chips (AO batch knife 4c; core
- * GET /internal/batches/{id} BatchInfo mirror). A missing row surfaces as
- * a ServiceException with the not-found code — the caller names the chip
- * in its honest refusal line.
- */
+     * Presigned GET url of a document's stored original (image transcription
+     * leg). The storage door refuses non-image rows, so the returned url only
+     * ever points at image-family bytes.
+     */
+    public String imageOriginalViewUrl(long documentId) {
+        return call(HttpMethod.GET, "/internal/documents/" + documentId + "/original-view-url", null,
+                new ParameterizedTypeReference<com.sixbean.testpike.common.clientobject.Response<String>>() {
+                }, 0L);
+    }
+
+    /**
+     * Image transcription write-back (ai-service consumer → core parse-result
+     * door). The door is generation-guarded core-side: a superseded token or a
+     * terminal row answers RESOURCE_CONFLICT — an honest no-op for the worker,
+     * so callers translate it into a log line instead of a retry.
+     */
+    public void writeImageParseResult(long documentId, java.util.Map<String, Object> body) {
+        call(HttpMethod.POST, "/internal/documents/" + documentId + "/parse-result", body,
+                new ParameterizedTypeReference<com.sixbean.testpike.common.clientobject.Response<Boolean>>() {
+                }, 0L);
+    }
+
+    /**
+     * Presigned GET url of one embedded-picture asset's original bytes
+     * (semantic summary leg read side). The asset door is fail-closed: a
+     * missing row or a storage object that never landed answers with the
+     * concrete reason and the operator entry point, never an empty url.
+     */
+    public String imageAssetViewUrl(long assetId) {
+        return call(HttpMethod.GET, "/internal/documents/images/" + assetId + "/view-url", null,
+                new ParameterizedTypeReference<com.sixbean.testpike.common.clientobject.Response<String>>() {
+                }, 0L);
+    }
+
+    /**
+     * Embedded-picture receipt door (ai-service asset worker → core). The
+     * asset row's own transcribe_status is the guard — a late duplicate on a
+     * booked (done) row answers RESOURCE_CONFLICT, an honest no-op here.
+     */
+    public void writeImageAssetParseResult(long assetId, java.util.Map<String, Object> body) {
+        call(HttpMethod.POST, "/internal/documents/images/" + assetId + "/parse-result", body,
+                new ParameterizedTypeReference<com.sixbean.testpike.common.clientobject.Response<Boolean>>() {
+                }, 0L);
+    }
+
+    /**
+     * Semantic matching read door (picture-text matching stage): transcribed
+     * pictures of one document whose summary is booked but which still have
+     * no semantic candidate rows. Mirrors core
+     * GET /internal/documents/{id}/image-links/pending-targets.
+     */
+    public List<Map<String, Object>> pendingImageMatchTargets(long documentId, int limit) {
+        return call(HttpMethod.GET, "/internal/documents/" + documentId
+                + "/image-links/pending-targets?limit=" + limit, null,
+                new ParameterizedTypeReference<com.sixbean.testpike.common.clientobject.Response<List<Map<String, Object>>>>() {
+                }, 0L);
+    }
+
+    /**
+     * Rescan candidate read door (semantic leg retry sweep): documents that
+     * own transcribed picture summaries without any semantic ledger row
+     * while their chapter chunks exist. Mirrors core
+     * GET /internal/documents/image-links/rescan-candidates.
+     */
+    public List<Map<String, Object>> listImageMatchRescanCandidates(int limit) {
+        return call(HttpMethod.GET,
+                "/internal/documents/image-links/rescan-candidates?limit=" + limit, null,
+                new ParameterizedTypeReference<com.sixbean.testpike.common.clientobject.Response<List<Map<String, Object>>>>() {
+                }, 0L);
+    }
+
+    /**
+     * Semantic matching write door: books one picture's ranked chapter
+     * candidates into the confirmation queue. The ledger re-decides the
+     * confidence floor and the queue rules, so this call only transports
+     * retrieval evidence, never a decision.
+     */
+    public Map<String, Object> bookImageSemanticCandidates(long documentId, long imageAssetId,
+                                                           List<Map<String, Object>> candidates) {
+        Map<String, Object> body = new java.util.LinkedHashMap<>();
+        body.put("imageAssetId", imageAssetId);
+        body.put("candidates", candidates);
+        Map<String, Object> receipt = call(HttpMethod.POST, "/internal/documents/" + documentId
+                + "/image-links/semantic-candidates", body,
+                new ParameterizedTypeReference<com.sixbean.testpike.common.clientobject.Response<Map<String, Object>>>() {
+                }, 0L);
+        return receipt == null
+                ? Map.of("booked", 0, "belowFloor", 0, "alreadyBooked", 0, "rejected", 0)
+                : receipt;
+    }
+
+    /**
+     * Cross-document semantic booking door: transports one picture's ranked
+     * candidates against ANOTHER document's chapters to the ledger's
+     * stratified door. The ledger re-decides scope (same set, else same
+     * project), the feature switch and the confidence bands — this call only
+     * carries retrieval evidence, never a decision.
+     */
+    public Map<String, Object> bookCrossDocumentCandidates(long imageAssetId, long targetDocumentId,
+                                                           List<Map<String, Object>> candidates) {
+        Map<String, Object> body = new java.util.LinkedHashMap<>();
+        body.put("imageAssetId", imageAssetId);
+        body.put("candidates", candidates);
+        Map<String, Object> receipt = call(HttpMethod.POST, "/internal/documents/" + targetDocumentId
+                + "/image-links/crossdoc-semantic-candidates", body,
+                new ParameterizedTypeReference<com.sixbean.testpike.common.clientobject.Response<Map<String, Object>>>() {
+                }, 0L);
+        return receipt == null
+                ? Map.of("booked", 0, "belowFloor", 0, "alreadyBooked", 0, "rejected", 0)
+                : receipt;
+    }
+
+    /**
+     * Outbound exclusion counter for the joint fold: reads how many of this
+     * document's own pictures currently take effect as cross-document
+     * 'linked' rows. The extraction side uses it to drop such members from
+     * a set's joint fold (their content already reaches the Map round as
+     * digest cards in the targets' prompts — a second pass would book the
+     * same requirement points twice). A transport only: the ledger decides
+     * what is effective, this call never re-implements the rule.
+     */
+    public long countOutboundCrossDocLinks(long documentId) {
+        Long count = call(HttpMethod.GET, "/internal/documents/" + documentId
+                + "/image-links/crossdoc-outbound-count", null,
+                new ParameterizedTypeReference<com.sixbean.testpike.common.clientobject.Response<Long>>() {
+                }, 0L);
+        return count == null ? 0L : count;
+    }
+
+    /**
+     * Batch detail for dialog @-mention chips (AO batch knife 4c; core
+     * GET /internal/batches/{id} BatchInfo mirror). A missing row surfaces as
+     * a ServiceException with the not-found code — the caller names the chip
+     * in its honest refusal line.
+     */
     public Map<String, Object> getBatch(long batchId) {
         return call(HttpMethod.GET, "/internal/batches/" + batchId, null,
                 new ParameterizedTypeReference<com.sixbean.testpike.common.clientobject.Response<Map<String, Object>>>() {
@@ -424,13 +735,13 @@ public class CoreGateway {
     }
 
     /**
- * Batch failure-insight landing write-back (AO-7 stage 2b; core
- * POST /internal/batches/{id}/insight). Pure pass-through — batch existence
- * validation and the server-side project-id derivation are single-point in
- * the core service (two-sides separation: ai-service never writes business
- * tables directly). A failed call propagates as ServiceException → container
- * retry → dead letter (the consumer must not swallow it).
- */
+     * Batch failure-insight landing write-back (AO-7 stage 2b; core
+     * POST /internal/batches/{id}/insight). Pure pass-through — batch existence
+     * validation and the server-side project-id derivation are single-point in
+     * the core service (two-sides separation: ai-service never writes business
+     * tables directly). A failed call propagates as ServiceException → container
+     * retry → dead letter (the consumer must not swallow it).
+     */
     public void upsertBatchInsight(long batchId, java.util.List<java.util.Map<String, Object>> clusters,
                                    int unattributedCount, int failCount, String summary) {
         java.util.Map<String, Object> body = new java.util.LinkedHashMap<>();
@@ -442,10 +753,10 @@ public class CoreGateway {
     }
 
     /**
- * Defect-link detail for dialog @-mention chips (AO batch knife 4c;
- * core GET /internal/defects/{id} DefectInfo mirror). The row carries the
- * owning caseId, not a projectId — the resolver slice-checks through it.
- */
+     * Defect-link detail for dialog @-mention chips (AO batch knife 4c;
+     * core GET /internal/defects/{id} DefectInfo mirror). The row carries the
+     * owning caseId, not a projectId — the resolver slice-checks through it.
+     */
     public Map<String, Object> getDefect(long defectId) {
         return call(HttpMethod.GET, "/internal/defects/" + defectId, null,
                 new ParameterizedTypeReference<com.sixbean.testpike.common.clientobject.Response<Map<String, Object>>>() {
@@ -472,12 +783,12 @@ public class CoreGateway {
     }
 
     /**
- * <p>AO batch stage 1: the actor header drives core's five-way gate
- * verdict — a non-member caller gets 40301 from the assembly endpoint
- * itself, so the model never even sees foreign slices.
- *
- * @param actorId dialog/generation initiator; null = legacy header-less call
- */
+     * <p>AO batch stage 1: the actor header drives core's five-way gate
+     * verdict — a non-member caller gets 40301 from the assembly endpoint
+     * itself, so the model never even sees foreign slices.
+     *
+     * @param actorId dialog/generation initiator; null = legacy header-less call
+     */
     public List<ToolFcAssemblyRemoteItem> getProjectFcAssembly(long projectId, Long actorId) {
         List<ToolFcAssemblyRemoteItem> data = call(HttpMethod.GET,
                 "/internal/tools/project/" + projectId + "/assembly", null,
@@ -492,13 +803,32 @@ public class CoreGateway {
     }
 
     /**
- * Draft-card routing facts of the project segment : which
- * published+enabled write tools carry a draft objectType. The emitter
- * consults this instead of memorising tool names, so registering a new
- * write tool with a kind token is enough to make its calls produce cards.
- * Reads through the same actor header as the FC assembly so the R34
- * visibility union (project ∪ system-level) is core-single-sourced.
- */
+     * Closed-family map rows (dialog tool-skeleton injection): one line per
+     * registered closed API-access family, page-anchor family first. The core
+     * door derives it live; a dead door throws and the caller runs without
+     * the map (fail-soft posture shared with the other prompt sidecars).
+     */
+    public List<String> apiAccessClosedFamilies(String routeHint) {
+        String path = "/internal/api-access/closed-families";
+        if (routeHint != null && !routeHint.isBlank()) {
+            path = path + "?route=" + java.net.URLEncoder.encode(routeHint.trim(),
+                    java.nio.charset.StandardCharsets.UTF_8);
+        }
+        final String target = path;
+        List<String> data = call(HttpMethod.GET, target, null,
+                new ParameterizedTypeReference<com.sixbean.testpike.common.clientobject.Response<List<String>>>() {
+                }, 0L);
+        return data == null ? List.of() : data;
+    }
+
+    /**
+     * Draft-card routing facts of the project segment : which
+     * published+enabled write tools carry a draft objectType. The emitter
+     * consults this instead of memorising tool names, so registering a new
+     * write tool with a kind token is enough to make its calls produce cards.
+     * Reads through the same actor header as the FC assembly so the R34
+     * visibility union (project ∪ system-level) is core-single-sourced.
+     */
     public List<com.sixbean.testpike.aiservice.aichat.domain.component.DraftToolKind>
             getDraftToolKinds(long projectId, long actorId) {
         List<com.sixbean.testpike.aiservice.aichat.domain.component.DraftToolKind> data =
@@ -560,13 +890,13 @@ public class CoreGateway {
     }
 
     /**
- * Accumulated session token ledger : read once
- * per turn at the orchestration boundary, never inside the frame loop.
- * A door failure surfaces to the caller, which treats it as "unknown
- * consumption" and lets the turn proceed (fail-open on the read path:
- * the ledger catches up on the next turn; refusing every turn because a
- * billing read hiccuped would take the dialog down for a cost number).
- */
+     * Accumulated session token ledger : read once
+     * per turn at the orchestration boundary, never inside the frame loop.
+     * A door failure surfaces to the caller, which treats it as "unknown
+     * consumption" and lets the turn proceed (fail-open on the read path:
+     * the ledger catches up on the next turn; refusing every turn because a
+     * billing read hiccuped would take the dialog down for a cost number).
+     */
     public long sessionTotalTokens(long sessionId) {
         Long tokens = call(HttpMethod.GET, "/internal/ai-chat/sessions/" + sessionId + "/total-tokens",
                 null, new ParameterizedTypeReference<com.sixbean.testpike.common.clientobject.Response<Long>>() {
@@ -575,13 +905,13 @@ public class CoreGateway {
     }
 
     /**
- * The sealed dialog history of one session a read door,
- * core GET /internal/ai-chat/sessions/{id}/messages?userId=): closed turns
- * oldest first, ownership enforced core-side against the calling user id.
- * The rolling assembly window consumes exactly this door — no second
- * history chain. Door failures surface to the orchestrator, which falls
- * back to the honest single-turn shape instead of killing the answer.
- */
+     * The sealed dialog history of one session a read door,
+     * core GET /internal/ai-chat/sessions/{id}/messages?userId=): closed turns
+     * oldest first, ownership enforced core-side against the calling user id.
+     * The rolling assembly window consumes exactly this door — no second
+     * history chain. Door failures surface to the orchestrator, which falls
+     * back to the honest single-turn shape instead of killing the answer.
+     */
     public java.util.List<ChatMessageRemote> listChatMessages(long userId, long sessionId) {
         java.util.List<ChatMessageRemote> turns = call(HttpMethod.GET,
                 "/internal/ai-chat/sessions/" + sessionId + "/messages?userId=" + userId,
@@ -592,13 +922,13 @@ public class CoreGateway {
     }
 
     /**
- * The whitelisted pinned context of one session a2 read
- * door, core GET /internal/ai-chat/sessions/{id}/context?userId=): the
- * raw context_json string already validated at the write door — the
- * read-side renderer, not this gateway, decides which keys become facts.
- * Door failures surface to the orchestrator, which drops the pinned
- * section instead of killing the turn.
- */
+     * The whitelisted pinned context of one session a2 read
+     * door, core GET /internal/ai-chat/sessions/{id}/context?userId=): the
+     * raw context_json string already validated at the write door — the
+     * read-side renderer, not this gateway, decides which keys become facts.
+     * Door failures surface to the orchestrator, which drops the pinned
+     * section instead of killing the turn.
+     */
     public String sessionContext(long userId, long sessionId) {
         String context = call(HttpMethod.GET,
                 "/internal/ai-chat/sessions/" + sessionId + "/context?userId=" + userId,
@@ -618,11 +948,11 @@ public class CoreGateway {
     }
 
     /**
- * Current turn status of one chat message : the
- * ledger face the user's abort command flips. The dialog run loop polls
- * it at its EXISTING checkpoints (round head / batch head), so a click
- * costs at most the in-flight call before new provider launches stop.
- */
+     * Current turn status of one chat message : the
+     * ledger face the user's abort command flips. The dialog run loop polls
+     * it at its EXISTING checkpoints (round head / batch head), so a click
+     * costs at most the in-flight call before new provider launches stop.
+     */
     public String chatMessageStatus(long messageId) {
         return call(HttpMethod.GET,
                 "/internal/ai-chat/messages/" + messageId + "/status",
@@ -639,14 +969,14 @@ public class CoreGateway {
     }
 
     /**
- * The running worker's steering read door ( package 2 segment B, core
- * GET /internal/ai-chat/sessions/{id}/pending-injects?afterSeq=): user
- * supplements that landed on this streaming turn above the cursor, oldest
- * seq first. A null body reads as "nothing pending" — the poll runs at
- * every round boundary, and a door that momentarily cannot answer must
- * not kill a running turn (the next boundary retries; the frames stay
- * journaled, never dropped).
- */
+     * The running worker's steering read door (package 2 segment B, core
+     * GET /internal/ai-chat/sessions/{id}/pending-injects?afterSeq=): user
+     * supplements that landed on this streaming turn above the cursor, oldest
+     * seq first. A null body reads as "nothing pending" — the poll runs at
+     * every round boundary, and a door that momentarily cannot answer must
+     * not kill a running turn (the next boundary retries; the frames stay
+     * journaled, never dropped).
+     */
     public java.util.List<InjectFrameRemote> pendingInjects(long sessionId, long afterSeq) {
         java.util.List<InjectFrameRemote> pending = call(HttpMethod.GET,
                 "/internal/ai-chat/sessions/" + sessionId + "/pending-injects?afterSeq=" + afterSeq,
@@ -657,12 +987,12 @@ public class CoreGateway {
     }
 
     /**
- * Newest user-image ledger bookings of one session (BE batch
- * read door, core GET /internal/ai-chat/sessions/{id}/chat-images): the
- * raw meta_json strings, newest seq first, at most {@code limit} rows;
- * ownership is re-checked core-side against the calling user. The scanner
- * parses the structured value — this gateway only moves the wire bytes.
- */
+     * Newest user-image ledger bookings of one session (BE batch
+     * read door, core GET /internal/ai-chat/sessions/{id}/chat-images): the
+     * raw meta_json strings, newest seq first, at most {@code limit} rows;
+     * ownership is re-checked core-side against the calling user. The scanner
+     * parses the structured value — this gateway only moves the wire bytes.
+     */
     public java.util.List<String> chatImageMetas(long userId, long sessionId, int limit) {
         java.util.List<String> metas = call(HttpMethod.GET,
                 "/internal/ai-chat/sessions/" + sessionId + "/chat-images?userId=" + userId
@@ -685,12 +1015,12 @@ public class CoreGateway {
     }
 
     /**
- * Carrier-carried project segment overload : {@code assertedProjectId}
- * is the server-side conversation segment put on the envelope — never inside the model-composed
- * {@code input} — so the core identity guard can trust it as the project fact for system-level
- * tools that carry no project of their own. Null = no anchor (async generation link), where a
- * stamped projectId keeps being refused fail-closed.
- */
+     * Carrier-carried project segment overload : {@code assertedProjectId}
+     * is the server-side conversation segment put on the envelope — never inside the model-composed
+     * {@code input} — so the core identity guard can trust it as the project fact for system-level
+     * tools that carry no project of their own. Null = no anchor (async generation link), where a
+     * stamped projectId keeps being refused fail-closed.
+     */
     public ToolInvokeResultRemote invokeTool(Long actorId, Long taskId, long toolId, String input,
                                              String confirmToken, Long assertedProjectId) {
         Map<String, Object> body = new LinkedHashMap<>();
@@ -708,11 +1038,11 @@ public class CoreGateway {
     }
 
     /**
- * Aggregate query run (AO batch P3 ; core POST
- * /internal/query-spec/run?projectId= — the model-composed QuerySpec rides
- * as raw JSON, every boundary enforced by the core interpreter; the
- * refusal sentences arrive as ServiceException via RestClientInvoker).
- */
+     * Aggregate query run (AO batch P3 ; core POST
+     * /internal/query-spec/run?projectId= — the model-composed QuerySpec rides
+     * as raw JSON, every boundary enforced by the core interpreter; the
+     * refusal sentences arrive as ServiceException via RestClientInvoker).
+     */
     public QueryResultRemote runQuerySpec(Long actorId, long projectId, String specJson) {
         java.util.Map<String, Object> body = new java.util.LinkedHashMap<>();
         body.put("spec", parseSpec(specJson));
@@ -721,7 +1051,7 @@ public class CoreGateway {
                 }, actorId == null ? 0L : actorId);
     }
 
-    /** Callable-target vocabulary . */
+    /** Callable-target vocabulary. */
     public java.util.List<QueryTargetViewRemote> getQueryTargets(Long actorId) {
         java.util.List<QueryTargetViewRemote> data = call(HttpMethod.GET,
                 "/internal/query-spec/targets", null,
@@ -731,14 +1061,14 @@ public class CoreGateway {
     }
 
     /**
- * Read-only analysis door .
- * The project segment travels as a transport parameter carried by the caller
- * (the conversation's own segment) and the operator rides X-Operator-Id —
- * neither is ever model-supplied; the computed view comes back as a generic
- * map so the dialog side never mirrors core view shapes (zero contract drift).
- * Guard refusals arrive as ServiceException (human-readable) via the
- * RestClientInvoker unwrapping, the same as runQuerySpec.
- */
+     * Read-only analysis door.
+     * The project segment travels as a transport parameter carried by the caller
+     * (the conversation's own segment) and the operator rides X-Operator-Id —
+     * neither is ever model-supplied; the computed view comes back as a generic
+     * map so the dialog side never mirrors core view shapes (zero contract drift).
+     * Guard refusals arrive as ServiceException (human-readable) via the
+     * RestClientInvoker unwrapping, the same as runQuerySpec.
+     */
     public java.util.Map<String, Object> runAnalysis(Long operatorId, long projectId,
                                                      String function, String argsJson) {
         java.util.Map<String, Object> body = new java.util.LinkedHashMap<>();
@@ -806,14 +1136,31 @@ public class CoreGateway {
     }
 
     /**
- * segment B generation self-check read door (core GET
- * /internal/documents/{id}/extract-token). Same posture as
- * {@link #getSysConfig}: any failure (unreachable core, deleted document,
- * empty token) reads as null = "cannot tell" — the extraction pipeline
- * keeps running its own generation on a null and only aborts on a
- * foreign token actually read back. Never surface this value to users:
- * it is internal generation-reconciliation data.
- */
+     * Reattaches the open source-anchor losses of one project onto live chunks
+     * of its current documents (core {@code POST /internal/requirements/
+     * reanchor-project}). Called after a document parsed again: a re-uploaded
+     * document often carries the very excerpt an anchor lost, so the sweep can
+     * restore the link with no human step. Answers the sweep counters
+     * (total/reanchored/unchanged/notFound plus unresolved rows); a null
+     * target lets the core pick each anchor's best-matching document.
+     */
+    public Map<String, Object> reanchorRequirementAnchors(long projectId) {
+        Map<String, Object> data = call(HttpMethod.POST,
+                "/internal/requirements/reanchor-project?projectId=" + projectId, null,
+                new ParameterizedTypeReference<com.sixbean.testpike.common.clientobject.Response<Map<String, Object>>>() {
+                }, 0L);
+        return data == null ? Map.of() : data;
+    }
+
+    /**
+     * segment B generation self-check read door (core GET
+     * /internal/documents/{id}/extract-token). Same posture as
+     * {@link #getSysConfig}: any failure (unreachable core, deleted document,
+     * empty token) reads as null = "cannot tell" — the extraction pipeline
+     * keeps running its own generation on a null and only aborts on a
+     * foreign token actually read back. Never surface this value to users:
+     * it is internal generation-reconciliation data.
+     */
     public String fetchExtractToken(long documentId) {
         try {
             String data = call(HttpMethod.GET, "/internal/documents/" + documentId + "/extract-token",
@@ -923,16 +1270,16 @@ public class CoreGateway {
     }
 
     /**
- * Whole-site survey rules door : core GET
- * /internal/site-survey-runs/by-session/{sessionId}. Wire tolerance: the
- * door answers the snapshot either bare ({@code {"rulesJson": ...}}) or
- * Response-wrapped ({@code {"code":"0","data":{"rulesJson": ...}}}); a
- * non-zero business code (40401 = the session carries no run row) reads
- * as null so the kernel can stop honestly BEFORE dispatching a blind
- * crawl. Transport failures propagate as runtime exceptions — same
- * fail-soft expectation as every read door here, the caller degrades to
- * a partial terminal.
- */
+     * Whole-site survey rules door : core GET
+     * /internal/site-survey-runs/by-session/{sessionId}. Wire tolerance: the
+     * door answers the snapshot either bare ({@code {"rulesJson": ...}}) or
+     * Response-wrapped ({@code {"code":"0","data":{"rulesJson": ...}}}); a
+     * non-zero business code (40401 = the session carries no run row) reads
+     * as null so the kernel can stop honestly BEFORE dispatching a blind
+     * crawl. Transport failures propagate as runtime exceptions — same
+     * fail-soft expectation as every read door here, the caller degrades to
+     * a partial terminal.
+     */
     public String getSiteSurveyRulesBySession(long sessionId) {
         com.fasterxml.jackson.databind.JsonNode body = rest.get()
                 .uri(java.net.URI.create("/internal/site-survey-runs/by-session/" + sessionId))
@@ -963,12 +1310,12 @@ public class CoreGateway {
     }
 
     /**
- * tool-result upload grant (core GET
- * /internal/ai-chat/tool-artifact/grant?fileName=, system-level presigned
- * PUT). A refused grant surfaces as ServiceException via
- * RestClientInvoker — callers let it reach the budget folder's single
- * fail-soft point instead of claiming a stored anchor.
- */
+     * tool-result upload grant (core GET
+     * /internal/ai-chat/tool-artifact/grant?fileName=, system-level presigned
+     * PUT). A refused grant surfaces as ServiceException via
+     * RestClientInvoker — callers let it reach the budget folder's single
+     * fail-soft point instead of claiming a stored anchor.
+     */
     public com.sixbean.testpike.aiservice.tool.infrastructure.remote.ToolArtifactGrantBrief
             grantToolArtifactUpload(String fileName) {
         String query = "?fileName=" + java.net.URLEncoder.encode(fileName == null ? "" : fileName,
@@ -980,12 +1327,12 @@ public class CoreGateway {
     }
 
     /**
- * ③ tool-result view grant (core GET
- * /internal/ai-chat/tool-artifact/view?objectKey= — presigned GET url
- * resolved on the same ArtifactStorage route the upload used, keeping
- * write and read on one storage door). A refused grant surfaces as
- * ServiceException via RestClientInvoker for the retrieval meta-tool.
- */
+     * ③ tool-result view grant (core GET
+     * /internal/ai-chat/tool-artifact/view?objectKey= — presigned GET url
+     * resolved on the same ArtifactStorage route the upload used, keeping
+     * write and read on one storage door). A refused grant surfaces as
+     * ServiceException via RestClientInvoker for the retrieval meta-tool.
+     */
     public String grantToolArtifactView(String objectKey) {
         String query = "?objectKey=" + java.net.URLEncoder.encode(
                 objectKey == null ? "" : objectKey, java.nio.charset.StandardCharsets.UTF_8);
@@ -1003,13 +1350,13 @@ public class CoreGateway {
     }
 
     /**
- * Case execution history : core
- * existing GET /internal/executors/cases/{caseId}/history (J5 door, H1
- * segment re-checked core-side against projectId) mapped to its wire shape
- * — PageResult fields list/total, rows are CaseExecHistoryView. Callers
- * treat a thrown ServiceException/RuntimeException as "unreadable" and
- * degrade the digest line, never the turn.
- */
+     * Case execution history : core
+     * existing GET /internal/executors/cases/{caseId}/history (J5 door, H1
+     * segment re-checked core-side against projectId) mapped to its wire shape
+     * — PageResult fields list/total, rows are CaseExecHistoryView. Callers
+     * treat a thrown ServiceException/RuntimeException as "unreadable" and
+     * degrade the digest line, never the turn.
+     */
     public Map<String, Object> getCaseExecHistory(long caseId, long projectId, int page, int size) {
         return call(HttpMethod.GET, "/internal/executors/cases/" + caseId + "/history"
                 + "?projectId=" + projectId + "&page=" + page + "&size=" + size, null,
@@ -1101,6 +1448,39 @@ public class CoreGateway {
         return Boolean.TRUE.equals(landed);
     }
 
+    /**
+     * Live replay-input fingerprint of the pipeline axis
+     * (core GET /internal/behavior/golden-drift/pipeline-watch). The replay
+     * ships this digest as the verdict's snapshot digest so the watch
+     * watermark converges the moment the row lands — the auto-replay dispatch
+     * reads exactly this pair.
+     */
+    public record GoldenPipelineWatchBrief(String currentFingerprint, String lastReplayDigest,
+                                           boolean needsReplay) {
+    }
+
+    public GoldenPipelineWatchBrief goldenPipelineWatch(long projectId, String domain, String name) {
+        String uri = "/internal/behavior/golden-drift/pipeline-watch?projectId=" + projectId
+                + "&domain=" + java.net.URLEncoder.encode(domain, java.nio.charset.StandardCharsets.UTF_8)
+                + "&name=" + java.net.URLEncoder.encode(name, java.nio.charset.StandardCharsets.UTF_8);
+        return call(HttpMethod.GET, uri, null,
+                new ParameterizedTypeReference<com.sixbean.testpike.common.clientobject.Response<GoldenPipelineWatchBrief>>() {
+                }, 0L);
+    }
+
+    /**
+     * Golden pipeline verdict landed on the core drift ledger
+     * (core POST /internal/behavior/golden-drift/pipeline-verdict). The caller
+     * ships annotation titles and produced items only — the three rates and
+     * the pass verdict are re-derived server-side, never trusted from here.
+     */
+    public boolean postGoldenPipelineVerdict(Map<String, Object> body) {
+        Boolean landed = call(HttpMethod.POST, "/internal/behavior/golden-drift/pipeline-verdict", body,
+                new ParameterizedTypeReference<com.sixbean.testpike.common.clientobject.Response<Boolean>>() {
+                }, 0L);
+        return Boolean.TRUE.equals(landed);
+    }
+
     
     public Long getTaskTemplatePin(long taskId) {
         AiTaskPinView view = call(HttpMethod.GET, "/internal/ai-tasks/" + taskId, null,
@@ -1123,14 +1503,14 @@ public class CoreGateway {
     }
 
     /**
- * Screenshot artifact list : reuses core's existing GET
- * /internal/executors/tasks/{id}/screenshots (F-8 door, objectKey →
- * presigned GET url projection). The dialog vision seam reads through it
- * instead of touching S3 — storage routing and the ownership gate stay
- * single-sourced in core. Empty list = the task carries no screenshots;
- * door errors surface as ServiceException for the caller to degrade
- * honestly (never breaks the text-only answer).
- */
+     * Screenshot artifact list : reuses core's existing GET
+     * /internal/executors/tasks/{id}/screenshots (F-8 door, objectKey →
+     * presigned GET url projection). The dialog vision seam reads through it
+     * instead of touching S3 — storage routing and the ownership gate stay
+     * single-sourced in core. Empty list = the task carries no screenshots;
+     * door errors surface as ServiceException for the caller to degrade
+     * honestly (never breaks the text-only answer).
+     */
     public java.util.List<com.sixbean.testpike.aiservice.aichat.infrastructure.remote.TaskScreenshotView>
             taskScreenshots(long taskId) {
         java.util.List<com.sixbean.testpike.aiservice.aichat.infrastructure.remote.TaskScreenshotView>
@@ -1144,11 +1524,11 @@ public class CoreGateway {
     }
 
     /**
- * Step evidence rows for the dialog replay context : reuses
- * core's existing GET /internal/executors/tasks/{id}/step-evidence door
- * (presigned six-slot evidence projection). Presence read only; door
- * errors surface as ServiceException for the caller to degrade honestly.
- */
+     * Step evidence rows for the dialog replay context : reuses
+     * core's existing GET /internal/executors/tasks/{id}/step-evidence door
+     * (presigned six-slot evidence projection). Presence read only; door
+     * errors surface as ServiceException for the caller to degrade honestly.
+     */
     public java.util.List<com.sixbean.testpike.aiservice.aichat
             .infrastructure.remote.ExecStepEvidenceRemote> taskStepEvidence(long taskId) {
         java.util.List<com.sixbean.testpike.aiservice.aichat
@@ -1163,14 +1543,14 @@ public class CoreGateway {
     }
 
     /**
- * Presigned GET url for one dialog user-image key :
- * reads through core's chat-image door
- * (GET /internal/ai-chat/images/url), the SINGLE ownership point of the
- * channel — shape, project segment and object presence are all enforced in
- * core before a url is minted, so the vision leg never touches object
- * storage itself and a cross-project key surfaces as a ServiceException
- * the resolver degrades honestly.
- */
+     * Presigned GET url for one dialog user-image key :
+     * reads through core's chat-image door
+     * (GET /internal/ai-chat/images/url), the SINGLE ownership point of the
+     * channel — shape, project segment and object presence are all enforced in
+     * core before a url is minted, so the vision leg never touches object
+     * storage itself and a cross-project key surfaces as a ServiceException
+     * the resolver degrades honestly.
+     */
     public String chatImageUrl(long projectId, String objectKey) {
         return call(HttpMethod.GET, "/internal/ai-chat/images/url?projectId=" + projectId
                 + "&objectKey=" + java.net.URLEncoder.encode(objectKey,
@@ -1182,13 +1562,31 @@ public class CoreGateway {
     }
 
     /**
- * Stage freshly parsed screenshot credential rows into core's transient
- * capture slot . The answer is the staging token
- * only — nothing value-bearing echoes back through this door (piece E red
- * line). Rows carry the CaptureCommittedEntry wire shape (kind/name/origin/
- * value/expiresAtEpochSecond); the channel literal mirrors core's
- * CaptureSlotStageInput constant, mapped in ScreenshotLoginStateStager.
- */
+     * Extracted text of one dialog chat document : reads through core's
+     * chat-doc text door (GET /internal/ai-chat/docs/text), the SINGLE
+     * ownership point of the channel — project segment, object presence and
+     * extraction all enforced in core, so the assembly stage never touches
+     * object storage and a cross-project key surfaces as a ServiceException
+     * the document resolver degrades honestly.
+     */
+    public String chatDocText(long projectId, String objectKey) {
+        return call(HttpMethod.GET, "/internal/ai-chat/docs/text?projectId=" + projectId
+                + "&objectKey=" + java.net.URLEncoder.encode(objectKey,
+                        java.nio.charset.StandardCharsets.UTF_8),
+                null,
+                new ParameterizedTypeReference<com.sixbean.testpike.common.clientobject.Response<
+                        String>>() {
+                }, 0L);
+    }
+
+    /**
+     * Stage freshly parsed screenshot credential rows into core's transient
+     * capture slot. The answer is the staging token
+     * only — nothing value-bearing echoes back through this door (piece E red
+     * line). Rows carry the CaptureCommittedEntry wire shape (kind/name/origin/
+     * value/expiresAtEpochSecond); the channel literal mirrors core's
+     * CaptureSlotStageInput constant, mapped in ScreenshotLoginStateStager.
+     */
     public String stageScreenshotSlot(String channel, long sessionId,
                                       List<Map<String, Object>> entries) {
         Map<String, Object> body = new LinkedHashMap<>();
@@ -1202,33 +1600,34 @@ public class CoreGateway {
     }
 
     /**
- * Name-domain probe of one screenshot staging slot : the
- * draft emitter rewrites every card row onto these staged names before
- * minting, so the landing door's fail-closed per-row check can never
- * meet a model-transcribed lookalike. Names only — values never cross
- * this door (piece E red line). Callers fail-soft: an empty answer or a
- * door exception both end in an honest card refusal upstream.
- */
-    public List<String> getStagedLoginStateNames(String token) {
-        List<String> names = call(HttpMethod.GET,
+     * Row-metadata probe of one screenshot staging slot: name plus kind, so the
+     * login-state card can say what each tick authorises (request header,
+     * cookie, local-storage entry). Values never cross this door. Callers
+     * fail-soft: an empty answer or a door exception both end in an honest card
+     * refusal upstream.
+     */
+    public List<com.sixbean.testpike.aiservice.aichat.domain.component.StagedLoginRow>
+            getStagedLoginStateRows(String token) {
+        List<com.sixbean.testpike.aiservice.aichat.domain.component.StagedLoginRow> rows = call(
+                HttpMethod.GET,
                 "/internal/session-capture-sessions/stage/"
                         + java.net.URLEncoder.encode(token == null ? "" : token,
                                 java.nio.charset.StandardCharsets.UTF_8)
-                        + "/names",
+                        + "/rows",
                 null,
                 new ParameterizedTypeReference<com.sixbean.testpike.common.clientobject.Response<
-                        List<String>>>() {
+                        List<com.sixbean.testpike.aiservice.aichat.domain.component.StagedLoginRow>>>() {
                 }, 0L);
-        return names == null ? List.of() : names;
+        return rows == null ? List.of() : rows;
     }
 
     /**
- * Narrow script read for the dialog repair draft : reuses
- * core's existing GET /internal/scripts/{caseId}; the current action JSON
- * is the diff "before" and the version-line number is the optimistic-lock
- * anchor knife 3b re-checks before anything lands. Missing script surfaces
- * as ServiceException (40401) — the caller degrades honestly.
- */
+     * Narrow script read for the dialog repair draft : reuses
+     * core's existing GET /internal/scripts/{caseId}; the current action JSON
+     * is the diff "before" and the version-line number is the optimistic-lock
+     * anchor knife 3b re-checks before anything lands. Missing script surfaces
+     * as ServiceException (40401) — the caller degrades honestly.
+     */
     public ScriptView getScript(long caseId) {
         return call(HttpMethod.GET, "/internal/scripts/" + caseId, null,
                 new ParameterizedTypeReference<com.sixbean.testpike.common.clientobject.Response<
@@ -1237,13 +1636,13 @@ public class CoreGateway {
     }
 
     /**
- * : land one linkage proposal snapshot on the core ledger (POST
- * /internal/linkage-proposals, tp_linkage_proposal). Idempotent by
- * impact_id core-side (identical replay writes nothing, consumed rows stay
- * frozen); the ack map (created/status) is returned for honest logging —
- * a proposal leg that cannot persist its outcome must fail loudly so the
- * container retries instead of acking into silence.
- */
+     * : land one linkage proposal snapshot on the core ledger (POST
+     * /internal/linkage-proposals, tp_linkage_proposal). Idempotent by
+     * impact_id core-side (identical replay writes nothing, consumed rows stay
+     * frozen); the ack map (created/status) is returned for honest logging —
+     * a proposal leg that cannot persist its outcome must fail loudly so the
+     * container retries instead of acking into silence.
+     */
     @SuppressWarnings("unchecked")
     public java.util.Map<String, Object> postLinkageProposal(java.util.Map<String, Object> body) {
         return call(HttpMethod.POST, "/internal/linkage-proposals", body,
@@ -1296,12 +1695,12 @@ public class CoreGateway {
     }
 
     /**
- * Repair-ledger rows of one case over the existing core
- * GET /internal/script-repairs door ( S2 fold-back read; newest first,
- * page shape {list:[...], total:n}). A missing page or an absent list
- * surfaces as an empty list — callers keep the fail-soft posture and the
- * generation prompt falls back to its legacy bytes.
- */
+     * Repair-ledger rows of one case over the existing core
+     * GET /internal/script-repairs door (S2 fold-back read; newest first,
+     * page shape {list:[...], total:n}). A missing page or an absent list
+     * surfaces as an empty list — callers keep the fail-soft posture and the
+     * generation prompt falls back to its legacy bytes.
+     */
     public List<Map<String, Object>> listCaseRepairs(long caseId, int size) {
         Map<String, Object> page = call(HttpMethod.GET,
                 "/internal/script-repairs?caseId=" + caseId + "&page=1&size=" + Math.max(1, size),
@@ -1322,13 +1721,13 @@ public class CoreGateway {
     }
 
     /**
- * Project data-factory rows the generated steps may reference ( S2
- * segment B resource-pool segment; core EXISTING GET /internal/data-factories
- * door — page shape {list,total}). The task initiator rides X-Operator-Id
- * so the door is never an anonymous internal read (transparency posture
- * shared with runAnalysis). Read-path failures
- * surface as ServiceException from RestClientInvoker; callers fail-soft.
- */
+     * Project data-factory rows the generated steps may reference (S2
+     * segment B resource-pool segment; core EXISTING GET /internal/data-factories
+     * door — page shape {list,total}). The task initiator rides X-Operator-Id
+     * so the door is never an anonymous internal read (transparency posture
+     * shared with runAnalysis). Read-path failures
+     * surface as ServiceException from RestClientInvoker; callers fail-soft.
+     */
     public List<Map<String, Object>> listProjectDataFactories(long projectId, long operatorId) {
         Map<String, Object> page = call(HttpMethod.GET,
                 "/internal/data-factories?projectId=" + projectId + "&page=1&size=100",
@@ -1349,11 +1748,11 @@ public class CoreGateway {
     }
 
     /**
- * Project API-collection rows the generated steps may reference ( S2
- * segment B; core EXISTING GET /internal/apitest/collections door returning
- * the collection forest for one project, zero core change). Callers
- * fail-soft.
- */
+     * Project API-collection rows the generated steps may reference (S2
+     * segment B; core EXISTING GET /internal/apitest/collections door returning
+     * the collection forest for one project, zero core change). Callers
+     * fail-soft.
+     */
     public List<Map<String, Object>> listProjectApiCollections(long projectId, long operatorId) {
         List<Map<String, Object>> data = call(HttpMethod.GET,
                 "/internal/apitest/collections?projectId=" + projectId,
@@ -1414,12 +1813,12 @@ public class CoreGateway {
     }
 
     /**
- * Case one freshly paid A-3 fallback generation into the core cache
- * ; core MockLlmFallbackInternalController /store is the
- * server side). The store door re-runs the dual gates and the budget —
- * this leg never re-checks them (single-sourced spectrum) and relays
- * core's honest verdict back untouched.
- */
+     * Case one freshly paid A-3 fallback generation into the core cache
+     * ; core MockLlmFallbackInternalController /store is the
+     * server side). The store door re-runs the dual gates and the budget —
+     * this leg never re-checks them (single-sourced spectrum) and relays
+     * core's honest verdict back untouched.
+     */
     public MockLlmFallbackStoreBrief storeMockLlmFallback(MockLlmFallbackStoreInput input) {
         return call(HttpMethod.POST, "/internal/mock/llm-fallback/store", input,
                 new ParameterizedTypeReference<com.sixbean.testpike.common.clientobject.Response<
@@ -1428,12 +1827,12 @@ public class CoreGateway {
     }
 
     /**
- * Pull the masked frame SAMPLE of one cassette box for the A-4 induction
- * leg ; core MockRuleInternalController /recording/frames is
- * the server side). The newest-N cap and the box-state honesty (live hold
- * vs sealed cassette) are core semantics — this leg consumes whatever the
- * door answers and never asks for more than the K8 sample.
- */
+     * Pull the masked frame SAMPLE of one cassette box for the A-4 induction
+     * leg ; core MockRuleInternalController /recording/frames is
+     * the server side). The newest-N cap and the box-state honesty (live hold
+     * vs sealed cassette) are core semantics — this leg consumes whatever the
+     * door answers and never asks for more than the K8 sample.
+     */
     public List<com.sixbean.testpike.common.mq.MockRecordingFrameMessage>
             getMockRecordingFrames(long recordingId) {
         return call(HttpMethod.GET, "/internal/mock/recording/frames?recordingId=" + recordingId,
@@ -1441,6 +1840,55 @@ public class CoreGateway {
                 new ParameterizedTypeReference<com.sixbean.testpike.common.clientobject.Response<
                         List<com.sixbean.testpike.common.mq.MockRecordingFrameMessage>>>() {
                 }, 0L);
+    }
+
+    /**
+     * Read-only process trace search (core TraceSearchInternalController
+     * {@code POST /internal/trace-search}). The project and the current
+     * account are server-carried segments: they ride the body and the
+     * {@code X-Operator-Id} header from the run context, so the model never
+     * sees a field that could widen the visible segment. Dialog frames are
+     * filtered by project AND session owner on the core side; a missing
+     * account simply skips that half and the core note says so.
+     */
+    public com.sixbean.testpike.aiservice.trace.infrastructure.remote.TraceSearchReply
+            searchTrace(long projectId, Long operatorId, String source, String keyword,
+                        Long caseId, Integer days, Integer limit) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("projectId", projectId);
+        body.put("operatorId", operatorId);
+        body.put("source", source);
+        body.put("keyword", keyword);
+        body.put("caseId", caseId);
+        body.put("days", days);
+        body.put("limit", limit);
+        return call(HttpMethod.POST, "/internal/trace-search", body,
+                new ParameterizedTypeReference<com.sixbean.testpike.common.clientobject.Response<
+                        com.sixbean.testpike.aiservice.trace.infrastructure.remote.TraceSearchReply>>() {
+                }, operatorId == null ? 0L : operatorId);
+    }
+
+    /**
+     * Try-it door of one page-survey session: replays the request picture the
+     * session row froze at dispatch time exactly once. The core side writes
+     * the process frames into the survey tail window and answers the outcome
+     * family; a non-survey session is refused there (validation error), so
+     * callers gate on the goal marker before asking.
+     */
+    public SurveyProbeBrief probeSurveySession(long sessionId) {
+        return call(HttpMethod.POST,
+                "/internal/web-elements/survey/sessions/" + sessionId + "/probe", null,
+                new ParameterizedTypeReference<com.sixbean.testpike.common.clientobject.Response<SurveyProbeBrief>>() {
+                }, 0L);
+    }
+
+    /**
+     * Answer family of one try-it exchange (mirrors core SurveyProbeView:
+     * unknown fields ignored). {@code statusCode} is 0 when nothing answered.
+     */
+    public record SurveyProbeBrief(long sessionId, String method, String url, String family,
+                                   int statusCode, long elapsedMillis, String summary,
+                                   boolean authHeaderApplied, int maskedEntries) {
     }
 
     public <T> T call(HttpMethod method, String uri, Object body,
@@ -1456,11 +1904,11 @@ public class CoreGateway {
     }
 
     /**
- * Latest contract rows of one project the assertion
- * truth-source read). Wire shape = core PageResult {list,total};
- * ApiSpecBrief mirrors the ApiSpecInfo line names the bridge consumes
- * (unknown fields ignored, ProjectBrief precedent). Callers fail-soft.
- */
+     * Latest contract rows of one project the assertion
+     * truth-source read). Wire shape = core PageResult {list,total};
+     * ApiSpecBrief mirrors the ApiSpecInfo line names the bridge consumes
+     * (unknown fields ignored, ProjectBrief precedent). Callers fail-soft.
+     */
     public PageRows<ApiSpecBrief> listApiSpecs(long projectId, int page, int size) {
         PageRows<ApiSpecBrief> data = call(HttpMethod.GET,
                 "/internal/api-specs?projectId=" + projectId + "&page=" + page
@@ -1469,6 +1917,23 @@ public class CoreGateway {
                 new ParameterizedTypeReference<com.sixbean.testpike.common.clientobject.Response<PageRows<ApiSpecBrief>>>() {
                 }, 0L);
         return data == null ? new PageRows<>(List.of(), 0) : data;
+    }
+
+    /**
+     * Verdict of the core budget judgement for one project (core GET
+     * /internal/cost/generation-gate/{projectId}); the adaptive round loop asks
+     * it once per round so no second policy is derived here. Null body = the
+     * door could not answer, which callers treat as "unknown, keep going"
+     * because core still enforces the hard break when a generation task starts.
+     */
+    public CostGateBrief costGenerationGate(long projectId) {
+        return call(HttpMethod.GET, "/internal/cost/generation-gate/" + projectId, null,
+                new ParameterizedTypeReference<com.sixbean.testpike.common.clientobject.Response<CostGateBrief>>() {
+                }, 0L);
+    }
+
+    /** Budget verdict wire shape (unknown fields ignored, the brief-record precedent). */
+    public record CostGateBrief(boolean allowed, String reason, long costCents, long budgetCents) {
     }
 
     /**
@@ -1596,20 +2061,30 @@ public class CoreGateway {
     }
 
     /**
- * Field-subset mirror of core DbConnectionInfo for the name door only —
- * jdbcUrl/username/password have no representation on this side by design
- */
+     * Field-subset mirror of core ApiRunInfo (unknown fields ignored): run
+     * identity, terminal status and the failure text the shared classifier
+     * reads. Status contract mirrors core: 0 queued, 1 passed, 2 assertion
+     * failed, 3 execution error, 4 honest skip.
+     */
+    public record ApiRunBrief(long id, long requestId, Long envId, int status,
+                              String errorMsg, String assertDetail) {
+    }
+
+    /**
+     * Field-subset mirror of core DbConnectionInfo for the name door only —
+     * jdbcUrl/username/password have no representation on this side by design
+     */
     public record DbConnectionBrief(long envId, String name, int status) {
     }
 
     /**
- * Help chapter subset for the dialog grounding source (AO batch ;
- * mirrors core {@code HelpDocInfo} line names — unknown fields ignored,
- * precedent = EnvBrief vs ProjectEnvInfo).
- *
- * @param bodyMd null on index rows, full Markdown on detail rows
- * @param domainCode functional domain letter used as the UI anchor
- */
+     * Help chapter subset for the dialog grounding source (AO batch ;
+     * mirrors core {@code HelpDocInfo} line names — unknown fields ignored,
+     * precedent = EnvBrief vs ProjectEnvInfo).
+     *
+     * @param bodyMd null on index rows, full Markdown on detail rows
+     * @param domainCode functional domain letter used as the UI anchor
+     */
     public record HelpDocBrief(Long id, String domainCode, String title, String bodyMd,
                                int sortNo) {
     }
@@ -1619,14 +2094,52 @@ public class CoreGateway {
                                    SourceAnchor sourceAnchor) {
 
         /** Legacy three-arg shape (no anchor column exposure): call sites written
- * before keep compiling with sourceAnchor = null = unanchored. */
+         * before keep compiling with sourceAnchor = null = unanchored. */
         public RequirementBrief(Long id, String title, String acceptanceCriteria) {
             this(id, title, acceptanceCriteria, null);
         }
     }
 
-    /** Evidence anchor mirrored from core RequirementSourceAnchor (same line shape). */
-    public record SourceAnchor(Long documentId, List<Long> chunkIds, String evidence) {
+    /** Evidence anchor mirrored from core RequirementSourceAnchor (same line
+         * shape): the picture branch (imageIds cited in the evidence) and the joint
+         * branch (anchors[], one entry per contributing document of a document set)
+         * land exactly as core writes them. effectiveSources() is the mirrored
+         * single read-side normalisation point — a joint anchor answers its own
+         * entries, a legacy anchor answers one synthesised entry, a picture-only or
+         * fully-empty anchor answers empty — so no consumer re-assembles the list
+         * (core RequirementSourceAnchor.effectiveSources is the shape source). */
+    public record SourceAnchor(Long documentId, List<Long> chunkIds, String evidence,
+                               List<Long> imageIds, List<AnchorSourceBrief> anchors) {
+
+        /** Pre-picture anchor form: no imageIds branch is ever grown for it. */
+        public SourceAnchor(Long documentId, List<Long> chunkIds, String evidence) {
+            this(documentId, chunkIds, evidence, null, null);
+        }
+
+        /** Pre-joint anchor form: no anchors branch is ever grown for it. */
+        public SourceAnchor(Long documentId, List<Long> chunkIds, String evidence,
+                            List<Long> imageIds) {
+            this(documentId, chunkIds, evidence, imageIds, null);
+        }
+
+        /** Mirrored read-side normalisation (see the record javadoc). */
+        public List<AnchorSourceBrief> effectiveSources() {
+            if (anchors != null && !anchors.isEmpty()) {
+                return List.copyOf(anchors);
+            }
+            boolean hasText = (chunkIds != null && !chunkIds.isEmpty())
+                    || (evidence != null && !evidence.isBlank());
+            if (documentId != null || hasText) {
+                return List.of(new AnchorSourceBrief(documentId,
+                        chunkIds == null ? List.of() : List.copyOf(chunkIds), evidence));
+            }
+            return List.of();
+        }
+    }
+
+    /** One contributing document of a joint anchor (mirrors core
+         * RequirementAnchorSource: document row id + its chunk ids + excerpt). */
+    public record AnchorSourceBrief(Long documentId, List<Long> chunkIds, String evidence) {
     }
 
  

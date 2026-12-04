@@ -7,6 +7,7 @@ import com.sixbean.testpike.core.session.api.dto.CaptureSessionInfo;
 import com.sixbean.testpike.core.session.api.dto.CaptureSessionInput;
 import com.sixbean.testpike.core.session.api.dto.CaptureSessionReport;
 import com.sixbean.testpike.core.session.api.dto.CaptureSlotStageInput;
+import com.sixbean.testpike.core.session.api.dto.CaptureStagedRowView;
 
 import java.util.List;
 
@@ -112,4 +113,12 @@ public interface CaptureSessionService {
  * empty list (the caller refuses its card honestly upstream).
  */
     List<String> stagedNames(String token);
+
+    /**
+     * Row-metadata probe of one screenshot staging slot: name plus kind
+     * ({@code cookie}/{@code header}/{@code local_storage}) so the draft card
+     * can tell the human what kind of material each tick authorises. Values
+     * still never transit this door; an absent or expired slot answers empty.
+     */
+    List<CaptureStagedRowView> stagedRows(String token);
 }

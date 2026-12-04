@@ -26,7 +26,7 @@ public final class SortColumnPolicy {
     /**
  * Invalid sort columns return a 400 with a human-readable message (rejecting SQL-injection column names and including the allowlist in the error).
      *
-     * @param entityLabel Chinese display name of the entity (e.g., "SKILL"), interpolated into the error message.
+     * @param entityLabel display name of the entity (e.g., "SKILL"), interpolated into the refusal sentence.
      */
     public static String require(String sortBy, Map<String, String> whitelist, String entityLabel) {
         if (sortBy == null || sortBy.isBlank()) {
@@ -34,8 +34,9 @@ public final class SortColumnPolicy {
         }
         String column = whitelist.get(sortBy);
         if (column == null) {
-            throw new ServiceException(entityLabel + " 排序列「" + sortBy + "」不在白名单（可选："
-                    + String.join("/", new TreeSet<>(whitelist.keySet())) + "）",
+            throw new ServiceException(entityLabel + " sort column \"" + sortBy + "\" is not in the allowlist (options: "
+                    + String.join("/", new TreeSet<>(whitelist.keySet()))
+                    + "); pass one of the listed values instead (example: click a list header to sort and the generated column name is used automatically)",
                     BizErrorCode.VALIDATION_ERROR);
         }
         return column;

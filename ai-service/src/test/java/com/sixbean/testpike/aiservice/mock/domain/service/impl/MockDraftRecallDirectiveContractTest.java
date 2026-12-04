@@ -5,6 +5,8 @@ import com.sixbean.testpike.aiservice.gen.infrastructure.remote.CoreGateway;
 import com.sixbean.testpike.aiservice.llm.domain.component.LlmFallbackChain;
 import com.sixbean.testpike.aiservice.llm.domain.component.ProjectLlmRouter;
 import com.sixbean.testpike.aiservice.llm.pipeline.ExhaustiveRecallDirectives;
+import com.sixbean.testpike.aiservice.llm.pipeline.RecallDirectiveSwitch;
+import com.sixbean.testpike.aiservice.llm.pipeline.RequirementGranularityContract;
 import com.sixbean.testpike.aiservice.mock.infrastructure.remote.MockDraftArtifactGateway;
 import org.junit.jupiter.api.Test;
 
@@ -55,8 +57,13 @@ class MockDraftRecallDirectiveContractTest {
                 .thenReturn("true");
         String on = service.buildSystemPrompt("spec-sync");
 
-        assertEquals(off + ExhaustiveRecallDirectives.block(), on,
-                "开态=关态逐字节+公共段尾追加，禁改动其它字节");
+        String granularity = RecallDirectiveSwitch.granularitySegment("true",
+                MockDraftGenServiceImpl.KEY_RECALL_DIRECTIVE_ENABLED,
+                RequirementGranularityContract.Face.MOCK);
+        assertFalse(granularity.isBlank(), "the granularity paragraph must be non-empty when the shared switch reads on");
+        assertTrue(granularity.contains("【产出粒度】"), "the paragraph must come from the shared contract source: " + granularity); // no-cjk-keep: shared granularity block header literal
+        assertEquals(off + ExhaustiveRecallDirectives.block() + granularity, on,
+                "on state = off state byte-for-byte plus recall block plus granularity paragraph at the tail");
     }
 
     @Test

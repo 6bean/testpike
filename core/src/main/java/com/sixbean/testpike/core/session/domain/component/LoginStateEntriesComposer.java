@@ -1,13 +1,12 @@
 package com.sixbean.testpike.core.session.domain.component;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sixbean.testpike.common.exception.BizErrorCode;
 import com.sixbean.testpike.common.exception.ServiceException;
 import com.sixbean.testpike.core.session.api.dto.CaptureCommittedEntry;
 import com.sixbean.testpike.core.session.api.dto.LoginStateInput;
 import org.springframework.stereotype.Component;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -36,7 +35,11 @@ public class LoginStateEntriesComposer {
     public static final String LEDGER_KIND_COOKIE_SET = "cookie_set";
     public static final String LEDGER_KIND_STORAGE_STATE = "storage_state";
 
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final RowJsonWriter rowJsonWriter;
+
+    public LoginStateEntriesComposer(RowJsonWriter rowJsonWriter) {
+        this.rowJsonWriter = rowJsonWriter;
+    }
 
     /**
      * @param stateName   human-readable ledger name (drives the vault key digest)
@@ -65,13 +68,13 @@ public class LoginStateEntriesComposer {
                 }
             }
             kind = allCookies ? LEDGER_KIND_COOKIE_SET : LEDGER_KIND_STORAGE_STATE;
-            secret = toEntriesJson(entries);
+            secret = toEntriesJson(stateName, entries);
         }
         return new LoginStateInput(stateName, null, null, kind, vaultKey(stateName),
                 secret, null, scopeOrigins, lineageRemark);
     }
 
-    private String toEntriesJson(List<CaptureCommittedEntry> entries) {
+    private String toEntriesJson(String stateName, List<CaptureCommittedEntry> entries) {
         List<Map<String, Object>> rows = new ArrayList<>(entries.size());
         for (CaptureCommittedEntry entry : entries) {
             Map<String, Object> row = new LinkedHashMap<>();
@@ -83,9 +86,10 @@ public class LoginStateEntriesComposer {
             rows.add(row);
         }
         try {
-            return objectMapper.writeValueAsString(rows);
-        } catch (JsonProcessingException e) {
-            throw new ServiceException("勾选条目无法入册——请到「登录态账本」对该行重新发起采集并勾选确认后再入册。", BizErrorCode.INTERNAL_ERROR);
+            return rowJsonWriter.write(rows);
+        } catch (IOException e) {
+            throw new ServiceException("勾选条目无法入册——请到「登录态账本」对该行重新发起采集并勾选确认后再入册。", BizErrorCode.INTERNAL_ERROR) // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
+                    .withMessageKey("session.ledger.entries_unserializable", stateName);
         }
     }
 

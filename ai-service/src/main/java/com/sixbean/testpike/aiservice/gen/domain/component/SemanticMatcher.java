@@ -47,8 +47,9 @@ public class SemanticMatcher {
                 EmbeddingCompletionRequest.of(properties.getModel(), inputs), projectId);
         List<float[]> vectors = result.embeddings();
         if (vectors.size() != inputs.size()) {
-            throw new ServiceException("embedding 返回数量与请求条目不一致（返回 " + vectors.size()
-                    + " 条，请求 " + inputs.size() + " 条），语义对账本轮不可用",
+            throw new ServiceException("The embedding response returned " + vectors.size()
+                    + " vectors for " + inputs.size()
+                    + " requested inputs; semantic reconciliation is unavailable this round",
                     BizErrorCode.AI_PROVIDER_ERROR);
         }
         float[] aggregate = vectors.get(vectors.size() - 1);
@@ -59,11 +60,68 @@ public class SemanticMatcher {
         return similarities;
     }
 
-    /** Cosine in [-1, 1]; a zero-length vector carries no direction → similarity 0. */
-    private static double cosine(float[] a, float[] b) {
+    /**
+     * Best-match similarity between two title lists in ONE batched embedding
+     * round-trip: for every expected title the highest cosine against any
+     * produced title, and for every produced title the highest cosine against
+     * any expected title. The caller compares against its hot threshold to
+     * decide which side is covered — the matching rule stays with the caller,
+     * the embedding outbound and the cosine stay here (single source).
+     *
+     * @param expectedTitles golden annotation titles (non-empty)
+     * @param producedTitles pipeline output titles (non-empty)
+     * @param projectId      routing anchor of the embedding chain (cost/model selection)
+     * @throws ServiceException when the provider answers a different vector count
+     */
+    public PairwiseSimilarity bestMatches(List<String> expectedTitles, List<String> producedTitles,
+                                          long projectId) {
+        if (expectedTitles == null || producedTitles == null
+                || expectedTitles.isEmpty() || producedTitles.isEmpty()) {
+            return new PairwiseSimilarity(List.of(), List.of());
+        }
+        List<String> inputs = new ArrayList<>(expectedTitles);
+        inputs.addAll(producedTitles);
+        LlmEmbeddingResult result = chain.embed(
+                EmbeddingCompletionRequest.of(properties.getModel(), inputs), projectId);
+        List<float[]> vectors = result.embeddings();
+        if (vectors.size() != inputs.size()) {
+            throw new ServiceException("The embedding response returned " + vectors.size()
+                    + " vectors for " + inputs.size()
+                    + " requested titles; semantic verification is unavailable this round",
+                    BizErrorCode.AI_PROVIDER_ERROR);
+        }
+        int expectedCount = expectedTitles.size();
+        int producedCount = producedTitles.size();
+        List<Double> expectedBest = new ArrayList<>(expectedCount);
+        for (int i = 0; i < expectedCount; i++) {
+            double best = -1d;
+            for (int j = 0; j < producedCount; j++) {
+                best = Math.max(best, cosine(vectors.get(i), vectors.get(expectedCount + j)));
+            }
+            expectedBest.add(best);
+        }
+        List<Double> producedBest = new ArrayList<>(producedCount);
+        for (int j = 0; j < producedCount; j++) {
+            double best = -1d;
+            for (int i = 0; i < expectedCount; i++) {
+                best = Math.max(best, cosine(vectors.get(i), vectors.get(expectedCount + j)));
+            }
+            producedBest.add(best);
+        }
+        return new PairwiseSimilarity(expectedBest, producedBest);
+    }
+
+    /**
+     * Cosine in [-1, 1]; a zero-length vector carries no direction → similarity 0.
+     * Shared publicly so ranking surfaces over request-time vectors reuse this
+     * implementation instead of carrying a second copy.
+     */
+    public static double cosine(float[] a, float[] b) {
         if (a.length != b.length) {
-            throw new ServiceException("embedding 向量维度不一致（" + a.length + "≠" + b.length
-                    + "），语义对账本轮不可用", BizErrorCode.AI_PROVIDER_ERROR);
+            throw new ServiceException("Embedding vectors carry inconsistent dimensions ("
+                    + a.length + " vs " + b.length
+                    + "); semantic reconciliation is unavailable this round",
+                    BizErrorCode.AI_PROVIDER_ERROR);
         }
         double dot = 0;
         double normA = 0;

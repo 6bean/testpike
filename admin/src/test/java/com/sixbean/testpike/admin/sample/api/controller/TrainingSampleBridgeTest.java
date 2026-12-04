@@ -26,16 +26,16 @@ class TrainingSampleBridgeTest {
     
     @Test
     void listPassesFiltersThroughToCore() {
-        when(coreClient.listSamples(eq(11L), eq("驳回"), eq(2), eq(10), eq("created_at"), eq("asc")))
+        when(coreClient.listSamples(eq(11L), eq("驳回"), eq("KW-9"), eq(2), eq(10), eq("created_at"), eq("asc")))
                 .thenReturn(new PageView<>(List.of(sample(1L, "驳回")), 11L));
 
         Response<PageView<TrainingSampleView>> resp =
-                controller.list(11L, "驳回", 2, 10, "created_at", "asc");
+                controller.list(11L, "驳回", "KW-9", 2, 10, "created_at", "asc");
 
         assertEquals("0", resp.getCode());
         assertEquals(11L, resp.getData().total());
         assertEquals("驳回", resp.getData().list().get(0).sampleType());
-        verify(coreClient).listSamples(eq(11L), eq("驳回"), eq(2), eq(10),
+        verify(coreClient).listSamples(eq(11L), eq("驳回"), eq("KW-9"), eq(2), eq(10),
                 eq("created_at"), eq("asc"));
     }
 
@@ -43,23 +43,23 @@ class TrainingSampleBridgeTest {
      *  core keeps its historical id DESC default order. */
     @Test
     void listForwardsNullSortPairWithoutInvention() {
-        when(coreClient.listSamples(isNull(), isNull(), eq(1), eq(20), isNull(), isNull()))
+        when(coreClient.listSamples(isNull(), isNull(), isNull(), eq(1), eq(20), isNull(), isNull()))
                 .thenReturn(new PageView<>(List.of(), 0L));
 
-        controller.list(null, null, 1, 20, null, null);
+        controller.list(null, null, null, 1, 20, null, null);
 
-        verify(coreClient).listSamples(isNull(), isNull(), eq(1), eq(20), isNull(), isNull());
+        verify(coreClient).listSamples(isNull(), isNull(), isNull(), eq(1), eq(20), isNull(), isNull());
     }
 
     
     @Test
     void viewMirrorsAllCoreItemFields() {
-        when(coreClient.listSamples(isNull(), isNull(), eq(1), eq(20), isNull(), isNull()))
+        when(coreClient.listSamples(isNull(), isNull(), isNull(), eq(1), eq(20), isNull(), isNull()))
                 .thenReturn(new PageView<>(List.of(new TrainingSampleView(
                         9L, 501L, "TC-0501", 11L, "修改差异",
                         "{\"expected\":\"脱敏后原文\"}", 3, "2026-09-24 20:00:00", 1)), 1L));
 
-        TrainingSampleView row = controller.list(null, null, 1, 20, null, null).getData().list().get(0);
+        TrainingSampleView row = controller.list(null, null, null, 1, 20, null, null).getData().list().get(0);
 
         assertEquals(9L, row.id());
         assertEquals(501L, row.caseId());
@@ -93,7 +93,7 @@ class TrainingSampleBridgeTest {
     @Test
     void listLegCarriesDataMaskPermission() throws Exception {
         Method list = TrainingSampleController.class.getMethod("list",
-                Long.class, String.class, int.class, int.class, String.class, String.class);
+                Long.class, String.class, String.class, int.class, int.class, String.class, String.class);
         assertEquals("perm:platform:data-mask",
                 list.getAnnotation(RequirePermission.class).value());
     }
@@ -105,6 +105,23 @@ class TrainingSampleBridgeTest {
                 Long.class, int.class);
         assertEquals("perm:platform:data-mask",
                 adoption.getAnnotation(RequirePermission.class).value());
+    }
+
+    /**
+     * RED anchor for the picker search: the keyword rides to core untouched so
+     * a sample outside the first page stays reachable.
+     */
+    @Test
+    void listForwardsKeywordToCore() {
+        when(coreClient.listSamples(eq(11L), isNull(), eq("TC-0501"), eq(1), eq(20), isNull(), isNull()))
+                .thenReturn(new PageView<>(List.of(sample(1L, "驳回")), 1L));
+
+        Response<PageView<TrainingSampleView>> resp =
+                controller.list(11L, null, "TC-0501", 1, 20, null, null);
+
+        assertEquals("0", resp.getCode());
+        verify(coreClient).listSamples(eq(11L), isNull(), eq("TC-0501"), eq(1), eq(20),
+                isNull(), isNull());
     }
 
     private static TrainingSampleView sample(long id, String type) {

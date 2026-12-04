@@ -17,8 +17,20 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import com.sixbean.testpike.aiservice.doc.domain.component.VisionOutputSchema;
+import com.sixbean.testpike.aiservice.vision.api.dto.VisionRunFinishRequest;
+import com.sixbean.testpike.aiservice.vision.api.dto.VisionRunOpenRequest;
+import com.sixbean.testpike.aiservice.vision.api.dto.VisionRunView;
+import com.sixbean.testpike.aiservice.vision.domain.component.VisionFeatureRegistry;
+import com.sixbean.testpike.aiservice.vision.domain.component.VisionRunLedger;
+import com.sixbean.testpike.aiservice.vision.domain.component.VisionRunRecorder;
+import com.sixbean.testpike.aiservice.vision.domain.service.VisionRunService;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 
@@ -55,6 +67,7 @@ class PopupLearnServiceImplTest {
     void cleanup() {
         jdbcTemplate.update("DELETE FROM tp_ai_call_log WHERE project_id >= ? AND project_id < ?",
                 PROJECT_BASE, PROJECT_BASE + 1000L);
+        jdbcTemplate.update("DELETE FROM tp_vision_material WHERE target_id = ?", "task-903");
     }
 
     private void switchesOn() {
@@ -81,7 +94,7 @@ class PopupLearnServiceImplTest {
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> popupLearnService.learn(request(PROJECT_BASE + 1)));
         assertTrue(ex.getMessage().contains("未开启"), ex.getMessage());
-        verifyNoInteractions(llmFallbackChain);
+        verify(llmFallbackChain, never()).chatHandle(any(), anyLong(), any());
     }
 
     
@@ -93,7 +106,7 @@ class PopupLearnServiceImplTest {
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> popupLearnService.learn(request(PROJECT_BASE + 2)));
         assertTrue(ex.getMessage().contains("未开启"), ex.getMessage());
-        verifyNoInteractions(llmFallbackChain);
+        verify(llmFallbackChain, never()).chatHandle(any(), anyLong(), any());
     }
 
     
@@ -105,7 +118,7 @@ class PopupLearnServiceImplTest {
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> popupLearnService.learn(request(PROJECT_BASE + 3)));
         assertTrue(ex.getMessage().contains("视觉模型未配置"), ex.getMessage());
-        verifyNoInteractions(llmFallbackChain);
+        verify(llmFallbackChain, never()).chatHandle(any(), anyLong(), any());
     }
 
     
@@ -118,7 +131,7 @@ class PopupLearnServiceImplTest {
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> popupLearnService.learn(noFrames));
         assertTrue(ex.getMessage().contains("帧"), ex.getMessage());
-        verifyNoInteractions(llmFallbackChain);
+        verify(llmFallbackChain, never()).chatHandle(any(), anyLong(), any());
     }
 
     
@@ -131,10 +144,107 @@ class PopupLearnServiceImplTest {
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> popupLearnService.learn(noProject));
         assertTrue(ex.getMessage().contains("项目"), ex.getMessage());
-        verifyNoInteractions(llmFallbackChain);
+        verify(llmFallbackChain, never()).chatHandle(any(), anyLong(), any());
     }
 
     
+    private static VisionRunView runningRow(long id, String feature, String targetType,
+                                            String targetId) {
+        return new VisionRunView(id, feature, targetType, targetId, "digest", null, "vision-test",
+                VisionRunLedger.STATUS_RUNNING, null, null, null, null, null, null, null, null);
+    }
+
+    @Test
+    void popupLearnFaceBooksOneLedgerRowAndSealsItWithTheBilledNumbers() {
+        switchesOn();
+        when(coreGateway.getSysConfig("ai.vision.model")).thenReturn("vision-test");
+        when(visionRunService.open(any(VisionRunOpenRequest.class))).thenReturn(runningRow(53L,
+                VisionOutputSchema.Feature.POPUP_LEARN.token(),
+                VisionFeatureRegistry.TARGET_POPUP_RULE, "task-903"));
+        when(llmFallbackChain.chatHandle(any(ChatCompletionRequest.class), anyLong(), any()))
+                .thenReturn(handle("```json\n{\"rule\":{\"detect\":{\"textContains\":\"privacy policy\"},\"dismiss\":{\"action\":\"app.tap\",\"target\":{\"text\":\"agree\"}}},\"title\":\"privacy dialog\"}\n```"));
+
+        popupLearnService.learn(request(PROJECT_BASE + 64));
+
+        ArgumentCaptor<VisionRunOpenRequest> booking = ArgumentCaptor.forClass(VisionRunOpenRequest.class);
+        verify(visionRunService).open(booking.capture());
+        assertEquals(VisionOutputSchema.Feature.POPUP_LEARN.token(), booking.getValue().feature());
+        assertEquals(VisionFeatureRegistry.TARGET_POPUP_RULE, booking.getValue().targetType());
+        assertEquals("task-903", booking.getValue().targetId());
+        assertEquals(64, booking.getValue().inputDigest().length(),
+                "all watched frames ride one digest");
+
+        ArgumentCaptor<VisionRunFinishRequest> sealing = ArgumentCaptor.forClass(VisionRunFinishRequest.class);
+        verify(visionRunService).finish(eq(53L), sealing.capture());
+        assertEquals(VisionRunLedger.STATUS_SUCCEEDED, sealing.getValue().status());
+        assertEquals(200, sealing.getValue().promptTokens());
+        assertEquals(60, sealing.getValue().completionTokens());
+        assertEquals(900, sealing.getValue().durationMs());
+    }
+
+    @Test
+    void popupLearnFaceArchivesEveryWatchedFrameForALaterRerun() {
+        switchesOn();
+        when(coreGateway.getSysConfig("ai.vision.model")).thenReturn("vision-test");
+        when(visionRunService.open(any(VisionRunOpenRequest.class))).thenReturn(runningRow(57L,
+                VisionOutputSchema.Feature.POPUP_LEARN.token(),
+                VisionFeatureRegistry.TARGET_POPUP_RULE, "task-903"));
+        when(llmFallbackChain.chatHandle(any(ChatCompletionRequest.class), anyLong(), any()))
+                .thenReturn(handle("```json\n{\"rule\":{\"detect\":{\"textContains\":\"privacy policy\"},\"dismiss\":{\"action\":\"app.tap\",\"target\":{\"text\":\"agree\"}}},\"title\":\"privacy dialog\"}\n```"));
+
+        popupLearnService.learn(request(PROJECT_BASE + 67));
+
+        Integer archived = jdbcTemplate.queryForObject(
+                "SELECT count(1) FROM tp_vision_material WHERE feature = ? AND target_id = ?",
+                Integer.class, VisionOutputSchema.Feature.POPUP_LEARN.token(), "task-903");
+        assertEquals(2, archived, "every watched frame is archived so the learning can be re-run");
+        List<String> digests = jdbcTemplate.queryForList(
+                "SELECT digest FROM tp_vision_material WHERE feature = ? AND target_id = ? ORDER BY id",
+                String.class, VisionOutputSchema.Feature.POPUP_LEARN.token(), "task-903");
+        assertEquals(List.of(
+                        VisionRunRecorder.digest("hi".getBytes(StandardCharsets.UTF_8)),
+                        VisionRunRecorder.digest("hi3".getBytes(StandardCharsets.UTF_8))),
+                digests, "frame order and bytes are preserved as the model saw them");
+    }
+
+    @Test
+    void popupLearnFaceSealsTheRowAsFailedWhenTheProviderFails() {
+        switchesOn();
+        when(coreGateway.getSysConfig("ai.vision.model")).thenReturn("vision-test");
+        when(visionRunService.open(any(VisionRunOpenRequest.class))).thenReturn(runningRow(54L,
+                VisionOutputSchema.Feature.POPUP_LEARN.token(),
+                VisionFeatureRegistry.TARGET_POPUP_RULE, "task-903"));
+        when(llmFallbackChain.chatHandle(any(ChatCompletionRequest.class), anyLong(), any()))
+                .thenThrow(new IllegalStateException("provider timeout"));
+
+        assertThrows(IllegalStateException.class,
+                () -> popupLearnService.learn(request(PROJECT_BASE + 65)));
+
+        ArgumentCaptor<VisionRunFinishRequest> sealing = ArgumentCaptor.forClass(VisionRunFinishRequest.class);
+        verify(visionRunService).finish(eq(54L), sealing.capture());
+        assertEquals(VisionRunLedger.STATUS_FAILED, sealing.getValue().status());
+        assertEquals("vision.popup-learn.failed", sealing.getValue().errorKey());
+        assertEquals("provider timeout", sealing.getValue().errorText());
+    }
+
+    @Test
+    void refusedBookingLeavesThePopupLearningUntouched() {
+        switchesOn();
+        when(coreGateway.getSysConfig("ai.vision.model")).thenReturn("vision-test");
+        when(visionRunService.open(any(VisionRunOpenRequest.class)))
+                .thenReturn(VisionRunView.refused(VisionOutputSchema.Feature.POPUP_LEARN.token(),
+                        VisionFeatureRegistry.TARGET_POPUP_RULE, "task-903",
+                        "vision.run.already_running", "a live run exists"));
+        when(llmFallbackChain.chatHandle(any(ChatCompletionRequest.class), anyLong(), any()))
+                .thenReturn(handle("```json\n{\"rule\":{\"detect\":{\"textContains\":\"privacy policy\"},\"dismiss\":{\"action\":\"app.tap\",\"target\":{\"text\":\"agree\"}}},\"title\":\"privacy dialog\"}\n```"));
+
+        Map<String, Object> got = popupLearnService.learn(request(PROJECT_BASE + 66));
+
+        assertEquals("privacy dialog", got.get("title"),
+                "a refused ledger booking must not block the learning round");
+        verify(visionRunService, never()).finish(anyLong(), any(VisionRunFinishRequest.class));
+    }
+
     @Test
     void 正常链_原样回传且留痕一行() {
         switchesOn();
@@ -199,4 +309,11 @@ class PopupLearnServiceImplTest {
                 () -> popupLearnService.learn(request(PROJECT_BASE + 7)));
         assertEquals(BizErrorCode.AI_FORMAT_ERROR, ex.getCode().intValue());
     }
+
+    /**
+     * Ledger seam under test: popup-learning face books one row per model round-trip
+     * and seals it with the billed numbers; kept beside the tests that read it.
+     */
+    @MockitoBean
+    private VisionRunService visionRunService;
 }

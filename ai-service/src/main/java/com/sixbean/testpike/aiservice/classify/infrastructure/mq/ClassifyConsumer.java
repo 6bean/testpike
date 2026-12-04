@@ -40,7 +40,19 @@ public class ClassifyConsumer {
         if (!isClassifiable(message)) {
             return;
         }
-        log.info("C3 失败归因消费 taskId={} caseId={} projectId={} errorType={}",
+        // Bind/restore the message-carried UI locale for the whole turn
+        // (LocaleThreadScope single shape shared with the
+        // chat/explore consumers, R40): the attribution note then follows
+        // the originating request track instead of the error language.
+        try (com.sixbean.testpike.common.config.LocaleThreadScope ignored =
+                     com.sixbean.testpike.common.config.LocaleThreadScope
+                             .bind(message.locale())) {
+            consume(message);
+        }
+    }
+
+    private void consume(ExecFailedEventMessage message) {
+        log.info("C3 classify consumed taskId={} caseId={} projectId={} errorType={}",
                 message.execTaskId(), message.caseId(), message.projectId(),
                 message.execErrorType());
         String dedupKey = "exec-classify:task:" + message.execTaskId();
@@ -48,7 +60,8 @@ public class ClassifyConsumer {
         ConsumeOutcome outcome = consumeSupport.consumeOnce(dedupKey, token,
                 () -> idempotentRunner.run(message, token), CONSUME_LEASE_MILLIS);
         if (outcome == ConsumeOutcome.DUPLICATE) {
-            log.info("C3 失败归因重复投递幂等跳过 taskId={}", message.execTaskId());
+            log.info("C3 classify duplicate delivery skipped idempotently taskId={}",
+                    message.execTaskId());
             Map<String, Object> before = new LinkedHashMap<>();
             before.put("execTaskId", message.execTaskId());
             before.put("caseId", message.caseId());
@@ -57,7 +70,7 @@ public class ClassifyConsumer {
         }
         // noise reduction: target entity already deleted -> ack + skip audit
         if (outcome == ConsumeOutcome.ENTITY_GONE_SKIPPED) {
-            log.info("C3 失败归因实体已删除降噪跳过 taskId={}", message.execTaskId());
+            log.info("C3 classify entity gone noise skip taskId={}", message.execTaskId());
             Map<String, Object> before = new LinkedHashMap<>();
             before.put("execTaskId", message.execTaskId());
             before.put("caseId", message.caseId());

@@ -11,8 +11,10 @@ public class AppautoCatalogStatusRules {
     
     public void requireValidStatus(int status) {
         if (status != 0 && status != 1) {
-            throw new ServiceException("状态仅支持 1=启用/0=停用（下架行退出用户可选面，管理侧仍可见可恢复），收到「"
-                    + status + "」——请在「状态」输入中改成 1 或 0（示例：1=启用）", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Status supports only 1=enabled / 0=disabled. Received \"" + status
+                    + "\" - set the status to 1 (enabled) or 0 (disabled) and save again",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.engine.err.statusUnsupported", status);
         }
     }
 }

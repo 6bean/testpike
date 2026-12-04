@@ -1,5 +1,6 @@
 package com.sixbean.testpike.core.aichat.api.dto;
 
+import com.sixbean.testpike.common.aichat.ChatDocAttachment;
 import com.sixbean.testpike.common.aichat.ChatImageAttachment;
 import com.sixbean.testpike.common.aichat.ChatObjectRef;
 
@@ -25,17 +26,24 @@ import java.util.List;
  */
 public record StartRunRequest(long userId, String prompt, List<ChatObjectRef> refObjects,
                               List<ChatImageAttachment> attachments, boolean systemManager,
-                              String questionContext) {
+                              String questionContext, List<ChatDocAttachment> docAttachments) {
+
+    /** Pre-document-channel wire shape (bodies without the field): no docs. */
+    public StartRunRequest(long userId, String prompt, List<ChatObjectRef> refObjects,
+                           List<ChatImageAttachment> attachments, boolean systemManager,
+                           String questionContext) {
+        this(userId, prompt, refObjects, attachments, systemManager, questionContext, null);
+    }
 
     /** Pre-identity-channel wire shape (bodies without the field): member view. */
     public StartRunRequest(long userId, String prompt, List<ChatObjectRef> refObjects,
                            List<ChatImageAttachment> attachments) {
-        this(userId, prompt, refObjects, attachments, false, null);
+        this(userId, prompt, refObjects, attachments, false, null, null);
     }
 
     /** Pre-question-context wire shape (bodies without the field): no anchor. */
     public StartRunRequest(long userId, String prompt, List<ChatObjectRef> refObjects,
                            List<ChatImageAttachment> attachments, boolean systemManager) {
-        this(userId, prompt, refObjects, attachments, systemManager, null);
+        this(userId, prompt, refObjects, attachments, systemManager, null, null);
     }
 }

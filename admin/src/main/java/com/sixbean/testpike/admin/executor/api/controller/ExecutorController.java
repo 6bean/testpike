@@ -1,6 +1,7 @@
 package com.sixbean.testpike.admin.executor.api.controller;
 
 import com.sixbean.testpike.admin.auth.app.component.UserContext;
+import com.sixbean.testpike.admin.executor.api.dto.AssertPerturbSummaryView;
 import com.sixbean.testpike.admin.executor.api.dto.CaseExecHistoryView;
 import com.sixbean.testpike.admin.executor.api.dto.ExecStepEvidenceView;
 import com.sixbean.testpike.admin.executor.api.dto.ExecStepSnapshotView;
@@ -136,7 +137,6 @@ public class ExecutorController {
         return Response.builderSuccess(coreExecClient.readMonitorFrames(taskId));
     }
 
-    
     @GetMapping("/cases/{caseId}/history")
     @RequirePermission("perm:batch:run-history")
     public Response<PageView<CaseExecHistoryView>> listCaseHistory(@PathVariable long caseId,
@@ -149,6 +149,25 @@ public class ExecutorController {
         List<CaseExecHistoryView> list = (List<CaseExecHistoryView>) data.getOrDefault("list", List.of());
         long total = ((Number) data.getOrDefault("total", 0)).longValue();
         return Response.builderSuccess(new PageView<>(list, total));
+    }
+
+    /**
+     * Kill-rate aggregation per case for the assertion-validity probe face
+     * (case detail quality block and coverage matrix column share this one
+     * read). Project access runs before the remote call; an empty selection
+     * short-circuits with zero outbound calls. Unprobed cases stay absent so
+     * the UI renders the honest empty state instead of a misleading 0%.
+     */
+    @GetMapping("/assert-perturb-summaries")
+    @RequirePermission("perm:batch:run-history")
+    public Response<List<AssertPerturbSummaryView>> assertPerturbSummaries(
+            @RequestParam long projectId,
+            @RequestParam(required = false) List<Long> caseIds) {
+        guard.assertCanView(UserContext.current(), projectId);
+        if (caseIds == null || caseIds.isEmpty()) {
+            return Response.builderSuccess(List.of());
+        }
+        return Response.builderSuccess(coreExecClient.assertPerturbSummaries(caseIds));
     }
 
     

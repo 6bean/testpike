@@ -33,28 +33,36 @@ public class McpEndpointPolicy {
         try {
             uri = new URI(value);
         } catch (URISyntaxException e) {
-            throw bad(sourcePrefix, fieldLabel, value, "不是合法 URL（须 http/https 完整地址）");
+            throw bad(sourcePrefix, fieldLabel, value,
+                    "is not a valid URL; enter a full http or https address such as "
+                            + "\"https://example.com/mcp\" and retry.");
         }
         String scheme = uri.getScheme();
         if (scheme == null || (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme))
                 || uri.getHost() == null || uri.getHost().isBlank()) {
-            throw bad(sourcePrefix, fieldLabel, value, "须为 http/https 完整 URL（含主机名）");
+            throw bad(sourcePrefix, fieldLabel, value,
+                    "must be a full http or https URL including the host; enter the MCP server"
+                            + " address in the MCP server dialog and retry.");
         }
         if (prodBlacklistGuard.matches(value)) {
             throw bad(sourcePrefix, fieldLabel, value,
-                    "命中生产环境域名黑名单（TESTPIKE_PROD_BLACKLIST），拒绝注册");
+                    "matches the production host blacklist; use the MCP server dialog to"
+                            + " register a test environment address instead.");
         }
         String host = uri.getHost().toLowerCase();
         for (String metadata : METADATA_HOSTS) {
             if (host.equals(metadata)) {
-                throw bad(sourcePrefix, fieldLabel, value, "指向云元数据端点（SSRF 防护），拒绝注册");
+                throw bad(sourcePrefix, fieldLabel, value,
+                        "points at a cloud metadata endpoint (SSRF protection); use the MCP"
+                                + " server dialog to register a normal test environment address.");
             }
         }
         return value;
     }
 
     private static ServiceException bad(String sourcePrefix, String fieldLabel, String value, String why) {
-        return new ServiceException(sourcePrefix + fieldLabel + "「" + value + "」" + why,
+        return new ServiceException(sourcePrefix + fieldLabel + " \"" + value + "\" " + why
+                + " To fix it, correct the value in the MCP server dialog and retry.",
                 BizErrorCode.VALIDATION_ERROR);
     }
 }

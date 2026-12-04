@@ -88,7 +88,7 @@ describe('dock and panel wire the badge request through', () => {
     expect(panelRaw).toContain('badgeExecutionId')
     expect(panelRaw).toContain('badgeQuestion')
     // the pointer rides into the session context through the builder override
-    expect(panelRaw).toMatch(/buildPageContext\(route\.path, route\.query, ctx\.primaryId, badgeId\.value\)/)
+    expect(panelRaw).toMatch(/buildPageContext\(route\.path, route\.query, ctx\.primaryId, badgeId\.value, currentPageTitle\.value\)/)
     // fresh thread on badge click: persisted pointer dropped (session row carries the id)
     expect(panelRaw).toContain('localStorage.removeItem(key)')
   })

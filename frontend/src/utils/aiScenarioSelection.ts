@@ -23,6 +23,7 @@
  * revive unselected work.
  */
 import type { AiBatchItemPayload } from './aiBatchLinkage'
+import { runFaultTolerantPass } from './faultTolerantPass'
 
 /** One enumerated scenario of a preview row (wire mirror of ScenarioPreviewItemView). */
 export interface ScenarioPreviewItem {
@@ -136,10 +137,32 @@ export interface PreviewRunFailure {
   message: string
 }
 
+/**
+ * One settled enumeration row reported while the pass is still running. The
+ * submit path enumerates BEFORE the cost-confirm dialog appears, so without
+ * this per-row stream the right panel has nothing to paint for the whole
+ * blind window; the caller renders these events as a live tail window
+ * (progress badge i/N, monotonic counters, plain failure reason).
+ */
+export interface PreviewStepEvent {
+  seq: number
+  status: 'success' | 'failed'
+  /** wall-clock ms this row spent inside runOne */
+  durationMs: number
+  /** size of the whole plan, so the caller shows i/N without extra state */
+  total: number
+  /** plain reason, present only on a failed row */
+  message?: string
+}
+
 /** Outcome of a fault-tolerant enumeration pass over the whole plan. */
 export interface PreviewRunOutcome {
   completed: number
   failures: PreviewRunFailure[]
+  /** true when the caller's stop signal cut the pass short */
+  stopped: boolean
+  /** rows the pass never enumerated because it was stopped */
+  remaining: number
 }
 
 /**
@@ -147,23 +170,62 @@ export interface PreviewRunOutcome {
  * row (timeout, rejection, provider error) is recorded and the remaining
  * rows keep enumerating — one slow row must never abort a 30-row plan.
  * Failures are returned, never swallowed here; the caller presents the
- * partial state plainly.
+ * partial state plainly. When `onStepSettled` is given it fires once per row
+ * at settle time — before the pass resolves — so the caller can show live
+ * progress instead of a spinner for the whole run.
  */
 export async function enumeratePreviewPlan(
   steps: PreviewRunStep[],
   runOne: (step: PreviewRunStep) => Promise<unknown>,
+  onStepSettled?: (event: PreviewStepEvent) => void,
+  concurrency = 1,
+  signal?: AbortSignal,
 ): Promise<PreviewRunOutcome> {
-  const failures: PreviewRunFailure[] = []
-  let completed = 0
-  for (const step of steps) {
-    try {
-      await runOne(step)
-      completed += 1
-    } catch (err) {
-      failures.push({ seq: step.seq, message: err instanceof Error ? err.message : String(err) })
-    }
+  // The worker pool lives in one shared pass (faultTolerantPass) because the
+  // batch retry face needs the same bound and the same stop semantics; this
+  // wrapper maps plan rows onto it and keeps the plan's own vocabulary (seq).
+  const outcome = await runFaultTolerantPass(
+    steps,
+    (step) => runOne(step),
+    onStepSettled
+      ? (event) => onStepSettled({
+        seq: steps[event.index].seq,
+        status: event.status,
+        durationMs: event.durationMs,
+        total: event.total,
+        message: event.message,
+      })
+      : undefined,
+    concurrency,
+    signal,
+  )
+  // completion order under a wide window is not plan order; callers and the
+  // partial-state copy both list failures by row, so map then sort by seq here
+  const failures: PreviewRunFailure[] = outcome.failures
+    .map((failure) => ({ seq: steps[failure.index].seq, message: failure.message }))
+    .sort((a, b) => a.seq - b.seq)
+  return {
+    completed: outcome.completed,
+    failures,
+    stopped: outcome.stopped,
+    remaining: Math.max(0, steps.length - outcome.completed - outcome.failures.length),
   }
-  return { completed, failures }
+}
+
+/**
+ * Enumeration window for one plan: raise the fan-out toward the row count,
+ * bounded by the hot ceiling and never below the base width the operator set.
+ * Small plans open only as many lanes as they have rows; a big plan caps at
+ * the ceiling (the provider-throttling guard). Unreadable inputs degrade to a
+ * single lane instead of NaN lanes. The ceiling is lifted to the base width
+ * when an older core echoes a smaller one, so a base above the ceiling stays
+ * reachable — the page never silently narrows what the operator configured.
+ */
+export function scenarioPreviewWidth(rowCount: number, baseWidth: number, maxWidth: number): number {
+  const base = Number.isFinite(baseWidth) ? Math.max(1, Math.floor(baseWidth)) : 1
+  const ceiling = Number.isFinite(maxWidth) ? Math.max(base, Math.floor(maxWidth)) : base
+  const rows = Number.isFinite(rowCount) ? Math.max(1, Math.floor(rowCount)) : 1
+  return Math.max(1, Math.min(rows, ceiling))
 }
 
 /**
@@ -185,6 +247,36 @@ export function requirementLinksByRowId(
     }
   }
   return links
+}
+
+/**
+ * Fold a mid-run read-back into the matrix already on screen: the server list
+ * stays the single truth (its order and its rows win), while a row that just
+ * appeared is selected by default — the operator can circle what already
+ * landed instead of waiting for the tail row. Ticks the operator made on rows
+ * that are still present survive; a tick whose row is absent from the new
+ * server list drops with that row (we never invent a selection for a row the
+ * ledger no longer carries).
+ */
+export function mergeStreamedPreviewRows(
+  current: ScenarioPreviewRow[],
+  incoming: ScenarioPreviewRow[],
+  selected: Set<string>,
+): { rows: ScenarioPreviewRow[]; selected: Set<string> } {
+  const known = new Set(current.map((row) => row.id))
+  const allowed = new Set<string>()
+  const nextSelected = new Set<string>()
+  for (const row of incoming) {
+    row.scenarios.forEach((_, index) => allowed.add(scenarioSelectionKey(row.id, index)))
+  }
+  for (const key of selected) {
+    if (allowed.has(key)) nextSelected.add(key)
+  }
+  for (const row of incoming) {
+    if (known.has(row.id)) continue
+    row.scenarios.forEach((_, index) => nextSelected.add(scenarioSelectionKey(row.id, index)))
+  }
+  return { rows: incoming, selected: nextSelected }
 }
 
 /** Default circle-selection = every enumerated scenario of every row (adjudication 3). */

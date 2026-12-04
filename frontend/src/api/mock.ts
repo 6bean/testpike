@@ -706,6 +706,19 @@ export function isMockEnrichTerminalRow(row: { summary: string }): boolean {
   return MOCK_ENRICH_TERMINAL_PREFIXES.some((prefix) => row.summary.startsWith(prefix))
 }
 
+/** Drafts-ready seal of a bulk enrichment run — the artifact (the enrichment
+ *  drafts awaiting the human tick) exists, so the tail panel may offer the
+ *  one-click jump to it. Emitter literal stays in serverTextWire. */
+export function isMockEnrichReadyRow(row: { summary: string }): boolean {
+  return row.summary.startsWith(MOCK_ENRICH_TERMINAL_PREFIXES[0])
+}
+
+/** Failure seal of a bulk enrichment run — no artifact exists, so the panel
+ *  offers a re-filing of the same contract version instead of a dead end. */
+export function isMockEnrichFailureRow(row: { summary: string }): boolean {
+  return row.summary.startsWith(MOCK_ENRICH_TERMINAL_PREFIXES[1])
+}
+
 /** Pre-run cost estimate (admin MockAiJobEstimateView mirror) — arithmetic
  * over the stored prompt, nothing burns. */
 export interface MockAiJobEstimate {
@@ -756,10 +769,33 @@ export function listAiJobDrafts(jobId: number): Promise<MockAiJobDraftItem[]> {
   return request<MockAiJobDraftItem[]>({ url: `/mock/jobs/${jobId}/drafts`, method: 'get' })
 }
 
+/** One row a bulk confirm refused (admin MockAiJobConfirmFailureView mirror).
+ *  `index` is the position in the submitted selection, so the drawer re-ticks
+ *  exactly the failed rows instead of resubmitting the whole list. */
+export interface MockAiJobConfirmFailure {
+  index: number
+  name: string
+  /** save-chain wording, passed through; blank when the failure carried none */
+  reason: string
+}
+
+/** Bulk confirm receipt (admin MockAiJobConfirmResultView mirror): what landed,
+ *  what was refused, and whether the job sealed. `jobStatus` is `consumed` on
+ *  a full pass and stays `preview` while refused rows remain retryable. */
+export interface MockAiJobConfirmResult {
+  jobId: number
+  jobStatus: string
+  submitted: number
+  landed: MockStubItem[]
+  failed: MockAiJobConfirmFailure[]
+}
+
 /** Land the human-ticked drafts into the rule source (the only AI ingress;
- * provenance is service-forced — the page never sends source/sourceRef). */
-export function confirmAiJob(jobId: number, selectedStubs: MockStubCreatePayload[]): Promise<MockStubItem[]> {
-  return request<MockStubItem[]>({ url: `/mock/jobs/${jobId}/confirm`, method: 'post', data: selectedStubs })
+ * provenance is service-forced — the page never sends source/sourceRef). Each
+ * row lands in its own transaction server-side, so a refused row is reported
+ * in `failed` with its own reason instead of aborting the whole tick. */
+export function confirmAiJob(jobId: number, selectedStubs: MockStubCreatePayload[]): Promise<MockAiJobConfirmResult> {
+  return request<MockAiJobConfirmResult>({ url: `/mock/jobs/${jobId}/confirm`, method: 'post', data: selectedStubs })
 }
 
 /** Throw a live job away (terminal states keep their sealed history). */

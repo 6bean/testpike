@@ -5,6 +5,7 @@ import httpx
 from playwright.sync_api import expect
 
 from conftest import API_BASE, BASE_URL, assert_no_errors, mk_tester, nav_to
+from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 
 
@@ -62,6 +63,7 @@ def test_m1_audit_diff(logged_in, collectors, api_client, uniq):
 
         row.locator('[data-test="audit-detail"]').click()
         expect(page.locator('[data-test="audit-detail-dialog"]')).to_be_visible(timeout=5000)
+        print(f"[GAUGE] {assert_dialog_zero_phantom_scrollbar(page, '[data-test=\"audit-detail-dialog\"]')}")
         expect(page.locator('[data-test="audit-diff-table"]')).to_be_visible()
         diff_row = page.locator('[data-test="audit-diff-table"] tbody tr', has_text="configValue")
         expect(diff_row.first).to_be_visible()

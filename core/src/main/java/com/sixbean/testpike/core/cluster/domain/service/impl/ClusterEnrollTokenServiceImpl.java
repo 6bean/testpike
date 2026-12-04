@@ -95,13 +95,13 @@ public class ClusterEnrollTokenServiceImpl implements ClusterEnrollTokenService 
             throw new ServiceException("入池令牌角色必须是 executor / ai-node / platform 之一"
                     + "（当前：" + (role.isEmpty() ? "未提供" : role) + "）"
                     + "——请管理员经「入池令牌签发」接口（POST /internal/cluster/enroll-tokens）重新签发，role 传三者之一",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("cluster.token.role_invalid", (role.isEmpty() ? "-" : role));
         }
         int maxUses = input.maxUses() == null ? 1 : input.maxUses();
         if (maxUses < 1) {
             throw new ServiceException("可核销次数至少 1 次（默认一次一机）"
                     + "——请把签发请求的 maxUses 改为 ≥1 的整数（格式：如 1 或 5）",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("cluster.token.maxuses_below_min");
         }
         int ttlSeconds = ttlSeconds();
         assertActorAllowed(input.actorRole());
@@ -133,25 +133,25 @@ public class ClusterEnrollTokenServiceImpl implements ClusterEnrollTokenService 
         if (token == null || token.isBlank()) {
             throw new ServiceException("入池令牌不能为空——装机侧请经 installkit/enroll_client.py 发起入池（自动携带令牌）；"
                     + "接口直调请在「入池令牌核销」请求（POST /internal/cluster/enroll）传 token 参数",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("cluster.token.enroll_token_blank");
         }
         if (fingerprint == null || fingerprint.isBlank()) {
             throw new ServiceException("机器指纹不能为空（enroll 命令必须携带本机指纹）"
                     + "——装机侧请经 installkit/enroll_client.py 发起（自动携带本机指纹）；"
                     + "接口直调请传 fingerprint 参数（格式：installkit 装机时生成的本机指纹串）",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("cluster.token.fingerprint_blank");
         }
         if (fingerprint.length() > 200) {
             throw new ServiceException("机器指纹超长（上限 200 字符）"
                     + "——请改用 installkit/enroll_client.py 生成的指纹串（格式：不超过 200 字符）后重新发起入池",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("cluster.token.fingerprint_too_long", fingerprint.length());
         }
         String digest = tokenCodec.digest(token.trim());
         ClusterEnrollToken row = findByDigest(digest);
         if (row == null) {
             throw new ServiceException("入池令牌无效或不存在——请管理员经「入池令牌签发」接口"
                     + "（POST /internal/cluster/enroll-tokens）重新签发一条令牌，装机侧再执行入池",
-                    BizErrorCode.NOT_FOUND);
+                    BizErrorCode.NOT_FOUND).withMessageKey("cluster.token.token_not_found");
         }
         int rows = jdbc.update("""
                 UPDATE tp_cluster_enroll_token
@@ -184,19 +184,19 @@ public class ClusterEnrollTokenServiceImpl implements ClusterEnrollTokenService 
                                          String stepStatus, String message, List<?> components) {
         if (token == null || token.isBlank()) {
             throw new ServiceException("入池令牌不能为空——心跳上报请携带 token 参数（装机侧由 installkit/enroll_client.py 自动附带，"
-                    + "令牌取自「入池令牌签发」接口回执）", BizErrorCode.VALIDATION_ERROR);
+                    + "令牌取自「入池令牌签发」接口回执）", BizErrorCode.VALIDATION_ERROR).withMessageKey("cluster.token.heartbeat_token_blank");
         }
         ClusterEnrollToken row = findByDigest(tokenCodec.digest(token.trim()));
         if (row == null) {
             throw new ServiceException("入池心跳令牌无效或不存在——请核对心跳请求（POST /internal/cluster/enroll/heartbeat）"
-                    + "的 token 是否为「入池令牌签发」回执原值；令牌已用尽或被撤销请重新签发", BizErrorCode.NOT_FOUND);
+                    + "的 token 是否为「入池令牌签发」回执原值；令牌已用尽或被撤销请重新签发", BizErrorCode.NOT_FOUND).withMessageKey("cluster.token.heartbeat_token_not_found");
         }
         if (row.getBoundFingerprint() != null && !row.getBoundFingerprint().isBlank()
                 && !row.getBoundFingerprint().equals(fingerprint)) {
             throw new ServiceException("心跳机器指纹与入池绑定指纹不一致（拒绝伪造进度）"
                     + "——请用首次入池的同一台机器经 installkit/enroll_client.py 上报（自动携带绑定指纹）；"
                     + "确需换机请管理员经「入池令牌签发」接口重新签发令牌",
-                    BizErrorCode.FORBIDDEN);
+                    BizErrorCode.FORBIDDEN).withMessageKey("cluster.token.heartbeat_fingerprint_mismatch");
         }
  // The step trailing key (03) enforces the value-domain gate and overwrites the last_step projection when a step is present, while using the old behavior of recording only to the ledger when absent.
         String normalizedStep = step == null || step.isBlank() ? null : step.trim();
@@ -204,14 +204,14 @@ public class ClusterEnrollTokenServiceImpl implements ClusterEnrollTokenService 
             throw new ServiceException("装机步骤键必须是 download / deps / register / healthcheck"
                     + " 之一（当前：" + normalizedStep + "）——请按 03 协议把 step 改为四键之一"
                     + "（正确写法：download、deps、register、healthcheck），脚本侧禁自造步骤名",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("cluster.token.step_key_invalid", normalizedStep);
         }
         String normalizedStatus = stepStatus == null || stepStatus.isBlank()
                 ? "done" : stepStatus.trim();
         if (normalizedStep != null && !ENROLL_STEP_STATUSES.contains(normalizedStatus)) {
             throw new ServiceException("装机步骤状态只能是 running / done / failed（当前："
                     + normalizedStatus + "）——请改为三态之一（正确写法：running、done、failed）后重新上报",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("cluster.token.step_status_invalid", normalizedStatus);
         }
         String stepJson = null;
         if (normalizedStep != null) {
@@ -227,7 +227,7 @@ public class ClusterEnrollTokenServiceImpl implements ClusterEnrollTokenService 
                 throw new ServiceException("装机步骤投影序列化失败——本次步骤未落账但心跳主链不受影响；"
                         + "请经「入池心跳」请求（POST /internal/cluster/enroll/heartbeat）重新上报该步骤一次，"
                         + "持续失败请携时间点与步骤名反馈平台侧排查",
-                        BizErrorCode.VALIDATION_ERROR);
+                        BizErrorCode.VALIDATION_ERROR).withMessageKey("cluster.token.step_projection_failed");
             }
         }
         jdbc.update("""
@@ -276,7 +276,7 @@ public class ClusterEnrollTokenServiceImpl implements ClusterEnrollTokenService 
         ClusterEnrollToken row = findById(id);
         if (row == null) {
             throw new ServiceException("入池令牌不存在（id=" + id + "）——令牌 id 请在「入池令牌签发」回执记录核对；"
-                    + "确需新令牌请管理员经 POST /internal/cluster/enroll-tokens 重新签发", BizErrorCode.NOT_FOUND);
+                    + "确需新令牌请管理员经 POST /internal/cluster/enroll-tokens 重新签发", BizErrorCode.NOT_FOUND).withMessageKey("cluster.token.revoke_row_missing", id);
         }
         int rows = jdbc.update("UPDATE tp_cluster_enroll_token SET status = 3, updated_at = now()"
                         + " WHERE id = :id AND status = 0",
@@ -285,7 +285,7 @@ public class ClusterEnrollTokenServiceImpl implements ClusterEnrollTokenService 
             throw new ServiceException("仅待用中的令牌可撤销（当前状态：" + statusLabel(row.getStatus()) + "）"
                     + "——仅「待用」状态可撤销，已核销/已过期/已撤销均为终态；"
                     + "如需继续装机请管理员经「入池令牌签发」接口重新签发",
-                    BizErrorCode.STATE_MACHINE_REJECT);
+                    BizErrorCode.STATE_MACHINE_REJECT).withMessageKey("cluster.token.revoke_state_reject", statusLabel(row.getStatus()));
         }
     }
 
@@ -315,17 +315,17 @@ public class ClusterEnrollTokenServiceImpl implements ClusterEnrollTokenService 
         if (fresh == null) {
             throw new ServiceException("入池令牌不存在（并发删除）——令牌刚被撤销或删除，无需重试；"
                     + "如需继续装机请管理员经「入池令牌签发」接口（POST /internal/cluster/enroll-tokens）重新签发",
-                    BizErrorCode.NOT_FOUND);
+                    BizErrorCode.NOT_FOUND).withMessageKey("cluster.token.consume_row_gone");
         }
         if (fresh.getStatus() == STATUS_USED) {
             throw new ServiceException("入池令牌已核销用完——请管理员经「入池令牌签发」接口"
                     + "（POST /internal/cluster/enroll-tokens）重新签发一条令牌，装机侧再执行入池",
-                    BizErrorCode.STATE_MACHINE_REJECT);
+                    BizErrorCode.STATE_MACHINE_REJECT).withMessageKey("cluster.token.consume_used_up");
         }
         if (fresh.getStatus() == STATUS_REVOKED) {
             throw new ServiceException("入池令牌已被撤销——撤销不可恢复；如需继续装机请管理员"
                     + "经「入池令牌签发」接口（POST /internal/cluster/enroll-tokens）重新签发",
-                    BizErrorCode.STATE_MACHINE_REJECT);
+                    BizErrorCode.STATE_MACHINE_REJECT).withMessageKey("cluster.token.consume_revoked");
         }
         if (fresh.getExpiresAt().isBefore(LocalDateTime.now())) {
             jdbc.update("UPDATE tp_cluster_enroll_token SET status = 2, updated_at = now()"
@@ -334,18 +334,18 @@ public class ClusterEnrollTokenServiceImpl implements ClusterEnrollTokenService 
             throw new ServiceException("入池令牌已过期（TTL 内未完成装机）——请管理员经「入池令牌签发」接口"
                     + "（POST /internal/cluster/enroll-tokens）重新签发，装机侧再执行入池；"
                     + "有效期可在「系统配置」调大配置项 installkit.token-ttl-seconds",
-                    BizErrorCode.STATE_MACHINE_REJECT);
+                    BizErrorCode.STATE_MACHINE_REJECT).withMessageKey("cluster.token.consume_expired");
         }
         if (fresh.getBoundFingerprint() != null && !fresh.getBoundFingerprint().equals(fingerprint)) {
             throw new ServiceException("机器指纹与令牌首绑指纹不一致（一次一机，禁止跨机复用）"
                     + "——请在首次入池的同一台机器上执行（installkit/enroll_client.py 自动携带绑定指纹）；"
                     + "确需换机请管理员经「入池令牌签发」接口重新签发令牌",
-                    BizErrorCode.FORBIDDEN);
+                    BizErrorCode.FORBIDDEN).withMessageKey("cluster.token.consume_fingerprint_mismatch");
         }
         throw new ServiceException("入池令牌核销失败（并发竞争）——请稍后重试一次；"
                 + "仍失败请经 GET /internal/cluster/enroll-tokens 查询令牌「已用次数与上限」确认是否被他机占用，"
                 + "确需换机请重新签发令牌",
-                BizErrorCode.STATE_MACHINE_REJECT);
+                BizErrorCode.STATE_MACHINE_REJECT).withMessageKey("cluster.token.consume_race");
     }
 
     private ClusterEnrollToken findByDigest(String digest) {
@@ -428,14 +428,14 @@ public class ClusterEnrollTokenServiceImpl implements ClusterEnrollTokenService 
             throw new ServiceException("签发装机入池令牌需要提供操作人角色（当前签发白名单已启用："
                     + String.join(" / ", allowed.stream().sorted().toList()) + "）"
                     + "——请在签发请求传 actorRole 参数（正确写法：白名单内角色名之一）",
-                    BizErrorCode.FORBIDDEN);
+                    BizErrorCode.FORBIDDEN).withMessageKey("cluster.token.issue_actor_role_missing", String.join(" / ", allowed.stream().sorted().toList()));
         }
         if (!allowed.contains(actor)) {
             throw new ServiceException("当前角色「" + (actorRole == null ? "" : actorRole.trim()) + "」不在允许签发装机令牌的角色清单内（"
                     + String.join(" / ", allowed.stream().sorted().toList())
                     + "）——如需放开请系统管理员前往「系统配置」检索配置项 installkit.allow-roles，"
                     + "把该角色加入清单（格式：逗号分隔角色名）",
-                    BizErrorCode.FORBIDDEN);
+                    BizErrorCode.FORBIDDEN).withMessageKey("cluster.token.issue_actor_role_denied", (actorRole == null ? "-" : actorRole.trim()), String.join(" / ", allowed.stream().sorted().toList()));
         }
     }
 

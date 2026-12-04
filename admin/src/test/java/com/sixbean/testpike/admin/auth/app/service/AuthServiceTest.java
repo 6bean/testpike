@@ -84,21 +84,21 @@ class AuthServiceTest {
         @Override
         public UserView authenticate(String username, String password) {
             if ("admin".equals(username) && "Admin@12345".equals(password)) {
-                return new UserView(1L, "admin", "系统管理员", "admin@testpike.local", null,
+                return new UserView(1L, "admin", "System Admin", "admin@testpike.local", null,
                         "https://avatar.example.com/tester.png", 4, 1, 0, null, LocalDateTime.now(), LocalDateTime.now(),
                         0, null, null);
             }
             if ("tester01".equals(username) && "Tester@12345".equals(password)) {
-                return new UserView(2L, "tester01", "测试小李", null, null,
+                return new UserView(2L, "tester01", "Tester Li", null, null,
                         null, 1, 1, 0, 1L, LocalDateTime.now(), LocalDateTime.now(),
                         0, null, null);
             }
-            throw new ServiceException("用户名或密码错误", BizErrorCode.UNAUTHORIZED);
+            throw new ServiceException("Incorrect username or password", BizErrorCode.UNAUTHORIZED);
         }
 
         @Override
         public UserView updateProfile(long userId, String displayName, String avatar) {
-            String nick = displayName == null || displayName.isBlank() ? "系统管理员" : displayName;
+            String nick = displayName == null || displayName.isBlank() ? "System Admin" : displayName;
             return new UserView(userId, "admin", nick, "admin@testpike.local", null,
                     avatar, 4, 1, 0, null, LocalDateTime.now(), LocalDateTime.now(),
                     0, null, null);
@@ -107,82 +107,82 @@ class AuthServiceTest {
         @Override
         public UserView changePassword(long userId, String oldPassword, String newPassword) {
             if (!"Admin@12345".equals(oldPassword)) {
-                throw new ServiceException("原密码不正确", BizErrorCode.VALIDATION_ERROR);
+                throw new ServiceException("Old password is incorrect", BizErrorCode.VALIDATION_ERROR);
             }
-            return new UserView(userId, "admin", "系统管理员", "admin@testpike.local", null,
+            return new UserView(userId, "admin", "System Admin", "admin@testpike.local", null,
                     null, 4, 1, 0, null, LocalDateTime.now(), LocalDateTime.now(),
                     0, null, null);
         }
 
         @Override
         public UserView unlock(long userId) {
-            throw new UnsupportedOperationException("单测不触发用户解锁");
+            throw new UnsupportedOperationException("User unlock is not exercised by this unit test");
         }
 
         @Override
         public com.sixbean.testpike.admin.user.api.dto.PasswordStatusView passwordStatus(long userId) {
-            throw new UnsupportedOperationException("单测不触发密码状态查询（R5 判定经 PasswordPolicyService 替身）");
+            throw new UnsupportedOperationException("Password status lookup is not exercised by this unit test (policy verdicts ride the PasswordPolicyService mock)");
         }
 
         @Override
         public PageView<UserView> listUsers(String keyword, Integer role, Integer status, int page, int size,
                                             String sortBy, String sortDir) {
-            throw new UnsupportedOperationException("单测不触发用户管理");
+            throw new UnsupportedOperationException("User management is not exercised by this unit test");
         }
 
         @Override
         public UserView getUser(long userId) {
             if (userId == 1L) {
-                return new UserView(1L, "admin", "系统管理员", "admin@testpike.local", null,
+                return new UserView(1L, "admin", "System Admin", "admin@testpike.local", null,
                         null, 4, 1, 0, null, LocalDateTime.now(), LocalDateTime.now(),
                         0, null, null);
             }
             if (userId == 2L) {
-                return new UserView(2L, "tester01", "测试小李", null, null,
+                return new UserView(2L, "tester01", "Tester Li", null, null,
                         null, 1, 1, 0, 1L, LocalDateTime.now(), LocalDateTime.now(),
                         0, null, null);
             }
-            throw new ServiceException("用户不存在", BizErrorCode.NOT_FOUND);
+            throw new ServiceException("User not found", BizErrorCode.NOT_FOUND);
         }
 
         @Override
         public long createUser(UserCreateRequest request) {
-            throw new UnsupportedOperationException("单测不触发用户管理");
+            throw new UnsupportedOperationException("User management is not exercised by this unit test");
         }
 
         @Override
         public UserView updateUser(long userId, UserUpdateRequest request) {
-            throw new UnsupportedOperationException("单测不触发用户管理");
+            throw new UnsupportedOperationException("User management is not exercised by this unit test");
         }
 
         @Override
         public UserView deleteUser(long userId) {
-            throw new UnsupportedOperationException("单测不触发用户管理");
+            throw new UnsupportedOperationException("User management is not exercised by this unit test");
         }
 
         @Override
         public UserView resetPassword(long userId, String newPassword) {
-            throw new UnsupportedOperationException("单测不触发密码重置");
+            throw new UnsupportedOperationException("Password reset is not exercised by this unit test");
         }
 
         @Override
         public ImportResultView importUsers(byte[] file, String fileName) {
-            throw new UnsupportedOperationException("单测不触发用户导入");
+            throw new UnsupportedOperationException("User import is not exercised by this unit test");
         }
 
         @Override
         public ImportResultView retryFailedUsers(byte[] file, String fileName, List<Integer> retryRows) {
-            throw new UnsupportedOperationException("单测不触发用户导入");
+            throw new UnsupportedOperationException("User import is not exercised by this unit test");
         }
 
         @Override
         public byte[] userTemplate() {
-            throw new UnsupportedOperationException("单测不触发用户模板");
+            throw new UnsupportedOperationException("The user template download is not exercised by this unit test");
         }
 
         @Override
         public List<RoleView> roles() {
-            throw new UnsupportedOperationException("单测不触发用户管理");
+            throw new UnsupportedOperationException("User management is not exercised by this unit test");
         }
     }
 
@@ -195,73 +195,73 @@ class AuthServiceTest {
             lastSystemManagerByUser.put(userId, systemManager);
             if (systemManager) {
                 return List.of(
-                        new UserProjectInfo(10L, "商品中台", "PSHOP", 2, "项目负责人", "zh-CN"),
-                        new UserProjectInfo(11L, "他人项目", "OTHER", 0, "系统角色可见", "zh-CN"));
+                        new UserProjectInfo(10L, "Commerce Hub", "PSHOP", 2, "Project owner", "zh-CN"),
+                        new UserProjectInfo(11L, "Foreign Project", "OTHER", 0, "Visible via system role", "zh-CN"));
             }
-            return List.of(new UserProjectInfo(10L, "商品中台", "PSHOP", 2, "项目负责人", "zh-CN"));
+            return List.of(new UserProjectInfo(10L, "Commerce Hub", "PSHOP", 2, "Project owner", "zh-CN"));
         }
     }
 
 
     @Test
-    void localLogin_管理员签发JWT且角色映射为ADMIN() {
+    void localLogin_issuesJwtAndMapsAdminRole() {
         LoginResult result = service("local").localLogin("admin", "Admin@12345");
         assertNotNull(result.accessToken());
         assertEquals(7200, result.expiresIn());
         assertEquals(1L, result.user().userId());
-        assertEquals(List.of("ADMIN"), result.user().roles(), "数字角色 4=系统管理员 → ADMIN");
+        assertEquals(List.of("ADMIN"), result.user().roles(), "numeric role 4 maps to the ADMIN principal");
 
         CurrentUser parsed = jwt.parse(result.accessToken());
         assertEquals(1L, parsed.userId());
         assertEquals("admin", parsed.username());
-        assertEquals(List.of("ADMIN"), parsed.roles(), "JWT 载荷角色与 SSO 模式同语义");
+        assertEquals(List.of("ADMIN"), parsed.roles(), "JWT payload roles share the SSO-mode semantics");
     }
 
     @Test
-    void localLogin_测试人员角色映射为TESTER() {
+    void localLogin_mapsTesterRole() {
         LoginResult result = service("local").localLogin("tester01", "Tester@12345");
-        assertEquals(List.of("TESTER"), result.user().roles(), "数字角色 1=测试人员 → TESTER");
+        assertEquals(List.of("TESTER"), result.user().roles(), "numeric role 1 maps to the TESTER principal");
     }
 
     @Test
-    void localLogin_错误密码统一401提示() {
+    void localLogin_wrongPasswordReturnsUnified401() {
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> service("local").localLogin("admin", "wrong-password"));
         assertEquals(BizErrorCode.UNAUTHORIZED, ex.getCode());
-        assertEquals("用户名或密码错误", ex.getMessage());
+        assertEquals("Incorrect username or password", ex.getMessage());
     }
 
     @Test
-    void localLogin_未知用户统一401提示() {
+    void localLogin_unknownUserReturnsUnified401() {
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> service("local").localLogin("ghost", "AnyPass123"));
         assertEquals(BizErrorCode.UNAUTHORIZED, ex.getCode());
     }
 
     @Test
-    void localLogin_sso模式禁用_不得回退本地() {
+    void localLogin_disabledInSsoModeNeverFallsBackToLocal() {
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> service("sso").localLogin("admin", "Admin@12345"));
-        assertEquals(BizErrorCode.NOT_FOUND, ex.getCode(), "IT-AUTH-14：sso 模式 /auth/login 禁用（404 语义）");
-        assertEquals("当前为 SSO 登录模式，请使用 SSO 登录", ex.getMessage());
+        assertEquals(BizErrorCode.NOT_FOUND, ex.getCode(), "sso mode disables /auth/login with 404 semantics");
+        assertEquals("The platform is in SSO login mode; sign in through single sign-on", ex.getMessage());
     }
 
 
     @Test
-    void login_本地模式禁用SSO() {
+    void login_disabledInLocalMode() {
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> service("local").login("mock-tester"));
-        assertEquals(BizErrorCode.NOT_FOUND, ex.getCode(), "local 模式 SSO 端点禁用（模式互斥防绕过）");
+        assertEquals(BizErrorCode.NOT_FOUND, ex.getCode(), "local mode disables the SSO endpoint (mode mutex prevents bypass)");
     }
 
     @Test
-    void authorizeUrl_本地模式禁用() {
+    void authorizeUrl_disabledInLocalMode() {
         assertThrows(ServiceException.class,
                 () -> service("local").authorizeUrl("http://localhost:5173/sso-callback"));
     }
 
     @Test
-    void login_sso模式返回JWT且载荷正确() {
+    void login_ssoModeReturnsJwtWithCorrectPayload() {
         LoginResult result = service("sso").login("mock-tester");
         assertNotNull(result.accessToken());
         assertEquals(7200, result.expiresIn());
@@ -274,14 +274,14 @@ class AuthServiceTest {
     }
 
     @Test
-    void sso模式_logout通知远端不抛错() {
+    void ssoMode_logoutNotifiesRemoteWithoutThrowing() {
         String token = service("sso").login("mock-tester01").accessToken();
         service("sso").logout(token, null);
     }
 
 
     @Test
-    void me_返回用户与项目列表() {
+    void me_returnsUserAndProjectList() {
         programs.userPrograms(List.of(
                 new UserProgramView(7L, "Program-A", List.of(10L, 11L)),
                 new UserProgramView(8L, "Program-B", List.of())));
@@ -290,12 +290,12 @@ class AuthServiceTest {
 
         assertEquals(1L, me.user().userId());
         assertEquals(Boolean.TRUE, userProjects.lastSystemManagerByUser.get(1L),
-                "ADMIN 会话应走可见域谱（systemManager=true）");
-        assertEquals(2, me.projects().size(), "系统管理角色可见域=全部活跃项目（含非归属「系统角色可见」谱）");
+                "ADMIN session must resolve the visible-domain lens (systemManager=true)");
+        assertEquals(2, me.projects().size(), "system role sees every active project including the non-owned lens");
         assertEquals("PSHOP", me.projects().get(0).projectCode());
-        assertEquals("项目负责人", me.projects().get(0).roleLabel());
-        assertEquals(0, me.projects().get(1).role(), "非归属项目 role=0 诚实标注");
-        assertEquals("系统角色可见", me.projects().get(1).roleLabel());
+        assertEquals("Project owner", me.projects().get(0).roleLabel());
+        assertEquals(0, me.projects().get(1).role(), "non-owned projects carry an honest role=0");
+        assertEquals("Visible via system role", me.projects().get(1).roleLabel());
         // MP2b: same flag drives the program lens; snapshot passes through untouched
         assertEquals(2, me.programs().size(), "me() must carry the program lens snapshot");
         assertEquals(7L, me.programs().get(0).programId());
@@ -308,44 +308,44 @@ class AuthServiceTest {
 
  
     @Test
-    void me_普通成员走成员谱_H1隔离不扩权() {
+    void me_regularMemberUsesMembershipScope() {
         String token = service("local").localLogin("tester01", "Tester@12345").accessToken();
         MeResult me = service("local").me(token);
 
         assertEquals(Boolean.FALSE, userProjects.lastSystemManagerByUser.get(2L),
-                "TESTER 会话应走成员谱（systemManager=false）");
-        assertEquals(1, me.projects().size(), "普通成员仅见本人归属项目（H1 隔离零放宽）");
+                "TESTER session must resolve the membership lens (systemManager=false)");
+        assertEquals(1, me.projects().size(), "regular member sees only own projects (isolation never relaxed)");
         // MP2b: member scope forwards systemManager=false to the program lens as well
         assertEquals(Boolean.FALSE, programs.lastProgramsSystemManager());
         assertEquals(List.of(), me.programs(), "user without any lens gets an honest empty snapshot");
     }
 
     @Test
-    void me_非法token被拒绝() {
-        assertThrows(Exception.class, () -> service("local").me("bad-token"), "非法 token 查询用户信息必须拒绝");
-        assertThrows(Exception.class, () -> service("local").me(""), "空 token 必须拒绝");
+    void me_rejectsInvalidToken() {
+        assertThrows(Exception.class, () -> service("local").me("bad-token"), "an invalid token must be rejected when loading the user");
+        assertThrows(Exception.class, () -> service("local").me(""), "an empty token must be rejected");
     }
 
     @Test
-    void 本地模式_logout幂等不通知SSO() {
+    void localMode_logoutIsIdempotentWithoutSsoNotice() {
         String token = service("local").localLogin("admin", "Admin@12345").accessToken();
         service("local").logout(token, null);
         CurrentUser parsed = jwt.parse(token);
-        assertEquals(1L, parsed.userId(), "无状态 JWT：登出由客户端丢弃 token，服务端幂等");
+        assertEquals(1L, parsed.userId(), "stateless JWT: logout drops the token client-side, server stays idempotent");
     }
 
 
  
     @Test
-    void logout_R2双动作_拉黑jti并删refresh() {
+    void logout_blacklistsJtiAndDeletesRefresh() {
         when(sessionTokens.issueRefresh(1L, 7)).thenReturn("R".repeat(43));
         LoginResult login = service("local").localLogin("admin", "Admin@12345");
-        assertNotNull(login.refreshToken(), "本地登录应返回 refresh（R6）");
-        assertEquals(43, login.refreshToken().length(), "refresh=256bit base64url 43 字符（D0）");
+        assertNotNull(login.refreshToken(), "local login must return a refresh token");
+        assertEquals(43, login.refreshToken().length(), "refresh is a 256-bit base64url token of 43 chars");
         verify(sessionTokens).issueRefresh(eq(1L), eq(7L));
 
         String jti = jwt.jtiOf(login.accessToken());
-        assertNotNull(jti, "T119 起签发的 access 必带 jti（R2 锚点）");
+        assertNotNull(jti, "issued access tokens must carry a jti claim");
         service("local").logout(login.accessToken(), login.refreshToken());
         verify(sessionTokens).revokeJti(eq(jti), anyLong());
         verify(sessionTokens).deleteRefresh(login.refreshToken());
@@ -353,7 +353,7 @@ class AuthServiceTest {
 
  
     @Test
-    void logout_无凭证幂等() {
+    void logout_withoutCredentialsIsIdempotent() {
         service("local").logout(null, null);
         verify(sessionTokens, never()).revokeJti(any(), anyLong());
         verify(sessionTokens, never()).deleteRefresh(any());
@@ -361,15 +361,15 @@ class AuthServiceTest {
 
  
     @Test
-    void sso登录不发refresh() {
+    void ssoLogin_issuesNoRefreshToken() {
         LoginResult result = service("sso").login("mock-tester");
-        assertNull(result.refreshToken(), "SSO 模式 refreshToken 必须为 null");
+        assertNull(result.refreshToken(), "SSO mode must not issue a refresh token");
         verify(sessionTokens, never()).issueRefresh(anyLong(), anyLong());
     }
 
  
     @Test
-    void refresh_有效轮换返回新双token() {
+    void refresh_validRotationReturnsNewPair() {
         when(sessionTokens.rotateRefresh("valid-refresh", 7))
                 .thenReturn(new RotateOutcome(1L, false));
         when(sessionTokens.issueRefresh(1L, 7)).thenReturn("new-refresh");
@@ -381,13 +381,16 @@ class AuthServiceTest {
 
  
     @Test
-    void refresh_重放吊销全部会话并通知本人() {
+    void refresh_replayRevokesAllSessionsAndNotifies() {
         when(sessionTokens.rotateRefresh("replayed", 7))
                 .thenReturn(new RotateOutcome(1L, true));
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> service("local").refresh("replayed"));
         assertEquals(BizErrorCode.UNAUTHORIZED, ex.getCode());
-        assertTrue(ex.getMessage().contains("全部"), "重放提示人话说明已注销全部会话: " + ex.getMessage());
+        assertTrue(ex.getMessage().contains("every login session"), "replay refusal states every session was revoked: " + ex.getMessage());
+        // Guidance contract: refusal names the affected account and the literal retry entry
+        assertTrue(ex.getMessage().contains("admin"), "refusal must name the affected account: " + ex.getMessage());
+        assertTrue(ex.getMessage().contains("sign in again"), "refusal must give the literal re-login entry: " + ex.getMessage());
         var captor = org.mockito.ArgumentCaptor.forClass(NotificationCreateRequest.class);
         verify(notifications).create(captor.capture());
         assertEquals("LOGIN_SESSION_REVOKE", captor.getValue().eventType());
@@ -396,22 +399,46 @@ class AuthServiceTest {
 
  
     @Test
-    void refresh_存储层401与503透传() {
+    void refresh_forwardsStorageLayer401And503() {
         when(sessionTokens.rotateRefresh("x", 7))
-                .thenThrow(new ServiceException("会话已过期，请重新登录", BizErrorCode.UNAUTHORIZED));
+                .thenThrow(new ServiceException("Session expired, please sign in again", BizErrorCode.UNAUTHORIZED));
         ServiceException ex = assertThrows(ServiceException.class, () -> service("local").refresh("x"));
         assertEquals(BizErrorCode.UNAUTHORIZED, ex.getCode());
         verify(sessionTokens, never()).revokeAllSessions(anyLong());
 
         when(sessionTokens.rotateRefresh("y", 7))
-                .thenThrow(new ServiceException("系统繁忙，请稍后重试", BizErrorCode.SERVICE_UNAVAILABLE));
+                .thenThrow(new ServiceException("Service is busy, please retry later", BizErrorCode.SERVICE_UNAVAILABLE));
         ServiceException ex2 = assertThrows(ServiceException.class, () -> service("local").refresh("y"));
         assertEquals(BizErrorCode.SERVICE_UNAVAILABLE, ex2.getCode());
     }
 
+    @Test
+    void refresh_profileReadFailurePointsToLogin() {
+        // userId 99 is unknown to the test user client -> profile read fails -> expired-session refusal
+        when(sessionTokens.rotateRefresh("stale", 7)).thenReturn(new RotateOutcome(99L, false));
+        ServiceException ex = assertThrows(ServiceException.class, () -> service("local").refresh("stale"));
+        assertEquals(BizErrorCode.UNAUTHORIZED, ex.getCode());
+        assertTrue(ex.getMessage().contains("expired"), "refusal must state the session expiry: " + ex.getMessage());
+        assertTrue(ex.getMessage().contains("sign in again"), "refusal must give the literal re-login entry: " + ex.getMessage());
+        assertTrue(ex.getMessage().contains("login page"), "refusal must point at an actionable page: " + ex.getMessage());
+    }
+
+    @Test
+    void requireValid_missingCredentialPointsToLogin() {
+        ServiceException missing = assertThrows(ServiceException.class,
+                () -> service("local").requireValid(null), "a missing credential must be rejected");
+        assertEquals(BizErrorCode.UNAUTHORIZED, missing.getCode());
+        assertTrue(missing.getMessage().contains("no access token"), "refusal must name the missing access credential: " + missing.getMessage());
+        assertTrue(missing.getMessage().contains("sign in again"), "refusal must give the literal re-login entry: " + missing.getMessage());
+
+        ServiceException blank = assertThrows(ServiceException.class,
+                () -> service("local").requireValid("   "), "a blank credential must be rejected");
+        assertTrue(blank.getMessage().contains("no access token"), "the blank branch names the missing value too: " + blank.getMessage());
+    }
+
  
     @Test
-    void 改密后全端下线() {
+    void changePassword_signsOutEverySession() {
         String token = service("local").localLogin("admin", "Admin@12345").accessToken();
         service("local").changePassword(token, "Admin@12345", "NewPass@98765");
         verify(sessionTokens).revokeAllSessions(1L);
@@ -419,52 +446,52 @@ class AuthServiceTest {
 
  
     @Test
-    void sso模式_refresh禁用() {
+    void ssoMode_refreshDisabled() {
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> service("sso").refresh("whatever"));
         assertEquals(BizErrorCode.NOT_FOUND, ex.getCode());
     }
 
     @Test
-    void authorizeUrl_生成mock回调() {
+    void authorizeUrl_buildsMockCallback() {
         String url = service("sso").authorizeUrl("http://localhost:5173/sso-callback");
-        assertTrue(url.contains("code=mock-"), "授权 URL 应包含 mock code: " + url);
+        assertTrue(url.contains("code=mock-"), "authorize URL should embed the mock code: " + url);
     }
 
 
  
     @Test
-    void updateProfile_更新昵称头像_重签token载荷生效() {
+    void updateProfile_reissuesTokenWithNewPayload() {
         String token = service("local").localLogin("admin", "Admin@12345").accessToken();
 
-        LoginResult result = service("local").updateProfile(token, "新昵称K5", "https://avatar.example.com/new.png");
+        LoginResult result = service("local").updateProfile(token, "NewNick-K5", "https://avatar.example.com/new.png");
 
         assertNotNull(result.accessToken());
-        assertNotEquals(token, result.accessToken(), "资料更新后必须重签 token");
-        assertEquals("新昵称K5", result.user().nickName());
+        assertNotEquals(token, result.accessToken(), "profile updates must re-sign the token");
+        assertEquals("NewNick-K5", result.user().nickName());
         assertEquals("https://avatar.example.com/new.png", result.user().avatar());
 
         CurrentUser parsed = jwt.parse(result.accessToken());
-        assertEquals("新昵称K5", parsed.nickName(), "重签 token 载荷含新昵称（reload 后仍一致）");
-        assertEquals("https://avatar.example.com/new.png", parsed.avatar(), "重签 token 载荷含新头像");
+        assertEquals("NewNick-K5", parsed.nickName(), "re-signed token carries the new nickname (stable after reload)");
+        assertEquals("https://avatar.example.com/new.png", parsed.avatar(), "re-signed token carries the new avatar");
     }
 
     
     @Test
-    void updateProfile_非法token被拒绝() {
+    void updateProfile_rejectsInvalidToken() {
         assertThrows(Exception.class,
-                () -> service("local").updateProfile("bad-token", "昵称", null));
+                () -> service("local").updateProfile("bad-token", "Nickname", null));
     }
 
  
     @Test
-    void changePassword_旧密码错误400透传_正确成功() {
+    void changePassword_forwards400AndSucceeds() {
         String token = service("local").localLogin("admin", "Admin@12345").accessToken();
 
         ServiceException wrong = assertThrows(ServiceException.class,
                 () -> service("local").changePassword(token, "WrongOld!1", "NewPass!2b"));
-        assertEquals(BizErrorCode.VALIDATION_ERROR, wrong.getCode(), "旧密码错误 400（透传 core）");
-        assertEquals("原密码不正确", wrong.getMessage());
+        assertEquals(BizErrorCode.VALIDATION_ERROR, wrong.getCode(), "wrong old password stays 400 (passed through from core)");
+        assertEquals("Old password is incorrect", wrong.getMessage());
 
         service("local").changePassword(token, "Admin@12345", "NewPass!2b");
     }

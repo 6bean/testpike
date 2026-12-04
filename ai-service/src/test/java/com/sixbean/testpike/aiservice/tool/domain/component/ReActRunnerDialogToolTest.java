@@ -107,7 +107,8 @@ class ReActRunnerDialogToolTest {
         assertNotNull(req.getValue().tools(),
                 "empty core list must no longer mean 'no tools' on the dialog surface");
         assertTrue(req.getValue().tools().stream()
-                        .anyMatch(t -> AggregateQueryTool.NAME.equals(t.function().name())),
+                        .anyMatch(t -> FcWireNames.assign(List.of(AggregateQueryTool.NAME))
+                                .get(AggregateQueryTool.NAME).equals(t.function().name())),
                 req.getValue().tools().toString());
     }
 

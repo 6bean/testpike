@@ -176,7 +176,7 @@ class AppautoRecordDraftServiceTest {
 
         ServiceException emptySteps = assertThrows(ServiceException.class,
                 () -> draftService.record(draftInput("native", "空步", List.of())));
-        assertTrue(emptySteps.getMessage().contains("草稿步"));
+        assertEquals("appauto.record.err.stepsRequired", emptySteps.getMessageKey());
 
         ServiceException badVerb = assertThrows(ServiceException.class,
                 () -> draftService.record(draftInput("native", "越基线",
@@ -186,12 +186,13 @@ class AppautoRecordDraftServiceTest {
         ServiceException missingStepNo = assertThrows(ServiceException.class,
                 () -> draftService.record(draftInput("native", "缺步序",
                         List.of(step(null, "app.tap", "{}", null)))));
-        assertTrue(missingStepNo.getMessage().contains("步序"));
+        assertEquals("appauto.record.err.stepNoRequired",
+                missingStepNo.getMessageKey());
 
         ServiceException badTarget = assertThrows(ServiceException.class,
                 () -> draftService.record(draftInput("native", "目标非对象",
                         List.of(step(1, "app.tap", "\"just-a-string\"", null)))));
-        assertTrue(badTarget.getMessage().contains("定位策略"));
+        assertEquals("appauto.record.err.jsonObjectShape", badTarget.getMessageKey());
         assertEquals(0, countDrafts(), "闸拒的登记必须零行落");
     }
 
@@ -252,17 +253,19 @@ class AppautoRecordDraftServiceTest {
         draftService.confirm(1L, id, List.of(1), null);
         ServiceException again = assertThrows(ServiceException.class,
                 () -> draftService.confirm(1L, id, List.of(2), null));
-        assertTrue(again.getMessage().contains("已处理") || again.getMessage().contains("已入库"));
+        assertEquals("appauto.record.err.adoptAfterAdopt", again.getMessageKey());
         ServiceException rejectAfterAdopt = assertThrows(ServiceException.class,
                 () -> draftService.reject(1L, id));
-        assertTrue(rejectAfterAdopt.getMessage().contains("不可重复驳回"));
+        assertEquals("appauto.record.err.rejectAfterAdopt",
+                rejectAfterAdopt.getMessageKey());
 
         long id2 = seedDraft();
         draftService.reject(1L, id2);
         assertEquals(3, draftService.find(id2).status());
         ServiceException confirmAfterReject = assertThrows(ServiceException.class,
                 () -> draftService.confirm(1L, id2, List.of(1), null));
-        assertTrue(confirmAfterReject.getMessage().contains("已驳回"));
+        assertEquals("appauto.record.err.adoptAfterReject",
+                confirmAfterReject.getMessageKey());
         assertEquals(2, countDrafts());
     }
 
@@ -284,7 +287,7 @@ class AppautoRecordDraftServiceTest {
 
         ServiceException emptySelection = assertThrows(ServiceException.class,
                 () -> draftService.confirm(1L, pending, List.of(), null));
-        assertTrue(emptySelection.getMessage().contains("勾选"));
+        assertEquals("appauto.record.err.stepsNotChecked", emptySelection.getMessageKey());
 
         ServiceException ghostStep = assertThrows(ServiceException.class,
                 () -> draftService.confirm(1L, pending, List.of(9), null));

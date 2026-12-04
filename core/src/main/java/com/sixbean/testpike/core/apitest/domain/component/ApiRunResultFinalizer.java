@@ -41,7 +41,7 @@ public class ApiRunResultFinalizer {
         }
         long runId = extractRunId(task.actionJson());
         if (runId <= 0) {
-            log.warn("API 运行任务 {} 信封缺 runId（脏单）——运行记录不回写，任务收口不受影响", task.id());
+            log.warn("API run task {} envelope missing runId (dirty payload), run record not written back, task completion unaffected", task.id());
             return;
         }
         int status = mapStatus(input);
@@ -52,7 +52,7 @@ public class ApiRunResultFinalizer {
                     assertionDetailJson(input.protocolSnapshots()), "", errorMsg(input, status),
                     storedVarsJson);
         } catch (ServiceException e) {
-            log.warn("API 运行 {} 结果回写被拒（{}）——任务 {} 收口不受影响", runId, e.getMessage(), task.id());
+            log.warn("API run {} result write-back rejected ({}), task {} completion unaffected", runId, e.getMessage(), task.id());
         }
         // collection-run tail hook: a finished child hop drives the advancer
         // (next hop / suppression / close). Standalone runs are a no-op inside;
@@ -61,7 +61,7 @@ public class ApiRunResultFinalizer {
         try {
             apiRunSetAdvancer.onChildFinished(runId);
         } catch (Exception e) {
-            log.error("API 运行 {} 所属集合推进异常——任务 {} 收口不受影响", runId, task.id(), e);
+            log.error("API run {} owning suite progression error, task {} completion unaffected", runId, task.id(), e);
         }
     }
 

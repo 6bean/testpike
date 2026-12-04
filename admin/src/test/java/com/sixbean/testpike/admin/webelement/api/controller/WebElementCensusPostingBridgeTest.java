@@ -7,7 +7,7 @@ import com.sixbean.testpike.admin.webelement.api.dto.TriggerCensusPostingRequest
 import com.sixbean.testpike.admin.webelement.infrastructure.remote.client.CoreWebElementClient;
 import com.sixbean.testpike.common.clientobject.Response;
 import com.sixbean.testpike.common.exception.ServiceException;
-import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -32,14 +32,11 @@ import static org.mockito.Mockito.when;
  */
 class WebElementCensusPostingBridgeTest {
 
-    private final CoreWebElementClient client = mock(CoreWebElementClient.class);
-    private final ProjectAccessGuard guard = mock(ProjectAccessGuard.class);
-    private final WebElementController controller = new WebElementController(client, guard);
-
-    @AfterEach
-    void tearDown() {
-        LoggedUserFixture.logout();
-    }
+    @RegisterExtension
+    final WebElementBridgeScaffold bridge = new WebElementBridgeScaffold();
+    private final CoreWebElementClient client = bridge.client;
+    private final ProjectAccessGuard guard = bridge.guard;
+    private final WebElementController controller = bridge.controller;
 
     @Test
     void ledger_posting_manage_gate_passes_first_then_forwarded_to_core() {
@@ -79,15 +76,15 @@ class WebElementCensusPostingBridgeTest {
         LoggedUserFixture.loginAsTestLead(7L);
         ServiceException ledgerRefused = assertThrows(ServiceException.class,
                 () -> controller.postCensusLedgerDrafts(new TriggerCensusPostingRequest(null)));
-        assertTrue(ledgerRefused.getMessage().contains("顶栏"),
+        assertTrue(ledgerRefused.getMessage().contains("header"),
                 "refusal must point at the header project selector: " + ledgerRefused.getMessage());
-        assertTrue(ledgerRefused.getMessage().contains("页面元素库"),
+        assertTrue(ledgerRefused.getMessage().contains("Page Element Library"),
                 "refusal must name the page hosting the trigger: " + ledgerRefused.getMessage());
-        assertTrue(ledgerRefused.getMessage().contains("批量迁移入库"),
+        assertTrue(ledgerRefused.getMessage().contains("Batch Migrate In"),
                 "refusal must name the ledger trigger button: " + ledgerRefused.getMessage());
         ServiceException refRefused = assertThrows(ServiceException.class,
                 () -> controller.postCensusScriptRefDrafts(new TriggerCensusPostingRequest(null)));
-        assertTrue(refRefused.getMessage().contains("批量引用替换"),
+        assertTrue(refRefused.getMessage().contains("Batch Reference Replace"),
                 "refusal must name the replacement trigger button: " + refRefused.getMessage());
         verify(client, never()).postCensusLedgerDrafts(anyLong());
         verify(client, never()).postCensusScriptRefDrafts(anyLong());

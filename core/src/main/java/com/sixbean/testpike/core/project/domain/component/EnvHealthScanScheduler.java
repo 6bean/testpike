@@ -32,12 +32,12 @@ public class EnvHealthScanScheduler {
         try {
             EnvHealthScanResult result = envHealthService.scanAll();
             if (result.alerted() > 0 || result.recovered() > 0) {
-                log.info("环境健康检查：扫描 {} 环境，健康 {}，异常 {}，告警 {}，恢复 {}",
+                log.info("environment health scan: {} environments scanned, {} healthy, {} unhealthy, {} alerted, {} recovered",
                         result.scanned(), result.healthy(), result.unhealthy(),
                         result.alerted(), result.recovered());
             }
         } catch (Exception e) {
-            log.warn("环境健康检查扫描失败（下轮自动重试）: {}", e.getMessage());
+            log.warn("environment health scan failed (auto retry next round): {}", e.getMessage());
             jobRunner.alert("envHealthScan", e);
         }
     }
@@ -49,10 +49,10 @@ public class EnvHealthScanScheduler {
         try {
             int notified = envHealthService.scanCertExpiry();
             if (notified > 0) {
-                log.info("证书到期扫描：发出 {} 条到期提醒", notified);
+                log.info("certificate expiry scan: {} expiry reminders sent", notified);
             }
         } catch (Exception e) {
-            log.warn("证书到期扫描失败（下轮自动重试）: {}", e.getMessage());
+            log.warn("certificate expiry scan failed (auto retry next round): {}", e.getMessage());
             jobRunner.alert("certExpiryScan", e);
         }
     }

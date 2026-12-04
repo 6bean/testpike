@@ -19,6 +19,7 @@ import com.sixbean.testpike.core.script.domain.component.FlowchartMermaidAssembl
 import com.sixbean.testpike.core.script.domain.component.ScriptInvalidationSupport;
 import com.sixbean.testpike.core.script.domain.component.ScriptVersionSupport;
 import com.sixbean.testpike.core.webelement.domain.component.WebElementGeneratedCandidateLedger;
+import com.sixbean.testpike.core.webelement.domain.component.WebElementPrototypeCandidateLedger;
 import com.sixbean.testpike.common.util.ScriptSourceContract;
 
 import com.sixbean.testpike.common.exception.ServiceException;
@@ -48,7 +49,9 @@ public class ScriptServiceImpl implements ScriptService {
     private final ScriptEnvelopeSupport scriptEnvelopeSupport;
     private final AuditLogService auditLogService;
     private final WebElementGeneratedCandidateLedger generatedCandidateLedger;
+    private final WebElementPrototypeCandidateLedger prototypeCandidateLedger;
     private final com.sixbean.testpike.core.cases.domain.component.CaseStepScriptAnchorBackfill stepAnchorBackfill;
+    private final com.sixbean.testpike.core.cases.domain.component.CaseStepHonestyMarkBackfill honestyMarkBackfill;
 
     public ScriptServiceImpl(JdbcTemplate jdbcTemplate, CaseService caseService,
                              ScriptVersionSupport scriptVersionSupport,
@@ -58,7 +61,9 @@ public class ScriptServiceImpl implements ScriptService {
                              ScriptEnvelopeSupport scriptEnvelopeSupport,
                              AuditLogService auditLogService,
                              WebElementGeneratedCandidateLedger generatedCandidateLedger,
-                             com.sixbean.testpike.core.cases.domain.component.CaseStepScriptAnchorBackfill stepAnchorBackfill) {
+                             WebElementPrototypeCandidateLedger prototypeCandidateLedger,
+                             com.sixbean.testpike.core.cases.domain.component.CaseStepScriptAnchorBackfill stepAnchorBackfill,
+                             com.sixbean.testpike.core.cases.domain.component.CaseStepHonestyMarkBackfill honestyMarkBackfill) {
         this.jdbcTemplate = jdbcTemplate;
         this.caseService = caseService;
         this.scriptVersionSupport = scriptVersionSupport;
@@ -68,7 +73,9 @@ public class ScriptServiceImpl implements ScriptService {
         this.scriptEnvelopeSupport = scriptEnvelopeSupport;
         this.auditLogService = auditLogService;
         this.generatedCandidateLedger = generatedCandidateLedger;
+        this.prototypeCandidateLedger = prototypeCandidateLedger;
         this.stepAnchorBackfill = stepAnchorBackfill;
+        this.honestyMarkBackfill = honestyMarkBackfill;
     }
 
     @Override
@@ -90,18 +97,22 @@ public class ScriptServiceImpl implements ScriptService {
     
     private ScriptInfo saveInternal(ScriptSaveInput input, String snapshotReason) {
         if (input.caseId() <= 0) {
-            throw new ServiceException("用例不能为空，请在「用例详情」页进入脚本编辑后再保存", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("用例不能为空，请在「用例详情」页进入脚本编辑后再保存", BizErrorCode.VALIDATION_ERROR) // no-cjk-keep: localized fallback sentence kept for clients without the dictionary
+                    .withMessageKey("script.err.case_required");
         }
         var caseInfo = caseService.get(input.caseId());
         if (input.schemaVersion() == null || input.schemaVersion().isBlank()) {
-            throw new ServiceException("schema 版本不能为空，请勿清空该字段（格式：schemaVersion=v2）", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("schema 版本不能为空，请勿清空该字段（格式：schemaVersion=v2）", BizErrorCode.VALIDATION_ERROR) // no-cjk-keep: localized fallback sentence kept for clients without the dictionary
+                    .withMessageKey("script.err.schema_required");
         }
         if (input.actionJson() == null || input.actionJson().isBlank()) {
-            throw new ServiceException("动作 JSON 不能为空，请填写后保存（格式：{\"actions\": [...]}）", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("动作 JSON 不能为空，请填写后保存（格式：{\"actions\": [...]}）", BizErrorCode.VALIDATION_ERROR) // no-cjk-keep: localized fallback sentence kept for clients without the dictionary
+                    .withMessageKey("script.err.action_required");
         }
         if (input.generatedBy() < 1 || input.generatedBy() > 4) {
-            throw new ServiceException("脚本来源仅支持 1=AI阶段2 2=codegen 3=录制 4=手工编辑，请按上述取值改成正确写法后重试",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("脚本来源仅支持 1=AI阶段2 2=codegen 3=录制 4=手工编辑，请按上述取值改成正确写法后重试", // no-cjk-keep: localized fallback sentence kept for clients without the dictionary
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("script.err.generated_by_invalid");
         }
         boolean manual = input.generatedBy() == ManualEditValidator.GENERATED_BY_MANUAL;
         String effectiveActionJson = manual
@@ -112,9 +123,10 @@ public class ScriptServiceImpl implements ScriptService {
         SaveRowState old = readVersionAndDigest(input.caseId());
         if (input.expectedVersion() != null) {
             if (old == null || old.version() != input.expectedVersion()) {
-                throw new ServiceException("脚本已被他人修改，请到「脚本编辑」页刷新最新版本后重试（当前版本 "
+                throw new ServiceException("脚本已被他人修改，请到「脚本编辑」页刷新最新版本后重试（当前版本 " // no-cjk-keep: localized fallback sentence kept for clients without the dictionary
                         + (old == null ? "无（脚本尚未生成）" : String.valueOf(old.version())) + "）",
-                        BizErrorCode.VERSION_CONFLICT);
+                        BizErrorCode.VERSION_CONFLICT)
+                        .withMessageKey("script.err.version_conflict", old == null ? "-" : String.valueOf(old.version()));
             }
         }
         if (old == null) {
@@ -138,6 +150,25 @@ public class ScriptServiceImpl implements ScriptService {
         // recorder; other save doors never touch the ledger).
         if (input.generatedBy() == ScriptSourceContract.GENERATED_BY_AI) {
             generatedCandidateLedger.recordGenerated(caseInfo.projectId(), effectiveActionJson);
+            // multimodal piece B1b: controls cited from prototype pictures
+            // (the citation token the stage-2 reference rules mandate inside
+            // step descriptions) land as candidates on the cited pages.
+            prototypeCandidateLedger.recordPrototypeCitations(
+                    caseInfo.projectId(), effectiveActionJson);
+            // Requirement-linked deterministic door: cards the case's own
+            // requirements effectively link to book regardless of whether
+            // the model echoed a citation or the identifiers — library
+            // booking may never hinge on model-side wording.
+            prototypeCandidateLedger.recordRequirementLinkedCards(
+                    caseInfo.projectId(), caseRequirementIds(input.caseId()),
+                    effectiveActionJson);
+
+            // Same-door deterministic honesty backfill: generation precedes
+            // booking, so the prompt could not have demanded a literal for
+            // elements the library did not know yet. Steps navigating this
+            // script's prototype-cited pages land the shared unmeasured mark
+            // here — the steps plane never depends on model-side wording.
+            honestyMarkBackfill.backfill(input.caseId(), effectiveActionJson);
         }
         // chain ②: the step ledger absorbs the {{ELEM:name}} references the
         // saved action document actually carries (per-step page-element evidence
@@ -149,6 +180,16 @@ public class ScriptServiceImpl implements ScriptService {
     }
 
     
+    /** Requirements this case is linked to (deterministic picture-booking
+     * door input): the tp_case_requirement rows of this case, id order. A
+     * case with no requirement link simply books nothing extra. */
+    private List<Long> caseRequirementIds(long caseId) {
+        return jdbcTemplate.queryForList(
+                "SELECT requirement_id FROM tp_case_requirement WHERE case_id = ?"
+                        + " ORDER BY requirement_id",
+                Long.class, caseId);
+    }
+
     private void recordManualEditAudit(long caseId, SaveRowState before, SaveRowState after) {
         auditLogService.record(new AuditLogInput(
                 com.sixbean.testpike.core.audit.domain.component.OperatorContext.currentOperatorId(),
@@ -203,12 +244,12 @@ public class ScriptServiceImpl implements ScriptService {
     public ScriptVersionDiff diffVersion(
             long caseId, int version, Integer baseVersion) {
         caseService.get(caseId);
-        String toActions = actionsJsonOf(caseId, version, "目标版本");
+        String toActions = actionsJsonOf(caseId, version, "目标版本", "script.err.snapshot_target_missing"); // no-cjk-keep: localized fallback sentence kept for clients without the dictionary
         int fromVersion;
         String fromActions;
         if (baseVersion != null) {
             fromVersion = baseVersion;
-            fromActions = actionsJsonOf(caseId, fromVersion, "基准版本");
+            fromActions = actionsJsonOf(caseId, fromVersion, "基准版本", "script.err.snapshot_baseline_missing"); // no-cjk-keep: localized fallback sentence kept for clients without the dictionary
         } else {
             Integer prev = jdbcTemplate.queryForObject(
                     "SELECT max(version) FROM tp_script_version WHERE case_id = ? AND version < ?",
@@ -218,7 +259,7 @@ public class ScriptServiceImpl implements ScriptService {
                         caseId, version, version, false, null, List.of());
             }
             fromVersion = prev;
-            fromActions = actionsJsonOf(caseId, fromVersion, "基准版本");
+            fromActions = actionsJsonOf(caseId, fromVersion, "基准版本", "script.err.snapshot_baseline_missing"); // no-cjk-keep: localized fallback sentence kept for clients without the dictionary
         }
         if (!ScriptVersionSupport.isJsonObject(fromActions) || !ScriptVersionSupport.isJsonObject(toActions)) {
             return new ScriptVersionDiff(
@@ -239,13 +280,14 @@ public class ScriptServiceImpl implements ScriptService {
     }
 
     
-    private String actionsJsonOf(long caseId, int version, String roleLabel) {
+    private String actionsJsonOf(long caseId, int version, String roleLabel, String messageKey) {
         List<String> rows = jdbcTemplate.query(
                 "SELECT actions_json::text FROM tp_script_version WHERE case_id = ? AND version = ?",
                 (rs, n) -> rs.getString(1), caseId, version);
         if (rows.isEmpty()) {
             throw new ServiceException("%s脚本快照 v%d 不存在，请从版本历史中选择现存版本（示例：v1）".formatted(roleLabel, version),
-                    BizErrorCode.NOT_FOUND);
+                    BizErrorCode.NOT_FOUND)
+                    .withMessageKey(messageKey, version);
         }
         return rows.get(0);
     }
@@ -267,7 +309,8 @@ public class ScriptServiceImpl implements ScriptService {
     public Flowchart previewFlowchart(long caseId, String actionJson) {
         var caseInfo = caseService.get(caseId);
         if (actionJson == null || actionJson.isBlank()) {
-            throw new ServiceException("动作 JSON 不能为空，请填写后保存（格式：{\"actions\": [...]}）", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("动作 JSON 不能为空，请填写后保存（格式：{\"actions\": [...]}）", BizErrorCode.VALIDATION_ERROR) // no-cjk-keep: localized fallback sentence kept for clients without the dictionary
+                    .withMessageKey("script.err.action_required");
         }
         String effectiveActionJson = scriptEnvelopeSupport.ensureEnvelope(actionJson, caseInfo);
         scriptStaticValidator.check(caseInfo.projectId(), ManualEditValidator.GENERATED_BY_MANUAL,

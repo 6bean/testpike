@@ -39,11 +39,11 @@ public class BatchRuntimeChangeRecorder {
                     WHERE b.env_id = ? AND b.status IN (2, 4, 5)
                     """, kind, envId);
             if (rows > 0) {
-                log.debug("批次运行期变更计数 kind={} envId={} 批次数={}", kind, envId, rows);
+                log.debug("Batch runtime change count kind={} envId={} batchCount={}", kind, envId, rows);
             }
         } catch (RuntimeException e) {
             // Observability-surface fail-safe: counting failures must not break the source-table save main flow (race windows such as an already deleted environment or a concurrent terminal state).
-            log.warn("批次运行期变更计数失败（不影响保存）kind={} envId={}: {}", kind, envId, e.getMessage());
+            log.warn("Batch runtime change count failed (saving unaffected) kind={} envId={}: {}", kind, envId, e.getMessage());
         }
     }
 }

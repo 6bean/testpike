@@ -51,9 +51,10 @@ public class CtxMemoryDraftStrategy implements DraftWriteStrategy {
         if (anchor == null) {
             // Defence in depth behind the door's anchor guard: an unanchored
             // row must never reach a project-scoped write.
-            throw new ServiceException("该草案缺少所属项目（草案行 project_id 为空），无法确认写入"
-                    + "——请在顶栏「选择项目」确认当前项目后，回到右侧对话坞重新让 AI 生成提案，本卡无需再确认",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("This draft carries no owning project (the draft row has an empty project anchor), "
+                    + "so the confirmed write was refused: switch the project in the top bar project picker, then "
+                    + "enter a fresh request in the chat dock panel -- this card needs no further confirmation",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.draft.draftCarriesNoOwning");
         }
         long projectId = ((Number) anchor).longValue();
         String content = payloadContent(draftRow.get("payload_json"));
@@ -65,10 +66,10 @@ public class CtxMemoryDraftStrategy implements DraftWriteStrategy {
                 .addValue("projectId", projectId)
                 .addValue("content", content));
         if (promoted == 0) {
-            throw new ServiceException("该记忆条目已不存在或状态已变化（不再是待采纳态），本次确认未写入"
-                    + "——可在左侧菜单「SKILL 管理」的「项目记忆」页签查看该条目当前状态，"
-                    + "或回到右侧对话坞重新让 AI 归纳生成新草案",
-                    BizErrorCode.NOT_FOUND);
+            throw new ServiceException("This memory item no longer exists or its state has changed (it is no longer pending "
+                    + "adoption), so the confirmation wrote nothing: check its current state on the project memory "
+                    + "tab of the skill management menu, or enter a fresh distillation request in the chat dock panel",
+                    BizErrorCode.NOT_FOUND).withMessageKey("aichat.draft.memoryItemNoLonger");
         }
         // tp_ai_ctx_memory has no version ledger (same null shape as the
         // in-place kinds); the promoted row is the object the human confirmed.
@@ -82,17 +83,19 @@ public class CtxMemoryDraftStrategy implements DraftWriteStrategy {
             JsonNode body = MAPPER.readTree(raw);
             String content = body.path("content").asText("");
             if (content.isBlank()) {
-                throw new ServiceException("该记忆草案缺少条目正文（草案载荷 content 为空），无法确认写入"
-                        + "——请让 AI 重新归纳生成带正文的记忆提案（右侧对话坞「草案卡」处发起），本卡无需再确认",
-                        BizErrorCode.VALIDATION_ERROR);
+                throw new ServiceException("This memory draft carries no item body (the payload content is empty), so the "
+                        + "confirmed write was refused: enter a fresh distillation request in the chat dock panel so "
+                        + "the assistant emits a memory proposal that includes the body",
+                        BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.draft.memoryDraftCarriesNo");
             }
             return content;
         } catch (ServiceException e) {
             throw e;
         } catch (Exception e) {
-            throw new ServiceException("该记忆草案内容格式不合法（草案载荷不是合法 JSON 或缺少 content 字段），无法确认写入"
-                    + "——本卡请勿再确认，请在顶栏「选择项目」确认项目后回到右侧对话坞重新让 AI 生成提案",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("This memory draft payload is not valid JSON or carries no content field, so the "
+                    + "confirmed write was refused: stop confirming this card, switch the project in the top bar "
+                    + "project picker and enter a fresh distillation request in the chat dock panel",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.draft.memoryDraftPayloadIs");
         }
     }
 }

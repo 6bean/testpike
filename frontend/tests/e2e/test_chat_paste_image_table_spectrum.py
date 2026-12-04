@@ -59,7 +59,7 @@ PNG_B64 = (
 TSV_CLIPBOARD = "姓名\t分数\n阿明\t95\n阿红\t80"
 HTML_TWO_TABLES = (
     "<p>前置说明</p>"
-    "<table><tr><th>环境</th><th>地址</th></tr><tr><td>dev</td><td>10.0.0.1</td></tr></table>"
+    "<table><tr><th>环境</th><th>地址</th></tr><tr><td>dev</td><td>192.0.2.1</td></tr></table>"
     "<p>中间说明</p>"
     "<table><tr><th>端口</th></tr><tr><td>8081</td></tr></table>"
 )
@@ -213,7 +213,7 @@ def test_pasted_html_tables_convert_in_document_order(page, collectors, api_clie
         assert len(seps) == 2, f"both tables must convert: {text!r}"
         assert text.index("| 环境 | 地址 |") < text.index("| 端口 |"), \
             f"document order must be preserved: {text!r}"
-        assert "| 10.0.0.1 |" in text and "| 8081 |" in text
+        assert "| 192.0.2.1 |" in text and "| 8081 |" in text
         assert "<table" not in text and "前置说明" in text
         assert_no_errors(collectors, "html tables convert in document order")
     finally:

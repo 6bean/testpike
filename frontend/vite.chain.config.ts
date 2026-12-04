@@ -3,7 +3,7 @@
 // overrides ONLY the listen port and the /api proxy target through environment
 // knobs, so a verification chain can drive its own admin backend on its own
 // ports without touching the developer defaults (main lane stays 5173 -> 8081).
-import baseConfig from './vite.config'
+import baseConfig from './vite.config.ts'
 
 const port = Number(process.env.CHAIN_VITE_PORT ?? 5273)
 const apiTarget = process.env.CHAIN_ADMIN_TARGET ?? 'http://localhost:18081'

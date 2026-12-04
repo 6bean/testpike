@@ -13,6 +13,10 @@ public class ToolFcAssemblyRow {
     private String inputSchemaJson;
     private Integer timeoutMs;
     private String functionName;
+    private String description;
+    private String keywordsJson;
+    private String catalogRevision;
+    private String examplesJson;
 
  
     public ToolFcAssemblyItem toItem() {
@@ -24,7 +28,11 @@ public class ToolFcAssemblyRow {
                 inputSchemaJson,
                 timeoutMs == null ? 0 : timeoutMs,
                 ToolWriteFlag.resolve(inputSchemaJson),
-                functionName);
+                functionName,
+                description,
+                keywordsJson,
+                catalogRevision,
+                examplesJson);
     }
 
     public Long getToolId() {
@@ -81,5 +89,37 @@ public class ToolFcAssemblyRow {
 
     public void setFunctionName(String functionName) {
         this.functionName = functionName;
+    }
+
+    public String getDescription() {
+        return description;
+    }
+
+    public void setDescription(String description) {
+        this.description = description;
+    }
+
+    public String getKeywordsJson() {
+        return keywordsJson;
+    }
+
+    public void setKeywordsJson(String keywordsJson) {
+        this.keywordsJson = keywordsJson;
+    }
+
+    public String getCatalogRevision() {
+        return catalogRevision;
+    }
+
+    public void setCatalogRevision(String catalogRevision) {
+        this.catalogRevision = catalogRevision;
+    }
+
+    public String getExamplesJson() {
+        return examplesJson;
+    }
+
+    public void setExamplesJson(String examplesJson) {
+        this.examplesJson = examplesJson;
     }
 }

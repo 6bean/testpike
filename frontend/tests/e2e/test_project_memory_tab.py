@@ -15,6 +15,7 @@ to_have_count(0), never wrapped in a conditional); c) the browser walks the
 real admin->core chain, no mocks; d) collectors enforce the three zero-
 tolerance classes (4xx/5xx, console, Issues panel).
 """
+import dialog_geom
 import pytest
 import project_memory_fixture as pmfx
 from conftest import (
@@ -110,6 +111,7 @@ def test_project_memory_tab(page, collectors, api_client, uniq):
         page.locator('[data-test="memory-create-btn"]').click()
         dialog = page.locator('[data-test="memory-form-dialog"]')
         expect(dialog).to_be_visible()
+        dialog_geom.gauge_dialog(page, '[data-test="memory-form-dialog"]', "memory-form-dialog")
         expect(dialog.locator('[data-test="memory-owner-echo"]')).to_contain_text(proj_name)
         dialog.locator('[data-test="memory-form-content"]').fill(f"{new_tok} 手工固定注入：评审留痕须点名用例编号")
         dialog.locator('[data-test="memory-form-submit"]').click()
@@ -163,6 +165,7 @@ def test_project_memory_tab(page, collectors, api_client, uniq):
         page.locator('[data-test="memory-recycle-open"]').click()
         drawer = page.locator('[data-test="memory-recycle-drawer"]')
         expect(drawer).to_be_visible()
+        dialog_geom.gauge_dialog(page, '[data-test="memory-recycle-drawer"]', "memory-recycle-drawer")
         expect(drawer.locator('[data-test="memory-recycle-table"]')).to_contain_text(pin)
 
         # ---- restore brings the row back to the active ledger ----

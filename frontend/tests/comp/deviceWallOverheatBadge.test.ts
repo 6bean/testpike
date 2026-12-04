@@ -30,7 +30,7 @@ import { ElTooltip } from 'element-plus'
 function device(over: Record<string, unknown> = {}) {
   return {
     id: 1, projectId: 1, name: 'Pixel-7-测试机', serial: 'EM5A0001', deviceType: 'ADB',
-    adbAddress: '10.0.0.5:5555', model: 'Pixel 7', osVersion: 'Android 14',
+    adbAddress: '192.0.2.5:5555', model: 'Pixel 7', osVersion: 'Android 14',
     resolution: '1080x2404', dpi: 420, labels: ['smoke'],
     healthState: 'GREEN', consecutiveFailures: 0,
     lastSeenAt: '2026-10-06T18:30:00', lastOverheatAt: null, ...over,

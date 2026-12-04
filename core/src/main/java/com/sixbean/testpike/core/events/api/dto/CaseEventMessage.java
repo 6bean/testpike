@@ -10,6 +10,10 @@ import java.util.List;
  * @param targetStatus Batch terminal status after finalize (tail-appended): 6 = done,
  * 7 = partial failed, taken from the run that really advanced the row;
  * always null for other events.
+ * @param locale UI locale track of the originating request (tail-appended). The
+ * failure chain writes user-facing prose (classification note, repair question
+ * card) from this tag, so a payload published before the field existed keeps
+ * the Chinese default.
  */
 public record CaseEventMessage(
         String eventType,
@@ -28,7 +32,19 @@ public record CaseEventMessage(
         String execErrorDetail,
         String execScreenshotKey,
         Long batchId,
-        Integer targetStatus) {
+        Integer targetStatus,
+        String locale) {
+
+    /** Seventeen-arg compatibility constructor: pre-locale publishers default to null. */
+    public CaseEventMessage(String eventType, Long caseId, Long projectId, Long operatorId,
+                            String action, String remark, Long assigneeId, List<Long> caseIds,
+                            Integer batchSize, Long occurredAt, Integer caseVersion,
+                            Long execTaskId, Integer execErrorType, String execErrorDetail,
+                            String execScreenshotKey, Long batchId, Integer targetStatus) {
+        this(eventType, caseId, projectId, operatorId, action, remark, assigneeId, caseIds,
+                batchSize, occurredAt, caseVersion, execTaskId, execErrorType, execErrorDetail,
+                execScreenshotKey, batchId, targetStatus, null);
+    }
 
     
     public CaseEventMessage(String eventType, Long caseId, Long projectId, Long operatorId,

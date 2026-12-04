@@ -107,6 +107,21 @@ class ScenarioEnumerationTest {
     }
 
     @Test
+    void proposerBriefSpellsOutEveryMandatedKindFromTheSameRule() {
+        for (int priority = 0; priority <= 2; priority++) {
+            String brief = ScenarioStrategy.proposerKindBrief(priority);
+            for (ScenarioKind mandated : ScenarioStrategy.mandatoryKinds(priority)) {
+                assertTrue(brief.contains(mandated.code()),
+                        "must-cover kind named in proposer brief: " + mandated.code() + " in " + brief);
+            }
+        }
+        assertEquals(List.of(ScenarioKind.COUNTER_EXAMPLE, ScenarioKind.BOUNDARY),
+                ScenarioStrategy.mandatoryKinds(0));
+        assertEquals(List.of(ScenarioKind.MAIN_FLOW), ScenarioStrategy.mandatoryKinds(2));
+        assertTrue(ScenarioStrategy.mandatoryKinds(1).isEmpty());
+    }
+
+    @Test
     void capReadsRawConfigWithFactoryEightAndOneToTwentyClamp() {
         assertEquals(8, ScenarioStrategy.scenarioCap(null));
         assertEquals(8, ScenarioStrategy.scenarioCap("  "));

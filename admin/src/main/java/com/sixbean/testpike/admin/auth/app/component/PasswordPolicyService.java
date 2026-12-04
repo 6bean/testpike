@@ -43,10 +43,10 @@ public class PasswordPolicyService {
             if (com.sixbean.testpike.common.exception.BizErrorCode.NOT_FOUND == e.getCode()) {
                 return true;
             }
-            log.warn("密码过期判定降级（core 异常，不误杀会话）userId={}", userId, e);
+            log.warn("password expiry check degraded (core error; sessions kept) userId={}", userId, e);
             return false;
         } catch (RuntimeException e) {
-            log.warn("密码过期判定降级（core/Redis 不可用，不误杀会话）userId={}", userId, e);
+            log.warn("password expiry check degraded (core/Redis unavailable; sessions kept) userId={}", userId, e);
             return false;
         }
     }
@@ -56,7 +56,7 @@ public class PasswordPolicyService {
         try {
             redis.delete(CACHE_KEY_PREFIX + userId);
         } catch (RuntimeException e) {
-            log.warn("过期判定缓存失效失败（TTL 5s 自然过期兜底）userId={}", userId, e);
+            log.warn("expiry cache eviction failed (the 5s TTL expires it naturally) userId={}", userId, e);
         }
     }
 
@@ -66,7 +66,7 @@ public class PasswordPolicyService {
             LocalDateTime changedAt = coreUserClient.getUser(userId).passwordChangedAt();
             return changedAt == null ? null : changedAt.atZone(ZoneId.systemDefault()).toEpochSecond();
         } catch (RuntimeException e) {
-            log.warn("密码计时点读取失败（会话跳过 R5 检查，不阻断登录）userId={}", userId, e);
+            log.warn("password timestamp read failed (session skips the expiry check; login not blocked) userId={}", userId, e);
             return null;
         }
     }

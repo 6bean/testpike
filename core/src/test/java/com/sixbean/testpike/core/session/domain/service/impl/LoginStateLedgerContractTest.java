@@ -81,7 +81,11 @@ class LoginStateLedgerContractTest {
                 "expires_at", "last_verified_at", "status", "remark", "created_at", "updated_at",
                 "keepalive_enabled", "keepalive_interval_minutes", "keepalive_url",
                 "last_keepalive_at", "last_keepalive_verdict", "keepalive_fail_streak",
-                "keepalive_stop_reason"),
+                "keepalive_stop_reason",
+                // Request-shape + verdict-rule columns (added with the per-row
+                // POST/PUT rounds and the user-owned rule document); the
+                // contract list had gone stale against the live schema.
+                "keepalive_method", "keepalive_body_template", "keepalive_expiry_rule"),
                 columns);
     }
 

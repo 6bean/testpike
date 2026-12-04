@@ -102,7 +102,7 @@ class SkillRecycleTest {
                 "本项目唯一技能软删后项目切片应为空");
         ServiceException get = assertThrows(ServiceException.class,
                 () -> skillService.get(skill.id()));
-        assertTrue(get.getMessage().contains("回收站"),
+        assertTrue(get.getMessage().contains("recycle bin"),
                 "详情 404 应人话指引回收站：" + get.getMessage());
         PageResult<SkillRecycleInfo> bin = skillService.recycleBin(projectId, null, 1, 10);
         assertEquals(1, bin.total(), "回收站应见软删行");
@@ -156,7 +156,7 @@ class SkillRecycleTest {
         ServiceException e = assertThrows(ServiceException.class,
                 () -> skillService.restore(1L, skill.id(), skill.version()));
         assertEquals(BizErrorCode.VERSION_CONFLICT, e.getCode());
-        assertTrue(e.getMessage().contains("刷新"), "409 应人话含刷新指引：" + e.getMessage());
+        assertTrue(e.getMessage().contains("refresh"), "409 must name the refresh step: " + e.getMessage());
         assertEquals(1, deletedFlag(skill.id()));
     }
 
@@ -168,7 +168,7 @@ class SkillRecycleTest {
         ServiceException e = assertThrows(ServiceException.class,
                 () -> skillService.restore(1L, skill.id(), skill.version()));
         assertEquals(BizErrorCode.NOT_FOUND, e.getCode());
-        assertTrue(e.getMessage().contains("回收站"), "活跃行还原应 404 人话：" + e.getMessage());
+        assertTrue(e.getMessage().contains("recycle bin"), "restoring an active row must be 404 with the bin path: " + e.getMessage());
         ServiceException missing = assertThrows(ServiceException.class,
                 () -> skillService.restore(1L, 999_999L, 1));
         assertEquals(BizErrorCode.NOT_FOUND, missing.getCode());

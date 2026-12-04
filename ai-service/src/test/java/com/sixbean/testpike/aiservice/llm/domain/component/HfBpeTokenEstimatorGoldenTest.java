@@ -28,7 +28,8 @@ class HfBpeTokenEstimatorGoldenTest {
     static void loadGolden() throws Exception {
         ObjectMapper om = new ObjectMapper();
         try (InputStream in = HfBpeTokenEstimatorGoldenTest.class.getResourceAsStream(GOLDEN_RESOURCE)) {
-            assertNotNull(in, "金标准夹具缺失：" + GOLDEN_RESOURCE + "（禁凭记忆改断言，重新生成）");
+            assertNotNull(in, "golden fixture missing: " + GOLDEN_RESOURCE
+                    + " (never rewrite assertions from memory; regenerate the fixture instead)");
             golden = om.readTree(in);
         }
     }
@@ -40,7 +41,7 @@ class HfBpeTokenEstimatorGoldenTest {
     }
 
     @Test
-    @DisplayName("G1 qwen3 词表加载：byte 面 vocab/merges 与官方一致（151,643+26 specials/151,387）")
+    @DisplayName("G1 qwen3 vocab loading: byte-level vocab/merges match the official table (151,643+26 specials/151,387)")
     void loadQwenVocabMetadata() throws Exception {
         HfBpeTokenEstimator est = HfBpeTestSupport.qwenFull();
         assertEquals("hf-bpe-qwen3", est.engineId());
@@ -49,17 +50,17 @@ class HfBpeTokenEstimatorGoldenTest {
     }
 
     @Test
-    @DisplayName("G2 产线文档逐位差分（中文+markdown+箭头，金标准 634 token）")
+    @DisplayName("G2 production doc bit-exact diff (Chinese text + markdown + arrows, golden 634 tokens)")
     void prodDocBitExact() {
         HfBpeTokenEstimator est = HfBpeTestSupport.qwenFull();
         String text = HfBpeTestSupport.sampleText("prod_doc");
         List<Integer> expect = idsOf("qwen3", "prod_doc");
-        assertEquals(expect, est.encode(text), "prod_doc token 序列与金标准不一致");
+        assertEquals(expect, est.encode(text), "prod_doc token sequence diverges from the golden fixture");
         assertEquals(634, est.countTokens(text));
     }
 
     @Test
-    @DisplayName("G3 纯中文重复串逐位（zh720=720 token，cl100k 同值但序列必须一致）")
+    @DisplayName("G3 pure-Chinese repeat string bit-exact (zh720=720 tokens; cl100k matches the count but sequences must be identical)")
     void zhRepeatBitExact() {
         HfBpeTokenEstimator est = HfBpeTestSupport.qwenFull();
         List<Integer> expect = idsOf("qwen3", "zh720");
@@ -67,42 +68,42 @@ class HfBpeTokenEstimatorGoldenTest {
     }
 
     @Test
-    @DisplayName("G4 摘要风格中文逐位（金标准 300，cl100k=444 高估 48%——E11 立项目的）")
+    @DisplayName("G4 summary-style Chinese bit-exact (golden 300 vs cl100k 444, a 48% overestimate - the founding case for this estimator)")
     void summaryBitExact() {
         HfBpeTokenEstimator est = HfBpeTestSupport.qwenFull();
         assertEquals(idsOf("qwen3", "summary"), est.encode(HfBpeTestSupport.sampleText("summary")));
     }
 
     @Test
-    @DisplayName("G5 JSON 混合逐位（两引擎本样本接近，序列不得跑偏）")
+    @DisplayName("G5 JSON mix bit-exact (both engines land close on this sample; the sequence must not drift)")
     void jsonMixBitExact() {
         HfBpeTokenEstimator est = HfBpeTestSupport.qwenFull();
         assertEquals(idsOf("qwen3", "json_mix"), est.encode(HfBpeTestSupport.sampleText("json_mix")));
     }
 
     @Test
-    @DisplayName("G6 emoji+换行+制表符逐位（utf-8 四字节/代理对边界）")
+    @DisplayName("G6 emoji + newline + tab bit-exact (utf-8 four-byte / surrogate-pair boundaries)")
     void emojiBoundaryBitExact() {
         HfBpeTokenEstimator est = HfBpeTestSupport.qwenFull();
         assertEquals(idsOf("qwen3", "emoji"), est.encode(HfBpeTestSupport.sampleText("emoji")));
     }
 
     @Test
-    @DisplayName("G7 代码片段逐位（含中文标识符+注释，中英符号混排）")
+    @DisplayName("G7 code snippet bit-exact (Chinese identifiers + comments, mixed CJK/latin symbols)")
     void codeBitExact() {
         HfBpeTokenEstimator est = HfBpeTestSupport.qwenFull();
         assertEquals(idsOf("qwen3", "code"), est.encode(HfBpeTestSupport.sampleText("code")));
     }
 
     @Test
-    @DisplayName("G8 markdown 表格重复逐位（竖线/换行/空格组合）")
+    @DisplayName("G8 markdown table repetition bit-exact (pipe/newline/space combinations)")
     void markdownTableBitExact() {
         HfBpeTokenEstimator est = HfBpeTestSupport.qwenFull();
         assertEquals(idsOf("qwen3", "markdown"), est.encode(HfBpeTestSupport.sampleText("markdown")));
     }
 
     @Test
-    @DisplayName("G9 极短文本逐位（'好的'=1 token）")
+    @DisplayName("G9 very short text bit-exact (a two-character Chinese affirmation encodes to 1 token)")
     void shortTextBitExact() {
         HfBpeTokenEstimator est = HfBpeTestSupport.qwenFull();
         assertEquals(idsOf("qwen3", "short"), est.encode(HfBpeTestSupport.sampleText("short")));
@@ -110,16 +111,17 @@ class HfBpeTokenEstimatorGoldenTest {
     }
 
     @Test
-    @DisplayName("G10 null/空安全 + 前导空格 Ġ 映射（GPT-2 byte 表，空格→'Ġ'）")
+    @DisplayName("G10 null/empty safety + leading-space mapping to Ġ (GPT-2 byte table: space -> Ġ)")
     void nullSafeAndSpaceMapping() {
         HfBpeTokenEstimator est = HfBpeTestSupport.qwenFull();
         assertEquals(0, est.countTokens(null));
         assertEquals(0, est.countTokens(""));
-        assertTrue(est.encode("你好 世界").size() <= 4, "空格词边界合并失效（应 ≤4 token）");
+        assertTrue(est.encode("你好 世界").size() <= 4, // no-cjk-keep: the Chinese phrase is the tokenizer corpus under test, fidelity is the point
+                "word-boundary merge across the space failed (expected at most 4 tokens)");
     }
 
     @Test
-    @DisplayName("G11 引擎选择：tokenizer_family=qwen 命中 hf-bpe-qwen3；=cl100k 命中默认")
+    @DisplayName("G11 engine selection: tokenizer_family=qwen resolves hf-bpe-qwen3; =cl100k resolves the default")
     void registryRoutesByFamily() {
         TokenEstimator qwen = TokenEstimatorRegistry.resolve("qwen", "any-model");
         TokenEstimator fallback = TokenEstimatorRegistry.resolve("cl100k", "any-model");
@@ -128,25 +130,25 @@ class HfBpeTokenEstimatorGoldenTest {
     }
 
     @Test
-    @DisplayName("G12 auto 推断：provider 名含 qwen→hf-bpe-qwen3；deepseek→hf-bpe-deepseek-v3；未知→calibrated")
+    @DisplayName("G12 auto inference: provider name containing qwen -> hf-bpe-qwen3; deepseek -> hf-bpe-deepseek-v3; unknown -> calibrated")
     void autoInferenceByProviderName() {
         assertEquals("hf-bpe-qwen3",
                 TokenEstimatorRegistry.resolve("auto", "qwen3.8-flash").engineId());
         String ds = TokenEstimatorRegistry.resolve("auto", "deepseek-v4-flash").engineId();
         assertTrue("hf-bpe-deepseek-v3".equals(ds) || ds.startsWith("calibrated"),
-                "deepseek auto 结果非法: " + ds);
+                "invalid deepseek auto resolution: " + ds);
         assertTrue(TokenEstimatorRegistry.resolve("auto", "glm-4").engineId().startsWith("calibrated"));
     }
 
     @Test
-    @DisplayName("G13 未知 family 显式配置=快速失败（禁静默走错引擎，配置错误要响）")
+    @DisplayName("G13 explicitly configured unknown family fails fast (a wrong engine must never be chosen silently; config errors stay loud)")
     void unknownFamilyFailsFast() {
         assertThrows(IllegalArgumentException.class,
                 () -> TokenEstimatorRegistry.resolve("gpt9-family", "m"));
     }
 
     @Test
-    @DisplayName("G14 词表文件缺失=启动快速失败（加载器读 tokenizer.json 资源不存在时抛，禁回退cl100k假绿）")
+    @DisplayName("G14 missing vocab file fails fast at load time (the loader throws when the tokenizer.json resource is absent; silent fallback to cl100k is forbidden)")
     void missingVocabFileFailsFast() {
         assertThrows(IllegalStateException.class,
                 () -> HfBpeTokenEstimator.fromResource("/tokenizer-golden/no-such.json", "hf-bpe-x"));

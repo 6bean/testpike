@@ -32,7 +32,7 @@ public class UpgradePipelineScheduler {
         try {
             advanceService.advanceOnce();
         } catch (Exception e) {
-            log.warn("升级流水线推进扫描失败（下轮自动重试）: {}", e.getMessage());
+            log.warn("upgrade pipeline advance scan failed (retried automatically next round): {}", e.getMessage());
             jobRunner.alert("upgradePipelineAdvance", e);
         }
     }

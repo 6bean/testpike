@@ -36,6 +36,19 @@ public class SpecExtractConsumer {
 
     @RabbitListener(queues = SpecExtractQueueConfig.QUEUE_NAME)
     public void onMessage(AiSpecExtractMessage message) {
+        // Bind/restore the message-carried UI locale for the whole turn
+        // (LocaleThreadScope single shape shared with the
+        // gen/classify/mock/chat/explore consumers): the drafted endpoint
+        // titles and descriptions generated downstream follow the originating
+        // request track, and the pooled thread never leaks it onward.
+        try (com.sixbean.testpike.common.config.LocaleThreadScope ignored =
+                     com.sixbean.testpike.common.config.LocaleThreadScope
+                             .bind(message.locale())) {
+            consume(message);
+        }
+    }
+
+    private void consume(AiSpecExtractMessage message) {
         log.info("通道 B 抽取任务消费 documentId={} projectId={} modelHint={}",
                 message.documentId(), message.projectId(), message.modelHint());
         String dedupKey = "ai-spec-extract:" + message.documentId() + ":" + message.publishToken();

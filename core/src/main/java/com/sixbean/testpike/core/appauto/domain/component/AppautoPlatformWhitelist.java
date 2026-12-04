@@ -31,10 +31,11 @@ public class AppautoPlatformWhitelist {
                         new MapSqlParameterSource(), String.class)
                 .stream().collect(Collectors.toSet());
         if (!enabled.contains(upper)) {
-            throw new ServiceException("平台编码「" + raw.trim() + "」不在平台目录启用面（可选："
-                    + String.join("、", enabled.stream().sorted().toList())
-                    + "）——请改成其中任一启用编码，或在「平台目录」页先启用该平台",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Platform code \"" + raw.trim() + "\" is not in the enabled platform catalog (available: "
+                    + String.join(", ", enabled.stream().sorted().toList())
+                    + "). Pick one of the enabled codes, or enable that platform on the platform catalog page first",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("appauto.platform.err.codeNotEnabled", raw.trim(),
+                    String.join("\u3001", enabled.stream().sorted().toList()));
         }
         return upper;
     }

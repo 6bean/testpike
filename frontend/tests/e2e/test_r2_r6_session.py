@@ -121,7 +121,7 @@ def test_r2_logout_revokes_both_tokens(page, collectors, api_client, uniq):
 
         r_old = httpx.get(f"{API_BASE}/users/me", headers={"Authorization": f"Bearer {at}"})
         assert r_old.status_code == 401, f"旧 access 登出后应 401, got {r_old.status_code}"
-        assert "失效" in (r_old.json().get("msg") or ""), f"应人话说明会话失效: {r_old.text[:120]}"
+        assert "session" in (r_old.json().get("msg") or "").lower(), f"401 msg must explain the ended session: {r_old.text[:120]}"
 
         r_rf = httpx.post(f"{API_BASE}/auth/refresh", json={"refreshToken": rt})
         assert r_rf.status_code == 401, f"旧 refresh 登出后应 401, got {r_rf.status_code}"
@@ -187,7 +187,7 @@ def test_r6_replay_revokes_all_sessions(page, collectors, api_client, uniq):
         time.sleep(0.25)
         r_re = httpx.post(f"{API_BASE}/auth/refresh", json={"refreshToken": rt_a}, timeout=10)
         assert r_re.status_code == 401
-        assert "全部" in (r_re.json().get("msg") or ""), f"重放应人话说明吊销全部: {r_re.text[:150]}"
+        assert "every login session" in (r_re.json().get("msg") or ""), f"replay refusal must state the full revocation: {r_re.text[:150]}"
 
         assert httpx.post(f"{API_BASE}/auth/refresh", json={"refreshToken": rt_a2}).status_code == 401
         assert httpx.post(f"{API_BASE}/auth/refresh", json={"refreshToken": rt_b}).status_code == 401
@@ -197,8 +197,8 @@ def test_r6_replay_revokes_all_sessions(page, collectors, api_client, uniq):
         nt = httpx.get(f"{API_BASE}/notifications?eventType=LOGIN_SESSION_REVOKE&size=10",
                        headers={"Authorization": f"Bearer {tok_new}"}, timeout=10).json()
         items = (nt.get("data") or {}).get("list") or []
-        assert len(items) >= 1 and "会话" in (items[0].get("title") or items[0].get("content") or ""), \
-            f"应收到会话吊销通知: {str(nt)[:200]}"
+        assert len(items) >= 1 and "session" in (items[0].get("title") or items[0].get("content") or "").lower(), \
+            f"inbox notice about the session revocation expected: {str(nt)[:200]}"
 
         _inject(page, _expired_access(uid, username), rt_a2)
         page.goto(f"{BASE_URL}/#/dashboard", wait_until="domcontentloaded")

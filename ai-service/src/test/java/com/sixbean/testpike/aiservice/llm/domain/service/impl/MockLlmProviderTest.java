@@ -25,19 +25,19 @@ class MockLlmProviderTest {
     private final ObjectMapper mapper = new ObjectMapper();
 
     @Test
-    void 供应商名为mock() {
+    void providerNameIsMock() {
         assertEquals("mock", provider.providerName());
     }
 
     @Test
-    void 输出确定性_提取最后一条用户消息() {
+    void outputIsDeterministicAndEchoesLastUserMessage() {
         ChatCompletionRequest req = new ChatCompletionRequest("mock-model", List.of(
-                new ChatMessage("system", "你是测试专家"),
-                new ChatMessage("user", "登录功能生成用例")), null, null);
+                new ChatMessage("system", "you are a testing expert"),
+                new ChatMessage("user", "登录功能生成用例")), null, null); // no-cjk-keep: requirement corpus echoed verbatim into the mock default-branch content
         LlmChatResult r1 = provider.chat(req);
         LlmChatResult r2 = provider.chat(req);
-        assertTrue(r1.content().startsWith("【mock 生成】"));
-        assertTrue(r1.content().contains("登录功能生成用例"));
+        assertTrue(r1.content().startsWith("[mock-generated]"));
+        assertTrue(r1.content().contains("登录功能生成用例")); // no-cjk-keep: same corpus echo under assertion
         assertEquals(r1.content(), r2.content());
         assertEquals("mock", r1.provider());
         assertEquals("mock-model", r1.model());
@@ -45,10 +45,10 @@ class MockLlmProviderTest {
     }
 
     @Test
-    void 阶段1标记_返回结构化用例JSON() throws Exception {
+    void stage1MarkerReturnsStructuredCaseJson() throws Exception {
         ChatCompletionRequest req = new ChatCompletionRequest("mock-model", List.of(
-                new ChatMessage("system", "输出 " + MockLlmProvider.STAGE1_MARKER),
-                new ChatMessage("user", "用户登录功能：输入账号密码点击登录")), null, null);
+                new ChatMessage("system", "emit " + MockLlmProvider.STAGE1_MARKER),
+                new ChatMessage("user", "用户登录功能：输入账号密码点击登录")), null, null); // no-cjk-keep: requirement corpus; the mock derives P0 priority from its CJK login token
 
         JsonNode root = mapper.readTree(provider.chat(req).content());
 
@@ -62,10 +62,10 @@ class MockLlmProviderTest {
     }
 
     @Test
-    void 阶段2标记_返回动作JSONv2() throws Exception {
+    void stage2MarkerReturnsActionJsonV2() throws Exception {
         ChatCompletionRequest req = new ChatCompletionRequest("mock-model", List.of(
-                new ChatMessage("system", "输出 " + MockLlmProvider.STAGE2_MARKER),
-                new ChatMessage("user", "用户登录功能")), null, null);
+                new ChatMessage("system", "emit " + MockLlmProvider.STAGE2_MARKER),
+                new ChatMessage("user", "login feature case")), null, null);
 
         JsonNode root = mapper.readTree(provider.chat(req).content());
 
@@ -80,8 +80,8 @@ class MockLlmProviderTest {
     @Test
     void mockDraftMarker_returnsDeterministicStubBundle() throws Exception {
         ChatCompletionRequest req = new ChatCompletionRequest("mock-model", List.of(
-                new ChatMessage("system", "输出 " + MockLlmProvider.MOCK_DRAFT_GEN_MARKER),
-                new ChatMessage("user", "需求描述：POST /api/orders 创建订单\nmock 空间：9")), null, null);
+                new ChatMessage("system", "emit " + MockLlmProvider.MOCK_DRAFT_GEN_MARKER),
+                new ChatMessage("user", "需求描述：POST /api/orders 创建订单\nmock 空间：9")), null, null); // no-cjk-keep: requirement-line prefix the mock parses to locate the endpoint description
 
         JsonNode root = mapper.readTree(provider.chat(req).content());
 
@@ -89,7 +89,7 @@ class MockLlmProviderTest {
         JsonNode item = root.path("items").get(0);
         assertEquals("POST", item.path("method").asText(), "leading verb token honored");
         assertTrue(item.path("path").asText().startsWith("/mock/endpoint-"));
-        assertTrue(item.path("name").asText().contains("创建订单"));
+        assertTrue(item.path("name").asText().contains("创建订单")); // no-cjk-keep: drafted rule name carries the requirement corpus verbatim
         assertTrue(item.path("responseJson").asText().contains("200"));
     }
 
@@ -102,9 +102,9 @@ class MockLlmProviderTest {
     @Test
     void mockDraftEdgeScenariosMarker_returnsFullFaultPlaybook() throws Exception {
         ChatCompletionRequest req = new ChatCompletionRequest("mock-model", List.of(
-                new ChatMessage("system", "你是 API Mock 桩规则起草器（"
-                        + MockLlmProvider.MOCK_DRAFT_GEN_MARKER + "，应用点=edge-scenarios）。"),
-                new ChatMessage("user", "需求描述：GET /api/orders 查询订单\nmock 空间：9")), null, null);
+                new ChatMessage("system", "API mock rule drafter ("
+                        + MockLlmProvider.MOCK_DRAFT_GEN_MARKER + ", application-point=edge-scenarios)."),
+                new ChatMessage("user", "需求描述：GET /api/orders 查询订单\nmock 空间：9")), null, null); // no-cjk-keep: requirement-line prefix the mock parses
 
         JsonNode items = mapper.readTree(provider.chat(req).content()).path("items");
 
@@ -143,9 +143,9 @@ class MockLlmProviderTest {
     @Test
     void mockDraftSpecSyncMarker_returnsContractSyncEntries() throws Exception {
         ChatCompletionRequest req = new ChatCompletionRequest("mock-model", List.of(
-                new ChatMessage("system", "你是 API Mock 桩规则起草器（"
-                        + MockLlmProvider.MOCK_DRAFT_GEN_MARKER + "，应用点=spec-sync）。"),
-                new ChatMessage("user", "需求描述：POST /api/orders 创建订单\nmock 空间：9")), null, null);
+                new ChatMessage("system", "API mock rule drafter ("
+                        + MockLlmProvider.MOCK_DRAFT_GEN_MARKER + ", application-point=spec-sync)."),
+                new ChatMessage("user", "需求描述：POST /api/orders 创建订单\nmock 空间：9")), null, null); // no-cjk-keep: requirement-line prefix the mock parses
 
         JsonNode items = mapper.readTree(provider.chat(req).content()).path("items");
 
@@ -155,58 +155,62 @@ class MockLlmProviderTest {
         JsonNode builder = mapper.readTree(item.path("responseJson").asText());
         assertEquals(200, builder.path("status").asInt(), "sync proposals answer the happy contract shape");
         assertTrue(builder.path("body").has("contractSync"), "sync body must be identifiable");
-        assertTrue(item.path("name").asText().contains("契约同步"), "spec-sync rule name states its purpose");
+        assertTrue(item.path("name").asText().contains("contract-sync stub"),
+                "spec-sync rule name states its purpose");
     }
 
 
     
     private String realStage1Prompt(String requirement) {
-        return "请针对以下需求生成 1 条结构化测试用例：\n" + requirement + "\n"
-                + "输出字段：title（测试目标）、precondition（前置条件）、steps（步骤数组，元素含 "
-                + "description 与 isAssert 0=操作 1=断言，编号从 1 连续）、expectedResult（预期结果）、"
-                + "priority（0=P0 1=P1 2=P2）、confidence（1=高 2=中 3=低）、endType（web/mobile/pos/multi）。\n"
-                + "内容语言：zh-CN";
+        return "请针对以下需求生成 1 条结构化测试用例：\n" + requirement + "\n" // no-cjk-keep: production stage-1 prompt mirror; the mock splits the requirement at this exact marker
+                + "输出字段：title（测试目标）、precondition（前置条件）、steps（步骤数组，元素含 " // no-cjk-keep: prompt mirror; the mock cuts the requirement at this literal
+                + "description 与 isAssert 0=操作 1=断言，编号从 1 连续）、expectedResult（预期结果）、" // no-cjk-keep: prompt mirror continuation line
+                + "priority（0=P0 1=P1 2=P2）、confidence（1=高 2=中 3=低）、endType（web/mobile/pos/multi）。\n" // no-cjk-keep: prompt mirror continuation line
+                + "内容语言：zh-CN"; // no-cjk-keep: prompt mirror continuation line
     }
 
     @Test
-    void 阶段1真实prompt_输出必须为可解析JSON且提取真实需求() throws Exception {
+    void stage1RealPromptYieldsParsableJsonWithTrueRequirementTitle() throws Exception {
         ChatCompletionRequest req = new ChatCompletionRequest("mock-model", List.of(
-                new ChatMessage("system", "你是资深测试工程师，请按 JSON 格式输出结构化测试用例（标记 "
-                        + MockLlmProvider.STAGE1_MARKER + "）。请使用简体中文输出用例内容。"),
-                new ChatMessage("user", realStage1Prompt("用户登录功能：输入用户名和密码，点击登录按钮，验证登录成功后进入首页"))), null, null);
+                new ChatMessage("system", "Senior test engineer, output a structured test case as JSON (marker "
+                        + MockLlmProvider.STAGE1_MARKER + "). Write the case content in Simplified Chinese."),
+                new ChatMessage("user", realStage1Prompt("用户登录功能：输入用户名和密码，点击登录按钮，验证登录成功后进入首页"))), null, null); // no-cjk-keep: requirement corpus asserted as the derived title
 
         JsonNode root = mapper.readTree(provider.chat(req).content());
 
-        assertTrue(root.path("title").asText().contains("用户登录功能"), "title 应来自需求文本而非指令: "
-                + root.path("title").asText());
+        assertTrue(root.path("title").asText().contains("用户登录功能"), // no-cjk-keep: corpus echo asserted against the derived title
+                "title must come from the requirement text, not from the instruction: "
+                        + root.path("title").asText());
         assertTrue(root.path("steps").isArray() && !root.path("steps").isEmpty());
         String stepsText = root.path("steps").toString();
-        assertTrue(!stepsText.contains("输出字段"), "步骤混入输出指令: " + stepsText);
-        assertTrue(!stepsText.contains("内容语言"), "步骤混入语言指令: " + stepsText);
+        assertTrue(!stepsText.contains("输出字段"), // no-cjk-keep: prompt-mirror literal guarding against instruction bleed into steps
+                "steps must not leak the field-instruction scaffold: " + stepsText);
+        assertTrue(!stepsText.contains("内容语言"), // no-cjk-keep: prompt-mirror literal guarding against language-directive bleed into steps
+                "steps must not leak the language-directive scaffold: " + stepsText);
         assertEquals("0", root.path("priority").asText());
     }
 
     @Test
-    void 阶段1真实prompt含验收标准_输出可解析() throws Exception {
-        String prompt = realStage1Prompt("用户注册功能")
-                + "\n验收标准（必须逐条覆盖，生成相应步骤）：\n1. 手机号格式校验；2. 注册成功进入首页";
+    void stage1RealPromptWithAcceptanceCriteriaStaysParsable() throws Exception {
+        String prompt = realStage1Prompt("用户注册功能") // no-cjk-keep: requirement corpus asserted as the derived title
+                + "\n验收标准（必须逐条覆盖，生成相应步骤）：\n1. 手机号格式校验；2. 注册成功进入首页"; // no-cjk-keep: acceptance-criteria corpus appended behind the extracted requirement
         ChatCompletionRequest req = new ChatCompletionRequest("mock-model", List.of(
-                new ChatMessage("system", "输出 " + MockLlmProvider.STAGE1_MARKER),
+                new ChatMessage("system", "emit " + MockLlmProvider.STAGE1_MARKER),
                 new ChatMessage("user", prompt)), null, null);
         JsonNode root = mapper.readTree(provider.chat(req).content());
-        assertTrue(root.path("title").asText().contains("用户注册功能"));
+        assertTrue(root.path("title").asText().contains("用户注册功能")); // no-cjk-keep: corpus echo asserted against the derived title
     }
 
     @Test
-    void 阶段2真实prompt_输出可解析且过动作JSON校验() throws Exception {
-        String prompt = "请将以下测试用例转换为动作 JSON v2：\n用例标题：用户登录功能\n前置条件：系统登录页可访问\n"
-                + "步骤：\n1. 输入用户名密码（操作）\n2. 点击登录按钮（操作）\n3. 验证进入首页（断言）\n"
-                + "预期结果：登录成功进入首页\n要求：version=v2、caseId、setup（前置脚本化，登录态用 {{ENV:...}} 占位）、"
-                + "steps（线性，target 含 css 定位与 chain）、env 必填；动作仅限 goto/click/input/expect/wait/screenshot/if/loop；"
-                + "单用例步骤 ≤50、嵌套 ≤5。";
+    void stage2RealPromptYieldsActionJsonPassingTheValidator() throws Exception {
+        String prompt = "请将以下测试用例转换为动作 JSON v2：\n用例标题：用户登录功能\n前置条件：系统登录页可访问\n" // no-cjk-keep: production stage-2 prompt mirror; the mock reads the case title after this exact marker
+                + "步骤：\n1. 输入用户名密码（操作）\n2. 点击登录按钮（操作）\n3. 验证进入首页（断言）\n" // no-cjk-keep: case steps corpus mirrored from the production prompt
+                + "预期结果：登录成功进入首页\n要求：version=v2、caseId、setup（前置脚本化，登录态用 {{ENV:...}} 占位）、" // no-cjk-keep: requirement corpus mirrored from the production prompt
+                + "steps（线性，target 含 css 定位与 chain）、env 必填；动作仅限 goto/click/input/expect/wait/screenshot/if/loop；" // no-cjk-keep: requirement corpus mirrored from the production prompt
+                + "单用例步骤 ≤50、嵌套 ≤5。"; // no-cjk-keep: requirement corpus mirrored from the production prompt
         ChatCompletionRequest req = new ChatCompletionRequest("mock-model", List.of(
-                new ChatMessage("system", "你是测试脚本专家，请按动作 JSON v2 格式输出可执行脚本（标记 "
-                        + MockLlmProvider.STAGE2_MARKER + "；元素定位用 CSS 单策略，04 契约）。"),
+                new ChatMessage("system", "Test script engineer, output an executable action JSON v2 script (marker "
+                        + MockLlmProvider.STAGE2_MARKER + "; element targeting uses the single CSS strategy)."),
                 new ChatMessage("user", prompt)), null, null);
 
         String content = provider.chat(req).content();
@@ -215,97 +219,96 @@ class MockLlmProviderTest {
         com.sixbean.testpike.common.util.ActionJsonValidator validator =
                 new com.sixbean.testpike.common.util.ActionJsonValidator();
         var check = validator.validate(content);
-        assertTrue(check.passed(), "动作 JSON 校验应通过: " + check.errors());
+        assertTrue(check.passed(), "generated action JSON must pass the v2 validator: " + check.errors());
     }
 
 
     @Test
-    void 造题标记_返回带出处锚的QA对JSON() throws Exception {
-        String chunk = "登录接口需要手机号与验证码，验证码有效期五分钟。";
+    void judgeQaMarkerReturnsGroundedQuestionAnswerPairs() throws Exception {
+        String chunk = "登录接口需要手机号与验证码，验证码有效期五分钟。"; // no-cjk-keep: document chunk corpus; sourceAnchor must be a verbatim excerpt of it
         ChatCompletionRequest req = new ChatCompletionRequest("mock-model", List.of(
-                new ChatMessage("system", "你是评测集造题器（" + LlmExtractMarkers.JUDGE_QA_GEN + "）。"),
-                new ChatMessage("user", "请从以下文档分块中生成问答对：\n正文：" + chunk)), null, null);
+                new ChatMessage("system", "Evaluation-set question generator (" + LlmExtractMarkers.JUDGE_QA_GEN + ")."),
+                new ChatMessage("user", "Generate question-answer pairs from this document chunk:\n正文：" + chunk)), null, null); // no-cjk-keep: body prefix the mock parses to locate the chunk
 
         JsonNode root = mapper.readTree(provider.chat(req).content());
         JsonNode items = root.path("items");
-        assertTrue(items.isArray() && items.size() >= 1, "造题分支须产出至少一条 QA 对");
+        assertTrue(items.isArray() && items.size() >= 1, "the drafting branch must produce at least one QA pair");
         JsonNode item = items.get(0);
         assertTrue(item.path("question").asText().length() > 0);
         assertTrue(item.path("answer").asText().length() > 0);
         String anchor = item.path("sourceAnchor").asText();
-        assertTrue(chunk.contains(anchor), "sourceAnchor 必须是正文逐字片段（接地锚）: " + anchor);
+        assertTrue(chunk.contains(anchor), "sourceAnchor must be a verbatim excerpt of the body chunk: " + anchor);
         assertEquals(provider.chat(req).content(), provider.chat(req).content());
     }
 
     @Test
-    void 造题标记无正文_返回合法空items不炸链() throws Exception {
+    void judgeQaMarkerWithoutBodyReturnsEmptyItemsSafely() throws Exception {
         ChatCompletionRequest req = new ChatCompletionRequest("mock-model", List.of(
-                new ChatMessage("system", "输出 " + LlmExtractMarkers.JUDGE_QA_GEN),
-                new ChatMessage("user", "请从以下文档分块中生成问答对：\n正文：")), null, null);
+                new ChatMessage("system", "emit " + LlmExtractMarkers.JUDGE_QA_GEN),
+                new ChatMessage("user", "Generate question-answer pairs from this document chunk:\n正文：")), null, null); // no-cjk-keep: body prefix with empty content exercises the zero-question path
         JsonNode root = mapper.readTree(provider.chat(req).content());
-        assertEquals(0, root.path("items").size(), "寒暄块合法零出题=items:[]，聚合兜底在编排层");
+        assertEquals(0, root.path("items").size(), "a chunk with no body legally yields zero questions; the aggregation fallback lives in the orchestrator");
     }
 
     @Test
-    void FC标记且带工具_返回首个工具的确定性tool_call() {
+    void fcMarkerWithToolsReturnsDeterministicCallToFirstTool() {
         ChatCompletionRequest req = new ChatCompletionRequest("mock-model",
-                List.of(new ChatMessage("system", "按需调用工具（标记 "
-                        + LlmExtractMarkers.FC_TOOL_CALL + "）"),
-                        new ChatMessage("user", "查登录用例")),
+                List.of(new ChatMessage("system", "call tools as needed (marker "
+                        + LlmExtractMarkers.FC_TOOL_CALL + ")"),
+                        new ChatMessage("user", "search login cases")),
                 null, null,
-                List.of(new ChatToolDef(new ChatToolFunction("kb_search", "检索", null)),
-                        new ChatToolDef(new ChatToolFunction("other_tool", "其他", null))),
+                List.of(new ChatToolDef(new ChatToolFunction("kb_search", "search", null)),
+                        new ChatToolDef(new ChatToolFunction("other_tool", "other", null))),
                 "auto");
         LlmChatResult r = provider.chat(req);
-        assertEquals(1, r.toolCalls().size(), "FC 标记下确定性调用清单首个工具");
+        assertEquals(1, r.toolCalls().size(), "the FC marker triggers a deterministic call to the first listed tool");
         assertEquals("kb_search", r.toolCalls().get(0).name());
         assertEquals("{}", r.toolCalls().get(0).argumentsJson());
         assertTrue(r.toolCalls().get(0).id().startsWith("mock-call-"));
     }
 
     @Test
-    void FC标记但无工具_回退普通输出toolCalls为null() {
+    void fcMarkerWithoutToolsFallsBackToPlainContent() {
         ChatCompletionRequest req = new ChatCompletionRequest("mock-model",
-                List.of(new ChatMessage("system", "标记 " + LlmExtractMarkers.FC_TOOL_CALL),
-                        new ChatMessage("user", "随便")),
+                List.of(new ChatMessage("system", "marker " + LlmExtractMarkers.FC_TOOL_CALL),
+                        new ChatMessage("user", "anything")),
                 null, null);
         LlmChatResult r = provider.chat(req);
         assertEquals(null, r.toolCalls());
-        assertTrue(r.content().startsWith("【mock 生成】"));
+        assertTrue(r.content().startsWith("[mock-generated]"));
     }
 
-    
     @Test
-    void FC标记但已有工具回填_跳过FC出STAGE1用例JSON() {
+    void fcMarkerWithToolResponsesSkipsFcAndEmitsStage1Case() {
         ChatCompletionRequest req = new ChatCompletionRequest("mock-model",
-                List.of(new ChatMessage("system", "请按 JSON 格式输出结构化测试用例（标记 "
-                                + LlmExtractMarkers.STAGE1_CASE + " 契约位 "
-                                + LlmExtractMarkers.FC_TOOL_CALL + "）"),
-                        new ChatMessage("user", "登录需求"),
+                List.of(new ChatMessage("system", "output a structured test case as JSON (marker "
+                                + LlmExtractMarkers.STAGE1_CASE + " with contract slot "
+                                + LlmExtractMarkers.FC_TOOL_CALL + ")"),
+                        new ChatMessage("user", "login requirement"),
                         ChatMessage.assistantWithToolCalls("",
                                 List.of(new LlmToolCall("c1", "kb_search", "{}"))),
                         new ChatMessage("tool", "{\"rows\":1}", "c1", null)),
                 null, null,
-                List.of(new ChatToolDef(new ChatToolFunction("kb_search", "检索", null))),
+                List.of(new ChatToolDef(new ChatToolFunction("kb_search", "search", null))),
                 "auto");
         LlmChatResult r = provider.chat(req);
-        assertEquals(null, r.toolCalls(), "回填在场=跳过 FC 不再发起 tool_call");
+        assertEquals(null, r.toolCalls(), "an in-flight tool response means FC is skipped and no new tool_call is issued");
         JsonNode caseJson = null;
         try {
             caseJson = new ObjectMapper().readTree(r.content());
         } catch (Exception ignored) {
         }
         assertTrue(caseJson != null && caseJson.has("title"),
-                "回落 STAGE1 用例 JSON 输出: " + r.content());
+                "the reply falls back to the STAGE1 case JSON: " + r.content());
     }
 
     @Test
-    void 无FC标记_toolCalls为null存量行为零漂移() {
+    void missingFcMarkerKeepsLegacyNullToolCalls() {
         ChatCompletionRequest req = new ChatCompletionRequest("mock-model",
-                List.of(new ChatMessage("user", "登录功能生成用例")), null, null,
-                List.of(new ChatToolDef(new ChatToolFunction("kb_search", "检索", null))), "auto");
+                List.of(new ChatMessage("user", "登录功能生成用例")), null, null, // no-cjk-keep: requirement corpus echoed into the default-branch content and asserted below
+                List.of(new ChatToolDef(new ChatToolFunction("kb_search", "search", null))), "auto");
         LlmChatResult r = provider.chat(req);
         assertEquals(null, r.toolCalls());
-        assertTrue(r.content().contains("登录功能生成用例"));
+        assertTrue(r.content().contains("登录功能生成用例")); // no-cjk-keep: corpus echo under assertion
     }
 }

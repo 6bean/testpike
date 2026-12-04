@@ -45,7 +45,7 @@ public class StepsGenEventStreamBridge {
      * settles, the wire is aborted, or the quiet/idle guards give up.
      */
     public void stream(long taskId, long cursor, StreamFrameWriter writer) {
-        pump.tail("生成",
+        pump.tail("generation",
                 c -> coreClient.taskProcessEvents(taskId, c, null).stream()
                         .map(StepsGenEventStreamBridge::toRow)
                         .collect(Collectors.toList()),

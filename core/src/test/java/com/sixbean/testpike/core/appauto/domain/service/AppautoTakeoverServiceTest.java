@@ -114,7 +114,7 @@ class AppautoTakeoverServiceTest {
         jdbcTemplate.update("DELETE FROM tp_appauto_lease_run WHERE device_id = ?", deviceId);
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> request("空闲时也拒"));
-        assertTrue(ex.getMessage().contains("空闲"), "空闲=人话引导直连监看: " + ex.getMessage());
+        assertEquals("appauto.takeover.err.deviceIdle", ex.getMessageKey(), ex.getMessage());
         assertEquals(0, takeoverCount(), "空闲拒单零落库");
     }
 
@@ -128,7 +128,7 @@ class AppautoTakeoverServiceTest {
     void duplicateInflightRequestRejected() {
         request("第一笔在途");
         ServiceException ex = assertThrows(ServiceException.class, () -> request("重复申请"));
-        assertTrue(ex.getMessage().contains("已有"), "在途重复=人话拒: " + ex.getMessage());
+        assertEquals("appauto.takeover.err.requestInflight", ex.getMessageKey(), ex.getMessage());
         assertEquals(1, takeoverCount());
     }
 
@@ -147,7 +147,7 @@ class AppautoTakeoverServiceTest {
         assertEquals(1, receipt, "申请人收同意回执站内信");
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> takeoverService.agree(id, occupierId));
-        assertTrue(ex.getMessage().contains("已被处理"), "重复处理=人话拒: " + ex.getMessage());
+        assertEquals("appauto.takeover.err.requestHandled", ex.getMessageKey(), ex.getMessage());
         assertEquals("ended", takeoverService.end(id, occupierId).state());
     }
 
@@ -156,8 +156,7 @@ class AppautoTakeoverServiceTest {
         long id = request("越权判定");
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> takeoverService.agree(id, requesterId));
-        assertTrue(ex.getMessage().contains("仅设备当前占用会话的负责人"),
-                "非占用者同意=人话拒（强接只走管理员通道）: " + ex.getMessage());
+        assertEquals("appauto.takeover.err.notOccupier", ex.getMessageKey(), ex.getMessage());
         assertEquals("pending", takeoverService.get(id).state(), "越权判定零转态");
     }
 
@@ -195,7 +194,7 @@ class AppautoTakeoverServiceTest {
         long id = request("未开始先结束");
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> takeoverService.end(id, requesterId));
-        assertTrue(ex.getMessage().contains("仅对进行中的接管"), "pending 结束=人话拒: " + ex.getMessage());
+        assertEquals("appauto.takeover.err.notActive", ex.getMessageKey(), ex.getMessage());
     }
 
 
@@ -207,7 +206,7 @@ class AppautoTakeoverServiceTest {
         assertEquals("expired", takeoverService.get(id).state(), "读视图过期 pending=expired 如实标");
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> takeoverService.agree(id, occupierId));
-        assertTrue(ex.getMessage().contains("已过期"), "过期拒批=人话: " + ex.getMessage());
+        assertEquals("appauto.takeover.err.requestExpired", ex.getMessageKey(), ex.getMessage());
         assertEquals("expired", jdbcTemplate.queryForObject(
                 "SELECT state FROM tp_appauto_takeover_request WHERE id = ?",
                 String.class, id), "过期判定即收口落 expired 态");

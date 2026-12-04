@@ -127,8 +127,8 @@ public class BatchFinalizeSupport {
     /** Sealed frame when the shared segment advances the batch to its terminal state. */
     private void recordSealedFrame(long batchId, int targetStatus) {
         tailStep(batchId, targetStatus == BATCH_DONE
-                        ? "批次执行结束｜全部用例通过"
-                        : "批次执行结束｜存在失败用例，明细见批次报告",
+                        ? "批次执行结束｜全部用例通过" // no-cjk-keep: wire-contract BATCH_TERMINAL_PREFIX parsed by frontend/src/utils/serverTextWire.ts
+                        : "批次执行结束｜存在失败用例，明细见批次报告", // no-cjk-keep: wire-contract BATCH_TERMINAL_PREFIX parsed by frontend/src/utils/serverTextWire.ts
                 "batchId=" + batchId + " status=" + targetStatus);
     }
 
@@ -139,14 +139,14 @@ public class BatchFinalizeSupport {
      * honest-interrupted degrade instead of collapsing on a terminal frame.
      */
     public void recordCancelledFrame(long batchId, int releasedTasks) {
-        tailStep(batchId, "批次执行结束｜批次已取消（" + releasedTasks
+        tailStep(batchId, "批次执行结束｜批次已取消（" + releasedTasks // no-cjk-keep: wire-contract BATCH_TERMINAL_PREFIX parsed by frontend/src/utils/serverTextWire.ts
                         + " 个未派发任务出队，已完成结果保留）",
                 "batchId=" + batchId + " status=8 released=" + releasedTasks);
     }
 
     /** Watchdog seal: the batch-timeout sweep cancels without any other trigger source. */
     public void recordWatchdogSealedFrame(long batchId, int releasedTasks) {
-        tailStep(batchId, "批次执行结束｜超时看门狗自动取消（" + releasedTasks
+        tailStep(batchId, "批次执行结束｜超时看门狗自动取消（" + releasedTasks // no-cjk-keep: wire-contract BATCH_TERMINAL_PREFIX parsed by frontend/src/utils/serverTextWire.ts
                         + " 个未派发任务出队）",
                 "batchId=" + batchId + " status=8 watchdog=1 released=" + releasedTasks);
     }

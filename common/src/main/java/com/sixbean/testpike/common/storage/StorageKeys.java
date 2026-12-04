@@ -10,7 +10,7 @@ public final class StorageKeys {
     private static final java.util.Set<String> SCENES = java.util.Set.of(
             "script", "import-export", "recording", "skill-pack", "tool-pack", "exec-artifact", "explore",
             "comment-attachment", "visual-baseline", "app-package", "judge-artifact", "mock-draft",
-            "perf-dataset", "perf-artifact", "perf-script", "chat-image", "tool-result",
+            "perf-dataset", "perf-artifact", "perf-script", "chat-image", "chat-doc", "tool-result",
             "appauto-element");
 
  
@@ -22,7 +22,7 @@ public final class StorageKeys {
     
     public static String build(String prefix, long projectId, String scene, String filename) {
         if (scene == null || !SCENES.contains(scene)) {
-            throw new IllegalArgumentException("未知存储场景: " + scene);
+            throw new IllegalArgumentException("unknown storage scene: " + scene);
         }
         String ym = java.time.YearMonth.now(java.time.ZoneId.systemDefault())
                 .toString().replace("-", "");

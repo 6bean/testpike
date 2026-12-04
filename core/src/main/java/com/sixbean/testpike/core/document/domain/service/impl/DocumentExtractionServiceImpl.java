@@ -16,6 +16,9 @@ import com.sixbean.testpike.core.document.api.dto.ExtractionItem;
 import com.sixbean.testpike.core.document.api.dto.ExtractionPreview;
 import com.sixbean.testpike.core.document.api.dto.ExtractionStageRow;
 import com.sixbean.testpike.core.document.domain.component.DocumentExtractState;
+import com.sixbean.testpike.core.document.domain.component.ExtractionPreviewDerived;
+import com.sixbean.testpike.core.document.domain.component.ExtractionPreviewDerivedCache;
+import com.sixbean.testpike.core.document.domain.component.RequirementMergeCandidates;
 import com.sixbean.testpike.core.document.domain.component.ExtractionDispatch;
 import com.sixbean.testpike.core.document.domain.component.ExtractionSourceId;
 import com.sixbean.testpike.core.document.domain.service.DocumentExtractionService;
@@ -54,6 +57,19 @@ public class DocumentExtractionServiceImpl implements DocumentExtractionService 
 
     private static final int MAX_PREVIEW_SIZE = 200;
 
+    /** Cap on merge-candidate groups echoed by one preview (whole generation). */
+    private static final int MAX_MERGE_CANDIDATE_GROUPS = 50;
+
+    /** Rule similarity switch shared with the extraction grouping plane: one
+     *  key, one reader, no per-plane default. */
+    static final String KEY_MERGE_SIMILARITY_ENABLED = "ai.doc.merge-similarity.enabled";
+
+    /** Rule similarity cut shared with the extraction grouping plane. */
+    static final String KEY_MERGE_SIMILARITY_THRESHOLD = "ai.doc.merge-similarity-threshold";
+
+    /** Factory cut of the rule similarity; failures fall closed here. */
+    static final double DEFAULT_MERGE_SIMILARITY_THRESHOLD = 0.90;
+
     /** ③: reason stamped on the row when the user cancels explicitly. */
     static final String CANCEL_ERROR_TEXT = "已手动取消本轮提取任务，可随时重新发起提取";
 
@@ -88,6 +104,9 @@ public class DocumentExtractionServiceImpl implements DocumentExtractionService 
  * B, R40 single source; the doc face only resolves the run token). */
     private final com.sixbean.testpike.core.events.domain.component.TaskEventWindowReader
             taskEventWindowReader;
+    /** Cached derived preview values: suggestions, asset-layer count, merge groups. */
+    private final com.sixbean.testpike.core.document.domain.component.ExtractionPreviewDerivedCache
+            previewDerivedCache;
 
     public DocumentExtractionServiceImpl(JdbcTemplate jdbcTemplate,
                                          ObjectMapper objectMapper,
@@ -101,7 +120,8 @@ public class DocumentExtractionServiceImpl implements DocumentExtractionService 
                                          com.sixbean.testpike.core.document.domain.component.DocDimensionSuggester dimensionSuggester,
                                          com.sixbean.testpike.core.behavior.domain.component.BehaviorOutcomeIntake outcomeIntake,
                                          com.sixbean.testpike.core.document.domain.component.DocumentExtractConsumeLockProbe lockProbe,
-                                         com.sixbean.testpike.core.events.domain.component.TaskEventWindowReader taskEventWindowReader) {
+                                         com.sixbean.testpike.core.events.domain.component.TaskEventWindowReader taskEventWindowReader,
+                                         com.sixbean.testpike.core.document.domain.component.ExtractionPreviewDerivedCache previewDerivedCache) {
         this.jdbcTemplate = jdbcTemplate;
         this.objectMapper = objectMapper;
         this.requirementService = requirementService;
@@ -115,6 +135,7 @@ public class DocumentExtractionServiceImpl implements DocumentExtractionService 
         this.outcomeIntake = outcomeIntake;
         this.lockProbe = lockProbe;
         this.taskEventWindowReader = taskEventWindowReader;
+        this.previewDerivedCache = previewDerivedCache;
     }
 
 
@@ -149,7 +170,7 @@ public class DocumentExtractionServiceImpl implements DocumentExtractionService 
             throw new ServiceException("补充提取维度不合法（仅支持："
                             + String.join("、", dimensionSuggester.knownDimensions()) + "）——"
                             + "请在「提取预览」的维度建议中点选其一后重新发起",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("document.extraction.dimension_invalid", String.join("、", dimensionSuggester.knownDimensions()));
         }
         // segment B: the directed-supplement whitelist is closed here —
         // every id must be a chunk row OF this document, and the check runs
@@ -161,19 +182,79 @@ public class DocumentExtractionServiceImpl implements DocumentExtractionService 
             assertChunksBelongToDocument(documentId, whitelist);
         }
         ExtractionDispatch dispatch = markExtracting(documentId, preempt);
+        publishExtractOrRollback(documentId, dispatch, operatorId, modelHint, hint, whitelist, null);
+        return documentService.get(documentId);
+    }
+
+    /**
+     * Joint dispatch (document-set extraction). The run rides the existing
+     * status machine on the main document — the member with the lowest row
+     * id, which fixes the set's document order — and the message additionally
+     * carries the set id so the consumer folds every member's chunks into one
+     * Map-round input. Verdicts first, status later: a missing set, an empty
+     * set, a member that was never parsed or a member switched off for
+     * extraction each reject naming the offender and the entry door, and no
+     * row moves before every verdict passes.
+     */
+    @Override
+    public DocumentInfo extractSet(long operatorId, long setId, String modelHint) {
+        Integer setExists = jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM tp_doc_set WHERE id = ?", Integer.class, setId);
+        if (setExists == null || setExists == 0) {
+            throw new ServiceException("文档集 #" + setId + " 不存在（可能已被删除），无法发起联合提取；"
+                            + "请在「文档集」页面重新选择有效文档集后再发起",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("document.extraction.set_not_found", setId);
+        }
+        java.util.List<java.util.Map<String, Object>> members = jdbcTemplate.queryForList(
+                "SELECT id, name, status, use_for_extraction FROM tp_document "
+                        + "WHERE set_id = ? ORDER BY id", setId);
+        if (members.isEmpty()) {
+            throw new ServiceException("文档集 #" + setId + " 内还没有文档，无法发起联合提取；"
+                            + "请先在「文档集」页面把本项目的文档归入该集后再发起",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("document.extraction.set_empty", setId);
+        }
+        for (java.util.Map<String, Object> member : members) {
+            int status = ((Number) member.get("status")).intValue();
+            if (status != STATUS_PARSE_OK && status != STATUS_EXTRACTING && status != STATUS_EXTRACTED) {
+                throw new ServiceException("文档《" + member.get("name") + "》（编号 " + member.get("id")
+                                + "）尚未解析成功，联合提取要求集内每份文档都已解析；"
+                                + "请在「文档列表」等待该文档解析完成或重新上传后再发起",
+                        BizErrorCode.STATE_MACHINE_REJECT).withMessageKey("document.extraction.set_member_unparsed", member.get("name"), member.get("id"));
+            }
+            if (Boolean.FALSE.equals(member.get("use_for_extraction"))) {
+                throw new ServiceException("文档《" + member.get("name") + "》（编号 " + member.get("id")
+                                + "）的「参与需求提取」开关已关闭，联合提取会缺它的内容；"
+                                + "请在文档列表的用途开关中打开后重试",
+                        BizErrorCode.STATE_MACHINE_REJECT).withMessageKey("document.extraction.set_member_switch_off", member.get("name"), member.get("id"));
+            }
+        }
+        long mainDocumentId = ((Number) members.get(0).get("id")).longValue();
+        ExtractionDispatch dispatch = markExtracting(mainDocumentId, false);
+        publishExtractOrRollback(mainDocumentId, dispatch, operatorId, modelHint, null, null, setId);
+        return documentService.get(mainDocumentId);
+    }
+
+    /**
+     * Shared publish channel of both dispatch doors (R40 single source): one
+     * message shape, one rollback. A broker failure never leaves the row
+     * stuck in "extracting" — the status is pushed back and the click gets
+     * the human retry message.
+     */
+    private void publishExtractOrRollback(long documentId, ExtractionDispatch dispatch,
+                                          long operatorId, String modelHint, String dimensionHint,
+                                          java.util.List<Long> chunkIds, Long setId) {
         try {
             aiGenPublisher.publishExtract(new AiDocExtractMessage(
                     documentId, dispatch.projectId(), operatorId, modelHint,
-                    dispatch.extractToken(), hint, whitelist));
+                    dispatch.extractToken(), dimensionHint, chunkIds, setId));
         } catch (RuntimeException e) {
             log.warn("F2 提取任务派发失败，回退状态待重试: docId={} err={}",
                     documentId, e.toString());
             jdbcTemplate.update("UPDATE tp_document SET status=?, updated_at=now() "
                     + "WHERE id=? AND status=?", STATUS_PARSE_OK, documentId, STATUS_EXTRACTING);
             throw new ServiceException("提取任务提交失败（消息服务异常），请稍后在「提取预览」重新发起提取",
-                    BizErrorCode.STATE_MACHINE_REJECT, e);
+                    BizErrorCode.STATE_MACHINE_REJECT, e).withMessageKey("document.extraction.dispatch_failed");
         }
-        return documentService.get(documentId);
     }
 
     /**
@@ -189,7 +270,7 @@ public class DocumentExtractionServiceImpl implements DocumentExtractionService 
         if (!foreign.isEmpty()) {
             throw new ServiceException("分块 " + foreign + " 不属于该文档（可能已被重新解析），"
                             + "无法定向补提；请在「提取预览」重新打开最新分块后再发起补提",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("document.extraction.chunk_foreign", foreign);
         }
     }
 
@@ -212,7 +293,7 @@ public class DocumentExtractionServiceImpl implements DocumentExtractionService 
             if (lockProbe.liveGenerationRunning(documentId) && !preempt) {
                 throw new ServiceException("上一轮需求点提取仍在执行，本次继续将抢占并自动中止上一轮；"
                                 + "确认抢占请携带抢占标志在「文档列表」重新提交提取，否则请等待本轮完成（进展可在「生成任务进度」查看）",
-                        BizErrorCode.STATE_MACHINE_REJECT);
+                        BizErrorCode.STATE_MACHINE_REJECT).withMessageKey("document.extraction.previous_round_running");
             }
         }
         // /: status 3 reaches the UPDATE only as a preempt of a live
@@ -221,7 +302,7 @@ public class DocumentExtractionServiceImpl implements DocumentExtractionService 
         if (status != STATUS_PARSE_OK && status != STATUS_EXTRACTED
                 && status != STATUS_EXTRACTING) {
             throw new ServiceException("文档尚未解析成功，无法提取需求点，请在「文档列表」等待解析完成或重新上传文档后再发起提取",
-                    BizErrorCode.STATE_MACHINE_REJECT);
+                    BizErrorCode.STATE_MACHINE_REJECT).withMessageKey("document.extraction.not_parsed");
         }
         // Usage-switch routing: a document switched off for requirement
         // extraction is rejected here — before the status UPDATE, so the row
@@ -231,7 +312,7 @@ public class DocumentExtractionServiceImpl implements DocumentExtractionService 
         if (Boolean.FALSE.equals(routing.get("use_for_extraction"))) {
             throw new ServiceException("该文档的「参与需求提取」开关已关闭，无法发起需求点提取；"
                     + "请在文档列表的用途开关中打开后重试",
-                    BizErrorCode.STATE_MACHINE_REJECT);
+                    BizErrorCode.STATE_MACHINE_REJECT).withMessageKey("document.extraction.switch_off");
         }
         Long projectId = routing.get("project_id") instanceof Number number
                 ? number.longValue() : null;
@@ -246,7 +327,7 @@ public class DocumentExtractionServiceImpl implements DocumentExtractionService 
         if (updated == 0) {
             throw new ServiceException("该文档的需求点提取正在进行中，请在「文档列表」查看该行状态并在完成后重新发起；"
                     + "若完成后横幅提示有分块未产生需求点，点分块号用「补提此块」定向补提",
-                    BizErrorCode.STATE_MACHINE_REJECT);
+                    BizErrorCode.STATE_MACHINE_REJECT).withMessageKey("document.extraction.already_running");
         }
         return new ExtractionDispatch(projectId, extractToken);
     }
@@ -277,7 +358,7 @@ public class DocumentExtractionServiceImpl implements DocumentExtractionService 
         int status = lockStatus(documentId);
         if (status != STATUS_EXTRACTING) {
             throw new ServiceException("该文档当前没有进行中的提取任务，无需取消提取；任务历史可在「生成任务进度」查看",
-                    BizErrorCode.STATE_MACHINE_REJECT);
+                    BizErrorCode.STATE_MACHINE_REJECT).withMessageKey("document.extraction.cancel_no_task");
         }
         int updated = jdbcTemplate.update(
                 "UPDATE tp_document SET status=?, extract_error=?, extract_token=?, "
@@ -286,7 +367,7 @@ public class DocumentExtractionServiceImpl implements DocumentExtractionService 
                 documentId, STATUS_EXTRACTING);
         if (updated == 0) {
             throw new ServiceException("该提取任务刚刚已完成或状态已变化，本次取消未生效，请刷新「文档列表」查看最新提取结果",
-                    BizErrorCode.STATE_MACHINE_REJECT);
+                    BizErrorCode.STATE_MACHINE_REJECT).withMessageKey("document.extraction.cancel_state_changed");
         }
         log.info("F2 提取任务被用户显式取消: docId={} operatorId={}", documentId, operatorId);
         return documentService.get(documentId);
@@ -311,11 +392,78 @@ public class DocumentExtractionServiceImpl implements DocumentExtractionService 
         // fidelity ledger echo of the CURRENT generation
         // (null before the run lands its row — never a fabricated number).
         ExtractionFidelityRow fidelity = readFidelityLedger(documentId, state.extractToken());
+        // Derived walk (suggestions, asset-layer count, merge groups) runs
+        // over ALL items, so it is served from the generation keyed cache
+        // instead of being repeated on every preview poll.
+        ExtractionPreviewDerived derived = previewDerived(documentId, state.extractToken(), items);
         return new ExtractionPreview(documentId, state.status(), state.extractError(),
                 safePage, safeSize, items.size(), items.subList(from, to),
-                reviewFlagThreshold(), gapRows.size(), gapIds, dimensionSuggestions(items),
+                reviewFlagThreshold(), gapRows.size(), gapIds, derived.dimensionSuggestions(),
                 stages, lastActivityAt(stages, documentId, state.extractToken()),
-                fidelity, gapRows);
+                fidelity, gapRows, state.transcribeRoute(), derived.assetLayerCandidates(),
+                derived.mergeGroups());
+    }
+
+    /**
+     * Derived values of one preview, computed under a cache key that covers
+     * the document, the generation token, the content fingerprint and the
+     * configuration knobs. The knobs are part of the key so a hot config
+     * change (suggestion switch, similarity switch or its threshold) takes
+     * effect on the next request instead of waiting for the entry to expire.
+     */
+    private ExtractionPreviewDerived previewDerived(long documentId, String extractToken,
+                                                    List<ExtractionItem> items) {
+        boolean dimensionOn = dimensionSuggestEnabled();
+        boolean mergeOn = mergeSimilarityEnabled();
+        double threshold = mergeOn ? mergeSimilarityThreshold() : 0D;
+        String knobs = (dimensionOn ? "dim-on" : "dim-off")
+                + "|" + (mergeOn ? "merge-on:" + threshold : "merge-off");
+        return previewDerivedCache.get(documentId, extractToken,
+                ExtractionPreviewDerivedCache.fingerprintOf(items),
+                knobs,
+                () -> new ExtractionPreviewDerived(
+                        dimensionOn ? dimensionSuggestions(items) : List.of(),
+                        countAssetLayerCandidates(items),
+                        mergeOn
+                                ? RequirementMergeCandidates.groups(items, threshold,
+                                        MAX_MERGE_CANDIDATE_GROUPS)
+                                : List.of()));
+    }
+
+    /**
+     * Near-duplicate merge candidates of this whole generation are offered
+     * only while the shared similarity switch is on (see {@link
+     * RequirementMergeCandidates}); with the switch off the preview reports an
+     * empty list rather than a second, weaker cut, because exact-title repeats
+     * are already folded by the retry merge.
+     */
+    private boolean mergeSimilarityEnabled() {
+        String enabled = configService.getValue(KEY_MERGE_SIMILARITY_ENABLED, "true");
+        return !"false".equalsIgnoreCase(String.valueOf(enabled).trim());
+    }
+
+    private double mergeSimilarityThreshold() {
+        return com.sixbean.testpike.common.util.TitleIdempotentMerge.parseThreshold(
+                configService.getValue(KEY_MERGE_SIMILARITY_THRESHOLD, "0.90"),
+                DEFAULT_MERGE_SIMILARITY_THRESHOLD);
+    }
+
+    /**
+ * Rows of one generation that read as asset-layer material (element anchor,
+ * field definition, document meta) per the shared shape judge. Single source
+ * for both the extraction run (observation log) and the preview echo, so the
+ * two can never drift apart. Candidates only: the caller never drops a row.
+ */
+    private static int countAssetLayerCandidates(List<ExtractionItem> items) {
+        int candidates = 0;
+        for (ExtractionItem item : items) {
+            if (com.sixbean.testpike.common.util.RequirementItemShape.isAssetLayer(
+                    com.sixbean.testpike.common.util.RequirementItemShape.classify(
+                            item.title(), item.acceptanceCriteria(), item.chapter()))) {
+                candidates++;
+            }
+        }
+        return candidates;
     }
 
     /**
@@ -467,6 +615,42 @@ public class DocumentExtractionServiceImpl implements DocumentExtractionService 
         // Shared run-history reader (R40 single source): same aggregation,
         // clamp and fail-soft posture as every other revisit door.
         return taskEventWindowReader.runs(EVENT_JOB_KIND_SPEC_EXTRACT,
+                String.valueOf(documentId), limit);
+    }
+
+    /** Kind token of the image-document transcription pipeline inside
+     *  tp_ai_task_event (mirror of the ai-service writer door). */
+    private static final String EVENT_JOB_KIND_DOC_IMAGE_PARSE = "doc-image-parse";
+
+    @Override
+    public List<ExtractionEventRow> imageParseEvents(long documentId, long cursor,
+                                                     Integer limit) {
+        return imageParseEvents(documentId, cursor, limit, null);
+    }
+
+    @Override
+    public List<ExtractionEventRow> imageParseEvents(long documentId, long cursor,
+                                                     Integer limit, String runToken) {
+        // Image transcription keeps no task-state row holding the parse
+        // token, so an absent token resolves the newest attempt from the
+        // ledger; an explicit token replays that historical attempt. Row
+        // shape, window clamp and fail-soft ride the same single source as
+        // the spec tail above.
+        var window = hasText(runToken)
+                ? taskEventWindowReader.since(EVENT_JOB_KIND_DOC_IMAGE_PARSE,
+                        String.valueOf(documentId), runToken, cursor, limit)
+                : taskEventWindowReader.sinceLatestRun(EVENT_JOB_KIND_DOC_IMAGE_PARSE,
+                        String.valueOf(documentId), cursor, limit);
+        return window.stream()
+                .map(row -> new ExtractionEventRow(row.cursor(), row.level(),
+                        row.summary(), row.detail(), row.landedAt()))
+                .toList();
+    }
+
+    @Override
+    public List<com.sixbean.testpike.core.events.api.dto.TaskEventRunRow> imageParseRuns(
+            long documentId, Integer limit) {
+        return taskEventWindowReader.runs(EVENT_JOB_KIND_DOC_IMAGE_PARSE,
                 String.valueOf(documentId), limit);
     }
 
@@ -663,7 +847,7 @@ public class DocumentExtractionServiceImpl implements DocumentExtractionService 
         DocumentExtractState state = loadState(documentId);
         if (state.status() != STATUS_EXTRACTED) {
             throw new ServiceException("文档尚未完成提取，暂无可入库的需求点，请在「文档列表」先完成需求点提取再入库",
-                    BizErrorCode.STATE_MACHINE_REJECT);
+                    BizErrorCode.STATE_MACHINE_REJECT).withMessageKey("document.extraction.confirm_none_to_store");
         }
         return confirmExtraction(operatorId, documentId,
                 readExtractionJson(state.extractionJson()), null);
@@ -678,7 +862,7 @@ public class DocumentExtractionServiceImpl implements DocumentExtractionService 
         DocumentExtractState state = loadState(documentId);
         if (state.status() != STATUS_EXTRACTED) {
             throw new ServiceException("文档尚未完成提取，暂无可确认的需求点预览，请在「文档列表」等待提取完成后打开「提取预览」确认",
-                    BizErrorCode.STATE_MACHINE_REJECT);
+                    BizErrorCode.STATE_MACHINE_REJECT).withMessageKey("document.extraction.preview_none_to_confirm");
         }
         List<ExtractionItem> preview = readExtractionJson(state.extractionJson());
         Map<Long, ExtractionItem> byId = new LinkedHashMap<>();
@@ -700,13 +884,35 @@ public class DocumentExtractionServiceImpl implements DocumentExtractionService 
         // pre-fills "generate cases for these points" from this structured
         // list instead of re-deriving ids from the paged preview.
         List<Long> createdRequirementIds = new java.util.ArrayList<>();
+        // Picture citations resolve against this document's harvested assets
+        // only; the row set is read lazily, once per confirm transaction, and
+        // never queried at all when no preview evidence cites a picture.
+        java.util.Set<Long> ownedImageIds = null;
+        // chunk id -> effectively linked picture assets of this document, read
+        // lazily like the owned set. The fusion injector only externalises
+        // OVER-BUDGET cards as citable [img#ID] tokens, so an in-budget card
+        // leaves nothing for the model to cite and the landed anchor would
+        // otherwise never grow the imageIds branch the stage-2 picture plane
+        // reads (observed live: steps carried no prototype controls because
+        // every landed requirement arrived link-anchored but citation-free).
+        // Backfilling from tp_document_image_link rows already in status
+        // 'linked' is deterministic ledger data, never a low-confidence guess:
+        // pending candidates stay out until a human one-click confirms them.
+        java.util.Map<Long, java.util.SortedSet<Long>> effectiveChunkLinks = null;
         for (ExtractionItem req : selectedItems == null ? List.<ExtractionItem>of() : selectedItems) {
             ExtractionItem item = req == null ? null : byId.get(req.id());
             if (item == null || item.requirementId() != null || !hasText(item.title())) {
                 skipped++; // preview has no such id / already landed (idempotent) / titleless
                 continue;
             }
-            if (anchorGateOn && item.chunkId() == null) {
+            // The joint channel satisfies the gate through its own entries: an
+            // item with at least one block-pointing anchor source is anchored
+            // even when no single-document chunk stamp exists (joint previews
+            // attribute per contributing document). All-invalid entries count
+            // as no anchor - same hold posture as the legacy chunk-less face.
+            if (anchorGateOn && item.chunkId() == null
+                    && com.sixbean.testpike.core.requirement.api.dto.RequirementSourceAnchor
+                            .sanitizeSources(item.anchorSources()).isEmpty()) {
                 skipped++;
                 heldAnchorless++;
                 continue; // evidence never resolved to a source chunk: no landing
@@ -735,6 +941,41 @@ public class DocumentExtractionServiceImpl implements DocumentExtractionService 
                 }
                 continue;
             }
+            // Picture anchors cited in the evidence resolve to asset ids of
+            // THIS document only: a citation naming an image the harvest never
+            // recorded under this document is dropped (kept count is logged),
+            // never attached across documents. The evidence itself stays
+            // verbatim, tokens included, so the excerpt contract is untouched.
+            java.util.List<Long> citedImages =
+                    com.sixbean.testpike.core.document.domain.component.PrototypeAnchorCitations
+                            .parse(item.evidence());
+            java.util.List<Long> attributedImages = citedImages;
+            if (item.chunkId() != null) {
+                if (effectiveChunkLinks == null) {
+                    effectiveChunkLinks = loadEffectiveChunkLinks(documentId);
+                }
+                java.util.SortedSet<Long> viaLink = effectiveChunkLinks.get(item.chunkId());
+                if (viaLink != null && !viaLink.isEmpty()) {
+                    java.util.TreeSet<Long> merged = new java.util.TreeSet<>(citedImages);
+                    merged.addAll(viaLink);
+                    attributedImages = List.copyOf(merged);
+                }
+            }
+            java.util.List<Long> attachedImages = List.of();
+            if (!attributedImages.isEmpty()) {
+                if (ownedImageIds == null) {
+                    ownedImageIds = new java.util.HashSet<>(jdbcTemplate.queryForList(
+                            "SELECT id FROM tp_document_image WHERE document_id=?",
+                            Long.class, documentId));
+                }
+                java.util.Set<Long> owned = ownedImageIds;
+                attachedImages = attributedImages.stream().filter(owned::contains).toList();
+                if (attachedImages.size() < attributedImages.size()) {
+                    log.warn("picture citations outside this document's assets are dropped,"
+                                    + " never hard-attached documentId={} cited={} kept={}",
+                            documentId, attributedImages.size(), attachedImages.size());
+                }
+            }
             var info = requirementService.create(operatorId, new RequirementCreateInput(
                     state.projectId(), 2, ExtractionSourceId.forDocument(documentId),
                     item.title(), item.acceptanceCriteria(), com.sixbean.testpike.common.util.ChapterEchoStrip.strip(item.chapter()),
@@ -744,10 +985,12 @@ public class DocumentExtractionServiceImpl implements DocumentExtractionService 
                     // the generation chain can pull the original text block later.
                     // Items without any anchor info stay exactly as before (null).
                     com.sixbean.testpike.core.requirement.api.dto.RequirementSourceAnchor
-                            .ofNullable(documentId, item.chunkId(), item.evidence())));
+                            .ofNullable(documentId, item.chunkId(), item.evidence(), attachedImages,
+                                    item.anchorSources())));
             byId.put(item.id(), new ExtractionItem(item.id(), item.title(),
                     item.acceptanceCriteria(), com.sixbean.testpike.common.util.ChapterEchoStrip.strip(item.chapter()), item.confidence(),
-                    true, info.id(), item.evidence(), item.chunkId()));
+                    true, info.id(), item.evidence(), item.chunkId(), item.anchorSources(),
+                    item.ambiguity(), item.conflict()));
             created++;
             createdRequirementIds.add(info.id());
             // A checked-and-landed point is a human adoption of the extraction
@@ -770,6 +1013,23 @@ public class DocumentExtractionServiceImpl implements DocumentExtractionService 
         return new ConfirmExtractionResult(created, skipped, drafted, createdRequirementIds);
     }
 
+    /** chunk id -> ascending distinct ids of this document's pictures already
+     * in status 'linked'. One read per confirm transaction; foreign or
+     * pending rows can never appear because the query is document-scoped and
+     * status-pinned. */
+    private java.util.Map<Long, java.util.SortedSet<Long>> loadEffectiveChunkLinks(long documentId) {
+        java.util.Map<Long, java.util.SortedSet<Long>> byChunk = new java.util.HashMap<>();
+        jdbcTemplate.query(
+                "SELECT chunk_id, image_id FROM tp_document_image_link"
+                        + " WHERE document_id = ? AND status = 'linked'",
+                rs -> {
+                    byChunk.computeIfAbsent(rs.getLong("chunk_id"),
+                            k -> new java.util.TreeSet<>()).add(rs.getLong("image_id"));
+                },
+                documentId);
+        return byChunk;
+    }
+
 
     @Override
     @Transactional
@@ -779,14 +1039,23 @@ public class DocumentExtractionServiceImpl implements DocumentExtractionService 
         DocumentExtractState state = loadState(documentId);
         List<ExtractionItem> merged = mergeByIdempotentTitle(
                 readExtractionJson(state.extractionJson()), items);
+        // Granularity observation (candidate hint only): count preview rows whose
+        // shape belongs to the asset layer or to document meta. Nothing is
+        // dropped or rewritten here — a human still decides what to adopt, and
+        // the reviewer-facing hint rides the preview once wired.
+        int assetCandidates = countAssetLayerCandidates(merged);
+        if (assetCandidates > 0) {
+            log.info("extraction preview holds {} asset-layer candidates out of {} rows"
+                            + " (element/data-item/meta); candidates only, rows unchanged"
+                            + " documentId={}", assetCandidates, merged.size(), documentId);
+        }
         int updated = jdbcTemplate.update("UPDATE tp_document SET status=?, extraction_json=?::jsonb, "
                         + "extract_error=NULL, updated_at=now() "
                         + "WHERE id=? AND status IN (?,?) AND extract_token=?",
                 STATUS_EXTRACTED, toJson(merged), documentId,
                 STATUS_PARSE_OK, STATUS_EXTRACTING, extractToken);
         if (updated == 0) {
-            throw new ServiceException(rejectionMessage(state, extractToken, "回写"),
-                    BizErrorCode.STATE_MACHINE_REJECT);
+            throw rejectionFailure(state, extractToken, false);
         }
         aiGenPublisher.publishKbIngest(new AiKbIngestMessage(
                 documentId, state.projectId(), state.createdBy(), System.currentTimeMillis(),
@@ -807,19 +1076,36 @@ public class DocumentExtractionServiceImpl implements DocumentExtractionService 
                 STATUS_PARSE_OK, human, documentId,
                 STATUS_PARSE_OK, STATUS_EXTRACTING, extractToken);
         if (updated == 0) {
-            throw new ServiceException(rejectionMessage(state, extractToken, "失败回写"),
-                    BizErrorCode.STATE_MACHINE_REJECT);
+            throw rejectionFailure(state, extractToken, true);
         }
     }
 
     
-    private static String rejectionMessage(DocumentExtractState state,
-                                           String token, String actionWord) {
+    /**
+     * Builds the keyed stale/idle write-back failure. The four sentences are
+     * finite combinations of (round is stale) x (normal vs failure write-back),
+     * so each branch carries its own dictionary entry and no CJK fragment is
+     * concatenated at runtime — the front end can render every case fully.
+     */
+    private static ServiceException rejectionFailure(DocumentExtractState state,
+                                                     String token, boolean failMark) {
         if (state.status() == STATUS_EXTRACTING
                 && !Objects.equals(state.extractToken(), token)) {
-            return "该文档已有新的提取任务在进行中，本次旧任务" + actionWord + "已忽略";
+            return failMark
+                    ? new ServiceException("This document already has a newer extraction run in progress, so this stale failure write-back was ignored - press Refresh on the document detail page to view the latest run",
+                                    BizErrorCode.STATE_MACHINE_REJECT)
+                            .withMessageKey("document.extraction.stale_failmark_ignored")
+                    : new ServiceException("This document already has a newer extraction run in progress, so this stale write-back was ignored - press Refresh on the document detail page to view the latest run",
+                                    BizErrorCode.STATE_MACHINE_REJECT)
+                            .withMessageKey("document.extraction.stale_writeback_ignored");
         }
-        return "文档当前不处于提取中状态，" + actionWord + "已忽略";
+        return failMark
+                ? new ServiceException("This document is not in the extracting state, so the failure write-back was ignored - no action needed; to extract again, press Re-extract on the document detail page",
+                                BizErrorCode.STATE_MACHINE_REJECT)
+                        .withMessageKey("document.extraction.idle_failmark_ignored")
+                : new ServiceException("This document is not in the extracting state, so the write-back was ignored - no action needed; to extract again, press Re-extract on the document detail page",
+                                BizErrorCode.STATE_MACHINE_REJECT)
+                        .withMessageKey("document.extraction.idle_writeback_ignored");
     }
 
     
@@ -836,44 +1122,131 @@ public class DocumentExtractionServiceImpl implements DocumentExtractionService 
                         item -> new ExtractionItem(item.id(), item.title(),
                                 item.acceptanceCriteria(), com.sixbean.testpike.common.util.ChapterEchoStrip.strip(item.chapter()),
                                 item.confidence(), true, item.requirementId(),
-                                item.evidence(), item.chunkId()));
+                                item.evidence(), item.chunkId(), item.anchorSources(),
+                                item.ambiguity(), item.conflict()));
         List<ExtractionItem> result = new ArrayList<>(chosen.size());
         long nextId = 1;
         for (ExtractionItem kept : chosen) {
             result.add(new ExtractionItem(nextId++, kept.title(), kept.acceptanceCriteria(),
                     com.sixbean.testpike.common.util.ChapterEchoStrip.strip(kept.chapter()),
                     kept.confidence(), kept.selected(),
-                    kept.requirementId(), kept.evidence(), kept.chunkId()));
+                    kept.requirementId(), kept.evidence(), kept.chunkId(), kept.anchorSources(),
+                    kept.ambiguity(), kept.conflict()));
         }
         return result;
     }
 
 
     
+    /**
+     * Adoption door: rewrite every preview row carrying a conflict card with
+     * this title to the chosen document's verbatim face, pin the adopted id
+     * on the card so it reads closed, and persist once. Same-choice replay
+     * is a zero write; re-adopting a different face overwrites the first.
+     * Types stay fully qualified here on purpose: this file predates the card
+     * imports and the door is its only consumer of the shape.
+     */
+    @Override
+    @Transactional
+    public void resolveExtractionConflict(long documentId, String cardTitle, long chosenDocumentId) {
+        lockStatus(documentId);
+        DocumentExtractState state = loadState(documentId);
+        List<ExtractionItem> items = readExtractionJson(state.extractionJson());
+        List<ExtractionItem> rebuilt = new ArrayList<>(items.size());
+        int booked = 0;
+        boolean changed = false;
+        for (ExtractionItem item : items) {
+            List<com.sixbean.testpike.core.document.api.dto.ExtractionConflictCard> cards =
+                    item.conflict();
+            com.sixbean.testpike.core.document.api.dto.ExtractionConflictCard matched = null;
+            if (cards != null) {
+                for (com.sixbean.testpike.core.document.api.dto.ExtractionConflictCard card : cards) {
+                    if (Objects.equals(card.title(), cardTitle)) {
+                        matched = card;
+                        break;
+                    }
+                }
+            }
+            if (matched == null) {
+                rebuilt.add(item);
+                continue;
+            }
+            booked++;
+            com.sixbean.testpike.core.document.api.dto.ExtractionConflictClash face = null;
+            if (matched.clash() != null) {
+                for (com.sixbean.testpike.core.document.api.dto.ExtractionConflictClash f
+                        : matched.clash()) {
+                    if (Objects.equals(f.documentId(), chosenDocumentId) && hasText(f.expression())) {
+                        face = f;
+                        break;
+                    }
+                }
+            }
+            if (face == null) {
+                throw new ServiceException("文档 " + chosenDocumentId
+                                + " 不是矛盾记录「" + cardTitle
+                                + "」的参与口径，请在「提取预览」该矛盾卡列出的参与文档中选择其一并重新提交",
+                        BizErrorCode.VALIDATION_ERROR).withMessageKey("document.extraction.conflict_doc_not_participant", chosenDocumentId, cardTitle);
+            }
+            if (Objects.equals(matched.resolvedDocumentId(), chosenDocumentId)
+                    && Objects.equals(item.acceptanceCriteria(), face.expression())) {
+                rebuilt.add(item);
+                continue;
+            }
+            changed = true;
+            List<com.sixbean.testpike.core.document.api.dto.ExtractionConflictCard> nextCards =
+                    new ArrayList<>(cards.size());
+            for (com.sixbean.testpike.core.document.api.dto.ExtractionConflictCard card : cards) {
+                nextCards.add(card == matched
+                        ? new com.sixbean.testpike.core.document.api.dto.ExtractionConflictCard(
+                                card.title(), card.documentIds(), card.clash(), chosenDocumentId)
+                        : card);
+            }
+            rebuilt.add(new ExtractionItem(item.id(), item.title(), face.expression(),
+                    item.chapter(), item.confidence(), item.selected(), item.requirementId(),
+                    item.evidence(), item.chunkId(), item.anchorSources(),
+                    item.ambiguity(), nextCards));
+        }
+        if (booked == 0) {
+            throw new ServiceException("当前需求提取预览中没有标题为「" + cardTitle
+                            + "」的矛盾记录，可能已被处理或提取结果已更新，"
+                            + "请重新打开「需求提取」页的「提取预览」查看当前矛盾列表后再选择",
+                    BizErrorCode.STATE_MACHINE_REJECT).withMessageKey("document.extraction.conflict_card_missing", cardTitle);
+        }
+        if (!changed) {
+            return;
+        }
+        jdbcTemplate.update("UPDATE tp_document SET extraction_json=?::jsonb, updated_at=now() "
+                        + "WHERE id=?",
+                toJson(rebuilt), documentId);
+    }
+
+
     private int lockStatus(long documentId) {
         try {
             Integer status = jdbcTemplate.queryForObject(
                     "SELECT status FROM tp_document WHERE id=? FOR UPDATE",
                     Integer.class, documentId);
             if (status == null) {
-                throw new ServiceException("文档不存在（或已删除），请刷新「文档列表」确认后重新选择文档", BizErrorCode.NOT_FOUND);
+                throw new ServiceException("文档不存在（或已删除），请刷新「文档列表」确认后重新选择文档", BizErrorCode.NOT_FOUND).withMessageKey("document.extraction.doc_not_found");
             }
             return status;
         } catch (EmptyResultDataAccessException e) {
-            throw new ServiceException("文档不存在（或已删除），请刷新「文档列表」确认后重新选择文档", BizErrorCode.NOT_FOUND);
+            throw new ServiceException("文档不存在（或已删除），请刷新「文档列表」确认后重新选择文档", BizErrorCode.NOT_FOUND).withMessageKey("document.extraction.doc_not_found");
         }
     }
 
     private DocumentExtractState loadState(long documentId) {
         try {
             return jdbcTemplate.queryForObject(
-                    "SELECT project_id, status, extract_error, extraction_json::text, extract_token, created_by, doc_category "
+                    "SELECT project_id, status, extract_error, extraction_json::text, extract_token, created_by, doc_category, transcribe_route "
                             + "FROM tp_document WHERE id=?",
                     (rs, n) -> new DocumentExtractState(rs.getLong(1), rs.getInt(2), rs.getString(3),
-                            rs.getString(4), rs.getString(5), (Long) rs.getObject(6), rs.getString(7)),
+                            rs.getString(4), rs.getString(5), (Long) rs.getObject(6), rs.getString(7),
+                            rs.getString(8)),
                     documentId);
         } catch (EmptyResultDataAccessException e) {
-            throw new ServiceException("文档不存在（或已删除），请刷新「文档列表」确认后重新选择文档", BizErrorCode.NOT_FOUND);
+            throw new ServiceException("文档不存在（或已删除），请刷新「文档列表」确认后重新选择文档", BizErrorCode.NOT_FOUND).withMessageKey("document.extraction.doc_not_found");
         }
     }
 
@@ -894,7 +1267,7 @@ public class DocumentExtractionServiceImpl implements DocumentExtractionService 
         try {
             return objectMapper.writeValueAsString(value);
         } catch (Exception e) {
-            throw new ServiceException("提取预览序列化失败，请在「文档列表」对该文档重新发起提取；反复失败请联系管理员查看服务端日志", BizErrorCode.VALIDATION_ERROR, e);
+            throw new ServiceException("提取预览序列化失败，请在「文档列表」对该文档重新发起提取；反复失败请联系管理员查看服务端日志", BizErrorCode.VALIDATION_ERROR, e).withMessageKey("document.extraction.preview_serialize_failed");
         }
     }
 

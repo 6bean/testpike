@@ -124,7 +124,7 @@ class RequirementDraftCardDedupWeavingTest {
         assertNull(readDraftTargetId(draftId),
                 "the ledger row stays create-kind until one branch lands");
         assertTrue(summary.contains("#" + hitId), "the card names the hit by id");
-        assertTrue(summary.contains("接受新建") && summary.contains("接受变更"),
+        assertTrue(summary.contains("accept-create") && summary.contains("accept-update"),
                 "the card states the two one-click choices: " + summary);
     }
 

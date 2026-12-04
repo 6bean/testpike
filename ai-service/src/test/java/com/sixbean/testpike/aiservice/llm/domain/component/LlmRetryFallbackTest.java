@@ -79,7 +79,7 @@ class LlmRetryFallbackTest {
             exchange.close();
             return;
         }
-        LlmTestFixtures.respondJson(exchange, "降级成功");
+        LlmTestFixtures.respondJson(exchange, "fallback ok");
     }
 
     private static ChatCompletionRequest request() {
@@ -97,7 +97,7 @@ class LlmRetryFallbackTest {
 
 
     @Test
-    void it_llm_02_重试3次仍失败_不再第4次_错误含尝试时间线() {
+    void retryExhaustedAfterThreeAttemptsRethrowsAggregatedTimeline() {
         failFirst = Integer.MAX_VALUE;
         LlmRetryPolicy policy = new LlmRetryPolicy(3, 10, 500);
         LlmProviderFactory factory = LlmTestFixtures.realFactory(MAPPER);
@@ -106,15 +106,15 @@ class LlmRetryFallbackTest {
                 policy.execute(() -> factory.chatFor(request(), healthyEndpoint("only"),
                         Duration.ofSeconds(10))));
 
-        assertEquals(3, requests.get(), "恰好 3 次请求，无第 4 次（IT-LLM-02 退避上限钉）");
+        assertEquals(3, requests.get(), "exactly three attempts, never a fourth (retry bound)");
         String msg = ex.getMessage();
-        assertTrue(msg.contains("第1次") && msg.contains("第2次") && msg.contains("第3次"),
-                "错误聚合含 3 次尝试时间线: " + msg);
-        assertEquals(BizErrorCode.AI_PROVIDER_ERROR, ex.getCode(), "保留原始错误码语义");
+        assertTrue(msg.contains("attempt 1") && msg.contains("attempt 2") && msg.contains("attempt 3"),
+                "aggregated error must carry the three-attempt timeline: " + msg);
+        assertEquals(BizErrorCode.AI_PROVIDER_ERROR, ex.getCode(), "original error code semantics preserved");
     }
 
     @Test
-    void it_llm_02_第2次重试成功_立即返回不再消耗() {
+    void secondAttemptSuccessReturnsImmediatelyWithoutThirdRequest() {
         failFirst = 1;
         LlmRetryPolicy policy = new LlmRetryPolicy(3, 10, 500);
         LlmProviderFactory factory = LlmTestFixtures.realFactory(MAPPER);
@@ -122,13 +122,13 @@ class LlmRetryFallbackTest {
         LlmChatResult result = policy.execute(() ->
                 factory.chatFor(request(), healthyEndpoint("only"), Duration.ofSeconds(10)));
 
-        assertEquals("降级成功", result.content());
-        assertEquals(2, requests.get(), "成功即返回，第 3 次不发");
+        assertEquals("fallback ok", result.content());
+        assertEquals(2, requests.get(), "success returns immediately; the third attempt never fires");
     }
 
 
     @Test
-    void it_llm_03_降级链全空_fail_closed_明确报错零HTTP调用() {
+    void emptyProviderChainFailsClosedWithoutAnyHttpRequest() {
         GatewayRecordingStub gw = new GatewayRecordingStub();
         gw.briefs = List.of();
         LlmProperties p = LlmTestFixtures.realProps();
@@ -140,13 +140,14 @@ class LlmRetryFallbackTest {
         ServiceException ex = assertThrows(ServiceException.class, () ->
                 chain.chat(request(), 1L, null));
         assertEquals(BizErrorCode.AI_PROVIDER_ERROR, ex.getCode(), "50201 fail-closed");
-        assertTrue(ex.getMessage().contains("未配置可用 LLM 供应商"), "人话: " + ex.getMessage());
-        assertEquals(0, requests.get(), "禁拿空 baseUrl 发请求（不回退内存默认）");
+        assertTrue(ex.getMessage().contains("No usable LLM provider configured"),
+                "actionable error text: " + ex.getMessage());
+        assertEquals(0, requests.get(), "never issue a request with a blank base url (no silent in-memory default)");
     }
 
 
     @Test
-    void tc_e7_02_主供应商故障_降级第二供应商成功_审计通知含原因() {
+    void primaryFailureFallsBackToStandbyWithAuditAndNotice() {
         GatewayRecordingStub gw = new GatewayRecordingStub();
         gw.briefs = List.of(new LlmConfigBrief(9L, "standby", "standby-prov", "m",
                 "sk-test", healthyUrl, "default"));
@@ -157,21 +158,22 @@ class LlmRetryFallbackTest {
                 new LlmRetryPolicy(2, 10, 500));
 
         LlmChatResult result = chain.chat(request(), 42L,
-                new LlmFallbackNotice(7L, 42L, "AI 生成任务#42"));
+                new LlmFallbackNotice(7L, 42L, "AI generation task #42"));
 
-        assertEquals("降级成功", result.content(), "重试耗尽后换供应商成功（TC-E7-02）");
-        assertEquals(1, gw.audits.size(), "降级事件入审计（E7 链完整性）");
+        assertEquals("fallback ok", result.content(), "provider switch succeeds after retries are exhausted");
+        assertEquals(1, gw.audits.size(), "the fallback event lands in the audit trail");
         LlmAuditRequest audit = gw.audits.get(0);
         assertEquals("LLM_FALLBACK", audit.action());
         assertEquals(7L, audit.operatorId());
         assertEquals(42L, audit.projectId());
         String snapshot = String.valueOf(audit.before()) + String.valueOf(audit.after());
-        assertTrue(snapshot.contains("dead-provider"), "审计含失败源供应商");
-        assertTrue(snapshot.contains("standby-prov"), "审计含生效供应商");
-        assertTrue(!snapshot.contains("sk-test"), "审计快照禁密钥明文（TC-E2-03）: " + snapshot);
-        assertEquals(1, gw.notifications.size(), "站内信通知（降级原因人话）");
+        assertTrue(snapshot.contains("dead-provider"), "audit names the failing source provider");
+        assertTrue(snapshot.contains("standby-prov"), "audit names the effective provider");
+        assertTrue(!snapshot.contains("sk-test"), "audit snapshot must never carry credential plaintext: " + snapshot);
+        assertEquals(1, gw.notifications.size(), "in-app notice states the fallback reason");
         assertTrue(gw.notifications.get(0).startsWith("AI_LLM_FALLBACK"));
-        assertTrue(gw.notifications.get(0).contains("已自动切换"), "人话: " + gw.notifications.get(0));
+        assertTrue(gw.notifications.get(0).contains("switched to"),
+                "notice text: " + gw.notifications.get(0));
     }
 
     private static LlmConfigBrief deadEndpointProject() {
@@ -187,7 +189,7 @@ class LlmRetryFallbackTest {
     // — the ledger classifier never saw a transport token and booked UNKNOWN forever.
 
     @Test
-    void 全链耗尽_失败文本保留首位拒连信号不被末位掩盖() {
+    void exhaustedChainFailureTextKeepsFirstRefusalSignalOverLast() {
         GatewayRecordingStub gw = new GatewayRecordingStub();
         gw.briefs = List.of(new LlmConfigBrief(9L, "standby", "standby-prov", "m",
                 "sk-x", "http://127.0.0.1:2/v1", "default"));
@@ -198,18 +200,18 @@ class LlmRetryFallbackTest {
                 new LlmRetryPolicy(2, 10, 500));
 
         ServiceException ex = assertThrows(ServiceException.class, () ->
-                chain.chat(request(), 42L, new LlmFallbackNotice(7L, 42L, "AI 提取任务#42")));
+                chain.chat(request(), 42L, new LlmFallbackNotice(7L, 42L, "AI extraction task #42")));
 
         String msg = ex.getMessage();
         assertTrue(msg.contains("I/O error on POST"),
-                "聚合明细必须保留首位死端点的连接类信号（死信分型输入）: " + msg);
+                "aggregated detail must keep the leading dead-endpoint I/O signal (dead-letter classifier input): " + msg);
         assertTrue(msg.contains("dead-provider") && msg.contains("standby-prov"),
-                "聚合明细点名每个失败供应商: " + msg);
-        assertEquals(BizErrorCode.AI_PROVIDER_ERROR, ex.getCode(), "错误码沿用末位供应商语义零漂移");
+                "aggregated detail names every failed provider: " + msg);
+        assertEquals(BizErrorCode.AI_PROVIDER_ERROR, ex.getCode(), "error code follows the last provider semantics with zero drift");
     }
 
     @Test
-    void 全链耗尽_单候选链路失败文本零漂移不追加聚合段() {
+    void singleCandidateFailureKeepsOriginalMessageWithoutAggregationSection() {
         GatewayRecordingStub gw = new GatewayRecordingStub();
         gw.briefs = List.of();
         LlmProperties p = LlmTestFixtures.realProps();
@@ -219,16 +221,16 @@ class LlmRetryFallbackTest {
                 new LlmRetryPolicy(2, 10, 500));
 
         ServiceException ex = assertThrows(ServiceException.class, () ->
-                chain.chat(request(), 42L, new LlmFallbackNotice(7L, 42L, "AI 提取任务#42")));
+                chain.chat(request(), 42L, new LlmFallbackNotice(7L, 42L, "AI extraction task #42")));
 
-        assertTrue(!ex.getMessage().contains("全链失败明细"),
-                "单候选=原样上抛，禁加第二套文案（UI 消息零漂移）: " + ex.getMessage());
+        assertTrue(!ex.getMessage().contains("full-chain failure details"),
+                "a single candidate rethrows the original message untouched, no second wording set: " + ex.getMessage());
         assertEquals(BizErrorCode.AI_PROVIDER_ERROR, ex.getCode());
     }
 
 
     @Test
-    void tc_e7_02_FC请求_降级候选端点重建保留tools与tool_choice() {
+    void fallbackCandidateRebuildKeepsToolsAndToolChoice() {
         GatewayRecordingStub gw = new GatewayRecordingStub();
         gw.briefs = List.of(new LlmConfigBrief(9L, "standby", "standby-prov", "m",
                 "sk-test", healthyUrl, "default"));
@@ -239,16 +241,16 @@ class LlmRetryFallbackTest {
                 new LlmRetryPolicy(2, 10, 500));
 
         ChatCompletionRequest fcRequest = new ChatCompletionRequest("m",
-                List.of(new ChatMessage("user", "查一下")), null, null,
-                List.of(new ChatToolDef(new ChatToolFunction("kb_search", "检索", null))),
+                List.of(new ChatMessage("user", "look up login cases")), null, null,
+                List.of(new ChatToolDef(new ChatToolFunction("kb_search", "search", null))),
                 "auto");
         LlmChatResult result = chain.chat(fcRequest, 42L, null);
 
-        assertEquals("降级成功", result.content());
+        assertEquals("fallback ok", result.content());
         assertTrue(lastRequestBody != null && lastRequestBody.contains("\"tools\""),
-                "降级候选端点请求体应含 tools: " + lastRequestBody);
+                "fallback candidate request body must keep tools: " + lastRequestBody);
         assertTrue(lastRequestBody.contains("\"tool_choice\":\"auto\""),
-                "降级候选端点请求体应含 tool_choice: " + lastRequestBody);
+                "fallback candidate request body must keep tool_choice: " + lastRequestBody);
     }
 
     @Test
@@ -272,18 +274,18 @@ class LlmRetryFallbackTest {
                         MAPPER.createObjectNode().put("type", "object")));
         LlmChatResult result = chain.chat(structured, 42L, null);
 
-        assertEquals("降级成功", result.content());
+        assertEquals("fallback ok", result.content());
         assertNotNull(lastRequestBody, "standby endpoint should have received a request body");
         assertTrue(lastRequestBody.contains("\"response_format\""),
-                "降级候选端点请求体应含 response_format: " + lastRequestBody);
+                "fallback candidate request body must keep response_format: " + lastRequestBody);
         assertTrue(lastRequestBody.contains("\"json_schema\"")
                         && lastRequestBody.contains("\"case_batch\""),
-                "response_format 块应完整携带 schema 契约: " + lastRequestBody);
+                "response_format block must carry the full schema contract: " + lastRequestBody);
     }
 
 
     @Test
-    void 显式钉模型_降级候选端点不换模型_请求体保持用户指定值() {
+    void pinnedModelSurvivesFallbackEndpointRebuild() {
         GatewayRecordingStub gw = new GatewayRecordingStub();
         gw.briefs = List.of(new LlmConfigBrief(9L, "standby", "standby-prov", "standby-model",
                 "sk-test", healthyUrl, "default"));
@@ -299,11 +301,11 @@ class LlmRetryFallbackTest {
         chain.chat(pinned, 42L, null, true);
 
         assertEquals("user-pinned-model", lastRequestModel,
-                "降级候选端点请求体必须保持用户显式指定的模型（换=假模型被备端救活，TC-F2-02 破坏）");
+                "the fallback candidate request must keep the user-pinned model (a stale primary name against a heterogeneous standby endpoint would fail)");
     }
 
     @Test
-    void 默认路由模型_降级候选端点仍换备端自有模型_TC_E7_02_语义保持() {
+    void routedDefaultModelSwitchesToStandbyOwnModelOnFallback() {
         GatewayRecordingStub gw = new GatewayRecordingStub();
         gw.briefs = List.of(new LlmConfigBrief(9L, "standby", "standby-prov", "standby-model",
                 "sk-test", healthyUrl, "default"));
@@ -318,13 +320,13 @@ class LlmRetryFallbackTest {
                 List.of(new ChatMessage("user", "hi")), null, null);
         LlmChatResult result = chain.chat(routed, 42L, null);
 
-        assertEquals("降级成功", result.content());
+        assertEquals("fallback ok", result.content());
         assertEquals("standby-model", lastRequestModel,
-                "默认路由降级候选端点换备端自有模型（TC-E7-02 v3.22 接线不动）");
+                "the default route swaps to the standby endpoint's own model on fallback (existing wiring semantics unchanged)");
     }
 
     @Test
-    void tc_e7_03_全链耗尽_失败带人话错误_不无限重试() {
+    void exhaustedChainErrorStaysActionableAndBounded() {
         failFirst = Integer.MAX_VALUE;
         GatewayRecordingStub gw = new GatewayRecordingStub();
         gw.briefs = List.of(new LlmConfigBrief(9L, "b2", "prov-b", "m", "sk-test", healthyUrl, "default"));
@@ -336,13 +338,14 @@ class LlmRetryFallbackTest {
 
         ServiceException ex = assertThrows(ServiceException.class, () ->
                 chain.chat(request(), 42L, null));
-        assertEquals(2, requests.get(), "退避上限钉死，失败即聚合抛出: " + ex.getMessage());
-        assertTrue(ex.getMessage().contains("供应商"), "人话错误: " + ex.getMessage());
+        assertEquals(2, requests.get(), "retry bound holds; failure aggregates and throws: " + ex.getMessage());
+        assertTrue(ex.getMessage().contains("供应商"), // no-cjk-keep: provider-naming token inside the product error sentence
+                "error text must stay actionable: " + ex.getMessage());
     }
 
 
     @Test
-    void chatHandle_降级后_返回实际生效端点而非主端点() {
+    void chatHandleReportsActiveStandbyEndpointAfterFallback() {
         GatewayRecordingStub gw = new GatewayRecordingStub();
         gw.briefs = List.of(new LlmConfigBrief(9L, "standby", "standby-prov", "standby-model",
                 "sk-test", healthyUrl, "default"));
@@ -354,19 +357,19 @@ class LlmRetryFallbackTest {
                 new LlmRetryPolicy(2, 10, 500));
 
         LlmChatHandle handle = chain.chatHandle(request(), 42L,
-                new LlmFallbackNotice(7L, 42L, "AI 生成任务#42"));
+                new LlmFallbackNotice(7L, 42L, "AI generation task #42"));
 
         assertEquals("standby-prov", handle.activeEndpoint().provider(),
-                "生效端点=降级后的第二供应商（主端点已故障）");
+                "the active endpoint is the standby provider after fallback");
         assertEquals("standby-model", handle.activeEndpoint().modelName(),
-                "modelName 取实际生效端点（markModel 回填不失真）");
+                "modelName reflects the actually active endpoint (markModel stays truthful)");
         assertEquals("standby-model", lastRequestModel,
-                "降级候选端点请求体 model 须换为生效端点自有模型（主模型名打到异构供应商必败）");
-        assertEquals("降级成功", handle.result().content());
+                "the fallback candidate request must use the standby model (the primary name would fail on a heterogeneous provider)");
+        assertEquals("fallback ok", handle.result().content());
     }
 
     @Test
-    void chatHandle_主端点健康_返回主端点() {
+    void chatHandleReportsPrimaryEndpointWhenHealthy() {
         GatewayRecordingStub gw = new GatewayRecordingStub();
         gw.briefs = List.of();
         LlmProperties p = LlmTestFixtures.realProps();
@@ -379,13 +382,13 @@ class LlmRetryFallbackTest {
         LlmChatHandle handle = chain.chatHandle(request(), 42L, null);
 
         assertEquals("primary-prov", handle.activeEndpoint().provider(),
-                "无降级=生效端点即主路由端点");
-        assertEquals(0, gw.audits.size(), "成功路径零审计开销");
+                "without fallback the active endpoint is the primary route");
+        assertEquals(0, gw.audits.size(), "the success path adds zero audit overhead");
     }
 
 
     @Test
-    void routeChain_主端点优先_清单去重_空baseUrl剔除() {
+    void routeChainOrdersPrimaryDeduplicatesAndDropsBlankUrls() {
         GatewayRecordingStub gw = new GatewayRecordingStub();
         gw.briefs = List.of(
                 new LlmConfigBrief(1L, "same-as-primary", "p1", "m", "k", healthyUrl, "default"),
@@ -397,31 +400,31 @@ class LlmRetryFallbackTest {
         ProjectLlmRouter router = new ProjectLlmRouter(gw, p);
 
         List<LlmEndpointConfig> chain = router.routeChain(1L);
-        assertEquals(2, chain.size(), "主端点 + 1 个不重复条目（同 baseUrl 去重、空 baseUrl 剔除）");
-        assertEquals("primary-prov", chain.get(0).provider(), "主路由端点排首位");
+        assertEquals(2, chain.size(), "primary plus one deduplicated entry (same base url merged, blank urls dropped)");
+        assertEquals("primary-prov", chain.get(0).provider(), "the primary route ranks first");
         assertEquals("p2", chain.get(1).provider());
     }
 
 
     @Test
-    void it_llm_04_K8超时预算_热更即生效_非法值回退配置文件() {
+    void hotUpdateTimeoutConfigAppliesAndInvalidValuesFallBack() {
         GatewayRecordingStub gw = new GatewayRecordingStub();
         LlmProperties p = new LlmProperties();
         p.setTimeoutSeconds(45);
         LlmTimeoutResolver resolver = new LlmTimeoutResolver(gw, p);
 
         gw.timeoutConfigValue = "10";
-        assertEquals(Duration.ofSeconds(10), resolver.resolve(), "K8 值生效（不重启即读新值）");
+        assertEquals(Duration.ofSeconds(10), resolver.resolve(), "the config-center value takes effect without a restart");
         gw.timeoutConfigValue = "60";
-        assertEquals(Duration.ofSeconds(60), resolver.resolve(), "改值后下次调用即用=热更");
+        assertEquals(Duration.ofSeconds(60), resolver.resolve(), "a changed value applies on the next call (hot update)");
         gw.timeoutConfigValue = "abc";
-        assertEquals(Duration.ofSeconds(45), resolver.resolve(), "非法值回退配置文件，不炸链路");
+        assertEquals(Duration.ofSeconds(45), resolver.resolve(), "an invalid value falls back to the config file value without breaking the chain");
         gw.timeoutConfigValue = null;
-        assertEquals(Duration.ofSeconds(45), resolver.resolve(), "无 K8 键回退配置文件");
+        assertEquals(Duration.ofSeconds(45), resolver.resolve(), "a missing config key falls back to the config file value");
     }
 
     @Test
-    void mock模式_降级链直通本地替身_零HTTP() {
+    void mockProviderBypassesWholeChainWithoutHttp() {
         GatewayRecordingStub gw = new GatewayRecordingStub();
         LlmProperties p = new LlmProperties();
         LlmProviderFactory mockFactory = new LlmProviderFactory(new MockLlmProvider("mm"), p, MAPPER);
@@ -430,7 +433,8 @@ class LlmRetryFallbackTest {
                 new LlmRetryPolicy(3, 10, 500));
 
         LlmChatResult result = chain.chat(request(), 1L, null);
-        assertTrue(result.content().startsWith("【mock 生成】"), "本地开发替身直通（IT-GEN-17/18）");
+        assertTrue(result.content().startsWith("[mock-generated]"),
+                "the local development stand-in passes straight through");
         assertEquals(0, requests.get());
     }
 }

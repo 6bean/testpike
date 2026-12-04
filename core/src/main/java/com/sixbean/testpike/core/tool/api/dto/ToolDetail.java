@@ -11,6 +11,7 @@ public record ToolDetail(
         String description,
         String body,
         String tagsJson,
+        String keywordsJson,
         String inputSchemaJson,
         String outputSchemaJson,
         Integer execKind,

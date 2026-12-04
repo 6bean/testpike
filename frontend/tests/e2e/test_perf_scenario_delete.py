@@ -19,28 +19,22 @@ and race the UI assertions). teardown = project purge (perf table family cascade
 import json
 
 import pytest
-from conftest import BASE_URL, assert_no_errors, sql_query
+from conftest import BASE_URL, assert_no_errors, sql_query, api_ok
+from dialog_geom import assert_dialog_zero_phantom_scrollbar
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(180)
 
 
-def _ok(resp, what):
-    assert resp.status_code == 200, f"{what} HTTP {resp.status_code}: {resp.text[:200]}"
-    body = resp.json()
-    assert body.get("code") == "0", f"{what} 业务失败: {body.get('msg')}"
-    return body["data"]
-
-
 @pytest.fixture()
 def delete_env(api_client, uniq):
     """Real project + env + one scenario carrying 2 finished runs and 1 pending approval."""
-    pid = _ok(api_client.post("/projects", json={
+    pid = api_ok(api_client.post("/projects", json={
         "name": f"删除E2E项目{uniq}", "code": f"DL{uniq[:5].upper()}"}), "建项目")
-    eid = _ok(api_client.post(f"/projects/{pid}/envs", json={
+    eid = api_ok(api_client.post(f"/projects/{pid}/envs", json={
         "name": f"删除E2E环境{uniq}", "envType": 2,
         "baseUrl": "http://localhost:8083"}), "建环境")
-    sid = _ok(api_client.post(f"/perf/scenarios?projectId={pid}", json={
+    sid = api_ok(api_client.post(f"/perf/scenarios?projectId={pid}", json={
         "projectId": pid, "name": f"删除场景{uniq}", "envId": eid,
         "pressureModel": "CONSTANT_RPS",
         "pressureConfig": {"targetRps": 5, "durationSeconds": 30},
@@ -79,12 +73,12 @@ def delete_env(api_client, uniq):
 @pytest.fixture()
 def delete_env_with_flight(api_client, uniq):
     """Same shape but one run stays in flight — the refusal spectrum."""
-    pid = _ok(api_client.post("/projects", json={
+    pid = api_ok(api_client.post("/projects", json={
         "name": f"拒删E2E项目{uniq}", "code": f"RF{uniq[:5].upper()}"}), "建项目")
-    eid = _ok(api_client.post(f"/projects/{pid}/envs", json={
+    eid = api_ok(api_client.post(f"/projects/{pid}/envs", json={
         "name": f"拒删E2E环境{uniq}", "envType": 2,
         "baseUrl": "http://localhost:8083"}), "建环境")
-    sid = _ok(api_client.post(f"/perf/scenarios?projectId={pid}", json={
+    sid = api_ok(api_client.post(f"/perf/scenarios?projectId={pid}", json={
         "projectId": pid, "name": f"拒删场景{uniq}", "envId": eid,
         "pressureModel": "CONSTANT_RPS",
         "pressureConfig": {"targetRps": 5, "durationSeconds": 30},
@@ -134,6 +128,11 @@ def test_perf_scenario_delete_card_and_decoupled_history(logged_in, collectors, 
     expect(page.locator('[data-test="perf-delete-blocked"]')).to_have_count(0)
     expect(page.locator('[data-test="perf-delete-confirm"]')).to_be_enabled()
 
+    # R81 gauge: the ledger card fits, so the body must not scroll or reserve
+    # a scrollbar gutter below the height cap
+    gauge = assert_dialog_zero_phantom_scrollbar(page, '[data-test="perf-delete-dialog"]')
+    print(f"[GAUGE] perf-delete-dialog {gauge}")
+
     page.locator('[data-test="perf-delete-confirm"]').click()
     expect(dialog).to_be_hidden(timeout=10000)
     expect(page.locator('[data-test="perf-scenario-table"] tbody tr')).to_have_count(0, timeout=10000)
@@ -180,6 +179,11 @@ def test_perf_scenario_delete_refused_while_run_in_flight(logged_in, collectors,
     expect(blocked).to_contain_text("1")
     expect(page.locator('[data-test="perf-delete-confirm"]')).to_be_disabled()
 
+    # R81 gauge in the blocked spectrum too: the extra blocker line must not
+    # push the body past the cap without real overflow
+    gauge = assert_dialog_zero_phantom_scrollbar(page, '[data-test="perf-delete-dialog"]')
+    print(f"[GAUGE] perf-delete-dialog blocked {gauge}")
+
     # server-side single point: a direct API delete is refused with a human reason
     import httpx
     from conftest import API_BASE
@@ -188,7 +192,11 @@ def test_perf_scenario_delete_refused_while_run_in_flight(logged_in, collectors,
                         headers={"Authorization": f"Bearer {token}"}, timeout=10)
     body = resp.json()
     assert body.get("code") != "0", f"door must refuse an in-flight scenario: {body}"
-    assert "运行中" in (body.get("msg") or ""), f"refusal must name the blocker: {body}"
+    # the refusal wording follows the caller's locale (zh/en), so name the
+    # blocker checks the message content, not one language's literal
+    msg = (body.get("msg") or "")
+    assert ("运行中" in msg) or ("running perf runs" in msg), \
+        f"refusal must name the blocker: {body}"
     alive = sql_query(f"SELECT count(*) FROM tp_perf_scenario WHERE id = {sid}")
     assert alive.strip() == "1", "refused delete must leave the row untouched"
 

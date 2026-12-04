@@ -8,6 +8,7 @@
  * themselves are covered against the real implementation in
  * tailSseTokenRenewal.test.ts.
  */
+import { localeStampedHeadersMock } from '../fixtures/requestMock'
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
@@ -16,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   renewAccessTokenOnce: vi.fn(async () => false as boolean | 'transient'),
 }))
 vi.mock('@/api/request', () => ({
+  ...localeStampedHeadersMock,
   BizError: class extends Error {
     code: string
     constructor(code: string, message: string) {

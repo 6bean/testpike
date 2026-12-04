@@ -1,129 +1,329 @@
 package com.sixbean.testpike.core.mock.domain.component;
 
+import com.sixbean.testpike.common.exception.BizErrorCode;
+import com.sixbean.testpike.common.exception.ServiceException;
+import com.sixbean.testpike.core.mock.api.dto.MockRefusalReason;
+
+import java.util.List;
+
 /**
  * Single-source refusal wording for the mock runtime doors under the R63
- * smart-guidance contract: opening or sealing a recording box, promoting a
- * live hit into a stub, landing hit traffic into the ledger, and storing or
- * serving the AI fallback answer. Every user-reachable refusal raised by
+ * smart-guidance contract: opening or sealing a recording box, replaying a
+ * box into stub rules, promoting a live hit into a stub, landing hit traffic
+ * into the ledger, and storing or serving the AI fallback answer. Every
+ * user-reachable refusal raised by
  * those flows is phrased here so one L2 test can pin the three elements
  * (offending value echoed, on-screen repair entry quoted, action word for
  * the next step) without booting infrastructure, and so the same sentence
  * never lives in two call sites.
  *
- * <p>The quoted literals must match the shipped frontend wording: the
- * recording page with its open-box dialog (upstream base address), the
- * inspector page with its promote action, the simulation-space page, the
- * dead-letter page and the system-configs page. Keep them in sync when the
- * screens change.
+ * <p>Every refusal also carries its stable dictionary key plus the positional
+ * values the localized sentence interpolates, so the frontend renders the
+ * user's language while the English sentence stays as the fallback.
+ *
+ * <p>The quoted labels must match the shipped English frontend wording:
+ * the Recording Replay page with its Open Box dialog (Upstream Base URL),
+ * the Traffic Inspector page with its promote action, the Mock Spaces page
+ * with its Publish space action, the Dead Letters page and the System
+ * Configs page. Keep them in sync when the screens change.
  */
 public final class MockRuntimeRefusals {
 
     /** Repair entry quoted for every recording-box door. */
-    public static final String RECORDING_ENTRY = "「录制回放」页";
+    public static final String RECORDING_ENTRY = "the Recording Replay page";
 
     /** Repair entry quoted for hit rows and their promotion refusals. */
-    public static final String INSPECTOR_ENTRY = "「流量检视」页";
+    public static final String INSPECTOR_ENTRY = "the Traffic Inspector page";
 
     /** Repair entry quoted for space-level attributions. */
-    public static final String SPACE_ENTRY = "「仿真空间」页";
+    public static final String SPACE_ENTRY = "the Mock Spaces page";
 
     /** Repair entry quoted for batches the ledger refused to land. */
-    public static final String DEAD_LETTER_ENTRY = "「死信队列」页";
+    public static final String DEAD_LETTER_ENTRY = "the Dead Letters page";
 
     /** Repair entry quoted for the dual AI-fallback switches. */
-    public static final String CONFIGS_ENTRY = "「系统配置」页";
+    public static final String CONFIGS_ENTRY = "the System Configs page";
 
     /** On-screen label of the promote action on a hit row. */
-    public static final String PROMOTE_ACTION = "「把这条请求变成 Mock 规则」";
+    public static final String PROMOTE_ACTION = "\"Make this request a stub rule\"";
 
     private MockRuntimeRefusals() {
     }
 
-    public static String recordingSpaceNotPublished(long spaceId) {
-        return "你提交的 Mock 空间（ID=" + spaceId + "）不是已发布状态——未发布或已退役的空间不对外服务，"
-                + "没有可录制的流量，开录音盒被拒绝；请到" + SPACE_ENTRY + "把该行点「发布空间」，再回到"
-                + RECORDING_ENTRY + "重新开盒";
+    public static ServiceException recordingSpaceNotPublished(long spaceId) {
+        String message = "The Mock space (ID=" + spaceId + ") you submitted is not published - draft or retired"
+                + " spaces serve no traffic and have nothing to record, so opening the recording"
+                + " box was refused; open \"Mock Spaces\" and click \"Publish space\" on that row,"
+                + " then go back to \"Recording Replay\" and click \"Open Box\" again";
+        return new ServiceException(message, BizErrorCode.VALIDATION_ERROR)
+                .withMessageKey("mock.runtime.recording_space_not_published", spaceId);
     }
 
-    public static String recordingTargetBlank() {
-        return "「上游基址」留空——代理没有可转发的目标地址，开录音盒被拒绝；请在" + RECORDING_ENTRY
-                + "的「开录音盒」表单里填写「上游基址」（示例 http://svc.test/api）后重新提交";
+    public static ServiceException recordingTargetBlank() {
+        String message = "\"Upstream Base URL\" was left blank - the proxy has no address to forward to, so"
+                + " opening the recording box was refused; fill in \"Upstream Base URL\" (e.g."
+                + " http://svc.test/api) in the \"Open Box\" form on \"Recording Replay\" and"
+                + " submit again";
+        return new ServiceException(message, BizErrorCode.VALIDATION_ERROR)
+                .withMessageKey("mock.runtime.recording_target_blank");
     }
 
-    public static String recordingTargetIllegal(String target) {
-        return "「上游基址」填的「" + target + "」不是合法的 http/https 地址（缺协议头或主机名），"
-                + "代理无法解析转发目标；请在" + RECORDING_ENTRY + "的「开录音盒」表单里把「上游基址」"
-                + "改成合法地址（示例 http://svc.test/api）后重新提交";
+    public static ServiceException recordingTargetIllegal(String target) {
+        String message = "\"Upstream Base URL\" value \"" + target + "\" is not a valid http/https address"
+                + " (missing scheme or host), so the proxy cannot resolve a forwarding target;"
+                + " correct \"Upstream Base URL\" to a valid address (e.g. http://svc.test/api)"
+                + " in the \"Open Box\" form on \"Recording Replay\" and submit again";
+        return new ServiceException(message, BizErrorCode.VALIDATION_ERROR)
+                .withMessageKey("mock.runtime.recording_target_illegal", target);
     }
 
-    public static String recordingBoxAlreadyOpen(long spaceId) {
-        return "该空间（ID=" + spaceId + "）已有一个「录制中」的录音盒，同一空间同时只允许开一个盒；"
-                + "请到" + RECORDING_ENTRY + "对进行中的那一行先点「封盒」收口本批流量，再开新盒";
+    public static ServiceException recordingBoxAlreadyOpen(long spaceId) {
+        String message = "Space ID=" + spaceId + " already has a recording box in status \"Recording\", and"
+                + " only one box may be open per space; click \"Seal\" on the running row on"
+                + " \"Recording Replay\" to close the current batch, then open a new box";
+        return new ServiceException(message, BizErrorCode.VALIDATION_ERROR)
+                .withMessageKey("mock.runtime.recording_box_already_open", spaceId);
     }
 
-    public static String recordingBoxAlreadySealed(long recordingId, String status) {
-        return "录音盒（ID=" + recordingId + "）当前状态是 " + status + "，不在录制中，「封盒」已经没有可停的盒；"
-                + "需要再录一批流量请到" + RECORDING_ENTRY + "对该空间重新点「开录音盒」";
+    public static ServiceException recordingBoxAlreadySealed(long recordingId, String status) {
+        String message = "Recording box ID=" + recordingId + " is currently \"" + status + "\", not recording,"
+                + " so there is no box left to seal; to capture another batch, click \"Open Box\""
+                + " again for that space on \"Recording Replay\"";
+        return new ServiceException(message, BizErrorCode.VALIDATION_ERROR)
+                .withMessageKey("mock.runtime.recording_box_already_sealed", recordingId, status);
     }
 
-    public static String recordingBoxMissing(long recordingId) {
-        return "找不到 ID=" + recordingId + " 的录音盒，可能已被删除或超出流水保留期；请到" + RECORDING_ENTRY
-                + "重新选择空间核对录音盒清单，该行不在了就重新「开录音盒」开始一批新录制";
+    /** Ghost box row: the caller supplies its own error code (not-found or validation). */
+    public static ServiceException recordingBoxMissing(long recordingId, int code) {
+        String message = "No recording box with ID=" + recordingId + " was found - it may have been deleted or"
+                + " pruned past the retention window; reselect the space on " + RECORDING_ENTRY + " and"
+                + " check the box list, and if the row is gone click \"Open Box\" to start a fresh batch";
+        return new ServiceException(message, code)
+                .withMessageKey("mock.runtime.recording_box_missing", recordingId);
     }
 
-    public static String hitSpaceMismatch(long hitId, Long ownerSpaceId, long selectedSpaceId) {
-        return "命中记录（ID=" + hitId + "）属于空间 " + ownerSpaceId + "，与你选择的空间 " + selectedSpaceId
-                + " 不一致，跨空间固化会把别的空间的流量写进当前空间；请在" + INSPECTOR_ENTRY
-                + "切换到该记录所属的空间后再点" + PROMOTE_ACTION;
+    /** Frames that arrive after the seal no longer land in any box. */
+    public static ServiceException frameBatchAfterSeal(long recordingId) {
+        String message = "Recording box ID=" + recordingId + " is already sealed, so frames that arrive"
+                + " after the seal are no longer recorded - this whole batch was returned"
+                + " unlanded; to keep capturing traffic, open \"Recording Replay\" and click"
+                + " \"Open Box\" to start a fresh box for that space";
+        return new ServiceException(message, BizErrorCode.VALIDATION_ERROR)
+                .withMessageKey("mock.runtime.frame_after_seal", recordingId);
     }
 
-    public static String hitNoResponseToPromote(long hitId) {
-        return "命中记录（ID=" + hitId + "）没有录到应答（无响应面记录，多为转发失败的传输错误行）——"
-                + "没有真实录到的响应不能凭空编成规则；请在" + INSPECTOR_ENTRY + "挑一条带状态码的请求再点"
-                + PROMOTE_ACTION;
+    /** Hit-ledger queries against a ghost space refuse with the workbench path. */
+    public static ServiceException hitLedgerSpaceMissing(long spaceId) {
+        String message = "Mock space ID=" + spaceId + " does not exist or was deleted, so its hit ledger"
+                + " has nothing to show; open " + SPACE_ENTRY + ", pick another published space,"
+                + " enter its \"Space Workbench\" and view the \"Traffic Inspector\" tab there";
+        return new ServiceException(message, BizErrorCode.NOT_FOUND)
+                .withMessageKey("mock.runtime.hit_ledger_space_missing", spaceId);
     }
 
-    public static String hitRowMissing(long hitId) {
-        return "命中记录（ID=" + hitId + "）不存在或已超出保留期被清理，无法转成规则；请到" + INSPECTOR_ENTRY
-                + "重新选择空间和时间范围核对该行是否仍在，已不在请在" + RECORDING_ENTRY
-                + "重新录制一批流量后再固化";
+    public static ServiceException hitSpaceMismatch(long hitId, Long ownerSpaceId, long selectedSpaceId) {
+        String message = "Hit record ID=" + hitId + " belongs to space " + ownerSpaceId + " while you selected"
+                + " space " + selectedSpaceId + "; promoting across spaces would write another"
+                + " space's traffic into the current one, so it was refused - switch to the record's"
+                + " own space on " + INSPECTOR_ENTRY + " before clicking " + PROMOTE_ACTION;
+        return new ServiceException(message, BizErrorCode.VALIDATION_ERROR)
+                .withMessageKey("mock.runtime.hit_space_mismatch", hitId, ownerSpaceId, selectedSpaceId);
     }
 
-    public static String hitLedgerSpaceKeyBlank() {
-        return "这批量上报的命中流量没有带空间路由标识（spaceKey），账本无法判断该记到哪个空间，"
-                + "整批已拒收并进死信留痕，不会静默丢弃；请检查上报方的 spaceKey 配置补齐后重新上报，"
-                + "被拒明细可在" + DEAD_LETTER_ENTRY + "查看原因";
+    public static ServiceException hitNoResponseToPromote(long hitId) {
+        String message = "Hit record ID=" + hitId + " captured no response (transport-error rows from failed"
+                + " forwarding have no response body), and a stub rule cannot be invented without a"
+                + " real recorded response; pick a row that carries a status code on "
+                + INSPECTOR_ENTRY + " and click " + PROMOTE_ACTION;
+        return new ServiceException(message, BizErrorCode.VALIDATION_ERROR)
+                .withMessageKey("mock.runtime.hit_no_response_to_promote", hitId);
     }
 
-    public static String hitLedgerSpaceKeyUnknown(String spaceKey) {
-        return "命中流量指向的空间路由标识「" + spaceKey + "」查无对应空间（可能已被删除），"
-                + "整批已拒收并进死信留痕，不会静默丢弃；请到" + SPACE_ENTRY
-                + "确认该标识的空间是否仍在，不在请把上报方的 spaceKey 改成现存空间的标识后重新上报";
+    public static ServiceException hitRowMissing(long hitId) {
+        String message = "Hit record ID=" + hitId + " does not exist or was pruned past the retention window,"
+                + " so it cannot be turned into a rule; open " + INSPECTOR_ENTRY + " and reselect the"
+                + " space and time range to confirm the row is still there, and if it is gone record"
+                + " a fresh batch on " + RECORDING_ENTRY + " before clicking " + PROMOTE_ACTION + " again";
+        return new ServiceException(message, BizErrorCode.NOT_FOUND)
+                .withMessageKey("mock.runtime.hit_row_missing", hitId);
     }
 
-    public static String fallbackSpaceIdMissing() {
-        return "AI 兜底应答入库请求缺少 spaceId——缓存按空间隔离，没有空间无法归属，已拒绝入库；"
-                + "请到「仿真空间」页核对空间 ID，由调用方补上 spaceId 后重新提交";
+    public static ServiceException hitLedgerSpaceKeyBlank() {
+        String message = "This batch of reported hit traffic carried no \"spaceKey\" (space routing key), so"
+                + " the ledger cannot decide which space owns it - the whole batch was refused and"
+                + " kept in the dead-letter queue instead of being dropped silently; click the dead"
+                + " letters entry on " + DEAD_LETTER_ENTRY + " to see the refused details, add"
+                + " \"spaceKey\" to the reporting side's configuration and report again";
+        return new ServiceException(message, BizErrorCode.VALIDATION_ERROR)
+                .withMessageKey("mock.runtime.hit_ledger_space_key_blank");
     }
 
-    public static String fallbackStatusOutOfRange(int status) {
-        return "AI 生成的应答 HTTP 状态 " + status + " 不在合法区间 100..599，存入缓存后将来无法作为合法状态回放，"
-                + "已拒绝入库；请生成链路把「HTTP 状态」改成合法状态码（示例 200 或 503）后重新提交";
+    public static ServiceException hitLedgerSpaceKeyUnknown(String spaceKey) {
+        String message = "The space routing key \"" + spaceKey + "\" in this hit batch matches no existing"
+                + " space (it may have been deleted), so the whole batch was refused and kept in the"
+                + " dead-letter queue instead of being dropped silently; open " + SPACE_ENTRY
+                + " to confirm whether that key's space still exists, and if not click the reporting"
+                + " side's configuration to point \"spaceKey\" at an existing space and report again";
+        return new ServiceException(message, BizErrorCode.NOT_FOUND)
+                .withMessageKey("mock.runtime.hit_ledger_space_key_unknown", spaceKey);
     }
 
-    public static String fallbackBodyNull() {
-        return "AI 生成的应答缺少 body 字段（值为 null）——空正文应当以空字符串表达，缺字段说明生成链路产物不完整，"
-                + "已拒绝入库；请生成链路补齐「body」字段为完整载荷（示例 \"body\": \"\"）后重新提交";
+    public static ServiceException fallbackSpaceIdMissing() {
+        String message = "The AI fallback answer to store is missing \"spaceId\" - the fallback cache is"
+                + " isolated per space, so the row cannot be attributed and the store was refused;"
+                + " open " + SPACE_ENTRY + " to verify the space ID, then have the caller re-submit"
+                + " with \"spaceId\" set";
+        return new ServiceException(message, BizErrorCode.VALIDATION_ERROR)
+                .withMessageKey("mock.runtime.fallback_space_id_missing");
     }
 
-    public static String fallbackSnapshotUnserializable(String reason) {
-        return "AI 生成的应答快照无法序列化为 JSON，已拒绝入库；原因：" + reason
-                + "；请生成链路检查「响应快照」载荷里是否混入无法转 JSON 的内容（例如循环引用的对象），修正后重新提交";
+    public static ServiceException fallbackStatusOutOfRange(int status) {
+        String message = "The HTTP status " + status + " of the AI-generated answer is outside the valid range"
+                + " 100..599, and storing it would make it unreplayable later, so the store was"
+                + " refused; have the generation chain set \"HTTP status\" to a valid code (e.g. 200"
+                + " or 503) and re-submit";
+        return new ServiceException(message, BizErrorCode.VALIDATION_ERROR)
+                .withMessageKey("mock.runtime.fallback_status_out_of_range", status);
     }
 
-    public static String fallbackGateClosed(String label, String key) {
-        return "「" + label + "」当前为关闭状态（配置项 " + key + "）——AI 兜底应答受总闸 ai.mock.enabled 与"
-                + "分开关 ai.mock.llm-fallback 双重控制，任一关闭都不会生成或入库应答；"
-                + "需要该能力请在" + CONFIGS_ENTRY + "把对应开关改为开启后重试";
+    public static ServiceException fallbackBodyNull() {
+        String message = "The AI-generated answer has no body field (it is null) - an empty payload must be"
+                + " expressed as an empty string, and a missing field means the generation chain"
+                + " produced an incomplete artifact, so the store was refused; have the generation"
+                + " chain fill \"body\" with a complete payload (e.g. \"body\": \"\") and re-submit";
+        return new ServiceException(message, BizErrorCode.VALIDATION_ERROR)
+                .withMessageKey("mock.runtime.fallback_body_null");
+    }
+
+    public static ServiceException fallbackSnapshotUnserializable(String reason) {
+        String message = "The AI-generated answer snapshot cannot be serialized to JSON, so the store was"
+                + " refused; reason: " + reason + " - have the generation chain check the"
+                + " \"response snapshot\" payload for content JSON cannot represent (e.g. an object"
+                + " graph with reference cycles), then re-submit";
+        return new ServiceException(message, BizErrorCode.VALIDATION_ERROR)
+                .withMessageKey("mock.runtime.fallback_snapshot_unserializable", reason);
+    }
+
+    public static ServiceException fallbackGateClosed(String label, String key) {
+        String message = "\"" + label + "\" is currently off (config key " + key + ") - the AI fallback answer"
+                + " is gated by the master switch ai.mock.enabled and the application-point switch"
+                + " ai.mock.llm-fallback together, and either one being off prevents any fallback"
+                + " answer from being generated or stored; to use this capability, open "
+                + CONFIGS_ENTRY + " and change the switch to on, then retry";
+        return new ServiceException(message, BizErrorCode.FORBIDDEN)
+                .withMessageKey("mock.runtime.fallback_gate_closed", label, key);
+    }
+
+    /** Replay into a space that does not own the box is refused. */
+    public static ServiceException playbackBoxSpaceMismatch(long recordingId, Long boxSpaceId,
+                                                            long requestedSpaceId) {
+        String message = "Recording box ID=" + recordingId + " belongs to space " + boxSpaceId
+                + " while you asked to replay into space " + requestedSpaceId + "; rules from"
+                + " another space's traffic must not land here - click \"Refresh\", switch to"
+                + " space " + boxSpaceId + " on " + SPACE_ENTRY + ", then start the replay again";
+        return new ServiceException(message, BizErrorCode.VALIDATION_ERROR)
+                .withMessageKey("mock.runtime.playback_box_space_mismatch",
+                        recordingId, boxSpaceId, requestedSpaceId);
+    }
+
+    /** Replay mode intake names the received value and the legal set. */
+    public static ServiceException playbackModeUnknown(String mode) {
+        String message = "Replay mode only accepts \"strict\" (one rule per recorded URL) or"
+                + " \"fuzzy\" (same endpoint merged into one template rule), but \"" + mode
+                + "\" was received - relaunch the replay from the space's \"Space Workbench\""
+                + " with strict or fuzzy selected";
+        return new ServiceException(message, BizErrorCode.VALIDATION_ERROR)
+                .withMessageKey("mock.runtime.playback_mode_unknown", mode);
+    }
+
+    /** Cassette reference stamped but the stored object is gone. */
+    public static ServiceException playbackCassetteMissing(String cassetteRef) {
+        String message = "The cassette file of this recording box (" + cassetteRef + ") is gone, so the"
+                + " box cannot be replayed - open the space on " + SPACE_ENTRY + ", enter its"
+                + " \"Space Workbench\" recording panel and capture a fresh batch";
+        return new ServiceException(message, BizErrorCode.VALIDATION_ERROR)
+                .withMessageKey("mock.runtime.playback_cassette_missing", cassetteRef);
+    }
+
+    /** Box row gone between selection and replay call. */
+    public static ServiceException playbackBoxMissing() {
+        String message = "The recording box does not exist or was deleted - open " + SPACE_ENTRY + ","
+                + " enter the space's \"Space Workbench\" and select a recording box again";
+        return new ServiceException(message, BizErrorCode.VALIDATION_ERROR)
+                .withMessageKey("mock.runtime.playback_box_missing");
+    }
+
+    /** Allowlist not configured: the proxy door stays closed. */
+    public static ServiceException recordingAllowlistMissing() {
+        String message = "Recording and proxying are off by default: system config"
+                + " \"mock.proxy.allowlist\" has no allowed upstream hosts yet - an"
+                + " administrator must configure the allowlist (comma-separated, wildcards"
+                + " like *.example.com supported) on " + CONFIGS_ENTRY
+                + ", then open the box again";
+        return new ServiceException(message, BizErrorCode.FORBIDDEN)
+                .withMessageKey("mock.runtime.recording_allowlist_missing");
+    }
+
+    /** Host outside the allowlist: SSRF guard refuses. */
+    public static ServiceException recordingHostNotAllowlisted(String host) {
+        String message = "Upstream host \"" + host + "\" is not inside \"mock.proxy.allowlist\","
+                + " so the request was refused to prevent server-side request forgery - an"
+                + " administrator must add that host (or a matching wildcard) on"
+                + " " + CONFIGS_ENTRY + " before this upstream can be recorded";
+        return new ServiceException(message, BizErrorCode.FORBIDDEN)
+                .withMessageKey("mock.runtime.recording_host_not_allowlisted", host);
+    }
+
+    /** Zero budget: no model call happens, plain miss semantics stand. */
+    public static MockRefusalReason fallbackBudgetZero(String budgetKey) {
+        String message = "The AI fallback per-answer token budget is 0 (config key " + budgetKey + "),"
+                + " so unmatched requests keep the original miss semantics without any model"
+                + " call - raise the budget on " + CONFIGS_ENTRY + " to enable fallback answers";
+        return new MockRefusalReason(message, "mock.runtime.fallback_budget_zero",
+                List.of(budgetKey));
+    }
+
+    /** Corrupt cached artifact is never served. */
+    public static MockRefusalReason fallbackCacheRowUnparsable() {
+        String message = "The cached row's response snapshot cannot be parsed, so it is refused as a"
+                + " fallback answer and the request keeps the plain miss semantics - regenerate"
+                + " the answer for this fingerprint or re-record the traffic";
+        return new MockRefusalReason(message, "mock.runtime.fallback_cache_unparsable");
+    }
+
+    /** Oversized generation is refused before storing. */
+    public static MockRefusalReason fallbackOverBudget(long tokensSpent, int budget, String budgetKey) {
+        String message = "This generation cost " + tokensSpent + " tokens, above the per-answer budget"
+                + " of " + budget + " (config key " + budgetKey + "), so the answer was not"
+                + " stored - raise the budget on " + CONFIGS_ENTRY
+                + " or shorten the prompt, then retry";
+        return new MockRefusalReason(message, "mock.runtime.fallback_over_budget",
+                List.of(tokensSpent, budget, budgetKey));
+    }
+
+    /** Space row without an owning project: model routing has no anchor. */
+    public static MockRefusalReason fallbackNoProjectRoute() {
+        String message = "The fallback space row is missing or has no owning project, so model routing"
+                + " has no anchor - the request keeps the plain miss semantics; confirm the"
+                + " space's project on " + SPACE_ENTRY + " and retry";
+        return new MockRefusalReason(message, "mock.runtime.fallback_no_project_route");
+    }
+
+    /** Provider leg down: degrade honestly. */
+    public static MockRefusalReason fallbackChannelUnavailable(String exceptionClass) {
+        String message = "The model answer channel is currently unavailable (" + exceptionClass + "),"
+                + " so the request degrades to the plain miss semantics - retry later, or"
+                + " check that ai-service and its model provider are reachable";
+        return new MockRefusalReason(message, "mock.runtime.fallback_channel_unavailable",
+                List.of(exceptionClass));
+    }
+
+    /** Incomplete artifact is never served. */
+    public static MockRefusalReason fallbackArtifactIncomplete() {
+        String message = "The model answer artifact is incomplete (no body, or a status outside"
+                + " 100..599), so it is refused as a fallback answer and the request keeps"
+                + " the plain miss semantics - have the generation chain fill \"body\" and a"
+                + " valid \"HTTP status\", then retry";
+        return new MockRefusalReason(message, "mock.runtime.fallback_artifact_incomplete");
     }
 }

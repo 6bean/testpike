@@ -24,12 +24,13 @@ Data isolation: uuid-suffixed versions, precise finally-cleanup of candidate
 and manifest rows; the executor ledger is read-only here.
 """
 import json
-import subprocess
 import uuid
 
 import httpx
 import pytest
-from conftest import ADMIN_PASSWORD, BASE_URL, api_login, assert_no_errors, open_journey_leaf
+from conftest import (ADMIN_PASSWORD, BASE_URL, api_login, assert_no_errors,
+                      open_journey_leaf, sql_query)
+from dialog_geom import assert_dialog_zero_phantom_scrollbar
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(300)
@@ -38,10 +39,14 @@ API = BASE_URL.replace(":5173", ":8081")
 
 
 def sql(q):
-    r = subprocess.run(
-        ["docker", "exec", "testpike-postgres", "psql", "-U", "testpike", "-d", "testpike", "-tAc", q],
-        check=True, capture_output=True, text=True)
-    return r.stdout.strip()
+    """Run a statement against THIS chain slot's database.
+
+    The journey seeds and reconciles rows directly, so the helper must follow
+    the chain db target (conftest single source) instead of a hardcoded main
+    slot name; a fixed name silently writes to the main plane while the page
+    reads the slot, which shows up as empty candidate cards.
+    """
+    return sql_query(q)
 
 
 def seed_candidate(version, notes):
@@ -97,6 +102,12 @@ def test_cluster_release_candidate_journey(page, collectors):
              VALUES ('{node}', 'admin', NULL, NULL, 'heartbeat')""")
     core_id = sql(f"SELECT id FROM tp_cluster_component WHERE node_id='{node}' AND component_family='core'")
     admin_id = sql(f"SELECT id FROM tp_cluster_component WHERE node_id='{node}' AND component_family='admin'")
+    # impact preview scores the executor ledger (tp_executor); the slot floor has
+    # no live agent, so seed one own row at 1.0.0 (below the pre-check range) and
+    # remove it in finally to keep the journey self-contained.
+    exec_name = f"e2e-exec-{suffix}"
+    sql(f"""INSERT INTO tp_executor(name, version, status)
+             VALUES ('{exec_name}', '1.0.0', 1)""")
 
     try:
         # -- 1. seed two detected rows in the real table
@@ -117,6 +128,10 @@ def test_cluster_release_candidate_journey(page, collectors):
         card_conf.locator('[data-test^="upgrade-candidate-view-"]').first.click()
         drawer = page.locator('[data-test="upgrade-confirm-drawer"]')
         expect(drawer).to_be_visible(timeout=8000)
+        confirm_geo = assert_dialog_zero_phantom_scrollbar(
+            page, '[data-test="upgrade-confirm-drawer"]')
+        print(f"[GAUGE] upgrade-confirm-drawer {confirm_geo}", flush=True)
+        assert confirm_geo["kind"] == "drawer", f"unexpected door kind: {confirm_geo}"
         expect(page.locator('[data-test="upgrade-confirm-version"]')).to_have_value(v_conf)
         expect(page.locator('[data-test="upgrade-confirm-source"]')).to_have_value("import")
         # notes prefills breakingChanges as a JSON array string (openConfirm posture);
@@ -228,6 +243,7 @@ def test_cluster_release_candidate_journey(page, collectors):
         assert_no_errors(collectors, "候选确认体验面")
     finally:
         sql(f"DELETE FROM tp_cluster_component WHERE node_id = '{node}'")
+        sql(f"DELETE FROM tp_executor WHERE name = '{exec_name}'")
         sql(f"DELETE FROM tp_release_candidate WHERE version IN ('{v_conf}','{v_dis}')")
         sql(f"DELETE FROM tp_release_manifest WHERE version IN ('{v_conf}','{v_dis}')")
         api.close()

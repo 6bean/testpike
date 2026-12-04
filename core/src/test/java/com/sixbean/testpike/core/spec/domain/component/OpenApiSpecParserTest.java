@@ -241,6 +241,38 @@ class OpenApiSpecParserTest {
                         "openapi3-yaml"));
     }
 
+    @Test
+    void parserRefusalsCarryStableKeysAndNamedRepairEntry() {
+        ServiceException empty = assertThrows(ServiceException.class,
+                () -> parser.parse(new byte[0], "openapi3-json"));
+        assertEquals("spec.parse.content_empty", empty.getMessageKey());
+
+        ServiceException version = assertThrows(ServiceException.class,
+                () -> parser.parse("{\"paths\":{\"/a\":{\"get\":{}}}}"
+                                .getBytes(StandardCharsets.UTF_8), "openapi3-json"));
+        assertEquals("spec.parse.version_unsupported", version.getMessageKey());
+        assertTrue(version.getMessage().contains("Upload contract"));
+
+        ServiceException paths = assertThrows(ServiceException.class,
+                () -> parser.parse("{\"openapi\":\"3.0.1\",\"paths\":{}}"
+                        .getBytes(StandardCharsets.UTF_8), "openapi3-json"));
+        assertEquals("spec.parse.paths_missing", paths.getMessageKey());
+
+        ServiceException format = assertThrows(ServiceException.class,
+                () -> parser.parse(PET_API_JSON.getBytes(StandardCharsets.UTF_8), "swagger2-json"));
+        assertEquals("spec.parse.format_unsupported", format.getMessageKey());
+        assertTrue(format.getMessage().contains("swagger2-json"));
+
+        ServiceException unreadable = assertThrows(ServiceException.class,
+                () -> parser.parse("openapi: [unclosed".getBytes(StandardCharsets.UTF_8),
+                        "openapi3-yaml"));
+        assertEquals("spec.parse.parse_failed", unreadable.getMessageKey());
+
+        ServiceException root = assertThrows(ServiceException.class,
+                () -> parser.parse("[]".getBytes(StandardCharsets.UTF_8), "openapi3-json"));
+        assertEquals("spec.parse.root_not_object", root.getMessageKey());
+    }
+
     private static ApiEndpoint find(ParsedApiSpec spec, String keyOrPathFragment) {
         String needle = keyOrPathFragment.contains(" ")
                 ? keyOrPathFragment

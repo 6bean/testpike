@@ -16,6 +16,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
+import static com.sixbean.testpike.core.common.domain.component.RefusalAssertions.assertKey;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -86,6 +87,10 @@ class RehearsalRiskReportComposerTest {
         ServiceException refusal = assertThrows(ServiceException.class,
                 () -> composer.compose(3L, null));
         assertTrue(refusal.getMessage().contains("batchId"), refusal.getMessage());
+        assertTrue(refusal.getMessage().contains("example"), refusal.getMessage());
+        assertTrue(refusal.getMessage().contains("Execution Batches"),
+                "missing-batchId refusal must name the page where batch ids are visible");
+        assertKey(refusal, "plans.rehearsal.batch_id_missing");
         // Field-proven 2026-10-31: without an explicit code the global handler
         // fell back to 50000, so the missing-id refusal must carry 40001.
         assertEquals(Integer.valueOf(BizErrorCode.VALIDATION_ERROR), refusal.getCode(),
@@ -101,8 +106,11 @@ class RehearsalRiskReportComposerTest {
         ServiceException refusal = assertThrows(ServiceException.class,
                 () -> composer.compose(3L, 512L));
         assertTrue(refusal.getMessage().contains("512"), refusal.getMessage());
-        assertTrue(refusal.getMessage().contains("草案确认回执"),
+        assertTrue(refusal.getMessage().contains("draft confirmation receipt"),
                 "refusal must point at the receipt that carries the batch id");
+        assertTrue(refusal.getMessage().contains("Execution Batches"),
+                "absent-batch refusal must name the searchable batch page");
+        assertKey(refusal, "plans.rehearsal.batch_not_found", "512");
         assertEquals(Integer.valueOf(BizErrorCode.NOT_FOUND), refusal.getCode(),
                 "an absent batch id is a not-found refusal, never the 50000 fallback");
         verifyNoInteractions(ciGatePolicy, readService);
@@ -115,7 +123,11 @@ class RehearsalRiskReportComposerTest {
         ServiceException refusal = assertThrows(ServiceException.class,
                 () -> composer.compose(3L, 512L));
         assertTrue(refusal.getMessage().contains("512"), refusal.getMessage());
-        assertTrue(refusal.getMessage().contains("当前项目"), refusal.getMessage());
+        assertTrue(refusal.getMessage().contains("not in the current project"), refusal.getMessage());
+        assertTrue(refusal.getMessage().contains("top-bar project"),
+                "cross-slice refusal must name the header switcher as the fix entry");
+        assertTrue(refusal.getMessage().contains("Execution Batches"), refusal.getMessage());
+        assertKey(refusal, "plans.rehearsal.batch_out_of_project", "512");
         assertEquals(Integer.valueOf(BizErrorCode.FORBIDDEN), refusal.getCode(),
                 "a cross-slice batch id is a forbidden refusal, never the 50000 fallback");
         verifyNoInteractions(ciGatePolicy, readService);

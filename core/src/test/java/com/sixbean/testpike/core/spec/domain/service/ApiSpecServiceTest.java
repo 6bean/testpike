@@ -174,12 +174,37 @@ class ApiSpecServiceTest {
     void 项目清单分页与详情查询() {
         createProject();
         ApiSpecInfo v1 = apiSpecService.upload(1L, projectId, "pet-api", json(V1), null);
-        var page = apiSpecService.list(projectId, 1, 10);
+        var page = apiSpecService.list(projectId, 1, 10, null);
         assertEquals(1, page.list().size());
         assertEquals(1L, page.total());
         assertEquals(v1.id(), page.list().get(0).id());
         ApiSpecInfo got = apiSpecService.get(v1.id());
         assertEquals(4, got.endpoints().size());
+    }
+
+    /**
+     * The contract pickers search by name on the server instead of loading one
+     * fixed page: a project that keeps importing contracts grows past the page
+     * cap and the wanted row would otherwise be unreachable.
+     */
+    @Test
+    void 清单按名称关键字检索_总数与分页同步收敛() {
+        createProject();
+        apiSpecService.upload(1L, projectId, "pet-api", json(V1), null);
+        apiSpecService.upload(1L, projectId, "order-api", json(V4), null);
+
+        var hit = apiSpecService.list(projectId, 1, 10, "order");
+        assertEquals(1, hit.list().size());
+        assertEquals(1L, hit.total());
+        assertEquals("order-api", hit.list().get(0).name());
+
+        var miss = apiSpecService.list(projectId, 1, 10, "no-such-contract");
+        assertEquals(0, miss.list().size());
+        assertEquals(0L, miss.total());
+
+        var blank = apiSpecService.list(projectId, 1, 10, "  ");
+        assertEquals(2, blank.list().size());
+        assertEquals(2L, blank.total());
     }
 
     @Test
@@ -189,5 +214,60 @@ class ApiSpecServiceTest {
                 () -> apiSpecService.get(999999999L));
         assertEquals(BizErrorCode.NOT_FOUND, e.getCode());
         assertTrue(e.getMessage().contains("契约版本不存在"));
+    }
+
+    @Test
+    void importMaterialStoresCurlCaptureWithFormatLabel() {
+        createProject();
+        String curl = "curl -X POST 'https://mat.demo.com/api/orders' "
+                + "-H 'Content-Type: application/json' -d '{\"item\":\"pen\"}'";
+        ApiSpecInfo imported = apiSpecService.importMaterial(1L, projectId, "mat-orders",
+                json(curl));
+        assertNotNull(imported.id());
+        assertEquals("curl", imported.specFormat());
+        assertEquals(1, imported.specVersion());
+        assertNull(imported.prevSpecId());
+        assertTrue(imported.endpoints().size() >= 1);
+    }
+
+    @Test
+    void importMaterialVersionChainAndShaIdempotence() {
+        createProject();
+        String a = "curl https://mat.demo.com/api/status";
+        String b = "curl -X DELETE https://mat.demo.com/api/status/7";
+        ApiSpecInfo v1 = apiSpecService.importMaterial(1L, projectId, "mat-status", json(a));
+        assertEquals(1, v1.specVersion());
+        ServiceException dup = assertThrows(ServiceException.class,
+                () -> apiSpecService.importMaterial(1L, projectId, "mat-status", json(a)));
+        assertEquals(BizErrorCode.RESOURCE_CONFLICT, dup.getCode());
+        ApiSpecInfo v2 = apiSpecService.importMaterial(1L, projectId, "mat-status", json(b));
+        assertEquals(2, v2.specVersion());
+        assertEquals(v1.id(), v2.prevSpecId());
+        // Diff keys come from the single contract match-key source (segment folding
+        // only: 7 -> {var}); the captured host path prefix stays intact, so an import
+        // never rewrites the route shape it observed.
+        assertEquals(List.of("DELETE /api/status/{var}"), v2.diffSummary().added());
+    }
+
+    @Test
+    void importMaterialHarCaptureKeepsHarFormatLabel() {
+        createProject();
+        String har = """
+                {"log":{"entries":[{"request":{"method":"GET",
+                 "url":"https://mat.demo.com/api/items/7","headers":[]},
+                 "response":{"status":200}}]}}
+                """;
+        ApiSpecInfo imported = apiSpecService.importMaterial(1L, projectId, "mat-har", json(har));
+        assertEquals("har", imported.specFormat());
+        assertTrue(imported.endpoints().size() >= 1);
+    }
+
+    @Test
+    void importMaterialRejectsUnrecognizedPayload() {
+        createProject();
+        ServiceException e = assertThrows(ServiceException.class,
+                () -> apiSpecService.importMaterial(1L, projectId, "mat-x",
+                        json("hello world, not a capture")));
+        assertEquals(BizErrorCode.VALIDATION_ERROR, e.getCode());
     }
 }

@@ -76,7 +76,7 @@ public class MqIdempotentConsumeSupport {
                         + "crashed) -> requeue dedupKey={}", dedupKey);
                 return ConsumeOutcome.HEARTBEAT_DEAD_REQUEUE;
             }
-            log.info("MQ 消费在途重复（锁被持有，跳过）dedupKey={}", dedupKey);
+            log.info("MQ consume in-flight duplicate (lock held, skipped) dedupKey={}", dedupKey);
             return ConsumeOutcome.DUPLICATE;
         }
         // capture the foreign heartbeat owner (if any) before
@@ -118,7 +118,7 @@ public class MqIdempotentConsumeSupport {
                             throw retry;
                         }
                     } else {
-                        log.info("MQ 消费幂等在途（40903 转跳过）dedupKey={}", dedupKey);
+                        log.info("MQ consume idempotent in-flight (40903 mapped to skip) dedupKey={}", dedupKey);
                         return ConsumeOutcome.DUPLICATE;
                     }
                 } else if (EntityGoneSignals.matches(e)) {
@@ -126,7 +126,7 @@ public class MqIdempotentConsumeSupport {
                     // container's 3 retries and land a hopeless row in the dead-letter ledger
                     // (ENTITY_GONE is hard-rejected by the replay gate anyway). Turn it into a
                     // distinguishable outcome so the consumer writes a skip audit and acks.
-                    log.info("MQ 消费实体已删除降噪（跳过审计+ack，禁死信）dedupKey={} reason={}",
+                    log.info("MQ consume entity already gone (skip audit and ack, no dead letter) dedupKey={} reason={}",
                             dedupKey, e.getMessage());
                     return ConsumeOutcome.ENTITY_GONE_SKIPPED;
                 } else {
@@ -134,7 +134,7 @@ public class MqIdempotentConsumeSupport {
                 }
             }
             if (!token.equals(echoed)) {
-                log.info("MQ 消费重复（已完成回放旧结果，跳过）dedupKey={}", dedupKey);
+                log.info("MQ consume duplicate (already processed, replaying stored result) dedupKey={}", dedupKey);
                 return ConsumeOutcome.DUPLICATE;
             }
             return ConsumeOutcome.PROCESSED;
@@ -190,7 +190,7 @@ public class MqIdempotentConsumeSupport {
                     return;
                 }
                 if (!lock.renew(lockKey, token, leaseMillis)) {
-                    log.warn("消费锁续约失败（锁已失/非属主），后续去重依赖幂等标记 lockKey={}",
+                    log.warn("consume lock renewal failed (lock lost or not the owner); dedup now relies on the idempotent marker lockKey={}",
                             lockKey);
                     return;
                 }

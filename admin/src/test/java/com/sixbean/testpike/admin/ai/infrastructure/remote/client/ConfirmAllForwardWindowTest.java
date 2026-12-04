@@ -38,6 +38,6 @@ class ConfirmAllForwardWindowTest {
         assertThat(rejection.getMessage())
                 .contains("42")
                 .contains(KEY)
-                .contains("不会重复写入");
+                .contains("nothing is written twice");
     }
 }

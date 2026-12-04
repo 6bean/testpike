@@ -1,9 +1,8 @@
 <template>
   <el-dialog
     v-model="visible"
-    class="onboarding-dialog"
+    class="onboarding-dialog tp-dialog--md"
     :title="t('journey.overlayTitle')"
-    width="560px"
     :modal="false"
     modal-penetrable
     :lock-scroll="false"

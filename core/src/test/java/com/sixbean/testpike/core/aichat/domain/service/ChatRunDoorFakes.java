@@ -84,7 +84,7 @@ public final class ChatRunDoorFakes {
             // The real single validation point runs for real here (L2 rule:
             // business logic is never faked) — the DB handle is simply not
             // used by this pure pass, so a null template is honest isolation.
-            return new ChatSessionServiceImpl(null, SHARED_MAPPER)
+            return new ChatSessionServiceImpl(null, SHARED_MAPPER, null)
                     .normalizeContextWhitelist(contextJson, sessionProjectId);
         }
 

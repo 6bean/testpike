@@ -71,9 +71,10 @@ public final class ChatImageAttachments {
             return List.of();
         }
         if (attachments.size() > maxImages) {
-            throw new ServiceException("对话图片附件超出单条问题上限（本次 " + attachments.size()
-                    + " 枚，上限 " + maxImages + " 枚），请减少图片后重新发送",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("对话图片附件超出单条问题上限（本次 " + attachments.size() // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
+                    + " 枚，上限 " + maxImages + " 枚），请减少图片后重新发送", // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("chat.attach.image.too_many", attachments.size(), maxImages);
         }
         List<ChatImageAttachment> out = new ArrayList<>();
         Set<String> seen = new LinkedHashSet<>();
@@ -81,13 +82,15 @@ public final class ChatImageAttachments {
             String key = attachment == null || attachment.objectKey() == null
                     ? "" : attachment.objectKey().trim();
             if (key.isEmpty()) {
-                throw new ServiceException("图片附件缺少存储键（上传未成功时不应发送该附件）",
-                        BizErrorCode.VALIDATION_ERROR);
+                throw new ServiceException("图片附件缺少存储键（上传未成功时不应发送该附件）", // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
+                        BizErrorCode.VALIDATION_ERROR)
+                        .withMessageKey("chat.attach.image.key_missing");
             }
             Matcher matcher = KEY_SHAPE.matcher(key);
             if (!matcher.matches()) {
-                throw new ServiceException("图片附件存储键不符合对话图片通道格式：" + key,
-                        BizErrorCode.VALIDATION_ERROR);
+                throw new ServiceException("图片附件存储键不符合对话图片通道格式：" + key, // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
+                        BizErrorCode.VALIDATION_ERROR)
+                        .withMessageKey("chat.attach.image.key_invalid", key);
             }
             if (seen.add(key)) {
                 out.add(new ChatImageAttachment(key, label(attachment.fileName())));
@@ -102,13 +105,8 @@ public final class ChatImageAttachments {
      * @throws ServiceException naming the key when it is not a chat-image key
      */
     public static long projectIdOf(String objectKey) {
-        String key = objectKey == null ? "" : objectKey.trim();
-        Matcher matcher = KEY_SHAPE.matcher(key);
-        if (!matcher.matches()) {
-            throw new ServiceException("图片附件存储键不符合对话图片通道格式：" + key,
-                    BizErrorCode.VALIDATION_ERROR);
-        }
-        return Long.parseLong(matcher.group(1));
+        return ChatAttachmentKeyShape.projectIdOf(KEY_SHAPE, objectKey,
+                "图片附件存储键不符合对话图片通道格式：");
     }
 
     private static String label(String fileName) {

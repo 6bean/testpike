@@ -20,6 +20,7 @@ from playwright.sync_api import expect
 import re
 
 from conftest import BASE_URL, assert_no_errors, sql_query
+from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 SPACES_URL = f"{BASE_URL}/#/mock/spaces"
 
@@ -64,6 +65,8 @@ def test_t359a_spaces_journey_create_publish(logged_in, collectors, api_client, 
         page.locator('[data-test="mock-spaces-new"]').click()
         dialog = page.locator('[data-test="mock-spaces-create-dialog"]')
         expect(dialog).to_be_visible(timeout=8000)
+        print("[GAUGE] mock-spaces-create-dialog",
+              assert_dialog_zero_phantom_scrollbar(page, '[data-test="mock-spaces-create-dialog"]'))
         dialog.locator('[data-test="mock-spaces-f-name"]').fill(f"e2e-space-{uniq}")
         dialog.locator('[data-test="mock-spaces-f-key"]').fill(space_key)
         dialog.locator('[data-test="mock-spaces-create-submit"]').click()

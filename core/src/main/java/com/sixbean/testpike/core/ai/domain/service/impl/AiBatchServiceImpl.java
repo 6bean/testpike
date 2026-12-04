@@ -41,6 +41,20 @@ public class AiBatchServiceImpl implements AiBatchService {
     /** Shipped-on switch: batch submit without a prior preview auto-enumerates scenarios and submits fully selected. */
     public static final String KEY_BATCH_AUTO_ENUMERATE = "ai.gen.batch.auto-enumerate.enabled";
 
+    /** Preview enumeration window width (pre-submit row fan-out, single source of the key). */
+    public static final String KEY_SCENARIO_PREVIEW_CONCURRENCY = "ai.gen.scenario-preview.concurrency";
+    /** Shipped default and valid range: three rows in flight (zero-throttling top of the large-payload probe), adjustable 1..8; out-of-range reads fall back. */
+    public static final int DEFAULT_SCENARIO_CONCURRENCY = 3;
+    public static final int SCENARIO_CONCURRENCY_LOWER = 1;
+    public static final int SCENARIO_CONCURRENCY_UPPER = 8;
+
+    /** Adaptive ceiling key: the plan width rises with row count up to this bound (hot update). */
+    public static final String KEY_SCENARIO_PREVIEW_CONCURRENCY_MAX = "ai.gen.scenario-preview.concurrency-max";
+    /** Shipped ceiling: the fan-out that measured zero throttling at 30 rows; valid range 1..16. */
+    public static final int DEFAULT_SCENARIO_CONCURRENCY_MAX = 8;
+    public static final int SCENARIO_CONCURRENCY_MAX_LOWER = 1;
+    public static final int SCENARIO_CONCURRENCY_MAX_UPPER = 16;
+
  /** Batch maximum default value and valid range (missing or out-of-range values fall back to the default, and the write-side range definition is in ConfigServiceImpl). */
     public static final int DEFAULT_BATCH_MAX = 500;
     public static final int BATCH_MAX_LOWER = 1;
@@ -111,6 +125,35 @@ public class AiBatchServiceImpl implements AiBatchService {
     @Override
     public boolean currentAutoEnumerate() {
         return configReader.getBoolean(KEY_BATCH_AUTO_ENUMERATE, true);
+    }
+
+    /**
+     * Enumeration window width: the shipped default of three rows in flight
+     * survived the large-payload concurrency probe with zero throttling, so a
+     * missing row keeps it; anything below one or above the pinned upper bound
+     * also falls back (the write side refuses those saves outright).
+     */
+    @Override
+    public int currentScenarioConcurrency() {
+        int configured = configReader.getInt(KEY_SCENARIO_PREVIEW_CONCURRENCY, DEFAULT_SCENARIO_CONCURRENCY);
+        return configured < SCENARIO_CONCURRENCY_LOWER || configured > SCENARIO_CONCURRENCY_UPPER
+                ? DEFAULT_SCENARIO_CONCURRENCY : configured;
+    }
+
+    /**
+     * Adaptive ceiling for the enumeration window: rows raise the fan-out up
+     * to this bound. Missing or out-of-range rows fall back to the shipped
+     * ceiling; the answer is lifted to at least the base width so a base the
+     * operator raised is never silently narrowed by the adaptive rule.
+     */
+    @Override
+    public int currentScenarioConcurrencyMax() {
+        int configured = configReader.getInt(KEY_SCENARIO_PREVIEW_CONCURRENCY_MAX,
+                DEFAULT_SCENARIO_CONCURRENCY_MAX);
+        int bounded = configured < SCENARIO_CONCURRENCY_MAX_LOWER
+                || configured > SCENARIO_CONCURRENCY_MAX_UPPER
+                ? DEFAULT_SCENARIO_CONCURRENCY_MAX : configured;
+        return Math.max(currentScenarioConcurrency(), bounded);
     }
 
     @Override
@@ -226,7 +269,7 @@ public class AiBatchServiceImpl implements AiBatchService {
                         (Long) rs.getObject("case_id"),
                         rs.getString("error_code"), rs.getString("error_msg")),
                 batchId);
-        int pending = 0, running = 0, done = 0, failed = 0, cancelled = 0;
+        int pending = 0, running = 0, done = 0, failed = 0, cancelled = 0, awaiting = 0;
         for (AiBatchItemInfo item : items) {
             switch (item.status()) {
                 case 1 -> pending++;
@@ -236,11 +279,15 @@ public class AiBatchServiceImpl implements AiBatchService {
                 // A stopped item is its own bucket: keeping it in the queued
                 // bucket would make the progress line never settle.
                 case 5 -> cancelled++;
+                // A parked row waits for the operator's answer. Its own bucket
+                // keeps the six counts adding up to the batch total instead of
+                // silently dropping the row.
+                case 6 -> awaiting++;
                 default -> { }
             }
         }
         return new AiBatchInfo((Long) batch[0], (Long) batch[1], (Long) batch[2], (Integer) batch[3],
-                pending, running, done, failed, cancelled, (String) batch[4], items,
+                pending, running, done, failed, cancelled, awaiting, (String) batch[4], items,
                 buildQueueNotice(pending));
     }
 
@@ -295,19 +342,23 @@ public class AiBatchServiceImpl implements AiBatchService {
     private void validate(List<String> requirements) {
         int maxBatch = currentMaxCount();
         if (requirements == null || requirements.isEmpty()) {
-            throw new ServiceException("请至少输入 1 条生成需求：在「AI 生成」页补填需求内容后重新提交", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("请至少输入 1 条生成需求：在「AI 生成」页补填需求内容后重新提交", BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("ai.batch.requirements_empty");
         }
         if (requirements.size() > maxBatch) {
-            throw new ServiceException("单次上限 " + maxBatch + " 条，请在「AI 生成」页分批提交，每批不超过上限", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("单次上限 " + maxBatch + " 条，请在「AI 生成」页分批提交，每批不超过上限", BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("ai.batch.max_exceeded", maxBatch);
         }
         for (int i = 0; i < requirements.size(); i++) {
             String requirement = requirements.get(i);
             if (requirement == null || requirement.isBlank()) {
-                throw new ServiceException("第 " + (i + 1) + " 条需求不能为空，请在「AI 生成」页补填该条需求后重新提交", BizErrorCode.VALIDATION_ERROR);
+                throw new ServiceException("第 " + (i + 1) + " 条需求不能为空，请在「AI 生成」页补填该条需求后重新提交", BizErrorCode.VALIDATION_ERROR)
+                        .withMessageKey("ai.batch.item_blank", i + 1);
             }
             if (requirement.length() > MAX_REQ_LEN) {
                 throw new ServiceException("第 " + (i + 1) + " 条需求过长（≤" + MAX_REQ_LEN + " 字），请在「AI 生成」页拆分为多条或精简内容后重新提交",
-                        BizErrorCode.VALIDATION_ERROR);
+                        BizErrorCode.VALIDATION_ERROR)
+                        .withMessageKey("ai.batch.item_too_long", i + 1, MAX_REQ_LEN);
             }
         }
     }
@@ -344,7 +395,8 @@ public class AiBatchServiceImpl implements AiBatchService {
             Long ownerProject = ownerByRequirement.get(requirementId);
             if (ownerProject == null || ownerProject.longValue() != projectId) {
                 throw new ServiceException("第 " + (i + 1) + " 条关联的需求点不存在或不属于当前项目（需求点 ID="
-                        + requirementId + "），本次批量提交整体未受理；请在「需求点管理」确认该需求点是否在顶栏当前项目下，修正后重新提交", BizErrorCode.VALIDATION_ERROR);
+                        + requirementId + "），本次批量提交整体未受理；请在「需求点管理」确认该需求点是否在顶栏当前项目下，修正后重新提交", BizErrorCode.VALIDATION_ERROR)
+                        .withMessageKey("ai.batch.requirement_not_in_project", i + 1, requirementId);
             }
         }
     }

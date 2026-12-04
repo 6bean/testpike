@@ -15,6 +15,7 @@ export interface ToolItem {
   description: string | null
   bodyPreview: string | null
   tagsJson: string | null
+  keywordsJson: string | null
   inputSchemaJson: string | null
   outputSchemaJson: string | null
   
@@ -45,6 +46,7 @@ export interface ToolCreatePayload {
   description?: string | null
   body?: string | null
   tagsJson?: string | null
+  keywordsJson?: string | null
   inputSchemaJson?: string | null
   outputSchemaJson?: string | null
   execKind?: number | null
@@ -61,6 +63,7 @@ export interface ToolUpdatePayload {
   description?: string | null
   body?: string | null
   tagsJson?: string | null
+  keywordsJson?: string | null
   inputSchemaJson?: string | null
   outputSchemaJson?: string | null
   execKind?: number | null
@@ -90,12 +93,6 @@ export function listTools(q: ToolQuery): Promise<PageResult<ToolItem>> {
 export function createTool(payload: ToolCreatePayload): Promise<ToolItem> {
   return request<ToolItem>({ url: '/tools', method: 'post', data: payload })
 }
-
-
-export function getTool(id: number): Promise<ToolItem> {
-  return request<ToolItem>({ url: `/tools/${id}`, method: 'get' })
-}
-
 
 export function updateTool(id: number, payload: ToolUpdatePayload): Promise<ToolItem> {
   return request<ToolItem>({ url: `/tools/${id}`, method: 'put', data: payload })
@@ -244,6 +241,7 @@ export interface ToolDetailItem {
   description: string | null
   body: string | null
   tagsJson: string | null
+  keywordsJson: string | null
   inputSchemaJson: string | null
   outputSchemaJson: string | null
   execKind: number | null

@@ -5,6 +5,7 @@ import subprocess
 import time
 
 from playwright.sync_api import expect
+from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 from conftest import BASE_URL, assert_no_errors, nav_to, pick_project_in_header
 
@@ -111,6 +112,7 @@ def test_i5_quick_execute_flow(page, collectors, api_client, uniq):
 
         dlg = page.locator('[data-test="quick-result-dialog"]')
         expect(dlg).to_be_visible(timeout=10000)
+        print("[GAUGE]", assert_dialog_zero_phantom_scrollbar(page, '[data-test="quick-result-dialog"]'))
         msg = dlg.locator('[data-test="quick-result-message"]')
         expect(msg).to_contain_text("1 个执行任务", timeout=5000)
         expect(dlg).to_contain_text(re.compile(r"第 \d+ 位"))

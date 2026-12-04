@@ -88,7 +88,7 @@ public class EnvTlsSupport {
         if (envType == 4 && TlsMode.fromRaw(rawMode) == TlsMode.INSECURE) {
             throw new ServiceException("生产环境禁止使用「跳过证书校验」（insecure）：该档会放行伪造证书，"
                     + "生产段只允许 strict 或上传内部 CA 的 custom_ca。请为该环境配置可信证书校验",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("project.env_tls.insecure_forbidden");
         }
     }
 
@@ -110,7 +110,7 @@ public class EnvTlsSupport {
             throw new ServiceException("TLS 校验档位仅支持 strict（标准校验）/ custom_ca（信任内部 CA）/ "
                     + "insecure（跳过校验，非生产限定），当前值「" + rawMode + "」无效，"
                     + "请在「环境配置」把校验档位改为上述三种之一（正确写法：strict）",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("project.env_tls.mode_unsupported", rawMode);
         }
     }
 
@@ -143,14 +143,16 @@ public class EnvTlsSupport {
             throw new ServiceException("TLS 证书字段 " + field + " 的值不能以 " + ENC_PREFIX
                     + " 开头（密文形态由系统生成，禁止伪装提交），"
                     + "请在「环境配置」重新粘贴证书原文后保存（示例：-----BEGIN CERTIFICATE----- 开头）",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("project.env_tls.field_enc_prefix", field, ENC_PREFIX);
         }
         String storedValue = existingSection.isObject() ? existingSection.path(field).asText("") : "";
         if (ConfigCipher.MASK.equals(submitted)) {
             if (!storedValue.startsWith(ENC_PREFIX)) {
                 throw new ServiceException("TLS 证书字段 " + field + " 提交了打码占位值但原无可保留的密文，"
                         + "请在「环境配置」上传真实证书内容后保存（示例：粘贴 PEM 证书正文）",
-                        BizErrorCode.VALIDATION_ERROR);
+                        BizErrorCode.VALIDATION_ERROR)
+                        .withMessageKey("project.env_tls.mask_without_cipher", field);
             }
             tls.put(field, storedValue);
             return;
@@ -162,7 +164,7 @@ public class EnvTlsSupport {
         if (!configCipher.isEnabled()) {
             throw new ServiceException("系统未配置 CONFIG_AES_KEY，无法加密保存 TLS 证书材料，"
                     + "请先在部署环境配置该密钥后重试（格式：CONFIG_AES_KEY=<32字节密钥>）",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("project.env_tls.cipher_not_configured");
         }
         tls.put(field, ENC_PREFIX + configCipher.encrypt(submitted));
     }
@@ -172,7 +174,7 @@ public class EnvTlsSupport {
     public void assertTlsSectionUnchanged(String currentConfigJson, String submittedConfigJson) {
         if (!normalizedTlsForGuard(currentConfigJson).equals(normalizedTlsForGuard(submittedConfigJson))) {
             throw new ServiceException("环境 TLS 证书配置（tls 段）仅能通过「TLS/证书」编辑入口维护，"
-                    + "请勿在环境表单裸配置中改动 tls 段后重试", BizErrorCode.VALIDATION_ERROR);
+                    + "请勿在环境表单裸配置中改动 tls 段后重试", BizErrorCode.VALIDATION_ERROR).withMessageKey("project.env_tls.section_readonly"); // no-cjk-keep: fallback message
         }
     }
 
@@ -220,12 +222,12 @@ public class EnvTlsSupport {
         } catch (Exception e) {
             throw new ServiceException("环境配置不是合法的 JSON，无法解析 TLS 段，"
                     + "请在「环境配置」检查 TLS 段写法后重新保存（示例：{\"tls\":{...}}）",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("project.env_tls.json_invalid");
         }
         if (!root.isObject()) {
             throw new ServiceException("环境配置须为 JSON 对象，无法解析 TLS 段，"
                     + "请在「环境配置」改为对象形态后重新保存（示例：{\"tls\":{...}}）",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("project.env_tls.root_not_object");
         }
         return (ObjectNode) root;
     }

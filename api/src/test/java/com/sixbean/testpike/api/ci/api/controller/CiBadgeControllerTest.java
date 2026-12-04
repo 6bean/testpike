@@ -59,7 +59,9 @@ class CiBadgeControllerTest {
 
         @Override
         public Map<String, Object> start(long batchId,
-                com.sixbean.testpike.api.ci.api.dto.CiEnvOverrideInput envOverrides, long operatorId) {
+                com.sixbean.testpike.api.ci.api.dto.CiEnvOverrideInput envOverrides,
+                java.util.List<com.sixbean.testpike.api.ci.api.dto.CiChangeRef> changedRefs,
+                long operatorId) {
             throw new UnsupportedOperationException();
         }
     }

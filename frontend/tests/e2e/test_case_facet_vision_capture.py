@@ -9,7 +9,9 @@ for _p in (os.path.normpath(os.path.join(_HERE, "..", "..", "..", "scripts")), _
         sys.path.insert(0, _p)
 
 import vision_rig  # noqa: E402
+from vision_rect_facts import facts_js  # noqa: E402
 
+from conftest import open_case_advanced_filters  # noqa: E402
 from test_case_provenance_spectrum import (  # noqa: E402
     FACET_BADGE, GRADE_BADGE, seed_provenance, _open_list, _pick)
 
@@ -18,37 +20,27 @@ CDP_PORT = int(os.environ.get("TP_CASEFACET_CDP", "9347"))
 
 # Rect sources for the scoring sidecar: every filter-band control, the
 # trailing view-state slot, the badges and the pagination row.
-_FACTS_JS = """(() => {
-  const rects = {};
-  const put = (k, sel) => {
-    const el = document.querySelector(sel);
-    if (!el) { rects[k] = null; return; }
-    const b = el.getBoundingClientRect();
-    rects[k] = {x: Math.round(b.x), y: Math.round(b.y),
-                w: Math.round(b.width), h: Math.round(b.height)};
-  };
-  put('facetSelect', '[data-test="case-filter-facet"]');
-  put('evidenceSelect', '[data-test="case-filter-evidence"]');
-  put('filterBar', '.filter-bar');
-  put('trailingActions', '.filter-bar-actions');
-  put('table', '[data-test="case-table"]');
-  put('pagination', '[data-test="case-pagination"]');
-  const badge = document.querySelector('[data-test="case-facet-badge"]');
-  put('firstFacetBadge', '[data-test="case-facet-badge"]');
+_FACTS_JS = facts_js(
+    [("facetSelect", '[data-test="case-filter-facet"]'),
+     ("evidenceSelect", '[data-test="case-filter-evidence"]'),
+     ("filterBar", ".filter-bar"),
+     ("trailingActions", ".filter-bar-actions"),
+     ("table", '[data-test="case-table"]'),
+     ("pagination", '[data-test="case-pagination"]'),
+     ("firstFacetBadge", '[data-test="case-facet-badge"]')],
+    tail_js="""
   rects.facetBadgeCount = document.querySelectorAll('[data-test="case-facet-badge"]').length;
   rects.evidenceBadgeCount = document.querySelectorAll('[data-test="case-evidence-badge"]').length;
   rects.rowCount = document.querySelectorAll('[data-test="case-table"] tbody tr.el-table__row').length;
   rects.pageUrl = location.href;
   // Filter-band rendered form: y-centres of the two quick filters and the
-  // trailing slot decide "one row" vs "vertical stack" (T659 posture).
+  // trailing slot decide "one row" vs "vertical stack".
   const yc = (r) => r ? r.y + r.h / 2 : null;
   rects.bandSameRow = (() => {
     const a = rects.facetSelect, b2 = rects.evidenceSelect;
     if (!a || !b2) return null;
     return Math.abs(yc(a) - yc(b2)) <= Math.min(a.h, b2.h) * 0.6;
-  })();
-  return rects;
-})()"""
+  })();""")
 
 
 def _face(page, prefix, name, tag):
@@ -64,6 +56,7 @@ def _face(page, prefix, name, tag):
 
 
 def _apply_filters(page):
+    open_case_advanced_filters(page)
     _pick(page, "case-filter-facet", FACET_BADGE["chat"])
     _pick(page, "case-filter-evidence", GRADE_BADGE[1])
     page.wait_for_timeout(500)

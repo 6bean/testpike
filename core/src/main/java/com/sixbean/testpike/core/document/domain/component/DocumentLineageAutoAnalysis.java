@@ -30,10 +30,10 @@ public class DocumentLineageAutoAnalysis {
         try {
             changeAnalysisService.analyze(event.operatorId(), event.documentId());
         } catch (ServiceException e) {
-            log.info("血缘自动配对跳过 doc={} group={} reason={}",
+            log.info("Lineage auto-pairing skipped doc={} group={} reason={}",
                     event.documentId(), event.lineageGroupId(), e.getMessage());
         } catch (Exception e) {
-            log.warn("血缘自动配对异常（人工变更分析通道仍可用）doc={}", event.documentId(), e);
+            log.warn("Lineage auto-pairing error, manual change-analysis channel still available, doc={}", event.documentId(), e);
         }
     }
 }

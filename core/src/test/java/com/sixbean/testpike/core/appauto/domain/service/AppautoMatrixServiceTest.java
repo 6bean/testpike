@@ -237,7 +237,7 @@ class AppautoMatrixServiceTest {
         String emuSerial = "mtx-emu2-" + System.nanoTime();
         String adbSerial = "mtx-adb-" + System.nanoTime();
         device("本地模拟器", emuSerial, "EMULATOR", null);
-        device("远程真机", adbSerial, "ADB", "192.168.1.30:5555");
+        device("远程真机", adbSerial, "ADB", "192.0.2.30:5555");
         caseId = appCase("登录页点击", "MOBILEWRIGHT", APP_ACTION_JSON);
 
         AppautoMatrixDispatchResult result = matrixService.fanout(1L, input(List.of(
@@ -471,7 +471,7 @@ class AppautoMatrixServiceTest {
         caseId = webTargetCase;
         ServiceException notApp = assertThrows(ServiceException.class,
                 () -> matrixService.fanout(1L, input(List.of(combo("MOBILEWRIGHT", "ANDROID", "EMULATOR")))));
-        assertTrue(notApp.getMessage().contains("自动化目标"), "未挂 app/mp 目标=人话拒: " + notApp.getMessage());
+        assertTrue(notApp.getMessage().contains("automation target"), "case without app/mp target is refused: " + notApp.getMessage());
 
         long noScriptCase = appCase("未编排步骤", "MOBILEWRIGHT", null);
         caseId = noScriptCase;
@@ -495,7 +495,7 @@ class AppautoMatrixServiceTest {
 
         ServiceException empty = assertThrows(ServiceException.class,
                 () -> matrixService.fanout(1L, input(List.of())));
-        assertTrue(empty.getMessage().contains("组合"), "空组合=人话拒: " + empty.getMessage());
+        assertTrue(empty.getMessage().contains("combo"), "empty combos are refused: " + empty.getMessage());
 
         AppautoMatrixDispatchResult result = matrixService.fanout(1L, input(List.of(
                 combo("MOBILEWRIGHT", "ANDROID", "EMULATOR"),

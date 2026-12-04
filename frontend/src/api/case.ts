@@ -55,6 +55,8 @@ export interface CaseItem {
   evidenceGrade?: number | null
   /** Provenance facet chat|off_agent|import|manual (single-sourced by core CaseSourceFacet; the frontend never re-derives it) */
   sourceFacet?: string | null
+  /** Intake pre-review route 0=not-reviewed 1=normal review queue 2=priority manual review (core JudgePreReviewGate writes it at intake; the frontend never re-derives it) */
+  preReviewRoute?: number | null
 }
 
 
@@ -93,6 +95,8 @@ export interface CaseQuery {
   sourceFacet?: string
   /** Evidence-grade quick filter (0..3; unknown values rejected server-side) */
   evidenceGrade?: number
+  /** Automation target narrowing (web|app|mp|harmony; null rows count as web semantics server-side) */
+  automationTarget?: string
   page?: number
   size?: number
 }
@@ -224,6 +228,37 @@ export function listCases(params: CaseQuery): Promise<PageResult<CaseItem>> {
   return request<PageResult<CaseItem>>({ url: '/cases', method: 'get', params })
 }
 
+/** One case inside a near-duplicate cluster (read-only projection). */
+export interface CaseClusterMember {
+  id: number
+  caseNo: string
+  title: string
+  status: number | null
+}
+
+/**
+ * One near-duplicate cluster as the server groups it. The representative is the
+ * earliest member, so the row a reviewer sees stays stable between reloads.
+ */
+export interface CaseCluster {
+  representative: CaseClusterMember
+  members: CaseClusterMember[]
+  size: number
+}
+
+export interface CaseClusterQuery {
+  projectId: number
+  status?: number
+  keyword?: string
+  scanLimit?: number
+  clusterLimit?: number
+}
+
+/** Review-queue near-duplicate clusters; grouping is done server-side (one rule source). */
+export function listSimilarClusters(params: CaseClusterQuery): Promise<CaseCluster[]> {
+  return request<CaseCluster[]>({ url: '/cases/similar-clusters', method: 'get', params })
+}
+
 export function getCase(id: number): Promise<CaseItem> {
   return request<CaseItem>({ url: `/cases/${id}`, method: 'get' })
 }
@@ -244,6 +279,25 @@ export function updateCase(id: number, data: UpdateCasePayload): Promise<CaseIte
 
 export function deleteCase(id: number): Promise<number> {
   return request<number>({ url: `/cases/${id}`, method: 'delete' })
+}
+
+
+export interface BatchDeleteFailureItem {
+  caseId: number
+  reason: string
+  messageKey?: string
+  params?: unknown[]
+}
+
+export interface BatchDeleteCasesResult {
+  total: number
+  succeeded: number
+  failures: BatchDeleteFailureItem[]
+}
+
+/** One request carries the ticked ids; the server moves each case through the single delete door. */
+export function batchDeleteCases(data: { projectId: number; ids: number[]; remark?: string }): Promise<BatchDeleteCasesResult> {
+  return request<BatchDeleteCasesResult>({ url: '/cases/batch-delete', method: 'post', data })
 }
 
 
@@ -692,6 +746,16 @@ export const EVIDENCE_GRADE_TYPE: Record<number, 'danger' | 'warning' | 'primary
  */
 export function isWeakEvidence(row: Pick<CaseItem, 'evidenceGrade'>): boolean {
   return (row.evidenceGrade ?? 0) < 2
+}
+
+/**
+ * The priority-human-review test, defined exactly once: the intake pre-review
+ * gate routed the row to route 2 because the judge signals diverge. The review
+ * queue red row rule consumes this and nothing else — no second sort or filter
+ * source may restate the route comparison.
+ */
+export function isPriorityHumanReview(row: Pick<CaseItem, 'preReviewRoute'>): boolean {
+  return row.preReviewRoute === 2
 }
 
 export const PHASE_TYPE: Record<number, 'info' | 'danger' | 'primary' | 'warning' | 'success'> = {

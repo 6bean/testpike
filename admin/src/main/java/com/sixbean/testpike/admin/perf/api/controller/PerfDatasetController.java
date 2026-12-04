@@ -1,5 +1,8 @@
 package com.sixbean.testpike.admin.perf.api.controller;
 
+import com.sixbean.testpike.common.storage.Upload;
+import com.sixbean.testpike.common.storage.UploadChannel;
+
 import com.sixbean.testpike.admin.auth.app.component.UserContext;
 import com.sixbean.testpike.admin.perf.api.dto.PerfDatasetPageView;
 import com.sixbean.testpike.admin.perf.infrastructure.remote.client.CorePerfDatasetClient;
@@ -43,6 +46,7 @@ public class PerfDatasetController {
     }
 
     /** Upload one CSV file into the project's dataset ledger (multipart: file + projectId + name). */
+    @Upload(UploadChannel.PERF_DATASET)
     @PostMapping
     @RequirePermission("perm:project:project-view")
     public Response<Long> upload(@RequestParam long projectId,

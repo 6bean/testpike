@@ -76,7 +76,7 @@ public class SpecImportVerdictRetentionCleaner {
             }
         }
         if (removed > 0) {
-            log.info("导入智能建议到期清理: 保留窗口 {} 天, 本轮删除 {} 行", days, removed);
+            log.info("import suggestion expiry cleanup: retention window {} days, {} rows removed this round", days, removed);
         }
         return removed;
     }

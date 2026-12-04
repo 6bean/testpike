@@ -72,7 +72,8 @@ const BASELINE_PATHS = [
   '/roles', '/users', '/configs', '/llm-configs', '/audit-logs', '/scheduler-health',
   // : dead-letter ops leaf rides along with the snapshot.
   '/mq-dead-letter',
-]
+  '/judge/golden-packs', '/quality'
+  ]
 
 describe('R16 折叠深度封顶闸（全局裁决：菜单折叠深度全站上限两级=组→叶）', () => {
   it('任何一级组不得携带三级子组（subGroups 存在=违规，禁回潮）', () => {
@@ -185,7 +186,7 @@ describe('T343 方案甲（修订二）+R16 两级化（T403=APP 自动化独立
   it('结果与缺陷组=报告（含覆盖矩阵/导出与快照 tab）/测试报告/缺陷/评测器（T405 净减 2 叶：/coverage 与 /report-center→/report tab）', () => {
     const paths = (groupBy('results')?.items ?? []).map((i) => i.path)
     expect([...paths].sort()).toEqual(
-      ['/defects', '/judge/evalset', '/judge/report', '/judge/runs', '/program-dashboard', '/report', '/test-report'].sort())
+      ['/defects', '/judge/evalset', '/judge/golden-packs', '/judge/report', '/judge/runs', '/program-dashboard', '/quality', '/report', '/test-report'].sort())
   })
 
   it('造数与资产组=标签/数据工厂/探索/角色绑定+凭据保险箱/登录态账本（11-16 用户口令归组）', () => {

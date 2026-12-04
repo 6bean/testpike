@@ -67,22 +67,18 @@ public class RehearsalRiskReportComposer {
  */
     public RehearsalRiskReportView compose(long projectId, Long batchId) {
         if (batchId == null || batchId <= 0) {
-            throw new ServiceException("取演练风险报告卡需要批次编号 batchId——"
-                    + "批次编号来自草案确认回执或演练启动回执（形如 {\"batchId\": 512}）",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw RehearsalRefusals.batchIdMissing();
         }
         List<Map<String, Object>> batchRows = jdbcTemplate.queryForList(
                 "SELECT project_id, name, status, plan_id FROM tp_exec_batch WHERE id = ?",
                 batchId);
         if (batchRows.isEmpty()) {
-            throw new ServiceException("批次 " + batchId + " 不存在或已被删除，未读取任何结果账——"
-                    + "请使用草案确认回执中给出的批次编号", BizErrorCode.NOT_FOUND);
+            throw RehearsalRefusals.batchNotFound(batchId);
         }
         Map<String, Object> batch = batchRows.get(0);
         long batchProject = ((Number) batch.get("project_id")).longValue();
         if (batchProject != projectId) {
-            throw new ServiceException("批次 " + batchId + " 不在当前项目内，未读取结果账——"
-                    + "请在该批次所属项目下发起对话后重试", BizErrorCode.FORBIDDEN);
+            throw RehearsalRefusals.batchOutOfProject(batchId);
         }
         int status = ((Number) batch.get("status")).intValue();
         Long planId = positiveId(batch.get("plan_id"));

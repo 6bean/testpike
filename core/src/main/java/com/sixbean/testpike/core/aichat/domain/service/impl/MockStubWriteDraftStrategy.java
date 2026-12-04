@@ -98,21 +98,21 @@ public class MockStubWriteDraftStrategy implements DraftWriteStrategy {
         long spaceId = body.path("spaceId").asLong(0L);
         if (spaceId <= 0) {
             throw new ServiceException(
-                    "AI Mock 规则草案缺少「所属空间」（spaceId 为空），无法创建——"
-                            + "请在对话里指明目标空间（示例「在默认空间新建一条Mock规则」），"
-                            + "系统会重新出草案卡（入口：右侧对话坞 → 草案卡）",
-                    BizErrorCode.VALIDATION_ERROR);
+                    "The AI Mock rule draft is missing the owning space (field spaceId is empty), so the rule cannot be created"
+                            + " -- enter a message naming the target space in the conversation (e.g. \"create a Mock rule in the default space\")"
+                            + " and the system will issue a new draft card (entry: chat dock -> draft card)",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.draft.aiMockRuleDraft");
         }
         // The space-existence check and every shape decision belong to the
         // chain; this door only adds the cross-project refusal the payload
         // cannot be trusted for.
         long spaceProjectId = mockSpaceService.get(spaceId).projectId();
         if (spaceProjectId != projectId) {
-            throw new ServiceException("草案指向的 Mock 空间（编号 " + spaceId
-                    + "）不属于当前会话所在项目（项目编号 " + projectId
-                    + "），确认写入已拒绝——请通过顶栏「选择项目」切到该空间所在项目后再接受草案，"
-                    + "或在当前项目让 AI 重新生成规则（入口：右侧对话坞 → 草案卡）",
-                    BizErrorCode.FORBIDDEN);
+            throw new ServiceException("The Mock space this draft targets (id " + spaceId
+                    + ") is not in the current session project (project " + projectId
+                    + "), so the confirmed write was rejected -- switch to the space's project with the"
+                    + " project selector in the top bar before accepting this card, or ask the AI to generate the rule again in this project (entry: chat dock -> draft card)",
+                    BizErrorCode.FORBIDDEN).withMessageKey("aichat.draft.mockSpaceThisDraft", spaceId, projectId);
         }
         long stubId = mockStubService.create(spaceId, readInput(body, null, false));
         jdbcTemplate.update("UPDATE tp_ai_chat_draft SET target_id = ?, updated_at = now() "
@@ -129,12 +129,12 @@ public class MockStubWriteDraftStrategy implements DraftWriteStrategy {
         var current = mockStubService.get(stubId);
         long spaceProjectId = mockSpaceService.get(current.spaceId()).projectId();
         if (spaceProjectId != projectId) {
-            throw new ServiceException("草案指向的 Mock 规则（编号 " + stubId
-                    + "，所在空间编号 " + current.spaceId()
-                    + "）不属于当前会话所在项目（项目编号 " + projectId
-                    + "），确认写入已拒绝——请通过顶栏「选择项目」切到该规则所在项目后再接受草案，"
-                    + "或在当前项目让 AI 重新创建规则（入口：右侧对话坞 → 草案卡）",
-                    BizErrorCode.FORBIDDEN);
+            throw new ServiceException("The Mock rule this draft targets (id " + stubId
+                    + ", space " + current.spaceId()
+                    + ") is not in the current session project (project " + projectId
+                    + "), so the confirmed write was rejected -- switch to the rule's project with the"
+                    + " project selector in the top bar before accepting this card, or ask the AI to create the rule again in this project (entry: chat dock -> draft card)",
+                    BizErrorCode.FORBIDDEN).withMessageKey("aichat.draft.mockRuleThisDraft", stubId, current.spaceId(), projectId);
         }
         if (current.version() != null && current.version() != baseVersion) {
             // The card-time anchor is server-side since , so this
@@ -142,10 +142,10 @@ public class MockStubWriteDraftStrategy implements DraftWriteStrategy {
             // proposal onto the LIVE version when the human chose force —
             // the same posture as the case-write conflict exit.
             if (!forceLatest) {
-                throw new ServiceException("规则已被他人修改（草案基于版本 " + baseVersion
-                        + "，当前版本 " + current.version() + "），本次编辑未写入——"
-                        + "请基于最新版本重新确认，或选择「以本次为准」让本提案覆盖对方对这些字段的修改",
-                        BizErrorCode.VERSION_CONFLICT);
+                throw new ServiceException("The mock rule was modified by someone else (draft anchored on version " + baseVersion
+                        + ", live version " + current.version() + "), so this edit was not written"
+                        + " -- re-confirm against the latest version, or choose \"Apply This Version\" to let this proposal override their changes to these fields",
+                        BizErrorCode.VERSION_CONFLICT).withMessageKey("aichat.draft.mockRuleWasModified", baseVersion, current.version());
             }
             baseVersion = current.version();
         }
@@ -183,6 +183,6 @@ public class MockStubWriteDraftStrategy implements DraftWriteStrategy {
 
     /** Blank or missing optional text reads as "not stated" (the chain defaults it). */
     private JsonNode parseBody(String payloadJson) {
-        return DraftPayloadReads.parseOrRefuse(objectMapper, payloadJson, "AI Mock 规则草案内容无法解析，确认写入已拒绝（请重新让 AI 生成提案）");
+        return DraftPayloadReads.parseOrRefuse(objectMapper, payloadJson, "The AI Mock rule draft payload could not be parsed, so the confirmed write was rejected -- ask the AI to generate a new proposal");
     }
 }

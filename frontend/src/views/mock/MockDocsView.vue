@@ -81,7 +81,10 @@
       <div v-if="!projectId" class="empty-block" data-test="mock-docs-no-project">
         <EmptyState :title="t('mockDocs.noProject')" />
       </div>
-      <div v-else-if="!loadingSpaces && !spaces.length" class="empty-block" data-test="mock-docs-no-space">
+      <!-- The host-injected space id (workbench tab) is authoritative: the tab
+           body renders without waiting for the spaces list, and a slow list
+           never turns into a false "no spaces yet" empty state. -->
+      <div v-else-if="!embedded && !loadingSpaces && !spaces.length" class="empty-block" data-test="mock-docs-no-space">
         <EmptyState :title="t('mockDocs.noSpace')" :hint="t('mockDocs.noSpaceHint')" />
       </div>
 
@@ -151,6 +154,12 @@
           />
           <div v-if="!stubGroups.length" class="empty-block" data-test="mock-docs-stub-no-match">
             <EmptyState :title="t('mockDocs.stubNoMatch')" />
+            <!-- Honest scope: screening covers the rendered window only. When
+                 the space carries more rows than this page, say so and name
+                 the way forward instead of reading as "the rule is gone". -->
+            <p v-if="stubTotal > stubs.length" class="muted stub-scope-hint" data-test="mock-docs-stub-scope-hint">
+              {{ t('mockDocs.stubSearchWindowOnly', { shown: stubs.length, total: stubTotal }) }}
+            </p>
           </div>
           <div v-for="g in stubGroups" :key="g.key" class="stub-group" data-test="mock-docs-stub-group">
             <button
@@ -165,6 +174,40 @@
               <span class="muted">{{ t('mockDocs.stubGroupCount', { n: g.rows.length }) }}</span>
               <el-tag v-if="g.disabledCount" size="small" type="warning">{{ t('mockDocs.stubGroupDisabled', { n: g.disabledCount }) }}</el-tag>
             </button>
+            <!-- Collapsed still answers "what is in here": the necessary
+                 columns render their values inline, so reading the space never
+                 requires opening every group. Expanding swaps in the full card
+                 (matchers, response, URL, actions) for the compact table. -->
+            <el-table v-if="!expandedGroups[g.key]" :data="g.rows" size="small" border
+              class="doc-collapsed-table" data-test="mock-docs-collapsed-table">
+              <el-table-column :label="t('mockDocs.colMethod')" width="92">
+                <template #default="{ row }">
+                  <span class="mono method-tag" :class="`m-${String(row.method).toLowerCase()}`">{{ row.method }}</span>
+                </template>
+              </el-table-column>
+              <el-table-column :label="t('mockDocs.colPath')" min-width="220" show-overflow-tooltip>
+                <template #default="{ row }"><span class="mono">{{ row.pathPattern }}</span></template>
+              </el-table-column>
+              <el-table-column :label="t('mockDocs.colMatch')" width="120">
+                <template #default="{ row }">{{ pathMatchLabel(row.pathMatchType) }}</template>
+              </el-table-column>
+              <el-table-column :label="t('mockDocs.colStatus')" width="96">
+                <template #default="{ row }">
+                  <el-tag size="small" :type="row.enabled === false ? 'warning' : 'success'">
+                    {{ row.enabled === false ? t('mockDocs.disabledTag') : t('mockDocs.enabledTag') }}
+                  </el-tag>
+                </template>
+              </el-table-column>
+              <el-table-column :label="t('mockDocs.colSource')" width="130">
+                <template #default="{ row }">{{ sourceLabel(row.source) || '—' }}</template>
+              </el-table-column>
+              <el-table-column :label="t('mockDocs.colPriority')" width="92" align="right">
+                <template #default="{ row }">{{ row.priority ?? '—' }}</template>
+              </el-table-column>
+              <el-table-column :label="t('mockDocs.colResponse')" min-width="180" show-overflow-tooltip>
+                <template #default="{ row }"><span class="mono">{{ responseSummary(row.responseJson) }}</span></template>
+              </el-table-column>
+            </el-table>
             <div v-if="expandedGroups[g.key]" class="doc-cards">
               <div v-for="row in g.rows" :key="row.id" class="doc-card" data-test="mock-docs-card">
                 <div class="card-head">
@@ -250,6 +293,23 @@
             </div>
           </div>
         </template>
+        <!-- Bounded window pager: the group counts above describe this window
+ only; the total is core-side truth. Every list pages — the bar stays visible
+ whenever the space carries rules, with the page size the operator picked
+ (20 rows a page by default) so the shape of the list never surprises. -->
+        <div v-if="stubTotal > 0" class="pagination-bar" data-test="mock-docs-stub-pagination">
+          <el-pagination
+            v-model:current-page="stubPage"
+            v-model:page-size="stubPageSize"
+            :total="stubTotal"
+            :page-sizes="STUB_PAGE_SIZES"
+            layout="total, sizes, prev, pager, next"
+            background
+            data-test="mock-docs-stub-pager"
+            @current-change="onStubPageChange"
+            @size-change="onStubPageSizeChange"
+          />
+        </div>
         <!-- IA: the inline full-graph wall is retired. Scenarios keep only
  a summary bar here (counts computed over the loaded declarations)
  and jump to the standalone /mock/scenarios surface with the space
@@ -302,16 +362,38 @@
         <el-dialog
           v-model="bulkDialogVisible"
           :title="t('mockAi.bulkDialogTitle')"
-          width="520px"
+          class="tp-dialog--lg"
           data-test="mock-ai-bulk-dialog"
         >
           <ProjectOwnerEcho />
-          <el-form label-position="top">
+          <!-- Loading beat: the picker reads this project's contract versions the
+               moment the dialog opens, so a still-empty select is never mistaken
+               for "this project has no contract version". -->
+          <div v-if="bulkSpecLoading" class="ai-hint" data-test="mock-ai-bulk-loading">
+            {{ t('mockAi.bulkLoading') }}
+          </div>
+          <!-- Empty state with its repair door: nothing to enrich until this
+               project has one parsed contract version, so the picker is not
+               rendered at all — the wizard that imports one lives on this page
+               and opens in place from the button below. -->
+          <EmptyState
+            v-else-if="!bulkSpecHasRows"
+            :title="t('mockAi.bulkSpecEmpty')"
+            :hint="t('mockAi.bulkSpecEmptyHint')"
+            :action-text="t('mockAi.bulkGoImport')"
+            data-test="mock-ai-bulk-spec-empty"
+            @action="gotoContractImport"
+          />
+          <el-form v-else label-position="top">
             <el-form-item :label="t('mockAi.bulkFSpec')" data-test="mock-ai-bulk-spec-wrap">
               <el-select
                 v-model="bulkSpecId"
                 filterable
-                :loading="bulkSpecLoading"
+                remote
+                remote-show-suffix
+                :remote-method="onBulkSpecRemote"
+                :loading="bulkSpecSearching"
+                :no-match-text="t('mockAi.bulkSpecNoMatch')"
                 :placeholder="t('mockAi.bulkSpecPh')"
                 style="width: 100%"
                 data-test="mock-ai-bulk-spec"
@@ -319,15 +401,24 @@
                 <el-option
                   v-for="s in bulkSpecRows"
                   :key="s.id"
-                  :label="`${s.name} · v${s.specVersion}`"
+                  :label="bulkSpecLabel(s)"
                   :value="s.id"
                 />
               </el-select>
             </el-form-item>
+            <div v-if="pickedBulkSpec" class="ai-hint" data-test="mock-ai-bulk-spec-summary">
+              {{ t('mockAi.bulkSpecSummary', { v: pickedBulkSpec.specVersion, n: pickedBulkSpec.endpoints.length }) }}
+            </div>
             <div class="ai-hint" data-test="mock-ai-bulk-hint">{{ t('mockAi.bulkHint') }}</div>
           </el-form>
           <template #footer>
-            <el-button type="primary" :loading="bulkFiling" data-test="mock-ai-bulk-file" @click="fileBulkEnrich">
+            <el-button
+              type="primary"
+              :loading="bulkFiling"
+              :disabled="!bulkSpecRows.length || bulkSpecId === null"
+              data-test="mock-ai-bulk-file"
+              @click="fileBulkEnrich"
+            >
               {{ t('mockAi.bulkSubmit') }}
             </el-button>
           </template>
@@ -336,7 +427,7 @@
         <el-dialog
           v-model="aiDialogVisible"
           :title="t('mockAi.dialogTitle')"
-          width="520px"
+          class="tp-dialog--lg"
           data-test="mock-ai-dialog"
         >
           <ProjectOwnerEcho />
@@ -370,7 +461,7 @@
         <el-drawer
           v-model="aiJobsVisible"
           :title="t('mockAi.jobsTitle')"
-          size="560px"
+          size="1080px"
           data-test="mock-ai-jobs-drawer"
         >
           <div v-if="aiJobsFollowing" class="muted ai-jobs-following" data-test="mock-ai-jobs-following">
@@ -420,23 +511,61 @@
           </div>
         </el-drawer>
 
-        <!-- Job process tail drawer: shared windowed component (constant
+        <!-- Job process tail panel: shared windowed component (constant
              height, up-scroll pauses the follow, terminal frame collapses
              it). R67 expiry door: when history proves frames existed while
              the cursor window came back empty, the component itself shows
-             the retention pointer naming the hot-reload parameter key. -->
-        <TaskTailDrawer
-          v-if="jobTailOpen"
-          :events="jobTailEvents"
-          :live="jobTailRunning"
-          :stalled="jobTailStalled"
-          :interrupted="jobTailInterrupted"
-          :expired="jobTailExpired"
-          retention-param="mock.spec-import.history-frame-cap"
-          :heartbeat-seconds="tailHeartbeatSeconds"
-          :first-frame-ms="tailFirstFrameMs"
-          data-test="mock-ai-job-tail-drawer"
-        />
+             the retention pointer naming the hot-reload parameter key.
+             The panel owns the terminal hand-off of a bulk enrichment run:
+             a drafts-ready seal opens the artifact (the enrichment drafts)
+             in one click, a failure seal re-opens the same filing dialog
+             with this contract version preselected. -->
+        <div v-if="tailPanelOpen" class="enrich-tail-panel" data-test="mock-ai-enrich-tail-panel">
+          <div v-if="jobTailOpen" class="enrich-tail-head">
+            <span class="enrich-tail-title" data-test="mock-ai-enrich-tail-title">
+              {{ t('mockAi.bulkTailTitle') }}
+            </span>
+            <span v-if="tailRunLabel" class="muted mono" data-test="mock-ai-enrich-tail-run">{{ tailRunLabel }}</span>
+          </div>
+          <TaskTailDrawer
+            v-if="jobTailOpen"
+            :events="jobTailEvents"
+            :live="jobTailRunning"
+            :stalled="jobTailStalled"
+            :interrupted="jobTailInterrupted"
+            :expired="jobTailExpired"
+            retention-param="mock.spec-import.history-frame-cap"
+            :heartbeat-seconds="tailHeartbeatSeconds"
+            :first-frame-ms="tailFirstFrameMs"
+            data-test="mock-ai-job-tail-drawer"
+          />
+          <!-- The terminal hand-off outlives the tail: the shared drawer closes
+               itself on the terminal frame (dwell), so the artifact door has to
+               stay standing after it — an operator who looked away for ten
+               seconds must still find the drafts, never a vanished button. -->
+          <div v-if="tailReady || tailFailed" class="enrich-tail-actions" data-test="mock-ai-enrich-tail-actions">
+            <el-button
+              v-if="tailReady"
+              type="primary"
+              size="small"
+              data-test="mock-ai-enrich-open-artifact"
+              @click="openTailArtifact"
+            >
+              {{ t('mockAi.enrichOpenArtifact') }}
+            </el-button>
+            <el-button
+              v-if="tailFailed"
+              size="small"
+              data-test="mock-ai-enrich-refile"
+              @click="refileBulkEnrich"
+            >
+              {{ t('mockAi.enrichRefile') }}
+            </el-button>
+            <el-button link size="small" data-test="mock-ai-enrich-dismiss" @click="dismissTailHandoff">
+              {{ t('mockAi.enrichDismiss') }}
+            </el-button>
+          </div>
+        </div>
 
         <!-- Confirmation drawer: keyword search + tick cards paged at 20, the
              tick keeps the ORIGINAL row index so confirm lands exactly what was
@@ -445,7 +574,7 @@
         <el-drawer
           v-model="aiDraftVisible"
           :title="t('mockAi.drawerTitle')"
-          size="640px"
+          size="1080px"
           data-test="mock-ai-drawer"
         >
           <p v-if="aiDraftJob" class="muted" data-test="mock-ai-drawer-note">
@@ -487,6 +616,25 @@
               data-test="mock-ai-draft-pager"
             />
           </div>
+          <!-- Per-row refusals of the last confirm pass: the rows that landed
+               stay landed, so this list names exactly what still needs a fix
+               and the retry button re-submits only those ticks. -->
+          <div v-if="aiConfirmFailed.length" class="confirm-failures" data-test="mock-ai-confirm-failures">
+            <p class="confirm-failures-title" data-test="mock-ai-confirm-failures-title">
+              {{ t('mockAi.confirmFailedTitle', { n: aiConfirmFailed.length }) }}
+            </p>
+            <ul class="confirm-failures-list">
+              <li
+                v-for="row in aiConfirmFailed"
+                :key="row.index"
+                class="confirm-failure-row"
+                data-test="mock-ai-confirm-failure-row"
+              >
+                <span class="mono">{{ row.name || t('mockAi.confirmFailNoName') }}</span>
+                <span class="muted">· {{ row.reason || t('mockAi.confirmFailNoReason') }}</span>
+              </li>
+            </ul>
+          </div>
           <template #footer>
             <span class="ai-selected-count" data-test="mock-ai-selected-count">
               {{ t('mockAi.selectedCount', { n: aiTicked.length }) }}
@@ -498,7 +646,9 @@
               data-test="mock-ai-drawer-confirm"
               @click="confirmAiDrafts"
             >
-              {{ t('mockAi.actConfirm') }}
+              {{ aiConfirmFailed.length
+                ? t('mockAi.confirmRetryFailed', { n: aiConfirmFailed.length })
+                : t('mockAi.actConfirm') }}
             </el-button>
           </template>
         </el-drawer>
@@ -525,12 +675,13 @@
  * parser pre-fills a stub; legality is judged once at the core save gate, whose
  * plain-word refusal is shown untouched — the page never claims validity itself.
  */
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import TaskTailDrawer from '@/components/TaskTailDrawer.vue'
 import { useTestRunTail } from '@/composables/useTestRunTail'
 import { tailFirstFrameMs, tailHeartbeatSeconds, tailTerminalDwellMs } from '@/composables/tailWindowConfig'
-import { listApiSpecs, type ApiSpecView } from '@/api/apiSpec'
+import { listApiSpecs, pickLatestSpecVersion, type ApiSpecView } from '@/api/apiSpec'
+import { mergeRemoteOptions } from '@/utils/selectorRemote'
 import { listAiJobProcessEvents, isMockEnrichTerminalRow } from '@/api/mock'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -567,13 +718,17 @@ import {
   getServingUrl,
   ignoreAiJob,
   isMockAiJobPending,
+  isMockEnrichFailureRow,
+  isMockEnrichReadyRow,
   listAiJobDrafts,
   listAiJobs,
   listScenarios,
   listSpaces,
   listStubs,
+  pageStubs,
   recentStubHits,
   updateStub,
+  type MockAiJobConfirmFailure,
   type MockAiJobDraftItem,
   type MockAiJobEstimate,
   type MockAiJobItem,
@@ -716,10 +871,30 @@ async function consumeTryStub(): Promise<void> {
   if (!raw) return
   const { tryStub: _consumed, ...rest } = route.query
   void router.replace({ query: rest })
-  const row = stubs.value.find((s) => String(s.id) === raw)
+  let row = stubs.value.find((s) => String(s.id) === raw)
+  let hostPage: number | null = null
+  if (!row && spaceId.value) {
+    // The target rule may sit outside the rendered window; resolve it against
+    // the serving order once, then bring its page into view so the operator
+    // sees the row they were promised instead of a silent miss.
+    try {
+      const full = await listStubs(spaceId.value)
+      const idx = full.findIndex((s) => String(s.id) === raw)
+      if (idx >= 0) {
+        row = full[idx]
+        hostPage = Math.floor(idx / stubPageSize.value) + 1
+      }
+    } catch {
+      // unresolved stays unresolved: the miss message below names the state
+    }
+  }
   if (!row) {
     ElMessage.info(t('mockDocs.tryRowMissing'))
     return
+  }
+  if (hostPage != null && hostPage !== stubPage.value) {
+    stubPage.value = hostPage
+    await loadStubs()
   }
   if (row.method.toUpperCase() !== 'GET') {
     ElMessage.info(t('mockDocs.tryNotGet', { method: row.method }))
@@ -736,18 +911,53 @@ async function consumeTryStub(): Promise<void> {
 async function loadStubs(): Promise<void> {
   if (!spaceId.value) {
     stubs.value = []
+    stubTotal.value = 0
     return
   }
   loading.value = true
   try {
-    stubs.value = await listStubs(spaceId.value)
+    // Bounded window over the space's rules (display-scale law). The serving
+    // order, the clamp and the truthful total are core-side single point; the
+    // page only renders what the window carries.
+    const res = await pageStubs(spaceId.value, stubPage.value, stubPageSize.value)
+    stubs.value = res.list ?? []
+    stubTotal.value = res.total ?? 0
+    // A delete on the last page can leave the cursor past the end; step back
+    // to the last populated page instead of showing a false empty state.
+    if (!stubs.value.length && stubTotal.value > 0 && stubPage.value > 1) {
+      stubPage.value = Math.max(1, Math.ceil(stubTotal.value / stubPageSize.value))
+      const last = await pageStubs(spaceId.value, stubPage.value, stubPageSize.value)
+      stubs.value = last.list ?? []
+      stubTotal.value = last.total ?? 0
+    }
     void consumeTryStub()
   } catch (e) {
     ElMessage.error(bizErrorMsg(e, t('mockDocs.loadStubsFailed')))
     stubs.value = []
+    stubTotal.value = 0
   } finally {
     loading.value = false
   }
+}
+
+/** Page window paging: the one-shot full list stays reserved for deep-link
+ *  resolution (a ?tryStub= row may sit on any page) and editor picklists. */
+/** Every list pages; 20 rows a page is the default reading shape (R-scale law). */
+const STUB_PAGE_SIZES = [20, 50, 100]
+const stubPageSize = ref(20)
+const stubPage = ref(1)
+const stubTotal = ref(0)
+
+function onStubPageChange(next: number): void {
+  stubPage.value = next
+  void loadStubs()
+}
+
+function onStubPageSizeChange(): void {
+  // Keep the operator looking at the same neighbourhood: the first row of the
+  // current page stays on screen after the window resizes.
+  stubPage.value = 1
+  void loadStubs()
 }
 
 // Declared before the immediate watch below: the watch fires during setup,
@@ -760,6 +970,7 @@ watch(projectId, () => {
   void loadSpaces()
 })
 watch(spaceId, () => {
+  stubPage.value = 1
   void loadStubs()
   void loadScenarios()
 }, {
@@ -1092,6 +1303,8 @@ const aiDraftKeyword = ref('')
 const aiDraftPage = ref(1)
 const aiTicked = ref<number[]>([])
 const aiConfirming = ref(false)
+/** Rows the last confirm pass refused (empty = nothing to retry). */
+const aiConfirmFailed = ref<MockAiJobConfirmFailure[]>([])
 
 function openAiDialog(): void {
   if (!spaceId.value) return
@@ -1143,18 +1356,57 @@ const bulkDialogVisible = ref(false)
 const bulkSpecId = ref<number | null>(null)
 const bulkSpecRows = ref<ApiSpecView[]>([])
 const bulkSpecLoading = ref(false)
+/** Whether the project has any contract at all — the empty-state repair door
+ *  must not appear just because a keyword narrowed the list to zero rows. */
+const bulkSpecHasRows = ref(false)
+/** Search round in flight — feeds the picker spinner only; the dialog body
+ *  keeps the picker visible while typing (the open-time loading hint is a
+ *  different state and must not replace it on every keystroke). */
+const bulkSpecSearching = ref(false)
+const BULK_SPEC_SEARCH_DEBOUNCE_MS = 250
+let bulkSpecSearchTimer: ReturnType<typeof setTimeout> | null = null
+let bulkSpecSearchSeq = 0
 const bulkFiling = ref(false)
+/** Contract version of the last filed bulk job: a retry (the failure seal's
+ *  button) re-opens the dialog on the same version instead of a blank picker. */
+const lastBulkSpecId = ref<number | null>(null)
+/** Job id whose process tail the panel is showing (null = no bulk run open). */
+const bulkTailJobId = ref<number | null>(null)
 /** One-shot guard so the revisit deep link fires once per job id. */
 let revisitedJobId = -1
 
+/** Selected contract version (drives the endpoint-count summary line). */
+const pickedBulkSpec = computed(
+  () => bulkSpecRows.value.find((s) => s.id === bulkSpecId.value) ?? null,
+)
+
+/** Picker label: contract name + the version number operators quote to each other. */
+function bulkSpecLabel(spec: ApiSpecView): string {
+  return `${spec.name} · v${spec.specVersion}`
+}
+
+/** Newest version first — the version an operator almost always wants is the
+ *  one at the top of the list, not buried by insertion order. */
+function sortSpecVersionsNewestFirst(rows: readonly ApiSpecView[]): ApiSpecView[] {
+  return [...rows].sort((a, b) => b.specVersion - a.specVersion || b.id - a.id)
+}
+
 async function openBulkDialog(): Promise<void> {
   if (!spaceId.value || !projectId.value) return
-  bulkSpecId.value = null
   bulkDialogVisible.value = true
   bulkSpecLoading.value = true
+  bulkSpecRows.value = []
+  bulkSpecId.value = null
   try {
     const page = await listApiSpecs({ projectId: projectId.value, page: 1, size: 50 })
-    bulkSpecRows.value = page.list
+    const rows = sortSpecVersionsNewestFirst(page.list)
+    bulkSpecRows.value = rows
+    bulkSpecHasRows.value = rows.length > 0
+    // Default pick: the version this operator filed last (a retry lands on the
+    // same contract) else the newest version of the project. A project with
+    // contracts therefore never opens on an unselected picker.
+    const remembered = rows.find((row) => row.id === lastBulkSpecId.value)
+    bulkSpecId.value = (remembered ?? pickLatestSpecVersion(rows))?.id ?? null
   } catch (e) {
     // The cap/size story is server-side; a read failure only names itself.
     ElMessage.error(bizErrorMsg(e, t('mockAi.jobsLoadFailed')))
@@ -1162,6 +1414,52 @@ async function openBulkDialog(): Promise<void> {
     bulkSpecLoading.value = false
   }
 }
+
+/** Empty-state repair door: the contract import wizard that feeds this picker
+ *  is mounted on THIS page, so the cause (no parsed contract version) and the
+ *  fix (import one) sit one click apart. */
+function gotoContractImport(): void {
+  bulkDialogVisible.value = false
+  stubDirectOpen.value = true
+}
+
+/**
+ * Server-side search for the contract picker: the open-time page is a window,
+ * so a version outside it stays reachable by name. Responses apply in order;
+ * the picked row is merged back so its id keeps a label.
+ */
+function onBulkSpecRemote(keyword: string): void {
+  if (bulkSpecSearchTimer !== null) clearTimeout(bulkSpecSearchTimer)
+  bulkSpecSearchTimer = setTimeout(() => {
+    bulkSpecSearchTimer = null
+    void searchBulkSpecs(keyword)
+  }, BULK_SPEC_SEARCH_DEBOUNCE_MS)
+}
+
+async function searchBulkSpecs(keyword: string): Promise<void> {
+  if (!projectId.value) return
+  const seq = ++bulkSpecSearchSeq
+  bulkSpecSearching.value = true
+  try {
+    const page = await listApiSpecs({
+      projectId: projectId.value,
+      keyword: keyword.trim() || undefined,
+      page: 1,
+      size: 50,
+    })
+    if (seq !== bulkSpecSearchSeq) return
+    const rows = sortSpecVersionsNewestFirst(page.list)
+    bulkSpecRows.value = mergeRemoteOptions(rows, bulkSpecId.value, bulkSpecRows.value)
+  } catch {
+    // Keep the rows already on screen; the picker still holds its id.
+  } finally {
+    if (seq === bulkSpecSearchSeq) bulkSpecSearching.value = false
+  }
+}
+
+onBeforeUnmount(() => {
+  if (bulkSpecSearchTimer !== null) clearTimeout(bulkSpecSearchTimer)
+})
 
 /** File the bulk enrichment job. The tail window opens BEFORE the ack
  *  (dispatch-first form) so the first server frame never lands on an empty
@@ -1183,6 +1481,9 @@ async function fileBulkEnrich(): Promise<void> {
       specId: bulkSpecId.value,
     })
     bulkDialogVisible.value = false
+    lastBulkSpecId.value = bulkSpecId.value
+    bulkTailJobId.value = job.id
+    tailHandoffDismissed.value = false
     aiJobs.value = [job, ...aiJobs.value]
     // The tail window is the only surface a filed process shows itself on
     // (R62 process-visibility door): auto-opening the jobs drawer here would
@@ -1237,6 +1538,57 @@ function openJobTail(job: MockAiJobItem): void {
   })
 }
 
+// ---- tail terminal hand-off ----------------------------------------------
+// The panel above the shared tail owns the two ends of a bulk run: drafts
+// ready opens the artifact (the enrichment drafts, the human tick gate),
+// failure re-opens the same filing dialog on the same contract version.
+// Both readings ride the exported terminal judgements — the panel never
+// re-parses server wording itself.
+const tailReady = computed(() => jobTailEvents.value.some(isMockEnrichReadyRow))
+const tailFailed = computed(() => jobTailEvents.value.some(isMockEnrichFailureRow))
+
+/** Hand-off dismissal: the terminal bar stays until the operator acts on it or
+ *  closes it, one bulk run at a time. */
+const tailHandoffDismissed = ref(false)
+
+/** Panel visibility = the streaming tail OR the surviving terminal hand-off. */
+const tailPanelOpen = computed(
+  () => jobTailOpen.value
+    || (!tailHandoffDismissed.value
+      && bulkTailJobId.value !== null
+      && (tailReady.value || tailFailed.value)),
+)
+
+function dismissTailHandoff(): void {
+  tailHandoffDismissed.value = true
+}
+
+/** Run identity on the panel head (the job whose process is streaming). */
+const tailRunLabel = computed(() => (bulkTailJobId.value === null ? '' : `#${bulkTailJobId.value}`))
+
+/** Open the enrichment drafts of the run the tail is showing. The status in
+ *  memory is the filing-time snapshot (queued), so the door always re-reads the
+ *  job: the confirmation drawer's read/write posture keys off the REAL status
+ *  (preview = tickable, consumed = read-only replay). */
+async function openTailArtifact(): Promise<void> {
+  const jobId = bulkTailJobId.value
+  if (jobId === null) return
+  try {
+    const fresh = await getAiJob(jobId)
+    aiJobs.value = aiJobs.value.map((job) => (job.id === jobId ? fresh : job))
+    await openAiDrafts(fresh)
+  } catch (e) {
+    ElMessage.error(bizErrorMsg(e, t('mockAi.jobsLoadFailed')))
+  }
+}
+
+/** Re-file the failed run on the contract version it was filed with — the
+ *  filing dialog re-opens with that version preselected (see openBulkDialog),
+ *  so the operator re-reads the same context before spending anything. */
+function refileBulkEnrich(): void {
+  void openBulkDialog()
+}
+
 // R67 revisit deep link (?job=<id>): shared links and history entries land
 // on the run's process tail itself, not on an unfiltered list. Once the
 // space snapshot is ready, the target job card's door opens automatically.
@@ -1249,7 +1601,13 @@ watch(
     revisitedJobId = target
     void loadAiJobs({ silent: true }).then(() => {
       const job = aiJobs.value.find((j) => j.id === target)
-      if (job) openJobTail(job)
+      if (job) {
+        // The panel's terminal hand-off (open artifact / re-file) belongs to the
+        // run whose tail is on screen, including one reached by a shared link.
+        bulkTailJobId.value = job.id
+        tailHandoffDismissed.value = false
+        openJobTail(job)
+      }
     })
   },
   { immediate: true },
@@ -1375,6 +1733,7 @@ async function openAiDrafts(job: MockAiJobItem): Promise<void> {
   aiDraftJob.value = job
   aiDrafts.value = []
   aiTicked.value = []
+  aiConfirmFailed.value = []
   aiDraftKeyword.value = ''
   aiDraftPage.value = 1
   aiDraftVisible.value = true
@@ -1455,20 +1814,45 @@ function draftFaultChip(faultJson: string): string | null {
 }
 
 /** Confirm = the human gate. Empty tick selection stops locally (never a
- *  round-trip that core would refuse with a generic wording). */
+ *  round-trip that core would refuse with a generic wording).
+ *  A bulk bundle carries every endpoint of a contract, so the pass is judged
+ *  per row: core lands each ticked draft in its own transaction and returns a
+ *  receipt naming the refused ones. The landed rows stay landed, the job stays
+ *  'preview', and the refused rows are re-ticked here — one click retries
+ *  exactly them instead of resubmitting the whole selection. */
 async function confirmAiDrafts(): Promise<void> {
   const job = aiDraftJob.value
   if (!job || aiTicked.value.length === 0) {
     ElMessage.warning(t('mockAi.needsSelection'))
     return
   }
+  // Submitted positions, kept so a receipt index maps back to the row the
+  // operator actually ticked (paging + keyword search never shift them).
+  const submitted = [...aiTicked.value]
   aiConfirming.value = true
   try {
-    const rows = aiTicked.value.map((i) => draftToPayload(aiDrafts.value[i]!))
-    const landed = await confirmAiJob(job.id, rows)
-    ElMessage.success(t('mockAi.confirmed', { n: landed.length }))
-    aiDraftVisible.value = false
-    await Promise.all([loadAiJobs(), loadStubs()])
+    const rows = submitted.map((i) => draftToPayload(aiDrafts.value[i]!))
+    const receipt = await confirmAiJob(job.id, rows)
+    const failures = receipt.failed ?? []
+    if (failures.length === 0) {
+      aiConfirmFailed.value = []
+      ElMessage.success(t('mockAi.confirmed', { n: receipt.landed.length }))
+      aiDraftVisible.value = false
+      await Promise.all([loadAiJobs(), loadStubs()])
+      return
+    }
+    aiConfirmFailed.value = failures
+    aiTicked.value = failures
+      .map((row) => submitted[row.index])
+      .filter((index): index is number => index !== undefined)
+    ElMessage.warning(t('mockAi.confirmPartial', {
+      ok: receipt.landed.length,
+      bad: failures.length,
+    }))
+    // The rows that landed are in the rule source already: refresh behind the
+    // drawer so the operator sees them without losing the retry list.
+    aiDraftJob.value = { ...job, status: receipt.jobStatus }
+    await Promise.all([loadStubs(), loadAiJobs({ silent: true })])
   } catch (e) {
     ElMessage.error(bizErrorMsg(e, t('mockAi.confirmFailed')))
   } finally {
@@ -1499,7 +1883,6 @@ void loadScenarios()
 .mock-docs-page { padding: 16px 20px; }
 .page-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; margin-bottom: 12px; }
 .page-title { margin: 0; font-size: 18px; }
-.page-subtitle { margin: 4px 0 0; font-size: 12px; color: var(--el-text-color-secondary); }
 .header-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .mono { font-family: var(--el-font-family-mono, monospace); font-size: 12px; }
 .muted { color: var(--el-text-color-secondary); }
@@ -1553,6 +1936,7 @@ void loadScenarios()
 .scenario-counts .ok-part { color: var(--el-color-success); }
 .scenario-counts .warn-part { color: var(--el-color-warning); }
 .stub-group { margin-bottom: 12px; }
+.stub-scope-hint { margin: 8px 0 0; font-size: 12px; }
 .stub-group-head { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 12px; border: 1px solid var(--el-border-color-lighter); border-radius: 8px; background: var(--el-fill-color-lighter); cursor: pointer; text-align: left; }
 .group-path { font-weight: 600; }
 .doc-cards { margin-top: 8px; padding-left: 12px; }
@@ -1574,4 +1958,16 @@ void loadScenarios()
 .ai-draft-card { border: 1px solid var(--el-border-color-lighter); border-radius: 8px; padding: 8px 12px; margin-bottom: 8px; }
 .ai-draft-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--el-text-color-secondary); margin-top: 2px; }
 .ai-selected-count { margin-right: 12px; font-size: 12px; color: var(--el-text-color-secondary); }
+/* Bulk enrichment tail panel: the shared process tail plus the terminal
+   hand-off bar (open the drafts / re-file the same contract version). */
+.enrich-tail-panel { margin-top: 12px; }
+.enrich-tail-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.enrich-tail-title { font-size: 13px; font-weight: 600; }
+.enrich-tail-actions { display: flex; gap: 10px; margin-top: 8px; }
+/* Per-row refusals of a bulk confirm: the rows that landed stay landed, so the
+   block stays quiet (a list, not an alarm bar). */
+.confirm-failures { margin-top: 12px; border: 1px solid var(--el-color-warning-light-5); border-radius: 8px; padding: 8px 12px; background: var(--el-color-warning-light-9); }
+.confirm-failures-title { margin: 0 0 6px; font-size: 12px; font-weight: 600; }
+.confirm-failures-list { margin: 0; padding-left: 18px; max-height: 160px; overflow-y: auto; }
+.confirm-failure-row { font-size: 12px; line-height: 1.7; word-break: break-all; }
 </style>

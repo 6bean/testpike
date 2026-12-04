@@ -27,6 +27,13 @@ public class KnowledgeSearchProperties {
     
     private double langBonus = 0.05;
 
+    /**
+     * Per-document chunk ceiling in one search result set (K8 override
+     * kb.search.max-chunks-per-doc); keeps one split document from flooding
+     * the scene topK. 1 disables multi-chunk injection.
+     */
+    private int maxChunksPerDoc = 2;
+
     
     private String fusionMode = "rrf";
 
@@ -39,6 +46,13 @@ public class KnowledgeSearchProperties {
     private Double caseGenThreshold;
     
     private Double similarityThreshold;
+
+    /**
+     * Optional override for the picture chapter-candidate floor; null keeps
+     * the IMAGE_MATCH scene default. Booking floors themselves live
+     * server-side in the link ledger.
+     */
+    private Double imageMatchThreshold;
 
     public int getRrfK() {
         return rrfK;
@@ -96,6 +110,14 @@ public class KnowledgeSearchProperties {
         this.langBonus = langBonus;
     }
 
+    public int getMaxChunksPerDoc() {
+        return maxChunksPerDoc;
+    }
+
+    public void setMaxChunksPerDoc(int maxChunksPerDoc) {
+        this.maxChunksPerDoc = maxChunksPerDoc;
+    }
+
     public String getFusionMode() {
         return fusionMode;
     }
@@ -126,6 +148,14 @@ public class KnowledgeSearchProperties {
 
     public void setCaseGenThreshold(Double caseGenThreshold) {
         this.caseGenThreshold = caseGenThreshold;
+    }
+
+    public Double getImageMatchThreshold() {
+        return imageMatchThreshold;
+    }
+
+    public void setImageMatchThreshold(Double imageMatchThreshold) {
+        this.imageMatchThreshold = imageMatchThreshold;
     }
 
     public Double getSimilarityThreshold() {

@@ -1,11 +1,11 @@
 package com.sixbean.testpike.admin.mock.api.controller;
 
 import com.sixbean.testpike.admin.mock.api.dto.MockAiJobCreateRequest;
+import com.sixbean.testpike.admin.mock.api.dto.MockAiJobConfirmResultView;
 import com.sixbean.testpike.admin.mock.api.dto.MockAiJobDraftItemView;
 import com.sixbean.testpike.admin.mock.api.dto.MockAiJobEstimateView;
 import com.sixbean.testpike.admin.mock.api.dto.MockAiJobView;
 import com.sixbean.testpike.admin.mock.api.dto.MockStubInput;
-import com.sixbean.testpike.admin.mock.api.dto.MockStubView;
 import com.sixbean.testpike.admin.mock.infrastructure.remote.client.CoreMockRuleClient;
 import com.sixbean.testpike.admin.rbac.app.component.RequirePermission;
 import com.sixbean.testpike.common.clientobject.Response;
@@ -104,12 +104,14 @@ public class MockAiJobController {
 
     /**
      * Land the human-ticked drafts into the rule source (the only AI ingress;
-     * empty selection refused by core, provenance forced source=nl-ai).
+     * empty selection refused by core, provenance forced source=nl-ai). The
+     * receipt names each refused row so a bulk confirmation can retry exactly
+     * the failures instead of the whole selection.
      */
     @PostMapping("/{id}/confirm")
     @RequirePermission("perm:mock:write")
-    public Response<List<MockStubView>> confirm(@PathVariable long id,
-                                                @RequestBody List<MockStubInput> selectedStubs) {
+    public Response<MockAiJobConfirmResultView> confirm(@PathVariable long id,
+                                                       @RequestBody List<MockStubInput> selectedStubs) {
         return Response.builderSuccess(coreMockRuleClient.confirmAiJob(id, selectedStubs));
     }
 

@@ -90,12 +90,17 @@ public class ToolFcAssemblyServiceImpl implements ToolFcAssemblyService {
         if (n == null || n == 0) {
             throw new ServiceException("项目不存在（id=" + projectId + "）——请到「项目管理」页确认所选项目；"
                     + "已归档的可由系统管理员点「归档项目」按钮后「还原」，再重新发起操作",
-                    BizErrorCode.NOT_FOUND);
+                    BizErrorCode.NOT_FOUND).withMessageKey("tool.assembly.project_missing", projectId);
         }
         List<ToolFcAssemblyRow> rows = named.query("""
                 SELECT t.id AS tool_id, t.name, t.type, t.exec_kind,
                        t.input_schema::text AS input_schema_json, t.timeout_ms,
-                       t.exec_spec ->> 'function' AS function_name
+                       t.description, t.keywords::text AS keywords_json,
+                       t.exec_spec ->> 'function' AS function_name,
+                       (t.exec_spec -> 'examples')::text AS examples_json,
+                       count(*) OVER ()::text || ':' ||
+                           (extract(epoch FROM max(t.updated_at) OVER ()) * 1000)::bigint::text
+                           AS catalog_revision
                 FROM tp_tool t
                 LEFT JOIN tp_project_tool pt ON pt.tool_id = t.id AND pt.project_id = :projectId
                 WHERE t.status = :published

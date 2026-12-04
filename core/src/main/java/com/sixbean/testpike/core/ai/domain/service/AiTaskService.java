@@ -9,6 +9,17 @@ public interface AiTaskService {
     
     long create(AiTaskCreateInput input);
 
+    /**
+     * Creates the anchor row of one adaptive multi-round run: a real task row
+     * (task_type=3, status=running) whose id binds the run's process frames to
+     * a task the shared tail door can replay. Nothing is published to MQ — the
+     * adaptive round runs on the caller's own request, the row only carries the
+     * anchor and the quota attribution. Adaptive rows stay out of the
+     * single-generation panel (its read filters task_type=1), so the panel's
+     * stop/retry doors never act on a run they cannot drive.
+     */
+    long createAdaptiveAnchor(long projectId, long operatorId, String seedScenario);
+
     
     AiTaskInfo get(long taskId);
 
@@ -64,6 +75,35 @@ public interface AiTaskService {
 
     
     void markModel(long taskId, String modelName);
+
+    /**
+     * Park a live generation round that stopped on a clarify card: the task
+     * waits in the awaiting-answer status (6) instead of settling as done or
+     * failed, so the operator can answer and the round resumes from the queue.
+     * Only a running row parks; a redelivered suspend writeback finds the row
+     * already parked and reports false, any other live or settled state
+     * honestly rejects the transition.
+     */
+    boolean parkForAnswer(long taskId);
+
+    /**
+     * Answer door: a parked task returns to the queue (pending) so the
+     * generation round resumes with the operator's answer. The transition is
+     * idempotent — a replay after the task already resumed reports false — and
+     * a settled task honestly rejects it: a stale card never reopens history.
+     */
+    boolean resumeFromParked(long taskId);
+
+    /**
+     * Compensation door of an answer submission: a resumed row that could not
+     * be handed back to the generation queue (the broker refused the message)
+     * returns to the awaiting-answer state so the operator can submit again.
+     * Only the pending state is withdrawn; every other state is left untouched
+     * and the answer frame already on the stream stays (the newest answer wins
+     * on the next submission).
+     */
+    boolean restoreAwaitingAnswer(long taskId);
+
 
     
     void retry(long taskId);

@@ -69,7 +69,12 @@ def _refresh_projects(page):
 def _goto_plan_detail(page, pid, plan_name):
     """Plan list via the header-context deep link ?projectId (in-page selector retired by ) → detail."""
     page.goto(f"{BASE_URL}/#/plans?projectId={pid}", wait_until="domcontentloaded")
-    expect(page.locator('[data-test="plan-name-link"]').first).to_be_visible(timeout=10000)
+    # A hash-only change rides the same document: right after a reload the busy
+    # dashboard still owns the main thread and the router switch can land past
+    # the assertion window, so boot a fresh document at the deep link instead
+    # of racing the in-page router.
+    page.reload(wait_until="domcontentloaded")
+    expect(page.locator('[data-test="plan-name-link"]').first).to_be_visible(timeout=20000)
     page.locator('[data-test="plan-name-link"]').first.click()
     expect(page.locator('[data-test="plan-detail-page"]')).to_be_visible(timeout=10000)
 
@@ -158,6 +163,9 @@ def test_m2_strict_deviation(logged_in, collectors, api_client, uniq):
         page.locator('[data-test="plan-deviation-add"]').click()
         expect(page.locator('[data-test="deviation-type"]')).to_be_visible(timeout=5000)
         page.locator('[data-test="deviation-case"]').click()
+        # The picker searches the server on input: a project that grows past the
+        # first page must still reach its later cases by keyword.
+        page.locator('[data-test="deviation-case"] input').fill(f"计划外用例M2{uniq[:6]}")
         out_opt = page.locator(
             f'.el-select-dropdown__item:has-text("计划外用例M2{uniq[:6]}"):visible').first
         expect(out_opt).to_be_visible(timeout=5000)

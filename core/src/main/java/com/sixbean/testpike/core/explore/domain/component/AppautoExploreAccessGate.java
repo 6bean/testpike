@@ -14,14 +14,20 @@ import org.springframework.stereotype.Component;
 import java.util.Map;
 import java.util.Set;
 
-
+/**
+ * Access gate for App (mobile) autonomous exploration: the master switch, a
+ * declared target environment on the allow-list, and the app:// start-point
+ * shape. Every refusal names the way back (key to open, field to correct,
+ * where the environment list lives) through the keyed locale channel, so the
+ * UI shows the sentence in the reader's language.
+ */
 @Component
 public class AppautoExploreAccessGate {
 
- 
+    /** Master switch for App autonomous exploration (off unless opened). */
     public static final String KEY_APPAUTO_SWITCH = "ai.explore.appauto";
 
-    
+    /** Only development (1) and test (2) environments may be explored. */
     private static final Set<Integer> EXPLORABLE_ENV_TYPES = Set.of(1, 2);
 
     private final NamedParameterJdbcTemplate jdbc;
@@ -35,45 +41,71 @@ public class AppautoExploreAccessGate {
         this.objectMapper = objectMapper;
     }
 
-    
+    /** Whether a start URL addresses an App package (app://) rather than a page. */
     public static boolean isAppStartUrl(String startUrl) {
         return ExploreEnvelopeContract.isAppStartUrl(startUrl);
     }
 
-    
+    /**
+     * Refuse an App session unless the switch is open, the target environment
+     * is declared, belongs to the project and is on the allow-list.
+     */
     public void assertSessionAllowed(long projectId, String startUrl, Long envId) {
         if (!isAppStartUrl(startUrl)) {
             return;
         }
         assertSwitchOn();
         if (envId == null || envId <= 0) {
-            throw new ServiceException("App 探索必须申报目标环境（仅开发/测试环境白名单可探索，"
-                    + "环境缺失无从核对），请在创建表单选择环境——入口：「自主探索」新建会话表单的环境栏，可选项来自「项目管理」的环境配置", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException(
+                    "App exploration needs a declared target environment: only development/test "
+                            + "environments on the allow-list can explore, and without the environment "
+                            + "there is nothing to verify. Select the environment in the explore session form "
+                            + "(the options come from the project environments).",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.exploreGate.envRequired");
         }
         if (startUrl.strip().substring(ExploreEnvelopeContract.APP_URL_PREFIX.length()).isBlank()) {
-            throw new ServiceException("App 探索起点缺少被测应用包名（app:// 后须为包名，"
-                    + "如 app://com.example.app）——请在「自主探索」新建会话表单的起点栏改成 app:// 加完整包名（例如 app://com.example.app）后重新发起", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException(
+                    "The App exploration start point is missing the package name to test: app:// must be "
+                            + "followed by the package name, for example app://com.example.app. Change the start "
+                            + "field in the explore session form to app:// plus the full package name "
+                            + "(example: app://com.example.app), then start again.",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.exploreGate.packageRequired");
         }
         Map<String, Object> env = jdbc.queryForList(
                         "SELECT id, project_id, env_type FROM tp_project_env WHERE id = :id",
                         new MapSqlParameterSource("id", envId))
                 .stream().findFirst().orElse(null);
         if (env == null || ((Number) env.get("project_id")).longValue() != projectId) {
-            throw new ServiceException("App 探索目标环境不存在或不属于该项目，请重新选择环境（环境栏位于「自主探索」新建会话表单，项目环境在「项目管理」维护）",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException(
+                    "The App exploration target environment does not exist or does not belong to this "
+                            + "project. Select an environment of this project again in the explore session form "
+                            + "(project environments are maintained in the project management page).",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.exploreGate.envNotOwned");
         }
         int envType = ((Number) env.get("env_type")).intValue();
         if (envType == 4) {
-            throw new ServiceException("生产环境禁止 App 自主探索（环境白名单硬规），"
-                    + "请改用「开发/测试」类型环境后重新发起", BizErrorCode.FORBIDDEN);
+            throw new ServiceException(
+                    "App autonomous exploration is forbidden in a production environment (the environment "
+                            + "allow-list is a hard rule). Switch to a development or test environment "
+                            + "(project environment settings), then start again.",
+                    BizErrorCode.FORBIDDEN)
+                    .withMessageKey("appauto.exploreGate.productionForbidden");
         }
         if (!EXPLORABLE_ENV_TYPES.contains(envType)) {
-            throw new ServiceException("该环境类型（env_type=" + envType + "）不在可探索白名单"
-                    + "（仅开发/测试环境），请改用测试环境；可在「项目管理」的环境配置把该环境改为开发/测试类型或新建一个后重新选择", BizErrorCode.FORBIDDEN);
+            throw new ServiceException(
+                    "This environment type (env_type=" + envType + ") is not on the explorable allow-list "
+                            + "(development/test only). Switch to a test environment, or change it in the "
+                            + "environment settings of the project management page to a development/test type "
+                            + "and select it again.",
+                    BizErrorCode.FORBIDDEN)
+                    .withMessageKey("appauto.exploreGate.envTypeNotAllowed", envType);
         }
     }
 
-    
+    /** Refuse a mobile action envelope unless the master switch is open. */
     public void assertActAllowed(String actionJson) {
         if (!isMobileEnvelope(actionJson)) {
             return;
@@ -81,15 +113,13 @@ public class AppautoExploreAccessGate {
         assertSwitchOn();
     }
 
-    
     private void assertSwitchOn() {
         if (!configReader.getBoolean(KEY_APPAUTO_SWITCH, false)) {
-            throw new ServiceException(DenialGuidanceFrame.switchClosed("App 探索测试",
+            throw new ServiceException(DenialGuidanceFrame.switchClosedFeature("appauto.exploreApp",
                     KEY_APPAUTO_SWITCH), BizErrorCode.FORBIDDEN);
         }
     }
 
-    
     private boolean isMobileEnvelope(String actionJson) {
         if (actionJson == null || actionJson.isBlank()) {
             return false;

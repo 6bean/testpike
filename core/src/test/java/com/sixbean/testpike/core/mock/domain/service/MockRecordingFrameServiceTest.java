@@ -202,7 +202,7 @@ class MockRecordingFrameServiceTest {
         recordingService.stop(pair[1]);
         ServiceException ex = assertThrows(ServiceException.class, () -> frameService.consumeBatch(
                 batch(List.of(frame(pair[1], spaceKey, "l-1", "GET", "/x", 200)))));
-        assertTrue(ex.getMessage().contains("已封") || ex.getMessage().contains("封停"),
+        assertTrue(ex.getMessage().contains("already sealed"),
                 "late-frame rejection must say the box is sealed, got: " + ex.getMessage());
     }
 

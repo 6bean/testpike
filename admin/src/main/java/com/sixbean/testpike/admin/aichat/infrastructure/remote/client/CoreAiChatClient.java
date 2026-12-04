@@ -10,6 +10,7 @@ import com.sixbean.testpike.admin.aichat.api.dto.ChatSessionUsagePageMirrorView;
 import com.sixbean.testpike.admin.aichat.api.dto.ChatSessionView;
 import com.sixbean.testpike.admin.aichat.api.dto.DraftApplyReceiptView;
 import com.sixbean.testpike.admin.aichat.api.dto.DraftTicketView;
+import com.sixbean.testpike.common.aichat.ChatDocAttachment;
 import com.sixbean.testpike.common.aichat.ChatImageAttachment;
 import com.sixbean.testpike.common.aichat.ChatObjectRef;
 
@@ -47,7 +48,16 @@ public interface CoreAiChatClient {
  */
     long startRun(long sessionId, long userId, String prompt, List<ChatObjectRef> refObjects,
                   List<ChatImageAttachment> attachments, boolean systemManager,
-                  String questionContext);
+                  String questionContext, List<ChatDocAttachment> docAttachments);
+
+    /** Pre-document-channel door shape (old callers): no docs on the wire. */
+    default long startRun(long sessionId, long userId, String prompt,
+                          List<ChatObjectRef> refObjects,
+                          List<ChatImageAttachment> attachments, boolean systemManager,
+                          String questionContext) {
+        return startRun(sessionId, userId, prompt, refObjects, attachments, systemManager,
+                questionContext, null);
+    }
 
     /** Frames with seq strictly greater than the cursor, ownership-checked by userId. */
     List<ChatFrameView> replay(long sessionId, long userId, long cursor);

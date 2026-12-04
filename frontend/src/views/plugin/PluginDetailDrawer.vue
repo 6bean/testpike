@@ -3,7 +3,7 @@
     :model-value="modelValue"
     :title="t('plugin.detailTitle', { name: current?.name || plugin?.name || '' })"
     :append-to-body="false"
-    size="680px"
+    size="720px"
     data-test="plugin-detail-drawer"
     @update:model-value="emit('update:modelValue', $event)"
   >

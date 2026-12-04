@@ -31,10 +31,12 @@ public class RetentionServiceImpl implements RetentionService {
     static final String KEY_SAMPLE = "retention.training-sample-days";
     /** Fifth class: finished non-golden perf runs past the retention window. */
     static final String KEY_PERF_RUN = "perf.run.retention-days";
+    /** Sixth class: archived OCR text layers of document pictures (text expires, picture stays). */
+    static final String KEY_OCR_TEXT = "retention.doc-image-ocr-days";
 
  
     private static final Map<String, Integer> DEFAULT_DAYS = Map.of(
-            KEY_VIDEO, 90, KEY_AUDIT, 365, KEY_EXEC, 180, KEY_SAMPLE, 730);
+            KEY_VIDEO, 90, KEY_AUDIT, 365, KEY_EXEC, 180, KEY_SAMPLE, 730, KEY_OCR_TEXT, 90);
 
     
     private static final String TERMINAL_STATUSES = "3, 4, 5, 6";
@@ -66,6 +68,7 @@ public class RetentionServiceImpl implements RetentionService {
         int execDays = days(KEY_EXEC);
         int sampleDays = days(KEY_SAMPLE);
         int perfRunDays = perfConfigReader.runRetentionDays();
+        int ocrTextDays = days(KEY_OCR_TEXT);
         items.add(new RetentionItem(KEY_VIDEO, "录屏产物", videoDays, cutoff(now, videoDays),
                 countVideoArtifacts(now, videoDays)));
         items.add(new RetentionItem(KEY_AUDIT, "审计日志", auditDays, cutoff(now, auditDays),
@@ -74,6 +77,8 @@ public class RetentionServiceImpl implements RetentionService {
                 countExpiredTasks(now, execDays)));
         items.add(new RetentionItem(KEY_SAMPLE, "训练样本", sampleDays, cutoff(now, sampleDays),
                 countExpiredSamples(now, sampleDays)));
+        items.add(new RetentionItem(KEY_OCR_TEXT, "原型图 OCR 留档文本", ocrTextDays, // no-cjk-keep: user-facing retention row label, same family as the neighbouring rows
+                cutoff(now, ocrTextDays), countExpiredOcrTexts(cutoff(now, ocrTextDays))));
         items.add(new RetentionItem(KEY_PERF_RUN, "压测运行", perfRunDays, cutoff(now, perfRunDays),
                 countExpiredPerfRuns(cutoff(now, perfRunDays))));
         return items;
@@ -88,22 +93,27 @@ public class RetentionServiceImpl implements RetentionService {
         int execDays = days(KEY_EXEC);
         int sampleDays = days(KEY_SAMPLE);
         int perfRunDays = perfConfigReader.runRetentionDays();
+        int ocrTextDays = days(KEY_OCR_TEXT);
 
         long videoRemoved = cleanVideoArtifacts(now, videoDays);
         long auditRemoved = auditRetentionCleaner.cleanExpiredPrefix(cutoff(now, auditDays));
         long execRemoved = cleanExpiredTasks(now, execDays);
         long sampleRemoved = cleanExpiredSamples(now, sampleDays);
         long perfRunRemoved = cleanExpiredPerfRuns(cutoff(now, perfRunDays));
+        long ocrTextCleared = cleanExpiredOcrTexts(cutoff(now, ocrTextDays));
 
         List<RetentionItem> items = List.of(
                 new RetentionItem(KEY_VIDEO, "录屏产物", videoDays, cutoff(now, videoDays), videoRemoved),
                 new RetentionItem(KEY_AUDIT, "审计日志", auditDays, cutoff(now, auditDays), auditRemoved),
                 new RetentionItem(KEY_EXEC, "执行历史", execDays, cutoff(now, execDays), execRemoved),
                 new RetentionItem(KEY_SAMPLE, "训练样本", sampleDays, cutoff(now, sampleDays), sampleRemoved),
+                new RetentionItem(KEY_OCR_TEXT, "原型图 OCR 留档文本", ocrTextDays, // no-cjk-keep: user-facing retention row label, same family as the neighbouring rows
+                        cutoff(now, ocrTextDays), ocrTextCleared),
                 new RetentionItem(KEY_PERF_RUN, "压测运行", perfRunDays, cutoff(now, perfRunDays), perfRunRemoved));
         if (items.stream().anyMatch(i -> i.count() > 0)) {
-            log.info("保留清理完成：录屏产物 {}、审计 {}、执行历史 {}、训练样本 {}、压测运行 {}",
-                    videoRemoved, auditRemoved, execRemoved, sampleRemoved, perfRunRemoved);
+            log.info("Retention sweep removed: video {}, audit {}, exec history {}, samples {},"
+                            + " ocr texts {}, perf runs {}",
+                    videoRemoved, auditRemoved, execRemoved, sampleRemoved, ocrTextCleared, perfRunRemoved);
         }
         return items;
     }
@@ -196,6 +206,24 @@ public class RetentionServiceImpl implements RetentionService {
         jdbcTemplate.update("DELETE FROM tp_perf_sample WHERE run_id IN (" + runSub + ")", cut);
         jdbcTemplate.update("DELETE FROM tp_perf_metric WHERE run_id IN (" + runSub + ")", cut);
         return jdbcTemplate.update("DELETE FROM tp_perf_run" + perfRunExpiredPredicate(), cut);
+    }
+
+    // ── OCR text layer window (same predicate for preview and clear; picture and summary stay) ──
+
+    /** Pictures whose archived OCR text is older than the window still keep their summary
+     *  and transcript columns; only the text layer and its metadata are released. */
+    private static final String OCR_TEXT_EXPIRED =
+            " FROM tp_document_image WHERE ocr_text IS NOT NULL AND ocr_at IS NOT NULL AND ocr_at < ?";
+
+    private long countExpiredOcrTexts(LocalDateTime cut) {
+        Long c = jdbcTemplate.queryForObject("SELECT count(*)" + OCR_TEXT_EXPIRED, Long.class, cut);
+        return c == null ? 0 : c;
+    }
+
+    private long cleanExpiredOcrTexts(LocalDateTime cut) {
+        return jdbcTemplate.update("UPDATE tp_document_image SET ocr_text = NULL, ocr_engine = NULL,"
+                + " ocr_at = NULL, ocr_status = NULL, ocr_error = NULL, updated_at = now()"
+                + " WHERE ocr_text IS NOT NULL AND ocr_at IS NOT NULL AND ocr_at < ?", cut);
     }
 
     

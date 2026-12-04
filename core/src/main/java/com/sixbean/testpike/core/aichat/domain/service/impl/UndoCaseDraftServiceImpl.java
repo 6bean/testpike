@@ -103,38 +103,46 @@ public class UndoCaseDraftServiceImpl implements UndoCaseDraftService {
         Object anchorRaw = applied.get("base_version");
         if (!(targetRaw instanceof Number caseAnchor) || !(anchorRaw instanceof Number base)) {
             throw new ServiceException(
-                    "撤销已拒绝：最近一次已接受的用例写入缺少可回退的版本锚点（targetId 或 baseVersion 为空——"
-                            + "新建用例没有前置版本，撤销不会代为删除用例）——"
-                            + "如需弃用该用例，请到左侧菜单「用例管理」搜索用例编号后点行操作「删除」；"
-                            + "如需回到更早版本，请在右侧对话坞说「回滚用例 <编号> 到版本 <版本号>」"
-                            + "（示例：回滚用例 1024 到版本 2；入口：左侧菜单「用例管理」 / 右侧对话坞 → 草案卡）",
-                    BizErrorCode.VALIDATION_ERROR);
+                    "Undo refused: the latest accepted case write has no rollback anchor"
+                            + " (targetId or baseVersion is empty - a newly created case has"
+                            + " no previous version, and undo will not delete the case for"
+                            + " you). To retire the case, open Case Management in the left"
+                            + " menu, search the case number and use Delete in the row"
+                            + " actions. To return to an earlier version, say 'rollback"
+                            + " case <number> to version <n>' in the chat dock on the right"
+                            + " (example: rollback case 1024 to version 2; entry: Case"
+                            + " Management in the left menu / chat dock -> draft card)",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.gate.undo.undoRefusedTheLatest");
         }
         long caseId = caseAnchor.longValue();
         int preAcceptVersion = base.intValue();
         CaseInfo current = caseService.get(caseId);
         if (current.projectId() != projectId) {
             throw new ServiceException(
-                    "用例 " + caseId + " 不属于当前会话所在项目 " + projectId
-                            + "（该用例归属项目 " + current.projectId() + "），回滚草案登记已拒绝——"
-                            + "请在顶栏「选择项目」切换到用例归属的项目后，在右侧对话坞重新发起撤销"
-                            + "（入口：顶栏「选择项目」 → 右侧对话坞 → 草案卡）",
-                    BizErrorCode.FORBIDDEN);
+                    "Case " + caseId + " does not belong to the project of this session ("
+                            + projectId + "); it is owned by project " + current.projectId()
+                            + ". The rollback draft was not registered. Switch to the"
+                            + " owning project via the project selector in the header, then"
+                            + " start the undo again in the chat dock on the right"
+                            + " (the header project picker)",
+                    BizErrorCode.FORBIDDEN).withMessageKey("aichat.gate.undo.caseDoesNotBelong", caseId, projectId, current.projectId());
         }
         if (current.version() == preAcceptVersion) {
             throw new ServiceException(
-                    "用例 " + caseId + " 当前已是接受前的版本 " + preAcceptVersion
-                            + "，没有需要撤销的内容，本次未登记回滚草案——"
-                            + "如需回滚到其他版本，请在右侧对话坞说「回滚用例 " + caseId
-                            + " 到版本 <版本号>」（入口：右侧对话坞 → 草案卡）",
-                    BizErrorCode.VALIDATION_ERROR);
+                    "Case " + caseId + " is already at the pre-accept version "
+                            + preAcceptVersion + ", so there is nothing to undo and no"
+                            + " rollback draft was registered. To roll back to another"
+                            + " version, pick the draft card in the chat dock on the right and say"
+                            + " 'rollback case " + caseId
+                            + " to version <n>' (the draft card in the chat dock)",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.gate.undo.caseIsAlreadyAt", caseId, preAcceptVersion, caseId);
         }
         ObjectNode payload = objectMapper.createObjectNode();
         payload.put("caseId", caseId);
         payload.put("targetVersion", preAcceptVersion);
         payload.put("baseVersion", current.version());
-        payload.put("reason", "撤销会话内最近一次已接受的用例写入（草案 #"
-                + ((Number) applied.get("id")).longValue() + "）");
+        payload.put("reason", "Undo of the latest accepted case write in this session"
+                + " (draft #" + ((Number) applied.get("id")).longValue() + ")");
         Long cardId = named.queryForObject(INSERT_PENDING_CARD,
                 new MapSqlParameterSource()
                         .addValue("sessionId", sessionId)
@@ -143,16 +151,18 @@ public class UndoCaseDraftServiceImpl implements UndoCaseDraftService {
                         .addValue("objectType", DraftObjectType.CASE_ROLLBACK.wireName)
                         .addValue("targetId", caseId)
                         .addValue("baseVersion", current.version())
-                        .addValue("summary", "回滚用例到版本 " + preAcceptVersion
-                                + "（撤销上一次已接受的写入）")
+                        .addValue("summary", "Rollback case to version " + preAcceptVersion
+                                + " (undo the last accepted write)")
                         .addValue("payloadJson", payload.toString())
                         .addValue("status", DraftConfirmationServiceImpl.STATUS_PENDING)
                         .addValue("seq", draftSeqAllocator.nextSeq(caseId)),
                 Long.class);
         if (cardId == null) {
-            throw new ServiceException("撤销草案登记失败（未生成草案卡片编号，用例数据未被改动）——"
-                    + "请在右侧对话坞重新说「撤销上一次改动」重试（入口：右侧对话坞 → 草案卡）",
-                    BizErrorCode.RESOURCE_CONFLICT);
+            throw new ServiceException("Registering the undo draft failed (no draft card id"
+                    + " was produced; the case data is unchanged). Say 'undo the last"
+                    + " change' again in the chat dock on the right to retry"
+                    + " (the draft card in the chat dock)",
+                    BizErrorCode.RESOURCE_CONFLICT).withMessageKey("aichat.gate.undo.registeringTheUndoDraft");
         }
         return cardId;
     }
@@ -167,10 +177,11 @@ public class UndoCaseDraftServiceImpl implements UndoCaseDraftService {
                         .addValue("applied", DraftConfirmationServiceImpl.STATUS_APPLIED));
         if (rows.isEmpty()) {
             throw new ServiceException(
-                    "当前会话还没有已接受的用例写入，没有可撤销的内容——"
-                            + "请先让 AI 生成用例草案并在草案卡点「应用草案」"
-                            + "（入口：右侧对话坞 → 草案卡 → 「应用草案」），有写入后即可撤销",
-                    BizErrorCode.VALIDATION_ERROR);
+                    "This session has no accepted case write yet, so there is nothing to"
+                            + " undo. Let the AI generate a case draft and click Apply draft"
+                            + " on the draft card first (the draft card in the chat dock);"
+                            + " undo works once a write lands.",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.gate.undo.sessionHasNoAccepted");
         }
         return rows.get(0);
     }

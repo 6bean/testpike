@@ -67,20 +67,20 @@ public class CaseReviewDraftStrategy implements DraftWriteStrategy {
             // A review decision without its case anchor cannot exist: the
             // emitter shape refuses it, so a ledger row missing the anchor is
             // a half-written snapshot, never a create attempt.
-            throw new ServiceException("AI 评审草案缺少用例编号 caseId，确认写入已拒绝——请在「测试用例」列表确认目标用例后，在「AI 对话」重新发起针对该用例的评审",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The review draft carries no target case id (caseId is empty), so the confirmed write was rejected: locate the target case in the case list, then start the review of that case again in the AI chat",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.draft.reviewDraftCarriesNo");
         }
         long caseId = ((Number) targetRaw).longValue();
         int expectedVersion = ((Number) draftRow.get("base_version")).intValue();
         CaseInfo current = caseService.get(caseId);
         if (current.projectId() != session.projectId()) {
-            throw new ServiceException("该草案指向的用例不属于当前会话所在项目，确认写入已拒绝——请将顶栏切换到该用例所属项目后，再到「草案确认卡」重新确认",
-                    BizErrorCode.FORBIDDEN);
+            throw new ServiceException("The case this draft targets does not belong to the project of this chat session, so the confirmed write was rejected: switch the top bar project to the one owning that case, then re-confirm the draft card in the chat dock panel",
+                    BizErrorCode.FORBIDDEN).withMessageKey("aichat.draft.caseThisDraftTargets");
         }
         String actionCode = DraftPayloadReads.text(body, "action");
         if (actionCode == null || actionCode.isBlank()) {
-            throw new ServiceException("AI 评审草案缺少评审动作 action（取值 pass=通过 / need_change=需修改 / reject=驳回），确认写入已拒绝——请在「AI 对话」写明评审结论后重新生成该草案",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The review draft carries no valid review action (action must be one of pass / need_change / reject), so the confirmed write was rejected: enter the review verdict in the AI chat and generate the draft again",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.draft.reviewDraftCarriesNo2");
         }
         // The shared review chain owns every business rule from here on:
         // illegal transition 40902, missing feedback types 40001, stale
@@ -106,7 +106,7 @@ public class CaseReviewDraftStrategy implements DraftWriteStrategy {
     }
 
     private JsonNode parseBody(String payloadJson) {
-        return DraftPayloadReads.parseOrRefuse(objectMapper, payloadJson, "AI 评审草案内容无法解析，确认写入已拒绝（请重新让 AI 生成提案）");
+        return DraftPayloadReads.parseOrRefuse(objectMapper, payloadJson, "The AI review draft payload could not be parsed, so the confirmed write was rejected -- ask the AI to generate a new proposal");
     }
 
 }

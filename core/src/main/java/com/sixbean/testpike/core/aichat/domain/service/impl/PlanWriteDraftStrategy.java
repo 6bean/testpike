@@ -69,7 +69,7 @@ public class PlanWriteDraftStrategy implements DraftWriteStrategy {
     @Override
     public Integer land(Map<String, Object> draftRow, long operatorId) {
         DraftLandContext ctx = DraftLandContext.open(draftRow, sessionService, objectMapper,
-                "AI 计划草案内容无法解析，确认写入已拒绝（请重新让 AI 生成提案）");
+                "The AI plan draft payload could not be parsed, so the confirmed write was rejected -- ask the AI to generate a new proposal");
         JsonNode body = ctx.body();
         long draftId = ctx.draftId(), sessionId = ctx.sessionId(), projectId = ctx.projectId();
         String name = DraftPayloadReads.text(body, "name");
@@ -77,8 +77,8 @@ public class PlanWriteDraftStrategy implements DraftWriteStrategy {
         JsonNode scope = body.get("caseScope");
         if (name == null || name.isBlank() || envIds.isEmpty() || scope == null || scope.isNull()) {
             throw new ServiceException(
-                    "AI 计划草案缺少计划名 name、环境集合 envIds 或范围规则 caseScope，无法创建计划——请在「AI 对话」补全三项后重新生成提案；也可在「执行计划」页新建计划",
-                    BizErrorCode.VALIDATION_ERROR);
+                    "The plan draft lacks the plan name (name), environment set (envIds) or scope rule (caseScope), so the plan was not created: fill in the three fields in the AI chat and generate the proposal again, or create the plan on the execution plan page",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.draft.planDraftLacksThe");
         }
         // CaseScopeRule.of is the shared value-range door (phases 1~4,
         // priorities 0~2); the empty-rule refusal itself lives in

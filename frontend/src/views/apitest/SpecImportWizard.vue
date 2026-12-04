@@ -8,6 +8,7 @@ import {
   fetchApiSpecByUrl,
   generateSpecPreview,
   getSpecPreviewByDocument,
+  importApiSpecMaterial,
   listApiSpecs,
   uploadApiSpec,
   type ApiSpecDraftItemView,
@@ -25,7 +26,9 @@ import RunHistoryDialog from '@/components/RunHistoryDialog.vue'
 import {
   loadTailWindowConfig, surveyTailCap, tailHeartbeatSeconds, tailFirstFrameMs, tailTerminalDwellMs,
 } from '@/composables/tailWindowConfig'
-import { listDocuments, type DocumentView } from '@/api/document'
+import { listDocuments, uploadDocument, type DocumentView } from '@/api/document'
+import { formatFileSize } from '@/utils/fileSize'
+import { useFileDropGuard } from '@/composables/useFileDropGuard'
 import { bizErrorMsg } from '@/utils/bizError'
 
 
@@ -33,6 +36,8 @@ import { bizErrorMsg } from '@/utils/bizError'
 const props = defineProps<{
   modelValue: boolean
   projectId: number | null
+  /** Tab the door lands on when it opens (the inventory entrance uses 'material'). */
+  initialSourceTab?: 'existing' | 'paste' | 'file' | 'material' | 'document' | 'url'
 }>()
 
 const emit = defineEmits<{
@@ -43,7 +48,11 @@ const emit = defineEmits<{
 const { t } = useI18n()
 
 const step = ref(0)
-const sourceTab = ref<'existing' | 'paste' | 'file' | 'document' | 'url'>('existing')
+const sourceTab = ref<'existing' | 'paste' | 'file' | 'material' | 'document' | 'url'>('existing')
+
+const materialFile = ref<File | null>(null)
+const materialInputEl = ref<HTMLInputElement | null>(null)
+const { dragging: materialDragging } = useFileDropGuard(computed(() => props.modelValue))
 
 const specs = ref<ApiSpecView[]>([])
 const specsLoading = ref(false)
@@ -94,9 +103,34 @@ function onDropFile(ev: DragEvent): void {
   fileName.value = f.name
 }
 
+function onPickMaterial(ev: Event): void {
+  const input = ev.target as HTMLInputElement
+  materialFile.value = input.files?.[0] ?? null
+}
+
+function onDropMaterial(ev: DragEvent): void {
+  const f = ev.dataTransfer?.files?.[0] ?? null
+  if (f) materialFile.value = f
+}
+
+function clearMaterial(): void {
+  materialFile.value = null
+  if (materialInputEl.value) materialInputEl.value.value = ''
+}
+
 function fileSuffix(name: string): string {
   const i = name.lastIndexOf('.')
   return i < 0 ? '' : name.slice(i).toLowerCase()
+}
+
+/** Document family accepted by the wizard file slot; these never ride the
+ *  raw-spec upload door — each one is stored as a tp_document (category
+ *  TEST_SPEC) through the shared document door and then extracted by the
+ *  existing AI path (zero second parser, R40). */
+const DOC_SLOT_EXT = ['.md', '.txt', '.docx', '.pdf']
+
+function isDocumentSlotFile(name: string): boolean {
+  return DOC_SLOT_EXT.includes(fileSuffix(name))
 }
 
 
@@ -323,6 +357,16 @@ async function onParse(): Promise<void> {
   step1Error.value = ''
   parsing.value = true
   try {
+    // Document-slot door: a document-family file is stored as a TEST_SPEC
+    // tp_document through the shared document door, then rides the existing
+    // extract-from-document acknowledgement path (cost dialog + tail window
+    // + auto preview) — the same flow as a picked document, no second parser.
+    if (sourceTab.value === 'file' && fileRef.value && isDocumentSlotFile(fileRef.value.name)) {
+      const doc = await uploadDocument(props.projectId, fileRef.value, 'TEST_SPEC')
+      pickedDocId.value = doc.id
+      await onExtract()
+      return
+    }
     let specId: number | null = null
     let endpointCount = 0
     let specFormat = ''
@@ -335,6 +379,16 @@ async function onParse(): Promise<void> {
       const row = specs.value.find((s) => s.id === specId)
       endpointCount = row?.endpoints?.length ?? 0
       specFormat = row?.specFormat ?? ''
+    } else if (sourceTab.value === 'material') {
+      if (!materialFile.value) {
+        step1Error.value = t('apitest.specImport.materialEmpty')
+        return
+      }
+      const materialName = docName.value.trim() || materialFile.value.name.replace(/\.[^.]+$/, '')
+      const captured = await importApiSpecMaterial(props.projectId, materialName, materialFile.value)
+      specId = captured.id
+      endpointCount = captured.endpoints?.length ?? 0
+      specFormat = captured.specFormat ?? ''
     } else {
       specId = await parseFromUpload()
       if (specId === null) return
@@ -467,13 +521,14 @@ watch(sourceTab, (tab) => {
 watch(() => props.modelValue, (open) => {
   if (!open) return
   step.value = 0
-  sourceTab.value = 'existing'
+  sourceTab.value = props.initialSourceTab ?? 'existing'
   pickedSpecId.value = null
   pasteText.value = ''
   urlText.value = ''
   docName.value = ''
   fileName.value = ''
   fileRef.value = null
+  materialFile.value = null
   step1Error.value = ''
   step2Error.value = ''
   previewData.value = null
@@ -495,7 +550,7 @@ watch(() => props.modelValue, (open) => {
   <el-dialog
     :model-value="props.modelValue"
     :title="t('apitest.specImport.title')"
-    width="960"
+    class="tp-dialog--lg"
     data-test="spec-import-dialog"
     @update:model-value="closeWizard"
   >
@@ -582,10 +637,39 @@ watch(() => props.modelValue, (open) => {
             <input
               ref="fileInputEl"
               type="file"
-              accept=".json,.yaml,.yml,.txt"
+              accept=".json,.yaml,.yml,.txt,.md,.docx,.pdf"
               style="display: none"
               data-test="spec-import-file-input"
               @change="onPickFile"
+            />
+          </div>
+        </el-tab-pane>
+        <el-tab-pane :label="t('apitest.specImport.tabMaterial')" name="material">
+          <p class="si-hint" data-test="spec-import-material-hint">{{ t('apitest.specImport.materialTabHint') }}</p>
+          <div
+            class="si-drop"
+            :class="{ 'si-drop--hover': materialDragging }"
+            data-test="spec-import-material-drop"
+            @dragover.prevent
+            @drop.prevent="onDropMaterial"
+          >
+            <p v-if="materialFile" data-test="spec-import-material-echo">
+              {{ materialFile.name }} · {{ formatFileSize(materialFile.size) }}
+            </p>
+            <p v-else>{{ t('apitest.specImport.materialDropHint') }}</p>
+            <el-button size="small" data-test="spec-import-material-btn" @click="() => materialInputEl?.click()">
+              {{ t('apitest.specImport.materialChoose') }}
+            </el-button>
+            <el-button v-if="materialFile" size="small" text data-test="spec-import-material-remove" @click="clearMaterial">
+              {{ t('apitest.specImport.materialRemove') }}
+            </el-button>
+            <input
+              ref="materialInputEl"
+              type="file"
+              accept=".har,.json,.sh,.curl"
+              style="display: none"
+              data-test="spec-import-material-input"
+              @change="onPickMaterial"
             />
           </div>
         </el-tab-pane>
@@ -805,6 +889,11 @@ watch(() => props.modelValue, (open) => {
   font-size: 13px;
   color: var(--el-text-color-secondary);
   white-space: nowrap;
+}
+
+.si-drop--hover {
+  border-color: var(--el-color-primary);
+  background: var(--el-color-primary-light-9);
 }
 
 .si-drop {

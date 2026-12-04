@@ -451,10 +451,6 @@ export function draftPerfScenario(projectId: number, description: string): Promi
 }
 
 
-export function listPerfScenarios(projectId: number): Promise<PerfScenarioItem[]> {
-  return request<PerfScenarioItem[]>({ url: '/perf/scenarios', method: 'get', params: { projectId } })
-}
-
 /** Paged scenario window (core PerfScenarioPageView mirror, . */
 export interface PerfScenarioPage {
   list: PerfScenarioItem[]
@@ -569,8 +565,23 @@ export function launchPerfRun(projectId: number, scenarioId: number, envId?: num
 }
 
 
-export function listPerfRuns(projectId: number, scenarioId: number): Promise<PerfRunItem[]> {
-  return request<PerfRunItem[]>({ url: '/perf/runs', method: 'get', params: { projectId, scenarioId } })
+/** Scenario runs. The compare picker passes a server-side keyword (matched on
+ * run id / start stamp), a bounded limit and optionally one mark footing —
+ * the golden baseline stays reachable outside the first newest window. Blank
+ * keyword + zero limit keeps the historical whole-list read for internal
+ * consumers. */
+export function listPerfRuns(
+  projectId: number,
+  scenarioId: number,
+  keyword?: string,
+  limit?: number,
+  mark?: string,
+): Promise<PerfRunItem[]> {
+  return request<PerfRunItem[]>({
+    url: '/perf/runs',
+    method: 'get',
+    params: { projectId, scenarioId, keyword, limit, mark },
+  })
 }
 
 /** Paged run window (core PerfRunPageView mirror, . */
@@ -634,10 +645,6 @@ export function findPerfRun(projectId: number, runId: number): Promise<PerfRunIt
   return request<PerfRunItem>({ url: `/perf/runs/${runId}`, method: 'get', params: { projectId } })
 }
 
-
-export function listPerfFrames(projectId: number, runId: number): Promise<PerfFrameItem[]> {
-  return request<PerfFrameItem[]>({ url: `/perf/runs/${runId}/frames`, method: 'get', params: { projectId } })
-}
 
 /** Live-curve incremental view : cursor append + server-side adaptive downsample.
  * sampled=true rows are bucket summaries (p95=bucket max, error rate request-weighted). */
@@ -716,11 +723,6 @@ export function stopPerfRun(projectId: number, runId: number): Promise<number> {
 }
 
 
-export function stopAllPerfRuns(projectId: number): Promise<number> {
-  return request<number>({ url: '/perf/runs/stop-all', method: 'post', params: { projectId } })
-}
-
-
 export function sendPerfReportCard(projectId: number, runId: number): Promise<number> {
   return request<number>({ url: `/perf/runs/${runId}/report-card`, method: 'post', params: { projectId } })
 }
@@ -765,13 +767,6 @@ export function precheckPerfGate(data: PerfGateCheckPayload): Promise<PerfGateDe
   return request<PerfGateDecision>({ url: '/perf/gate/precheck', method: 'post', data })
 }
 
-
-
-export const PERF_PRESSURE_MODELS = ['CONSTANT_RPS', 'RAMP', 'SPIKE'] as const
-
-
-export const PERF_SLA_KEYS = ['p95Ms', 'errorRate', 'minRps', 'breakerErrorRate'] as const
-export const PERF_SLA_RATE_KEYS = ['errorRate', 'breakerErrorRate']
 
 
 export const PERF_ISOLATION_MODES = ['SHADOW_TABLE', 'NS_ACCOUNT', 'HEADER_MARK'] as const

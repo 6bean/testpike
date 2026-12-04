@@ -59,4 +59,31 @@ describe('case provenance row-rule contract', () => {
     expect(theme).toMatch(/\.el-table \.low-confidence-row:where\(\.low-evidence-row\) > td\.el-table__cell/)
     expect(theme).toMatch(/--tp-danger-weak-emph/)
   })
+
+  it('CaseItem mirrors the server-computed intake route', () => {
+    const item = block(apiSrc, /export interface CaseItem \{/)
+    expect(item).toMatch(/preReviewRoute\?:\s*number\s*\|\s*null/)
+  })
+
+  it('priority-review test is single-sourced in the api module', () => {
+    const fn = block(apiSrc, /export function isPriorityHumanReview\(/)
+    expect(fn).toContain('preReviewRoute === 2')
+    // defined exactly once across the api module (no second judge)
+    const hits = apiSrc.match(/export function isPriorityHumanReview\(/g) ?? []
+    expect(hits).toHaveLength(1)
+  })
+
+  it('row style function joins the intake route into the same red rule', () => {
+    const fn = block(page, /function rowClassName\(\{ row \}: \{ row: CaseItem \}\): string \{/)
+    // legacy low-confidence + weak-evidence branch kept verbatim
+    expect(fn).toContain('confidence === 3')
+    expect(fn).toContain('isWeakEvidence(row)')
+    // the judge divergence route rides on the same in-component single source
+    expect(fn).toContain('isPriorityHumanReview(row)')
+    expect(fn).toContain('priority-review-row')
+  })
+
+  it('priority-review row visual ships from the theme single source', () => {
+    expect(theme).toMatch(/\.el-table \.priority-review-row > td\.el-table__cell/)
+  })
 })

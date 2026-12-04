@@ -1,6 +1,7 @@
 package com.sixbean.testpike.api.ci.infrastructure.remote.client;
 
 import com.sixbean.testpike.api.ci.api.dto.CiBadgeView;
+import com.sixbean.testpike.api.ci.api.dto.CiChangeRef;
 import com.sixbean.testpike.api.ci.api.dto.CiCreateFromTemplateInput;
 import com.sixbean.testpike.api.ci.api.dto.CiEnvOverrideInput;
 import com.sixbean.testpike.common.client.RestClientInvoker;
@@ -78,10 +79,17 @@ public class RestCoreCiBatchClient implements CoreCiBatchClient {
     }
 
     @Override
-    public Map<String, Object> start(long batchId, CiEnvOverrideInput envOverrides, long operatorId) {
-        Object body = envOverrides == null || !envOverrides.hasAny()
-                ? null : Map.of("envOverrides", envOverrides);
+    public Map<String, Object> start(long batchId, CiEnvOverrideInput envOverrides,
+            List<CiChangeRef> changedRefs, long operatorId) {
+        Map<String, Object> payload = new java.util.HashMap<>();
+        if (envOverrides != null && envOverrides.hasAny()) {
+            payload.put("envOverrides", envOverrides);
+        }
+        if (changedRefs != null && !changedRefs.isEmpty()) {
+            payload.put("changedRefs", changedRefs);
+        }
         return RestClientInvoker.call(rest, HttpMethod.POST,
-                "/internal/batches/" + batchId + "/start", body, RESP_MAP, operatorId);
+                "/internal/batches/" + batchId + "/start",
+                payload.isEmpty() ? null : payload, RESP_MAP, operatorId);
     }
 }

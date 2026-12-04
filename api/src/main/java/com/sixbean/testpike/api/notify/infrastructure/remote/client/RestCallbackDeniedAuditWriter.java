@@ -38,7 +38,7 @@ public class RestCallbackDeniedAuditWriter {
                     new ParameterizedTypeReference<Response<Void>>() {
                     }, null);
         } catch (RuntimeException ex) {
-            log.warn("回调拒绝审计写入失败（不阻断拒绝判定）：{}", ex.getMessage());
+            log.warn("Callback denial audit write failed (the denial itself still stands): {}", ex.getMessage());
         }
     }
 }

@@ -24,7 +24,7 @@ class GenkitCatalogServiceTest {
 
     @Test
     void 目录覆盖注册表全集且字段完整() {
-        List<GenFunctionGroupInfo> catalog = dataFactoryService.genkitCatalog();
+        List<GenFunctionGroupInfo> catalog = dataFactoryService.genkitCatalog(null);
         assertFalse(catalog.isEmpty(), "目录不得为空");
 
         List<String> catalogNames = catalog.stream()
@@ -51,7 +51,7 @@ class GenkitCatalogServiceTest {
 
     @Test
     void 分组保注册序且参数说明逐函齐() {
-        List<GenFunctionGroupInfo> catalog = dataFactoryService.genkitCatalog();
+        List<GenFunctionGroupInfo> catalog = dataFactoryService.genkitCatalog(null);
         assertEquals("idCard", catalog.get(0).functions().get(0).name(),
                 "目录顺序=注册序（前端下拉稳定预期）");
         for (GenFunction f : GenFunction.values()) {
@@ -60,5 +60,26 @@ class GenkitCatalogServiceTest {
             assertEquals(f.paramSchema(), info.params(),
                     "参数说明须与注册表逐项一致: " + f.functionName());
         }
+    }
+
+    @Test
+    void 关键字检索按函数名与描述收窄且分组不混行() {
+        List<GenFunctionGroupInfo> hit = dataFactoryService.genkitCatalog("base64");
+        assertFalse(hit.isEmpty(), "关键字 base64 应命中编码族");
+        for (GenFunctionGroupInfo group : hit) {
+            assertFalse(group.functions().isEmpty(), "命中分组不得携空行: " + group.group());
+            boolean groupHit = group.group().toLowerCase().contains("base64");
+            for (GenFunctionInfo fn : group.functions()) {
+                assertTrue(groupHit || fn.name().toLowerCase().contains("base64")
+                                || fn.description().toLowerCase().contains("base64"),
+                        "命中行须自身含关键字: " + fn.name());
+            }
+        }
+        assertTrue(hit.stream().flatMap(g -> g.functions().stream())
+                        .anyMatch(fn -> fn.name().equals("base64Encode")),
+                "base64Encode 必在命中集");
+        List<GenFunctionGroupInfo> blank = dataFactoryService.genkitCatalog("   ");
+        assertEquals(dataFactoryService.genkitCatalog(null).size(), blank.size(),
+                "空白关键字=全量（旧语义不变）");
     }
 }

@@ -31,7 +31,7 @@ public class MonitorProbeSupport {
             return jdbc.queryForObject("SELECT config_json::text FROM tp_project_env WHERE id = :eid",
                     new MapSqlParameterSource("eid", envId), String.class);
         } catch (Exception e) {
-            log.warn("读取环境配置失败（envId={}）: {}", envId, e.getMessage());
+            log.warn("failed to read environment config (envId={}): {}", envId, e.getMessage());
             return null;
         }
     }

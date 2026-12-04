@@ -77,6 +77,52 @@ class JudgeRecordScoreTest {
     }
 
     @Test
+    void evidenceTable_rowsPersistAndReadBack() {
+        RunView run = fixtureRun("evd");
+        var saved = judgeRecordService.saveScore(new com.sixbean.testpike.core.judge.api.dto
+                .RecordInput(run.id(), firstSampleId(run), 100, List.of(), null, null, 300L, 1000,
+                List.of(Map.of("dimension", "relevance", "question", "mentions token",
+                                "answer", "yes", "anchor", "token", "grounded", true),
+                        Map.of("dimension", "completeness", "question", "covers boundary",
+                                "answer", "no", "anchor", "", "grounded", false))));
+
+        assertEquals(2, saved.evidenceTable().size(),
+                "both evidence rows survive the write and the read-back");
+        assertEquals("relevance", saved.evidenceTable().get(0).get("dimension"));
+        assertEquals(Boolean.TRUE, saved.evidenceTable().get(0).get("grounded"));
+        assertEquals(Boolean.FALSE, saved.evidenceTable().get(1).get("grounded"),
+                "an ungrounded sub-question is stored as such for review, not dropped");
+        String stored = jdbcTemplate.queryForObject(
+                "SELECT evidence_table::text FROM tp_judge_record WHERE id = ?",
+                String.class, saved.id());
+        assertTrue(stored.contains("covers boundary"), stored);
+    }
+
+    @Test
+    void evidenceTable_rewriteReplacesPreviousRows() {
+        RunView run = fixtureRun("evdu");
+        Long sid = firstSampleId(run);
+        judgeRecordService.saveScore(new com.sixbean.testpike.core.judge.api.dto
+                .RecordInput(run.id(), sid, 80, List.of(), null, null, 100L, 500,
+                List.of(Map.of("dimension", "relevance", "question", "old question",
+                        "answer", "yes", "anchor", "token", "grounded", true))));
+        var again = judgeRecordService.saveScore(new com.sixbean.testpike.core.judge.api.dto
+                .RecordInput(run.id(), sid, 90, List.of(), null, null, 120L, 600, List.of()));
+
+        assertTrue(again.evidenceTable().isEmpty(),
+                "a re-score without evidence rows clears the previous table");
+        Integer rows = jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM tp_judge_record WHERE run_id = ? AND sample_id = ?",
+                Integer.class, run.id(), sid);
+        assertEquals(1, rows, "re-score updates the single record row");
+    }
+
+    private Long firstSampleId(RunView run) {
+        return judgeSampleService.listSamples(run.evalsetName(), run.evalsetVersion())
+                .get(0).id();
+    }
+
+    @Test
     void 混合合成_维度加权均值乘权重_四舍五入落库() {
         RunView run = fixtureRun("mix");
         var saved = judgeRecordService.saveScore(new com.sixbean.testpike.core.judge.api.dto

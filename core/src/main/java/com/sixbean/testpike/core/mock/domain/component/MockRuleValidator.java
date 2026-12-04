@@ -44,7 +44,7 @@ public class MockRuleValidator {
     public void validateMissPolicy(String missPolicy) {
         oneOf(missPolicy == null ? com.sixbean.testpike.common.mock.MockMissPolicies.DEFAULT_POLICY
                         : missPolicy,
-                MISS_POLICIES, "「未命中策略（miss 阶梯）」", MockRuleRefusals.SPACE_ENTRY);
+                MISS_POLICIES, MockRuleRefusals.MISS_POLICY_FIELD, MockRuleRefusals.SPACE_ENTRY_KEY);
     }
     static final List<String> STUB_SOURCES =
             List.of("manual", "openapi", "record", "nl-ai", "case-flip");
@@ -67,77 +67,71 @@ public class MockRuleValidator {
     }
 
     public void validateSpace(MockSpaceInput input) {
-        requireText(input.name(), "「空间名称」", 120, MockRuleRefusals.SPACE_ENTRY);
+        requireText(input.name(), MockRuleRefusals.SPACE_NAME_FIELD, 120,
+                MockRuleRefusals.SPACE_ENTRY_KEY);
         String key = trimToNull(input.spaceKey());
         if (key == null || !SPACE_KEY.matcher(key).matches()) {
-            throw new ServiceException(MockRuleRefusals.spaceKeyIllegal(key == null ? "（留空）" : key),
-                    BizErrorCode.VALIDATION_ERROR);
+            throw (MockRuleRefusals.spaceKeyIllegal(key == null ? "(empty)" : key));
         }
         if (input.alias() != null && !input.alias().isBlank()
                 && !SPACE_KEY.matcher(input.alias().trim()).matches()) {
-            throw new ServiceException(MockRuleRefusals.spaceAliasIllegal(input.alias().trim()),
-                    BizErrorCode.VALIDATION_ERROR);
+            throw (MockRuleRefusals.spaceAliasIllegal(input.alias().trim()));
         }
         oneOf(input.basePathMode() == null ? "prefix" : input.basePathMode(),
-                BASE_PATH_MODES, "「路径基准模式」", MockRuleRefusals.SPACE_ENTRY);
+                BASE_PATH_MODES, MockRuleRefusals.BASE_PATH_MODE_FIELD, MockRuleRefusals.SPACE_ENTRY_KEY);
         oneOf(input.authMode() == null ? "none" : input.authMode(),
-                AUTH_MODES, "「鉴权模式」", MockRuleRefusals.SPACE_ENTRY);
+                AUTH_MODES, MockRuleRefusals.AUTH_MODE_FIELD, MockRuleRefusals.SPACE_ENTRY_KEY);
         // Miss ladder choice : omitted = the derived ladder every
         // space had before the policy column existed, never a guessed rung.
         oneOf(input.missPolicy() == null
                         ? com.sixbean.testpike.common.mock.MockMissPolicies.DEFAULT_POLICY
                         : input.missPolicy(),
-                MISS_POLICIES, "「未命中策略（miss 阶梯）」", MockRuleRefusals.SPACE_ENTRY);
+                MISS_POLICIES, MockRuleRefusals.MISS_POLICY_FIELD, MockRuleRefusals.SPACE_ENTRY_KEY);
         if (input.rateLimitRps() != null && input.rateLimitRps() <= 0) {
-            throw new ServiceException(MockRuleRefusals.rateLimitNotPositive(input.rateLimitRps()),
-                    BizErrorCode.VALIDATION_ERROR);
+            throw (MockRuleRefusals.rateLimitNotPositive(input.rateLimitRps()));
         }
         if (input.quotaDaily() != null && input.quotaDaily() <= 0) {
-            throw new ServiceException(MockRuleRefusals.dailyQuotaNotPositive(input.quotaDaily()),
-                    BizErrorCode.VALIDATION_ERROR);
+            throw (MockRuleRefusals.dailyQuotaNotPositive(input.quotaDaily()));
         }
         // Chaos dial: null = no injection; anything set must sit inside the
         // honest percentage range (the DB CHECK only guards side-door writes).
         if (input.chaosPercent() != null
                 && (input.chaosPercent() < 0 || input.chaosPercent() > 100)) {
-            throw new ServiceException(MockRuleRefusals.chaosOutOfRange(input.chaosPercent()),
-                    BizErrorCode.VALIDATION_ERROR);
+            throw (MockRuleRefusals.chaosOutOfRange(input.chaosPercent()));
         }
     }
 
     public void validateStub(MockStubInput input) {
-        requireText(input.name(), "「规则名称」", 120, MockRuleRefusals.RULE_ENTRY);
+        requireText(input.name(), MockRuleRefusals.RULE_NAME_FIELD, 120,
+                MockRuleRefusals.RULE_ENTRY_KEY);
         oneOf(input.method() == null ? null : input.method().trim().toUpperCase(),
-                METHODS, "「请求方法」", MockRuleRefusals.RULE_ENTRY);
+                METHODS, MockRuleRefusals.METHOD_FIELD, MockRuleRefusals.RULE_ENTRY_KEY);
         oneOf(input.pathMatchType() == null ? "exact" : input.pathMatchType(),
-                PATH_MATCH_TYPES, "「路径匹配方式」", MockRuleRefusals.RULE_ENTRY);
-        String pattern = requireText(input.pathPattern(), "「路径」", 300, MockRuleRefusals.RULE_ENTRY);
-        if (!pattern.startsWith("/")) {
-            throw new ServiceException(MockRuleRefusals.pathPatternMissingSlash(pattern),
-                    BizErrorCode.VALIDATION_ERROR);
-        }
+                PATH_MATCH_TYPES, MockRuleRefusals.PATH_MATCH_TYPE_FIELD, MockRuleRefusals.RULE_ENTRY_KEY);
+        String pattern = requireText(input.pathPattern(), MockRuleRefusals.PATH_FIELD, 300,
+                MockRuleRefusals.RULE_ENTRY_KEY);
+        // The leading slash is derived by MockStubInput's canonical constructor, so
+        // the save gate never asks the operator to retype a value it can fix itself.
         if ("regex".equals(input.pathMatchType())) {
             try {
                 Pattern.compile(pattern);
             } catch (PatternSyntaxException e) {
-                throw new ServiceException(
-                        MockRuleRefusals.regexPathUncompilable(pattern, e.getDescription()),
-                        BizErrorCode.VALIDATION_ERROR);
+                throw (
+                        MockRuleRefusals.regexPathUncompilable(pattern, e.getDescription()));
             }
         }
         if ("template".equals(input.pathMatchType()) && pattern.contains("{")
                 != pattern.contains("}")) {
-            throw new ServiceException(MockRuleRefusals.templateBracesUnpaired(pattern),
-                    BizErrorCode.VALIDATION_ERROR);
+            throw (MockRuleRefusals.templateBracesUnpaired(pattern));
         }
         oneOf(input.source() == null ? "manual" : input.source(),
-                STUB_SOURCES, "「来源」", MockRuleRefusals.RULE_ENTRY);
-        requireJsonShape(input.matchersJson(), true, "「匹配条件」");
+                STUB_SOURCES, MockRuleRefusals.ORIGIN_FIELD, MockRuleRefusals.RULE_ENTRY_KEY);
+        requireJsonShape(input.matchersJson(), true, "\"Matchers\"");
         String rowViolation = matchEngine.matcherRowViolation(input.matchersJson());
         if (rowViolation != null) {
             throw new ServiceException(rowViolation, BizErrorCode.VALIDATION_ERROR);
         }
-        requireJsonShape(input.responseJson(), false, "「响应行为」");
+        requireJsonShape(input.responseJson(), false, "\"Response\"");
         // Fault parameter-domain gate: the response builder may carry a
         // `fault` key — its shape must be legal BEFORE the row lands, sharing
         // one spectrum with the data-plane injector (MockFaultRules).
@@ -146,9 +140,7 @@ public class MockRuleValidator {
             throw new ServiceException(faultViolation, BizErrorCode.VALIDATION_ERROR);
         }
         if (input.scenarioName() != null && input.scenarioName().length() > 80) {
-            throw new ServiceException(
-                    MockRuleRefusals.scenarioNameTooLong(input.scenarioName().length()),
-                    BizErrorCode.VALIDATION_ERROR);
+            throw MockRuleRefusals.scenarioNameTooLong(input.scenarioName().length());
         }
     }
 
@@ -183,37 +175,30 @@ public class MockRuleValidator {
         try {
             com.fasterxml.jackson.databind.JsonNode node = objectMapper.readTree(text);
             if (wantArray ? !node.isArray() : !node.isObject()) {
-                throw new ServiceException(wantArray
+                throw (wantArray
                         ? MockRuleRefusals.matchersMustBeArray(text)
-                        : MockRuleRefusals.responseMustBeObject(text),
-                        BizErrorCode.VALIDATION_ERROR);
+                        : MockRuleRefusals.responseMustBeObject(text));
             }
         } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
-            throw new ServiceException(
-                    MockRuleRefusals.jsonMalformed(fieldLabel, text, e.getOriginalMessage()),
-                    BizErrorCode.VALIDATION_ERROR);
+            throw (
+                    MockRuleRefusals.jsonMalformed(fieldLabel, text, e.getOriginalMessage()));
         }
     }
 
-    private String requireText(String value, String fieldLabel, int maxLen, String entry) {
+    private String requireText(String value, String fieldKey, int maxLen, String entryKey) {
         String text = trimToNull(value);
         if (text == null) {
-            throw new ServiceException(MockRuleRefusals.blankRequired(fieldLabel, entry),
-                    BizErrorCode.VALIDATION_ERROR);
+            throw MockRuleRefusals.blankRequired(fieldKey, entryKey);
         }
         if (text.length() > maxLen) {
-            throw new ServiceException(
-                    MockRuleRefusals.tooLong(fieldLabel, maxLen, text.length()),
-                    BizErrorCode.VALIDATION_ERROR);
+            throw MockRuleRefusals.tooLong(fieldKey, maxLen, text.length());
         }
         return text;
     }
 
-    private void oneOf(String value, List<String> allowed, String fieldLabel, String entry) {
+    private void oneOf(String value, List<String> allowed, String fieldKey, String entryKey) {
         if (value == null || !allowed.contains(value)) {
-            throw new ServiceException(
-                    MockRuleRefusals.valueNotAllowed(fieldLabel, value, allowed, entry),
-                    BizErrorCode.VALIDATION_ERROR);
+            throw MockRuleRefusals.valueNotAllowed(fieldKey, value, allowed, entryKey);
         }
     }
 

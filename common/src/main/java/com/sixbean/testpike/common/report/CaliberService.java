@@ -28,7 +28,8 @@ public final class CaliberService {
                 .findFirst()
                 .orElseThrow(() -> new ServiceException(
                         "统计口径不存在: " + code + "（可用口径请查 /reports/calibers）",
-                        BizErrorCode.NOT_FOUND));
+                        BizErrorCode.NOT_FOUND)
+                        .withMessageKey("report.caliber.notFound", code));
     }
 
     
@@ -39,13 +40,15 @@ public final class CaliberService {
         for (String p : supplied.keySet()) {
             if (!declared.contains(p)) {
                 throw new ServiceException("口径 " + code + " 收到未声明参数: " + p
-                        + "（声明参数=" + declared + "）", BizErrorCode.VALIDATION_ERROR);
+                        + "（声明参数=" + declared + "）", BizErrorCode.VALIDATION_ERROR) // no-cjk-keep: legacy refusal sentence kept verbatim; the locale sentence renders from the attached key
+                        .withMessageKey("report.caliber.undeclaredParam", code, p, declared);
             }
         }
         for (String p : declared) {
             if (!supplied.containsKey(p)) {
                 throw new ServiceException("口径 " + code + " 缺少参数: " + p
-                        + "（声明参数=" + declared + "）", BizErrorCode.VALIDATION_ERROR);
+                        + "（声明参数=" + declared + "）", BizErrorCode.VALIDATION_ERROR) // no-cjk-keep: legacy refusal sentence kept verbatim; the locale sentence renders from the attached key
+                        .withMessageKey("report.caliber.missingParam", code, p, declared);
             }
         }
         Map<String, Object> copy = new HashMap<>(supplied);

@@ -57,7 +57,7 @@ class MockRuleBridgeTest {
         // mode rides through verbatim, and core's result/draft lists pass
         // through field-for-field — no bridge-side filtering or re-validation.
         when(client.previewPlayback(7L, "fuzzy")).thenReturn(List.of(
-                new MockStubDraftView("GET /orders/{id}", "回放 GET /orders/:id", "GET",
+                new MockStubDraftView("GET /orders/{id}", "回放 GET /orders/:id", "GET", // no-cjk-keep: recorded demo label (business data)
                         "template", "/orders/{id}", "[]", "{\"status\":200}",
                         "record", "recording:7")));
         var preview = recordingController.previewPlayback(3L, 7L, "fuzzy").getData();
@@ -84,7 +84,7 @@ class MockRuleBridgeTest {
     void spacePolicy_forwardsSpaceIdPolicyAndVersionUntouched_viewPassesThrough() {
         LocalDateTime now = LocalDateTime.now();
         when(client.updateMissPolicy(101L, "passthrough", 4)).thenReturn(new MockSpaceView(
-                101L, 7L, "订单仿真", "order-sbx", null, null,
+                101L, 7L, "订单仿真", "order-sbx", null, null, // no-cjk-keep: business demo space name (fixture data)
                 "strict", 1, "none", null, null, null, 10, 30, "passthrough",
                 null, 5, now, now, null, null));
 
@@ -92,8 +92,8 @@ class MockRuleBridgeTest {
                 101L, new MockSpacePolicyRequest("passthrough", 4)).getData();
 
         assertEquals("passthrough", saved.missPolicy(),
-                "保存后的未命中策略原样透出（前端三档显示消费位）");
-        assertEquals(5, saved.version(), "乐观锁版本由 core 自增后透出，桥面禁回填旧值");
+                "the post-save miss policy passes through verbatim (the UI renders the three tiers from it)");
+        assertEquals(5, saved.version(), "the optimistic-lock version is incremented by core and passed through; the bridge never backfills a stale value");
         verify(client).updateMissPolicy(101L, "passthrough", 4);
     }
 
@@ -106,25 +106,25 @@ class MockRuleBridgeTest {
     void spacePolicy_missingNumbers_refusedAtBridgeDoor() {
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> spaceController.updatePolicy(101L, new MockSpacePolicyRequest(null, 4)));
-        assertTrue(ex.getMessage().contains("策略"), "缺策略=人话 400");
+        assertTrue(ex.getMessage().contains("missPolicy"), "a missing policy tier is refused with a guidance 400");
         ex = assertThrows(ServiceException.class,
                 () -> spaceController.updatePolicy(101L, new MockSpacePolicyRequest("reject", null)));
-        assertTrue(ex.getMessage().contains("版本"), "缺乐观锁版本=人话 400");
+        assertTrue(ex.getMessage().contains("expectedVersion"), "a missing optimistic-lock version is refused with a guidance 400");
     }
 
     @Test
     void spacePolicy_conflictCode_propagatesUntouched() {
         when(client.updateMissPolicy(101L, "reject", 3)).thenThrow(new ServiceException(
-                "空间已被其他人修改（期望版本 3 已过期），请点「刷新」获取最新版本后重试", 40901));
+                "The space was modified by someone else (expected version 3 is stale) - click \"Refresh\" to load the latest version, then retry", 40901));
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> spaceController.updatePolicy(101L, new MockSpacePolicyRequest("reject", 3)));
-        assertEquals(Integer.valueOf(40901), ex.getCode(), "版本冲突码经桥不得降级成 500/400");
+        assertEquals(Integer.valueOf(40901), ex.getCode(), "the conflict code crosses the bridge intact (never downgraded to 500/400)");
     }
 
     @Test
     void spaceCreate_forwardsProjectIdAndInputFieldsUntouched() {
         MockSpaceCreateRequest request = new MockSpaceCreateRequest(
-                7L, "支付域仿真", "pay-sandbox", "alt-1", 42L,
+                7L, "支付域仿真", "pay-sandbox", "alt-1", 42L, // no-cjk-keep: business demo space name (fixture data)
                 "prefix", "token", 50, 100000L, 10, 25, "reject");
         when(client.createSpace(org.mockito.ArgumentMatchers.eq(7L),
                 org.mockito.ArgumentMatchers.any(MockSpaceInput.class))).thenReturn(101L);
@@ -134,7 +134,7 @@ class MockRuleBridgeTest {
         ArgumentCaptor<MockSpaceInput> cap = ArgumentCaptor.forClass(MockSpaceInput.class);
         verify(client).createSpace(org.mockito.ArgumentMatchers.eq(7L), cap.capture());
         MockSpaceInput input = cap.getValue();
-        assertEquals("支付域仿真", input.name());
+        assertEquals("支付域仿真", input.name()); // no-cjk-keep: passthrough of demo name above
         assertEquals("pay-sandbox", input.spaceKey());
         assertEquals("alt-1", input.alias());
         assertEquals(42L, input.envId());
@@ -151,18 +151,18 @@ class MockRuleBridgeTest {
     void spaceList_passesFullProjectionThrough_noNullSwallowing() {
         LocalDateTime now = LocalDateTime.now();
         when(client.listSpaces(7L)).thenReturn(List.of(
-                new MockSpaceView(1L, 7L, "订单仿真", "order-sbx", null, null,
+                new MockSpaceView(1L, 7L, "订单仿真", "order-sbx", null, null, // no-cjk-keep: business demo space name (fixture data)
                         "strict", 0, "none", null, null, null, 10, 0, "llm-fallback",
                         null, 0, now, now, 3, 0.5)));
         MockSpaceView head = spaceController.list(7L).getData().get(0);
         assertEquals(1L, head.id());
         assertEquals(7L, head.projectId());
-        assertNull(head.alias(), "未填别名=null 诚实空位（桥面禁转空串谎报）");
+        assertNull(head.alias(), "an unfilled alias stays null (the bridge must not fake it as an empty string)");
         assertNull(head.envId());
-        assertEquals(0, head.status(), "草稿态 0 原样透出");
+        assertEquals(0, head.status(), "draft status 0 passes through verbatim");
         assertEquals("llm-fallback", head.missPolicy(),
-                "未命中策略由 core 落默认档位后透出，桥面禁代填");
-        assertNull(head.rateLimitRps(), "空=跟随 K8 默认，桥面禁代填数值");
+                "the default miss-policy tier is assigned by core; the bridge never pre-fills it");
+        assertNull(head.rateLimitRps(), "an empty rate limit stays empty (the platform default applies downstream); the bridge never invents a number");
         assertEquals(0, head.version());
         assertEquals(3, head.ruleCount().intValue(),
                 "rule-count thumbnail rides the bridge verbatim (selector data source)");
@@ -173,7 +173,7 @@ class MockRuleBridgeTest {
     @Test
     void stubCreate_forwardsSpaceIdAndThirteenRuleFieldsUntouched() {
         MockStubCreateRequest request = new MockStubCreateRequest(
-                "下单成功", 5, "post", "template", "/orders/{id}",
+                "下单成功", 5, "post", "template", "/orders/{id}", // no-cjk-keep: business demo rule name (fixture data)
                 "[{\"type\":\"header\",\"name\":\"X-Tenant\",\"value\":\"t1\"}]",
                 "{\"status\":200,\"body\":{\"code\":\"OK\"}}",
                 "checkout-flow", "Started", "CREATED", "manual", "case:2001", true);
@@ -185,16 +185,16 @@ class MockRuleBridgeTest {
         ArgumentCaptor<MockStubInput> cap = ArgumentCaptor.forClass(MockStubInput.class);
         verify(client).createStub(org.mockito.ArgumentMatchers.eq(101L), cap.capture());
         MockStubInput input = cap.getValue();
-        assertEquals("下单成功", input.name());
+        assertEquals("下单成功", input.name()); // no-cjk-keep: passthrough of demo name above
         assertEquals(5, input.priority());
         assertEquals("post", input.method());
         assertEquals("template", input.pathMatchType());
         assertEquals("/orders/{id}", input.pathPattern());
-        assertTrue(input.matchersJson().contains("X-Tenant"), "匹配器 JSON 原文透出不重排");
-        assertTrue(input.responseJson().contains("\"code\":\"OK\""), "响应载荷原文透出");
+        assertTrue(input.matchersJson().contains("X-Tenant"), "the matcher JSON passes through verbatim without re-ordering");
+        assertTrue(input.responseJson().contains("\"code\":\"OK\""), "the response payload passes through verbatim");
         assertEquals("checkout-flow", input.scenarioName());
-        assertEquals("Started", input.requiredState(), "触发状态列桥面原样转发（判定归 core 单点）");
-        assertEquals("CREATED", input.newState(), "推进状态列桥面原样转发");
+        assertEquals("Started", input.requiredState(), "the required-state column rides the bridge untouched (core owns the verdict)");
+        assertEquals("CREATED", input.newState(), "the new-state column rides the bridge untouched");
         assertEquals("manual", input.source());
         assertEquals("case:2001", input.sourceRef());
         assertEquals(Boolean.TRUE, input.enabled());
@@ -204,15 +204,15 @@ class MockRuleBridgeTest {
     void stubList_keepsCoreEvaluationOrder_noBridgeResort() {
         LocalDateTime now = LocalDateTime.now();
         when(client.listStubs(101L)).thenReturn(List.of(
-                new MockStubView(1L, 101L, "先匹配", 1, "ANY", "prefix", "/a",
+                new MockStubView(1L, 101L, "先匹配", 1, "ANY", "prefix", "/a", // no-cjk-keep: demo rule names pin core ordering (fixture data)
                         null, null, null, null, null, "manual", null, true, 1, now, now),
-                new MockStubView(2L, 101L, "后匹配", 9, "GET", "exact", "/b",
+                new MockStubView(2L, 101L, "后匹配", 9, "GET", "exact", "/b", // no-cjk-keep: demo rule names pin core ordering (fixture data)
                         null, null, null, null, null, "manual", null, false, 2, now, now)));
         List<MockStubView> rows = stubController.list(101L).getData();
-        assertEquals(1, rows.get(0).priority(), "core 顺序=优先级升序首匹配，桥面禁重排");
-        assertEquals("先匹配", rows.get(0).name());
+        assertEquals(1, rows.get(0).priority(), "core order is priority-ascending first-match; the bridge must not re-sort");
+        assertEquals("先匹配", rows.get(0).name()); // no-cjk-keep: demo rule name from the fixture above
         assertEquals(9, rows.get(1).priority());
-        assertEquals(Boolean.FALSE, rows.get(1).enabled(), "停用开关原样透出");
+        assertEquals(Boolean.FALSE, rows.get(1).enabled(), "the disabled switch passes through verbatim");
     }
 
     /**
@@ -225,15 +225,15 @@ class MockRuleBridgeTest {
     void spaceTransition_forwardsEdgeAndOptimisticLockUntouched_viewPassesThrough() {
         LocalDateTime now = LocalDateTime.now();
         when(client.transitionSpace(101L, 1, 0)).thenReturn(new MockSpaceView(
-                101L, 7L, "订单仿真", "order-sbx", null, null,
+                101L, 7L, "订单仿真", "order-sbx", null, null, // no-cjk-keep: business demo space name (fixture data)
                 "strict", 1, "none", null, null, null, 10, 30, "llm-fallback",
                 null, 1, now, now, null, null));
 
         MockSpaceView moved = spaceController.transition(
                 101L, new MockSpaceTransitionRequest(1, 0)).getData();
 
-        assertEquals(1, moved.status(), "发布后 status=1 原样透出（前端三态徽标消费位）");
-        assertEquals(1, moved.version(), "乐观锁版本由 core 自增后透出，桥面禁回填旧值");
+        assertEquals(1, moved.status(), "published status=1 passes through verbatim (the UI status badge reads it from here)");
+        assertEquals(1, moved.version(), "the optimistic-lock version is incremented by core and passed through; the bridge never backfills a stale value");
         org.mockito.Mockito.verify(client).transitionSpace(101L, 1, 0);
     }
 
@@ -245,10 +245,10 @@ class MockRuleBridgeTest {
     @Test
     void spaceTransition_conflictCode_propagatesUntouched() {
         when(client.transitionSpace(101L, 2, 3)).thenThrow(new ServiceException(
-                "空间已被其他人修改（期望版本 3 已过期），请点「刷新」获取最新版本后重试", 40901));
+                "The space was modified by someone else (expected version 3 is stale) - click \"Refresh\" to load the latest version, then retry", 40901));
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> spaceController.transition(101L, new MockSpaceTransitionRequest(2, 3)));
-        assertEquals(Integer.valueOf(40901), ex.getCode(), "版本冲突码经桥不得降级成 500/400");
+        assertEquals(Integer.valueOf(40901), ex.getCode(), "the conflict code crosses the bridge intact (never downgraded to 500/400)");
     }
 
     /**
@@ -260,19 +260,20 @@ class MockRuleBridgeTest {
     void spaceTransition_missingNumbers_refusedAtBridgeDoor() {
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> spaceController.transition(101L, new MockSpaceTransitionRequest(null, 0)));
-        assertTrue(ex.getMessage().contains("目标状态"), "缺目标状态=人话 400");
+        assertTrue(ex.getMessage().contains("targetStatus"), "a missing target status is refused with a guidance 400");
         ex = assertThrows(ServiceException.class,
                 () -> spaceController.transition(101L, new MockSpaceTransitionRequest(1, null)));
-        assertTrue(ex.getMessage().contains("版本"), "缺乐观锁版本=人话 400");
+        assertTrue(ex.getMessage().contains("expectedVersion"), "a missing optimistic-lock version is refused with a guidance 400");
     }
 
     @Test
     void coreHumanError_propagatesUntouched_noRewrite() {
         when(client.listSpaces(7L)).thenThrow(new ServiceException(
-                "环境档案为生产类型，禁止绑定 Mock 空间", 400));
+                "Binding a Mock space to a production environment is refused - simulated traffic must "
+                    + "never impersonate the production lane; bind a test or staging environment instead", 400));
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> spaceController.list(7L));
-        assertTrue(ex.getMessage().contains("生产"), "人话错误不得改写不得吞码");
+        assertTrue(ex.getMessage().contains("production"), "the business error propagates without rewrite and keeps its code");
     }
 
     /**
@@ -296,7 +297,7 @@ class MockRuleBridgeTest {
         verify(client).createScenario(org.mockito.ArgumentMatchers.eq(101L), cap.capture());
         assertEquals("checkout-flow", cap.getValue().name());
         assertEquals(definition, cap.getValue().definitionJson(),
-                "机器声明原文透出——解析语义单源在共享声明核，桥面禁重排禁重写");
+                "the declaration JSON arrives byte-for-byte; only the shared declaration kernel parses it");
     }
 
     /**
@@ -316,10 +317,10 @@ class MockRuleBridgeTest {
         List<MockScenarioView> rows = scenarioController.list(101L).getData();
 
         assertEquals(2, rows.size());
-        assertEquals("checkout-flow", rows.get(0).name(), "core 名称序不得被桥面重排");
+        assertEquals("checkout-flow", rows.get(0).name(), "core's name order must not be re-sorted by the bridge");
         assertEquals(101L, rows.get(1).spaceId());
         assertTrue(rows.get(1).definitionJson().contains("OPEN"),
-                "声明 JSON 原样透出供编辑面回填");
+                "the definition JSON passes through verbatim so the editor can refill from it");
     }
 
     /**
@@ -331,10 +332,10 @@ class MockRuleBridgeTest {
         when(client.createScenario(org.mockito.ArgumentMatchers.eq(101L),
                 org.mockito.ArgumentMatchers.any(MockScenarioInput.class)))
                 .thenThrow(new ServiceException(
-                        "该空间下场景「checkout-flow」已存在——同一空间内场景名唯一", 400));
+                        "A scenario named \"checkout-flow\" already exists in this space - scenario names are unique per space", 400));
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> scenarioController.create(101L,
                         new MockScenarioCreateRequest("checkout-flow", "{}")));
-        assertTrue(ex.getMessage().contains("场景名唯一"), "人话拒语不得被桥面改写成通用 500");
+        assertTrue(ex.getMessage().contains("unique per space"), "the refusal sentence crosses the bridge intact (never rewritten into a generic 500)");
     }
 }

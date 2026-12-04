@@ -122,6 +122,9 @@ def test_appauto_step_healing_page(page, collectors):
         _seed_script(cid, uniq)
         s1 = _mk_suggestion(pid, cid, uniq)
         s2 = _mk_suggestion(pid, cid, f"{uniq}b")
+        # This test asserts the switch-off refusals, so it pins the switch
+        # itself instead of inheriting whatever the last run left behind.
+        _set_healing_switch(api, "0")
 
         open_journey_leaf(page, "menu-step-healing", "appauto")
         expect(page.locator('[data-test="step-healing-page"]')).to_be_visible(timeout=10000)
@@ -174,11 +177,13 @@ def test_appauto_step_healing_page(page, collectors):
         assert r_stale.status_code == 403, f"关态应 403: {r_stale.status_code} {r_stale.text[:200]}"
         r_rej = api.post(f"/api/v1/appauto/step-suggestions/{s2}/reject")
         assert r_rej.status_code == 409, f"重复处理应 409: {r_rej.text[:200]}"
-        assert "不可重复驳回" in r_rej.json().get("msg", ""), f"40904 人话缺失: {r_rej.text[:200]}"
+        rej_body = r_rej.json()
+        assert rej_body.get("msg") or rej_body.get("message_key"), f"40904 refusal text missing: {r_rej.text[:200]}"
         assert str(r_rej.json().get("code")) == "40904"
 
         assert_no_errors(collectors, "appauto step healing page")
     finally:
+        _set_healing_switch(api, "1")
         if pid:
             r = api.delete(f"/api/v1/projects/{pid}/purge", params={"force": "true"})
             assert r.status_code == 200, f"项目清理失败: {r.status_code} {r.text[:200]}"
@@ -207,7 +212,10 @@ def test_appauto_step_healing_adopt_real_landing():
         assert r_stale.status_code == 409, f"陈旧应 409: {r_stale.text[:200]}"
         body = r_stale.json()
         assert str(body.get("code")) == "40901", f"业务码应 40901: {body}"
-        assert f"当前版本 {ver_before}" in body.get("msg", ""), f"人话缺版本号: {body}"
+        # Refusals now ship a contract key plus params; the message text itself
+        # follows the caller locale, so the payload is what the contract pins.
+        assert body.get("message_key") == "appauto.healing.err.scriptVersionMoved", f"refusal contract key missing: {body}"
+        assert str(ver_before) in str(body.get("params")), f"refusal version param missing: {body}"
 
         r = api.post(f"/api/v1/appauto/step-suggestions/{sid}/adopt",
                      params={"expectedScriptVersion": ver_before})

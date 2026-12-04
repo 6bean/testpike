@@ -15,6 +15,7 @@ import com.sixbean.testpike.aiservice.llm.domain.component.ProjectLlmRouter;
 import com.sixbean.testpike.aiservice.llm.pipeline.RecallDensityGate;
 import com.sixbean.testpike.aiservice.llm.pipeline.BehaviorKernelAssembly;
 import com.sixbean.testpike.aiservice.llm.pipeline.RecallDirectiveSwitch;
+import com.sixbean.testpike.aiservice.llm.pipeline.RequirementGranularityContract;
 import com.sixbean.testpike.aiservice.mock.domain.service.MockDraftGenService;
 import com.sixbean.testpike.aiservice.taskstream.domain.component.TaskProcessEventStore;
 import com.sixbean.testpike.aiservice.mock.infrastructure.remote.MockAiJobInfoRemote;
@@ -552,7 +553,8 @@ public class MockDraftGenServiceImpl implements MockDraftGenService {
                 + (jobType == null ? "" : jobType) + "。" + pointInstruction(jobType)
                 // : recall block appended at the tail shared by both
                 // queue consumers; OFF state byte-identical to the pre- prompt.
-                + recallSegment();
+                + recallSegment()
+                + granularitySegment();
     }
 
     /**
@@ -568,12 +570,29 @@ public class MockDraftGenServiceImpl implements MockDraftGenService {
                 coreGateway.getSysConfig(KEY_RECALL_DIRECTIVE_ENABLED), KEY_RECALL_DIRECTIVE_ENABLED);
     }
 
+    /**
+     * Output-granularity paragraph on the mock-drafting face, governed by the
+     * same switch; the face trims the requirement-specific five-way split and
+     * keeps the atomic-criterion / pending guard. Appended at the tail so the
+     * shared head and job-type clauses stay byte-identical.
+     */
+    String granularitySegment() {
+        return RecallDirectiveSwitch.granularitySegment(
+                coreGateway.getSysConfig(KEY_RECALL_DIRECTIVE_ENABLED), KEY_RECALL_DIRECTIVE_ENABLED,
+                RequirementGranularityContract.Face.MOCK);
+    }
+
     /** Shared role+shape header through the single behaviour-kernel assembly. */
     String behaviorDirectivesHead() {
         return BehaviorKernelAssembly.assembleHeadFromGateway(coreGateway,
                 KEY_DIRECTIVES_ENABLED, TEMPLATE_NAME, TEMPLATE_DOMAIN,
                 sharedDraftingContract(),
-                "行为指令模板读路径不可用，本轮 AI 起草回退内置契约");
+                "behaviour directive template read unavailable, drafting falls back to the built-in contract",
+                // One output-language clause per assembly from the
+                // shared directive piece (R40) — the drafted prose follows the
+                // UI locale the consumer bound from the message.
+                org.springframework.context.i18n.LocaleContextHolder
+                        .getLocale().toLanguageTag());
     }
 
     private static String sharedDraftingContract() {

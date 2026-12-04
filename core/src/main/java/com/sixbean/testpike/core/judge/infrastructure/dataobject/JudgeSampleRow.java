@@ -16,6 +16,7 @@ public class JudgeSampleRow {
     private Integer sensitive;
     private Long createdBy;
     private Timestamp createdAt;
+    private String genBatch;
 
     public Long getId() {
         return id;
@@ -103,5 +104,13 @@ public class JudgeSampleRow {
 
     public void setCreatedAt(Timestamp createdAt) {
         this.createdAt = createdAt;
+    }
+
+    public String getGenBatch() {
+        return genBatch;
+    }
+
+    public void setGenBatch(String genBatch) {
+        this.genBatch = genBatch;
     }
 }

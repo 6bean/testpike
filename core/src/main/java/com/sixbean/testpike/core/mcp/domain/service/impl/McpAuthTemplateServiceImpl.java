@@ -62,7 +62,7 @@ public class McpAuthTemplateServiceImpl implements McpAuthTemplateService {
     public McpAuthTemplateInfo create(Long operatorId, McpAuthTemplateInput input) {
         if (input == null) {
             throw new ServiceException("授权模板内容不能为空：请在「MCP 服务」页的「授权模板」标签点「新建模板」，填写名称与工具清单后提交",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("mcpauth.template.content_blank");
         }
         String name = validateName(input.name());
         List<String> tools = validateTools(input.tools());
@@ -93,7 +93,7 @@ public class McpAuthTemplateServiceImpl implements McpAuthTemplateService {
     public McpAuthTemplateInfo update(Long operatorId, Long id, McpAuthTemplateInput input) {
         if (input == null) {
             throw new ServiceException("授权模板编辑内容不能为空：请在模板列表该行点「编辑」，打开「编辑授权模板」修改后保存",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("mcpauth.template.edit_blank");
         }
         McpAuthTemplateInfo current = getTemplate(id);
         String name = input.name() == null ? current.name() : validateName(input.name());
@@ -103,7 +103,7 @@ public class McpAuthTemplateServiceImpl implements McpAuthTemplateService {
                 ? (input.projectId() != null ? input.projectId() : current.projectId()) : null;
         if (scope == 2 && projectId == null) {
             throw new ServiceException("项目级模板必须指定所属项目：请在「作用域」选「项目级」后在「所属项目」下拉选择，接口调用请传 projectId=数字项目ID",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("mcpauth.scope.project_required");
         }
         if (!name.equals(current.name())) {
             checkNameUnique(name, id);
@@ -140,7 +140,7 @@ public class McpAuthTemplateServiceImpl implements McpAuthTemplateService {
         if (inheriting != null && inheriting > 0) {
             throw new ServiceException("授权模板「" + current.name() + "」已被 " + inheriting
                     + " 个项目的工具继承引用，不能删除；请前往「授权模板」标签的「项目继承配置」卡片解除引用或改选其它模板",
-                    BizErrorCode.RESOURCE_CONFLICT);
+                    BizErrorCode.RESOURCE_CONFLICT).withMessageKey("mcpauth.template.in_use", current.name(), inheriting);
         }
         named.update("DELETE FROM tp_mcp_auth_template WHERE id = :id",
                 new MapSqlParameterSource("id", id));
@@ -153,7 +153,7 @@ public class McpAuthTemplateServiceImpl implements McpAuthTemplateService {
     public McpAuthApplyResult apply(Long operatorId, Long templateId, McpAuthApplyInput input) {
         if (input == null || input.serverIds() == null || input.serverIds().isEmpty()) {
             throw new ServiceException("套用的目标服务清单不能为空：请在「批量套用」对话框勾选目标 MCP 服务后再点「套用到所选服务」",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("mcpauth.apply.targets_empty");
         }
         McpAuthTemplateInfo template = getTemplate(templateId);
         Set<String> toolNames = new LinkedHashSet<>(template.tools());
@@ -218,15 +218,15 @@ public class McpAuthTemplateServiceImpl implements McpAuthTemplateService {
                                              ProjectMcpAuthInput input) {
         if (projectId == null) {
             throw new ServiceException("项目ID 不能为空：请先在「项目继承配置」卡片的「选择项目」下拉选中项目再保存",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("mcpauth.inherit.project_missing");
         }
         if (input == null || input.templateId() == null) {
             throw new ServiceException("请先选择要继承的授权模板：在「项目继承配置」的「模板」下拉选择；没有模板时先到「授权模板」标签点「新建模板」",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("mcpauth.inherit.template_missing");
         }
         if (input.enabled() == null || (input.enabled() != 0 && input.enabled() != 1)) {
             throw new ServiceException("继承开关值 " + input.enabled() + " 非法（1=按模板交集 0=停用继承）：请用「继承开关」切换，接口请传 enabled=1 或 0",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("mcpauth.inherit.enabled_invalid", input.enabled());
         }
         getTemplate(input.templateId());
         named.update("""
@@ -251,7 +251,7 @@ public class McpAuthTemplateServiceImpl implements McpAuthTemplateService {
                 new MapSqlParameterSource("id", id), McpAuthTemplateServiceImpl::mapTemplate);
         if (rows.isEmpty()) {
             throw new ServiceException("授权模板不存在（id=" + id + "）：可能已被删除，请回到「授权模板」列表刷新确认后再操作",
-                    BizErrorCode.NOT_FOUND);
+                    BizErrorCode.NOT_FOUND).withMessageKey("mcpauth.template.not_found", id);
         }
         return rows.get(0);
     }
@@ -287,12 +287,12 @@ public class McpAuthTemplateServiceImpl implements McpAuthTemplateService {
 
     private String validateName(String raw) {
         if (raw == null || raw.trim().isEmpty()) {
-            throw new ServiceException("授权模板名称不能为空：请在「新建模板」的「模板名」输入框填写", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("授权模板名称不能为空：请在「新建模板」的「模板名」输入框填写", BizErrorCode.VALIDATION_ERROR).withMessageKey("mcpauth.name.blank");
         }
         String name = raw.trim();
         if (name.length() > NAME_MAX) {
             throw new ServiceException("授权模板名称最长 " + NAME_MAX + " 字（当前 "
-                    + name.length() + " 字），请精简「模板名」后重新保存", BizErrorCode.VALIDATION_ERROR);
+                    + name.length() + " 字），请精简「模板名」后重新保存", BizErrorCode.VALIDATION_ERROR).withMessageKey("mcpauth.name.too_long", NAME_MAX, name.length());
         }
         return name;
     }
@@ -300,21 +300,21 @@ public class McpAuthTemplateServiceImpl implements McpAuthTemplateService {
     private List<String> validateTools(List<String> rawTools) {
         if (rawTools == null || rawTools.isEmpty()) {
             throw new ServiceException("授权模板的工具清单不能为空（空清单模板套用无意义）：请在「新建模板」的「工具清单」选择或手输至少一个工具名",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("mcpauth.tools.empty");
         }
         if (rawTools.size() > TOOLS_MAX) {
             throw new ServiceException("单个授权模板工具清单最长 " + TOOLS_MAX + " 条（当前 "
-                    + rawTools.size() + " 条），请精简「工具清单」或分批拆成多个模板", BizErrorCode.VALIDATION_ERROR);
+                    + rawTools.size() + " 条），请精简「工具清单」或分批拆成多个模板", BizErrorCode.VALIDATION_ERROR).withMessageKey("mcpauth.tools.too_many", TOOLS_MAX, rawTools.size());
         }
         Set<String> names = new LinkedHashSet<>();
         for (String raw : rawTools) {
             if (raw == null || raw.isBlank()) {
-                throw new ServiceException("工具清单含空工具名：请在「工具清单」中删除空条目后重新提交", BizErrorCode.VALIDATION_ERROR);
+                throw new ServiceException("工具清单含空工具名：请在「工具清单」中删除空条目后重新提交", BizErrorCode.VALIDATION_ERROR).withMessageKey("mcpauth.tools.blank_entry");
             }
             String name = raw.trim();
             if (name.length() > TOOL_NAME_MAX) {
                 throw new ServiceException("工具名称最长 " + TOOL_NAME_MAX + " 字（当前 "
-                        + name.length() + " 字），请在「工具清单」中改正该条目后重新提交", BizErrorCode.VALIDATION_ERROR);
+                        + name.length() + " 字），请在「工具清单」中改正该条目后重新提交", BizErrorCode.VALIDATION_ERROR).withMessageKey("mcpauth.tools.name_too_long", TOOL_NAME_MAX, name.length());
             }
             names.add(name);
         }
@@ -325,11 +325,11 @@ public class McpAuthTemplateServiceImpl implements McpAuthTemplateService {
         int code = scope == null ? 1 : scope;
         if (code != 1 && code != 2) {
             throw new ServiceException("模板范围 " + scope + " 非法（1=系统级 2=项目级）：请在「作用域」单选 系统级 或 项目级，接口请传 scope=1 或 2",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("mcpauth.scope.value_invalid", scope);
         }
         if (code == 2 && projectId == null) {
             throw new ServiceException("项目级模板必须指定所属项目：请在「作用域」选「项目级」后在「所属项目」下拉选择，接口调用请传 projectId=数字项目ID",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("mcpauth.scope.project_required");
         }
         return code;
     }
@@ -341,7 +341,7 @@ public class McpAuthTemplateServiceImpl implements McpAuthTemplateService {
         String trimmed = remark.trim();
         if (trimmed.length() > REMARK_MAX) {
             throw new ServiceException("模板备注最长 " + REMARK_MAX + " 字（当前 "
-                    + trimmed.length() + " 字），请在「备注」中精简后保存", BizErrorCode.VALIDATION_ERROR);
+                    + trimmed.length() + " 字），请在「备注」中精简后保存", BizErrorCode.VALIDATION_ERROR).withMessageKey("mcpauth.remark.too_long", REMARK_MAX, trimmed.length());
         }
         return trimmed;
     }

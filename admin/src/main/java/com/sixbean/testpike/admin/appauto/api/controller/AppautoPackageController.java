@@ -1,5 +1,8 @@
 package com.sixbean.testpike.admin.appauto.api.controller;
 
+import com.sixbean.testpike.common.storage.Upload;
+import com.sixbean.testpike.common.storage.UploadChannel;
+
 import com.sixbean.testpike.admin.appauto.api.dto.AppautoAppView;
 import com.sixbean.testpike.admin.appauto.api.dto.AppPackageSaveRequest;
 import com.sixbean.testpike.admin.appauto.infrastructure.remote.client.CoreAppautoClient;
@@ -60,6 +63,7 @@ public class AppautoPackageController {
     }
 
     
+    @Upload(UploadChannel.APP_PACKAGE)
     @PostMapping("/packages/{id}/upload")
     @RequirePermission("perm:appauto:pkg:manage")
     public Response<String> upload(@PathVariable long id,

@@ -40,7 +40,7 @@ class ProjectAccessServiceTest {
     private long createProject(String code) {
         SharedDbFixtureSweep.byProject(jdbcTemplate,
                 SharedDbFixtureSweep.projectIdByCode(jdbcTemplate, code));
-        long id = projectService.create(5L, new ProjectCreateInput("项目", code, "zh-CN", "P1", null));
+        long id = projectService.create(5L, new ProjectCreateInput("Access probe project", code, "zh-CN", "P1", null));
         projectIds.add(id);
         return id;
     }
@@ -52,42 +52,42 @@ class ProjectAccessServiceTest {
     }
 
     @Test
-    void getMemberRole_非成员返回0() {
+    void getMemberRole_returnsZero_forNonMember() {
         long id = createProject("PA");
         assertEquals(0, accessService.getMemberRole(id, 999L));
     }
 
     @Test
-    void requireProjectMember_非成员_403() {
+    void requireProjectMember_throwsForbidden_forNonMember() {
         long id = createProject("PA");
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> accessService.requireProjectMember(id, 999L));
-        assertEquals(BizErrorCode.FORBIDDEN, ex.getCode(), "非项目成员访问项目资源 403（H1 隔离）");
+        assertEquals(BizErrorCode.FORBIDDEN, ex.getCode(), "non-member touching project resources is rejected (H1 isolation)");
     }
 
     @Test
-    void requireProjectMember_成员通过() {
+    void requireProjectMember_passes_forDirectMember() {
         long id = createProject("PA");
         accessService.requireProjectMember(id, 5L);
     }
 
     @Test
-    void requireProjectOwner_普通成员_403() {
+    void requireProjectOwner_throwsForbidden_forPlainMember() {
         long id = createProject("PA");
         jdbcTemplate.update("INSERT INTO tp_user_project (project_id, user_id, role) VALUES (?, ?, 1)", id, 9L);
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> accessService.requireProjectOwner(id, 9L));
-        assertEquals(BizErrorCode.FORBIDDEN, ex.getCode(), "普通成员执行项目级管理操作 403");
+        assertEquals(BizErrorCode.FORBIDDEN, ex.getCode(), "plain member running project-level management is rejected");
     }
 
     @Test
-    void requireProjectOwner_负责人通过() {
+    void requireProjectOwner_passes_forOwner() {
         long id = createProject("PA");
         accessService.requireProjectOwner(id, 5L);
     }
 
     @Test
-    void requireProjectMember_项目不存在_404() {
+    void requireProjectMember_throwsNotFound_forMissingProject() {
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> accessService.requireProjectMember(999999L, 5L));
         assertEquals(BizErrorCode.NOT_FOUND, ex.getCode());

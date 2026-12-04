@@ -7,10 +7,14 @@ import com.sixbean.testpike.admin.ai.api.dto.AiGenerateRequest;
 import com.sixbean.testpike.admin.ai.api.dto.AiRequirementLiveView;
 import com.sixbean.testpike.admin.ai.api.dto.AiTaskEventView;
 import com.sixbean.testpike.admin.ai.api.dto.AiTaskView;
+import com.sixbean.testpike.admin.ai.api.dto.AdaptiveRoundAnchorRequest;
+import com.sixbean.testpike.admin.ai.api.dto.AdaptiveRoundGenerateRequest;
+import com.sixbean.testpike.admin.ai.api.dto.AdaptiveRoundResultView;
 import com.sixbean.testpike.admin.ai.api.dto.ScenarioPreviewRequest;
 import com.sixbean.testpike.admin.ai.api.dto.ScenarioPreviewView;
 import com.sixbean.testpike.admin.ai.app.service.StepsGenEventStreamBridge;
 import com.sixbean.testpike.admin.ai.infrastructure.remote.client.CoreAiBatchClient;
+import com.sixbean.testpike.admin.ai.infrastructure.remote.client.CoreAiAdaptiveRoundClient;
 import com.sixbean.testpike.admin.ai.infrastructure.remote.client.CoreAiScenarioPreviewClient;
 import com.sixbean.testpike.admin.ai.infrastructure.remote.client.CoreAiTaskClient;
 import com.sixbean.testpike.admin.aichat.app.component.SseFrameWriter;
@@ -19,8 +23,13 @@ import com.sixbean.testpike.admin.auth.api.dto.CurrentUser;
 import com.sixbean.testpike.admin.auth.app.component.UserContext;
 import com.sixbean.testpike.admin.project.app.component.ProjectAccessGuard;
 import com.sixbean.testpike.common.idempotent.IdempotentGuard;
+import com.sixbean.testpike.common.exception.BizErrorCode;
+import com.sixbean.testpike.common.exception.ServiceException;
+import com.sixbean.testpike.common.config.LocaleThreadScope;
 import com.sixbean.testpike.common.clientobject.Response;
 import jakarta.servlet.http.HttpServletResponse;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -40,9 +49,12 @@ import java.util.Map;
 @RequestMapping("/api/v1/ai")
 public class AiController {
 
+    private static final Logger LOG = LoggerFactory.getLogger(AiController.class);
+
     private final CoreAiTaskClient coreAiTaskClient;
     private final CoreAiBatchClient coreAiBatchClient;
     private final CoreAiScenarioPreviewClient coreAiScenarioPreviewClient;
+    private final CoreAiAdaptiveRoundClient coreAiAdaptiveRoundClient;
     private final ProjectAccessGuard guard;
     private final IdempotentGuard idempotentGuard;
     private final StepsGenEventStreamBridge stepsGenStreamBridge;
@@ -53,12 +65,14 @@ public class AiController {
 
     public AiController(CoreAiTaskClient coreAiTaskClient, CoreAiBatchClient coreAiBatchClient,
                         CoreAiScenarioPreviewClient coreAiScenarioPreviewClient,
+                        CoreAiAdaptiveRoundClient coreAiAdaptiveRoundClient,
                         ProjectAccessGuard guard, IdempotentGuard idempotentGuard,
                         StepsGenEventStreamBridge stepsGenStreamBridge,
                         SseWindowSettings sseWindow) {
         this.coreAiTaskClient = coreAiTaskClient;
         this.coreAiBatchClient = coreAiBatchClient;
         this.coreAiScenarioPreviewClient = coreAiScenarioPreviewClient;
+        this.coreAiAdaptiveRoundClient = coreAiAdaptiveRoundClient;
         this.guard = guard;
         this.idempotentGuard = idempotentGuard;
         this.stepsGenStreamBridge = stepsGenStreamBridge;
@@ -136,15 +150,15 @@ public class AiController {
         response.setHeader("Cache-Control", "no-cache");
         SseEmitter emitter = sseWindow.openEmitter();
         SseFrameWriter writer = new SseFrameWriter(emitter, response);
-        Thread.ofVirtual().name("steps-gen-tail-" + taskId).start(() -> {
+        Thread.ofVirtual().name("steps-gen-tail-" + taskId).start(LocaleThreadScope.wrapCurrentLocale(() -> {
             try {
                 stepsGenStreamBridge.stream(taskId, cursor, writer);
             } catch (RuntimeException pumpDied) {
                 writer.write("error", cursor + 1,
-                        "生成过程通道暂时不可用：" + pumpDied.getMessage(), null);
+                        "The generation event channel is temporarily unavailable: " + pumpDied.getMessage(), null);
                 writer.complete();
             }
-        });
+        }));
         return emitter;
     }
 
@@ -177,6 +191,27 @@ public class AiController {
     }
 
  
+    /**
+     * Answer the question card a parked generation run waits on (the tail
+     * drawer's answer door). The write gate follows the retry and stop law —
+     * membership plus the read-only developer refusal, resolved from the
+     * task's own project — and the whole answer semantic lives single-source
+     * in core: the empty-text refusal, the awaiting-answer transition check,
+     * the answer frame, the re-publish of the resumed round. The replay
+     * verdict ({@code false} = already applied) comes back as data so the card
+     * can show an already-submitted answer instead of an error.
+     */
+    @PostMapping("/tasks/{taskId}/answer")
+    public Response<Boolean> answer(@PathVariable long taskId,
+                                    @RequestBody(required = false) Map<String, String> body) {
+        AiTaskView task = coreAiTaskClient.getTask(taskId);
+        if (task != null) {
+            guard.assertCanWriteCase(UserContext.current(), task.projectId());
+        }
+        String answer = body == null ? null : body.get("answer");
+        return Response.builderSuccess(coreAiTaskClient.answerTask(taskId, answer));
+    }
+
     @PostMapping("/batch/estimate")
     public Response<AiBatchEstimateView> batchEstimate(@RequestBody AiBatchGenerateRequest request) {
         guard.assertCanWriteCase(UserContext.current(), request.projectId());
@@ -201,6 +236,112 @@ public class AiController {
             guard.assertCanView(UserContext.current(), rows.get(0).projectId());
         }
         return Response.builderSuccess(rows == null ? List.of() : rows);
+    }
+
+    /**
+     * Adaptive multi-round generation entry: the supervisor expands the seed
+     * scenario round by round until it stops (all covered / flat / round cap /
+     * budget), so one call returns the whole loop shape. The request object is
+     * forwarded whole toward core — never rebuilt field by field; only the
+     * anchor id is resolved first so the run's frames land on a real task row.
+     *
+     * <p>Anchor rules: the page books the row through the anchor door below and
+     * submits its id; a caller without an anchor gets one booked here. The row
+     * is settled done after the loop and failed on any refusal or crash — an
+     * anchored run never stays in the running state (its frames would be
+     * unreachable from the recovery door otherwise).
+     */
+    @PostMapping("/generate/adaptive-round")
+    public Response<AdaptiveRoundResultView> runAdaptiveRound(
+            @RequestBody AdaptiveRoundGenerateRequest request) {
+        guard.assertCanWriteCase(UserContext.current(), request.projectId());
+        long operatorId = UserContext.current().userId();
+        long taskId = resolveAdaptiveAnchor(request, operatorId);
+        AdaptiveRoundGenerateRequest forwarded = request.taskId() == taskId
+                ? request
+                : new AdaptiveRoundGenerateRequest(request.projectId(), taskId,
+                        request.targetType(), request.seedScenario(), request.acceptanceCriteria());
+        try {
+            AdaptiveRoundResultView result = coreAiAdaptiveRoundClient.run(forwarded, operatorId);
+            settleAdaptiveDone(taskId);
+            return Response.builderSuccess(new AdaptiveRoundResultView(result.stopReason(),
+                    result.rounds(), result.flatRounds(), result.transcript(), taskId));
+        } catch (RuntimeException failure) {
+            settleAdaptiveFailure(taskId, failure);
+            throw failure;
+        }
+    }
+
+    /**
+     * Books the anchor row of one adaptive run: the page opens the shared tail
+     * drawer on the returned id, then submits the run with it. Guarded by the
+     * same write door as the run itself, so a refused caller books no row.
+     */
+    @PostMapping("/generate/adaptive-round/anchor")
+    public Response<Map<String, Long>> anchorAdaptiveRound(
+            @RequestBody AdaptiveRoundAnchorRequest request) {
+        guard.assertCanWriteCase(UserContext.current(), request.projectId());
+        long operatorId = UserContext.current().userId();
+        long taskId = coreAiTaskClient.createAdaptiveAnchor(request.projectId(), operatorId,
+                request.seedScenario());
+        return Response.builderSuccess(Map.of("taskId", taskId));
+    }
+
+    /** Anchor resolution of one run: caller-supplied id after ownership check, else a fresh booking. */
+    private long resolveAdaptiveAnchor(AdaptiveRoundGenerateRequest request, long operatorId) {
+        if (request.taskId() <= 0) {
+            return coreAiTaskClient.createAdaptiveAnchor(request.projectId(), operatorId,
+                    request.seedScenario());
+        }
+        AiTaskView anchored = coreAiTaskClient.getTask(request.taskId());
+        if (anchored == null) {
+            throw new ServiceException("The adaptive round anchor does not exist (taskId="
+                    + request.taskId() + ") - start the run again from the AI Generate page",
+                    BizErrorCode.NOT_FOUND, request.taskId())
+                    .withMessageKey("ai.adaptiveRound.anchorMissing", request.taskId());
+        }
+        if (anchored.projectId() != request.projectId()) {
+            throw new ServiceException("The adaptive round anchor belongs to another project"
+                    + " - pick the project in the top bar and start the run again from the \"AI Generate\" page",
+                    BizErrorCode.FORBIDDEN)
+                    .withMessageKey("ai.adaptiveRound.anchorForeign", request.taskId());
+        }
+        return request.taskId();
+    }
+
+    /** Done bookkeeping of a finished run: a settle outage is logged, never turns a paid run into an error. */
+    private void settleAdaptiveDone(long taskId) {
+        if (taskId <= 0) {
+            return;
+        }
+        try {
+            coreAiTaskClient.markTaskDone(taskId);
+        } catch (RuntimeException settleFailure) {
+            LOG.warn("adaptive round {} finished but its anchor row was not settled done", taskId,
+                    settleFailure);
+        }
+    }
+
+    /** Failed bookkeeping of a refused or crashed run; the settle fault rides the original failure. */
+    private void settleAdaptiveFailure(long taskId, RuntimeException failure) {
+        if (taskId <= 0) {
+            return;
+        }
+        String message = failure.getMessage();
+        if (message == null || message.isBlank()) {
+            message = "Adaptive round stopped before reporting a reason";
+        }
+        if (failure instanceof ServiceException serviceFailure && serviceFailure.getCode() != null) {
+            message = "[" + serviceFailure.getCode() + "] " + message;
+        }
+        if (message.length() > 500) {
+            message = message.substring(0, 500);
+        }
+        try {
+            coreAiTaskClient.markTaskFailed(taskId, "ADAPTIVE_ROUND_FAILED", message);
+        } catch (RuntimeException settleFailure) {
+            failure.addSuppressed(settleFailure);
+        }
     }
 
  
@@ -275,9 +416,10 @@ public class AiController {
         }
         if (ids.size() > LIVE_REQUIREMENT_IDS_MAX) {
             throw new com.sixbean.testpike.common.exception.ServiceException(
-                    "需求点注解一次最多 " + LIVE_REQUIREMENT_IDS_MAX + " 个（当前传入 " + ids.size()
-                            + " 个）：请按列表分页查看，本页需求点会自动标注生成状态",
-                    com.sixbean.testpike.common.exception.BizErrorCode.VALIDATION_ERROR);
+                    "At most " + LIVE_REQUIREMENT_IDS_MAX + " requirement points can be annotated at once (received "
+                            + ids.size() + "): page through the list instead; generation status is annotated on this page automatically.",
+                    com.sixbean.testpike.common.exception.BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("admin.requirementAnnotationBatchLimit", LIVE_REQUIREMENT_IDS_MAX, ids.size());
         }
         return Response.builderSuccess(coreAiTaskClient.liveByRequirements(projectId, ids));
     }

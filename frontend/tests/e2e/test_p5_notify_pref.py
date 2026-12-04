@@ -161,7 +161,9 @@ def test_p5_forced_events_grayed_and_api_rejected(logged_in, api_client, collect
                      json=[{"eventType": "REVIEW_REMIND", "enabled": False},
                            {"eventType": "LOGIN_LOCKED", "enabled": False}])
         assert r.status_code == 400, f"白名单强关应 400: {r.status_code} {r.text[:200]}"
-        assert "安全通知不可退订" in r.json().get("msg", ""), f"400 人话: {r.text[:200]}"
+        body = r.json()
+        assert body.get("message_key") == "notification.prefs.forced_event_locked", \
+            f"400 应带稳定词条键: {r.text[:300]}"
         assert _pref_count(tester_id, "REVIEW_REMIND") == 0, "混合批量整笔拒绝无半生效"
 
         assert_no_errors(collectors, "TC-P5-02 forced grayed + 400")

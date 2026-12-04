@@ -80,6 +80,8 @@ export interface AssetVersionTimelineView {
  */
 export function listSharedAssets(params: {
   kind?: string
+  /** case-insensitive name substring; wildcard characters are literal */
+  keyword?: string
   page?: number
   size?: number
   sortBy?: string
@@ -88,7 +90,10 @@ export function listSharedAssets(params: {
   return request({ url: '/shared-assets', method: 'get', params })
 }
 
-/** Read one version row; superseded rows stay resolvable for pinned views. */
+/**
+ * Read one version row by id. Pickers use it to show the name of a value that is
+ * already bound (edited rows) before the catalog page is loaded.
+ */
 export function getSharedAsset(id: number): Promise<SharedAssetView> {
   return request({ url: `/shared-assets/${id}`, method: 'get' })
 }

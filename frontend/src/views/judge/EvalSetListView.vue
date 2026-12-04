@@ -108,9 +108,23 @@
           >
             {{ t('judge.evalset.qagenBtn') }}
           </el-button>
+          <el-button
+            v-permission="'perm:judge:qagen:run'"
+            data-test="evalset-variant-btn"
+            @click="variantVisible = true"
+          >
+            {{ t('judge.evalset.variantBtn') }}
+          </el-button>
+          <el-button
+            v-permission="'perm:judge:evalset:view'"
+            data-test="evalset-variant-batches-btn"
+            @click="variantBatchesVisible = true"
+          >
+            {{ t('judge.evalset.variantBatches.btn') }}
+          </el-button>
           <!-- R67 revisit door : the run history outlives the
  wizard — every past question-generation run stays replayable
- from here, so closing the wizard never loses the tail. -->
+from here, so closing the wizard never loses the tail. -->
           <el-button
             v-permission="'perm:judge:qagen:run'"
             data-test="evalset-qaruns-btn"
@@ -135,7 +149,7 @@
         </span>
       </div>
 
-      <TableSkeleton v-if="loading" :rows="6" :cols="6" />
+      <TableSkeleton v-if="loading && !filteredRows.length" :rows="6" :cols="6" />
       <EmptyState
         v-else-if="!filteredRows.length"
         :title="hasLoaded ? t('judge.evalset.emptyTitle') : t('judge.evalset.noSelection')"
@@ -223,6 +237,9 @@
             <el-select
               v-model="sourceBatchId"
               filterable
+              remote
+              reserve-keyword
+              :remote-method="onBatchRemoteSearch"
               :loading="batchLoading"
               :placeholder="t('judge.evalset.batchSelectPlaceholder')"
               class="w-full"
@@ -251,8 +268,9 @@
               row-key="id"
               data-test="evalset-batch-task-table"
               @selection-change="(sel: ExecTask[]) => (batchTaskIds = sel.map((s) => s.id))"
+              ref="batchTaskTableRef"
             >
-              <el-table-column type="selection" width="44" />
+              <el-table-column type="selection" reserve-selection width="44" />
               <el-table-column prop="id" :label="t('judge.evalset.taskColId')" width="90" />
               <el-table-column :label="t('judge.evalset.taskColStatus')" width="90">
                 <template #default="{ row }">{{ row.status === 4 ? t('judge.evalset.statusFailed') : t('judge.evalset.statusTimeout') }}</template>
@@ -267,6 +285,9 @@
             v-model="trainingSampleIds"
             multiple
             filterable
+            remote
+            reserve-keyword
+            :remote-method="onTrainingRemoteSearch"
             :loading="trainingLoading"
             class="w-full"
             data-test="evalset-training-select"
@@ -309,22 +330,38 @@
  shared cursor replay — the wizard's tail, kept reachable after
  the wizard itself is gone. -->
     <QaGenRunsDialog v-model="qaRunsVisible" :project-id="projectId" />
+
+    <!-- Variant expansion doors: the wizard produces an immutable new version
+         asynchronously (its tail seals silently, then the sample view
+         re-reads on its own), the ledger keeps every produced batch
+         replayable and rollable after the wizard is gone, each with a
+         persistent replay entry. -->
+    <VariantExpandWizardDialog
+      v-model="variantVisible"
+      :project-id="projectId"
+      :default-set-name="setName"
+      @sealed="reloadQuietly"
+    />
+    <VariantBatchesDialog v-model="variantBatchesVisible" @changed="reloadQuietly" />
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
+import type { TableInstance } from 'element-plus'
 import { Search, Refresh, Plus, Delete, ArrowDown } from '@element-plus/icons-vue'
 import EmptyState from '@/components/EmptyState.vue'
 import TableSkeleton from '@/components/TableSkeleton.vue'
 import CaseSelect from '@/components/CaseSelect.vue'
 import QaGenWizardDialog from './QaGenWizardDialog.vue'
 import QaGenRunsDialog from './QaGenRunsDialog.vue'
+import VariantExpandWizardDialog from './VariantExpandWizardDialog.vue'
+import VariantBatchesDialog from './VariantBatchesDialog.vue'
 import { useProjectPageContext } from '@/composables/useProjectPageContext'
-import { getEvalSamples, listJudgeRuns, publishEvalSet, raiseFromAdoptedCases, raiseFromBatch, raiseFromTrainingSamples, sampleToPublishInput } from '@/api/evalSet'
+import { getEvalSamples, listJudgeRuns, listVariantBatches, publishEvalSet, raiseFromAdoptedCases, raiseFromBatch, raiseFromTrainingSamples, sampleToPublishInput } from '@/api/evalSet'
 import type { EvalSample, EvalPublishSampleInput, EvalSetVersionView } from '@/api/evalSet'
 import { listTrainingSamples } from '@/api/trainingSample'
 import type { TrainingSampleItem } from '@/api/trainingSample'
@@ -332,6 +369,7 @@ import { listBatches } from '@/api/batch'
 import type { BatchView } from '@/api/batch'
 import { listExecTasks } from '@/api/executor'
 import type { ExecTask } from '@/api/executor'
+import { mergeRemoteOptions, mergeRemoteOptionsMulti } from '@/utils/selectorRemote'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -423,6 +461,9 @@ const writeVisible = ref(false)
 const qagenVisible = ref(false)
 // segment b revisit door (history list of question-generation runs).
 const qaRunsVisible = ref(false)
+// Variant-expansion doors: the wizard and the lineage ledger.
+const variantVisible = ref(false)
+const variantBatchesVisible = ref(false)
 const writeMode = ref<WriteMode>('manual')
 const writeBusy = ref(false)
 const writeSetName = ref('')
@@ -436,7 +477,24 @@ const batchLoading = ref(false)
 const sourceBatchId = ref<number | undefined>(undefined)
 const batchTasks = ref<ExecTask[]>([])
 const batchTaskIds = ref<number[]>([])
+const batchTaskTableRef = ref<TableInstance>()
+
+function clearBatchTaskPicked(): void {
+  batchTaskIds.value = []
+  batchTaskTableRef.value?.clearSelection()
+}
 const batchTasksLoading = ref(false)
+
+// Server-side option search for the two write-dialog pickers: a capped first
+// page cannot reach a batch or sample that sits further down the ledger.
+const OPTION_SEARCH_DEBOUNCE_MS = 250
+const OPTION_SEARCH_PAGE_SIZE = 50
+const batchKeyword = ref('')
+const trainingKeyword = ref('')
+let batchSearchSeq = 0
+let trainingSearchSeq = 0
+let batchSearchTimer: ReturnType<typeof setTimeout> | null = null
+let trainingSearchTimer: ReturnType<typeof setTimeout> | null = null
 
 const writeTitle = computed(() => t(
   writeMode.value === 'manual' ? 'judge.evalset.writeTitleManual'
@@ -480,39 +538,95 @@ async function openWrite(mode: WriteMode) {
   trainingSampleIds.value = []
   sourceBatchId.value = undefined
   batchTasks.value = []
-  batchTaskIds.value = []
+  clearBatchTaskPicked()
   writeVisible.value = true
   if (mode === 'manual') addDraftRow()
-  if (mode === 'training' && !trainingOptions.value.length) {
-    trainingLoading.value = true
-    try {
-      const res = await listTrainingSamples({ page: 1, size: 200 })
-      trainingOptions.value = res.list ?? []
-    } catch (err: any) {
-      ElMessage.warning(err?.message || t('judge.evalset.trainingLoadFailed'))
-    } finally {
-      trainingLoading.value = false
-    }
+  if (mode === 'training') {
+    trainingKeyword.value = ''
+    await searchTrainingSamples()
   }
-  if (mode === 'batch' && !batchOptions.value.length) {
-    const pid = projectId.value
-    if (pid == null) {
-      // The batch lane is project-scoped: without the header segment there is
-      // no honest candidate list, so say so instead of firing a blind query.
-      ElMessage.warning(t('judge.evalset.batchNoProject'))
-    } else {
-    batchLoading.value = true
-    try {
-      const res = await listBatches({ projectId: pid, page: 1, size: 200 })
-      batchOptions.value = res.list ?? []
-    } catch (err: any) {
-      ElMessage.warning(err?.message || t('judge.evalset.batchLoadFailed'))
-    } finally {
-      batchLoading.value = false
-    }
-    }
+  if (mode === 'batch') {
+    batchKeyword.value = ''
+    await searchBatches()
   }
 }
+
+/**
+ * Focused search for the batch picker. A narrowed page replaces the list; the
+ * already picked batch is merged back in front so its label never vanishes.
+ * Responses apply in order — a slow earlier request never overwrites a newer
+ * page. The batch lane is project-scoped: without the header segment there is
+ * no honest candidate list, so the door says so instead of firing a blind
+ * query.
+ */
+function onBatchRemoteSearch(keyword: string): void {
+  batchKeyword.value = keyword
+  if (batchSearchTimer !== null) clearTimeout(batchSearchTimer)
+  batchSearchTimer = setTimeout(() => {
+    batchSearchTimer = null
+    void searchBatches()
+  }, OPTION_SEARCH_DEBOUNCE_MS)
+}
+
+async function searchBatches(): Promise<void> {
+  const pid = projectId.value
+  if (pid == null) {
+    ElMessage.warning(t('judge.evalset.batchNoProject'))
+    return
+  }
+  const seq = ++batchSearchSeq
+  batchLoading.value = true
+  try {
+    const res = await listBatches({
+      projectId: pid,
+      keyword: batchKeyword.value.trim() || undefined,
+      page: 1,
+      size: OPTION_SEARCH_PAGE_SIZE,
+    })
+    if (seq !== batchSearchSeq) return
+    batchOptions.value = mergeRemoteOptions(res.list ?? [], sourceBatchId.value, batchOptions.value)
+  } catch (err: any) {
+    if (seq === batchSearchSeq) ElMessage.warning(err?.message || t('judge.evalset.batchLoadFailed'))
+  } finally {
+    if (seq === batchSearchSeq) batchLoading.value = false
+  }
+}
+
+function onTrainingRemoteSearch(keyword: string): void {
+  trainingKeyword.value = keyword
+  if (trainingSearchTimer !== null) clearTimeout(trainingSearchTimer)
+  trainingSearchTimer = setTimeout(() => {
+    trainingSearchTimer = null
+    void searchTrainingSamples()
+  }, OPTION_SEARCH_DEBOUNCE_MS)
+}
+
+async function searchTrainingSamples(): Promise<void> {
+  const seq = ++trainingSearchSeq
+  trainingLoading.value = true
+  try {
+    const res = await listTrainingSamples({
+      keyword: trainingKeyword.value.trim() || undefined,
+      page: 1,
+      size: OPTION_SEARCH_PAGE_SIZE,
+    })
+    if (seq !== trainingSearchSeq) return
+    trainingOptions.value = mergeRemoteOptionsMulti(
+      res.list ?? [],
+      trainingSampleIds.value,
+      trainingOptions.value,
+    )
+  } catch (err: any) {
+    if (seq === trainingSearchSeq) ElMessage.warning(err?.message || t('judge.evalset.trainingLoadFailed'))
+  } finally {
+    if (seq === trainingSearchSeq) trainingLoading.value = false
+  }
+}
+
+onBeforeUnmount(() => {
+  if (batchSearchTimer !== null) clearTimeout(batchSearchTimer)
+  if (trainingSearchTimer !== null) clearTimeout(trainingSearchTimer)
+})
 
 // Failed/timeout rows only: core re-checks every id's terminal status and
 // rejects the whole request when a task slipped out of the 4/5 window, so
@@ -522,12 +636,12 @@ async function loadBatchTasks(batchId: number) {
   const pid = projectId.value
   if (pid == null) {
     batchTasks.value = []
-    batchTaskIds.value = []
+    clearBatchTaskPicked()
     ElMessage.warning(t('judge.evalset.batchNoProject'))
     return
   }
   batchTasks.value = []
-  batchTaskIds.value = []
+  clearBatchTaskPicked()
   batchTasksLoading.value = true
   try {
     const res = await listExecTasks({ projectId: pid, batchId, statusIn: '4,5', page: 1, size: 200 })
@@ -555,6 +669,23 @@ async function applyPublished(res: EvalSetVersionView) {
   setName.value = res.setName
   version.value = res.version
   syncQuery()
+  await loadSamples()
+}
+
+// Silent re-read after an expansion batch seals or a batch is rolled
+// back: adopt the newest ledger version of the current set, then reload
+// the samples — no toast, no manual step for the operator (R62).
+async function reloadQuietly() {
+  if (!setName.value) return
+  try {
+    for (const b of await listVariantBatches()) {
+      if (b.setName === setName.value && b.version != null && (version.value ?? 0) < b.version) {
+        version.value = b.version
+      }
+    }
+  } catch {
+    // The ledger probe is a convenience; the visible list reloads anyway.
+  }
   await loadSamples()
 }
 

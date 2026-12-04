@@ -75,6 +75,8 @@ class ExploreRunServiceImplTest {
                 body = "{\"code\":\"40401\",\"msg\":\"探索会话不存在\",\"data\":null}";
             } else if (id == 202L) {
                 body = sessionJson(id, 2);
+            } else if (id == 303L) {
+                body = sessionJson(id, ExploreSessionBrief.STATUS_AWAITING_ANSWER);
             } else {
                 body = sessionJson(id, 1);
             }
@@ -139,6 +141,24 @@ class ExploreRunServiceImplTest {
         ExploreLoopKernel kernel = mock(ExploreLoopKernel.class);
         service(kernel).run(new ExploreRunMessage(202L, 1L, 7L));
         verifyNoInteractions(kernel);
+    }
+
+    @Test
+    void awaitingAnswerSessionIsNotSkippedAsTerminal() {
+        ExploreLoopKernel kernel = mock(ExploreLoopKernel.class);
+        service(kernel).run(new ExploreRunMessage(303L, 1L, 7L));
+        verify(kernel).run(any(ExploreSessionBrief.class), eq(7L));
+    }
+
+    @Test
+    void awaitingAnswerStatusReadsAsNonTerminal() {
+        ExploreSessionBrief parked = new ExploreSessionBrief(303L, 1L, "goal",
+                "http://localhost:5173", ExploreSessionBrief.STATUS_AWAITING_ANSWER,
+                3, 2, 0L, null, 7L, "{}");
+        assertTrue(!parked.isTerminal(), "awaiting answer must keep the run gate open");
+        ExploreSessionBrief done = new ExploreSessionBrief(303L, 1L, "goal",
+                "http://localhost:5173", 2, 3, 2, 0L, null, 7L, "{}");
+        assertTrue(done.isTerminal(), "finished sessions stay terminal");
     }
 
     @Test

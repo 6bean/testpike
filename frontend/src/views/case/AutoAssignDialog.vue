@@ -3,7 +3,7 @@
   <el-dialog
     v-model="visible"
     :title="t('case.autoAssignPreviewTitle')"
-    width="600px"
+    class="tp-dialog--lg"
     data-test="auto-assign-dialog"
     :close-on-click-modal="false"
     @open="onOpen"

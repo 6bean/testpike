@@ -1,11 +1,25 @@
 package com.sixbean.testpike.common.clientobject;
 
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonProperty;
+
 public class Response<T> {
 
     private String code;
     private String msg;
     private T data;
+
+    /**
+     * Stable error key of the localized error contract; omitted from the
+     * payload when null so every existing consumer sees the identical shape.
+     */
+    @JsonProperty("message_key")
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private String messageKey;
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private Object[] params;
 
     public Response() {
     }
@@ -26,6 +40,18 @@ public class Response<T> {
 
     public static <T> Response<T> builderFail(String code, String msg) {
         return new Response<>(code, msg, null);
+    }
+
+    /**
+     * Fail envelope carrying the localized error contract (stable key plus
+     * positional interpolation arguments). The formatted {@code msg} stays
+     * populated as the readable fallback for clients without the key table.
+     */
+    public static <T> Response<T> builderFail(String code, String msg, String messageKey, Object[] params) {
+        Response<T> resp = new Response<>(code, msg, null);
+        resp.messageKey = messageKey;
+        resp.params = params;
+        return resp;
     }
 
     
@@ -55,5 +81,21 @@ public class Response<T> {
 
     public void setData(T data) {
         this.data = data;
+    }
+
+    public String getMessageKey() {
+        return messageKey;
+    }
+
+    public void setMessageKey(String messageKey) {
+        this.messageKey = messageKey;
+    }
+
+    public Object[] getParams() {
+        return params;
+    }
+
+    public void setParams(Object[] params) {
+        this.params = params;
     }
 }

@@ -1,6 +1,7 @@
 package com.sixbean.testpike.core.appauto.domain.service.impl;
 
 import com.sixbean.testpike.core.appauto.api.dto.AppautoUpgradeFlakyLinkView;
+import com.sixbean.testpike.common.util.LocaleBundleText;
 import com.sixbean.testpike.core.appauto.domain.component.AppautoConfigReader;
 import com.sixbean.testpike.core.appauto.domain.service.AppautoUpgradeFlakyLinkService;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -16,6 +17,8 @@ import java.util.Map;
 
 @Service
 public class AppautoUpgradeFlakyLinkServiceImpl implements AppautoUpgradeFlakyLinkService {
+
+    private static final String BUNDLE = "locales.appauto-upgrade-link";
 
     
     private static final double RATE_SCALE = 10000.0;
@@ -53,10 +56,9 @@ public class AppautoUpgradeFlakyLinkServiceImpl implements AppautoUpgradeFlakyLi
                     Long.parseLong(entry.getKey()), step.targetVersion(), step.upgradedAt(),
                     before.samples(), before.passRate(), after.samples(), after.passRate(),
                     round(dropPoints),
-                    "疑似升级引入：节点 " + entry.getKey() + " 升级到 " + step.targetVersion()
-                            + " 后 " + windowHours + " 小时内通过率由 "
-                            + percent(before.passRate()) + "% 跌至 " + percent(after.passRate())
-                            + "%（-" + (long) dropPoints + " 个百分点）——建议回滚或先看失败归因分布"));
+                    LocaleBundleText.text(BUNDLE, "link.suspectedUpgrade",
+                            entry.getKey(), step.targetVersion(), windowHours,
+                            percent(before.passRate()), percent(after.passRate()), (long) dropPoints)));
         }
         return List.copyOf(links);
     }

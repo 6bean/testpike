@@ -1,4 +1,17 @@
 
+# Mock traffic plane. Every mock-server instance polls the same rule snapshot
+# from the database and keeps its state in Redis/PG, so scaling out is just one
+# more server line here (weighted as needed) with no session stickiness.
+# Deploy this block on the entry host that can reach both the systems under
+# test and the mock instances, then point the runtime setting
+# mock.public-base-url at this entry address: the workbench URL card and the
+# executor target are rendered as
+#   {mock.public-base-url}{mock.traffic.base-path}/{spaceKey}
+upstream mock_traffic {
+    server 192.0.2.11:18086;
+    # server 192.0.2.12:18086 weight=2;
+}
+
 server {
     listen 80;
     server_name testpike.example.com;
@@ -39,6 +52,18 @@ server {
     location /open/ {
         proxy_pass http://api:8082;
         proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # Mock traffic plane. The URI is proxied unchanged because instances route
+    # /mocks/{spaceKey}/** by path prefix. Injected 5xx responses and aborted
+    # connections must reach the caller exactly as produced, so this location
+    # sets no error_page rewrite and no retry on the same request.
+    location /mocks/ {
+        proxy_pass http://mock_traffic;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
     }
 }

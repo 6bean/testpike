@@ -5,10 +5,13 @@ import com.sixbean.testpike.core.CoreApplication;
 import com.sixbean.testpike.core.judge.api.dto.EvalSetVersionView;
 import com.sixbean.testpike.core.judge.api.dto.RubricDimension;
 import com.sixbean.testpike.core.judge.api.dto.RubricSaveInput;
+import com.sixbean.testpike.core.judge.api.dto.CalibrationGroupView;
 import com.sixbean.testpike.core.judge.api.dto.RubricView;
 import com.sixbean.testpike.core.judge.api.dto.RunCreateInput;
 import com.sixbean.testpike.core.judge.api.dto.RunScorecardView;
 import com.sixbean.testpike.core.judge.api.dto.RunView;
+import com.sixbean.testpike.core.judge.api.dto.ScorecardCalibrationView;
+import com.sixbean.testpike.core.judge.domain.service.JudgeCalibrationProfileService;
 import com.sixbean.testpike.core.judge.api.dto.SampleInput;
 import com.sixbean.testpike.core.judge.api.dto.SampleView;
 import com.sixbean.testpike.core.judge.api.dto.ScorecardTrendPointView;
@@ -22,6 +25,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -49,6 +53,9 @@ class JudgeScorecardTest {
 
     @Autowired
     private JudgeReviewService judgeReviewService;
+
+    @Autowired
+    private JudgeCalibrationProfileService calibrationProfileService;
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
@@ -169,6 +176,11 @@ class JudgeScorecardTest {
         return fixtureRunOn(fixtureRubric(tag), tag);
     }
 
+    private String firstSample(RunView run) {
+        return judgeSampleService.listSamples(run.evalsetName(), run.evalsetVersion())
+                .get(0).input();
+    }
+
     private Long sampleId(RunView run, String input) {
         return judgeSampleService.listSamples(run.evalsetName(), run.evalsetVersion())
                 .stream().filter(s -> input.equals(s.input()))
@@ -237,6 +249,60 @@ class JudgeScorecardTest {
         RunScorecardView card = scorecardService.scorecard(run.id());
         assertEquals(70, card.passScore(), "达线口径=Run 创建时冻结快照（归因红线）");
         assertEquals(1, card.passCount(), "77≥70 达线，不受新版 90 阈值回拽");
+    }
+
+    @Test
+    void scorecardKeepsHonestZeroSampleAgreement() {
+        RunView run = fixtureRun("kzero");
+        save(run, firstSample(run), 80, Map.of(), 100, 50);
+
+        ScorecardCalibrationView cal = scorecardService.scorecard(run.id()).calibration();
+        assertEquals(ScorecardCalibrationView.INSUFFICIENT_SAMPLES, cal.state());
+        assertEquals(0, cal.pairs(), "no re-graded pair yet -> zero pairs, never an invented figure");
+        assertNull(cal.kappaPass());
+        assertTrue(cal.requiredPairs() > 0, "baseline size comes from calibration config");
+        assertTrue(cal.kappaThreshold() > 0, "pass line comes from calibration config");
+    }
+
+    @Test
+    void scorecardAgreementBelowBaselineKeepsSampleCountOnly() {
+        RunView run = fixtureRun("kone");
+        String sample = firstSample(run);
+        save(run, sample, 80, Map.of(), 100, 50);
+        judgeReviewService.recordReview(new com.sixbean.testpike.core.judge.api.dto
+                .JudgeReviewInput(recordId(run, sample), 9102L, null, 90, "human re-grade"));
+
+        ScorecardCalibrationView cal = scorecardService.scorecard(run.id()).calibration();
+        assertEquals(1, cal.pairs());
+        assertEquals(ScorecardCalibrationView.INSUFFICIENT_SAMPLES, cal.state());
+        assertNull(cal.kappaPass(), "below the baseline the pair count is shown but no figure");
+    }
+
+    @Test
+    void scorecardAgreementReusesCalibrationProfileSingleSource() {
+        RunView run = fixtureRun("kmulti");
+        List<String> samples = judgeSampleService
+                .listSamples(run.evalsetName(), run.evalsetVersion())
+                .stream().map(SampleView::input).toList();
+        for (String sample : samples) {
+            save(run, sample, 80, Map.of(), 100, 50);
+            judgeReviewService.recordReview(new com.sixbean.testpike.core.judge.api.dto
+                    .JudgeReviewInput(recordId(run, sample), 9102L, null, 90, "human re-grade"));
+        }
+
+        ScorecardCalibrationView cal = scorecardService.scorecard(run.id()).calibration();
+        CalibrationGroupView group = calibrationProfileService
+                .profile(run.rubricName(), run.rubricDomain(), run.llmConfigId()).stream()
+                .filter(g -> Objects.equals(g.llmConfigId(), run.llmConfigId()))
+                .findFirst().orElseThrow();
+        assertEquals(samples.size(), cal.pairs());
+        assertEquals(group.pairCount(), cal.pairs(), "pair count is read through, not recounted");
+        if (Double.isNaN(group.kappaPass())) {
+            assertNull(cal.kappaPass());
+        } else {
+            assertEquals(group.kappaPass(), cal.kappaPass(), 1e-9);
+            assertEquals(group.note(), cal.note());
+        }
     }
 
     @Test

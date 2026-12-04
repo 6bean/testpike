@@ -28,10 +28,10 @@ class UpgradePlanInternalControllerTest {
     void 创建入参照样转发_计划行九字段原样透出() {
         LocalDateTime now = LocalDateTime.now();
         UpgradePlanCreateInput input = new UpgradePlanCreateInput("engine", List.of("MOBILEWRIGHT"),
-                List.of("node-a"), 2, "suite-7", "0.0.63",null,null, "bowen");
+                List.of("node-a"), 2, "suite-7", "0.0.63",null,null, "tester");
         UpgradePlanInfo saved = new UpgradePlanInfo(9L, "engine", "[\"MOBILEWRIGHT\"]",
                 "{\"canaryNodeIds\":[\"node-a\"],\"batchSize\":2,\"cool\":300,\"baselineRef\":\"suite-7\"}",
-                "0.0.63",null,null,null,null, "PREVIEW", null, "bowen", now);
+                "0.0.63",null,null,null,null, "PREVIEW", null, "tester", now);
         when(service.create(input)).thenReturn(saved);
 
         UpgradePlanInfo got = controller.create(input).getData();
@@ -41,7 +41,7 @@ class UpgradePlanInternalControllerTest {
         assertEquals("0.0.63", got.manifestVersion());
         assertEquals("PREVIEW", got.status());
         assertNull(got.brakeReason());
-        assertEquals("bowen", got.operator());
+        assertEquals("tester", got.operator());
         assertEquals(now, got.createdAt());
         verify(service).create(input);
     }
@@ -99,7 +99,7 @@ class UpgradePlanInternalControllerTest {
     @Test
     void 影响面现算口_十件字段原样透出() {
         UpgradePlanCreateInput input = new UpgradePlanCreateInput("node", null, null, null,
-                null, null,null,null, "bowen");
+                null, null,null,null, "tester");
         UpgradePlanImpactView impact = new UpgradePlanImpactView("node", List.of(), List.of("node-a"),
                 8, 8, 5, 2, 300, 92, 3, List.of());
         when(service.impact(input)).thenReturn(impact);

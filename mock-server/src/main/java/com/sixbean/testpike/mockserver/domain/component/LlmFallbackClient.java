@@ -56,7 +56,7 @@ public class LlmFallbackClient {
         } catch (Exception ex) {
             log.warn("llm-fallback answer leg failed: {}", ex.getMessage());
             return LlmFallbackOutcome.miss(
-                    "core 兜底答询通道当前不可用（" + ex.getClass().getSimpleName() + "），按未命中语义回落");
+                    "core fallback answer channel is currently unavailable (" + ex.getClass().getSimpleName() + "), falling back to miss semantics");
         }
     }
 
@@ -69,19 +69,19 @@ public class LlmFallbackClient {
         try {
             JsonNode root = mapper.readTree(json == null ? "{}" : json);
             if (!"0".equals(root.path("code").asText(""))) {
-                return LlmFallbackOutcome.miss(root.path("msg").asText("core 拒绝了兜底答询"));
+                return LlmFallbackOutcome.miss(root.path("msg").asText("core rejected the fallback answer request"));
             }
             JsonNode data = root.path("data");
             if (!data.isObject() || !data.path("served").asBoolean(false)) {
                 return LlmFallbackOutcome.miss(data.path("missReason")
-                        .asText("缓存无新鲜行且代答通道未产出答案"));
+                        .asText("cache has no fresh row and the answer channel produced no answer"));
             }
             int status = data.path("status").asInt(0);
             String body = data.path("body").isTextual() ? data.path("body").asText() : null;
             if (status < 100 || status > 599 || body == null) {
                 // an incomplete artifact is never served (same gate as core's
                 // own read side — belt and suspenders on the wire boundary)
-                return LlmFallbackOutcome.miss("兜底产物不完整，拒绝充当应答");
+                return LlmFallbackOutcome.miss("fallback artifact is incomplete; refusing to serve it as an answer");
             }
             Map<String, String> headers = new LinkedHashMap<>();
             data.path("headers").fields().forEachRemaining(
@@ -90,7 +90,7 @@ public class LlmFallbackClient {
                     data.path("cacheHit").asBoolean(false),
                     data.path("tokensSpent").asInt(0), null);
         } catch (Exception ex) {
-            return LlmFallbackOutcome.miss("兜底答询响应无法解析，按未命中语义回落");
+            return LlmFallbackOutcome.miss("fallback answer response cannot be parsed; falling back to miss semantics");
         }
     }
 }

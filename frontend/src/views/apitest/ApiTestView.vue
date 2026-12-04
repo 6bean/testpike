@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ArrowDown, Search } from '@element-plus/icons-vue'
+import { ArrowDown, ArrowRight, Search } from '@element-plus/icons-vue'
 import AssertionBuilder from '@/components/AssertionBuilder.vue'
 import OrchestrationBuilder from '@/views/apitest/OrchestrationBuilder.vue'
 import AuthFormEditor from '@/views/apitest/AuthFormEditor.vue'
@@ -14,8 +14,11 @@ import SpecSubscriptionPanel from '@/views/apitest/SpecSubscriptionPanel.vue'
 import MockStubDirectWizard from '@/components/mock/MockStubDirectWizard.vue'
 import RunSetLaunchDialog from '@/views/apitest/RunSetLaunchDialog.vue'
 import RunSetDetailDrawer from '@/views/apitest/RunSetDetailDrawer.vue'
+import ApiExchangePanel from '@/views/apitest/ApiExchangePanel.vue'
+import ApiResultPane from '@/views/apitest/ApiResultPane.vue'
 import RequestReorderPanel from '@/views/apitest/RequestReorderPanel.vue'
 import { bizErrorMsg } from '@/utils/bizError'
+import { applyApiTestDeepLink, parseApiTestDeepLink, type ApiTestQuery, type ApiTestTab } from '@/utils/apiTestDeepLink'
 import { loopSummary, preconditionSummary } from '@/utils/orchestrationSummary'
 import { HTTP_METHODS, TRANSPORT_PROTOCOLS } from '@/utils/assertionForm'
 import { useAuthStore } from '@/stores/auth'
@@ -24,21 +27,44 @@ import { useObjectSync } from '@/composables/useObjectSync'
 import { hasQueryScope, lensEmptyCopy, listProjectScope, programIdParam, watchProgramLens } from '@/composables/useProgramLens'
 import { FLOW_DEMO_PROJECT_CODE, FLOW_DEMO_COLLECTION_NAME } from '@/config/journeys'
 import { useWindowedList } from '@/composables/useWindowedList'
+import { useActionHotkeys } from '@/composables/useActionHotkeys'
+import {
+  clearDraft,
+  draftDiffers,
+  draftKeyFor,
+  emptyDraftFields,
+  readDraft,
+  useApiTestDraft,
+  type ApiTestDraftFields,
+  type StoredDraft,
+} from '@/composables/useApiTestDraft'
+import { useRunHistoryCompare } from '@/composables/useRunHistoryCompare'
+import { buildCollectionRailRows, toggleCollapsedCollection } from '@/utils/collectionRailTree'
 import {
   RAIL_DEFAULT_WIDTH,
   clampRailWidth,
   readRailWidth,
   writeRailWidth,
+  RESULT_PANEL_DEFAULT_PCT,
+  clampResultPanelPct,
+  readResultPanelPct,
+  writeResultPanelPct,
 } from '@/composables/useRailWidthPrefs'
 import {
   createCollection,
+  createDraftRun,
   createRequest,
+  createRun,
   createStepAlias,
   deleteCollection,
   deleteRequest,
   getEffectivePreview,
   getRequest,
+  getRun,
+  getRunExchange,
   listCollections,
+  listRunsByRequest,
+  rejudgeRun,
   listRequests,
   listStepAliases,
   promoteFlow,
@@ -46,13 +72,34 @@ import {
   renameCollection,
   reorderRequests,
   updateRequest,
+  updateStepAlias,
   previewRunSet,
+  previewDraftRun,
+  createClosureRunSet,
+  getRunSetClosure,
   type ApiCollectionItem,
   type ApiRequestItem,
+  type ApiRunExchange,
+  type ApiRunItem,
   type EffectivePreviewItem,
   type RunSetPreviewStep,
+  type RunSetClosureView,
   type StepAliasItem,
 } from '@/api/apiTest'
+import { stepAliasRetargetPlan, type PoolRowShape, type StepAliasRetarget } from '@/utils/stepAliasRetarget'
+import { runToneOf, setToneOf, useApiRunBrief, type RunTone } from '@/composables/useApiRunBrief'
+import { getProjectEnvs } from '@/api/project'
+import { listApiSpecs } from '@/api/apiSpec'
+import { pageInventoryEndpoints, type InventoryEndpointItem } from '@/api/apiInventory'
+import {
+  collectionRowOf,
+  filterInterfaceRows,
+  mergeInterfaceRows,
+  type InterfaceEndpointRow,
+  type InterfaceTableRow,
+} from '@/utils/apiInterfaceMerge'
+import { RUN_POLL_BUDGET_MS, RUN_POLL_INTERVAL_MS, apiRunInFlight, apiRunStatusMeta } from '@/utils/apiRunStatus'
+import { closureRunGate } from '@/utils/apiClosureRun'
 
 /**
  * API test workbench (02 §/api/v1/apitest collection+request contract mirror).
@@ -118,11 +165,43 @@ const railEmptyCopy = computed(() => lensEmptyCopy({
   emptyKey: collectionKeyword.value.trim() ? 'apitest.collectionNoMatch' : 'apitest.collectionEmpty',
   filtered: collectionKeyword.value.trim() !== '',
 }))
-const filteredCollections = computed(() => {
-  const kw = collectionKeyword.value.trim().toLowerCase()
-  if (!kw) return collections.value
-  return collections.value.filter((c) => c.name.toLowerCase().includes(kw))
+/** Folded sub-collection parents (rail-level preference, session only). */
+const collapsedCollections = ref<Set<number>>(new Set())
+
+/**
+ * Rail rows: the two-level tree flattened into ONE windowed row source
+ * (parents + their sub-collections), keyword-filtered with the parent kept as
+ * context when only a child matches. Single source of row shape — the rail
+ * never re-derives nesting inline.
+ */
+const railRows = computed(() =>
+  buildCollectionRailRows(collections.value, collectionKeyword.value, collapsedCollections.value),
+)
+
+const collectionListEl = ref<HTMLElement | null>(null)
+const railWindow = useWindowedList(railRows, {
+  scroller: () => collectionListEl.value,
+  rowPitch: 40,
+  buffer: 4,
 })
+const railVisible = railWindow.visible
+const railPadTop = railWindow.padTop
+const railPadBottom = railWindow.padBottom
+
+function onCollectionListScroll(): void {
+  railWindow.measurePitch()
+  railWindow.sync()
+}
+
+watch(railRows, () => {
+  railWindow.resetWindow()
+  railWindow.sync()
+})
+
+function toggleCollectionFold(row: { collection: ApiCollectionItem; hasChildren: boolean }): void {
+  if (!row.hasChildren) return
+  collapsedCollections.value = toggleCollapsedCollection(collapsedCollections.value, row.collection.id)
+}
 
 /** Request-pick filter (inventory badge deep link lands ?keyword=<path>):
  *  same in-memory honesty; the box stays editable so users can widen the cut
@@ -139,14 +218,181 @@ const requestEmptyTitle = computed(() =>
     filtered: requestKeyword.value.trim() !== '',
   }).title,
 )
-const filteredRequests = computed(() => {
-  const kw = requestKeyword.value.trim().toLowerCase()
-  if (!kw) return requests.value
-  return requests.value.filter(
-    (r) =>
-      r.name.toLowerCase().includes(kw) ||
-      r.urlPath.toLowerCase().includes(kw),
+/**
+ * Interface-source lens: "this collection" shows the stored request rows as
+ * they are; "all interfaces" takes the contract endpoints of the project's
+ * anchored spec as the spine and folds this collection's requests in by the
+ * server-written contract key (utils/apiInterfaceMerge). Endpoint rows nobody
+ * has a request for stay visible and open the normal create form pre-filled —
+ * one create channel only (the workspace form), never a second dialog.
+ */
+const interfaceSource = ref<'collection' | 'all'>('collection')
+const INTERFACE_ENDPOINT_PAGE_SIZE = 100
+const endpointRows = ref<InterfaceEndpointRow[]>([])
+const endpointTotal = ref(0)
+const endpointPageNo = ref(0)
+const endpointLoading = ref(false)
+const endpointSpecName = ref('')
+const endpointError = ref('')
+
+function toEndpointRow(endpoint: InventoryEndpointItem): InterfaceEndpointRow {
+  return {
+    endpointKey: endpoint.endpointKey,
+    method: endpoint.method,
+    path: endpoint.path,
+    title: endpoint.title,
+    deprecated: endpoint.deprecated,
+    requestsCreated: endpoint.requestsCreated,
+  }
+}
+
+/**
+ * The table rows follow one shape in both lenses. Collection mode carries the
+ * user-maintained order untouched; merge mode keeps that order for matched
+ * requests and appends the remaining endpoints in key order.
+ */
+const interfaceRows = computed<InterfaceTableRow[]>(() => {
+  if (interfaceSource.value === 'collection') {
+    return requests.value.map((r) =>
+      collectionRowOf({
+        id: r.id,
+        name: r.name,
+        method: r.method,
+        urlPath: r.urlPath,
+        contractEndpointKey: r.contractEndpointKey,
+      }),
+    )
+  }
+  return mergeInterfaceRows(
+    requests.value.map((r) => ({
+      id: r.id,
+      name: r.name,
+      method: r.method,
+      urlPath: r.urlPath,
+      contractEndpointKey: r.contractEndpointKey,
+    })),
+    endpointRows.value,
   )
+})
+
+const visibleInterfaceRows = computed(() =>
+  filterInterfaceRows(interfaceRows.value, requestKeyword.value),
+)
+
+const requestById = computed<Map<number, ApiRequestItem>>(
+  () => new Map(requests.value.map((r) => [r.id, r])),
+)
+
+function requestMetaOf(row: InterfaceTableRow): ApiRequestItem | null {
+  if (row.requestId === null) return null
+  return requestById.value.get(row.requestId) ?? null
+}
+
+/** Server paging: the endpoint list is paged (PageQueryPolicy cap), so the
+ *  spine grows page by page. Worst case (500 endpoints) stays a scroll +
+ *  one honest "load more" row instead of a full pull. */
+const endpointHasMore = computed(
+  () => interfaceSource.value === 'all' && endpointRows.value.length < endpointTotal.value,
+)
+
+async function loadEndpointPage(page: number): Promise<void> {
+  const project = projectId.value
+  if (project === null || !endpointSpecName.value) return
+  const res = await pageInventoryEndpoints(
+    project,
+    endpointSpecName.value,
+    page,
+    INTERFACE_ENDPOINT_PAGE_SIZE,
+  )
+  const mapped = res.list.map(toEndpointRow)
+  endpointRows.value = page <= 1 ? mapped : endpointRows.value.concat(mapped)
+  endpointTotal.value = res.total
+  endpointPageNo.value = page
+}
+
+async function ensureEndpointSpine(): Promise<void> {
+  if (endpointLoading.value) return
+  if (endpointRows.value.length > 0) return
+  if (projectId.value === null) return
+  endpointLoading.value = true
+  endpointError.value = ''
+  try {
+    if (!endpointSpecName.value) {
+      const specs = await listApiSpecs({ projectId: projectId.value, page: 1, size: 200 })
+      const latest = specs.list[0]
+      if (!latest) {
+        // Honest empty state: name the cause and the door that fixes it.
+        endpointError.value = t('apitest.interfaces.noContract')
+        return
+      }
+      endpointSpecName.value = latest.name
+    }
+    await loadEndpointPage(1)
+  } catch (e) {
+    endpointError.value = bizErrorMsg(e, t('apitest.interfaces.loadFailed'))
+  } finally {
+    endpointLoading.value = false
+  }
+}
+
+async function loadMoreEndpoints(): Promise<void> {
+  if (!endpointHasMore.value || endpointLoading.value) return
+  endpointLoading.value = true
+  try {
+    await loadEndpointPage(endpointPageNo.value + 1)
+  } catch (e) {
+    endpointError.value = bizErrorMsg(e, t('apitest.interfaces.loadFailed'))
+  } finally {
+    endpointLoading.value = false
+  }
+}
+
+const interfaceEmptyTitle = computed(() => {
+  if (interfaceSource.value === 'collection') return requestEmptyTitle.value
+  return endpointError.value || t('apitest.interfaces.empty')
+})
+const interfaceEmptyHint = computed(() => {
+  if (interfaceSource.value === 'collection') return ''
+  return endpointError.value ? '' : t('apitest.interfaces.emptyHint')
+})
+
+/** Endpoint row without a request: pre-fill the existing create form (method,
+ *  path, name from the endpoint title). The contract key is written by the
+ *  server save chain — the page never re-normalizes paths. */
+function prefillFromEndpoint(row: InterfaceTableRow): void {
+  if (collectionId.value === null) {
+    ElMessage.info(t('apitest.interfaces.pickCollectionFirst'))
+    return
+  }
+  newRequest()
+  formMethod.value = row.method
+  formUrlPath.value = row.urlPath
+  formName.value = row.title ?? ''
+  ElMessage.info(t('apitest.interfaces.createPrefilled'))
+}
+
+function openInterfaceRow(row: InterfaceTableRow): void {
+  if (row.requestId !== null) {
+    const meta = requestById.value.get(row.requestId)
+    if (meta) {
+      void openRequest(meta)
+      return
+    }
+  }
+  prefillFromEndpoint(row)
+}
+
+watch(interfaceSource, (source) => {
+  if (source === 'all') void ensureEndpointSpine()
+})
+
+watch(projectId, () => {
+  endpointRows.value = []
+  endpointSpecName.value = ''
+  endpointTotal.value = 0
+  endpointPageNo.value = 0
+  endpointError.value = ''
+  if (interfaceSource.value === 'all') void ensureEndpointSpine()
 })
 
 /**
@@ -159,7 +405,7 @@ const filteredRequests = computed(() => {
  * these rows are li, not table rows.
  */
 const requestListEl = ref<HTMLElement | null>(null)
-const reqWindow = useWindowedList(filteredRequests, {
+const reqWindow = useWindowedList(visibleInterfaceRows, {
   scroller: () => requestListEl.value,
   rowPitch: 36,
   buffer: 4,
@@ -175,7 +421,7 @@ function onRequestListScroll(): void {
 }
 
 // Filter or source change: land the window back on the first match.
-watch(filteredRequests, () => {
+watch(visibleInterfaceRows, () => {
   reqWindow.resetWindow()
   reqWindow.sync()
 })
@@ -479,6 +725,78 @@ const authRef = ref<InstanceType<typeof AuthFormEditor> | null>(null)
 const saving = ref(false)
 
 /**
+ * Draft autosave (D9): the editor mirrors its fields into localStorage while
+ * they differ from the saved row. On open, a stored draft that differs from
+ * the server content is offered for restore — never applied silently, and a
+ * programmatic field fill does not count as a user edit.
+ */
+const draftWriter = useApiTestDraft()
+const pendingDraft = ref<StoredDraft | null>(null)
+const formBaseline = ref<ApiTestDraftFields>(emptyDraftFields())
+let suppressDraftWatch = false
+
+function currentDraftFields(): ApiTestDraftFields {
+  return {
+    name: formName.value,
+    method: formMethod.value,
+    protocol: formProtocol.value,
+    urlPath: formUrlPath.value,
+    body: formBody.value,
+    assertions: formAssertions.value,
+    precondition: formPrecondition.value,
+    loop: formLoop.value,
+    auth: formAuth.value,
+  }
+}
+
+function draftKeyNow(): string | null {
+  return draftKeyFor(projectId.value, requestId.value)
+}
+
+/** Read the stored draft for the open row and keep it only when it differs. */
+function offerPendingDraft(baseline: ApiTestDraftFields): void {
+  const stored = readDraft(draftKeyNow())
+  pendingDraft.value = stored && draftDiffers(stored.fields, baseline) ? stored : null
+}
+
+function applyPendingDraft(): void {
+  const stored = pendingDraft.value
+  if (!stored) return
+  formName.value = stored.fields.name
+  formMethod.value = stored.fields.method
+  formProtocol.value = stored.fields.protocol
+  formUrlPath.value = stored.fields.urlPath
+  formBody.value = stored.fields.body
+  formAssertions.value = stored.fields.assertions
+  formPrecondition.value = stored.fields.precondition
+  formLoop.value = stored.fields.loop
+  formAuth.value = stored.fields.auth
+  pendingDraft.value = null
+}
+
+function discardPendingDraft(): void {
+  clearDraft(draftKeyNow())
+  pendingDraft.value = null
+}
+
+function settleFormBaseline(baseline: ApiTestDraftFields): void {
+  suppressDraftWatch = true
+  formBaseline.value = baseline
+  offerPendingDraft(baseline)
+  void nextTick(() => {
+    suppressDraftWatch = false
+  })
+}
+
+watch(
+  [formName, formMethod, formProtocol, formUrlPath, formBody, formAssertions, formPrecondition, formLoop, formAuth],
+  () => {
+    if (suppressDraftWatch || pendingDraft.value) return
+    draftWriter.schedule(draftKeyNow(), currentDraftFields(), formBaseline.value)
+  },
+)
+
+/**
  * final-effective preview. Collapsible section in the request
  * workspace that shows what the dispatch envelope will actually carry after
  * collection defaults merge in. The verdict is fetched from the core resolver
@@ -593,6 +911,31 @@ async function loadCollections(): Promise<void> {
 // is a non-paged door, so "reload" is the whole page-1 posture here.
 watchProgramLens(() => void loadCollections(), () => hasQueryScope(projectId.value))
 
+/**
+ * Rail result briefs (D9 result-first): one read-only history window per
+ * collection feeds the pass-rate strip and the per-request outcome dot.
+ */
+const { briefOf, ensureLoaded } = useApiRunBrief()
+
+function lastRunDurationText(requestId: number): string {
+  const brief = briefOf(collectionId.value).steps[requestId]
+  if (!brief || brief.durationMs === null) return t('apitest.run.runBrief.durationUnknown')
+  return t('apitest.run.runBrief.durationMs', { ms: brief.durationMs })
+}
+
+/** Element Plus tag tone for one run status (shared palette, no page colors). */
+function tagTypeOf(tone: RunTone): 'success' | 'danger' | 'warning' | 'info' | 'primary' {
+  if (tone === 'passed') return 'success'
+  if (tone === 'skipped') return 'info'
+  if (tone === 'running') return 'primary'
+  if (tone === 'none') return 'info'
+  return 'danger'
+}
+
+function runToneTagType(status: number): 'success' | 'danger' | 'warning' | 'info' | 'primary' {
+  return tagTypeOf(runToneOf(status))
+}
+
 async function loadRequests(): Promise<void> {
   if (collectionId.value === null) {
     requests.value = []
@@ -601,6 +944,7 @@ async function loadRequests(): Promise<void> {
   }
   try {
     requests.value = await listRequests(collectionId.value)
+    void ensureLoaded(collectionId.value, true)
   } catch (e) {
     ElMessage.error(bizErrorMsg(e, t('apitest.loadFail')))
   }
@@ -658,8 +1002,37 @@ function openPromotedCase(): void {
   void router.push(`/cases/${currentPromotedCaseId.value}`)
 }
 
+/** Addressable state: the URL carries the picked set, the open request and the
+ *  workspace pane, so a refresh, a shared link or a browser back lands on the
+ *  same screen. Writing is suppressed while the mount restore is in flight
+ *  (restoring must not overwrite the targets it is still landing). */
+const activeTab = ref<ApiTestTab>('form')
+
+let restoringDeepLink = false
+
+function syncDeepLink(patch: {
+  collectionId?: number | null
+  requestId?: number | null
+  tab?: ApiTestTab
+}): void {
+  if (restoringDeepLink) return
+  const query = applyApiTestDeepLink(route.query as ApiTestQuery, patch)
+  void router.replace({ path: route.path, query })
+}
+
+/** Pane switch: addressable, never touches the form fields. The results pane
+ *  exists only in the narrow shape; picking it clears the pending badge. */
+function onWorkspaceTabChange(name: string | number): void {
+  const known: ApiTestTab[] = ['process', 'history', 'results']
+  const next = typeof name === 'string' && (known as string[]).includes(name) ? (name as ApiTestTab) : 'form'
+  activeTab.value = next
+  if (next === 'results') resultBadge.value = false
+  syncDeepLink({ tab: next })
+}
+
 function openRequest(req: ApiRequestItem): void {
   requestId.value = req.id
+  syncDeepLink({ collectionId: collectionId.value ?? req.collectionId, requestId: req.id })
   formName.value = req.name
   formMethod.value = req.method
   formProtocol.value = req.protocol || 'http'
@@ -669,8 +1042,25 @@ function openRequest(req: ApiRequestItem): void {
   formPrecondition.value = req.preconditionJson || '{}'
   formLoop.value = req.loopJson || '{}'
   formAuth.value = req.authJson || '{}'
-  // Switching the open request invalidates the verdict: the next expand refetches.
+  // Draft restore offer: baseline is what the server just handed back.
+  settleFormBaseline(currentDraftFields())
   effectiveData.value = null
+  // The result panel follows the picked request: its own latest run and its
+  // own history scoped to the request (a foreign run's rows must never show).
+  stopRunPoll()
+  currentRun.value = null
+  runPollTimedOut.value = false
+  runBusy.value = false
+  runningRequestId.value = null
+  // Land on the request's newest run so the results column opens with content
+  // instead of an empty panel that the user has to hunt for.
+  void loadRequestRuns(req.id).then(() => {
+    if (requestId.value !== req.id || currentRun.value !== null) return
+    if (requestRuns.value.length > 0) currentRun.value = requestRuns.value[0]
+  })
+  // The one-click count follows the open request (cheap read; failure keeps
+  // the button neutral instead of blocking).
+  void loadClosureHint(req.id)
 }
 
 function newRequest(): void {
@@ -684,14 +1074,20 @@ function newRequest(): void {
   formPrecondition.value = '{}'
   formLoop.value = '{}'
   formAuth.value = '{}'
+  settleFormBaseline(currentDraftFields())
   effectiveData.value = null
   effectiveOpen.value = false
+  closureHint.value = null
 }
 
 /** Rail card pick: switch the collection segment and open its first request. */
 async function selectCollection(c: ApiCollectionItem): Promise<void> {
   if (collectionId.value === c.id) return
   collectionId.value = c.id
+  // A set switch lands on the editor: the previous request's run panes are gone
+  // with it (the URL writer drops the stale pane key in the same patch).
+  activeTab.value = 'form'
+  syncDeepLink({ collectionId: c.id })
   await loadRequests()
   if (requests.value.length > 0) openRequest(requests.value[0])
   else newRequest()
@@ -733,6 +1129,76 @@ function railResizeReset(): void {
 watch(() => auth.user?.userId, (v) => {
   railWidth.value = readRailWidth(v)
 })
+
+/**
+ * Three-column shell: the results column sits beside the editor so the
+ * change -> run -> read -> change loop closes on one screen. Below 1280px the
+ * column folds into a workspace tab and a badge keeps the "new result" signal.
+ * The width is a per-user preference, same bucketing as the rail.
+ */
+const RESULT_NARROW_QUERY = '(max-width: 1279px)'
+const resultWidthPct = ref(readResultPanelPct(auth.user?.userId))
+const narrowResults = ref(false)
+const resultBadge = ref(false)
+const panelExchange = ref<ApiRunExchange | null>(null)
+const panelExchangeLoading = ref(false)
+const panelExchangeError = ref('')
+let narrowQuery: MediaQueryList | null = null
+
+function syncNarrowResults(): void {
+  narrowResults.value = narrowQuery?.matches ?? false
+}
+
+function resultResizeStart(e: MouseEvent): void {
+  if (e.button !== 0) return
+  const bench = (e.currentTarget as HTMLElement).parentElement
+  const benchWidth = bench?.getBoundingClientRect().width ?? 0
+  if (benchWidth <= 0) return
+  const startX = e.clientX
+  const startPct = resultWidthPct.value
+  document.body.style.userSelect = 'none'
+  document.body.classList.add('is-resizing-ap-result')
+  const onMove = (ev: MouseEvent) => {
+    resultWidthPct.value = clampResultPanelPct(startPct - ((ev.clientX - startX) / benchWidth) * 100)
+  }
+  const onUp = () => {
+    window.removeEventListener('mousemove', onMove)
+    window.removeEventListener('mouseup', onUp)
+    document.body.style.userSelect = ''
+    document.body.classList.remove('is-resizing-ap-result')
+    writeResultPanelPct(auth.user?.userId, resultWidthPct.value)
+  }
+  window.addEventListener('mousemove', onMove)
+  window.addEventListener('mouseup', onUp)
+}
+
+function resultResizeReset(): void {
+  resultWidthPct.value = RESULT_PANEL_DEFAULT_PCT
+  writeResultPanelPct(auth.user?.userId, RESULT_PANEL_DEFAULT_PCT)
+}
+
+/**
+ * Latest-run snapshot for the results column. Read once per finished run (and
+ * once when a request is picked), so the column shows the payloads without the
+ * user opening the drawer; an unreadable snapshot keeps the server's sentence.
+ */
+async function refreshPanelExchange(): Promise<void> {
+  const run = currentRun.value
+  panelExchangeError.value = ''
+  if (run === null) {
+    panelExchange.value = null
+    panelExchangeLoading.value = false
+    return
+  }
+  panelExchangeLoading.value = true
+  try {
+    panelExchange.value = await getRunExchange(run.id)
+  } catch (e) {
+    panelExchangeError.value = bizErrorMsg(e, t('apitest.run.exchangeLoadFail'))
+  } finally {
+    panelExchangeLoading.value = false
+  }
+}
 
 /** Wizard write done: refresh the rail tree and the current collection's list
  *  (import products land visibly at once — tell-then-show loop closed). */
@@ -786,9 +1252,15 @@ async function selectCollectionAfterCreate(id: number): Promise<void> {
   newRequest()
 }
 
-/** Collection rename (row-level action, current picked collection). */
-async function renameCurrentCollection(): Promise<void> {
-  const cur = collections.value.find((c) => c.id === collectionId.value)
+/** Every collection row of the rail, sub-collections included (flat lens). */
+function allCollections(): ApiCollectionItem[] {
+  return collections.value.flatMap((c) => [c, ...(c.children ?? [])])
+}
+
+/** Collection rename — the target row's own collection, sub-collections
+ *  included (a child's menu must never rename the picked parent). */
+async function renameCollectionRow(target?: ApiCollectionItem): Promise<void> {
+  const cur = target ?? allCollections().find((c) => c.id === collectionId.value)
   if (!cur) return
   try {
     const { value } = await ElMessageBox.prompt(t('apitest.renameCollectionPrompt'), t('apitest.renameCollection'), {
@@ -837,9 +1309,13 @@ function parseCollectionHeaderRows(raw?: string | null): { name: string; value: 
   }
 }
 
-function openCollectionDefaults(): void {
-  const cur = collections.value.find((c) => c.id === collectionId.value)
+/** Row whose defaults dialog is open (rename/delete elsewhere must not retarget it). */
+const defaultsTargetId = ref<number | null>(null)
+
+function openDefaultsFor(target?: ApiCollectionItem): void {
+  const cur = target ?? allCollections().find((c) => c.id === collectionId.value)
   if (!cur) return
+  defaultsTargetId.value = cur.id
   defaultsHeaderRows.value = parseCollectionHeaderRows(cur.headersJson)
   defaultsAuth.value = cur.authJson || '{}'
   defaultsBaseline.value = { headersJson: cur.headersJson ?? '', authJson: cur.authJson || '{}' }
@@ -847,7 +1323,7 @@ function openCollectionDefaults(): void {
 }
 
 async function saveCollectionDefaults(): Promise<void> {
-  const cur = collections.value.find((c) => c.id === collectionId.value)
+  const cur = allCollections().find((c) => c.id === defaultsTargetId.value)
   if (!cur) return
   const authError = defaultsAuthRef.value?.validateAll() ?? null
   if (authError) {
@@ -875,16 +1351,21 @@ async function saveCollectionDefaults(): Promise<void> {
   }
 }
 
-async function removeCurrentCollection(): Promise<void> {
-  const cur = collections.value.find((c) => c.id === collectionId.value)
+async function removeCollectionRow(target?: ApiCollectionItem): Promise<void> {
+  const cur = target ?? allCollections().find((c) => c.id === collectionId.value)
   if (!cur) return
   try {
     await ElMessageBox.confirm(t('apitest.deleteCollectionConfirm'), t('apitest.delete'), { type: 'warning' })
     await deleteCollection(cur.id)
     ElMessage.success(t('apitest.deleteOk'))
-    collectionId.value = null
-    requests.value = []
-    newRequest()
+    // Deleting the picked set — or the parent of the picked sub-set — leaves
+    // the workspace on nothing; deleting a sibling keeps the current pick.
+    const pick = allCollections().find((c) => c.id === collectionId.value)
+    if (cur.id === collectionId.value || pick?.parentId === cur.id) {
+      collectionId.value = null
+      requests.value = []
+      newRequest()
+    }
     await loadCollections()
   } catch (e) {
     if (e === 'cancel' || e === 'close') return
@@ -892,27 +1373,62 @@ async function removeCurrentCollection(): Promise<void> {
   }
 }
 
+/** Assertion jsonb text -> rows for the pool-key follow scan (invalid text = none). */
+function assertionRowsOf(raw: string): PoolRowShape[] {
+  const parsed = parseJsonText(raw, '[]')
+  return Array.isArray(parsed) ? (parsed as PoolRowShape[]) : []
+}
+
+/**
+ * Re-point saved aliases at renamed pool keys after a successful save: the
+ * builder's key is the alias target, so a rename without this leaves the alias
+ * pointing at a key nothing writes (its name stops resolving on the row).
+ * Failures stay visible instead of pretending the follow happened.
+ */
+async function retargetAliases(plan: StepAliasRetarget[]): Promise<void> {
+  if (plan.length === 0) return
+  let applied = 0
+  for (const item of plan) {
+    try {
+      await updateStepAlias(item.id, { target: item.to })
+      applied += 1
+    } catch {
+      // handled once below — a single stale row must not hide the saved key.
+    }
+  }
+  if (applied === 0) {
+    ElMessage.warning(t('apitest.aliasFollowFail'))
+    return
+  }
+  await loadStepAliases()
+  ElMessage.success(plan.length === 1
+    ? t('apitest.aliasFollowed', { name: plan[0].aliasName, key: plan[0].to })
+    : t('apitest.aliasFollowedMany', { count: String(applied) }))
+}
+
 /** Save request: assertion form pre-gate (validateAll) pinpoints the bad row,
- *  then the core save gate passes plain-language refusals through. */
-async function saveRequest(): Promise<void> {
+ *  then the core save gate passes plain-language refusals through.
+ *  Returns the persisted request id (null = nothing was saved, so a chained
+ *  action such as save-and-run must not dispatch). */
+async function saveRequest(): Promise<number | null> {
   if (collectionId.value === null) {
     ElMessage.warning(t('apitest.pickCollectionFirst'))
-    return
+    return null
   }
   const firstError = builderRef.value?.validateAll() ?? null
   if (firstError) {
     ElMessage.error(firstError)
-    return
+    return null
   }
   const orchestrationError = orchestrationRef.value?.validateAll() ?? null
   if (orchestrationError) {
     ElMessage.error(orchestrationError)
-    return
+    return null
   }
   const authError = authRef.value?.validateAll() ?? null
   if (authError) {
     ElMessage.error(authError)
-    return
+    return null
   }
   const payload = {
     collectionId: collectionId.value,
@@ -927,6 +1443,12 @@ async function saveRequest(): Promise<void> {
     preconditionJson: formPrecondition.value,
     loopJson: formLoop.value,
   }
+  const draftKeyBeforeSave = draftKeyNow()
+  const aliasPlan = stepAliasRetargetPlan(
+    assertionRowsOf(formBaseline.value.assertions),
+    assertionRowsOf(formAssertions.value),
+    stepAliases.value,
+  )
   saving.value = true
   try {
     const saved = requestId.value === null
@@ -934,15 +1456,504 @@ async function saveRequest(): Promise<void> {
       : await updateRequest(requestId.value, payload)
     ElMessage.success(t('apitest.saveOk'))
     requestId.value = saved.id
+    // The saved row is now the baseline; the local draft has served its purpose.
+    draftWriter.cancel()
+    clearDraft(draftKeyBeforeSave)
+    clearDraft(draftKeyFor(projectId.value, saved.id))
+    pendingDraft.value = null
+    formBaseline.value = currentDraftFields()
+    await retargetAliases(aliasPlan)
     // Saving changed the merge inputs — refresh now when the section is open,
     // otherwise the next expand refetches lazily.
     effectiveData.value = null
     if (effectiveOpen.value) await refreshEffective()
     await loadRequests()
+    void loadClosureHint(saved.id)
+    return saved.id
   } catch (e) {
     ElMessage.error(bizErrorMsg(e, t('apitest.saveFail')))
+    return null
   } finally {
     saving.value = false
+  }
+}
+
+/**
+ * Single-request run (immediate test).
+ *
+ * Three rules the flow keeps:
+ * - save first, dispatch second: a failed save never launches (running the
+ *   stored definition instead of what the user sees is a false green);
+ * - the environment is a real input: with none picked the dispatch is refused
+ *   up front with the missing input named and the entry that fixes it, instead
+ *   of leaving a queued row that never leaves the queue;
+ * - waiting always has a reason and a stop: a bounded poll carries the live
+ *   status on the panel, ends on the first terminal state, and gives up with a
+ *   plain-word timeout line rather than spinning forever with no words.
+ */
+const projectEnvs = ref<{ id: number; name: string }[]>([])
+const runEnvId = ref<number | null>(null)
+const runBusy = ref(false)
+const runningRequestId = ref<number | null>(null)
+const currentRun = ref<ApiRunItem | null>(null)
+const requestRuns = ref<ApiRunItem[]>([])
+const runsLoading = ref(false)
+
+/**
+ * History defaults to "against the previous run" (D9): the newest two runs are
+ * compared through the same compareRuns door the run-set drawer uses, and only
+ * the changed leaves are listed. The full row list stays one toggle away.
+ */
+const historyView = ref<'compare' | 'list'>('compare')
+const { state: runCompare, load: loadRunCompare, reset: resetRunCompare } = useRunHistoryCompare()
+
+watch([requestRuns, historyView], () => {
+  if (historyView.value !== 'compare') return
+  const runs = requestRuns.value
+  if (runs.length < 2) {
+    resetRunCompare()
+    return
+  }
+  void loadRunCompare(runs[1].id, runs[0].id)
+})
+
+function draftSavedClock(stored: StoredDraft): string {
+  const at = new Date(stored.savedAt)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${pad(at.getHours())}:${pad(at.getMinutes())}`
+}
+
+function diffKindLabel(kind: string): string {
+  switch (kind) {
+    case 'ADDED': return t('apitest.run.diffAdded')
+    case 'REMOVED': return t('apitest.run.diffRemoved')
+    case 'TYPE_CHANGED': return t('apitest.run.diffTypeChanged')
+    default: return t('apitest.run.diffValueChanged')
+  }
+}
+
+function diffKindTagType(kind: string): 'success' | 'danger' | 'warning' | 'info' {
+  switch (kind) {
+    case 'ADDED': return 'success'
+    case 'REMOVED': return 'danger'
+    case 'TYPE_CHANGED': return 'warning'
+    default: return 'info'
+  }
+}
+const runPollTimedOut = ref(false)
+let runPollTimer: ReturnType<typeof setTimeout> | null = null
+
+/** Environments are the project's own list; a single one is picked for the
+ *  user (a value that can be derived must not be left as a blank field they
+ *  have to fill), while a real choice of two or more stays with the user. */
+async function loadProjectEnvs(): Promise<void> {
+  const pid = projectId.value
+  if (pid === null) {
+    projectEnvs.value = []
+    runEnvId.value = null
+    return
+  }
+  try {
+    const envs = await getProjectEnvs(pid)
+    projectEnvs.value = envs.map((e) => ({ id: e.id, name: e.name }))
+    const stillThere = projectEnvs.value.some((e) => e.id === runEnvId.value)
+    if (!stillThere) {
+      runEnvId.value = projectEnvs.value.length === 1 ? projectEnvs.value[0].id : null
+    }
+  } catch {
+    // unreadable env list: the dispatch pre-check below names the gap instead
+    // of inventing a default environment.
+    projectEnvs.value = []
+  }
+}
+
+const runStatusView = computed(() => apiRunStatusMeta(currentRun.value?.status ?? null))
+
+// Env list follows the header project context (single source) at setup and on
+// every switch; the poll timer dies with the page so a left page keeps no work.
+watch(projectId, () => { void loadProjectEnvs() }, { immediate: true })
+
+// The results column follows the inspected run: read once per finished run so
+// the panel shows the recorded exchange without opening the drawer. Declared
+// after `currentRun` exists — a setup-time evaluation of its getter must not
+// read the ref before initialisation.
+watch(
+  () => {
+    const run = currentRun.value
+    return run === null ? '' : `${run.id}:${run.status}`
+  },
+  () => {
+    const run = currentRun.value
+    if (run === null) {
+      void refreshPanelExchange()
+      return
+    }
+    if (apiRunInFlight(run.status)) return
+    void refreshPanelExchange()
+    if (narrowResults.value && activeTab.value !== 'results') resultBadge.value = true
+  },
+)
+onBeforeUnmount(() => {
+  stopRunPoll()
+  if (narrowQuery !== null) {
+    narrowQuery.removeEventListener('change', syncNarrowResults)
+    narrowQuery = null
+  }
+})
+
+function stopRunPoll(): void {
+  if (runPollTimer !== null) {
+    clearTimeout(runPollTimer)
+    runPollTimer = null
+  }
+}
+
+/** Bounded poll: one read per tick, only while the ledger says queued. */
+function pollRun(runId: number, requestIdForHistory: number, deadline: number): void {
+  stopRunPoll()
+  const tick = async (): Promise<void> => {
+    if (Date.now() > deadline) {
+      runPollTimedOut.value = true
+      runningRequestId.value = null
+      runBusy.value = false
+      runPollTimer = null
+      return
+    }
+    try {
+      const fresh = await getRun(runId)
+      currentRun.value = fresh
+      if (!apiRunInFlight(fresh.status)) {
+        runningRequestId.value = null
+        runBusy.value = false
+        runPollTimer = null
+        await loadRequestRuns(requestIdForHistory)
+        return
+      }
+    } catch {
+      // a single unreadable tick never kills the window — the next tick retries
+      // and the deadline still ends the run honestly.
+    }
+    runPollTimer = setTimeout(() => void tick(), RUN_POLL_INTERVAL_MS)
+  }
+  runPollTimer = setTimeout(() => void tick(), RUN_POLL_INTERVAL_MS)
+}
+
+/** Request-level history (newest first); a failed read leaves the previous
+ *  window visible instead of blanking it. */
+async function loadRequestRuns(id: number | null = requestId.value): Promise<void> {
+  if (id === null) {
+    requestRuns.value = []
+    return
+  }
+  runsLoading.value = true
+  try {
+    requestRuns.value = await listRunsByRequest(id)
+  } catch {
+    // interceptor already reported the read failure
+  } finally {
+    runsLoading.value = false
+  }
+}
+
+function openRunRow(run: ApiRunItem): void {
+  currentRun.value = run
+  runPollTimedOut.value = false
+  if (apiRunInFlight(run.status)) {
+    runningRequestId.value = run.requestId
+    runBusy.value = true
+    pollRun(run.id, run.requestId, Date.now() + RUN_POLL_BUDGET_MS)
+  }
+}
+
+/**
+ * Recorded exchange drawer: what this run actually sent and received.
+ *
+ * The snapshot is read on open instead of eagerly for every history row — the
+ * payloads are large and only one row is being inspected. A run whose snapshot
+ * is unavailable keeps the server's own sentence on screen (never a blank
+ * panel with a generic failure), so the user learns which run to inspect and
+ * what to do instead.
+ */
+const exchangeOpen = ref(false)
+const exchangeLoading = ref(false)
+const exchangeError = ref('')
+const exchange = ref<ApiRunExchange | null>(null)
+const exchangeRunId = ref<number | null>(null)
+
+async function openExchange(run: ApiRunItem | null): Promise<void> {
+  if (run === null) return
+  exchangeRunId.value = run.id
+  exchange.value = null
+  exchangeError.value = ''
+  exchangeOpen.value = true
+  exchangeLoading.value = true
+  try {
+    exchange.value = await getRunExchange(run.id)
+  } catch (e) {
+    exchangeError.value = bizErrorMsg(e, t('apitest.run.exchangeLoadFail'))
+  } finally {
+    exchangeLoading.value = false
+  }
+}
+
+/**
+ * Offline re-judge: the edited assertion payload goes to the judge-only door,
+ * which replays the executor's own verdict on the recorded response — the
+ * request is never sent again. The answer is a new run row, so the history and
+ * the results column follow the same path a fresh run takes.
+ */
+async function submitRejudge(runId: number | null | undefined, assertionsJson: string): Promise<void> {
+  if (runId === null || runId === undefined) return
+  try {
+    const created = await rejudgeRun(runId, assertionsJson)
+    ElMessage.success(t('apitest.run.rejudgeQueued'))
+    exchangeOpen.value = false
+    currentRun.value = created
+    await loadRequestRuns(created.requestId)
+    if (apiRunInFlight(created.status)) {
+      runningRequestId.value = created.requestId
+      runBusy.value = true
+      pollRun(created.id, created.requestId, Date.now() + RUN_POLL_BUDGET_MS)
+    } else {
+      runningRequestId.value = null
+      runBusy.value = false
+    }
+  } catch (e) {
+    ElMessage.error(bizErrorMsg(e, t('apitest.run.rejudgeFail')))
+  }
+}
+
+/** Save, then launch: validation and persistence both happen before the
+ *  dispatch, so "what I see on screen" is exactly what gets sent. */
+async function saveAndRun(): Promise<void> {
+  if (runBusy.value) return
+  if (runEnvId.value === null) {
+    ElMessage.error(projectEnvs.value.length === 0
+      ? t('apitest.run.envMissingNone')
+      : t('apitest.run.envRequired'))
+    return
+  }
+  const savedId = await saveRequest()
+  if (savedId === null) return
+  runPollTimedOut.value = false
+  runBusy.value = true
+  try {
+    const created = await createRun({ requestId: savedId, envId: runEnvId.value })
+    currentRun.value = created
+    runningRequestId.value = savedId
+    await loadRequestRuns(savedId)
+    if (apiRunInFlight(created.status)) {
+      pollRun(created.id, savedId, Date.now() + RUN_POLL_BUDGET_MS)
+    } else {
+      runningRequestId.value = null
+      runBusy.value = false
+    }
+  } catch (e) {
+    runningRequestId.value = null
+    runBusy.value = false
+    ElMessage.error(bizErrorMsg(e, t('apitest.run.dispatchFail')))
+  }
+}
+
+/**
+ * Run one interface together with its dependency closure (the "run with
+ * predecessors" one-click).
+ *
+ * The closure read answers three questions before anything is queued: which
+ * earlier producers the variables need, how many extra interfaces that means,
+ * and which keys nobody can supply. Open keys keep the one-click disabled with
+ * the key names spelled out — closing them is pool or ordering work, not a
+ * retry. A clean closure pins predecessors + target in core (tree order) and
+ * lands on the run-set drawer focused on the new ledger, so the process tail
+ * and the variable flow are watched in one place.
+ */
+const closureBusy = ref(false)
+const closureHint = ref<RunSetClosureView | null>(null)
+const closureGate = computed(() => closureRunGate(closureHint.value))
+const runSetFocusId = ref<number | null>(null)
+
+async function loadClosureHint(id: number | null): Promise<void> {
+  closureHint.value = null
+  if (id === null || collectionId.value === null) return
+  const collection = collectionId.value
+  try {
+    const hint = await getRunSetClosure(collection, id)
+    // A late answer for an abandoned request never lands on the open one.
+    if (requestId.value !== id || collectionId.value !== collection) return
+    closureHint.value = hint
+  } catch {
+    // The hint is additive: an unreadable graph leaves the one-click free and
+    // the click itself recomputes before launching.
+  }
+}
+
+function openRunSetHistory(): void {
+  runSetFocusId.value = null
+  runSetDrawerOpen.value = true
+}
+
+/**
+ * A watched run set reached a terminal state: the rail briefs (pass strip and
+ * per-request outcome lamp) re-read silently so the newest outcome shows up
+ * without a reload or a second prompt (zero-touch re-read).
+ */
+function onRunSetSettled(): void {
+  void ensureLoaded(collectionId.value, true)
+}
+
+async function runWithClosure(): Promise<void> {
+  if (closureBusy.value || runBusy.value) return
+  if (collectionId.value === null) {
+    ElMessage.warning(t('apitest.pickCollectionFirst'))
+    return
+  }
+  if (runEnvId.value === null) {
+    ElMessage.error(projectEnvs.value.length === 0
+      ? t('apitest.run.envMissingNone')
+      : t('apitest.run.envRequired'))
+    return
+  }
+  const savedId = await saveRequest()
+  if (savedId === null) return
+  closureBusy.value = true
+  try {
+    const closure = await getRunSetClosure(collectionId.value, savedId)
+    closureHint.value = closure
+    if (closure.missingKeys.length > 0) {
+      ElMessage.error(t('apitest.run.closureMissingKeys', { keys: closure.missingKeys.join(', ') }))
+      return
+    }
+    const created = await createClosureRunSet({
+      collectionId: collectionId.value,
+      envId: runEnvId.value,
+      name: '',
+      interruptionMode: 'STOP_ON_ASSERT_FAIL',
+      requestId: savedId,
+    })
+    runSetFocusId.value = created.id
+    runSetDrawerOpen.value = true
+    ElMessage.success(closure.extraRuns > 0
+      ? t('apitest.run.closureStarted', { count: closure.extraRuns })
+      : t('apitest.run.closureSoloStarted'))
+  } catch (e) {
+    ElMessage.error(bizErrorMsg(e, t('apitest.run.closureFail')))
+  } finally {
+    closureBusy.value = false
+  }
+}
+
+/**
+ * Draft run & "what will be sent" preview.
+ *
+ * Both feed the editor's current form into the same server-side assembly a
+ * saved run uses, so an unsaved edit can be tried — or inspected — without
+ * writing the definition first. The JSON texts are parsed into nodes because
+ * the server reads a textual node as one JSON string value.
+ */
+const draftRunBusy = ref(false)
+const previewOpen = ref(false)
+const previewLoading = ref(false)
+const previewError = ref('')
+const previewExchange = ref<ApiRunExchange | null>(null)
+
+function parseJsonText(raw: string, fallback: string): unknown {
+  try {
+    return JSON.parse(raw)
+  } catch {
+    return JSON.parse(fallback)
+  }
+}
+
+function buildDraftJson(): string {
+  return JSON.stringify({
+    method: formMethod.value,
+    urlPath: formUrlPath.value,
+    protocol: formProtocol.value,
+    headers: [],
+    body: formBody.value,
+    auth: parseJsonText(formAuth.value, '{}'),
+    assertions: parseJsonText(formAssertions.value, '[]'),
+    precondition: parseJsonText(formPrecondition.value, '{}'),
+    loop: parseJsonText(formLoop.value, '{}'),
+  })
+}
+
+/** The draft doors anchor on a saved request row; a request that has never
+ *  been saved names the fix instead of failing later on the server. */
+function draftAnchorReady(): boolean {
+  if (requestId.value !== null) return true
+  ElMessage.warning(t('apitest.run.draftNeedSaved'))
+  return false
+}
+
+async function runDraft(): Promise<void> {
+  if (draftRunBusy.value || runBusy.value || !draftAnchorReady()) return
+  if (runEnvId.value === null) {
+    ElMessage.error(projectEnvs.value.length === 0
+      ? t('apitest.run.envMissingNone')
+      : t('apitest.run.envRequired'))
+    return
+  }
+  runPollTimedOut.value = false
+  draftRunBusy.value = true
+  runBusy.value = true
+  try {
+    const created = await createDraftRun({
+      requestId: requestId.value as number,
+      envId: runEnvId.value,
+      draftJson: buildDraftJson(),
+    })
+    currentRun.value = created
+    runningRequestId.value = requestId.value
+    await loadRequestRuns(requestId.value)
+    if (apiRunInFlight(created.status)) {
+      pollRun(created.id, requestId.value as number, Date.now() + RUN_POLL_BUDGET_MS)
+    } else {
+      runningRequestId.value = null
+      runBusy.value = false
+    }
+  } catch (e) {
+    runningRequestId.value = null
+    runBusy.value = false
+    ElMessage.error(bizErrorMsg(e, t('apitest.run.dispatchFail')))
+  } finally {
+    draftRunBusy.value = false
+  }
+}
+
+/** Page hotkeys, kept next to the three actions they fire: R runs the draft,
+ *  S saves, Ctrl/⌘+Enter saves and runs. Bare letters stay inert while a
+ *  field has focus or a dialog is open (the matcher owns those gates). */
+useActionHotkeys([
+  { key: 'r', run: () => { void runDraft() }, enabled: () => !runBusy.value && !draftRunBusy.value },
+  { key: 's', run: () => { void saveRequest() }, enabled: () => !saving.value },
+  { key: 'Enter', ctrlOrMeta: true, run: () => { void saveAndRun() }, enabled: () => !runBusy.value },
+])
+
+async function openDraftPreview(target: 'drawer' | 'panel' = 'drawer'): Promise<void> {
+  if (!draftAnchorReady()) return
+  if (target === 'drawer') previewOpen.value = true
+  previewLoading.value = true
+  previewError.value = ''
+  previewExchange.value = null
+  try {
+    const preview = await previewDraftRun({
+      requestId: requestId.value as number,
+      envId: runEnvId.value,
+      draftJson: buildDraftJson(),
+    })
+    previewExchange.value = {
+      taskId: 0,
+      request: preview.request,
+      response: '',
+      assertions: preview.assertions,
+      truncated: false,
+      rawBytes: 0,
+    }
+  } catch (e) {
+    previewError.value = bizErrorMsg(e, t('apitest.run.previewFail'))
+  } finally {
+    previewLoading.value = false
   }
 }
 
@@ -1025,6 +2036,13 @@ watch(followTick, async () => {
 })
 
 onMounted(async () => {
+  // Narrow viewport folds the results column into a workspace tab; the media
+  // query listener is the single switch (no resize handler, no polling).
+  if (typeof window.matchMedia === 'function') {
+    narrowQuery = window.matchMedia(RESULT_NARROW_QUERY)
+    syncNarrowResults()
+    narrowQuery.addEventListener('change', syncNarrowResults)
+  }
   // the factory demo deep link resolves BEFORE the segment loads.
   // projectCode -> visible-domain project (auth.projects = /me snapshot: a
   // code the user cannot see is ignored, never force-selected — zero privilege
@@ -1036,6 +2054,26 @@ onMounted(async () => {
   }
   await loadStepAliases()
   await loadCollections()
+  // addressable state: a collectionId in the URL wins over the auto-first pick
+  // (a shared or refreshed link belongs on the set it names). The restore
+  // window suppresses the writer so landing the set cannot drop the request
+  // target this same link carries.
+  const deepLink = parseApiTestDeepLink(route.query as Record<string, unknown>)
+  // The pane key is standalone: it addresses a view, not a target, so it can
+  // land before (and independently of) the set/request restore below.
+  activeTab.value = deepLink.tab
+  if (deepLink.collectionId !== null && collectionId.value === null) {
+    const flatRail = collections.value.flatMap((c) => [c, ...c.children])
+    const targetSet = flatRail.find((c) => c.id === deepLink.collectionId)
+    if (targetSet) {
+      restoringDeepLink = true
+      try {
+        await selectCollection(targetSet)
+      } finally {
+        restoringDeepLink = false
+      }
+    }
+  }
   // collectionName lands the rail on the seeded demo collection (flat = the
   // two-level tree the rail already renders). Missing seed = honest absence:
   // auto-first stays, the empty-state pointer offers the same door again.
@@ -1064,6 +2102,10 @@ onMounted(async () => {
       // auto-first state instead of a broken deep link.
     }
   }
+  // The pane key must survive the restore above: the set landing resets the
+  // visible pane to the editor, so a link that named another pane re-applies
+  // it last (the restore window kept the key in the URL untouched).
+  activeTab.value = parseApiTestDeepLink(route.query as Record<string, unknown>).tab
 })
 
 // (apitest segment): a landed collection-defaults draft converges this
@@ -1102,12 +2144,6 @@ async function syncLandedCollectionDefaults(): Promise<void> {
   <!-- tp-page-root-exempt: root carries its own 16px padding (live-measured
        1440x900), content edge gap present without the theme .page-root. -->
   <div class="api-test-page" data-test="api-test-page">
-    <div class="tp-page-head">
-      <!-- stage-3: the page-name h2 retired (topbar is the single
- source); only the operating-rule description line stays. -->
-      <p class="tp-page-desc">{{ t('apitest.pageDesc') }}</p>
-    </div>
-
     <div class="ap-workbench">
       <!-- ================= left rail: two visible lists ================= -->
       <aside class="ap-rail" data-test="apitest-rail" :style="{ flex: `0 0 ${railWidth}px`, width: `${railWidth}px` }">
@@ -1201,35 +2237,78 @@ async function syncLandedCollectionDefaults(): Promise<void> {
           <div v-else-if="projectId === null" class="ap-rail-empty">
             <EmptyState :title="t('apitest.pickProjectInHeader')" />
           </div>
-          <div v-else-if="filteredCollections.length === 0" class="ap-rail-empty">
+          <div v-else-if="railRows.length === 0" class="ap-rail-empty">
             <EmptyState
               :title="railEmptyCopy.title"
               :hint="railEmptyCopy.hint"
             />
           </div>
-          <ul v-else class="ap-card-list">
+          <ul
+            v-else
+            ref="collectionListEl"
+            class="ap-card-list"
+            data-test="apitest-collection-rows"
+            @scroll.passive="onCollectionListScroll"
+          >
+            <li v-if="railPadTop > 0" class="ap-window-pad" :style="{ height: `${railPadTop}px` }" aria-hidden="true" />
             <li
-              v-for="c in filteredCollections"
-              :key="c.id"
+              v-for="row in railVisible"
+              :key="row.collection.id"
               class="ap-collection-card"
-              :class="{ 'is-active': c.id === collectionId }"
-              :data-test="`apitest-collection-card-${c.id}`"
-              @click="selectCollection(c)"
+              :class="{
+                'is-active': row.collection.id === collectionId,
+                'is-child': row.depth > 0,
+                'is-match': row.matched,
+              }"
+              :data-test="`apitest-collection-card-${row.collection.id}`"
+              data-windowed-row
+              @click="selectCollection(row.collection)"
             >
-              <span class="ap-card-name">{{ c.name }}</span>
+              <button
+                v-if="row.hasChildren"
+                class="ap-collection-fold"
+                :aria-label="row.collapsed ? t('apitest.expandCollection') : t('apitest.collapseCollection')"
+                :aria-expanded="!row.collapsed"
+                :data-test="`apitest-collection-fold-${row.collection.id}`"
+                @click.stop="toggleCollectionFold(row)"
+              >
+                <el-icon><ArrowRight v-if="row.collapsed" /><ArrowDown v-else /></el-icon>
+              </button>
+              <span v-else class="ap-collection-fold is-placeholder" aria-hidden="true"></span>
+              <span class="ap-card-name">{{ row.collection.name }}</span>
               <el-tag
-                v-if="collectionCount(c) !== null"
+                v-if="collectionCount(row.collection) !== null"
                 size="small"
                 type="info"
                 data-test="apitest-collection-count"
               >
-                {{ t('apitest.requestCountBadge', { count: collectionCount(c)! }) }}
+                {{ t('apitest.requestCountBadge', { count: collectionCount(row.collection)! }) }}
               </el-tag>
-              <!-- Row actions folded into one more-dropdown (≤3-button discipline). -->
+              <!-- Result-first strip: the selected collection's last ten set
+                   outcomes, one chip per run, newest first. Other rows stay
+                   quiet on purpose (eager history reads would fan out per row
+                   on a long rail). -->
+              <span
+                v-if="row.collection.id === collectionId && briefOf(row.collection.id).strip.length > 0"
+                class="ap-passrate"
+                data-test="apitest-collection-passrate"
+                :title="t('apitest.run.runBrief.recentSets', { count: briefOf(row.collection.id).strip.length })"
+              >
+                <el-tag
+                  v-for="(setStatus, idx) in briefOf(row.collection.id).strip"
+                  :key="idx"
+                  size="small"
+                  effect="dark"
+                  :type="tagTypeOf(setToneOf(setStatus))"
+                  class="ap-passrate-chip"
+                />
+              </span>
+              <!-- Row actions folded into one more-dropdown (≤3-button discipline).
+                   Commands act on THIS row's collection, not the picked one. -->
               <el-dropdown
                 trigger="click"
                 data-test="apitest-collection-more"
-                @command="(cmd: string) => { if (cmd === 'rename') renameCurrentCollection(); else if (cmd === 'defaults') openCollectionDefaults(); else if (cmd === 'delete') removeCurrentCollection() }"
+                @command="(cmd: string) => { if (cmd === 'rename') renameCollectionRow(row.collection); else if (cmd === 'defaults') openDefaultsFor(row.collection); else if (cmd === 'delete') removeCollectionRow(row.collection) }"
               >
                 <button class="ap-more-btn" :aria-label="t('apitest.collectionMore')" @click.stop>
                   <el-icon><ArrowDown /></el-icon>
@@ -1243,6 +2322,7 @@ async function syncLandedCollectionDefaults(): Promise<void> {
                 </template>
               </el-dropdown>
             </li>
+            <li v-if="railPadBottom > 0" class="ap-window-pad" :style="{ height: `${railPadBottom}px` }" aria-hidden="true" />
           </ul>
         </div>
 
@@ -1257,7 +2337,7 @@ async function syncLandedCollectionDefaults(): Promise<void> {
           >
             {{ t('apitest.runSet.entry') }}
           </el-button>
-          <el-button size="small" data-test="apitest-runset-history-btn" @click="runSetDrawerOpen = true">
+          <el-button size="small" data-test="apitest-runset-history-btn" @click="openRunSetHistory">
             {{ t('apitest.runSet.historyEntry') }}
           </el-button>
         </div>
@@ -1319,6 +2399,35 @@ async function syncLandedCollectionDefaults(): Promise<void> {
                 </el-button>
               </span>
             </el-tooltip>
+          </div>
+          <!-- Interface source lens: the stored requests of this collection,
+ or the contract endpoints of the project's anchored spec with this
+ collection's requests folded in. Same table, same create channel. -->
+          <div
+            v-if="railView === 'browse'"
+            class="ap-interface-source"
+            role="group"
+            :aria-label="t('apitest.interfaces.toggleAria')"
+            data-test="apitest-interface-source-toggle"
+          >
+            <el-button
+              size="small"
+              :plain="interfaceSource !== 'collection'"
+              :type="interfaceSource === 'collection' ? 'primary' : 'default'"
+              data-test="apitest-interface-source-collection"
+              @click="interfaceSource = 'collection'"
+            >
+              {{ t('apitest.interfaces.sourceCollection') }}
+            </el-button>
+            <el-button
+              size="small"
+              :plain="interfaceSource !== 'all'"
+              :type="interfaceSource === 'all' ? 'primary' : 'default'"
+              data-test="apitest-interface-source-all"
+              @click="interfaceSource = 'all'"
+            >
+              {{ t('apitest.interfaces.sourceAll') }}
+            </el-button>
           </div>
           <div v-if="collectionId === null" class="ap-rail-empty">
             <EmptyState :title="t('apitest.pickCollectionHint')" />
@@ -1449,9 +2558,12 @@ async function syncLandedCollectionDefaults(): Promise<void> {
               <li v-if="flowPadBottom > 0" class="ap-window-pad" :style="{ height: `${flowPadBottom}px` }" aria-hidden="true" />
             </ul>
           </div>
-          <div v-else-if="railView === 'browse' && filteredRequests.length === 0" class="ap-rail-empty">
+          <div v-else-if="railView === 'browse' && visibleInterfaceRows.length === 0" class="ap-rail-empty" data-test="apitest-interface-empty">
             <EmptyState
-              :title="requestEmptyTitle"
+              :title="interfaceEmptyTitle"
+              :hint="interfaceEmptyHint"
+              :action-text="interfaceSource === 'all' && endpointError ? t('apitest.interfaces.importAction') : ''"
+              @action="importWizardOpen = true"
             />
           </div>
           <ul
@@ -1463,27 +2575,60 @@ async function syncLandedCollectionDefaults(): Promise<void> {
           >
             <li v-if="reqPadTop > 0" class="ap-window-pad" :style="{ height: `${reqPadTop}px` }" aria-hidden="true" />
             <li
-              v-for="r in reqVisible"
-              :key="r.id"
+              v-for="row in reqVisible"
+              :key="row.rowKey"
               class="ap-request-row"
               data-windowed-row
-              :class="{ 'is-active': r.id === requestId }"
-              :data-test="`apitest-request-row-${r.id}`"
-              @click="openRequest(r)"
+              :class="{ 'is-active': row.requestId !== null && row.requestId === requestId, 'is-not-created': row.needsRequest }"
+              :data-test="row.requestId !== null ? `apitest-request-row-${row.requestId}` : `apitest-endpoint-row-${row.endpointKey}`"
+              @click="openInterfaceRow(row)"
             >
-              <el-tag size="small" :type="r.method === 'GET' ? 'success' : r.method === 'DELETE' ? 'danger' : 'warning'" class="ap-method-tag">
-                {{ r.method }}
+              <el-tag size="small" :type="row.method === 'GET' ? 'success' : row.method === 'DELETE' ? 'danger' : 'warning'" class="ap-method-tag">
+                {{ row.method }}
               </el-tag>
-              <span class="ap-row-name">{{ r.name }}</span>
-              <span class="ap-row-path mono">{{ r.urlPath }}</span>
-              <el-tag v-if="r.contractStale" size="small" type="warning" data-test="apitest-stale-tag">
+              <span class="ap-row-name">{{ row.requestName ?? row.title ?? row.urlPath }}</span>
+              <span class="ap-row-path mono">{{ row.urlPath }}</span>
+              <!-- Last landed outcome for this interface: dot tone + duration,
+                   read from the newest set window; absent until a run exists. -->
+              <el-tag
+                v-if="row.requestId !== null && briefOf(collectionId).steps[row.requestId]"
+                size="small"
+                effect="plain"
+                :type="runToneTagType(briefOf(collectionId).steps[row.requestId].status)"
+                data-test="apitest-request-last-run"
+                :title="t('apitest.run.runBrief.lastRun')"
+              >
+                {{ lastRunDurationText(row.requestId) }}
+              </el-tag>
+              <el-tag v-if="row.deprecated" size="small" type="info" data-test="apitest-endpoint-deprecated">
+                {{ t('apitest.interfaces.deprecated') }}
+              </el-tag>
+              <el-tag v-if="row.requestId !== null && row.requestId === runningRequestId" size="small" type="primary" :data-test="`apitest-run-badge-${row.requestId}`">
+                {{ t('apitest.run.badgeRunning') }}
+              </el-tag>
+              <el-tag v-if="requestMetaOf(row)?.contractStale" size="small" type="warning" data-test="apitest-stale-tag">
                 {{ t('apitest.contractStaleTag') }}
               </el-tag>
-              <el-tag v-if="r.mockStale" size="small" type="warning" data-test="apitest-mock-stale-tag">
+              <el-tag v-if="requestMetaOf(row)?.mockStale" size="small" type="warning" data-test="apitest-mock-stale-tag">
                 {{ t('apitest.mockStaleTag') }}
               </el-tag>
+              <el-button
+                v-if="row.needsRequest"
+                link
+                size="small"
+                type="primary"
+                data-test="apitest-create-from-endpoint"
+                @click.stop="prefillFromEndpoint(row)"
+              >
+                {{ t('apitest.interfaces.createFromEndpoint') }}
+              </el-button>
             </li>
             <li v-if="reqPadBottom > 0" class="ap-window-pad" :style="{ height: `${reqPadBottom}px` }" aria-hidden="true" />
+            <li v-if="endpointHasMore" class="ap-interface-more">
+              <el-button size="small" :loading="endpointLoading" data-test="apitest-interface-load-more" @click="loadMoreEndpoints">
+                {{ t('apitest.interfaces.loadMore', { remaining: endpointTotal - endpointRows.length }) }}
+              </el-button>
+            </li>
           </ul>
         </div>
       </aside>
@@ -1567,7 +2712,50 @@ async function syncLandedCollectionDefaults(): Promise<void> {
           data-test="apitest-mock-stale-alert"
           :title="t('apitest.mockStaleHint')"
         />
+        <!-- Interrupted edit recovery: a stored draft is offered, applied only
+             on one click, and a discard removes it for good. -->
+        <el-alert
+          v-if="pendingDraft"
+          class="ap-stale-alert"
+          type="info"
+          :closable="false"
+          show-icon
+          data-test="apitest-draft-restore"
+        >
+          <template #title>
+            <span class="ap-draft-restore">
+              <span data-test="apitest-draft-restore-text">
+                {{ t('apitest.run.draftRestoreFound', { time: draftSavedClock(pendingDraft) }) }}
+              </span>
+              <el-button
+                size="small"
+                type="primary"
+                data-test="apitest-draft-restore-apply"
+                @click="applyPendingDraft"
+              >
+                {{ t('apitest.run.draftRestoreApply') }}
+              </el-button>
+              <el-button
+                size="small"
+                data-test="apitest-draft-restore-discard"
+                @click="discardPendingDraft"
+              >
+                {{ t('apitest.run.draftRestoreDiscard') }}
+              </el-button>
+            </span>
+          </template>
+        </el-alert>
 
+        <!-- Workspace panes: editor / run process / run history. Every pane
+ stays mounted and tabs only toggle visibility, so an unsaved form and a
+ live poll both survive a look at the runs. -->
+        <el-tabs
+          v-model="activeTab"
+          class="ap-workspace-tabs"
+          data-test="apitest-workspace-tabs"
+          @tab-change="onWorkspaceTabChange"
+        >
+          <el-tab-pane :label="t('apitest.workspace.tabForm')" name="form">
         <div class="ap-form">
           <div class="ap-field-row">
             <label for="apitest-request-name-input">{{ t('apitest.requestName') }}</label>
@@ -1582,7 +2770,7 @@ async function syncLandedCollectionDefaults(): Promise<void> {
                 v-for="p in TRANSPORT_PROTOCOLS"
                 :key="p"
                 :value="p"
-                :label="p === 'ws' ? t('apitest.protocolWs') : t('apitest.protocolHttp')"
+                :label="p === 'ws' ? t('apitest.protocolWs') : p === 'wss' ? t('apitest.protocolWss') : p === 'https' ? t('apitest.protocolHttps') : t('apitest.protocolHttp')"
               />
             </el-select>
           </div>
@@ -1710,12 +2898,315 @@ async function syncLandedCollectionDefaults(): Promise<void> {
             </template>
           </div>
           <div class="ap-actions">
-            <el-button type="primary" data-test="apitest-save-btn" :loading="saving" @click="saveRequest">
+            <el-select
+              v-model="runEnvId"
+              size="small"
+              clearable
+              filterable
+              class="ap-run-env"
+              data-test="apitest-run-env-select"
+              :placeholder="t('apitest.run.envPlaceholder')"
+            >
+              <el-option v-for="e in projectEnvs" :key="e.id" :label="e.name" :value="e.id" />
+            </el-select>
+            <el-button data-test="apitest-save-btn" :loading="saving" @click="saveRequest">
               {{ t('apitest.save') }}
             </el-button>
+            <el-button
+              data-test="apitest-preview-btn"
+              :loading="previewLoading"
+              @click="openDraftPreview('drawer')"
+            >
+              {{ t('apitest.run.previewOpen') }}
+            </el-button>
+            <el-button
+              data-test="apitest-draft-run-btn"
+              :loading="draftRunBusy"
+              @click="runDraft"
+            >
+              {{ t('apitest.run.draftRun') }}
+            </el-button>
+            <el-button
+              type="primary"
+              data-test="apitest-save-and-run-btn"
+              :loading="runBusy"
+              @click="saveAndRun"
+            >
+              {{ t('apitest.run.saveAndRun') }}
+            </el-button>
+            <el-button
+              v-if="requestId !== null"
+              data-test="apitest-run-closure-btn"
+              :loading="closureBusy"
+              :disabled="closureGate.blocked"
+              @click="runWithClosure"
+            >
+              {{ closureGate.extraRuns > 0
+                ? t('apitest.run.closureRunWithCount', { count: closureGate.extraRuns })
+                : t('apitest.run.closureRun') }}
+            </el-button>
           </div>
+          <p class="ap-hotkey-hint" data-test="apitest-hotkey-hint">
+            {{ t('apitest.run.hotkeyHint') }}
+          </p>
+          <p
+            v-if="requestId !== null && closureGate.blocked"
+            class="ap-run-hint"
+            data-test="apitest-run-closure-blocked"
+          >
+            {{ t('apitest.run.closureMissingKeys', { keys: closureGate.missingKeys.join(', ') }) }}
+          </p>
         </div>
+
+        <!-- Single-request result panel: the latest run of THIS request plus its
+ own history window. Live while queued (bounded poll), terminal states keep
+ their own words; an unreadable/unknown server state is shown verbatim. -->
+        <div v-if="requestId !== null" class="ap-run-panel" data-test="apitest-run-panel">
+          <div class="ap-run-head">
+            <span class="ap-caption">{{ t('apitest.run.resultTitle') }}</span>
+            <el-tag
+              v-if="currentRun"
+              size="small"
+              :type="runStatusView.tagType"
+              data-test="apitest-run-status"
+            >
+              {{ t(runStatusView.labelKey) }}<template v-if="runStatusView.raw"> #{{ currentRun.status }}</template>
+            </el-tag>
+            <el-tag
+              v-if="currentRun?.source === 'draft'"
+              size="small"
+              type="info"
+              effect="plain"
+              data-test="apitest-run-draft-badge"
+            >
+              {{ t('apitest.run.draftBadge') }}
+            </el-tag>
+            <el-tag
+              v-if="currentRun?.source === 'rejudge'"
+              size="small"
+              type="info"
+              effect="plain"
+              data-test="apitest-run-rejudge-badge"
+            >
+              {{ t('apitest.run.rejudgeBadge') }}
+            </el-tag>
+            <span v-if="currentRun && currentRun.durationMs !== null" class="ap-run-duration" data-test="apitest-run-duration">
+              {{ t('apitest.run.duration', { ms: currentRun.durationMs }) }}
+            </span>
+            <span v-if="runBusy" class="ap-run-waiting" data-test="apitest-run-waiting">
+              {{ t('apitest.run.waiting') }}
+            </span>
+          </div>
+          <p v-if="runPollTimedOut" class="ap-run-hint" data-test="apitest-run-timeout">
+            {{ t('apitest.run.pollTimeout') }}
+          </p>
+          <p v-if="currentRun && currentRun.errorMsg" class="ap-run-error" data-test="apitest-run-error">
+            {{ currentRun.errorMsg }}
+          </p>
+          <div class="ap-run-tools">
+            <el-button
+              size="small"
+              data-test="apitest-run-exchange-open"
+              :disabled="!currentRun"
+              @click="openExchange(currentRun)"
+            >
+              {{ t('apitest.run.exchangeOpen') }}
+            </el-button>
+            <span v-if="!currentRun" class="ap-run-hint" data-test="apitest-run-exchange-hint">
+              {{ t('apitest.run.exchangeNeedRun') }}
+            </span>
+          </div>
+          <!-- Run history lives in its own pane below: this panel keeps only
+ the latest result and its exchange door. -->
+        </div>
+          </el-tab-pane>
+
+          <el-tab-pane :label="t('apitest.workspace.tabProcess')" name="process">
+            <div class="ap-pane-body" data-test="apitest-workspace-pane-process">
+              <EmptyState
+                :title="t('apitest.workspace.processPendingTitle')"
+                :hint="t('apitest.workspace.processPendingHint')"
+                :action-text="t('apitest.workspace.processPendingAction')"
+                @action="onWorkspaceTabChange('form')"
+              />
+            </div>
+          </el-tab-pane>
+
+          <el-tab-pane :label="t('apitest.workspace.tabHistory')" name="history">
+            <div class="ap-pane-body" data-test="apitest-workspace-pane-history">
+              <EmptyState
+                v-if="requestId === null"
+                :title="t('apitest.workspace.historyNoRequest')"
+              />
+              <div v-else class="ap-run-history" data-test="apitest-run-history">
+                <div class="ap-history-head">
+                  <span class="ap-caption">{{ t('apitest.run.historyTitle') }}</span>
+                  <el-radio-group v-model="historyView" size="small" data-test="apitest-history-view-toggle">
+                    <el-radio-button value="compare" data-test="apitest-history-view-compare">
+                      {{ t('apitest.run.historyViewCompare') }}
+                    </el-radio-button>
+                    <el-radio-button value="list" data-test="apitest-history-view-list">
+                      {{ t('apitest.run.historyViewList') }}
+                    </el-radio-button>
+                  </el-radio-group>
+                </div>
+                <template v-if="historyView === 'compare'">
+                  <p
+                    v-if="requestRuns.length < 2"
+                    class="ap-run-hint"
+                    data-test="apitest-run-compare-hint"
+                  >
+                    {{ t('apitest.run.compareNeedTwo') }}
+                  </p>
+                  <p
+                    v-else-if="runCompare.loading"
+                    class="ap-run-hint"
+                    data-test="apitest-run-compare-loading"
+                  >
+                    {{ t('apitest.run.compareLoading') }}
+                  </p>
+                  <p
+                    v-else-if="runCompare.error"
+                    class="ap-run-error"
+                    data-test="apitest-run-compare-error"
+                  >
+                    {{ t('apitest.run.compareFail') }}
+                  </p>
+                  <template v-else-if="runCompare.view">
+                    <p class="ap-run-hint" data-test="apitest-run-compare-summary">
+                      {{ t('apitest.run.compareSummary', {
+                        left: runCompare.leftId,
+                        right: runCompare.rightId,
+                        count: runCompare.view.entries.length,
+                      }) }}
+                    </p>
+                    <p
+                      v-if="runCompare.view.entries.length === 0"
+                      class="ap-run-hint"
+                      data-test="apitest-run-compare-same"
+                    >
+                      {{ t('apitest.run.compareSame') }}
+                    </p>
+                    <ul v-else class="ap-compare-list" data-test="apitest-run-compare-list">
+                      <li
+                        v-for="entry in runCompare.view.entries"
+                        :key="`${entry.kind}:${entry.path}`"
+                        class="ap-compare-row"
+                        data-test="apitest-run-compare-row"
+                      >
+                        <code class="ap-compare-path">{{ entry.path }}</code>
+                        <el-tag size="small" :type="diffKindTagType(entry.kind)" effect="plain">
+                          {{ diffKindLabel(entry.kind) }}
+                        </el-tag>
+                        <span class="ap-compare-values">
+                          <span v-if="entry.leftSummary !== null" class="ap-compare-left">{{ entry.leftSummary }}</span>
+                          <span class="ap-compare-arrow">→</span>
+                          <span v-if="entry.rightSummary !== null" class="ap-compare-right">{{ entry.rightSummary }}</span>
+                        </span>
+                      </li>
+                    </ul>
+                  </template>
+                </template>
+                <template v-else>
+                <p v-if="!runsLoading && requestRuns.length === 0" class="ap-run-hint" data-test="apitest-run-history-empty">
+                  {{ t('apitest.run.historyEmpty') }}
+                </p>
+                <ul v-else class="ap-run-history-list">
+                  <li
+                    v-for="run in requestRuns"
+                    :key="run.id"
+                    class="ap-run-history-row"
+                    :data-test="`apitest-run-history-row-${run.id}`"
+                    @click="openRunRow(run)"
+                  >
+                    <span class="mono">#{{ run.id }}</span>
+                    <el-tag size="small" :type="apiRunStatusMeta(run.status).tagType">
+                      {{ t(apiRunStatusMeta(run.status).labelKey) }}<template v-if="apiRunStatusMeta(run.status).raw"> #{{ run.status }}</template>
+                    </el-tag>
+                    <span v-if="run.durationMs !== null" class="ap-run-duration">{{ t('apitest.run.duration', { ms: run.durationMs }) }}</span>
+                    <span v-if="run.errorMsg" class="ap-run-row-error">{{ run.errorMsg }}</span>
+                    <el-button
+                      size="small"
+                      text
+                      :data-test="`apitest-run-exchange-row-${run.id}`"
+                      @click.stop="openExchange(run)"
+                    >
+                      {{ t('apitest.run.exchangeOpen') }}
+                    </el-button>
+                  </li>
+                </ul>
+                </template>
+              </div>
+            </div>
+          </el-tab-pane>
+
+          <!-- Narrow viewport only: the results column folds into this tab.
+               Same component as the wide column (single rendering source);
+               the dot keeps "new result" visible while another pane is front. -->
+          <el-tab-pane v-if="narrowResults" name="results">
+            <template #label>
+              <span class="ap-tab-label" data-test="apitest-result-tab">
+                {{ t('apitest.run.resultPanelTab') }}
+                <el-badge v-if="resultBadge" is-dot data-test="apitest-result-badge" />
+              </span>
+            </template>
+            <div class="ap-pane-body" data-test="apitest-workspace-pane-results">
+              <ApiResultPane
+                :exchange="panelExchange"
+                :loading="panelExchangeLoading"
+                :error-text="panelExchangeError"
+                :has-run="currentRun !== null"
+                :status-label="t(runStatusView.labelKey)"
+                :status-tag-type="runStatusView.tagType"
+                :duration-ms="currentRun?.durationMs ?? null"
+                :preview-exchange="previewExchange"
+                :preview-loading="previewLoading"
+                :preview-error="previewError"
+                :preview-shown="previewExchange !== null || previewLoading || previewError !== ''"
+                editable
+                @preview="openDraftPreview('panel')"
+                @full-open="openExchange(currentRun)"
+                @rejudge="submitRejudge(currentRun?.id ?? null, $event)"
+              />
+            </div>
+          </el-tab-pane>
+        </el-tabs>
       </section>
+
+      <!-- Results column: latest run of the open request plus the send
+           preview, beside the editor so change -> run -> read -> change stays
+           on one screen. Draggable (per-user width); folds into the tab above
+           below 1280px. -->
+      <aside
+        v-if="!narrowResults"
+        class="ap-results"
+        data-test="apitest-result-column"
+        :style="{ flex: `0 0 ${resultWidthPct}%`, width: `${resultWidthPct}%` }"
+      >
+        <div
+          class="ap-results-resizer"
+          data-test="apitest-result-resizer"
+          @mousedown="resultResizeStart"
+          @dblclick="resultResizeReset"
+        ></div>
+        <ApiResultPane
+          :exchange="panelExchange"
+          :loading="panelExchangeLoading"
+          :error-text="panelExchangeError"
+          :has-run="currentRun !== null"
+          :status-label="t(runStatusView.labelKey)"
+          :status-tag-type="runStatusView.tagType"
+          :duration-ms="currentRun?.durationMs ?? null"
+          :preview-exchange="previewExchange"
+          :preview-loading="previewLoading"
+          :preview-error="previewError"
+          :preview-shown="previewExchange !== null || previewLoading || previewError !== ''"
+          editable
+          @preview="openDraftPreview('panel')"
+          @full-open="openExchange(currentRun)"
+          @rejudge="submitRejudge(currentRun?.id ?? null, $event)"
+        />
+      </aside>
     </div>
 
     <!-- collection defaults (inherited headers + auth block); merge maths
@@ -1804,13 +3295,55 @@ async function syncLandedCollectionDefaults(): Promise<void> {
       :project-id="projectId"
       :collection-id="collectionId"
       :collection-name="currentCollectionName"
-      @launched="runSetDrawerOpen = true"
+      @launched="openRunSetHistory"
     />
 
-    <RunSetDetailDrawer v-model="runSetDrawerOpen" :collection-id="collectionId" :project-id="projectId" />
+    <RunSetDetailDrawer
+      v-model="runSetDrawerOpen"
+      :collection-id="collectionId"
+      :project-id="projectId"
+      :focus-run-set-id="runSetFocusId"
+      @settled="onRunSetSettled"
+    />
 
-    <el-drawer v-model="subscriptionOpen" :title="t('apitest.subscription.title')" size="640px" data-test="apitest-subscription-drawer">
+    <el-drawer v-model="subscriptionOpen" :title="t('apitest.subscription.title')" size="720px" data-test="apitest-subscription-drawer">
       <SpecSubscriptionPanel v-if="subscriptionOpen" :project-id="projectId" @closed="subscriptionOpen = false" />
+    </el-drawer>
+
+    <!-- Recorded exchange of the inspected run: the same panel the "what will
+ be sent" preview mounts, so the two views can never drift. -->
+    <el-drawer
+      v-model="exchangeOpen"
+      :title="t('apitest.run.exchangeTitle', { id: exchangeRunId ?? '-' })"
+      size="720px"
+      data-test="apitest-run-exchange-drawer"
+    >
+      <ApiExchangePanel
+        v-if="exchangeOpen"
+        :exchange="exchange"
+        :loading="exchangeLoading"
+        :error-text="exchangeError"
+        editable
+        @rejudge="submitRejudge(exchangeRunId, $event)"
+      />
+    </el-drawer>
+
+    <!-- "What will be sent": the server-resolved request of the current form.
+ The response section is omitted — nothing has been sent yet. -->
+    <el-drawer
+      v-model="previewOpen"
+      :title="t('apitest.run.previewTitle')"
+      size="720px"
+      data-test="apitest-preview-drawer"
+    >
+      <p class="ap-run-hint" data-test="apitest-preview-hint">{{ t('apitest.run.previewHint') }}</p>
+      <ApiExchangePanel
+        v-if="previewOpen"
+        :exchange="previewExchange"
+        :loading="previewLoading"
+        :error-text="previewError"
+        response-hidden
+      />
     </el-drawer>
   </div>
 </template>
@@ -1818,17 +3351,6 @@ async function syncLandedCollectionDefaults(): Promise<void> {
 <style scoped>
 .api-test-page {
   padding: 16px;
-}
-
-.tp-page-head h2 {
-  margin: 0 0 4px;
-  font-size: 18px;
-}
-
-.tp-page-desc {
-  margin: 0 0 12px;
-  font-size: 13px;
-  color: var(--el-text-color-secondary);
 }
 
 /* Workbench shell: rail width is a per-user preference (default 360,
@@ -1878,6 +3400,53 @@ async function syncLandedCollectionDefaults(): Promise<void> {
 
 .ap-rail-resizer:hover::after {
   background: var(--tp-primary);
+}
+
+/* Results column (three-column shell): its width is a per-user share of the
+   bench; the grabber sits on the left edge mirroring the rail's. */
+.ap-results {
+  position: relative;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 8px;
+  background: var(--el-bg-color);
+  align-self: stretch;
+}
+
+.ap-results-resizer {
+  position: absolute;
+  top: 0;
+  left: -4px;
+  width: 6px;
+  height: 100%;
+  cursor: col-resize;
+  z-index: 10;
+}
+
+.ap-results-resizer::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 2px;
+  width: 2px;
+  height: 100%;
+  border-radius: 2px;
+  background: transparent;
+  transition: background-color 0.15s ease;
+}
+
+.ap-results-resizer:hover::after {
+  background: var(--tp-primary);
+}
+
+.ap-tab-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 body.is-resizing-ap-rail .ap-rail {
@@ -1947,6 +3516,24 @@ body.is-resizing-ap-rail .ap-rail {
   padding: 0 2px 6px;
 }
 
+/* Interface source lens row (this collection / all interfaces) and the
+ * honest paging row: same rail, same row shape, one create channel. */
+.ap-interface-source {
+  display: flex;
+  gap: 6px;
+  padding: 0 2px;
+}
+
+.ap-request-row.is-not-created {
+  opacity: 0.72;
+}
+
+.ap-interface-more {
+  display: flex;
+  justify-content: center;
+  padding: 4px 0;
+}
+
 /* caption + flow-promotion entry share one wrapped head row
  inside the narrow rail — the entry never forces a horizontal scroll. */
 .ap-flow-head {
@@ -2012,6 +3599,40 @@ body.is-resizing-ap-rail .ap-rail {
 .ap-request-row.is-active {
   background: var(--el-color-primary-light-9);
   border-color: var(--el-color-primary-light-7);
+}
+
+/* Two-level rail tree: the fold caret sits before the name and only parents
+ * carry one; sub-collection rows indent by the caret column so names line up. */
+.ap-collection-card.is-child {
+  padding-left: 26px;
+}
+
+.ap-collection-card.is-match .ap-card-name {
+  color: var(--el-color-primary);
+  font-weight: 600;
+}
+
+.ap-collection-fold {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--el-text-color-secondary);
+  cursor: pointer;
+}
+
+.ap-collection-fold:hover {
+  background: var(--el-fill-color);
+}
+
+.ap-collection-fold.is-placeholder {
+  cursor: default;
+  background: transparent;
 }
 
 .ap-card-name {
@@ -2278,5 +3899,173 @@ body.is-resizing-ap-rail .ap-rail {
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--el-text-color-regular);
+}
+
+/* single-request result panel: latest run + its own history window */
+.ap-run-env {
+  width: 180px;
+}
+
+.ap-workspace-tabs {
+  margin-top: 4px;
+}
+
+.ap-pane-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+.ap-run-panel {
+  margin-top: 16px;
+  padding: 12px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 6px;
+}
+
+.ap-run-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.ap-run-duration,
+.ap-run-waiting {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+
+.ap-run-hint {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+
+.ap-hotkey-hint {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--el-text-color-placeholder);
+}
+
+.ap-run-error {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: var(--el-color-danger);
+}
+
+.ap-run-history {
+  margin-top: 12px;
+}
+
+.ap-history-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.ap-draft-restore {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ap-compare-list {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  max-height: 240px;
+  overflow: auto;
+}
+
+.ap-compare-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px;
+  border-radius: 4px;
+  font-size: 12px;
+}
+
+.ap-compare-row:hover {
+  background: var(--el-fill-color-light);
+}
+
+.ap-compare-path {
+  flex: 0 0 auto;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ap-compare-values {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--el-text-color-secondary);
+}
+
+.ap-compare-arrow {
+  color: var(--el-text-color-placeholder);
+}
+
+.ap-run-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.ap-run-history-list {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  max-height: 240px;
+  overflow: auto;
+}
+
+.ap-run-history-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px;
+  border-radius: 4px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.ap-run-history-row:hover {
+  background: var(--el-fill-color-light);
+}
+
+.ap-run-row-error {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--el-color-danger);
+}
+/* Result-first rail briefs: slim chips so ten runs stay inside one row. */
+.ap-passrate {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: 0 0 auto;
+}
+
+.ap-passrate-chip {
+  height: 8px;
+  width: 7px;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  border-radius: 2px;
 }
 </style>

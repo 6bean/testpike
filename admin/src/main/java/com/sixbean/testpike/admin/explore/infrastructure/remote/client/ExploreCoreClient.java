@@ -44,12 +44,34 @@ public interface ExploreCoreClient {
     List<com.sixbean.testpike.admin.ai.api.dto.AiTaskRunView> processRuns(
             long sessionId, Integer limit);
 
-    
+    /**
+     * Roam ledger row owning one explore session (close list). May be
+     * null — the caller renders an empty panel instead of an error.
+     */
+    com.sixbean.testpike.admin.explore.api.dto.RoamRunInfoView roamRunOfSession(long sessionId);
+
+    /** Windowed close-list answer for one roam run (newest rows + honest total). */
+    com.sixbean.testpike.admin.explore.api.dto.RoamAnomalyListView roamAnomalies(long runId);
+
+    /** One defect draft per still-open anomaly of the run; returns the raised count. */
+    int raiseRoamDefectDrafts(long runId, long operatorId);
+
+    /** Convert one anomaly of the run into a replayable regression case. */
+    long roamAnomalyToCase(long runId, long anomalyId, long operatorId);
+
     String screenshotUrl(long sessionId, int seq);
 
     
     List<Long> toCases(long sessionId, ExploreToCasesRequest request, long operatorId);
 
-    
+    /**
+     * Core answer door for a session parked on a clarification question. The
+     * acknowledgement carries whether this call owns the one dispatch, so a
+     * replayed press is reported as a no-op instead of an error.
+     */
+    com.sixbean.testpike.admin.explore.api.dto.ExploreAnswerAckView submitAnswer(
+            long sessionId, com.sixbean.testpike.admin.explore.api.dto.ExploreAnswerInput input,
+            long operatorId);
+
     ExploreCancelView cancelSession(long sessionId);
 }

@@ -21,7 +21,8 @@ public record CaseView(long id, String caseNo, long projectId, String title, Str
                        int flaky, String flakyReason, LocalDateTime flakyMarkedAt,
                        Boolean offlineLinked, int excellent,
                        String automationTarget, String appautoEngine, Long appautoEnvProfileId,
-                       Long mockSpaceId, Integer evidenceGrade, String sourceFacet) {
+                       Long mockSpaceId, Integer evidenceGrade, String sourceFacet,
+                       Integer preReviewRoute) {
 
     /** Compatibility constructor for admin-side call sites predating the provenance columns. */
     public CaseView(long id, String caseNo, long projectId, String title, String precondition,
@@ -38,7 +39,7 @@ public record CaseView(long id, String caseNo, long projectId, String title, Str
                 endType, status, phase, version, assigneeId, assignedAt, source, sourceRef,
                 createdBy, createdAt, updatedAt, steps, tags, flaky, flakyReason, flakyMarkedAt,
                 offlineLinked, excellent, automationTarget, appautoEngine, appautoEnvProfileId,
-                mockSpaceId, null, null);
+                mockSpaceId, null, null, null);
     }
 
     
@@ -48,7 +49,7 @@ public record CaseView(long id, String caseNo, long projectId, String title, Str
                 source, sourceRef,
                 createdBy, createdAt, updatedAt, steps, tagList, flaky, flakyReason, flakyMarkedAt,
                 offlineLinked, excellent, automationTarget, appautoEngine, appautoEnvProfileId,
-                mockSpaceId, evidenceGrade, sourceFacet);
+                mockSpaceId, evidenceGrade, sourceFacet, preReviewRoute);
     }
 
  
@@ -58,6 +59,6 @@ public record CaseView(long id, String caseNo, long projectId, String title, Str
                 source, sourceRef,
                 createdBy, createdAt, updatedAt, steps, tags, flaky, flakyReason, flakyMarkedAt,
                 offline, excellent, automationTarget, appautoEngine, appautoEnvProfileId,
-                mockSpaceId, evidenceGrade, sourceFacet);
+                mockSpaceId, evidenceGrade, sourceFacet, preReviewRoute);
     }
 }

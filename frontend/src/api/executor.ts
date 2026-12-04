@@ -566,14 +566,6 @@ export const EXEC_TASK_TYPE: Record<number, { label: string; type: 'info' | 'war
 }
 
 
-export const ERROR_TYPE_LABEL: Record<number, string> = {
-  get 1() { return td('dict.exec.error.product') },
-  get 2() { return td('dict.exec.error.locator') },
-  get 3() { return td('dict.exec.error.env') },
-  get 4() { return td('dict.exec.error.dependency') },
-}
-
-
 export function endTypesLabel(raw?: string | null): string {
   if (!raw) return '-'
   return raw
@@ -582,4 +574,34 @@ export function endTypesLabel(raw?: string | null): string {
     .filter(Boolean)
     .map((x) => END_TYPE_LABEL[x] ?? x)
     .join(' / ')
+}
+
+
+/** Per-case assertion kill-rate aggregation (mirrors the admin read face
+ * AssertPerturbSummaryView). Only probed cases appear in the list; every
+ * display face renders the missing row as the honest "not probed" state. */
+export interface AssertPerturbSummary {
+  caseId: number
+  applied: number
+  killed: number
+  invalid: number
+  killRate?: number | null
+}
+
+
+/** Single derived label for both display faces. A null rate (zero applied
+ * probes) must stay null — absence of evidence never renders as "0%". */
+export function formatKillRate(rate?: number | null): string | null {
+  if (rate === null || rate === undefined) return null
+  return `${Math.round(rate * 100)}%`
+}
+
+
+export function fetchAssertPerturbSummaries(projectId: number, caseIds: number[]): Promise<AssertPerturbSummary[]> {
+  if (!caseIds.length) return Promise.resolve([])
+  return request<AssertPerturbSummary[]>({
+    url: '/executors/assert-perturb-summaries',
+    method: 'get',
+    params: { projectId, caseIds: caseIds.join(',') },
+  })
 }

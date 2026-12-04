@@ -1,7 +1,6 @@
 package com.sixbean.testpike.core.perf.domain.component;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.sixbean.testpike.common.exception.BizErrorCode;
 import com.sixbean.testpike.common.exception.ServiceException;
 import com.sixbean.testpike.common.util.TlsPolicy;
 import com.sixbean.testpike.core.project.domain.component.EnvTlsSupport;
@@ -82,8 +81,7 @@ public class PerfCanaryPreflight {
         String baseUrl = env == null || env.get("base_url") == null
                 ? null : String.valueOf(env.get("base_url"));
         if (baseUrl == null || baseUrl.isBlank()) {
-            throw new ServiceException("金丝雀预检无法执行：该环境未配置基础地址，"
-                    + "请到「项目管理」→该项目→「环境配置」编辑环境填写「访问地址」（如 http://10.0.0.8:8080）保存后重试", BizErrorCode.VALIDATION_ERROR);
+            throw PerfEngineRefusals.canaryBaseUrlMissing();
         }
         String host = hostOf(baseUrl);
         int requests = perfConfigReader.canaryRequests();
@@ -127,19 +125,13 @@ public class PerfCanaryPreflight {
             }
         }
         if (answeredLatenciesMs.isEmpty()) {
-            throw new ServiceException("金丝雀预检未通过：目标 " + host + " 在 " + requests
-                    + " 次低载探测中全部无响应（地址不可达或端口未开放），本次压测已取消，"
-                    + "未产生运行记录；请确认服务已启动，并在「项目管理」→「环境配置」核对「访问地址」后重新发起压测",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw PerfEngineRefusals.canaryUnreachable(host, requests);
         }
         long baselineP95Ms = nearestRankP95(answeredLatenciesMs);
         int ceilingMs = perfConfigReader.canaryBaselineP95Ms();
         if (baselineP95Ms > ceilingMs) {
-            throw new ServiceException("金丝雀预检未通过：目标 " + host + " 基线响应时间 p95="
-                    + baselineP95Ms + "ms 已超过预检阈值 " + ceilingMs
-                    + "ms（阈值可在系统配置 perf.canary.baseline-p95-ms 热更调整），"
-                    + "本次压测已取消，未产生运行记录；请先排查目标环境性能状态",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw PerfEngineRefusals.canaryBaselineExceeded(host, baselineP95Ms, ceilingMs,
+                    "perf.canary.baseline-p95-ms");
         }
 
         String engine = perfConfigReader.defaultEngine();
@@ -148,10 +140,7 @@ public class PerfCanaryPreflight {
             try {
                 prewarmed = prewarmGatlingCompile(projectId, effectiveEnvId, baseUrl);
             } catch (ServiceException compileFailure) {
-                throw new ServiceException("金丝雀预检未通过：Gatling 编译预热失败（"
-                        + compileFailure.getMessage() + "），本次压测已取消，未产生运行记录——"
-                        + "请到「压测工作台」该场景行「编辑」按括号内原因修正后重新「保存场景」再「起压」",
-                        BizErrorCode.VALIDATION_ERROR);
+                throw PerfEngineRefusals.canaryPrewarmFailed(compileFailure.getMessage());
             }
         }
         Map<String, Object> outcome = new LinkedHashMap<>();

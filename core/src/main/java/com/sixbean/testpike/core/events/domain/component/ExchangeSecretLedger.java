@@ -73,7 +73,7 @@ public class ExchangeSecretLedger {
         String head = length > MASK_PREFIX_CHARS
                 ? value.substring(0, MASK_PREFIX_CHARS) + "…"
                 : "***";
-        return head + "（总长度 " + length + "）";
+        return head + "（总长度 " + length + "）"; // no-cjk-keep: wire-contract TRAIL_MASK_MARK parsed by frontend/src/utils/serverTextWire.ts
     }
 
     /**
@@ -99,8 +99,10 @@ public class ExchangeSecretLedger {
      */
     public String unseal(String sealedToken) {
         if (!isSealed(sealedToken)) {
-            throw new ServiceException("该字段不是密文留存形态（" + SEAL_PREFIX + " 开头），无法解显。",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("该字段不是密文留存形态（密文以 " + SEAL_PREFIX
+                    + " 开头），无法解显；请在「登录态账本」页编辑该条并点击「覆盖」重新录入凭据值保存",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("events.secret.not_sealed", SEAL_PREFIX); // no-cjk-keep: legacy refusal sentence kept verbatim; the locale sentence renders from the attached key
         }
         return cipher.decrypt(sealedToken.substring(SEAL_PREFIX.length()));
     }

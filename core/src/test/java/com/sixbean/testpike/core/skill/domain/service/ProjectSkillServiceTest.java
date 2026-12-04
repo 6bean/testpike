@@ -142,7 +142,7 @@ class ProjectSkillServiceTest {
         ServiceException e1 = assertThrows(ServiceException.class, () ->
                 projectSkillService.saveBindings(1L, pid, input(List.of(binding(draft, 1, 0, 1)), null)));
         assertEquals(BizErrorCode.VALIDATION_ERROR, e1.getCode());
-        assertTrue(e1.getMessage().contains("未发布"), "人话须含原因: " + e1.getMessage());
+        assertEquals("skill.project.notPublished", e1.getMessageKey(), "refusal must name the reason: " + e1.getMessage());
         assertTrue(e1.getMessage().contains("草稿技能"), "人话须点名 SKILL: " + e1.getMessage());
 
         assertThrows(ServiceException.class, () ->
@@ -207,7 +207,7 @@ class ProjectSkillServiceTest {
                 projectSkillService.saveBindings(1L, pid,
                         input(List.of(binding(s, 1, 0, 1), binding(s, 2, 0, 1)), null)));
         assertEquals(BizErrorCode.VALIDATION_ERROR, dup.getCode());
-        assertTrue(dup.getMessage().contains("重复"), dup.getMessage());
+        assertEquals("skill.project.skillIdDuplicated", dup.getMessageKey(), dup.getMessage());
 
         ServiceException nullList = assertThrows(ServiceException.class, () ->
                 projectSkillService.saveBindings(1L, pid, input(null, null)));
@@ -246,7 +246,7 @@ class ProjectSkillServiceTest {
                 projectSkillService.saveBindings(1L, pid,
                         input(List.of(binding(s, 3, 0, 1)), v1.version())));
         assertEquals(BizErrorCode.VERSION_CONFLICT, stale.getCode());
-        assertTrue(stale.getMessage().contains("刷新"), "人话「请刷新后重试」: " + stale.getMessage());
+        assertEquals("skill.project.versionConflict", stale.getMessageKey(), "refusal must ask for a refresh: " + stale.getMessage());
         assertEquals(2, itemOf(projectSkillService.getBindings(pid), s).role(),
                 "冲突提交零生效");
 

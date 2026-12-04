@@ -13,7 +13,7 @@ import com.sixbean.testpike.core.plans.api.dto.PlanInfo;
 import com.sixbean.testpike.core.plans.domain.service.PlanService;
 import com.sixbean.testpike.core.project.domain.service.ProjectService;
 import com.sixbean.testpike.core.support.SharedDbFixtureSweep;
-import com.sixbean.testpike.core.tags.api.dto.CaseTagSetInput;
+import com.sixbean.testpike.core.tags.api.dto.TagLinkInput;
 import com.sixbean.testpike.core.tags.api.dto.TagCreateInput;
 import com.sixbean.testpike.core.tags.api.dto.TagInfo;
 import com.sixbean.testpike.core.tags.api.dto.TagMergeInput;
@@ -159,7 +159,7 @@ class TagServiceTest {
         TagInfo a1 = tagService.create(1L, new TagCreateInput(pidA, "甲项目标签", 4));
         TagInfo b1 = tagService.create(1L, new TagCreateInput(pidB, "乙项目标签", 4));
         long c1 = createCase(pidA, "甲项目内用例", 2);
-        tagService.setCaseTags(1L, c1, new CaseTagSetInput(pidA, List.of(a1.id())));
+        tagService.setCaseTags(1L, c1, new TagLinkInput(pidA, List.of(a1.id())));
 
         List<TagInfo> visible = tagService.listVisible(List.of(pidB, pidA, pidA));
         assertEquals(2, visible.size(), "重复项目 id 去重后两项目各一标签");
@@ -181,7 +181,7 @@ class TagServiceTest {
         long pidB = createProject("M3S-B");
         long c1 = createCase(pidA, "甲项目内用例", 2);
         TagInfo a1 = tagService.create(1L, new TagCreateInput(pidA, "甲项目统计标签", 4));
-        tagService.setCaseTags(1L, c1, new CaseTagSetInput(pidA, List.of(a1.id())));
+        tagService.setCaseTags(1L, c1, new TagLinkInput(pidA, List.of(a1.id())));
         TagInfo b1 = tagService.create(1L, new TagCreateInput(pidB, "乙项目统计标签", 4));
 
         List<TagStats> stats = tagService.statsVisible(List.of(pidA, pidB));
@@ -204,16 +204,16 @@ class TagServiceTest {
         TagInfo t2 = tagService.create(1L, new TagCreateInput(pid, "回归集", 4));
         TagInfo t3 = tagService.create(1L, new TagCreateInput(pid, "P0重点", 3));
 
-        List<TagInfo> set1 = tagService.setCaseTags(1L, c1, new CaseTagSetInput(pid, List.of(t1.id(), t3.id())));
+        List<TagInfo> set1 = tagService.setCaseTags(1L, c1, new TagLinkInput(pid, List.of(t1.id(), t3.id())));
         assertEquals(2, set1.size(), "用例 c1 双标签");
 
-        List<TagInfo> set1Again = tagService.setCaseTags(1L, c1, new CaseTagSetInput(pid, List.of(t1.id(), t3.id())));
+        List<TagInfo> set1Again = tagService.setCaseTags(1L, c1, new TagLinkInput(pid, List.of(t1.id(), t3.id())));
         assertEquals(2, set1Again.size(), "幂等重设不重复");
         Long linkCount = jdbcTemplate.queryForObject(
                 "SELECT count(*) FROM tp_case_tag WHERE case_id = ?", Long.class, c1);
         assertEquals(2L, linkCount, "DB 关联 2 条不膨胀");
 
-        tagService.setCaseTags(1L, c1, new CaseTagSetInput(pid, List.of(t2.id())));
+        tagService.setCaseTags(1L, c1, new TagLinkInput(pid, List.of(t2.id())));
         List<TagInfo> after = tagService.caseTags(c1);
         assertEquals(1, after.size());
         assertEquals(t2.id(), after.get(0).id());
@@ -221,11 +221,11 @@ class TagServiceTest {
         long pidB = createProject("M3BB");
         TagInfo foreign = tagService.create(1L, new TagCreateInput(pidB, "外部标签", 4));
         ServiceException cross = assertThrows(ServiceException.class,
-                () -> tagService.setCaseTags(1L, c1, new CaseTagSetInput(pid, List.of(foreign.id()))));
-        assertTrue(cross.getMessage().contains("不属于该项目"), cross.getMessage());
+                () -> tagService.setCaseTags(1L, c1, new TagLinkInput(pid, List.of(foreign.id()))));
+        assertEquals("tag.association.foreignTag", cross.getMessageKey(), cross.getMessage());
 
-        tagService.setCaseTags(1L, c2, new CaseTagSetInput(pid, List.of(t1.id())));
-        tagService.setCaseTags(1L, c3, new CaseTagSetInput(pid, List.of(t2.id())));
+        tagService.setCaseTags(1L, c2, new TagLinkInput(pid, List.of(t1.id())));
+        tagService.setCaseTags(1L, c3, new TagLinkInput(pid, List.of(t2.id())));
         jdbcTemplate.update("UPDATE tp_test_case SET last_exec_result = 3 WHERE id = ?", c2);
         List<TagStats> stats = tagService.stats(pid);
         TagStats s1 = stats.stream().filter(s -> s.tagId() == t1.id()).findFirst().orElseThrow();
@@ -247,8 +247,8 @@ class TagServiceTest {
         createCase(pidB, "其他项目用例", 2);
 
         TagInfo t1 = tagService.create(1L, new TagCreateInput(pid, "重点回归", 4));
-        tagService.setCaseTags(1L, c1, new CaseTagSetInput(pid, List.of(t1.id())));
-        tagService.setCaseTags(1L, c2, new CaseTagSetInput(pid, List.of(t1.id())));
+        tagService.setCaseTags(1L, c1, new TagLinkInput(pid, List.of(t1.id())));
+        tagService.setCaseTags(1L, c2, new TagLinkInput(pid, List.of(t1.id())));
         long operatorId = createUser("m3user");
 
         PageResult<CaseInfo> hit = caseService.list(
@@ -277,7 +277,7 @@ class TagServiceTest {
         long c1 = createCase(pid, "支付-标签内", 3);
         long c2 = createCase(pid, "支付-无标签", 3);
         TagInfo t1 = tagService.create(1L, new TagCreateInput(pid, "回归范围", 4));
-        tagService.setCaseTags(1L, c1, new CaseTagSetInput(pid, List.of(t1.id())));
+        tagService.setCaseTags(1L, c1, new TagLinkInput(pid, List.of(t1.id())));
         long env1 = createEnv(pid, "测试环境");
 
         PlanInfo plan = planService.create(1L, new PlanCreateInput(pid, "标签范围计划", "v2.0",
@@ -315,8 +315,8 @@ class TagServiceTest {
         // so numeric sorting of the aggregate differs from every other order.
         long c1 = createCase(pid, "甲用例", 2);
         long c2 = createCase(pid, "乙用例", 2);
-        tagService.setCaseTags(1L, c1, new CaseTagSetInput(pid, List.of(zz.id())));
-        tagService.setCaseTags(1L, c2, new CaseTagSetInput(pid, List.of(zz.id(), aa.id())));
+        tagService.setCaseTags(1L, c1, new TagLinkInput(pid, List.of(zz.id())));
+        tagService.setCaseTags(1L, c2, new TagLinkInput(pid, List.of(zz.id(), aa.id())));
 
         List<TagInfo> asc = tagService.list(pid, "name", "asc");
         assertEquals(List.of("aa_sort", "mm_sort", "zz_sort"),
@@ -347,6 +347,6 @@ class TagServiceTest {
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> tagService.list(pid, "id OR 1=1", "asc"));
         assertEquals(BizErrorCode.VALIDATION_ERROR, ex.getCode());
-        assertTrue(ex.getMessage().contains("不在白名单"), ex.getMessage());
+        assertTrue(ex.getMessage().contains("is not in the allowlist"), ex.getMessage());
     }
 }

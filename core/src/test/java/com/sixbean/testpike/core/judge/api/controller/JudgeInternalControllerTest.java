@@ -1,5 +1,6 @@
 package com.sixbean.testpike.core.judge.api.controller;
 
+import com.sixbean.testpike.common.exception.ValidationException;
 import com.sixbean.testpike.core.judge.api.dto.DispatchReceipt;
 import com.sixbean.testpike.core.judge.api.dto.EvalSetBatchRaiseInput;
 import com.sixbean.testpike.core.judge.api.dto.EvalSetPublishInput;
@@ -22,6 +23,8 @@ import com.sixbean.testpike.core.judge.api.dto.RunView;
 import com.sixbean.testpike.core.judge.api.dto.SampleInput;
 import com.sixbean.testpike.core.judge.api.dto.SampleView;
 import com.sixbean.testpike.core.judge.api.dto.ScorecardTrendPointView;
+import com.sixbean.testpike.core.judge.api.dto.TargetComparisonRow;
+import com.sixbean.testpike.core.judge.api.dto.TargetComparisonView;
 import com.sixbean.testpike.core.judge.domain.service.JudgeDispatchService;
 import com.sixbean.testpike.core.judge.domain.service.JudgeRecordService;
 import com.sixbean.testpike.core.judge.domain.service.JudgeRuleService;
@@ -36,7 +39,9 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -301,5 +306,36 @@ class JudgeInternalControllerTest {
         assertNull(got.estimatedCost(), "未计价 null 金额原样回传，本口禁编造金额");
         assertEquals("未设置牌价键，本运行不计价", got.note(), "人话注脚原样透出");
         verify(scorecardService).costCard(7L);
+    }
+
+    @Test
+    void targetComparisonDoorForwardsNameAndVersionAndEchoesComparability() {
+        when(scorecardService.compareTargets("regression-set", 3)).thenReturn(new TargetComparisonView(
+                "regression-set", 3, false, "rows were scored under different rubric versions", List.of(
+                        new TargetComparisonRow("pipeline", "cfg-1", 7L, "2026-10-09 11:00:00",
+                                72, 0.6, 1200L, 0.4, true, "generation-standard", 2, "a".repeat(64)))));
+
+        TargetComparisonView got = controller.targetComparison("regression-set", 3).getData();
+
+        assertEquals("regression-set", got.evalsetName(),
+                "set name comes from the service, the door must not rewrite it");
+        assertEquals(3, got.evalsetVersion());
+        assertFalse(got.comparable(),
+                "comparability is decided by the service, never re-derived from row count here");
+        assertEquals(72, got.targets().get(0).avgFinalScore(), "read face passes numbers through");
+        verify(scorecardService).compareTargets("regression-set", 3);
+    }
+
+    @Test
+    void targetComparisonDoorLeavesBlankInputRefusalToTheServiceSingleSource() {
+        when(scorecardService.compareTargets("regression-set", null)).thenThrow(
+                new ValidationException("evalset version is required"));
+
+        ValidationException ex = assertThrows(ValidationException.class,
+                () -> controller.targetComparison("regression-set", null));
+
+        assertEquals("evalset version is required", ex.getMessage(),
+                "refusal text comes from the service, the door adds no second check");
+        verify(scorecardService).compareTargets("regression-set", null);
     }
 }

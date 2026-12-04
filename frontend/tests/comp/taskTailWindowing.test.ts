@@ -12,19 +12,11 @@ import 'element-plus/dist/index.css'
 import { mount } from '@vue/test-utils'
 import ElementPlus from 'element-plus'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { requestModuleMock } from '../fixtures/requestMock'
 import { createI18n } from 'vue-i18n'
 import zhCN from '@/utils/locales/zh-CN'
 
-vi.mock('@/api/request', () => ({
-  getToken: () => 'test-token',
-  request: vi.fn(),
-  // Mirror every export the tail module graph names at import time:
-  // the r19 renewal fix added these to taskEvents.ts; a browser-mode mock
-  // factory missing a named export hard-fails collection (pre-existing red
-  // cleared 11-22, proven identical on the clean tree via worktree probe).
-  ensureFreshAccessToken: vi.fn(async () => 'test-token'),
-  renewAccessTokenOnce: vi.fn(async () => false),
-}))
+vi.mock('@/api/request', () => requestModuleMock())
 
 const configRows = vi.fn()
 vi.mock('@/api/config', () => ({
@@ -117,21 +109,45 @@ describe('useTestRunTail window options (T661 d)', () => {
     expect(tail.interrupted.value).toBe(false)
   })
 
-  it('驻留缺省 0 零漂移：不传 terminalDwellMs 时终帧后即收档', async () => {
+  it('sealed-at-entry keeps the revisit window open despite closeOnTerminal', async () => {
+    // Revisit door (R67): when the FIRST batch already carries the terminal
+    // frame the run sealed before this window opened, so the drawer stays
+    // open for reading — only a window that watched the run reach its end
+    // collapses itself. (Assertion re-based 11-30: this case predates the
+    // sealed-at-entry revisit semantics and asserted the old collapse.)
     let calls = 0
     const fetch = async () => {
       calls += 1
-      if (calls === 1) return [row(2, '测绘完成｜入账候选 0 条')]
+      if (calls === 1) return [row(2, 'survey done | 0 booked')]
       return []
     }
     const tail = useTestRunTail(fetch, {
-      terminal: (r) => r.summary.startsWith('测绘完成'),
+      terminal: (r) => r.summary.startsWith('survey done'),
       closeOnTerminal: true,
       emptyGracePolls: 1,
       pollIntervalMs: 10,
     })
     await tail.openRun({ runToken: 't' })
+    expect(tail.drawerOpen.value).toBe(true)
+    expect(tail.interrupted.value).toBe(false)
+  })
+
+  it('a terminal frame reached while following collapses at the default dwell', async () => {
+    // The zero-drift half of the old case: a live run that reaches its end
+    // inside the window still closes immediately when no dwell is passed.
+    let calls = 0
+    const fetch = async () => {
+      calls += 1
+      return [row(calls, calls === 2 ? 'survey done | 0 booked' : `step ${calls}`)]
+    }
+    const tail = useTestRunTail(fetch, {
+      terminal: (r) => r.summary.startsWith('survey done'),
+      closeOnTerminal: true,
+      pollIntervalMs: 1,
+    })
+    await tail.openRun({ runToken: 't' })
     expect(tail.drawerOpen.value).toBe(false)
+    expect(tail.interrupted.value).toBe(false)
   })
 
   it('旧同步门（登录态/凭据）缺省零漂移：无 cap 尾剪、终态启发式保留', async () => {

@@ -63,7 +63,7 @@ public class ReportWriteDraftStrategy implements DraftWriteStrategy {
     @Override
     public Integer land(Map<String, Object> draftRow, long operatorId) {
         DraftLandContext ctx = DraftLandContext.open(draftRow, sessionService, objectMapper,
-                "AI 报告草案内容无法解析，确认写入已拒绝（请重新让 AI 生成提案）");
+                "The AI report draft payload could not be parsed, so the confirmed write was rejected -- ask the AI to generate a new proposal");
         JsonNode body = ctx.body();
         long draftId = ctx.draftId(), sessionId = ctx.sessionId(), projectId = ctx.projectId();
         int rangeType = body.path("rangeType").asInt(0);
@@ -76,8 +76,8 @@ public class ReportWriteDraftStrategy implements DraftWriteStrategy {
         // this strategy only refuses a body that cannot even reach it.
         if (rangeType != 1 && rangeType != 2) {
             throw new ServiceException(
-                    "AI 报告草案缺少合法的报告范围 rangeType（1=按计划 2=按时间范围），无法生成报告——请在「AI 对话」写明范围类型与取值后重新生成提案；也可在「总结报告」页直接生成",
-                    BizErrorCode.VALIDATION_ERROR);
+                    "The report draft carries no valid report scope (rangeType must be 1=by plan or 2=by time range), so the report was not generated: enter the scope type and value in the AI chat and generate the proposal again, or generate it directly on the summary report page",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.draft.reportDraftCarriesNo");
         }
         ReportRecordInfo created = testReportService.generate(operatorId,
                 new ReportGenerateInput(projectId, rangeType, planId, startTime, endTime, title));

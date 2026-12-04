@@ -67,8 +67,8 @@ public class DraftQueueRenewalPolicy {
             Long survivor = staleCandidates.get(staleCandidates.size() - 1);
             staleIds.add(survivor);
             for (Long older : staleCandidates.subList(0, staleCandidates.size() - 1)) {
-                voided.put(older, "同一目标上存在更新的陈旧待处理卡（卡 #" + survivor
-                        + "），本卡已自动作废；如需该改动，请在更新卡上一键重新生成。");
+                voided.put(older, "a newer pending card exists for the same target (card #" + survivor
+                        + "); this card was voided automatically; if the change is still needed, re-generate it from the newer card with one click.");
             }
         } else {
             staleIds.addAll(staleCandidates);

@@ -1,6 +1,7 @@
 
 import pytest
 from playwright.sync_api import expect
+from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 from conftest import (
     BASE_URL,
@@ -87,6 +88,7 @@ def test_j2_defect_closure_full_flow(logged_in, api_client, collectors, uniq):
 
     page.locator('[data-test="case-defect-link-btn"]').click()
     expect(page.locator('[data-test="defect-link-dialog"]')).to_be_visible()
+    print("[GAUGE]", assert_dialog_zero_phantom_scrollbar(page, '[data-test="defect-link-dialog"]'))
     page.locator('[data-test="defect-key-input"]').fill(defect_key)
     page.locator('[data-test="defect-link-submit"]').click()
 

@@ -2,6 +2,7 @@ package com.sixbean.testpike.admin.judge.infrastructure.remote.client;
 
 import com.sixbean.testpike.admin.judge.api.dto.EvalSampleView;
 import com.sixbean.testpike.admin.judge.api.dto.EvalSetPublishBody;
+import com.sixbean.testpike.admin.judge.api.dto.GenerationBatchView;
 import com.sixbean.testpike.admin.judge.api.dto.EvalSetVersionOptionView;
 import com.sixbean.testpike.admin.judge.api.dto.EvalSetVersionView;
 import com.sixbean.testpike.admin.judge.api.dto.GenerationSessionCardView;
@@ -15,6 +16,7 @@ import com.sixbean.testpike.admin.judge.api.dto.RunDiffView;
 import com.sixbean.testpike.admin.judge.api.dto.RunSampleCardPageView;
 import com.sixbean.testpike.admin.judge.api.dto.RunScorecardView;
 import com.sixbean.testpike.admin.judge.api.dto.ScorecardTrendPointView;
+import com.sixbean.testpike.admin.judge.api.dto.TargetComparisonView;
 
 import java.util.List;
 
@@ -36,6 +38,13 @@ public interface CoreJudgeClient {
     
     RunCostCardView costCard(long runId);
 
+    /**
+     * Latest completed run per evaluated target inside one eval-set version.
+     * Scope validation and the comparability judgement both live in core; the
+     * bridge forwards the two parameters unchanged.
+     */
+    TargetComparisonView targetComparison(String evalsetName, Integer evalsetVersion);
+
     
     RunScorecardView scorecard(long runId);
 
@@ -51,6 +60,18 @@ public interface CoreJudgeClient {
      * the rows untouched. Missing version = core rejection, rethrown same code).
      */
     List<EvalSampleView> samples(String setName, int version);
+
+    /**
+     * Variant-lineage ledger (direct read of core's grouping; ownership and
+     * removal decisions stay single-source in core - thin forwarder).
+     */
+    List<GenerationBatchView> variantBatches();
+
+    /**
+     * Exact-batch rollback of one variant generation batch (id naming and
+     * idempotency gates live in core; the bridge forwards the operator id).
+     */
+    int removeVariantBatch(String genBatch, Long operatorId);
 
     /**
      * Promote training samples into a new set version (AW2 source ③; version

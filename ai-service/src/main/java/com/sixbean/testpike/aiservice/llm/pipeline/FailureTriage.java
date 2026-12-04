@@ -70,9 +70,9 @@ public final class FailureTriage {
      */
     public static String labelOf(String kind) {
         return switch (kind) {
-            case ENVIRONMENT -> "环境瞬时故障（网络/服务不可达）";
-            case STALE_EXPECTATION -> "预期与现状不一致（字段或接口已变更）";
-            default -> "业务处理失败";
+            case ENVIRONMENT -> "transient environment fault (network or service unreachable)";
+            case STALE_EXPECTATION -> "expectation out of date (field or interface changed)";
+            default -> "business processing failure";
         };
     }
 

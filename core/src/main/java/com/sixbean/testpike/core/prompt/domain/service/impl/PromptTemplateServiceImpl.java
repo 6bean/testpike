@@ -45,9 +45,9 @@ public class PromptTemplateServiceImpl implements PromptTemplateService {
     @Override
     @Transactional
     public PromptTemplateItem save(PromptTemplateSaveInput input) {
-        String name = requireText(input.name(), "模板名");
-        String domain = requireText(input.domain(), "业务域");
-        String content = requireText(input.content(), "模板内容");
+        String name = requireText(input.name(), "模板名", "prompt.template.name_required");  // no-cjk-keep: user-facing fallback message
+        String domain = requireText(input.domain(), "业务域", "prompt.template.domain_required");  // no-cjk-keep: user-facing fallback message
+        String content = requireText(input.content(), "模板内容", "prompt.template.content_required");  // no-cjk-keep: user-facing fallback message
         return insertNewVersion(name, domain, content, input.createdBy(), null);
     }
 
@@ -57,7 +57,8 @@ public class PromptTemplateServiceImpl implements PromptTemplateService {
         PromptTemplateRow source = queryOne(" WHERE id = :id",
                 new MapSqlParameterSource("id", sourceId));
         if (source == null) {
-            throw new ValidationException("回滚的模板版本不存在（id=" + sourceId + "）");
+            throw new ValidationException("回滚的模板版本不存在（id=" + sourceId + "）")  // no-cjk-keep: user-facing fallback message
+                    .withMessageKey("prompt.template.source_missing", sourceId);
         }
         return insertNewVersion(source.getName(), source.getDomain(), source.getContent(),
                 operatorId, sourceId);
@@ -113,7 +114,8 @@ public class PromptTemplateServiceImpl implements PromptTemplateService {
     @Override
     public PromptTemplateItem latestByStatus(String name, String domain, int status) {
         if (status != STATUS_GRAY && status != STATUS_FULL && status != STATUS_HISTORY) {
-            throw new ValidationException("模板状态非法（1=灰度 2=全量 3=历史，收到 " + status + "）");
+            throw new ValidationException("模板状态非法（1=灰度 2=全量 3=历史，收到 " + status + "）")  // no-cjk-keep: user-facing fallback message
+                    .withMessageKey("prompt.template.status_invalid", status);
         }
         PromptTemplateRow row = queryOne(" WHERE name = :name AND domain = :domain"
                         + " AND status = :status ORDER BY version DESC LIMIT 1",
@@ -136,10 +138,12 @@ public class PromptTemplateServiceImpl implements PromptTemplateService {
     public PromptTemplateItem promote(Long id) {
         PromptTemplateRow target = queryOne(" WHERE id = :id", new MapSqlParameterSource("id", id));
         if (target == null) {
-            throw new ValidationException("晋升的模板版本不存在（id=" + id + "）");
+            throw new ValidationException("晋升的模板版本不存在（id=" + id + "）")  // no-cjk-keep: user-facing fallback message
+                    .withMessageKey("prompt.template.version_missing", id);
         }
         if (target.getStatus() != STATUS_GRAY) {
-            throw new ValidationException("仅灰度版本可晋升全量（当前状态=" + target.getStatus() + "）");
+            throw new ValidationException("仅灰度版本可晋升全量（当前状态=" + target.getStatus() + "）")  // no-cjk-keep: user-facing fallback message
+                    .withMessageKey("prompt.template.not_gray", target.getStatus());
         }
         // Pre-release admission : a gray version reaches full
         // release only with a passing golden replay verdict on record. Fail-closed:
@@ -190,9 +194,10 @@ public class PromptTemplateServiceImpl implements PromptTemplateService {
         return rows.isEmpty() ? null : rows.get(0);
     }
 
-    private static String requireText(String value, String label) {
+    private static String requireText(String value, String label, String messageKey) {
         if (value == null || value.isBlank()) {
-            throw new ValidationException(label + "不能为空");
+            throw new ValidationException(label + "不能为空")  // no-cjk-keep: user-facing fallback message
+                    .withMessageKey(messageKey);
         }
         return value.trim();
     }

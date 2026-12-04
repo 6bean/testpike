@@ -52,7 +52,8 @@ public final class RuleCheckerBuiltin {
         Integer min = RuleParams.intOpt(params, "min");
         Integer max = RuleParams.intOpt(params, "max");
         if (min == null && max == null) {
-            throw new ValidationException("规则「length-range」至少配置 min 或 max 之一");
+            throw new ValidationException("规则「length-range」至少配置 min 或 max 之一")  // no-cjk-keep: user-facing message
+                    .withMessageKey("judge.rule.range_required");
         }
         int len = output.length();
         if (min != null && len < min) {
@@ -69,7 +70,8 @@ public final class RuleCheckerBuiltin {
     public static String sensitiveWords(String output, String expected, Map<String, Object> params) {
         List<String> words = RuleParams.stringList(params, "words");
         if (words.isEmpty()) {
-            throw new ValidationException("规则「sensitive-words」缺少必填参数 words（敏感词清单）");
+            throw new ValidationException("规则「sensitive-words」缺少必填参数 words（敏感词清单）")  // no-cjk-keep: user-facing message
+                    .withMessageKey("judge.rule.param_required", "sensitive-words", "words", "敏感词清单");  // no-cjk-keep: user-facing message
         }
         for (String word : words) {
             if (!word.isBlank() && output.contains(word)) {
@@ -102,7 +104,8 @@ public final class RuleCheckerBuiltin {
     public static String requiredSubstrings(String output, String expected, Map<String, Object> params) {
         List<String> items = RuleParams.stringList(params, "items");
         if (items.isEmpty()) {
-            throw new ValidationException("规则「required-substrings」缺少必填参数 items（必需片段清单）");
+            throw new ValidationException("规则「required-substrings」缺少必填参数 items（必需片段清单）")  // no-cjk-keep: user-facing message
+                    .withMessageKey("judge.rule.param_required", "required-substrings", "items", "必需片段清单");  // no-cjk-keep: user-facing message
         }
         List<String> missing = items.stream().filter(s -> !s.isBlank() && !output.contains(s)).toList();
         if (!missing.isEmpty()) {

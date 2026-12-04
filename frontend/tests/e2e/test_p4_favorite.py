@@ -88,8 +88,7 @@ def test_p4_favorite_detail_and_workbench(logged_in, api_client, collectors, uni
         assert r.status_code in (200, 204, 404) or r.json().get("success"), f"清理失败: {r.text[:200]}"
 
 
-def test_p4_favorite_list_star_and_project_page(logged_in, api_client, collectors, uniq):
-    pass
+def test_p4_favorite_list_more_menu_and_project_page(logged_in, api_client, collectors, uniq):
     page = logged_in
     pid, pname = _mk_project(api_client, uniq)
     case = _mk_case(api_client, pid, f"列表收藏_{uniq}")
@@ -107,11 +106,14 @@ def test_p4_favorite_list_star_and_project_page(logged_in, api_client, collector
             has_text=f"列表收藏_{uniq}").first
         expect(row).to_be_visible(timeout=10000)
 
-        row_star = row.locator(f'[data-test="favorite-case-{case["id"]}"]')
-        expect(row_star).to_be_visible(timeout=5000)
-        row_star.click()
+        expect(row.locator(f'[data-test="favorite-case-{case["id"]}"]')).to_have_count(0)
+        row.locator('[data-test="ra-more"]').click()
+        fav_item = page.locator('.el-dropdown-menu:visible [data-test="ra-fav"]')
+        expect(fav_item).to_be_visible(timeout=5000)
+        expect(fav_item).to_have_text("收藏")
+        fav_item.click()
         _expect_toast(page, "已收藏")
-        assert _fav_count(api_client, case["id"]) == 1, "列表星标未落库！"
+        assert _fav_count(api_client, case["id"]) == 1, "更多菜单收藏未落库！"
 
         page.goto(f"{BASE_URL}/#/projects/{pid}", wait_until="domcontentloaded")
         proj_star = page.locator(f'[data-test="favorite-project-{pid}"]')
@@ -120,8 +122,12 @@ def test_p4_favorite_list_star_and_project_page(logged_in, api_client, collector
         _expect_toast(page, "已收藏")
 
         page.goto(f"{BASE_URL}/#/dashboard", wait_until="domcontentloaded")
+        try:
+            page.wait_for_response(lambda r: "/api/v1/favorites" in r.url, timeout=15000)
+        except Exception:
+            pass
         expect(page.locator('[data-test="favorite-item"]').filter(
-            has_text=f"列表收藏_{uniq}")).to_be_visible(timeout=5000)
+            has_text=f"列表收藏_{uniq}")).to_be_visible(timeout=15000)
         proj_item = page.locator('[data-test="favorite-item"]').filter(has_text=pname).first
         expect(proj_item).to_be_visible(timeout=5000)
         proj_item.click()

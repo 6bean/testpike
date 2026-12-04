@@ -12,6 +12,7 @@ from conftest import (
     assert_no_errors,
     nav_to,
 )
+from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 
 
@@ -73,6 +74,8 @@ def test_k6_assign_dialog_tester_only(logged_in, collectors, api_client, uniq):
         expect(page.locator(f'[data-test="case-expand-{case_id}"]')).to_be_visible(timeout=5000)
         page.locator(f'[data-test="case-expand-{case_id}"] [data-test="case-assign"]').click()
         expect(page.locator('[data-test="assign-dialog"]')).to_be_visible(timeout=10000)
+        geo = assert_dialog_zero_phantom_scrollbar(page, '[data-test="assign-dialog"]')
+        print('[GAUGE] assign-dialog', geo)
 
         page.locator('[data-test="assign-member-select"]').click()
         tester_item = page.locator(".el-select-dropdown:visible .el-select-dropdown__item:visible").filter(has_text=f"K6-测试{uniq}").first

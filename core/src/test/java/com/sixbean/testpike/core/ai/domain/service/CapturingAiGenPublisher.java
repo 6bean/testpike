@@ -43,6 +43,10 @@ final class CapturingAiGenPublisher implements AiGenPublisher {
     }
 
     @Override
+    public void publishImageParse(com.sixbean.testpike.common.mq.AiDocImageParseMessage message) {
+    }
+
+    @Override
     public void publishExploreRun(ExploreRunMessage message) {
     }
 

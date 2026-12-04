@@ -7,6 +7,8 @@ import com.sixbean.testpike.core.audit.domain.component.OperatorContext;
 import com.sixbean.testpike.core.common.clientobject.PageResult;
 import com.sixbean.testpike.core.events.domain.service.AiGenPublisher;
 import com.sixbean.testpike.core.explore.api.dto.ExploreActInput;
+import com.sixbean.testpike.core.explore.api.dto.ExploreAnswerAck;
+import com.sixbean.testpike.core.explore.api.dto.ExploreAnswerInput;
 import com.sixbean.testpike.core.explore.api.dto.ExploreCancelResult;
 import com.sixbean.testpike.core.explore.api.dto.ExploreCreateInput;
 import com.sixbean.testpike.core.explore.api.dto.ExploreEstimate;
@@ -37,15 +39,20 @@ public class ExploreInternalController {
 
     private final ExploreService exploreService;
     private final AiGenPublisher aiGenPublisher;
+    /** Roam close loop: anomaly pool -> defect drafts / regression cases. */
+    private final com.sixbean.testpike.core.explore.domain.service.RoamCloseLoopService roamCloseLoop;
     /** Shared process-event window door (single source; no explore-specific reader). */
     private final com.sixbean.testpike.core.events.domain.component.TaskEventWindowReader taskEvents;
 
     public ExploreInternalController(ExploreService exploreService,
                                      AiGenPublisher aiGenPublisher,
+                                     com.sixbean.testpike.core.explore.domain.service
+                                             .RoamCloseLoopService roamCloseLoop,
                                      com.sixbean.testpike.core.events.domain.component
                                              .TaskEventWindowReader taskEvents) {
         this.exploreService = exploreService;
         this.aiGenPublisher = aiGenPublisher;
+        this.roamCloseLoop = roamCloseLoop;
         this.taskEvents = taskEvents;
     }
 
@@ -56,7 +63,11 @@ public class ExploreInternalController {
         long operatorId = OperatorContext.currentOperatorId() == null
                 ? 0L : OperatorContext.currentOperatorId();
         long sessionId = exploreService.create(operatorId, projectId, input);
-        aiGenPublisher.publishExploreRun(new ExploreRunMessage(sessionId, projectId, operatorId));
+        // micro-4b: the thread locale rides the message so the
+        // exploration prose follows the UI language across the broker.
+        aiGenPublisher.publishExploreRun(new ExploreRunMessage(sessionId, projectId,
+                operatorId, org.springframework.context.i18n.LocaleContextHolder
+                        .getLocale().toLanguageTag()));
         return Response.builderSuccess(exploreService.get(sessionId));
     }
 
@@ -111,6 +122,29 @@ public class ExploreInternalController {
     }
 
     
+    /**
+     * Answer door for a session parked on a clarification question: the
+     * answer resumes the session and dispatches the next round on the same
+     * explore queue. A replay of the same answer answers {@code dispatched}
+     * false and sends nothing, so a double click never starts two rounds.
+     */
+    @PostMapping("/sessions/{id}/answers")
+    public Response<ExploreAnswerAck> submitAnswer(@PathVariable long id,
+                                                   @RequestBody ExploreAnswerInput input) {
+        long operatorId = OperatorContext.currentOperatorId() == null
+                ? 0L : OperatorContext.currentOperatorId();
+        ExploreAnswerAck ack = exploreService.submitAnswer(operatorId, id, input);
+        if (ack.dispatched() && ack.session() != null) {
+            // Same queue and same envelope shape as the create door; the
+            // locale rides along so the resumed prose keeps the UI language.
+            aiGenPublisher.publishExploreRun(new ExploreRunMessage(id,
+                    ack.session().getProjectId(), operatorId,
+                    org.springframework.context.i18n.LocaleContextHolder
+                            .getLocale().toLanguageTag()));
+        }
+        return Response.builderSuccess(ack);
+    }
+
     @PutMapping("/sessions/{id}/stats")
     public Response<ExploreSessionView> updateStats(@PathVariable long id,
                                                     @RequestBody ExploreRunStatsUpdate stats) {
@@ -192,6 +226,55 @@ public class ExploreInternalController {
     }
 
     
+    
+    /**
+     * Roam close loop (core): one defect draft per still-open anomaly of the
+     * run, booked through the generic dialog-draft door.
+     */
+    @PostMapping("/roam/{runId}/defect-drafts")
+    public Response<Integer> raiseRoamDefectDrafts(@PathVariable long runId) {
+        long operatorId = OperatorContext.currentOperatorId() == null
+                ? 0L : OperatorContext.currentOperatorId();
+        return Response.builderSuccess(roamCloseLoop.raiseDefectDrafts(operatorId, runId));
+    }
+
+    /**
+     * Roam close loop (core): convert one anomaly of the run into a replayable
+     * regression case; a replay returns the case already on record.
+     */
+    @PostMapping("/roam/{runId}/anomalies/{anomalyId}/to-case")
+    public Response<Long> roamAnomalyToCase(@PathVariable long runId,
+                                            @PathVariable long anomalyId) {
+        long operatorId = OperatorContext.currentOperatorId() == null
+                ? 0L : OperatorContext.currentOperatorId();
+        return Response.builderSuccess(
+                roamCloseLoop.convertAnomalyToCase(operatorId, runId, anomalyId));
+    }
+
+    /**
+     * Roam close loop (core read door): the ledger row owning one explore
+     * session. Null data says "this session never became a roam run" — the
+     * admin bridge turns that into an honest empty panel instead of an error,
+     * and resolves project attribution from here, never from the caller.
+     */
+    @GetMapping("/roam/by-session/{sessionId}")
+    public Response<com.sixbean.testpike.core.explore.api.dto.RoamRunInfoView>
+            roamRunOfSession(@PathVariable long sessionId) {
+        return Response.builderSuccess(roamCloseLoop.runOfSession(sessionId));
+    }
+
+    /**
+     * Roam close loop (core read door): the newest {@code listCap} anomalies
+     * of one run, open and consumed alike, oldest first, with the honest
+     * total booked by the run — so the close list stays navigable on a long
+     * roam while the screen still shows what the window left out.
+     */
+    @GetMapping("/roam/{runId}/anomalies")
+    public Response<com.sixbean.testpike.core.explore.api.dto.RoamAnomalyListView>
+            roamAnomalies(@PathVariable long runId) {
+        return Response.builderSuccess(roamCloseLoop.listAnomalies(runId));
+    }
+
     @DeleteMapping("/sessions/{id}")
     public Response<ExploreCancelResult> cancel(@PathVariable long id) {
         return Response.builderSuccess(exploreService.cancel(id));

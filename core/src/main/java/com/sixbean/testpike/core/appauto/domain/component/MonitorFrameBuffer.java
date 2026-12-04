@@ -106,7 +106,7 @@ public class MonitorFrameBuffer {
             redis.expire(key, ttlDuration);
             redis.expire(meta, ttlDuration);
         }
-        log.debug("监看帧入账 {} 条（丢 {} /裁 {}）", accepted, droppedBySize, trimmedTotal);
+        log.debug("Monitor frames recorded: {} (dropped {} / trimmed {})", accepted, droppedBySize, trimmedTotal);
         return accepted;
     }
 
@@ -138,7 +138,7 @@ public class MonitorFrameBuffer {
         try {
             return objectMapper.writeValueAsString(frame);
         } catch (Exception e) {
-            log.warn("监看帧序列化失败，按坏帧丢弃: {}", e.getMessage());
+            log.warn("Monitor frame serialization failed, dropped as invalid frame: {}", e.getMessage());
             return "{}";
         }
     }

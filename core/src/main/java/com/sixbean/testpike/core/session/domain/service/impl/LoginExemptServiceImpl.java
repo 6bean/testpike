@@ -59,11 +59,7 @@ public class LoginExemptServiceImpl implements LoginExemptService {
         String storage = support.toStorageJson(input);
         if (LoginExemptSupport.KIND_MASTER_CODE.equals(input.kind().trim())
                 && !keyRegisteredInProject(projectId, input.credKey().trim())) {
-            throw new ServiceException(
-                    "凭据键「" + input.credKey().trim() + "」在本项目尚未建档——"
-                            + "请先到「凭据保险箱」页登记该键名的凭据，再回到「登录豁免声明」弹窗的"
-                            + "「万能验证码凭据键」重新引用后保存。",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw support.credNotRegistered(input.credKey().trim());
         }
         jdbc.update("UPDATE tp_project_env SET login_exempt_json = CAST(:j AS jsonb),"
                         + " updated_at = now() WHERE id = :id",
@@ -76,9 +72,7 @@ public class LoginExemptServiceImpl implements LoginExemptService {
     public LoginExemptInfo recordReview(long envId, LoginExemptReviewSignal signal) {
         LoginExemptInfo current = find(envId);
         if (!current.declared()) {
-            throw new ServiceException(
-                    "环境档案 #" + envId + " 尚未登记登录豁免声明——请先在项目详情「环境配置」该行点「登录豁免」登记声明，再提交复核。",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw support.declarationMissing(envId);
         }
         LoginExemptReviewVerdict verdict = reviewSupport.decide(current.kind(), signal);
         String storage = support.withReview(current, verdict.status(), verdict.detail(),

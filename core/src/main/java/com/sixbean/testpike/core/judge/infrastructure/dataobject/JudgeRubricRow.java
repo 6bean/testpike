@@ -12,6 +12,7 @@ public class JudgeRubricRow {
     private Integer version;
     private String dimensionsJson;
     private String rulesJson;
+    private String verdictTemplate;
     private Integer passScore;
     private BigDecimal wRule;
     private BigDecimal wLlm;
@@ -65,6 +66,14 @@ public class JudgeRubricRow {
 
     public void setRulesJson(String rulesJson) {
         this.rulesJson = rulesJson;
+    }
+
+    public String getVerdictTemplate() {
+        return verdictTemplate;
+    }
+
+    public void setVerdictTemplate(String verdictTemplate) {
+        this.verdictTemplate = verdictTemplate;
     }
 
     public Integer getPassScore() {

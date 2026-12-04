@@ -1,7 +1,5 @@
 package com.sixbean.testpike.core.storage.domain.service.impl;
 
-import com.sixbean.testpike.common.exception.BizErrorCode;
-import com.sixbean.testpike.common.exception.ServiceException;
 import com.sixbean.testpike.common.storage.LocalStorageProvider;
 import com.sixbean.testpike.core.config.api.dto.ConfigInfo;
 import com.sixbean.testpike.core.config.api.dto.ConfigInput;
@@ -12,6 +10,7 @@ import com.sixbean.testpike.core.executor.domain.component.S3StorageProvider;
 import com.sixbean.testpike.core.executor.domain.component.StorageRouter;
 import com.sixbean.testpike.core.storage.api.dto.StorageConfigInput;
 import com.sixbean.testpike.core.storage.api.dto.StorageConfigView;
+import com.sixbean.testpike.core.storage.domain.component.StorageConfigRefusals;
 import com.sixbean.testpike.core.storage.domain.service.StorageConfigService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -65,9 +64,7 @@ public class StorageConfigServiceImpl implements StorageConfigService {
         if (LocalStorageProvider.NAME.equals(effectiveProvider)) {
             String root = input.localRoot() != null ? input.localRoot().trim() : plain(KEY_LOCAL_ROOT);
             if (root.isEmpty()) {
-                throw new ServiceException("存储提供方选 local 时必须配置 storage.local-root（本地落盘根目录），"
-                        + "请在「系统设置 → 配置管理」填写该参数后重新保存",
-                        BizErrorCode.VALIDATION_ERROR);
+                throw StorageConfigRefusals.localRootMissing();
             }
         }
         if (AliyunOssStorageProvider.NAME.equals(effectiveProvider)) {
@@ -85,10 +82,7 @@ public class StorageConfigServiceImpl implements StorageConfigService {
                 missing.add(KEY_OSS_SK);
             }
             if (!missing.isEmpty()) {
-                throw new ServiceException("存储提供方选 aliyun-oss 时必须配置 "
-                        + String.join(" / ", missing) + "（当前缺失），"
-                        + "请在「系统设置 → 配置管理」补齐上述参数后重新保存",
-                        BizErrorCode.VALIDATION_ERROR);
+                throw StorageConfigRefusals.ossParametersMissing(String.join(" / ", missing));
             }
         }
         writeKey(operatorId, byKey, KEY_PROVIDER, provider);
@@ -109,10 +103,8 @@ public class StorageConfigServiceImpl implements StorageConfigService {
         }
         String p = raw.trim().toLowerCase();
         if (p.isEmpty() || !StorageRouter.PROVIDER_ENUM.contains(p)) {
-            throw new ServiceException("存储提供方仅支持 "
-                    + String.join("/", StorageRouter.PROVIDER_ENUM.stream().sorted().toList())
-                    + "（当前值 \"" + raw + "\"），请在「系统设置 → 配置管理」改成上述取值之一",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw StorageConfigRefusals.providerUnsupported(raw,
+                    String.join("/", StorageRouter.PROVIDER_ENUM.stream().sorted().toList()));
         }
         return p;
     }
@@ -125,14 +117,10 @@ public class StorageConfigServiceImpl implements StorageConfigService {
         try {
             minutes = Long.parseLong(raw.trim());
         } catch (RuntimeException e) {
-            throw new ServiceException("预签名时效必须是整数分钟（当前值 \"" + raw + "\"），"
-                    + "请在「系统设置 → 配置管理」改成纯数字后保存",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw StorageConfigRefusals.ttlNotInteger(raw);
         }
         if (minutes < TTL_MIN_MINUTES || minutes > TTL_MAX_MINUTES) {
-            throw new ServiceException("预签名时效必须在 1~10080 分钟区间（上限 7 天=对象存储签名约束，当前 "
-                    + minutes + "），请在「系统设置 → 配置管理」改成区间内的整数分钟",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw StorageConfigRefusals.ttlOutOfRange(minutes, TTL_MIN_MINUTES, TTL_MAX_MINUTES);
         }
     }
 

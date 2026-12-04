@@ -173,7 +173,8 @@ public class CredPlaceholderInjector {
             throw new ServiceException("步骤里仍残留凭据引用未替换——凭据实值应由派发前服务端"
                     + "注入，请检查任务装配配置，或把用例步骤里的引用键改成正确写法 "
                     + "{{CRED:键名}}（键须已在「APP 自动化 → 凭据保险箱」建档）后重试",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("credential.placeholder.leftover_reference"); // no-cjk-keep: legacy refusal sentence kept verbatim; the locale sentence renders from the attached key
         }
     }
 

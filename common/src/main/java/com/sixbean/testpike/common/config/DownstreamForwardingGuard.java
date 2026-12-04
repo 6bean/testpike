@@ -28,8 +28,8 @@ public class DownstreamForwardingGuard {
     /** System property key for the collapse window (hot-tunable, default 60s). */
     public static final String WINDOW_PROPERTY = "tp.log.forwarding-collapse-window-ms";
 
-    /** Rollover wording, unchanged since (byte-identical log line contract). */
-    private static final String ROLLOVER_NOTE = "后续同指纹继续折叠";
+    /** Rollover wording telling operators that later repeats stay suppressed. */
+    private static final String ROLLOVER_NOTE = "later repeats of this fingerprint keep collapsing";
 
     private final LogCollapseWindow window;
 

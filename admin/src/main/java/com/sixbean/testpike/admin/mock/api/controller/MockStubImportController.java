@@ -101,7 +101,9 @@ public class MockStubImportController {
         guard.assertCanWriteRequirement(user, coreApiSpecClient.get(specId).projectId());
         if (drafts == null || drafts.isEmpty()) {
             throw new ServiceException(
-                    "契约直出导入必须至少勾选一条规则草稿（预览结果为空时请先核对契约端点）", 400);
+                    "Contract direct import needs at least one ticked rule draft - tick the drafts in the "
+                            + "\"Import Contract / Batch Generate\" preview list and submit the import again; "
+                            + "if the preview is empty, check this contract's endpoint definitions and run the preview once more", 400);
         }
         return Response.builderSuccess(coreMockRuleClient.importStubs(spaceId, drafts));
     }

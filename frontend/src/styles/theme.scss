@@ -15,6 +15,12 @@
  never reads as glued to the input box. Layout-neutral, single source
  here — pages must not hardcode their own band clearance. */
   --tp-composer-band-gap: 6px;
+  /* Document-attachment strip vertical rhythm : the gap between the
+     chips line and the explanatory sentences below it, and between
+     those sentences. Single source here — pages consume the token
+     instead of stacking their own numbers (scoring verdict 11-27: a 6px
+     gap below the chips reads as glued, 12px reads as a separate row). */
+  --tp-strip-row-gap: 12px;
   /* Content-band height single source: a full-height page inside .layout-main
      subtracts the header band + .page-root vertical padding from 100vh
      (live-measured at 1440x900: header 56px + padding 12px x2 = 80px).
@@ -358,6 +364,15 @@ body {
   gap: 12px;
 }
 
+/* Subtitle line under the page name inside the page card — the single global
+   definition; per-page scoped copies are banned (R40, surfaced when a new
+   page duplicated the golden-pack block). */
+.page-subtitle {
+  margin: 0 0 12px;
+  color: var(--tp-text-secondary, #8a94a6);
+  font-size: 13px;
+}
+
 .page-header {
   display: flex;
   align-items: center;
@@ -450,6 +465,17 @@ body {
   z-index: 3100 !important;
 }
 
+/* Lang-switch tooltip must never intercept clicks on the language menu.
+ The tooltip popper and the click-opened dropdown both render below the
+ trigger, so the "Switch language" tip covers the first menu item while the
+ pointer rests on the trigger — a real user could not click that item either
+ (pinned by the locale-follow E2E on 2026-11-30). The tip is pure
+ information, so its popper takes no pointer events. Scoped styles cannot
+ reach teleported poppers; this theme-level rule is the single source. */
+.lang-switch-tip-popper.el-popper {
+  pointer-events: none;
+}
+
 
 .el-table .low-confidence-row > td.el-table__cell {
   background: var(--tp-danger-weak);
@@ -464,14 +490,36 @@ body {
 /* Evidence-weak + low-confidence escalation tier (review-queue rule joined into
    this red-tint mechanism, same language one step deeper; :where keeps the
    specificity equal to the two rules above and the declaration order stays
-   before quick-active-row, so focus blue still outranks the reminder red). */
-.el-table .low-confidence-row:where(.low-evidence-row) > td.el-table__cell {
+   before quick-active-row, so focus blue still outranks the reminder red).
+   The intake pre-review divergence tier reuses the very same emphasis
+   declaration — one visual language, theme single source (no per-page copy). */
+.el-table .low-confidence-row:where(.low-evidence-row) > td.el-table__cell,
+.el-table .priority-review-row > td.el-table__cell {
   background: var(--tp-danger-weak-emph);
 }
 
 .el-table .low-confidence-row:where(.low-evidence-row) > td.el-table__cell.el-table-fixed-column--left,
-.el-table .low-confidence-row:where(.low-evidence-row) > td.el-table__cell.el-table-fixed-column--right {
+.el-table .low-confidence-row:where(.low-evidence-row) > td.el-table__cell.el-table-fixed-column--right,
+.el-table .priority-review-row > td.el-table__cell.el-table-fixed-column--left,
+.el-table .priority-review-row > td.el-table__cell.el-table-fixed-column--right {
   background: var(--tp-danger-weak-emph-solid);
+}
+
+/* Landing focus: the row a flow-guide door just carried into the screen. Same
+   primary tint as the active review row (one visual language, theme single
+   source) plus a left accent so the eye catches it while scrolling; a reminder
+   red or stale active row never hides it. */
+.el-table .landing-focus-row > td.el-table__cell {
+  background: var(--tp-primary-weak);
+}
+
+.el-table .landing-focus-row > td.el-table__cell.el-table-fixed-column--left,
+.el-table .landing-focus-row > td.el-table__cell.el-table-fixed-column--right {
+  background: var(--tp-primary-weak-solid);
+}
+
+.el-table .landing-focus-row > td.el-table__cell:first-child {
+  box-shadow: inset 3px 0 0 var(--tp-primary);
 }
 
 
@@ -600,6 +648,11 @@ html.dark .stat-card.clickable:hover {
 .el-table th.el-table__cell {
   font-weight: 600;
   letter-spacing: 0.3px;
+}
+/* Confirm-dialog title keeps the same hierarchy tone as page titles
+   (larger + semibold over the 14px body), single source for all dialogs. */
+.el-message-box__title {
+  font-weight: 600;
 }
 html:not(.dark) .el-table th.el-table__cell {
   background: #f4f6fa;

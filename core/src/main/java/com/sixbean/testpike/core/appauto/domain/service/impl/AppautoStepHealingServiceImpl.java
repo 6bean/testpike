@@ -145,22 +145,26 @@ public class AppautoStepHealingServiceImpl implements AppautoStepHealingService 
     public AppautoStepSuggestionView adopt(Long operatorId, long suggestionId,
                                            Integer expectedScriptVersion) {
         if (!configReader.stepHealingEnabled()) {
-            throw new ServiceException(DenialGuidanceFrame.switchClosed("步骤自愈采纳",
+            throw new ServiceException(DenialGuidanceFrame.switchClosedFeature("appauto.stepHealing",
                     AppautoConfigReader.KEY_STEP_HEALING), BizErrorCode.FORBIDDEN);
         }
         AppautoStepSuggestionView row = require(suggestionId);
-        requirePending(row.status(), "采纳");
+        requirePending(row.status());
         if (OBJECT_WEB.equals(row.objectType())) {
             return adoptWeb(row, expectedScriptVersion);
         }
         ScriptInfo script = scriptService.getByCaseId(row.caseId());
         if (script == null) {
-            throw new ServiceException("该用例当前没有脚本，无法按建议单落版（请先在「自愈建议单」核对用例后重新生成脚本）",
-                    BizErrorCode.NOT_FOUND);
+            throw new ServiceException("This case has no script yet, so the suggestion cannot be"
+                    + " applied; please check the case in the step healing suggestions page, then"
+                    + " generate the script again", BizErrorCode.NOT_FOUND)
+                    .withMessageKey("appauto.healing.err.noScript");
         }
         if (expectedScriptVersion == null || expectedScriptVersion != script.version()) {
-            throw new ServiceException("脚本已被他人修改，请刷新「自愈建议单」后重试（当前版本 " + script.version() + "）",
-                    BizErrorCode.VERSION_CONFLICT);
+            throw new ServiceException("The script was changed by someone else; please refresh the"
+                    + " step healing suggestions page and retry (current version "
+                    + script.version() + ")", BizErrorCode.VERSION_CONFLICT)
+                    .withMessageKey("appauto.healing.err.scriptVersionMoved", script.version());
         }
         String merged = mergeStep(script.actionJson(), row);
         ScriptInfo saved = scriptService.saveRepaired(row.caseId(), script.schemaVersion(), merged);
@@ -174,8 +178,10 @@ public class AppautoStepHealingServiceImpl implements AppautoStepHealingService 
                 WHERE id = :id AND status = 1
                 """, casParams);
         if (flipped == 0) {
-            throw new ServiceException("该建议单已被处理，本次采纳未生效（请刷新「自愈建议单」列表查看最新状态）",
-                    BizErrorCode.RESOURCE_CONFLICT);
+            throw new ServiceException("This suggestion was already handled, so this adoption did"
+                    + " not take effect; please refresh the suggestion list for its latest status",
+                    BizErrorCode.RESOURCE_CONFLICT)
+                    .withMessageKey("appauto.healing.err.adoptNotApplied");
         }
         backfillSample(row, saved);
         return require(suggestionId);
@@ -185,14 +191,16 @@ public class AppautoStepHealingServiceImpl implements AppautoStepHealingService 
     @Audit(objectType = "appauto_step_suggestion", action = "reject", objectId = "#suggestionId")
     public void reject(Long operatorId, long suggestionId) {
         AppautoStepSuggestionView row = require(suggestionId);
-        requirePending(row.status(), "驳回");
+        requirePending(row.status());
         int flipped = jdbc.update("""
                 UPDATE tp_appauto_step_suggestion SET status = 3, updated_at = now()
                 WHERE id = :id AND status = 1
                 """, new MapSqlParameterSource("id", suggestionId));
         if (flipped == 0) {
-            throw new ServiceException("该建议单已被处理，本次驳回未生效（请刷新「自愈建议单」列表查看最新状态）",
-                    BizErrorCode.RESOURCE_CONFLICT);
+            throw new ServiceException("This suggestion was already handled, so this rejection did"
+                    + " not take effect; please refresh the suggestion list for its latest status",
+                    BizErrorCode.RESOURCE_CONFLICT)
+                    .withMessageKey("appauto.healing.err.rejectNotApplied");
         }
     }
 
@@ -208,8 +216,10 @@ public class AppautoStepHealingServiceImpl implements AppautoStepHealingService 
                 FROM tp_appauto_step_suggestion WHERE id = :id
                 """, new MapSqlParameterSource("id", suggestionId));
         if (rows.isEmpty()) {
-            throw new ServiceException("自愈建议单不存在（id=" + suggestionId + "）——请在「自愈建议单」列表刷新后确认该行",
-                    BizErrorCode.NOT_FOUND);
+            throw new ServiceException("Healing suggestion id=" + suggestionId + " was not found;"
+                    + " please refresh the suggestion list and confirm the row",
+                    BizErrorCode.NOT_FOUND)
+                    .withMessageKey("appauto.healing.err.suggestionNotFound", suggestionId);
         }
         return toView(rows.get(0));
     }
@@ -242,35 +252,42 @@ public class AppautoStepHealingServiceImpl implements AppautoStepHealingService 
     }
 
     
-    private void requirePending(int status, String words) {
+    private void requirePending(int status) {
         if (status != STATUS_PENDING) {
-            String state = status == STATUS_ADOPTED ? "已采纳" : "已驳回";
-            throw new ServiceException("该建议单" + state + "，不可重复" + words
-                    + "（每条建议单只落一次，请刷新「自愈建议单」查看最新状态）", BizErrorCode.RESOURCE_CONFLICT);
+            throw new ServiceException("This suggestion was already handled; each suggestion lands"
+                    + " once, so please refresh the suggestion list for its latest status",
+                    BizErrorCode.RESOURCE_CONFLICT)
+                    .withMessageKey("appauto.healing.err.alreadyHandled");
         }
     }
 
     
     private String mergeStep(String actionJson, AppautoStepSuggestionView row) {
-        JsonNode root = readJson(actionJson, "用例脚本动作 JSON");
+        JsonNode root = readJson(actionJson, "the case script action JSON");
         JsonNode steps = root.path("steps");
         if (!steps.isArray() || row.stepNo() < 1 || row.stepNo() > steps.size()) {
-            throw new ServiceException("建议单步序 " + row.stepNo() + " 与当前脚本步数不符——请刷新「自愈建议单」重新开单"
-                    + "（脚本共 " + (steps.isArray() ? steps.size() : 0) + " 步）——"
-                    + "脚本可能已被修改，请驳回本单并按最新版本重新出单",
-                    BizErrorCode.VALIDATION_ERROR);
+            int stepCount = steps.isArray() ? steps.size() : 0;
+            throw new ServiceException("Suggestion step " + row.stepNo() + " does not match the"
+                    + " script step count (" + stepCount + " steps); the script may have changed, so"
+                    + " please refresh the suggestion list, reject this suggestion and create a new"
+                    + " one from the latest version", BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.healing.err.stepOutOfRange", row.stepNo(), stepCount);
         }
         if (!(steps.get(row.stepNo() - 1) instanceof ObjectNode step)) {
-            throw new ServiceException("建议单目标步结构异常，无法合入候选定位——请在「自愈建议单」点「驳回」后重新执行采集",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The target step of this suggestion has an unexpected"
+                    + " structure, so the candidate locator cannot be merged; please reject the"
+                    + " suggestion in the suggestion list and run the capture again", BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.healing.err.targetStepMalformed");
         }
         step.set("action", objectMapper.getNodeFactory().textNode(row.proposedAction()));
-        step.set("target", readJson(row.proposedTarget(), "候选定位策略"));
+        step.set("target", readJson(row.proposedTarget(), "the candidate locator strategy"));
         try {
             return objectMapper.writeValueAsString(root);
         } catch (Exception e) {
-            throw new ServiceException("候选修复合入后动作 JSON 序列化失败：" + e.getMessage() + "——请在「自愈建议单」点「驳回」后重新采集",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Failed to serialize the action JSON after merging the"
+                    + " candidate fix: " + e.getMessage() + "; please reject the suggestion and run"
+                    + " the capture again in the suggestion list", BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.healing.err.serializeFailed", e.getMessage());
         }
     }
 
@@ -288,72 +305,101 @@ public class AppautoStepHealingServiceImpl implements AppautoStepHealingService 
         try {
             JsonNode node = objectMapper.readTree(json);
             if (node == null || !node.isObject()) {
-                throw new ServiceException(what + "不是 JSON 对象，无法解析——请改成 JSON 对象形（示例格式：{\"resourceId\":\"...\"}）",
-                        BizErrorCode.VALIDATION_ERROR);
+                throw new ServiceException(what + " is not a JSON object and cannot be parsed;"
+                        + " please submit a JSON object (example: {\"resourceId\":\"...\"})",
+                        BizErrorCode.VALIDATION_ERROR)
+                        .withMessageKey("appauto.healing.err.notJsonObject", what);
             }
             return node;
         } catch (ServiceException e) {
             throw e;
         } catch (Exception e) {
-            throw new ServiceException(what + "解析失败：" + e.getMessage() + "——请在「自愈建议单」点「驳回」后重新采集",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Failed to parse " + what + ": " + e.getMessage()
+                    + "; please reject the suggestion in the suggestion list and run the capture again",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.healing.err.jsonParseFailed", what, e.getMessage());
         }
     }
 
     private void validate(AppautoStepSuggestionInput input, String objectType) {
         if (input == null) {
-            throw new ServiceException("自愈建议单入参为空，无法建单——请从「执行中心」的失败任务发起自愈采集生成建议单", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The suggestion payload is empty, so no record can be"
+                    + " created; please start a healing capture from a failed task in the"
+                    + " execution center page", BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.healing.err.inputRequired");
         }
         if (!OBJECT_APP.equals(objectType) && !OBJECT_WEB.equals(objectType)) {
-            throw new ServiceException("自愈建议单对象维度非法：" + objectType + "——请改成 APP 或 WEB（正确写法：APP / WEB）",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Invalid suggestion object type \"" + objectType
+                    + "\"; please submit APP or WEB in the suggestion form", BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.healing.err.objectTypeInvalid", objectType);
         }
         if (input.taskId() == null) {
-            throw new ServiceException("自愈建议单缺少执行任务号，无法核对用例归属，已拒绝建单——请从「执行中心」失败任务发起自愈采集",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The suggestion has no execution task id, so the case"
+                    + " ownership cannot be verified and the record was refused; please start the"
+                    + " capture from a failed task in the execution center page",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.healing.err.taskIdRequired");
         }
         if (input.stepNo() == null || input.stepNo() < 1) {
-            throw new ServiceException("自愈建议单步序非法（须 ≥1，动作 JSON 数组序即步序，正确写法：1、2、3）——请按失败步骤序号提交",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Invalid suggestion step " + input.stepNo()
+                    + "; steps start at 1 and follow the action JSON array order, so please submit"
+                    + " the failed step number in the suggestion form", BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.healing.err.stepNoInvalid", input.stepNo());
         }
         if (input.failureClass() == null) {
-            throw new ServiceException("自愈建议单缺少失败归因——请选择归因（格式：1=产品缺陷 / 2=UI 变更嫌疑 / 3=环境）后提交",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The failure class is missing; please choose one (1 = product"
+                    + " defect, 2 = suspected UI change, 3 = environment) and submit again in the"
+                    + " suggestion form",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.healing.err.failureClassRequired");
         }
         if (input.failureClass() != FAILURE_CLASS_UI_CHANGE) {
-            throw new ServiceException("仅 UI 变更嫌疑（定位/脚本问题）的失败可进「自愈建议单」——"
-                    + "当前归因=" + failureClassWords(input.failureClass())
-                    + "，改用例会掩盖真实缺陷——请走缺陷登记流程处理", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Only failures with a suspected UI change (a locator or"
+                    + " script problem) can enter a healing suggestion; the current class is \""
+                    + failureClassWords(input.failureClass()) + "\", which would hide a real defect,"
+                    + " so please log the defect instead", BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.healing.err.failureClassNotHealable",
+                            failureClassWords(input.failureClass()));
         }
         if (input.anchor() == null || input.anchor().isBlank()) {
-            throw new ServiceException("自愈建议单缺少失败步锚签名（同屏锚=读样回灌同源，缺锚=单不可用）——请在「自愈建议单」重新执行采集获取锚签名后再建单",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The failed-step anchor signature is missing (the"
+                    + " same-screen anchor feeds both sampling and replay, so a suggestion without"
+                    + " it is unusable); please run the capture again in the suggestions page to"
+                    + " obtain an anchor, then create the record", BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.healing.err.anchorRequired");
         }
         String source = normalize(input.source());
         if (!AppautoAiSampleServiceImpl.HIT_SOURCES.contains(source)) {
-            throw new ServiceException("自愈建议单候选定位出处非法：" + input.source()
-                    + "——请改成合法值之一（示例格式：vision / a11y / cache / manual / dom）", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Invalid candidate source in the suggestion form; please"
+                    + " use one of vision / a11y / cache / manual / dom in the source field",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.healing.err.sourceInvalid", input.source());
         }
         if (OBJECT_WEB.equals(objectType)) {
             validateWebAnchor(input);
         } else if (input.proposedAction() == null || input.proposedAction().isBlank()
                 || !UiActionContract.isBaselineVerb(input.proposedAction().trim())) {
-            throw new ServiceException("候选动作 " + input.proposedAction()
-                    + " 不是 app.* IR 基线动词——请改成动作词表内的 app. 前缀动作（示例：app.tap）",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Candidate action \"" + input.proposedAction()
+                    + "\" is not an app.* IR baseline verb; please pick an app.-prefixed verb from"
+                    + " the action vocabulary (for example app.tap)", BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.healing.err.actionNotBaseline",
+                            input.proposedAction());
         }
         if (input.proposedTarget() == null || input.proposedTarget().isBlank()) {
-            throw new ServiceException("自愈建议单缺少候选定位策略（人批采纳即以此替换该步 target）——请在「自愈建议单」查看失败步详情重新采集",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The candidate locator strategy is missing (adoption"
+                    + " replaces the step target with it); please open the failed-step details in"
+                    + " the suggestions page and run the capture again",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.healing.err.targetRequired");
         }
-        readJson(input.proposedTarget(), "候选定位策略");
+        readJson(input.proposedTarget(), "the candidate locator strategy");
     }
 
     private String failureClassWords(Integer failureClass) {
         return switch (failureClass) {
-            case 1 -> "产品缺陷";
-            case 3 -> "环境问题";
-            default -> "未知（合法值 1/2/3）";
+            case 1 -> "product defect";
+            case 3 -> "environment issue";
+            default -> "unknown (valid values 1/2/3)";
         };
     }
 
@@ -367,8 +413,11 @@ public class AppautoStepHealingServiceImpl implements AppautoStepHealingService 
     private void requireLedgerInProject(Long elementId, long taskProjectId) {
         WebElementView element = webElementService.findById(elementId);
         if (element.projectId() == null || element.projectId() != taskProjectId) {
-            throw new ServiceException("元素修复建议单的账本条目与失败任务不属于同一项目，已拒绝建单（跨项目重锚越权）——请从同一项目发起（正确写法：先在顶栏切换到条目所属项目）",
-                    BizErrorCode.FORBIDDEN);
+            throw new ServiceException("The element-repair ledger entry and the failed task belong"
+                    + " to different projects, so the record was refused (re-anchoring across"
+                    + " projects is not allowed); please start it from the image element library page"
+                    + " after switching the project in the top bar", BizErrorCode.FORBIDDEN)
+                    .withMessageKey("appauto.healing.err.crossProjectRefused");
         }
     }
 
@@ -376,23 +425,36 @@ public class AppautoStepHealingServiceImpl implements AppautoStepHealingService 
      * (red line 1 — an element repair may only re-point the locator). */
     private void validateWebAnchor(AppautoStepSuggestionInput input) {
         if (input.elementId() == null) {
-            throw new ServiceException("元素修复建议单缺少目标账本条目号（重锚只改「图像元素库（APP）」这一条，全引用用例同时受益）——请在该页选中条目后发起修复",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The element-repair suggestion has no ledger entry id"
+                    + " (re-anchoring changes only that entry in the image element library, and"
+                    + " every referencing case benefits); please select the entry on that page and"
+                    + " start the repair", BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.healing.err.elementIdRequired");
         }
         if (input.proposedAction() != null && !input.proposedAction().isBlank()) {
-            throw new ServiceException("元素修复建议单只允许等价重锚，不得顺带改动步骤动作——如需改动作请编辑该步骤（正确写法：保持动作不变仅换定位，收到「"
-                    + input.proposedAction().trim() + "」；动作变更请走脚本修复通道）",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("An element-repair suggestion may only re-point the"
+                    + " locator and must not change the step action (received \""
+                    + input.proposedAction().trim() + "\"); please keep the action and change only"
+                    + " the locator, or edit the step itself to change the action",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.healing.err.actionNotAllowedForElement",
+                            input.proposedAction().trim());
         }
-        JsonNode target = readJson(input.proposedTarget(), "候选定位锚");
+        JsonNode target = readJson(input.proposedTarget(), "the candidate locator anchor");
         String type = target.path("type").asText("").trim().toLowerCase();
         if (!WebElementServiceImpl.ANCHOR_TYPES.contains(type)) {
-            throw new ServiceException("候选锚类型「" + (type.isEmpty() ? "空" : type)
-                    + "」不在「页面元素库」支持的锚类型范围内——请改成支持的类型（示例见「页面元素库」录入表单）", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Candidate anchor type \""
+                    + (type.isEmpty() ? "empty" : type) + "\" is not supported by the page element"
+                    + " library; please use a supported type (the entry form lists the options)",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.healing.err.anchorTypeInvalid",
+                            type.isEmpty() ? "empty" : type);
         }
         if (target.path("value").asText("").isBlank()) {
-            throw new ServiceException("候选锚表达式不能为空（类型 " + type + "）——请在「图像元素库（APP）」补录该条目的定位表达式",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The candidate anchor value is empty (type " + type
+                    + "); please fill in the locator expression for that entry in the image element"
+                    + " library", BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.healing.err.anchorValueRequired", type);
         }
     }
 
@@ -434,15 +496,17 @@ public class AppautoStepHealingServiceImpl implements AppautoStepHealingService 
                 """, new MapSqlParameterSource().addValue("id", row.id())
                         .addValue("rev", updated.revision()));
         if (flipped == 0) {
-            throw new ServiceException("该建议单已被处理，本次采纳未生效（请刷新「自愈建议单」列表查看最新状态）",
-                    BizErrorCode.RESOURCE_CONFLICT);
+            throw new ServiceException("This suggestion was already handled, so this adoption did"
+                    + " not take effect; please refresh the suggestion list for its latest status",
+                    BizErrorCode.RESOURCE_CONFLICT)
+                    .withMessageKey("appauto.healing.err.adoptNotApplied");
         }
         return require(row.id());
     }
 
     /** Anchor JSON on the board row → ledger anchor input (ledger validates again). */
     private WebElementAnchorInput parseAnchor(String targetJson) {
-        JsonNode target = readJson(targetJson, "候选定位锚");
+        JsonNode target = readJson(targetJson, "the candidate locator anchor");
         return new WebElementAnchorInput(
                 target.path("type").asText("").trim().toLowerCase(),
                 target.path("value").asText("").trim(),

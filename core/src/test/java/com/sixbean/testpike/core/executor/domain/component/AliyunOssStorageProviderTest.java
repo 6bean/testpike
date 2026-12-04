@@ -92,6 +92,9 @@ class AliyunOssStorageProviderTest {
                 "storage.oss.access-key-secret", "sk");
         AliyunOssStorageProvider p = providerWith(conf);
         ServiceException e = assertThrows(ServiceException.class, () -> p.get("1/script/202609/x-y.png"));
-        assertTrue(e.getMessage().contains("对象读取失败"), "须人话封装不透传 SDK 原文: " + e.getMessage());
+        assertEquals("executor.artifact.read_failed", e.getMessageKey(),
+                "read failure carries the stable dictionary key: " + e.getMessage());
+        assertTrue(e.getMessage().contains("storage gateway is temporarily unreachable"),
+                "guidance wording stays readable instead of leaking the SDK text: " + e.getMessage());
     }
 }

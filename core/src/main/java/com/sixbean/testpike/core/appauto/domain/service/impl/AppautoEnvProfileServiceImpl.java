@@ -135,16 +135,20 @@ public class AppautoEnvProfileServiceImpl implements AppautoEnvProfileService {
     public List<Map<String, Object>> resolveLoginRecipeSteps(long recipeAssetId) {
         SharedAssetInfo bound = sharedAssetService.get(recipeAssetId);
         if (!KIND_LOGIN_RECIPE.equals(bound.kind())) {
-            throw new ServiceException("环境档案的登录配方引用指向了「" + bound.kind()
-                    + "」类型的共享资产——只能引用 login_recipe（登录配方）类型，"
-                    + "请到「共享资产池」选择「登录配方」后，在「项目环境」重新保存", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The login recipe reference points at a shared asset of kind \""
+                    + bound.kind() + "\", but only login_recipe assets can be bound - select a login recipe"
+                    + " in the Shared Assets page, then save the profile again in the Project Environments page",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.envProfile.err.recipeKindInvalid", bound.kind());
         }
         long headId = sharedAssetService.resolveHeadId(bound.projectId(),
                 KIND_LOGIN_RECIPE, bound.name());
         SharedAssetInfo head = sharedAssetService.get(headId);
         if (head.status() != SharedAssetVisibilityGuard.STATUS_PUBLISHED) {
-            throw new ServiceException("登录配方「" + head.name() + "」已下架，不能作为环境档案的登录态配方"
-                    + "——请到「共享资产池」重新发布，或换一份启用中的配方", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The login recipe \"" + head.name() + "\" is unpublished, so it cannot"
+                    + " back a profile - publish it again in the Shared Assets page, or switch to an enabled"
+                    + " recipe in the Project Environments page", BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.envProfile.err.recipeUnpublished", head.name());
         }
         return LoginRecipePayloadContract.appStepsOf(head.payloadJson());
     }
@@ -152,15 +156,21 @@ public class AppautoEnvProfileServiceImpl implements AppautoEnvProfileService {
 
     private void validate(AppautoEnvProfileInput input) {
         if (input.name() == null || input.name().isBlank()) {
-            throw new ServiceException("环境档案名称必填（项目内唯一，用例与建单按名引用）"
-                    + "——请在「项目环境」新建表单填写档案名称",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Profile name is required (unique within a project; cases and batches"
+                    + " reference it by name) - fill in the profile name in the Project Environments page form"
+                    + " and retry", BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.envProfile.err.nameRequired");
         }
         String kind = input.profileKind() == null ? "" : input.profileKind().trim().toUpperCase();
         if (!PROFILE_KINDS.contains(kind)) {
-            throw new ServiceException("档案型仅支持 " + String.join("/", PROFILE_KINDS.stream().sorted().toList())
-                    + "，收到「" + input.profileKind() + "」——请在「项目环境」表单的档案型下拉重新选择",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Profile kind supports only "
+                    + String.join("/", PROFILE_KINDS.stream().sorted().toList())
+                    + " but received \"" + String.valueOf(input.profileKind())
+                    + "\" - select a supported kind in the Project Environments page form and retry",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.envProfile.err.kindUnsupported",
+                            String.join("/", PROFILE_KINDS.stream().sorted().toList()),
+                            String.valueOf(input.profileKind()));
         }
         // A bound recipe is checked at save (fail-closed with a pointer), so a profile
         // can never be stored in a state that dispatch would later refuse silently.
@@ -175,15 +185,19 @@ public class AppautoEnvProfileServiceImpl implements AppautoEnvProfileService {
     }
 
     private ServiceException conflict(String name) {
-        return new ServiceException("本项目已存在同名环境档案「" + name
-                + "」，请到「项目环境」换个名字新建，或直接编辑既有档案", BizErrorCode.RESOURCE_CONFLICT);
+        return new ServiceException("A profile with the same name \"" + name
+                + "\" already exists in this project - select another name in the Project Environments page,"
+                + " or check the existing profile there and edit it instead", BizErrorCode.RESOURCE_CONFLICT)
+                .withMessageKey("appauto.envProfile.err.duplicateName", name);
     }
 
     private AppautoEnvProfile findOr404(long id) {
         List<AppautoEnvProfile> rows = findRows("id = :id", new MapSqlParameterSource("id", id));
         if (rows.isEmpty()) {
-            throw new ServiceException("环境档案不存在（可能已删除）——请刷新「项目环境」列表确认档案",
-                    BizErrorCode.NOT_FOUND);
+            throw new ServiceException("The profile does not exist (it may have been deleted) - check the list"
+                    + " in the Project Environments page and pick an existing profile before retrying",
+                    BizErrorCode.NOT_FOUND)
+                    .withMessageKey("appauto.envProfile.err.notFound");
         }
         return rows.get(0);
     }

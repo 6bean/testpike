@@ -92,6 +92,7 @@ class ExecTaskServiceTest {
         com.sixbean.testpike.core.support.SharedDbFixtureSweep.byProjectNameFamily(
                 jdbcTemplate, java.util.List.of(), FIXTURE_PROJECT_NAMES);
         jdbcTemplate.update("DELETE FROM tp_executor WHERE name LIKE 'ex-svc-%'");
+        jdbcTemplate.update("DELETE FROM tp_executor WHERE name LIKE 'hist-app-ex-%'");
     }
 
     private long registerExecutor(String name, int capacity) {
@@ -556,7 +557,7 @@ class ExecTaskServiceTest {
         for (String bad : List.of("1; DROP TABLE tp_exec_task", "project_id")) {
             ServiceException ex = assertThrows(ServiceException.class,
                     () -> execTaskService.listByProject(pid, 1, 10, bad, "asc"));
-            assertTrue(ex.getMessage().contains("不在白名单"), "人话报错须含白名单提示: " + ex.getMessage());
+            assertTrue(ex.getMessage().contains("is not in the allowlist"), "the refusal names the allowlist: " + ex.getMessage());
             assertTrue(ex.getMessage().contains("duration_ms"), "报错须点名可选键: " + ex.getMessage());
         }
         assertEquals(4, execTaskService.countByProject(pid), "拒后表数据必须完好");
@@ -1181,7 +1182,7 @@ class ExecTaskServiceTest {
         for (String bad : List.of("1; DROP TABLE tp_exec_task", "project_id", "id DESC, id")) {
             ServiceException ex = assertThrows(ServiceException.class,
                     () -> execTaskService.listRunning(1, 20, bad, "asc"));
-            assertTrue(ex.getMessage().contains("不在白名单"), "人话报错须含白名单提示: " + ex.getMessage());
+            assertTrue(ex.getMessage().contains("is not in the allowlist"), "the refusal names the allowlist: " + ex.getMessage());
             assertTrue(ex.getMessage().contains("elapsed_ms"), "报错须点名可选键: " + ex.getMessage());
         }
         assertEquals(4, execTaskService.listRunning(1, 20).list().size(), "拒后窗口数据必须完好");
@@ -1195,7 +1196,7 @@ class ExecTaskServiceTest {
         for (String bad : List.of("1; DROP TABLE tp_exec_task", "project_id")) {
             ServiceException ex = assertThrows(ServiceException.class,
                     () -> execTaskService.listByExecutor(fx[0], "all", 1, 10, bad, "asc"));
-            assertTrue(ex.getMessage().contains("不在白名单"), "人话报错须含白名单提示: " + ex.getMessage());
+            assertTrue(ex.getMessage().contains("is not in the allowlist"), "the refusal names the allowlist: " + ex.getMessage());
             assertTrue(ex.getMessage().contains("duration_ms"), "报错须点名可选键: " + ex.getMessage());
         }
         assertEquals(4, execTaskService.listByExecutor(fx[0], "all", 1, 10).list().size(), "拒后窗口数据必须完好");

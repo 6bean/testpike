@@ -114,11 +114,6 @@ export function listReleaseCandidates(): Promise<ReleaseCandidateItem[]> {
   return request<ReleaseCandidateItem[]>({ url: '/cluster/release-candidates', method: 'get' })
 }
 
-/** Pending count for the menu badge (0 renders as an honest zero, never null-swallowed). */
-export function getPendingCandidateCount(): Promise<number> {
-  return request<number>({ url: '/cluster/release-candidates/pending-count', method: 'get' })
-}
-
 /** Confirm a candidate = promote through the core register validation single point
  * (returns the authoritative manifest row; version mismatch rejected in plain words). */
 export function confirmReleaseCandidate(id: number, data: ReleaseCandidateConfirmPayload): Promise<ReleaseManifestItem> {
@@ -264,11 +259,23 @@ export interface ClusterComponentRow {
   reportedAt: string | null
   /** Third-party official homepage resolved core-side (ThirdPartyHomepageRules single source); null = self-built/unknown family, honest dash */
   homepageUrl: string | null
+  /** Consecutive landings where the host still reported the old version running; null on rows never parked */
+  startupFailureStreak: number | null
+  /** Set when the new version is parked pending confirmation; null otherwise */
+  pendingConfirmationAt: string | null
 }
 
 
 export function createUpgradePlan(data: UpgradePlanCreatePayload): Promise<UpgradePlanRow> {
   return request<UpgradePlanRow>({ url: '/cluster/upgrade-plans', method: 'post', data })
+}
+
+/**
+ * One-click rollback from the component panorama: core builds the plan from the
+ * last-known-good versions, the operator comes from the login context server-side.
+ */
+export function createRollbackPlan(): Promise<UpgradePlanRow> {
+  return request<UpgradePlanRow>({ url: '/cluster/upgrade-plans/rollback', method: 'post' })
 }
 
 
@@ -279,11 +286,6 @@ export function previewUpgradeImpact(data: UpgradePlanCreatePayload): Promise<Up
 
 export function listUpgradePlans(): Promise<UpgradePlanRow[]> {
   return request<UpgradePlanRow[]>({ url: '/cluster/upgrade-plans', method: 'get' })
-}
-
-
-export function getUpgradePlan(id: number): Promise<UpgradePlanRow> {
-  return request<UpgradePlanRow>({ url: `/cluster/upgrade-plans/${id}`, method: 'get' })
 }
 
 
@@ -507,5 +509,19 @@ export function listFleetCommands(targetExecutorId?: number): Promise<FleetComma
     url: '/cluster/commands',
     method: 'get',
     params: targetExecutorId === undefined ? {} : { targetExecutorId },
+  })
+}
+
+/** Dispatch a platform self-upgrade for one enrolled host token (admin
+ * /cluster/commands/platform-upgrade bridge; core's in-flight join returns the
+ * live command row on a repeated dispatch, so this never queues twice). */
+export function dispatchPlatformUpgrade(
+  targetTokenId: number,
+  targetVersion: string,
+): Promise<FleetCommand> {
+  return request<FleetCommand>({
+    url: '/cluster/commands/platform-upgrade',
+    method: 'post',
+    data: { targetTokenId, targetVersion },
   })
 }

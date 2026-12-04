@@ -60,19 +60,21 @@ public class CaseRollbackDraftStrategy implements DraftWriteStrategy {
         long projectId = sessionService.findById(sessionId).projectId();
         Object targetRaw = draftRow.get("target_id");
         if (!(targetRaw instanceof Number caseAnchor)) {
-            throw new ServiceException("回滚草案缺少目标用例（targetId 为空），确认写入已拒绝——"
-                    + "请在右侧对话坞重新说「回滚用例 <用例编号>」（示例：回滚用例 1024），"
-                    + "系统会重新出回滚草案卡（入口：右侧对话坞 → 草案卡）",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The rollback draft carries no target case (targetId is empty), so "
+                    + "the confirmed write was refused: enter the rollback request again in the chat "
+                    + "dock panel (example: roll back case 1024) and the system will build a fresh "
+                    + "draft card (entry: chat dock panel then the draft card)",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.draft.rollbackDraftCarriesNo");
         }
         long caseId = caseAnchor.longValue();
         CaseInfo current = caseService.get(caseId);
         if (current.projectId() != projectId) {
-            throw new ServiceException("用例 " + caseId + " 不属于当前会话所在项目 " + projectId
-                    + "（该用例归属项目 " + current.projectId() + "），回滚确认写入已拒绝——"
-                    + "请在顶栏「选择项目」切换到用例归属的项目后，在右侧对话坞重新发起回滚"
-                    + "（入口：顶栏「选择项目」 → 右侧对话坞 → 草案卡）",
-                    BizErrorCode.FORBIDDEN);
+            throw new ServiceException("Case " + caseId + " does not belong to the project of this chat "
+                    + "session (project " + projectId + ", the case is filed under project "
+                    + current.projectId() + "), so the rollback write was refused: switch the top bar "
+                    + "project picker to the owning project and start the rollback again in the chat "
+                    + "dock panel (entry: top bar project picker then chat dock panel)",
+                    BizErrorCode.FORBIDDEN).withMessageKey("aichat.draft.caseDoesNotBelong", caseId, projectId, current.projectId());
         }
         int targetVersion = readTargetVersion(draftRow);
         Object anchorRaw = draftRow.get("base_version");
@@ -83,10 +85,12 @@ public class CaseRollbackDraftStrategy implements DraftWriteStrategy {
         // it refuses naming both versions and offers the shared one-key
         // "apply this version" override — same posture as the other kinds.
         if (current.version() != base && !force) {
-            throw new ServiceException("用例已被他人修改（草案基于版本 " + base
-                    + "，当前版本 " + current.version() + "），本次回滚未写入——"
-                    + "请基于最新版本重新确认，或选择「以本次为准」让本次回滚直接生效",
-                    BizErrorCode.VERSION_CONFLICT);
+            throw new ServiceException("The case was changed by someone else (this draft is based on "
+                    + "version " + base + ", the current version is " + current.version()
+                    + "), so this rollback was not written: enter a fresh rollback request in "
+                    + "the chat dock panel against the latest version, or choose keep-this-rollback "
+                    + "on the draft card to make this rollback win",
+                    BizErrorCode.VERSION_CONFLICT).withMessageKey("aichat.draft.caseWasChangedBy", base, current.version());
         }
         // The rollback itself is the shared chain's call to make: optimistic
         // lock, append-only snapshot with change_type=4, script restore and
@@ -116,10 +120,11 @@ public class CaseRollbackDraftStrategy implements DraftWriteStrategy {
         JsonNode target = body == null ? null : body.get("targetVersion");
         int version = target == null || target.isNull() ? 0 : target.asInt(0);
         if (version < 1) {
-            throw new ServiceException("回滚草案缺少有效的目标版本号（targetVersion 缺失或小于 1），无法确认写入——"
-                    + "请在右侧对话坞说清版本号（示例：回滚用例 1024 到版本 3），"
-                    + "系统会重新出草案卡（入口：右侧对话坞 → 草案卡）",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The rollback draft carries no usable target version (targetVersion "
+                    + "is missing or below 1), so the write cannot be confirmed: enter the version "
+                    + "in the chat dock panel (example: roll back case 1024 to version 3) and the "
+                    + "system will build a fresh draft card (entry: chat dock panel)",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.draft.rollbackDraftCarriesNo2");
         }
         return version;
     }

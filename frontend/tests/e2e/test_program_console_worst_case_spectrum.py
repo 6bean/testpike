@@ -2,6 +2,7 @@
 
 from playwright.sync_api import Page, expect
 
+from dialog_geom import assert_dialog_zero_phantom_scrollbar, gauge_dialog
 from conftest import BASE_URL, mk_tester, purge_project, seed_project
 
 PROGRAM_COUNT = 35       # worst-case listing scale for the program ledger
@@ -122,6 +123,8 @@ def test_program_lifecycle_walkthrough_through_the_ui(
         page.locator('[data-test="program-create-btn"]').click()
         dialog = page.locator('[data-test="program-create-dialog"]')
         expect(dialog).to_be_visible(timeout=5000)
+        print("[GAUGE] program-create-dialog "
+              f"{assert_dialog_zero_phantom_scrollbar(page, '[data-test=\"program-create-dialog\"]')}")
         dialog.locator('[data-test="program-form-name"]').first.fill(name)
         dialog.locator('[data-test="program-form-desc"]').first.fill("由 E2E 首跑创建")
         dialog.locator('[data-test="program-form-submit"]').click()
@@ -200,6 +203,7 @@ def test_program_drawer_mounts_project_and_member_panels(
         expect(detach_btn).to_be_hidden(timeout=5000)
 
         page.locator('[data-test="program-drawer-tabs"] .el-tabs__item', has_text="成员").click()
+        gauge_dialog(page, '[data-test="program-drawer-tabs"]', "program-drawer-tabs")
         member_select = page.locator('[data-test="program-member-select"]')
         member_select.click()
         member_input = page.locator(

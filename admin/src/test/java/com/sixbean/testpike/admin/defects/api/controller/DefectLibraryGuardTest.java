@@ -12,6 +12,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 
 class DefectLibraryGuardTest {
@@ -56,7 +57,8 @@ class DefectLibraryGuardTest {
                 () -> guard.assertCanTransitionDefect(user(30L, "TESTER"), defect(), 2),
                 "无关成员执行修复动作 → 403");
         assertEquals(40301, ex.getCode());
-        assert (ex.getMessage().contains("修复人或报告人"));
+        assertTrue(ex.getMessage().contains("fixer or the reporter"),
+                "Refusal names who may run the transition");
         ServiceException ex2 = assertThrows(ServiceException.class,
                 () -> guard.assertCanTransitionDefect(user(30L, "TESTER"), defect(), 5),
                 "无关成员执行验证动作 → 403");

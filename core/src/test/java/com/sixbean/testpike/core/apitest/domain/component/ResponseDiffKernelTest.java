@@ -164,6 +164,19 @@ class ResponseDiffKernelTest {
     }
 
     @Test
+    void refusalsCarryTheLocalizableKeyAndSide() {
+        ServiceException invalidJson = assertThrows(ServiceException.class,
+                () -> ResponseDiffKernel.diff("not json", "{\"a\": 1}"));
+        assertEquals("apitest.responseDiff.side_invalid_json", invalidJson.getMessageKey());
+        assertEquals("left", invalidJson.getParams()[0]);
+
+        ServiceException blank = assertThrows(ServiceException.class,
+                () -> ResponseDiffKernel.diff("{\"a\": 1}", "   "));
+        assertEquals("apitest.responseDiff.side_blank", blank.getMessageKey());
+        assertEquals("right", blank.getParams()[0]);
+    }
+
+    @Test
     void rootScalarTypeChangeIsReportedAtRootPath() {
         List<ResponseDiffEntry> diffs = ResponseDiffKernel.diff(
                 "{\"a\": 1}", "[1]");

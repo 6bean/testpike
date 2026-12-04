@@ -3,6 +3,11 @@ package com.sixbean.testpike.admin.requirement.infrastructure.remote.client;
 import com.sixbean.testpike.admin.auth.app.component.UserContext;
 import com.sixbean.testpike.admin.project.api.dto.PageView;
 import com.sixbean.testpike.admin.requirement.api.dto.CaseBriefView;
+import com.sixbean.testpike.admin.requirement.api.dto.RequirementAnchorSweepView;
+import com.sixbean.testpike.admin.requirement.api.dto.RequirementBatchDeleteView;
+import com.sixbean.testpike.admin.requirement.api.dto.RequirementReanchorEventsView;
+import com.sixbean.testpike.admin.requirement.api.dto.RequirementReanchorRunView;
+import com.sixbean.testpike.admin.requirement.api.dto.RequirementReanchorView;
 import com.sixbean.testpike.admin.requirement.api.dto.RequirementVersionView;
 import com.sixbean.testpike.admin.requirement.api.dto.CreateRequirementRequest;
 import com.sixbean.testpike.admin.requirement.api.dto.LinkResultView;
@@ -178,6 +183,57 @@ public class RestCoreRequirementClient implements CoreRequirementClient {
     public TraceChainView traceChainOfCase(long caseId) {
         return call(HttpMethod.GET, "/internal/cases/" + caseId + "/trace-chain",
                 null, new ParameterizedTypeReference<>() {
+                });
+    }
+
+    @Override
+    public RequirementReanchorView reanchorRequirement(long requirementId, Long targetDocumentId) {
+        String uri = UriComponentsBuilder.fromPath("/internal/requirements/" + requirementId + "/reanchor")
+                .queryParamIfPresent("targetDocumentId", Optional.ofNullable(targetDocumentId))
+                .build().encode().toUriString();
+        return call(HttpMethod.POST, uri, null, new ParameterizedTypeReference<>() {
+        });
+    }
+
+    @Override
+    public RequirementAnchorSweepView reanchorProjectRequirements(long projectId, Long targetDocumentId) {
+        String uri = UriComponentsBuilder.fromPath("/internal/requirements/reanchor-project")
+                .queryParam("projectId", projectId)
+                .queryParamIfPresent("targetDocumentId", Optional.ofNullable(targetDocumentId))
+                .build().encode().toUriString();
+        return call(HttpMethod.POST, uri, null, new ParameterizedTypeReference<>() {
+        });
+    }
+
+    @Override
+    public RequirementReanchorRunView startProjectReanchorRun(long projectId, Long targetDocumentId) {
+        String uri = UriComponentsBuilder.fromPath("/internal/requirements/reanchor-runs")
+                .queryParam("projectId", projectId)
+                .queryParamIfPresent("targetDocumentId", Optional.ofNullable(targetDocumentId))
+                .build().encode().toUriString();
+        return call(HttpMethod.POST, uri, null, new ParameterizedTypeReference<>() {
+        });
+    }
+
+    @Override
+    public RequirementReanchorEventsView reanchorRunEvents(String runId, long cursor, Integer limit) {
+        String uri = UriComponentsBuilder
+                .fromPath("/internal/requirements/reanchor-runs/" + runId + "/events")
+                .queryParam("cursor", Math.max(0, cursor))
+                .queryParamIfPresent("limit", Optional.ofNullable(limit))
+                .build().encode().toUriString();
+        return call(HttpMethod.GET, uri, null, new ParameterizedTypeReference<>() {
+        });
+    }
+
+    @Override
+    public RequirementBatchDeleteView batchDeleteRequirements(long projectId, List<Long> ids, String remark) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("projectId", projectId);
+        body.put("ids", ids);
+        putIfNotNull(body, "remark", remark);
+        return call(HttpMethod.POST, "/internal/requirements/batch-delete", body,
+                new ParameterizedTypeReference<>() {
                 });
     }
 

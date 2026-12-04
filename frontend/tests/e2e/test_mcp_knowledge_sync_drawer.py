@@ -33,6 +33,7 @@ from conftest import (
     assert_no_errors,
     pick_project_in_header,
 )
+from dialog_geom import assert_dialog_zero_phantom_scrollbar
 from playwright.sync_api import expect
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -152,6 +153,8 @@ def _open_drawer(page, server_name: str):
     row.get_by_role("button", name="同步订阅").click()
     drawer = page.locator('[data-test="ksync-drawer"]')
     expect(drawer).to_be_visible(timeout=10000)
+    geo = assert_dialog_zero_phantom_scrollbar(page, '[data-test="ksync-drawer"]')
+    print(f"[GAUGE] ksync-drawer {geo}")
     return drawer
 
 
@@ -217,6 +220,9 @@ def test_ledger_scale_create_run_dedup_persist(logged_in, collectors, seeded_ser
     dialog.locator('[data-test="ksync-form-target"]').click()
     page.locator(".tp-ksync-target-popper").locator(".el-select-dropdown__item").first.click()
     expect(dialog.locator('[data-test="ksync-form-auto"]')).to_be_visible()
+    form_geo = assert_dialog_zero_phantom_scrollbar(
+        page, '[data-test="ksync-form-dialog"]')
+    print(f"[GAUGE] ksync-form-dialog {form_geo}")
     dialog.locator('[data-test="ksync-form-submit"]').click()
     expect(page.locator(".el-message--success").first).to_be_visible(timeout=15000)
 

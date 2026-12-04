@@ -8,6 +8,7 @@ from conftest import (
     sql_query,
 )
 from playwright.sync_api import expect
+from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 
 def _token_row(page, name):
@@ -35,6 +36,7 @@ def test_api_token_create_revoke_flow(logged_in, collectors):
     dialog = page.locator('[data-test="token-create-dialog"]')
     expect(dialog).to_be_visible()
     dialog.locator('[data-test="token-create-name"]').fill(name)
+    print("[GAUGE]", assert_dialog_zero_phantom_scrollbar(page, '[data-test="token-create-dialog"]'))
     scope_select = dialog.locator('[data-test="token-create-scopes"]')
     for scope in ("mcp.read", "mcp.case"):
         scope_select.click()
@@ -50,6 +52,7 @@ def test_api_token_create_revoke_flow(logged_in, collectors):
 
     plain_dialog = page.locator('[data-test="token-plaintext-dialog"]')
     expect(plain_dialog).to_be_visible()
+    print("[GAUGE]", assert_dialog_zero_phantom_scrollbar(page, '[data-test="token-plaintext-dialog"]'))
     plaintext = plain_dialog.locator('[data-test="token-plaintext"]').inner_text()
     assert plaintext.startswith("tp_pat_"), f"明文前缀异常: {plaintext[:16]}"
     plain_dialog.locator('[data-test="token-copy"]').click()

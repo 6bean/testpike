@@ -3,6 +3,7 @@ package com.sixbean.testpike.core.appauto.domain.service.impl;
 import com.sixbean.testpike.common.pipeline.DenialGuidanceFrame;
 import com.sixbean.testpike.common.exception.BizErrorCode;
 import com.sixbean.testpike.common.exception.ServiceException;
+import com.sixbean.testpike.common.util.LocaleBundleText;
 import com.sixbean.testpike.core.appauto.api.dto.AppautoUpgradeWindowView;
 import com.sixbean.testpike.core.appauto.domain.component.AppautoConfigReader;
 import com.sixbean.testpike.core.appauto.domain.service.AppautoUpgradeWindowService;
@@ -22,6 +23,7 @@ public class AppautoUpgradeWindowServiceImpl implements AppautoUpgradeWindowServ
 
     
     private static final int LOOKBACK_DAYS = 7;
+    private static final String BUNDLE = "locales.appauto-upgrade-window";
 
     private final AppautoConfigReader configReader;
     private final JdbcTemplate jdbcTemplate;
@@ -35,16 +37,26 @@ public class AppautoUpgradeWindowServiceImpl implements AppautoUpgradeWindowServ
     @Override
     public List<AppautoUpgradeWindowView> recommend() {
         if (!configReader.upgradeWindowEnabled()) {
-            throw new ServiceException(DenialGuidanceFrame.switchClosed("智能排窗",
+            throw new ServiceException(DenialGuidanceFrame.switchClosedFeature("appauto.upgradeWindow",
                     AppautoConfigReader.KEY_UPGRADE_WINDOW), BizErrorCode.FORBIDDEN);
         }
         Integer running = jdbcTemplate.queryForObject("""
                 SELECT count(*) FROM tp_upgrade_plan WHERE status IN ('RUNNING', 'PAUSED')
                 """, Integer.class);
         if (running != null && running > 0) {
-            throw new ServiceException("该窗有在跑计划——当前有 " + running
-                    + " 个升级计划处于执行/暂停中，排完这批再排新窗（红线：升级窗与在跑计划冲突拒答）",
-                    BizErrorCode.VALIDATION_ERROR);
+            List<String> busyPlans = jdbcTemplate.queryForList("""
+                    SELECT concat('#', id) FROM tp_upgrade_plan
+                    WHERE status IN ('RUNNING', 'PAUSED')
+                    ORDER BY id LIMIT 5
+                    """, String.class);
+            String planList = String.join(", ", busyPlans)
+                    + (running > busyPlans.size() ? ", ..." : "");
+            throw new ServiceException("Cannot recommend an upgrade window yet: " + running
+                    + " upgrade plan(s) are running or paused (" + planList + ") - open System"
+                    + " management -> Upgrade center to check their progress, wait for them to"
+                    + " finish or cancel them, then request a window again (System management - Upgrade center)",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.upgrade.window.err.plansBusy", running, planList);
         }
 
         Map<Integer, Integer> busyByHour = busyCurve();
@@ -95,12 +107,15 @@ public class AppautoUpgradeWindowServiceImpl implements AppautoUpgradeWindowServ
  
     private String canaryHint(int nodes) {
         if (nodes <= 0) {
-            return "集群暂无部件台账节点——先接入执行器心跳再排升级窗";
+            return text("hint.noNodes");
         }
         if (nodes == 1) {
-            return "仅 1 节点：无金丝雀可言，直接单台升级+升级后自查通过率";
+            return text("hint.singleNode");
         }
-        return "建议金丝雀 1 台先升（通过率达标再分批），每批不超 "
-                + Math.max(1, nodes / 3) + " 台、批间冷却按金丝雀线自动刹车";
+        return text("hint.canary", String.valueOf(Math.max(1, nodes / 3)));
+    }
+
+    private static String text(String key, Object... args) {
+        return LocaleBundleText.text(BUNDLE, key, args);
     }
 }

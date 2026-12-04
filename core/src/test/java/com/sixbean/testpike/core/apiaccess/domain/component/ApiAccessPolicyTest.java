@@ -64,8 +64,8 @@ class ApiAccessPolicyTest {
         // Reader-facing refusal since the 2026-11 wording batch: it names what to do instead
         // (the page), never an internal table. Effect unchanged: an anchorless entry without a
         // verified row stays denied.
-        assertTrue(blocked.reason().contains("暂未开放到对话"), blocked.reason());
-        assertTrue(blocked.reason().contains("功能页面"), blocked.reason());
+        assertTrue(blocked.reason().contains("暂未开放到对话"), blocked.reason()); // no-cjk-keep: zh refusal-message corpus pinned until locale-key migration
+        assertTrue(blocked.reason().contains("功能页面"), blocked.reason()); // no-cjk-keep: zh refusal-message corpus pinned until locale-key migration
 
         ApiAccessVerdict allowed = policy.decide(spec,
                 Map.of(spec.key(), row(spec.key(), true, true, null)));
@@ -146,7 +146,7 @@ class ApiAccessPolicyTest {
             ApiEndpointSpec spec = anchoredRead(pattern);
             ApiAccessVerdict verdict = policy.decide(spec, Map.of());
             assertFalse(verdict.allowed(), pattern + " must stay out of reach");
-            assertTrue(verdict.reason().startsWith("该面不在直通可达集："), pattern + " -> " + verdict.reason());
+            assertTrue(verdict.reason().startsWith("该面不在直通可达集："), pattern + " -> " + verdict.reason()); // no-cjk-keep: zh refusal-message corpus pinned until locale-key migration
         }
     }
 
@@ -192,5 +192,45 @@ class ApiAccessPolicyTest {
         // and the read door's default is open (R32: AI features ship enabled).
         configCache.remove(ApiAccessPolicy.KEY_ENABLED);
         assertTrue(policy.decide(anchoredRead("/internal/cases"), Map.of()).allowed());
+    }
+
+    private ApiEndpointSpec projectionEntry() {
+        // The catalog derives this shape automatically from the live mapping: a GET whose only
+        // parameter is a path id (addressable by the door).
+        return read("/internal/llm-configs/{id}/projection", List.of(
+                new ApiEndpointParam("id", ApiEndpointParam.IN_PATH, true, "long", null)));
+    }
+
+    @Test
+    void llmConfigProjectionEntryIsReachableWithVerifiedRowInsideClosedFamily() {
+        // A registered single-entry exception opens only this field-projected read inside an
+        // otherwise closed family; the governance row still has to verify it (fail-closed kept).
+        ApiEndpointSpec spec = projectionEntry();
+        ApiAccessVerdict verdict = policy.decide(spec,
+                Map.of(spec.key(), row(spec.key(), true, true, null)));
+        assertTrue(verdict.allowed(), verdict.reason());
+    }
+
+    @Test
+    void projectionExceptionWithoutGovernanceRowStaysDenied() {
+        // The exception never bypasses the registration overlay: an unverified projection entry
+        // remains out of reach.
+        ApiEndpointSpec spec = projectionEntry();
+        ApiAccessVerdict verdict = policy.decide(spec, Map.of());
+        assertFalse(verdict.allowed(), verdict.reason());
+        assertTrue(verdict.reason().contains("暂未开放到对话"), verdict.reason()); // no-cjk-keep: zh refusal-message corpus pinned until locale-key migration
+    }
+
+    @Test
+    void otherLlmConfigFamilyEntriesStayClosed() {
+        // The exception is keyed by the exact entry, not by prefix: the raw single-row read,
+        // the list and the write surfaces keep the family denial.
+        for (String pattern : List.of("/internal/llm-configs", "/internal/llm-configs/{id}")) {
+            ApiEndpointSpec spec = read(pattern, List.of());
+            ApiAccessVerdict verdict = policy.decide(spec,
+                    Map.of(spec.key(), row(spec.key(), true, true, null)));
+            assertFalse(verdict.allowed(), pattern + " must stay closed: " + verdict.reason());
+            assertTrue(verdict.reason().contains("不在直通可达集"), verdict.reason()); // no-cjk-keep: zh refusal-message corpus pinned until locale-key migration
+        }
     }
 }

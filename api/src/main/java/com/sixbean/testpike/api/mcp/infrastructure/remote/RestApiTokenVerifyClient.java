@@ -31,14 +31,15 @@ public class RestApiTokenVerifyClient implements ApiTokenVerifyClient {
         ApiTokenVerifyPayload payload = RestClientInvoker.call(rest, HttpMethod.POST,
                 "/internal/api-tokens/verify", Map.of("plaintext", plaintext), RESP_VERIFY, null);
         if (payload == null) {
-            return McpVerifyOutcome.invalid("Token 无效或认证服务未返回结果");
+            return McpVerifyOutcome.invalid("The token could not be verified: the authentication service returned"
+                    + " no result. Retry in a moment; if it persists, check that the core service is running.");
         }
         if (payload.ok()) {
             return McpVerifyOutcome.ok(payload.userId(), payload.tokenId(),
                     payload.scopes() == null ? List.of() : payload.scopes(),
                     payload.projectScope() == null ? List.of() : payload.projectScope());
         }
-        String message = payload.message() == null ? "Token 无效" : payload.message();
+        String message = payload.message() == null ? "Invalid API token" : payload.message();
         String status = payload.status() == null ? "INVALID" : payload.status();
         return switch (status) {
             case "REVOKED" -> McpVerifyOutcome.revoked(message);

@@ -90,12 +90,12 @@ public final class StallFingerprintGuard {
      * user), so it carries plain operational language only.
      */
     private String guidanceFrame(String toolName, Streak streak) {
-        return "工具「" + toolName + "」已连续 " + streak.count()
-                + " 次以同类错误失败（错误类型：" + FailureTriage.labelOf(streak.errorKind())
-                + "），第 " + (streak.count() + 1) + " 次相同参数的调用已被系统拒绝。"
-                + "请从以下三种策略中任选其一继续：①调整查询条件或对象，换一种方式重新获取；"
-                + "②向用户追问以澄清意图或补充缺失信息；③如实告知用户该数据暂时无法取得，"
-                + "并基于已获取的信息给出结论。同类错误重试不再会被放行。";
+        return "Tool \"" + toolName + "\" failed " + streak.count()
+                + " consecutive times with the same error kind (error kind: " + FailureTriage.labelOf(streak.errorKind())
+                + "); call #" + (streak.count() + 1) + " with identical arguments was blocked by the system. "
+                + "Choose one of three strategies to continue: 1) adjust the query conditions or the target and fetch differently; "
+                + "2) ask the user to clarify the intent or supply the missing information; 3) tell the user this data is temporarily unavailable "
+                + "and state the conclusion from what was already obtained. Retrying the same error will not be admitted.";
     }
 
     private static String key(String toolName, String callArgs) {

@@ -38,6 +38,16 @@ public class AutoDefectSupport {
     private static final int DEFECT_NEW = 1;
     private static final int DEFECT_REOPENED = 6;
 
+    /**
+     * Stable classification token (prototype trial-anchor, bilateral-pinned by
+     * executor/tests/test_element_reference_locator.py): an executor failure
+     * whose every tried row was a prototype-sourced candidate carries this in
+     * error_detail. Such a first-run miss is ledger knowledge (the anchor was
+     * never field-verified) and must not pollute the defect ledger; regular
+     * anchor rot without the token still files defects unchanged.
+     */
+    public static final String PROTOTYPE_UNVERIFIED_TOKEN = "原型锚未验证";
+
     private final JdbcTemplate jdbcTemplate;
     private final FailureSignatureSupport failureSignatureSupport;
     private final ProjectOwners projectOwners;
@@ -97,13 +107,14 @@ public class AutoDefectSupport {
                                    FROM jsonb_array_elements(t.steps_timeline) elem
                                   WHERE elem->>'status' = 'fail' LIMIT 1), 0) AS fail_step,
                        tc.title AS case_title, b.project_id
-                FROM tp_exec_task t
+                 FROM tp_exec_task t
                 JOIN tp_test_case tc ON tc.id = t.case_id AND tc.deleted = 0
                 JOIN tp_exec_batch b ON b.id = t.batch_id
                 WHERE t.batch_id = ? AND t.status IN """ + FAILED_TASK_STATUSES + """
                  AND t.case_id IS NOT NULL
+                 AND (t.error_detail IS NULL OR t.error_detail NOT LIKE '%' || ? || '%')
                 ORDER BY t.id
-                """, batchId);
+                """, batchId, PROTOTYPE_UNVERIFIED_TOKEN);
     }
 
     

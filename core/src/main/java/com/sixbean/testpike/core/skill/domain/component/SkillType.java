@@ -3,11 +3,11 @@ package com.sixbean.testpike.core.skill.domain.component;
 
 public enum SkillType {
 
-    CASE_CHECK(1, "用例检查"),
-    REQUIREMENT_COMPLETE(2, "需求补齐"),
-    SCRIPT_DEV_STANDARD(3, "脚本开发规范"),
-    TEST_EXEC_STANDARD(4, "测试执行规范"),
-    FREE(5, "自由");
+    CASE_CHECK(1, "用例检查"),  // no-cjk-keep: on-screen enum label source; locale label keys planned, ticket open
+    REQUIREMENT_COMPLETE(2, "需求补齐"),  // no-cjk-keep: on-screen enum label source; locale label keys planned, ticket open
+    SCRIPT_DEV_STANDARD(3, "脚本开发规范"),  // no-cjk-keep: on-screen enum label source; locale label keys planned, ticket open
+    TEST_EXEC_STANDARD(4, "测试执行规范"),  // no-cjk-keep: on-screen enum label source; locale label keys planned, ticket open
+    FREE(5, "自由");  // no-cjk-keep: on-screen enum label source; locale label keys planned, ticket open
 
     private final int code;
     private final String label;

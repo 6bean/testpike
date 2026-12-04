@@ -228,13 +228,13 @@ class ToolMarketServiceTest {
     }
 
     @Test
-    void 非published拒40001引导语含已发布_不存在404() {
+    void nonPublishedDownloadRefusedWithPublishedGuidance_missingToolIs404() {
         long authorId = SharedDbFixtureSweep.seedUser(jdbcTemplate, "tmt-np", "拒下载");
         ToolInfo draft = support.createTrackedTool(toolService, authorId, doc(null, "未发布工具", "x"));
         ServiceException forbidden = assertThrows(ServiceException.class,
                 () -> toolMarketService.download(draft.id(), "md"));
         assertEquals(BizErrorCode.VALIDATION_ERROR, forbidden.getCode());
-        assertTrue(forbidden.getMessage().contains("已发布"), forbidden.getMessage());
+        assertEquals("tool.market.downloadNotPublished", forbidden.getMessageKey());
         assertThrows(ServiceException.class, () -> toolMarketService.download(999999L, "md"));
     }
 
@@ -291,7 +291,7 @@ class ToolMarketServiceTest {
 
 
     @Test
-    void IT_TOOL_05非zip与契约缺失各400人话_零落库() {
+    void nonZipOrMissingContractRefusedWithoutPersistence() {
         long authorId = SharedDbFixtureSweep.seedUser(jdbcTemplate, "tmt-b", "坏文件");
         ServiceException notZip = assertThrows(ServiceException.class, () -> toolMarketService.importTool(
                 authorId, null, "raw.zip", "# 不是 zip 的裸文本".getBytes(StandardCharsets.UTF_8)));
@@ -311,7 +311,8 @@ class ToolMarketServiceTest {
 
         ServiceException docNoBody = assertThrows(ServiceException.class, () -> toolMarketService.importTool(
                 authorId, null, "nb.zip", zipBytes(Map.of("name", "空正文", "type", 1))));
-        assertTrue(docNoBody.getMessage().contains("正文"), docNoBody.getMessage());
+        assertTrue(docNoBody.getMessage().contains("body"), docNoBody.getMessage());
+        assertEquals("tool.doc.bodyRequired", docNoBody.getMessageKey());
 
         assertTrue(support.newToolIds().isEmpty(), "全部拒绝零落库");
     }

@@ -261,7 +261,7 @@ class SystemGroupDoorScopeTest {
         try {
             ServiceException empty = assertThrows(ServiceException.class, () -> confirmationService
                     .issueGroupConfirmTokenByScope(userId, sysWire(ghostProject)));
-            assertTrue(empty.getMessage().contains("待确认"),
+            assertTrue(empty.getMessage().contains("no pending draft cards left"),
                     "an empty group refuses loudly, same posture as the dialog door");
         } finally {
             jdbcTemplate.update("DELETE FROM tp_project WHERE id = ?", ghostProject);

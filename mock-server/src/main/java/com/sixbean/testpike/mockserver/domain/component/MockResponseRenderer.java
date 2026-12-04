@@ -58,12 +58,12 @@ public class MockResponseRenderer {
             case MODE_STATIC -> root.path("body").asText("");
             case MODE_TEMPLATE -> kernel.render(root.path("body").asText(""));
             case MODE_SCHEMA -> throw new ServiceException(
-                    "响应构造 bodyMode=schema：schema 合成档随契约直出批次上线，"
-                            + "当前仅支持 static / template 两态",
+                    "response bodyMode=schema: schema-synthesized bodies ship with the contract-direct batch; "
+                            + "currently only static / template are supported",
                     BizErrorCode.VALIDATION_ERROR);
             default -> throw new ServiceException(
-                    "响应构造 bodyMode「" + bodyMode + "」不是支持的模式，"
-                            + "当前可用：static / template",
+                    "response bodyMode '" + bodyMode + "' is not a supported mode; "
+                            + "available modes: static / template",
                     BizErrorCode.VALIDATION_ERROR);
         };
         return new MockRenderedResponse(status, headers, body);
@@ -82,19 +82,19 @@ public class MockResponseRenderer {
 
     private JsonNode parsePayload(String responseJson) {
         if (responseJson == null || responseJson.isBlank()) {
-            throw new ServiceException("stub 响应构造为空，无法出响应（请在表单构建器补齐）",
+            throw new ServiceException("stub response construction is empty; cannot produce a response (fill it in the form builder)",
                     BizErrorCode.VALIDATION_ERROR);
         }
         try {
             JsonNode root = PAYLOAD_MAPPER.readTree(responseJson);
             if (!root.isObject()) {
-                throw new ServiceException("stub 响应构造必须是 JSON 对象"
-                        + "（status/headers/bodyMode/body 键），当前不是对象形态",
+                throw new ServiceException("stub response construction must be a JSON object"
+                        + " with keys status/headers/bodyMode/body; the current value is not an object",
                         BizErrorCode.VALIDATION_ERROR);
             }
             return root;
         } catch (com.fasterxml.jackson.core.JsonProcessingException ex) {
-            throw new ServiceException("stub 响应构造不是合法 JSON：" + ex.getOriginalMessage(),
+            throw new ServiceException("stub response construction is not valid JSON: " + ex.getOriginalMessage(),
                     BizErrorCode.VALIDATION_ERROR);
         }
     }

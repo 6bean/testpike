@@ -69,21 +69,21 @@ public class PopupRuleLearnDraftStrategy implements DraftWriteStrategy {
     @Override
     public Integer land(Map<String, Object> draftRow, long operatorId) {
         DraftLandContext ctx = DraftLandContext.open(draftRow, sessionService, objectMapper,
-                "AI 弹窗规则学习草案内容无法解析，确认学习已拒绝（请重新让 AI 生成提案）");
+                "The popup-rule learning draft payload could not be parsed, so the confirmed learning was rejected -- ask the AI to generate a new proposal");
         JsonNode body = ctx.body();
         long draftId = ctx.draftId(), sessionId = ctx.sessionId(), projectId = ctx.projectId();
         long taskId = body.path("taskId").asLong(0L);
         if (taskId <= 0) {
             throw new ServiceException(
-                    "AI 弹窗规则学习草案缺少执行任务编号 taskId，无法学习——请在「执行中心」打开该任务详情后从任务行发起弹窗规则学习",
-                    BizErrorCode.VALIDATION_ERROR);
+                    "The popup-rule learning draft carries no execution task id (taskId is empty), so learning was rejected: open that task in the execution center and start popup-rule learning from its task row",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.draft.popupRuleLearningDraft");
         }
         ExecTaskInfo task = execTaskService.get(taskId);
         if (task.projectId() != projectId) {
             throw new ServiceException(
-                    "AI 弹窗规则学习草案指向的执行任务不属于当前会话项目，本次学习已拒绝；"
-                            + "请前往「执行中心」选择本项目内已完成的执行任务，再在「AI 对话」让助手重新生成学习提案",
-                    BizErrorCode.VALIDATION_ERROR);
+                    "The execution task this draft points to does not belong to the project of the current chat session, so this learning was rejected: "
+                            + "pick a finished execution task of this project in the execution center page, then ask the assistant in the AI chat panel to generate a new learning proposal",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.draft.executionTaskThisDraft");
         }
         // Every other legality decision (learning switch, frame availability,
         // structure gate) is re-taken by the learn chain itself; this

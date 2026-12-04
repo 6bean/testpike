@@ -2,7 +2,7 @@
   <el-dialog
     v-model="visible"
     :title="t('appauto.onboard.title')"
-    width="800px"
+    class="tp-dialog--lg"
     destroy-on-close
     data-test="onboard-wizard"
   >
@@ -66,7 +66,7 @@
           </el-select>
         </el-form-item>
         <el-form-item v-if="form.deviceType === 'ADB'" :label="t('appauto.onboard.formAdbAddress')" required>
-          <el-input v-model="form.adbAddress" placeholder="192.168.1.10:5555" data-test="onboard-form-adb" />
+          <el-input v-model="form.adbAddress" placeholder="192.0.2.10:5555" data-test="onboard-form-adb" />
         </el-form-item>
       </el-form>
       <p v-if="registeredSerial" class="obw__ok" data-test="onboard-device-ok">

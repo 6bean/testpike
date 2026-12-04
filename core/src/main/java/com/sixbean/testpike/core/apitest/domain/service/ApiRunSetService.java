@@ -1,9 +1,11 @@
 package com.sixbean.testpike.core.apitest.domain.service;
 
 import com.sixbean.testpike.core.apitest.api.dto.ApiRunSetDetail;
+import com.sixbean.testpike.core.apitest.api.dto.ApiRunSetClosure;
 import com.sixbean.testpike.core.apitest.api.dto.ApiRunSetInfo;
 import com.sixbean.testpike.core.apitest.api.dto.ApiRunSetPageView;
 import com.sixbean.testpike.core.apitest.api.dto.ApiRunSetPreviewStep;
+import com.sixbean.testpike.core.apitest.api.dto.ClosureRunCreateInput;
 import com.sixbean.testpike.core.apitest.api.dto.RunSetCreateInput;
 
 import java.util.List;
@@ -42,6 +44,22 @@ public interface ApiRunSetService {
  * the same plan grammar the advancer uses — never re-derived in the UI.
  */
     List<ApiRunSetPreviewStep> preview(long collectionId);
+
+    /**
+     * Minimal dependency closure of one request: the earlier hops that produce
+     * every key it references, computed from the same plan grammar the launch
+     * preview and the advancer use. Keys with no earlier producer and no pool
+     * value are reported honestly instead of being run blindly.
+     */
+    ApiRunSetClosure closure(long collectionId, long requestId);
+
+    /**
+     * Launch a dependency-closure run: pin the closure subset (predecessors +
+     * target, tree order) and open a ledger the advancer drives exactly like a
+     * whole-collection run. The pool keeps evolving across the subset hops, so
+     * the target reads the values its predecessors just extracted.
+     */
+    ApiRunSetInfo createClosureRun(Long operatorId, ClosureRunCreateInput input);
 
     /**
      * One paged window of the collection's run-set history, newest first

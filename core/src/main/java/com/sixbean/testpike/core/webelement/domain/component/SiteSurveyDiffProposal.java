@@ -48,7 +48,7 @@ public class SiteSurveyDiffProposal {
                     "该测绘记录不属于这个站点档案（或记录过旧，尚未包含逐页采集明细），"
                             + "无法生成差异复核提案。请从「站点档案」抽屉的测绘记录清单"
                             + "中选择本次档案下的一条测绘记录；旧记录可重新发起一次整站测绘。",
-                    BizErrorCode.NOT_FOUND);
+                    BizErrorCode.NOT_FOUND).withMessageKey("webelement.survey.diff_run_not_found");
         }
         List<Map<String, Object>> baselineRows = jdbc.queryForList(
                 "SELECT id, page_writes FROM tp_site_survey_run"
@@ -103,7 +103,7 @@ public class SiteSurveyDiffProposal {
             throw new ServiceException(
                     "该测绘记录的逐页明细无法解析，差异复核暂不可用。"
                             + "请到「站点档案」重新发起一次整站测绘生成新明细。",
-                    BizErrorCode.INTERNAL_ERROR);
+                    BizErrorCode.INTERNAL_ERROR).withMessageKey("webelement.survey.diff_payload_unreadable");
         }
         return tally;
     }

@@ -59,6 +59,21 @@ public final class ExploreEnvelopeContract {
         return action != null && MOBILE_ROAM_ACTION_SET.contains(action);
     }
 
+    // ------------------------------------------------ page survey dialect
+
+    /**
+     * Page-survey goal dialect prefix: the dispatch door of the element
+     * library files explore sessions whose goal starts with it, and the
+     * ai-service kernel reads the same marker before the first collection
+     * round to replay the declared request once (try-it).
+     */
+    public static final String PAGE_SURVEY_GOAL_PREFIX = "整页测绘："; // no-cjk-keep: business goal marker the dispatch side writes into generated goal text
+
+    /** True when the goal carries the page-survey marker (dispatch and kernel share this one test). */
+    public static boolean isPageSurveyGoal(String goalText) {
+        return goalText != null && goalText.trim().startsWith(PAGE_SURVEY_GOAL_PREFIX);
+    }
+
     // ------------------------------------------------ whole-site survey dialect
 
     /** Whole-site survey goal dialect prefix (one word list, both services). */
@@ -76,6 +91,19 @@ public final class ExploreEnvelopeContract {
     /** True when the goal carries the whole-site marker (core collector and ai-service kernel share this one test). */
     public static boolean isSiteSurveyGoal(String goalText) {
         return goalText != null && goalText.trim().startsWith(SITE_SURVEY_GOAL_PREFIX);
+    }
+
+    // ------------------------------------------------ roam-testing dialect
+
+    /** Roam-testing agent goal dialect prefix (one word list, both services). */
+    public static final String ROAM_GOAL_PREFIX = "探索测试：";
+
+    /** Process-stream event kind of one roam run (tail-drawer replay channel). */
+    public static final String ROAM_JOB_KIND = "roam-run";
+
+    /** True when the goal carries the roam marker (dispatch door and relay share this one test). */
+    public static boolean isRoamGoal(String goalText) {
+        return goalText != null && goalText.trim().startsWith(ROAM_GOAL_PREFIX);
     }
 
     private ExploreEnvelopeContract() {

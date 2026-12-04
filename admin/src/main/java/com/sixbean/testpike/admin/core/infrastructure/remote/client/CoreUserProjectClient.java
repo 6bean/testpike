@@ -35,7 +35,7 @@ public interface CoreUserProjectClient {
                     .body(new ParameterizedTypeReference<>() {
                     });
             if (resp == null || !"0".equals(resp.getCode())) {
-                throw new IllegalStateException("core 服务返回异常: " + (resp == null ? "空响应" : resp.getMsg()));
+                throw new IllegalStateException("core service returned an error: " + (resp == null ? "empty response" : resp.getMsg()));
             }
             return resp.getData() == null ? List.of() : resp.getData();
         }

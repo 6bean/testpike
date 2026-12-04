@@ -168,6 +168,17 @@ class McpToolCatalogTest {
     }
 
     @Test
+    void 文档上传契约声明可选文档集键() {
+        String uploadSchema = catalog.byName("doc.upload").orElseThrow().inputSchemaJson();
+        assertTrue(uploadSchema.contains("\"set_id\""),
+                "doc.upload 必须对外声明可选文档集键: " + uploadSchema);
+        assertTrue(uploadSchema.contains("文档集"),
+                "set_id 描述必须点名集合语义与拒件后果: " + uploadSchema);
+        assertFalse(uploadSchema.split("\"set_id\"")[1].contains("required\":[\"project_id\",\"name\",\"content_base64\",\"set_id\""),
+                "set_id 保持可选，存量三元组必填零漂移");
+    }
+
+    @Test
     void 文档通道契约面_回执句柄与非阻塞语义在文案与schema双在位() {
         String upload = catalog.byName("doc.upload").orElseThrow().description();
         assertTrue(upload.contains("Idempotency-Key"),
@@ -195,5 +206,22 @@ class McpToolCatalogTest {
     void 目录列表按名称稳定排序() {
         List<String> ordered = catalog.all().stream().map(McpToolDefinition::name).toList();
         assertEquals(ordered.stream().sorted().toList(), ordered);
+    }
+
+    @Test
+    void 文档上传格式句与新格式集逐字一致() {
+        // The upload facade sentence must speak the same format set the
+        // extraction chain actually accepts (single-source whitelist after the
+        // office converters landed).
+        McpToolDefinition upload = catalog.byName("doc.upload").orElseThrow();
+        String d = upload.description();
+        assertFalse(d.contains("仅支持 PDF 与 Markdown"),
+                "旧格式句残留=假路（对外宣称比实际窄）: " + d);
+        for (String type : new String[] {"pdf", "markdown", "docx", "xlsx", "pptx"}) {
+            assertTrue(d.contains(type), "描述句必须点名在役格式 " + type + ": " + d);
+            assertTrue(upload.inputSchemaJson().contains(type),
+                    "doc_type 枚举必须随格式集扩值 " + type + ": " + upload.inputSchemaJson());
+        }
+        assertFalse(d.contains("暂仅支持"), "拒件口径句禁回到旧集: " + d);
     }
 }

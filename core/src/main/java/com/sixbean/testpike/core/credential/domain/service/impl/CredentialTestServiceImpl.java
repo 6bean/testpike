@@ -10,6 +10,7 @@ import com.sixbean.testpike.core.credential.domain.component.CredPlaceholderInje
 import com.sixbean.testpike.core.credential.domain.service.CredentialService;
 import com.sixbean.testpike.core.credential.domain.service.CredentialTestService;
 import com.sixbean.testpike.core.events.domain.component.ProbeExchangeRunner;
+import com.sixbean.testpike.core.events.domain.component.ProbeRequestMethods;
 import com.sixbean.testpike.core.events.domain.component.ProbeTrailRecorder;
 import com.sixbean.testpike.core.events.domain.component.TaskEventWriter;
 import com.sixbean.testpike.core.session.domain.service.LoginStateProbeService;
@@ -47,7 +48,6 @@ public class CredentialTestServiceImpl implements CredentialTestService {
     public static final String PLACEHOLDER_SHAPE = "{{CRED:引用键}}";
 
     private static final DateTimeFormatter TS = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
-    private static final Set<String> METHODS = Set.of("GET", "POST", "PUT");
     private static final String TIMEOUT_KEY = "credential.test.timeout-ms";
     private static final int TIMEOUT_DEFAULT_MS = 10000;
     /** Hot knob : degrade a 200 login-shell answer to UNKNOWN. */
@@ -79,9 +79,10 @@ public class CredentialTestServiceImpl implements CredentialTestService {
                         + "\n状态: " + (info.status() != null && info.status() == 1 ? "启用" : "停用")
                         + "\n口令回显: 恒打码（" + (info.secretMask() == null ? "无" : info.secretMask()) + "）");
 
-        String method = input.method() == null ? "POST" : input.method().strip().toUpperCase(Locale.ROOT);
-        if (!METHODS.contains(method)) {
-            return fail(token, ref, "请求方式不支持", "只接受 GET / POST / PUT，收到：" + input.method());
+        String method = ProbeRequestMethods.normalize(input.method(), "POST");
+        if (!ProbeRequestMethods.supports(method)) {
+            return fail(token, ref, "请求方式不支持",
+                    "只接受 " + ProbeRequestMethods.labels() + "，收到：" + input.method());
         }
         String credKey = info.credKey() == null ? "" : info.credKey();
 

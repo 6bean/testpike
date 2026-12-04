@@ -68,23 +68,24 @@ public class ApiTokenServiceImpl implements ApiTokenService {
     public ApiTokenCreated create(Long userId, ApiTokenCreateInput input) {
         if (input == null) {
             throw new ServiceException("Token 创建内容不能为空：请在「API Token」页点击「新建 Token」，"
-                    + "在「新建 API Token」弹窗填写名称与权限范围后再提交", BizErrorCode.VALIDATION_ERROR);
+                    + "在「新建 API Token」弹窗填写名称与权限范围后再提交", BizErrorCode.VALIDATION_ERROR) // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
+                 .withMessageKey("token.api.create_empty_input");
         }
         String name = input.name() == null ? "" : input.name().trim();
         if (name.isEmpty()) {
             throw new ServiceException("Token 名称不能为空（列表展示与吊销定位用）：请在「新建 API Token」"
                             + "弹窗的「名称」输入框填写用途标识（示例：CI 回归 Agent）",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("token.api.name_empty");
         }
         if (name.length() > NAME_MAX) {
             throw new ServiceException("Token 名称最长 " + NAME_MAX + " 字（当前 " + name.length() + " 字）："
                             + "请在「新建 API Token」弹窗的「名称」输入框缩短后重新提交",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("token.api.name_too_long", NAME_MAX, name.length());
         }
         if (userId == null) {
             throw new ServiceException("Token 属主不能为空：当前登录会话未带出用户身份，请重新登录"
                     + "（右上角头像菜单「退出登录」）后，再到「API Token」页点击「新建 Token」",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("token.api.owner_missing");
         }
         String normalizedScopes = normalizeScopes(input.scopes());
         String normalizedProjectScope = normalizeProjectScope(input.projectScope());
@@ -139,7 +140,7 @@ public class ApiTokenServiceImpl implements ApiTokenService {
             throw new ServiceException("登录状态已失效，请重新登录后再吊销 Token"
                             + "（重新登录入口在右上角头像菜单「退出登录」），"
                             + "再回到「API Token」列表点击对应行的「吊销」",
-                    BizErrorCode.UNAUTHORIZED);
+                    BizErrorCode.UNAUTHORIZED).withMessageKey("token.api.revoke_login_missing");
         }
         ApiTokenRow row = findOwnedById(id);
         if (!row.getUserId().equals(operatorId)
@@ -147,7 +148,7 @@ public class ApiTokenServiceImpl implements ApiTokenService {
             throw new ServiceException("只能吊销本人的 API Token（该 Token 属主不是当前账号）："
                             + "请在「API Token」列表核对行内属主后吊销本人的 Token，"
                             + "如需代吊销请联系系统管理员",
-                    BizErrorCode.FORBIDDEN);
+                    BizErrorCode.FORBIDDEN).withMessageKey("token.api.revoke_not_owner");
         }
         if (row.getRevoked() != null && row.getRevoked() == 1) {
             return;
@@ -206,20 +207,23 @@ public class ApiTokenServiceImpl implements ApiTokenService {
         if (scopes == null || scopes.isBlank()) {
             throw new ServiceException("Token 权限范围（scope）不能为空：请在「新建 API Token」弹窗勾选至少一项，"
                     + "或填逗号分隔且每项以 " + SCOPE_PREFIX + " 开头或为 " + SCOPE_CI
-                    + "（正确写法示例：mcp.case,mcp.read,ci）", BizErrorCode.VALIDATION_ERROR);
+                    + "（正确写法示例：mcp.case,mcp.read,ci）", BizErrorCode.VALIDATION_ERROR) // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
+                 .withMessageKey("token.api.scopes_empty", SCOPE_PREFIX, SCOPE_CI);
         }
         if (scopes.length() > SCOPES_MAX) {
             throw new ServiceException("Token 权限范围（scope）过长，最长 " + SCOPES_MAX
                     + " 字（当前 " + scopes.length() + " 字），请在「新建 API Token」弹窗删减不必要的"
                     + " mcp.* / ci 权限项（格式：逗号分隔，每项以 mcp. 开头或为 ci）",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR)
+                 .withMessageKey("token.api.scopes_too_long", SCOPES_MAX, scopes.length());
         }
         List<String> items = Arrays.stream(scopes.split(","))
                 .map(String::trim).filter(s -> !s.isEmpty()).toList();
         if (items.isEmpty()) {
             throw new ServiceException("Token 权限范围（scope）不能为空白：请在「新建 API Token」弹窗直接勾选，"
                     + "或填逗号分隔且每项以 " + SCOPE_PREFIX + " 开头或为 " + SCOPE_CI
-                    + "（正确写法示例：mcp.case,mcp.read,ci）", BizErrorCode.VALIDATION_ERROR);
+                    + "（正确写法示例：mcp.case,mcp.read,ci）", BizErrorCode.VALIDATION_ERROR) // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
+                 .withMessageKey("token.api.scopes_blank", SCOPE_PREFIX, SCOPE_CI);
         }
         for (String item : items) {
             boolean mcpScope = item.startsWith(SCOPE_PREFIX) && item.length() > SCOPE_PREFIX.length();
@@ -227,7 +231,8 @@ public class ApiTokenServiceImpl implements ApiTokenService {
                 throw new ServiceException("Token 权限范围（scope）「" + item
                         + "」非法：请改为每项以 " + SCOPE_PREFIX + " 开头（示例 mcp.case）或为字面 "
                         + SCOPE_CI + "（CI/CD 触发面），可在「新建 API Token」弹窗直接勾选权限项",
-                        BizErrorCode.VALIDATION_ERROR);
+                        BizErrorCode.VALIDATION_ERROR)
+                     .withMessageKey("token.api.scope_item_invalid", item, SCOPE_PREFIX, SCOPE_CI);
             }
         }
         return String.join(",", items);
@@ -250,7 +255,8 @@ public class ApiTokenServiceImpl implements ApiTokenService {
             if (!item.matches("\\d{1,19}")) {
                 throw new ServiceException("Token 项目范围只能填逗号分隔的项目 ID 数字"
                         + "（「" + item + "」不是有效的项目 ID）：请在「新建 API Token」弹窗的"
-                        + "「受限项目」下拉中直接勾选项目，无需手填 ID", BizErrorCode.VALIDATION_ERROR);
+                        + "「受限项目」下拉中直接勾选项目，无需手填 ID", BizErrorCode.VALIDATION_ERROR) // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
+                     .withMessageKey("token.api.project_scope_id_invalid", item);
             }
             ids.add(Long.parseLong(item));
         }
@@ -263,7 +269,8 @@ public class ApiTokenServiceImpl implements ApiTokenService {
             throw new ServiceException("Token 项目范围过长，最长 " + PROJECT_SCOPE_MAX
                     + " 字（当前 " + normalized.length() + " 字），请在「新建 API Token」弹窗的"
                     + "「受限项目」下拉中减少勾选的项目数量",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR)
+                 .withMessageKey("token.api.project_scope_too_long", PROJECT_SCOPE_MAX, normalized.length());
         }
         return normalized;
     }
@@ -288,7 +295,7 @@ public class ApiTokenServiceImpl implements ApiTokenService {
     private ApiTokenRow findOwnedById(Long id) {
         if (id == null) {
             throw new ServiceException("Token ID 不能为空：请从「API Token」列表对应行的「吊销」按钮发起操作",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("token.api.id_missing");
         }
         ApiTokenRow row = named.query(
                 "SELECT t.id, t.user_id, t.name, t.token_hash, t.scopes, t.expires_at,"
@@ -300,7 +307,7 @@ public class ApiTokenServiceImpl implements ApiTokenService {
         if (row == null) {
             throw new ServiceException("API Token 不存在（id=" + id + "）：该 Token 可能已被删除，"
                     + "请回到「API Token」列表核对指纹与名称后，点击对应行的「吊销」重试",
-                    BizErrorCode.NOT_FOUND);
+                    BizErrorCode.NOT_FOUND).withMessageKey("token.api.not_found", id);
         }
         return row;
     }

@@ -39,13 +39,13 @@ public class ClusterComponentIngestor {
         int landed = 0;
         for (Object row : rows) {
             if (!(row instanceof Map<?, ?> map)) {
-                log.warn("心跳部件扩报存在非对象行（诚实跳过该行）: {}", row);
+                log.warn("Heartbeat component inventory contains a non-object row, row skipped: {}", row);
                 continue;
             }
             String family = text(map.get("family"));
             String version = text(map.get("currentVersion"));
             if (family == null || version == null) {
-                log.warn("心跳部件扩报行缺 family 或 currentVersion（诚实跳过该行）: {}", map);
+                log.warn("Heartbeat component inventory row missing family or currentVersion, row skipped: {}", map);
                 continue;
             }
             // Source validation, unique-key idempotency, and judgment-spectrum re-evaluation are all handled by the existing service-layer chain, leaving zero duplicate logic in this component.
@@ -55,7 +55,7 @@ public class ClusterComponentIngestor {
                 componentService.upsert(nodeId, family, version, "heartbeat", null, null);
                 landed++;
             } catch (RuntimeException e) {
-                log.warn("心跳部件扩报行入账失败（该行诚实跳过，同批其余照常）: family={} cause={}",
+                log.warn("Heartbeat component inventory row failed to persist, row skipped while the rest of the batch continues: family={} cause={}",
                         family, e.getMessage());
             }
         }

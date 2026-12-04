@@ -387,7 +387,7 @@ class ChatSessionInternalControllerTest {
         try {
             ServiceException refusal = assertThrows(ServiceException.class,
                     () -> controller.undoSession(session.id(), session.userId()));
-            assertTrue(refusal.getMessage().contains("还没有已接受的用例写入"),
+            assertTrue(refusal.getMessage().contains("no accepted case write yet"),
                     "the owner must hear the undo service's own sentence: " + refusal.getMessage());
         } finally {
             jdbcTemplate.update("DELETE FROM tp_ai_chat_session WHERE id = ?", session.id());

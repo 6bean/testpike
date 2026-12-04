@@ -109,7 +109,8 @@ class AppautoExploreAccessGateTest {
         ServiceException missing = assertThrows(ServiceException.class,
                 () -> exploreService.create(1L, projectId, mobileInput(null)));
         assertEquals(40001, missing.getCode().intValue());
-        assertTrue(missing.getMessage().contains("环境"), "人话点名环境申报: " + missing.getMessage());
+        assertEquals("appauto.exploreGate.envRequired", missing.getMessageKey(),
+                "environment declaration refusal must be keyed: " + missing.getMessage());
     }
 
     
@@ -119,7 +120,8 @@ class AppautoExploreAccessGateTest {
         ServiceException denied = assertThrows(ServiceException.class,
                 () -> exploreService.create(1L, projectId, mobileInput(prodEnvId)));
         assertEquals(40301, denied.getCode().intValue());
-        assertTrue(denied.getMessage().contains("生产"), "人话点名生产禁入: " + denied.getMessage());
+        assertEquals("appauto.exploreGate.productionForbidden", denied.getMessageKey(),
+                "production refusal must be keyed: " + denied.getMessage());
     }
 
     
@@ -140,7 +142,8 @@ class AppautoExploreAccessGateTest {
                 new ProjectCreateInput("探索闸他项目", "EXPGATE-OTH", "zh-CN", "P1", null));
         ServiceException denied = assertThrows(ServiceException.class,
                 () -> exploreService.create(1L, otherProject, mobileInput(testEnvId)));
-        assertTrue(denied.getMessage().contains("不属于"), "人话点名归属越界: " + denied.getMessage());
+        assertEquals("appauto.exploreGate.envNotOwned", denied.getMessageKey(),
+                "foreign environment refusal must be keyed: " + denied.getMessage());
     }
 
     
@@ -186,6 +189,7 @@ class AppautoExploreAccessGateTest {
                 () -> exploreService.create(1L, projectId,
                         new ExploreCreateInput("目标", "app://", testEnvId)));
         assertEquals(40001, bad.getCode().intValue());
-        assertTrue(bad.getMessage().contains("包名"), "人话点名包名: " + bad.getMessage());
+        assertEquals("appauto.exploreGate.packageRequired", bad.getMessageKey(),
+                "blank package refusal must be keyed: " + bad.getMessage());
     }
 }

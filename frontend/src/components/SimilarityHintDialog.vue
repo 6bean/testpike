@@ -2,7 +2,7 @@
   <el-dialog
     v-model="visible"
     :title="t('case.similarityTitle')"
-    width="880px"
+    class="tp-dialog--lg"
     destroy-on-close
     :close-on-click-modal="false"
     data-test="similarity-dialog"

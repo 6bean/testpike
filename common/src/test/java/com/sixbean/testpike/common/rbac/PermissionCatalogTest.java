@@ -25,7 +25,7 @@ class PermissionCatalogTest {
 
     @Test
     void catalogCoversAllFunctionPointsWithV11() {
-        assertEquals(210, PermissionCatalog.values().length,
+        assertEquals(212, PermissionCatalog.values().length,
                 "K12 权限键=147 基线 + V11/V14/C4 三新键 + 引擎/平台描述符目录六键"
                         + " + 环境档案双键 + 录制转流程发起键一枚（perm:appauto:record，"
                         + "§14.6 冻结清单本包首消费）+ 小程序 mock 智辅一枚"
@@ -174,5 +174,32 @@ class PermissionCatalogTest {
         assertEquals(PermissionCatalog.values().length, keys.size());
         assertEquals(new HashSet<>(keys).size(), keys.size(), "allKeys 不允许重复");
         assertTrue(keys.contains("perm:skill:approve"));
+    }
+
+    /** Capability-axis keys for the assign / review actions. The project guard
+     * refuses a granted account when these keys are absent from the catalog,
+     * because the grant surface and the guard surface then disagree; registering
+     * them in the single source keeps an administrator able to grant exactly the
+     * capability the two doors check. */
+    @Test
+    void capabilityAxisKeysForAssignAndReviewAreInCatalog() {
+        PermissionCatalog assign = PermissionCatalog.fromKey("perm:case:case-assign");
+        assertNotNull(assign, "perm:case:case-assign must be registered in the catalog");
+        assertEquals(PermissionDomain.CASE, assign.domain(), "assign key belongs to the CASE domain");
+        assertEquals(PermActionFamily.APPROVE, assign.family(),
+                "assign key stays APPROVE so the built-in role crowd matches the project-manager-or-above gate");
+
+        PermissionCatalog review = PermissionCatalog.fromKey("perm:review:case-review");
+        assertNotNull(review, "perm:review:case-review must be registered in the catalog");
+        assertEquals(PermissionDomain.REVIEW, review.domain(), "review key belongs to the REVIEW domain");
+        assertEquals(PermActionFamily.APPROVE, review.family(),
+                "review decision key stays APPROVE (the decision itself is the approval)");
+
+        assertTrue(RoleTemplate.ADMIN.baselineKeys().contains(assign.key()), "admin baseline carries the assign key");
+        assertTrue(RoleTemplate.ADMIN.baselineKeys().contains(review.key()), "admin baseline carries the review key");
+        assertTrue(!RoleTemplate.DEVELOPER.baselineKeys().contains(assign.key()),
+                "developer baseline stays read-only (no assign capability by default)");
+        assertTrue(!RoleTemplate.TESTER.baselineKeys().contains(review.key()),
+                "tester baseline keeps today's crowd: assignment to self is the fallback lane, not a blanket review door");
     }
 }

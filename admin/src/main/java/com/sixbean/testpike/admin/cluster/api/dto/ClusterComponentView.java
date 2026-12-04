@@ -10,10 +10,10 @@ public record ClusterComponentView(
         String currentVersion,
         String targetVersion,
         String requirement,
-        String supportState,
-        String stateReason,
-        String source,
-        LocalDateTime reportedAt,
-        /** Third-party homepage (core-resolved single source; null = honest empty). */
-        String homepageUrl) {
+        String supportState, String stateReason, String source,
+        LocalDateTime reportedAt, String homepageUrl,
+        /** Consecutive landings where the host still reported the old version running. */
+        Integer startupFailureStreak,
+        /** Set when the new version is parked pending confirmation; null otherwise. */
+        LocalDateTime pendingConfirmationAt) {
 }

@@ -7,9 +7,10 @@ import com.sixbean.testpike.admin.sample.api.dto.TrainingSampleView;
 public interface TrainingSampleCoreClient {
 
     /**
- * The optional sort pair is forwarded to the core whitelist gate. */
-    PageView<TrainingSampleView> listSamples(Long projectId, String sampleType, int page, int size,
-                                             String sortBy, String sortDir);
+ * The optional sort pair is forwarded to the core whitelist gate; the
+ * keyword narrows the window on the core side. */
+    PageView<TrainingSampleView> listSamples(Long projectId, String sampleType, String keyword,
+                                             int page, int size, String sortBy, String sortDir);
 
     
     void updateAdoption(long id, int adopted);

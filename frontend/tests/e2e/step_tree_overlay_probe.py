@@ -29,12 +29,17 @@ def expand_asset_ref_overlay(page, dialog, rows, frag_id, frag_name):
     overlay = dialog.locator('[data-test="step-tree-asset-ref"]')
     expect(overlay).to_be_visible(timeout=8000)
     overlay.click()
-    popper = page.locator(".el-select-dropdown:visible").last
+    # Bind the popper to the asset catalog itself, not to "the last visible
+    # dropdown": element-plus keeps several dropdown instances in the DOM and a
+    # hover/click on another select can momentarily make an empty one visible,
+    # which used to swallow the whole assertion window.
+    popper = page.locator(".el-select-dropdown:visible").filter(
+        has=page.locator('[data-test^="step-tree-asset-opt-"]')).last
     expect(popper).to_be_visible(timeout=10000)
     opt = popper.locator(f'[data-test="step-tree-asset-opt-{frag_id}"]').first
     expect(opt).to_be_visible(timeout=10000)
     expect(opt).to_contain_text(frag_name)
-    expect(popper.locator(".ste-asset-ref-opt-owner").first).to_be_visible()
+    expect(popper.locator(".sap-opt-meta").first).to_be_visible()
     titles = popper.locator(".el-select-group__title")
     assert titles.count() >= 3, (
         f"three seeded kinds must group, got {titles.count()} titles")

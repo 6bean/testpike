@@ -105,6 +105,29 @@
           {{ t('judge.qagen.previewBtn') }}
         </el-button>
       </div>
+
+      <!-- Inline sync-wait strip (receipt mode=sync). The badge and the
+           submit door read the same cursor (no second polling channel,
+           R62); elapsed seconds tick as the heartbeat frame; a failed
+           request stays on screen with its reason and a one-click
+           retry that re-arms the very same door. -->
+      <div
+        v-if="syncProgress.running.value || syncProgress.finishedWithFailures.value"
+        class="sync-face"
+        data-test="qagen-sync-face"
+      >
+        <p v-if="syncProgress.running.value" class="mode-hint" data-test="qagen-sync-running">
+          {{ t('judge.qagen.syncRunning', { s: syncElapsedSeconds }) }}
+        </p>
+        <template v-else>
+          <p class="mode-hint job-failed" data-test="qagen-sync-failed">
+            {{ t('judge.qagen.syncFailed', { msg: syncProgress.failures.value[0] || '-' }) }}
+          </p>
+          <el-button size="small" data-test="qagen-sync-retry" @click="startPreview">
+            {{ t('judge.qagen.syncRetry') }}
+          </el-button>
+        </template>
+      </div>
       <p v-if="projectId == null" class="mode-hint">{{ t('judge.qagen.noProject') }}</p>
     </template>
 
@@ -124,6 +147,7 @@
       </el-descriptions>
 
       <el-table
+        ref="qagenTableRef"
         :data="pagedItems"
         border
         max-height="300"
@@ -157,6 +181,9 @@
       </el-form>
 
       <div class="wizard-actions">
+        <el-button v-if="selected.length" data-test="qagen-clear-selection" @click="clearPickedSelection">
+          {{ t('common.clearSelection') }}
+        </el-button>
         <el-button data-test="qagen-back-btn" @click="backToDoc">
           {{ t('judge.qagen.backBtn') }}
         </el-button>
@@ -179,6 +206,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
+import type { TableInstance } from 'element-plus'
 import { listDocuments } from '@/api/document'
 import type { DocumentView } from '@/api/document'
 import {
@@ -186,6 +214,8 @@ import {
   qaItemToPublishSample, sampleToPublishInput,
 } from '@/api/evalSet'
 import type { EvalSample, EvalSetVersionView, QaGenEvent, QaGenJob } from '@/api/evalSet'
+import { bizErrorMsg } from '@/utils/bizError'
+import { useBatchProgress } from '@/composables/useBatchProgress'
 
 const props = defineProps<{
   modelValue: boolean
@@ -212,6 +242,27 @@ const job = ref<QaGenJob | null>(null)
 const events = ref<QaGenEvent[]>([])
 const eventsLoading = ref(false)
 
+/**
+ * Inline sync-wait ledger (R62). The sync receipt has no row count to walk,
+ * so it rides one slot on the shared batch-progress cursor and the badge
+ * shows elapsed seconds — the heartbeat frame that proves the stream is
+ * alive instead of a bare spinner. A failed request keeps its reason on
+ * screen with a one-click retry door (R63), never toast-only.
+ */
+const syncProgress = useBatchProgress()
+const syncElapsedSeconds = ref(0)
+let syncTickTimer: ReturnType<typeof setInterval> | null = null
+
+function startSyncTick(): void {
+  stopSyncTick()
+  syncElapsedSeconds.value = 0
+  syncTickTimer = setInterval(() => { syncElapsedSeconds.value += 1 }, 1000)
+}
+
+function stopSyncTick(): void {
+  if (syncTickTimer) { clearInterval(syncTickTimer); syncTickTimer = null }
+}
+
 /** Preview rows with a stable client key for cross-page checked rows. */
 interface PreviewRow {
   _idx: number
@@ -222,6 +273,16 @@ interface PreviewRow {
 const rows = ref<PreviewRow[]>([])
 const cost = ref({ chunkCount: 0, promptTokens: 0, completionTokens: 0, model: '' })
 const selected = ref<PreviewRow[]>([])
+const qagenTableRef = ref<TableInstance>()
+
+/**
+ * Drop every checked preview row: the table instance and the picked
+ * collection move together, so a cancelled carry leaves no rows behind.
+ */
+function clearPickedSelection(): void {
+  selected.value = []
+  qagenTableRef.value?.clearSelection()
+}
 const page = ref(1)
 const pageSize = 20
 const targetSetName = ref('')
@@ -279,7 +340,7 @@ function fillPreview(items: Record<string, unknown>[], c: { chunkCount: number; 
   }))
   cost.value = c
   page.value = 1
-  selected.value = []
+  clearPickedSelection()
   step.value = 1
   if (!rows.value.length) ElMessage.warning(t('judge.qagen.emptyItems'))
 }
@@ -287,15 +348,21 @@ function fillPreview(items: Record<string, unknown>[], c: { chunkCount: number; 
 async function startPreview() {
   if (props.projectId == null || !documentId.value) return
   previewing.value = true
+  syncProgress.begin(1)
+  startSyncTick()
   try {
     const receipt = await qaPreview(props.projectId, documentId.value, modelHint.value.trim() || undefined)
     if (receipt.mode === 'sync' && receipt.preview) {
+      syncProgress.succeed(0)
       const p = receipt.preview
       fillPreview(p.items ?? [], {
         chunkCount: p.chunkCount, promptTokens: p.promptTokens,
         completionTokens: p.completionTokens, model: p.model,
       })
     } else {
+      // Routed to the background run: the job panel below takes over
+      // visibility, so the inline slot is settled at hand-off.
+      syncProgress.succeed(0)
       job.value = {
         documentId: documentId.value, runToken: receipt.runToken ?? '',
         status: 'running', totalGroups: 0, doneGroups: 0, items: [],
@@ -304,9 +371,11 @@ async function startPreview() {
       startPoll()
     }
   } catch (err: any) {
+    syncProgress.fail(0, bizErrorMsg(err, t('judge.qagen.previewFailed')))
     ElMessage.error(err?.message || t('judge.qagen.previewFailed'))
   } finally {
     previewing.value = false
+    stopSyncTick()
   }
 }
 
@@ -386,13 +455,15 @@ function close() {
 
 function resetAll() {
   stopPoll()
+  stopSyncTick()
+  syncProgress.begin(0)
   step.value = 0
   documentId.value = undefined
   modelHint.value = ''
   job.value = null
   events.value = []
   rows.value = []
-  selected.value = []
+  clearPickedSelection()
   cost.value = { chunkCount: 0, promptTokens: 0, completionTokens: 0, model: '' }
   page.value = 1
   targetSetName.value = props.defaultSetName
@@ -405,13 +476,17 @@ watch(() => props.modelValue, (open) => {
   }
 })
 
-onBeforeUnmount(stopPoll)
+onBeforeUnmount(() => {
+  stopPoll()
+  stopSyncTick()
+})
 </script>
 
 <style scoped>
 .qagen-steps { margin-bottom: 16px; }
 .w-full { width: 100%; }
 .mode-hint { margin: 0 0 8px; font-size: 12px; opacity: 0.75; }
+.sync-face { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
 .job-failed { color: var(--el-color-danger); }
 .field-hint { font-size: 12px; opacity: 0.7; margin-top: 4px; }
 .cost-card { margin-bottom: 12px; }

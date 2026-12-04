@@ -16,12 +16,8 @@ const mocks = vi.hoisted(() => ({
   ensureFreshAccessToken: vi.fn(async () => 'OLD'),
   renewAccessTokenOnce: vi.fn(async (): Promise<boolean | 'transient'> => false),
 }))
-vi.mock('@/api/request', () => ({
-  getToken: mocks.getToken,
-  request: mocks.request,
-  ensureFreshAccessToken: mocks.ensureFreshAccessToken,
-  renewAccessTokenOnce: mocks.renewAccessTokenOnce,
-}))
+import { requestModuleMock } from '../fixtures/requestMock'
+vi.mock('@/api/request', () => requestModuleMock(mocks))
 
 function statusResponse(status: number): Response {
   return { ok: false, status, body: null } as unknown as Response

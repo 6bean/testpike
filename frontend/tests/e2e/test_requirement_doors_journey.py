@@ -22,6 +22,7 @@ Fixture discipline: rows created here are deleted by their own anchors in
 the finally block (R57); cases go through the API, ledger rows by id.
 """
 from conftest import assert_no_errors, nav_to, pick_project_in_header
+from dialog_geom import gauge_dialog
 from issues_monitor import assert_no_browser_issues
 from test_f2_extraction import sql
 from playwright.sync_api import expect
@@ -238,6 +239,7 @@ def test_link_case_no_opens_detail_door(logged_in, api_client, collectors, uniq)
         expect(door).to_be_visible(timeout=10000)
         expect(door).to_contain_text(case_title, timeout=15000)
         expect(door).to_contain_text(case_no_text, timeout=15000)
+        gauge_dialog(page, '[data-test="case-detail-door"]', "case-detail-door")
         assert "/requirements" in page.url, (
             f"detail door moved off the requirement route: {page.url}")
         close = door.locator('.el-dialog__headerbtn')

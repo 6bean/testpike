@@ -2,17 +2,15 @@ package com.sixbean.testpike.core.apitest.domain.component;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.sixbean.testpike.common.exception.BizErrorCode;
-import com.sixbean.testpike.common.exception.ServiceException;
 
 /**
  * Stored-JSON column shape gate (apitest domain, single source).
  * <p>Request-level (tp_apitest_request) and collection-level (tp_apitest_collection
- * headers_json/auth_json, ) save chains share one normalizer: blank/null input
+ * headers_json/auth_json) save chains share one normalizer: blank/null input
  * lands on the column default, non-JSON fails closed naming the offending text,
- * and the array-vs-object shape is enforced per field. Verdicts stay identical to
- * the pre- request-face wording so existing assertions keep their meaning —
- * extraction moves the logic, it does not change it.
+ * and the array-vs-object shape is enforced per field. Refusals delegate to
+ * {@link ApiStoredJsonRefusals} so every judge site carries one dictionary key
+ * and one bilingual sentence; the business verdict stays VALIDATION_ERROR.
  */
 public final class ApiStoredJsonContract {
 
@@ -34,14 +32,13 @@ public final class ApiStoredJsonContract {
         try {
             node = MAPPER.readTree(raw);
         } catch (Exception e) {
-            throw new ServiceException(field + "不是合法 JSON，当前值「" + raw + "」——请在编辑区改为合法 JSON（格式：以 { 或 [ 开头的完整结构）",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw ApiStoredJsonRefusals.notJson(field, raw);
         }
         if (wantArray && !node.isArray()) {
-            throw new ServiceException(field + "必须是数组（形如 []）——请在编辑区改为数组后重新保存，示例：[]", BizErrorCode.VALIDATION_ERROR);
+            throw ApiStoredJsonRefusals.arrayRequired(field);
         }
         if (!wantArray && !node.isObject()) {
-            throw new ServiceException(field + "必须是对象（形如 {}）——请在编辑区改为对象后重新保存，示例：{}", BizErrorCode.VALIDATION_ERROR);
+            throw ApiStoredJsonRefusals.objectRequired(field);
         }
         return node.toString();
     }
@@ -51,7 +48,7 @@ public final class ApiStoredJsonContract {
         try {
             return MAPPER.readTree(json);
         } catch (Exception e) {
-            throw new ServiceException(field + "不是合法 JSON——请恢复为合法 JSON 后重新保存（格式：以 { 或 [ 开头的完整结构）", BizErrorCode.VALIDATION_ERROR);
+            throw ApiStoredJsonRefusals.unreadable(field);
         }
     }
 }

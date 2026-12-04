@@ -69,15 +69,15 @@ public class MockCiController {
             @RequestBody(required = false) MockCiSpaceCreateInput input) {
         McpPrincipal principal = gate.requireCiPrincipal(authorization);
         if (idempotencyKey == null || idempotencyKey.isBlank()) {
-            throw new ServiceException("缺少 Idempotency-Key 请求头：CI 建 mock 空间必须携带幂等键"
-                    + "（同键重复调用返回首次结果、不重复建档——防管道重试堆僵尸空间）",
+            throw new ServiceException("Missing Idempotency-Key header: creating a mock space from CI requires an idempotency key "
+                    + "(a repeated call with the same key returns the first result instead of piling up zombie spaces)",
                     BizErrorCode.VALIDATION_ERROR);
         }
         MockCiSpaceCreateInput body = input == null
                 ? new MockCiSpaceCreateInput(null, null, null) : input;
         if (body.spaceKey() == null || body.spaceKey().isBlank()) {
-            throw new ServiceException("spaceKey 必填：它是 /mocks/{spaceKey} 路由的对外句柄，"
-                    + "CI 侧建议用「作业名-构建号」形态", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("spaceKey is required: it is the public handle of the /mocks/{spaceKey} route, "
+                    + "CI jobs usually format it as \"job-name-build-number\"", BizErrorCode.VALIDATION_ERROR);
         }
         return Response.builderSuccess(idempotentGuard.execute(JOB_PREFIX + idempotencyKey,
                 () -> new HashMap<String, Object>(

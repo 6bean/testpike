@@ -145,7 +145,7 @@
       </el-dialog>
 
       
-      <el-dialog v-model="renameVisible" :title="t('tag.renameTitle')" width="480px" append-to-body>
+      <el-dialog v-model="renameVisible" :title="t('tag.renameTitle')" width="480px" append-to-body data-test="tag-rename-dialog">
         <el-form ref="renameFormRef" :model="renameForm" :rules="nameRules" label-width="80px" scroll-to-error>
           <el-form-item :label="t('tag.name')" prop="newName">
             <el-input v-model="renameForm.newName" data-test="tag-rename-input" maxlength="50" />
@@ -158,7 +158,7 @@
       </el-dialog>
 
       
-      <el-dialog v-model="mergeVisible" :title="t('tag.mergeTitle')" width="480px" append-to-body>
+      <el-dialog v-model="mergeVisible" :title="t('tag.mergeTitle')" width="480px" append-to-body data-test="tag-merge-dialog">
         <el-alert type="info" :closable="false" class="merge-hint" :title="t('tag.mergeHint')" />
         <el-form label-width="80px">
           <el-form-item :label="t('tag.fromTag')">

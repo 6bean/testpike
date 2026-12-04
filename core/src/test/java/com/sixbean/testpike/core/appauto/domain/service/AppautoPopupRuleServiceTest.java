@@ -2,6 +2,8 @@ package com.sixbean.testpike.core.appauto.domain.service;
 
 import com.sixbean.testpike.common.exception.BizErrorCode;
 import com.sixbean.testpike.common.exception.ServiceException;
+import com.sixbean.testpike.common.pipeline.DenialGuidanceFrame;
+import com.sixbean.testpike.common.util.LocaleBundleText;
 import com.sixbean.testpike.core.CoreApplication;
 import com.sixbean.testpike.core.appauto.api.dto.AppautoPopupRuleView;
 import com.sixbean.testpike.core.appauto.domain.component.AppautoConfigReader;
@@ -113,6 +115,10 @@ class AppautoPopupRuleServiceTest {
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> popupRuleService.learn(taskId));
         assertEquals(BizErrorCode.FORBIDDEN, ex.getCode());
+        String featureName = LocaleBundleText.text(DenialGuidanceFrame.BUNDLE,
+                "feature.appauto.popupRuleLearn");
+        assertTrue(ex.getMessage().startsWith(featureName),
+                "feature name must come from the shared bundle, got: {" + ex.getMessage() + "}");
         assertTrue(ex.getMessage().contains("未开启：请在「系统管理 → 系统配置」搜索") && ex.getMessage().contains("ai.appauto.popup-rule-learn"), "关态文案须人话：{" + ex.getMessage() + "}");
         verifyNoInteractions(aiServicePopupLearnClient);
         assertEquals(0, countDrafts());

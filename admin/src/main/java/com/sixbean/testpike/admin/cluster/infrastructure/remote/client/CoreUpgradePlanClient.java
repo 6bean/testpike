@@ -35,4 +35,7 @@ public interface CoreUpgradePlanClient {
     UpgradePlanView resume(long planId);
 
     UpgradePlanView abort(long planId);
+
+    /** Build a rollback plan from last-known-good versions (upgrade center one-click entry). */
+    UpgradePlanView createRollbackPlan(String operator);
 }

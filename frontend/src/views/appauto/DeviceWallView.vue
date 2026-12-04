@@ -196,7 +196,7 @@
       <el-dialog
         v-model="dialogVisible"
         :title="editing ? t('appauto.wall.editTitle') : t('appauto.wall.register')"
-        width="640px"
+        class="tp-dialog--md"
         data-test="device-wall-dialog"
       >
         <el-form :model="form" label-width="110px">
@@ -223,7 +223,7 @@
             </el-select>
           </el-form-item>
           <el-form-item v-if="form.deviceType === 'ADB'" :label="t('appauto.wall.formAdbAddress')" required>
-            <el-input v-model="form.adbAddress" data-test="device-wall-form-adb" placeholder="192.168.1.10:5555" />
+            <el-input v-model="form.adbAddress" data-test="device-wall-form-adb" placeholder="192.0.2.10:5555" />
             <div class="form-note">{{ t('appauto.wall.adbNote') }}</div>
           </el-form-item>
    

@@ -32,9 +32,26 @@ public final class RecallDirectiveSwitch {
      * the fail-soft ON fallback.
      */
     public static String segment(String rawValue, String key) {
+        return ExhaustiveRecallDirectives.appendTo("", isOn(rawValue, key));
+    }
+
+    /**
+     * The output-granularity paragraph governed by the same per-domain switch:
+     * a face can never carry the recall block without its granularity contract
+     * (or the reverse). Zero bytes when the switch reads off, the shared
+     * single-source block when it reads on; the read and warn path is the one
+     * above, so the two paragraphs can never disagree about the switch state.
+     */
+    public static String granularitySegment(String rawValue, String key,
+            RequirementGranularityContract.Face face) {
+        return RequirementGranularityContract.appendTo("", face, isOn(rawValue, key));
+    }
+
+    /** Shape-based switch read: legal off spellings off, everything else on. */
+    private static boolean isOn(String rawValue, String key) {
         if (rawValue != null && !rawValue.isBlank() && !SysConfigBooleans.isLegal(rawValue)) {
             LOG.warn("K8 {}={} invalid (allowed: true/false), treated as shipped default enabled", key, rawValue);
         }
-        return ExhaustiveRecallDirectives.appendTo("", SysConfigBooleans.parse(rawValue, true));
+        return SysConfigBooleans.parse(rawValue, true);
     }
 }

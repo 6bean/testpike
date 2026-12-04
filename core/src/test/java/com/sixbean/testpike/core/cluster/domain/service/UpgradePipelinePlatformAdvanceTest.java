@@ -66,27 +66,9 @@ class UpgradePipelinePlatformAdvanceTest {
     @BeforeEach
     @AfterEach
     void cleanAll() {
-        String tokenNodeSubquery =
-                "SELECT 'token:' || id FROM tp_cluster_enroll_token WHERE remark = '" + REMARK + "'";
-        List<Long> planIds = jdbcTemplate.queryForList(
-                "SELECT id FROM tp_upgrade_plan WHERE operator = ?", Long.class, OPERATOR);
-        for (Long id : planIds) {
-            for (String event : List.of("UPGRADE_STARTED", "CANARY_FAILED", "ROLLBACK_DONE",
-                    "BATCH_DONE")) {
-                jdbcTemplate.update("DELETE FROM tp_notification WHERE event_type = ?"
-                                + " AND dedup_key LIKE ?", event, event + ":" + id + ":%");
-            }
-        }
-        jdbcTemplate.update("DELETE FROM tp_upgrade_plan_step WHERE plan_id IN ("
-                + "SELECT id FROM tp_upgrade_plan WHERE operator = ?)", OPERATOR);
-        jdbcTemplate.update("DELETE FROM tp_upgrade_plan WHERE operator = ?", OPERATOR);
-        jdbcTemplate.update("DELETE FROM tp_cluster_command WHERE operator = ?", OPERATOR);
-        jdbcTemplate.update("DELETE FROM tp_cluster_component WHERE node_id IN ("
-                + tokenNodeSubquery + ")");
-        jdbcTemplate.update("DELETE FROM tp_cluster_component WHERE node_id = 'manual-node-n1'");
-        jdbcTemplate.update("DELETE FROM tp_cluster_enroll_token WHERE remark = ?", REMARK);
-        jdbcTemplate.update("DELETE FROM tp_release_manifest WHERE version IN (?, ?)",
+        UpgradePipelineFixtures.deletePlanState(jdbcTemplate, OPERATOR, REMARK,
                 FORWARD_VERSION, GOOD_VERSION);
+        jdbcTemplate.update("DELETE FROM tp_cluster_component WHERE node_id = 'manual-node-n1'");
     }
 
     // ---------- fixtures ----------
@@ -207,6 +189,11 @@ class UpgradePipelinePlatformAdvanceTest {
                     || "executor-agent".equals(family),
                     "platform-service 命令必带服务码=" + latest.get("payload"));
             landRunningWave();
+            // The swapped host comes back on the target version: one heartbeat
+            // confirms the landing and the next wave may be dispatched.
+            jdbcTemplate.update("UPDATE tp_cluster_component SET current_version = ?, reported_at = now()"
+                    + " WHERE node_id = 'token:' || ? AND component_family = ?",
+                    FORWARD_VERSION, tokenId, family);
         }
         assertEquals(WavePlanGenerator.WAVE_ORDER.size(), commands().size());
 

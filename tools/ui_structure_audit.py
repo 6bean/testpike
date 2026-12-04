@@ -99,6 +99,7 @@ out['fb3_merge_candidates'], S-9 hit details in out['s9_detail']).
 """
 import argparse
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -120,10 +121,43 @@ ap.add_argument('--diff-touch', default=None,
                      'stale JSON account). Alternatively pass a newline-separated file '
                      'list. Touched pages still sitting in the FB-3 yellow-card account '
                      'without a tp-merge-defer annotation = red.')
+ap.add_argument('--promises', default=str(REPO / 'docs/ui_action_promises.json'),
+                help='S-19 promised-action registry: hand-registered rows '
+                     '(task, surface file, data-test token, evidence test) reconciled '
+                     'every run; a row whose control or evidence reference is absent is red.')
 ap.add_argument('--selftest', action='store_true',
-                help='S-12..S-16 bidirectional fixtures: planted defects must bite, '
+                help='S-12..S-19 bidirectional fixtures: planted defects must bite, '
                      'compliant shapes and annotated exemptions must read zero (R43 anti-idle).')
 ARGS = ap.parse_args()
+
+# ---- Enumerated-population account (R43): every criterion below speaks about
+# an enumerated family -- route pages (S-1/S-4/N-2/N-3 page-level rules), dialog
+# hosts (S-12..S-15/S-18) and the touched set (FB-4). A drifted --root, a
+# routes.ts shape change or a failed git call shrinks a family to zero and the
+# scanner would then print all-zero "sites" lines and exit 0: a clean verdict
+# for a question it never asked. The account names the families and refuses a
+# clean verdict (or a baseline capture) when one of them is below the floor.
+POP_FLOOR_KEY = 'UI_AUDIT_POP_FLOOR'
+
+
+def pop_floor(env_key, default):
+    raw = os.environ.get(env_key, '')
+    try:
+        return max(int(raw), 0)
+    except (TypeError, ValueError):
+        return default
+
+
+def population_problems(pop, floor):
+    """Name every enumerated family that fell below the floor (blind gate)."""
+    problems = []
+    for family in ('views_scanned', 'route_pages', 'dialog_hosts'):
+        n = pop.get(family, 0)
+        if n < floor:
+            problems.append('%s=%d is below the floor %d -> the gate '
+                            'enumerated nothing to judge' % (family, n, floor))
+    return problems
+
 
 ROOT = Path(ARGS.root)
 THEME = (ROOT / 'styles/theme.scss').read_text(encoding='utf-8')
@@ -133,7 +167,7 @@ GLOBAL_DEFINED = {c for c in LAYOUT_CLASSES if re.search(rf'^\.{c}\s*[{{,]', THE
                   or re.search(rf'(^|\n)\.{c}\s*\{{', THEME)}
 PAGER_ALIASES = ['pagination-row', 'pager', 'pager-row']
 
-# ---- S-12 / S-13 ( dialog discipline, pure judges so --selftest can
+# ---- S-12 / S-13 (dialog discipline, pure judges so --selftest can
 # plant defects without touching the tree). Both criteria speak about every
 # .vue hosting an el-dialog/el-drawer (route pages AND shared components --
 # the user report was born inside a shared dialog, a views-only walk would
@@ -210,7 +244,7 @@ def s13_judge(src_):
     return hits
 
 
-# ---- S-14 / S-15 ( dialog scale tiers + in-dialog scrollbar single
+# ---- S-14 / S-15 (dialog scale tiers + in-dialog scrollbar single
 # source, user order 2026-11-09). Both speak about every .vue hosting an
 # el-dialog/el-drawer (route pages AND shared components, S-12 precedent).
 #   S-14 size tiers: a dialog/drawer open tag carrying a page-level
@@ -439,6 +473,42 @@ def div_region(content, cls):
             depth += 1 if t.group(0).startswith('<div') else -1
             j = t.end()
         yield content[i:j]
+
+
+def first_body_element(content):
+    """Return the first real element inside the page card (comments skipped).
+
+    R85's second stroke judges the TOP of the work area: the defect is a title
+    row that opens the card, so the check reads exactly one element (its
+    opening tag plus inner text up to the matching close tag) instead of
+    scanning the whole template — a section heading further down the card
+    names its own region and stays legal.
+    """
+    m = re.search(r'class="[^"]*\bpage-card\b[^"]*"[^>]*>', content)
+    if not m:
+        return ''
+    rest = content[m.end():]
+    # strip leading whitespace and comments (the templates document heavily)
+    while True:
+        stripped = re.sub(r'^\s*', '', rest)
+        cm = re.match(r'<!--.*?-->', stripped, re.S)
+        if not cm:
+            rest = stripped
+            break
+        rest = stripped[cm.end():]
+    tm = re.match(r'<([\w-]+)[^>]*>', rest)
+    if not tm:
+        return ''
+    tag = tm.group(1)
+    i, depth, j = tm.end(), 1, tm.end()
+    tok = re.compile(r'<' + tag + r'(?![\w-])|</' + tag + r'>')
+    while depth > 0:
+        t = tok.search(rest, j)
+        if not t:
+            break
+        depth += 1 if t.group(0).startswith('<' + tag) and not t.group(0).startswith('</') else -1
+        j = t.end()
+    return rest[:j]
 
 
 # FB-1: view-state actions must never live in the page header band (R21).
@@ -907,6 +977,38 @@ def s18_judge(src_):
     return hits
 
 
+# ---- S-19 (promised-action door, user order 2026-11-28 /): "backend
+# ready but no entry on the page" read as done. Every user-facing action a
+# close-out row promises must carry its data-test control in the surface
+# file AND be referenced by the registered evidence test; either half
+# missing is direct red. The registry is hand-maintained
+# (docs/ui_action_promises.json): feature packages add their row in the
+# same commit that closes the entry. The judge is pure (entries x a read
+# function) so --selftest can plant all three defect shapes (anti-idle, R43).
+def s19_judge(entries, read):
+    """Reconcile promise rows against surface + evidence files.
+
+    entries: list of dicts {id, surface, data_test, evidence}
+    read: path -> file text or None when the file cannot be read
+    """
+    hits = []
+    for e in entries:
+        token = e.get('data_test', '')
+        src = read(e.get('surface', ''))
+        if src is None:
+            hits.append({'detail': '%s: surface file missing (%s)' % (e.get('id'), e.get('surface'))})
+        elif 'data-test="%s"' % token not in src:
+            hits.append({'detail': '%s: promised control data-test="%s" absent from %s'
+                         % (e.get('id'), token, e.get('surface'))})
+        ev = read(e.get('evidence', ''))
+        if ev is None:
+            hits.append({'detail': '%s: evidence file missing (%s)' % (e.get('id'), e.get('evidence'))})
+        elif token not in ev:
+            hits.append({'detail': '%s: evidence never references the token %s (%s)'
+                         % (e.get('id'), token, e.get('evidence'))})
+    return hits
+
+
 if ARGS.selftest:
     # Bidirectional fixtures for S-12/S-13 (R43: a detector that never bit is
     # an idle gate). Planted defects must be named; compliant + annotated
@@ -923,6 +1025,24 @@ if ARGS.selftest:
                '<!-- tp-dialog-gap-exempt: dense wizard reuses the inline row rhythm -->\n'
                '<style scoped>\n.el-form-item { margin-bottom: 0; }\n</style>')
     fails = []
+    # Population account directions: a healthy enumeration reads zero; an
+    # empty one names all three families; one blind family is named alone; a
+    # floor of zero disables the gate; a floor above the enumeration bites.
+    _pop_ok = {'views_scanned': 120, 'route_pages': 90, 'dialog_hosts': 30}
+    _pop_empty = {'views_scanned': 0, 'route_pages': 0, 'dialog_hosts': 0}
+    _pop_partial = {'views_scanned': 120, 'route_pages': 0, 'dialog_hosts': 30}
+    if population_problems(_pop_ok, 1):
+        fails.append('population green side: healthy enumeration must read zero')
+    if len(population_problems(_pop_empty, 1)) != 3:
+        fails.append('population red side: empty enumeration must name all three families, got %d'
+                     % len(population_problems(_pop_empty, 1)))
+    _jp = population_problems(_pop_partial, 1)
+    if len(_jp) != 1 or 'route_pages' not in _jp[0]:
+        fails.append('population red side: a single blind family must be named alone')
+    if population_problems(_pop_ok, 0):
+        fails.append('population floor side: floor 0 must disable the gate')
+    if not population_problems(_pop_ok, 500):
+        fails.append('population floor side: a floor above the enumeration must bite')
     if len(s12_judge(_bad12)) != 2:
         fails.append('S-12 red side: expected 2 hits (teleported pin + z patch), got %d' % len(s12_judge(_bad12)))
     if s12_judge(_ok12):
@@ -1018,6 +1138,21 @@ if ARGS.selftest:
                      'binding, ="false") must read zero')
     if s18_judge(_ok18ex):
         fails.append('S-18 digest side: tp-dialog-drag-exempt must read zero')
+    _fs19 = {'a.vue': '<el-button data-test="act-x"/>',
+             't.py': "locator('[data-test=\"act-x\"]'); other.locator('[data-test=\"act-gone\"]')"}
+    _read19 = lambda rel: _fs19.get(rel)
+    _ok19 = [{'id': 'fixture-ok', 'surface': 'a.vue', 'data_test': 'act-x', 'evidence': 't.py'}]
+    if s19_judge(_ok19, _read19):
+        fails.append('S-19 green side: a complete promise row must read zero')
+    _bad19 = [
+        {'id': 'f-absent-token', 'surface': 'a.vue', 'data_test': 'act-gone', 'evidence': 't.py'},
+        {'id': 'f-missing-surface', 'surface': 'gone.vue', 'data_test': 'act-x', 'evidence': 't.py'},
+        {'id': 'f-evidence-unreferenced', 'surface': 'a.vue', 'data_test': 'act-x', 'evidence': 'other.py'},
+    ]
+    _j19 = s19_judge(_bad19, _read19)
+    if len(_j19) != 3:
+        fails.append('S-19 red side: expected 3 hits (absent token + missing surface + '
+                     'unreferenced evidence), got %d' % len(_j19))
     print('SELFTEST ' + ('OK' if not fails else 'FAIL'))
     for f in fails:
         print('  ' + f)
@@ -1039,9 +1174,13 @@ s9_account_by_page = {}
 # set of router/routes.ts (non-route components never join the three page-level
 # rules; S-2/S-3 style disciplines still apply to every component).
 ROUTES_TS = (ROOT / 'router/routes.ts').read_text(encoding='utf-8')
+# Enumerated-population counters (see the population account block above).
+pop = {'views_files': 0, 'views_scanned': 0, 'route_pages': 0, 'dialog_hosts': 0}
 for p in sorted((ROOT / 'views').rglob('*.vue')):
     c = p.read_text(encoding='utf-8')
+    pop['views_files'] += 1
     if '<template>' not in c: continue
+    pop['views_scanned'] += 1
     rel = str(p.relative_to(ROOT.parent))
     vios = []
     # Template region. Boundary fix: the old cut at c.find('<script') breaks
@@ -1074,6 +1213,8 @@ for p in sorted((ROOT / 'views').rglob('*.vue')):
     # Route-page authority check (a literal dynamic-import path hit in
     # routes.ts = route page; otherwise it is a component embedded in a host page)
     is_route_page = f"@/views/{p.relative_to(ROOT / 'views')}".replace('\\', '/') in ROUTES_TS
+    if is_route_page:
+        pop['route_pages'] += 1
     # S-1 header-band shape (boundary: constrains page-level list pages only --
     #    tables inside dialogs/drawers/panels use v-loading, detail pages use the
     #    breadcrumb+info-header template, dashboards use the section-head/
@@ -1208,17 +1349,43 @@ for p in sorted((ROOT / 'views').rglob('*.vue')):
             tpl, re.S):
         if not m.group(3).strip():
             vios.append(['RD-1', 'empty title shell inside the page card (R23: stripping the word must remove the shell in the same change; exempt: tp-title-dedup-exempt + reason)', 0])
-    if re.search(r"t\(\s*'[\w.]*pageTitle'\s*\)", tpl) and 'tp-title-dedup-exempt' not in c:
-        vios.append(['RD-1', 'page card renders a *pageTitle key (page name rides the global top bar only; keep a section heading => add tp-title-dedup-exempt + reason)', 0])
-    # RD-2: a routed page template must not hang class="page-subtitle"
-    # directly — descriptive subtitles restate the top-bar help chapter and
-    # were swept in an earlier stage; the 11 legitimate keeps (ownership/segment
-    # chips per rule G③, dynamic data chips, detail-page subtitles, block
-    # panels) carry the file-level 'tp-subtitle-exempt' marker + reason
-    # (ledger docs/task-archives/PROGRESS_card_t417recon_ledger_tick1398.md §K).
-    if page_level and re.search(r'class="[^"]*\bpage-subtitle\b', tpl) \
-            and 'tp-subtitle-exempt' not in c:
-        vios.append(['RD-2', 'route-page template hangs a page-subtitle directly (descriptive subtitles should be deleted or folded into the ? hint; keep => tp-subtitle-exempt + reason)', 0])
+    if re.search(r"t\(\s*'[\w.]*pageTitle'\s*\)", tpl):
+        vios.append(['RD-1', 'page card renders a *pageTitle key (page name rides the global top bar only; the tp-title-dedup-exempt marker no longer covers a page-name render — delete the row, section headings name their own region instead)', 0])
+    # the top of the right-hand work area carries NO header block either — a
+    # card whose first inner element is a title row (page-title / section-title
+    # / header-title / title-row) restates the top bar and eats the first
+    # screen line. Dynamic entity-name headings are the detail-page channel
+    # and stay exempt (content, not page name); section headings further down
+    # the card are legal.
+    first = first_body_element(tpl)
+    if page_level and first:
+        tm = re.search(
+            r'<(h[12]|div|span)[^>]*class="[^"]*\b(?:page-title|section-title|header-title|title-row)\b[^"]*"[^>]*>',
+            first)
+        if tm:
+            close = '</' + tm.group(1) + '>'
+            end = first.find(close, tm.end())
+            head = first[tm.end(): end if end > 0 else tm.end() + 400]
+            # judge the rendered TEXT only: attribute values (e.g. the ? icon's
+            # title="t('...help')") are not the row's content, and a dynamic
+            # entity-name heading without any t() call is the detail-page channel
+            text = re.sub(r'<[^>]*>', '', head)
+            if re.search(r"t\(\s*'", text):
+                vios.append(['RD-3', 'work-area first row is a title block rendering a locale name (page name rides the top bar only; delete the header row — dynamic entity-name headings on detail pages stay legal)', 0])
+    # the right-hand work area's top row carries NO descriptive line at all —
+    # scope echoes, capability blurbs, segment notes and toolbar tips are noise
+    # that eats screen space and restates the top bar / help chapter. The whole
+    # family is red: page-subtitle, panel-subtitle, tp-page-desc, page-desc,
+    # *-page__desc, page-hint, lens-note. Content that still matters lives in
+    # the ? help chapter (chapter body) or in the no-project empty state; a
+    # control-scoped hint inside a form/panel body is not a page row and stays
+    # out of this check. Zero tolerance: the earlier tp-subtitle-exempt
+    # exemption path is retired (the whole account was paid off in the same
+    # batch), so no marker can buy a top description row back.
+    if page_level and re.search(
+            r'class="[^"]*\b(?:page-subtitle|panel-subtitle|tp-page-desc|page-desc|page__desc|page-hint|lens-note)\b',
+            tpl):
+        vios.append(['RD-2', 'work-area top row renders a descriptive line (delete it; content that still matters belongs to the ? help chapter or the no-project empty state — zero tolerance, no exemption marker)', 0])
     # ---- S-10 (edge-gap iron law): every route page mounts .page-root --
     # The theme .page-root padding (12px) is the single source of the content
     # edge gap; a route page without it hugs the viewport (reported defect:
@@ -1304,6 +1471,23 @@ for p in sorted(ROOT.rglob('*.vue')) + sorted((ROOT / 'src').rglob('*.ts')):
         s18_detail.setdefault(rel, []).append(h)
         out['pages'].setdefault(rel, []).append(
             ['S-18', h['detail'], h['line']])
+
+# S-19 walk: reconcile the hand-registered promised-action rows. Paths in
+# the registry are repo-root relative. A missing registry disarms the gate
+# with a visible WARN (never silent green, R43 anti-idle); every registered
+# row must pass or the run is red.
+PROMISES_PATH = Path(ARGS.promises)
+s19_entries, s19_hits = [], []
+if PROMISES_PATH.is_file():
+    s19_entries = json.loads(PROMISES_PATH.read_text(encoding='utf-8')).get('entries', [])
+
+    def _read_repo(rel):
+        p = REPO / rel if rel else None
+        return p.read_text(encoding='utf-8') if p is not None and p.is_file() else None
+    s19_hits = s19_judge(s19_entries, _read_repo)
+    for h in s19_hits:
+        out['pages'].setdefault('docs/ui_action_promises.json', []).append(
+            ['S-19', h['detail'], 0])
 for p in sorted(ROOT.rglob('*.vue')):
     c = p.read_text(encoding='utf-8')
     rel = str(p.relative_to(ROOT.parent))
@@ -1319,6 +1503,7 @@ for p in sorted(ROOT.rglob('*.vue')):
     c = p.read_text(encoding='utf-8')
     if not DIALOG_HOST_RE.search(c):
         continue
+    pop['dialog_hosts'] += 1
     rel = str(p.relative_to(ROOT.parent))
     for h in s14_judge(c):
         s14_detail.setdefault(rel, []).append(h)
@@ -1379,12 +1564,17 @@ def _git_touched_pages():
             return sorted(set(lines))
     return None
 fb4_detail = {'armed': bool(ARGS.diff_touch), 'touched': [], 'violations': [], 'deferred': []}
+# FB-4 arming is part of the population question: a git failure or an
+# unreadable caller list used to disarm the reconciliation silently, so the
+# closeout still read green while no touched page was ever reconciled. Both
+# now count as arming failures and refuse the clean verdict.
+fb4_arm_failures = []
 if ARGS.diff_touch == 'auto':
     _touch_lines = _git_touched_pages()
     if _touch_lines is None:
-        print('FB-4: --diff-touch auto but git is unavailable — gate stays disarmed for this run',
-              file=sys.stderr)
-        _touch_lines = []
+        fb4_arm_failures.append('--diff-touch auto could not enumerate the change set '
+                                '(git unavailable) -> the touched-page reconciliation never ran')
+        _touch_lines = None
     fb4_detail['touch_source'] = 'git-diff-auto'
 elif ARGS.diff_touch:
     try:
@@ -1393,9 +1583,9 @@ elif ARGS.diff_touch:
                         if ln.strip() and not ln.strip().startswith('#')]
         fb4_detail['touch_source'] = 'caller-list'
     except OSError as exc:
-        print(f'FB-4: --diff-touch unreadable ({exc}) — gate stays disarmed for this run',
-              file=sys.stderr)
-        _touch_lines = []
+        fb4_arm_failures.append('--diff-touch list unreadable (%s) -> the touched-page '
+                                'reconciliation never ran' % exc)
+        _touch_lines = None
 else:
     _touch_lines = None
 if _touch_lines is not None:
@@ -1478,6 +1668,10 @@ out['s13_detail'] = s13_detail
 # batches can be ranked per page without re-reading sources.
 out['se1_detail'] = se1_detail
 
+POP_FLOOR = pop_floor(POP_FLOOR_KEY, 1)
+pop_problems = population_problems(pop, POP_FLOOR)
+out['population'] = dict(pop, floor=POP_FLOOR, problems=pop_problems,
+                         arm_failures=list(fb4_arm_failures))
 out_path = Path(ARGS.out)
 out_path.write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding='utf-8')
 n = sum(len(v) for v in out['pages'].values())
@@ -1542,8 +1736,28 @@ print(f'S-17 WeChat-shape composer gate (full-width input + grouped action row, 
 for rel, rows in sorted(s17_detail.items(), key=lambda x: -len(x[1])):
     print(f'  S17 {rel} ({len(rows)}): ' + '; '.join(f"L{r['line']}" for r in rows))
 print('saved', out_path)
+if not PROMISES_PATH.is_file():
+    print('S-19 promised-action door gate: WARN registry absent (%s) — gate disarmed, '
+          'never silently green' % PROMISES_PATH)
+else:
+    print(f'S-19 promised-action door gate: entries={len(s19_entries)} violations={len(s19_hits)}')
+    for h in s19_hits:
+        print('  S19 ' + h['detail'])
+
+print('POPULATION views_files=%d views_scanned=%d route_pages=%d dialog_hosts=%d floor=%d'
+      % (pop['views_files'], pop['views_scanned'], pop['route_pages'],
+         pop['dialog_hosts'], POP_FLOOR))
+for prob in pop_problems:
+    print('POPULATION-RED ' + prob)
+for fail in fb4_arm_failures:
+    print('FB-4 ARM-FAIL ' + fail)
+blind = bool(pop_problems) or bool(fb4_arm_failures)
 
 if ARGS.write_baseline:
+    if blind:
+        print('refused to capture a baseline from a blind enumeration '
+              '(fix the population first)')
+        sys.exit(1)
     # FB-4 is excluded from baseline capture on purpose: the gate only arms
     # per-run through --diff-touch, and a (page, FB-4) pair written into the
     # ratchet would silently disarm the reconciliation forever.
@@ -1553,7 +1767,7 @@ if ARGS.write_baseline:
     print(f'baseline captured: {sum(len(v) for v in cap.values())} (page,rule) pairs -> {baseline_path}')
     sys.exit(0)
 
-if out['new_violations']:
+if out['new_violations'] or blind:
     for rel, vios in sorted(pages_new.items()):
         for v in vios:
             print(f'NEW {rel}: {v[0]} {v[1]}')

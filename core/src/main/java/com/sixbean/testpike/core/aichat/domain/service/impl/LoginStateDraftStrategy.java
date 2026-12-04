@@ -76,29 +76,33 @@ public class LoginStateDraftStrategy implements DraftWriteStrategy {
     @Override
     public Integer land(Map<String, Object> draftRow, long operatorId) {
         DraftLandContext ctx = DraftLandContext.open(draftRow, sessionService, objectMapper,
-                "AI 登录态登记草案内容无法解析，确认入册已拒绝（请重新让 AI 生成提案）");
+                "The AI login state draft payload could not be parsed, so the registration was refused: "
+                        + "generate a fresh draft in the chat dock panel and retry");
         JsonNode body = ctx.body();
         long draftId = ctx.draftId(), sessionId = ctx.sessionId(), projectId = ctx.projectId();
         String token = body.path("stagingToken").asText("");
         String stateName = body.path("stateName").asText("");
         if (token.isBlank() || stateName.isBlank()) {
             throw new ServiceException(
-                    "AI 登录态登记草案缺少解析凭据或登录态名称，无法入册"
-                            + "（请在「AI 对话」重新粘贴截图让 AI 生成提案）",
-                    BizErrorCode.VALIDATION_ERROR);
+                    "The AI login state draft carries no parsed credentials or state name, so it cannot be "
+                            + "registered: enter the DevTools screenshot again in the chat dock "
+                            + "panel, pick Send and retry until the assistant rebuilds the draft",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.draft.aiLoginStateDraft");
         }
         Set<String> selected = selectedNames(body.path("entries"));
         if (selected.isEmpty()) {
             throw new ServiceException(
-                    "AI 登录态登记草案没有勾选任何候选条目，入册已拒绝"
-                            + "（勾选即授权，请在「草案卡」上至少勾选一条后重新确认）",
-                    BizErrorCode.VALIDATION_ERROR);
+                    "No candidate row is ticked on the AI login state draft, so the registration was refused "
+                            + "(ticking a row is the authorization): choose at least one row on the "
+                            + "draft card and confirm again",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.draft.noCandidateRowIs");
         }
         Map<String, Object> slot = captureSessionStore.load(token);
         if (slot == null || slot.get("entries") == null) {
             throw new ServiceException(
-                    "截图解析结果已过期，登录态未入册（请在「AI 对话」重新粘贴 DevTools 面板截图生成新提案）",
-                    BizErrorCode.VALIDATION_ERROR);
+                    "The screenshot parse result has expired, so the login state was not registered: paste the "
+                            + "DevTools panel screenshot again in the chat dock panel and retry",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.draft.screenshotParseResultHas");
         }
         // H1: the slot is anchored to the session that staged it — a card
         // forged onto another session's token drains nothing.
@@ -106,9 +110,10 @@ public class LoginStateDraftStrategy implements DraftWriteStrategy {
                 ? n.longValue() : Long.parseLong(String.valueOf(slot.get("sessionId")));
         if (slotSessionId != sessionId) {
             throw new ServiceException(
-                    "AI 登录态登记草案指向的解析会话与当前会话不一致，入册已拒绝"
-                            + "（请在生成提案的「AI 对话」里直接确认，或重新粘贴截图生成新提案）",
-                    BizErrorCode.VALIDATION_ERROR);
+                    "The AI login state draft points to a different parse session than the current one, so the "
+                            + "registration was refused: switch to the chat dock panel session that "
+                            + "built the draft and confirm there, or paste the screenshot again",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.draft.aiLoginStateDraft2");
         }
         Map<String, CaptureCommittedEntry> staged = stagedEntries(slot.get("entries"));
         List<CaptureCommittedEntry> checked = new ArrayList<>(selected.size());
@@ -118,15 +123,18 @@ public class LoginStateDraftStrategy implements DraftWriteStrategy {
                 // Fail-closed whole-card refusal: the authorization set must
                 // equal what the human saw and checked, row by row.
                 throw new ServiceException(
-                        "AI 登录态登记草案勾选了「" + name + "」，但解析结果中不存在该条目，"
-                                + "整单入册已拒绝（请在「草案卡」取消勾选该条后重新确认，或回到「AI 对话」重新粘贴截图生成新提案）",
-                        BizErrorCode.VALIDATION_ERROR);
+                        "The AI login state draft ticks the entry " + name + " but the parse result no longer "
+                                + "contains it, so the whole registration was refused: remove the "
+                                + "tick for this entry on the draft card and confirm again, or paste "
+                                + "the screenshot again in the chat dock panel",
+                        BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.draft.aiLoginStateDraft3", name);
             }
             checked.add(entry);
         }
         long stateRowId = loginStateService.register(projectId, entriesComposer.compose(stateName,
                 null, null, checked, List.of(),
-                "登录态截图登记：勾选 " + checked.size() + " 条目（DevTools 面板截图解析）"));
+                "login state screenshot registration: " + checked.size()
+                        + " entries ticked (parsed from a DevTools panel screenshot)"));
         // Terminal state (registered): the transient slot goes with it (R57);
         // refusals above deliberately keep it for a corrected re-confirm
         // inside the same TTL window.

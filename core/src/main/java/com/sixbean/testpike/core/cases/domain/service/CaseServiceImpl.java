@@ -104,7 +104,8 @@ public class CaseServiceImpl implements CaseService {
             id, case_no, project_id, title, precondition, expected_result, priority, confidence,
             end_type, status, phase, version, assignee_id, assigned_at, source, source_ref, created_by, created_at, updated_at,
             flaky, flaky_reason, flaky_marked_at, excellent_flag,
-            automation_target, appauto_engine, appauto_env_profile_id, mock_space_id, evidence_grade
+            automation_target, appauto_engine, appauto_env_profile_id, mock_space_id, evidence_grade,
+            pre_review_route
             """;
 
     private final JdbcTemplate jdbcTemplate;
@@ -161,6 +162,7 @@ public class CaseServiceImpl implements CaseService {
     private final com.sixbean.testpike.core.cases.domain.component.AiOutputAdoptionObserver aiOutputAdoptionObserver;
     /** Single-source step-anchor normalizer (V624 column contract; R40 no second shape check). */
     private final com.sixbean.testpike.core.cases.domain.component.CaseStepAnchorNormalizer anchorNormalizer;
+    private final com.sixbean.testpike.core.judge.domain.component.CaseIntakePreReview caseIntakePreReview;
 
     public CaseServiceImpl(JdbcTemplate jdbcTemplate, CaseEventPublisher caseEventPublisher,
                            com.sixbean.testpike.core.linkage.domain.service
@@ -180,7 +182,8 @@ public class CaseServiceImpl implements CaseService {
                            com.sixbean.testpike.core.behavior.domain.component.BehaviorOutcomeIntake behaviorOutcomeIntake,
                            com.sixbean.testpike.core.program.domain.component.ProgramLensScope programLensScope,
                            com.sixbean.testpike.core.cases.domain.component.AiOutputAdoptionObserver aiOutputAdoptionObserver,
-                           com.sixbean.testpike.core.cases.domain.component.CaseStepAnchorNormalizer anchorNormalizer) {
+                           com.sixbean.testpike.core.cases.domain.component.CaseStepAnchorNormalizer anchorNormalizer,
+                           com.sixbean.testpike.core.judge.domain.component.CaseIntakePreReview caseIntakePreReview) {
         this.jdbcTemplate = jdbcTemplate;
         this.caseEventPublisher = caseEventPublisher;
         this.objectChangedEventPublisher = objectChangedEventPublisher;
@@ -200,6 +203,7 @@ public class CaseServiceImpl implements CaseService {
         this.behaviorOutcomeIntake = behaviorOutcomeIntake;
         this.aiOutputAdoptionObserver = aiOutputAdoptionObserver;
         this.anchorNormalizer = anchorNormalizer;
+        this.caseIntakePreReview = caseIntakePreReview;
     }
 
     
@@ -210,7 +214,7 @@ public class CaseServiceImpl implements CaseService {
         String code = projectCode(input.projectId());
         String title = trimToNull(input.title());
         if (title == null || title.length() > 300) {
-            throw new ServiceException("用例标题（测试目标）不能为空且不超过 300 字——请在「用例库」新建表单填写「用例标题」（正确写法示例：登录成功后首页展示欢迎语）", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("用例标题（测试目标）不能为空且不超过 300 字——请在「用例库」新建表单填写「用例标题」（正确写法示例：登录成功后首页展示欢迎语）", BizErrorCode.VALIDATION_ERROR).withMessageKey("case.create.titleInvalid");
         }
         int priority = input.priority() == null ? 1 : input.priority();
         int confidence = input.confidence() == null ? 2 : input.confidence();
@@ -221,12 +225,12 @@ public class CaseServiceImpl implements CaseService {
         validatePhase(input.phase());
         int status = input.status() == null ? 1 : input.status();
         if (status < 1 || status > 9) {
-            throw new ServiceException("用例状态仅支持 1~9（9 态状态机）——请改成 1~9 之间的值（正确写法示例：1=草稿 2=待评审；页面上状态由流转按钮驱动，可在「用例详情」点击「提交评审」等按钮推进）", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("用例状态仅支持 1~9（9 态状态机）——请改成 1~9 之间的值（正确写法示例：1=草稿 2=待评审；页面上状态由流转按钮驱动，可在「用例详情」点击「提交评审」等按钮推进）", BizErrorCode.VALIDATION_ERROR).withMessageKey("case.create.statusInvalid");
         }
         int source = input.source() == null ? 1 : input.source();
         if (source < 1 || source > 6) {
             throw new ServiceException("用例来源仅支持 1~6——请改成清单内的值（正确写法示例：1=AI生成 2=模板 3=存量导入 4=克隆 5=探索转用例 6=沙盒升格）",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("case.create.sourceInvalid");
         }
         com.sixbean.testpike.core.executor.domain.component.AppAutoCaseTarget caseTarget =
                 appAutoDispatchSupport.validateCaseTargetFields(input.projectId(),
@@ -267,7 +271,10 @@ public class CaseServiceImpl implements CaseService {
                         "用例编号 %s 与既有用例冲突（id=%d，编号《%s》），本次创建被检出拦截；请重试新建。"
                                 + "该拦截可在「系统设置 → 系统配置」将 ai.dedup.enabled 设为关闭（修改即时生效）",
                         caseNo, numberVerdict.matched().id(), numberVerdict.matched().title()),
-                        BizErrorCode.VALIDATION_ERROR);
+                        BizErrorCode.VALIDATION_ERROR).withMessageKey("case.create.numberConflict", String.format(
+                        "用例编号 %s 与既有用例冲突（id=%d，编号《%s》），本次创建被检出拦截；请重试新建。"
+                                + "该拦截可在「系统设置 → 系统配置」将 ai.dedup.enabled 设为关闭（修改即时生效）",
+                        caseNo, numberVerdict.matched().id(), numberVerdict.matched().title()));
             }
             id = Objects.requireNonNull(jdbcTemplate.queryForObject("""
                     INSERT INTO tp_test_case (case_no, project_id, title, precondition, expected_result,
@@ -288,11 +295,22 @@ public class CaseServiceImpl implements CaseService {
             String holder = dedupGate.recheckCaseKeyAtWrite(caseNo)
                     .map(c -> "（当前持有者 id=" + c.id() + "，编号《" + c.title() + "》）")
                     .orElse("");
-            throw new ServiceException("用例编号 %s 已存在%s（并发冲突）——请返回「用例库」刷新列表确认该编号归属后改用例编号重试", BizErrorCode.RESOURCE_CONFLICT, caseNo, holder);
+            throw new ServiceException("用例编号 %s 已存在%s（并发冲突）——请返回「用例库」刷新列表确认该编号归属后改用例编号重试", BizErrorCode.RESOURCE_CONFLICT, caseNo, holder).withMessageKey("case.create.caseNoExists");
         }
         replaceSteps(id, 1, input.steps());
         if (!tagIds.isEmpty()) {
             replaceCaseTags(id, tagIds);
+        }
+        // Intake pre-review marker: AI-generated rows carry the judge route
+        // decided from signals the platform already holds (no model call, no
+        // approval, no rejection). A disabled intake key returns no verdict so
+        // both columns keep their shipped defaults; any internal failure folds
+        // to route 0 inside the component, never breaking the create chain.
+        if (source == 1) {
+            caseIntakePreReview.review(title + "\n" + stepsText)
+                    .ifPresent(v -> jdbcTemplate.update(
+                            "UPDATE tp_test_case SET pre_review_route = ?, pre_review_reasons = ? WHERE id = ?",
+                            v.route(), v.reasonsColumnValue(), id));
         }
         CaseInfo created = get(id);
         writeSnapshot(created, CaseVersionInfo.CHANGE_EDIT, operatorId, null);
@@ -336,7 +354,7 @@ public class CaseServiceImpl implements CaseService {
                 projectId, lensProjectIds,
                 query.status(), query.keyword(), query.priority(), query.confidence(),
                 query.assigneeId(), query.phase(), query.tagIds(), query.excellentOnly(),
-                query.sourceFacet(), query.evidenceGrade(), operatorId, roleService);
+                query.sourceFacet(), query.evidenceGrade(), query.automationTarget(), operatorId, roleService);
 
         Long total = jdbcTemplate.queryForObject(
                 "SELECT count(*) FROM tp_test_case" + where.sql(), Long.class, where.args().toArray());
@@ -448,7 +466,7 @@ public class CaseServiceImpl implements CaseService {
     private CaseInfo updateWithChangeType(Long operatorId, long id, CaseUpdateInput input,
                                           int expectedVersion, int changeType) {
         if (expectedVersion < 1) {
-            throw new ServiceException("version 必须 ≥ 1（乐观锁）——请携带「用例详情」加载用例时返回的版本号提交；若刚被他人改动，请刷新后重试", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("version 必须 ≥ 1（乐观锁）——请携带「用例详情」加载用例时返回的版本号提交；若刚被他人改动，请刷新后重试", BizErrorCode.VALIDATION_ERROR).withMessageKey("case.version.invalid");
         }
         CaseInfo current = get(id); // Return 404 semantics and read the current row because case_version depends on it.
         AuditLogContext.setBefore(AuditSnapshot.snapshot(current)); // Take a before snapshot that includes the phase change diff.
@@ -466,7 +484,7 @@ public class CaseServiceImpl implements CaseService {
  // Validate that tags belong to the project and validate assignees, reusing existing logic; 0 means clear and is not validated.
         if (input.tagIds() != null) {
             if (input.tagIds().size() > 50) {
-                throw new ServiceException("标签单次最多设置 50 个——请在「用例详情」标签区减少勾选后保存（单次上限 50）", BizErrorCode.VALIDATION_ERROR);
+                throw new ServiceException("标签单次最多设置 50 个——请在「用例详情」标签区减少勾选后保存（单次上限 50）", BizErrorCode.VALIDATION_ERROR).withMessageKey("case.tag.maxFifty");
             }
             validateProjectTags(current.projectId(), input.tagIds());
         }
@@ -882,7 +900,7 @@ public class CaseServiceImpl implements CaseService {
             Object[] raw = (Object[]) array.getArray();
             return java.util.Arrays.stream(raw).map(String::valueOf).toList();
         } catch (java.sql.SQLException e) {
-            throw new ServiceException("评审问题类型读取失败——请刷新「评审工作台」后重试；持续异常可在「系统配置」核对评审配置项", BizErrorCode.INTERNAL_ERROR);
+            throw new ServiceException("评审问题类型读取失败——请刷新「评审工作台」后重试；持续异常可在「系统配置」核对评审配置项", BizErrorCode.INTERNAL_ERROR).withMessageKey("case.review.feedbackTypesUnavailable");
         }
     }
 
@@ -960,12 +978,12 @@ public class CaseServiceImpl implements CaseService {
     @Transactional
     public CaseRollbackResult rollback(Long operatorId, long caseId, int targetVersion, int expectedVersion) {
         if (expectedVersion < 1) {
-            throw new ServiceException("version 必须 ≥ 1（乐观锁）——请携带「用例详情」加载用例时返回的版本号提交；若刚被他人改动，请刷新后重试", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("version 必须 ≥ 1（乐观锁）——请携带「用例详情」加载用例时返回的版本号提交；若刚被他人改动，请刷新后重试", BizErrorCode.VALIDATION_ERROR).withMessageKey("case.version.invalid");
         }
         CaseInfo current = get(caseId); // This is the data source for 404 and version conflict messages.
         CaseSnapshot target = loadSnapshotForDiff(caseId, targetVersion, "目标版本");
         if (targetVersion == latestVersionOf(caseId)) {
-            throw new ServiceException("目标版本即当前版本，无需回滚——请在「用例详情」版本历史选择当前版本以外的历史版本再回滚", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("目标版本即当前版本，无需回滚——请在「用例详情」版本历史选择当前版本以外的历史版本再回滚", BizErrorCode.VALIDATION_ERROR).withMessageKey("case.version.sameAsCurrent");
         }
         AuditLogContext.setBefore(AuditSnapshot.snapshot(current));
         // Reuse the update implementation body: replay field-level content, replace steps as a whole, use optimistic locking with 40901, and create snapshot v+1 with changeType=4 while avoiding duplicated logic.
@@ -1060,13 +1078,13 @@ public class CaseServiceImpl implements CaseService {
     @Transactional
     public CaseInfo markExcellent(Long operatorId, long caseId, boolean excellent, int expectedVersion) {
         if (expectedVersion < 1) {
-            throw new ServiceException("version 必须 ≥ 1（乐观锁）——请携带「用例详情」加载用例时返回的版本号提交；若刚被他人改动，请刷新后重试", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("version 必须 ≥ 1（乐观锁）——请携带「用例详情」加载用例时返回的版本号提交；若刚被他人改动，请刷新后重试", BizErrorCode.VALIDATION_ERROR).withMessageKey("case.version.invalid");
         }
         CaseInfo current = get(caseId); // Apply 404 protection by reusing the get semantics.
         if (excellent && current.status() != CaseStatus.APPROVED.code()) {
  // Only passed cases can be marked, unmarking is allowed in any state, and the human-readable message includes the current status label.
             throw new ServiceException("仅已通过用例可标记优秀——请在「评审工作台」先通过该用例再标记（当前状态："
-                    + CaseStatus.of(current.status()).label(), BizErrorCode.VALIDATION_ERROR);
+                    + CaseStatus.of(current.status()).label(), BizErrorCode.VALIDATION_ERROR).withMessageKey("case.mark.reviewPassedRequired", CaseStatus.of(current.status()).label());
         }
         int applied = jdbcTemplate.update("""
                 UPDATE tp_test_case SET excellent_flag = ?, version = version + 1, updated_at = now()
@@ -1109,7 +1127,7 @@ public class CaseServiceImpl implements CaseService {
         Integer max = jdbcTemplate.queryForObject(
                 "SELECT max(version) FROM tp_case_version WHERE case_id = ?", Integer.class, caseId);
         if (max == null) {
-            throw new ServiceException("该用例暂无版本快照（历史存量数据）无法比较——请先在「用例详情」保存一次生成 v1 快照，再发起版本比较", BizErrorCode.NOT_FOUND);
+            throw new ServiceException("该用例暂无版本快照（历史存量数据）无法比较——请先在「用例详情」保存一次生成 v1 快照，再发起版本比较", BizErrorCode.NOT_FOUND).withMessageKey("case.version.noSnapshot");
         }
         return max;
     }
@@ -1120,14 +1138,14 @@ public class CaseServiceImpl implements CaseService {
                 "SELECT snapshot_json::text FROM tp_case_version WHERE case_id = ? AND version = ?",
                 (rs, n) -> rs.getString(1), caseId, version);
         if (jsons.isEmpty()) {
-            throw new ServiceException("用例版本 v%d 不存在——请在「用例详情」版本历史列表中选择实际存在的版本号比较/回滚".formatted(version), BizErrorCode.NOT_FOUND);
+            throw new ServiceException("用例版本 v%d 不存在——请在「用例详情」版本历史列表中选择实际存在的版本号比较/回滚".formatted(version), BizErrorCode.NOT_FOUND).withMessageKey("case.version.notFound", (version));
         }
         try {
             return CaseSnapshotCodec.fromJson(jsons.get(0));
         } catch (IllegalArgumentException e) {
             throw new ServiceException("%s v%d 快照已损坏无法%s——请在「用例详情」改用其他版本，并携带用例号与版本号反馈管理员"
                     .formatted(roleLabel, version, roleLabel.equals("目标版本") ? "回滚" : "比较"),
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("case.version.snapshotCorrupt", roleLabel, version, roleLabel.equals("目标版本") ? "回滚" : "比较");
         }
     }
 
@@ -1200,6 +1218,21 @@ public class CaseServiceImpl implements CaseService {
     /** Soft-deletes a case by setting deleted=1 while retaining data and steps for traceability; it is hidden from list and detail views, and delete permission is enforced on the admin side. */
     @Audit(objectType = "case", action = "delete", objectId = "#id", after = "#result")
     public long delete(Long operatorId, long id) {
+        return softDelete(operatorId, id, null);
+    }
+
+    /**
+     * Soft delete as one row of a batch delete call: the soft delete rules run in
+     * exactly one place ({@link #softDelete}); only the emitted case event carries
+     * the batch size, so a bulk removal stays distinguishable from a single-row
+     * removal in the trace.
+     */
+    @Audit(objectType = "case", action = "delete", objectId = "#id", after = "#result")
+    public long delete(Long operatorId, long id, int batchSize) {
+        return softDelete(operatorId, id, batchSize);
+    }
+
+    private long softDelete(Long operatorId, long id, Integer batchSize) {
         int updated = jdbcTemplate.update(
                 "UPDATE tp_test_case SET deleted = 1, updated_at = now() WHERE id = ? AND deleted = 0", id);
         if (updated == 0) {
@@ -1216,7 +1249,8 @@ public class CaseServiceImpl implements CaseService {
                 ((Number) row.get("source")).intValue(), projectId);
         caseEventPublisher.publish(new CaseEventMessage(
                 CaseEventType.DELETED.name(), id, projectId, operatorId,
-                "DELETE", null, null, null, null, System.currentTimeMillis(), null));
+                "DELETE", batchSize == null ? null : "batch-delete", null, null,
+                batchSize, System.currentTimeMillis(), null));
         return id;
     }
 
@@ -1389,17 +1423,17 @@ public class CaseServiceImpl implements CaseService {
     public ReviewResult review(Long operatorId, long id, ReviewAction action, String remark,
                                int expectedVersion, List<String> feedbackTypes) {
         if (expectedVersion < 1) {
-            throw new ServiceException("version 必须 ≥ 1（乐观锁）——请携带「用例详情」加载用例时返回的版本号提交；若刚被他人改动，请刷新后重试", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("version 必须 ≥ 1（乐观锁）——请携带「用例详情」加载用例时返回的版本号提交；若刚被他人改动，请刷新后重试", BizErrorCode.VALIDATION_ERROR).withMessageKey("case.version.invalid");
         }
         CaseInfo current = get(id); // Defines 404 semantics and returns the current row for use in version-conflict messages.
         int target = CaseStatusMachine.transition(current.status(), action.event()); // 40902
         String remarkText = trimToNull(remark);
         if (remarkText != null && remarkText.length() > 500) {
-            throw new ServiceException("评审意见不超过 500 字——请在「评审工作台」评审表单精简「评审意见」后提交（上限 500 字）", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("评审意见不超过 500 字——请在「评审工作台」评审表单精简「评审意见」后提交（上限 500 字）", BizErrorCode.VALIDATION_ERROR).withMessageKey("case.review.commentTooLong");
         }
         if (remarkRequired && action != ReviewAction.PASS && remarkText == null) {
             throw new ServiceException("评审意见不能为空：需修改/拒绝须说明原因——请在「评审工作台」评审表单填写「评审意见」后再提交（正确写法示例：步骤3缺少断言，请补充预期结果校验）",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("case.review.commentRequired");
         }
         List<String> typeLabels = requireFeedbackTypes(action, feedbackTypes); // /
         int updated = jdbcTemplate.update("""
@@ -1436,18 +1470,18 @@ public class CaseServiceImpl implements CaseService {
     @Transactional
     public ReviewBatchResult reviewBatch(Long operatorId, ReviewBatchRequest request) {
         if (request == null || request.projectId() == null) {
-            throw new ServiceException("批量评审参数不完整：缺少项目 ID——请在顶栏选择当前项目后从「评审工作台」发起批量评审", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("批量评审参数不完整：缺少项目 ID——请在顶栏选择当前项目后从「评审工作台」发起批量评审", BizErrorCode.VALIDATION_ERROR).withMessageKey("case.review.missingProject");
         }
         ReviewAction action = ReviewAction.from(request.action()); // Invalid action returns 400 (boundary).
         List<Long> ids = normalizeCaseIds(request.caseIds()); // Non-empty, deduplicated, and capped at 100.
         projectCode(request.projectId()); // Project not found returns 40401 (H1 ownership dimension).
         String remarkText = trimToNull(request.remark());
         if (remarkText != null && remarkText.length() > 500) {
-            throw new ServiceException("评审意见不超过 500 字——请在「评审工作台」评审表单精简「评审意见」后提交（上限 500 字）", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("评审意见不超过 500 字——请在「评审工作台」评审表单精简「评审意见」后提交（上限 500 字）", BizErrorCode.VALIDATION_ERROR).withMessageKey("case.review.commentTooLong");
         }
         if (remarkRequired && action != ReviewAction.PASS && remarkText == null) {
             throw new ServiceException("评审意见不能为空：需修改/拒绝须说明原因——请在「评审工作台」评审表单填写「评审意见」后再提交（正确写法示例：步骤3缺少断言，请补充预期结果校验）",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("case.review.commentRequired");
         }
         List<String> typeLabels = requireFeedbackTypes(action, request.feedbackTypes()); // Parameter-level validation returns an overall 400 (same structure as remark).
         List<Long> succeeded = new ArrayList<>(ids.size());
@@ -1475,20 +1509,20 @@ public class CaseServiceImpl implements CaseService {
     @Transactional
     public BatchEditResult batchEdit(Long operatorId, BatchEditRequest request) {
         if (request == null || request.projectId() == null) {
-            throw new ServiceException("批量编辑参数不完整：缺少项目 ID——请在顶栏选择当前项目后从「用例库」勾选用例发起批量编辑", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("批量编辑参数不完整：缺少项目 ID——请在顶栏选择当前项目后从「用例库」勾选用例发起批量编辑", BizErrorCode.VALIDATION_ERROR).withMessageKey("case.batchEdit.missingProject");
         }
         List<Long> ids = normalizeCaseIds(request.caseIds());
         projectCode(request.projectId()); // Project not found returns 40401 (H1 ownership dimension).
         boolean hasField = request.phase() != null || request.priority() != null || request.tagIds() != null;
         if (!hasField) {
-            throw new ServiceException("请至少选择一项编辑内容——请在「用例库」批量编辑弹窗修改「阶段」「优先级」「标签」任一字段后提交", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("请至少选择一项编辑内容——请在「用例库」批量编辑弹窗修改「阶段」「优先级」「标签」任一字段后提交", BizErrorCode.VALIDATION_ERROR).withMessageKey("case.batchEdit.nothingToEdit");
         }
         validatePhase(request.phase());
         if (request.priority() != null) {
             validatePriority(request.priority());
         }
         if (request.tagIds() != null && request.tagIds().size() > 50) {
-            throw new ServiceException("标签单次最多设置 50 个——请在「用例详情」标签区减少勾选后保存（单次上限 50）", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("标签单次最多设置 50 个——请在「用例详情」标签区减少勾选后保存（单次上限 50）", BizErrorCode.VALIDATION_ERROR).withMessageKey("case.tag.maxFifty");
         }
         List<Long> tagIds = request.tagIds() == null ? List.of() : request.tagIds();
         validateProjectTags(request.projectId(), tagIds); // Tag project-ownership validation returns an overall 400 for cross-project tags (H1) to prevent leaking the existence of other projects' tags.
@@ -1576,7 +1610,7 @@ public class CaseServiceImpl implements CaseService {
         List<String> labels = FeedbackType.labelsOf(feedbackTypes);
         if (labels.isEmpty() && action != ReviewAction.PASS) {
             throw new ServiceException("请选择问题类型（可多选）——请在「评审工作台」拒绝表单勾选至少一个问题类型（当前可选：" + FeedbackType.labelList(),
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("case.review.feedbackTypeRequired", FeedbackType.labelList());
         }
         return labels;
     }
@@ -1632,7 +1666,7 @@ public class CaseServiceImpl implements CaseService {
     public AssignResult assign(Long operatorId, long caseId, Long assigneeId) {
         if (assigneeId == null) {
             throw new ServiceException("分配目标不能为空：单条分配必须指定项目成员——请在「用例库」分配弹窗选择「分配对象」（仅限本项目成员）",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("case.assign.targetRequired");
         }
         AssignResult result = assignOne(operatorId, caseId, assigneeId);
  // Side effect: assignment emits an ASSIGNED event (assignOne already guarantees the case exists; a lightweight query retrieves projectId once for H1 propagation).
@@ -1660,12 +1694,12 @@ public class CaseServiceImpl implements CaseService {
         List<Long> ids = normalizeCaseIds(caseIds); // Non-empty, deduplicated, and capped at 100.
         List<CaseInfo> rows = listByIds(ids);
         if (rows.size() != ids.size()) {
-            throw new ServiceException("批量分配存在不存在的用例已整体回滚——请在「用例库」刷新列表后重新勾选在用用例再分配", BizErrorCode.NOT_FOUND);
+            throw new ServiceException("批量分配存在不存在的用例已整体回滚——请在「用例库」刷新列表后重新勾选在用用例再分配", BizErrorCode.NOT_FOUND).withMessageKey("case.assign.casesMissing");
         }
         for (CaseInfo row : rows) {
             if (row.status() != 1 && row.status() != 2) {
                 throw new ServiceException("用例 %s 状态不允许分配：仅待评审/评审中可分配——请在「用例库」刷新确认状态后只勾选这两种状态的用例"
-                        + "（已整体回滚）", BizErrorCode.VALIDATION_ERROR, row.caseNo());
+                        + "（已整体回滚）", BizErrorCode.VALIDATION_ERROR, row.caseNo()).withMessageKey("case.assign.statusBlockedRollback");
             }
         }
         List<Long> assignees = new ArrayList<>(ids.size());
@@ -1708,7 +1742,7 @@ public class CaseServiceImpl implements CaseService {
         CaseInfo current = get(caseId); // This section covers 404 semantics.
         if (current.status() != 1 && current.status() != 2) {
             throw new ServiceException("用例 %s 状态不允许分配：仅待评审/评审中可分配——请在「用例库」刷新确认状态后只勾选这两种状态的用例",
-                    BizErrorCode.VALIDATION_ERROR, current.caseNo());
+                    BizErrorCode.VALIDATION_ERROR, current.caseNo()).withMessageKey("case.assign.statusBlocked");
         }
         requireMember(current.projectId(), assigneeId); // Cross-project requests return 403.
         requireTester(assigneeId);                       // Developer requests return 403.
@@ -1729,7 +1763,7 @@ public class CaseServiceImpl implements CaseService {
                 autoAssignSupport.candidates(projectId);
         if (candidates.isEmpty()) {
             throw new ServiceException("项目暂无测试人员可分配——请先到「项目详情」的「成员管理」页添加「测试人员」角色成员，再回「用例库」分配",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("case.assign.noTesters");
         }
         return autoAssignSupport.dispatch(candidates, rows.size()).stream()
                 .map(com.sixbean.testpike.core.cases.domain.component.AutoAssignCandidate::userId)
@@ -1745,7 +1779,7 @@ public class CaseServiceImpl implements CaseService {
                 "SELECT count(*) FROM tp_user_project WHERE project_id = ? AND user_id = ?",
                 Integer.class, projectId, userId);
         if (count == null || count == 0) {
-            throw new ServiceException("该用户不是本项目成员——请先在「项目详情」的「成员管理」页将其加入项目，再回「用例库」分配", BizErrorCode.FORBIDDEN);
+            throw new ServiceException("该用户不是本项目成员——请先在「项目详情」的「成员管理」页将其加入项目，再回「用例库」分配", BizErrorCode.FORBIDDEN).withMessageKey("case.assign.notMember");
         }
     }
 
@@ -1762,7 +1796,7 @@ public class CaseServiceImpl implements CaseService {
                   AND (r.code IN ('tester', 'test_lead') OR u.role IN (1, 2))
                 """, Integer.class, userId);
         if (count == null || count == 0) {
-            throw new ServiceException("仅可分配给本项目测试人员——请在「用例库」分配弹窗选择本项目成员（成员在「项目详情」的「成员管理」页维护）", BizErrorCode.FORBIDDEN);
+            throw new ServiceException("仅可分配给本项目测试人员——请在「用例库」分配弹窗选择本项目成员（成员在「项目详情」的「成员管理」页维护）", BizErrorCode.FORBIDDEN).withMessageKey("case.assign.testerOnly");
         }
     }
 
@@ -1784,7 +1818,7 @@ public class CaseServiceImpl implements CaseService {
                 """.formatted(SqlPlaceholders.in(tagIds.size())),
                 Long.class, args);
         if (matched == null || matched != tagIds.size()) {
-            throw new ServiceException("标签不属于当前项目——请在「用例详情」标签下拉中选择当前项目的标签（标签在项目内维护，跨项目不可见）", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("标签不属于当前项目——请在「用例详情」标签下拉中选择当前项目的标签（标签在项目内维护，跨项目不可见）", BizErrorCode.VALIDATION_ERROR).withMessageKey("case.tag.otherProject");
         }
     }
 
@@ -1808,10 +1842,10 @@ public class CaseServiceImpl implements CaseService {
     /** Normalize the case ID list by requiring non-empty, deduplicating while preserving order, and limiting it to 100 as a batch operation payload limit independent from list size clamping. */
     private List<Long> normalizeCaseIds(List<Long> caseIds) {
         if (caseIds == null || caseIds.isEmpty()) {
-            throw new ServiceException("caseIds 不能为空——请在「用例库」勾选至少一条用例后再发起批量操作", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("caseIds 不能为空——请在「用例库」勾选至少一条用例后再发起批量操作", BizErrorCode.VALIDATION_ERROR).withMessageKey("case.batchOps.noSelection");
         }
         if (caseIds.size() > 100) {
-            throw new ServiceException("批量操作单次最多 100 条——请在「用例库」减少勾选数量（上限 100）后分批提交", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("批量操作单次最多 100 条——请在「用例库」减少勾选数量（上限 100）后分批提交", BizErrorCode.VALIDATION_ERROR).withMessageKey("case.batchOps.maxHundred");
         }
         LinkedHashSet<Long> unique = new LinkedHashSet<>(caseIds);
         return new ArrayList<>(unique);
@@ -1892,7 +1926,7 @@ public class CaseServiceImpl implements CaseService {
     /** Assert that the operator id is non-null (internal core call contract: operatorId is always propagated through the request chain). */
     private long requireOperator(Long operatorId) {
         if (operatorId == null) {
-            throw new ServiceException("缺少操作人信息——请「退出登录」后重新登录再操作（会话过期会导致该信息缺失）", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("缺少操作人信息——请「退出登录」后重新登录再操作（会话过期会导致该信息缺失）", BizErrorCode.VALIDATION_ERROR).withMessageKey("case.context.operatorMissing");
         }
         return operatorId;
     }
@@ -1904,7 +1938,7 @@ public class CaseServiceImpl implements CaseService {
         List<String> rows = jdbcTemplate.query(
                 "SELECT code FROM tp_project WHERE id = ?", (rs, rowNum) -> rs.getString(1), projectId);
         if (rows.isEmpty()) {
-            throw new ServiceException("项目不存在或已被删除——请在顶栏「选择项目」重新选择有效项目后重试（选不到=非该项目成员，请项目管理员添加成员）", BizErrorCode.NOT_FOUND);
+            throw new ServiceException("项目不存在或已被删除——请在顶栏「选择项目」重新选择有效项目后重试（选不到=非该项目成员，请项目管理员添加成员）", BizErrorCode.NOT_FOUND).withMessageKey("case.context.projectMissing");
         }
         return rows.get(0);
     }
@@ -2018,38 +2052,38 @@ public class CaseServiceImpl implements CaseService {
         for (CaseStepInput s : steps) {
             String desc = trimToNull(s.description());
             if (desc == null || desc.length() > 500) {
-                throw new ServiceException("步骤描述不能为空且不超过 500 字——请在「用例详情」步骤编辑区填写「步骤描述」（正确写法示例：点击登录按钮，预期跳转首页）", BizErrorCode.VALIDATION_ERROR);
+                throw new ServiceException("步骤描述不能为空且不超过 500 字——请在「用例详情」步骤编辑区填写「步骤描述」（正确写法示例：点击登录按钮，预期跳转首页）", BizErrorCode.VALIDATION_ERROR).withMessageKey("case.step.descInvalid");
             }
             if (s.stepNo() != null) {
                 if (s.stepNo() < 1) {
-                    throw new ServiceException("步骤序号必须 ≥ 1——请在「用例详情」步骤编辑区把「步骤序号」改成从 1 开始的连续整数", BizErrorCode.VALIDATION_ERROR);
+                    throw new ServiceException("步骤序号必须 ≥ 1——请在「用例详情」步骤编辑区把「步骤序号」改成从 1 开始的连续整数", BizErrorCode.VALIDATION_ERROR).withMessageKey("case.step.indexInvalid");
                 }
                 if (!seen.add(s.stepNo())) {
-                    throw new ServiceException("步骤序号 %s 重复——请在「用例详情」步骤编辑区把重复的「步骤序号」改成不重复的连续编号后保存", BizErrorCode.VALIDATION_ERROR, s.stepNo());
+                    throw new ServiceException("步骤序号 %s 重复——请在「用例详情」步骤编辑区把重复的「步骤序号」改成不重复的连续编号后保存", BizErrorCode.VALIDATION_ERROR, s.stepNo()).withMessageKey("case.step.indexDuplicated");
                 }
             }
             int assertFlag = s.isAssert() == null ? 0 : s.isAssert();
             if (assertFlag != 0 && assertFlag != 1) {
-                throw new ServiceException("is_assert 仅支持 0/1——请改成 0=操作 或 1=断言（正确写法示例：校验预期结果的动作填 1）", BizErrorCode.VALIDATION_ERROR);
+                throw new ServiceException("is_assert 仅支持 0/1——请改成 0=操作 或 1=断言（正确写法示例：校验预期结果的动作填 1）", BizErrorCode.VALIDATION_ERROR).withMessageKey("case.step.assertFlagInvalid");
             }
         }
     }
 
     private void validatePriority(int priority) {
         if (priority < 0 || priority > 2) {
-            throw new ServiceException("优先级仅支持 0/1/2——请在「用例详情」把「优先级」改成 0=P0、1=P1 或 2=P2", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("优先级仅支持 0/1/2——请在「用例详情」把「优先级」改成 0=P0、1=P1 或 2=P2", BizErrorCode.VALIDATION_ERROR).withMessageKey("case.fields.priorityInvalid");
         }
     }
 
     private void validateConfidence(int confidence) {
         if (confidence < 1 || confidence > 3) {
-            throw new ServiceException("置信度仅支持 1/2/3——请改成 1=高、2=中 或 3=低（正确写法示例：人工确认过的用例填 1）", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("置信度仅支持 1/2/3——请改成 1=高、2=中 或 3=低（正确写法示例：人工确认过的用例填 1）", BizErrorCode.VALIDATION_ERROR).withMessageKey("case.fields.confidenceInvalid");
         }
     }
 
     private void validateEndType(String endType) {
         if (!END_TYPES.contains(endType)) {
-            throw new ServiceException("端属性仅支持 4 个取值——请在「用例详情」把「端属性」改成 web、mobile、pos 或 multi", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("端属性仅支持 4 个取值——请在「用例详情」把「端属性」改成 web、mobile、pos 或 multi", BizErrorCode.VALIDATION_ERROR).withMessageKey("case.fields.endpointInvalid");
         }
     }
 
@@ -2057,7 +2091,7 @@ public class CaseServiceImpl implements CaseService {
     private void validatePhase(Integer phase) {
         if (phase != null && (phase < 1 || phase > 4)) {
             throw new ServiceException("用例阶段仅支持 1~4——请改成 1=冒烟、2=功能、3=回归 或 4=发布验证（正确写法示例：核心链路冒烟填 1；未归属阶段时该字段不传）",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("case.fields.stageInvalid");
         }
     }
 
@@ -2099,7 +2133,8 @@ public class CaseServiceImpl implements CaseService {
                 readLongColumn(rs, "mock_space_id"),
                 rs.getInt("evidence_grade"),
                 com.sixbean.testpike.core.cases.domain.component.CaseSourceFacet.of(
-                        rs.getInt("source"), rs.getString("source_ref")));
+                        rs.getInt("source"), rs.getString("source_ref")),
+                rs.getInt("pre_review_route"));
     }
 
     /** Read nullable bigint columns by recording wasNull immediately to prevent subsequent getters from overwriting it, using the same rule in mapRow. */

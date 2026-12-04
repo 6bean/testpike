@@ -19,6 +19,7 @@ import com.sixbean.testpike.mockserver.domain.component.MockLoadedStub;
 import com.sixbean.testpike.mockserver.domain.component.MockRenderedResponse;
 import com.sixbean.testpike.mockserver.domain.component.MockResponseRenderer;
 import com.sixbean.testpike.mockserver.domain.component.MockScenarioMachine;
+import com.sixbean.testpike.mockserver.domain.component.SpacePin;
 import com.sixbean.testpike.mockserver.domain.component.MockScenarioStateStore;
 import com.sixbean.testpike.mockserver.domain.component.MockRecordingFrameRecorder;
 import com.sixbean.testpike.mockserver.domain.component.ProxyForwardResult;
@@ -64,6 +65,8 @@ public class MockTrafficController {
     public static final String RULE_VERSION_HEADER = "X-TP-Mock-Rule-Version";
     /** Header telling whether the served pin is confirmed fresh or stale. */
     public static final String RULE_STALE_HEADER = "X-TP-Mock-Rule-Stale";
+    /** Header echoing the routing handle the answer was served under. */
+    public static final String MOCK_SPACE_HEADER = "X-TP-Mock-Space";
     /** Header echoing the lane the response was served on (allocated or reused). */
     public static final String MOCK_SESSION_HEADER = "X-TP-Mock-Session";
     /** Header telling which scenario state the served lane moved to. */
@@ -136,13 +139,12 @@ public class MockTrafficController {
                     .header("Allow", "GET, POST, PUT, PATCH, DELETE, OPTIONS, HEAD")
                     .build();
         }
-        if (!ruleLoader.everLoaded()) {
-            // fail-closed: without a confirmed rule pin nothing is pretended to be mocked
-            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
-                    .header(RULE_VERSION_HEADER, "unloaded")
-                    .header(RULE_STALE_HEADER, "true")
-                    .body(Map.of("mocked", false,
-                            "reason", "no rule snapshot pinned yet — traffic plane stays closed without a pin"));
+        String spaceKey = resolveSpaceKey(request);
+        SpacePin pin = spaceKey == null ? null : ruleLoader.pin(spaceKey);
+        if (pin == null) {
+            // fail-closed per handle: without a confirmed pin for THIS space
+            // nothing is pretended to be mocked
+            return closedResponse(request, spaceKey);
         }
         long startedAt = System.currentTimeMillis();
         String body = readBody(request);
@@ -150,9 +152,9 @@ public class MockTrafficController {
         // candidate filter, state read, advance, ledger row — rides one value.
         Lane lane = resolveLane(request);
         MockMatchRequest matchRequest = toMatchRequest(request, body);
-        Map<String, MockScenarioMachine> machines = ruleLoader.ruleIndex().scenarioMachines();
+        Map<String, MockScenarioMachine> machines = pin.index().scenarioMachines();
         Map<Long, MockLoadedStub> loadedById = new HashMap<>();
-        for (MockLoadedStub stub : ruleLoader.ruleIndex().stubs()) {
+        for (MockLoadedStub stub : pin.index().stubs()) {
             loadedById.put(stub.rule().stubId(), stub);
         }
         // Scenario pre-filter (single-dialect red line: the kernel stays
@@ -161,7 +163,7 @@ public class MockTrafficController {
         Map<Long, String> laneStates = new HashMap<>();
         List<MockMatchTrace> filteredTraces = new ArrayList<>();
         boolean storeFailure = false;
-        for (MockLoadedStub stub : ruleLoader.ruleIndex().stubs()) {
+        for (MockLoadedStub stub : pin.index().stubs()) {
             if (stub.scenarioName() == null || stub.scenarioName().isBlank()) {
                 candidates.add(stub); // stateless rules are unconditional candidates
                 continue;
@@ -169,25 +171,25 @@ public class MockTrafficController {
             MockScenarioMachine machine = machines.get(stub.scenarioName());
             if (machine == null) {
                 filteredTraces.add(new MockMatchTrace(stub.rule().name(), "scenario-state", "FAIL",
-                        "stub 属于场景「" + stub.scenarioName() + "」，但当前规则版本未装载该场景机器"));
+                        "stub belongs to scenario '" + stub.scenarioName() + "', but the current rule version does not load this scenario machine"));
                 continue;
             }
             String current;
             try {
-                current = scenarioStates.read(laneKey(stub.scenarioName(), machine, lane.value()));
+                current = scenarioStates.read(laneKey(pin.spaceKey(), stub.scenarioName(), machine, lane.value()));
             } catch (RuntimeException ex) {
                 // state unknown = the rule cannot honestly fire: withhold it,
                 // never guess the lane's position on the machine
                 storeFailure = true;
                 filteredTraces.add(new MockMatchTrace(stub.rule().name(), "scenario-state", "FAIL",
-                        "仿真态存储读取失败，场景规则暂不服务"));
+                        "scenario state store read failed; scenario rules are temporarily not served"));
                 continue;
             }
             String state = current == null ? machine.initialState() : current;
             String required = stub.requiredState();
             if (required != null && !required.isBlank() && !required.equals(state)) {
                 filteredTraces.add(new MockMatchTrace(stub.rule().name(), "scenario-state", "FAIL",
-                        "要求泳道处于状态「" + required + "」，当前为「" + state + "」"));
+                        "scenario lane requires state '" + required + "', current state is '" + state + "'"));
                 continue;
             }
             laneStates.put(stub.rule().stubId(), state);
@@ -206,10 +208,10 @@ public class MockTrafficController {
                 // fail-closed with plain words: with the state store down a
                 // scenario miss cannot be told apart from a real no-match
                 return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
-                        .header(RULE_VERSION_HEADER, ruleLoader.pinnedVersion())
-                        .header(RULE_STALE_HEADER, String.valueOf(ruleLoader.isStale()))
+                        .header(RULE_VERSION_HEADER, pin.version())
+                        .header(RULE_STALE_HEADER, String.valueOf(ruleLoader.isStale(pin.spaceKey())))
                         .body(Map.of("mocked", false,
-                                "reason", "仿真态存储不可用（Redis 读写失败），场景规则拒绝猜测当前状态"));
+                                "reason", "scenario state store unavailable (Redis read/write failed); scenario rules refuse to guess the current state"));
             }
             // Proxy rung of the miss ladder ii, gated by the
             // space policy since : passthrough always forwards when a
@@ -217,20 +219,20 @@ public class MockTrafficController {
             // pre-policy derived behaviour (forward only while a box is open);
             // reject never forwards. A forward while a box is open still
             // records one masked frame. Match order is untouched: stubs always win.
-            Long boxId = ruleLoader.activeRecordingId();
-            String target = ruleLoader.proxyTargetUrl();
+            Long boxId = pin.activeRecordingId();
+            String target = pin.proxyTargetUrl();
             boolean policyForwards =
                     com.sixbean.testpike.common.mock.MockMissPolicies.PASSTHROUGH
-                            .equals(ruleLoader.missPolicy())
+                            .equals(pin.missPolicy())
                             ? target != null && !target.isBlank()
                             : boxId != null && target != null && !target.isBlank();
             if (com.sixbean.testpike.common.mock.MockMissPolicies.REJECT
-                    .equals(ruleLoader.missPolicy())) {
+                    .equals(pin.missPolicy())) {
                 policyForwards = false;
             }
             if (policyForwards) {
                 ResponseEntity<Object> forwarded =
-                        forwardAndRecord(request, body, verdict, startedAt, lane, boxId, target);
+                        forwardAndRecord(request, body, verdict, startedAt, lane, boxId, target, pin);
                 // Provenance honesty : a forwarded answer came
                 // from the real dependency, not from the mock — the ledger row
                 // must say "proxy" so the inspector's source label never paints
@@ -250,11 +252,11 @@ public class MockTrafficController {
             // 404+trace below: the fallback helper's unhappiness never
             // becomes a dressed-up answer or a 500.
             if (com.sixbean.testpike.common.mock.MockMissPolicies.LLM_FALLBACK
-                    .equals(ruleLoader.missPolicy())
-                    && llmFallbackClient != null && ruleLoader.pinnedSpaceId() != null) {
+                    .equals(pin.missPolicy())
+                    && llmFallbackClient != null && pin.spaceId() != null) {
                 String relative = relativePath(request);
                 LlmFallbackOutcome outcome = llmFallbackClient.answer(
-                        ruleLoader.pinnedSpaceId(), request.getMethod(),
+                        pin.spaceId(), request.getMethod(),
                         fingerprints.normalizePath(relative),
                         fingerprints.fingerprint(request.getMethod(), relative, body),
                         lane.value());
@@ -271,7 +273,7 @@ public class MockTrafficController {
                     null);
             return withLane(response, lane, null);
         }
-        String payload = ruleLoader.ruleIndex().responseJsonFor(verdict.stubId());
+        String payload = pin.index().responseJsonFor(verdict.stubId());
         MockRenderedResponse rendered;
         try {
             rendered = responseRenderer.render(payload, toContext(request, body, verdict, lane),
@@ -290,7 +292,7 @@ public class MockTrafficController {
         JsonNode faultRoot = parsePayloadForFault(payload);
         MockFaultDecision fault;
         try {
-            fault = faultInjector.decideFromPayload(faultRoot, ruleLoader.chaosPercent());
+            fault = faultInjector.decideFromPayload(faultRoot, pin.chaosPercent());
         } catch (ServiceException ex) {
             // fail-closed loudly: a half-configured fault refuses, never pretends
             ResponseEntity<Object> response = faultRefusal(request, verdict, ex);
@@ -322,7 +324,7 @@ public class MockTrafficController {
             MockScenarioMachine machine = machines.get(winner.scenarioName());
             if (machine != null && machine.declaredStates().contains(winner.newState())) {
                 try {
-                    scenarioStates.write(laneKey(winner.scenarioName(), machine, lane.value()),
+                    scenarioStates.write(laneKey(pin.spaceKey(), winner.scenarioName(), machine, lane.value()),
                             winner.newState(), scenarioTtl);
                     servedState = winner.newState();
                 } catch (RuntimeException ex) {
@@ -346,8 +348,8 @@ public class MockTrafficController {
         }
         servedBody = servedBodyFor(fault, rendered);
         ResponseEntity.BodyBuilder builder = ResponseEntity.status(servedStatus)
-                .header(RULE_VERSION_HEADER, ruleLoader.pinnedVersion())
-                .header(RULE_STALE_HEADER, String.valueOf(ruleLoader.isStale()))
+                .header(RULE_VERSION_HEADER, pin.version())
+                .header(RULE_STALE_HEADER, String.valueOf(ruleLoader.isStale(pin.spaceKey())))
                 .header("X-TP-Mock-Rule", verdict.stubName() == null ? "" : verdict.stubName());
         rendered.headers().forEach(builder::header);
         recordHit(request, body, verdict, startedAt, lane.value(),
@@ -360,6 +362,44 @@ public class MockTrafficController {
 
     /** A lane handle: the value plus whether this request just got allocated. */
     private record Lane(String value, boolean allocated) {
+    }
+
+    /**
+     * Routing handle of this request: the first segment after {@code /mocks/}.
+     * An empty handle (bare {@code /mocks}) has no space to route to and stays
+     * closed rather than guessing the primary pin.
+     */
+    private static String resolveSpaceKey(HttpServletRequest request) {
+        String path = request.getRequestURI();
+        String context = request.getContextPath();
+        if (context != null && !context.isEmpty() && path.startsWith(context)) {
+            path = path.substring(context.length());
+        }
+        String prefix = "/mocks/";
+        if (!path.startsWith(prefix)) {
+            return null;
+        }
+        String rest = path.substring(prefix.length());
+        int slash = rest.indexOf('/');
+        String key = slash >= 0 ? rest.substring(0, slash) : rest;
+        return key.isBlank() ? null : key;
+    }
+
+    /** Honest closed answer: no pin for this handle means nothing is mocked here. */
+    private ResponseEntity<Object> closedResponse(HttpServletRequest request, String spaceKey) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("mocked", false);
+        // Stable reason code for the client to localize; the message itself
+        // moves to the shared locale channel when that lands.
+        body.put("reason_code", "mock.space_snapshot_pending");
+        body.put("reason", "no rule snapshot pinned for space '"
+                + (spaceKey == null ? "" : spaceKey)
+                + "' yet — traffic plane stays closed without a pin");
+        ResponseEntity.BodyBuilder builder = ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .header(RULE_VERSION_HEADER, "unloaded")
+                .header(RULE_STALE_HEADER, "true")
+                .header(MOCK_SPACE_HEADER, spaceKey == null ? "" : spaceKey);
+        return builder.body(body);
     }
 
     /**
@@ -407,9 +447,9 @@ public class MockTrafficController {
     }
 
     /** Logical lane key: space | scenario | scope | lane (global scope shares one lane name). */
-    private String laneKey(String scenarioName, MockScenarioMachine machine, String laneValue) {
+    private String laneKey(String spaceKey, String scenarioName, MockScenarioMachine machine, String laneValue) {
         String laneSegment = "global".equals(machine.scope()) ? "global" : laneValue;
-        return ruleLoader.pinnedSpaceKey() + "|" + scenarioName + "|"
+        return spaceKey + "|" + scenarioName + "|"
                 + machine.scope() + "|" + laneSegment;
     }
 
@@ -452,7 +492,8 @@ public class MockTrafficController {
                     verdict.matched(), verdict.matched() ? verdict.stubId() : null,
                     verdict.matched() ? verdict.stubName() : null,
                     tracesJson(verdict), (int) (System.currentTimeMillis() - startedAt),
-                    lane, System.currentTimeMillis(), faultApplied, source));
+                    lane, System.currentTimeMillis(), faultApplied, source),
+                    resolveSpaceKey(request));
         } catch (RuntimeException ex) {
             // the response already stands; ledger trouble shows up as degraded() on the inspector
         }
@@ -478,7 +519,8 @@ public class MockTrafficController {
      */
     private ResponseEntity<Object> forwardAndRecord(HttpServletRequest request, String body,
                                                     MockMatchVerdict verdict, long startedAt,
-                                                    Lane lane, Long boxId, String target) {
+                                                    Lane lane, Long boxId, String target,
+                                                    SpacePin pin) {
         ProxyForwardResult result = proxyForwarder.forward(request.getMethod(),
                 relativePath(request), request.getQueryString(),
                 headerMap(request), body, target);
@@ -488,24 +530,24 @@ public class MockTrafficController {
         if (boxId != null) {
             try {
                 frameRecorder.record(proxyForwarder.frameOf(request, relativePath(request), body,
-                        result, ruleLoader.pinnedSpaceKey(), boxId));
+                        result, pin.spaceKey(), boxId));
             } catch (RuntimeException ex) {
                 // the forwarded answer stands; the frame stream reports degradation on flush
             }
         }
         if (!result.answered()) {
             return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
-                    .header(RULE_VERSION_HEADER, ruleLoader.pinnedVersion())
-                    .header(RULE_STALE_HEADER, String.valueOf(ruleLoader.isStale()))
+                    .header(RULE_VERSION_HEADER, pin.version())
+                    .header(RULE_STALE_HEADER, String.valueOf(ruleLoader.isStale(pin.spaceKey())))
                     .header(FORWARD_HEADER, "failed")
                     .body(Map.of("mocked", false,
                             "forwarded", true,
-                            "reason", "当前规则未命中且代理转发失败：" + result.error(),
+                            "reason", "no rule matched and proxy forwarding failed: " + result.error(),
                             "path", request.getRequestURI()));
         }
         ResponseEntity.BodyBuilder builder = ResponseEntity.status(result.status())
-                .header(RULE_VERSION_HEADER, ruleLoader.pinnedVersion())
-                .header(RULE_STALE_HEADER, String.valueOf(ruleLoader.isStale()))
+                .header(RULE_VERSION_HEADER, pin.version())
+                .header(RULE_STALE_HEADER, String.valueOf(ruleLoader.isStale(pin.spaceKey())))
                 .header(FORWARD_HEADER, "true");
         result.headers().forEach(builder::header);
         return builder.body(result.body());
@@ -545,7 +587,7 @@ public class MockTrafficController {
                 .header(RULE_VERSION_HEADER, ruleLoader.pinnedVersion())
                 .header(RULE_STALE_HEADER, String.valueOf(ruleLoader.isStale()))
                 .body(Map.of("mocked", false,
-                        "reason", "当前规则版本下没有任何 stub 命中该请求（完整判定轨迹见 matchTrace）",
+                        "reason", "no stub matched this request under the current rule version (see matchTrace for the full decision trace)",
                         "path", request.getRequestURI(),
                         "matchTrace", trace));
     }
@@ -557,7 +599,7 @@ public class MockTrafficController {
                 .header(RULE_VERSION_HEADER, ruleLoader.pinnedVersion())
                 .header(RULE_STALE_HEADER, String.valueOf(ruleLoader.isStale()))
                 .body(Map.of("mocked", false,
-                        "reason", "命中规则「" + verdict.stubName() + "」的响应构造无法渲染：" + ex.getMessage(),
+                        "reason", "response construction of matched stub '" + verdict.stubName() + "' cannot be rendered: " + ex.getMessage(),
                         "stubId", verdict.stubId()));
     }
 
@@ -572,7 +614,7 @@ public class MockTrafficController {
                 .header(RULE_VERSION_HEADER, ruleLoader.pinnedVersion())
                 .header(RULE_STALE_HEADER, String.valueOf(ruleLoader.isStale()))
                 .body(Map.of("mocked", false,
-                        "reason", "命中规则「" + verdict.stubName() + "」的故障配置无法执行：" + ex.getMessage(),
+                        "reason", "fault config of matched stub '" + verdict.stubName() + "' cannot be executed: " + ex.getMessage(),
                         "stubId", verdict.stubId()));
     }
 
@@ -734,10 +776,24 @@ public class MockTrafficController {
                 headers, body);
     }
 
-    /** Strip the /mocks/{spaceKey} routing root so rules match on their own paths. */
-    private String relativePath(HttpServletRequest request) {
+    /**
+     * Strip the {@code /mocks/{spaceKey}} routing root so rules match on their
+     * own paths. The handle comes from THIS request, not from the loader's
+     * last confirmed pin: in multi-space mode every published space is pinned
+     * in one round, so "the current space" is whichever refresh finished last
+     * and stripping by it would judge a request against another space's root.
+     */
+    private static String relativePath(HttpServletRequest request) {
         String uri = request.getRequestURI();
-        String root = "/mocks/" + ruleLoader.pinnedSpaceKey();
+        String context = request.getContextPath();
+        if (context != null && !context.isEmpty() && uri.startsWith(context)) {
+            uri = uri.substring(context.length());
+        }
+        String spaceKey = resolveSpaceKey(request);
+        if (spaceKey == null) {
+            return uri;
+        }
+        String root = "/mocks/" + spaceKey;
         if (uri.equals(root)) {
             return "/";
         }

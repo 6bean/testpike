@@ -2,6 +2,7 @@ package com.sixbean.testpike.admin.judge.infrastructure.remote.client;
 
 import com.sixbean.testpike.admin.judge.api.dto.EvalSampleView;
 import com.sixbean.testpike.admin.judge.api.dto.EvalSetPublishBody;
+import com.sixbean.testpike.admin.judge.api.dto.GenerationBatchView;
 import com.sixbean.testpike.admin.judge.api.dto.EvalSetVersionOptionView;
 import com.sixbean.testpike.admin.judge.api.dto.EvalSetVersionView;
 import com.sixbean.testpike.admin.judge.api.dto.GenerationSessionCardView;
@@ -15,6 +16,7 @@ import com.sixbean.testpike.admin.judge.api.dto.RunDiffView;
 import com.sixbean.testpike.admin.judge.api.dto.RunSampleCardPageView;
 import com.sixbean.testpike.admin.judge.api.dto.RunScorecardView;
 import com.sixbean.testpike.admin.judge.api.dto.ScorecardTrendPointView;
+import com.sixbean.testpike.admin.judge.api.dto.TargetComparisonView;
 import com.sixbean.testpike.common.client.RestClientInvoker;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
@@ -47,6 +49,25 @@ public class RestCoreJudgeClient implements CoreJudgeClient {
     }
 
     @Override
+    public List<GenerationBatchView> variantBatches() {
+        return RestClientInvoker.call(rest, HttpMethod.GET, "/internal/judge/evalset/variant-batches",
+                null, new ParameterizedTypeReference<>() {
+                }, null);
+    }
+
+    @Override
+    public int removeVariantBatch(String genBatch, Long operatorId) {
+        String uri = UriComponentsBuilder.fromPath("/internal/judge/evalset/variant-batch/remove")
+                .queryParam("genBatch", genBatch)
+                .queryParamIfPresent("operatorId", Optional.ofNullable(operatorId))
+                .build().encode().toUriString();
+        Integer removed = RestClientInvoker.call(rest, HttpMethod.POST, uri,
+                null, new ParameterizedTypeReference<>() {
+                }, operatorId);
+        return removed == null ? 0 : removed;
+    }
+
+    @Override
     public RunSampleCardPageView sampleCards(long runId, int page, int size) {
         return RestClientInvoker.call(rest, HttpMethod.GET,
                 "/internal/judge/runs/" + runId + "/sample-cards?page=" + page + "&size=" + size,
@@ -74,6 +95,17 @@ public class RestCoreJudgeClient implements CoreJudgeClient {
     public RunCostCardView costCard(long runId) {
         return RestClientInvoker.call(rest, HttpMethod.GET,
                 "/internal/judge/runs/" + runId + "/cost-card",
+                null, new ParameterizedTypeReference<>() {
+                }, null);
+    }
+
+    @Override
+    public TargetComparisonView targetComparison(String evalsetName, Integer evalsetVersion) {
+        String uri = UriComponentsBuilder.fromPath("/internal/judge/reports/target-comparison")
+                .queryParamIfPresent("evalsetName", Optional.ofNullable(evalsetName))
+                .queryParamIfPresent("evalsetVersion", Optional.ofNullable(evalsetVersion))
+                .build().encode().toUriString();
+        return RestClientInvoker.call(rest, HttpMethod.GET, uri,
                 null, new ParameterizedTypeReference<>() {
                 }, null);
     }

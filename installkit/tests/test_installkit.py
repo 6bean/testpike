@@ -165,6 +165,7 @@ def test_help_exits_zero(sandbox):
         assert word in text
 
 
+@pytest.mark.acceptance
 def test_s1_skeleton_routing_and_resume(sandbox, monkeypatch):
     state, logs = sandbox
     monkeypatch.setenv("INSTALLKIT_COMPOSE_BIN", "true")
@@ -258,6 +259,7 @@ def test_scale_in_uninstall_boundary(sandbox):
     assert "only what installkit itself installed" in text
 
 
+@pytest.mark.acceptance
 def test_engines_repair_routing(sandbox):
     state, _ = sandbox
     proc = run_sh(["--scenario=repair"])
@@ -553,6 +555,7 @@ def test_s1_wizard_junk_answer_falls_back_human(tmp_path):
     assert answers["role"] == "platform", "越界选项回退默认+人话提示，装机不炸"
 
 
+@pytest.mark.acceptance
 def test_s1_role_question_realwired_not_skeleton(sandbox, monkeypatch):
     state, _ = sandbox
     monkeypatch.setenv("INSTALLKIT_COMPOSE_BIN", "true")
@@ -598,8 +601,8 @@ def test_s1_bootstrap_four_services_guide_never_force_stops():
 
 
 def test_s1_bootstrap_seed_demo_command_zero_credentials():
-    cmd = s1_bootstrap.seed_demo_command("http://10.0.0.9:8081")
-    assert "seed-demo" in cmd and "http://10.0.0.9:8081" in cmd
+    cmd = s1_bootstrap.seed_demo_command("http://192.0.2.9:8081")
+    assert "seed-demo" in cmd and "http://192.0.2.9:8081" in cmd
     joined = cmd.lower()
     for banned in ("password", "token", "密码", "令牌"):
         assert banned not in joined, "红线 4：播种命令零内联凭据（口令从 .env/环境变量读）"

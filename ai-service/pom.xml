@@ -6,15 +6,16 @@
     <parent>
         <groupId>com.sixbean.testpike</groupId>
         <artifactId>testpike-parent</artifactId>
-        <version>0.1.0-SNAPSHOT</version>
+        <version>0.2.0-SNAPSHOT</version>
     </parent>
 
     <artifactId>testpike-ai-service</artifactId>
     <name>testPike ai-service</name>
-    <description>AI 编排（单 Agent 三阶段，密钥集中，仅内部）</description>
+    <description>AI orchestration service (single agent, three stages; API keys centralized;
+        internal only)</description>
 
     <dependencies>
-        <!-- 跨模块共享（统一错误码/全局异常处理/幂等） -->
+        <!-- Cross-module shared layer (unified error codes / global exception handling / idempotency) -->
         <dependency>
             <groupId>com.sixbean.testpike</groupId>
             <artifactId>testpike-common</artifactId>
@@ -33,25 +34,29 @@
             <artifactId>micrometer-registry-prometheus</artifactId>
             <scope>runtime</scope>
         </dependency>
- <!-- E8 /：jTokkit token 精确计数（事前预算判定/封组/摘要 clamp 单一计数源；
-             坐标勘误=PRD E8 原文 jTokkit 实为 com.knuddels，公司 Nexus maven-public 已代理） -->
+ <!-- jTokkit exact token counting (single counting source for pre-flight budget checks,
+             group packing and summary clamp); coordinate note: the token library resolves
+             to the com.knuddels groupId -->
         <dependency>
             <groupId>com.knuddels</groupId>
             <artifactId>jtokkit</artifactId>
             <version>1.1.0</version>
         </dependency>
- <!-- MQ 消费骨架（E6：生成请求消费/状态回写；testpike.events 交换机） -->
+ <!-- MQ consumer skeleton (generation-request consumption / status write-back on the
+             testpike.events exchange) -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-amqp</artifactId>
         </dependency>
-        <!-- 经 core Feign 落库（服务分层：ai-service 仅内部，RestClientInvoker 复用 common） -->
+        <!-- Persisted via core over Feign (layering: ai-service stays internal; RestClientInvoker
+             reused from common) -->
         <dependency>
             <groupId>org.springframework</groupId>
             <artifactId>spring-web</artifactId>
         </dependency>
- <!-- G1/ 向量基座：Spring AI PgVectorStore（显式钉版不进父 BOM， 裁定
- 表创建权收归 迁移件 迁移 initializeSchema=false）；传递依赖 pgvector-java 0.1.6 -->
+ <!-- Vector store base: Spring AI PgVectorStore (version pinned explicitly, kept out of the
+             parent BOM; table creation authority stays with the migration, so
+             initializeSchema=false); transitive dependency pgvector-java 0.1.6 -->
         <dependency>
             <groupId>org.springframework.ai</groupId>
             <artifactId>spring-ai-pgvector-store</artifactId>
@@ -61,7 +66,8 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-jdbc</artifactId>
         </dependency>
-        <!-- 分布式调度锁（与 core 同库同表 shedlock；ai-service 两处调度器多实例互斥） -->
+        <!-- Distributed scheduling lock (shares the shedlock table with core; keeps the two
+             ai-service schedulers mutually exclusive across instances) -->
         <dependency>
             <groupId>net.javacrumbs.shedlock</groupId>
             <artifactId>shedlock-spring</artifactId>
@@ -79,6 +85,20 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-test</artifactId>
             <scope>test</scope>
+        </dependency>
+        <!-- PDFBox: page rasterization for the scanned-PDF transcription leg.
+             Version aligned with core (and openhtmltopdf's transitive copy)
+             to prevent a split; commons-logging stays on spring-jcl. -->
+        <dependency>
+            <groupId>org.apache.pdfbox</groupId>
+            <artifactId>pdfbox</artifactId>
+            <version>2.0.24</version>
+            <exclusions>
+                <exclusion>
+                    <groupId>commons-logging</groupId>
+                    <artifactId>commons-logging</artifactId>
+                </exclusion>
+            </exclusions>
         </dependency>
     </dependencies>
 

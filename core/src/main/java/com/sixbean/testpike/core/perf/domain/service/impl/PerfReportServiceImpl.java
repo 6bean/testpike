@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sixbean.testpike.common.exception.BizErrorCode;
 import com.sixbean.testpike.common.exception.ServiceException;
 import com.sixbean.testpike.core.perf.domain.component.PerfAttribution;
+import com.sixbean.testpike.core.perf.domain.component.PerfReportRefusals;
 import com.sixbean.testpike.core.perf.domain.component.PerfCeilingFinding;
 import com.sixbean.testpike.core.perf.domain.component.PerfConfigReader;
 import com.sixbean.testpike.core.perf.domain.component.PerfHistogram;
@@ -124,9 +125,7 @@ public class PerfReportServiceImpl implements PerfReportService {
         String dslHashB = dslHashOf(viewB);
         boolean sameDsl = dslHashA != null && dslHashA.equals(dslHashB);
         if (!sameScenario && !sameDsl) {
-            throw new ServiceException("两次运行非同一场景且压测脚本定义不同，曲线不可对比——"
-                    + "请在「压测运行台账」勾选同一场景下的两个运行后发起对比，"
-                    + "或在「压测工作台」把两个场景的步骤/压力/阈值改一致再各压一次",
+            throw new ServiceException(PerfReportRefusals.notComparable(),
                     BizErrorCode.VALIDATION_ERROR);
         }
 
@@ -334,15 +333,13 @@ public class PerfReportServiceImpl implements PerfReportService {
         out.put("status", status);
         if ("VOID".equals(mark)) {
             out.put("verdict", "pending");
-            out.put("verdictPhrase", "该运行已标记作废（VOID），作废运行不作门禁依据——"
-                    + "请以未作废的终态运行取结论");
+            out.put("verdictPhrase", PerfReportRefusals.voidedVerdict());
             out.put("breachedGates", List.of());
             return out;
         }
         if (status != 2 && status != 3 && status != 4) {
             out.put("verdict", "pending");
-            out.put("verdictPhrase", "压测尚未结束（当前状态：运行中），"
-                    + "请等待运行进入终态（正常结束/熔断停/人工停）后再取判定结论");
+            out.put("verdictPhrase", PerfReportRefusals.pendingVerdict());
             out.put("breachedGates", List.of());
             return out;
         }
@@ -497,13 +494,16 @@ public class PerfReportServiceImpl implements PerfReportService {
         // paraphrase). Exact-schedule engines yield null = honest absence.
         String caveat = com.sixbean.testpike.core.perf.domain.component
                 .PerfEngineDisclosure.caveatFor(engine);
-        return "口径注脚：采样窗口 " + frames.size() + " 秒（run 全程秒帧，停压后迟到帧不入）；"
-                + "统计方法=每秒独立归帧——P95 为各秒最近秩 ceil(0.95n)（归一算法在执行器一处定义），"
-                + "报告展示「峰值秒 P95」=各秒 P95 最大值，吞吐/错误率为各秒均值，"
-                + "认证耗时单列不进三线（D5 分桶）；"
-                + "预热期剔除规则=当前未启用剔除（全秒帧入统计，含爬坡段），"
-                + "如引擎申报预热窗口将在注脚如实标注。"
-                + (caveat == null ? "" : "引擎口径披露：" + caveat);
+        return "Caliber footnote: sampling window " + frames.size() + " seconds (one per-second frame "
+                + "across the whole run; frames arriving after the pressure stop are excluded); "
+                + "statistics method = each second bucketed independently -- the per-second P95 uses "
+                + "nearest rank ceil(0.95n) (the normalization algorithm is defined once in the executor), "
+                + "the report shows \"peak-second P95\" = the maximum of the per-second P95 values, while "
+                + "throughput and error rate are per-second means; authentication latency is listed "
+                + "separately and stays out of the three metric curves; "
+                + "warm-up exclusion = currently disabled (every per-second frame counts, ramp-up included); "
+                + "if the engine declares a warm-up window the footnote will state it truthfully."
+                + (caveat == null ? "" : " Engine caliber disclosure: " + caveat);
     }
 
     /** Engine read for the disclosure face: the launch-pinned snapshot engine
@@ -565,18 +565,15 @@ public class PerfReportServiceImpl implements PerfReportService {
 
     private String boundaryNote(Integer driverLimit, List<PerfMetricFrame> frames) {
         String base = driverLimit == null
-                ? "驱动上限未披露——本报告红绿灯仅对被测上限（阈值门禁三门禁）给出结论，"
-                        + "引擎侧驱动能力分界未标注"
-                : "驱动上限披露 " + driverLimit
-                        + "——超出该值属引擎侧能力边界（驱动上限），与被测上限（阈值门禁）分界标注，"
-                        + "红绿灯结论只判被测上限";
+                ? PerfReportRefusals.boundaryUndisclosed()
+                : PerfReportRefusals.boundaryDisclosed(driverLimit);
         // B-5 self-monitor: when the press box was saturated, a flattening curve is
         // honestly attributable to the engine host, not the target — the strain
         // segment rides the same note (no second footnote family). Frames without
         // samples (legacy executor) yield no segment: never a fabricated reading.
         String strain = hostStrainBoundary.assess(frames,
                 perfConfigReader.selfMonitorLoadRatioCeiling());
-        return strain == null ? base : base + "；" + strain;
+        return strain == null ? base : base + "; " + strain;
     }
 
 
@@ -632,7 +629,8 @@ public class PerfReportServiceImpl implements PerfReportService {
     public byte[] export(long projectId, long runId, String format) {
         String normalized = format == null ? "" : format.trim().toLowerCase();
         if (!EXPORT_FORMATS.contains(normalized)) {
-            throw new ServiceException("导出格式不支持（仅支持 pdf/html）——请在运行详情页「导出报告」改选 PDF 或 HTML", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException(PerfReportRefusals.exportFormatUnsupported(normalized),
+                    BizErrorCode.VALIDATION_ERROR);
         }
         // Single source: the exported document serializes exactly what build()
         // assembles for the online page — never a second computation head.
@@ -643,7 +641,7 @@ public class PerfReportServiceImpl implements PerfReportService {
         try {
             return PdfHtmlRenderer.render(html);
         } catch (Exception e) {
-            throw new ServiceException("PDF 导出失败——请在运行详情页「导出报告」改选 HTML 获取报告，稍后重试 PDF", BizErrorCode.INTERNAL_ERROR, e);
+            throw new ServiceException(PerfReportRefusals.pdfExportFailed(), BizErrorCode.INTERNAL_ERROR, e);
         }
     }
 
@@ -651,11 +649,11 @@ public class PerfReportServiceImpl implements PerfReportService {
     private static String statusLabel(Object status) {
         int code = status instanceof Number n ? n.intValue() : -1;
         return switch (code) {
-            case 1 -> "运行中";
-            case 2 -> "正常结束";
-            case 3 -> "熔断停止";
-            case 4 -> "人工停止";
-            default -> "未知";
+            case 1 -> "运行中";  // no-cjk-keep: export document label (deliverable content)
+            case 2 -> "正常结束";  // no-cjk-keep: export document label (deliverable content)
+            case 3 -> "熔断停止";  // no-cjk-keep: export document label (deliverable content)
+            case 4 -> "人工停止";  // no-cjk-keep: export document label (deliverable content)
+            default -> "未知";  // no-cjk-keep: export document label (deliverable content)
         };
     }
 
@@ -685,15 +683,15 @@ public class PerfReportServiceImpl implements PerfReportService {
                 .append(".meta { color: #606266; font-size: 11px; text-align: center; }")
                 .append(".footnote { background: #f5f7fa; padding: 10px; border-radius: 4px; font-size: 11px; }")
                 .append("</style></head><body>");
-        sb.append("<h1>压测运行报告 #").append(runId).append("</h1>");
-        sb.append("<p class=\"meta\">场景：").append(esc(scenarioName))
-                .append(" ｜ 状态：").append(esc(statusLabel(run.get("status"))))
-                .append(" ｜ 标记：").append(esc(run.get("mark") == null ? "—" : String.valueOf(run.get("mark"))))
-                .append(" ｜ 开始：").append(esc(String.valueOf(run.get("started_at"))))
-                .append(" ｜ 结束：").append(esc(run.get("finished_at") == null ? "—" : String.valueOf(run.get("finished_at"))))
+        sb.append("<h1>压测运行报告 #").append(runId).append("</h1>");  // no-cjk-keep: export document label (deliverable content)
+        sb.append("<p class=\"meta\">场景：").append(esc(scenarioName))  // no-cjk-keep: export document label (deliverable content)
+                .append(" ｜ 状态：").append(esc(statusLabel(run.get("status"))))  // no-cjk-keep: export document label (deliverable content)
+                .append(" ｜ 标记：").append(esc(run.get("mark") == null ? "—" : String.valueOf(run.get("mark"))))  // no-cjk-keep: export document label (deliverable content)
+                .append(" ｜ 开始：").append(esc(String.valueOf(run.get("started_at"))))  // no-cjk-keep: export document label (deliverable content)
+                .append(" ｜ 结束：").append(esc(run.get("finished_at") == null ? "—" : String.valueOf(run.get("finished_at"))))  // no-cjk-keep: export document label (deliverable content)
                 .append("</p>");
-        sb.append("<h2>一、指标卡</h2><table>")
-                .append("<tr><th>采样窗口(秒)</th><th>平均RPS</th><th>峰值RPS</th><th>峰值秒P95(ms)</th><th>平均错误率</th><th>认证请求数</th><th>认证均耗时(ms)</th></tr>")
+        sb.append("<h2>一、指标卡</h2><table>")  // no-cjk-keep: export document label (deliverable content)
+                .append("<tr><th>采样窗口(秒)</th><th>平均RPS</th><th>峰值RPS</th><th>峰值秒P95(ms)</th><th>平均错误率</th><th>认证请求数</th><th>认证均耗时(ms)</th></tr>")  // no-cjk-keep: export document label (deliverable content)
                 .append("<tr><td>").append(num(card.get("sampledSeconds")))
                 .append("</td><td>").append(num(card.get("avgRps")))
                 .append("</td><td>").append(num(card.get("maxRps")))
@@ -702,12 +700,12 @@ public class PerfReportServiceImpl implements PerfReportService {
                 .append("</td><td>").append(num(card.get("authRequestCount")))
                 .append("</td><td>").append(num(card.get("authAvgMs")))
                 .append("</td></tr></table>");
-        sb.append("<h2>二、红绿灯结论</h2><p>")
-                .append(Boolean.TRUE.equals(verdict.get("passed")) ? "通过" : "未通过")
+        sb.append("<h2>二、红绿灯结论</h2><p>")  // no-cjk-keep: export document label (deliverable content)
+                .append(Boolean.TRUE.equals(verdict.get("passed")) ? "通过" : "未通过")  // no-cjk-keep: export document label (deliverable content)
                 .append("：").append(esc(String.valueOf(verdict.get("conclusion"))));
         Object breached = verdict.get("breachedGates");
         if (breached instanceof List<?> list && !list.isEmpty()) {
-            sb.append("（越线门禁：");
+            sb.append("（越线门禁：");  // no-cjk-keep: export document label (deliverable content)
             List<String> names = new ArrayList<>();
             for (Object g : list) {
                 names.add(esc(String.valueOf(g)));
@@ -717,10 +715,10 @@ public class PerfReportServiceImpl implements PerfReportService {
         sb.append("</p>");
         Object ceiling = report.get("ceiling");
         if (ceiling instanceof Map<?, ?> ceil && !ceil.isEmpty()) {
-            sb.append("<h2>三、寻顶结论（CF-1）</h2><p>")
+            sb.append("<h2>三、寻顶结论（CF-1）</h2><p>")  // no-cjk-keep: export document label (deliverable content)
                     .append(esc(String.valueOf(ceil))).append("</p>");
         }
-        sb.append("<h2>口径注脚</h2><p class=\"footnote\">")
+        sb.append("<h2>口径注脚</h2><p class=\"footnote\">")  // no-cjk-keep: export document label (deliverable content)
                 .append(esc(String.valueOf(report.get("caliberFootnote")))).append("</p>");
         sb.append("</body></html>");
         return sb.toString();

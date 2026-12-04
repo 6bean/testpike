@@ -213,7 +213,7 @@ class SkillMarketServiceTest {
         ServiceException forbidden = assertThrows(ServiceException.class,
                 () -> skillMarketService.download(draft.id(), "md"));
         assertEquals(BizErrorCode.VALIDATION_ERROR, forbidden.getCode());
-        assertTrue(forbidden.getMessage().contains("已发布"), forbidden.getMessage());
+        assertEquals("skill.market.downloadNotPublished", forbidden.getMessageKey());
         ServiceException fmt = assertThrows(ServiceException.class,
                 () -> skillMarketService.download(id, "exe"));
         assertTrue(fmt.getMessage().contains("md"), fmt.getMessage());

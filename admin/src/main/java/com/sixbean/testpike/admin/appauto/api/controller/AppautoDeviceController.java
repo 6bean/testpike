@@ -48,7 +48,7 @@ public class AppautoDeviceController {
     @RequirePermission("perm:project:project-view")
     public Response<Long> register(@RequestBody DeviceSaveRequest request) {
         if (request.projectId() == null) {
-            guard.assertSystemAdminOnly(UserContext.current(), "登记跨项目共享设备");
+            guard.assertSystemAdminOnly(UserContext.current(), "register a cross-project shared device");
         } else {
             guard.assertCanManage(UserContext.current(), request.projectId());
         }
@@ -89,7 +89,7 @@ public class AppautoDeviceController {
     @RequirePermission("perm:project:project-view")
     public Response<Void> update(@PathVariable long id, @RequestBody DeviceSaveRequest request) {
         AppautoDeviceView current = coreAppautoClient.findDevice(id);
-        assertWriteGate(UserContext.current(), current.projectId(), "编辑");
+        assertWriteGate(UserContext.current(), current.projectId(), "edit");
         coreAppautoClient.updateDevice(id, request);
         return Response.builderSuccess(null);
     }
@@ -99,7 +99,7 @@ public class AppautoDeviceController {
     @RequirePermission("perm:project:project-view")
     public Response<Void> unquarantine(@PathVariable long id) {
         AppautoDeviceView current = coreAppautoClient.findDevice(id);
-        assertWriteGate(UserContext.current(), current.projectId(), "解除隔离");
+        assertWriteGate(UserContext.current(), current.projectId(), "lift quarantine on");
         coreAppautoClient.unquarantineDevice(id);
         return Response.builderSuccess(null);
     }
@@ -109,7 +109,7 @@ public class AppautoDeviceController {
     @RequirePermission("perm:project:project-view")
     public Response<Void> delete(@PathVariable long id) {
         AppautoDeviceView current = coreAppautoClient.findDevice(id);
-        assertWriteGate(UserContext.current(), current.projectId(), "退役");
+        assertWriteGate(UserContext.current(), current.projectId(), "retire");
         coreAppautoClient.deleteDevice(id);
         return Response.builderSuccess(null);
     }
@@ -129,7 +129,7 @@ public class AppautoDeviceController {
     private void assertWriteGate(com.sixbean.testpike.admin.auth.api.dto.CurrentUser user,
                                  Long ownerProjectId, String action) {
         if (ownerProjectId == null) {
-            guard.assertSystemAdminOnly(user, action + "跨项目共享设备");
+            guard.assertSystemAdminOnly(user, action + " a cross-project shared device");
         } else {
             guard.assertCanManage(user, ownerProjectId);
         }

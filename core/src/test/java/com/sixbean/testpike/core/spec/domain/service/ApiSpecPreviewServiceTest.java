@@ -181,7 +181,7 @@ class ApiSpecPreviewServiceTest {
         ApiSpecPreviewInfo preview = apiSpecPreviewService.generate(1L, specId);
         ServiceException e = assertThrows(ServiceException.class,
                 () -> apiSpecPreviewService.apply(1L, preview.id(), List.of("GET /nope")));
-        assertTrue(e.getMessage().contains("预览"), "清单外键人话拒");
+        assertTrue(e.getMessage().contains("preview"), "key outside the preview list is refused");
     }
 
 
@@ -199,9 +199,32 @@ class ApiSpecPreviewServiceTest {
     }
 
     private ApiSpecDraftItem draftItem(String method, String path, String anchor) {
+        return draftItem(method, path, anchor, "[]");
+    }
+
+    private ApiSpecDraftItem draftItem(String method, String path, String anchor,
+            String paramsSkeletonJson) {
         return new ApiSpecDraftItem(null, method, path, path, null, List.of("订单"),
-                "[]", null, null, "[]", "[]", false, List.of(), null,
+                paramsSkeletonJson, null, null, "[]", "[]", false, List.of(), null,
                 "B", null, anchor);
+    }
+
+    @Test
+    void channelBApplyToleratesNullAndObjectParamSkeletons() {
+        long docId = uploadDesignDoc();
+        ApiSpecPreviewInfo preview = apiSpecPreviewService.generateFromDrafts(1L, docId,
+                List.of(draftItem("POST", "/orders", "查询订单列表", null),
+                        draftItem("GET", "/orders", "查询订单列表",
+                                "{\"limit\":{\"example\":10},\"X-Token\":{\"in\":\"header\"}}")));
+        SpecPreviewApplyResult applied = apiSpecPreviewService.apply(1L, preview.id(),
+                preview.items().stream().map(ApiSpecDraftItem::endpointKey).toList());
+        assertEquals(2, applied.createdRequests(), "骨架为 null/对象形态不得整单拒写");
+        Integer headerRow = jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM tp_apitest_request r "
+                        + "JOIN tp_apitest_collection c ON c.id = r.collection_id "
+                        + "WHERE c.project_id = ? AND r.headers_json::text LIKE '%X-Token%'",
+                Integer.class, projectId);
+        assertTrue(headerRow >= 1, "对象形态声明 header 位的参数要进请求头骨架");
     }
 
     @Test
@@ -282,12 +305,12 @@ class ApiSpecPreviewServiceTest {
     void latestByDocumentMissingWritebackOrDocFailsFastWithPlainMessage() {
         ServiceException never = assertThrows(ServiceException.class,
                 () -> apiSpecPreviewService.latestByDocument(123456L));
-        assertTrue(never.getMessage().contains("抽取"), "未回写人话含「抽取」");
+        assertTrue(never.getMessage().contains("extraction"), "missing write-back names the extraction");
         long docId = uploadDesignDoc();
         ServiceException foreign = assertThrows(ServiceException.class,
                 () -> apiSpecPreviewService.latestByDocument(docId + 999999L));
-        assertTrue(foreign.getMessage().contains("文档") || foreign.getMessage().contains("抽取"),
-                "文档不存在走同一人话口径");
+        assertTrue(foreign.getMessage().contains("extraction") || foreign.getMessage().contains("document"),
+                "unknown document goes through the same refusal");
     }
 
     @Test
@@ -296,6 +319,6 @@ class ApiSpecPreviewServiceTest {
         apiSpecPreviewService.generate(1L, specId);
         ServiceException e = assertThrows(ServiceException.class,
                 () -> apiSpecPreviewService.latestByDocument(777L));
-        assertTrue(e.getMessage().contains("抽取"), "通道 A 行不参与按文档反查");
+        assertTrue(e.getMessage().contains("extraction"), "channel A rows are not matched by document");
     }
 }

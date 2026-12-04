@@ -26,7 +26,14 @@
     { "protocol": "ws", "row": { "type": "ws.order", "expect": [1, 2, 3] } },
     { "protocol": "ws", "row": { "type": "ws.frequency", "expect": 5, "withinMs": 2000 } },
     { "protocol": "ws", "row": { "type": "ws.frequency", "expect": "10" } }
-  ],
+  ,
+    {"row": {"type": "tool_called", "expect": "query_orders"}},
+    {"row": {"type": "call_order", "expect": ["search", "quote"]}},
+    {"row": {"type": "call_order", "mode": "exact", "expect": ["search", "quote"]}},
+    {"row": {"type": "call_order", "tools": ["a", "b"]}},
+    {"row": {"type": "call_count_max", "expect": 3}},
+    {"row": {"type": "call_count_max", "max": 5}},
+    {"row": {"type": "terminal_closed"}}],
   "negatives": [
     { "row": "not-an-object", "why": "行形态非对象", "errorIncludes": ["断言每行必须是对象"] },
     { "row": { "type": "status", "expect": 999 }, "why": "状态码越界", "errorIncludes": ["100–599 的整数", "例 200"] },
@@ -69,5 +76,12 @@
     { "protocol": "ws", "row": { "type": "ws.frequency", "expect": 0 }, "why": "frequency 期望 0", "errorIncludes": ["必须是正整数"] },
     { "protocol": "ws", "row": { "type": "ws.frequency", "expect": "x5" }, "why": "frequency 非整数", "errorIncludes": ["必须是正整数"] },
     { "protocol": "grpc", "row": { "type": "ws.receive", "expect": "x" }, "why": "脏协议值点名", "errorIncludes": ["仅支持 http / ws", "grpc"] }
-  ]
+  ,
+    {"row": {"type": "tool_called"}, "why": "tool_called row carries no tool name", "errorIncludes": ["tool_called", "expect"], "errorIncludesFe": ["「调用了指定工具」断言还差工具名", "expect"], "keep": "no-cjk-keep: rendered zh locale anchor text is the assertion subject (R79 corpus-fixture exemption)"},
+    {"row": {"type": "tool_called", "expect": "  "}, "why": "blank tool name", "errorIncludes": ["tool_called"], "errorIncludesFe": ["「调用了指定工具」断言还差工具名", "expect"], "keep": "no-cjk-keep: rendered zh locale anchor text is the assertion subject (R79 corpus-fixture exemption)"},
+    {"row": {"type": "call_order", "expect": []}, "why": "empty sequence", "errorIncludes": ["call_order"], "errorIncludesFe": ["「工具调用顺序」断言", "非空"], "keep": "no-cjk-keep: rendered zh locale anchor text is the assertion subject (R79 corpus-fixture exemption)"},
+    {"row": {"type": "call_order", "mode": "loose", "expect": ["a"]}, "why": "unsupported order mode", "errorIncludes": ["subsequence", "exact"], "errorIncludesFe": ["subsequence", "exact", "loose"], "keep": "no-cjk-keep: rendered zh locale anchor text is the assertion subject (R79 corpus-fixture exemption)"},
+    {"row": {"type": "call_count_max", "expect": -1}, "why": "negative bound", "errorIncludes": ["0"], "errorIncludesFe": ["必须是不小于 0 的整数", "-1"], "keep": "no-cjk-keep: rendered zh locale anchor text is the assertion subject (R79 corpus-fixture exemption)"},
+    {"row": {"type": "call_count_max", "expect": "abc"}, "why": "non-numeric bound", "errorIncludes": ["call_count_max"], "errorIncludesFe": ["必须是不小于 0 的整数", "abc"], "keep": "no-cjk-keep: rendered zh locale anchor text is the assertion subject (R79 corpus-fixture exemption)"},
+    {"protocol": "ws", "row": {"type": "tool_called", "expect": "x"}, "why": "ws face keeps its own three-type vocabulary", "errorIncludes": ["tool_called"]}]
 }

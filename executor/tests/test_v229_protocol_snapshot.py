@@ -19,7 +19,7 @@ class _Handler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length", 0) or 0)
         raw = self.rfile.read(length) if length else b"{}"
         echo = json.loads(raw or b"{}")
-        self._send(200, {"ok": True, "echo": echo, "contact": "ops@demo.com"})
+        self._send(200, {"ok": True, "echo": echo, "contact": "ops@example.com"})
 
     def do_GET(self):
         self._send(200, {"data": {"phone": "13812345678"}})

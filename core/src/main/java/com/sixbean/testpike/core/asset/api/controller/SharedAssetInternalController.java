@@ -55,14 +55,16 @@ public class SharedAssetInternalController {
         return Response.builderSuccess(assetService.get(id));
     }
 
-    /** Globally discoverable published heads, optional kind filter, whitelisted sort. */
+    /** Globally discoverable published heads, optional kind/keyword filters, whitelisted sort. */
     @GetMapping
     public Response<PageResult<SharedAssetInfo>> list(@RequestParam(required = false) String kind,
+                                                      @RequestParam(required = false) String keyword,
                                                       @RequestParam(defaultValue = "1") int page,
                                                       @RequestParam(defaultValue = "20") int size,
                                                       @RequestParam(required = false) String sortBy,
                                                       @RequestParam(required = false) String sortDir) {
-        return Response.builderSuccess(assetService.listDiscoverable(kind, page, size, sortBy, sortDir));
+        return Response.builderSuccess(
+                assetService.listDiscoverable(kind, keyword, page, size, sortBy, sortDir));
     }
 
     /** Withdraw the whole (project, kind, name) chain; owner project only, 403 names the owner. */

@@ -51,7 +51,8 @@ public class WebElementSurveyCollector {
  * journal relay consults {@link #isSurveyGoal} before ingesting, so free
  * explorations never mass-create candidates from incidental pools.
  */
-    public static final String SURVEY_GOAL_PREFIX = "整页测绘：";
+    public static final String SURVEY_GOAL_PREFIX =
+            com.sixbean.testpike.common.util.ExploreEnvelopeContract.PAGE_SURVEY_GOAL_PREFIX;
 
     /**
  * Whole-site survey goal marker : the dispatch door

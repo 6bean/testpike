@@ -10,5 +10,6 @@ public record ApiRequestInfo(long id, long collectionId, String name, String met
                              String urlPath, String headersJson, String bodyText,
                              String authJson, String assertionsJson, Long promotedCaseId,
                              boolean contractStale, boolean mockStale,
-                             String preconditionJson, String loopJson, String protocol) {
+                             String preconditionJson, String loopJson, String protocol,
+                             String contractEndpointKey) {
 }

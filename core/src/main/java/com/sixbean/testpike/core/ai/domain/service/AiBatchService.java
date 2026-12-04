@@ -54,4 +54,23 @@ public interface AiBatchService {
      * cases). K8 key ai.gen.batch.auto-enumerate.enabled, shipped default on.
      */
     boolean currentAutoEnumerate();
+
+    /**
+     * How many requirement rows the browser may enumerate in flight for one
+     * pre-submit scenario pass (config key ai.gen.scenario-preview.concurrency,
+     * shipped default 3 — the top level that measured zero throttling in the
+     * large-payload concurrency probe; valid range 1 to 8). Missing or
+     * out-of-range rows fall back to the shipped default; hot update, no restart.
+     */
+    int currentScenarioConcurrency();
+
+    /**
+     * Hot ceiling the pre-submit enumeration width may rise to as the plan
+     * grows (config key ai.gen.scenario-preview.concurrency-max, shipped
+     * default 8, valid range 1 to 16). An out-of-range or missing row falls
+     * back to the shipped default, and the read lifts the ceiling to at least
+     * the base width so a raised base is never silently narrowed. Hot update,
+     * no restart.
+     */
+    int currentScenarioConcurrencyMax();
 }

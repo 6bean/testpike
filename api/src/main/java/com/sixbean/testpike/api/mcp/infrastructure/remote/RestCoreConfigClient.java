@@ -51,7 +51,7 @@ public class RestCoreConfigClient {
             try {
                 return Boolean.parseBoolean(value("mcp.readonly", "false"));
             } catch (RuntimeException ex) {
-                log.warn("mcp.readonly 读取失败，按默认非只读处理（fail-closed 语义=不扩大写禁令面）：{}",
+                log.warn("Read of mcp.readonly failed; treating the caller as not read-only (fail-closed: the write ban face is never widened): {}",
                         ex.getMessage());
                 return DEFAULT_READONLY;
             }
@@ -65,7 +65,7 @@ public class RestCoreConfigClient {
                 int parsed = Integer.parseInt(value("mcp.rate-limit/min", "30").trim());
                 return parsed > 0 ? parsed : DEFAULT_RATE_LIMIT;
             } catch (RuntimeException ex) {
-                log.warn("mcp.rate-limit/min 读取失败或非法，回退默认 {}：{}",
+                log.warn("mcp.rate-limit/min missing or invalid; falling back to the default {}: {}",
                         DEFAULT_RATE_LIMIT, ex.getMessage());
                 return DEFAULT_RATE_LIMIT;
             }
@@ -86,7 +86,7 @@ public class RestCoreConfigClient {
                 int parsed = Integer.parseInt(value("mcp.quota.calls-per-token-day", "2000").trim());
                 return parsed > 0 ? parsed : DEFAULT_DAILY_QUOTA;
             } catch (RuntimeException ex) {
-                log.warn("mcp.quota.calls-per-token-day 读取失败或非法，回退默认 {}：{}",
+                log.warn("mcp.quota.calls-per-token-day missing or invalid; falling back to the default {}: {}",
                         DEFAULT_DAILY_QUOTA, ex.getMessage());
                 return DEFAULT_DAILY_QUOTA;
             }
@@ -145,10 +145,10 @@ public class RestCoreConfigClient {
                 if (parsed > 0) {
                     return parsed;
                 }
-                log.warn("治理键 {} 值非正，回退默认 {}：{}", key, fallback, parsed);
+                log.warn("Governance key {} has a non-positive value; falling back to the default {}: {}", key, fallback, parsed);
                 return fallback;
             } catch (RuntimeException ex) {
-                log.warn("治理键 {} 读取失败或非法，回退默认 {}：{}", key, fallback, ex.getMessage());
+                log.warn("Governance key {} missing or invalid; falling back to the default {}: {}", key, fallback, ex.getMessage());
                 return fallback;
             }
         };

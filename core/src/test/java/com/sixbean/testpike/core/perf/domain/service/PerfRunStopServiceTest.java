@@ -146,7 +146,7 @@ class PerfRunStopServiceTest {
 
         ServiceException e = assertThrows(ServiceException.class,
                 () -> perfRunStopService.stopRun(projectId, runId, 1L));
-        assertTrue(e.getMessage().contains("结束") || e.getMessage().contains("不存在"),
+        assertTrue(e.getMessage().contains("finished") || e.getMessage().contains("does not exist"),
                 "人话点名: " + e.getMessage());
     }
 

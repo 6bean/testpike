@@ -147,6 +147,34 @@ class ReportCenterServiceTest {
     }
 
 
+    /**
+     * Every registered distribution caliber must reach the snapshot payload. The
+     * detail drawer renders whatever blocks the payload carries, so a registered
+     * code that is never assembled is a caliber the page can never show.
+     */
+    @Test
+    void complianceDistributionAssembledIntoSnapshot() throws Exception {
+        long pid = SharedDbFixtureSweep.createServiceProject(projectService, projectIds, runToken, "RPTD");
+        ReportView view = reportCenterService.generate(1L, weekly(pid, ts(weekStart), ts(weekEnd)));
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> payload = (Map<String, Object>) objectMapper.readValue(
+                jdbcTemplate.queryForObject("SELECT payload::text FROM tp_report WHERE id = ?",
+                        String.class, view.id()),
+                Map.class);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> calibers = (Map<String, Object>) payload.get("calibers");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> dist = (Map<String, Object>) calibers.get("compliance-framework-dist");
+        assertNotNull(dist, "compliance framework distribution missing from the snapshot payload");
+        assertNotNull(dist.get("version"), "distribution block carries no caliber version");
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> rows = (List<Map<String, Object>>) dist.get("rows");
+        assertNotNull(rows, "distribution block carries no rows");
+        assertTrue(rows.stream().anyMatch(r -> r.get("value") == null),
+                "untagged bucket keeps its own row even when no case carries a framework tag");
+    }
+
     @Test
     void regenerateSameKeyOverwritesSingleRowWithAudit() throws Exception {
         long pid = SharedDbFixtureSweep.createServiceProject(projectService, projectIds, runToken, "RPT2");

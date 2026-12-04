@@ -71,6 +71,32 @@ class MockHitRecorderTest {
     }
 
     @Test
+    void rowsFromDifferentSpacesShipInTheirOwnSpaceBatches() {
+        // Multi-space traffic: the batch names the space the request was served
+        // under, not whichever space the loader refreshed last — otherwise a hit
+        // on space alpha is filed under space beta and the inspector lies.
+        Sent sent = new Sent();
+        MockHitRecorder recorder = new MockHitRecorder(sent::send, () -> "last-refreshed",
+                key -> "v-" + key, 10, 100);
+        recorder.record(row("/goods/live", true), "alpha");
+        recorder.record(row("/orders/1", true), "beta");
+        recorder.record(row("/orders/2", false), "alpha");
+        recorder.flush();
+        assertEquals(2, sent.batches.size(), "one batch per space on the bus");
+        java.util.Map<String, MockHitBatchMessage> bySpace = new java.util.HashMap<>();
+        sent.batches.forEach(batch -> bySpace.put(batch.spaceKey(), batch));
+        assertEquals(2, bySpace.get("alpha").rows().size());
+        assertEquals("/goods/live", bySpace.get("alpha").rows().get(0).path());
+        assertEquals("/orders/2", bySpace.get("alpha").rows().get(1).path(),
+                "row order inside a space is preserved");
+        assertEquals(1, bySpace.get("beta").rows().size());
+        assertEquals("/orders/1", bySpace.get("beta").rows().get(0).path());
+        assertEquals("v-alpha", bySpace.get("alpha").ruleVersion(),
+                "the version names the rule pin of the space the row was served under");
+        assertEquals("v-beta", bySpace.get("beta").ruleVersion());
+    }
+
+    @Test
     void flushDrainsUpToBatchSizeAndKeepsTheRemainderBuffered() {
         Sent sent = new Sent();
         MockHitRecorder recorder = recorder(sent, 2, 1000);

@@ -59,10 +59,13 @@ public class ReportCompareServiceImpl implements ReportCompareService {
             coreAuditClient.writeAccessDenied(
                     AccessDeniedAuditRequest.compareDenied(user.userId(), attempted, deniedProjectId));
         } catch (Exception e) {
-            log.warn("越权审计写入失败（不阻断 403 判定）user={} denied={} err={}",
+            log.warn("Access-denied audit write failed (does not block the 403 verdict) user={} denied={} err={}",
                     user.userId(), deniedProjectId, e.getMessage());
         }
-        throw new ServiceException("对比项目包含您无权访问的项目（项目 ID: " + deniedProjectId
-                + "），已整体拒绝", BizErrorCode.FORBIDDEN);
+        throw new ServiceException("The compared projects include one you cannot access (project id: "
+                + deniedProjectId + "). The whole request was rejected: remove that project from the"
+                + " cross-project comparison picker in Report Center and retry, or ask its owner to"
+                + " grant you view access.", BizErrorCode.FORBIDDEN)
+                .withMessageKey("admin.compareForeignProject", deniedProjectId);
     }
 }

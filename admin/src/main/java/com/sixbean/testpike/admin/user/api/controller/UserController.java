@@ -1,5 +1,8 @@
 package com.sixbean.testpike.admin.user.api.controller;
 
+import com.sixbean.testpike.common.storage.Upload;
+import com.sixbean.testpike.common.storage.UploadChannel;
+
 import com.sixbean.testpike.admin.project.api.dto.PageView;
 import com.sixbean.testpike.admin.rbac.infrastructure.remote.client.CoreRoleClient;
 import com.sixbean.testpike.admin.auth.app.component.SessionTokenService;
@@ -122,6 +125,7 @@ public class UserController {
     }
 
     
+    @Upload(UploadChannel.USER_IMPORT)
     @PostMapping("/import")
     @RequirePermission("perm:system:user-manage")
     public Response<ImportResultView> importUsers(@RequestPart("file") MultipartFile file) throws IOException {
@@ -129,6 +133,7 @@ public class UserController {
     }
 
     
+    @Upload(UploadChannel.USER_IMPORT)
     @PostMapping("/import/retry")
     @RequirePermission("perm:system:user-manage")
     public Response<ImportResultView> retryFailedUsers(@RequestParam List<Integer> retryRows,
@@ -156,8 +161,10 @@ public class UserController {
     public Response<UserView> resetPassword(@PathVariable long id, @RequestBody ResetPasswordRequest request) {
         if (id == UserContext.currentUserId()) {
             throw new com.sixbean.testpike.common.exception.ServiceException(
-                    "不能重置当前登录账号的密码，请通过个人中心修改",
-                    com.sixbean.testpike.common.exception.BizErrorCode.VALIDATION_ERROR);
+                    "You cannot reset the password of the account you are signed in with."
+                            + " Change it from the profile center instead.",
+                    com.sixbean.testpike.common.exception.BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("admin.userSelfReset");
         }
         UserView view = coreUserClient.resetPassword(id, request.newPassword());
         sessionTokens.revokeAllSessions(id);

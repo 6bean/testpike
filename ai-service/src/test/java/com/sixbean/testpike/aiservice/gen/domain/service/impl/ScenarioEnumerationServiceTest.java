@@ -9,6 +9,7 @@ import com.sixbean.testpike.aiservice.gen.domain.component.ScenarioStrategy;
 import com.sixbean.testpike.aiservice.gen.infrastructure.remote.CoreGateway;
 import com.sixbean.testpike.aiservice.llm.api.dto.ChatCompletionRequest;
 import com.sixbean.testpike.aiservice.llm.domain.LlmChatResult;
+import com.sixbean.testpike.aiservice.llm.domain.component.AiCallLogWriter;
 import com.sixbean.testpike.aiservice.llm.domain.component.LlmFallbackChain;
 import com.sixbean.testpike.aiservice.llm.domain.component.ProjectLlmRouter;
 import com.sixbean.testpike.common.exception.ServiceException;
@@ -50,8 +51,10 @@ class ScenarioEnumerationServiceTest {
     private final CoreGateway coreGateway = mock(CoreGateway.class);
     private final LlmFallbackChain llmChain = mock(LlmFallbackChain.class);
     private final ProjectLlmRouter llmRouter = mock(ProjectLlmRouter.class);
+    private final AiCallLogWriter callLogWriter = mock(AiCallLogWriter.class);
     private final ScenarioEnumerationServiceImpl service = new ScenarioEnumerationServiceImpl(
-            llmChain, llmRouter, coreGateway, new ScenarioListParser(new ObjectMapper()));
+            llmChain, llmRouter, coreGateway, new ScenarioListParser(new ObjectMapper()),
+            callLogWriter);
 
     /** Expansion on, cap 8, kernel rounds 2 — the shipped posture. */
     private ScenarioEnumerationServiceTest stubShippedConfig() {
@@ -153,6 +156,30 @@ class ScenarioEnumerationServiceTest {
                 "定向修订段必须点名缺失的场景类型，实际=" + revisionPrompt);
     }
 
+    @Test
+    void everyModelPassLandsOneCallLogRow() {
+        stubShippedConfig().stubEndpointAndReplies(missingCounterExampleDraft(), completeDraft());
+
+        ScenarioEnumerationResult result = service.enumerate(REQUIREMENT, 0, PROJECT_ID,
+                OPERATOR_ID, TASK_ID);
+
+        // Proposer + one targeted revision = two provider passes = two ledger rows.
+        // result.modelCalls() also counts the local verification passes (4 here);
+        // the ledger follows real provider passes, never that composite figure.
+        assertEquals(4, result.modelCalls());
+        verify(callLogWriter, times(2)).insert(eq(PROJECT_ID), eq("mock"), eq("mock-model"),
+                eq(ScenarioEnumerationServiceImpl.CALL_LOG_FUNCTION), eq(10), eq(20), eq(5L));
+    }
+
+    @Test
+    void switchOffWritesNoCallLogRow() {
+        when(coreGateway.getSysConfig(ScenarioStrategy.KEY_EXPAND_ENABLED)).thenReturn("0");
+
+        service.enumerate(REQUIREMENT, 0, PROJECT_ID, OPERATOR_ID, TASK_ID);
+
+        verify(callLogWriter, never()).insert(any(), any(), any(), any(), any(Integer.class),
+                any(Integer.class), anyLong());
+    }
     @Test
     void capRowTrimsSelectionPreview() {
         stubShippedConfig();

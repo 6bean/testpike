@@ -204,7 +204,7 @@ class PerfLaunchEnvOverrideTest {
 
         ServiceException e = assertThrows(ServiceException.class,
                 () -> perfRunService.launch(projectId, scenario, foreignEnvId, operatorId));
-        assertTrue(e.getMessage().contains("不属于该项目"),
+        assertTrue(e.getMessage().contains("does not belong to this project"),
                 "他项目环境必须被人话点名拒单: " + e.getMessage());
     }
 

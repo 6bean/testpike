@@ -72,9 +72,20 @@ export function useWindowedList<T>(source: Ref<T[]>, opts: WindowedListOptions) 
     return out
   })
 
-  /** Rows in one window = viewport rows + up/down buffers (min 100px floor
-   * guards the transient zero-height frames during v-if switches). */
-  const windowSize = computed(() => Math.ceil(Math.max(100, viewportH.value) / pitch.value) + buffer * 2)
+  /** Viewport rows the window must cover (min 100px floor guards the
+   * transient zero-height frames during v-if switches). */
+  const viewportRows = computed(() => Math.ceil(Math.max(100, viewportH.value) / pitch.value))
+
+  /** Extra rows above/below. The caller's buffer is honoured for normal
+   * viewports, but never exceeds half the viewport rows: a fixed 4+4 buffer
+   * on a small drawer (5-6 visible rows) pushed the rendered DOM to 14 rows,
+   * past twice the visible capacity. Capping keeps the windowed contract
+   * (rendered rows <= 2x visible) true at every viewport size, not just tall
+   * ones — large viewports keep their original buffer untouched. */
+  const bufferRows = computed(() => Math.min(buffer, Math.ceil(viewportRows.value / 2)))
+
+  /** Rows in one window = viewport rows + up/down buffers. */
+  const windowSize = computed(() => viewportRows.value + bufferRows.value * 2)
 
   /** start never exceeds len - window (clamped, never negative). */
   const end = computed(() => Math.min(start.value + windowSize.value, source.value.length))
@@ -105,9 +116,9 @@ export function useWindowedList<T>(source: Ref<T[]>, opts: WindowedListOptions) 
         const mid = (lo + hi) >> 1
         if (p[mid + 1] <= el.scrollTop) { lo = mid + 1 } else { hi = mid - 1 }
       }
-      anchored = Math.max(0, lo - buffer)
+      anchored = Math.max(0, lo - bufferRows.value)
     } else {
-      anchored = Math.max(0, Math.floor(el.scrollTop / pitch.value) - buffer)
+      anchored = Math.max(0, Math.floor(el.scrollTop / pitch.value) - bufferRows.value)
     }
     const maxStart = Math.max(0, source.value.length - windowSize.value)
     // Bottom honesty with REAL geometry: pitch is one averaged stride, and

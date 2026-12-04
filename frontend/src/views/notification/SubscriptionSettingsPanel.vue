@@ -1,9 +1,6 @@
 <template>
   <div class="pref-panel" data-test="pref-panel">
     <div class="pref-toolbar">
-      <span class="page-subtitle">
-        {{ t('notification.prefToolbarTip') }}
-      </span>
       <div class="pref-toolbar-right">
         <el-tag v-if="dirtyCount > 0" type="warning" size="small" data-test="pref-dirty-tag">
           {{ t('notification.unsavedCount', { n: dirtyCount }) }}

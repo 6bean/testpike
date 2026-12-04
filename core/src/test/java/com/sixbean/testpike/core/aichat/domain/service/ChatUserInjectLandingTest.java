@@ -139,7 +139,7 @@ class ChatUserInjectLandingTest {
         long[] turn = openRunningTurn();
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> frameService.injectUserMessage(turn[1], turn[0], "   "));
-        assertTrue(ex.getMessage().contains("不能为空"),
+        assertTrue(ex.getMessage().contains("is empty"),
                 "the refusal must name the violated rule: " + ex.getMessage());
         Integer rows = jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM tp_ai_chat_frame WHERE message_id = ? AND event_type = 'user-inject'",

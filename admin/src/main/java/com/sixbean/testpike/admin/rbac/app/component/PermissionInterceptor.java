@@ -45,11 +45,13 @@ public class PermissionInterceptor implements HandlerInterceptor {
         }
         CurrentUser user = UserContext.current();
         if (user == null) {
-            throw new ServiceException("登录状态已失效，请重新登录", BizErrorCode.UNAUTHORIZED);
+            throw new ServiceException("The login session has expired (no valid login credential was recognized on this request). "
+                    + "Please sign in again from the login page to start a new session", BizErrorCode.UNAUTHORIZED);
         }
         Set<String> perms = coreRoleClient.permsOfUser(user.userId());
         if (!perms.contains(require.value())) {
-            throw new ServiceException("无操作权限（所需权限点：%s），请联系系统管理员",
+            throw new ServiceException("You do not have the required permission (permission point: %s). "
+                    + "Please ask a system administrator to grant this permission to your role in the Roles page under System settings, then retry",
                     BizErrorCode.FORBIDDEN, describeKey(require.value()));
         }
         return true;
@@ -58,6 +60,6 @@ public class PermissionInterceptor implements HandlerInterceptor {
     
     private static String describeKey(String key) {
         PermissionCatalog catalog = PermissionCatalog.fromKey(key);
-        return catalog == null ? key : catalog.label() + "（" + key + "）";
+        return catalog == null ? key : catalog.label() + " (" + key + ")";
     }
 }

@@ -118,7 +118,8 @@ class NotificationPrefServiceTest {
                 new NotificationPrefToggle("REVIEW_REMIND", false),
                 new NotificationPrefToggle("LOGIN_LOCKED", false))));
         assertEquals(BizErrorCode.VALIDATION_ERROR, ex.getCode(), "白名单 400");
-        assertTrue(ex.getMessage().contains("安全通知不可退订"), "400 人话：" + ex.getMessage());
+        assertEquals("notification.prefs.forced_event_locked", ex.getMessageKey(),
+                "400 carries the stable dictionary key: " + ex.getMessage());
 
         Long rows = jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM tp_notification_pref WHERE user_id = ?", Long.class, userA);
@@ -142,15 +143,21 @@ class NotificationPrefServiceTest {
         ServiceException unknown = assertThrows(ServiceException.class,
                 () -> prefService.updatePrefs(userA, List.of(new NotificationPrefToggle("NOT_A_REAL_EVENT", false))));
         assertEquals(BizErrorCode.VALIDATION_ERROR, unknown.getCode());
-        assertTrue(unknown.getMessage().contains("未知"), "未知事件 400 人话：" + unknown.getMessage());
+        assertEquals("notification.prefs.event_type_unknown", unknown.getMessageKey(),
+                "unknown event carries its key: " + unknown.getMessage());
+        assertEquals("NOT_A_REAL_EVENT", String.valueOf(unknown.getParams()[0]),
+                "the refusal names the offending event type");
 
         ServiceException dup = assertThrows(ServiceException.class,
                 () -> prefService.updatePrefs(userA, List.of(
                         new NotificationPrefToggle("DEFECT_CLOSED", false),
                         new NotificationPrefToggle("DEFECT_CLOSED", true))));
         assertEquals(BizErrorCode.VALIDATION_ERROR, dup.getCode());
+        assertEquals("notification.prefs.event_type_duplicated", dup.getMessageKey(),
+                "duplicate event carries its key: " + dup.getMessage());
 
-        assertThrows(ServiceException.class, () -> prefService.updatePrefs(userA, List.of()), "空批量 400");
+        ServiceException empty = assertThrows(ServiceException.class, () -> prefService.updatePrefs(userA, List.of()));
+        assertEquals("notification.prefs.batches_empty", empty.getMessageKey(), "empty batch refused with its key");
     }
 
 

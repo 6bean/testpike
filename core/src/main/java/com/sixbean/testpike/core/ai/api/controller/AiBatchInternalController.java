@@ -58,12 +58,15 @@ public class AiBatchInternalController {
  /** Batch limit read (M7 /V8: dynamic data source for frontend count copy; K8 hot-update immediate value). */
     @GetMapping("/limit")
     public Response<Map<String, Integer>> limit() {
-        // The auto-enumerate flag rides the same door so the page keeps one read
-        // for both batch defaults (max rows + whether a preview-less submit
-        // auto-expands scenarios). Values are 0/1 for the boolean.
+        // The auto-enumerate flag and the enumeration window width ride the
+        // same door so the page keeps one read for every batch default (max
+        // rows, whether a preview-less submit auto-expands scenarios, and how
+        // many rows it may enumerate at once). Values are 0/1 for the boolean.
         return Response.builderSuccess(Map.of(
                 "maxCount", aiBatchService.currentMaxCount(),
-                "autoEnumerate", aiBatchService.currentAutoEnumerate() ? 1 : 0));
+                "autoEnumerate", aiBatchService.currentAutoEnumerate() ? 1 : 0,
+                "scenarioConcurrency", aiBatchService.currentScenarioConcurrency(),
+                "scenarioConcurrencyMax", aiBatchService.currentScenarioConcurrencyMax()));
     }
 
     /** Create batch generation (persist the batch and subtasks to database, send MQ one by one; return batchId, frontend polls progress). */
@@ -80,7 +83,10 @@ public class AiBatchInternalController {
             AiBatchItem item = items.get(i);
             // sourceAnchor stays contract-only on the DTO until the lineage batch stores it .
             aiGenPublisher.publish(new AiGenMessage(taskIds.get(i), request.projectId(), operator, 1,
-                    item.text(), item.requirementId(), null), result.windowFeed());
+                    item.text(), item.requirementId(), null, 0,
+                    // The batch submit's locale rides every item.
+                    org.springframework.context.i18n.LocaleContextHolder
+                            .getLocale().toLanguageTag()), result.windowFeed());
         }
         return Response.builderSuccess(Map.of("batchId", result.batchId()));
     }

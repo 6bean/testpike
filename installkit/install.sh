@@ -39,6 +39,9 @@ Environment keys (config key + shipped default; edit .env or export, no elevatio
   TP_DOCKER_PROBE_TIMEOUT_S=6          registry reachability probe timeout (seconds)
   TP_DOCKER_DIRECT_TIMEOUT_S=120       direct pull timeout per image (seconds); on timeout switch to the accelerator
   TP_DOCKER_RELAY_TIMEOUT_S=900        pull timeout through the accelerator (seconds)
+  UPGRADE_PROGRESS_FIRST_FRAME_MS=2000   silence (ms) in one upgrade step before a
+                                         heartbeat line proves the step is still alive
+  UPGRADE_PROGRESS_BEAT_MAX_MS=30000     longest gap (ms) between two heartbeat lines
   --help                               this text
 Every scenario is idempotent, resumable from checkpoints (state file per step), fully logged to disk, and every failure names the cause and the fix entry.
 USAGE

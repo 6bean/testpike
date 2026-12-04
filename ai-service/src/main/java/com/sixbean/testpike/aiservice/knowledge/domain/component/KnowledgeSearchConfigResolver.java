@@ -16,6 +16,8 @@ public class KnowledgeSearchConfigResolver {
     public static final String KEY_LANG_BONUS = "kb.lang-bonus";
     public static final String KEY_FUSION_MODE = "kb.fusion-mode";
     public static final String KEY_GLOBAL_WEIGHT = "kb.global-weight";
+    /** Ceiling of chunks from the same document kept in one result set. */
+    public static final String KEY_MAX_CHUNKS_PER_DOC = "kb.search.max-chunks-per-doc";
 
     
     public static final String MODE_RRF = "rrf";
@@ -91,6 +93,31 @@ public class KnowledgeSearchConfigResolver {
                 log.warn("K8 {}={} 越界（允许 {}~{}），回退配置文件 {}", key, raw, min, max, fallback);
             } catch (NumberFormatException e) {
                 log.warn("K8 {}={} 非法小数，回退配置文件 {}", key, raw, fallback);
+            }
+        }
+        return fallback;
+    }
+
+    /**
+     * Per-document chunk ceiling for one search result set: after an oversized
+     * ledger row is auto-split (KB-REBUILD-SPLIT) a single document can own
+     * many high-scoring chunks; the cap keeps one document from flooding the
+     * scene topK. Chunks without a ledger docId are never capped.
+     */
+    public int maxChunksPerDoc() {
+        int fallback = properties.getMaxChunksPerDoc();
+        String raw = coreGateway == null ? null : coreGateway.getSysConfig(KEY_MAX_CHUNKS_PER_DOC);
+        if (raw != null) {
+            try {
+                int value = Integer.parseInt(raw.trim());
+                if (value >= 1 && value <= 20) {
+                    return value;
+                }
+                log.warn("K8 {}={} out of range (allowed 1-20), falling back to {}",
+                        KEY_MAX_CHUNKS_PER_DOC, raw, fallback);
+            } catch (NumberFormatException e) {
+                log.warn("K8 {}={} is not a valid integer, falling back to {}",
+                        KEY_MAX_CHUNKS_PER_DOC, raw, fallback);
             }
         }
         return fallback;

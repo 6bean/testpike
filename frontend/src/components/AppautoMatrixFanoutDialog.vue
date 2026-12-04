@@ -2,7 +2,7 @@
   <el-dialog
     :model-value="modelValue"
     :title="t('appauto.matrix.dialogTitle')"
-    width="880px"
+    class="tp-dialog--lg"
     destroy-on-close
     data-test="matrix-fanout-dialog"
     @update:model-value="emit('update:modelValue', $event)"

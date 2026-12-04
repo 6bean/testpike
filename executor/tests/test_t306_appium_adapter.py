@@ -638,8 +638,8 @@ def test_step_budget_env_projection(monkeypatch):
 def test_server_url_env_projection(monkeypatch):
     monkeypatch.delenv("APPAUTO_APPIUM_SERVER_URL", raising=False)
     assert "4723" in aa._server_url()
-    monkeypatch.setenv("APPAUTO_APPIUM_SERVER_URL", "http://10.0.0.8:4725/extra")
-    assert aa._server_url() == "http://10.0.0.8:4725/extra"
+    monkeypatch.setenv("APPAUTO_APPIUM_SERVER_URL", "http://192.0.2.8:4725/extra")
+    assert aa._server_url() == "http://192.0.2.8:4725/extra"
 
 
 def test_wait_timeout_env_projection(monkeypatch):

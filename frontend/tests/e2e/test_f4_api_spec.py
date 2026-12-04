@@ -129,6 +129,10 @@ def test_f4_api_spec_card(page, collectors, api_client, uniq):
         _upload_via_ui(page, v1_path)
         expect(page.locator('.el-message--success').filter(has_text="解析完成").first) \
             .to_be_visible(timeout=20000)
+        # the receipt must also name the handoff destination: the same
+        # toast carries the on-screen route into the request-generating wizard
+        expect(page.locator('.el-message--success').filter(has_text="从接口文档导入").first) \
+            .to_be_visible(timeout=20000)
         # the picked chain auto-anchors the single contract of this project
         table = page.locator('[data-test="api-inventory-table"]')
         expect(table.locator("tbody tr")).to_have_count(3, timeout=10000)

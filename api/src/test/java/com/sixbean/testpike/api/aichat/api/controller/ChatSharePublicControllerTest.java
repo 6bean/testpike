@@ -14,8 +14,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Public share door assembly surface (AO batch P2 , TC-AO-20
- * backend half): whoever holds the frozen-copy link reads it with the token
+ * Public share door assembly surface (AO batch P2, TC-AO-20 backend half):
+ * whoever holds the frozen-copy link reads it with the token
  * alone. Same posture as {@code CiBadgeControllerTest} — a recording stub
  * isolates the core call (the real api→core→DB leg is covered L4-live,
  * verification layers must not skip).
@@ -33,7 +33,7 @@ class ChatSharePublicControllerTest {
     private static final class StubClient implements CoreChatShareClient {
         private String lastToken;
         private ChatShareSnapshotMirrorView next = new ChatShareSnapshotMirrorView(
-                "分享试验", "## 问\n查一下账号\n\n## 答\n手机号在记录里", 1,
+                "share-experiment", "## Q\nlook up the account\n\n## A\nthe phone number is in the record", 1,
                 LocalDateTime.of(2026, 11, 2, 12, 0));
 
         @Override
@@ -52,9 +52,9 @@ class ChatSharePublicControllerTest {
                 controller.share("2f7a0d5c-1c1c-4b0e-9a10-24f1e4f9c3d1");
         assertEquals("2f7a0d5c-1c1c-4b0e-9a10-24f1e4f9c3d1", client.lastToken);
         ChatShareSnapshotMirrorView body = response.getBody();
-        assertTrue(body != null && body.markdown().contains("手机号在记录里"),
+        assertTrue(body != null && body.markdown().contains("the phone number is in the record"),
                 "snapshot rides out in full");
-        assertEquals("分享试验", body.title());
+        assertEquals("share-experiment", body.title());
         assertEquals(1, body.turnCount());
     }
 
@@ -69,13 +69,13 @@ class ChatSharePublicControllerTest {
     @Test
     void coreRefusalRidesOutAsTheSameSentence_NoSecondCopyHere() {
         CoreChatShareClient dead = token -> {
-            throw new ServiceException("分享链接不存在、已过期或已被撤回", BizErrorCode.NOT_FOUND);
+            throw new ServiceException("Share link missing, expired or revoked", BizErrorCode.NOT_FOUND);
         };
         ChatSharePublicController door = new ChatSharePublicController(dead);
         ServiceException refusal = assertThrows(ServiceException.class, () -> door.share("unknown-token"));
         // The door adds no sentence of its own: unknown/expired/revoked keep
         // core's single anti-enumeration wording all the way to the browser.
-        assertEquals("分享链接不存在、已过期或已被撤回", refusal.getMessage());
+        assertEquals("Share link missing, expired or revoked", refusal.getMessage());
         assertEquals(Integer.valueOf(BizErrorCode.NOT_FOUND), refusal.getCode());
     }
 }

@@ -184,14 +184,17 @@ public class SpecImportVerdictServiceImpl implements SpecImportVerdictService {
         if (conflict != null) {
             long hits = hits7d(conflict.id());
             String impact = impactJson(conflict.id(), conflict.name(), hits);
-            String reason = "仿真空间内已有同接口规则「" + conflict.name()
-                    + "」，重复批量启用会被跳过；如需更换返回数据请直接编辑该条已有规则。";
+            String reason = "A rule for the same interface already exists in this "
+                    + "simulation space (\"" + conflict.name() + "\"); a repeated bulk enable "
+                    + "would be skipped - edit that existing rule directly when the response "
+                    + "payload must change.";
             return new SpecImportVerdict(draft.endpointKey(), SpecImportVerdict.VERDICT_AVOID,
                     clamp(reason), SpecImportVerdict.ACTION_SKIP, conflict.id(), impact,
                     realism, 90, SpecImportVerdict.ORIGIN_RULE, System.currentTimeMillis());
         }
-        String reason = "契约端点 " + draft.method() + " " + draft.pathPattern()
-                + "（" + draft.name() + "）在本空间尚无规则，启用后即可用于联调与用例执行。";
+        String reason = "Contract endpoint " + draft.method() + " " + draft.pathPattern()
+                + " (\"" + draft.name() + "\") has no rule in this space yet - once enabled "
+                + "it serves integration runs and case execution.";
         return new SpecImportVerdict(draft.endpointKey(), SpecImportVerdict.VERDICT_RECOMMEND,
                 clamp(reason), null, null, impactJson(null, null, 0),
                 realism, confidenceFor(realism), SpecImportVerdict.ORIGIN_RULE,

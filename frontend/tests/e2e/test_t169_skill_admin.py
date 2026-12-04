@@ -5,6 +5,7 @@ from conftest import (
     nav_to,
     sql_query,
 )
+from dialog_geom import assert_dialog_zero_phantom_scrollbar
 from playwright.sync_api import expect
 
 
@@ -71,6 +72,9 @@ def test_skill_admin_full_chain(logged_in, collectors, api_client, uniq):
             "## 检查规则\n步骤粒度须可独立断言，禁复合动作\n")
         dialog.locator('[data-test="skill-form-frontmatter"]').fill(
             '{"description": "步骤粒度检查"}')
+        create_geo = assert_dialog_zero_phantom_scrollbar(
+            page, '[data-test="skill-form-dialog"]')
+        print(f"[GAUGE] skill-form-dialog create {create_geo}")
         page.click('[data-test="skill-form-submit-now"]')
         with page.expect_response(
             lambda r: r.request.method == "POST"
@@ -105,6 +109,9 @@ def test_skill_admin_full_chain(logged_in, collectors, api_client, uniq):
         body_input = edit_dialog.locator('[data-test="skill-form-body"]')
         expect(body_input).to_have_value(
             "## 检查规则\n步骤粒度须可独立断言，禁复合动作\n", timeout=8000)
+        edit_geo = assert_dialog_zero_phantom_scrollbar(
+            page, '[data-test="skill-form-dialog"]')
+        print(f"[GAUGE] skill-form-dialog edit {edit_geo}")
         body_input.fill("## 检查规则 v2\n步骤粒度须可独立断言；新增：断言须含期望值\n")
         with page.expect_response(
             lambda r: r.request.method == "PUT" and f"/api/v1/skills/{sid}" in r.url
@@ -130,6 +137,9 @@ def test_skill_admin_full_chain(logged_in, collectors, api_client, uniq):
         page.locator('.el-dropdown-menu__item:visible', has_text="版本历史").first.click()
         drawer = page.locator('[data-test="skill-version-drawer"]')
         expect(drawer).to_be_visible(timeout=5000)
+        version_geo = assert_dialog_zero_phantom_scrollbar(
+            page, '[data-test="skill-version-drawer"]')
+        print(f"[GAUGE] skill-version-drawer {version_geo}")
         vtable = drawer.locator('[data-test="skill-version-table"]')
         expect(vtable.locator("tbody tr")).to_have_count(2, timeout=8000)
         vtable.locator('[data-test="skill-ver-view-2"]').click()

@@ -22,9 +22,16 @@ class SchedulerLockCoverageTest {
      *  dead-letter auto-replay sweep (core) -> 36, login-state keep-alive tick and the
      *  fresh-install repair batch (watermark sampler, stall sweeper, survey attribution
      *  job, credential screenshot sweep) -> 48, import-suggestion retention trim
-     *  (mockSpecImportVerdictTrim) -> 49.
+     *  (mockSpecImportVerdictTrim) -> 49, assertion-perturb mutation sweep
+     *  (assertionPerturbProbeSweep) -> 50; the golden-pipeline replay dispatch and the
+     *  document image-match scan landed uncounted in their batches (r354 forensics)
+     *  -> 52; this round pins the ledger at the scanned truth -> 53; the linkage
+     *  orphan sweep job landed after this pin uncounted and its @SchedulerLock uses a
+     *  constant name that the run-now parity regex (literal names only) also misses
+     *  (linkage-impact-sweep forensics, registration returned to that batch's writer)
+     *  -> 54; the honest-refusal regression tick joins this batch -> 55.
      *  Changing this constant = intentional scheduler change. */
-    private static final int EXPECTED_SCHEDULED_TOTAL = 49;
+    private static final int EXPECTED_SCHEDULED_TOTAL = 55;
 
     @Test
     void everyScheduledMethodCarriesSchedulerLock() throws IOException {

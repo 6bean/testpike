@@ -174,10 +174,10 @@ class ChatSedimentKnowledgeLandTest {
                         "the refusal names what already exists: " + e.getMessage());
                 // R63: the duplicate refusal must also carry an action word and
                 // the literal button the dialog toolbar actually renders.
-                assertTrue(e.getMessage().contains("请"),
+                assertTrue(e.getMessage().contains("keep chatting"),
                         "the refusal says what to do next: " + e.getMessage());
-                assertTrue(e.getMessage().contains("「把本对话存为知识文档，供检索与生成参考」"),
-                        "the refusal quotes the real button tooltip as the re-entry: "
+                assertTrue(e.getMessage().contains("Save conversation as knowledge document"),
+                        "the refusal quotes the real button label as the re-entry: "
                                 + e.getMessage());
             }
         } finally {
@@ -208,13 +208,13 @@ class ChatSedimentKnowledgeLandTest {
                     () -> sedimentService.landAsKnowledge(session.userId(), session.id()),
                     "a dialog without Q&A turns must not create a header-only shell document");
             assertEquals(BizErrorCode.VALIDATION_ERROR, e.getCode());
-            assertTrue(e.getMessage().contains("还没有问答内容"),
+            assertTrue(e.getMessage().contains("no question-and-answer content"),
                     "the refusal tells the user what is missing: " + e.getMessage());
             // R63: missing Q&A content is only half the answer — the refusal
             // must say what to do and name the real toolbar button literal.
-            assertTrue(e.getMessage().contains("请"),
+            assertTrue(e.getMessage().contains("enter the first question"),
                     "the refusal carries an action word: " + e.getMessage());
-            assertTrue(e.getMessage().contains("「把本对话存为知识文档，供检索与生成参考」"),
+            assertTrue(e.getMessage().contains("Save conversation as knowledge document"),
                     "the refusal quotes the button the user will press after chatting: "
                             + e.getMessage());
             Integer rows = jdbcTemplate.queryForObject(

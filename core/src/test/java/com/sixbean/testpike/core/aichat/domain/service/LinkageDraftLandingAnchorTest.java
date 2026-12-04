@@ -132,7 +132,7 @@ class LinkageDraftLandingAnchorTest {
 
         ServiceException refusal = assertThrows(ServiceException.class,
                 () -> mockStubWriteStrategy.land(orphan, 1L));
-        assertTrue(refusal.getMessage().contains("缺少所属项目"),
+        assertTrue(refusal.getMessage().contains("no owning project"),
                 "an unanchored draft refuses with the actionable wording, "
                         + "never a raw NPE: " + refusal.getMessage());
     }
@@ -160,8 +160,7 @@ class LinkageDraftLandingAnchorTest {
 
         ServiceException refusal = assertThrows(ServiceException.class,
                 () -> perfLaunchStrategy.land(card, 1L));
-        assertTrue(refusal.getMessage().contains("场景")
-                        || refusal.getMessage().contains("不存在"),
+        assertTrue(refusal.getMessage().contains("999999999"),
                 "the anchor resolves silently and the launch chain refuses the"
                         + " unknown scenario in plain words: " + refusal.getMessage());
     }

@@ -1,6 +1,7 @@
 package com.sixbean.testpike.core.events.domain.component;
 
 import com.sixbean.testpike.core.config.domain.service.ConfigService;
+import com.sixbean.testpike.core.apitest.domain.component.ApiRunEventTrail;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -97,6 +98,20 @@ public class AiTaskEventTrimSweeper {
     static final int MOCK_CAP_MIN = 200;
     static final int MOCK_CAP_MAX = 20000;
 
+    /**
+     * API-test run family (single-interface runs and collection runs share the
+     * kind {@code apitest-run}): the tail window of one run is a product
+     * promise (R62/R67), but a collection spanning hundreds of hops must not
+     * grow the ledger without bound, so this family rides its own ceiling.
+     * The shipped default 400 matches the retention sentence the apitest tail
+     * drawer shows to operators.
+     */
+    public static final String APITEST_HISTORY_FRAME_CAP_KEY = "apitest.run.history-frame-cap";
+
+    static final int APITEST_CAP_DEFAULT = 400;
+    static final int APITEST_CAP_MIN = 100;
+    static final int APITEST_CAP_MAX = 4000;
+
     /** Rows removed per statement — keeps each batch a short transaction. */
     private static final int DELETE_BATCH_LIMIT = 5_000;
 
@@ -153,6 +168,18 @@ public class AiTaskEventTrimSweeper {
     public static final String KIND_EXPLORE = "explore";
 
     /**
+     * Process-stream kind of a roam-testing walk (the roam detection wiring, R62 family):
+     * the per-step write-back frames of a roam session ride this kind with
+     * {@code job_ref} = {@code run_token} = the explore session id, kept apart
+     * from the plain {@code explore} loop stream so a roam run's anomaly
+     * tail never bleeds into the free-exploration replay. Ceiling coverage
+     * comes from the global bucket of {@link #trimOverflow()} (every kind
+     * outside the dedicated families), reclaim stays {@link #purgeJobEvents}
+     * on the owning session delete path — same pairing as the survey faces.
+     */
+    public static final String KIND_ROAM_RUN = "roam-run";
+
+    /**
      * Process-stream kind of a batch execution run (R62 B-face): the kickoff
      * frame written by the start pipeline, the dispatch frame recorded when a
      * claimed task moves its batch to running, the per-case terminal frames
@@ -184,7 +211,7 @@ public class AiTaskEventTrimSweeper {
             return;
         }
         Long remaining = jdbcTemplate.queryForObject("SELECT count(*) FROM tp_ai_task_event", Long.class);
-        log.info("过程事件台账裁剪：TTL 窗口删 {} 条、上限驱逐删 {} 条，剩余 {} 条",
+        log.info("process-event ledger trim: {} rows removed by TTL window, {} rows evicted by cap, {} rows remaining",
                 expired, overflow, remaining == null ? -1 : remaining);
     }
 
@@ -230,6 +257,15 @@ public class AiTaskEventTrimSweeper {
     }
 
     /**
+     * API-test family frame ceiling, read fresh from
+     * {@link #APITEST_HISTORY_FRAME_CAP_KEY} and clamped into 100~4000.
+     */
+    public int resolveApiTestHistoryFrameCap() {
+        return resolveClamped(APITEST_HISTORY_FRAME_CAP_KEY, APITEST_CAP_DEFAULT,
+                APITEST_CAP_MIN, APITEST_CAP_MAX);
+    }
+
+    /**
      * Scope predicate of the retention face: {@code true} selects only the
      * site family rows, {@code false} everything else (a NULL kind can never
      * be a site row, so {@code IS DISTINCT FROM} keeps such rows in the
@@ -270,7 +306,7 @@ public class AiTaskEventTrimSweeper {
                 return total;
             }
         }
-        log.warn("过程事件台账 TTL 裁剪本轮封顶（{} 批 x {} 条，站点族={}），剩余超期行下轮续清",
+        log.warn("process-event TTL trim hit this round cap ({} batches x {} rows, site family={}), remaining overdue rows continue next round",
                 MAX_BATCHES_PER_RUN, DELETE_BATCH_LIMIT, siteFamily);
         return total;
     }
@@ -289,8 +325,11 @@ public class AiTaskEventTrimSweeper {
                 new Object[] {KIND_WEB_ELEMENT_SURVEY_SITE}, resolveSiteHistoryFrameCap(), "site")
                 + trimOverflowCapped(" job_kind IS NOT DISTINCT FROM ?",
                 new Object[] {KIND_MOCK_SPEC_ENRICH}, resolveMockHistoryFrameCap(), "enrichment")
-                + trimOverflowCapped(" job_kind IS DISTINCT FROM ? AND job_kind IS DISTINCT FROM ?",
-                new Object[] {KIND_WEB_ELEMENT_SURVEY_SITE, KIND_MOCK_SPEC_ENRICH},
+                + trimOverflowCapped(" job_kind IS NOT DISTINCT FROM ?",
+                new Object[] {ApiRunEventTrail.JOB_KIND}, resolveApiTestHistoryFrameCap(), "apitest")
+                + trimOverflowCapped(" job_kind IS DISTINCT FROM ? AND job_kind IS DISTINCT FROM ?"
+                + " AND job_kind IS DISTINCT FROM ?",
+                new Object[] {KIND_WEB_ELEMENT_SURVEY_SITE, KIND_MOCK_SPEC_ENRICH, ApiRunEventTrail.JOB_KIND},
                 resolveMaxEventsPerTask(), "global");
     }
 
@@ -324,7 +363,7 @@ public class AiTaskEventTrimSweeper {
                 return total;
             }
         }
-        log.warn("过程事件台账上限驱逐本轮封顶（{} 批 x {} 条，族={}），剩余超限行下轮续清",
+        log.warn("process-event cap eviction hit this round cap ({} batches x {} rows, family={}), remaining excess rows continue next round",
                 MAX_BATCHES_PER_RUN, DELETE_BATCH_LIMIT, family);
         return total;
     }
@@ -340,7 +379,7 @@ public class AiTaskEventTrimSweeper {
      */
     public int purgeJobEvents(String jobKind, String jobRef) {
         if (jobKind == null || jobKind.isBlank() || jobRef == null || jobRef.isBlank()) {
-            log.warn("过程事件终态清理被跳过：jobKind/jobRef 为空（kind={} ref={}）", jobKind, jobRef);
+            log.warn("process-event terminal cleanup skipped: jobKind/jobRef is empty (kind={} ref={})", jobKind, jobRef);
             return 0;
         }
         return jdbcTemplate.update("DELETE FROM tp_ai_task_event WHERE job_kind = ? AND job_ref = ?",
@@ -358,7 +397,7 @@ public class AiTaskEventTrimSweeper {
         try {
             parsed = Integer.parseInt(raw == null ? "" : raw.trim());
         } catch (NumberFormatException unreadable) {
-            log.warn("过程事件裁剪配置不可解析，按出厂缺省 {}：key={} raw={}", fallback, key, raw);
+            log.warn("process-event trim config unparseable, falling back to shipped default {}: key={} raw={}", fallback, key, raw);
             return fallback;
         }
         return Math.min(Math.max(parsed, min), max);

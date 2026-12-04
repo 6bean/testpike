@@ -74,21 +74,25 @@ public class ReleaseCandidateServiceImpl implements ReleaseCandidateService {
     public ReleaseCandidateInfo recordDetected(ReleaseCandidateDetectedInput input) {
         String version = trimToNull(input.version());
         if (version == null) {
-            throw new ServiceException("候选检出必须提供版本号（version 未随检出提交）——请携带检出的实际版本号重试（示例：1.2.0），或在「升级中心」点「刷新」等下轮探测重新检出", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("候选检出必须提供版本号（version 未随检出提交）——请携带检出的实际版本号重试（示例：1.2.0），或在「升级中心」点「刷新」等下轮探测重新检出", BizErrorCode.VALIDATION_ERROR) // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
+                 .withMessageKey("cluster.candidate.version_missing");
         }
         if (version.length() > 60) {
-            throw new ServiceException("候选版本号超长（上限 60 字符，本次提交 " + version.length() + " 字符）——请改为检出的实际版本号（示例：1.2.0-beta.1）后重新触发检出", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("候选版本号超长（上限 60 字符，本次提交 " + version.length() + " 字符）——请改为检出的实际版本号（示例：1.2.0-beta.1）后重新触发检出", BizErrorCode.VALIDATION_ERROR) // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
+                 .withMessageKey("cluster.candidate.version_too_long", version.length());
         }
         String channel = trimToNull(input.channel()) == null ? "released" : input.channel().trim();
         if (!CHANNELS.contains(channel)) {
             throw new ServiceException("候选发布通道必须是 " + String.join(" / ", CHANNELS)
-                    + " 之一（当前：" + input.channel() + "）——请改为 released 或 prerelease（示例：released）", BizErrorCode.VALIDATION_ERROR);
+                    + " 之一（当前：" + input.channel() + "）——请改为 released 或 prerelease（示例：released）", BizErrorCode.VALIDATION_ERROR) // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
+                 .withMessageKey("cluster.candidate.channel_invalid", String.join(" / ", CHANNELS), input.channel());
         }
         String source = trimToNull(input.detectedSource()) == null
                 ? "poll" : input.detectedSource().trim();
         if (!DETECTED_SOURCES.contains(source)) {
             throw new ServiceException("候选检出来源必须是 " + String.join(" / ", DETECTED_SOURCES)
-                    + " 之一（当前：" + input.detectedSource() + "）——请改为 poll、webhook 或 import（示例：poll）", BizErrorCode.VALIDATION_ERROR);
+                    + " 之一（当前：" + input.detectedSource() + "）——请改为 poll、webhook 或 import（示例：poll）", BizErrorCode.VALIDATION_ERROR) // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
+                 .withMessageKey("cluster.candidate.source_invalid", String.join(" / ", DETECTED_SOURCES), input.detectedSource());
         }
         String payload = normalizeJsonObject(input.payloadJson());
 
@@ -167,7 +171,8 @@ public class ReleaseCandidateServiceImpl implements ReleaseCandidateService {
         if (inputVersion == null || !inputVersion.equals(candidateVersion)) {
             throw new ServiceException("确认发布的版本号（" + input.version() + "）与候选版本（"
                     + candidateVersion + "）不一致——防误点错版，请在「升级中心」候选卡点「一键确认发布」，把弹层中的「版本号」改为候选行版本后重新提交",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR)
+                 .withMessageKey("cluster.candidate.version_conflict", input.version(), candidateVersion);
         }
         // Single promotion path = existing register validation; source forced to
         // import (machine intake class, authoritative enum unextended — ruling #5).
@@ -199,7 +204,7 @@ public class ReleaseCandidateServiceImpl implements ReleaseCandidateService {
         String trimmedReason = trimToNull(reason);
         if (trimmedReason == null) {
             throw new ServiceException("作废候选必须填写理由（写清理由，留审计痕迹；本次提交的理由为空）——请在「升级中心」候选卡点「作废」，在理由栏填写示例「上游撤回该版本」后重试",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("cluster.candidate.dismiss_reason_missing");
         }
         requireDetected(candidate, "作废");
         // Keep the dismissal reason inside the payload trail (awareness-surface
@@ -241,12 +246,14 @@ public class ReleaseCandidateServiceImpl implements ReleaseCandidateService {
     private void requireDetected(ReleaseCandidate candidate, String action) {
         switch (candidate.getStatus()) {
             case "confirmed" -> throw new ServiceException("该候选已确认发布（权威清单已生效），"
-                    + "不能重复" + action + "——该版本已入权威清单，可在「升级中心」的「版本清单」页签核对；如需修订请重新登记该版本清单（发版时登记或从发布件导入）", BizErrorCode.VALIDATION_ERROR);
+                    + "不能重复" + action + "——该版本已入权威清单，可在「升级中心」的「版本清单」页签核对；如需修订请重新登记该版本清单（发版时登记或从发布件导入）", BizErrorCode.VALIDATION_ERROR) // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
+                    .withMessageKey("cluster.candidate.state_confirmed", action);
             case "dismissed" -> throw new ServiceException("该候选已作废（他人已处置），不能再" + action
                     + "——如需再次确认该版本，可在「升级中心」点「刷新」等下轮探测重新检出，或由管理员手动登记",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("cluster.candidate.state_dismissed", action);
             case "replaced" -> throw new ServiceException("该候选已被更新版本检出取代或同版本已在权威清单，"
-                    + "不能" + action + "——请在「升级中心」待确认候选卡处理最新检出版本", BizErrorCode.VALIDATION_ERROR);
+                    + "不能" + action + "——请在「升级中心」待确认候选卡处理最新检出版本", BizErrorCode.VALIDATION_ERROR) // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
+                    .withMessageKey("cluster.candidate.state_replaced", action);
             default -> {
                 // detected = allowed
             }
@@ -255,7 +262,8 @@ public class ReleaseCandidateServiceImpl implements ReleaseCandidateService {
 
     private ReleaseCandidate loadById(Long candidateId) {
         if (candidateId == null) {
-            throw new ServiceException("候选操作必须提供候选行 id（本次提交的 id 为空）——请从「升级中心」待确认候选卡点「一键确认发布」或「作废」发起，不要直接调用接口", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("候选操作必须提供候选行 id（本次提交的 id 为空）——请从「升级中心」待确认候选卡点「一键确认发布」或「作废」发起，不要直接调用接口", BizErrorCode.VALIDATION_ERROR) // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
+                 .withMessageKey("cluster.candidate.id_missing");
         }
         List<ReleaseCandidate> rows = jdbc.query("SELECT " + COLUMNS
                         + " FROM tp_release_candidate WHERE id = :id",
@@ -263,7 +271,7 @@ public class ReleaseCandidateServiceImpl implements ReleaseCandidateService {
                 new BeanPropertyRowMapper<>(ReleaseCandidate.class));
         if (rows.isEmpty()) {
             throw new ServiceException("候选行不存在（id=" + candidateId + "）——可能已被清理，请在「升级中心」点「刷新」重新加载待确认候选后再操作",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("cluster.candidate.row_missing", candidateId);
         }
         return rows.get(0);
     }
@@ -271,7 +279,8 @@ public class ReleaseCandidateServiceImpl implements ReleaseCandidateService {
     private ReleaseCandidateInfo loadByVersion(String version) {
         ReleaseCandidateInfo info = findByVersion(version);
         if (info == null) {
-            throw new ServiceException("候选写入后回读失败（version=" + version + "）——请在「升级中心」点「刷新」后重试，持续失败请查看 core 服务日志定位", BizErrorCode.INTERNAL_ERROR);
+            throw new ServiceException("候选写入后回读失败（version=" + version + "）——请在「升级中心」点「刷新」后重试，持续失败请查看 core 服务日志定位", BizErrorCode.INTERNAL_ERROR) // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
+                 .withMessageKey("cluster.candidate.reload_missing", version);
         }
         return info;
     }
@@ -287,11 +296,13 @@ public class ReleaseCandidateServiceImpl implements ReleaseCandidateService {
             node = objectMapper.readTree(text);
         } catch (Exception e) {
             throw new ServiceException("候选检出内容必须是合法 JSON 对象（解析失败："
-                    + e.getMessage() + "）——请检出源改按示例格式提交 {release_name: 版本号}，修正后重新触发", BizErrorCode.VALIDATION_ERROR);
+                    + e.getMessage() + "）——请检出源改按示例格式提交 {release_name: 版本号}，修正后重新触发", BizErrorCode.VALIDATION_ERROR) // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
+                 .withMessageKey("cluster.candidate.payload_parse_failed", e.getMessage());
         }
         if (!node.isObject()) {
             throw new ServiceException("候选检出内容必须是 JSON 对象（示例：{\"release_name\":\"1.2.0\"}），"
-                    + "当前不是对象形态——请检出源改为 JSON 对象后重新提交", BizErrorCode.VALIDATION_ERROR);
+                    + "当前不是对象形态——请检出源改为 JSON 对象后重新提交", BizErrorCode.VALIDATION_ERROR) // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
+                 .withMessageKey("cluster.candidate.payload_not_object");
         }
         return node.toString();
     }

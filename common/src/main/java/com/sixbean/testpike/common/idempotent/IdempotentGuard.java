@@ -63,7 +63,8 @@ public class IdempotentGuard {
                 return (T) replay(existing.substring(DONE_PREFIX.length()));
             }
             throw new ServiceException("重复请求：相同 Idempotency-Key 的请求正在处理中，请勿重复提交",
-                    BizErrorCode.IDEMPOTENT_DUPLICATE);
+                    BizErrorCode.IDEMPOTENT_DUPLICATE)
+                    .withMessageKey("common.idempotent.duplicate_in_flight"); // no-cjk-keep: legacy refusal sentence kept verbatim; the locale sentence renders from the attached key
         }
 
         T result;
@@ -76,7 +77,8 @@ public class IdempotentGuard {
         try {
             redis.opsForValue().set(redisKey, DONE_PREFIX + mapper.writeValueAsString(result), TTL);
         } catch (Exception e) {
-            log.warn("幂等结果序列化失败（回放将返回空）key={} err={}", redisKey, e.getMessage());
+            log.warn("idempotent result serialization failed (replay will return null) key={} err={}",
+                    redisKey, e.getMessage());
             redis.opsForValue().set(redisKey, DONE_PREFIX + "null", TTL);
         }
         return result;
@@ -90,7 +92,7 @@ public class IdempotentGuard {
         try {
             return mapper.readValue(json, Object.class);
         } catch (Exception e) {
-            log.warn("幂等回放反序列化失败（返回空）err={}", e.getMessage());
+            log.warn("idempotent replay deserialization failed (returning null) err={}", e.getMessage());
             return null;
         }
     }

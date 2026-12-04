@@ -23,6 +23,7 @@ import com.sixbean.testpike.aiservice.support.GenTestFixtures;
 import com.sixbean.testpike.aiservice.mcp.domain.component.McpClientPool;
 import com.sixbean.testpike.aiservice.mcp.domain.component.McpTaskToolBag;
 import com.sixbean.testpike.aiservice.tool.domain.component.AggregateQueryTool;
+import com.sixbean.testpike.aiservice.tool.domain.component.ClarifyTool;
 import com.sixbean.testpike.aiservice.tool.domain.component.FcRoundPolicy;
 import com.sixbean.testpike.aiservice.tool.domain.component.LlmFunctionCalling;
 import com.sixbean.testpike.aiservice.tool.domain.component.ReActRunner;
@@ -56,6 +57,10 @@ class AiGenServiceImplFcWiringTest {
     private static final long OPERATOR_ID = 11L;
     private static final long NEW_CASE_ID = 900L;
     private static final ObjectMapper MAPPER = new ObjectMapper();
+
+    private static boolean isClarifyCard(com.sixbean.testpike.aiservice.llm.api.dto.ChatToolDef def) {
+        return def.function().name().contains("clarify");
+    }
 
     private final CoreGateway coreGateway = mock(CoreGateway.class);
     private final LlmFallbackChain llmChain = mock(LlmFallbackChain.class);
@@ -165,7 +170,10 @@ class AiGenServiceImplFcWiringTest {
         service(reactRunner()).generate(message());
 
         ChatCompletionRequest first = requests.get(0);
-        assertEquals(1, first.tools().size(), "stage1 首位候选端点必须挂装配 tools");
+        assertEquals(2, first.tools().size(),
+                "the first stage1 candidate endpoint must carry the assembled tools plus the card");
+        assertTrue(first.tools().stream().anyMatch(AiGenServiceImplFcWiringTest::isClarifyCard),
+                "the clarification card rides the stage1 plan: " + first.tools());
         assertTrue(first.messages().get(0).content().contains("FC_TOOL_CALL"), "契约位注入");
         ChatCompletionRequest second = requests.get(1);
         assertTrue(second.messages().stream().anyMatch(m -> "tool".equals(m.role())),
@@ -184,7 +192,10 @@ class AiGenServiceImplFcWiringTest {
 
         service(reactRunner()).generate(message());
 
-        assertNull(requests.get(0).tools(), "空计划禁挂 tools（普通补全零漂移）");
+        assertEquals(1, requests.get(0).tools().size(),
+                "an empty assembly plan carries the card only (no project tool drift)");
+        assertTrue(isClarifyCard(requests.get(0).tools().get(0)),
+                "the card is the plan's only built-in tool: " + requests.get(0).tools());
         assertTrue(requests.get(0).messages().get(0).content().contains("STAGE1_CASE_JSON"));
         verify(coreGateway).markDone(TASK_ID, NEW_CASE_ID);
     }

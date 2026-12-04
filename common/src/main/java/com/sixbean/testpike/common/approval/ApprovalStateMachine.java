@@ -43,14 +43,18 @@ public final class ApprovalStateMachine {
         String statusLabel = ApprovalStatus.labelOf(currentStatus);
         if (TERMINAL_STATES.contains(currentStatus)) {
             throw new ServiceException(
-                    entityLabel + "已终止（" + statusLabel + "），不能再执行「" + event.label()
+                    entityLabel + "已终止（" + statusLabel + "），不能再执行「" + event.label() // no-cjk-keep: legacy refusal sentence kept verbatim; the locale sentence renders from the attached key
                             + "」操作",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("approval.transition.terminalState",
+                            entityLabel, statusLabel, event.label());
         }
         throw new ServiceException(
-                entityLabel + "当前状态（" + statusLabel + "）不允许「" + event.label()
+                entityLabel + "当前状态（" + statusLabel + "）不允许「" + event.label() // no-cjk-keep: legacy refusal sentence kept verbatim; the locale sentence renders from the attached key
                         + "」，请检查状态机流程（仅待审批可审批通过/拒绝）",
-                BizErrorCode.VALIDATION_ERROR);
+                BizErrorCode.VALIDATION_ERROR)
+                .withMessageKey("approval.transition.stateNotAllowed",
+                        entityLabel, statusLabel, event.label());
     }
 
  

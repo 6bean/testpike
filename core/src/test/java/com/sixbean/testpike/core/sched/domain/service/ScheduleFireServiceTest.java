@@ -227,6 +227,12 @@ class ScheduleFireServiceTest {
                 () -> ScheduleCronTimes.validate("bad cron 123"));
         assertTrue(invalid.getMessage().contains("cron"), invalid.getMessage());
         assertTrue(invalid.getMessage().contains("6 段"), invalid.getMessage());
+        // R63 three elements: name the offending value, give a fix action and the field literal.
+        assertTrue(invalid.getMessage().contains("bad cron 123"),
+                "必须点名不合法的输入值: " + invalid.getMessage());
+        assertTrue(invalid.getMessage().contains("请检查「cron 表达式」输入框")
+                        && invalid.getMessage().contains("重新保存"),
+                "必须给出修法动作与字段入口: " + invalid.getMessage());
         ServiceException unix5 = assertThrows(ServiceException.class,
                 () -> ScheduleCronTimes.validate("0 2 * * 1"));
         assertTrue(unix5.getMessage().contains("6 段"), unix5.getMessage());
@@ -374,6 +380,20 @@ class ScheduleFireServiceTest {
                 """, String.class, noEnv);
         assertTrue(failed.startsWith("failed|"), failed);
         assertTrue(failed.contains("环境"), failed);
+
+        // The failure branch must leave a stable key plus its positional
+        // values so the list can render the sentence in the user's language;
+        // the readable message above stays as the fallback.
+        String key = jdbcTemplate.queryForObject("""
+                SELECT message_key FROM tp_schedule_fire
+                WHERE kind = 'template' AND ref_id = ?
+                """, String.class, noEnv);
+        assertEquals("scheduler.template_fire.env_missing", key);
+        String params = jdbcTemplate.queryForObject("""
+                SELECT message_params FROM tp_schedule_fire
+                WHERE kind = 'template' AND ref_id = ?
+                """, String.class, noEnv);
+        assertEquals("[" + noEnv + "]", params);
     }
 
 

@@ -3,12 +3,14 @@ package com.sixbean.testpike.core.tags.api.controller;
 import com.sixbean.testpike.common.clientobject.Response;
 import com.sixbean.testpike.core.audit.domain.component.OperatorContext;
 import com.sixbean.testpike.core.tags.api.dto.CaseTagBatchInput;
-import com.sixbean.testpike.core.tags.api.dto.CaseTagSetInput;
+import com.sixbean.testpike.core.tags.api.dto.ComplianceFrameworkCoverage;
 import com.sixbean.testpike.core.tags.api.dto.TagCreateInput;
 import com.sixbean.testpike.core.tags.api.dto.TagInfo;
+import com.sixbean.testpike.core.tags.api.dto.TagLinkInput;
 import com.sixbean.testpike.core.tags.api.dto.TagMergeInput;
 import com.sixbean.testpike.core.tags.api.dto.TagRenameInput;
 import com.sixbean.testpike.core.tags.api.dto.TagStats;
+import com.sixbean.testpike.core.tags.domain.service.ComplianceFrameworkCoverageService;
 import com.sixbean.testpike.core.tags.domain.service.TagService;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -29,9 +31,12 @@ import java.util.Map;
 public class TagInternalController {
 
     private final TagService tagService;
+    private final ComplianceFrameworkCoverageService complianceFrameworkCoverageService;
 
-    public TagInternalController(TagService tagService) {
+    public TagInternalController(TagService tagService,
+                                 ComplianceFrameworkCoverageService complianceFrameworkCoverageService) {
         this.tagService = tagService;
+        this.complianceFrameworkCoverageService = complianceFrameworkCoverageService;
     }
 
     
@@ -103,7 +108,7 @@ public class TagInternalController {
  
     @PutMapping("/cases/{caseId}/tags")
     public Response<List<TagInfo>> setCaseTags(@PathVariable long caseId,
-                                               @RequestBody CaseTagSetInput input) {
+                                               @RequestBody TagLinkInput input) {
         return Response.builderSuccess(
                 tagService.setCaseTags(OperatorContext.currentOperatorId(), caseId, input));
     }
@@ -112,5 +117,42 @@ public class TagInternalController {
     @GetMapping("/cases/{caseId}/tags")
     public Response<List<TagInfo>> caseTags(@PathVariable long caseId) {
         return Response.builderSuccess(tagService.caseTags(caseId));
+    }
+
+    @GetMapping("/compliance")
+    public Response<List<TagInfo>> listCompliance() {
+        return Response.builderSuccess(tagService.listCompliance());
+    }
+
+    @GetMapping("/compliance-coverage")
+    public Response<ComplianceFrameworkCoverage> complianceCoverage(@RequestParam long projectId) {
+        return Response.builderSuccess(complianceFrameworkCoverageService.coverage(projectId));
+    }
+
+    @PutMapping("/requirements/{requirementId}/tags")
+    public Response<List<TagInfo>> setRequirementTags(@PathVariable long requirementId,
+                                                      @RequestBody TagLinkInput input) {
+        return Response.builderSuccess(
+                tagService.setRequirementTags(OperatorContext.currentOperatorId(), requirementId, input));
+    }
+
+    @GetMapping("/requirements/{requirementId}/tags")
+    public Response<List<TagInfo>> requirementTags(@PathVariable long requirementId) {
+        return Response.builderSuccess(tagService.requirementTags(requirementId));
+    }
+
+    @PutMapping("/evaluation-sets/{setName}/{setVersion}/tags")
+    public Response<List<TagInfo>> setEvaluationSetTags(@PathVariable String setName,
+                                                        @PathVariable Integer setVersion,
+                                                        @RequestBody TagLinkInput input) {
+        return Response.builderSuccess(tagService.setEvaluationSetTags(
+                OperatorContext.currentOperatorId(), setName, setVersion, input));
+    }
+
+    @GetMapping("/evaluation-sets/{setName}/{setVersion}/tags")
+    public Response<List<TagInfo>> evaluationSetTags(@PathVariable String setName,
+                                                     @PathVariable Integer setVersion,
+                                                     @RequestParam long projectId) {
+        return Response.builderSuccess(tagService.evaluationSetTags(setName, setVersion, projectId));
     }
 }

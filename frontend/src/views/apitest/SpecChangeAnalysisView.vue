@@ -1,4 +1,3 @@
-<!-- tp-subtitle-exempt: the subtitle carries the ownership-rule echo "this queue is the current project segment" (rule G clause 3) — segment semantics, not a restatement of the page name. Kept by the stage-3 exemption ledger, item 2. -->
 <!-- tp-owner-echo-exempt: this page is read + disposition only; every write entry
      (disposition dialog) carries ProjectOwnerEcho, and no create-dialog exists here
      (queue rows are produced by contract version diffs, not by user creation). -->
@@ -13,14 +12,7 @@
   <div class="page-root spec-change-page" data-test="spec-change-page">
     <div class="page-card">
       <!-- R23 stage-2: the empty title shell row is gone — the page name rides
-           the global topbar only. The project-slice echo (dynamic data state,
-           exemption class) stays as the first line of the card. -->
-      <p class="page-subtitle" data-test="spec-change-subtitle">
-        <template v-if="ctx.primaryName">
-          {{ t('specChange.pageSubtitle', { project: ctx.primaryName }) }}
-        </template>
-        <template v-else>{{ t('specChange.pageSubtitleNoProject') }}</template>
-      </p>
+           the global topbar only. -->
 
       <div v-if="!projectId" class="empty-block" data-test="spec-change-no-project">
         <EmptyState :title="t('specChange.noProject')" :hint="t('specChange.noProjectHint')" />
@@ -69,6 +61,13 @@
                 </el-button>
               </span>
             </el-tooltip>
+            <el-button
+              v-if="checkedRows.length > 0"
+              data-test="spec-change-clear-selection"
+              @click="clearPickedSelection"
+            >
+              {{ t('common.clearSelection') }}
+            </el-button>
             <!-- migration batch (R21 bands): refresh joined this existing trailing
  slot instead of opening a second one (anchor kept). -->
             <el-button :icon="Refresh" :loading="loading" data-test="spec-change-refresh" @click="load()">
@@ -89,6 +88,7 @@
         <TableSkeleton v-if="loading && !rows.length" :cols="7" data-test="spec-change-skeleton" />
 
         <el-table
+          ref="specChangeTableRef"
           v-else
           border
           :data="rows"
@@ -174,7 +174,7 @@
               </div>
             </template>
           </el-table-column>
-          <el-table-column type="selection" width="46" :selectable="(row: ApiSpecChangeAnalysisView) => row.status === 0" />
+          <el-table-column type="selection" reserve-selection width="46" :selectable="(row: ApiSpecChangeAnalysisView) => row.status === 0" />
           <el-table-column :label="t('specChange.colVersionPair')" min-width="180">
             <template #default="{ row }">
               <span data-test="spec-change-specs">#{{ row.oldSpecId }} → #{{ row.newSpecId }}</span>
@@ -209,8 +209,17 @@
               <span v-else class="dim" data-test="spec-change-unhandled">{{ t('specChange.unhandled') }}</span>
             </template>
           </el-table-column>
-          <el-table-column :label="t('specChange.colAction')" width="110" fixed="right">
+          <el-table-column :label="t('specChange.colAction')" width="180" fixed="right">
             <template #default="{ row }">
+              <el-button
+                link
+                type="primary"
+                :loading="reanalyzingId === row.id"
+                data-test="spec-change-reanalyze-btn"
+                @click="doReanalyze(row)"
+              >
+                {{ t('specChange.reanalyze') }}
+              </el-button>
               <el-button
                 v-if="row.status === 0"
                 link
@@ -250,7 +259,7 @@
       <el-dialog
         v-model="dispositionVisible"
         :title="dispositionRow ? t('specChange.dialogTitleRow', { id: dispositionRow.id }) : t('specChange.dialogTitleBatch', { n: checkedRows.length })"
-        width="520px"
+        class="tp-dialog--md"
         data-test="spec-change-dialog"
       >
         <ProjectOwnerEcho />
@@ -308,6 +317,7 @@ import { ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
+import type { TableInstance } from 'element-plus'
 import { Refresh } from '@element-plus/icons-vue'
 import EmptyState from '@/components/EmptyState.vue'
 import TableSkeleton from '@/components/TableSkeleton.vue'
@@ -320,6 +330,7 @@ import {
   handleSpecChangeAnalysis,
   handleSpecChangeAnalysisBatch,
   listSpecChangeAnalyses,
+  reanalyzeSpec,
   specChangeTypeLabel,
   type ApiSpecChangeAnalysisView,
 } from '@/api/specChangeAnalysis'
@@ -337,6 +348,16 @@ const size = ref(20)
 const loading = ref(false)
 const statusFilter = ref<number | ''>('')
 const checkedRows = ref<ApiSpecChangeAnalysisView[]>([])
+const specChangeTableRef = ref<TableInstance>()
+
+/**
+ * Drop every checked row: the table instance and the page-level picked
+ * collection move together, so a cancelled pick leaves no checked rows behind.
+ */
+function clearPickedSelection(): void {
+  checkedRows.value = []
+  specChangeTableRef.value?.clearSelection()
+}
 
 /** detectedSource is a raw enum served by core (upload/fetch/poll); the human
  *  wording is presentation-only i18n, not a second judgment ledger. */
@@ -419,7 +440,7 @@ async function submitDisposition(): Promise<void> {
       ElMessage.success(t('specChange.batchHandleOk', { n: ids.length }))
     }
     dispositionVisible.value = false
-    checkedRows.value = []
+    clearPickedSelection()
     await load()
   } catch (e: unknown) {
     // core plain-language rejections pass through (blank note 400 / duplicate
@@ -427,6 +448,25 @@ async function submitDisposition(): Promise<void> {
     ElMessage.error(bizErrorMsg(e, t('specChange.handleFail')))
   } finally {
     dispositionBusy.value = false
+  }
+}
+
+/** Re-run detection for one contract version. The queue row is recomputed from
+ *  the stored version pair, so a row whose diff went stale (re-import, late
+ *  poll) refreshes in place without re-uploading anything. */
+const reanalyzingId = ref<number | null>(null)
+
+async function doReanalyze(row: ApiSpecChangeAnalysisView): Promise<void> {
+  if (reanalyzingId.value === row.id) return
+  reanalyzingId.value = row.id
+  try {
+    await reanalyzeSpec(row.newSpecId, row.detectedSource)
+    ElMessage.success(t('specChange.reanalyzeOk'))
+    await load()
+  } catch (e: unknown) {
+    ElMessage.error(bizErrorMsg(e, t('specChange.reanalyzeFail')))
+  } finally {
+    reanalyzingId.value = null
   }
 }
 

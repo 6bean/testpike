@@ -123,8 +123,6 @@ watch(period, () => load())
 <template>
   <div class="page-root" data-test="program-dashboard-page">
     <div class="page-card">
-      <p class="lens-note" data-test="dashboard-lens-note">{{ t('programDashboard.lensNote') }}</p>
-
       <EmptyState
         v-if="!lensActive"
         :title="t('programDashboard.noLensTitle')"
@@ -280,11 +278,6 @@ watch(period, () => load())
 </template>
 
 <style scoped>
-.lens-note {
-  margin: 0 0 12px;
-  color: var(--tp-text-secondary);
-  font-size: 13px;
-}
 .period-label {
   color: var(--tp-text-secondary);
   font-size: 13px;

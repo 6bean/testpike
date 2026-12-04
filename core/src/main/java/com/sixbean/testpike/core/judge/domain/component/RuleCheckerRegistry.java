@@ -32,12 +32,15 @@ public class RuleCheckerRegistry {
     public RuleChecker resolve(String checkerName) {
         if (checkerName == null || checkerName.isBlank()) {
             throw new ValidationException("规则项缺少检查器名（checker 不能为空；可用检查器："
-                    + String.join(" / ", checkers.keySet()) + "）");
+                    + String.join(" / ", checkers.keySet()) + "）")  // no-cjk-keep: user-facing message
+                    .withMessageKey("judge.rule.checker_missing", String.join(" / ", checkers.keySet()));
         }
         RuleChecker checker = checkers.get(checkerName.strip());
         if (checker == null) {
             throw new ValidationException("未知的规则检查器「" + checkerName
-                    + "」（可用检查器：" + String.join(" / ", checkers.keySet()) + "）");
+                    + "」（可用检查器：" + String.join(" / ", checkers.keySet()) + "）")  // no-cjk-keep: user-facing message
+                    .withMessageKey("judge.rule.checker_unknown", checkerName,
+                            String.join(" / ", checkers.keySet()));
         }
         return checker;
     }

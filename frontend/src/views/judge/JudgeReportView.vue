@@ -55,6 +55,9 @@
                 passLine: scorecard.passScore ?? '—',
               }) }}
             </div>
+            <div v-if="calibrationText" class="judge-bigsize-meta" data-test="judge-calibration">
+              {{ calibrationText }}
+            </div>
           </div>
           <div ref="radarEl" class="judge-radar" data-test="judge-radar" />
         </div>
@@ -64,7 +67,7 @@
           <el-tab-pane :label="t('judge.tabCards')" name="cards">
             <div class="judge-cards-toolbar">
               <el-checkbox v-model="lowOnly" data-test="judge-low-only">{{ t('judge.lowOnly') }}</el-checkbox>
-              <span class="page-subtitle">{{ t('judge.cardsTotal', { n: cardsTotal }) }}</span>
+              <span class="judge-cards-total">{{ t('judge.cardsTotal', { n: cardsTotal }) }}</span>
             </div>
             <div data-test="judge-card-list">
               <div v-for="(c, ci) in cards" :key="c.recordId ?? c.sampleId ?? `idx-${ci}`" class="judge-card">
@@ -222,7 +225,7 @@
 
 <script setup lang="ts">
 
-import { nextTick, onMounted, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
@@ -243,6 +246,16 @@ const route = useRoute()
 
 const runIdInput = ref<number | null>(null)
 const scorecard = ref<RunScorecard | null>(null)
+
+const calibrationText = computed(() => {
+  const c = scorecard.value?.calibration
+  if (!c) return ''
+  const nums = { pairs: c.pairs ?? 0, required: c.requiredPairs ?? 0, line: c.kappaThreshold }
+  if (c.state === 'INSUFFICIENT_SAMPLES' || c.kappaPass == null) {
+    return t('judge.calibrationInsufficient', nums)
+  }
+  return t('judge.calibrationLine', { ...nums, kappa: c.kappaPass.toFixed(3) })
+})
 const cost = ref<RunCostCard | null>(null)
 const loading = ref(false)
 const activeTab = ref('cards')

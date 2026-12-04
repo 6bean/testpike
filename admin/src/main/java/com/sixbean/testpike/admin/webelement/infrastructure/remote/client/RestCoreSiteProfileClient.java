@@ -79,9 +79,10 @@ public class RestCoreSiteProfileClient implements CoreSiteProfileClient {
                 null, new ParameterizedTypeReference<>() {
                 });
         if (runId == null) {
-            throw new ServiceException("整站测绘派发未返回运行编号：请到「站点档案 → 测绘记录」"
-                    + "确认该站点是否已有进行中的测绘，并从档案行重新发起整站测绘。",
-                    BizErrorCode.INTERNAL_ERROR);
+            throw new ServiceException(
+                    "The full-site survey dispatch returned no run id: open Site profiles - Survey records, check "
+                    + "whether this site already has a survey in progress, then start the full-site survey again from the profile row.",
+                    BizErrorCode.INTERNAL_ERROR).withMessageKey("admin.surveyDispatchNoRunId");
         }
         return runId;
     }

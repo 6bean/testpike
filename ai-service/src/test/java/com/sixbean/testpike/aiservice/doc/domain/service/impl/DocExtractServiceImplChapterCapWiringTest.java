@@ -57,6 +57,13 @@ class DocExtractServiceImplChapterCapWiringTest {
         when(llmRouter.route(PROJECT_ID)).thenReturn(endpoint());
         when(coreGateway.getSysConfig(ContextBudgetPlanner.KEY_GROUP_MAX_CHAPTERS))
                 .thenReturn(chapterCap);
+        // The overlap window is a separate dimension with its own pins
+        // (ContextBudgetOverlap*Test): a carried tail chunk legitimately adds
+        // its chapter to the span of the group it lands in, which would blur
+        // THIS class's chapter-cap verdict. Pin the window shut so the prompt
+        // text mirrors the native chapter assignment alone.
+        when(coreGateway.getSysConfig(ContextBudgetPlanner.KEY_GROUP_OVERLAP_RATIO))
+                .thenReturn("0");
         // 5 chapters x ~1,600 chars: the whole document busts the group budget
         // (entry pre-pass routes the run through per-group raw extraction) while
         // two chapters (~3,300 chars) stay far INSIDE it — with the cap in play
@@ -85,7 +92,7 @@ class DocExtractServiceImplChapterCapWiringTest {
         for (String prompt : planePrompts) {
             long chapters = distinctChapters(prompt);
             assertEquals(true, chapters <= 2,
-                    "任何一组的提示词最多携带 2 个不同章节，实测 " + chapters + " 个");
+                    "任何一组的提示词最多携带 2 个不同章节，实测 " + chapters + " 个: " + chaptersOf(prompt));
         }
         long covered = planePrompts.stream().flatMap(p -> chaptersOf(p).stream())
                 .distinct().count();
@@ -149,7 +156,13 @@ class DocExtractServiceImplChapterCapWiringTest {
                     10, 5, 1L);
         }
         String chapter = mark.group(1);
-        planePrompts.add(user);
+        // Scope the chapter-span pins to the GROUP plane: later reconcile
+        // rounds ride the main thread and legitimately carry already-landed
+        // items whose evidence quotes an earlier chapter, so counting those
+        // prompts would blame the cap for a different plane's mix.
+        if (Thread.currentThread().getName().startsWith("doc-group-extract")) {
+            planePrompts.add(user);
+        }
         return new LlmChatResult("{\"requirements\":[{\"title\":\"需求点第" + chapter
                 + "章\",\"acceptanceCriteria\":\"线索齐全\",\"chapter\":\"第" + chapter
                 + "章\",\"confidence\":0.9,\"evidence\":\"第" + chapter + "章锚句\"}]}",

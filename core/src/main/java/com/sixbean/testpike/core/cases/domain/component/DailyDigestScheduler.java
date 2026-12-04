@@ -32,12 +32,12 @@ public class DailyDigestScheduler {
         try {
             DailyDigestResult result = dailyDigestService.scan();
             if (result.sent() > 0 || result.deduped() > 0) {
-                log.info("每日日报扫描：有数据项目 {} 个，跳发 {} 个，发送 {} 条，同日去重 {} 条，偏好过滤 {} 条",
+                log.info("Daily digest scan: projects with data {}, skipped {}, sent {}, same-day deduped {}, filtered by preference {}",
                         result.scanned(), result.skipped(), result.sent(),
                         result.deduped(), result.prefFiltered());
             }
         } catch (Exception e) {
-            log.warn("每日日报扫描失败（下轮自动重试，幂等安全）: {}", e.getMessage());
+            log.warn("Daily digest scan failed, auto retry next round, idempotent safe: {}", e.getMessage());
             jobRunner.alert("dailyDigestScan", e);
         }
     }

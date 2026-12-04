@@ -40,35 +40,46 @@ public class RabbitAiGenPublisher implements AiGenPublisher {
                 ? (message.taskType() == 2 ? ROUTING_SCRIPT_GENERATE_WINDOW : ROUTING_CASE_GENERATE_WINDOW)
                 : (message.taskType() == 2 ? ROUTING_SCRIPT_GENERATE : ROUTING_CASE_GENERATE);
         rabbitTemplate.convertAndSend(RabbitEventConfig.EXCHANGE, routingKey, message);
-        log.info("AI 生成任务已入队 taskId={} projectId={} taskType={} routingKey={}",
+        log.info("AI generation task queued taskId={} projectId={} taskType={} routingKey={}",
                 message.taskId(), message.projectId(), message.taskType(), routingKey);
     }
 
     @Override
     public void publishExtract(AiDocExtractMessage message) {
         rabbitTemplate.convertAndSend(RabbitEventConfig.EXCHANGE, ROUTING_DOC_EXTRACT, message);
-        log.info("F2 提取任务已入队 documentId={} projectId={} routingKey={}",
+        log.info("document extraction task queued documentId={} projectId={} routingKey={}",
                 message.documentId(), message.projectId(), ROUTING_DOC_EXTRACT);
+    }
+
+    @Override
+    public void publishImageParse(com.sixbean.testpike.common.mq.AiDocImageParseMessage message) {
+        // Async image transcription dispatch: one message per image
+        // upload, sent after the upload transaction commits (the caller
+        // registers the after-commit hook). The generation token rides inside
+        // the payload so the write-back door can reject superseded runs.
+        rabbitTemplate.convertAndSend(RabbitEventConfig.EXCHANGE, ROUTING_DOC_IMAGE_PARSE, message);
+        log.info("Image transcription task enqueued documentId={} projectId={} routingKey={}",
+                message.documentId(), message.projectId(), ROUTING_DOC_IMAGE_PARSE);
     }
 
     @Override
     public void publishExploreRun(ExploreRunMessage message) {
         rabbitTemplate.convertAndSend(RabbitEventConfig.EXCHANGE, ROUTING_EXPLORE_RUN, message);
-        log.info("B9 探索任务已入队 sessionId={} projectId={} routingKey={}",
+        log.info("exploration task queued sessionId={} projectId={} routingKey={}",
                 message.sessionId(), message.projectId(), ROUTING_EXPLORE_RUN);
     }
 
     @Override
     public void publishSpecExtract(com.sixbean.testpike.common.mq.AiSpecExtractMessage message) {
         rabbitTemplate.convertAndSend(RabbitEventConfig.EXCHANGE, ROUTING_SPEC_EXTRACT, message);
-        log.info("通道 B 抽取任务已入队 documentId={} projectId={} routingKey={}",
+        log.info("secondary-channel extraction task queued documentId={} projectId={} routingKey={}",
                 message.documentId(), message.projectId(), ROUTING_SPEC_EXTRACT);
     }
 
     @Override
     public void publishJudgeSample(JudgeSampleMessage message) {
         rabbitTemplate.convertAndSend(RabbitEventConfig.EXCHANGE, ROUTING_JUDGE_SAMPLE, message);
-        log.info("LLM 裁判任务已入队 runId={} sampleId={} routingKey={}",
+        log.info("LLM judge task queued runId={} sampleId={} routingKey={}",
                 message.runId(), message.sampleId(), ROUTING_JUDGE_SAMPLE);
     }
 
@@ -88,10 +99,10 @@ public class RabbitAiGenPublisher implements AiGenPublisher {
         afterCommitExecutor.execute(() -> {
             try {
                 rabbitTemplate.convertAndSend(RabbitEventConfig.EXCHANGE, ROUTING_KB_INGEST, message);
-                log.info("G1 知识库入库任务已入队 documentId={} projectId={} routingKey={}",
+                log.info("knowledge-base ingestion task queued documentId={} projectId={} routingKey={}",
                         message.documentId(), message.projectId(), ROUTING_KB_INGEST);
             } catch (RuntimeException e) {
-                log.error("G1 知识库入库任务发布失败 documentId={} projectId={}（已记录，对账兜底）",
+                log.error("knowledge-base ingestion task publish failed documentId={} projectId={} (recorded, covered by reconciliation sweep)",
                         message.documentId(), message.projectId(), e);
             }
         });

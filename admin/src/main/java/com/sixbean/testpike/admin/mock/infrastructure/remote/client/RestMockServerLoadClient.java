@@ -54,8 +54,9 @@ public class RestMockServerLoadClient implements MockServerLoadClient {
                     });
         } catch (Exception e) {
             throw new ServiceException(
-                    "Mock 流量面自检口无应答（管理口 " + managementBaseUrl
-                            + " 不可达或超时），健康状态未知——请先确认 mock-server 已启动",
+                    "The Mock traffic plane did not answer its health endpoint (management URL " + managementBaseUrl
+                            + " is unreachable or timed out), so its state is unknown - check that the mock-server "
+                            + "service is running and the URL is reachable (the key is mockserver.management-url), then retry",
                     BizErrorCode.SERVICE_UNAVAILABLE);
         }
     }

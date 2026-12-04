@@ -110,7 +110,7 @@
       </div>
 
       
-      <el-dialog v-model="genVisible" :title="t('testReport.generate')" width="640px" data-test="report-gen-dialog">
+      <el-dialog v-model="genVisible" :title="t('testReport.generate')" class="tp-dialog--md" data-test="report-gen-dialog">
         <!-- ownership echo (iron rule 1): the generated report belongs to the
              header-context project; read-only, single-sourced -->
         <ProjectOwnerEcho />
@@ -158,7 +158,7 @@
       </el-dialog>
 
       
-      <el-drawer draggable v-model="detailVisible" size="640px" :title="t('testReport.detailTitle')" data-test="report-detail-drawer">
+      <el-drawer draggable v-model="detailVisible" size="720px" :title="t('testReport.detailTitle')" data-test="report-detail-drawer">
         <template v-if="detail">
           <h3 class="report-section-title">{{ t('testReport.sectionScope') }}</h3>
           <el-descriptions :column="1" border size="small">
@@ -185,6 +185,15 @@
               <span class="stat-num">{{ detail.results.passRate }}%</span><span class="stat-label">{{ t('testReport.statPassRate') }}</span>
             </div>
           </div>
+
+          <GradeDistributionStrip
+            v-if="detail.byEvidenceGrade?.length"
+            class="grade-distribution"
+            :title="t('coverageMatrix.gradeDistTitle')"
+            :items="detail.byEvidenceGrade"
+            test-id="report-grade-distribution"
+            chip-prefix="report-grade-chip"
+          />
 
           <h3 class="report-section-title">{{ t('testReport.sectionDefects') }}</h3>
           <DataTablePage :data="severityRows" size="small" data-test="report-defect-table" border>
@@ -239,6 +248,7 @@ import ColumnSettings from '@/components/ColumnSettings.vue'
 import ProjectOwnerEcho from '@/components/ProjectOwnerEcho.vue'
 import { useColumnConfig, type ColumnDef } from '@/composables/useColumnConfig'
 import { listPlans, type PlanView } from '@/api/plan'
+import GradeDistributionStrip from '@/components/GradeDistributionStrip.vue'
 import {
   downloadReportFile,
   generateReport,
@@ -478,5 +488,8 @@ async function doExport(id: number, format: 'xlsx' | 'pdf') {
   margin-top: 6px;
   line-height: 1.6;
   white-space: pre-wrap;
+}
+.grade-distribution {
+  margin: 10px 0 2px;
 }
 </style>

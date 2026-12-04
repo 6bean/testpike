@@ -33,14 +33,14 @@ public class ExecutorOfflineScheduler {
         try {
             int offline = executorService.detectOfflineAndNotify();
             if (offline > 0) {
-                log.warn("执行器离线检测：{} 个执行器心跳超时，已置离线并告警系统管理员", offline);
+                log.warn("Executor offline detection: {} executors exceeded heartbeat timeout, marked offline and admins notified", offline);
             }
             int redistributed = execTaskService.redistributeTasksOfOfflineExecutors();
             if (redistributed > 0) {
-                log.warn("失联任务重派：{} 个离线执行器名下在跑任务已回待派发队列（IT-BATCH-07）", redistributed);
+                log.warn("Orphaned task redistribution: {} running tasks on offline executors returned to the pending queue", redistributed);
             }
         } catch (Exception e) {
-            log.warn("执行器离线检测失败: {}", e.getMessage());
+            log.warn("Executor offline detection failed: {}", e.getMessage());
             jobRunner.alert("executorOfflineSweep", e);
         }
     }

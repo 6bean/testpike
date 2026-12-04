@@ -59,14 +59,11 @@ public class MockHitPromoteServiceImpl implements MockHitPromoteService {
     public MockStubImportResult promote(long spaceId, long hitId) {
         MockHitInfo hit = findRow(hitId);
         if (hit.spaceId() == null || hit.spaceId() != spaceId) {
-            throw new ServiceException(
-                    MockRuntimeRefusals.hitSpaceMismatch(hitId, hit.spaceId(), spaceId),
-                    BizErrorCode.VALIDATION_ERROR);
+            throw MockRuntimeRefusals.hitSpaceMismatch(hitId, hit.spaceId(), spaceId);
         }
         MockStubDraft draft = mapper.toDraft(hit);
         if (draft == null) {
-            throw new ServiceException(MockRuntimeRefusals.hitNoResponseToPromote(hitId),
-                    BizErrorCode.VALIDATION_ERROR);
+            throw MockRuntimeRefusals.hitNoResponseToPromote(hitId);
         }
         return stubImportService.importDrafts(spaceId, List.of(draft));
     }
@@ -80,8 +77,7 @@ public class MockHitPromoteServiceImpl implements MockHitPromoteService {
                 FROM tp_mock_hit_log WHERE id = :id
                 """, new MapSqlParameterSource("id", hitId), this::toInfo);
         if (rows.isEmpty()) {
-            throw new ServiceException(MockRuntimeRefusals.hitRowMissing(hitId),
-                    BizErrorCode.NOT_FOUND);
+            throw MockRuntimeRefusals.hitRowMissing(hitId);
         }
         return rows.get(0);
     }

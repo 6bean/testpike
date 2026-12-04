@@ -58,8 +58,10 @@ public class UsageCalibrationServiceImpl implements UsageCalibrationService {
     @Override
     public List<UsageCalibrationInfo> calibration(int days) {
         if (days < 1 || days > DAYS_MAX) {
-            throw new ServiceException("统计窗口须为 1~" + DAYS_MAX + " 天（当前 " + days + "）",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("统计窗口须为 1~" + DAYS_MAX + " 天（当前 " + days
+                    + "），请在「成本中心」的「Token 校准」页调整窗口天数后重试",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("usage.calibration.window_out_of_range", DAYS_MAX, days);
         }
         return jdbcTemplate.query("""
                 SELECT model,
@@ -114,7 +116,7 @@ public class UsageCalibrationServiceImpl implements UsageCalibrationService {
      * the id DESC tie-break pinned; an off-list key is refused fail-closed.
      */
     private String orderClause(String sortBy, String sortDir) {
-        String column = SortColumnPolicy.require(sortBy, SORT_COLUMNS, "usage 采样");
+        String column = SortColumnPolicy.require(sortBy, SORT_COLUMNS, "usage sampling");
         if (column == null) {
             return " ORDER BY id DESC";
         }

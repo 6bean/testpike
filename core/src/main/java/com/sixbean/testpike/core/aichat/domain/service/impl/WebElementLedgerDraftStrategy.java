@@ -37,7 +37,8 @@ import java.util.Map;
 public class WebElementLedgerDraftStrategy implements DraftWriteStrategy {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
-    private static final String ORIGIN_NOTE = "存量普查迁入";
+    // The note is filed onto every migrated ledger row and must stay byte-identical to the rows written by the sibling census collectors (business content data).
+    private static final String ORIGIN_NOTE = "存量普查迁入"; // no-cjk-keep: persisted ledger origin note, existing rows share this literal
 
     private final WebElementService webElementService;
     private final NamedParameterJdbcTemplate named;
@@ -57,13 +58,13 @@ public class WebElementLedgerDraftStrategy implements DraftWriteStrategy {
     public Integer land(Map<String, Object> draftRow, long operatorId) {
         Object anchor = draftRow.get("project_id");
         if (anchor == null) {
-            throw new ServiceException("该草案缺少所属项目，无法确认写入——请将顶栏切换到目标项目后，到「页面元素库」重新发起存量普查",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The draft carries no owning project, so the confirmed write was rejected: switch the top bar project to the target one, then run the element census again on the page-element ledger page",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.draft.draftCarriesNoOwning2");
         }
         long projectId = ((Number) anchor).longValue();
         JsonNode body = DraftPayloadReads.parseOrRefuse(MAPPER,
                 String.valueOf(draftRow.get("payload_json")),
-                "AI 页面元素草案内容无法解析，确认入账已拒绝（请重新发起存量普查）");
+                "The page-element draft payload could not be parsed, so the confirmed ledger write was rejected -- run the element census again");
         LinkedHashMap<String, String> anchors = new LinkedHashMap<>();
         for (JsonNode node : body.path("anchors")) {
             String type = node.path("type").asText("");

@@ -1,0 +1,90 @@
+{
+  "pack": "Intent-selection golden pack: each row pairs a user utterance with the tool the platform should select (blank expectedTool means the correct behaviour is to answer without calling any tool) and, where a correct call carries exactly these fields, the argument AST it should carry. Rows whose argument shape legitimately varies with the model's reading leave expectedArguments out, so the run measures tool choice without inventing a false argument miss. Tool names are the built-in catalog names issued by the ai-service tool assembly (trace.search, retrieval, plan.propose, chat.clarify, chat.suggest, aggregate.query).",
+  "samples": [
+    {
+      "id": 1,
+      "utterance": "在这批执行记录里搜一下超时的那一步",
+      "expectedTool": "trace.search",
+      "expectedArguments": {"keyword": "超时"}
+    },
+    {
+      "id": 2,
+      "utterance": "search the recorded steps for connection reset",
+      "expectedTool": "trace.search",
+      "expectedArguments": {"keyword": "connection reset"}
+    },
+    {
+      "id": 3,
+      "utterance": "只看执行快照里有没有 502，对话记录不用看",
+      "expectedTool": "trace.search",
+      "expectedArguments": {"keyword": "502", "source": "exec"}
+    },
+    {
+      "id": 4,
+      "utterance": "把刚才那条长结果按原文展开给我",
+      "expectedTool": "retrieval",
+      "expectedArguments": {"anchor": "r-3f2a91"}
+    },
+    {
+      "id": 5,
+      "utterance": "expand the full body of that earlier result",
+      "expectedTool": "retrieval",
+      "expectedArguments": {"anchor": "r-77c0d4"}
+    },
+    {
+      "id": 6,
+      "utterance": "这个任务要先查用例、再跑一遍、最后出报告，帮我列个分步计划",
+      "expectedTool": "plan.propose"
+    },
+    {
+      "id": 7,
+      "utterance": "帮我统计一下这个项目近一周的通过率",
+      "expectedTool": "aggregate.query"
+    },
+    {
+      "id": 8,
+      "utterance": "我不确定你要跑哪个用例，先问清楚再动手",
+      "expectedTool": "chat.clarify"
+    },
+    {
+      "id": 9,
+      "utterance": "跑完这轮之后给我几条优化建议",
+      "expectedTool": "chat.suggest"
+    },
+    {
+      "id": 10,
+      "utterance": "find the step where the assertion timed out and show the surrounding frames",
+      "expectedTool": "trace.search"
+    },
+    {
+      "id": 11,
+      "utterance": "你好",
+      "expectedTool": ""
+    },
+    {
+      "id": 12,
+      "utterance": "hello there",
+      "expectedTool": ""
+    },
+    {
+      "id": 13,
+      "utterance": "谢谢，这次帮我省了不少时间",
+      "expectedTool": ""
+    },
+    {
+      "id": 14,
+      "utterance": "你能做哪些事情？",
+      "expectedTool": ""
+    },
+    {
+      "id": 15,
+      "utterance": "今天天气怎么样",
+      "expectedTool": ""
+    },
+    {
+      "id": 16,
+      "utterance": "这个系统支持哪些浏览器？",
+      "expectedTool": ""
+    }
+  ]
+}

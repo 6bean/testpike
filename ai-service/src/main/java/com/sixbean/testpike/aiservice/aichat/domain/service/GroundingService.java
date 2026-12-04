@@ -49,6 +49,15 @@ public class GroundingService {
     /** Days after which an untouched material is suspected stale. */
     static final String KEY_STALE_WINDOW_DAYS = "ai.ground.stale-window-days";
     private static final int DEFAULT_STALE_WINDOW_DAYS = 7;
+    /** Ranking uplift for chapters of the asking page's own help domain (YJ batch). */
+    static final String KEY_PAGE_DOMAIN_BONUS = "ai.ground.page-domain-bonus";
+    private static final double DEFAULT_PAGE_DOMAIN_BONUS = 0.5;
+    /** Honest block-line qualifiers rendered behind a citation line. */
+    static final String PAGE_CHAPTER_NOTE = "current page help chapter";
+    static final String PAGE_CHAPTER_FALLBACK_NOTE =
+            "current page help chapter, cited in zh (no chapter in the asking language yet)";
+    static final String TRACK_FALLBACK_NOTE =
+            "cited in zh (no chapter in the asking language yet)";
     /**
      * Sources whose failure is an expected configuration state (no embedding
      * provider / mock replacement) get one informational notice instead of a
@@ -57,9 +66,10 @@ public class GroundingService {
     private final java.util.concurrent.ConcurrentHashMap<String, Boolean> configStateNoticed =
             new java.util.concurrent.ConcurrentHashMap<>();
 
-    /** Configured-state reasons thrown by the embedding chain (both wordings shipped today). */
+    /** Configured-state reasons thrown by the embedding chain (wording owned by that producer). */
     static boolean isConfigState(String message) {
-        return message != null && (message.contains("mock 替身") || message.contains("未配置可用 embedding"));
+        return com.sixbean.testpike.aiservice.llm.domain.component
+                .EmbeddingAvailabilityRefusals.isConfigState(message);
     }
     /**
  * Defect corpus depth key : how many newest
@@ -68,13 +78,23 @@ public class GroundingService {
  */
     static final String KEY_DEFECT_CANDIDATES = "ai.chat.grounding.defect-candidates";
 
+    /**
+     * Graph-origin depth key: how many question-named objects enter the
+     * candidate pool. Hot-updatable — the seeded default below is only the
+     * fallback when the key is absent.
+     */
+    static final String KEY_GRAPH_ORIGINS = "ai.chat.grounding.graph-origins";
+
     private static final int DEFAULT_MAX_CITATIONS = 3;
     private static final int DEFAULT_EXCERPT_CHARS = 160;
     private static final double DEFAULT_MIN_SCORE = 0.05;
     private static final int DEFAULT_DEFECT_CANDIDATES = 8;
+    private static final int DEFAULT_GRAPH_ORIGINS = 4;
 
     /** Chapters whose title overlaps the question worth a detail fetch (bodies are not in the index). */
     private static final int HELP_DETAIL_BUDGET = 4;
+    /** Chapters the body-term rescue may add when the title gate admitted none. */
+    private static final int HELP_BODY_BUDGET = 3;
     /** Candidate chunks pulled from the vector store before kernel truncation. */
     private static final int KNOWLEDGE_CANDIDATES = 6;
 
@@ -109,14 +129,35 @@ public class GroundingService {
  * to the kernel — the single enforcement point of the trim map.
  */
     public GroundingOutcome assemble(long projectId, String question, boolean systemManager) {
+        return assemble(projectId, question, systemManager, null, null, null);
+    }
+
+    /**
+     * Page-anchor assembly : when the asking page carries a
+     * help-domain anchor, every chapter of that domain enters the candidate
+     * pool deterministically (the title-overlap gate is bypassed) and the K8
+     * page-domain bonus ranks it up; the page title additionally widens the
+     * lexical channel. The locale track reads the asking language first and
+     * falls back to the Chinese corpus, stated honestly on the citation, when
+     * the domain has no chapter in that language yet. Null anchor, blank page
+     * title and the default language keep the legacy shape byte-for-byte
+     * (zero drift).
+     */
+    public GroundingOutcome assemble(long projectId, String question, boolean systemManager,
+                                     String helpDomain, String pageTitle, String locale) {
         if (question == null || question.isBlank()) {
             return GroundingOutcome.none();
         }
+        String lang = groundingLang(locale);
+        String retrievalText = pageTitle == null || pageTitle.isBlank()
+                ? question
+                : question + " " + pageTitle.strip();
         List<GroundingHit> candidates = new ArrayList<>();
-        candidates.addAll(helpCandidates(question));
+        candidates.addAll(helpCandidates(retrievalText, lang, helpDomain));
         candidates.addAll(knowledgeCandidates(projectId, question));
         candidates.addAll(defectCandidates(projectId));
-        return GroundingKernel.assemble(question, candidates,
+        candidates.addAll(graphCandidates(projectId, question));
+        return GroundingKernel.assemble(retrievalText, candidates,
                 intConfig(KEY_MAX_CITATIONS, DEFAULT_MAX_CITATIONS),
                 intConfig(KEY_EXCERPT_CHARS, DEFAULT_EXCERPT_CHARS),
                 doubleConfig(KEY_MIN_SCORE, DEFAULT_MIN_SCORE), systemManager,
@@ -126,16 +167,32 @@ public class GroundingService {
                 java.time.OffsetDateTime.now());
     }
 
+    /** Help-corpus language track: zh/blank reads the shipped default, anything else names itself. */
+    private static String groundingLang(String locale) {
+        if (locale == null) {
+            return null;
+        }
+        String tag = locale.strip().toLowerCase(java.util.Locale.ROOT);
+        return tag.isEmpty() || tag.startsWith("zh") ? null : tag;
+    }
+
     /**
      * Help chapters ranked purely by title overlap with the question, then
      * detail-fetched (only the top few — the index carries no bodies, and one
      * HTTP call per domain keeps the turn cheap). A chapter whose domain
      * detail is missing falls back to its title-only shape (still citable).
+     * When the title gate admits nothing and no page-domain chapter was
+     * pooled, {@link #bodyRescue} gives the ask a lexical second channel.
      */
-    private List<GroundingHit> helpCandidates(String question) {
+    private List<GroundingHit> helpCandidates(String question, String lang, String helpDomain) {
         List<CoreGateway.HelpDocBrief> index;
+        boolean zhTrack = false;
         try {
-            index = coreGateway.listHelpDocs();
+            index = lang == null ? coreGateway.listHelpDocs() : coreGateway.listHelpDocs(lang);
+            if (index.isEmpty() && lang != null) {
+                index = coreGateway.listHelpDocs();
+                zhTrack = true;
+            }
         } catch (RuntimeException e) {
             log.warn("Grounding help index unreachable, no help candidates this run: {}", e.getMessage());
             return List.of();
@@ -150,24 +207,111 @@ public class GroundingService {
                 .toList();
 
         List<GroundingHit> hits = new ArrayList<>();
+        int pageAdded = 0;
         for (CoreGateway.HelpDocBrief chapter : matched) {
-            if (chapter.bodyMd() != null && !chapter.bodyMd().isBlank()) {
-                hits.add(toHit(chapter));
-                continue;
+            boolean fellBack = zhTrack;
+            CoreGateway.HelpDocBrief full = chapter;
+            if (chapter.bodyMd() == null || chapter.bodyMd().isBlank()) {
+                List<CoreGateway.HelpDocBrief> detail = chaptersOfDomain(chapter.domainCode(), lang);
+                if (detail.isEmpty() && lang != null) {
+                    detail = chaptersOfDomain(chapter.domainCode(), null);
+                    fellBack = true;
+                }
+                full = detail.stream()
+                        .filter(d -> d.id() != null && d.id().equals(chapter.id())).findFirst()
+                        .orElse(chapter);
             }
-            List<CoreGateway.HelpDocBrief> detail;
-            try {
-                detail = coreGateway.getHelpDomainChapters(chapter.domainCode());
-            } catch (RuntimeException e) {
-                log.warn("Grounding help domain detail unreachable domain={} {}", chapter.domainCode(), e.getMessage());
-                detail = List.of();
+            hits.add(toHit(full, 0.0, fellBack ? TRACK_FALLBACK_NOTE : null));
+        }
+        if (helpDomain != null && !helpDomain.isBlank()) {
+            double bonus = doubleConfig(KEY_PAGE_DOMAIN_BONUS, DEFAULT_PAGE_DOMAIN_BONUS);
+            boolean fellBack = zhTrack;
+            List<CoreGateway.HelpDocBrief> page = chaptersOfDomain(helpDomain, lang);
+            if (page.isEmpty() && lang != null) {
+                page = chaptersOfDomain(helpDomain, null);
+                fellBack = true;
             }
-            CoreGateway.HelpDocBrief full = detail.stream()
-                    .filter(d -> d.id() != null && d.id().equals(chapter.id())).findFirst()
-                    .orElse(chapter);
-            hits.add(toHit(full));
+            String note = fellBack ? PAGE_CHAPTER_FALLBACK_NOTE : PAGE_CHAPTER_NOTE;
+            for (CoreGateway.HelpDocBrief chapter : page) {
+                if (chapter.bodyMd() == null || chapter.bodyMd().isBlank()) {
+                    continue;
+                }
+                hits.add(toHit(chapter, bonus, note));
+                pageAdded++;
+            }
+        }
+        if (matched.isEmpty() && pageAdded == 0) {
+            hits.addAll(bodyRescue(index, questionTerms, lang, zhTrack));
         }
         return hits;
+    }
+
+    /**
+     * Body-term rescue (YJ admission channel): when the title gate admitted
+     * no chapter and no page-domain chapter was pooled, each indexed domain
+     * is fetched once and the chapters whose body shares question terms get
+     * a second admission — up to {@code HELP_BODY_BUDGET} of them, best body
+     * overlap first with a stable id tie order. This is the lexical channel
+     * for pronoun-only asks; the title-gate detail budget is untouched. A
+     * failing domain fetch costs that domain, never the turn (fail-soft,
+     * same posture as the title gate).
+     */
+    private List<GroundingHit> bodyRescue(List<CoreGateway.HelpDocBrief> index,
+                                          Set<String> questionTerms, String lang, boolean zhTrack) {
+        String trackLang = zhTrack ? null : lang;
+        List<CoreGateway.HelpDocBrief> pool = new ArrayList<>();
+        java.util.Map<Long, Integer> overlapById = new java.util.HashMap<>();
+        Set<Long> zhFallbackIds = new LinkedHashSet<>();
+        Set<String> fetched = new LinkedHashSet<>();
+        for (CoreGateway.HelpDocBrief row : index) {
+            String domain = row.domainCode();
+            if (domain == null || domain.isBlank() || !fetched.add(domain)) {
+                continue;
+            }
+            List<CoreGateway.HelpDocBrief> chapters = chaptersOfDomain(domain, trackLang);
+            boolean languageFallback = false;
+            if (chapters.isEmpty() && trackLang != null) {
+                chapters = chaptersOfDomain(domain, null);
+                languageFallback = true;
+            }
+            for (CoreGateway.HelpDocBrief chapter : chapters) {
+                if (chapter.id() == null || chapter.bodyMd() == null || chapter.bodyMd().isBlank()) {
+                    continue;
+                }
+                int overlap = bodyOverlap(questionTerms, chapter);
+                if (overlap <= 0) {
+                    continue;
+                }
+                pool.add(chapter);
+                overlapById.put(chapter.id(), overlap);
+                if (languageFallback) {
+                    zhFallbackIds.add(chapter.id());
+                }
+            }
+        }
+        pool.sort(Comparator.comparingInt((CoreGateway.HelpDocBrief c) -> overlapById.get(c.id())).reversed()
+                .thenComparing(CoreGateway.HelpDocBrief::id));
+        List<GroundingHit> rescued = new ArrayList<>();
+        for (CoreGateway.HelpDocBrief chapter : pool.stream().limit(HELP_BODY_BUDGET).toList()) {
+            boolean stated = zhTrack || zhFallbackIds.contains(chapter.id());
+            rescued.add(toHit(chapter, 0.0, stated ? TRACK_FALLBACK_NOTE : null));
+        }
+        return rescued;
+    }
+
+    /** One domain's chapters on one language track; an unreachable door reads empty, fail-soft. */
+    private List<CoreGateway.HelpDocBrief> chaptersOfDomain(String domainCode, String lang) {
+        if (domainCode == null || domainCode.isBlank()) {
+            return List.of();
+        }
+        try {
+            return lang == null
+                    ? coreGateway.getHelpDomainChapters(domainCode)
+                    : coreGateway.getHelpDomainChapters(domainCode, lang);
+        } catch (RuntimeException e) {
+            log.warn("Grounding help domain detail unreachable domain={} {}", domainCode, e.getMessage());
+            return List.of();
+        }
     }
 
     /** Knowledge chunks via the same-process G2 service (project segment, BUSINESS scene). */
@@ -379,17 +523,54 @@ public class GroundingService {
         return null;
     }
 
-    private static GroundingHit toHit(CoreGateway.HelpDocBrief chapter) {
+    private static GroundingHit toHit(CoreGateway.HelpDocBrief chapter, double baseScore,
+                                      String sourceNote) {
         long refId = chapter.id() == null ? 0L : chapter.id();
         return new GroundingHit(GroundingKernel.KIND_HELP, refId, chapter.domainCode(),
-                chapter.title(), chapter.bodyMd(), 0.0);
+                chapter.title(), chapter.bodyMd(), baseScore, null, false, null, null, sourceNote);
     }
 
     /** Count of question terms appearing in the chapter title. */
     private static int titleOverlap(Set<String> questionTerms, CoreGateway.HelpDocBrief doc) {
-        Set<String> titleTerms = new LinkedHashSet<>(GroundingKernel.termsOf(doc.title()));
-        long matched = titleTerms.stream().filter(questionTerms::contains).count();
-        return (int) matched;
+        return overlapCount(questionTerms, doc.title());
+    }
+
+    /** Count of question terms appearing in the chapter body (rescue channel). */
+    private static int bodyOverlap(Set<String> questionTerms, CoreGateway.HelpDocBrief doc) {
+        return overlapCount(questionTerms, doc.bodyMd());
+    }
+
+    /** Shared term-overlap counter: one counting rule for every lexical channel. */
+    private static int overlapCount(Set<String> questionTerms, String text) {
+        Set<String> terms = new LinkedHashSet<>(GroundingKernel.termsOf(text));
+        return (int) terms.stream().filter(questionTerms::contains).count();
+    }
+
+    /**
+     * Knowledge-graph material: the saved objects the question names by
+     * title, each published as one fact line of what it touches (the core
+     * graph kernel is the single reach authority — no second traversal here).
+     * An origin with no recorded reach is honest silence, never an empty line.
+     * <p>Failure posture matches the other sources: an unreachable core door
+     * costs this source, never the turn.
+     */
+    private List<GroundingHit> graphCandidates(long projectId, String question) {
+        List<com.sixbean.testpike.common.linkage.LinkageGraphGroundingRow> rows;
+        try {
+            rows = coreGateway.graphGroundingRows(projectId, question,
+                    intConfig(KEY_GRAPH_ORIGINS, DEFAULT_GRAPH_ORIGINS));
+        } catch (RuntimeException e) {
+            log.warn("Grounding graph door unreachable, no graph candidates this run projectId={}: {}",
+                    projectId, e.getMessage());
+            return List.of();
+        }
+        List<GroundingHit> hits = new ArrayList<>();
+        for (com.sixbean.testpike.common.linkage.LinkageGraphGroundingRow row
+                : rows == null ? List.<com.sixbean.testpike.common.linkage.LinkageGraphGroundingRow>of() : rows) {
+            hits.add(new GroundingHit(GroundingKernel.KIND_GRAPH + "/" + row.originType(),
+                    row.originId(), null, row.originLabel(), row.factText(), 0.0));
+        }
+        return hits;
     }
 
     private int intConfig(String key, int fallback) {

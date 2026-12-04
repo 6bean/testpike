@@ -14,6 +14,39 @@ META_MARKERS = ("→", "废止", "禁再用", "禁自造", "术语")
 LITERAL_OK = ("拖后腿", "后腿", "识字", "零误杀")
 LEGACY_EXEMPT_PATH_PARTS = ("docs/task-archives/", "tools/term_lint.py",
                             "tools/term_lint_ledger.json")
+MIN_FILES_ENV = "TERM_LINT_MIN_FILES"
+MIN_JAVA_FILES_ENV = "TERM_LINT_MIN_JAVA_FILES"
+MIN_FILES_DEFAULT = 9000
+MIN_JAVA_FILES_DEFAULT = 3800
+
+
+def _floor(env_name: str, default: int) -> int:
+    """Env-tunable population floor; a non-numeric override is a tool error,
+    never a silent fallback to the shipped default."""
+    raw = os.environ.get(env_name, "")
+    if not raw:
+        return default
+    try:
+        return int(raw)
+    except ValueError:
+        print(f"TERM-LINT tool error: {env_name}={raw!r} is not a number", file=sys.stderr)
+        raise SystemExit(2)
+
+
+def population_problems(files_total: int, java_files: int, unreadable: list[str],
+                        min_files: int, min_java: int) -> list[str]:
+    """A verdict from a shrunken or half-read population is not a verdict.
+    Every run prints its population, so a green line always states how much of
+    the tree it actually covered."""
+    problems: list[str] = []
+    if files_total < min_files:
+        problems.append(f"population shrank: files={files_total} < {MIN_FILES_ENV}={min_files}")
+    if java_files < min_java:
+        problems.append(f"population shrank: java_files={java_files} "
+                        f"< {MIN_JAVA_FILES_ENV}={min_java}")
+    problems.extend(f"unread population: {u}" for u in unreadable)
+    return problems
+
 
 
 def _tracked_text_files(root: str) -> list[str]:
@@ -26,13 +59,36 @@ def _tracked_text_files(root: str) -> list[str]:
     return [f for f in out if not f.lower().endswith(skip_ext)]
 
 
-def scan_file(path: str) -> list[str]:
-    hits: list[str] = []
+def _read_text(path: str) -> tuple[str | None, str]:
+    """Return (text, state). state is "text", "binary" (a payload with NUL
+    bytes: not a text face, counted separately instead of vanishing) or
+    "error:<detail>" for a genuine read/decoding failure. Folding either
+    non-text state into an empty hit list shrank the population silently."""
     try:
-        with open(path, encoding="utf-8") as fh:
-            lines = fh.readlines()
-    except (UnicodeDecodeError, OSError):
-        return hits
+        with open(path, "rb") as fh:
+            raw = fh.read()
+    except OSError as exc:
+        return None, f"error:unreadable ({type(exc).__name__})"
+    if b"\x00" in raw:
+        return None, "binary"
+    try:
+        return raw.decode("utf-8"), "text"
+    except UnicodeDecodeError as exc:
+        return None, f"error:undecodable ({exc.reason} at byte {exc.start})"
+
+
+def scan_file(path: str) -> tuple[list[str], bool, str | None]:
+    """Return (hits, is_binary, problem). A read failure is its own state,
+    never an empty hit list: a file the gate could not read has not been
+    checked, and folding the failure into "clean" shrinks the population
+    without saying so (P18)."""
+    hits: list[str] = []
+    text, state = _read_text(path)
+    if text is None:
+        if state == "binary":
+            return hits, True, None
+        return hits, False, f"{path}: {state[len('error:'):]}"
+    lines = text.splitlines(keepends=True)
     for no, line in enumerate(lines, 1):
         for word in BANNED:
             if word not in line:
@@ -51,7 +107,7 @@ def scan_file(path: str) -> list[str]:
             frag = line.strip()
             hits.append(f"{path}:{no}: …{frag[:80]}…")
             break
-    return hits
+    return hits, False, None
 
 
 BOOKKEEP_OK_PREFIX = re.compile(r"^P(?:[0-3]\b|[59]0\b|[59]5\b|[9]9\b)")
@@ -360,7 +416,7 @@ _JAVA_STRING = re.compile(r'"(?:[^"\\\n]|\\.)*"')
 # rule: one hit per offending call statement, multi-line argument continuations
 # joined into the statement. Probe-derived line counts differ by design and
 # were deliberately not reused here.
-JAVA_RUNTIME_CJK_BASELINE = 824  # gate's own rule; ratchet shrinks with each cleaned batch
+JAVA_RUNTIME_CJK_BASELINE = 572  # gate's own rule; ratchet shrinks with each cleaned batch
 
 
 def _call_statement(lines: list[str], idx: int, col: int, max_lines: int = 24) -> str:
@@ -425,19 +481,25 @@ def _scan_java_runtime_text(rel: str, text: str) -> list[str]:
     return hits
 
 
-def scan_java_runtime_cjk(root: str) -> list[str]:
+def scan_java_runtime_cjk(root: str) -> tuple[list[str], int, list[str]]:
+    """Return (hits, java_files_scanned, problems). The scanned count is the
+    population this pass actually read; an unreadable file is named instead of
+    leaving the population quietly one shorter."""
     hits: list[str] = []
+    scanned = 0
+    problems: list[str] = []
     for rel in _tracked_text_files(root):
         if not rel.endswith(".java") or not _JAVA_MAIN.match(rel):
             continue
-        path = os.path.join(root, rel)
-        try:
-            with open(path, encoding="utf-8", errors="replace") as fh:
-                text = fh.read()
-        except OSError:
+        scanned += 1
+        text, state = _read_text(os.path.join(root, rel))
+        if text is None:
+            # A Java source is text by definition: a binary or undecodable
+            # member is a broken member, named instead of skipped.
+            problems.append(f"{rel}: {state.replace('error:', '').replace('binary', 'binary payload')}")
             continue
         hits.extend(_scan_java_runtime_text(rel, text))
-    return hits
+    return hits, scanned, problems
 
 
 def scan_java_runtime_cjk_diff(root: str) -> list[str]:
@@ -625,19 +687,63 @@ def selftest() -> int:
         led = os.path.join(tools, "term_lint_ledger.json")
         with open(led, "w", encoding="utf-8") as fh:
             fh.write('{"battery-metaphor": "电池", "copy": "抓手"}\n')
-        assert scan_file(led) == [], "词表数据文件豁免分支空转（应零命中）"
+        led_hits, led_binary, led_problem = scan_file(led)
+        assert led_hits == [] and not led_binary and led_problem is None, \
+            "the vocabulary data file exemption branch never fires (expected zero hits)"
         copy = os.path.join(tools, "random_data.json")
         with open(copy, "w", encoding="utf-8") as fh:
             fh.write('{"battery-metaphor": "电池"}\n')
-        assert len(scan_file(copy)) == 1, "同词面在非豁免路径必须命中（排除面过宽）"
+        copy_hits, copy_binary, copy_problem = scan_file(copy)
+        assert not copy_binary and copy_problem is None and len(copy_hits) == 1, \
+            "the same word on a non-exempt path must hit (the exclusion is too wide)"
         quote = os.path.join(td, "docs", "裁决件.md")
         os.makedirs(os.path.dirname(quote), exist_ok=True)
         with open(quote, "w", encoding="utf-8") as fh:
             fh.write("引语豁免=设备电量电池/骁龙芯片的零误杀判据\n"
                      "循环跑到第三电池为止\n")
-        qh = scan_file(quote)
-        assert len(qh) == 1 and "第三电池" in qh[0], \
-            f"引语豁免行应豁免、裸词行应命中: {qh}"
+        qh, q_binary, q_problem = scan_file(quote)
+        quoted_phrase_hit = (not q_binary and q_problem is None and len(qh) == 1
+                             and "第三电池" in qh[0])  # no-cjk-keep: fixture asserts the quoted phrase verbatim
+        assert quoted_phrase_hit, \
+            f"the cited phrase line must be exempt while the bare word line hits: {qh}"
+        # A file the gate cannot read has not been checked. The old code folded
+        # the failure into an empty hit list, so an unreadable source dropped
+        # out of the population while the run still reported clean.
+        unread = os.path.join(td, "locked_note.py")
+        with open(unread, "w", encoding="utf-8") as fh:
+            fh.write("# battery-word fixture\nnote = '电池'\n")  # no-cjk-keep: fixture needs the banned literal to prove detection
+        os.chmod(unread, 0)
+        try:
+            blocked_hits, blocked_binary, blocked_problem = scan_file(unread)
+            assert blocked_hits == [] and not blocked_binary and blocked_problem is not None, \
+                "an unreadable file was folded into zero hits (the population shrank silently)"
+            assert "unreadable" in blocked_problem
+        finally:
+            os.chmod(unread, 0o644)
+        restored_hits, restored_binary, restored_problem = scan_file(unread)
+        assert not restored_binary and restored_problem is None and len(restored_hits) == 1, \
+            f"the same file must hit once it is readable again: {restored_hits}"
+        # A binary payload is not an unreadable text face: it must be counted
+        # as skipped instead of either failing the run or padding the text
+        # population it was never part of.
+        blob = os.path.join(td, "tls_fixture.p12")
+        with open(blob, "wb") as fh:
+            fh.write(b"\x00\x01binary\xff\xfe")
+        blob_hits, blob_binary, blob_problem = scan_file(blob)
+        assert blob_hits == [] and blob_binary and blob_problem is None, \
+            f"a binary payload counts as skipped, not as unreadable: {blob_problem}"
+    # Population verdict, both directions: a healthy tree passes, and each of
+    # the three degraded shapes (shrunken file set, shrunken Java set, one
+    # unreadable member) refuses to produce a verdict.
+    assert population_problems(11210, 4718, [], 9000, 3800) == [], "a healthy population was flagged as shrunken"
+    shrunk_files = population_problems(120, 4718, [], 9000, 3800)
+    assert len(shrunk_files) == 1 and "files=" in shrunk_files[0], f"the file floor never fires: {shrunk_files}"
+    shrunk_java = population_problems(11210, 7, [], 9000, 3800)
+    assert len(shrunk_java) == 1 and "java_files=" in shrunk_java[0], \
+        f"the Java file floor never fires: {shrunk_java}"
+    half_read = population_problems(11210, 4718, ["a.java: unreadable (PermissionError)"], 9000, 3800)
+    assert len(half_read) == 1 and "unread" in half_read[0], \
+        f"a read failure did not reach the population verdict: {half_read}"
     # Coined-word diff judge, both directions (R43③ / R55: the gate must prove
     # it bites on every registered family, not just the words it was written
     # with). Probe strings live in the ledger data file so this gate's own
@@ -674,7 +780,12 @@ def main(argv=None) -> int:
     if "--selftest" in (argv if argv is not None else sys.argv[1:]):
         return selftest()
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    files = [os.path.join(root, f) for f in _tracked_text_files(root)]
+    try:
+        tracked = _tracked_text_files(root)
+    except (subprocess.CalledProcessError, OSError) as exc:
+        print(f"TERM-LINT tool error: tracked population unavailable ({exc})", file=sys.stderr)
+        return 2
+    files = [os.path.join(root, f) for f in tracked]
     for extra in sys.argv[1:]:
         p = os.path.abspath(extra)
         if os.path.isfile(p):
@@ -685,8 +796,15 @@ def main(argv=None) -> int:
                     continue
                 files.extend(os.path.join(dirpath, n) for n in names)
     all_hits: list[str] = []
+    unreadable: list[str] = []
+    binary_skipped = 0
     for f in files:
-        all_hits.extend(scan_file(f))
+        hits, is_binary, problem = scan_file(f)
+        if is_binary:
+            binary_skipped += 1
+        if problem:
+            unreadable.append(problem)
+        all_hits.extend(hits)
     bk_hits = scan_bookkeeping(root)
     seed_hits = scan_seed_bookkeeping(root)
     if len(seed_hits) > LEGACY_SEED_BOOKKEEP_BASELINE:
@@ -700,7 +818,27 @@ def main(argv=None) -> int:
     w6_hits = scan_w6_locale(root)
     cd_hits = scan_coined_diff(root)
     id_hits = scan_identifier_bookkeeping(root)
-    j_hits = scan_java_runtime_cjk(root)
+    j_hits, java_scanned, j_problems = scan_java_runtime_cjk(root)
+    unreadable.extend(j_problems)
+    min_files = _floor(MIN_FILES_ENV, MIN_FILES_DEFAULT)
+    min_java = _floor(MIN_JAVA_FILES_ENV, MIN_JAVA_FILES_DEFAULT)
+    text_population = len(files) - binary_skipped
+    print(f"TERM-LINT population: files={text_population} total={len(files)} "
+          f"binary_skipped={binary_skipped} files_floor={min_files} "
+          f"java_files={java_scanned} java_floor={min_java} unreadable={len(unreadable)}")
+    for u in unreadable[:50]:
+        print(f"  unreadable: {u}")
+    state = population_problems(text_population, java_scanned, unreadable, min_files, min_java)
+    if state:
+        print(f"TERM-LINT TOOL ERROR: {len(state)} population problem(s) refuse a verdict "
+              f"(a clean verdict from a shrunken or half-read tree is not a verdict)")
+        for s in state[:50]:
+            print(f"  {s}")
+        if all_hits:
+            print(f"  (readable part still carries {len(all_hits)} coined-term hit(s); named above the state error so triage is not blinded)")
+            for h in all_hits[:20]:
+                print(f"  {h}")
+        return 2
     jd_hits = scan_java_runtime_cjk_diff(root)
     j_over = (len(j_hits) > JAVA_RUNTIME_CJK_BASELINE)
     if not j_over:
@@ -744,7 +882,7 @@ def main(argv=None) -> int:
             print(h)
     if all_hits or bk_hits or cd_hits or id_hits or w6_hits or jd_hits or j_over:
         return 1
-    print(f"TERM-LINT PASS (coinage scan + screen bookkeeping-code scan + UI governance-word scan + diff coinage scan + identifier bookkeeping scan + Java runtime-text scan; legacy file-name baseline {legacy_n}/{LEGACY_IDENT_BASELINE})")
+    print(f"TERM-LINT PASS (coinage scan + screen bookkeeping-code scan + UI governance-word scan + diff coinage scan + identifier bookkeeping scan + Java runtime-text scan; legacy file-name baseline {legacy_n}/{LEGACY_IDENT_BASELINE}; population files={text_population}/{min_files} binary_skipped={binary_skipped} java_files={java_scanned}/{min_java} unreadable=0)")
     return 0
 
 

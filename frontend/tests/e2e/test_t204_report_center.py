@@ -10,6 +10,7 @@ from conftest import (
     sql_query,
 )
 from playwright.sync_api import expect
+from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 
 def _to_report_center(page):
@@ -74,12 +75,35 @@ def test_rc_page_smoke_detail_export(logged_in, collectors, api_client, uniq):
         expect(row).to_be_visible(timeout=10000)
         assert page.locator('[data-test="rc-generate-open"]').count() == 1
 
+        # ── Door: generate dialog (R81 phantom-scrollbar gauge, cancel only) ──
+        page.locator('[data-test="rc-generate-open"]').click()
+        gen_dlg = page.locator('[data-test="rc-generate-dialog"]')
+        expect(gen_dlg).to_be_visible(timeout=10000)
+        print("[GAUGE] rc-generate-dialog",
+              assert_dialog_zero_phantom_scrollbar(page, '[data-test="rc-generate-dialog"]'))
+        page.keyboard.press("Escape")
+        expect(gen_dlg).not_to_be_visible(timeout=10000)
+
         page.locator('[data-test="rc-detail-btn"]').first.click()
         drawer = page.locator('[data-test="rc-detail-drawer"]')
         expect(drawer).to_be_visible(timeout=10000)
+        print("[GAUGE] rc-detail-drawer",
+              assert_dialog_zero_phantom_scrollbar(page, '[data-test="rc-detail-drawer"]'))
         versions = drawer.locator('[data-test="rc-caliber-version"]')
         expect(versions.first).to_have_text("v1.0", timeout=10000)
         expect(drawer.locator('[data-test="rc-ai-quality"]')).to_be_visible()
+
+        # Registered distribution calibers must reach the drawer, not just the
+        # snapshot: a code that is assembled but never rendered is a metric the
+        # reader cannot see. The compliance framework block keeps its untagged
+        # bucket in its own row even when no case carries a framework tag.
+        dist_table = drawer.locator('[data-test="rc-dist-table"]')
+        expect(dist_table).to_be_visible(timeout=10000)
+        framework_row = dist_table.locator("tr").filter(
+            has_text="合规框架标签分布").first  # no-cjk-keep: matches the rendered zh locale label
+        expect(framework_row).to_be_visible(timeout=10000)
+        untagged_label = "未打标"  # no-cjk-keep: rendered zh locale label of the untagged bucket
+        expect(framework_row.locator('[data-test="rc-dist-bucket"]')).to_have_text(untagged_label)
 
         sql_query(
             "UPDATE tp_report SET payload = jsonb_set(payload, '{calibers,pass-rate,version}',"

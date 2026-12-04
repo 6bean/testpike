@@ -163,6 +163,7 @@ async function loadAliases(): Promise<void> {
   try {
     stepAliases.value = await listStepAliases(projectId.value)
   } catch {
+    // best-effort preload: the alias picker simply starts empty
   }
 }
 
@@ -196,12 +197,6 @@ onMounted(() => {  })
   <!-- tp-page-root-exempt: root carries its own 16px padding (live-measured
        1440x900), content edge gap present without the theme .page-root. -->
   <div class="role-card-page" data-test="role-card-page">
-    <div class="tp-page-head">
-      <!-- stage-3: the page-name h2 retired (topbar is the single
- source); only the declaration-semantics description line stays. -->
-      <p class="tp-page-desc">{{ t('roleCard.pageDesc') }}</p>
-    </div>
-
     <div class="rc-toolbar">
       <CaseSelect
         v-model="caseId"
@@ -319,17 +314,6 @@ onMounted(() => {  })
 <style scoped>
 .role-card-page {
   padding: 16px;
-}
-
-.tp-page-head h2 {
-  margin: 0 0 4px;
-  font-size: 18px;
-}
-
-.tp-page-desc {
-  margin: 0 0 12px;
-  font-size: 13px;
-  color: var(--el-text-color-secondary);
 }
 
 .rc-toolbar {

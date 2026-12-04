@@ -64,7 +64,7 @@ public class SkillWriteDraftStrategy implements DraftWriteStrategy {
     @Override
     public Integer land(Map<String, Object> draftRow, long operatorId) {
         DraftLandContext ctx = DraftLandContext.open(draftRow, sessionService, objectMapper,
-                "AI 技能草案内容无法解析，确认写入已拒绝（请重新让 AI 生成提案）");
+                "The AI skill draft payload could not be parsed, so the confirmed write was rejected -- ask the AI to generate a new proposal");
         JsonNode body = ctx.body();
         long draftId = ctx.draftId(), sessionId = ctx.sessionId(), projectId = ctx.projectId();
         String name = DraftPayloadReads.text(body, "name");
@@ -74,8 +74,8 @@ public class SkillWriteDraftStrategy implements DraftWriteStrategy {
         if (name == null || name.isBlank() || skillBody == null || skillBody.isBlank()
                 || type == null) {
             throw new ServiceException(
-                    "AI 技能草案缺少技能名 name、技能类型或正文，无法创建技能——请在「AI 对话」补全三项后重新生成提案；也可在「SKILL 管理」页新建技能",
-                    BizErrorCode.VALIDATION_ERROR);
+                    "The skill draft lacks the skill name (name), skill type or body, so the skill was not created: fill in the three fields in the AI chat and generate the proposal again, or create the skill directly on the SKILL management page",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.draft.skillDraftLacksThe");
         }
         String frontmatterJson = null;
         JsonNode frontmatter = body.get("frontmatterJson");
@@ -88,8 +88,8 @@ public class SkillWriteDraftStrategy implements DraftWriteStrategy {
             try {
                 objectMapper.readTree(frontmatterJson);
             } catch (Exception malformed) {
-                throw new ServiceException("AI 技能草案的元数据不是合法 JSON，创建未执行——请在「AI 对话」让 AI 把元数据修正为合法 JSON 后重新生成提案；也可在「SKILL 管理」页编辑元数据",
-                        BizErrorCode.VALIDATION_ERROR);
+                throw new ServiceException("The metadata of this skill draft is not valid JSON, so creation was not executed: ask the AI in the chat to fix the metadata into valid JSON and generate the proposal again, or you can edit the metadata on the SKILL management page",
+                        BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.draft.metadataOfThisSkill");
             }
         }
         // createdBy = the human who confirmed the card, never the model and

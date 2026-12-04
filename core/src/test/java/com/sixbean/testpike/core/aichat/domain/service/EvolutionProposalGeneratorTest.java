@@ -218,7 +218,7 @@ class EvolutionProposalGeneratorTest {
         ServiceException refusal = assertThrows(ServiceException.class,
                 () -> proposalService.generate(month, projectId, userId),
                 "a pending batch blocks a second batch for the same target");
-        assertTrue(refusal.getMessage().contains("待确认"),
+        assertTrue(refusal.getMessage().contains("pending card"),
                 "the refusal points at the pending cards, e.g.: " + refusal.getMessage());
         assertEquals(first.proposals().size(), countRows(
                 "SELECT count(*) FROM tp_ai_chat_draft WHERE object_type = 'EVOLUTION_PROPOSAL' "
@@ -232,7 +232,7 @@ class EvolutionProposalGeneratorTest {
         ServiceException refusal = assertThrows(ServiceException.class,
                 () -> proposalService.generate(currentMonth(), null, userId),
                 "proposals need a real project lane (H1 session anchoring)");
-        assertTrue(refusal.getMessage().contains("项目"),
+        assertTrue(refusal.getMessage().contains("project"),
                 "the refusal names the missing project, e.g.: " + refusal.getMessage());
     }
 

@@ -39,6 +39,10 @@ public final class RoleRefusals {
                 + "调整该角色的权限覆写，或将「状态」改为停用";
     }
 
+    public static String roleInUse(String name, long assignedUsers) {
+        return "角色「" + name + "」已分配给 " + assignedUsers + " 个用户，请先解除分配"; // no-cjk-keep: existing fallback wording moved into the single-source refusal class unchanged
+    }
+
     public static String permCodeUnknown(String code) {
         return "权限点编码 " + code + " 不存在，请从权限点目录中选择；目录位于" + ROLE_ENTRY
                 + "的行内权限配置面板，请点选条目而不是手工键入编码（合法编码以 perm: 开头）";

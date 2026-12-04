@@ -1,21 +1,33 @@
 /**
  * auth-editor segment: auth-form kernel — TS mirror of the UX pre-gate.
  * Authority = core AuthFormContract (Java, save gate on api-test requests);
- * this file mirrors the same five-type vocabulary and plain-language verdicts
- * so the auth editor can pinpoint a bad row before submit. Both ends consume
- * the same fixture shared/auth_form_cases.json (assertionForm.ts /
+ * this file mirrors the same vocabulary and plain-language verdicts so the
+ * auth editor can pinpoint a bad row before submit. Both ends consume the
+ * same fixture shared/auth_form_cases.json (assertionForm.ts /
  * orchestrationForm.ts precedent) — one dialect, no second verdict copy.
  *
- * Executor runtime (api_runner._auth_headers) accepts the same five types,
- * so a shape accepted here is always executable downstream. Secret slots
- * (bearer token, header/api-key value, basic password) must carry a credential
- * reference — @cred/ prefix or a {{CRED:key}} placeholder — never a plaintext
- * value (red line 4: plaintext secrets would land in stored rows and every
- * read-back snapshot).
+ * Executor runtime (api_runner._auth_headers) accepts the five injection types,
+ * so a shape accepted here is always executable downstream. The sixth form,
+ * `session-state` ({type, state}), is core-only: the dispatch assembler turns
+ * the named ledger row into concrete headers (kind-aware cookie / bearer
+ * folding plus the combined-session header list) and hands the executor plain
+ * headers — the executor never parses that type, so the mirror set stays five.
+ *
+ * Secret slots (bearer token, header/api-key value, basic password) must carry
+ * a credential reference — @cred/ prefix or a {{CRED:key}} placeholder — never
+ * a plaintext value (red line 4: plaintext secrets would land in stored rows
+ * and every read-back snapshot). A session-state block carries a name only;
+ * the material stays in the vault and is revealed at dispatch.
  */
 
 /** Auth types the executor injects (mirror SUPPORTED_TYPES — change all three together). */
 export const AUTH_TYPES = ['api-key', 'basic', 'bearer', 'header', 'signature'] as const
+
+/** Login-state selector type (mirror SESSION_STATE_TYPE; core-only, resolved at dispatch). */
+export const SESSION_STATE_TYPE = 'session-state'
+
+/** Full picker vocabulary = executor types + the core-only selector. */
+export const AUTH_FORM_TYPES = [...AUTH_TYPES, SESSION_STATE_TYPE] as const
 
 /** Placement slots for api-key injection (mirror PLACEMENTS). */
 export const AUTH_PLACEMENTS = ['header', 'query'] as const
@@ -23,9 +35,9 @@ export const AUTH_PLACEMENTS = ['header', 'query'] as const
 /** Secret-slot reference (mirror CRED_REF): whole @cred/ path, whole {{CRED:key}} or embedded. */
 const CRED_REF = /^(@cred\/\S+|\{\{CRED:[A-Za-z_][A-Za-z0-9_]*\}\}|.*\{\{CRED:[A-Za-z_][A-Za-z0-9_]*\}\}.*?)$/
 
-/** Sorted type list used by verdicts (mirror typeList()). */
+/** Sorted type list used by verdicts (mirror typeList(): executor set + selector). */
 export function authTypeList(): string {
-  return [...AUTH_TYPES].sort().join(' / ')
+  return [...AUTH_FORM_TYPES].sort().join(' / ')
 }
 
 /** Java JsonNode.asText("") posture: scalars stringify, containers/absent become ''. */
@@ -154,10 +166,11 @@ export function validateAuth(auth: unknown): string | null {
   if (type === '') {
     return `认证配置写了字段但缺少 type——支持的类型：${authTypeList()}；无需认证请保持空对象 {}`
   }
-  if (!AUTH_TYPES.includes(type as (typeof AUTH_TYPES)[number])) {
+  if (!AUTH_FORM_TYPES.includes(type as (typeof AUTH_FORM_TYPES)[number])) {
     return `认证类型「${type}」未支持（当前仅 ${authTypeList()} 注入）——请调整请求定义，勿假装无认证执行`
   }
   switch (type) {
+    case 'session-state': return sessionStateViolation(rec)
     case 'bearer': return bearerViolation(rec)
     case 'header': return headerViolation(rec)
     case 'basic': return basicViolation(rec)
@@ -167,36 +180,62 @@ export function validateAuth(auth: unknown): string | null {
 }
 
 /**
- * Login-state one-click auth template . A captured session
- * row references its vault credential by key; the generated auth block
- * carries that {{CRED:key}} reference only — the secret value stays in the
- * vault and the dispatch-time injector resolves it (no second resolver).
- * storage_state rows belong to the UI context-injection lane, so the API
- * side offers no shape for them.
+ * Login-state shape: the selector name is the only field the ledger read needs;
+ * kind translation belongs to SessionStateSupport at dispatch (never re-derived
+ * here). Mirrors AuthFormContract.sessionStateViolation.
  */
+function sessionStateViolation(auth: Record<string, unknown>): string | null {
+  if (textOf(auth.state).trim() === '') {
+    return 'session-state 认证缺少登录态名称（state）——请选择「登录态账本」中已登记的登录态，' // no-cjk-keep: save-gate verdict mirrored verbatim from AuthFormContract (both-ends fixture anchors)
+      + '保存后系统按该登录态的类型自动折算请求头' // no-cjk-keep: same verdict, second line of the mirrored sentence
+  }
+  return null
+}
+
+/**
+ * Login-state one-click auth template: the block names a ledger row and nothing
+ * else ({type:'session-state', state}). The dispatch assembler reveals the vault
+ * material and folds the kind's replay headers (token→Authorization: Bearer,
+ * cookie_set / storage_state→Cookie) through SessionStateSupport, so cookie and
+ * storage snapshots are both consumable and the picker never emits a secret.
+ */
+export const SESSION_STATE_KINDS = ['token', 'cookie_set', 'storage_state'] as const
+
 export interface ConsumableSessionState {
   stateName: string
   kind: string
-  credKey: string | null | undefined
+  credKey?: string | null
   expiresAt?: string | null
+  extraAuthRefs?: unknown[] | null
 }
 
 export function sessionStateAuthTemplate(
   state: ConsumableSessionState,
 ): Record<string, unknown> | null {
-  const credKey = (state.credKey ?? '').trim()
-  if (!credKey) return null
-  switch (state.kind) {
-    case 'token':
-      return { type: 'bearer', token: `{{CRED:${credKey}}}` }
-    case 'cookie_set':
-      return { type: 'header', name: 'Cookie', value: `{{CRED:${credKey}}}` }
-    default:
-      return null
-  }
+  const name = (state.stateName ?? '').trim()
+  if (!name) return null
+  if (!SESSION_STATE_KINDS.includes(state.kind as (typeof SESSION_STATE_KINDS)[number])) return null
+  return { type: SESSION_STATE_TYPE, state: name }
 }
 
-/** Ledger rows the auth picker may offer: a template shape must exist. */
+/** Ledger rows the auth picker may offer: any session kind resolves to headers. */
 export function isConsumableSessionState(state: ConsumableSessionState): boolean {
   return sessionStateAuthTemplate(state) !== null
+}
+
+/**
+ * Where a session-state block will land at dispatch, for the read-only preview:
+ * the primary header name plus the combined-session header count. Text stays in
+ * the locale layer — this helper only shapes the numbers.
+ */
+export interface SessionStatePreview {
+  headerName: string
+  extraCount: number
+}
+
+export function sessionStateHeaderPreview(state: ConsumableSessionState): SessionStatePreview {
+  return {
+    headerName: state.kind === 'token' ? 'Authorization' : 'Cookie',
+    extraCount: (state.extraAuthRefs ?? []).length,
+  }
 }

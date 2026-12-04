@@ -68,15 +68,19 @@ public class ProjectSkillServiceImpl implements ProjectSkillService {
         projectLock.lockProjectOrThrow(projectId);
         long currentRevision = currentRevision(projectId);
         if (input.expectedVersion() != null && input.expectedVersion() != currentRevision) {
-            throw new ServiceException("项目 " + ENTITY_LABEL + " 绑定已被他人修改，"
-                    + "请刷新本项目详情页「SKILL 配置」页签后重试（当前版本 " + currentRevision + "）",
-                    BizErrorCode.VERSION_CONFLICT);
+            throw new ServiceException("The project " + ENTITY_LABEL + " bindings were changed by"
+                    + " someone else; refresh the SKILL configuration tab on the project detail"
+                    + " page and retry (current version " + currentRevision + ")",
+                    BizErrorCode.VERSION_CONFLICT)
+                    .withMessageKey("skill.project.versionConflict", ENTITY_LABEL, currentRevision);
         }
         List<ProjectSkillBindingItem> items = input.skills();
         if (items == null) {
-            throw new ServiceException("skills 不能为空——该保存为全量替换语义，"
-                    + "清空请传 []（页面操作可在「SKILL 配置」页签逐行点「解绑」后保存）",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("skills cannot be empty — this save replaces the whole"
+                    + " set; pass [] to clear it (in the UI, unbind rows one by one on the SKILL"
+                    + " configuration tab and save)",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("skill.project.skillsRequired");
         }
         List<ResolvedProjectSkillBinding> resolved = resolveAndValidate(items, projectId);
 
@@ -111,8 +115,10 @@ public class ProjectSkillServiceImpl implements ProjectSkillService {
         Integer n = named.queryForObject("SELECT count(*) FROM tp_project WHERE id = :id",
                 new MapSqlParameterSource("id", projectId), Integer.class);
         if (n == null || n == 0) {
-            throw new ServiceException("项目不存在（id=" + projectId + "）"
-                    + "——请到「项目管理」确认该项目未被删除后重新进入", BizErrorCode.NOT_FOUND);
+            throw new ServiceException("Project not found (id=" + projectId
+                    + ") — check on the project management page that the project was not deleted,"
+                    + " then open it again", BizErrorCode.NOT_FOUND)
+                    .withMessageKey("skill.project.projectNotFound", projectId);
         }
         return buildView(projectId);
     }
@@ -163,15 +169,18 @@ public class ProjectSkillServiceImpl implements ProjectSkillService {
         for (ProjectSkillBindingItem item : items) {
             Long skillId = item.skillId();
             if (skillId == null) {
-                throw new ServiceException("绑定的 " + ENTITY_LABEL + " id 不能为空"
-                                + "——请在「SKILL 配置」页签通过「搜索并添加已发布 SKILL」重新选择",
-                        BizErrorCode.NOT_FOUND);
+                throw new ServiceException("The bound " + ENTITY_LABEL + " id is required; pick a"
+                                + " published SKILL again via \"Search and add published SKILL\" on"
+                                + " the SKILL configuration tab",
+                        BizErrorCode.NOT_FOUND)
+                        .withMessageKey("skill.project.skillIdRequired", ENTITY_LABEL);
             }
             if (!seen.add(skillId)) {
-                throw new ServiceException("绑定的 " + ENTITY_LABEL + " id " + skillId
-                        + " 重复（同一 SKILL 只能绑定一次）"
-                        + "——请在「SKILL 配置」列表点「解绑」去除重复行后重新保存",
-                        BizErrorCode.VALIDATION_ERROR);
+                throw new ServiceException("Bound " + ENTITY_LABEL + " id " + skillId
+                        + " is duplicated (a SKILL can be bound only once); please remove the repeated"
+                        + " row on the SKILL configuration list and save again",
+                        BizErrorCode.VALIDATION_ERROR)
+                        .withMessageKey("skill.project.skillIdDuplicated", ENTITY_LABEL, skillId);
             }
             int role = resolveRole(item.role());
             int enabled = resolveEnabled(item.enabled());
@@ -190,8 +199,11 @@ public class ProjectSkillServiceImpl implements ProjectSkillService {
         }
         ProjectSkillRole role = ProjectSkillRole.of(raw);
         if (role == null) {
-            throw new ServiceException("绑定角色 " + raw + " 不是合法取值——请在「注入角色」列选择（可选："
-                    + ProjectSkillRole.allLabels() + "）", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Binding role " + raw + " is not a valid option; choose one"
+                    + " in the \"Injection role\" column on the SKILL configuration tab (options: "
+                    + ProjectSkillRole.allLabels() + ")", BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("skill.project.roleInvalid", raw,
+                            ProjectSkillRole.allLabels());
         }
         return role.code();
     }
@@ -201,9 +213,11 @@ public class ProjectSkillServiceImpl implements ProjectSkillService {
             return 1;
         }
         if (raw != 0 && raw != 1) {
-            throw new ServiceException("启停开关 " + raw + " 只能为 0（停用）或 1（启用）"
-                            + "——请在「SKILL 配置」列表的「启用」列切换该行开关",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The enabled flag " + raw + " accepts only 0 (disabled)"
+                            + " or 1 (enabled); toggle the switch in the \"Enabled\" column of the"
+                            + " SKILL configuration list",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("skill.project.enabledInvalid", raw);
         }
         return raw;
     }
@@ -222,26 +236,33 @@ public class ProjectSkillServiceImpl implements ProjectSkillService {
         for (ResolvedProjectSkillBinding rb : resolved) {
             Map<String, Object> skill = byId.get(rb.skillId());
             if (skill == null) {
-                throw new ServiceException(ENTITY_LABEL + " 不存在（id=" + rb.skillId() + "）"
-                                + "——该 SKILL 可能已被删除，请到「SKILL 管理」的「回收站」还原，"
-                                + "或在「搜索并添加已发布 SKILL」中改选其它条目",
-                        BizErrorCode.NOT_FOUND);
+                throw new ServiceException(ENTITY_LABEL + " not found (id=" + rb.skillId()
+                                + "); the SKILL may have been deleted — restore it from the recycle"
+                                + " bin on the SKILL management page, or pick another entry under"
+                                + " \"Search and add published SKILL\"",
+                        BizErrorCode.NOT_FOUND)
+                        .withMessageKey("skill.project.notFound", ENTITY_LABEL, rb.skillId());
             }
             String name = (String) skill.get("name");
             Object owner = skill.get("project_id");
             if (owner != null && ((Number) owner).longValue() != projectId) {
-                throw new ServiceException(ENTITY_LABEL + "「" + name + "」是其他项目的"
-                        + "项目级 " + ENTITY_LABEL + "，只能绑定其所属项目（系统级 " + ENTITY_LABEL
-                        + " 可全局绑定）——请切换到其所属项目后在该项目详情页「SKILL 配置」页签绑定，"
-                        + "或改选系统级 SKILL", BizErrorCode.VALIDATION_ERROR);
+                throw new ServiceException(ENTITY_LABEL + " \"" + name + "\" belongs to another"
+                        + " project; a project-level " + ENTITY_LABEL + " can bind only to its own"
+                        + " project (system-level " + ENTITY_LABEL + "s bind globally) — switch to"
+                        + " that project and bind on its SKILL configuration tab, or pick a"
+                        + " system-level SKILL", BizErrorCode.VALIDATION_ERROR)
+                        .withMessageKey("skill.project.otherProjectPrivate", ENTITY_LABEL, name);
             }
             int status = ((Number) skill.get("status")).intValue();
             if (!ApprovalStateMachine.isPublished(status)) {
-                throw new ServiceException(ENTITY_LABEL + "「" + name + "」未发布"
-                        + "（当前 " + ApprovalStatus.labelOf(status) + "），"
-                        + ENTITY_LABEL + " 须先通过审批（published）才能被项目绑定"
-                        + "——请到「SKILL 管理」对该行点「提交审批」，审批通过后再添加",
-                        BizErrorCode.VALIDATION_ERROR);
+                throw new ServiceException(ENTITY_LABEL + " \"" + name + "\" is not published"
+                        + " (current status " + ApprovalStatus.labelOf(status) + "); a "
+                        + ENTITY_LABEL + " must pass approval (published) before a project can"
+                        + " bind it — click Submit for approval on that row in SKILL management"
+                        + " and add it after approval",
+                        BizErrorCode.VALIDATION_ERROR)
+                        .withMessageKey("skill.project.notPublished", ENTITY_LABEL, name,
+                                ApprovalStatus.labelOf(status));
             }
         }
     }

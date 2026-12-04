@@ -49,8 +49,9 @@ public class QuerySpecInternalController {
                                      @RequestBody QuerySpecRunRequest request) {
         requireKnownOperator(operatorId);
         if (request == null || request.spec() == null || request.spec().isNull()) {
-            throw new ServiceException("查询规格为空，已拒绝执行——请在工具入参中补充查询规格对象"
-                    + "（格式: {\"target\":\"<可查询对象>\",\"filters\":[…]}，可查询对象清单见查询目标目录）",
+            throw new ServiceException("the query spec is empty, execution refused — please add the spec "
+                    + "object to the tool arguments (format: {\"target\":\"<queryable>\",\"filters\":[...]}; "
+                    + "the queryable target list comes from the query-target catalog)",
                     BizErrorCode.VALIDATION_ERROR);
         }
         return Response.builderSuccess(
@@ -68,9 +69,10 @@ public class QuerySpecInternalController {
     /** Fail-closed identity rule shared by both doors (single judgement, no copy). */
     private static void requireKnownOperator(Long operatorId) {
         if (operatorId == null || operatorId <= 0) {
-            throw new ServiceException("只读聚合查询缺少操作人身份（X-Operator-Id），"
-                    + "已拒绝执行——请在「AI 对话」中由登录用户发起统计；"
-                    + "直连调用需补传请求头 X-Operator-Id（格式: 数字用户 id）", BizErrorCode.FORBIDDEN);
+            throw new ServiceException("the read-only aggregate query is missing the operator identity "
+                    + "(X-Operator-Id), execution refused — please start the count as a signed-in user "
+                    + "from the 'AI conversation'; direct calls must pass the request header X-Operator-Id "
+                    + "(format: numeric user id)", BizErrorCode.FORBIDDEN);
         }
     }
 }

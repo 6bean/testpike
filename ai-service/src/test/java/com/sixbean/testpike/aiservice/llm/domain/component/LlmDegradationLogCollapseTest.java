@@ -103,8 +103,8 @@ class LlmDegradationLogCollapseTest {
                 factory.chatFor(request(), brokenEndpoint(), Duration.ofSeconds(10))));
         assertEquals(2, capture.warns().size(), "first hit after the window rolls over");
         String rollover = capture.warns().get(1);
-        assertTrue(rollover.contains("1 条同指纹重复"), "rollover carries the suppressed count: " + rollover);
-        assertTrue(rollover.contains("任务错误记录"),
+        assertTrue(rollover.contains("collapsed 1 repeat"), "rollover carries the suppressed count: " + rollover);
+        assertTrue(rollover.contains("task error log"),
                 "rollover points at the authoritative ledger (R53, never silent): " + rollover);
     }
 

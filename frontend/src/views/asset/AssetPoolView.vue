@@ -115,7 +115,7 @@
     <!-- Reference roster drawer: "who uses me" for one whole version chain,
          paged through the same bidirectional query single source. The count
          line is the chain-wide pin total from the paged envelope. -->
-    <el-drawer v-model="refsVisible" size="680px" :title="t('asset.refsDrawerTitle')" data-test="asset-refs-drawer">
+    <el-drawer v-model="refsVisible" size="720px" :title="t('asset.refsDrawerTitle')" data-test="asset-refs-drawer">
       <div class="refs-head" data-test="asset-refs-head">
         {{ activeRow?.name }} · {{ activeRow?.ownerProjectName }} · v{{ activeRow?.assetVersion }}
       </div>
@@ -176,10 +176,68 @@
       </el-table>
     </el-drawer>
 
+    <!-- Consumer-direction panel ("what this project uses"): the mirror side of
+         the per-chain roster. Same bidirectional ledger, read through the
+         by-consumer door; the missing-context branch names the way forward
+         instead of rendering a silent empty table. -->
+    <div class="page-card" data-test="asset-consumer-card">
+      <div class="consumer-head">
+        <span class="consumer-title">{{ t('asset.consumerTitle') }}</span>
+        <span class="muted" data-test="asset-consumer-count">{{ t('asset.refCount', { n: consumerTotal }) }}</span>
+        <span class="grow"></span>
+        <el-button data-test="asset-consumer-reload" :disabled="projectId == null" @click="reloadConsumer">
+          <el-icon><Refresh /></el-icon>{{ t('asset.consumerReload') }}
+        </el-button>
+      </div>
+      <p v-if="projectId == null" class="muted" data-test="asset-consumer-need-project">
+        {{ t('asset.consumerNeedProject') }}
+      </p>
+      <template v-else>
+        <el-table
+          v-loading="consumerLoading"
+          border
+          size="small"
+          :data="consumerRows"
+          :empty-text="t('asset.consumerEmpty')"
+          data-test="asset-consumer-table"
+        >
+          <el-table-column prop="name" :label="t('asset.colName')" min-width="200" show-overflow-tooltip />
+          <el-table-column :label="t('asset.colKind')" width="130">
+            <template #default="{ row }">
+              <el-tag size="small">{{ t(kindLabelKey(row.kind)) }}</el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column prop="ownerProjectName" :label="t('asset.colOwner')" min-width="160" show-overflow-tooltip />
+          <el-table-column :label="t('asset.refColPinned')" width="140" align="center">
+            <template #default="{ row }">
+              <span data-test="asset-consumer-pin-version">v{{ row.pinnedVersion }}</span>
+              <el-tag v-if="row.stale" size="small" type="warning" class="stale-tag" data-test="asset-consumer-stale-tag">
+                {{ t('asset.staleTag', { latest: row.headVersion }) }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column :label="t('asset.refColHost')" min-width="150" show-overflow-tooltip>
+            <template #default="{ row }">{{ t('asset.hostFormat', { kind: row.referrerKind, id: row.referrerId }) }}</template>
+          </el-table-column>
+          <el-table-column prop="createdAt" :label="t('asset.refColCreatedAt')" width="170" />
+        </el-table>
+        <div class="pagination-bar" data-test="asset-consumer-pagination">
+          <el-pagination
+            v-model:current-page="consumerQuery.page"
+            :page-size="consumerQuery.size"
+            :total="consumerTotal"
+            layout="total, prev, pager, next"
+            background
+            @current-change="loadConsumerRefs"
+          />
+        </div>
+      </template>
+    </div>
+
     <!-- Withdraw dialog: fail-closed semantics stay visible — the server names
          the active referrers on the first attempt; the force checkbox is the
          declared escape hatch (notify-all + invalidation cascade). -->
-    <el-dialog v-model="withdrawVisible" :title="t('asset.withdrawTitle')" width="480px" data-test="asset-withdraw-dialog">
+    <el-dialog v-model="withdrawVisible" :title="t('asset.withdrawTitle')" class="tp-dialog--sm" data-test="asset-withdraw-dialog">
       <p class="withdraw-text">{{ t('asset.withdrawText', { name: activeRow?.name ?? '' }) }}</p>
       <el-checkbox v-model="withdrawForce" data-test="asset-withdraw-force">{{ t('asset.forceAck') }}</el-checkbox>
       <template #footer>
@@ -203,10 +261,10 @@
  * — this page never fabricates a publish form without its payload
  * source contract.
  */
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
-import { Search } from '@element-plus/icons-vue'
+import { Search, Refresh } from '@element-plus/icons-vue'
 import { useProjectPageContext } from '@/composables/useProjectPageContext'
 import { useColumnConfig, type ColumnDef } from '@/composables/useColumnConfig'
 import ColumnSettings from '@/components/ColumnSettings.vue'
@@ -215,6 +273,7 @@ import TableSkeleton from '@/components/TableSkeleton.vue'
 import {
   listSharedAssets,
   referencesToChain,
+  referencesByConsumer,
   chainVersions,
   withdrawSharedAsset,
   type SharedAssetView,
@@ -420,7 +479,53 @@ async function doWithdraw(): Promise<void> {
   }
 }
 
-onMounted(() => void loadList())
+// ---- consumer direction: what this project uses ----
+const consumerLoading = ref(false)
+const consumerRows = ref<AssetReferenceView[]>([])
+const consumerTotal = ref(0)
+const consumerQuery = reactive({ page: 1, size: 20 })
+
+/** Paged read of the caller project's pins. The consumer project is the
+ *  header context (single source), never a page-local selector. */
+async function loadConsumerRefs(page?: number): Promise<void> {
+  if (page) consumerQuery.page = page
+  const pid = projectId.value
+  if (pid == null) {
+    consumerRows.value = []
+    consumerTotal.value = 0
+    return
+  }
+  consumerLoading.value = true
+  try {
+    const res = await referencesByConsumer({
+      consumerProjectId: pid,
+      page: consumerQuery.page,
+      size: consumerQuery.size,
+    })
+    consumerRows.value = res.list ?? []
+    consumerTotal.value = res.total ?? 0
+  } catch {
+    // the axios layer already toasts the server's plain-language error
+    consumerRows.value = []
+    consumerTotal.value = 0
+  } finally {
+    consumerLoading.value = false
+  }
+}
+
+function reloadConsumer(): void {
+  consumerQuery.page = 1
+  void loadConsumerRefs()
+}
+
+watch(projectId, () => {
+  reloadConsumer()
+})
+
+onMounted(() => {
+  void loadList()
+  void loadConsumerRefs()
+})
 </script>
 
 <style scoped>
@@ -444,6 +549,19 @@ onMounted(() => void loadList())
 }
 .stale-tag {
   margin-left: 6px;
+}
+.consumer-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.consumer-head .grow {
+  margin-left: auto;
+}
+.consumer-title {
+  font-size: 14px;
+  font-weight: 600;
 }
 .timeline-title {
   margin: 16px 0 8px;

@@ -105,7 +105,8 @@ public class CaseWriteDraftStrategy implements DraftWriteStrategy {
         long draftId = DraftPayloadReads.requireDraftId(draftRow);
         JsonNode body = DraftPayloadReads.parseOrRefuse(objectMapper,
                 String.valueOf(draftRow.get("payload_json")),
-                "AI 用例草案内容无法解析，确认写入已拒绝（请重新让 AI 生成提案）");
+                "The AI case draft payload could not be parsed, so the confirmed write was refused: enter a fresh request "
+                        + "in the chat dock panel to rebuild the proposal and re-confirm this draft");
         // Origin-aware project read (single source with the confirmation door):
         // session cards keep the session segment byte-identical, system-origin
         // cards resolve from their stored anchor column, and a row with
@@ -122,8 +123,10 @@ public class CaseWriteDraftStrategy implements DraftWriteStrategy {
     private Integer landCreate(long draftId, long projectId, JsonNode body, long operatorId) {
         String title = DraftPayloadReads.text(body, "title");
         if (title == null || title.isBlank()) {
-            throw new ServiceException("AI 用例草案缺少标题 title，无法创建用例——请在「AI 对话」补充用例标题后重新生成草案，再到「草案确认卡」点「接受」",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The AI case draft carries no case title (title is blank), so the case cannot be "
+                    + "created: enter a case title in the chat dock panel, let the assistant rebuild the draft, then "
+                    + "choose accept on the draft confirmation card",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.draft.aiCaseDraftCarries");
         }
         CaseInfo created = caseService.create(operatorId, new CaseCreateInput(
                 projectId, title.trim(), DraftPayloadReads.text(body, "precondition"), DraftPayloadReads.text(body, "expectedResult"),
@@ -145,8 +148,10 @@ public class CaseWriteDraftStrategy implements DraftWriteStrategy {
         int baseVersion = ((Number) draftRow.get("base_version")).intValue();
         CaseInfo current = caseService.get(caseId);
         if (current.projectId() != projectId) {
-            throw new ServiceException("该草案指向的用例不属于当前会话所在项目，确认写入已拒绝——请将顶栏切换到该用例所属项目后，再到「草案确认卡」重新确认",
-                    BizErrorCode.FORBIDDEN);
+            throw new ServiceException("The case this draft targets does not belong to the project of this chat session, so "
+                    + "the confirmed write was refused: switch the top bar project to the one owning that case, then "
+                    + "re-confirm the draft card in the chat dock panel",
+                    BizErrorCode.FORBIDDEN).withMessageKey("aichat.draft.caseThisDraftTargets2");
         }
         int anchor = baseVersion;
         List<CaseStepInput> steps = readSteps(body);
@@ -156,15 +161,18 @@ public class CaseWriteDraftStrategy implements DraftWriteStrategy {
             RevisionMergeOutcome outcome = revisionMergeGate.assess(caseId, baseVersion,
                     current.version(), proposalFields(body), snapshotSteps(steps));
             if (outcome.status() == RevisionMergeStatus.BASELINE_MISSING) {
-                throw new ServiceException("无法核对草案的基线内容（草案基于版本 " + baseVersion
-                        + " 的历史快照缺失或不可读），为避免覆盖他人的修改，本次编辑未写入——请在「测试用例」打开该用例核对最新版本，到「AI 对话」基于最新版本重新生成提案后再到「草案确认卡」确认",
-                        BizErrorCode.VERSION_CONFLICT);
+                throw new ServiceException("The baseline of this draft cannot be checked (the stored snapshot for version " + baseVersion
+                        + " is missing or unreadable), so nothing was written to avoid overwriting others' changes: open "
+                        + "the case in the test case list, enter a fresh request in the chat dock panel against the "
+                        + "latest version and confirm the new draft card",
+                        BizErrorCode.VERSION_CONFLICT).withMessageKey("aichat.draft.baselineOfThisDraft", baseVersion);
             }
             if (outcome.status() == RevisionMergeStatus.CONFLICT && !forceLatest) {
-                throw new ServiceException("用例的" + String.join("、", outcome.conflictItems())
-                        + "已被他人修改（草案基于版本 " + baseVersion + "，当前版本 " + current.version()
-                        + "），本次编辑未写入——请基于最新版本重新确认，或选择「以本次为准」让本提案覆盖对方对这些字段的修改",
-                        BizErrorCode.VERSION_CONFLICT);
+                throw new ServiceException("The following case fields were modified by someone else: " + String.join(", ", outcome.conflictItems())
+                        + " (draft anchored on version " + baseVersion + ", live version " + current.version()
+                        + "), so this edit was not written: re-confirm against the latest version in the chat dock "
+                        + "panel, or choose keep-this-proposal on the draft card to let this proposal override those fields",
+                        BizErrorCode.VERSION_CONFLICT).withMessageKey("aichat.draft.followingCaseFieldsWere", String.join(", ", outcome.conflictItems()), baseVersion, current.version());
             }
             if (outcome.status() == RevisionMergeStatus.REBASE) {
                 anchor = outcome.targetVersion();
@@ -237,7 +245,9 @@ public class CaseWriteDraftStrategy implements DraftWriteStrategy {
     }
 
     private JsonNode parseBody(String payloadJson) {
-        return DraftPayloadReads.parseOrRefuse(objectMapper, payloadJson, "AI 用例草案内容无法解析，确认写入已拒绝（请重新让 AI 生成提案）");
+        return DraftPayloadReads.parseOrRefuse(objectMapper, payloadJson,
+                "The AI case draft payload could not be parsed, so the confirmed write was refused: enter a fresh "
+                        + "request in the chat dock panel to rebuild the proposal and confirm again");
     }
 
     /** Steps array → input list in given order (server renumbers 1..n per CaseService). */

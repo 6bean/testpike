@@ -229,6 +229,13 @@ public class ApiAccessServiceImpl implements ApiAccessService {
     }
 
     @Override
+    public java.util.List<String> closedFamilySummary(String routeHint) {
+        // Derived from the same registry the refusal door consults, against the
+        // live catalog — a second hand-written closed list could only drift.
+        return ApiAccessPolicy.closedFamilyLines(catalog.endpoints().values(), routeHint);
+    }
+
+    @Override
     public ApiAccessReadResult read(Long operatorId, Long taskId, ApiAccessReadRequest request) {
         if (request == null || request.endpointKey() == null || request.endpointKey().isBlank()) {
             return ApiAccessReadResult.blocked(null, "未点名要读的条目（endpointKey 必填，先查目录）");
@@ -238,7 +245,7 @@ public class ApiAccessServiceImpl implements ApiAccessService {
 
         ApiEndpointSpec spec = catalog.find(key);
         Map<String, ApiAccessGovernanceView> overlay = governance.loadAll();
-        ApiAccessVerdict verdict = policy.decide(spec, overlay);
+        ApiAccessVerdict verdict = policy.decide(spec, overlay, false, catalog.endpoints().values());
         if (!verdict.allowed()) {
             audit(operatorId, firstAnchor(spec, arguments), key, arguments, false, 0, false, -1, 0L, verdict.reason());
             return ApiAccessReadResult.blocked(key, verdict.reason());
@@ -352,7 +359,7 @@ public class ApiAccessServiceImpl implements ApiAccessService {
                 request.arguments() == null ? Map.of() : request.arguments());
         ApiEndpointSpec spec = catalog.find(key);
         Map<String, ApiAccessGovernanceView> landingOverlay = governance.loadAll();
-        ApiAccessVerdict verdict = policy.decide(spec, landingOverlay, true);
+        ApiAccessVerdict verdict = policy.decide(spec, landingOverlay, true, catalog.endpoints().values());
         if (!verdict.allowed()) {
             auditChange(operatorId, sessionProjectId, key, arguments, false, 0, null, 0L, verdict.reason());
             return ApiAccessWriteResult.blocked(key, verdict.reason());

@@ -58,8 +58,9 @@ public final class ChatObjectRefs {
             return List.of();
         }
         if (refs.size() > maxCount) {
-            throw new ServiceException("单条提问最多引用 " + maxCount + " 个对象，当前 "
-                    + refs.size() + " 个，请减少引用后再发送。", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("单条提问最多引用 " + maxCount + " 个对象，当前 " // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
+                    + refs.size() + " 个，请减少引用后再发送。", BizErrorCode.VALIDATION_ERROR) // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
+                    .withMessageKey("chat.ref.too_many", maxCount, refs.size());
         }
         Set<String> seen = new LinkedHashSet<>();
         List<ChatObjectRef> out = new ArrayList<>(refs.size());
@@ -69,18 +70,21 @@ public final class ChatObjectRefs {
             }
             String kind = ref.kind() == null ? "" : ref.kind().trim().toLowerCase();
             if (!KINDS.contains(kind)) {
-                throw new ServiceException("引用对象类型不受支持：" + ref.kind()
-                        + "（仅支持 case、defect、batch、doc、skill、tool）。",
-                        BizErrorCode.VALIDATION_ERROR);
+                throw new ServiceException("引用对象类型不受支持：" + ref.kind() // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
+                        + "（仅支持 case、defect、batch、doc、skill、tool）。", // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
+                        BizErrorCode.VALIDATION_ERROR)
+                        .withMessageKey("chat.ref.kind_unsupported", ref.kind());
             }
             if (ref.id() <= 0) {
-                throw new ServiceException("引用对象缺少有效的记录编号（" + kind + "）。",
-                        BizErrorCode.VALIDATION_ERROR);
+                throw new ServiceException("引用对象缺少有效的记录编号（" + kind + "）。", // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
+                        BizErrorCode.VALIDATION_ERROR)
+                        .withMessageKey("chat.ref.id_missing", kind);
             }
             String title = ref.title() == null ? "" : ref.title().trim();
             if (title.isEmpty()) {
-                throw new ServiceException("引用对象缺少名称（" + kind + " #" + ref.id()
-                        + "），请重新选择该引用。", BizErrorCode.VALIDATION_ERROR);
+                throw new ServiceException("引用对象缺少名称（" + kind + " #" + ref.id() // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
+                        + "），请重新选择该引用。", BizErrorCode.VALIDATION_ERROR) // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
+                        .withMessageKey("chat.ref.title_missing", kind, ref.id());
             }
             if (title.length() > TITLE_MAX_CHARS) {
                 title = title.substring(0, TITLE_MAX_CHARS);

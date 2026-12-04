@@ -5,6 +5,7 @@ import pytest
 from playwright.sync_api import expect
 
 from conftest import nav_to, row_cmd, assert_no_errors
+from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 
 
@@ -147,6 +148,8 @@ def test_f3_quick_review_r_need_change_reason(logged_in, api_client, collectors,
     page.locator('[data-test="quick-review-toggle"]').click()
     page.keyboard.press("r")
     expect(page.locator('[data-test="reason-dialog"]')).to_be_visible()
+    geo = assert_dialog_zero_phantom_scrollbar(page, '[data-test="reason-dialog"]')
+    print('[GAUGE] reason-dialog', geo)
 
     page.locator('[data-test="reason-submit"]').click()
     expect(page.locator(".el-message").filter(has_text="请填写原因")).to_be_visible()

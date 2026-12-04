@@ -77,6 +77,79 @@ public class EvidenceChunkMatcher {
         }
     }
 
+    /**
+ * Joint-extraction multi-source attribution: stamps {@code anchorSources}
+ * onto every item whose evidence lines can be located inside the merged
+ * pool. Each line of the verbatim excerpt is matched against every row that
+ * carries both an id and the joint owner stamp (documentId), using exactly
+ * the whitespace-normalised containment of the single-source channel, and
+ * matched lines regroup per source document in first-attribution order —
+ * one entry per contributing document with {documentId, chunkIds ascending
+ * and distinct, evidence = its attributed lines verbatim}. The excerpt is
+ * never rewritten and nothing is guessed: an item whose lines match no
+ * stamped row grows no key at all, and rows of the single-document world
+ * carry no stamp, so every legacy face stays untouched by this pass.
+ *
+ * @param chunks merged rows the model actually read (joint pool only, id + documentId)
+ * @param items parsed item maps, "evidence" key may be absent or null
+ */
+    public void attachAnchorSources(List<Map<String, Object>> chunks,
+                                    List<Map<String, Object>> items) {
+        if (chunks == null || chunks.isEmpty() || items == null) {
+            return;
+        }
+        for (Map<String, Object> item : items) {
+            if (item.get("anchorSources") instanceof List) {
+                continue; // first-writer-wins, same discipline as attachChunkIds
+            }
+            if (!(item.get("evidence") instanceof String evidence) || evidence.isBlank()) {
+                continue;
+            }
+            java.util.Map<Long, java.util.TreeSet<Long>> chunkIds = new java.util.LinkedHashMap<>();
+            java.util.Map<Long, StringBuilder> attributed = new java.util.LinkedHashMap<>();
+            for (String rawLine : evidence.split("\\R")) {
+                String line = rawLine.strip();
+                String needle = normalise(line);
+                if (needle.isEmpty()) {
+                    continue;
+                }
+                java.util.Set<Long> lineDocs = new java.util.LinkedHashSet<>();
+                for (Map<String, Object> chunk : chunks) {
+                    if (!(chunk.get("id") instanceof Number chunkId)
+                            || !(chunk.get("documentId") instanceof Number docId)) {
+                        continue; // summarised block or un-stamped single-doc row
+                    }
+                    Object content = chunk.get("content");
+                    if (content == null || !normalise(String.valueOf(content)).contains(needle)) {
+                        continue;
+                    }
+                    chunkIds.computeIfAbsent(docId.longValue(), k -> new java.util.TreeSet<>())
+                            .add(chunkId.longValue());
+                    lineDocs.add(docId.longValue());
+                }
+                for (Long doc : lineDocs) {
+                    StringBuilder sb = attributed.computeIfAbsent(doc, k -> new StringBuilder());
+                    if (sb.length() > 0) {
+                        sb.append('\n');
+                    }
+                    sb.append(line); // one line lands once per document, however many blocks echo it
+                }
+            }
+            if (chunkIds.isEmpty()) {
+                continue;
+            }
+            List<Map<String, Object>> sources = new java.util.ArrayList<>();
+            for (java.util.Map.Entry<Long, java.util.TreeSet<Long> > group : chunkIds.entrySet()) {
+                Map<String, Object> entry = new java.util.LinkedHashMap<>();
+                entry.put("documentId", group.getKey());
+                entry.put("chunkIds", List.copyOf(group.getValue()));
+                entry.put("evidence", attributed.get(group.getKey()).toString());
+                sources.add(entry);
+            }
+            item.put("anchorSources", sources);
+        }
+    }
+
     private Long matchChunkId(List<Map<String, Object>> chunks, String evidence) {
         String needle = normalise(evidence);
         if (needle.isEmpty()) {

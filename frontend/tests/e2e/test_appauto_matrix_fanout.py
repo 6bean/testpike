@@ -13,18 +13,22 @@ import pytest
 from conftest import (
     ADMIN_PASSWORD,
     API_BASE,
+    BASE_URL,
     TESTER_PASSWORD,
     add_member,
     api_login,
     assert_no_errors,
+    core_base_url,
+    sql_query,
 )
+from dialog_geom import gauge_dialog
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(300)
 
 API = API_BASE
-BASE = API_BASE.replace("/api/v1", "").replace(":8081", ":5173")
-CORE = os.environ.get("TP_L3_CORE_BASE", "http://localhost:8083")
+BASE = BASE_URL
+CORE = core_base_url()
 STUB_PORT = int(os.environ.get("MOCK_LLM_PORT", "18100"))
 HITS = f"/tmp/testpike-t906-sample-hits-{uuid.uuid4().hex[:6]}.jsonl"
 KEY_SAMPLE = "ai.appauto.matrix-sample"
@@ -33,23 +37,43 @@ STUB_SCRIPT = Path(__file__).resolve().parents[3] / "tools" / "mock-llm-matrixsa
 
 
 def sql(q):
-    r = subprocess.run(
-        ["docker", "exec", "testpike-postgres", "psql", "-U", "testpike",
-         "-d", "testpike", "-tAc", q],
-        capture_output=True, text=True)
-    if r.returncode != 0:
-        raise RuntimeError(f"SQL 失败: {q} -> {r.stderr[:200]}")
-    return r.stdout.strip()
+    return sql_query(q)
+
+
+def park_station_after_dispatch():
+    """Stop this chain's executor station once the fan-out dispatch is persisted.
+
+    The journey writes its own completion rows for the two dispatched tasks and
+    then asserts the report aggregate over them; a live station claims those
+    tasks within a second and rewrites the same rows after the injection, so the
+    report collapses to a single all-passed model. The station is needed only up
+    to the dispatch (the capability precheck refuses an offline face), so the
+    window driver asks for this park through the environment and raises the
+    station again when the window ends. No unit name in the environment means a
+    shared environment where the flow stays untouched.
+    """
+    unit = os.environ.get("TP_E2E_PARK_RUNNER_UNIT", "").strip()
+    if not unit:
+        return
+    pid = subprocess.run(["systemctl", "--user", "show", unit, "-p", "MainPID", "--value"],
+                         capture_output=True, text=True).stdout.strip()
+    owner_root = os.environ.get("TP_E2E_PARK_RUNNER_OWNER", "").strip()
+    if pid and pid != "0" and owner_root:
+        owner = os.path.realpath(f"/proc/{pid}/cwd")
+        if owner != os.path.realpath(owner_root):
+            raise AssertionError(f"executor station owner mismatch: pid={pid} cwd={owner}")
+    subprocess.run(["systemctl", "--user", "stop", unit], capture_output=True, text=True)
+    for _ in range(40):
+        pid = subprocess.run(["systemctl", "--user", "show", unit, "-p", "MainPID", "--value"],
+                             capture_output=True, text=True).stdout.strip()
+        if pid in ("", "0"):
+            return
+        time.sleep(0.25)
+    raise AssertionError(f"executor station did not stop in time: unit={unit}")
 
 
 def sql_rows(q):
-    r = subprocess.run(
-        ["docker", "exec", "testpike-postgres", "psql", "-U", "testpike",
-         "-d", "testpike", "-tAc", q],
-        capture_output=True, text=True)
-    if r.returncode != 0:
-        raise RuntimeError(f"SQL 失败: {q} -> {r.stderr[:200]}")
-    return r.stdout.strip().splitlines()
+    return sql_query(q).splitlines()
 
 
 def quote(text):
@@ -194,6 +218,8 @@ def test_appauto_matrix_fanout_wizard_and_report(page, collectors):
         entry.click()
         dialog = page.locator('[data-test="matrix-fanout-dialog"]')
         expect(dialog).to_be_visible(timeout=15000)
+        gauge_dialog(page, '[data-test="matrix-fanout-dialog"]',
+                     "matrix-fanout-dialog")
 
         put_switch("0")
         h_off = hits_count()
@@ -203,7 +229,12 @@ def test_appauto_matrix_fanout_wizard_and_report(page, collectors):
         sample_btn.click()
         serr = page.locator('[data-test="matrix-sample-error"]')
         expect(serr).to_be_visible(timeout=15000)
-        expect(serr).to_contain_text("矩阵智能抽样未开启")
+        # Off-state wording carries the guidance triad (reason + settings path +
+        # config key), so assert the three facts instead of one frozen sentence.
+        expect(serr).to_contain_text("矩阵智能抽样")
+        expect(serr).to_contain_text("未开启")
+        expect(serr).to_contain_text("系统配置")
+        expect(serr).to_contain_text("ai.appauto.matrix-sample")
         assert hits_count() == h_off, "关态点荐不应真实外呼（hits 不增）"
         expect(page.locator('[data-test="matrix-sample-result"]')).to_have_count(0)
 
@@ -267,6 +298,7 @@ def test_appauto_matrix_fanout_wizard_and_report(page, collectors):
         n_task = int(sql(f"SELECT count(*) FROM tp_exec_task WHERE batch_id={batch_id}"
                          f" AND task_type=6"))
         assert n_task == 2, f"派发落库对账失败: batch={batch_id} task={n_task}"
+        park_station_after_dispatch()
         refs = [json.loads(x) for x in sql_rows(
             f"SELECT action_json::text FROM tp_exec_task WHERE batch_id={batch_id}")]
         got = {(r.get("leaseRef") or {}).get("deviceId") for r in refs}

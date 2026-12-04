@@ -71,12 +71,12 @@ public class StubCoreProjectClient implements CoreProjectClient {
 
     @Override
     public ProjectView getProject(long projectId) {
-        throw new UnsupportedOperationException("单测不触发项目查询");
+        throw new UnsupportedOperationException("project queries are not exercised by this unit test");
     }
 
     @Override
     public long createProject(CreateProjectRequest request) {
-        throw new UnsupportedOperationException("单测不触发项目查询");
+        throw new UnsupportedOperationException("project queries are not exercised by this unit test");
     }
 
     private List<ProjectTemplateView> templateListResult = List.of();
@@ -106,7 +106,7 @@ public class StubCoreProjectClient implements CoreProjectClient {
 
     @Override
     public ProjectTemplateView getTemplate(long templateId) {
-        throw new UnsupportedOperationException("单测不触发模板查询");
+        throw new UnsupportedOperationException("template queries are not exercised by this unit test");
     }
 
     @Override
@@ -134,47 +134,47 @@ public class StubCoreProjectClient implements CoreProjectClient {
 
     @Override
     public ProjectView archiveProject(long projectId) {
-        throw new UnsupportedOperationException("单测不触发项目查询");
+        throw new UnsupportedOperationException("project queries are not exercised by this unit test");
     }
 
     @Override
     public PageView<ProjectView> listArchived(int page, int size) {
-        throw new UnsupportedOperationException("单测不触发项目查询");
+        throw new UnsupportedOperationException("project queries are not exercised by this unit test");
     }
 
     @Override
     public ProjectView restoreProject(long projectId) {
-        throw new UnsupportedOperationException("单测不触发项目查询");
+        throw new UnsupportedOperationException("project queries are not exercised by this unit test");
     }
 
     @Override
     public void purgeProject(long projectId, boolean force) {
-        throw new UnsupportedOperationException("单测不触发项目查询");
+        throw new UnsupportedOperationException("project queries are not exercised by this unit test");
     }
 
     @Override
     public List<ProjectEnvView> listEnvs(long projectId) {
-        throw new UnsupportedOperationException("单测不触发项目查询");
+        throw new UnsupportedOperationException("project queries are not exercised by this unit test");
     }
 
     @Override
     public long createEnv(long projectId, EnvRequest request) {
-        throw new UnsupportedOperationException("单测不触发项目查询");
+        throw new UnsupportedOperationException("project queries are not exercised by this unit test");
     }
 
     @Override
     public ProjectEnvView updateEnv(long projectId, long envId, EnvRequest request) {
-        throw new UnsupportedOperationException("单测不触发项目查询");
+        throw new UnsupportedOperationException("project queries are not exercised by this unit test");
     }
 
     @Override
     public void deleteEnv(long projectId, long envId) {
-        throw new UnsupportedOperationException("单测不触发项目查询");
+        throw new UnsupportedOperationException("project queries are not exercised by this unit test");
     }
 
     @Override
     public void deleteEnv(long projectId, long envId, boolean force) {
-        throw new UnsupportedOperationException("单测不触发项目查询");
+        throw new UnsupportedOperationException("project queries are not exercised by this unit test");
     }
 
     @Override
@@ -185,58 +185,58 @@ public class StubCoreProjectClient implements CoreProjectClient {
 
     @Override
     public EnvHealthView getEnvHealth(long projectId, long envId) {
-        throw new UnsupportedOperationException("单测不触发环境健康查询");
+        throw new UnsupportedOperationException("environment health queries are not exercised by this unit test");
     }
 
     @Override
     public EnvProbeView probeEnvHealth(long projectId, long envId) {
-        throw new UnsupportedOperationException("单测不触发环境健康探测");
+        throw new UnsupportedOperationException("environment health probes are not exercised by this unit test");
     }
 
     @Override
     public List<EnvParamView> listEnvParams(long projectId, long envId) {
-        throw new UnsupportedOperationException("单测不触发环境参数查询");
+        throw new UnsupportedOperationException("environment parameter queries are not exercised by this unit test");
     }
 
     @Override
     public List<EnvParamView> saveEnvParams(long projectId, long envId, EnvParamsRequest request) {
-        throw new UnsupportedOperationException("单测不触发环境参数保存");
+        throw new UnsupportedOperationException("environment parameter saves are not exercised by this unit test");
     }
 
     @Override
     public List<EnvConnectionView> listConnections(long projectId) {
-        throw new UnsupportedOperationException("单测不触发连接查询");
+        throw new UnsupportedOperationException("connection queries are not exercised by this unit test");
     }
 
     @Override
     public long createConnection(long projectId, EnvConnectionRequest request) {
-        throw new UnsupportedOperationException("单测不触发连接创建");
+        throw new UnsupportedOperationException("connection creation are not exercised by this unit test");
     }
 
     @Override
     public EnvConnectionView updateConnection(long projectId, long id, EnvConnectionRequest request) {
-        throw new UnsupportedOperationException("单测不触发连接编辑");
+        throw new UnsupportedOperationException("connection edits are not exercised by this unit test");
     }
 
     @Override
     public void deleteConnection(long projectId, long id) {
-        throw new UnsupportedOperationException("单测不触发连接删除");
+        throw new UnsupportedOperationException("connection deletion are not exercised by this unit test");
     }
 
     @Override
     public ConnectivityTestView testConnection(long projectId, long id) {
-        throw new UnsupportedOperationException("单测不触发连通测试");
+        throw new UnsupportedOperationException("connectivity tests are not exercised by this unit test");
     }
 
     @Override
     public DeployInfoView recordDeploy(long envId, DeployInfoRequest request) {
-        return new DeployInfoView(request.version(), "2026-09-01 10:00:00", 1L, "管理员",
+        return new DeployInfoView(request.version(), "2026-09-01 10:00:00", 1L, "admin",
                 List.of());
     }
 
     @Override
     public DeployInfoView getDeployInfo(long envId) {
-        return new DeployInfoView("v2.0.1", "2026-09-01 10:00:00", 1L, "管理员", List.of());
+        return new DeployInfoView("v2.0.1", "2026-09-01 10:00:00", 1L, "admin", List.of());
     }
 
     
@@ -248,21 +248,21 @@ public class StubCoreProjectClient implements CoreProjectClient {
 
     @Override
     public List<MemberView> listMembers(long projectId) {
-        throw new UnsupportedOperationException("单测不触发项目查询");
+        throw new UnsupportedOperationException("project queries are not exercised by this unit test");
     }
 
     @Override
     public void addMember(long projectId, MemberAddRequest request) {
-        throw new UnsupportedOperationException("单测不触发项目查询");
+        throw new UnsupportedOperationException("project queries are not exercised by this unit test");
     }
 
     @Override
     public void updateMemberRole(long projectId, long userId, MemberRoleRequest request) {
-        throw new UnsupportedOperationException("单测不触发项目查询");
+        throw new UnsupportedOperationException("project queries are not exercised by this unit test");
     }
 
     @Override
     public void removeMember(long projectId, long userId) {
-        throw new UnsupportedOperationException("单测不触发项目查询");
+        throw new UnsupportedOperationException("project queries are not exercised by this unit test");
     }
 }

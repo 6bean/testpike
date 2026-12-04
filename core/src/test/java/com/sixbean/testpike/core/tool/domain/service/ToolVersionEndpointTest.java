@@ -175,7 +175,9 @@ class ToolVersionEndpointTest {
                     () -> toolService.download(1L, id, bad),
                     "非法版本 v" + bad + " 必须拒（0/负数/不存在三形态同径）");
             assertEquals(BizErrorCode.NOT_FOUND, ex.getCode());
-            assertTrue(ex.getMessage().contains("不存在"), "人话「版本快照不存在」");
+            assertTrue(ex.getMessage().contains("No version snapshot"),
+                    "readable fallback names the missing snapshot");
+            assertEquals("tool.version.snapshotMissing", ex.getMessageKey());
         }
     }
 
@@ -284,7 +286,8 @@ class ToolVersionEndpointTest {
         toolService.retire(1L, id, toolService.get(id).version());
         ServiceException retired = assertThrows(ServiceException.class,
                 () -> toolService.rollback(1L, id, new ToolRollbackInput(1, 999)));
-        assertTrue(retired.getMessage().contains("工具"), "retired 终态拒回滚人话");
+        assertTrue(retired.getMessage().contains("retired"), "readable fallback names the retired state");
+        assertEquals("tool.rollback.retired", retired.getMessageKey());
 
         long live = fixture.createApprovedDocTool(toolService, 1L, "回滚-缺版", "正文2");
         assertThrows(ServiceException.class,

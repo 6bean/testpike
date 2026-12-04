@@ -53,14 +53,18 @@ public class PerfAiSwitchGate {
         String key = SWITCH_KEYS.get(point);
         if (key == null) {
             throw new ServiceException(
-                    "未知的压测 AI 应用点「" + point + "」，本期可选值："
+                    "Unknown load-test AI point \"" + point + "\": accepted values are "
                             + String.join(" / ", SWITCH_KEYS.keySet())
-                            + "——请在 AI 对话或压测工作台使用上述应用点名；开关在「系统配置」按 ai.perf.scenario-draft / ai.perf.insight 键启用（默认关）",
-                    BizErrorCode.FORBIDDEN);
+                            + "; use one of them in the AI chat or the load-test workbench, and open the switch "
+                            + "in the system settings by key ai.perf.scenario-draft / ai.perf.insight "
+                            + "(off by default)",
+                    BizErrorCode.FORBIDDEN)
+                    .withMessageKey("perf.ai.pointUnknown", point,
+                            String.join(" / ", SWITCH_KEYS.keySet()));
         }
         if (!"true".equalsIgnoreCase(configService.getValue(key, "false").trim())) {
-            throw new ServiceException(DenialGuidanceFrame.switchClosed(
-                    "压测 AI 应用点「" + point + "」", key), BizErrorCode.FORBIDDEN);
+            throw new ServiceException(DenialGuidanceFrame.switchClosedFeatureArgs(
+                    "perf.applicationPoint", new Object[]{point}, key), BizErrorCode.FORBIDDEN);
         }
     }
 }

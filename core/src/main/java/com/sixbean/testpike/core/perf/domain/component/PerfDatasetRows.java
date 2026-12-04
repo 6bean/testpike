@@ -56,12 +56,13 @@ public class PerfDatasetRows {
                 new MapSqlParameterSource("d", datasetId).addValue("p", projectId))
                 .stream().findFirst().map(r -> String.valueOf(r.get("object_key")))
                 .orElseThrow(() -> new ServiceException(
-                        "压测数据集不存在或不属于该项目（id=" + datasetId + "）——请在「压测工作台」场景向导的「数据池（CSV 数据集）」改选现存数据集，已删除则先「上传数据集 CSV」重新入库",
-                        BizErrorCode.NOT_FOUND));
+                        "压测数据集不存在或不属于该项目（id=" + datasetId + "）——请在「压测工作台」场景向导的「数据池（CSV 数据集）」改选现存数据集，已删除则先「上传数据集 CSV」重新入库", // no-cjk-keep: legacy refusal sentence kept verbatim; the locale sentence renders from the attached key
+                        BizErrorCode.NOT_FOUND).withMessageKey("perf.dataset.not_found", datasetId));
         byte[] content = storage.readBytesQuietly(objectKey);
         if (content == null) {
-            throw new ServiceException("压测数据集文件在对象存储中缺失（id=" + datasetId
-                    + "），请在「压测工作台」场景向导「数据池（CSV 数据集）」点「上传数据集 CSV」重传后再发起运行", BizErrorCode.NOT_FOUND);
+            throw new ServiceException("压测数据集文件在对象存储中缺失（id=" + datasetId // no-cjk-keep: legacy refusal sentence kept verbatim; the locale sentence renders from the attached key
+                    + "），请在「压测工作台」场景向导「数据池（CSV 数据集）」点「上传数据集 CSV」重传后再发起运行", BizErrorCode.NOT_FOUND) // no-cjk-keep: legacy refusal sentence kept verbatim; the locale sentence renders from the attached key
+                    .withMessageKey("perf.dataset.file_missing", datasetId);
         }
         PerfCsvData parsed = csvParser.parse(content, Integer.MAX_VALUE);
         return new Dataset(datasetId, parsed.headers(), parsed.rows());
@@ -92,7 +93,8 @@ public class PerfDatasetRows {
             try {
                 return mapper.writeValueAsString(objects);
             } catch (Exception impossible) {
-                throw new ServiceException("压测数据集行序列化失败——请在「压测工作台」场景向导「数据池（CSV 数据集）」重传规范的 CSV 文件（各行列数一致、无残缺引号）后再发起运行", BizErrorCode.INTERNAL_ERROR);
+                throw new ServiceException("压测数据集行序列化失败——请在「压测工作台」场景向导「数据池（CSV 数据集）」重传规范的 CSV 文件（各行列数一致、无残缺引号）后再发起运行", BizErrorCode.INTERNAL_ERROR) // no-cjk-keep: legacy refusal sentence kept verbatim; the locale sentence renders from the attached key
+                        .withMessageKey("perf.dataset.row_serialize_failed");
             }
         }
 

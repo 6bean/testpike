@@ -65,13 +65,13 @@ public class PerfCiController {
             @RequestBody(required = false) PerfCiRunInput input) {
         McpPrincipal principal = gate.requireCiPrincipal(authorization);
         if (idempotencyKey == null || idempotencyKey.isBlank()) {
-            throw new ServiceException("缺少 Idempotency-Key 请求头：CI 压测触发必须携带幂等键"
-                    + "（同键重复调用返回首次结果、不重复起压——防流水线重试对目标系统二次加压）",
+            throw new ServiceException("Missing Idempotency-Key header: a CI perf run trigger requires an idempotency key "
+                    + "(a repeated call with the same key returns the first result instead of loading the target system twice)",
                     BizErrorCode.VALIDATION_ERROR);
         }
         if (input == null || input.projectId() == null || input.scenarioId() == null) {
-            throw new ServiceException("请求体缺少 projectId 或 scenarioId："
-                    + "CI 压测触发需指定项目与压测场景（场景 id 见性能压测页场景列表）",
+            throw new ServiceException("Request body misses projectId or scenarioId: "
+                    + "a CI perf run trigger must name the project and the test scenario (scenario ids are listed on the performance test page)",
                     BizErrorCode.VALIDATION_ERROR);
         }
         long projectId = input.projectId();

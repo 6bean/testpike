@@ -2,7 +2,7 @@
   <el-drawer
     v-model="visible"
     :title="t('skill.memoryRecycleTitle')"
-    size="640px"
+    size="720px"
     destroy-on-close
     data-test="memory-recycle-drawer"
   >
@@ -91,7 +91,11 @@ watch(visible, (open) => {
 async function onRestore(row: ProjectMemoryItem): Promise<void> {
   if (props.projectId == null) return
   try {
-    await ElMessageBox.confirm(t('skill.memoryConfirmRestore'), t('components.confirmActionTitle'), { type: 'info' })
+    await ElMessageBox.confirm(t('skill.memoryConfirmRestore'), t('components.confirmActionTitle'), {
+      type: 'info',
+      confirmButtonText: t('common.confirm'),
+      cancelButtonText: t('common.cancel'),
+    })
   } catch {
     return
   }

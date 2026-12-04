@@ -31,7 +31,7 @@ public class AppautoDeviceProbeScheduler {
         try {
             probeRemoteDevicesOnce();
         } catch (Exception e) {
-            log.warn("远程 ADB 设备周期探活失败（下轮自动重试）: {}", e.getMessage());
+            log.warn("Periodic remote ADB device probe failed, auto retry next round: {}", e.getMessage());
             jobRunner.alert("appautoDeviceProbe", e);
         }
     }
@@ -40,7 +40,7 @@ public class AppautoDeviceProbeScheduler {
     public int probeRemoteDevicesOnce() {
         int probed = deviceService.probeRemoteDevices();
         if (probed > 0) {
-            log.debug("远程 ADB 设备探活：本轮握手 {} 台设备柜端点", probed);
+            log.debug("Remote ADB device probe: handshaked with {} device lab endpoints this round", probed);
         }
         return probed;
     }

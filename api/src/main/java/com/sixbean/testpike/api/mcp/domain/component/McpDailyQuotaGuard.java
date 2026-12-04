@@ -65,9 +65,9 @@ public class McpDailyQuotaGuard {
         }
         int resetIn = Math.max(1, counter.remainingSeconds(dayKey));
         return McpRateLimitDecision.deny(
-                "MCP 今日调用配额已达上限（上限 " + limit + " 次，当前已发起 " + used
-                        + " 次），自然日零点自动重置（约 " + Math.max(1, resetIn / 60) + " 分钟后重置）；"
-                        + "如需更高额度请在系统设置调整 " + QUOTA_KEY,
+                "The daily MCP call quota is used up (limit " + limit + " calls, " + used
+                        + " sent today); the counter resets at midnight, in about " + Math.max(1, resetIn / 60) + " minutes."
+                        + " To raise the ceiling, change " + QUOTA_KEY + " in System Settings.",
                 resetIn);
     }
 

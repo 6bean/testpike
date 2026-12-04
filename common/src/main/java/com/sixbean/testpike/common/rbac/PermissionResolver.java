@@ -56,7 +56,8 @@ public final class PermissionResolver {
         List<String> unknown = keys.stream().filter(k -> !PermissionCatalog.exists(k)).sorted().toList();
         if (!unknown.isEmpty()) {
             throw new ValidationException("未知权限键：" + String.join("、", unknown)
-                    + "；合法键以 " + KEY_PREFIX + "{域}:{动作} 格式为准（见权限目录 /permissions/catalog）");
+                    + "；合法键以 " + KEY_PREFIX + "{域}:{动作} 格式为准（见权限目录 /permissions/catalog）") // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
+                    .withMessageKey("rbac.permission.unknown_key", String.join(", ", unknown));
         }
     }
 

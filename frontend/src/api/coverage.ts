@@ -12,6 +12,14 @@ export interface MatrixCaseColumn {
   priority: number
   /** web/mobile/pos/multi */
   endType: string
+  /** Evidence grade 0..3; labels/types single-sourced from '@/api/case'. */
+  evidenceGrade: number
+}
+
+/** One evidence-grade bucket of the currently filtered case column set. */
+export interface EvidenceGradeCount {
+  grade: number
+  caseCount: number
 }
 
 
@@ -41,6 +49,8 @@ export interface CoverageMatrixView {
   coveredRequirements: number
   
   uncoveredRequirementIds: number[]
+  /** Fixed grades 0..3, zero-padded, shrinks with the filtered column set. */
+  gradeDistribution: EvidenceGradeCount[]
 }
 
 

@@ -9,11 +9,11 @@ import com.sixbean.testpike.core.cases.domain.service.CaseService;
 import com.sixbean.testpike.core.common.clientobject.PageResult;
 import com.sixbean.testpike.core.plans.api.dto.PlanCreateInput;
 import com.sixbean.testpike.core.plans.domain.service.PlanService;
-import com.sixbean.testpike.core.project.api.dto.ProjectCreateInput;
 import com.sixbean.testpike.core.project.api.dto.ProjectEnvInput;
 import com.sixbean.testpike.core.project.domain.service.ProjectEnvService;
 import com.sixbean.testpike.core.project.domain.service.ProjectService;
-import com.sixbean.testpike.core.support.SharedDbFixtureSweep;
+import com.sixbean.testpike.core.support.ProjectFixtureRig;
+import com.sixbean.testpike.core.support.TokenFamilyFixtureScaffold;
 import com.sixbean.testpike.core.testreport.api.dto.ReportDetailView;
 import com.sixbean.testpike.core.testreport.api.dto.ReportGenerateInput;
 import com.sixbean.testpike.core.testreport.api.dto.ReportQuery;
@@ -26,9 +26,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.ThreadLocalRandom;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -84,43 +82,23 @@ class TestReportServiceTest {
     /** tp_test_report carries project_id but no FK into tp_project. */
     private static final List<String> REPORT_EXTRA_TABLES = List.of("tp_test_report");
 
-    /** Fixture projects created by this run (swept child-first at teardown). */
-    private final List<Long> projectIds = new ArrayList<>();
-
-    /** Per-run code token: the global unique-code rule can never collide. */
-    private String token;
+    /** Fixture lifecycle: per-run token family + tracked-project teardown. */
+    private TokenFamilyFixtureScaffold fixture;
 
     @BeforeEach
     void openFixture() {
-        token = Long.toHexString(ThreadLocalRandom.current().nextLong(0x10000000L, 0xFFFFFFF0L));
-        // Crash-residue guard: a killed round leaves TRt*-coded projects whose
-        // codes the global uniqueness rule (40904) would reject on the next
-        // create. The family (absent from the shipped baseline) is swept
-        // plan-child-first before the round opens.
-        SharedDbFixtureSweep.plansTreeDown(jdbcTemplate, REPORT_EXTRA_TABLES, familyProjectIds());
+        fixture = new TokenFamilyFixtureScaffold(jdbcTemplate, "TRt", REPORT_EXTRA_TABLES);
+        fixture.open();
     }
 
     @AfterEach
     void sweepFixtureRows() {
-        SharedDbFixtureSweep.plansTreeDown(jdbcTemplate, REPORT_EXTRA_TABLES, projectIds);
-        projectIds.clear();
-    }
-
-    private List<Long> familyProjectIds() {
-        return jdbcTemplate.queryForList(
-                "SELECT id FROM tp_project WHERE code LIKE 'TRt%'", Long.class);
-    }
-
-    /** This run's code family; the suffix keeps multi-project tests distinct. */
-    private String fam(String suffix) {
-        return "TRt" + token + suffix;
+        fixture.sweep();
     }
 
     private long createProject(String code) {
-        long id = projectService.create(1L,
-                new ProjectCreateInput("项目" + code, code, "zh-CN", "P1", null));
-        projectIds.add(id);
-        return id;
+        return ProjectFixtureRig.create(jdbcTemplate, projectService, 1L, fixture.tracked(),
+                "项目" + code, code);
     }
 
     private long createEnv(long pid, String name, int type) {
@@ -166,7 +144,7 @@ class TestReportServiceTest {
 
     @Test
     void test_generate_by_plan_aggregation_and_export() {
-        long pid = createProject(fam("A"));
+        long pid = createProject(fixture.fam("A"));
         long env1 = createEnv(pid, "测试环境A", 2);
         long env2 = createEnv(pid, "预发环境B", 3);
         long c1 = createCase(pid, "登录"), c2 = createCase(pid, "支付"), c3 = createCase(pid, "订单");
@@ -219,7 +197,7 @@ class TestReportServiceTest {
 
         assertThrows(ServiceException.class, () -> reportService.export(reportId, "docx"));
 
-        long otherPid = createProject(fam("X"));
+        long otherPid = createProject(fixture.fam("X"));
         PageResult<ReportRecordInfo> other = reportService.list(new ReportQuery(otherPid, null, 1, 10));
         assertEquals(0, other.total());
     }
@@ -227,7 +205,7 @@ class TestReportServiceTest {
 
     @Test
     void test_generate_by_time_range() {
-        long pid = createProject(fam("B"));
+        long pid = createProject(fixture.fam("B"));
         long env = createEnv(pid, "测试环境A", 2);
         long c1 = createCase(pid, "登录"), c2 = createCase(pid, "支付");
         long inPlan = insertPlan(pid, "窗内计划", "v1.0.0", "2026-09-01", "2026-09-10");
@@ -257,8 +235,8 @@ class TestReportServiceTest {
 
     @Test
     void test_validation_errors() {
-        long pid = createProject(fam("C"));
-        long otherPid = createProject(fam("D"));
+        long pid = createProject(fixture.fam("C"));
+        long otherPid = createProject(fixture.fam("D"));
         long otherPlan = insertPlan(otherPid, "他人计划", "v1", "2026-09-01", "2026-09-10");
 
         ServiceException notFound = assertThrows(ServiceException.class,
@@ -282,7 +260,7 @@ class TestReportServiceTest {
 
     @Test
     void test_generate_passes_when_rate_ok_and_no_open_defects() {
-        long pid = createProject(fam("E"));
+        long pid = createProject(fixture.fam("E"));
         long c1 = createCase(pid, "登录");
         long planId = insertPlan(pid, "达标计划", "v3.0.0", "2026-09-01", "2026-09-10");
         insertPlanCase(planId, c1, 3);
@@ -307,8 +285,8 @@ class TestReportServiceTest {
 
     @Test
     void test_list_sorts_through_whitelist_with_id_tiebreak_and_refuses_off_list_keys() {
-        long pid = createProject(fam("SA"));
-        long other = createProject(fam("SB"));
+        long pid = createProject(fixture.fam("SA"));
+        long other = createProject(fixture.fam("SB"));
         long c1 = createCase(pid, "登录");
         long planId = insertPlan(pid, "排序计划", "v9.0.0", "2026-09-01", "2026-09-10");
         insertPlanCase(planId, c1, 3);

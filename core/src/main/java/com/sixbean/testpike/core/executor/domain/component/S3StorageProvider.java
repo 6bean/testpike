@@ -1,7 +1,5 @@
 package com.sixbean.testpike.core.executor.domain.component;
 
-import com.sixbean.testpike.common.exception.BizErrorCode;
-import com.sixbean.testpike.common.exception.ServiceException;
 import com.sixbean.testpike.common.storage.StorageGrant;
 import com.sixbean.testpike.common.storage.StorageProvider;
 import org.slf4j.Logger;
@@ -80,9 +78,7 @@ public class S3StorageProvider implements StorageProvider {
                              @Value("${s3.region:us-east-1}") String region,
                              @Value("${s3.path-style:true}") boolean pathStyle) {
         if (accessKey == null || accessKey.isBlank() || secretKey == null || secretKey.isBlank()) {
-            throw new ServiceException("S3 对象存储凭据缺失（.env S3_ACCESS_KEY/S3_SECRET_KEY），"
-                    + "请在项目 .env 补齐这两项后重启服务（格式：S3_ACCESS_KEY=<访问密钥ID>）",
-                    BizErrorCode.INTERNAL_ERROR);
+            throw StorageBackendRefusals.credentials();
         }
         URI endpointUri = URI.create(endpoint.endsWith("/")
                 ? endpoint.substring(0, endpoint.length() - 1) : endpoint);
@@ -134,9 +130,7 @@ public class S3StorageProvider implements StorageProvider {
                             .build(),
                     RequestBody.fromBytes(content));
         } catch (Exception e) {
-            throw new ServiceException("文件上传失败: " + e.getMessage()
-                    + "，请确认 S3 网关可达后重新发起上传（示例端点 http://127.0.0.1:8333）",
-                    BizErrorCode.INTERNAL_ERROR);
+            throw StorageBackendRefusals.uploadFailed(e.getMessage());
         }
     }
 
@@ -176,9 +170,7 @@ public class S3StorageProvider implements StorageProvider {
                     .url().toString();
             return new StorageGrant(key, url);
         } catch (Exception e) {
-            throw new ServiceException("预签名上传授权失败: " + e.getMessage()
-                    + "，请前往「系统配置」核对存储后端与凭据后重试",
-                    BizErrorCode.INTERNAL_ERROR);
+            throw StorageBackendRefusals.presignPutFailed(e.getMessage());
         }
     }
 
@@ -194,9 +186,7 @@ public class S3StorageProvider implements StorageProvider {
                     .url().toString();
             return new StorageGrant(key, url);
         } catch (Exception e) {
-            throw new ServiceException("预签名下载授权失败: " + e.getMessage()
-                    + "，请前往「系统配置」核对存储后端与凭据后重试",
-                    BizErrorCode.INTERNAL_ERROR);
+            throw StorageBackendRefusals.presignGetFailed(e.getMessage());
         }
     }
 
@@ -234,9 +224,7 @@ public class S3StorageProvider implements StorageProvider {
         } catch (NoSuchBucketException e) {
             return List.of();
         } catch (Exception e) {
-            throw new ServiceException("对象列表读取失败: " + e.getMessage()
-                    + "，请确认桶存在且有读取权限后在「系统配置」重新保存存储参数再试",
-                    BizErrorCode.INTERNAL_ERROR);
+            throw StorageBackendRefusals.listFailed(e.getMessage());
         }
     }
 
@@ -251,10 +239,7 @@ public class S3StorageProvider implements StorageProvider {
             } catch (Exception createError) {
                 // Concurrent bootstrap from another node is fine; re-check existence.
                 if (!bucketPresent()) {
-                    throw new ServiceException("对象存储桶初始化失败: " + bucket
-                            + "（" + createError.getMessage() + "），请检查 S3 网关服务是否可达"
-                            + "（.env 的 S3_ENDPOINT，示例 http://127.0.0.1:8333）后重试",
-                            BizErrorCode.INTERNAL_ERROR);
+                    throw StorageBackendRefusals.bucketInitFailed(bucket, createError.getMessage());
                 }
             }
         } catch (Exception e) {

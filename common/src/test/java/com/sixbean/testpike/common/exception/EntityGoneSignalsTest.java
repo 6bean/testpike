@@ -17,11 +17,11 @@ class EntityGoneSignalsTest {
 
     /** Aggregated provider failure as harvested live on 2026-11-06 (ticket L4 leg A). */
     private static final String PROVIDER_ERROR_TEXT =
-            "需求点提取失败：AI 供应商调用失败: 404 Not Found: "
+            "需求点提取失败：AI 供应商调用失败: 404 Not Found: " // no-cjk-keep: live-harvested incident corpus; legacy Chinese dead-letter rows must stay classified exactly as before the English migration
             + "\"{\"error\":{\"message\":\"litellm.BadRequestError: DashscopeException - "
             + "Unsupported model `text-embedding-v4` for OpenAI compatibility mode.\", "
             + "\"type\":\"invalid_request_error\"}}\"; "
-            + "重试时间线：第1次 AI 供应商不可达: I/O error on POST request for "
+            + "重试时间线：第1次 AI 供应商不可达: I/O error on POST request for " // no-cjk-keep: same incident corpus; wording predates the English migration and stays verbatim
             + "\"http://127.0.0.1:14555/v1/chat/completions\": null";
 
     @Test

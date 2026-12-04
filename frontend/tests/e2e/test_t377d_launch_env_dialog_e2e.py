@@ -15,32 +15,26 @@ Parallel safety: uniq-suffixed fixture project; purge on teardown; never uses
 the demo projects.
 """
 import pytest
-from conftest import BASE_URL, assert_no_errors
+from conftest import BASE_URL, assert_no_errors, api_ok
+from dialog_geom import assert_dialog_zero_phantom_scrollbar
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(180)
-
-
-def _ok(resp, what):
-    assert resp.status_code == 200, f"{what} HTTP {resp.status_code}: {resp.text[:200]}"
-    body = resp.json()
-    assert body.get("code") == "0", f"{what} 业务失败: {body.get('msg')}"
-    return body["data"]
 
 
 @pytest.fixture()
 def perf_env(api_client, uniq):
     # Fixture via real API: project + env A bound to the scenario + spare env B
     # (no run is dispatched here — the dialog never confirms).
-    pid = _ok(api_client.post("/projects", json={
+    pid = api_ok(api_client.post("/projects", json={
         "name": f"发起弹窗E2E项目{uniq}", "code": f"LD{uniq[:5].upper()}"}), "建项目")
-    env_a = _ok(api_client.post(f"/projects/{pid}/envs", json={
+    env_a = api_ok(api_client.post(f"/projects/{pid}/envs", json={
         "name": f"弹窗场景环境A{uniq}", "envType": 2,
         "baseUrl": "http://localhost:8083/actuator/health"}), "建环境A")
-    env_b = _ok(api_client.post(f"/projects/{pid}/envs", json={
+    env_b = api_ok(api_client.post(f"/projects/{pid}/envs", json={
         "name": f"弹窗切换环境B{uniq}", "envType": 1,
         "baseUrl": "http://localhost:8083/actuator/health"}), "建环境B")
-    sid = _ok(api_client.post("/perf/scenarios", json={
+    sid = api_ok(api_client.post("/perf/scenarios", json={
         "projectId": pid, "name": f"弹窗场景{uniq}", "envId": env_a,
         "pressureModel": "CONSTANT_RPS",
         "pressureConfig": {"targetRps": 2, "durationSeconds": 8},
@@ -51,7 +45,7 @@ def perf_env(api_client, uniq):
 
 
 def _run_count(api_client, pid, sid):
-    data = _ok(api_client.get(f"/perf/runs/page?projectId={pid}&scenarioId={sid}&page=1&pageSize=10"),
+    data = api_ok(api_client.get(f"/perf/runs/page?projectId={pid}&scenarioId={sid}&page=1&pageSize=10"),
                "运行列表")
     items = data.get("list") if isinstance(data, dict) else data
     return len(items or [])
@@ -77,6 +71,11 @@ def test_launch_dialog_preselect_switch_cancel(logged_in, collectors, api_client
     # 2) selector preselects the scenario-bound env A (fallback default)
     env_sel = page.locator('[data-test="pl-env"]')
     expect(env_sel).to_contain_text("弹窗场景环境A", timeout=5000)
+
+    # R81 gauge: below the height cap the body must not scroll or reserve a
+    # scrollbar gutter (single-source measure shared with the upload door)
+    gauge = assert_dialog_zero_phantom_scrollbar(page, '[data-test="perf-launch-dialog"]')
+    print(f"[GAUGE] perf-launch-dialog {gauge}")
 
     # 3) switch the selection to env B — option list comes from getProjectEnvs
     env_sel.click()

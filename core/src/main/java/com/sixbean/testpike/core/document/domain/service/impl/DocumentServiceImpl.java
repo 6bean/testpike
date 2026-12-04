@@ -11,15 +11,19 @@ import com.sixbean.testpike.core.common.clientobject.PageResult;
 import com.sixbean.testpike.core.common.domain.component.SortColumnPolicy;
 import com.sixbean.testpike.core.document.api.dto.DocumentInfo;
 import com.sixbean.testpike.core.document.domain.component.ChunkPiece;
+import com.sixbean.testpike.common.storage.DocumentFileTypes;
+import com.sixbean.testpike.core.document.domain.component.DocumentFormatMagic;
+import com.sixbean.testpike.core.document.domain.component.DocumentImageParseDispatchSync;
+import com.sixbean.testpike.core.document.domain.component.DocumentKbIngestDispatchSync;
 import com.sixbean.testpike.core.document.domain.component.DocumentUploadedEvent;
 import com.sixbean.testpike.core.document.domain.component.ExtractionSourceId;
 import com.sixbean.testpike.core.document.domain.component.MarkdownChunkSplitter;
+import com.sixbean.testpike.core.document.domain.component.extractor.DocumentTextExtractors;
+import com.sixbean.testpike.core.document.domain.service.DocSetService;
 import com.sixbean.testpike.core.document.domain.service.DocumentService;
 import com.sixbean.testpike.core.events.domain.component.AiTaskEventTrimSweeper;
 import com.sixbean.testpike.core.events.domain.service.AiGenPublisher;
 import com.sixbean.testpike.core.executor.domain.component.ArtifactStorage;
-import org.apache.pdfbox.pdmodel.PDDocument;
-import org.apache.pdfbox.text.PDFTextStripper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DuplicateKeyException;
@@ -33,8 +37,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
+import com.sixbean.testpike.common.util.Sha256Hex;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
@@ -86,8 +89,16 @@ public class DocumentServiceImpl implements DocumentService {
     private static final String DEFAULT_EXTRACTION_ALLOW_CATEGORIES =
             CATEGORY_TEST_SPEC + "," + CATEGORY_REQUIREMENT_DOC + "," + CATEGORY_DDL_DICT;
 
-    private static final String TYPE_MARKDOWN = "markdown";
-    private static final String TYPE_PDF = "pdf";
+    /** Hot-updatable per-image upload size gate for the transcription chain. */
+    public static final String IMAGE_MAX_MB_KEY = "ai.doc.image.max-mb";
+    /** Scanned-PDF raster route keys (hot-reload, factory defaults seeded in V687). */
+    public static final String SCANNED_RASTER_ENABLED_KEY = "ai.doc.scanned-pdf-raster.enabled";
+    public static final String PDF_TEXTLESS_RATIO_KEY = "ai.doc.pdf.textless-ratio";
+    public static final String PDF_RASTER_MAX_PAGES_KEY = "ai.doc.pdf.raster-max-pages";
+    static final double DEFAULT_PDF_TEXTLESS_RATIO = 0.05;
+    static final int DEFAULT_PDF_RASTER_MAX_PAGES = 100;
+    private static final int DEFAULT_IMAGE_MAX_MB = 10;
+
     private static final int STATUS_PARSING = 0;
     private static final int STATUS_SUCCESS = 1;
     private static final int STATUS_FAILED = 2;
@@ -104,7 +115,8 @@ public class DocumentServiceImpl implements DocumentService {
                             AND v.id <= tp_document.id) END AS lineage_seq,
                    CASE WHEN lineage_group_id IS NULL THEN NULL ELSE
                         (SELECT count(*) FROM tp_document v
-                          WHERE v.lineage_group_id = tp_document.lineage_group_id) END AS lineage_size
+                          WHERE v.lineage_group_id = tp_document.lineage_group_id) END AS lineage_size,
+                   transcribe_route, set_id
             FROM tp_document
             """;
     private static final RowMapper<DocumentInfo> MAPPER = (rs, rowNum) -> new DocumentInfo(
@@ -112,7 +124,8 @@ public class DocumentServiceImpl implements DocumentService {
             rs.getLong(6), rs.getString(7), rs.getInt(8), rs.getInt(9), rs.getString(10),
             rs.getString(11), rs.getBoolean(12), rs.getBoolean(13), rs.getBoolean(14),
             rs.getInt(15), rs.getObject(16, Long.class),
-            ordinalOrNull(rs, 17), ordinalOrNull(rs, 18));
+            ordinalOrNull(rs, 17), ordinalOrNull(rs, 18), rs.getString(19),
+            rs.getObject(20, Long.class));
 
     /**
      * Read a nullable BIGINT aggregate as Integer. Postgres counts arrive as int8,
@@ -128,6 +141,8 @@ public class DocumentServiceImpl implements DocumentService {
     private final JdbcTemplate jdbcTemplate;
     private final ArtifactStorage artifactStorage;
     private final SystemConfigReader systemConfigReader;
+    private final com.sixbean.testpike.core.document.domain.component
+            .DocumentEmbeddedImageHarvester embeddedImageHarvester;
     private final MarkdownChunkSplitter chunkSplitter;
     private final AiGenPublisher aiGenPublisher;
     private final ApplicationEventPublisher eventPublisher;
@@ -135,6 +150,15 @@ public class DocumentServiceImpl implements DocumentService {
     private final com.sixbean.testpike.core.linkage.domain.service.ObjectChangedEventPublisher
             objectChangedEvents;
     private final com.sixbean.testpike.core.config.domain.service.ConfigService configService;
+    private final DocumentTextExtractors documentTextExtractors;
+    private final com.sixbean.testpike.core.document.domain.component.extractor
+            .ScannedPdfRoutingPolicy scannedPdfRoutingPolicy;
+    private final com.sixbean.testpike.core.document.domain.component.extractor
+            .PdfPageCountProbe pdfPageCountProbe;
+    private final DocSetService docSetService;
+    /** Delete-path hook: a removed object finalizes its pending impact rows at once. */
+    private final com.sixbean.testpike.core.linkage.domain.component.LinkageImpactOrphanSweeper
+            linkageImpactSweeper;
 
     public DocumentServiceImpl(JdbcTemplate jdbcTemplate,
                               ArtifactStorage artifactStorage,
@@ -145,54 +169,154 @@ public class DocumentServiceImpl implements DocumentService {
                               AiTaskEventTrimSweeper eventTrimSweeper,
                               com.sixbean.testpike.core.linkage.domain.service.ObjectChangedEventPublisher
                                       objectChangedEvents,
-                              com.sixbean.testpike.core.config.domain.service.ConfigService configService) {
+                              com.sixbean.testpike.core.config.domain.service.ConfigService configService,
+                              DocumentTextExtractors documentTextExtractors,
+                              com.sixbean.testpike.core.document.domain.component
+                                      .DocumentEmbeddedImageHarvester embeddedImageHarvester,
+                              com.sixbean.testpike.core.document.domain.component.extractor
+                                      .ScannedPdfRoutingPolicy scannedPdfRoutingPolicy,
+                              com.sixbean.testpike.core.document.domain.component.extractor
+                                      .PdfPageCountProbe pdfPageCountProbe,
+                              DocSetService docSetService,
+                              com.sixbean.testpike.core.linkage.domain.component.LinkageImpactOrphanSweeper
+                                      linkageImpactSweeper) {
         this.jdbcTemplate = jdbcTemplate;
         this.artifactStorage = artifactStorage;
         this.systemConfigReader = systemConfigReader;
+        this.embeddedImageHarvester = embeddedImageHarvester;
         this.chunkSplitter = chunkSplitter;
         this.aiGenPublisher = aiGenPublisher;
         this.eventPublisher = eventPublisher;
         this.eventTrimSweeper = eventTrimSweeper;
         this.objectChangedEvents = objectChangedEvents;
         this.configService = configService;
+        this.documentTextExtractors = documentTextExtractors;
+        this.scannedPdfRoutingPolicy = scannedPdfRoutingPolicy;
+        this.pdfPageCountProbe = pdfPageCountProbe;
+        this.docSetService = docSetService;
+        this.linkageImpactSweeper = linkageImpactSweeper;
     }
 
     @Override
     @Audit(objectType = "document", action = "doc_upload", objectId = "#result.id", after = "#result")
     public DocumentInfo upload(long operatorId, long projectId, String filename, byte[] content,
                                String category) {
+        return upload(operatorId, projectId, filename, content, category, null);
+    }
+
+    @Override
+    @Audit(objectType = "document", action = "doc_upload", objectId = "#result.id", after = "#result")
+    public DocumentInfo upload(long operatorId, long projectId, String filename, byte[] content,
+                               String category, Long setId) {
         assertProjectExists(projectId);
-        String fileType = resolveFileType(filename);
+        // Single upload gate shared by the admin, internal and MCP facades:
+        // an owned set id passes through, a foreign or unknown one is refused
+        // naming both sides before any row exists (R40 one source, no second
+        // check per facade). null setId routes into the project default set.
+        Long gatedSetId = docSetService.requireSetForUpload(projectId, setId);
+        String fileType = DocumentFileTypes.resolve(filename);
         String docCategory = resolveCategory(category);
         assertSizeAllowed(content == null ? 0 : content.length);
         byte[] bytes = content == null ? new byte[0] : content;
+        DocumentFormatMagic.assertPackageMatches(fileType, bytes, filename);
+        boolean imageDoc = DocumentFileTypes.isImage(fileType);
+        if (imageDoc) {
+            assertImageSizeAllowed(bytes.length);
+        }
         String fileHash = sha256Hex(bytes);
-        String displayName = stripExtension(filename, fileType);
+        String displayName = DocumentFileTypes.stripExtension(filename);
         Long lineageGroupId = findLineageGroupId(projectId, displayName, fileType);
         assertNotDuplicatedInGroup(fileHash, filename, lineageGroupId);
 
+        String parseToken = imageDoc
+                ? java.util.UUID.randomUUID().toString().replace("-", "")
+                : null;
         Long docId = insertPlaceholder(projectId, displayName, fileType, fileHash,
-                bytes.length, operatorId, docCategory, lineageGroupId);
+                bytes.length, operatorId, docCategory, lineageGroupId, parseToken, gatedSetId);
         if (lineageGroupId == null) {
             // First member of a fresh lineage group: the row roots its own group.
             jdbcTemplate.update("UPDATE tp_document SET lineage_group_id = ? WHERE id = ?",
                     docId, docId);
         }
         String storageKey = "documents/" + projectId + "/" + docId
-                + ("pdf".equals(fileType) ? ".pdf" : ".md");
+                + DocumentFileTypes.storageSuffix(fileType);
         try {
             artifactStorage.putBytes(storageKey, bytes,
-                    "pdf".equals(fileType) ? "application/pdf" : "text/markdown");
+                    DocumentFileTypes.contentType(fileType));
+            if (imageDoc) {
+                // Persist the object key NOW (the terminal markSuccess/markFailed
+                // writes only run on the synchronous parse path): the async
+                // worker fetches the bytes through the original-view door, and
+                // a NULL key at dispatch time would make every transcription
+                // die as missing-original.
+                jdbcTemplate.update("UPDATE tp_document SET storage_key = ?, "
+                        + "updated_at = now() WHERE id = ?", storageKey, docId);
+                // Image rows wait for the async transcription write-back on the
+                // internal parse-result door — no model call inside the request
+                // (minute-level transcription would violate the response budget).
+                // The ai.doc.image-parse dispatch runs after this transaction
+                // commits (named synchronization, same precedent as the
+                // quick-review auto-approve sync): a rolled-back upload must
+                // never strand a message, and a broker outage must never fail
+                // the upload itself — the row degrades to status 0 and the
+                // stall sweeper re-dispatches.
+                com.sixbean.testpike.common.mq.AiDocImageParseMessage dispatch =
+                        new com.sixbean.testpike.common.mq.AiDocImageParseMessage(
+                                docId, projectId, operatorId, parseToken);
+                DocumentImageParseDispatchSync sync =
+                        new DocumentImageParseDispatchSync(aiGenPublisher, dispatch);
+                if (org.springframework.transaction.support
+                        .TransactionSynchronizationManager.isSynchronizationActive()) {
+                    org.springframework.transaction.support
+                            .TransactionSynchronizationManager.registerSynchronization(sync);
+                } else {
+                    sync.afterCommit();
+                }
+                return load(docId);
+            }
             String text = extractText(fileType, bytes);
+            // Scanned-PDF route, judged right after extractText by text
+            // density (per the batch ruling — an image-based PDF must not be
+            // rejected inside the upload request while the route is on). A
+            // real text layer, or the route switched off, keeps the legacy
+            // synchronous behaviour byte-for-byte.
+            if (com.sixbean.testpike.common.storage.DocumentFileTypes.TYPE_PDF
+                    .equals(fileType)) {
+                com.sixbean.testpike.core.document.domain.component.extractor
+                        .ScannedPdfRoutingPolicy.Outcome scanned =
+                        decideScannedPdf(text, bytes);
+                if (scanned.decision() == com.sixbean.testpike.core.document.domain
+                        .component.extractor.ScannedPdfRoutingPolicy.Decision.ROUTE_RASTER) {
+                    return dispatchRasterTranscription(docId, projectId, operatorId, storageKey);
+                }
+                if (scanned.decision() == com.sixbean.testpike.core.document.domain
+                        .component.extractor.ScannedPdfRoutingPolicy.Decision.REJECT_OVER_LIMIT) {
+                    throw new ServiceException("图片版 PDF 共 " + scanned.pageCount()
+                            + " 页，超过单次栅格转录上限 " + rasterMaxPages()
+                            + "（ai.doc.pdf.raster-max-pages，可在「系统设置」调整上限后重新上传）",
+                            BizErrorCode.VALIDATION_ERROR).withMessageKey("document.upload.raster_pdf_exceeds_limit", scanned.pageCount(), rasterMaxPages());
+                }
+            }
             List<ChunkPiece> pieces = chunkSplitter.split(text);
             if (pieces.isEmpty()) {
                 throw new ServiceException("未能从文档中解析出有效内容（可能为图片版 PDF 或空文件），"
                         + "建议改用含文字层的 PDF / Markdown 后，在「需求提取」页点「上传文档」重新上传",
-                        BizErrorCode.VALIDATION_ERROR);
+                        BizErrorCode.VALIDATION_ERROR).withMessageKey("document.upload.no_parseable_content");
             }
             insertChunks(docId, pieces);
             DocumentInfo uploaded = markSuccess(docId, storageKey, pieces.size(),
                     projectId, operatorId, docCategory);
+            if (DocumentFileTypes.TYPE_DOCX.equals(fileType)) {
+                // Embedded prototype screenshots ride the parse that already has
+                // the package bytes in hand. The harvest is best-effort and can
+                // never fail the document; parts past the shared
+                // ai.doc.image.max-mb gate are skipped, not rejected.
+                List<Long> harvestedAssets = embeddedImageHarvester.harvest(projectId, docId,
+                        bytes, systemConfigReader.getInt(IMAGE_MAX_MB_KEY,
+                                DEFAULT_IMAGE_MAX_MB));
+                dispatchAssetTranscription(docId, projectId, operatorId, harvestedAssets,
+                        docCategory);
+            }
             if (lineageGroupId != null) {
                 // Re-upload into a known lineage: pair against the group's newest
                 // parsed version automatically — no manual reanalyze step.
@@ -221,6 +345,322 @@ public class DocumentServiceImpl implements DocumentService {
             log.warn("F1 文档解析失败: docId={} file={} err={}", docId, filename, e.toString());
             return markFailed(docId, storageKey, reason);
         }
+    }
+
+    @Override
+    @Transactional
+    public boolean applyImageAssetParseResult(long assetId, String parseToken, boolean success,
+                                              String summary, String summaryJson,
+                                              String errorMsg, String sourceType) {
+        return applyImageAssetParseResult(assetId, parseToken, success, summary, summaryJson,
+                errorMsg, sourceType, null, null, null, null);
+    }
+
+    @Override
+    @Transactional
+    public boolean applyImageAssetParseResult(long assetId, String parseToken, boolean success,
+                                              String summary, String summaryJson,
+                                              String errorMsg, String sourceType,
+                                              String ocrText, String ocrEngine,
+                                              Integer ocrStatus, String ocrError) {
+        // Provenance honesty for the asset channel: only the two semantic legs
+        // may be booked. An off-list value is refused naming the input; no row moves.
+        if (sourceType != null
+                && !java.util.Set.of("vision-summary", "ocr-derived").contains(sourceType)) {
+            throw new ServiceException("内嵌图转录回执的素材来源值不合规: " + sourceType
+                    + "；请改为下列之一 — vision-summary / ocr-derived"
+                    + "（示例 sourceType=vision-summary），留空表示非机器转录",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("document.embedded.receipt_source_invalid", sourceType);
+        }
+        if (!success) {
+            String reason = (errorMsg == null || errorMsg.isBlank())
+                    ? "内嵌图转录失败，可在「需求提取」页重新上传源文档重新采集该图" : errorMsg;
+            String capped = reason.length() > 480 ? reason.substring(0, 480) : reason;
+            return jdbcTemplate.update("UPDATE tp_document_image SET transcribe_status = 'failed',"
+                            + " transcribe_error = ?, updated_at = now()"
+                            + " WHERE id = ? AND transcribe_status <> 'done'"
+                            + " AND (transcribe_token IS NULL OR transcribe_token = ?)",
+                    capped, assetId, parseToken) > 0;
+        }
+        if (summary == null || summary.isBlank()) {
+            // Same honesty rule as the document door: an empty success would
+            // fake a completed transcription, so the row lands at failed.
+            return jdbcTemplate.update("UPDATE tp_document_image SET transcribe_status = 'failed',"
+                            + " transcribe_error = ?, updated_at = now()"
+                            + " WHERE id = ? AND transcribe_status <> 'done'"
+                            + " AND (transcribe_token IS NULL OR transcribe_token = ?)",
+                    "内嵌图转录结果为空，未写入摘要；重新上传源文档可再次触发该图转录", assetId, parseToken) > 0; // no-cjk-keep: user-facing refusal text, locale key below
+        }
+        return jdbcTemplate.update("UPDATE tp_document_image SET transcribe_status = 'done',"
+                        + " transcript_summary = ?, summary_json = CAST(? AS jsonb),"
+                        + " transcribe_error = NULL,"
+                        + " transcribe_route = ?,"
+                        + " ocr_text = ?, ocr_engine = ?, ocr_status = ?, ocr_error = ?,"
+                        + " ocr_at = CASE WHEN CAST(? AS SMALLINT) IS NULL THEN NULL ELSE now() END,"
+                        + " updated_at = now()"
+                        + " WHERE id = ? AND transcribe_status <> 'done'"
+                        + " AND (transcribe_token IS NULL OR transcribe_token = ?)",
+                summary, summaryJson, sourceType,
+                ocrText, ocrEngine, ocrStatus,
+                ocrError == null || ocrError.isBlank() ? null
+                        : (ocrError.length() > 460 ? ocrError.substring(0, 460) : ocrError),
+                ocrStatus, assetId, parseToken) > 0;
+    }
+
+    @Override
+    @Transactional
+    public boolean applyImageParseResult(long documentId, String parseToken, boolean success,
+                                         String markdown, String errorMsg, String sourceType) {
+        if (parseToken == null || parseToken.isBlank()) {
+            throw new ServiceException("转录回执缺少分代 token，无法核对在途代次；"
+                    + "请到「文档管理」列表对该行点「重新解析」重新发起",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("document.transcribe.receipt_token_missing");
+        }
+        // Provenance honesty: only the three CHECK-pinned transcription legs may
+        // be booked. An off-list value is refused naming the input; no row moves.
+        if (sourceType != null
+                && !java.util.Set.of("vision-transcribe", "ocr-transcribe", "raster-pdf")
+                        .contains(sourceType)) {
+            throw new ServiceException("转录回执的素材来源值不合规: " + sourceType
+                    + "；请改为下列之一 — vision-transcribe / ocr-transcribe / raster-pdf"
+                    + "（示例 sourceType=ocr-transcribe），留空表示非机器转录",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("document.image.receipt_source_invalid", sourceType);
+        }
+        if (!success) {
+            String reason = (errorMsg == null || errorMsg.isBlank())
+                    ? "图片转录失败，请在「需求提取」列表对该行重新提交" : errorMsg;
+            String capped = reason.length() > 480 ? reason.substring(0, 480) : reason;
+            return jdbcTemplate.update("UPDATE tp_document SET status = ?, error_msg = ?,"
+                            + " updated_at = now() WHERE id = ? AND status = ? AND parse_token = ?",
+                    STATUS_FAILED, capped, documentId, STATUS_PARSING, parseToken) > 0;
+        }
+        java.util.List<ChunkPiece> pieces = chunkSplitter.split(
+                markdown == null ? "" : markdown);
+        if (pieces.isEmpty()) {
+            // Same generation gate as every other write: settle the row only
+            // when it is still at parsing WITH THIS token, and report the
+            // truth — an accepted-but-no-op receipt would hide a superseded
+            // generation from the worker.
+            int settled = jdbcTemplate.update("UPDATE tp_document SET status = ?, error_msg = ?,"
+                            + " updated_at = now() WHERE id = ? AND status = ? AND parse_token = ?",
+                    STATUS_FAILED,
+                    "转录结果为空，未入库任何内容；请在「需求提取」列表重新提交该图片",
+                    documentId, STATUS_PARSING, parseToken);
+            return settled > 0;
+        }
+        // The accepted claim books which leg produced the chunks now backing
+        // this row; a null sourceType records no provenance.
+        int claimed = jdbcTemplate.update("UPDATE tp_document SET status = ?, chunk_count = ?,"
+                        + " error_msg = NULL, transcribe_route = ?, updated_at = now()"
+                        + " WHERE id = ? AND status = ? AND parse_token = ?",
+                STATUS_SUCCESS, pieces.size(), sourceType, documentId, STATUS_PARSING, parseToken);
+        if (claimed == 0) {
+            // Terminal row or superseded generation: refuse, change nothing.
+            return false;
+        }
+        insertChunks(documentId, pieces);
+        materializeSelfAsset(documentId, markdown, sourceType);
+        return true;
+    }
+
+    /**
+     * Book the standalone-picture document's own asset row. Before this step
+     * an image uploaded as a single file existed only as document row plus
+     * chunks, so every consumer that reads tp_document_image — the text-image
+     * matcher, the confirmation queue and the cross-document digest door —
+     * was blind to it, and a doc set mixing text files with standalone
+     * prototype images silently lost all of them from the injection surface.
+     * This is a write-side materialization, not a second channel: the row
+     * carries the same unique key (document + content hash), the same
+     * structured summary-card shape and status vocabulary the embedded
+     * harvester uses, so downstream matching/queue/digest stay unchanged
+     * (one shared channel, never a second one).
+     * A re-parse of the same bytes folds into the one row and the latest
+     * booked card wins; body-flow anchors stay NULL because a self asset has
+     * no position inside another document's flow.
+     */
+    private void materializeSelfAsset(long documentId, String summary, String sourceType) {
+        Map<String, Object> doc = jdbcTemplate.queryForMap(
+                "SELECT name, file_type, file_hash, size_bytes, storage_key"
+                        + " FROM tp_document WHERE id = ?", documentId);
+        jdbcTemplate.update("""
+                INSERT INTO tp_document_image (document_id, file_name, media_type,
+                        sha256, byte_size, page_no, para_index, anchor_heading,
+                        storage_key, transcribe_status, transcript_summary,
+                        transcribe_error, transcribe_route, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, NULL, NULL, NULL, ?, 'done', ?, NULL, ?, now(), now())
+                ON CONFLICT (document_id, sha256) DO UPDATE SET
+                        file_name = EXCLUDED.file_name,
+                        storage_key = EXCLUDED.storage_key,
+                        transcribe_status = 'done',
+                        transcript_summary = EXCLUDED.transcript_summary,
+                        transcribe_error = NULL,
+                        transcribe_route = EXCLUDED.transcribe_route,
+                        updated_at = now()
+                """,
+                documentId, doc.get("name"), doc.get("file_type"),
+                doc.get("file_hash"), doc.get("size_bytes"), doc.get("storage_key"),
+                summary, sourceType);
+    }
+
+    @Override
+    @Transactional
+    public DocumentInfo requestImageReparse(long documentId) {
+        java.util.Map<String, Object> current;
+        try {
+            current = jdbcTemplate.queryForMap("SELECT project_id, created_by, file_type, status, "
+                    + "parse_token FROM tp_document WHERE id = ?", documentId);
+        } catch (org.springframework.dao.EmptyResultDataAccessException gone) {
+            throw new ServiceException("文档不存在（可能已被删除），请到「文档管理」列表核对该文档后重新操作",
+                    BizErrorCode.NOT_FOUND).withMessageKey("document.lookup.not_found");
+        }
+        if (!DocumentFileTypes.isImage((String) current.get("file_type"))) {
+            throw new ServiceException("该文档是文本类文件（" + current.get("file_type")
+                    + "），没有图片转录环节；需要重新提取请在「需求提取」页点「提取」",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("document.transcribe.text_file_unsupported", current.get("file_type"));
+        }
+        int status = ((Number) current.get("status")).intValue();
+        if (status == STATUS_PARSING) {
+            throw new ServiceException("该图片正在解析中，请等待本轮完成；"
+                    + "超过时限会自动置为「解析失败」，可在「文档管理」对该行点「重新解析」", BizErrorCode.RESOURCE_CONFLICT).withMessageKey("document.transcribe.image_in_progress");
+        }
+        if (status != STATUS_FAILED) {
+            throw new ServiceException("该图片已解析完成，无需重新解析；"
+                    + "如需重跑请删除文档后在「需求提取」页重新上传", BizErrorCode.VALIDATION_ERROR).withMessageKey("document.transcribe.image_already_done");
+        }
+        String freshToken = java.util.UUID.randomUUID().toString().replace("-", "");
+        // Conditional claim: only a row still at failed with the SAME observed
+        // generation may be rotated — a concurrent write-back that settled the
+        // row first makes this a no-op and the caller sees the honest refusal.
+        // Generation rotation clears the previous leg's booking: the fresh run
+        // carries its own provenance when its write-back lands.
+        int claimed = jdbcTemplate.update("UPDATE tp_document SET status = ?, parse_token = ?,"
+                        + " error_msg = NULL, transcribe_route = NULL, updated_at = now()"
+                        + " WHERE id = ? AND status = ? AND parse_token = ?",
+                STATUS_PARSING, freshToken, documentId, STATUS_FAILED, current.get("parse_token"));
+        if (claimed == 0) {
+            throw new ServiceException("文档状态刚发生变化（另一轮回写可能刚刚完成），请到「文档管理」列表核对该行最新状态后再操作",
+                    BizErrorCode.RESOURCE_CONFLICT).withMessageKey("document.transition.state_changed");
+        }
+        com.sixbean.testpike.common.mq.AiDocImageParseMessage dispatch =
+                new com.sixbean.testpike.common.mq.AiDocImageParseMessage(documentId,
+                        ((Number) current.get("project_id")).longValue(),
+                        ((Number) current.get("created_by")).longValue(), freshToken);
+        DocumentImageParseDispatchSync sync =
+                new DocumentImageParseDispatchSync(aiGenPublisher, dispatch);
+        if (org.springframework.transaction.support.TransactionSynchronizationManager
+                .isSynchronizationActive()) {
+            org.springframework.transaction.support.TransactionSynchronizationManager
+                    .registerSynchronization(sync);
+        } else {
+            sync.afterCommit();
+        }
+        return load(documentId);
+    }
+
+    @Override
+    public String grantImageOriginalViewUrl(long documentId) {
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList(
+                "SELECT name, file_type, storage_key FROM tp_document WHERE id = ?", documentId);
+        if (rows.isEmpty()) {
+            throw new ServiceException("文档 " + documentId + " 不存在，可能已被删除；"
+                    + "请在「需求提取」页刷新列表确认", BizErrorCode.NOT_FOUND).withMessageKey("document.lookup.doc_not_found", documentId);
+        }
+        Map<String, Object> row = rows.get(0);
+        String fileType = String.valueOf(row.get("file_type"));
+        // The transcription channel serves both shapes today: image-family
+        // originals (verbatim leg) and scanned PDFs (raster leg). Other
+        // types still refuse naming the accepted sets.
+        if (!DocumentFileTypes.isImage(fileType)
+                && !DocumentFileTypes.TYPE_PDF.equals(fileType)) {
+            throw new ServiceException("文档《" + row.get("name") + "》的文件类型是 " + fileType
+                    + "，既不是图片族（png/jpg/jpeg/webp/gif/bmp）也不是 PDF，"
+                    + "原件查看口仅受理这两类转录素材；"
+                    + "文字类文档可在「需求提取」页展开该行走分块预览查看原文",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("document.view.original_type_unsupported", row.get("name"), fileType);
+        }
+        Object storedKey = row.get("storage_key");
+        String objectKey = storedKey == null ? null : String.valueOf(storedKey);
+        if (objectKey == null || objectKey.isBlank() || !artifactStorage.exists(objectKey)) {
+            throw new ServiceException("文档《" + row.get("name") + "》的原件在对象存储中不存在"
+                    + "（上传字节可能未落盘或已被清理），无法转录；请在「需求提取」页删除该行后"
+                    + "重新上传原图", BizErrorCode.NOT_FOUND).withMessageKey("document.view.original_object_missing", row.get("name"));
+        }
+        return artifactStorage.grantViewUrl(objectKey);
+    }
+
+    /**
+     * Defers one semantic-transcription dispatch per harvested asset past the
+     * upload transaction, riding the SAME image-parse queue as the legacy
+     * document leg (one queue, two legs — never a second pipeline). Each
+     * message carries its own fresh generation token as the event anchor so
+     * the ai-call ledger can pair run and receipt per picture; the asset
+     * write-back door is guarded by the row's own terminal status.
+     * <p>Entering this pipeline also opens the knowledge-index lane early:
+     * the semantic matcher searches indexed chunk vectors, and a picture's
+     * transcription routinely lands before the extraction write-back ever
+     * publishes the ingest — leaving the first matching pass structurally
+     * empty. The document's own chunk rows therefore ride the single
+     * existing kb-ingest producer at pipeline entry (the chunk rows commit
+     * with this same upload transaction, the consumer rebuilds its vectors
+     * by delete-then-add, so the later extraction-time publish stays a safe
+     * re-ingest rather than a swallowed duplicate — never a second indexer,
+     * R40). Text-only and standalone-picture uploads never reach this seam,
+     * so their existing publish posture stays byte-zero.
+     */
+    private void dispatchAssetTranscription(long docId, long projectId, long operatorId,
+                                           List<Long> assetIds, String category) {
+        if (assetIds == null || assetIds.isEmpty()) {
+            return;
+        }
+        for (Long assetId : assetIds) {
+            String assetToken = java.util.UUID.randomUUID().toString().replace("-", "");
+            com.sixbean.testpike.common.mq.AiDocImageParseMessage dispatch =
+                    new com.sixbean.testpike.common.mq.AiDocImageParseMessage(
+                            docId, projectId, operatorId, assetToken, assetId);
+            DocumentImageParseDispatchSync sync =
+                    new DocumentImageParseDispatchSync(aiGenPublisher, dispatch);
+            if (org.springframework.transaction.support
+                    .TransactionSynchronizationManager.isSynchronizationActive()) {
+                org.springframework.transaction.support
+                        .TransactionSynchronizationManager.registerSynchronization(sync);
+            } else {
+                sync.afterCommit();
+            }
+        }
+        com.sixbean.testpike.common.mq.AiKbIngestMessage ingest =
+                new com.sixbean.testpike.common.mq.AiKbIngestMessage(
+                        docId, projectId, operatorId, System.currentTimeMillis(), category);
+        DocumentKbIngestDispatchSync ingestSync =
+                new DocumentKbIngestDispatchSync(aiGenPublisher, ingest);
+        if (org.springframework.transaction.support
+                .TransactionSynchronizationManager.isSynchronizationActive()) {
+            org.springframework.transaction.support
+                    .TransactionSynchronizationManager.registerSynchronization(ingestSync);
+        } else {
+            ingestSync.afterCommit();
+        }
+    }
+
+    @Override
+    public String grantImageAssetViewUrl(long assetId) {
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList(
+                "SELECT file_name, storage_key FROM tp_document_image WHERE id = ?", assetId);
+        if (rows.isEmpty()) {
+            throw new ServiceException("内嵌图资产 " + assetId + " 不存在（源文档可能已删除，"
+                    + "或该图尚未随解析入库）；请在「需求提取」页刷新该文档的内嵌图列表确认",
+                    BizErrorCode.NOT_FOUND).withMessageKey("document.embedded.asset_missing", assetId);
+        }
+        Map<String, Object> row = rows.get(0);
+        Object storedKey = row.get("storage_key");
+        String objectKey = storedKey == null ? null : String.valueOf(storedKey);
+        if (objectKey == null || objectKey.isBlank() || !artifactStorage.exists(objectKey)) {
+            throw new ServiceException("内嵌图《" + row.get("file_name")
+                    + "》的原件在对象存储中不存在（上传字节可能未落盘或已被清理），无法转录；"
+                    + "请在「需求提取」页删除该源文档后重新上传，采集会重新入库该图",
+                    BizErrorCode.NOT_FOUND).withMessageKey("document.embedded.original_object_missing", row.get("file_name"));
+        }
+        return artifactStorage.grantViewUrl(objectKey);
     }
 
     /**
@@ -275,7 +715,7 @@ public class DocumentServiceImpl implements DocumentService {
      * the id DESC tie-break pinned; an off-list key is refused fail-closed.
      */
     private String orderClause(String sortBy, String sortDir) {
-        String column = SortColumnPolicy.require(sortBy, SORT_COLUMNS, "文档");
+        String column = SortColumnPolicy.require(sortBy, SORT_COLUMNS, "Document");
         if (column == null) {
             return " ORDER BY id DESC";
         }
@@ -287,6 +727,12 @@ public class DocumentServiceImpl implements DocumentService {
     @Override
     public PageResult<DocumentInfo> list(long projectId, Integer status, String keyword, String category,
                                          int page, int size, String sortBy, String sortDir) {
+        return list(projectId, status, keyword, category, null, page, size, sortBy, sortDir);
+    }
+
+    @Override
+    public PageResult<DocumentInfo> list(long projectId, Integer status, String keyword, String category,
+                                         Long setId, int page, int size, String sortBy, String sortDir) {
         int safePage = Math.max(1, page);
         int safeSize = Math.min(200, Math.max(1, size == 0 ? 20 : size));
         StringBuilder where = new StringBuilder(" WHERE project_id = ?");
@@ -299,6 +745,10 @@ public class DocumentServiceImpl implements DocumentService {
         if (category != null && !category.isBlank()) {
             where.append(" AND doc_category = ?");
             args.add(category.trim().toUpperCase());
+        }
+        if (setId != null) {
+            where.append(" AND set_id = ?");
+            args.add(setId);
         }
         if (keyword != null && !keyword.isBlank()) {
             where.append(" AND name ILIKE ?");
@@ -322,13 +772,39 @@ public class DocumentServiceImpl implements DocumentService {
                 .stream().findFirst().orElse(null);
         if (current == null) {
             throw new ServiceException("文档不存在（或已删除）"
-                    + "，请点「刷新」确认列表最新记录，无需重复删除", BizErrorCode.NOT_FOUND);
+                    + "，请点「刷新」确认列表最新记录，无需重复删除", BizErrorCode.NOT_FOUND).withMessageKey("document.delete.not_found");
         }
         AuditLogContext.setBefore(AuditSnapshot.snapshot(current));
         String storageKey = current.storageKey();
+        // Harvested embedded-picture objects leave with the document row: the
+        // FK cascade drops tp_document_image but never touches object storage,
+        // so sweep the recorded keys first (R57 create/delete pairing).
+        for (String assetKey : jdbcTemplate.queryForList(
+                "SELECT storage_key FROM tp_document_image "
+                        + "WHERE document_id = ? AND storage_key IS NOT NULL",
+                String.class, id)) {
+            artifactStorage.deleteQuietly(assetKey);
+        }
         jdbcTemplate.update("UPDATE tp_requirement SET source_id=NULL, updated_at=now() "
                         + "WHERE source_id=?", ExtractionSourceId.forDocument(id));
+        // Anchor disposition ledger (append-only): requirement rows keep the
+        // dangling anchor verbatim so recall history survives, but each one gets
+        // an audit row naming the deleted document — otherwise the evidence link
+        // on screen points at nothing and says nothing (the orphan family).
+        // The unique key keeps a replayed delete from inserting a second row.
+        jdbcTemplate.update("INSERT INTO tp_requirement_anchor_audit"
+                        + " (requirement_id, anchor_document_id, reason, source)"
+                        + " SELECT r.id, ?, 'source-document-deleted', 'document-delete'"
+                        + " FROM tp_requirement r"
+                        + " WHERE (r.source_anchor->>'documentId') ~ '^[0-9]+$'"
+                        + " AND (r.source_anchor->>'documentId')::bigint = ?"
+                        + " ON CONFLICT (requirement_id, anchor_document_id) DO NOTHING",
+                id, id);
         jdbcTemplate.update("DELETE FROM tp_document WHERE id = ?", id);
+        // Ledger hook: pending impact rows whose upstream document row just
+        // died reach the consumed terminal in this round instead of waiting
+        // for the daily backstop sweep (single-source component, R40).
+        linkageImpactSweeper.sweepUpstream("doc", id);
         // Ledger lifetime: the process-event faces of a deleted document have no
         // owner row left, so they are purged in the same transaction — an orphan
         // stream must never stay readable under a reused id. Same transaction is
@@ -344,51 +820,32 @@ public class DocumentServiceImpl implements DocumentService {
                 (ResultSetExtractor<Boolean>) rs -> rs.next(), projectId);
         if (exists == null || !exists) {
             throw new ServiceException("项目不存在（或已删除）"
-                    + "，请先在顶栏切换项目，再进入「需求提取」页操作", BizErrorCode.NOT_FOUND);
+                    + "，请先在顶栏切换项目，再进入「需求提取」页操作", BizErrorCode.NOT_FOUND).withMessageKey("document.upload.project_not_found");
         }
     }
 
     
-    private static String resolveFileType(String filename) {
-        String lower = filename == null ? "" : filename.toLowerCase();
-        int dot = lower.lastIndexOf('.');
-        if (dot < 0 || dot == lower.length() - 1) {
-            throw new ServiceException("不支持的文件类型，仅支持 pdf / markdown（.md/.markdown），"
-                    + "请重新选择文件上传，正确写法示例：需求说明.md / spec.pdf",
-                    BizErrorCode.VALIDATION_ERROR);
-        }
-        String ext = lower.substring(dot + 1);
-        if ("pdf".equals(ext)) {
-            return TYPE_PDF;
-        }
-        if ("md".equals(ext) || "markdown".equals(ext)) {
-            return TYPE_MARKDOWN;
-        }
-        throw new ServiceException("不支持的文件类型 ." + ext + "，仅支持 pdf / markdown（.md/.markdown），"
-                + "请改名或转存为 .pdf / .md / .markdown 后重新上传，正确写法示例：spec.pdf",
-                BizErrorCode.VALIDATION_ERROR);
-    }
-
     private void assertSizeAllowed(long sizeBytes) {
         int maxMb = systemConfigReader.getInt(MAX_SIZE_MB_KEY, DEFAULT_MAX_SIZE_MB);
         if (sizeBytes > (long) maxMb * 1024 * 1024) {
             throw new ServiceException("文件超过大小上限 " + maxMb + "MB，"
                     + "请拆分文档分批上传，或在「系统设置」将 ai.doc.max-size-mb 调整为更大值后重试",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("document.upload.file_too_large", maxMb);
         }
     }
 
-    private static String sha256Hex(byte[] content) {
-        try {
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            StringBuilder sb = new StringBuilder(64);
-            for (byte b : digest.digest(content)) {
-                sb.append(String.format("%02x", b));
-            }
-            return sb.toString();
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException(e);
+    private void assertImageSizeAllowed(long sizeBytes) {
+        int maxMb = systemConfigReader.getInt(IMAGE_MAX_MB_KEY, DEFAULT_IMAGE_MAX_MB);
+        if (sizeBytes > (long) maxMb * 1024 * 1024) {
+            throw new ServiceException("图片超过转录大小上限 " + maxMb + "MB，"
+                    + "请压缩后重新上传，或在「系统设置」将 ai.doc.image.max-mb 调整为更大值",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("document.upload.image_too_large", maxMb);
         }
+    }
+
+    /** Delegates to the single digest source in common (no second hash impl). */
+    private static String sha256Hex(byte[] content) {
+        return Sha256Hex.of(content);
     }
 
     /**
@@ -421,16 +878,8 @@ public class DocumentServiceImpl implements DocumentService {
         if (!same.isEmpty()) {
             throw new ServiceException("文档已存在（内容与该文档已上传版本相同：" + filename + "），"
                     + "如需保留两份请改名后上传，或在「需求提取」列表「文档血缘」列查看历史版本",
-                    BizErrorCode.RESOURCE_CONFLICT);
+                    BizErrorCode.RESOURCE_CONFLICT).withMessageKey("document.upload.duplicate_content", filename);
         }
-    }
-
-    
-    private static String stripExtension(String filename, String fileType) {
-        String lower = filename.toLowerCase();
-        String suffix = "." + ("markdown".equals(fileType)
-                ? (lower.endsWith(".markdown") ? "markdown" : "md") : "pdf");
-        return filename.substring(0, filename.length() - suffix.length());
     }
 
     
@@ -444,7 +893,7 @@ public class DocumentServiceImpl implements DocumentService {
                     + "，仅支持 TEST_SPEC（测试规格说明）/ REQUIREMENT_DOC（需求文档）"
                     + " / DDL_DICT（数据字典）/ REFERENCE（参考文档），"
                     + "请在「上传文档」对话框的「分类」下拉中选择，正确写法：TEST_SPEC / REQUIREMENT_DOC / DDL_DICT / REFERENCE",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("document.upload.category_unsupported", category);
         }
         return upper;
     }
@@ -470,7 +919,7 @@ public class DocumentServiceImpl implements DocumentService {
 
     private Long insertPlaceholder(long projectId, String name, String fileType, String fileHash,
                                    long sizeBytes, long operatorId, String category,
-                                   Long lineageGroupId) {
+                                   Long lineageGroupId, String parseToken, Long setId) {
         try {
             // Usage switches start from category-derived defaults (single source:
             // this insert). The extraction participation default comes from the
@@ -486,26 +935,81 @@ public class DocumentServiceImpl implements DocumentService {
                     INSERT INTO tp_document (project_id, name, file_type, file_hash, size_bytes,
                                             status, created_by, doc_category,
                                             use_for_extraction, use_in_case_prompt, use_in_grounding,
-                                            lineage_group_id)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, TRUE, TRUE, ?) RETURNING id
+                                            lineage_group_id, parse_token, set_id)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, TRUE, TRUE, ?, ?, ?) RETURNING id
                     """, Long.class, projectId, name, fileType, fileHash, sizeBytes,
-                    STATUS_PARSING, operatorId, category, useForExtraction, lineageGroupId);
+                    STATUS_PARSING, operatorId, category, useForExtraction, lineageGroupId,
+                    parseToken, setId);
         } catch (DuplicateKeyException e) {
             throw new ServiceException("文档已存在（并发重复上传）"
-                    + "，请点「刷新」确认已入库记录，无需再次上传", BizErrorCode.RESOURCE_CONFLICT);
+                    + "，请点「刷新」确认已入库记录，无需再次上传", BizErrorCode.RESOURCE_CONFLICT).withMessageKey("document.upload.duplicate_concurrent");
         }
     }
 
     
     private String extractText(String fileType, byte[] bytes) throws IOException {
-        if (!TYPE_PDF.equals(fileType)) {
-            return new String(bytes, StandardCharsets.UTF_8);
+        return documentTextExtractors.extract(fileType, bytes);
+    }
+
+    /**
+     * Routing decision for a PDF right after text extraction. The judgment
+     * is the scanned-PDF policy over the real page count and the three
+     * hot-reloadable keys.
+     */
+    private com.sixbean.testpike.core.document.domain.component.extractor
+            .ScannedPdfRoutingPolicy.Outcome decideScannedPdf(String text, byte[] bytes) {
+        int pages = pdfPageCountProbe.countPages(bytes);
+        return scannedPdfRoutingPolicy.decide(text, pages,
+                systemConfigReader.getBoolean(SCANNED_RASTER_ENABLED_KEY, true),
+                textlessRatio(), rasterMaxPages());
+    }
+
+    private double textlessRatio() {
+        String raw = systemConfigReader.getRaw(PDF_TEXTLESS_RATIO_KEY);
+        if (raw == null || raw.isBlank()) {
+            return DEFAULT_PDF_TEXTLESS_RATIO;
         }
-        try (PDDocument doc = PDDocument.load(new ByteArrayInputStream(bytes))) {
-            PDFTextStripper stripper = new PDFTextStripper();
-            stripper.setSortByPosition(true);
-            return stripper.getText(doc);
+        try {
+            double parsed = Double.parseDouble(raw.trim());
+            if (parsed < 0) {
+                return 0;
+            }
+            return parsed > 1 ? 1 : parsed;
+        } catch (NumberFormatException malformed) {
+            return DEFAULT_PDF_TEXTLESS_RATIO;
         }
+    }
+
+    private int rasterMaxPages() {
+        return systemConfigReader.getInt(PDF_RASTER_MAX_PAGES_KEY, DEFAULT_PDF_RASTER_MAX_PAGES);
+    }
+
+    /**
+     * Park a text-less PDF at status 0 with a fresh generation token, then
+     * dispatch the transcription ride after commit — the exact channel,
+     * token grammar and door the image documents already use (no second
+     * write path, R40). The page rasterization itself runs on the consumer
+     * side so no model call ever lands inside the upload request.
+     */
+    private DocumentInfo dispatchRasterTranscription(long docId, long projectId,
+                                                     long operatorId, String storageKey) {
+        String freshToken = java.util.UUID.randomUUID().toString().replace("-", "");
+        jdbcTemplate.update("UPDATE tp_document SET status = ?, parse_token = ?, "
+                        + "storage_key = ?, updated_at = now() WHERE id = ?",
+                STATUS_PARSING, freshToken, storageKey, docId);
+        com.sixbean.testpike.common.mq.AiDocImageParseMessage dispatch =
+                new com.sixbean.testpike.common.mq.AiDocImageParseMessage(
+                        docId, projectId, operatorId, freshToken);
+        DocumentImageParseDispatchSync sync =
+                new DocumentImageParseDispatchSync(aiGenPublisher, dispatch);
+        if (org.springframework.transaction.support
+                .TransactionSynchronizationManager.isSynchronizationActive()) {
+            org.springframework.transaction.support
+                    .TransactionSynchronizationManager.registerSynchronization(sync);
+        } else {
+            sync.afterCommit();
+        }
+        return load(docId);
     }
 
     private void insertChunks(long docId, List<ChunkPiece> pieces) {
@@ -555,7 +1059,7 @@ public class DocumentServiceImpl implements DocumentService {
             throw new ServiceException("修改文档分类必须给出目标分类"
                     + "（TEST_SPEC/REQUIREMENT_DOC/DDL_DICT/REFERENCE），"
                     + "请在列表行的「分类」下拉中选择目标分类，正确写法：TEST_SPEC / REQUIREMENT_DOC / DDL_DICT / REFERENCE",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("document.update.category_required");
         }
         String target = resolveCategory(category);
         int updated = jdbcTemplate.update(
@@ -591,7 +1095,7 @@ public class DocumentServiceImpl implements DocumentService {
             throw new ServiceException("文档用途开关必须逐项给出目标值（缺少："
                     + String.join("、", missing) + "），"
                     + "请在列表行「参与用途」中逐项开启「需求提取」「用例生成」「知识接地」后保存",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("document.update.purpose_values_missing", String.join("、", missing));
         }
         int updated = jdbcTemplate.update(
                 "UPDATE tp_document SET use_for_extraction = ?, use_in_case_prompt = ?,"
@@ -608,7 +1112,7 @@ public class DocumentServiceImpl implements DocumentService {
     private static void requireRevision(Integer revision) {
         if (revision == null) {
             throw new ServiceException("编辑文档必须携带 revision（并发保护版本号，"
-                    + "请点「刷新」回到「需求提取」列表重新打开编辑后重试）", BizErrorCode.VALIDATION_ERROR);
+                    + "请点「刷新」回到「需求提取」列表重新打开编辑后重试）", BizErrorCode.VALIDATION_ERROR).withMessageKey("document.update.revision_required");
         }
     }
 

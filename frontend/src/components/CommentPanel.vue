@@ -73,7 +73,7 @@
             <el-button link size="small" @click="pendingFiles.splice(i, 1)">×</el-button>
           </li>
         </ul>
-        <input ref="fileInput" type="file" accept=".png,.jpg,.jpeg,.gif,.webp" multiple hidden @change="onFileChosen" />
+        <input ref="fileInput" type="file" accept=".png,.jpg,.jpeg,.gif,.webp,.pdf,.docx,.xlsx" multiple hidden @change="onFileChosen" />
       </div>
     </template>
   </section>
@@ -155,7 +155,7 @@ function onFileChosen(ev: Event) {
 
 
 function attachPendingFiles(files: File[]) {
-  const extOk = ['.png', '.jpg', '.jpeg', '.gif', '.webp']
+  const extOk = ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.pdf', '.docx', '.xlsx']
   for (const f of files) {
     const lower = f.name.toLowerCase()
     if (!extOk.some((x) => lower.endsWith(x))) {

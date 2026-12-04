@@ -29,6 +29,17 @@
         >
           <DocumentCategoryOptions />
         </el-select>
+        <el-select
+          v-model="filters.setId"
+          :placeholder="t('document.setAll')"
+          clearable
+          filterable
+          style="width: 150px"
+          data-test="doc-filter-set"
+          @change="load(1)"
+        >
+          <el-option v-for="s in docSets" :key="s.id" :label="setFilterLabel(s)" :value="s.id" />
+        </el-select>
         <el-input
           v-model="filters.keyword"
           :placeholder="t('document.searchPlaceholder')"
@@ -58,8 +69,44 @@
               </el-button>
             </span>
           </el-tooltip>
+          <el-button data-test="doc-set-manage-btn" :disabled="!projectId" @click="setManageVisible = true">{{ t('document.setManage') }}</el-button>
           <el-button :icon="Refresh" data-test="doc-refresh-btn" @click="load()">{{ t('document.refresh') }}</el-button>
         </div>
+      </div>
+
+      <!-- Bundling bar (R21 fourth revision): conditional on the checked
+           rows, so it never blocks the merged filter band; writers only. -->
+      <div v-if="selectedRows.length && canWrite" class="set-batch-bar" data-test="doc-set-batch-bar">
+        <span class="set-batch-count">{{ t('document.selectedCount', { n: selectedRows.length }) }}</span>
+        <el-button size="small" type="primary" plain data-test="doc-set-assign-btn" @click="openAssignDialog">
+          {{ t('document.assignToSet') }}
+        </el-button>
+        <el-tooltip :content="t('document.unassignTip')" :disabled="selectedInSetCount > 0" placement="top">
+          <span>
+            <el-button
+              size="small"
+              :disabled="selectedInSetCount === 0"
+              data-test="doc-set-unassign-btn"
+              @click="unassignSelected"
+            >{{ t('document.unassignFromSet') }}</el-button>
+          </span>
+        </el-tooltip>
+        <el-tooltip :content="selectedRows.length >= 2 ? t('document.extractJointNeedOneSet') : t('document.extractJointTip')" :disabled="jointExtractSetId !== null" placement="top">
+          <span>
+            <el-button
+              size="small"
+              type="primary"
+              plain
+              data-test="doc-set-joint-extract-btn"
+              :disabled="jointExtractSetId === null"
+              :loading="jointExtractBusy"
+              @click="jointExtract"
+            >{{ t('document.extractJoint') }}</el-button>
+          </span>
+        </el-tooltip>
+        <el-button size="small" data-test="doc-clear-selection-btn" @click="clearPickedSelection">
+          {{ t('common.clearSelection') }}
+        </el-button>
       </div>
 
       <el-alert
@@ -71,7 +118,7 @@
         :title="t('document.readonlyHint')"
       />
 
-      <TableSkeleton v-if="loading" :cols="10" data-test="documentlistview-skeleton" />
+      <TableSkeleton v-if="loading && !rows.length" :cols="10" data-test="documentlistview-skeleton" />
       <!-- Main doc list: header sort is server-side — every
  sortable column below carries a SORT_KEY_MAP key and the ORDER BY happens
  in core SQL over the whole project window. The secondary table
@@ -80,8 +127,9 @@
 <!-- tp-column-config-exempt: the document ledger table pairs each row with a
       change-diff expandable sub-table; a hideable-columns panel would let users
       strip the lineage/diff affordance that keys this surface (AL batch note). -->
-      <el-table border :data="rows" data-test="doc-table" class="data-table" row-key="id"
-        @sort-change="onSortChange" v-else>
+      <el-table ref="docTableRef" border :data="rows" data-test="doc-table" class="data-table" row-key="id"
+        @sort-change="onSortChange" @selection-change="onSelectionChange" v-else>
+        <el-table-column type="selection" reserve-selection width="46" :selectable="() => canWrite" data-test="doc-select-col" />
         <el-table-column prop="name" :label="t('document.name')" min-width="220" show-overflow-tooltip
           sortable="custom" />
         <!-- Lineage column: versions of one logical document share a group id;
@@ -129,6 +177,12 @@
             <el-tag v-else :type="docCategoryTagType(row.category)" size="small" data-test="doc-category-tag">
               {{ docCategoryLabel(row.category) }}
             </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column :label="t('document.setCol')" width="150" align="center">
+          <template #default="{ row }">
+            <el-tag v-if="row.setId" size="small" type="info" data-test="doc-set-tag">{{ setNameOf(row.setId) }}</el-tag>
+            <span v-else data-test="doc-set-none">{{ t('document.setNone') }}</span>
           </template>
         </el-table-column>
         <el-table-column :label="t('document.usage')" width="260" align="center">
@@ -410,7 +464,10 @@
         :max-size-mb="DOC_MAX_SIZE_MB"
         :tip="t('uploadDialog.docTip')"
         :submit-text="t('document.upload')"
+        :submit-error="uploadSubmitError"
+        :multiple="true"
         :upload-fn="doUpload"
+        :batch-upload-fn="doBatchUpload"
         @uploaded="onUploaded"
       >
         <!-- IA fix: the upload category belongs to the upload action, so it
@@ -430,6 +487,32 @@
             >
               <DocumentCategoryOptions />
             </el-select>
+            <!-- Upload-set door (user report 11-28): the set is required and
+                 sits beside the category in the same row; the inline create
+                 reuses the docSets API single source, so a user with no set
+                 is never dead-ended. -->
+            <span class="upload-category-label is-required" data-test="doc-upload-set-required-mark">{{ t('document.uploadSet') }}</span>
+            <el-select
+              v-model="uploadSetId"
+              :placeholder="t('document.uploadSet')"
+              style="width: 180px"
+              filterable
+              data-test="doc-upload-set-select"
+            >
+              <el-option
+                v-for="s in uploadSets"
+                :key="s.id"
+                :label="s.name"
+                :value="s.id"
+              />
+            </el-select>
+            <el-button
+              text
+              type="primary"
+              size="small"
+              data-test="doc-upload-set-create"
+              @click="createSetInline"
+            >+ {{ t('document.uploadSetCreate') }}</el-button>
           </div>
         </template>
       </FileUploadDialog>
@@ -440,23 +523,96 @@
         :can-write="canWrite"
         @updated="load()"
       />
+
+      <!-- Image-parse revisit door (R67): run list + per-run cursor replay
+           through the SHARED RunHistoryDialog chain, same base as the
+           survey / probe / extraction doors (R40, no second tail). The
+           retention pointer names the standing stream-retention key. -->
+      <RunHistoryDialog
+        v-model="parseHistVisible"
+        :load-runs="loadImageParseRuns"
+        :fetch-frames="fetchImageParseFrames"
+        retention-param="ai.stream.event-retention-days"
+      />
+
+      <!-- Picture-text confirmation queue: one-click answers for
+           low-confidence image-text matches; deep-linkable via ?imgQueue=
+           so the queue stays reachable after leaving the page (R67). -->
+      <ImageLinkQueueDialog
+        v-model="imgQueueVisible"
+        :doc-id="imgQueueDoc?.id ?? null"
+        :doc-name="imgQueueDoc?.name ?? ''"
+        :can-write="canWrite"
+      />
+
+      <!-- Bundling door: one dialog, one click — pick an existing set or
+           type a new name (create + bundle in the same submit). The two
+           paths clear each other so a submit is never ambiguous. -->
+      <el-dialog v-model="assignVisible" :title="t('document.assignDialogTitle')" class="tp-dialog--sm" data-test="doc-assign-dialog">
+        <div class="assign-field">
+          <div class="assign-field-label">{{ t('document.assignPickExisting') }}</div>
+          <el-select
+            v-model="assignTargetId"
+            filterable
+            clearable
+            :placeholder="t('document.assignPickPlaceholder')"
+            style="width: 100%"
+            data-test="doc-assign-pick"
+            @change="assignNewName = ''"
+          >
+            <el-option v-for="s in docSets" :key="s.id" :label="setOptionLabel(s)" :value="s.id" />
+          </el-select>
+        </div>
+        <div class="assign-field">
+          <div class="assign-field-label">{{ t('document.assignCreateNew') }}</div>
+          <el-input
+            v-model="assignNewName"
+            maxlength="60"
+            clearable
+            :placeholder="t('document.assignNewPlaceholder')"
+            data-test="doc-assign-newname"
+            @input="assignTargetId = null"
+          />
+        </div>
+        <template #footer>
+          <el-button data-test="doc-assign-cancel" @click="assignVisible = false">{{ t('document.cancel') }}</el-button>
+          <el-button
+            type="primary"
+            :loading="assignBusy"
+            :disabled="!assignReady"
+            data-test="doc-assign-confirm"
+            @click="confirmAssign"
+          >{{ t('document.assignConfirm') }}</el-button>
+        </template>
+      </el-dialog>
+
+      <DocSetManagerDrawer
+        v-model="setManageVisible"
+        :project-id="projectId"
+        :can-write="canWrite"
+        @view-docs="onDocSetViewDocs"
+        @extract-set="onDocSetExtract"
+      />
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '@/stores/auth'
 import { useKeepAliveList } from '@/composables/useKeepAliveList'
 import { useProjectPageContext } from '@/composables/useProjectPageContext'
 import { Refresh, Search, Upload } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import type { TableInstance } from 'element-plus'
 import { bizErrorMsg } from '@/utils/bizError'
+import { classifyUploadOutcome } from '@/utils/uploadOutcome'
 import FileUploadDialog from '@/components/FileUploadDialog.vue'
 import ProjectOwnerEcho from '@/components/ProjectOwnerEcho.vue'
 import DocumentCategoryOptions from '@/components/DocumentCategoryOptions.vue'
+import DocSetManagerDrawer from '@/components/DocSetManagerDrawer.vue'
 import ExtractPreviewDialog from '@/views/ai/ExtractPreviewDialog.vue'
 import RowActions, { type RowAction } from '@/components/RowActions.vue'
 import {
@@ -477,17 +633,32 @@ import {
   docCategoryTagType,
   docStatusTag,
   fmtDocSize,
+  getDocument,
+  isImageDocType,
   listDocuments,
+  reparseDocument,
   updateDocumentCategory,
   updateDocumentUsageSwitches,
   uploadDocument,
+  uploadDocumentsBatch,
+  type DocumentBatchResult,
   type DocumentView,
 } from '@/api/document'
+import RunHistoryDialog from '@/components/RunHistoryDialog.vue'
+import ImageLinkQueueDialog from '@/components/ImageLinkQueueDialog.vue'
+import { assignDocsToSet, createDocSet, extractDocSet, listDocSets, unassignDocsFromSet, type DocSetView } from '@/api/docSets'
+import {
+  fetchDocumentImageParseRuns,
+  fetchImageParseEvents,
+  type AiTaskRunRow,
+  type ExtractionEvent,
+} from '@/api/taskEvents'
 
 defineOptions({ name: 'DocumentList' })
 
 const { t } = useI18n()
 const router = useRouter()
+const route = useRoute()
 const auth = useAuthStore()
 
 // AK: single-source wiring to the global project context (URL priority chain ->
@@ -501,9 +672,234 @@ const loading = ref(false)
 // Requirement docs first on this page (the upload surface of requirement
 // extraction): the dialog opens on REQUIREMENT_DOC instead of TEST_SPEC.
 const uploadCategory = ref<string>('REQUIREMENT_DOC')
-const filters = reactive<{ status: number | null; category: string | null; keyword: string }>({
-  status: null, category: null, keyword: '',
+const filters = reactive<{ status: number | null; category: string | null; keyword: string; setId: number | null }>({
+  status: null, category: null, keyword: '', setId: null,
 })
+
+// ── Document-set grouping ──
+// The set directory is a project-scoped read served by the doc-set doors
+// (api/docSets mirror). Membership itself is the server single source:
+// every row carries setId from the list endpoint, never re-derived here.
+const docSets = ref<DocSetView[]>([])
+const SET_DIRECTORY_CAP = 200
+
+async function loadDocSets(): Promise<void> {
+  if (!projectId.value) {
+    docSets.value = []
+    return
+  }
+  try {
+    const res = await listDocSets(projectId.value, 1, SET_DIRECTORY_CAP)
+    docSets.value = res.list || []
+  } catch {
+    // a failed directory read leaves the filter empty; the owning-set
+    // column still renders with the honest id fallback below
+    docSets.value = []
+  }
+}
+
+/** Label for the owning-set column: name from the directory, raw id as an
+ *  honest fallback when the set sits beyond the loaded directory cap. */
+function setNameOf(id: number): string {
+  return docSets.value.find((s) => s.id === id)?.name ?? `#${id}`
+}
+
+/** Set names are not forced unique per project (V707 model note), so the
+ *  pickers append the set id only when the loaded directory really holds
+ *  two sets under one name — same labels must never be unclickable twins. */
+const duplicatedSetNames = computed(() => {
+  const counts = new Map<string, number>()
+  for (const s of docSets.value) counts.set(s.name, (counts.get(s.name) ?? 0) + 1)
+  return new Set([...counts.entries()].filter(([, n]) => n > 1).map(([k]) => k))
+})
+function setFilterLabel(s: DocSetView): string {
+  return duplicatedSetNames.value.has(s.name) ? `${s.name} #${s.id}` : s.name
+}
+function setOptionLabel(s: DocSetView): string {
+  const base = `${s.name} (${s.documentCount})`
+  return duplicatedSetNames.value.has(s.name) ? `${base} · #${s.id}` : base
+}
+
+// ── Sets management facade (user report: create-only sets) ──
+// The drawer pages the WHOLE set directory server-side; "view documents"
+// reuses the existing set-filter channel below (one fetch source), so the
+// management door never grows a second listing of its own.
+const setManageVisible = ref(false)
+
+function onDocSetViewDocs(id: number): void {
+  filters.setId = id
+  setManageVisible.value = false
+  load(1)
+  ElMessage.success(t('document.setViewFilterToast', { name: setNameOf(id) }))
+}
+
+// Whole-set launch from the management drawer. Same extractDocSet single
+// source as the batch bar: the drawer only emits the id, this page owns the
+// preview dialog and the list refresh, so a closed upload dialog never
+// leaves the batch without a launch door.
+const setExtractBusy = ref(false)
+
+async function onDocSetExtract(setId: number): Promise<void> {
+  if (setExtractBusy.value) return
+  setExtractBusy.value = true
+  try {
+    const primary = await extractDocSet(setId)
+    ElMessage.success(t('document.extractJointOk', { name: setNameOf(setId) }))
+    await quietReload()
+    openExtract(primary)
+  } catch (e: unknown) {
+    ElMessage.error(bizErrorMsg(e, t('document.extractJointFail')))
+  } finally {
+    setExtractBusy.value = false
+  }
+}
+
+const selectedRows = ref<DocumentView[]>([])
+const docTableRef = ref<TableInstance>()
+
+/**
+ * Drop every checked row for the current batch: the table instance and the
+ * page-level picked collection move together, so a cancelled batch leaves no
+ * checked rows behind on the visible page.
+ */
+function clearPickedSelection(): void {
+  selectedRows.value = []
+  docTableRef.value?.clearSelection()
+}
+const selectedInSetCount = computed(() => selectedRows.value.filter((r) => r.setId != null).length)
+
+// ── Joint extraction entry (whole-set run, batch bar) ──
+// The set-level door bundles EVERY document of one set, so the button is
+// only live when the checked rows carry at least two memberships and they
+// all point to the same set; anything else stays disabled with a tooltip
+// naming the missing condition on screen.
+const jointExtractSetId = computed(() => {
+  const ids = selectedRows.value.map((r) => r.setId).filter((s): s is number => s != null)
+  if (ids.length >= 2 && ids.every((s) => s === ids[0])) return ids[0]
+  return null
+})
+const jointExtractBusy = ref(false)
+
+async function jointExtract(): Promise<void> {
+  const setId = jointExtractSetId.value
+  if (setId === null || jointExtractBusy.value) return
+  jointExtractBusy.value = true
+  try {
+    const primary = await extractDocSet(setId)
+    ElMessage.success(t('document.extractJointOk', { name: setNameOf(setId) }))
+    clearPickedSelection()
+    await quietReload()
+    openExtract(primary)
+  } catch (e: unknown) {
+    // Server refusals name the blocked state (empty set, running task) and
+    // are shown verbatim so the reader sees the reason without a hunt.
+    ElMessage.error(bizErrorMsg(e, t('document.extractJointFail')))
+  } finally {
+    jointExtractBusy.value = false
+  }
+}
+
+function onSelectionChange(selection: DocumentView[]): void {
+  selectedRows.value = selection
+}
+
+const assignVisible = ref(false)
+const assignBusy = ref(false)
+const assignTargetId = ref<number | null>(null)
+const assignNewName = ref('')
+const assignReady = computed(() => assignTargetId.value != null || assignNewName.value.trim().length > 0)
+
+function openAssignDialog(): void {
+  assignTargetId.value = null
+  assignNewName.value = ''
+  assignVisible.value = true
+}
+
+async function confirmAssign(): Promise<void> {
+  if (!projectId.value || !selectedRows.value.length || assignBusy.value) return
+  assignBusy.value = true
+  try {
+    let targetId = assignTargetId.value
+    let targetName = targetId != null ? setNameOf(targetId) : ''
+    const newName = assignNewName.value.trim()
+    if (newName) {
+      const created = await createDocSet(projectId.value, newName)
+      targetId = created.id
+      targetName = created.name
+    }
+    if (targetId == null) return
+    const { assigned } = await assignDocsToSet(targetId, selectedRows.value.map((r) => r.id))
+    ElMessage.success(t('document.assignOk', { n: assigned, name: targetName }))
+    assignVisible.value = false
+    clearPickedSelection()
+    await Promise.all([quietReload(), loadDocSets()])
+  } catch (e: unknown) {
+    // duplicate set names and visibility refusals surface the server
+    // message verbatim (it names the offending value and the rule)
+    ElMessage.error(bizErrorMsg(e, t('document.assignFail')))
+  } finally {
+    assignBusy.value = false
+  }
+}
+
+function unassignSelected(): void {
+  const ids = selectedRows.value.filter((r) => r.setId != null).map((r) => r.id)
+  const pid = projectId.value
+  if (!pid || !ids.length) return
+  ElMessageBox.confirm(
+    t('document.unassignConfirm', { n: ids.length }),
+    t('document.unassignFromSet'),
+    { type: 'warning', confirmButtonText: t('document.unassignFromSet'), cancelButtonText: t('document.cancel') },
+  )
+    .then(async () => {
+      try {
+        const { unassigned } = await unassignDocsFromSet(pid, ids)
+        ElMessage.success(t('document.unassignOk', { n: unassigned }))
+        clearPickedSelection()
+        await Promise.all([quietReload(), loadDocSets()])
+      } catch (e: unknown) {
+        ElMessage.error(bizErrorMsg(e, t('document.unassignFail')))
+      }
+    })
+    .catch(() => {  })
+}
+
+// ── Page state in the URL (F group: refresh / back / share restores) ──
+// Only non-default values are written; an empty query is the factory view.
+// Foreign query keys (e.g. the queue deep link) are carried through.
+function restoreFromQuery(): void {
+  const q = route.query
+  const posInt = (v: unknown): number | null => {
+    const n = Number(Array.isArray(v) ? v[0] : v)
+    return Number.isInteger(n) && n > 0 ? n : null
+  }
+  const st = Number(Array.isArray(q.status) ? q.status[0] : q.status)
+  if (Number.isInteger(st) && st >= 0 && st <= 4) filters.status = st
+  const sid = posInt(q.setId)
+  if (sid !== null) filters.setId = sid
+  if (typeof q.category === 'string' && q.category) filters.category = q.category
+  if (typeof q.keyword === 'string' && q.keyword) filters.keyword = q.keyword
+  const p = posInt(q.page)
+  if (p !== null) page.value = p
+  const s = posInt(q.size)
+  if (s !== null && [10, 20, 50].includes(s)) size.value = s
+}
+
+function syncQuery(): void {
+  const mine = ['status', 'category', 'setId', 'keyword', 'page', 'size']
+  const q: Record<string, string> = {}
+  Object.entries(route.query).forEach(([k, v]) => {
+    if (mine.includes(k) || v == null) return
+    q[k] = String(Array.isArray(v) ? v[0] : v)
+  })
+  if (filters.status !== null) q.status = String(filters.status)
+  if (filters.category) q.category = filters.category
+  if (filters.setId !== null) q.setId = String(filters.setId)
+  if (filters.keyword) q.keyword = filters.keyword
+  if (page.value !== 1) q.page = String(page.value)
+  if (size.value !== 20) q.size = String(size.value)
+  void router.replace({ query: q })
+}
 
 // Column prop -> core document SORT_COLUMNS whitelist key (single source for
 // the sortable decision and the request payload; . Sorting
@@ -596,17 +992,29 @@ async function changeUsage(row: DocumentView, key: UsageSwitchKey, value: boolea
   }
 }
 
+/** Request builder shared by the loading read and the quiet re-read below
+ *  (one source for the filter payload — the two paths can never drift). */
+function listRequest(): Parameters<typeof listDocuments>[0] {
+  return {
+    projectId: projectId.value as number,
+    status: filters.status,
+    category: filters.category || undefined,
+    setId: filters.setId ?? undefined,
+    keyword: filters.keyword || undefined,
+    page: page.value,
+    size: size.value,
+    sortBy: query.sortBy || undefined,
+    sortDir: query.sortDir || undefined,
+  }
+}
+
 async function load(p = page.value): Promise<void> {
   if (!projectId.value) return
   page.value = p
   loading.value = true
+  syncQuery()
   try {
-    const res = await listDocuments({
-      projectId: projectId.value, status: filters.status,
-      category: filters.category || undefined,
-      keyword: filters.keyword || undefined, page: page.value, size: size.value,
-      sortBy: query.sortBy || undefined, sortDir: query.sortDir || undefined,
-    })
+    const res = await listDocuments(listRequest())
     rows.value = res.list || []
     total.value = res.total || 0
   } catch {
@@ -617,23 +1025,150 @@ async function load(p = page.value): Promise<void> {
   }
 }
 
+/**
+ * R62 quiet terminal re-read: while any row on this page is still parsing,
+ * the list re-reads itself on a fixed cadence without touching the loading
+ * flag, the page, the filters or the scroll position, and stops by itself
+ * when the last parsing row reaches a terminal state (auto-archive, zero
+ * user touchpoints). The screen never asks the user to refresh anything.
+ */
+const PARSE_POLL_MS = 5000
+let parseTimer: ReturnType<typeof setInterval> | null = null
+
+function stopParsePolling(): void {
+  if (parseTimer !== null) {
+    clearInterval(parseTimer)
+    parseTimer = null
+  }
+}
+
+async function quietReload(): Promise<void> {
+  if (!projectId.value) return
+  try {
+    const res = await listDocuments(listRequest())
+    rows.value = res.list || []
+    total.value = res.total || 0
+  } catch {
+    // a transient read failure keeps the last good view on screen; the next
+    // quiet tick retries on its own without bothering the user
+  }
+}
+
+const hasParsingRows = computed(() => rows.value.some((r) => r.status === 0))
+
+watch(hasParsingRows, (busy) => {
+  if (busy && parseTimer === null) {
+    parseTimer = setInterval(() => void quietReload(), PARSE_POLL_MS)
+  } else if (!busy) {
+    stopParsePolling()
+  }
+}, { immediate: true })
+
+onUnmounted(stopParsePolling)
+
 const uploadDialogVisible = ref(false)
 
+// Upload-set door: the dialog requires a bundle before submitting. The set
+// directory is read from the docSets API single source (no second fetch),
+// and the inline create reuses createDocSet so an empty project can upload
+// in one detour instead of dead-ending (R63 guidance is actionable).
+const uploadSets = ref<DocSetView[]>([])
+const uploadSetId = ref<number | null>(null)
+const uploadSubmitError = computed(() =>
+  uploadSetId.value == null ? t('document.uploadSetRequired') : '',
+)
+
+async function loadUploadSets(): Promise<void> {
+  if (!projectId.value) return
+  try {
+    const res = await listDocSets(projectId.value, 1, 100)
+    uploadSets.value = res.list
+    // Exactly one bundle means there is no real choice to make — pre-arm it
+    // so the door stays one-click (automation-first).
+    uploadSetId.value = res.list.length === 1 ? res.list[0].id : uploadSetId.value
+  } catch {
+    uploadSets.value = []
+  }
+}
+
+async function createSetInline(): Promise<void> {
+  if (!projectId.value) return
+  try {
+    const { value } = await ElMessageBox.prompt(
+      t('document.uploadSetPrompt'),
+      t('document.uploadSetCreateTitle'),
+      {
+        inputValidator: (v: string) =>
+          (!!v && v.trim().length > 0 && v.trim().length <= 255) || t('document.uploadSetNameRule'),
+        confirmButtonText: t('common.confirm'),
+        cancelButtonText: t('common.cancel'),
+      },
+    )
+    const created = await createDocSet(projectId.value, value.trim())
+    uploadSets.value = [...uploadSets.value, created]
+    uploadSetId.value = created.id
+    ElMessage.success(t('document.uploadSetCreated', { name: created.name }))
+  } catch {
+    // Cancelled prompt: the dialog stays open with the guidance visible.
+  }
+}
+
 function openUpload(): void {
+  uploadSetId.value = null
   uploadDialogVisible.value = true
+  void loadUploadSets()
 }
 
 async function doUpload(file: File, onProgress: (p: number) => void): Promise<DocumentView> {
   if (!projectId.value) throw new Error(t('common.selectProjectPlaceholder'))
-  return uploadDocument(projectId.value, file, uploadCategory.value, onProgress)
+  return uploadDocument(projectId.value, file, uploadCategory.value, uploadSetId.value, onProgress)
+}
+
+// One dialog, one request, the whole selection. The server runs the
+// verified single-file pipeline per file and itemises rejections, so there is
+// no client-side loop and no second validation source here.
+async function doBatchUpload(files: File[], onProgress: (p: number) => void): Promise<DocumentBatchResult> {
+  if (!projectId.value) throw new Error(t('common.selectProjectPlaceholder'))
+  return uploadDocumentsBatch(projectId.value, files, uploadCategory.value, uploadSetId.value, onProgress)
 }
 
 function onUploaded(res: unknown): void {
+  const batch = res as DocumentBatchResult
+  if (typeof batch?.total === 'number' && Array.isArray(batch?.documents)) {
+    // Batch shape (multiple mode): accepted files parse asynchronously, so a
+    // freshly accepted row is parked at status 0 and only a later read shows
+    // 1 (parsed) or 2 (failed). Parsing rows therefore never count as
+    // failures; the list reload below puts them on screen and the quiet
+    // poller carries them to their terminal state. Itemized rejections stay
+    // in the dialog rows with a retry per file.
+    const outcome = classifyUploadOutcome(batch.documents)
+    for (const failure of outcome.failed) {
+      ElMessage.error(
+        t('document.uploadFailed', { name: failure.name, msg: failure.reason || t('document.unknownFail') }),
+      )
+    }
+    if (outcome.parsing.length > 0) {
+      ElMessage.info(t('document.uploadParsingMany', { n: outcome.parsing.length }))
+    } else if (batch.failureCount > 0) {
+      ElMessage.warning(t('uploadDialog.batchSummary', { ok: batch.successCount, failed: batch.failureCount }))
+    } else {
+      ElMessage.success(t('uploadDialog.batchSummary', { ok: batch.successCount, failed: 0 }))
+    }
+    void load(1)
+    const firstReq = batch.documents.find((d) => d.status === 1 && d.category === 'REQUIREMENT_DOC')
+    if (firstReq) openExtract(firstReq)
+    return
+  }
   const doc = res as DocumentView
-  if (doc.status === 1) {
-    ElMessage.success(t('document.uploadOk', { name: doc.name, chunks: doc.chunkCount }))
+  const single = classifyUploadOutcome([doc])
+  if (single.failed.length > 0) {
+    ElMessage.error(
+      t('document.uploadFailed', { name: doc.name, msg: single.failed[0].reason || t('document.unknownFail') }),
+    )
+  } else if (single.parsing.length > 0) {
+    ElMessage.info(t('document.uploadParsingOne', { name: doc.name }))
   } else {
-    ElMessage.error(t('document.uploadFailed', { msg: doc.errorMsg || t('document.unknownFail') }))
+    ElMessage.success(t('document.uploadOk', { name: doc.name, chunks: doc.chunkCount }))
   }
   void load(1)
   // A document tagged REQUIREMENT_DOC is the input for downstream requirement points
@@ -649,6 +1184,72 @@ const extractDoc = ref<DocumentView | null>(null)
 function openExtract(row: DocumentView): void {
   extractDoc.value = row
   extractVisible.value = true
+}
+
+// ── Image-parse revisit door (R67) ──
+// The transcription trail of an image document outlives its live drawer:
+// the row-level entry opens the SHARED RunHistoryDialog chain (run list +
+// cursor replay over useTestRunTail), never a second replay foundation.
+const parseHistVisible = ref(false)
+const parseHistDoc = ref<DocumentView | null>(null)
+
+function openParseDetail(row: DocumentView): void {
+  parseHistDoc.value = row
+  parseHistVisible.value = true
+}
+
+// ---- Picture-text confirmation queue ----
+const imgQueueVisible = ref(false)
+const imgQueueDoc = ref<{ id: number; name: string } | null>(null)
+
+function openImgQueue(doc: { id: number; name: string }): void {
+  imgQueueDoc.value = { id: doc.id, name: doc.name }
+  imgQueueVisible.value = true
+  void router.replace({ query: { ...route.query, imgQueue: String(doc.id) } })
+}
+
+watch(imgQueueVisible, (open) => {
+  if (open) return
+  const query = { ...route.query }
+  delete query.imgQueue
+  void router.replace({ query })
+})
+
+/** Deep-link restore (?imgQueue=<docId>): the queue stays revisit-able after
+ * leaving the page. A non-numeric id is dropped silently; a document that
+ * cannot be read lands on a named refusal instead of an empty dialog. */
+async function restoreImgQueueFromQuery(): Promise<void> {
+  const raw = route.query.imgQueue
+  if (!raw) return
+  const id = Number(Array.isArray(raw) ? raw[0] : raw)
+  if (!Number.isInteger(id) || id <= 0) {
+    const query = { ...route.query }
+    delete query.imgQueue
+    void router.replace({ query })
+    return
+  }
+  const known = rows.value.find((r) => r.id === id)
+  if (known) {
+    openImgQueue(known)
+    return
+  }
+  try {
+    const doc = await getDocument(id)
+    openImgQueue({ id: doc.id, name: doc.name })
+  } catch (e: unknown) {
+    ElMessage.error(bizErrorMsg(e, t('document.imgQueue.loadFail')))
+    const query = { ...route.query }
+    delete query.imgQueue
+    void router.replace({ query })
+  }
+}
+async function loadImageParseRuns(): Promise<AiTaskRunRow[]> {
+  if (!parseHistDoc.value) return []
+  return fetchDocumentImageParseRuns(parseHistDoc.value.id)
+}
+function fetchImageParseFrames(runToken: string, cursor: number): Promise<ExtractionEvent[]> {
+  if (!parseHistDoc.value) return Promise.resolve([])
+  return fetchImageParseEvents(parseHistDoc.value.id, cursor, undefined, runToken)
 }
 
 const changeRows = ref<DocChangeAnalysisView[]>([])
@@ -686,6 +1287,22 @@ async function triggerReanalyze(row: DocumentView): Promise<void> {
   }
 }
 
+
+/**
+ * Re-submit a failed parse. The door flips the row back to parsing under a
+ * fresh generation token; the quiet poller above then carries it to its
+ * terminal state on its own (R62: no manual refresh step anywhere).
+ */
+async function triggerReparse(row: DocumentView): Promise<void> {
+  try {
+    const fresh = await reparseDocument(row.id)
+    Object.assign(row, fresh)
+    ElMessage.success(t('document.reparseOk', { name: row.name }))
+  } catch (e: unknown) {
+    ElMessage.error(bizErrorMsg(e, t('document.reparseFail')))
+    void load()
+  }
+}
 
 function handleChangeRow(row: DocChangeAnalysisView): void {
   ElMessageBox.prompt(
@@ -791,6 +1408,22 @@ function docRowActions(row: DocumentView): RowAction[] {
     acts.push({ key: 'extract', label: row.status === 4 ? t('document.extractView') : t('document.extract') })
     acts.push({ key: 'reanalyze', label: t('document.reanalyze'), type: 'warning' })
   }
+  if (canWrite.value && row.status === 2) {
+    acts.push({ key: 'reparse', label: t('document.reparse'), type: 'warning' })
+  }
+  // Parse-detail door (R67 revisit entry): every image-family row carries a
+  // transcription trail; it is a read door, so it stands with or without
+  // write permission — same posture as the extraction-progress row above.
+  if (isImageDocType(row.fileType)) {
+    acts.push({ key: 'parseDetail', label: t('document.parseDetail') })
+  }
+  // Picture-text confirmation queue door: documents that can carry pictures
+  // (image uploads, docx with embedded pictures) expose their match
+  // candidates here. Read door — it stands with or without write permission;
+  // the confirm/reject buttons inside answer to the write gate.
+  if (isImageDocType(row.fileType) || row.fileType === 'docx') {
+    acts.push({ key: 'imgQueue', label: t('document.imgQueue.entry') })
+  }
   if (canWrite.value) {
     acts.push({ key: 'delete', label: t('document.delete'), type: 'danger' })
   }
@@ -799,6 +1432,9 @@ function docRowActions(row: DocumentView): RowAction[] {
 function onDocRowCmd(key: string, row: DocumentView): void {
   if (key === 'extract') openExtract(row)
   else if (key === 'reanalyze') void triggerReanalyze(row)
+  else if (key === 'reparse') void triggerReparse(row)
+  else if (key === 'parseDetail') openParseDetail(row)
+  else if (key === 'imgQueue') openImgQueue(row)
   else if (key === 'delete') removeDoc(row)
 }
 function removeDoc(row: DocumentView): void {
@@ -820,14 +1456,22 @@ function removeDoc(row: DocumentView): void {
 }
 
 onMounted(() => {
+  restoreFromQuery()
+  void loadDocSets()
   if (projectId.value) {
     load()
     void loadChanges(1)
+    void restoreImgQueueFromQuery()
   }
 })
 
 watch(followTick, () => {
   if (!projectId.value) return
+  // sets are project-scoped: a header switch drops the previous project's
+  // set selection and re-reads the directory for the new segment
+  filters.setId = null
+  clearPickedSelection()
+  void loadDocSets()
   void load(1)
   void loadChanges(1)
 })
@@ -861,6 +1505,12 @@ useKeepAliveList(async () => {
 .upload-category-label {
   font-size: 13px;
   color: var(--el-text-color-secondary);
+}
+/* Required affordance: the door control must read as mandatory before the
+   guidance row is reached (vision audit 11-29 D5). */
+.upload-category-label.is-required::after {
+  content: ' *';
+  color: var(--el-color-danger);
 }
 .error-text {
   color: var(--el-color-danger);
@@ -933,5 +1583,27 @@ useKeepAliveList(async () => {
 .contract-moved-text {
   font-size: 13px;
   color: var(--el-text-color-secondary);
+}
+.set-batch-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--el-color-primary-light-7);
+  border-radius: 8px;
+  background: var(--el-color-primary-light-9);
+}
+.set-batch-count {
+  font-size: 13px;
+  color: var(--el-text-color-secondary);
+}
+.assign-field {
+  margin-bottom: 12px;
+}
+.assign-field-label {
+  font-size: 13px;
+  color: var(--el-text-color-secondary);
+  margin-bottom: 6px;
 }
 </style>

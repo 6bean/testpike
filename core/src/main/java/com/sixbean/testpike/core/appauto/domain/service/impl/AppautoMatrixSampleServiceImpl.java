@@ -24,19 +24,23 @@ import com.sixbean.testpike.core.script.domain.service.ScriptService;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
+import java.text.MessageFormat;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.ResourceBundle;
 import java.util.Set;
 
 
 @Service
 public class AppautoMatrixSampleServiceImpl implements AppautoMatrixSampleService {
 
-    
+    /** Wording bundle of the matrix sampling result lines; no display sentence is composed here. */
+    private static final String BUNDLE = "locales.appauto-matrix-sample";
+
     private static final int STATUS_PASS = 3;
 
     private final AppautoConfigReader configReader;
@@ -72,23 +76,29 @@ public class AppautoMatrixSampleServiceImpl implements AppautoMatrixSampleServic
     @Override
     public AppautoMatrixSampleView recommend(AppautoMatrixSampleRequest request) {
         if (!configReader.matrixSampleEnabled()) {
-            throw new ServiceException(DenialGuidanceFrame.switchClosed("矩阵智能抽样",
+            throw new ServiceException(DenialGuidanceFrame.switchClosedFeature("appauto.matrixSample",
                     AppautoConfigReader.KEY_MATRIX_SAMPLE), BizErrorCode.FORBIDDEN);
         }
         if (request == null || request.projectId() == null) {
-            throw new ServiceException("矩阵抽样缺少项目号（候选画像与成本归属依据）"
-                    + "——请从具体项目的「用例详情」发起推荐", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Matrix sampling is missing the project id (it anchors the"
+                    + " candidate profile and cost ownership) - start the recommendation from the"
+                    + " \"Case details\" page of a specific project", BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.matrix.err.projectRequired");
         }
         if (request.caseId() == null) {
-            throw new ServiceException("矩阵抽样缺少用例号（按该用例的 app.* 步骤语境展开候选面）"
-                    + "——请在具体用例的「用例详情」矩阵推荐面板发起",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Matrix sampling is missing the case id (candidate options are"
+                    + " expanded from the app.* steps of that case) - open a case in the \"Case details\""
+                    + " page and start the matrix recommendation panel there", BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.matrix.err.caseRequired");
         }
         Map<String, Object> caseRow = loadCase(request.projectId(), request.caseId());
         String target = String.valueOf(caseRow.get("automation_target"));
         if (!"app".equals(target) && !"mp".equals(target)) {
-            throw new ServiceException("用例「" + caseRow.get("title") + "」未挂 App/小程序自动化目标，"
-                    + "矩阵抽样无候选语境——请先在「用例详情」选择自动化目标", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Case \"" + caseRow.get("title") + "\" is missing an App or"
+                    + " mini-program automation target, so matrix sampling has no candidate context -"
+                    + " choose an automation target in the \"Case details\" page first",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.matrix.err.targetRequired", String.valueOf(caseRow.get("title")));
         }
         List<Map<String, Object>> appSteps = requireAppSteps(request.caseId());
 
@@ -109,53 +119,54 @@ public class AppautoMatrixSampleServiceImpl implements AppautoMatrixSampleServic
                 answer.get("summary") == null ? "" : String.valueOf(answer.get("summary")));
     }
 
-    
     private Map<String, Object> loadCase(long projectId, long caseId) {
         List<Map<String, Object>> rows = jdbcTemplate.queryForList("""
                 SELECT id, title, automation_target FROM tp_test_case
                 WHERE id = ? AND project_id = ? AND deleted = 0
                 """, caseId, projectId);
         if (rows.isEmpty()) {
-            throw new ServiceException("用例不存在或不属于当前项目，已拒绝跨项目抽样推荐"
-                    + "——请切换到用例所属项目，再从该用例的「用例详情」发起",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Case not found or outside the current project; cross-project"
+                    + " sampling is refused - switch to the project that owns the case and start again"
+                    + " from the \"Case details\" page", BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.matrix.err.notFound");
         }
         return rows.get(0);
     }
 
-    
     private List<Map<String, Object>> requireAppSteps(long caseId) {
         ScriptInfo script = scriptService.getByCaseId(caseId);
         List<Map<String, Object>> steps = script == null ? List.of()
                 : dispatchSupport.extractAppSteps(script.actionJson());
         if (steps.isEmpty()) {
-            throw new ServiceException("该用例未编排 app.* 动作步骤，矩阵抽样无候选语境——"
-                    + "请先在「用例详情」编排 App 步骤（正确写法示例 app.launch、app.tap）",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Case is missing app.* action steps, so matrix sampling has no"
+                    + " candidate context - add App steps in the \"Case details\" page first"
+                    + " (valid examples: app.launch, app.tap)", BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.matrix.err.stepsRequired");
         }
         return steps;
     }
 
-    
     private int resolveTopN(Integer topN, int fanoutMax) {
         if (topN == null) {
             return fanoutMax;
         }
         if (topN <= 0) {
-            throw new ServiceException("矩阵抽样的推荐条数必须是正整数（希望模型推荐几个组合）"
-                    + "——请把条数改成正整数（正确写法示例：5）",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Matrix sampling top-N must be a positive integer (how many"
+                    + " combos you want the model to recommend) - change it to a positive integer"
+                    + " (example: 5)", BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.matrix.err.topNInvalid");
         }
         if (topN > fanoutMax) {
-            throw new ServiceException("矩阵抽样的推荐条数 " + topN + " 超过单用例扇出上限 "
-                    + fanoutMax + "（配置键 appauto.matrix-fanout-max 可热更调高）——"
-                    + "推荐面不会超过可派发面——请把条数降到上限以内，或到「系统设置」调高 appauto.matrix-fanout-max",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Matrix sampling top-N " + topN + " exceeds the per-case fan-out"
+                    + " cap " + fanoutMax + " (config key appauto.matrix-fanout-max can be raised while"
+                    + " running) - select a smaller count, or raise appauto.matrix-fanout-max in the"
+                    + " \"System settings\" page", BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.matrix.err.topNAboveFanout",
+                            String.valueOf(topN), String.valueOf(fanoutMax));
         }
         return topN;
     }
 
-    
     private List<AppautoMatrixSampleCandidate> enumerateCandidates(long projectId) {
         List<AppautoPlatformInfo> platforms = platformService.listPlatforms(false);
         Map<String, Set<String>> kindsByPlatform = new LinkedHashMap<>();
@@ -191,11 +202,10 @@ public class AppautoMatrixSampleServiceImpl implements AppautoMatrixSampleServic
         return List.copyOf(out);
     }
 
-    
     private AppautoMatrixSampleProfile buildProfile(long projectId,
                                                     List<AppautoMatrixSampleCandidate> candidates) {
         int installedAxes = Integer.parseInt(String.valueOf(jdbcTemplate.queryForObject("""
-                SELECT count(DISTINCT (model, COALESCE(os_version, '未知')))
+                SELECT count(DISTINCT (model, COALESCE(os_version, '__unset__')))
                 FROM tp_appauto_device
                 WHERE project_id = ? AND model IS NOT NULL AND trim(model) <> ''
                 """, Long.class, projectId)));
@@ -204,7 +214,6 @@ public class AppautoMatrixSampleServiceImpl implements AppautoMatrixSampleServic
                 queueEstimateSupport.minutesPerTask(), configReader.matrixFanoutMax());
     }
 
-    
     private Map<String, Double> engineRecentPassRate(long projectId) {
         int windowDays = configReader.supportWindowDays();
         List<Map<String, Object>> rows = jdbcTemplate.queryForList("""
@@ -232,14 +241,15 @@ public class AppautoMatrixSampleServiceImpl implements AppautoMatrixSampleServic
         return rate;
     }
 
-    
     private List<AppautoMatrixCombo> requireRecommendations(Map<String, Object> answer,
                                                             List<AppautoMatrixSampleCandidate> candidates,
                                                             int topN, int appStepCount) {
         Object node = answer == null ? null : answer.get("recommendations");
         if (!(node instanceof List<?> list)) {
-            throw new ServiceException("模型没有产出推荐组合清单（应答缺少 recommendations 数组）"
-                    + "——本次推荐不采用，请到「用例详情」稍后重试", BizErrorCode.AI_FORMAT_ERROR);
+            throw new ServiceException("Model returned no recommendation list (the answer has no"
+                    + " recommendations array) - this recommendation is not used; retry later in the"
+                    + " \"Case details\" page", BizErrorCode.AI_FORMAT_ERROR)
+                    .withMessageKey("appauto.matrix.err.recommendationsMissing");
         }
         Set<String> face = new LinkedHashSet<>();
         for (AppautoMatrixSampleCandidate c : candidates) {
@@ -265,33 +275,40 @@ public class AppautoMatrixSampleServiceImpl implements AppautoMatrixSampleServic
             }
         }
         if (out.isEmpty() && !list.isEmpty()) {
-            throw new ServiceException("模型推荐的组合全部越出可派发候选面（幻觉组合不采信）"
-                    + "——本次推荐不采用，请到「用例详情」人工勾选组合，或稍后重试", BizErrorCode.AI_FORMAT_ERROR);
+            throw new ServiceException("Every combo the model recommended falls outside the"
+                    + " dispatchable candidates (hallucinated combos are rejected) - this recommendation"
+                    + " is not used; pick combos manually in the \"Case details\" page or retry later",
+                    BizErrorCode.AI_FORMAT_ERROR)
+                    .withMessageKey("appauto.matrix.err.hallucinated");
         }
         return List.copyOf(out);
     }
 
-    
     private String coverageMessage(List<AppautoMatrixSampleCandidate> candidates,
                                    AppautoMatrixSampleProfile profile) {
         long addressable = candidates.stream().filter(AppautoMatrixSampleCandidate::addressable).count();
-        return "候选组合 " + candidates.size() + " 个（其中可寻址设备档案 " + addressable
-                + " 个），项目机型现装面 " + profile.installedModelAxes()
-                + " 轴（品名×OS 版本），近 " + configReader.supportWindowDays()
-                + " 天引擎通过率 " + (profile.engineRecentPassRate().isEmpty()
-                        ? "暂无终态样本" : profile.engineRecentPassRate() + "%");
+        String passRate = profile.engineRecentPassRate().isEmpty()
+                ? text("coverage.rateMissing")
+                : text("coverage.ratePercent", String.valueOf(profile.engineRecentPassRate()));
+        return text("coverage.message", String.valueOf(candidates.size()), String.valueOf(addressable),
+                String.valueOf(profile.installedModelAxes()),
+                String.valueOf(configReader.supportWindowDays()), passRate);
     }
 
-    
     private String costMessage(List<AppautoMatrixCombo> recommendations,
                                AppautoMatrixSampleProfile profile) {
         long ahead = queueEstimateSupport.pendingAheadCount(null);
         long capacity = Math.max(queueEstimateSupport.idleCapacity(), 1);
         long queueMinutes = queueEstimateSupport.estimateMinutes(ahead, capacity);
-        return "推荐 " + recommendations.size() + " 组合 × 每任务约 " + profile.minutesPerTask()
-                + " 分钟 ≈ " + (recommendations.size() * (long) profile.minutesPerTask())
-                + " 分钟机时；当前队列前有待派发 " + ahead + " 任务，预计排队约 " + queueMinutes
-                + " 分钟——推荐仅供参考，确认后才走扇出派发";
+        return text("cost.message", String.valueOf(recommendations.size()),
+                String.valueOf(profile.minutesPerTask()),
+                String.valueOf(recommendations.size() * (long) profile.minutesPerTask()),
+                String.valueOf(ahead), String.valueOf(queueMinutes));
+    }
+
+    private static String text(String key, Object... args) {
+        String pattern = ResourceBundle.getBundle(BUNDLE).getString(key);
+        return args.length == 0 ? pattern : new MessageFormat(pattern).format(args);
     }
 
     private static String str(Object value) {

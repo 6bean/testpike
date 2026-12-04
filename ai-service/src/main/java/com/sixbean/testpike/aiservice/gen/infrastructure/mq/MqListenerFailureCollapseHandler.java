@@ -46,7 +46,7 @@ public final class MqListenerFailureCollapseHandler implements ErrorHandler {
     private static final String FAMILY_PREFIX = "mq-deadletter|";
 
     /** Rollover note pointing at the authoritative record (R53). */
-    private static final String LEDGER_NOTE = "完整失败链见死信台账页";
+    private static final String LEDGER_NOTE = "the full failure chain stays on the dead-letter ledger page";
 
     private final LogCollapseWindow window;
     private final Logger sink;
@@ -92,7 +92,7 @@ public final class MqListenerFailureCollapseHandler implements ErrorHandler {
             root = root.getCause();
         }
         return MessageFormatter.arrayFormat(
-                "MQ 消费失败进死信 exchange={} routingKey={} queue={} 根因={}: {}",
+                "MQ consumption failed into dead-letter exchange={} routingKey={} queue={} rootCause={}: {}",
                 new Object[]{exchange, routingKey, queue, root.getClass().getSimpleName(), root.getMessage()})
                 .getMessage();
     }

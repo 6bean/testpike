@@ -34,10 +34,10 @@ public class ScheduleTriggerScanner {
         try {
             int fired = scheduleFireService.scanAndFire(Instant.now());
             if (fired > 0) {
-                log.info("定时调度本轮触发 {} 个批次来源（回归计划/模板复用，留痕见触发记录列表）", fired);
+                log.info("Scheduled dispatch fired {} batch sources this round (regression plans / template reuse, see trigger record list)", fired);
             }
         } catch (Exception e) {
-            log.warn("定时调度扫描失败（下轮自动重试，触发留痕幂等安全）: {}", e.getMessage());
+            log.warn("Scheduled dispatch scan failed, auto retry next round, trigger records are idempotent: {}", e.getMessage());
             jobRunner.alert("scheduleTriggerScan", e);
         }
     }

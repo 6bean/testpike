@@ -52,14 +52,6 @@ export function listSiteProfiles(projectId: number): Promise<SiteProfileRow[]> {
   })
 }
 
-/** One profile by id (membership checked against the row's own project). */
-export function getSiteProfile(id: number): Promise<SiteProfileRow> {
-  return request<SiteProfileRow>({
-    url: `/site-profiles/${id}`,
-    method: 'get',
-  })
-}
-
 /** Create a profile inside the project picked in the header. */
 export function createSiteProfile(payload: SiteProfilePayload): Promise<SiteProfileRow> {
   return request<SiteProfileRow>({

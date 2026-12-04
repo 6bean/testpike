@@ -161,11 +161,6 @@ export function registerAppautoDevice(data: DeviceSavePayload): Promise<number> 
 }
 
 
-export function findAppautoDevice(id: number): Promise<AppautoDevice> {
-  return request<AppautoDevice>({ url: `/appauto/devices/${id}`, method: 'get' })
-}
-
-
 export function updateAppautoDevice(id: number, data: DeviceSavePayload): Promise<void> {
   return request<void>({ url: `/appauto/devices/${id}`, method: 'put', data })
 }
@@ -211,11 +206,6 @@ export function fetchDeviceThumbnail(deviceId: number): Promise<AppautoDeviceThu
 
 export function listAppautoEngines(includeDisabled = false): Promise<AppautoEngine[]> {
   return request<AppautoEngine[]>({ url: '/appauto/engines', method: 'get', params: { includeDisabled } })
-}
-
-
-export function findAppautoEngine(code: string): Promise<AppautoEngine> {
-  return request<AppautoEngine>({ url: `/appauto/engines/${code}`, method: 'get' })
 }
 
 
@@ -316,11 +306,6 @@ export function listStepSuggestions(
     method: 'get',
     params: { projectId, caseId, status, limit },
   })
-}
-
-
-export function findStepSuggestion(id: number): Promise<AppautoStepSuggestion> {
-  return request<AppautoStepSuggestion>({ url: `/appauto/step-suggestions/${id}`, method: 'get' })
 }
 
 
@@ -538,14 +523,6 @@ export function listPopupRules(params: {
     url: '/appauto/popup-rules',
     method: 'get',
     params: { limit: 100, ...params },
-  })
-}
-
-
-export function findPopupRule(id: number): Promise<AppautoPopupRule> {
-  return request<AppautoPopupRule>({
-    url: `/appauto/popup-rules/${id}`,
-    method: 'get',
   })
 }
 
@@ -768,11 +745,6 @@ export function listAppPackages(projectId: number): Promise<AppautoApp[]> {
 export function createAppPackage(payload: AppPackageSavePayload): Promise<number> {
   return request<number>({ url: '/appauto/packages', method: 'post', data: payload })
 }
-
-export function findAppPackage(id: number): Promise<AppautoApp> {
-  return request<AppautoApp>({ url: `/appauto/packages/${id}`, method: 'get' })
-}
-
 
 export function uploadAppPackage(
   id: number,
@@ -1055,10 +1027,6 @@ export function pageElements(params: {
       pageSize: params.pageSize ?? 20,
     },
   })
-}
-
-export function findElement(id: number): Promise<AppautoElement> {
-  return request<AppautoElement>({ url: `/appauto/elements/${id}`, method: 'get' })
 }
 
 /** Create one profile against the target project (manage gate; returns the new id). */

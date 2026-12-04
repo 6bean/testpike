@@ -21,6 +21,16 @@ public enum PermissionCatalog {
     CASE_CLONE("perm:case:case-clone", "用例克隆", PermissionDomain.CASE, "A8", PermActionFamily.CREATE),
     SIMILARITY_HINT("perm:case:similarity-hint", "相似用例提示", PermissionDomain.CASE, "A9", PermActionFamily.VIEW),
 
+ /** Case assignment capability door (case list single/batch assign and the
+ * execution-plan assign dialog). The product grants access through permission
+ * keys while the project guard historically only looked at the project member
+ * role, so a granted account was refused by the guard. This key is the
+ * capability axis of the assignment action; APPROVE family keeps the built-in
+ * role crowd equal to the old "project manager or above" gate (developer and
+ * tester templates stay unchanged), and the project member role stays as the
+ * in-project fallback for owners/managers without the key. */
+    CASE_ASSIGN("perm:case:case-assign", "用例分配执行人", PermissionDomain.CASE, "A10", PermActionFamily.APPROVE),
+
     
     TO_SCRIPT("perm:script:to-script", "用例→脚本转换", PermissionDomain.SCRIPT, "B1", PermActionFamily.CREATE),
     LOCATE_STRATEGY("perm:script:locate-strategy", "元素定位策略生成", PermissionDomain.SCRIPT, "B2", PermActionFamily.RUN),
@@ -40,6 +50,14 @@ public enum PermissionCatalog {
     FLOW_SYNC("perm:review:flow-sync", "描述↔流程图双向同步", PermissionDomain.REVIEW, "C2", PermActionFamily.EDIT),
     FAILURE_CLASSIFY("perm:review:failure-classify", "失败原因智能分类（辅助）", PermissionDomain.REVIEW, "C3", PermActionFamily.VIEW),
     AUTO_ASSIGN("perm:review:auto-assign", "用例自动分配（负载均衡）", PermissionDomain.REVIEW, "C4", PermActionFamily.RUN),
+
+ /** Case review decision capability door (single-case pass / need change /
+ * reject, review lock, and the review workbench "pass selected" batch action).
+ * Same two-axis mismatch as the assignment key: the guard only read the project
+ * member role, so an account holding the granted capability key still got 403.
+ * APPROVE family = the decision itself; the assignee lane (a member may review
+ * the case assigned to them) stays as the in-project fallback in the guard. */
+    CASE_REVIEW("perm:review:case-review", "用例评审通过/驳回", PermissionDomain.REVIEW, "C5", PermActionFamily.APPROVE),
 
     
     FEEDBACK_SUBMIT("perm:feedback:feedback-submit", "质量反馈接收", PermissionDomain.FEEDBACK, "D1", PermActionFamily.CREATE),
@@ -69,6 +87,11 @@ public enum PermissionCatalog {
     CHANGE_DETECT("perm:document:change-detect", "文档变更检测与影响分析", PermissionDomain.DOCUMENT, "F3", PermActionFamily.VIEW),
     API_DOC_ANALYZE("perm:document:api-doc-analyze", "接口文档分析", PermissionDomain.DOCUMENT, "F4", PermActionFamily.RUN),
     DOC_CONTEXT_BUDGET("perm:document:doc-context-budget", "上下文预算管理", PermissionDomain.DOCUMENT, "F5", PermActionFamily.MANAGE),
+ /** Vision analysis ledger (drawer in the extraction comparison window): read
+ * the face registry and run rows, and re-run one face from its row. Re-run
+ * spends provider tokens, so it carries the RUN family; read stays VIEW. */
+    DOC_VISION_RUN_VIEW("perm:document:vision-run:view", "视觉分析台账查看", PermissionDomain.DOCUMENT, "F6", PermActionFamily.VIEW), // no-cjk-keep: catalogue display column stays in the shipped language until the mass migration resumes
+    DOC_VISION_RUN_RERUN("perm:document:vision-run:rerun", "视觉分析单面重跑", PermissionDomain.DOCUMENT, "F7", PermActionFamily.RUN), // no-cjk-keep: catalogue display column stays in the shipped language until the mass migration resumes
 
     
     KB_BUILD("perm:knowledge:kb-build", "知识库构建", PermissionDomain.KNOWLEDGE, "G1", PermActionFamily.MANAGE),

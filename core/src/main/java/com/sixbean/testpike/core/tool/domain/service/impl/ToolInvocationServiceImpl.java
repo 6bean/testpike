@@ -41,19 +41,22 @@ public class ToolInvocationServiceImpl implements ToolInvocationService {
 
     @Override
     public PageResult<ToolInvocationInfo> list(ToolInvocationQuery query) {
-        LocalDateTime start = parseTime(query.start(), "起始时间");
-        LocalDateTime end = parseTime(query.end(), "截止时间");
+        LocalDateTime start = parseTime(query.start(), "tool.invocation.startTimeFormat");
+        LocalDateTime end = parseTime(query.end(), "tool.invocation.endTimeFormat");
         if (start != null && end != null) {
             if (start.isAfter(end)) {
-                throw new ServiceException("起始时间不能晚于截止时间（起始 " + start + " 晚于截止 " + end + "）——"
-                        + "请将「起始时间」调为早于「截止时间」（格式：yyyy-MM-dd HH:mm:ss）后重新查询",
-                        BizErrorCode.VALIDATION_ERROR);
+                throw new ServiceException("The start time " + start + " is after the end time " + end
+                        + ": set the start time earlier than the end time and retry (format: yyyy-MM-ddTHH:mm:ss)",
+                        BizErrorCode.VALIDATION_ERROR)
+                        .withMessageKey("tool.invocation.rangeInverted", start, end);
             }
             if (Duration.between(start, end).toDays() > MAX_SPAN_DAYS) {
-                throw new ServiceException("查询时间跨度不能超过 " + MAX_SPAN_DAYS
-                        + " 天（本次跨度 " + Duration.between(start, end).toDays() + " 天）——"
-                        + "请将「起始时间」「截止时间」收窄到 " + MAX_SPAN_DAYS + " 天内后重新查询",
-                        BizErrorCode.VALIDATION_ERROR);
+                throw new ServiceException("The query span exceeds " + MAX_SPAN_DAYS + " days (this span: "
+                        + Duration.between(start, end).toDays() + " days): set the start and end time within "
+                        + MAX_SPAN_DAYS + " days and retry (format: yyyy-MM-ddTHH:mm:ss)",
+                        BizErrorCode.VALIDATION_ERROR)
+                        .withMessageKey("tool.invocation.spanTooLong", MAX_SPAN_DAYS,
+                                Duration.between(start, end).toDays());
             }
         }
 
@@ -61,9 +64,9 @@ public class ToolInvocationServiceImpl implements ToolInvocationService {
                 "SELECT count(*) FROM tp_tool WHERE id = :toolId",
                 new MapSqlParameterSource("toolId", query.toolId()), Integer.class);
         if (exists == null || exists == 0) {
-            throw new ServiceException("工具不存在（id=" + query.toolId() + "）——请到「工具管理」页确认该工具"
-                    + "是否已删除；已删除的可重新登记工具后再查询调用历史",
-                    BizErrorCode.NOT_FOUND);
+            throw new ServiceException("Tool not found (id=" + query.toolId() + "): check on the Tool management page "
+                    + "whether it was deleted, then register the tool again before querying its invocation history",
+                    BizErrorCode.NOT_FOUND).withMessageKey("tool.invocation.toolNotFound", query.toolId());
         }
 
         int safePage = Math.max(query.page(), 1);
@@ -92,15 +95,16 @@ public class ToolInvocationServiceImpl implements ToolInvocationService {
     }
 
     
-    private LocalDateTime parseTime(String text, String label) {
+    private LocalDateTime parseTime(String text, String messageKey) {
         if (text == null || text.isBlank()) {
             return null;
         }
         try {
             return LocalDateTime.parse(text.trim());
         } catch (DateTimeParseException e) {
-            throw new ServiceException(label + "格式不正确（" + text + "），"
-                    + "请使用 ISO 时间格式（格式: yyyy-MM-ddTHH:mm），如 2026-09-11T00:00", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Invalid time format (" + text + "): use the ISO format and retry "
+                    + "(format: yyyy-MM-ddTHH:mm:ss, e.g. 2026-09-11T00:00)", BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey(messageKey, text);
         }
     }
 }

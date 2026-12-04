@@ -86,7 +86,7 @@ class DataMomentDisplayContractTest {
         ProjectLlmRouter router = mock(ProjectLlmRouter.class);
         GroundingService grounding = mock(GroundingService.class);
         stubDialogDoors(gateway, runner, router, grounding);
-        when(grounding.assemble(anyLong(), any(), anyBoolean())).thenReturn(stubbed);
+        when(grounding.assemble(anyLong(), any(), anyBoolean(), any(), any(), any())).thenReturn(stubbed);
         when(runner.runStreaming(any(), anyLong(), any(), anyLong(), any(), any(),
                 any(ReActStreamSink.class))).thenReturn(outcomeWithAnswer("答"));
         GoalPlanOrchestratorFixtures.newOrchestrator(gateway, runner, router, grounding, null)

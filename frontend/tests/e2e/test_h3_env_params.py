@@ -3,6 +3,7 @@ import pytest
 from playwright.sync_api import expect
 
 from conftest import BASE_URL, assert_no_errors, row_cmd, sql_query
+from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 
 MASK = "******"
@@ -51,6 +52,8 @@ def _open_params_dialog(page, env_name):
     row_cmd(page, row, "params")
     dialog = page.locator('[data-test="env-params-dialog"]')
     expect(dialog).to_be_visible(timeout=5000)
+    gauge = assert_dialog_zero_phantom_scrollbar(page, '[data-test="env-params-dialog"]')
+    print(f"[GAUGE] env-params-dialog(open) {gauge}")
     return dialog
 
 

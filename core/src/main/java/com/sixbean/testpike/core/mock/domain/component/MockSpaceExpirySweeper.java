@@ -84,7 +84,7 @@ public class MockSpaceExpirySweeper {
         try {
             sweepExpiredSpaces();
         } catch (Exception e) {
-            log.warn("Mock 空间到期清扫失败（下轮自动重试）: {}", e.getMessage());
+            log.warn("Mock space expiry sweep failed (next round retries automatically): {}", e.getMessage());
             jobRunner.alert("mockSpaceExpirySweep", e);
         }
     }
@@ -103,7 +103,7 @@ public class MockSpaceExpirySweeper {
             }
         }
         if (settled > 0) {
-            log.info("Mock 空间到期清扫：本轮处理 {} 个过期空间（退役/删除，顺延另计）", settled);
+            log.info("Mock space expiry sweep: settled {} expired space(s) this round (retire/delete; deferrals counted separately)", settled);
         }
         return settled;
     }
@@ -113,9 +113,9 @@ public class MockSpaceExpirySweeper {
      *         deferred by blocking references (or the row vanished under us)
      */
     private boolean settleOne(MockSpaceInfo space) {
-        List<String> reasons = referenceGate.blockingReferences(space.id());
-        if (!reasons.isEmpty()) {
-            defer(space, reasons);
+        MockSpaceReferences references = referenceGate.blockingReferences(space.id());
+        if (references.blocking()) {
+            defer(space, references.blockerLines());
             return false;
         }
         int status = space.status() == null ? STATUS_DRAFT : space.status();
@@ -132,7 +132,7 @@ public class MockSpaceExpirySweeper {
 
     /** Defer = touch nothing + one notice per owner per day + audit row naming reasons. */
     private void defer(MockSpaceInfo space, List<String> reasons) {
-        String joined = String.join("；", reasons);
+        String joined = String.join("; ", reasons);
         auditLogService.record(new AuditLogInput(null, space.projectId(), "mock_space",
                 String.valueOf(space.id()), "mock_space_expiry_deferred",
                 Map.of("expiresAt", String.valueOf(space.expiresAt())),
@@ -146,13 +146,13 @@ public class MockSpaceExpirySweeper {
             try {
                 notificationService.create(new NotificationCreateInput(ownerId, space.projectId(),
                         "MOCK_SPACE_EXPIRY_DEFERRED",
-                        "Mock 空间到期退役顺延：" + space.name(),
-                        "临时 Mock 空间「" + space.name() + "」已过有效期（到期时间 "
-                                + space.expiresAt() + "），但引用你的录制还在跑，退役顺延：" + joined
-                                + "。处置完成后（停止录制）下一轮清扫会自动退役，无需手动操作。",
+                        "Mock space expiry retirement deferred: " + space.name(),
+                        "Temporary Mock space \"" + space.name() + "\" expired at "
+                                + space.expiresAt() + ", but recordings referencing it are still running, so retirement was deferred: "
+                                + joined + ". Once those are handled (recordings stopped), the next sweep retires it automatically — no manual action needed.",
                         dedupKey));
             } catch (Exception e) {
-                log.warn("MOCK_SPACE_EXPIRY_DEFERRED 通知失败（spaceId={} user={}）: {}",
+                log.warn("MOCK_SPACE_EXPIRY_DEFERRED notification failed (spaceId={} user={}): {}",
                         space.id(), ownerId, e.getMessage());
             }
         }

@@ -1,0 +1,16 @@
+{
+  "description": "Compliance framework tags shipped with the product. Entries land in the system bucket (project_id=0) under the compliance namespace, so every project reads them without setup. Adding a framework means adding one entry here; no code change is required.",
+  "entries": [
+    { "name": "GDPR", "scope": "data-privacy" },
+    { "name": "CCPA", "scope": "data-privacy" },
+    { "name": "ISO/IEC 27001", "scope": "information-security" },
+    { "name": "ISO/IEC 27701", "scope": "data-privacy" },
+    { "name": "ISO/IEC 42001", "scope": "ai-governance" },
+    { "name": "SOC 2", "scope": "information-security" },
+    { "name": "PCI DSS", "scope": "payment-security" },
+    { "name": "HIPAA", "scope": "health-data" },
+    { "name": "个人信息保护法", "scope": "cn-regulation" },
+    { "name": "数据安全法", "scope": "cn-regulation" },
+    { "name": "网络安全等级保护 2.0", "scope": "cn-regulation" }
+  ]
+}

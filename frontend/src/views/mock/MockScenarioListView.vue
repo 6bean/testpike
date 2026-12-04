@@ -9,12 +9,6 @@
  action moved to the leading slot of the same row (R23 law 5),
  carrying NO selector there (project rides the global header
  context). -->
-      <!-- segment visibility (ownership iron rule 3): the list is always one
- project's segment and the page says so out loud -->
-      <p v-if="!embedded" class="page-subtitle">
-        {{ t('mockScenarios.pageSubtitle', { project: ctx.primaryName || '—' }) }}
-      </p>
-
       <div
         v-if="projectId && (spaces.length || !loadingSpaces)"
         class="filter-bar"
@@ -154,7 +148,7 @@
         <el-drawer
           v-model="drawerVisible"
           :title="t('mockScenarios.drawerTitle')"
-          size="520px"
+          size="720px"
           data-test="mock-scenarios-create-drawer"
         >
           <!-- ownership echo (iron rule 1): read-only, single-sourced from the
@@ -228,7 +222,7 @@
               </div>
             </el-form-item>
             <div v-if="drawerDangling.length" class="curl-error" data-test="mock-scenarios-dangling-warn">
-              {{ t('mockScenarios.danglingWarn') }}：{{ drawerDangling.join(', ') }}
+              {{ t('mockScenarios.danglingWarn', { names: drawerDangling.join('、') }) }}
             </div>
             <div v-if="drawerError" class="curl-error" data-test="mock-scenarios-form-error">{{ drawerError }}</div>
           </el-form>
@@ -525,7 +519,6 @@ void loadSpaces()
 .mock-scenarios-page { padding: 16px 20px; }
 .page-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; margin-bottom: 12px; }
 .page-title { margin: 0; font-size: 18px; }
-.page-subtitle { margin: 4px 0 0; font-size: 12px; color: var(--el-text-color-secondary); }
 .mono { font-family: var(--el-font-family-mono, monospace); font-size: 12px; }
 .muted { color: var(--el-text-color-secondary); }
 .empty-block { padding: 24px 0; }

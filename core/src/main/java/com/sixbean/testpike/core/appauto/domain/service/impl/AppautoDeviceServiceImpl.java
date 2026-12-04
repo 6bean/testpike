@@ -118,10 +118,7 @@ public class AppautoDeviceServiceImpl implements AppautoDeviceService {
                     + "platform = :platform, updated_at = now() WHERE id = :id",
                     writeParams(device.getProjectId(), input).addValue("id", id));
         } catch (DuplicateKeyException e) {
-            throw new ServiceException("序列号「" + input.serial().trim() + "」"
-                    + serialOwnerSuffix(input.serial().trim(), device.getProjectId(), id)
-                    + "——请在「设备墙」的「注册设备」或「编辑设备」表单改用其它序列号",
-                    BizErrorCode.RESOURCE_CONFLICT);
+            throw duplicateSerialRefusal(input.serial().trim(), device.getProjectId(), id);
         }
     }
 
@@ -135,7 +132,8 @@ public class AppautoDeviceServiceImpl implements AppautoDeviceService {
                         "appauto_device", String.valueOf(id), "view", null,
                         Map.of("serial", info.serial(), "name", info.name())));
             } catch (Exception e) {
-                log.warn("共享位读审计失败（不阻断读）: id={} err={}", id, e.getMessage());
+                log.warn("Failed to record the read audit for a shared-seat device (read is not"
+                        + " blocked): id={} err={}", id, e.getMessage());
             }
         }
         return info;
@@ -201,8 +199,11 @@ public class AppautoDeviceServiceImpl implements AppautoDeviceService {
         AppautoDevice device = findOr404(id);
         String holder = leaseRunRecorder.activeHolderAnyTier(device.getSerial());
         if (holder != null) {
-            throw new ServiceException("设备「" + device.getName() + "」正被执行器「" + holder
-                    + "」占用中——请等占用任务结束归还租约后，再到「设备墙」对该档案执行删除", BizErrorCode.STATE_MACHINE_REJECT);
+            throw new ServiceException("Device \"" + device.getName() + "\" is leased by executor \""
+                    + holder + "\"; wait for that task to release the lease, then delete the record"
+                    + " in the \"Device wall\" list", BizErrorCode.STATE_MACHINE_REJECT)
+                    .withMessageKey("appauto.wall.err.deleteWhileLeased",
+                            device.getName(), holder);
         }
         jdbc.update("DELETE FROM tp_appauto_lease_run WHERE device_id = :id",
                 new MapSqlParameterSource("id", id));
@@ -221,9 +222,11 @@ public class AppautoDeviceServiceImpl implements AppautoDeviceService {
         AppautoDevice device = findOr404(deviceId);
         Long flowProject = borrowerProjectId != null ? borrowerProjectId : device.getProjectId();
         if (flowProject == null) {
-                    throw new ServiceException("共享位设备占用需指明归属项目（哪个项目在用这台机）"
-                            + "——请从该项目的「设备墙」发起占用，或在「执行批次」派发时携带归属项目",
-                    BizErrorCode.VALIDATION_ERROR);
+                    throw new ServiceException("Leasing a shared-seat device needs the owning project"
+                            + " (which project is using it); start the lease from that project's device"
+                            + " wall, or pass the owning project when dispatching an execution batch",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.wall.err.leaseProjectRequired");
         }
         leaseRunRecorder.acquire(deviceId, flowProject, device.getSerial(),
                 batchId, holderExecutorId);
@@ -274,23 +277,40 @@ public class AppautoDeviceServiceImpl implements AppautoDeviceService {
     }
 
     
-    String serialOwnerSuffix(String serial, Long ownerProjectId, long selfId) {
+    ServiceException duplicateSerialRefusal(String serial, Long ownerProjectId, long selfId) {
         List<AppautoDevice> rows = findRows("serial = :serial AND id <> :selfId",
                 new MapSqlParameterSource("serial", serial).addValue("selfId", selfId));
         if (rows.isEmpty()) {
-            return "已被其他设备登记（归属查询时已变更），请先核实资产台账";
+            return new ServiceException("Serial \"" + serial + "\" was registered by another"
+                    + " device just now; check the asset ledger first, then use another serial in the"
+                    + " \"Register device\" form",
+                    BizErrorCode.RESOURCE_CONFLICT)
+                    .withMessageKey("appauto.wall.err.duplicateSerialOther", serial);
         }
         Long holder = rows.get(0).getProjectId();
         if (holder == null) {
-            return "已被跨项目共享资产「" + rows.get(0).getName() + "」占用，共享位由管理员管理";
+            return new ServiceException("Serial \"" + serial + "\" is held by the shared device \""
+                    + rows.get(0).getName() + "\"; shared seats are managed by an administrator, so"
+                    + " pick another serial in the \"Register device\" form",
+                    BizErrorCode.RESOURCE_CONFLICT)
+                    .withMessageKey("appauto.wall.err.duplicateSerialShared",
+                            serial, rows.get(0).getName());
         }
         if (holder.equals(ownerProjectId)) {
-            return "已被本项目其他设备登记，请先核实资产台账";
+            return new ServiceException("Serial \"" + serial + "\" is already registered by another"
+                    + " device of this project; check the asset ledger first, then use another serial"
+                    + " in the \"Edit device\" form",
+                    BizErrorCode.RESOURCE_CONFLICT)
+                    .withMessageKey("appauto.wall.err.duplicateSerialSameProject", serial);
         }
         List<String> names = jdbc.queryForList("SELECT name FROM tp_project WHERE id = :pid",
                 new MapSqlParameterSource("pid", holder), String.class);
-        return "已被项目「" + (names.isEmpty() ? holder : names.get(0))
-                + "」的设备登记；如需跨项目共用请把档案改为共享位（联系管理员）";
+        String project = names.isEmpty() ? String.valueOf(holder) : names.get(0);
+        return new ServiceException("Serial \"" + serial + "\" is registered by a device of project \""
+                + project + "\"; to share it across projects change the record into a shared seat"
+                + " in the \"Edit device\" form (contact the administrator), or use another serial",
+                BizErrorCode.RESOURCE_CONFLICT)
+                .withMessageKey("appauto.wall.err.duplicateSerialOtherProject", serial, project);
     }
 
     
@@ -307,35 +327,47 @@ public class AppautoDeviceServiceImpl implements AppautoDeviceService {
 
     private void validate(AppautoDeviceInput input) {
         if (input.name() == null || input.name().isBlank()) {
-            throw new ServiceException("设备名称必填——请在「设备墙」的「注册设备」或「编辑设备」表单填写「设备名称」",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Device name is required; fill \"Device name\" in the"
+                    + " \"Register device\" or \"Edit device\" form of the device wall",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.wall.err.nameRequired");
         }
         if (input.serial() == null || input.serial().isBlank()) {
-            throw new ServiceException("设备序列号（serial）必填，是设备全局唯一登记锚"
-                    + "——请在「设备墙」的「注册设备」或「编辑设备」表单填写「序列号」",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Device serial is required; it is the globally unique"
+                    + " registration anchor, so fill \"Serial\" in the \"Register device\" or"
+                    + " \"Edit device\" form",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.wall.err.serialRequired");
         }
         if (input.deviceType() == null || !DEVICE_TYPES.contains(normalizeType(input.deviceType()))) {
-            throw new ServiceException("设备类型仅支持 EMULATOR(模拟器)/ADB(远程调试桥)/USB(直连)/POS(收银终端)/PDA(手持盘点)，收到「"
-                    + input.deviceType() + "」——请在表单的「设备类型」重新选择", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Device type must be one of EMULATOR/ADB/USB/POS/PDA;"
+                    + " received \"" + input.deviceType()
+                    + "\" - pick again in the \"Device type\" field of the form",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.wall.err.deviceTypeInvalid", input.deviceType());
         }
         if ("ADB".equals(normalizeType(input.deviceType()))
                 && (input.adbAddress() == null || input.adbAddress().isBlank())) {
-            throw new ServiceException("ADB 远程设备必须填写接入地址（ip:port，探活与断线重连的寻址源）"
-                    + "——请在「注册设备」或「编辑设备」表单填写「ADB 接入地址」",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("ADB remote devices must carry an access address"
+                    + " (ip:port, the source used for probing and reconnect); fill \"ADB address\""
+                    + " in the \"Register device\" or \"Edit device\" form",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.wall.err.adbAddressRequired");
         }
         if ("ADB".equals(normalizeType(input.deviceType()))
                 && input.adbAddress() != null && !input.adbAddress().isBlank()
                 && !RemoteAdbConnectivityProbe.isValidHostPort(input.adbAddress())) {
-            throw new ServiceException("ADB 接入地址需为「主机:端口」形态（如 192.168.1.50:5555，"
-                    + "端口 1~65535），收到「" + input.adbAddress()
-                    + "」——请在「ADB 接入地址」改成主机:端口形态（示例 192.168.1.50:5555）",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("ADB address must use the host:port form; received \""
+                    + input.adbAddress() + "\" - change \"ADB address\" into host:port form"
+                    + " (example: 192.0.2.50:5555, port 1-65535)",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.wall.err.adbAddressFormat", input.adbAddress());
         }
         if (input.dpi() != null && input.dpi() <= 0) {
-            throw new ServiceException("屏幕 DPI 需为正数（留空=未知）——请在「屏幕 DPI」填写正整数或留空",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Screen DPI must be a positive number (leave it empty when"
+                    + " unknown); fill a positive integer in \"Screen DPI\" or leave it empty",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.wall.err.dpiInvalid");
         }
     }
 
@@ -358,8 +390,11 @@ public class AppautoDeviceServiceImpl implements AppautoDeviceService {
         try {
             return objectMapper.writeValueAsString(labels == null ? List.of() : labels);
         } catch (JsonProcessingException e) {
-            throw new ServiceException("设备组标签序列化失败——请在「组标签」减少特殊字符后重试；持续出现请联系管理员",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Device group labels could not be serialized; remove special"
+                    + " characters in the group labels field of the register form and retry, or"
+                    + " contact the administrator if it keeps failing",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.wall.err.labelsSerializeFailed");
         }
     }
 
@@ -386,8 +421,10 @@ public class AppautoDeviceServiceImpl implements AppautoDeviceService {
     private AppautoDevice findOr404(long id) {
         List<AppautoDevice> rows = findRows("id = :id", new MapSqlParameterSource("id", id));
         if (rows.isEmpty()) {
-            throw new ServiceException("设备不存在（可能已退役删除）——请刷新「设备墙」列表确认档案",
-                    BizErrorCode.NOT_FOUND);
+            throw new ServiceException("Device does not exist (it may have been deleted); check the"
+                    + " \"Device wall\" list to confirm the record",
+                    BizErrorCode.NOT_FOUND)
+                    .withMessageKey("appauto.wall.err.notFound");
         }
         return rows.get(0);
     }

@@ -792,6 +792,36 @@ class ConfigServiceTest {
 
 
     @Test
+    void scenarioPreviewConcurrency_越界_400人话含区间() {
+        // Out-of-range numbers name the allowed interval; a non-numeric value
+        // dies on the integer-shape message instead (both ride VALIDATION_ERROR,
+        // mirroring the ai.batch.max-count precedent).
+        for (String bad : List.of("0", "-1", "9")) {
+            ServiceException ex = assertThrows(ServiceException.class, () ->
+                    configService.create(1L, new ConfigInput(
+                            "ai.gen.scenario-preview.concurrency", bad, "系统", "int", 0, "枚举并发行宽")),
+                    "越界值应拒: " + bad);
+            assertEquals(BizErrorCode.VALIDATION_ERROR, ex.getCode());
+            assertTrue(ex.getMessage().contains("1~8"), "人话应含允许区间: " + ex.getMessage());
+        }
+        ServiceException nonInt = assertThrows(ServiceException.class, () ->
+                configService.create(1L, new ConfigInput(
+                        "ai.gen.scenario-preview.concurrency", "abc", "系统", "int", 0, "枚举并发行宽")));
+        assertEquals(BizErrorCode.VALIDATION_ERROR, nonInt.getCode());
+        configService.create(1L, new ConfigInput(
+                "ai.gen.scenario-preview.concurrency", "8", "系统", "int", 0, "枚举并发行宽"));
+        long rowId = configService.list("系统").stream()
+                .filter(c -> "ai.gen.scenario-preview.concurrency".equals(c.configKey()))
+                .findFirst().orElseThrow().id();
+        configService.update(1L, rowId,
+                new ConfigInput("ai.gen.scenario-preview.concurrency", "1", "系统", "int", 0, "枚举并发行宽"));
+        assertEquals("1", configService.getValue("ai.gen.scenario-preview.concurrency", "3"));
+        // Restore the factory value so the shared dev database keeps its seed shape.
+        configService.update(1L, rowId,
+                new ConfigInput("ai.gen.scenario-preview.concurrency", "3", "系统", "int", 0, "枚举并发行宽"));
+    }
+
+    @Test
     void specExtractMaxChunks_越界_400人话含区间() {
         for (String bad : List.of("0", "-1", "201")) {
             ServiceException ex = assertThrows(ServiceException.class, () ->

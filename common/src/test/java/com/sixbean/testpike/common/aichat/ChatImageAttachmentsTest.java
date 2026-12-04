@@ -88,6 +88,26 @@ class ChatImageAttachmentsTest {
         assertEquals(7L, ChatImageAttachments.projectIdOf(OK_KEY));
     }
 
+    /** Every refusal carries the stable key plus the positional values the locale sentence interpolates. */
+    @Test
+    void refusalsCarryLocalizableKeys() {
+        var overCap = assertThrows(ServiceException.class, () -> ChatImageAttachments.canonicalize(
+                List.of(new ChatImageAttachment(OK_KEY, "a.png"),
+                        new ChatImageAttachment("tp/7/chat-image/202610/b2b2b2b2-b.png", "b.png")), 1));
+        assertEquals("chat.attach.image.too_many", overCap.getMessageKey());
+        assertEquals(2, ((Number) overCap.getParams()[0]).intValue());
+        assertEquals(1, ((Number) overCap.getParams()[1]).intValue());
+
+        var noKey = assertThrows(ServiceException.class, () -> ChatImageAttachments.canonicalize(
+                List.of(new ChatImageAttachment("  ", "x.png")), 4));
+        assertEquals("chat.attach.image.key_missing", noKey.getMessageKey());
+
+        var badKey = assertThrows(ServiceException.class, () -> ChatImageAttachments.canonicalize(
+                List.of(new ChatImageAttachment("no/such/shape", "x.png")), 4));
+        assertEquals("chat.attach.image.key_invalid", badKey.getMessageKey());
+        assertEquals("no/such/shape", badKey.getParams()[0]);
+    }
+
     @Test
     void capKeyAndShippedDefaultAreRegistered() {
         assertEquals("ai.chat.image.max-attachments", ChatImageAttachments.KEY_MAX_IMAGES);

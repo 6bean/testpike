@@ -1,5 +1,6 @@
 package com.sixbean.testpike.core.appauto.domain.component;
 
+import com.sixbean.testpike.common.util.LocaleBundleText;
 import com.sixbean.testpike.core.notification.api.dto.NotificationCreateInput;
 import com.sixbean.testpike.core.notification.domain.component.AdminAlertRecipients;
 import com.sixbean.testpike.core.notification.domain.service.NotificationService;
@@ -22,6 +23,7 @@ public class DevicePerfIngestor {
 
     private static final Logger log = LoggerFactory.getLogger(DevicePerfIngestor.class);
     private static final DateTimeFormatter DAY_WINDOW = DateTimeFormatter.ofPattern("yyyyMMdd");
+    private static final String BUNDLE = "locales.appauto-device-perf";
 
     private final NotificationService notificationService;
     private final AdminAlertRecipients adminAlertRecipients;
@@ -66,19 +68,16 @@ public class DevicePerfIngestor {
             Double maxCpu = num(map.get("maxCpuPct"));
             Long taskId = id(map.get("taskId"));
             if (taskId != null && maxCpu != null && maxCpu >= cpuFullPct) {
-                String throttleNote = "设备热节流嫌疑：采样温度峰值 " + display(peak)
-                        + "℃ 越阈 " + tempMax + "℃ 且 CPU 峰值 " + display(maxCpu)
-                        + "% 满载同现，跑测结果存在假阳可能，建议设备降温后重跑确认。";
-                appendTaskNote(taskId, "热节流嫌疑", throttleNote);
+                String throttleNote = bundle("note.throttle.body",
+                        display(peak), String.valueOf(tempMax), display(maxCpu));
+                appendTaskNote(taskId, bundle("note.throttle.marker"), throttleNote);
             }
             jdbc.update("UPDATE tp_appauto_device SET last_overheat_at = now(), updated_at = now() "
                             + "WHERE serial = :serial",
                     new MapSqlParameterSource("serial", serial));
-            String title = "设备过热，已暂停派发";
-            String content = "设备 " + serial + " 移动端温度越阈：末帧 " + display(last)
-                    + "℃、采样峰值 " + display(peak) + "℃（阈值 " + tempMax + "℃）。"
-                    + "矩阵扇出派发将在最近 " + hotWindow + " 分钟内自动跳过该设备，"
-                    + "降温后自动恢复，无需人工复位；若持续过热请检查散热与环境。";
+            String title = bundle("alert.title");
+            String content = bundle("alert.body", serial, display(last), display(peak),
+                    String.valueOf(tempMax), String.valueOf(hotWindow));
             String dedup = "DEVICE_OVERHEAT:" + serial + ":" + LocalDate.now().format(DAY_WINDOW);
             for (Long adminId : adminAlertRecipients.adminUserIds()) {
                 try {
@@ -86,7 +85,7 @@ public class DevicePerfIngestor {
                             adminId, null, "DEVICE_OVERHEAT", title, content,
                             dedup + ":" + adminId));
                 } catch (Exception e) {
-                    log.warn("DEVICE_OVERHEAT 告警发送失败（接收人 id={}）: {}",
+                    log.warn("DEVICE_OVERHEAT notification failed (recipient id={}): {}",
                             adminId, e.getMessage());
                 }
             }
@@ -95,10 +94,14 @@ public class DevicePerfIngestor {
 
     private static String display(Double value) {
         if (value == null) {
-            return "未上报";
+            return bundle("value.unreported");
         }
         return value == Math.floor(value) && !Double.isInfinite(value)
                 ? String.valueOf(value.longValue()) : String.valueOf(value);
+    }
+
+    private static String bundle(String key, Object... args) {
+        return LocaleBundleText.text(BUNDLE, key, args);
     }
 
     private static String text(Object value) {
@@ -123,15 +126,15 @@ public class DevicePerfIngestor {
         if (taskId == null || !(map.get("crashes") instanceof List<?> events) || events.isEmpty()) {
             return;
         }
-        StringBuilder note = new StringBuilder("跑测期间设备崩溃 ")
-                .append(events.size()).append(" 次：");
+        StringBuilder note = new StringBuilder(
+                bundle("note.crash.prefix", String.valueOf(events.size())));
         for (Object event : events) {
             if (event instanceof Map<?, ?> ev) {
-                note.append('[').append(text(ev.get("kind"))).append("] ")
-                        .append(text(ev.get("detail"))).append('；');
+                note.append(bundle("note.crash.item",
+                        text(ev.get("kind")), text(ev.get("detail"))));
             }
         }
-        note.append("失败归因请优先核对崩溃现场（三联图日志尾）。");
+        note.append(bundle("note.crash.suffix"));
         String text = note.toString();
         appendTaskNote(taskId, text, text);
     }

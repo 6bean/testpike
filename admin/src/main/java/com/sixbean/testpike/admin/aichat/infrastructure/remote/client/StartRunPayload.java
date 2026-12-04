@@ -1,5 +1,6 @@
 package com.sixbean.testpike.admin.aichat.infrastructure.remote.client;
 
+import com.sixbean.testpike.common.aichat.ChatDocAttachment;
 import com.sixbean.testpike.common.aichat.ChatImageAttachment;
 import com.sixbean.testpike.common.aichat.ChatObjectRef;
 
@@ -20,5 +21,12 @@ import java.util.List;
  */
 record StartRunPayload(long userId, String prompt, List<ChatObjectRef> refObjects,
                        List<ChatImageAttachment> attachments, boolean systemManager,
-                       String questionContext) {
+                       String questionContext, List<ChatDocAttachment> docAttachments) {
+
+    /** Pre-document-channel body shape (old callers): no docs on the wire. */
+    StartRunPayload(long userId, String prompt, List<ChatObjectRef> refObjects,
+                    List<ChatImageAttachment> attachments, boolean systemManager,
+                    String questionContext) {
+        this(userId, prompt, refObjects, attachments, systemManager, questionContext, null);
+    }
 }

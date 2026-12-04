@@ -135,7 +135,8 @@ public class GatlingAdapter implements EngineAdapter {
                 throw new ServiceException("Gatling 引擎暂不支持「多链路配比 + 数据池」组合："
                         + "多总体下每条链路各自持有一份馈器，行租约会按链路重新起算="
                         + "伪造申报的行分配口径（k6 引擎支持该组合，或把混合链路拆成"
-                        + "各自绑定数据池的独立场景）；建议改用 k6 引擎，或在「压测工作台」场景编辑把混合链路拆成各自绑定数据池的独立场景后重新发起；入口：「压测工作台」场景编辑的「链路分组」与「数据池」绑定项", BizErrorCode.VALIDATION_ERROR);
+                        + "各自绑定数据池的独立场景）；建议改用 k6 引擎，或在「压测工作台」场景编辑把混合链路拆成各自绑定数据池的独立场景后重新发起；入口：「压测工作台」场景编辑的「链路分组」与「数据池」绑定项", BizErrorCode.VALIDATION_ERROR) // no-cjk-keep: user-facing message
+                            .withMessageKey("perf.engine.mix_combination_unsupported");
             }
             long datasetId = Long.parseLong(datasetIdRaw);
             String allocMode = PerfRowAllocModes.firstNonBlank(
@@ -147,7 +148,8 @@ public class GatlingAdapter implements EngineAdapter {
                 throw new ServiceException("行分配策略 VUSER_EXCLUSIVE 需要每虚拟用户私有行切片，"
                         + "Gatling 3.13.5 不具备每用户私有数据行的读取形态（多用户共用数据行会谎报独占流量口径）——"
                         + "请改用支持按用户切片的 k6 引擎，或在该场景「行分配策略」改用 "
-                        + "SEQUENTIAL_EXCLUSIVE/CYCLE 策略", BizErrorCode.VALIDATION_ERROR);
+                        + "SEQUENTIAL_EXCLUSIVE/CYCLE 策略", BizErrorCode.VALIDATION_ERROR) // no-cjk-keep: user-facing message
+                            .withMessageKey("perf.engine.alloc_mode_unsupported");
             }
             dataset = datasetRows.load(
                     ((Number) scenario.get("project_id")).longValue(), datasetId);
@@ -184,7 +186,8 @@ public class GatlingAdapter implements EngineAdapter {
         } catch (IOException ioFailure) {
             throw new ServiceException("压测仿真产物落盘失败：" + ioFailure.getMessage()
                     + "；可在「压测工作台」重新发起编译打包，持续失败时核对对象存储（S3 网关）可达性",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR)
+                        .withMessageKey("perf.engine.artifact_write_failed", String.valueOf(ioFailure.getMessage()));
         } finally {
             deleteTreeQuietly(runDir);
         }
@@ -238,7 +241,8 @@ public class GatlingAdapter implements EngineAdapter {
         if (compiler == null) {
             throw new ServiceException("Gatling 压测无法编译：当前 JVM 非 JDK 运行（无 javac 编译器），"
                     + "请确认 core 服务以 JDK 21 启动（JAVA_HOME 指向 JDK 目录而非 JRE），禁止静默跳过编译段；正确写法示例：JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR)
+                        .withMessageKey("perf.engine.compiler_missing");
         }
         final Throwable[] workerFailure = new Throwable[1];
         final boolean[] okBox = new boolean[1];
@@ -261,25 +265,29 @@ public class GatlingAdapter implements EngineAdapter {
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             throw new ServiceException("Gatling 仿真编译被中断：等待编译线程时被取消，"
-                    + "请重新发起压测运行（入口：「压测运行台账」页新建运行）", BizErrorCode.VALIDATION_ERROR);
+                    + "请重新发起压测运行（入口：「压测运行台账」页新建运行）", BizErrorCode.VALIDATION_ERROR) // no-cjk-keep: user-facing message
+                        .withMessageKey("perf.engine.compile_interrupted");
         }
         if (compileThread.isAlive()) {
             compileThread.interrupt();
             throw new ServiceException("Gatling 仿真编译超时（" + JAVAC_JOIN_TIMEOUT_MILLIS
                     / 1000 + " 秒）：拒绝无限等待，请在「压测工作台」精简场景步骤规模或核对引擎依赖状态后重新发起",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR)
+                        .withMessageKey("perf.engine.compile_timeout", JAVAC_JOIN_TIMEOUT_MILLIS / 1000);
         }
         if (workerFailure[0] != null) {
             throw new ServiceException("压测仿真编译失败：" + workerFailure[0]
                     + "；请在「压测工作台」重新发起编译，反复失败时把本行报错转给平台管理员排查引擎依赖",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR)
+                        .withMessageKey("perf.engine.compile_crash", String.valueOf(workerFailure[0]));
         }
         if (!okBox[0]) {
             String first = diagnostics.getDiagnostics().stream()
                     .map(d -> d.getMessage(null)).findFirst().orElse("（无诊断输出）");
             throw new ServiceException("Gatling 仿真编译失败：" + first
                     + "；请按该行编译诊断修正场景步骤后，在「压测工作台」重新发起编译",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR)
+                        .withMessageKey("perf.engine.compile_diagnostics", first);
         }
     }
 
@@ -288,11 +296,13 @@ public class GatlingAdapter implements EngineAdapter {
         if (!engineRuntimePresent()) {
             throw new ServiceException("Gatling 引擎运行件缺失（依赖未随包就位），无法启动压测；"
                     + "请检查 gatling-core/http/app 3.13.5 打包（装机时随 core 服务依赖就位），禁止静默切换其它引擎顶替；示例：服务 lib 目录应就位 gatling-core-3.13.5.jar 等 3 件，缺失时请按部署手册重装引擎依赖",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR)
+                        .withMessageKey("perf.engine.runtime_missing");
         }
         if (!artifactBundler.handleReadable(artifact)) {
             throw new ServiceException("Gatling 压测无法启动：编译产物（manifest）不存在或不可读「"
-                    + artifact + "」，请在「压测工作台」重新编译场景后再发起运行", BizErrorCode.VALIDATION_ERROR);
+                    + artifact + "」，请在「压测工作台」重新编译场景后再发起运行", BizErrorCode.VALIDATION_ERROR) // no-cjk-keep: user-facing message
+                        .withMessageKey("perf.engine.artifact_unreadable", artifact);
         }
         // The real press runs on the executor side: perf_worker materializes this
         // object-key bundle , reads the manifest and launches

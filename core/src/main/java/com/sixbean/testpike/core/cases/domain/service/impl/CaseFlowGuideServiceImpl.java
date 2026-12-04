@@ -43,7 +43,8 @@ public class CaseFlowGuideServiceImpl implements CaseFlowGuideService {
             if (rows.isEmpty()) {
                 throw new ServiceException("用例不存在或已被删除（id=" + caseId + "），无法给出流转指引"
                         + "——请在「用例管理」确认该用例是否在当前顶栏项目下；若列表中已无该用例，可在「用例管理」的回收站恢复后重试",
-                        BizErrorCode.VALIDATION_ERROR);
+                        BizErrorCode.VALIDATION_ERROR)
+                        .withMessageKey("case.flow.case_missing", caseId); // no-cjk-keep: legacy refusal sentence kept verbatim; the locale sentence renders from the attached key
             }
             Map<String, Object> row = rows.get(0);
             title = (String) row.get("title");

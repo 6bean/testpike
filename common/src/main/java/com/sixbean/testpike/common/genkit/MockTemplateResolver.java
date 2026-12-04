@@ -83,7 +83,7 @@ public final class MockTemplateResolver {
             String token = m.group();
             if (!MOCK_FUNCTIONS.contains(name)) {
                 throw new ServiceException("mock 模板未注册的函数「" + name + "」，当前可用函数："
-                        + String.join("、", MOCK_FUNCTIONS));
+                        + String.join("、", MOCK_FUNCTIONS)).withMessageKey("mock.template.function_unregistered", name, String.join("、", MOCK_FUNCTIONS)); // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
             }
             String value = switch (name) {
                 case "pathVar" -> echoPathVar(rest, token);
@@ -108,7 +108,7 @@ public final class MockTemplateResolver {
         String value = request.pathVars().get(key);
         if (value == null) {
             throw new ServiceException("mock 模板引用「" + token + "」：本次命中未捕获路径变量 "
-                    + key + "（stub 的模板 path 需含 {" + key + "} 段）");
+                    + key + "（stub 的模板 path 需含 {" + key + "} 段）").withMessageKey("mock.template.path_variable_missing", token, key); // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
         }
         return value;
     }
@@ -118,7 +118,7 @@ public final class MockTemplateResolver {
         List<String> values = request.query().get(key);
         if (values == null || values.isEmpty()) {
             throw new ServiceException("mock 模板引用「" + token + "」：本次请求不带查询键 "
-                    + key + "，可用键：" + available(request.query().keySet()));
+                    + key + "，可用键：" + available(request.query().keySet())).withMessageKey("mock.template.query_key_missing", token, key, available(request.query().keySet())); // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
         }
         return values.get(0);
     }
@@ -127,7 +127,7 @@ public final class MockTemplateResolver {
         String key = echoKey(rest, token, "header");
         String value = request.headers().get(key.toLowerCase(Locale.ROOT));
         if (value == null) {
-            throw new ServiceException("mock 模板引用「" + token + "」：本次请求不带该请求头（键名判定不区分大小写）");
+            throw new ServiceException("mock 模板引用「" + token + "」：本次请求不带该请求头（键名判定不区分大小写）").withMessageKey("mock.template.header_missing", token); // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
         }
         return value;
     }
@@ -141,7 +141,7 @@ public final class MockTemplateResolver {
         String value = request.headers().get("x-tp-mock-session");
         if (value == null || value.isBlank()) {
             throw new ServiceException("mock 模板引用「" + token + "」：本次请求未解析出仿真泳道"
-                    + "（泳道由流量面按 请求头>Cookie>自动分配 的顺序解析后注入模板上下文）");
+                    + "（泳道由流量面按 请求头>Cookie>自动分配 的顺序解析后注入模板上下文）").withMessageKey("mock.template.lane_missing", token); // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
         }
         return value;
     }
@@ -150,15 +150,15 @@ public final class MockTemplateResolver {
         String trimmed = rest.trim();
         if (!trimmed.startsWith("'") || !trimmed.endsWith("'") || trimmed.length() < 3) {
             throw new ServiceException("mock 模板「" + token + "」需单个带引号的取值路径，"
-                    + "正确形态 {{mock.body '$.data.name'}}");
+                    + "正确形态 {{mock.body '$.data.name'}}").withMessageKey("mock.template.body_path_quotes_required", token); // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
         }
         String path = trimmed.substring(1, trimmed.length() - 1);
         String subsetViolation = NonUiActionContract.jsonPathViolation(path);
         if (subsetViolation != null) {
-            throw new ServiceException("mock 模板 body 取值路径「" + path + "」不合法：" + subsetViolation);
+            throw new ServiceException("mock 模板 body 取值路径「" + path + "」不合法：" + subsetViolation).withMessageKey("mock.template.body_path_invalid", path, subsetViolation); // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
         }
         if (request.bodyJson() == null || request.bodyJson().isBlank()) {
-            throw new ServiceException("mock 模板引用「" + token + "」：本次请求无正文，无法取值");
+            throw new ServiceException("mock 模板引用「" + token + "」：本次请求无正文，无法取值").withMessageKey("mock.template.body_absent", token); // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
         }
         return GenKit.jsonPathExtract(request.bodyJson(), path);
     }
@@ -168,7 +168,7 @@ public final class MockTemplateResolver {
         Matcher m = ECHO_KEY.matcher(rest);
         if (!m.matches()) {
             throw new ServiceException("mock 模板「" + token + "」形态不合法：{{mock." + fn
-                    + ".键名}} 点号后需非空键名");
+                    + ".键名}} 点号后需非空键名").withMessageKey("mock.template.function_name_missing", token, fn); // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
         }
         return m.group(1);
     }
@@ -178,7 +178,7 @@ public final class MockTemplateResolver {
     private String now(String rest, String token) {
         List<String> positional = callPositional(rest, token, true);
         if (positional.size() > 1) {
-            throw new ServiceException("mock 模板「" + token + "」至多一个日期格式参数");
+            throw new ServiceException("mock 模板「" + token + "」至多一个日期格式参数").withMessageKey("mock.template.date_format_extra", token); // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
         }
         // GenKit.dateTime owns the default pattern — one clock implementation
         return GenKit.dateTime(positional.isEmpty() ? null : positional.get(0));
@@ -189,12 +189,12 @@ public final class MockTemplateResolver {
         Map<String, String> named = callNamed(rest);
         if (positional.size() != 2) {
             throw new ServiceException("mock 模板「" + token + "」需两个整数边界，"
-                    + "正确形态 {{mock.randomInt(1,99)}}");
+                    + "正确形态 {{mock.randomInt(1,99)}}").withMessageKey("mock.template.random_int_bounds", token); // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
         }
         int min = parseIntBound(positional.get(0), "min", token);
         int max = parseIntBound(positional.get(1), "max", token);
         if (min > max) {
-            throw new ServiceException("mock 模板「" + token + "」边界颠倒：min=" + min + " > max=" + max);
+            throw new ServiceException("mock 模板「" + token + "」边界颠倒：min=" + min + " > max=" + max).withMessageKey("mock.template.random_int_reversed", token, min, max); // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
         }
         Long seed = seedOf(named.get("seed"), token);
         if (seed == null) {
@@ -213,17 +213,17 @@ public final class MockTemplateResolver {
         List<String> positional = callPositional(rest, token, false);
         if (positional.isEmpty() || positional.size() > 2) {
             throw new ServiceException("mock 模板「" + token + "」需一个列表引用（请求查询键多值）"
-                    + "与可选步长，正确形态 {{mock.cycle('ids',5)}}");
+                    + "与可选步长，正确形态 {{mock.cycle('ids',5)}}").withMessageKey("mock.template.cycle_list_required", token); // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
         }
         String key = positional.get(0);
         int step = positional.size() == 2 ? parseIntBound(positional.get(1), "step", token) : 1;
         if (step < 1) {
-            throw new ServiceException("mock 模板「" + token + "」步长必须 ≥ 1，当前 " + step);
+            throw new ServiceException("mock 模板「" + token + "」步长必须 ≥ 1，当前 " + step).withMessageKey("mock.template.cycle_step_invalid", token, step); // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
         }
         List<String> values = request.query().get(key);
         if (values == null || values.isEmpty()) {
             throw new ServiceException("mock 模板 cycle 引用「" + key + "」：本次请求不带该查询键的多值列表，"
-                    + "可用键：" + available(request.query().keySet()));
+                    + "可用键：" + available(request.query().keySet())).withMessageKey("mock.template.cycle_key_missing", key, available(request.query().keySet())); // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
         }
         int pos = cycleCursors.getOrDefault(token, 0);
         cycleCursors.put(token, pos + step);
@@ -238,11 +238,11 @@ public final class MockTemplateResolver {
             if (optionalCall) {
                 return List.of();
             }
-            throw new ServiceException("mock 模板「" + token + "」需要括号参数，正确形态见提示");
+            throw new ServiceException("mock 模板「" + token + "」需要括号参数，正确形态见提示").withMessageKey("mock.template.args_required", token); // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
         }
         Matcher m = CALL_ARGS.matcher(rest);
         if (!m.matches()) {
-            throw new ServiceException("mock 模板「" + token + "」参数需写在括号内");
+            throw new ServiceException("mock 模板「" + token + "」参数需写在括号内").withMessageKey("mock.template.args_unparenthesized", token); // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
         }
         List<String> positional = new ArrayList<>();
         for (String segment : splitTopLevel(m.group(1))) {
@@ -308,11 +308,11 @@ public final class MockTemplateResolver {
 
     private static String unquote(String value, String token) {
         if (!value.endsWith("'") || value.length() < 2) {
-            throw new ServiceException("mock 模板「" + token + "」参数引号不成对");
+            throw new ServiceException("mock 模板「" + token + "」参数引号不成对").withMessageKey("mock.template.quote_unbalanced", token); // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
         }
         String inner = value.substring(1, value.length() - 1);
         if (inner.contains("'")) {
-            throw new ServiceException("mock 模板「" + token + "」参数引号不成对");
+            throw new ServiceException("mock 模板「" + token + "」参数引号不成对").withMessageKey("mock.template.quote_unbalanced", token); // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
         }
         return inner;
     }
@@ -321,7 +321,7 @@ public final class MockTemplateResolver {
         try {
             return Integer.parseInt(raw.trim());
         } catch (NumberFormatException e) {
-            throw new ServiceException("mock 模板「" + token + "」的 " + field + " 必须是整数，当前「" + raw + "」");
+            throw new ServiceException("mock 模板「" + token + "」的 " + field + " 必须是整数，当前「" + raw + "」").withMessageKey("mock.template.int_invalid", token, field, raw); // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
         }
     }
 
@@ -332,7 +332,7 @@ public final class MockTemplateResolver {
         try {
             return Long.parseLong(raw.trim());
         } catch (NumberFormatException e) {
-            throw new ServiceException("mock 模板「" + token + "」的 seed 必须是数字（按种子复现），当前「" + raw + "」");
+            throw new ServiceException("mock 模板「" + token + "」的 seed 必须是数字（按种子复现），当前「" + raw + "」").withMessageKey("mock.template.seed_invalid", token, raw); // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
         }
     }
 

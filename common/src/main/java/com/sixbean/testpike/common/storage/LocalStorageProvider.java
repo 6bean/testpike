@@ -35,11 +35,11 @@ public class LocalStorageProvider implements StorageProvider {
     
     public LocalStorageProvider(String rootDir, String publicBaseUrl, String signSecret) {
         if (rootDir == null || rootDir.isBlank()) {
-            throw new ServiceException("storage.local.root 未配置", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("storage.local.root 未配置", BizErrorCode.VALIDATION_ERROR).withMessageKey("storage.local.root_unconfigured"); // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
         }
         if (signSecret == null || signSecret.isBlank()) {
             throw new ServiceException("存储签名密钥缺失（.env STORAGE_URL_SIGN_SECRET）",
-                    BizErrorCode.INTERNAL_ERROR);
+                    BizErrorCode.INTERNAL_ERROR).withMessageKey("storage.local.sign_secret_missing");
         }
         this.root = Paths.get(rootDir).toAbsolutePath().normalize();
         this.publicBaseUrl = publicBaseUrl == null ? "" : trimSlashes(publicBaseUrl);
@@ -59,7 +59,7 @@ public class LocalStorageProvider implements StorageProvider {
             Files.createDirectories(target.getParent());
             Files.write(target, content);
         } catch (IOException e) {
-            throw new ServiceException("本地写入失败: " + e.getMessage(), BizErrorCode.INTERNAL_ERROR);
+            throw new ServiceException("本地写入失败: " + e.getMessage(), BizErrorCode.INTERNAL_ERROR).withMessageKey("storage.local.write_failed", e.getMessage()); // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
         }
     }
 
@@ -67,12 +67,12 @@ public class LocalStorageProvider implements StorageProvider {
     public byte[] get(String key) {
         Path target = resolve(key);
         if (!Files.isRegularFile(target)) {
-            throw new ServiceException("对象不存在: " + key, BizErrorCode.NOT_FOUND);
+            throw new ServiceException("对象不存在: " + key, BizErrorCode.NOT_FOUND).withMessageKey("storage.local.object_not_found", key); // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
         }
         try {
             return Files.readAllBytes(target);
         } catch (IOException e) {
-            throw new ServiceException("本地读取失败: " + e.getMessage(), BizErrorCode.INTERNAL_ERROR);
+            throw new ServiceException("本地读取失败: " + e.getMessage(), BizErrorCode.INTERNAL_ERROR).withMessageKey("storage.local.read_failed", e.getMessage()); // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
         }
     }
 
@@ -96,7 +96,7 @@ public class LocalStorageProvider implements StorageProvider {
         try {
             Files.deleteIfExists(resolve(key));
         } catch (IOException e) {
-            throw new ServiceException("本地删除失败: " + e.getMessage(), BizErrorCode.INTERNAL_ERROR);
+            throw new ServiceException("本地删除失败: " + e.getMessage(), BizErrorCode.INTERNAL_ERROR).withMessageKey("storage.local.delete_failed", e.getMessage()); // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
         }
     }
 
@@ -112,7 +112,7 @@ public class LocalStorageProvider implements StorageProvider {
                     .limit(Math.max(limit, 0))
                     .forEach(keys::add);
         } catch (IOException e) {
-            throw new ServiceException("本地列举失败: " + e.getMessage(), BizErrorCode.INTERNAL_ERROR);
+            throw new ServiceException("本地列举失败: " + e.getMessage(), BizErrorCode.INTERNAL_ERROR).withMessageKey("storage.local.list_failed", e.getMessage()); // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
         }
         return keys;
     }
@@ -138,11 +138,11 @@ public class LocalStorageProvider implements StorageProvider {
  
     private Path resolve(String key) {
         if (key == null || key.isBlank() || key.startsWith("/")) {
-            throw new IllegalArgumentException("非法对象 key: " + key);
+            throw new IllegalArgumentException("invalid object key: " + key);
         }
         Path target = root.resolve(key).normalize();
         if (!target.startsWith(root)) {
-            throw new IllegalArgumentException("对象 key 越界: " + key);
+            throw new IllegalArgumentException("object key escapes the storage root: " + key);
         }
         return target;
     }
@@ -161,7 +161,7 @@ public class LocalStorageProvider implements StorageProvider {
                     .getBytes(StandardCharsets.UTF_8));
             return HexFormat.of().formatHex(h);
         } catch (java.security.GeneralSecurityException e) {
-            throw new ServiceException("存储 URL 签名失败: " + e.getMessage(), BizErrorCode.INTERNAL_ERROR);
+            throw new ServiceException("存储 URL 签名失败: " + e.getMessage(), BizErrorCode.INTERNAL_ERROR).withMessageKey("storage.local.sign_failed", e.getMessage()); // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
         }
     }
 

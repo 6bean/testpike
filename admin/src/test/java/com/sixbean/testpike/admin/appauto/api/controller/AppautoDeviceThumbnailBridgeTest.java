@@ -41,7 +41,7 @@ class AppautoDeviceThumbnailBridgeTest {
 
     private static AppautoDeviceView device(Long projectId) {
         return new AppautoDeviceView(9L, projectId, "em-1", "SN-9", "EMULATOR",
-                "10.0.0.9:5555", "Pixel-6", "13", "1080x2400", 420, List.of("wall"),
+                "192.0.2.9:5555", "Pixel-6", "13", "1080x2400", 420, List.of("wall"),
                 "ONLINE", 0, null, null, null, null, "ANDROID");
     }
 

@@ -1,12 +1,9 @@
 package com.sixbean.testpike.core.document.domain.service;
 
 import com.sixbean.testpike.core.CoreApplication;
-import com.sixbean.testpike.core.config.domain.service.ConfigService;
 import com.sixbean.testpike.core.document.api.dto.ConfirmExtractionResult;
 import com.sixbean.testpike.core.document.api.dto.ExtractionItem;
 import com.sixbean.testpike.core.document.api.dto.ExtractionPreview;
-import com.sixbean.testpike.core.document.domain.service.impl.DocumentExtractionServiceImpl;
-import com.sixbean.testpike.core.support.SysConfigSwitchFixture;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -14,7 +11,6 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.TestPropertySource;
 
 import java.util.List;
-import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -37,36 +33,14 @@ class DocumentExtractionConfirmAnchorGateTest {
 
     @Autowired
     private DocumentExtractionTestRig rig;
-    @Autowired
-    private ConfigService configService;
-
-    /** Same literal as the V466 factory seed — a fixture reset must never
-     *  rewrite the shipped description into a second on-screen variant. */
-    private static final String ANCHOR_SWITCH_DESCRIPTION =
-            "证据锚齐全开关（默认开）。开启时，证据摘录回指不到原文块的需求点不会入库，"
-                    + "拦截条数会在提取过程详情中点名；关闭后所有需求点照常入库。保存即生效，无需重启";
 
     @AfterEach
     void cleanUpFixtures() {
-        rig.cleanDocs();
-        upsertSwitch("true");
-    }
-
-    /** Service write path via the shared fixture (R40): the in-memory config
-     *  cache syncs only through the write side, never raw SQL. */
-    private void upsertSwitch(String value) {
-        SysConfigSwitchFixture.upsert(rig.jdbcTemplate, configService,
-                DocumentExtractionServiceImpl.KEY_ANCHOR_REQUIRED, value,
-                "系统", "string", ANCHOR_SWITCH_DESCRIPTION);
+        rig.restoreFixtureState();
     }
 
     private void preparingExtractedDoc(List<ExtractionItem> items) {
-        String token = UUID.randomUUID().toString();
-        ExtractionPreviewFixtures.Docs docs = ExtractionPreviewFixtures.preparingDoc(
-                "证据锚确认闸项目", rig.projectService, rig.documentService, rig.jdbcTemplate);
-        rig.adoptDocs(docs);
-        ExtractionPreviewFixtures.armExtracting(rig.jdbcTemplate, docs.docId(), token);
-        rig.extractionService.writeExtractionResult(docs.docId(), items, token);
+        rig.preparingExtractedDoc("证据锚确认闸项目", items);
     }
 
     private int landedRowCount() {
@@ -126,7 +100,7 @@ class DocumentExtractionConfirmAnchorGateTest {
      *  anchor stays an empty chunkIds array (zero-drift rollback face). */
     @Test
     void explicitGateOffLandsAnchorlessItemForLegacyPreviews() {
-        upsertSwitch("false");
+        rig.setAnchorSwitch("false");
         preparingExtractedDoc(List.of(
                 new ExtractionItem(0, "关态锚定需求点", "验收甲", "章一", 0.9, false, null,
                         "逐字摘录甲", 4003L),

@@ -73,7 +73,7 @@ public class BatchParamSnapshotStore {
                 return cached;
             }
         } catch (RuntimeException e) {
-            log.warn("批次参数快照缓存读取失败，降级直读库 batchId={}: {}", batchId, e.getMessage());
+            log.warn("Batch param snapshot cache read failed, degraded to direct database read batchId={}: {}", batchId, e.getMessage());
         }
         List<String> rows = jdbcTemplate.queryForList(
                 "SELECT params_json FROM tp_batch_param_snapshot WHERE batch_id = ?",
@@ -99,7 +99,7 @@ public class BatchParamSnapshotStore {
             redis.opsForValue().set(REDIS_KEY_PREFIX + batchId, envelope,
                     Duration.ofHours(ttlHours()));
         } catch (RuntimeException e) {
-            log.warn("批次参数快照缓存回填失败（不影响权威落库）batchId={}: {}", batchId, e.getMessage());
+            log.warn("Batch param snapshot cache backfill failed (authoritative database write unaffected) batchId={}: {}", batchId, e.getMessage());
         }
     }
 

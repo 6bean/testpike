@@ -68,9 +68,12 @@ public class AppautoElementCaptureServiceImpl implements AppautoElementCaptureSe
         List<Double> scales = resolveScales(request.scales());
         int maxVariants = configReader.elementCaptureMaxVariants();
         if (scales.size() > maxVariants) {
-            throw new ServiceException("一次取图最多生成 " + maxVariants + " 个倍率变体，当前请求 "
-                    + scales.size() + " 个，请精简倍率后重试，或到「系统设置」的 APP 自动化参数调高单次变体上限",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("A single capture produces at most " + maxVariants
+                    + " scale variants but the request asks for " + scales.size()
+                    + " - trim the scale list and retry, or raise the per-capture variant limit on"
+                    + " the settings page for APP automation", BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.element.capture.err.maxVariants",
+                            String.valueOf(maxVariants), String.valueOf(scales.size()));
         }
 
         BufferedImage crop = frame.getSubimage(x, y, width, height);
@@ -115,45 +118,68 @@ public class AppautoElementCaptureServiceImpl implements AppautoElementCaptureSe
         Object raw = view.get("frames");
         List<?> frames = raw instanceof List<?> list ? list : List.of();
         if (frames.isEmpty()) {
-            throw new ServiceException("任务 #" + taskId + " 暂无实时帧——请先在「执行监看」确认设备正在推流，再点「框选取图」重新取图",
-                    BizErrorCode.NOT_FOUND);
+            throw new ServiceException("Task #" + taskId + " has no live frame yet - check on the"
+                    + " \"Execution monitor\" page that the device is streaming, then select the"
+                    + " region and capture again", BizErrorCode.NOT_FOUND)
+                    .withMessageKey("appauto.element.capture.err.noLiveFrame",
+                            String.valueOf(taskId));
         }
         if (frameIndex < 0 || frameIndex >= frames.size()) {
-            throw new ServiceException("实时帧序号 #" + frameIndex + " 不存在：帧环当前仅保留 "
-                    + frames.size() + " 帧（0=最新，越大越旧）——请在「执行监看」重新框选最新帧",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Live frame index #" + frameIndex + " does not exist: the"
+                    + " ring keeps only " + frames.size() + " frames (0 is the newest) - select the"
+                    + " newest frame on the \"Execution monitor\" page and capture again",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.element.capture.err.frameIndexOutOfRange",
+                            String.valueOf(frameIndex), String.valueOf(frames.size()));
         }
         Object frame = frames.get(frameIndex);
         Object image = frame instanceof Map<?, ?> map ? map.get("image") : null;
         if (!(image instanceof String text) || text.isBlank()) {
-            throw new ServiceException("实时帧 #" + frameIndex + " 缺少图像数据——请在「执行监看」等到下一帧推送后重试",
-                    BizErrorCode.NOT_FOUND);
+            throw new ServiceException("Live frame #" + frameIndex + " carries no image data - check"
+                    + " the \"Execution monitor\" page and retry once the next frame is pushed",
+                    BizErrorCode.NOT_FOUND)
+                    .withMessageKey("appauto.element.capture.err.frameImageMissing",
+                            String.valueOf(frameIndex));
         }
         String payload = text.startsWith("data:") ? text.substring(text.indexOf(',') + 1) : text;
         BufferedImage decoded;
         try {
             decoded = ImageIO.read(new ByteArrayInputStream(Base64.getDecoder().decode(payload)));
         } catch (Exception e) {
-            throw new ServiceException("实时帧 #" + frameIndex + " 图像解码失败——请在「执行监看」等到下一帧推送后重试",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Live frame #" + frameIndex + " could not be decoded - check"
+                    + " the \"Execution monitor\" page and retry once the next frame is pushed",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.element.capture.err.frameDecodeFailed",
+                            String.valueOf(frameIndex));
         }
         if (decoded == null) {
-            throw new ServiceException("实时帧 #" + frameIndex + " 不是可识别的图像格式——请在「执行监看」等到下一帧推送后重试",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Live frame #" + frameIndex + " is not a recognizable image"
+                    + " format - check the \"Execution monitor\" page and retry once the next frame"
+                    + " is pushed", BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.element.capture.err.frameUnknownFormat",
+                            String.valueOf(frameIndex));
         }
         return decoded;
     }
 
     private static void validateRegion(BufferedImage frame, int x, int y, int width, int height) {
         if (width <= 0 || height <= 0) {
-            throw new ServiceException("框选尺寸必须为正：当前 width=" + width + ", height=" + height
-                    + "，请在「执行监看」画面上重新拖拽选框", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The capture region must be positive: width=" + width
+                    + ", height=" + height + " - select the region again inside the live frame on"
+                    + " the \"Execution monitor\" page", BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.element.capture.err.regionSizeInvalid",
+                            String.valueOf(width), String.valueOf(height));
         }
         if (x < 0 || y < 0 || x + width > frame.getWidth() || y + height > frame.getHeight()) {
-            throw new ServiceException("框选区域超出实时帧画面：画面尺寸 " + frame.getWidth() + "x"
-                    + frame.getHeight() + "，选框 x=" + x + ", y=" + y + ", width=" + width
-                    + ", height=" + height + "，请在「执行监看」画面范围内重新拖拽选框",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The capture region falls outside the live frame: the frame"
+                    + " is " + frame.getWidth() + "x" + frame.getHeight() + " but the region is x="
+                    + x + ", y=" + y + ", width=" + width + ", height=" + height
+                    + " - select the region again inside the frame on the"
+                    + " \"Execution monitor\" page", BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.element.capture.err.regionOutOfBounds",
+                            String.valueOf(frame.getWidth()), String.valueOf(frame.getHeight()),
+                            String.valueOf(x), String.valueOf(y), String.valueOf(width),
+                            String.valueOf(height));
         }
     }
 
@@ -164,9 +190,12 @@ public class AppautoElementCaptureServiceImpl implements AppautoElementCaptureSe
         }
         for (Double scale : requested) {
             if (scale == null || scale <= 0 || scale > MAX_SCALE_FACTOR) {
-                throw new ServiceException("倍率必须是 0 到 " + formatScale(MAX_SCALE_FACTOR)
-                        + " 之间的正数，当前请求含非法值——请改成 1.0 这类正数"
-                        + "（正确写法示例：1.0）", BizErrorCode.VALIDATION_ERROR);
+                throw new ServiceException("The scale factor must be a positive number between 0"
+                        + " and " + formatScale(MAX_SCALE_FACTOR) + " but the request carries an"
+                        + " invalid value - enter it in the \"Scale factor\" field (example: 1.0) and retry",
+                        BizErrorCode.VALIDATION_ERROR)
+                        .withMessageKey("appauto.element.capture.err.scaleInvalid",
+                                formatScale(MAX_SCALE_FACTOR));
             }
         }
         return requested;
@@ -188,8 +217,10 @@ public class AppautoElementCaptureServiceImpl implements AppautoElementCaptureSe
         try {
             ImageIO.write(image, "png", out);
         } catch (Exception e) {
-            throw new ServiceException("取图编码 PNG 失败，请重试；持续失败请在「执行监看」改选最新帧再试",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Encoding the capture as PNG failed - retry; if it keeps"
+                    + " failing, select the newest frame on the \"Execution monitor\" page and retry",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.element.capture.err.pngEncodeFailed");
         }
         return out.toByteArray();
     }

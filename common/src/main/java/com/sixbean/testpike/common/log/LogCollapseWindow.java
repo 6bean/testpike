@@ -92,8 +92,11 @@ public class LogCollapseWindow {
                 return new LogCollapseWindowState(now + window);
             }
             if (now >= state.getExpiresAt()) {
-                toPrint.set(line + "（" + window / 1000 + "s 窗内折叠 " + state.getSuppressed()
-                        + " 条同指纹重复，" + rolloverNote + "）");
+                long suppressed = state.getSuppressed();
+                toPrint.set(line + " (collapsed " + suppressed
+                        + (suppressed == 1 ? " repeat" : " repeats")
+                        + " of this fingerprint in the last " + (window / 1000) + "s; "
+                        + rolloverNote + ")");
                 state.reopen(now + window);
                 return state;
             }

@@ -2,7 +2,6 @@ package com.sixbean.testpike.aiservice.llm.domain.component;
 
 import com.sixbean.testpike.aiservice.llm.api.dto.EmbeddingCompletionRequest;
 import com.sixbean.testpike.aiservice.llm.domain.LlmEmbeddingResult;
-import com.sixbean.testpike.common.exception.BizErrorCode;
 import com.sixbean.testpike.common.exception.ServiceException;
 import com.sixbean.testpike.common.util.ListPartition;
 import org.slf4j.Logger;
@@ -49,17 +48,11 @@ public class EmbeddingFallbackChain {
     
     public LlmEmbeddingResult embed(EmbeddingCompletionRequest request, long projectId) {
         if (factory.isMock()) {
-            throw new ServiceException(
-                    "embedding 服务不可用：当前为 mock 替身模式，请配置真实 embedding 供应商"
-                            + "（llm.mock-enabled=false + 大模型清单启用 embedding 模型；"
-                            + "该开关在启动时装配，改后需 docker compose up -d ai-service 重建生效）",
-                    BizErrorCode.AI_PROVIDER_ERROR);
+            throw EmbeddingAvailabilityRefusals.mockMode();
         }
         List<EmbeddingEndpointConfig> chain = router.routeChain(projectId);
         if (chain.isEmpty()) {
-            throw new ServiceException("未配置可用 embedding 供应商：请在系统设置-大模型清单"
-                    + "启用至少一个 embedding 类型模型（或配置 llm.embedding.base-url）",
-                    BizErrorCode.AI_PROVIDER_ERROR);
+            throw EmbeddingAvailabilityRefusals.noProvider();
         }
         ServiceException last = null;
         for (EmbeddingEndpointConfig endpoint : chain) {

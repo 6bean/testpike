@@ -322,10 +322,10 @@ class MonitorEpisodeStateMachineTest {
     @Test
     void alertCopyMasksIpsAndPasswords() {
         String masked = MonitorAlertCopy.maskHuman(
-                "登录 http://10.20.30.40/login 失败 password=****** user.name=bob");
-        assertTrue(!masked.contains("10.20.30.40"), "IP 必须打码: " + masked);
+                "登录 http://203.0.113.40/login 失败 password=****** user.name=bob");
+        assertTrue(!masked.contains("203.0.113.40"), "IP 必须打码: " + masked);
         assertTrue(!masked.contains("Secr3t"), "口令必须打码: " + masked);
-        assertTrue(masked.contains("10.20.*.*"), "IP 打码保留前两段的网络定位可读性: " + masked);
+        assertTrue(masked.contains("203.0.*.*"), "IP 打码保留前两段的网络定位可读性: " + masked);
     }
 
     @Test

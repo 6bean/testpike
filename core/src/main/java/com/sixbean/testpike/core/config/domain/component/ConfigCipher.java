@@ -1,7 +1,5 @@
 package com.sixbean.testpike.core.config.domain.component;
 
-import com.sixbean.testpike.common.exception.BizErrorCode;
-import com.sixbean.testpike.common.exception.ServiceException;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -70,7 +68,7 @@ public class ConfigCipher {
                     ByteBuffer.allocate(4 + IV_LENGTH + ct.length)
                             .putInt(IV_LENGTH).put(iv).put(ct).array());
         } catch (Exception e) {
-            throw new ServiceException("敏感配置加密失败", BizErrorCode.INTERNAL_ERROR);
+            throw ConfigRefusals.encryptFailed();
         }
     }
 
@@ -88,13 +86,13 @@ public class ConfigCipher {
             cipher.init(Cipher.DECRYPT_MODE, secretKey, new GCMParameterSpec(128, iv));
             return new String(cipher.doFinal(ct), StandardCharsets.UTF_8);
         } catch (Exception e) {
-            throw new ServiceException("敏感配置解密失败", BizErrorCode.INTERNAL_ERROR);
+            throw ConfigRefusals.decryptFailed();
         }
     }
 
     private void requireEnabled() {
         if (!enabled) {
-            throw new ServiceException("系统未配置 CONFIG_AES_KEY，无法处理敏感配置", BizErrorCode.INTERNAL_ERROR);
+            throw ConfigRefusals.keyMissing();
         }
     }
 

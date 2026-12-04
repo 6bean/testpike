@@ -59,7 +59,7 @@ public class AuditChainVerifier {
         for (AuditLog row : all) {
             scanned++;
             if (!prevHash.equals(row.prevHash())) {
-                log.warn("哈希链断裂：id={} prevHash 不匹配（期望 {}，实际 {}）", row.id(), prevHash, row.prevHash());
+                log.warn("Hash chain broken: id={} prevHash mismatch (expected {}, actual {})", row.id(), prevHash, row.prevHash());
                 return ChainVerifyOutcome.broken(row.id(), scanned);
             }
             String expected = AuditHashChain.hash(prevHash, AuditHashChain.canonical(
@@ -67,7 +67,7 @@ public class AuditChainVerifier {
                     row.action(), canonicalizer.normalizeJson(row.beforeJson()),
                     canonicalizer.normalizeJson(row.afterJson())));
             if (!expected.equals(row.curHash())) {
-                log.warn("哈希链篡改：id={} curHash 不匹配（期望 {}，实际 {}）", row.id(), expected, row.curHash());
+                log.warn("Hash chain tampered: id={} curHash mismatch (expected {}, actual {})", row.id(), expected, row.curHash());
                 return ChainVerifyOutcome.broken(row.id(), scanned);
             }
             prevHash = row.curHash();

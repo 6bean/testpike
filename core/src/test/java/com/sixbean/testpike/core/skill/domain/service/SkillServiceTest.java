@@ -87,7 +87,8 @@ class SkillServiceTest {
         ServiceException emptyBody = assertThrows(ServiceException.class,
                 () -> create(1L, new SkillCreateInput(null, "合法名", 1, "   ", null, null)));
         assertEquals(BizErrorCode.VALIDATION_ERROR, emptyBody.getCode());
-        assertTrue(emptyBody.getMessage().contains("正文"), emptyBody.getMessage());
+        assertTrue(emptyBody.getMessage().contains("body"), emptyBody.getMessage());
+        assertEquals("skill.service.bodyRequired", emptyBody.getMessageKey());
 
         ServiceException badType = assertThrows(ServiceException.class,
                 () -> create(1L, input(null, "合法名", 6, "正文")));
@@ -159,7 +160,8 @@ class SkillServiceTest {
         ServiceException noReason = assertThrows(ServiceException.class,
                 () -> skillService.reject(2L, created.id(), submitted.version(), "  "));
         assertEquals(BizErrorCode.VALIDATION_ERROR, noReason.getCode());
-        assertTrue(noReason.getMessage().contains("原因"), noReason.getMessage());
+        assertTrue(noReason.getMessage().contains("reason"), noReason.getMessage());
+        assertEquals("skill.service.rejectReasonRequired", noReason.getMessageKey());
 
         SkillInfo rejected = skillService.reject(2L, created.id(), submitted.version(), "术语与现行规范冲突");
         assertEquals(ApprovalStatus.REJECTED.code(), rejected.status());
@@ -205,7 +207,8 @@ class SkillServiceTest {
         ServiceException stale = assertThrows(ServiceException.class,
                 () -> skillService.retire(3L, created.id(), submitted.version()));
         assertEquals(BizErrorCode.VERSION_CONFLICT, stale.getCode());
-        assertTrue(stale.getMessage().contains("刷新"), stale.getMessage());
+        assertTrue(stale.getMessage().contains("refresh"), stale.getMessage());
+        assertEquals("skill.service.versionConflict", stale.getMessageKey());
         SkillInfo now = skillService.get(created.id());
         assertEquals(ApprovalStatus.PUBLISHED.code(), now.status(), "状态只翻一次");
     }
@@ -224,7 +227,8 @@ class SkillServiceTest {
 
         ServiceException terminal = assertThrows(ServiceException.class,
                 () -> skillService.submit(1L, created.id(), retired.version()));
-        assertTrue(terminal.getMessage().contains("已终止"), "retired 终态引导语: " + terminal.getMessage());
+        assertTrue(terminal.getMessage().contains("已终止"), // no-cjk-keep: anchors the state-machine refusal text
+                "retired guidance: " + terminal.getMessage());
     }
 
 
@@ -384,7 +388,7 @@ class SkillServiceTest {
                 "SELECT reason FROM tp_skill_version WHERE skill_id = ? AND version = 2",
                 String.class, pub.id());
         assertNotNull(v2Reason);
-        assertTrue(v2Reason.contains("改版"), v2Reason);
+        assertTrue("REPUBLISH".equals(v2Reason), v2Reason);
         skillService.approve(2L, pub.id(), updated.version());
         Integer v2Approved = jdbcTemplate.queryForObject(
                 "SELECT count(*) FROM tp_skill_version WHERE skill_id = ? AND version = 2 "
@@ -432,7 +436,8 @@ class SkillServiceTest {
         ServiceException terminal = assertThrows(ServiceException.class,
                 () -> skillService.update(1L, pub.id(), upd(retired.version(), null, null, "回改", null)));
         assertEquals(BizErrorCode.VALIDATION_ERROR, terminal.getCode(), "retired 终态禁编辑（40001 人话）");
-        assertTrue(terminal.getMessage().contains("已终止"), terminal.getMessage());
+        assertTrue(terminal.getMessage().contains("retired"), terminal.getMessage());
+        assertEquals("skill.service.retiredNotEditable", terminal.getMessageKey());
     }
 
 
@@ -482,7 +487,7 @@ class SkillServiceTest {
                 () -> skillService.list(new SkillQuery(
                         1, 10, support.token(), null, null, null, null, "name; DROP TABLE tp_skill", null)));
         assertEquals(BizErrorCode.VALIDATION_ERROR, injected.getCode());
-        assertTrue(injected.getMessage().contains("白名单"), injected.getMessage());
+        assertTrue(injected.getMessage().contains("allowlist"), injected.getMessage());
 
         PageResult<SkillInfo> sorted = skillService.list(new SkillQuery(
                 1, 10, support.token(), null, null, null, null, "id", "asc"));
@@ -554,7 +559,7 @@ class SkillServiceTest {
         ServiceException pubGuard = assertThrows(ServiceException.class,
                 () -> skillService.delete(1L, free.id(), free.version()));
         assertEquals(BizErrorCode.VALIDATION_ERROR, pubGuard.getCode());
-        assertTrue(pubGuard.getMessage().contains("审批单") || pubGuard.getMessage().contains("下架"),
+        assertTrue(pubGuard.getMessage().contains("delete request") || pubGuard.getMessage().contains("retire"),
                 pubGuard.getMessage());
 
         SkillInfo draft = create(1L, input(null, "草稿即删", 1, "正文"));

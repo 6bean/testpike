@@ -60,14 +60,17 @@ public class RestCoreSharedAssetClient implements CoreSharedAssetClient {
     }
 
     @Override
-    public PageView<SharedAssetView> list(String kind, int page, int size, String sortBy, String sortDir) {
+    public PageView<SharedAssetView> list(String kind, String keyword, int page, int size,
+                                          String sortBy, String sortDir) {
         String kindQuery = kind == null || kind.isBlank()
                 ? "" : "&kind=" + URLEncoder.encode(kind, StandardCharsets.UTF_8);
+        String keywordQuery = keyword == null || keyword.isBlank()
+                ? "" : "&keyword=" + URLEncoder.encode(keyword, StandardCharsets.UTF_8);
         String sortQuery = sortBy == null || sortBy.isBlank()
                 ? "" : "&sortBy=" + URLEncoder.encode(sortBy, StandardCharsets.UTF_8)
                         + (sortDir == null || sortDir.isBlank() ? "" : "&sortDir=" + sortDir);
         return RestClientInvoker.call(rest, org.springframework.http.HttpMethod.GET,
-                BASE + "?page=" + page + "&size=" + size + kindQuery + sortQuery, null,
+                BASE + "?page=" + page + "&size=" + size + kindQuery + keywordQuery + sortQuery, null,
                 new ParameterizedTypeReference<Response<PageView<SharedAssetView>>>() {
                 }, UserContext.currentUserId());
     }

@@ -176,7 +176,7 @@
       <el-dialog
         v-model="formVisible"
         :title="editingId ? t('skill.editTitle') : t('skill.createTitle')"
-        width="640px"
+        class="tp-dialog--md"
         destroy-on-close
         data-test="skill-form-dialog"
       >
@@ -233,7 +233,7 @@
       </el-dialog>
 
       
-      <el-drawer v-model="verVisible" :title="t('skill.verDrawerTitle', { name: verSkillName })" size="620px" data-test="skill-version-drawer">
+      <el-drawer v-model="verVisible" :title="t('skill.verDrawerTitle', { name: verSkillName })" size="720px" data-test="skill-version-drawer">
         <el-table v-loading="verLoading" :data="verRows" row-key="version" border data-test="skill-version-table">
           <el-table-column :label="t('skill.colVersion')" width="80" align="center">
             <template #default="{ row }">v{{ row.version }}</template>
@@ -243,7 +243,9 @@
               <el-tag size="small">{{ row.statusLabel }}</el-tag>
             </template>
           </el-table-column>
-          <el-table-column prop="reason" :label="t('skill.colReason')" min-width="120" show-overflow-tooltip />
+          <el-table-column :label="t('skill.colReason')" min-width="120" show-overflow-tooltip>
+            <template #default="{ row }">{{ versionReasonText(row.reason) }}</template>
+          </el-table-column>
           <el-table-column prop="createdAt" :label="t('skill.colTime')" width="170" />
           <el-table-column :label="t('common.action')" width="90">
             <template #default="{ row }">
@@ -609,6 +611,18 @@ const verSkillId = ref<number | null>(null)
 const verSkillName = ref('')
 const verRows = ref<SkillVersionItem[]>([])
 const verDetail = ref<SkillVersionDetail | null>(null)
+
+const VER_REASON_KEYS: Record<string, string> = {
+  CREATE: 'skill.versionReason.create',
+  REPUBLISH: 'skill.versionReason.republish',
+}
+
+/** Version-history reason: known system codes render through locale keys, anything else as stored. */
+function versionReasonText(reason: string | null | undefined): string {
+  if (!reason) return '—'
+  const key = VER_REASON_KEYS[reason]
+  return key ? t(key) : reason
+}
 
 function openVersions(row: SkillAdminItem): void {
   verSkillId.value = row.id

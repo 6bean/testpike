@@ -84,7 +84,7 @@ class ChatImageUploadServiceTest {
         long ghostProject = 999_999_999L;
         ServiceException refusal = assertThrows(ServiceException.class, () ->
                 chatImageService.upload(ghostProject, "a.png", "image/png", pngBytes()));
-        assertTrue(refusal.getMessage().contains("项目不存在"), refusal.getMessage());
+        assertTrue(refusal.getMessage().contains("The project does not exist"), refusal.getMessage());
     }
 
     @Test

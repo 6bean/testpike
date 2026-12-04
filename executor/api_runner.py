@@ -11,6 +11,7 @@ import httpx
 from driver.env_resolver import (
     VarStore,
     resolve_alias,
+    resolve_data,
     resolve_gen,
     resolve_global,
     resolve_placeholders,
@@ -18,11 +19,22 @@ from driver.env_resolver import (
     resolve_vars,
 )
 from driver.expect_match import MATCH_TYPES, ExpectMatchError, in_range, match_regex
+from driver.agent_trajectory import (
+    KINDS as TRAJECTORY_KINDS, TrajectoryAssertionError, judge_trajectory_payload)
+
+# Codes meaning "the observed trajectory violates the pinned expectation"
+# (the row fails honestly); any other kernel code means the row or payload
+# cannot be judged at all, which is an authoring/environment defect and raises.
+_TRAJECTORY_ROW_CODES = frozenset({
+    "TOOL_NOT_CALLED", "CALL_ORDER_MISMATCH",
+    "CALL_COUNT_OVER_BOUND", "UNCLOSED_TOOL_CALL",
+})
 from driver.http_gate import HttpExecError, check_url_gates
 from driver.jsonpath_subset import JsonPathError, evaluate_json_path
 from driver.mock_route import (
     is_honest_miss,  # honest-miss single source (driver/mock_route)
 )
+from driver.api_perturb import apply_perturbations
 from driver.snapshot import build_step_snapshot
 from driver.tls_client import (
     MODE_CUSTOM_CA,
@@ -305,6 +317,12 @@ def _judge_rows(rows: list, status: int, duration_ms: int, resp: httpx.Response,
         op = str(row.get("op") or "")
         expect = row.get("expect")
         entry = {"type": rtype, "op": op, "expect": expect, "passed": False, "actual": None}
+        target = str(row.get("path") or row.get("target") or "")
+        if target:
+            # Keep the declared target on the verdict row: the exchange table
+            # names what was judged and the re-judge editor is prefilled from
+            # these rows, so dropping it would make the next submit pathless.
+            entry["path"] = target
         if rtype == "status":
             entry["actual"] = status
             entry["passed"] = status == int(expect)
@@ -363,9 +381,30 @@ def _judge_rows(rows: list, status: int, duration_ms: int, resp: httpx.Response,
             entry["actual"] = ("符合" if not errors else
                                f"{list(errors[0].absolute_path) and '$.' + '.'.join(str(p) for p in errors[0].absolute_path) or '$'}: {errors[0].message}")
             entry["passed"] = not errors
+        elif rtype in TRAJECTORY_KINDS:
+            # Agent trajectory rows: parsing and judging live in the
+            # single kernel driver/agent_trajectory; the case row carries its
+            # operand in the shared expect slot, mirrored 1:1 onto the kernel
+            # row shape (kind + operands).
+            kernel_row = dict(row)
+            kernel_row["kind"] = rtype
+            try:
+                outcome = judge_trajectory_payload(kernel_row, _payload())
+                entry["passed"] = True
+                entry["actual"] = json.dumps(outcome.detail, ensure_ascii=False)
+            except TrajectoryAssertionError as err:
+                if err.code not in _TRAJECTORY_ROW_CODES:
+                    raise HttpExecError(
+                        f"trajectory assertion row is not executable: {err}"
+                    ) from None
+                entry["passed"] = False
+                entry["actual"] = str(err)
         else:
             raise HttpExecError(
-                f"断言类型「{rtype}」执行器未支持（当前支持 status/duration/body/header/extract/schema）")
+                f"assertion type {rtype!r} is not supported by the executor "
+                "(supported: status/duration/body/header/extract/schema; "
+                "trajectory: tool_called/call_order/call_count_max/"
+                "terminal_closed)")
         detail_rows.append(entry)
     return detail_rows
 
@@ -550,6 +589,17 @@ def _first_fail_message(rows: list, status: int, duration_ms: int, url: str,
 # authorities, this face refuses anything the contract does not name. Honesty
 # rule (W1c fix-3): a ws run without assertions is judged by reachability only —
 # an established handshake is never reported as "assertions passed".
+
+def compose_http_url(env_base: str | None, url_path: str) -> str:
+    """Compose the HTTP target: path segments join the environment base, while an
+    absolute-scheme urlPath overrides it (paste-a-full-URL posture; https reaches
+    TLS directly — 11-28 full-https rule). Gates still run on the final URL."""
+    path = str(url_path or "")
+    if path.lower().startswith(("http://", "https://")):
+        return path
+    base = (env_base or "").strip()
+    return base.rstrip("/") + "/" + path.lstrip("/") if base else path
+
 
 def _ws_url(env_base: str, url_path: str) -> str:
     """Compose the ws target from the environment base (scheme swapped only)."""
@@ -757,7 +807,8 @@ def _run_ws_task(envelope: dict, env_base: str, var_store: VarStore,
 
 
 def run_api_task(action_json: str, session_artifacts: dict | None = None,
-                 step_aliases: dict | None = None) -> RunOutcome:
+                 step_aliases: dict | None = None,
+                 task_env_base_url: str | None = None) -> RunOutcome:
     pass
     started = time.monotonic()
     session_capture: dict = {}
@@ -765,7 +816,12 @@ def run_api_task(action_json: str, session_artifacts: dict | None = None,
     session_consumed = "{{SESSION:" in (action_json or "")
     try:
         envelope = _parse_envelope(action_json)
-        env_base = str(envelope.get("envBaseUrl") or "")
+        # Envelope-local base wins (production api-test runs bake it); the
+        # claim payload envBaseUrl is the fallback so probe replays cloned
+        # from stored scripts (no baked key) still reach the environment row
+        # the dispatch door resolved.
+        env_base = (str(envelope.get("envBaseUrl") or "").strip()
+                    or str(task_env_base_url or "").strip())
  # (03 trailing key): a run whose case declares a mock-space
         # binding carries envelope mock={spaceKey,baseUrl,snapshotVersion}; the
         # target base is rewritten to the traffic-plane prefix BEFORE placeholder
@@ -790,6 +846,15 @@ def run_api_task(action_json: str, session_artifacts: dict | None = None,
             env_base = mock_base.rstrip("/")
         env_vars = dict(envelope.get("envVars") or {})
         envelope = resolve_placeholders(envelope, env_vars, env_base or None)
+        # Data-pool interpolation ({{DATA:key}}): the core dispatch point ships the
+        # run's bound pool values under dataVars (decrypted at that single point);
+        # absent/empty dataVars keeps legacy envelopes byte-identical because the
+        # walk leaves a document without references untouched. A reference whose key
+        # is not in the pool fails closed naming the keys instead of sending the
+        # literal to the target. Placed before the transport branch so HTTP and WS
+        # share one resolution point.
+        data_vars = dict(envelope.pop("dataVars", None) or {})
+        envelope = resolve_data(envelope, data_vars)
         # Variable-pool credential leftover gate (mirror of the auth gate below):
         # the core assembly point injects vault references inside the dispatched
         # pool with the same single injector; a leftover @cred/ or {{CRED:}}
@@ -865,8 +930,7 @@ def run_api_task(action_json: str, session_artifacts: dict | None = None,
             if attempt > 1 and delay_ms:
                 time.sleep(delay_ms / 1000.0)
             url_path = str(envelope["urlPath"])
-            url = (env_base.rstrip("/") + "/" + url_path.lstrip("/")
-                   if env_base else url_path)
+            url = compose_http_url(env_base, url_path)
             policy = check_url_gates(envelope.get("execPolicy"), env_base or None, url)
             # auth merge returns (headers, query_pairs); query placement keys are
             # appended to the gated url here (gates only look at host/path, query
@@ -939,9 +1003,19 @@ def run_api_task(action_json: str, session_artifacts: dict | None = None,
                 if provenance:
                     note["source"] = provenance
                 mock_notes.append(note)
-        response_view = {"status": resp.status_code, "url": str(resp.url),
+        # assertion-validity replay: when the envelope carries a perturb spec
+        # the served response is rewritten before judging, so every assertion
+        # must actually pin the data (one audit note per requested row; the
+        # original status keeps driving preconditions and session gates, the
+        # perturbation only affects what the assertions are judged against).
+        judged_status = resp.status_code
+        perturb_notes: list = []
+        if envelope.get("perturb"):
+            judged_status, body_text, perturb_notes = apply_perturbations(
+                resp.status_code, body_text, envelope["perturb"])
+        response_view = {"status": judged_status, "url": str(resp.url),
                          "headers": dict(resp.headers), "body": body_text}
-        rows = _judge_rows(list(envelope.get("assertions") or []), resp.status_code,
+        rows = _judge_rows(list(envelope.get("assertions") or []), judged_status,
                            duration, resp, body_text, var_store, url,
                            session_capture=session_capture,
                            contract_schemas=envelope.get("contractSchemas"))
@@ -962,6 +1036,7 @@ def run_api_task(action_json: str, session_artifacts: dict | None = None,
                 duration_ms=duration, protocol_snapshots=[snapshot],
                 extracted_vars=extracted, session_artifacts=dict(session_capture),
                 gen_seeds=list(gen_events),
+                perturb_notes=perturb_notes,
                 mock_notes=mock_notes or None)
         all_passed = all(r["passed"] for r in rows)
         if all_passed:
@@ -971,10 +1046,11 @@ def run_api_task(action_json: str, session_artifacts: dict | None = None,
                               gen_seeds=list(gen_events),
                               loop_count=loop_stats["loop_count"],
                               loop_iterations=loop_stats["loop_iterations"],
+                              perturb_notes=perturb_notes,
                               mock_notes=mock_notes or None)
         return RunOutcome(result="fail", error_type=1,
                           error_detail=_first_fail_message(
-                              rows, resp.status_code, duration, url,
+                              rows, judged_status, duration, url,
                               str(envelope["method"]).upper()),
                           duration_ms=duration, protocol_snapshots=[snapshot],
                           extracted_vars=extracted,
@@ -982,6 +1058,7 @@ def run_api_task(action_json: str, session_artifacts: dict | None = None,
                           gen_seeds=list(gen_events),
                           loop_count=loop_stats["loop_count"],
                           loop_iterations=loop_stats["loop_iterations"],
+                          perturb_notes=perturb_notes,
                           mock_notes=mock_notes or None)
     except ExpectMatchError as e:
         return RunOutcome(result="fail", error_type=1, error_detail=str(e),
@@ -1000,6 +1077,88 @@ def run_api_task(action_json: str, session_artifacts: dict | None = None,
                           duration_ms=int((time.monotonic() - started) * 1000))
 
 
+MASK_MARKER = "***MASKED***"
+
+# Headers that only describe the wire form of a response. The snapshot keeps the
+# already-decoded body text, so replaying these onto the synthesized response
+# would make the HTTP client decompress plain text (offline judge would fail).
+WIRE_ONLY_HEADERS = frozenset({
+    "content-encoding", "transfer-encoding", "content-length", "connection",
+})
+
+
+def judge_snapshot(spec: dict) -> dict:
+    """Judge assertion rows against a stored response snapshot, no request sent.
+
+    The workbench lets a user edit assertion rows and re-judge them against the
+    previous run's response. Verdict rules stay in this module: the stored
+    status/headers/body/duration rebuild an in-memory response and the same row
+    judge the online run uses decides every row, so online and offline verdicts
+    cannot drift. Header values the snapshot stored masked (containing the mask
+    marker) are named in ``maskedHeaders`` — a verdict against a masked value is
+    not the verdict the live target would give, and the caller must present it as
+    such instead of a silent pass/fail.
+    """
+    if not isinstance(spec, dict):
+        raise ValueError("offline judge spec must be an object")
+    status = int(spec.get("status") or 0)
+    body_text = str(spec.get("body") or "")
+    headers = {str(k): str(v) for k, v in dict(spec.get("headers") or {}).items()}
+    duration_ms = int(spec.get("durationMs") or 0)
+    url = str(spec.get("url") or "")
+    rows = list(spec.get("assertions") or [])
+    masked_headers = sorted(name for name, value in headers.items() if MASK_MARKER in value)
+    replay_headers = {name: value for name, value in headers.items()
+                      if name.lower() not in WIRE_ONLY_HEADERS}
+    response = httpx.Response(status_code=status, headers=replay_headers,
+                              content=body_text.encode("utf-8"))
+    judged = _judge_rows(rows, status, duration_ms, response, body_text,
+                         VarStore({}), url)
+    passed = bool(judged) and all(row["passed"] for row in judged)
+    fail_message = None if passed else _first_fail_message(
+        judged, status, duration_ms, url, "REPLAY")
+    return {"passed": passed, "rows": judged, "failMessage": fail_message,
+            "durationMs": duration_ms, "maskedHeaders": masked_headers}
+
+
+def _judge_only_outcome(spec: dict) -> RunOutcome:
+    """Judge-only task outcome in the ordinary run-result shape.
+
+    The run ledger, the result finalizer and the history replay all read the
+    standard outcome keys, so the offline verdict is projected onto them: the
+    per-row verdicts ride ``protocol_snapshots[0].assertions`` (the same place an
+    online hop stores them), a failing row makes the task fail with the first row
+    message, and masked headers are attached so the face can state that those
+    rows were not judged against live values.
+    """
+    try:
+        verdict = judge_snapshot(spec)
+    except (HttpExecError, ValueError, TypeError, JsonPathError) as e:
+        return RunOutcome(result="fail", error_type=3,
+                          error_detail=f"offline judge rejected the spec: {e}")
+    except Exception as e:  # noqa: BLE001
+        return RunOutcome(result="fail", error_type=3,
+                          error_detail=f"offline judge failed: {e}")
+    snapshot = {
+        "stepNo": 1,
+        "kind": "api-judge-offline",
+        "assertions": verdict["rows"],
+        "response": {
+            "status": int(spec.get("status") or 0),
+            "url": str(spec.get("url") or ""),
+            "headers": dict(spec.get("headers") or {}),
+        },
+        "maskedHeaders": verdict["maskedHeaders"],
+    }
+    if verdict["passed"]:
+        return RunOutcome(result="pass", duration_ms=verdict["durationMs"],
+                          protocol_snapshots=[snapshot])
+    return RunOutcome(result="fail", error_type=1,
+                      error_detail=verdict["failMessage"] or "assertion rows did not pass",
+                      duration_ms=verdict["durationMs"],
+                      protocol_snapshots=[snapshot])
+
+
 def main(argv: list[str]) -> int:
     if len(argv) != 3:
         print("用法: api_runner.py <task.json> <outcome.json>", file=sys.stderr)
@@ -1013,15 +1172,30 @@ def main(argv: list[str]) -> int:
         return 2
 
     try:
-        outcome = run_api_task(str(task.get("actionJson") or ""),
-                               dict(task.get("sessionArtifacts") or {}),
-                               dict(task.get("stepAliases") or {}))
+        judge_spec = task.get("judgeOnly")
+        if not isinstance(judge_spec, dict):
+            # Core queues a judge-only hop as an ordinary API run task, so the
+            # judge spec rides the envelope (actionJson) next to its runId.
+            try:
+                envelope = json.loads(str(task.get("actionJson") or "") or "{}")
+            except Exception:
+                envelope = {}
+            if isinstance(envelope, dict) and isinstance(envelope.get("judgeOnly"), dict):
+                judge_spec = envelope["judgeOnly"]
+        if isinstance(judge_spec, dict):
+            outcome = _judge_only_outcome(judge_spec)
+        else:
+            outcome = run_api_task(str(task.get("actionJson") or ""),
+                                   dict(task.get("sessionArtifacts") or {}),
+                                   dict(task.get("stepAliases") or {}),
+                                   task.get("envBaseUrl"))
     except Exception as e:
         outcome = RunOutcome(result="fail", error_type=3, error_detail=f"API 执行异常: {e}")
 
     try:
         with open(out_f, "w", encoding="utf-8") as f:
-            json.dump(outcome.to_dict(), f, ensure_ascii=False)
+            json.dump(outcome.to_dict() if isinstance(outcome, RunOutcome) else outcome,
+                      f, ensure_ascii=False)
     except Exception as e:  # noqa: BLE001
         print(f"结果文件写入失败: {e}", file=sys.stderr)
         return 2

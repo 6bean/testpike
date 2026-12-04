@@ -73,10 +73,10 @@ class ChatFrameSessionAbsenceRefusalTest {
                 "a missing conversation is a not-found answer, never an internal code");
         String message = refusal.getMessage();
         assertNotNull(message);
-        assertTrue(message.contains("对话会话"), "the refusal must name what is missing: " + message);
-        assertTrue(message.contains("「历史对话」"), "the refusal must give the entry path to reopen a conversation: " + message);
-        assertTrue(message.contains("「新建对话」"), "the refusal must give the fallback entry when the list is empty: " + message);
-        assertFalse(message.contains("系统繁忙"), "the generic 'busy, retry later' wording is a dead end: " + message);
+        assertTrue(message.contains("chat session"), "the refusal must name what is missing: " + message);
+        assertTrue(message.contains("history dialog"), "the refusal must give the entry path to reopen a conversation: " + message);
+        assertTrue(message.contains("new conversation"), "the refusal must give the fallback entry when the list is empty: " + message);
+        assertFalse(message.contains("system busy"), "the generic 'busy, retry later' wording is a dead end: " + message);
     }
 
     @Test

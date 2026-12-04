@@ -32,7 +32,7 @@ public final class GatewaySsoClient implements SsoClient {
     public String authorizeUrl(String redirectUri) {
         Map<?, ?> body = rest.get().uri(baseUrl + paths.authorizePath())
                 .retrieve().body(Map.class);
-        Object data = dataOf(body, "获取 SSO 授权地址失败");
+        Object data = dataOf(body, "failed to fetch the SSO authorize URL");
         return String.valueOf(data);
     }
 
@@ -40,12 +40,14 @@ public final class GatewaySsoClient implements SsoClient {
     public SsoUser loginByCode(String code) {
         Map<?, ?> body = rest.post().uri(baseUrl + paths.loginPath() + "/" + code)
                 .retrieve().body(Map.class);
-        Map<?, ?> data = (Map<?, ?>) dataOf(body, "SSO 登录失败");
+        Map<?, ?> data = (Map<?, ?>) dataOf(body, "SSO login failed");
         Object userId = data.get("userId");
         Object userName = data.get("userName");
         Object nickName = data.get("nickName");
         if (userId == null || userName == null) {
-            throw new ServiceException("SSO 登录响应缺少用户信息", BizErrorCode.UNAUTHORIZED);
+            throw new ServiceException("The SSO login response carries no user identity (the authorization service returned no account). "
+                    + "Please return to the login page and sign in again to start a new SSO authorization; if it keeps happening, ask the platform administrator to check the single sign-on service",
+                    BizErrorCode.UNAUTHORIZED);
         }
         List<String> roles = rolesOf(data.get("roles"));
         return new SsoUser(Long.parseLong(String.valueOf(userId)), String.valueOf(userName),

@@ -1,135 +1,33 @@
 <template>
  
-  <div class="markdown-preview" data-test="markdown-preview" v-html="rendered" />
+  <div class="markdown-preview" data-test="markdown-preview">
+    <!-- Block-level incremental rendering (streaming smoothness): the answer
+         grows at its tail only, so every sealed block keeps its own node and
+         only the open tail is repainted. The legacy whole-body v-html swap
+         rebuilt the ENTIRE answer DOM on every token frame — the clumped
+         "block by block" paint this closes. GFM pipe tables and all other
+         block kinds render through the single-source lexer in
+         '@/utils/markdownBlocks' (escape-first: zero v-html injection
+         surface). display:contents keeps the layout identical to direct
+         children. -->
+    <div v-for="(html, i) in blocks" :key="i" class="md-block" v-html="html" />
+  </div>
 </template>
 
 <script setup lang="ts">
 
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { splitMarkdownBlocks, renderMarkdownBlock } from '@/utils/markdownBlocks'
 
 const props = defineProps<{ source: string | null | undefined }>()
 const { t } = useI18n()
 
-function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-}
-
-
-function renderInline(escaped: string): string {
-  let s = escaped
-  s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
-  s = s.replace(/\[([^\]]+)\]\((?!(?:https?:|mailto:))[^\s)]*\)/g, '$1')
-  s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-  s = s.replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, '$1<em>$2</em>')
-  s = s.replace(/`([^`]+)`/g, '<code>$1</code>')
-  return s
-}
-
-function renderBlock(escaped: string): string {
-  const out: string[] = []
-  const lines = escaped.split(/\r?\n/)
-  let i = 0
-  let para: string[] = []
-  const flushPara = () => {
-    if (para.length) {
-      out.push(`<p>${para.map(renderInline).join('<br />')}</p>`)
-      para = []
-    }
-  }
-  while (i < lines.length) {
-    const line = lines[i]
-    const fence = /^\s*```/.exec(line)
-    if (fence) {
-      flushPara()
-      const code: string[] = []
-      i += 1
-      while (i < lines.length && !/^\s*```/.test(lines[i])) {
-        code.push(lines[i])
-        i += 1
-      }
-      i += 1
-      out.push(`<pre class="md-code"><code>${code.join('\n')}</code></pre>`)
-      continue
-    }
-    const heading = /^(#{1,6})\s+(.*)$/.exec(line)
-    if (heading) {
-      flushPara()
-      const level = heading[1].length
-      out.push(`<h${level}>${renderInline(heading[2])}</h${level}>`)
-      i += 1
-      continue
-    }
-    if (/^\s*(---+|\*\*\*+)\s*$/.test(line)) {
-      flushPara()
-      out.push('<hr />')
-      i += 1
-      continue
-    }
-    const ul = /^\s*[-*+]\s+(.*)$/.exec(line)
-    const ol = /^\s*\d+[.、]\s+(.*)$/.exec(line)
-    if (ul || ol) {
-      flushPara()
-      const ordered = Boolean(ol)
-      const items: string[] = []
-      while (i < lines.length) {
-        const m = ordered ? /^\s*\d+[.、]\s+(.*)$/.exec(lines[i]) : /^\s*[-*+]\s+(.*)$/.exec(lines[i])
-        if (!m) break
-        items.push(`<li>${renderInline(m[1])}</li>`)
-        i += 1
-      }
-      out.push(ordered ? `<ol>${items.join('')}</ol>` : `<ul>${items.join('')}</ul>`)
-      continue
-    }
-    // GFM pipe tables : report-style answers are
-    // table-heavy and the lexer used to show them as raw pipe rows. Requires
-    // a header row plus a --- separator row; escape-first is preserved, so
-    // every emitted tag is generated here (zero v-html injection surface).
-    if (/^\s*\|.*\|\s*$/.test(line) && i + 1 < lines.length && /^\s*\|?[\s:|-]+\|?\s*$/.test(lines[i + 1]) && lines[i + 1].includes('-')) {
-      flushPara()
-      const splitRow = (row: string) => row.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim())
-      const cells = (row: string) => splitRow(row).map((c) => renderInline(c))
-      // GFM alignment markers (`:---` left, `---:` right, `:---:` center) in
-      // the separator row carry the author's per-column intent; dropping them
-      // left the numeric columns of report answers ragged against each other.
-      const aligns = splitRow(lines[i + 1]).map((spec) => {
-        const left = spec.startsWith(':')
-        const right = spec.endsWith(':')
-        if (left && right) return 'center'
-        if (right) return 'right'
-        return ''
-      })
-      const alignCls = (idx: number) => (aligns[idx] ? ` class="md-cell--${aligns[idx]}"` : '')
-      const head = cells(line)
-      i += 2
-      const bodyRows: string[] = []
-      while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) {
-        bodyRows.push(`<tr>${cells(lines[i]).map((c, k) => `<td${alignCls(k)}>${c}</td>`).join('')}</tr>`)
-        i += 1
-      }
-      out.push(`<div class="md-table-wrap"><table class="md-table"><thead><tr>${head.map((c, k) => `<th${alignCls(k)}>${c}</th>`).join('')}</tr></thead><tbody>${bodyRows.join('')}</tbody></table></div>`)
-      continue
-    }
-    if (!line.trim()) {
-      flushPara()
-      i += 1
-      continue
-    }
-    para.push(line)
-    i += 1
-  }
-  flushPara()
-  return out.join('\n')
-}
-
-const rendered = computed(() => {
+/** Rendered html per top-level block; sealed blocks hit the module memo. */
+const blocks = computed<string[]>(() => {
   const src = props.source ?? ''
-  if (!src.trim()) return `<p class="md-empty">${t('components.mdEmpty')}</p>`
-  return renderBlock(escapeHtml(src))
+  if (!src.trim()) return [`<p class="md-empty">${t('components.mdEmpty')}</p>`]
+  return splitMarkdownBlocks(src).map((raw) => renderMarkdownBlock(raw))
 })
 </script>
 
@@ -141,6 +39,10 @@ const rendered = computed(() => {
   /* Report bodies are number-heavy; tabular figures keep columns aligned
      inside tables and inline stats (vision re-score finding). */
   font-variant-numeric: tabular-nums;
+}
+.markdown-preview > .md-block {
+  /* Layout-neutral wrapper: painted children behave as direct members. */
+  display: contents;
 }
 .markdown-preview :deep(h1),
 .markdown-preview :deep(h2),

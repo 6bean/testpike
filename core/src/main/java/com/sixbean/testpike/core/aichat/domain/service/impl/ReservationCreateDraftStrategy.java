@@ -70,10 +70,11 @@ public class ReservationCreateDraftStrategy implements DraftWriteStrategy {
         long deviceId = body.path("deviceId").asLong(0L);
         if (deviceId <= 0) {
             throw new ServiceException(
-                    "AI 设备预约草案缺少「设备编号」（deviceId 为空），无法预约——"
-                            + "请在右侧对话坞重新要求预约并说清设备与时间段（示例「预约3号机明天9点到12点」），"
-                            + "系统会重新出草案卡（入口：右侧对话坞 → 草案卡）",
-                    BizErrorCode.VALIDATION_ERROR);
+                    "The AI device reservation draft carries no device number (deviceId is empty), so the "
+                            + "reservation cannot be made: enter a fresh request in the chat dock panel naming "
+                            + "the device and the time window (example reserve device 3 tomorrow 9:00 to 12:00) "
+                            + "and the system will build a new draft card",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.draft.aiDeviceReservationDraft");
         }
         LocalDateTime startsAt = readTime(body, "startsAt");
         LocalDateTime endsAt = readTime(body, "endsAt");
@@ -98,10 +99,11 @@ public class ReservationCreateDraftStrategy implements DraftWriteStrategy {
         String raw = body.path(field).asText("").trim();
         if (raw.isEmpty()) {
             throw new ServiceException(
-                    "AI 设备预约草案缺少" + ("startsAt".equals(field) ? "「开始时间」（startsAt" : "「结束时间」（endsAt")
-                            + " 为空），无法预约——请在对话里给出时间段（格式：YYYY-MM-DDTHH:mm:ss，示例 2026-11-25T09:00:00），"
-                            + "系统会重新出草案卡（入口：右侧对话坞 → 草案卡）",
-                    BizErrorCode.VALIDATION_ERROR);
+                    "The AI device reservation draft is missing the " + field
+                            + " value (it is empty), so the reservation cannot be made: enter the time window "
+                            + "in the chat dock panel using the format YYYY-MM-DDTHH:mm:ss (example "
+                            + "2026-11-25T09:00:00) and the system will build a new draft card",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.draft.aiDeviceReservationDraft2", field);
         }
         try {
             // The page's value-format is "YYYY-MM-DDTHH:mm:ss"; accept the
@@ -111,14 +113,16 @@ public class ReservationCreateDraftStrategy implements DraftWriteStrategy {
                     ? normalized.substring(0, 19) : normalized);
         } catch (DateTimeParseException e) {
             throw new ServiceException(
-                    "AI 设备预约草案的时间「" + raw
-                            + "」格式无法识别，确认预约已拒绝——时间格式：YYYY-MM-DDTHH:mm:ss"
-                            + "（示例 2026-11-25T09:00:00），请在右侧对话坞重新要求预约（入口：对话坞 → 草案卡）",
-                    BizErrorCode.VALIDATION_ERROR);
+                    "The AI device reservation draft carries the unreadable time value \"" + raw
+                            + "\", so the confirmed reservation was refused: enter the window again in the chat "
+                            + "dock panel using the format YYYY-MM-DDTHH:mm:ss (example 2026-11-25T09:00:00)",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.draft.aiDeviceReservationDraft3", raw);
         }
     }
 
     private JsonNode parseBody(String payloadJson) {
-        return DraftPayloadReads.parseOrRefuse(objectMapper, payloadJson, "AI 设备预约草案内容无法解析，确认预约已拒绝（请重新让 AI 生成提案）");
+        return DraftPayloadReads.parseOrRefuse(objectMapper, payloadJson,
+                "The AI device reservation draft payload could not be parsed, so the confirmed reservation "
+                        + "was refused: ask the assistant in the chat dock panel to generate a fresh draft and retry");
     }
 }

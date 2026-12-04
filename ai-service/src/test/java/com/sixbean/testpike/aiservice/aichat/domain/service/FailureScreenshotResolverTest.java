@@ -22,6 +22,14 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import com.sixbean.testpike.aiservice.doc.domain.component.VisionOutputSchema;
+import com.sixbean.testpike.aiservice.vision.api.dto.VisionRunFinishRequest;
+import com.sixbean.testpike.aiservice.vision.api.dto.VisionRunOpenRequest;
+import com.sixbean.testpike.aiservice.vision.api.dto.VisionRunView;
+import com.sixbean.testpike.aiservice.vision.domain.component.VisionFeatureRegistry;
+import com.sixbean.testpike.aiservice.vision.domain.component.VisionRunLedger;
+import com.sixbean.testpike.aiservice.vision.domain.service.VisionRunService;
+import static org.mockito.Mockito.times;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import java.util.List;
@@ -29,6 +37,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -90,6 +99,8 @@ class FailureScreenshotResolverTest {
     @AfterEach
     void cleanup() {
         AiCallLogTestCleanup.purgeProjectRange(jdbcTemplate, PROJECT_BASE);
+        jdbcTemplate.update("DELETE FROM tp_vision_material WHERE feature = ? AND target_id = ?",
+                VisionOutputSchema.Feature.FAILURE_SCREENSHOT.token(), "execution-55");
     }
 
     private static FailureDiagnosis resolvedDiagnosis() {
@@ -97,9 +108,124 @@ class FailureScreenshotResolverTest {
                 "[E] 执行任务 #55（用例 #11，状态=失败）\n失败详情：元素未找到：#submit-order");
     }
 
+/** Ledger seam under test: bookings and seals for the failure-scene face. */
+    @MockitoBean
+    private VisionRunService visionRunService;
+
     private void switches(String master, String sub) {
         when(coreGateway.getSysConfig("ai.vision.enabled")).thenReturn(master);
         when(coreGateway.getSysConfig("ai.vision.failure-screenshot")).thenReturn(sub);
+    }
+
+    private static VisionRunView runningRow(long id, String feature, String targetType,
+                                            String targetId) {
+        return new VisionRunView(id, feature, targetType, targetId, "digest", null, "vision-test",
+                VisionRunLedger.STATUS_RUNNING, null, null, null, null, null, null, null, null);
+    }
+
+    @Test
+    void failureScreenshotFaceBooksOneLedgerRowAndSealsItWithTheBilledNumbers() {
+        switches("1", "1");
+        when(coreGateway.getSysConfig("ai.vision.model")).thenReturn("glm-vision-test");
+        when(coreGateway.taskScreenshots(55L)).thenReturn(List.of(new TaskScreenshotView(
+                55L, "proj/7/screenshot/fail-3.png", "http://s3.local/presigned?X-Sig=abc")));
+        when(bytesFetcher.fetch(eq("http://s3.local/presigned?X-Sig=abc"), anyInt()))
+                .thenReturn(new byte[]{(byte) 0x89, 'P', 'N', 'G', 1, 2, 3, 4});
+        when(llmFallbackChain.chatHandle(any(ChatCompletionRequest.class), eq(PROJECT), isNull()))
+                .thenReturn(new LlmChatHandle(new LlmChatResult(
+                        "order list page, service timeout banner, submit greyed out",
+                        "test-provider", "glm-vision-test", 300, 40, 800L),
+                        new LlmEndpointConfig("test-provider", "glm-vision-test", "k",
+                                "http://x", "config")));
+        when(visionRunService.open(any(VisionRunOpenRequest.class))).thenReturn(runningRow(71L,
+                VisionOutputSchema.Feature.FAILURE_SCREENSHOT.token(),
+                VisionFeatureRegistry.TARGET_CHAT_TURN, "execution-55"));
+
+        FailureScreenshotEvidence evidence = resolver.resolve(PROJECT, resolvedDiagnosis());
+
+        assertTrue(evidence.attached(), "scene block expected");
+        ArgumentCaptor<VisionRunOpenRequest> booking = ArgumentCaptor.forClass(VisionRunOpenRequest.class);
+        verify(visionRunService).open(booking.capture());
+        assertEquals(VisionOutputSchema.Feature.FAILURE_SCREENSHOT.token(), booking.getValue().feature());
+        assertEquals(VisionFeatureRegistry.TARGET_CHAT_TURN, booking.getValue().targetType());
+        assertEquals("execution-55", booking.getValue().targetId(),
+                "the row must name the failed execution");
+        assertEquals(64, booking.getValue().inputDigest().length());
+
+        assertEquals(1, jdbcTemplate.queryForObject(
+                        "SELECT count(1) FROM tp_vision_material WHERE feature = ? AND target_id = ?",
+                        Integer.class, VisionOutputSchema.Feature.FAILURE_SCREENSHOT.token(),
+                        "execution-55"),
+                "the screenshot the model saw is archived so the face can be re-run later");
+        String storedContext = jdbcTemplate.queryForObject(
+                "SELECT context_json FROM tp_vision_material WHERE feature = ? AND target_id = ?",
+                String.class, VisionOutputSchema.Feature.FAILURE_SCREENSHOT.token(), "execution-55");
+        assertNotNull(storedContext,
+                "the material carries the face input, so a re-run needs no re-download");
+        assertTrue(storedContext.contains("\"executionId\":55"), storedContext);
+        assertTrue(storedContext.contains("\"projectId\":" + PROJECT), storedContext);
+        assertTrue(storedContext.contains("\"errorDetail\":\""),
+                "the diagnosis text the model read is kept with the picture: " + storedContext);
+        assertFalse(storedContext.contains("\"errorDetail\":\"\""),
+                "the diagnosis text must not be blank in the archived face input");
+
+        ArgumentCaptor<VisionRunFinishRequest> sealing = ArgumentCaptor.forClass(VisionRunFinishRequest.class);
+        verify(visionRunService).finish(eq(71L), sealing.capture());
+        assertEquals(VisionRunLedger.STATUS_SUCCEEDED, sealing.getValue().status());
+        assertEquals(300, sealing.getValue().promptTokens());
+        assertEquals(40, sealing.getValue().completionTokens());
+        assertEquals(800, sealing.getValue().durationMs());
+    }
+
+    @Test
+    void failureScreenshotFaceSealsTheRowAsFailedNamingTheReasonKey() {
+        switches("1", "1");
+        when(coreGateway.getSysConfig("ai.vision.model")).thenReturn("glm-vision-test");
+        when(coreGateway.taskScreenshots(55L)).thenReturn(List.of(new TaskScreenshotView(
+                55L, "proj/7/screenshot/fail-3.png", "http://s3.local/presigned?X-Sig=abc")));
+        when(bytesFetcher.fetch(eq("http://s3.local/presigned?X-Sig=abc"), anyInt()))
+                .thenReturn(new byte[]{(byte) 0x89, 'P', 'N', 'G', 1, 2, 3, 4});
+        when(visionRunService.open(any(VisionRunOpenRequest.class))).thenReturn(runningRow(72L,
+                VisionOutputSchema.Feature.FAILURE_SCREENSHOT.token(),
+                VisionFeatureRegistry.TARGET_CHAT_TURN, "execution-55"));
+        when(llmFallbackChain.chatHandle(any(ChatCompletionRequest.class), eq(PROJECT), isNull()))
+                .thenThrow(new IllegalStateException("provider timeout"));
+
+        FailureScreenshotEvidence evidence = resolver.resolve(PROJECT, resolvedDiagnosis());
+
+        assertTrue(evidence.absent(), "the text-only answer proceeds");
+        ArgumentCaptor<VisionRunFinishRequest> sealing = ArgumentCaptor.forClass(VisionRunFinishRequest.class);
+        verify(visionRunService).finish(eq(72L), sealing.capture());
+        assertEquals(VisionRunLedger.STATUS_FAILED, sealing.getValue().status());
+        assertEquals("vision.failure-screenshot.failed", sealing.getValue().errorKey());
+        assertEquals("provider timeout", sealing.getValue().errorText());
+    }
+
+    @Test
+    void refusedBookingLeavesTheFailureScreenshotLegUntouched() {
+        switches("1", "1");
+        when(coreGateway.getSysConfig("ai.vision.model")).thenReturn("glm-vision-test");
+        when(coreGateway.taskScreenshots(55L)).thenReturn(List.of(new TaskScreenshotView(
+                55L, "proj/7/screenshot/fail-3.png", "http://s3.local/presigned?X-Sig=abc")));
+        when(bytesFetcher.fetch(eq("http://s3.local/presigned?X-Sig=abc"), anyInt()))
+                .thenReturn(new byte[]{(byte) 0x89, 'P', 'N', 'G', 1, 2, 3, 4});
+        when(llmFallbackChain.chatHandle(any(ChatCompletionRequest.class), eq(PROJECT), isNull()))
+                .thenReturn(new LlmChatHandle(new LlmChatResult(
+                        "order list page, service timeout banner, submit greyed out",
+                        "test-provider", "glm-vision-test", 300, 40, 800L),
+                        new LlmEndpointConfig("test-provider", "glm-vision-test", "k",
+                                "http://x", "config")));
+        when(visionRunService.open(any(VisionRunOpenRequest.class)))
+                .thenReturn(VisionRunView.refused(
+                        VisionOutputSchema.Feature.FAILURE_SCREENSHOT.token(),
+                        VisionFeatureRegistry.TARGET_CHAT_TURN, "execution-55",
+                        "vision.run.already_running", "a live run exists"));
+
+        FailureScreenshotEvidence evidence = resolver.resolve(PROJECT, resolvedDiagnosis());
+
+        assertTrue(evidence.attached(),
+                "a refused ledger booking must not block the screenshot reading");
+        verify(visionRunService, never()).finish(anyLong(), any(VisionRunFinishRequest.class));
     }
 
     @Test

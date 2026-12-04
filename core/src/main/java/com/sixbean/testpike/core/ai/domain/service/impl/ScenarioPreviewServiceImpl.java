@@ -2,12 +2,11 @@ package com.sixbean.testpike.core.ai.domain.service.impl;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.sixbean.testpike.common.exception.BizErrorCode;
-import com.sixbean.testpike.common.exception.ServiceException;
 import com.sixbean.testpike.core.ai.api.dto.ScenarioPreviewInfo;
 import com.sixbean.testpike.core.ai.api.dto.ScenarioPreviewInput;
 import com.sixbean.testpike.core.ai.api.dto.ScenarioPreviewItem;
 import com.sixbean.testpike.core.ai.api.dto.ScenarioPreviewResult;
+import com.sixbean.testpike.core.ai.domain.component.ScenarioPreviewRefusals;
 import com.sixbean.testpike.core.ai.domain.service.ScenarioPreviewService;
 import com.sixbean.testpike.core.ai.infrastructure.remote.client.AiServiceScenarioPreviewClient;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -41,7 +40,7 @@ public class ScenarioPreviewServiceImpl implements ScenarioPreviewService {
     @Override
     public long create(ScenarioPreviewInput input) {
         if (input.requirementText() == null || input.requirementText().isBlank()) {
-            throw new ServiceException("需求内容不能为空，请在「AI 生成」页先输入需求内容或从「需求点管理」选取需求点再发起场景预览", BizErrorCode.VALIDATION_ERROR);
+            throw ScenarioPreviewRefusals.requirementBlank();
         }
         ScenarioPreviewResult result = previewClient.enumerate(input.projectId(),
                 input.requirementText(), input.priority(), input.operatorId(), input.seq());
@@ -75,8 +74,8 @@ public class ScenarioPreviewServiceImpl implements ScenarioPreviewService {
                 rs.getString("requirement_text"),
                 rs.getInt("priority"),
                 rs.getBoolean("expansion_enabled"),
-                readItems(rs.getString("scenarios")),
-                readStrings(rs.getString("residual_claims")),
+                readItems(rs.getString("scenarios"), batchId),
+                readStrings(rs.getString("residual_claims"), batchId),
                 rs.getInt("rounds_used"),
                 rs.getInt("model_calls"),
                 rs.getBoolean("converged")),
@@ -95,23 +94,23 @@ public class ScenarioPreviewServiceImpl implements ScenarioPreviewService {
         try {
             return objectMapper.writeValueAsString(value);
         } catch (JsonProcessingException broken) {
-            throw new ServiceException("场景预览数据序列化失败，请在「AI 生成」页重新发起场景预览；反复失败请联系管理员查看服务端日志", BizErrorCode.INTERNAL_ERROR);
+            throw ScenarioPreviewRefusals.serializationFailed();
         }
     }
 
-    private List<ScenarioPreviewItem> readItems(String json) {
+    private List<ScenarioPreviewItem> readItems(String json, long batchId) {
         try {
             return objectMapper.readerForListOf(ScenarioPreviewItem.class).readValue(json);
         } catch (JsonProcessingException corrupted) {
-            throw new ServiceException("场景预览数据损坏，无法读取圈选清单，请在「AI 生成」页对该批次重新生成场景预览", BizErrorCode.INTERNAL_ERROR);
+            throw ScenarioPreviewRefusals.selectionUnreadable(batchId);
         }
     }
 
-    private List<String> readStrings(String json) {
+    private List<String> readStrings(String json, long batchId) {
         try {
             return objectMapper.readerForListOf(String.class).readValue(json);
         } catch (JsonProcessingException corrupted) {
-            throw new ServiceException("场景预览数据损坏，无法读取残余分歧，请在「AI 生成」页对该批次重新生成场景预览", BizErrorCode.INTERNAL_ERROR);
+            throw ScenarioPreviewRefusals.disputesUnreadable(batchId);
         }
     }
 }

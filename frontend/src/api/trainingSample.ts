@@ -30,6 +30,8 @@ export const SAMPLE_TYPE_KEYS: Record<string, string> = {
 export interface TrainingSampleQuery {
   projectId?: number | null
   sampleType?: string
+  /** Free-text filter over the case number and the sample payload. */
+  keyword?: string
   page?: number
   size?: number
   /** Server-side sort key (core whitelist; undefined = default id DESC). */
@@ -46,6 +48,7 @@ export function listTrainingSamples(q: TrainingSampleQuery): Promise<PageResult<
     params: {
       projectId: q.projectId ?? undefined,
       sampleType: q.sampleType || undefined,
+      keyword: q.keyword || undefined,
       page: q.page,
       size: q.size,
       sortBy: q.sortBy || undefined,

@@ -129,7 +129,7 @@
     <el-drawer
       v-model="detailVisible"
       :title="t('knowledge.detailTitle', { title: detail?.title ?? '' })"
-      size="680px"
+      size="720px"
       destroy-on-close
       data-test="kb-detail-drawer"
     >
@@ -213,7 +213,7 @@
     <el-dialog
       v-model="resultVisible"
       :title="t('knowledge.rebuildResultTitle')"
-      width="560px"
+      class="tp-dialog--md"
       destroy-on-close
       data-test="kb-rebuild-result-dialog"
     >
@@ -222,7 +222,26 @@
         <el-descriptions-item :label="t('knowledge.rebuildOrphan')">{{ result.orphanDeletedDocIds.length }}</el-descriptions-item>
         <el-descriptions-item :label="t('knowledge.rebuildLedgerRows')">{{ result.ledgerActiveRows }}</el-descriptions-item>
         <el-descriptions-item :label="t('knowledge.rebuildVectorRows')">{{ result.vectorRowsAfter }}</el-descriptions-item>
+        <el-descriptions-item
+          v-if="result.skippedOversized?.length"
+          :label="t('knowledge.rebuildSkipped')"
+          data-test="kb-rebuild-skipped-count"
+        >{{ result.skippedOversized.length }}</el-descriptions-item>
       </el-descriptions>
+      <el-alert
+        v-if="result?.skippedOversized?.length"
+        type="warning"
+        :closable="false"
+        class="kb-rebuild-skipped-alert"
+        data-test="kb-rebuild-skipped-tip"
+        :title="t('knowledge.rebuildSkippedTip', { count: result.skippedOversized.length })"
+      >
+        <ul class="kb-rebuild-skipped-list">
+          <li v-for="skip in result.skippedOversized" :key="skip.docId" data-test="kb-rebuild-skipped-row">
+            {{ skip.docId }} · {{ skip.title }} · {{ skip.contentChars }}
+          </li>
+        </ul>
+      </el-alert>
       <template #footer>
         <el-button data-test="kb-rebuild-close" @click="resultVisible = false">{{ t('common.close') }}</el-button>
       </template>

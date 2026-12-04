@@ -192,6 +192,11 @@ async function loadAll() {
   }
 }
 
+/** Edit door: the same wizard hydrates the row and saves through the update endpoint. */
+function editTarget(tg: MonitorTargetItem) {
+  wizardRef.value?.openWizard(tg.id)
+}
+
 async function openDetail(tg: MonitorTargetItem) {
   current.value = tg
   drawerOpen.value = true
@@ -311,14 +316,6 @@ function openWizard() {
   <!-- tp-page-root-exempt: root carries its own 16px padding (live-measured
        1440x900), content edge gap present without the theme .page-root. -->
   <div class="monitor-page" data-test="monitor-page">
-    <div class="monitor-page__header">
-      <div>
-        <!-- stage-3: the page-name h2 retired (topbar is the single
- source); the tile-legend description line stays. -->
-        <p class="monitor-page__desc">{{ t('monitor.pageDesc') }}</p>
-      </div>
-    </div>
-
     
     <div class="filter-bar" data-test="monitor-filter-bar">
       <el-select
@@ -415,6 +412,9 @@ function openWizard() {
               <span v-if="tg.consecutiveFailures" class="tile__fail">{{ t('monitor.consecutiveFail') }} {{ tg.consecutiveFailures }}</span>
             </div>
             <div class="tile__actions" @click.stop>
+              <el-button link size="small" data-test="tile-edit" @click="editTarget(tg)">
+                {{ t('monitor.edit') }}
+              </el-button>
               <el-button link size="small" data-test="tile-toggle" @click="toggleEnabled(tg)">
                 {{ tg.enabled ? t('monitor.pause') : t('monitor.resume') }}
               </el-button>
@@ -502,14 +502,12 @@ function openWizard() {
       </template>
     </el-drawer>
 
-    <TargetCreateWizard ref="wizardRef" :project-id="projectId" @created="loadAll" />
+    <TargetCreateWizard ref="wizardRef" :project-id="projectId" @created="loadAll" @updated="loadAll" />
   </div>
 </template>
 
 <style scoped>
 .monitor-page { padding: 16px; }
-.monitor-page__header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 16px; }
-.monitor-page__desc { margin: 0; color: var(--el-text-color-secondary); font-size: 13px; max-width: 720px; }
 .monitor-pager { margin-top: 16px; justify-content: flex-end; }
 .monitor-group { margin-bottom: 20px; }
 .monitor-group__head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; cursor: pointer; }

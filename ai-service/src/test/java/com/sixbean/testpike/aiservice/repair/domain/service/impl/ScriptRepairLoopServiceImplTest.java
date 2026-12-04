@@ -18,6 +18,9 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
+import java.util.List;
+import java.util.Map;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -25,6 +28,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -59,19 +63,92 @@ class ScriptRepairLoopServiceImplTest {
 
     @BeforeEach
     void zeroWaitSeams() {
+        // Pin the zh track so the ledger wording does not drift with the host
+        // locale (same shape as the prompt-contract suites).
+        org.springframework.context.i18n.LocaleContextHolder.setLocale(java.util.Locale.SIMPLIFIED_CHINESE);
         ((ScriptRepairLoopServiceImpl) repairLoopService).configureWaitsForTest(1, 0L, 1, 0L);
     }
 
     @AfterEach
     void cleanup() {
+        org.springframework.context.i18n.LocaleContextHolder.resetLocaleContext();
         jdbcTemplate.update("DELETE FROM tp_ai_call_log WHERE project_id >= ? AND project_id < ?",
                 PROJECT_BASE, PROJECT_BASE + 1000L);
+        jdbcTemplate.update("DELETE FROM tp_ai_task_event WHERE job_kind = 'steps-repair'"
+                        + " AND job_ref IN (?, ?, ?, ?, ?)",
+                String.valueOf(950_011L * 10), String.valueOf(950_012L * 10),
+                String.valueOf(950_013L * 10), String.valueOf(950_014L * 10),
+                String.valueOf(950_015L * 10));
     }
 
     private ExecFailedEventMessage message(long projectId, long taskId) {
         return new ExecFailedEventMessage("EXEC_TASK_FAILED", taskId * 10, projectId, null,
                 null, null, null, null, null, 1_700_000_000_000L, null,
                 taskId, 2, "元素未找到：#submit-btn", null);
+    }
+
+    private ExecFailedEventMessage resumeMessage(long projectId, long taskId, long round) {
+        return new ExecFailedEventMessage("EXEC_TASK_FAILED", taskId * 10, projectId, null,
+                "repair-answer:" + round, null, null, null, null, 1_700_000_000_000L, null,
+                taskId, 2, "element not found: #submit-btn", null);
+    }
+
+    private void seedFrame(long caseId, String runToken, String level, String summary, String detail) {
+        jdbcTemplate.update("INSERT INTO tp_ai_task_event"
+                        + " (job_kind, job_ref, run_token, level, summary, detail)"
+                        + " VALUES ('steps-repair', ?, ?, ?, ?, ?)",
+                String.valueOf(caseId), runToken, level, summary, detail);
+    }
+
+    @Test
+    void answeredResume_runsOneAuthorizedRoundWithTheAnswerDirective() {
+        long projectId = PROJECT_BASE + 14;
+        long taskId = 950_014L;
+        long caseId = taskId * 10;
+        long trialTaskId = 960_014L;
+        enableGate(projectId);
+        seedFrame(caseId, "repair:" + taskId + ":1", "ask", "fix again?",
+                "{\"kind\":\"clarify-ask\",\"question\":\"fix again?\",\"options\":[\"A\",\"B\"],\"stepSeq\":3}");
+        seedFrame(caseId, "repair:" + taskId + ":2", "step", "Repair one more round",
+                "{\"kind\":\"clarify-answer\",\"answer\":\"Repair one more round\"}");
+        when(coreGateway.getRepairTaskView(taskId))
+                .thenReturn(taskView(projectId, caseId, 4, 2, "element not found: #submit-btn"));
+        when(coreGateway.repairRounds(caseId)).thenReturn(3L);
+        when(llmFallbackChain.chatHandle(any(), eq(projectId), eq(null)))
+                .thenReturn(handle(VALID_ACTION_JSON));
+        when(coreGateway.createRepairTrialTask(eq(taskId), eq("v2"), anyString()))
+                .thenReturn(trialTaskId);
+        when(coreGateway.getRepairTaskView(trialTaskId))
+                .thenReturn(taskView(projectId, caseId, 3, null, null));
+
+        repairLoopService.repair(resumeMessage(projectId, taskId, 2));
+
+        ArgumentCaptor<com.sixbean.testpike.aiservice.llm.api.dto.ChatCompletionRequest> captor =
+                ArgumentCaptor.forClass(
+                        com.sixbean.testpike.aiservice.llm.api.dto.ChatCompletionRequest.class);
+        verify(llmFallbackChain).chatHandle(captor.capture(), eq(projectId), eq(null));
+        assertTrue(captor.getValue().messages().toString().contains("Repair one more round"),
+                "resumed proposal prompt carries the operator's answer");
+        verify(coreGateway).saveRepairedScript(eq(caseId), eq("v2"), anyString());
+        verify(coreGateway).recordScriptRepair(eq(projectId), eq(caseId), eq(taskId), eq(trialTaskId),
+                anyString(), eq(1), eq(null));
+    }
+
+    @Test
+    void resumeWithoutAReadableAnswer_exitsInPlace() {
+        long projectId = PROJECT_BASE + 15;
+        long taskId = 950_015L;
+        long caseId = taskId * 10;
+        enableGate(projectId);
+        when(coreGateway.getRepairTaskView(taskId))
+                .thenReturn(taskView(projectId, caseId, 4, 2, "element not found: #submit-btn"));
+        when(coreGateway.repairRounds(caseId)).thenReturn(3L);
+
+        repairLoopService.repair(resumeMessage(projectId, taskId, 2));
+
+        verify(llmFallbackChain, never()).chatHandle(any(), anyLong(), any());
+        verify(coreGateway, never()).recordScriptRepair(anyLong(), anyLong(), any(), any(),
+                any(), anyInt(), any());
     }
 
     private RepairTaskView taskView(long projectId, long caseId, int status, Integer aiClass,
@@ -234,6 +311,86 @@ class ScriptRepairLoopServiceImplTest {
         verify(coreGateway, never()).saveRepairedScript(anyLong(), any(), any());
         verify(coreGateway).recordScriptRepair(eq(projectId), eq(caseId), eq(taskId), eq(trialTaskId),
                 anyString(), eq(2), contains("未过"));
+    }
+
+    @Test
+    void roundsLimitAsksOperatorAndKeepsSkipOutcome() {
+        long projectId = PROJECT_BASE + 11;
+        long taskId = 950_011L;
+        long caseId = taskId * 10;
+        enableGate(projectId);
+        when(coreGateway.getRepairTaskView(taskId))
+                .thenReturn(taskView(projectId, caseId, 4, 2, "element not found: #submit-btn"));
+        when(coreGateway.repairRounds(caseId)).thenReturn(3L);
+
+        repairLoopService.repair(message(projectId, taskId));
+
+        verify(coreGateway).recordScriptRepair(eq(projectId), eq(caseId), eq(taskId), eq(null),
+                eq(null), eq(3), any());
+        assertAskFrame(caseId, "rounds limit exit");
+        verifyNoInteractions(llmFallbackChain);
+    }
+
+    @Test
+    void trialTimeoutAsksOperatorAndKeepsNotPassedOutcome() {
+        long projectId = PROJECT_BASE + 12;
+        long taskId = 950_012L;
+        long caseId = taskId * 10;
+        long trialTaskId = 960_012L;
+        enableGate(projectId);
+        when(coreGateway.getRepairTaskView(taskId))
+                .thenReturn(taskView(projectId, caseId, 4, 2, "element not found: #submit-btn"));
+        when(coreGateway.repairRounds(caseId)).thenReturn(0L);
+        when(llmFallbackChain.chatHandle(any(), eq(projectId), eq(null)))
+                .thenReturn(handle(VALID_ACTION_JSON));
+        when(coreGateway.createRepairTrialTask(eq(taskId), eq("v2"), anyString()))
+                .thenReturn(trialTaskId);
+        when(coreGateway.getRepairTaskView(trialTaskId)).thenReturn(null);
+
+        repairLoopService.repair(message(projectId, taskId));
+
+        verify(coreGateway).recordScriptRepair(eq(projectId), eq(caseId), eq(taskId), eq(trialTaskId),
+                anyString(), eq(2), any());
+        assertAskFrame(caseId, "trial timeout exit");
+    }
+
+    @Test
+    void saveRejectionAsksOperatorAndKeepsOriginalScript() {
+        long projectId = PROJECT_BASE + 13;
+        long taskId = 950_013L;
+        long caseId = taskId * 10;
+        long trialTaskId = 960_013L;
+        enableGate(projectId);
+        when(coreGateway.getRepairTaskView(taskId))
+                .thenReturn(taskView(projectId, caseId, 4, 2, "element not found: #submit-btn"));
+        when(coreGateway.repairRounds(caseId)).thenReturn(0L);
+        when(llmFallbackChain.chatHandle(any(), eq(projectId), eq(null)))
+                .thenReturn(handle(VALID_ACTION_JSON));
+        when(coreGateway.createRepairTrialTask(eq(taskId), eq("v2"), anyString()))
+                .thenReturn(trialTaskId);
+        when(coreGateway.getRepairTaskView(trialTaskId))
+                .thenReturn(taskView(projectId, caseId, 3, null, null));
+        doThrow(new IllegalStateException("action schema rejected"))
+                .when(coreGateway).saveRepairedScript(eq(caseId), eq("v2"), anyString());
+
+        repairLoopService.repair(message(projectId, taskId));
+
+        verify(coreGateway).recordScriptRepair(eq(projectId), eq(caseId), eq(taskId), eq(trialTaskId),
+                anyString(), eq(2), any());
+        assertAskFrame(caseId, "save rejection exit");
+    }
+
+    /** The three former dead ends must land exactly one shared ask frame each. */
+    private void assertAskFrame(long caseId, String exit) {
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList(
+                "SELECT detail FROM tp_ai_task_event WHERE job_kind = 'steps-repair'"
+                        + " AND job_ref = ? AND level = 'ask'", String.valueOf(caseId));
+        assertEquals(1, rows.size(), exit + ": exactly one ask frame lands");
+        String detail = String.valueOf(rows.get(0).get("detail"));
+        assertTrue(detail.contains("\"kind\":\"clarify-ask\""),
+                exit + ": frame carries the shared ask kind");
+        assertTrue(detail.contains("\"question\":\""), exit + ": question present");
+        assertTrue(detail.contains("\"options\":[\""), exit + ": options present");
     }
 
     private String contains(String fragment) {

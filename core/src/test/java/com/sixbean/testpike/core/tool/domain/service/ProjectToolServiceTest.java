@@ -103,7 +103,7 @@ class ProjectToolServiceTest {
 
 
     @Test
-    void 全量启用_系统级与项目级两行落库_回显enabled与类型人话() {
+    void enablingSystemAndProjectToolsWritesBothRowsAndEchoesEnabledState() {
         long pid = createProject("PTL1");
         long sysTool = createPublishedTool(null, "系统规范工具");
         long prjTool = createPublishedTool(pid, "项目取数工具");
@@ -120,14 +120,14 @@ class ProjectToolServiceTest {
         assertEquals("系统规范工具", sys.name());
         assertEquals("文档类", sys.typeLabel());
         assertNotNull(sys.boundAt());
-        assertTrue(view.version() > 0, "revision 应为非零 epoch 微秒");
+        assertTrue(view.version() > 0, "revision must be a non-zero epoch microsecond value");
         assertEquals(2, bindingCount(pid));
         assertEquals(1, bindAuditCount(pid));
     }
 
 
     @Test
-    void 全量替换_集合外自动解绑_空集合清空回version0() {
+    void fullReplacementDropsUnlistedBindingsAndEmptySetResetsVersionToZero() {
         long pid = createProject("PTL2");
         long a = createPublishedTool(null, "甲");
         long b = createPublishedTool(null, "乙");
@@ -145,28 +145,28 @@ class ProjectToolServiceTest {
 
         ProjectToolView cleared = projectToolService.saveBindings(1L, pid, input(List.of(), null));
         assertEquals(0, cleared.list().size());
-        assertEquals(0, cleared.version(), "空集 version=0（ProjectSkillView 契约口径）");
+        assertEquals(0, cleared.version(), "empty set keeps version at 0 (same contract as ProjectSkillView)");
         assertEquals(0, bindingCount(pid));
     }
 
 
     @Test
-    void 草稿工具拒启用_点名当前状态() {
+    void draftToolIsRefusedAndNamedInTheRefusal() {
         long pid = createProject("PTL3");
         long draft = createDraftTool(pid, "未发布工具");
 
         ServiceException ex = assertThrows(ServiceException.class, () ->
                 projectToolService.saveBindings(1L, pid,
                         input(List.of(new ProjectToolBindingItem(draft, 1)), null)));
-        assertTrue(ex.getMessage().contains("未发布"), ex.getMessage());
-        assertTrue(ex.getMessage().contains("未发布工具"), "应点名工具名：" + ex.getMessage());
+        assertEquals("tool.project.notPublished", ex.getMessageKey());
+        assertEquals("未发布工具", ex.getParams()[0], "the refusal names the tool"); // no-cjk-keep: fixture tool name is business content echoed through the refusal params
         assertEquals(BizErrorCode.VALIDATION_ERROR, ex.getCode());
-        assertEquals(0, bindingCount(pid), "校验失败零写入");
+        assertEquals(0, bindingCount(pid), "a refused save writes nothing");
     }
 
 
     @Test
-    void 跨项目项目级工具拒绑_系统级全局可绑() {
+    void projectLevelToolOfAnotherProjectIsRefusedWhileSystemLevelToolIsAccepted() {
         long pidA = createProject("PTLA");
         long pidB = createProject("PTLB");
         long toolOfB = createPublishedTool(pidB, "B项目专属");
@@ -174,7 +174,8 @@ class ProjectToolServiceTest {
         ServiceException ex = assertThrows(ServiceException.class, () ->
                 projectToolService.saveBindings(1L, pidA,
                         input(List.of(new ProjectToolBindingItem(toolOfB, 1)), null)));
-        assertTrue(ex.getMessage().contains("其他项目"), ex.getMessage());
+        assertEquals("tool.project.crossProject", ex.getMessageKey());
+        assertEquals("B项目专属", ex.getParams()[0], "the refusal names the tool"); // no-cjk-keep: fixture tool name is business content echoed through the refusal params
         assertEquals(0, bindingCount(pidA));
 
         long sysTool = createPublishedTool(null, "全局工具");
@@ -185,24 +186,24 @@ class ProjectToolServiceTest {
 
 
     @Test
-    void 校验族逐项人话_零写入() {
+    void eachValidationRefusalLeavesNoWrites() {
         long pid = createProject("PTL4");
         long tool = createPublishedTool(null, "工具甲");
 
         ServiceException nullList = assertThrows(ServiceException.class, () ->
                 projectToolService.saveBindings(1L, pid, input(null, null)));
-        assertTrue(nullList.getMessage().contains("不能为空"), nullList.getMessage());
+        assertEquals("tool.project.itemsRequired", nullList.getMessageKey());
 
         ServiceException badEnabled = assertThrows(ServiceException.class, () ->
                 projectToolService.saveBindings(1L, pid,
                         input(List.of(new ProjectToolBindingItem(tool, 2)), null)));
-        assertTrue(badEnabled.getMessage().contains("0"), badEnabled.getMessage());
+        assertEquals("tool.project.enabledInvalid", badEnabled.getMessageKey());
 
         ServiceException dup = assertThrows(ServiceException.class, () ->
                 projectToolService.saveBindings(1L, pid,
                         input(List.of(new ProjectToolBindingItem(tool, 1),
                                 new ProjectToolBindingItem(tool, 0)), null)));
-        assertTrue(dup.getMessage().contains("重复"), dup.getMessage());
+        assertEquals("tool.project.duplicateTool", dup.getMessageKey());
 
         ServiceException missing = assertThrows(ServiceException.class, () ->
                 projectToolService.saveBindings(1L, pid,
@@ -214,13 +215,13 @@ class ProjectToolServiceTest {
                         input(List.of(new ProjectToolBindingItem(null, 1)), null)));
         assertNotNull(nullId.getMessage());
 
-        assertEquals(0, bindingCount(pid), "全部校验失败零写入");
+        assertEquals(0, bindingCount(pid), "every refused save writes nothing");
         assertEquals(0, bindAuditCount(pid));
     }
 
 
     @Test
-    void 乐观锁陈旧40901含当前版本_null强覆盖() {
+    void staleRevisionConflictsWhileNullRevisionForcesTheOverride() {
         long pid = createProject("PTL5");
         long tool = createPublishedTool(null, "锁工具");
 
@@ -232,10 +233,11 @@ class ProjectToolServiceTest {
                 projectToolService.saveBindings(1L, pid,
                         input(List.of(new ProjectToolBindingItem(tool, 0)), revision - 1)));
         assertEquals(BizErrorCode.VERSION_CONFLICT, stale.getCode());
-        assertTrue(stale.getMessage().contains(String.valueOf(revision)),
-                "报错应含当前版本：" + stale.getMessage());
+        assertEquals("tool.project.staleBindings", stale.getMessageKey());
+        assertEquals(revision, ((Number) stale.getParams()[0]).longValue(),
+                "the refusal carries the current revision");
         assertEquals(1, itemOf(projectToolService.getBindings(pid), tool).enabled(),
-                "冲突保存零生效");
+                "a conflicting save changes nothing");
 
         ProjectToolView forced = projectToolService.saveBindings(1L, pid,
                 input(List.of(new ProjectToolBindingItem(tool, 0)), null));
@@ -246,7 +248,7 @@ class ProjectToolServiceTest {
     // posture): rows untouched, bound-at/revision frozen, no audit row appended ----
 
     @Test
-    void 同集合重放保存_零写入_boundAt与revision不动_审计不追加() {
+    void sameSetReplayWritesNothingAndFreezesRevisionBoundAtAndAudit() {
         long pid = createProject("PTL7");
         long tool = createPublishedTool(null, "幂等工具");
         ProjectToolView v1 = projectToolService.saveBindings(1L, pid,
@@ -268,7 +270,7 @@ class ProjectToolServiceTest {
 
 
     @Test
-    void 项目不存在拒配置_getBindings联查回显() {
+    void unknownProjectIsRefusedWhileGetBindingsEchoesJoinedRows() {
         ServiceException ex = assertThrows(ServiceException.class, () ->
                 projectToolService.saveBindings(1L, 999998L, input(List.of(), null)));
         assertEquals(BizErrorCode.NOT_FOUND, ex.getCode());

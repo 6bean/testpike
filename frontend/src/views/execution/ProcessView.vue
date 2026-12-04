@@ -18,6 +18,14 @@
           >
             {{ t('process.batchCancel', { n: selected.length }) }}
           </el-button>
+          <el-button
+            v-if="canCancel"
+            :disabled="!selected.length"
+            data-test="process-clear-selection"
+            @click="clearPickedSelection"
+          >
+            {{ t('common.clearSelection') }}
+          </el-button>
           <el-button :icon="Refresh" data-test="process-refresh" @click="load(1)">
             {{ t('process.refresh') }}
           </el-button>
@@ -53,8 +61,8 @@
         <span v-if="!(water?.projects ?? []).length" class="muted">{{ t('process.waterEmpty') }}</span>
       </div>
 
-      <TableSkeleton v-if="loading" :cols="8" data-test="processview-skeleton" />
-      <el-table border
+      <TableSkeleton v-if="loading && !rows.length" :cols="8" data-test="processview-skeleton" />
+      <el-table ref="processTableRef" border
         v-else
         :data="rows"
         row-key="taskId"
@@ -62,7 +70,7 @@
         @selection-change="onSelectionChange"
         @sort-change="onSortChange"
       >
-        <el-table-column v-if="canCancel" type="selection" width="44" :selectable="() => true" />
+        <el-table-column v-if="canCancel" type="selection" reserve-selection width="44" :selectable="() => true" />
         <el-table-column prop="taskId" :label="t('process.taskId')" width="110" sortable="custom">
           <template #default="{ row }">
             <span class="mono">#{{ row.taskId }}</span>
@@ -146,6 +154,7 @@ import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import type { TableInstance } from 'element-plus'
 import { Odometer, Refresh } from '@element-plus/icons-vue'
 import {
   batchCancelExecTasks,
@@ -176,6 +185,17 @@ const page = ref(1)
 const size = 20
 const loading = ref(false)
 const selected = ref<RunningTaskInfo[]>([])
+const processTableRef = ref<TableInstance>()
+
+/**
+ * Drop every checked row for the current batch: the table instance and the
+ * page-level picked collection move together, so a cancelled batch leaves no
+ * checked rows behind on the visible page.
+ */
+function clearPickedSelection(): void {
+  selected.value = []
+  processTableRef.value?.clearSelection()
+}
 const cancellingId = ref<number | null>(null)
 const batchCancelling = ref(false)
 const water = ref<ParallelWaterLevelInfo | null>(null)
@@ -327,7 +347,7 @@ async function onBatchCancel() {
     } else {
       ElMessage.success(t('process.batchDone', { ok: res.cancelled }))
     }
-    selected.value = []
+    clearPickedSelection()
     await load()
   } catch {
   } finally {

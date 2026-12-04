@@ -22,6 +22,13 @@ public class SessionGovernanceKeys {
 
     public static final String KEY_CAPTURE_TIMEOUT_MINUTES = "session.capture-timeout-minutes";
     public static final String KEY_VALIDATE_TIMEOUT_MS = "session.validate-timeout-ms";
+
+    /** Shipped keep-alive verdict rule, replaced per row by the operator's own rule. */
+    public static final String KEY_KEEPALIVE_DEFAULT_EXPIRY_RULE = "session.keepalive.default-expiry-rule";
+
+    /** Business result codes inside a 200 envelope that mean "session rejected". */
+    public static final String KEY_AUTH_BUSINESS_CODES = "session.probe.auth-business-codes";
+    private static final String DEFAULT_AUTH_BUSINESS_CODES = "401,403";
     public static final String KEY_RENEW_LEAD_MINUTES = "session.renew-lead-minutes";
     public static final String KEY_RETENTION_DAYS = "session.retention-days";
     public static final String KEY_HEADLESS_HOST_CAPTURE_ENABLED = "session.headless-host-capture.enabled";
@@ -31,6 +38,8 @@ public class SessionGovernanceKeys {
     public static final String KEY_KEEPALIVE_INTERVAL_MINUTES = "session.keepalive.interval-minutes";
     public static final String KEY_KEEPALIVE_MAX_PER_TICK = "session.keepalive.max-per-tick";
     public static final String KEY_KEEPALIVE_MAX_FAIL_STREAK = "session.keepalive.max-fail-streak";
+    public static final String KEY_KEEPALIVE_NON_IDEMPOTENT_FLOOR_MINUTES =
+            "session.keepalive.non-idempotent-floor-minutes";
 
     /** Factory defaults; must mirror the V504 seed rows (drift = seed contract red). */
     public static final int DEFAULT_CAPTURE_TIMEOUT_MINUTES = 10;
@@ -40,6 +49,7 @@ public class SessionGovernanceKeys {
     public static final int DEFAULT_KEEPALIVE_INTERVAL_MINUTES = 10;
     public static final int DEFAULT_KEEPALIVE_MAX_PER_TICK = 50;
     public static final int DEFAULT_KEEPALIVE_MAX_FAIL_STREAK = 6;
+    public static final int DEFAULT_KEEPALIVE_NON_IDEMPOTENT_FLOOR_MINUTES = 30;
 
     private final ConfigService configService;
 
@@ -57,6 +67,35 @@ public class SessionGovernanceKeys {
         return parseInt(KEY_CAPTURE_TIMEOUT_MINUTES,
                 configService.getValue(KEY_CAPTURE_TIMEOUT_MINUTES, null),
                 DEFAULT_CAPTURE_TIMEOUT_MINUTES, 0, 240);
+    }
+
+    /**
+     * Envelope code values treated as an auth rejection (default 401,403). Platforms
+     * answer HTTP 200 with the real result inside the JSON envelope, so keep-alive
+     * verdicts must read this too; comma separated, blank answers the factory set.
+     */
+    public java.util.Set<String> authBusinessCodes() {
+        String raw = configService.getValue(KEY_AUTH_BUSINESS_CODES, null);
+        String text = raw == null || raw.isBlank() ? DEFAULT_AUTH_BUSINESS_CODES : raw;
+        java.util.Set<String> codes = new java.util.LinkedHashSet<>();
+        for (String part : text.split(",")) {
+            String code = part.trim();
+            if (!code.isEmpty()) {
+                codes.add(code);
+            }
+        }
+        return codes;
+    }
+
+    /**
+     * Default keep-alive verdict rule (JSON). Blank answers the shipped preset so a
+     * fresh install still judges the common shapes; the operator replaces it per row
+     * or globally without a code change.
+     */
+    public String keepaliveDefaultExpiryRule() {
+        String configured = configService.getValue(KEY_KEEPALIVE_DEFAULT_EXPIRY_RULE, null);
+        return configured == null || configured.isBlank()
+                ? KeepAliveVerdictRule.PRESET_EXPIRED : configured;
     }
 
     /** Executor-side validity probe timeout in milliseconds (500..60000). */
@@ -121,6 +160,17 @@ public class SessionGovernanceKeys {
         return parseInt(KEY_KEEPALIVE_MAX_FAIL_STREAK,
                 configService.getValue(KEY_KEEPALIVE_MAX_FAIL_STREAK, null),
                 DEFAULT_KEEPALIVE_MAX_FAIL_STREAK, 1, 20);
+    }
+
+    /**
+     * Cadence floor of a non-idempotent keep-alive verb, in minutes (5..1440).
+     * POST/PUT rounds repeat a write against the target, so the operator's
+     * interval may not go below this floor; GET is unaffected.
+     */
+    public int keepaliveNonIdempotentFloorMinutes() {
+        return parseInt(KEY_KEEPALIVE_NON_IDEMPOTENT_FLOOR_MINUTES,
+                configService.getValue(KEY_KEEPALIVE_NON_IDEMPOTENT_FLOOR_MINUTES, null),
+                DEFAULT_KEEPALIVE_NON_IDEMPOTENT_FLOOR_MINUTES, 5, 1440);
     }
 
     /** Hot value -> int with a legal window; anything else is the factory default. */

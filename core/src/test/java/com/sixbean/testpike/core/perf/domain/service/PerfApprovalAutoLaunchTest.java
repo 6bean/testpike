@@ -198,7 +198,7 @@ class PerfApprovalAutoLaunchTest {
         assertEquals(0, countRuns(), "闸拒必须整单回滚发起，零运行残留");
         String note = noteOf(approvalId);
         assertNotNull(note, "被拒也必须落注记（禁静默失败）");
-        assertTrue(note.contains("未自动发起"), "注记必须人话点名未发起: " + note);
+        assertTrue(note.contains("Not auto-launched"), "the note must name the un-launched outcome: " + note);
     }
 
     /** Re-approving an already approved ticket is the idempotent short-circuit — it must
@@ -227,7 +227,7 @@ class PerfApprovalAutoLaunchTest {
         ServiceException e = assertThrows(ServiceException.class,
                 () -> perfApprovalService.apply(projectId, operatorId,
                         new PerfApprovalInput(devEnvId, 100, "SHADOW_TABLE", "跨项目关联", 999_999_999L)));
-        assertTrue(e.getMessage().contains("场景"),
+        assertTrue(e.getMessage().contains("scenario"),
                 "必须点名场景归属: " + e.getMessage());
         assertEquals(0, (int) countRuns(), "拒单零副作用");
     }

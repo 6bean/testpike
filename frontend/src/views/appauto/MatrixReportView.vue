@@ -11,23 +11,15 @@
            The header band was already dropped (page name rides the global top
            bar per R23); settings joins the trailing slot ahead of refresh. -->
       <div class="filter-bar" data-test="matrix-filter-bar">
-        <el-select
+        <CaseSelect
           v-model="caseId"
-          filterable
-          clearable
-          :loading="casesLoading"
+          :project-id="projectId"
           :placeholder="t('appauto.matrixReport.selectCase')"
-          style="width: 240px"
+          width="240px"
           data-test="matrix-report-case-select"
+          automation-target="app"
           @change="load"
-        >
-          <el-option
-            v-for="c in caseOptions"
-            :key="c.id"
-            :label="`${c.caseNo} · ${c.title}`"
-            :value="c.id"
-          />
-        </el-select>
+        />
         <div class="filter-bar-actions">
           <ColumnSettings
             :columns="settingsRows"
@@ -155,7 +147,7 @@ import { useI18n } from 'vue-i18n'
 import { useProjectPageContext } from '@/composables/useProjectPageContext'
 import { Refresh } from '@element-plus/icons-vue'
 import { getMatrixModelReport, type MatrixModelRow } from '@/api/appauto'
-import { listCases, type CaseItem } from '@/api/case'
+import CaseSelect from '@/components/CaseSelect.vue'
 import { bizErrorMsg } from '@/utils/bizError'
 import TableSkeleton from '@/components/TableSkeleton.vue'
 import ColumnSettings from '@/components/ColumnSettings.vue'
@@ -193,8 +185,6 @@ const settingsRows = computed(() =>
   colCfg.state.columns.map((c) => ({ ...c, labelKey: MATRIX_REPORT_COLUMNS.find((d) => d.key === c.key)!.labelKey })),
 )
 const caseId = ref<number | null>(null)
-const caseOptions = ref<CaseItem[]>([])
-const casesLoading = ref(false)
 const loading = ref(false)
 const rows = ref<MatrixReportRow[]>([])
 const loadError = ref('')
@@ -240,17 +230,6 @@ async function load(): Promise<void> {
 async function onProjectChange(): Promise<void> {
   caseId.value = null
   rows.value = []
-  caseOptions.value = []
-  if (!projectId.value) return
-  casesLoading.value = true
-  try {
-    const r = await listCases({ projectId: projectId.value, page: 1, size: 200 })
-    caseOptions.value = (r.list || []).filter((c) => (c.automationTarget || 'web') === 'app')
-  } catch (e) {
-    loadError.value = bizErrorMsg(e, t('appauto.matrixReport.loadCasesFail'))
-  } finally {
-    casesLoading.value = false
-  }
 }
 
 onMounted(async () => {
@@ -258,23 +237,11 @@ onMounted(async () => {
   const qCase = Number(route.query.caseId)
   if (qProject > 0 && qCase > 0) {
     caseId.value = qCase
-    await onProjectCasesOnly(qProject)
     await load()
     return
   }
   if (projectId.value) await onProjectChange()
 })
-
-
-async function onProjectCasesOnly(pid: number): Promise<void> {
-  casesLoading.value = true
-  try {
-    const r = await listCases({ projectId: pid, page: 1, size: 200 })
-    caseOptions.value = (r.list || []).filter((c) => (c.automationTarget || 'web') === 'app')
-  } finally {
-    casesLoading.value = false
-  }
-}
 
 // : a header context switch reloads from the new segment (in-page
 // switches reload through their own controls, so followTick only fires

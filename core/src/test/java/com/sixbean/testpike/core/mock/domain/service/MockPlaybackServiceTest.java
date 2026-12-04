@@ -114,7 +114,7 @@ class MockPlaybackServiceTest {
     void unknownRecordingIsRefusedInPlainWords() {
         ServiceException e = assertThrows(ServiceException.class,
                 () -> playbackService.previewDrafts(999_999_999L, "strict"));
-        assertTrue(e.getMessage().contains("录制盒"), "got: " + e.getMessage());
+        assertTrue(e.getMessage().contains("recording box"), "got: " + e.getMessage());
     }
 
     @Test
@@ -327,7 +327,7 @@ class MockPlaybackServiceTest {
     void sampleFramesOfUnknownBoxIsRefusedInPlainWords() {
         ServiceException e = assertThrows(ServiceException.class,
                 () -> playbackService.sampleFrames(999_999_998L));
-        assertTrue(e.getMessage().contains("录制盒"), "got: " + e.getMessage());
+        assertTrue(e.getMessage().contains("recording box"), "got: " + e.getMessage());
     }
 
     @Test

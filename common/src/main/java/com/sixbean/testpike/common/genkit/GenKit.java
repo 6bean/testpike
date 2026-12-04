@@ -92,7 +92,7 @@ public final class GenKit {
     
     public static char idCardCheckDigit(String first17) {
         if (first17 == null || first17.length() != 17 || !first17.chars().allMatch(Character::isDigit)) {
-            throw new ServiceException("身份证前 17 位必须是纯数字，无法计算校验位");
+            throw new ServiceException("身份证前 17 位必须是纯数字，无法计算校验位").withMessageKey("genkit.idcard.checkDigitNonNumeric");
         }
         int sum = 0;
         for (int i = 0; i < 17; i++) {
@@ -154,13 +154,13 @@ public final class GenKit {
     
     public static char usccCheckChar(String first17) {
         if (first17 == null || first17.length() != 17) {
-            throw new ServiceException("统一社会信用代码前 17 位长度必须为 17");
+            throw new ServiceException("统一社会信用代码前 17 位长度必须为 17").withMessageKey("genkit.uscc.lengthInvalid");
         }
         int sum = 0;
         for (int i = 0; i < 17; i++) {
             int value = USCC_CHARS.indexOf(first17.charAt(i));
             if (value < 0) {
-                throw new ServiceException("统一社会信用代码含非法字符（禁用 I/O/S/Z/V）");
+                throw new ServiceException("统一社会信用代码含非法字符（禁用 I/O/S/Z/V）").withMessageKey("genkit.uscc.charIllegal");
             }
             sum += value * USCC_WEIGHTS[i];
         }
@@ -242,7 +242,7 @@ public final class GenKit {
     
     public static int ibanRemainder(String iban) {
         if (iban == null || iban.length() < 5) {
-            throw new ServiceException("IBAN 长度不足，无法校验");
+            throw new ServiceException("IBAN 长度不足，无法校验").withMessageKey("genkit.iban.lengthTooShort");
         }
         String normalized = (iban.substring(4) + iban.substring(0, 4))
                 .toUpperCase(Locale.ROOT).replace(" ", "");
@@ -253,7 +253,7 @@ public final class GenKit {
             } else if (c >= 'A' && c <= 'Z') {
                 digits.append(c - 'A' + 10);
             } else {
-                throw new ServiceException("IBAN 含非法字符，无法校验");
+                throw new ServiceException("IBAN 含非法字符，无法校验").withMessageKey("genkit.iban.charIllegal");
             }
         }
         int remainder = 0;
@@ -291,7 +291,7 @@ public final class GenKit {
                 remainder = (remainder * 100 + value) % 97;
                 continue;
             } else {
-                throw new ServiceException("IBAN 计算含非法字符");
+                throw new ServiceException("IBAN 计算含非法字符").withMessageKey("genkit.iban.computeCharIllegal");
             }
             remainder = (remainder * 10 + d) % 97;
         }
@@ -318,13 +318,13 @@ public final class GenKit {
     
     public static String timestampToDate(String epochSeconds, String format, String zone) {
         if (epochSeconds == null || epochSeconds.isBlank()) {
-            throw new ServiceException("时间戳为空，无法转换为日期");
+            throw new ServiceException("时间戳为空，无法转换为日期").withMessageKey("genkit.timestamp.empty");
         }
         long value;
         try {
             value = Long.parseLong(epochSeconds.trim());
         } catch (NumberFormatException e) {
-            throw new ServiceException("时间戳必须是纯数字（秒或毫秒），无法转换");
+            throw new ServiceException("时间戳必须是纯数字（秒或毫秒），无法转换").withMessageKey("genkit.timestamp.notNumeric");
         }
         if (Math.abs(value) >= 1_000_000_000_000L) {
             value = value / 1000L;
@@ -339,7 +339,7 @@ public final class GenKit {
     
     public static String jsonPathExtract(String text, String path) {
         if (path == null || path.isBlank()) {
-            throw new ServiceException("jsonPathExtract 缺少必填参数 path");
+            throw new ServiceException("jsonPathExtract 缺少必填参数 path").withMessageKey("genkit.jsonpath.pathMissing");
         }
         JsonNode node = readJsonTree(text);
         String rest = path.startsWith("$.") ? path.substring(2)
@@ -353,11 +353,11 @@ public final class GenKit {
                 String name = bracket < 0 ? part : part.substring(0, bracket);
                 if (!name.isEmpty()) {
                     if (!name.matches("[A-Za-z_][A-Za-z0-9_]*")) {
-                        throw new ServiceException("JSONPath 路径「" + path + "」含不支持的语法段");
+                        throw new ServiceException("JSONPath 路径「" + path + "」含不支持的语法段").withMessageKey("genkit.jsonpath.unsupportedSyntax", path);
                     }
                     node = node.get(name);
                     if (node == null) {
-                        throw new ServiceException("JSONPath 「" + path + "」在文档中未命中");
+                        throw new ServiceException("JSONPath 「" + path + "」在文档中未命中").withMessageKey("genkit.jsonpath.noMatch", path);
                     }
                 }
                 java.util.regex.Matcher idx = java.util.regex.Pattern.compile("\\[(\\d+)]")
@@ -365,20 +365,20 @@ public final class GenKit {
                 while (idx.find()) {
                     node = node.get(Integer.parseInt(idx.group(1)));
                     if (node == null) {
-                        throw new ServiceException("JSONPath 「" + path + "」在文档中未命中");
+                        throw new ServiceException("JSONPath 「" + path + "」在文档中未命中").withMessageKey("genkit.jsonpath.noMatch", path);
                     }
                 }
                 if (bracket >= 0 && !part.substring(bracket).matches("(\\[\\d+])+")) {
-                    throw new ServiceException("JSONPath 路径「" + path + "」含不支持的语法段");
+                    throw new ServiceException("JSONPath 路径「" + path + "」含不支持的语法段").withMessageKey("genkit.jsonpath.unsupportedSyntax", path);
                 }
             }
         } catch (ServiceException e) {
             throw e;
         } catch (Exception e) {
-            throw new ServiceException("JSONPath 「" + path + "」在文档中未命中");
+            throw new ServiceException("JSONPath 「" + path + "」在文档中未命中").withMessageKey("genkit.jsonpath.noMatch", path);
         }
         if (node.isContainerNode()) {
-            throw new ServiceException("JSONPath 「" + path + "」取到的是对象/数组，本函数仅支持标量值");
+            throw new ServiceException("JSONPath 「" + path + "」取到的是对象/数组，本函数仅支持标量值").withMessageKey("genkit.jsonpath.nonScalar", path);
         }
         return node.asText();
     }
@@ -409,7 +409,7 @@ public final class GenKit {
     
     public static String camelCase(String text) {
         if (text == null) {
-            throw new ServiceException("待转换文本为空");
+            throw new ServiceException("待转换文本为空").withMessageKey("genkit.text.convertEmpty");
         }
         StringBuilder out = new StringBuilder();
         boolean upperNext = false;
@@ -429,7 +429,7 @@ public final class GenKit {
     
     public static String trim(String text) {
         if (text == null) {
-            throw new ServiceException("待处理文本为空");
+            throw new ServiceException("待处理文本为空").withMessageKey("genkit.text.processEmpty");
         }
         return text.strip();
     }
@@ -445,16 +445,16 @@ public final class GenKit {
     
     public static String regexMatch(String text, String pattern) {
         if (pattern == null || pattern.isBlank()) {
-            throw new ServiceException("regexMatch 缺少必填参数 pattern");
+            throw new ServiceException("regexMatch 缺少必填参数 pattern").withMessageKey("genkit.regex.patternMissing");
         }
         java.util.regex.Matcher m;
         try {
             m = java.util.regex.Pattern.compile(pattern).matcher(text == null ? "" : text);
         } catch (java.util.regex.PatternSyntaxException e) {
-            throw new ServiceException("正则表达式不合法，请检查后重试");
+            throw new ServiceException("正则表达式不合法，请检查后重试").withMessageKey("genkit.regex.patternInvalid");
         }
         if (!m.find()) {
-            throw new ServiceException("正则「" + pattern + "」在文本中未命中");
+            throw new ServiceException("正则「" + pattern + "」在文本中未命中").withMessageKey("genkit.regex.noMatch", pattern);
         }
         return m.groupCount() >= 1 && m.group(1) != null ? m.group(1) : m.group();
     }
@@ -465,19 +465,19 @@ public final class GenKit {
             return pretty ? MAPPER.writerWithDefaultPrettyPrinter().writeValueAsString(tree)
                     : MAPPER.writeValueAsString(tree);
         } catch (Exception e) {
-            throw new ServiceException("文本不是合法的 JSON，请检查后重试");
+            throw new ServiceException("文本不是合法的 JSON，请检查后重试").withMessageKey("genkit.json.invalid");
         }
     }
 
     
     private static JsonNode readJsonTree(String text) {
         if (text == null || text.isBlank()) {
-            throw new ServiceException("JSON 文本为空，不是合法的 JSON，无法处理");
+            throw new ServiceException("JSON 文本为空，不是合法的 JSON，无法处理").withMessageKey("genkit.json.empty");
         }
         try {
             return MAPPER.readTree(text);
         } catch (Exception e) {
-            throw new ServiceException("文本不是合法的 JSON，请检查后重试");
+            throw new ServiceException("文本不是合法的 JSON，请检查后重试").withMessageKey("genkit.json.invalid");
         }
     }
 
@@ -497,7 +497,7 @@ public final class GenKit {
 
     private static String digestHex(String algorithm, String text) {
         if (text == null) {
-            throw new ServiceException("待摘要文本为空");
+            throw new ServiceException("待摘要文本为空").withMessageKey("genkit.digest.empty");
         }
         try {
             byte[] hash = MessageDigest.getInstance(algorithm).digest(text.getBytes(StandardCharsets.UTF_8));
@@ -507,44 +507,44 @@ public final class GenKit {
             }
             return hex.toString();
         } catch (Exception e) {
-            throw new ServiceException("摘要计算失败：" + algorithm);
+            throw new ServiceException("摘要计算失败：" + algorithm).withMessageKey("genkit.digest.failed", algorithm);
         }
     }
 
     public static String base64Encode(String text) {
         if (text == null) {
-            throw new ServiceException("待编码文本为空");
+            throw new ServiceException("待编码文本为空").withMessageKey("genkit.base64.encodeEmpty");
         }
         return Base64.getEncoder().encodeToString(text.getBytes(StandardCharsets.UTF_8));
     }
 
     public static String base64Decode(String text) {
         if (text == null || text.isBlank()) {
-            throw new ServiceException("待解码文本为空，不是合法的 Base64");
+            throw new ServiceException("待解码文本为空，不是合法的 Base64").withMessageKey("genkit.base64.decodeEmpty");
         }
         try {
             return new String(Base64.getDecoder().decode(text), StandardCharsets.UTF_8);
         } catch (IllegalArgumentException e) {
-            throw new ServiceException("文本不是合法的 Base64，请检查后重试");
+            throw new ServiceException("文本不是合法的 Base64，请检查后重试").withMessageKey("genkit.base64.notBase64");
         }
     }
 
     
     public static String urlEncode(String text) {
         if (text == null) {
-            throw new ServiceException("待编码文本为空");
+            throw new ServiceException("待编码文本为空").withMessageKey("genkit.base64.encodeEmpty");
         }
         try {
             return java.net.URLEncoder.encode(text, StandardCharsets.UTF_8.name());
         } catch (Exception e) {
-            throw new ServiceException("URL 编码失败，请检查文本");
+            throw new ServiceException("URL 编码失败，请检查文本").withMessageKey("genkit.url.encodeFailed");
         }
     }
 
     
     public static String unicodeEscape(String text) {
         if (text == null) {
-            throw new ServiceException("待转义文本为空");
+            throw new ServiceException("待转义文本为空").withMessageKey("genkit.text.escapeEmpty");
         }
         StringBuilder out = new StringBuilder();
         for (char c : text.toCharArray()) {
@@ -560,21 +560,21 @@ public final class GenKit {
     
     public static String radix(String text, String fromBase, String toBase) {
         if (text == null || text.isBlank()) {
-            throw new ServiceException("待转换数字串为空");
+            throw new ServiceException("待转换数字串为空").withMessageKey("genkit.radix.empty");
         }
         int from = parseRadixBase(fromBase, 10);
         int to = parseRadixBase(toBase, 0);
         try {
             return Long.toString(Long.parseLong(text.trim(), from), to).toLowerCase(Locale.ROOT);
         } catch (NumberFormatException e) {
-            throw new ServiceException("「" + text + "」不是合法的 " + from + " 进制数，或目标进制超出 2-36");
+            throw new ServiceException("「" + text + "」不是合法的 " + from + " 进制数，或目标进制超出 2-36").withMessageKey("genkit.radix.notValidRadix", text, from);
         }
     }
 
     private static int parseRadixBase(String base, int fallback) {
         int value = base == null || base.isBlank() ? fallback : Integer.parseInt(base.trim());
         if (value < 2 || value > 36) {
-            throw new ServiceException("进制必须在 2 到 36 之间");
+            throw new ServiceException("进制必须在 2 到 36 之间").withMessageKey("genkit.radix.baseRange");
         }
         return value;
     }
@@ -589,7 +589,7 @@ public final class GenKit {
         if ("ms".equals(unit)) {
             return Long.toString(System.currentTimeMillis());
         }
-        throw new ServiceException("timestamp 的 unit 只能是 s 或 ms：" + unit);
+        throw new ServiceException("timestamp 的 unit 只能是 s 或 ms：" + unit).withMessageKey("genkit.timestamp.unitInvalid", unit);
     }
 
     /** Random lowercase alphanumeric nonce (default length 16, range 8-64); seed makes it reproducible. */
@@ -599,10 +599,10 @@ public final class GenKit {
             try {
                 size = Integer.parseInt(length.trim());
             } catch (NumberFormatException e) {
-                throw new ServiceException("nonce 的 length 必须是数字：" + length);
+                throw new ServiceException("nonce 的 length 必须是数字：" + length).withMessageKey("genkit.nonce.lengthNotNumeric", length);
             }
             if (size < 8 || size > 64) {
-                throw new ServiceException("nonce 的 length 必须在 8 到 64 之间");
+                throw new ServiceException("nonce 的 length 必须在 8 到 64 之间").withMessageKey("genkit.nonce.lengthRange");
             }
         }
         Random random = randomFor(seed);
@@ -617,7 +617,7 @@ public final class GenKit {
     /** Re-order k=v pairs lexicographically and join with the separator (default &). */
     public static String sortConcat(String text, String separator) {
         if (text == null || text.isBlank()) {
-            throw new ServiceException("sortConcat 缺少 k=v 参数串");
+            throw new ServiceException("sortConcat 缺少 k=v 参数串").withMessageKey("genkit.sortConcat.missingPairs");
         }
         String sep = separator == null || separator.isEmpty() ? "&" : separator;
         List<String> pairs = new ArrayList<>();
@@ -633,10 +633,10 @@ public final class GenKit {
     /** HMAC-SHA256 over UTF-8 text keyed by key, lowercase hex. Key arrives via @cred resolution upstream. */
     public static String hmacSha256(String text, String key) {
         if (text == null) {
-            throw new ServiceException("待签名文本为空");
+            throw new ServiceException("待签名文本为空").withMessageKey("genkit.hmac.textEmpty");
         }
         if (key == null || key.isEmpty()) {
-            throw new ServiceException("hmacSha256 缺少密钥 key（认证模板侧请引用 @cred，禁明文密钥入模板）");
+            throw new ServiceException("hmacSha256 缺少密钥 key（认证模板侧请引用 @cred，禁明文密钥入模板）").withMessageKey("genkit.hmac.keyMissing");
         }
         try {
             javax.crypto.Mac mac = javax.crypto.Mac.getInstance("HmacSHA256");
@@ -649,7 +649,7 @@ public final class GenKit {
             }
             return hex.toString();
         } catch (java.security.GeneralSecurityException e) {
-            throw new ServiceException("HMAC-SHA256 计算失败");
+            throw new ServiceException("HMAC-SHA256 计算失败").withMessageKey("genkit.hmac.failed");
         }
     }
 
@@ -659,7 +659,7 @@ public final class GenKit {
         GenFunction fn = GenFunction.byName(name);
         if (fn == null) {
             throw new ServiceException("genkit 未注册的函数 " + name
-                    + "，当前可用函数：" + String.join("、", GenFunction.allNames()));
+                    + "，当前可用函数：" + String.join("、", GenFunction.allNames())).withMessageKey("genkit.registry.unknownFunction", name, String.join("、", GenFunction.allNames()));
         }
         Map<String, Object> safe = args == null ? Map.of() : args;
         Long seed = seedOf(safe);
@@ -702,7 +702,7 @@ public final class GenKit {
             // never evaluable from a data-fabrication template (fail-closed by design).
             case COVERAGE_SUMMARY, ASSERTION_DENSITY, REHEARSAL_DRAFT,
                     REHEARSAL_RISK_REPORT -> throw new ServiceException(
-                    name + " 是只读分析函数，只能在 AI 对话中由服务端分析工具执行，不能用于造数模板求值");
+                    name + " 是只读分析函数，只能在 AI 对话中由服务端分析工具执行，不能用于造数模板求值").withMessageKey("genkit.registry.readOnlyFunction", name);
         };
     }
 
@@ -717,7 +717,7 @@ public final class GenKit {
         try {
             return Long.parseLong(seed.toString());
         } catch (NumberFormatException e) {
-            throw new ServiceException("seed 必须是数字，模板函数才能按种子复现");
+            throw new ServiceException("seed 必须是数字，模板函数才能按种子复现").withMessageKey("genkit.registry.seedNotNumeric");
         }
     }
 
@@ -729,7 +729,7 @@ public final class GenKit {
     private static String requiredText(Map<String, Object> args, String name) {
         String text = stringOf(args, "text");
         if (text == null) {
-            throw new ServiceException("函数 " + name + " 缺少必填参数 text");
+            throw new ServiceException("函数 " + name + " 缺少必填参数 text").withMessageKey("genkit.registry.textParamMissing", name);
         }
         return text;
     }

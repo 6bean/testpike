@@ -70,15 +70,21 @@ public class AppautoRecordDraftServiceImpl implements AppautoRecordDraftService 
     public long record(AppautoRecordDraftInput input) {
         requireGateOpen();
         if (input == null || input.taskId() == null) {
-            throw new ServiceException("录制草稿登记缺少来源任务号（归属由任务行权威反查）——请从「执行中心」任务行的录制入口重新发起登记",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Recording draft registration is missing the source task id"
+                    + " (ownership is resolved from the task row) - start the registration again"
+                    + " from the recording entry on the task row in the \"Execution center\" page",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.record.err.taskRequired");
         }
         String source = normalizeSource(input.eventSource());
         String title = normalizeTitle(input.title());
         List<AppautoRecordDraftStepInput> steps = input.steps();
         if (steps == null || steps.isEmpty()) {
-            throw new ServiceException("录制草稿至少要有 1 个草稿步（空草稿无可预览内容）——请完成至少一次界面操作后再到「待审草稿」保存",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("A recording draft needs at least one draft step"
+                    + " (an empty draft has nothing to preview) - click through at least one UI"
+                    + " action first, then save it again in the \"Pending drafts\" page",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.record.err.stepsRequired");
         }
         ArrayNode items = objectMapper.createArrayNode();
         for (AppautoRecordDraftStepInput step : steps) {
@@ -132,10 +138,13 @@ public class AppautoRecordDraftServiceImpl implements AppautoRecordDraftService 
                                           Integer expectedScriptVersion) {
         requireGateOpen();
         AppautoRecordDraftView row = require(draftId);
-        requirePending(row.status(), "入库");
+        requirePending(row.status(), true);
         if (checkedStepNos == null || checkedStepNos.isEmpty()) {
-            throw new ServiceException("请先在「待审草稿」勾选要入库的草稿步（勾选确认才可入库，"
-                    + "不勾选=零落版）", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Select at least one draft step to adopt in the "
+                    + "\"Pending drafts\" page (only checked steps are written into the"
+                    + " script; nothing checked means nothing is saved)",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.record.err.stepsNotChecked");
         }
         List<ObjectNode> picked = pickCheckedSteps(row.items(), checkedStepNos);
 
@@ -156,8 +165,10 @@ public class AppautoRecordDraftServiceImpl implements AppautoRecordDraftService 
                 WHERE id = :id AND status = 1
                 """, casParams);
         if (flipped == 0) {
-            throw new ServiceException("该草稿已被处理，本次入库未生效（请刷新「待审草稿」列表查看最新状态）",
-                    BizErrorCode.RESOURCE_CONFLICT);
+            throw new ServiceException("This draft has already been handled, so this adoption"
+                    + " did not apply - check the latest state in the \"Pending drafts\" list",
+                    BizErrorCode.RESOURCE_CONFLICT)
+                    .withMessageKey("appauto.record.err.adoptAlreadyHandled");
         }
         return require(draftId);
     }
@@ -166,14 +177,16 @@ public class AppautoRecordDraftServiceImpl implements AppautoRecordDraftService 
     @Audit(objectType = "appauto_record_draft", action = "reject", objectId = "#draftId")
     public void reject(Long operatorId, long draftId) {
         AppautoRecordDraftView row = require(draftId);
-        requirePending(row.status(), "驳回");
+        requirePending(row.status(), false);
         int flipped = jdbc.update("""
                 UPDATE tp_appauto_record_draft SET status = 3, updated_at = now()
                 WHERE id = :id AND status = 1
                 """, new MapSqlParameterSource("id", draftId));
         if (flipped == 0) {
-            throw new ServiceException("该草稿已被处理，本次驳回未生效（请刷新「待审草稿」列表查看最新状态）",
-                    BizErrorCode.RESOURCE_CONFLICT);
+            throw new ServiceException("This draft has already been handled, so this rejection"
+                    + " did not apply - check the latest state in the \"Pending drafts\" list",
+                    BizErrorCode.RESOURCE_CONFLICT)
+                    .withMessageKey("appauto.record.err.rejectAlreadyHandled");
         }
     }
 
@@ -181,7 +194,7 @@ public class AppautoRecordDraftServiceImpl implements AppautoRecordDraftService 
  
     private void requireGateOpen() {
         if (!configReader.recordToFlowEnabled()) {
-            throw new ServiceException(DenialGuidanceFrame.switchClosed("录制转流程",
+            throw new ServiceException(DenialGuidanceFrame.switchClosedFeature("appauto.recordToFlow",
                     AppautoConfigReader.KEY_RECORD_TO_FLOW), BizErrorCode.FORBIDDEN);
         }
     }
@@ -189,14 +202,23 @@ public class AppautoRecordDraftServiceImpl implements AppautoRecordDraftService 
     
     private String normalizeSource(String raw) {
         if (raw == null || raw.isBlank()) {
-            throw new ServiceException("录制草稿缺少采集档位（native 引擎原生事件流 / "
-                    + "scrcpy 安卓回落输入注入流）——请选择采集档位（正确写法：native 或 scrcpy）后重新保存", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The recording draft has no capture channel (native reads"
+                    + " the engine event stream, scrcpy injects fallback Android input) - pick a"
+                    + " capture channel on the recording panel (accepted values: native or"
+                    + " scrcpy) and save again",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.record.err.eventSourceRequired");
         }
         String normalized = raw.trim().toLowerCase(Locale.ROOT);
         if (!AppautoRecordDraftService.EVENT_SOURCES.contains(normalized)) {
-            throw new ServiceException("采集档位「" + raw.trim() + "」不在值域——请改成「native」或「scrcpy」后重新保存（原值 native / scrcpy）"
-                    + "——两种事件源皆不可用的引擎不产草稿（录制入口置灰，拒绝原因见引擎健康卡）",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Capture channel \"" + raw.trim() + "\" is outside the"
+                    + " accepted values - change it on the recording panel to \"native\" or"
+                    + " \"scrcpy\" and save again (accepted values: native, scrcpy); an engine"
+                    + " that can use neither source"
+                    + " produces no drafts (its recording entry stays disabled, check the engine"
+                    + " health card for the refusal reason)",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.record.err.eventSourceInvalid", raw.trim());
         }
         return normalized;
     }
@@ -207,8 +229,11 @@ public class AppautoRecordDraftServiceImpl implements AppautoRecordDraftService 
         }
         String trimmed = raw.trim();
         if (trimmed.length() > TITLE_MAX_LEN) {
-            throw new ServiceException("草稿标题过长（" + trimmed.length() + " 字，上限 "
-                    + TITLE_MAX_LEN + " 字）——请在「待审草稿」标题输入框改短后重新保存", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Draft title is too long (" + trimmed.length() + " characters,"
+                    + " limit " + TITLE_MAX_LEN + ") - change the title in the title field of the"
+                    + " \"Pending drafts\" page and save again",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.record.err.titleTooLong", trimmed.length(), TITLE_MAX_LEN);
         }
         return trimmed;
     }
@@ -216,18 +241,29 @@ public class AppautoRecordDraftServiceImpl implements AppautoRecordDraftService 
     
     private ObjectNode validateStep(AppautoRecordDraftStepInput step) {
         if (step == null) {
-            throw new ServiceException("草稿步不能为空行——请在「待审草稿」删除该行或补齐动作后重新预览", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("A draft step cannot be an empty row - delete that row or"
+                    + " fill in its action in the \"Pending drafts\" page, then preview again",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.record.err.stepBlank");
         }
         if (step.stepNo() == null || step.stepNo() < 1) {
-            throw new ServiceException("草稿步缺少步序（步序须为 ≥1 的录制时间序，正确写法：1、2、3 连续编号）——请重新录制生成",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("A draft step has no step number (it must be the capture"
+                    + " order, an integer of at least 1, numbered 1, 2, 3 in sequence) - start the"
+                    + " recording again from the task row recording entry in the \"Execution center\""
+                    + " page to regenerate the draft",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.record.err.stepNoRequired");
         }
         String violation = UiActionContract.appActionViolation(step.action());
         if (violation != null) {
-            throw new ServiceException("草稿步 " + step.stepNo() + " 动作非法：" + violation + "——请改成动作词表内的 app. 前缀动作（示例：app.tap）",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Draft step " + step.stepNo() + " uses an illegal action: "
+                    + violation + " - change it to an app. prefixed action from the action"
+                    + " vocabulary (example: app.tap)",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.record.err.stepActionInvalid",
+                            step.stepNo(), violation);
         }
-        JsonNode target = readJsonObject(step.target(), "草稿步 " + step.stepNo() + " 的定位策略");
+        JsonNode target = readJsonObject(step.target(), "target locator");
         ObjectNode node = objectMapper.createObjectNode();
         node.put("stepNo", step.stepNo());
         node.put("action", step.action().trim());
@@ -243,10 +279,14 @@ public class AppautoRecordDraftServiceImpl implements AppautoRecordDraftService 
 
     
     private List<ObjectNode> pickCheckedSteps(String itemsJson, List<Integer> checkedStepNos) {
-        JsonNode root = readJson(itemsJson, "草稿步数组");
+        JsonNode root = readJson(itemsJson, "items array");
         if (!root.isArray()) {
-            throw new ServiceException("草稿步数组结构异常，无法勾选入库——请在「待审草稿」重新预览；仍异常请点「驳回该草稿」后重新录制",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The draft step array has an unexpected structure, so"
+                    + " checking steps for adoption is not possible - preview it again in the"
+                    + " \"Pending drafts\" page; if it is still broken, click \"Reject this draft\""
+                    + " and record it again",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.record.err.stepsStructure");
         }
         Map<Integer, ObjectNode> byStepNo = new java.util.LinkedHashMap<>();
         for (JsonNode item : root) {
@@ -258,9 +298,12 @@ public class AppautoRecordDraftServiceImpl implements AppautoRecordDraftService 
         for (Integer stepNo : checkedStepNos) {
             ObjectNode item = stepNo == null ? null : byStepNo.get(stepNo);
             if (item == null) {
-                throw new ServiceException("勾选的草稿步序 " + stepNo + " 不存在（草稿共 "
-                        + byStepNo.size() + " 步）——请在「待审草稿」刷新预览后重新勾选",
-                        BizErrorCode.VALIDATION_ERROR);
+                throw new ServiceException("Checked draft step " + stepNo + " does not exist (the"
+                        + " draft has " + byStepNo.size() + " steps) - check the steps again in the"
+                        + " \"Pending drafts\" page after refreshing the preview",
+                        BizErrorCode.VALIDATION_ERROR)
+                        .withMessageKey("appauto.record.err.checkedStepMissing",
+                                stepNo, byStepNo.size());
             }
             picked.add(item);
         }
@@ -275,15 +318,18 @@ public class AppautoRecordDraftServiceImpl implements AppautoRecordDraftService 
         for (ObjectNode item : picked) {
             steps.add(toScriptStep(item));
         }
-        return writeJson(root, "录制入库动作 JSON");
+        return writeJson(root, "recorded script action JSON");
     }
 
     
     private String appendSteps(String actionJson, List<ObjectNode> picked) {
-        JsonNode root = readJson(actionJson, "用例脚本动作 JSON");
+        JsonNode root = readJson(actionJson, "script action JSON");
         if (!(root instanceof ObjectNode obj)) {
-            throw new ServiceException("当前脚本动作 JSON 结构异常，录制步无法尾追合并——"
-                    + "请先在「待审草稿」人工核对脚本后再入库", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The current script action JSON has an unexpected structure,"
+                    + " so recorded steps cannot be appended - check the script manually in the"
+                    + " \"Pending drafts\" page first, then adopt again",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.record.err.scriptNotObject");
         }
         JsonNode steps = obj.path("steps");
         if (!steps.isArray()) {
@@ -293,7 +339,7 @@ public class AppautoRecordDraftServiceImpl implements AppautoRecordDraftService 
         for (ObjectNode item : picked) {
             ((ArrayNode) steps).add(toScriptStep(item));
         }
-        return writeJson(obj, "录制入库动作 JSON");
+        return writeJson(obj, "recorded script action JSON");
     }
 
     
@@ -314,8 +360,10 @@ public class AppautoRecordDraftServiceImpl implements AppautoRecordDraftService 
                 FROM tp_appauto_record_draft WHERE id = :id
                 """, new MapSqlParameterSource("id", draftId));
         if (rows.isEmpty()) {
-            throw new ServiceException("录制草稿不存在（id=" + draftId + "）——请刷新「待审草稿」列表确认该行，或重新录制生成新草稿",
-                    BizErrorCode.NOT_FOUND);
+            throw new ServiceException("Recording draft not found (id=" + draftId + ") - check that"
+                    + " row in the \"Pending drafts\" list, or record a new draft",
+                    BizErrorCode.NOT_FOUND)
+                    .withMessageKey("appauto.record.err.notFound", draftId);
         }
         return toView(rows.get(0));
     }
@@ -338,43 +386,70 @@ public class AppautoRecordDraftServiceImpl implements AppautoRecordDraftService 
     }
 
     
-    private void requirePending(int status, String words) {
-        if (status != STATUS_PENDING) {
-            String state = status == STATUS_CONFIRMED ? "已入库" : "已驳回";
-            throw new ServiceException("该草稿" + state + "，不可重复" + words
-                    + "（每份草稿只入库一次，请刷新「待审草稿」查看最新状态）", BizErrorCode.RESOURCE_CONFLICT);
+    private void requirePending(int status, boolean adopt) {
+        if (status == STATUS_PENDING) {
+            return;
         }
+        boolean adopted = status == STATUS_CONFIRMED;
+        String key;
+        if (adopted) {
+            key = adopt
+                    ? "appauto.record.err.adoptAfterAdopt"
+                    : "appauto.record.err.rejectAfterAdopt";
+        } else {
+            key = adopt
+                    ? "appauto.record.err.adoptAfterReject"
+                    : "appauto.record.err.rejectAfterReject";
+        }
+        String state = adopted ? "adopted" : "rejected";
+        String action = adopt ? "adoption" : "rejection";
+        throw new ServiceException("This draft was already " + state + ", so another " + action
+                + " does not apply (each draft is adopted once) - check the latest state in the"
+                + " \"Pending drafts\" list",
+                BizErrorCode.RESOURCE_CONFLICT)
+                .withMessageKey(key);
     }
 
-    private JsonNode readJson(String text, String what) {
+    private JsonNode readJson(String text, String field) {
         try {
             return objectMapper.readTree(text);
         } catch (Exception e) {
-            throw new ServiceException(what + "解析失败：" + e.getMessage() + "——请在「待审草稿」点「驳回该草稿」后重新录制",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Could not parse the " + field + ": " + e.getMessage()
+                    + " - click \"Reject this draft\" in the \"Pending drafts\" page and record"
+                    + " it again",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.record.err.jsonParseFailed", field, e.getMessage());
         }
     }
 
     
-    private JsonNode readJsonObject(String text, String what) {
+    private JsonNode readJsonObject(String text, String field) {
         if (text == null || text.isBlank()) {
-            throw new ServiceException(what + "不能为空（定位策略须为 JSON 对象）——请在「待审草稿」补齐该步定位策略后重新勾选入库",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The " + field + " of this draft item is empty (a locator"
+                    + " must be a JSON object) - fill in that step locator in the"
+                    + " \"Pending drafts\" page, then check it and adopt again",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.record.err.jsonObjectEmpty", field);
         }
-        JsonNode node = readJson(text, what);
+        JsonNode node = readJson(text, field);
         if (!(node.isObject())) {
-            throw new ServiceException(what + "必须是 JSON 对象形——请改成对象形（示例格式：{\"resourceId\":\"...\"}）",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The " + field + " of this draft item must be a JSON object"
+                    + " - change it to the object form (example format: {\"resourceId\":\"...\"})",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.record.err.jsonObjectShape", field);
         }
         return node;
     }
 
-    private String writeJson(JsonNode node, String what) {
+    private String writeJson(JsonNode node, String field) {
         try {
             return objectMapper.writeValueAsString(node);
         } catch (Exception e) {
-            throw new ServiceException(what + "序列化失败：" + e.getMessage() + "——请在「待审草稿」点「驳回该草稿」后重新录制",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Could not serialize the " + field + ": " + e.getMessage()
+                    + " - click \"Reject this draft\" in the \"Pending drafts\" page and record"
+                    + " it again",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.record.err.jsonWriteFailed", field, e.getMessage());
         }
     }
 }

@@ -53,7 +53,7 @@ public interface DataFactoryService {
 
 
     
-    List<GenFunctionGroupInfo> genkitCatalog();
+    List<GenFunctionGroupInfo> genkitCatalog(String keyword);
 
 
     

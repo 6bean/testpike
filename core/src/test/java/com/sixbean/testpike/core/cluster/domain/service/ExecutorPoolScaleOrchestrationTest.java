@@ -27,6 +27,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * future scale driver consume. The channel itself decides nothing new: every bound comes
  * from cluster.* config keys and every number from the live demand snapshot.
  *
+ * <p>Shared-database hygiene (2026-11-27 tranche): every fixture pool uses a private
+ * end-type token that no resident or ambient executor declares, so an ambient online
+ * executor (e.g. the slot0 chain runner) can never join the asserted pool lines and tilt
+ * replicas, ceilings or scale decisions. Exact depth assertions assume an empty ambient
+ * pending backlog, which holds on a fresh install and on the quiesced window.
+ *
  * <p>Contracts pinned here:
  * 1) exactly one plan per online pool, with user-facing wording naming the pool;
  * 2) the elasticity-paused switch short-circuits every pool to its current line;
@@ -48,6 +54,10 @@ class ExecutorPoolScaleOrchestrationTest {
     private static final String K_MAX = "cluster.autoscale-max-replicas";
     private static final String K_PAUSED = "cluster.autoscale-paused";
     private static final String K_BUDGET_UTIL = "cluster.budget-max-utilization";
+
+    /** Private end-type tokens: hermetic pool lines immune to ambient online executors. */
+    private static final String POOL_A = "orcweb";
+    private static final String POOL_B = "orcmob";
 
     private static final List<String> OVERIDDEN_KEYS =
             List.of(K_CAPACITY, K_MAX, K_PAUSED, K_BUDGET_UTIL);
@@ -133,91 +143,91 @@ class ExecutorPoolScaleOrchestrationTest {
 
     @Test
     void onePlanPerOnlinePool_withUserFacingReason() {
-        insertOnlineExecutor("t294-orch-web", "web");
-        insertOnlineExecutor("t294-orch-mob", "mobile");
+        insertOnlineExecutor("t294-orch-web", POOL_A);
+        insertOnlineExecutor("t294-orch-mob", POOL_B);
 
         Map<String, ExecutorPoolScalePlan> plans = planMap();
-        assertTrue(plans.containsKey("web") && plans.containsKey("mobile"),
+        assertTrue(plans.containsKey(POOL_A) && plans.containsKey(POOL_B),
                 "every online pool must carry exactly one plan, got " + plans.keySet());
-        assertTrue(plans.get("web").decision().reason().contains("web"),
+        assertTrue(plans.get(POOL_A).decision().reason().contains(POOL_A),
                 "reason line must name the pool for the fleet page");
-        assertEquals("web", plans.get("web").demand().executorType());
+        assertEquals(POOL_A, plans.get(POOL_A).demand().executorType());
     }
 
     @Test
     void elasticPaused_shortCircuitsEveryPoolToCurrentLine() {
-        insertOnlineExecutor("t294-orch-web", "web");
+        insertOnlineExecutor("t294-orch-web", POOL_A);
         insertPendingWebTask();
         insertPendingWebTask();
         put(K_CAPACITY, "1");
         put(K_PAUSED, "1");
 
-        ExecutorPoolScalePlan web = planMap().get("web");
-        assertEquals(ExecutorScaleDecision.ACTION_PAUSED, web.decision().action());
-        assertEquals(1, web.decision().targetReplicas());
-        assertEquals(1, web.demand().currentReplicas());
+        ExecutorPoolScalePlan poolA = planMap().get(POOL_A);
+        assertEquals(ExecutorScaleDecision.ACTION_PAUSED, poolA.decision().action());
+        assertEquals(1, poolA.decision().targetReplicas());
+        assertEquals(1, poolA.demand().currentReplicas());
     }
 
     @Test
     void deepBacklog_scalesOutToRoundedUpDesiredLine() {
-        insertOnlineExecutor("t294-orch-web", "web");
+        insertOnlineExecutor("t294-orch-web", POOL_A);
         for (int i = 0; i < 3; i++) {
             insertPendingWebTask();
         }
         put(K_CAPACITY, "1");
 
-        ExecutorPoolScalePlan web = planMap().get("web");
-        assertEquals(3, web.demand().pendingDispatchDepth());
-        assertEquals(ExecutorScaleDecision.ACTION_SCALE_OUT, web.decision().action());
-        assertEquals(3, web.decision().desiredReplicas());
-        assertEquals(3, web.decision().targetReplicas());
-        assertFalse(web.decision().drainFirst(), "growth never drains");
+        ExecutorPoolScalePlan poolA = planMap().get(POOL_A);
+        assertEquals(3, poolA.demand().pendingDispatchDepth());
+        assertEquals(ExecutorScaleDecision.ACTION_SCALE_OUT, poolA.decision().action());
+        assertEquals(3, poolA.decision().desiredReplicas());
+        assertEquals(3, poolA.decision().targetReplicas());
+        assertFalse(poolA.decision().drainFirst(), "growth never drains");
     }
 
     @Test
     void backlogAboveCeiling_clampsAndSaysSo() {
-        insertOnlineExecutor("t294-orch-web", "web");
+        insertOnlineExecutor("t294-orch-web", POOL_A);
         for (int i = 0; i < 4; i++) {
             insertPendingWebTask();
         }
         put(K_CAPACITY, "1");
         put(K_MAX, "2");
 
-        ExecutorPoolScalePlan web = planMap().get("web");
-        assertEquals(2, web.decision().desiredReplicas(), "hard ceiling wins over demand");
-        assertEquals(ExecutorScaleDecision.ACTION_SCALE_OUT, web.decision().action());
-        assertTrue(web.decision().reason().contains("上限"),
-                "clamped growth must state the ceiling in the reason, got " + web.decision().reason());
+        ExecutorPoolScalePlan poolA = planMap().get(POOL_A);
+        assertEquals(2, poolA.decision().desiredReplicas(), "hard ceiling wins over demand");
+        assertEquals(ExecutorScaleDecision.ACTION_SCALE_OUT, poolA.decision().action());
+        assertTrue(poolA.decision().reason().contains("上限"),
+                "clamped growth must state the ceiling in the reason, got " + poolA.decision().reason());
     }
 
     @Test
     void budgetWaterlineAtThreshold_blocksGrowthButKeepsPool() {
-        insertOnlineExecutor("t294-orch-web", "web");
+        insertOnlineExecutor("t294-orch-web", POOL_A);
         for (int i = 0; i < 3; i++) {
             insertPendingWebTask();
         }
         put(K_CAPACITY, "1");
 
         List<ExecutorPoolScalePlan> plans = orchestrationService.evaluateAll(0.9);
-        ExecutorPoolScalePlan web = plans.stream()
-                .filter(p -> "web".equals(p.executorType())).findFirst().orElseThrow();
-        assertEquals(ExecutorScaleDecision.ACTION_BUDGET_PAUSED, web.decision().action());
-        assertEquals(1, web.decision().targetReplicas(), "growth stops at the current line");
+        ExecutorPoolScalePlan poolA = plans.stream()
+                .filter(p -> POOL_A.equals(p.executorType())).findFirst().orElseThrow();
+        assertEquals(ExecutorScaleDecision.ACTION_BUDGET_PAUSED, poolA.decision().action());
+        assertEquals(1, poolA.decision().targetReplicas(), "growth stops at the current line");
     }
 
     @Test
     void idleOverProvisionedPool_stepsInOneReplicaWithDrain() {
-        insertOnlineExecutor("t294-orch-web1", "web");
-        insertOnlineExecutor("t294-orch-web2", "web");
+        insertOnlineExecutor("t294-orch-web1", POOL_A);
+        insertOnlineExecutor("t294-orch-web2", POOL_A);
         put(K_CAPACITY, "1");
 
-        ExecutorPoolScalePlan web = planMap().get("web");
-        assertEquals(0, web.demand().pendingDispatchDepth());
-        assertEquals(2, web.demand().currentReplicas());
-        assertEquals(ExecutorScaleDecision.ACTION_SCALE_IN, web.decision().action());
-        assertEquals(1, web.decision().targetReplicas(), "scale-in steps one replica per round");
-        assertTrue(web.decision().drainFirst(), "scale-in must drain before removing a replica");
-        assertTrue(web.decision().reason().contains("排空"),
+        ExecutorPoolScalePlan poolA = planMap().get(POOL_A);
+        assertEquals(0, poolA.demand().pendingDispatchDepth());
+        assertEquals(2, poolA.demand().currentReplicas());
+        assertEquals(ExecutorScaleDecision.ACTION_SCALE_IN, poolA.decision().action());
+        assertEquals(1, poolA.decision().targetReplicas(), "scale-in steps one replica per round");
+        assertTrue(poolA.decision().drainFirst(), "scale-in must drain before removing a replica");
+        assertTrue(poolA.decision().reason().contains("排空"),
                 "reason must promise the drain-before-offline contract");
     }
 }

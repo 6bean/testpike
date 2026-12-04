@@ -7,15 +7,16 @@ import com.sixbean.testpike.common.mq.MockGenMessage;
 import com.sixbean.testpike.core.audit.domain.component.OperatorContext;
 import com.sixbean.testpike.core.events.domain.service.AiGenPublisher;
 import com.sixbean.testpike.core.mock.api.dto.MockAiJobCreateInput;
+import com.sixbean.testpike.core.mock.api.dto.MockAiJobConfirmResult;
 import com.sixbean.testpike.core.mock.api.dto.MockAiJobDraftItemView;
 import com.sixbean.testpike.core.mock.api.dto.MockAiJobEstimateView;
 import com.sixbean.testpike.core.mock.api.dto.MockAiJobInfo;
 import com.sixbean.testpike.core.mock.api.dto.MockAiJobStatusUpdate;
 import com.sixbean.testpike.core.mock.api.dto.MockDraftArtifactGrantView;
 import com.sixbean.testpike.core.mock.api.dto.MockStubInput;
-import com.sixbean.testpike.core.mock.api.dto.MockStubInfo;
 import com.sixbean.testpike.core.mock.domain.service.MockAiJobService;
 import com.sixbean.testpike.core.mock.domain.service.MockSpaceService;
+import com.sixbean.testpike.core.mock.domain.component.MockAiJobRefusals;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -133,8 +134,8 @@ public class MockAiJobInternalController {
                     aiJobService.markPreview(id, update.resultPreviewRef()));
             case "failed" -> Response.builderSuccess(
                     aiJobService.markFailed(id, update.errorMessage()));
-            default -> throw new ServiceException("不支持的任务状态回写「" + status
-                    + "」：消费者可回写的目标为 running / preview / failed",
+            default -> throw new ServiceException(
+                    MockAiJobRefusals.unsupportedStatusWriteback(status),
                     BizErrorCode.VALIDATION_ERROR);
         };
     }
@@ -161,10 +162,15 @@ public class MockAiJobInternalController {
         return Response.builderSuccess(aiJobService.previewDraftItems(id));
     }
 
-    /** Human-ticked drafts into the rule source (the only AI ingress). */
+    /**
+     * Human-ticked drafts into the rule source (the only AI ingress). The
+     * receipt names every refused row (index + name + save-chain wording) and
+     * keeps the job 'preview' while rows remain, so a bulk pass the operator
+     * can retry never loses the rows that already landed.
+     */
     @PostMapping("/{id}/confirm")
-    public Response<List<MockStubInfo>> confirm(@PathVariable long id,
-                                                @RequestBody List<MockStubInput> selectedStubs) {
+    public Response<MockAiJobConfirmResult> confirm(@PathVariable long id,
+                                                    @RequestBody List<MockStubInput> selectedStubs) {
         return Response.builderSuccess(aiJobService.confirm(id, selectedStubs));
     }
 
@@ -177,6 +183,10 @@ public class MockAiJobInternalController {
     /** Per-trigger dedup token of the ai.mock.gen payload (consumer skips duplicates). */
     static MockGenMessage messageFor(MockAiJobInfo job, long projectId, long operatorId) {
         return new MockGenMessage(job.id(), job.spaceId(), projectId, job.jobType(),
-                operatorId, java.util.UUID.randomUUID().toString());
+                operatorId, java.util.UUID.randomUUID().toString(),
+                // The thread locale rides the message so the
+                // drafted prose follows the originating request track.
+                org.springframework.context.i18n.LocaleContextHolder
+                        .getLocale().toLanguageTag());
     }
 }

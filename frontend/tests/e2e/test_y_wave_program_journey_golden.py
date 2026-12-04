@@ -33,6 +33,8 @@ import httpx
 from urllib.parse import quote
 from playwright.sync_api import Page, expect
 
+from dialog_geom import assert_dialog_zero_phantom_scrollbar
+
 from conftest import (
     API_BASE,
     BASE_URL,
@@ -125,8 +127,12 @@ def test_golden_journey_program_to_signoff(
         assert listed.status_code == 200, listed.text[:200]
         case_id = listed.json()["data"]["list"][0]["id"]
 
-        # 1) create the program on the real list page
+        # 1) create the program on the real list page. The fixture lands on
+        #    /#/dashboard, so a hash-only goto is a same-document navigation and
+        #    Vue Router never remounts the route — reload once to land for real
+        #    (documented harness trap, not a product behaviour).
         page.goto(f"{BASE_URL}/#/programs", wait_until="domcontentloaded")
+        page.reload(wait_until="domcontentloaded")
         expect(page.locator('[data-test="program-list-page"]')).to_be_visible()
         page.locator('[data-test="program-create-btn"]').click()
         dialog = page.locator('[data-test="program-create-dialog"]')
@@ -162,12 +168,16 @@ def test_golden_journey_program_to_signoff(
 
         # 3) the published head is discoverable on the asset pool page
         page.goto(f"{BASE_URL}/#/asset-pool", wait_until="domcontentloaded")
+        page.reload(wait_until="domcontentloaded")
         expect(page.get_by_text(ASSET_NAME).first).to_be_visible()
 
         # 4) author the journey on the wall; program/owner fields are
-        #    read-only echoes (no second picker on create dialogs)
+        #    read-only echoes (no second picker on create dialogs). The program
+        # segment has exactly one switch — the header program lens; the wall
+        #    renders no picker of its own.
         page.goto(f"{BASE_URL}/#/journeys", wait_until="domcontentloaded")
-        page.locator('[data-test="journey-program-select"]').click()
+        page.reload(wait_until="domcontentloaded")
+        page.locator('[data-test="program-ctx-select"]').click()
         opt = page.locator(".el-select-dropdown__item:visible").filter(has_text=program_name).first
         opt.wait_for(state="visible")
         opt.click()
@@ -176,6 +186,8 @@ def test_golden_journey_program_to_signoff(
         create_dialog.locator('[data-test="journey-create-name"]').first.fill(f"黄金旅程{uniq}")
         expect(create_dialog.locator('[data-test="journey-create-program-echo"]')).to_be_visible()
         expect(create_dialog.locator('[data-test="journey-create-owner-echo"]')).to_be_visible()
+        print("[GAUGE] journey-create-dialog "
+              f"{assert_dialog_zero_phantom_scrollbar(page, '[data-test=\"journey-create-dialog\"]')}")
         create_dialog.locator('[data-test="journey-create-submit"]').click()
         page.wait_for_url("**/#/journeys/*")
         journey_id = int(page.url.rsplit("/", 1)[1])

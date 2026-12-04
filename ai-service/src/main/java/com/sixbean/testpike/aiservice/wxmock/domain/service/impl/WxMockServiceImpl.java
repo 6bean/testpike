@@ -75,7 +75,16 @@ public class WxMockServiceImpl implements WxMockService {
         return BehaviorKernelAssembly.assembleHeadFromGateway(coreGateway,
                 KEY_DIRECTIVES_ENABLED, TEMPLATE_NAME, TEMPLATE_DOMAIN,
                 WxMockPromptTemplate.SYSTEM,
-                "行为指令模板读路径不可用，本轮小程序mock生成回退内置契约");
+                "行为指令模板读路径不可用，本轮小程序mock生成回退内置契约", // no-cjk-keep: pre-existing zh degrade message kept byte-identical, trailing comma only
+                // One output-language clause per assembly from the
+                // shared directive piece (R40) — the leg is a synchronous
+                // internal HTTP call, so the UI locale of the originating
+                // request is already bound to this thread by the shared
+                // X-Locale resolver; an unbound thread keeps the Chinese
+                // default track. Head bytes (published row or built-in
+                // contract) stay untouched.
+                org.springframework.context.i18n.LocaleContextHolder
+                        .getLocale().toLanguageTag());
     }
 
     @Override

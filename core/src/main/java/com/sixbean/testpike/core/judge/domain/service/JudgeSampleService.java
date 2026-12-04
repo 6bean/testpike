@@ -1,6 +1,7 @@
 package com.sixbean.testpike.core.judge.domain.service;
 
 import com.sixbean.testpike.core.judge.api.dto.EvalSetVersionView;
+import com.sixbean.testpike.core.judge.api.dto.GenerationBatchView;
 import com.sixbean.testpike.core.judge.api.dto.SampleInput;
 import com.sixbean.testpike.core.judge.api.dto.SampleView;
 
@@ -38,4 +39,19 @@ public interface JudgeSampleService {
  * row in plain language (fail-closed: no half-baked version lands).
  */
     EvalSetVersionView raiseFromAdoptedCases(String setName, List<Long> caseIds, Long createdBy);
+
+    /**
+ * Variant-lineage ledger : every generation batch id that still owns
+ * sample rows with its set, version and surviving row count (null-lineage
+ * hand-authored rows never appear; empty ledger = nothing to roll back).
+ */
+    List<GenerationBatchView> listGenerationBatches();
+
+    /**
+ * Exact-batch rollback: removes only the rows carrying the given
+ * generation batch id and returns the removed count (0 on replay =
+ * idempotent no-op; hand-authored siblings are structurally untouched
+ * because they carry no lineage). Blank ids are refused naming the value.
+ */
+    int removeGenerationBatch(String genBatch);
 }

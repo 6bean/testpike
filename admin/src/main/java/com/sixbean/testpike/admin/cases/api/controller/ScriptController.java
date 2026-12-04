@@ -100,16 +100,19 @@ public class ScriptController {
         guard.assertCanManage(UserContext.current(), view.projectId());
         guard.assertCanWriteCase(UserContext.current(), view.projectId());
         if (request == null || request.schemaVersion() == null || request.schemaVersion().isBlank()) {
-            throw new ServiceException("schema 版本不能为空，请在「用例详情」页的「脚本」页签重新保存并携带 schemaVersion（形如 v2）",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException(
+                    "The schema version must not be blank: reopen the Script tab on the case detail page and save again carrying schemaVersion (for example v2).",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("admin.scriptNeedsSchemaVersion");
         }
         if (request.actionJson() == null || request.actionJson().isBlank()) {
-            throw new ServiceException("动作 JSON 不能为空，请在「用例详情」页的「脚本」页签填写动作内容（字段 actionJson）后保存",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException(
+                    "The action JSON must not be blank: fill in the action content (field actionJson) on the Script tab of the case detail page, then save.",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("admin.scriptNeedsActionJson");
         }
         if (expectedVersion == null) {
-            throw new ServiceException("缺少乐观锁版本号（expectedVersion），请刷新「用例详情」页的「脚本」页签取回当前版本后重新保存",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException(
+                    "Missing the optimistic-lock version (expectedVersion): press Refresh in the Script tab on the case detail page, then save again with the current version.",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("admin.scriptNeedsExpectedVersion");
         }
         return Response.builderSuccess(coreScriptClient.saveScript(id, request.schemaVersion(),
                 request.actionJson(), GENERATED_BY_MANUAL, UserContext.current().userId(),
@@ -136,9 +139,13 @@ public class ScriptController {
         ScriptView script = coreScriptClient.getScript(id);
         boolean manual = script != null && script.generatedBy() == GENERATED_BY_MANUAL;
         if (manual && !force) {
-            return Response.builderSuccess(Map.of("need_confirm", true,
-                    "message", "重新生成将覆盖手工编辑内容（当前版本 v" + script.version()
-                            + "），确认覆盖请再提交并带 force=true"));
+            String versionLabel = "v" + script.version();
+            return Response.builderSuccess(Map.of(
+                    "need_confirm", true,
+                    "message_key", "admin.scriptRegenOverwriteConfirm",
+                    "params", List.of(versionLabel),
+                    "message", "Regenerating overwrites the manually edited script (current version "
+                            + versionLabel + "). Confirming starts a new generation immediately."));
         }
         long taskId = coreScriptClient.regenerateScript(id, view.projectId(), UserContext.current().userId());
         if (manual) {
@@ -157,17 +164,20 @@ public class ScriptController {
         guard.assertCanWriteCase(UserContext.current(), view.projectId());
         ScriptView script = coreScriptClient.getScript(id);
         if (script == null || script.actionJson() == null || script.actionJson().isBlank()) {
-            throw new ServiceException("该用例还没有可执行的脚本，请在「测试用例」打开该用例详情的脚本区点「生成脚本」，完成后再试运行",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException(
+                    "This case has no executable script yet: open the case under Test Cases, press \"Generate script\" in its script area (case detail), then try a trial run after it completes.",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("admin.scriptMissingForTrial");
         }
         if (script.status() == 2) {
-            throw new ServiceException("脚本处于「待更新」状态（用例已修改），请重新生成后再试运行",
-                    BizErrorCode.STATE_MACHINE_REJECT);
+            throw new ServiceException(
+                    "The script is marked \"pending update\" (the case changed): press Regenerate on the case detail page before the trial run.",
+                    BizErrorCode.STATE_MACHINE_REJECT).withMessageKey("admin.scriptStalePendingRegen");
         }
         Long envId = request == null ? null : request.envId();
         if (envId == null) {
-            throw new ServiceException("请选择执行环境（开发/测试/预发/生产），在「试运行」弹窗的「选择执行环境」下拉中选一项（字段 envId）",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException(
+                    "Choose an execution environment (dev/test/staging/production): pick one in the Select execution environment dropdown of the trial-run dialog (field envId).",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("admin.scriptNeedsEnvChoice");
         }
         long taskId = coreExecClient.createTask(view.projectId(), id, script.schemaVersion(),
                 script.actionJson(), envId, UserContext.current().userId());

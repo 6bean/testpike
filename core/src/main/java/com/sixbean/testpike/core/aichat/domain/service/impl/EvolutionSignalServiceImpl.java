@@ -155,9 +155,8 @@ public class EvolutionSignalServiceImpl implements EvolutionSignalService {
     }
 
     private static ServiceException invalidMonth(String raw) {
-        return new ServiceException("月份参数不合法：收到「"
-                + (raw == null ? "空值" : raw)
-                + "」，请改成 yyyy-MM 形式的月份（正确写法示例 2026-10）后重新查询",
+        return new ServiceException("Invalid month parameter: received '" + (raw == null ? "null" : raw)
+                + "' -- please change it to a yyyy-MM month (for example 2026-10) and query again",
                 BizErrorCode.VALIDATION_ERROR);
     }
 

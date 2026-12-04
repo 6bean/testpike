@@ -185,6 +185,66 @@ class JudgeOrchestrationServiceImplTest {
     }
 
     @Test
+    void decomposedTemplate_evidenceTableTravelsWithTheRecord() {
+        stubRunningChain();
+        when(judgeGateway.getRun(5L)).thenReturn(new JudgeRunBrief(5L, "t278j3s.regression", 2,
+                "abc123", 77L, 1, decomposedRubric(), "pipeline", "gen-config-1"));
+        stubChat(decomposedVerdictJson());
+        service.judge(MSG);
+
+        ArgumentCaptor<JudgeRecordWrite> rec = ArgumentCaptor.forClass(JudgeRecordWrite.class);
+        verify(judgeGateway).writeRecord(rec.capture());
+        JudgeRecordWrite write = rec.getValue();
+        assertEquals(2, write.evidenceTable().size(),
+                "each atomic sub-question contributes one evidence row");
+        Map<String, Object> first = write.evidenceTable().get(0);
+        assertEquals(firstDimensionName(), first.get("dimension"));
+        assertEquals("does the output mention a token?", first.get("question"));
+        assertEquals("yes", first.get("answer"));
+        assertEquals("token", first.get("anchor"));
+        assertEquals(Boolean.TRUE, first.get("grounded"));
+        assertEquals(88.0, write.llmScores().get(firstDimensionName()),
+                "a fully grounded decomposition still scores the dimension");
+        assertTrue(write.toRequestBody().containsKey("evidenceTable"),
+                "the record write body carries the evidence table");
+    }
+
+    @Test
+    void directTemplate_keepsEvidenceTableEmpty() {
+        stubRunningChain();
+        stubChat(verdictJson("token", "R1"));
+        service.judge(MSG);
+        ArgumentCaptor<JudgeRecordWrite> rec = ArgumentCaptor.forClass(JudgeRecordWrite.class);
+        verify(judgeGateway).writeRecord(rec.capture());
+        assertEquals(2, rec.getValue().llmScores().size());
+        assertTrue(rec.getValue().evidenceTable().isEmpty(),
+                "direct template scores anchors inline and keeps no evidence table");
+    }
+
+    private static Map<String, Object> decomposedRubric() {
+        Map<String, Object> rubric = new java.util.LinkedHashMap<>(RUBRIC);
+        rubric.put("verdictTemplate", "decomposed-evidence");
+        rubric.put("dimensions", ((List<?>) RUBRIC.get("dimensions")).subList(0, 1));
+        return rubric;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static String firstDimensionName() {
+        return String.valueOf(((List<Map<String, Object>>) RUBRIC.get("dimensions"))
+                .get(0).get("name"));
+    }
+
+    private static String decomposedVerdictJson() {
+        return "{\"dimensions\":[{\"name\":\"" + firstDimensionName() + "\","
+                + "\"score\":88.0,\"reason\":\"both sub-questions grounded\","
+                + "\"subquestions\":["
+                + "{\"question\":\"does the output mention a token?\","
+                + "\"answer\":\"yes\",\"anchor\":\"token\"},"
+                + "{\"question\":\"is the reference present?\","
+                + "\"answer\":\"yes\",\"anchor\":\"R1\"}]}]}";
+    }
+
+    @Test
     void orphanDimension_droppedFromLlmScoresSurvivingKept() {
         stubRunningChain();
         stubChat(verdictJson("从未出现在产出里的编造锚", "参考件R1"));

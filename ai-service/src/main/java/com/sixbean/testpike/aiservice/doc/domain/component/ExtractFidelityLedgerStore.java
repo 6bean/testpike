@@ -36,7 +36,7 @@ public final class ExtractFidelityLedgerStore {
                     + " anchored_item_count, anchor_rate_percent, estimate_tokens,"
                     + " usage_prompt_tokens, est_drift_percent, plain_json_tokens_per_item,"
                     + " billed_tokens_per_item, summary_calls, reconcile_calls,"
-                    + " reused_source_tokens"
+                    + " reused_source_tokens, source_type, fold_ledger::text"
                     + " FROM tp_doc_extract_fidelity"
                     + " WHERE ref_id = :refId AND run_id = :runId";
 
@@ -47,7 +47,7 @@ public final class ExtractFidelityLedgerStore {
                     + " anchored_item_count, anchor_rate_percent, estimate_tokens,"
                     + " usage_prompt_tokens, est_drift_percent, plain_json_tokens_per_item,"
                     + " billed_tokens_per_item, summary_calls, reconcile_calls,"
-                    + " reused_source_tokens,"
+                    + " reused_source_tokens, source_type, fold_ledger,"
                     + " ref_document_id, ref_qa_job_id, revision)"
                     // plane anchors: the document planes keep the doc
                     // reference (FK rejects a dead document exactly like the
@@ -59,7 +59,7 @@ public final class ExtractFidelityLedgerStore {
                     + " :itemCount, :anchoredItemCount, :anchorRatePercent, :estimateTokens,"
                     + " :usagePromptTokens, :estDriftPercent, :plainJsonTokensPerItem,"
                     + " :billedTokensPerItem, :summaryCalls, :reconcileCalls,"
-                    + " :reusedSourceTokens,"
+                    + " :reusedSourceTokens, :sourceType, :foldLedgerJson::jsonb,"
                     + " (CASE WHEN :taskType = 'qa-gen' THEN NULL ELSE :refId END),"
                     + " (SELECT j.id FROM tp_qa_gen_job j WHERE j.run_token = :runId), 1)";
 
@@ -68,11 +68,15 @@ public final class ExtractFidelityLedgerStore {
  * is never overwritten by failure bookkeeping. */
     private static final String INSERT_IF_ABSENT_SQL =
             INSERT_HEAD
-                    + " ON CONFLICT (ref_id, run_id) DO NOTHING";
+                    // The generation ledger face conflicts on the partial unique
+                    // index (ref_id, run_id) WHERE task_type <> 'assert-perturb';
+                    // the inference clause must repeat that predicate or Postgres
+                    // finds no matching constraint and rejects every write.
+                    + " ON CONFLICT (ref_id, run_id) WHERE task_type <> 'assert-perturb' DO NOTHING";
 
     private static final String UPSERT_SQL =
             INSERT_HEAD
-                    + " ON CONFLICT (ref_id, run_id) DO UPDATE"
+                    + " ON CONFLICT (ref_id, run_id) WHERE task_type <> 'assert-perturb' DO UPDATE"
                     + " SET chunk_count = EXCLUDED.chunk_count,"
                     + " node_count = EXCLUDED.node_count,"
                     + " injected_tokens = EXCLUDED.injected_tokens,"
@@ -90,6 +94,8 @@ public final class ExtractFidelityLedgerStore {
                     + " summary_calls = EXCLUDED.summary_calls,"
                     + " reconcile_calls = EXCLUDED.reconcile_calls,"
                     + " reused_source_tokens = EXCLUDED.reused_source_tokens,"
+                    + " source_type = EXCLUDED.source_type,"
+                    + " fold_ledger = EXCLUDED.fold_ledger,"
                     + " revision = tp_doc_extract_fidelity.revision + 1,"
                     + " updated_at = now()"
                     + " WHERE tp_doc_extract_fidelity.retention_percent"
@@ -107,7 +113,11 @@ public final class ExtractFidelityLedgerStore {
                     + " OR tp_doc_extract_fidelity.billed_tokens_per_item"
                     + " IS DISTINCT FROM EXCLUDED.billed_tokens_per_item"
                     + " OR tp_doc_extract_fidelity.reused_source_tokens"
-                    + " IS DISTINCT FROM EXCLUDED.reused_source_tokens";
+                    + " IS DISTINCT FROM EXCLUDED.reused_source_tokens"
+                    + " OR tp_doc_extract_fidelity.source_type"
+                    + " IS DISTINCT FROM EXCLUDED.source_type"
+                    + " OR tp_doc_extract_fidelity.fold_ledger"
+                    + " IS DISTINCT FROM EXCLUDED.fold_ledger";
 
     private static final String UPDATE_SQL =
             "UPDATE tp_doc_extract_fidelity SET"
@@ -121,6 +131,7 @@ public final class ExtractFidelityLedgerStore {
                     + " billed_tokens_per_item = :billedTokensPerItem,"
                     + " summary_calls = :summaryCalls, reconcile_calls = :reconcileCalls,"
                     + " reused_source_tokens = :reusedSourceTokens,"
+                    + " source_type = :sourceType, fold_ledger = :foldLedgerJson,"
                     + " revision = revision + 1, updated_at = now()"
                     + " WHERE ref_id = :refId AND run_id = :runId";
 
@@ -140,7 +151,8 @@ public final class ExtractFidelityLedgerStore {
             rs.getInt("usage_prompt_tokens"), rs.getDouble("est_drift_percent"),
             rs.getInt("plain_json_tokens_per_item"), rs.getInt("billed_tokens_per_item"),
             rs.getInt("summary_calls"), rs.getInt("reconcile_calls"),
-            rs.getInt("reused_source_tokens"));
+            rs.getInt("reused_source_tokens"), rs.getString("source_type"),
+            rs.getString("fold_ledger"));
 
     /** Stored fidelity row of one generation, or null (absent / door down). */
     public Entry find(long refId, String runId) {
@@ -229,6 +241,8 @@ public final class ExtractFidelityLedgerStore {
                 .addValue("billedTokensPerItem", e.billedTokensPerItem())
                 .addValue("summaryCalls", e.summaryCalls())
                 .addValue("reconcileCalls", e.reconcileCalls())
-                .addValue("reusedSourceTokens", e.reusedSourceTokens());
+                .addValue("reusedSourceTokens", e.reusedSourceTokens())
+                .addValue("sourceType", e.sourceType())
+                .addValue("foldLedgerJson", e.foldLedgerJson());
     }
 }

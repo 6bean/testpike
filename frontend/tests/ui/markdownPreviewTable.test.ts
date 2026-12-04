@@ -8,8 +8,13 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
+// The lexer moved to the single-source block module (streaming incremental
+// rendering); the component keeps the template + styles. Pins therefore scan
+// both files as one logical surface — assertions unchanged.
 const mdSrc = readFileSync(
   fileURLToPath(new URL('../../src/components/MarkdownPreview.vue', import.meta.url)), 'utf8')
+  + readFileSync(
+  fileURLToPath(new URL('../../src/utils/markdownBlocks.ts', import.meta.url)), 'utf8')
 const panelSrc = readFileSync(
   fileURLToPath(new URL('../../src/components/ChatPanel.vue', import.meta.url)), 'utf8')
 

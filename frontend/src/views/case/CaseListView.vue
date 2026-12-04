@@ -85,39 +85,6 @@
         <el-select v-model="filters.priority" :placeholder="t('case.priorityAll')" clearable style="width: 120px" data-test="case-filter-priority" @change="load(1)">
           <el-option v-for="i in [0, 1, 2]" :key="i" :label="PRIORITY_LABEL[i]" :value="i" />
         </el-select>
-        <el-select v-model="filters.confidence" :placeholder="t('case.confidenceAll')" clearable style="width: 120px" data-test="case-filter-confidence" @change="load(1)">
-          <el-option v-for="i in [1, 2, 3]" :key="i" :label="CONFIDENCE_LABEL[i]" :value="i" />
-        </el-select>
-        <el-select v-model="filters.phase" :placeholder="t('case.phaseAll')" clearable style="width: 120px" data-test="case-filter-phase" @change="load(1)">
-          <el-option v-for="i in [0, 1, 2, 3, 4]" :key="i" :label="PHASE_LABEL[i]" :value="i" />
-        </el-select>
-        <!-- Review-queue quick filters: provenance channel and evidence
-             grade. Options iterate the api single source; the query submit
-             button stays inline at the end of the condition flow. -->
-        <el-select v-model="filters.sourceFacet" :placeholder="t('case.createChannelAll')" clearable style="width: 140px" data-test="case-filter-facet" @change="onProvenanceFilterChange">
-          <el-option v-for="v in CASE_FACET_VALUES" :key="v" :label="FACET_LABEL[v]" :value="v" />
-        </el-select>
-        <el-select v-model="filters.evidenceGrade" :placeholder="t('case.evidenceAll')" clearable style="width: 140px" data-test="case-filter-evidence" @change="onProvenanceFilterChange">
-          <el-option v-for="g in EVIDENCE_GRADE_VALUES" :key="g" :label="EVIDENCE_GRADE_LABEL[g]" :value="g" />
-        </el-select>
-        <el-select
-          v-model="filters.tagIds"
-          :placeholder="t('case.tagFilter')"
-          clearable
-          multiple
-          filterable
-          collapse-tags
-          style="width: 160px"
-          data-test="case-filter-tag"
-          @change="load(1)"
-        >
-          <el-option v-for="tag in projectTags" :key="tag.id" :label="tag.name" :value="tag.id" />
-        </el-select>
-        <el-select v-model="filters.assigneeId" :placeholder="t('case.assigneeFilter')" clearable filterable style="width: 140px" data-test="case-filter-assignee" @change="load(1)">
-          <el-option :value="0" :label="t('case.assigneeUnassigned')" />
-          <el-option v-if="myUserId" :value="myUserId" :label="t('case.assigneeMe')" />
-          <el-option v-for="m in members" :key="m.userId" :value="m.userId" :label="m.nickName || m.username" />
-        </el-select>
         <el-input
           v-model="filters.keyword"
           :placeholder="t('case.keywordPlaceholder')"
@@ -128,13 +95,71 @@
           @keyup.enter="load(1)"
           @clear="load(1)"
         />
- 
-        <el-checkbox
-          v-if="auth.hasPerm('perm:feedback:excellent-mark')"
-          v-model="filters.excellentOnly"
-          data-test="case-filter-excellent"
-          @change="load(1)"
-        >{{ t('case.excellentFilter') }}</el-checkbox>
+        <!-- Two-tier search: the three everyday conditions above stay on the
+             basic layer; the remaining seven collapse into the advanced layer
+             so a ten-condition surface never reads as one undifferentiated
+             wall. A collapsed layer still shows its applied conditions as
+             chips, so filtering stays visible instead of silently narrowing. -->
+        <el-button
+          :type="advancedOpen ? 'primary' : 'default'"
+          :plain="!advancedOpen"
+          data-test="case-filter-advanced-toggle"
+          @click="advancedOpen = !advancedOpen"
+        >
+          {{ advancedOpen ? t('case.advancedCollapse') : t('case.advancedExpand') }}
+          <template v-if="!advancedOpen && advancedChips.length">({{ advancedChips.length }})</template>
+        </el-button>
+        <template v-if="advancedOpen">
+          <el-select v-model="filters.confidence" :placeholder="t('case.confidenceAll')" clearable style="width: 120px" data-test="case-filter-confidence" @change="load(1)">
+            <el-option v-for="i in [1, 2, 3]" :key="i" :label="CONFIDENCE_LABEL[i]" :value="i" />
+          </el-select>
+          <el-select v-model="filters.phase" :placeholder="t('case.phaseAll')" clearable style="width: 120px" data-test="case-filter-phase" @change="load(1)">
+            <el-option v-for="i in [0, 1, 2, 3, 4]" :key="i" :label="PHASE_LABEL[i]" :value="i" />
+          </el-select>
+          <!-- Review-queue quick filters: provenance channel and evidence
+               grade. Options iterate the api single source; the query submit
+               button stays inline at the end of the condition flow. -->
+          <el-select v-model="filters.sourceFacet" :placeholder="t('case.createChannelAll')" clearable style="width: 140px" data-test="case-filter-facet" @change="onProvenanceFilterChange">
+            <el-option v-for="v in CASE_FACET_VALUES" :key="v" :label="FACET_LABEL[v]" :value="v" />
+          </el-select>
+          <el-select v-model="filters.evidenceGrade" :placeholder="t('case.evidenceAll')" clearable style="width: 140px" data-test="case-filter-evidence" @change="onProvenanceFilterChange">
+            <el-option v-for="g in EVIDENCE_GRADE_VALUES" :key="g" :label="EVIDENCE_GRADE_LABEL[g]" :value="g" />
+          </el-select>
+          <el-select
+            v-model="filters.tagIds"
+            :placeholder="t('case.tagFilter')"
+            clearable
+            multiple
+            filterable
+            collapse-tags
+            style="width: 160px"
+            data-test="case-filter-tag"
+            @change="load(1)"
+          >
+            <el-option v-for="tag in projectTags" :key="tag.id" :label="tag.name" :value="tag.id" />
+          </el-select>
+          <el-select v-model="filters.assigneeId" :placeholder="t('case.assigneeFilter')" clearable filterable style="width: 140px" data-test="case-filter-assignee" @change="load(1)">
+            <el-option :value="0" :label="t('case.assigneeUnassigned')" />
+            <el-option v-if="myUserId" :value="myUserId" :label="t('case.assigneeMe')" />
+            <el-option v-for="m in members" :key="m.userId" :value="m.userId" :label="m.nickName || m.username" />
+          </el-select>
+          <el-checkbox
+            v-if="auth.hasPerm('perm:feedback:excellent-mark')"
+            v-model="filters.excellentOnly"
+            data-test="case-filter-excellent"
+            @change="load(1)"
+          >{{ t('case.excellentFilter') }}</el-checkbox>
+        </template>
+        <template v-else>
+          <el-tag
+            v-for="chip in advancedChips"
+            :key="chip.key"
+            size="small"
+            closable
+            data-test="case-filter-chip"
+            @close="clearAdvancedFilter(chip.key)"
+          >{{ chip.text }}</el-tag>
+        </template>
         <el-button :icon="Search" data-test="case-search" @click="load(1)">{{ t('case.search') }}</el-button>
         <el-button :icon="Refresh" data-test="case-reset" @click="onReset">{{ t('case.reset') }}</el-button>
         <!-- R21 trailing slot: view-state actions live here (export downloads the
@@ -251,10 +276,33 @@
           <el-button size="small" :icon="ChatLineSquare" data-test="case-ask-ai" @click="askAiSelection">
             {{ t('layout.chatDock.askAi') }}
           </el-button>
+          <!-- Batch delete sits last in the bar: the same owner/admin rule as the
+ single delete door, so an unauthorized viewer sees the choice honestly
+ disabled together with the door that grants it. -->
+          <el-tooltip :disabled="canAssign" :content="t('case.batchDeleteForbidden')" placement="top">
+            <span class="batch-delete-anchor">
+              <el-button
+                type="danger"
+                plain
+                size="small"
+                :icon="Delete"
+                :disabled="!canAssign"
+                data-test="case-batch-delete"
+                @click="openBatchDelete"
+              >
+                {{ t('case.batchDelete') }}
+              </el-button>
+            </span>
+          </el-tooltip>
           <el-button size="small" @click="clearSelection">{{ t('common.cancel') }}</el-button>
         </div>
 
-        <TableSkeleton v-if="loading" :cols="4" data-test="caselistview-skeleton" />
+        <!-- The table stays mounted while a page, sort or filter load is in
+ flight: unmounting it (a sibling skeleton with v-if) destroys the table
+ instance and with it the reserved tick set, so ticks made on page one were
+ lost the moment page two loaded. The skeleton is an overlay on top of the
+ live table instead, and it also swallows clicks mid-load. -->
+        <div class="case-table-host">
         <el-table
           ref="caseTableApi"
           :data="vsRenderData"
@@ -273,8 +321,8 @@
           :expand-row-keys="expandedKeys"
           @expand-change="onExpandChange"
           @selection-change="onSelectionChange"
-         v-else>
-          <el-table-column type="selection" width="42" :selectable="(row: CaseItem) => row.status === 1 || row.status === 2" />
+         >
+          <el-table-column type="selection" width="42" reserve-selection :selectable="(row: CaseItem) => row.status === 1 || row.status === 2" />
           <el-table-column type="expand" width="44">
             <template #default="{ row }">
               <div class="case-expand" :data-test="`case-expand-${row.id}`">
@@ -386,11 +434,12 @@
           </el-table-column>
           <el-table-column :label="t('case.action')" :width="CASE_ACTION_COL_WIDTH" fixed="right">
             <template #default="{ row }">
-              <FavoriteButton entityType="case" :entity-id="row.id" size="small" @change="favSet.apply" />
               <RowActions :actions="caseRowActions(row)" :max="3" @command="(k: string) => onCaseRowCmd(k, row)" />
             </template>
           </el-table-column>
         </el-table>
+        <TableSkeleton v-if="loading" :cols="4" class="case-table-overlay" data-test="caselistview-skeleton" />
+        </div>
 
         <div v-if="!loading && list.length === 0" class="empty-box" data-test="case-empty">
           <EmptyState
@@ -430,7 +479,7 @@
     <el-dialog
       v-model="createVisible"
       :title="editingId ? t('case.editTitle') : t('case.createTitle')"
-      width="640px"
+      class="tp-dialog--md"
       :before-close="caseDraftGuard.beforeClose"
       data-test="case-create-dialog"
     >
@@ -570,6 +619,49 @@
       </template>
     </el-dialog>
 
+    <!-- Batch delete: confirm first (count plus the recycle-bin semantics), then
+ show the per-case outcome in place of the confirm body so the dialog never
+ closes on a partial failure the user still has to act on. -->
+    <el-dialog
+      v-model="batchDeleteVisible"
+      :title="t('case.batchDeleteTitle')"
+      width="480px"
+      destroy-on-close
+      data-test="batch-delete-dialog"
+    >
+      <template v-if="!batchDeleteResult">
+        <p class="text-secondary" data-test="batch-delete-confirm-text">{{ t('case.batchDeleteConfirm', { n: batchDeleteTargets.length }) }}</p>
+        <div class="assign-targets text-secondary" data-test="batch-delete-targets">
+          {{ t('case.selectedCount', { n: batchDeleteTargets.length }) }}: {{ batchDeleteTargets.slice(0, 5).map((r) => r.caseNo).join(', ') }}<template v-if="batchDeleteTargets.length > 5">{{ t('case.selectedMore', { n: batchDeleteTargets.length }) }}</template>
+        </div>
+      </template>
+      <template v-else>
+        <el-alert
+          :type="batchDeleteResult.failures.length ? 'warning' : 'success'"
+          :closable="false"
+          show-icon
+          :title="batchDeleteResult.failures.length
+            ? t('case.batchDeleteFailed', { ok: batchDeleteResult.succeeded, fail: batchDeleteResult.failures.length, n: batchDeleteResult.total })
+            : t('case.batchDeleteSuccess', { n: batchDeleteResult.succeeded })"
+          data-test="batch-delete-result"
+        />
+        <div class="batch-delete-counts mono" data-test="batch-delete-counts">{{ batchDeleteResult.succeeded }} / {{ batchDeleteResult.total }}</div>
+        <ul v-if="batchDeleteResult.failures.length" class="batch-delete-failures" data-test="batch-delete-failures">
+          <li v-for="f in batchDeleteResult.failures" :key="f.caseId" :data-test="`batch-delete-failure-${f.caseId}`">
+            <span class="mono">{{ caseNoById(f.caseId) }}</span>
+            <span>{{ batchDeleteFailureText(f) }}</span>
+          </li>
+        </ul>
+      </template>
+      <template #footer>
+        <el-button v-if="!batchDeleteResult" @click="batchDeleteVisible = false">{{ t('common.cancel') }}</el-button>
+        <el-button v-else data-test="batch-delete-close" @click="batchDeleteVisible = false">{{ t('common.close') }}</el-button>
+        <el-button v-if="!batchDeleteResult" type="danger" :loading="batchDeleting" data-test="batch-delete-submit" @click="submitBatchDelete">
+          {{ t('case.batchDelete') }}
+        </el-button>
+      </template>
+    </el-dialog>
+
     
     <el-dialog v-model="assignVisible" :title="t('case.assignDialogTitle')" width="480px" destroy-on-close data-test="assign-dialog">
       <div v-if="assignTargetRows.length" class="assign-targets text-secondary">
@@ -678,6 +770,7 @@ import SimilarityHintDialog from '@/components/SimilarityHintDialog.vue'
 import { buildSimilarityQueryText, useSimilarityHint } from '@/composables/useSimilarityHint'
 import { useKeepAliveList, SCROLL_PREFIX } from '@/composables/useKeepAliveList'
 import { useVirtualRows } from '@/composables/useVirtualRows'
+import { readLandingCaseId, landingRowClass, revealLandingRow } from '@/composables/landingRowFocus'
 import { getProjectMembers, type ProjectMember } from '@/api/project'
 import { listTags, createTag, setCaseTags } from '@/api/tags'
 import { bizErrorMsg } from '@/utils/bizError'
@@ -692,19 +785,19 @@ import {
   CASE_STATUS, CONFIDENCE_LABEL, CONFIDENCE_TYPE, END_TYPE_LABEL, PHASE_LABEL, PHASE_TYPE,
   PRIORITY_LABEL, PRIORITY_TYPE, REVIEW_ACTION_LABEL, SOURCE_LABEL,
   CASE_FACET_VALUES, EVIDENCE_GRADE_VALUES, FACET_LABEL, FACET_TYPE,
-  EVIDENCE_GRADE_LABEL, EVIDENCE_GRADE_TYPE, isWeakEvidence,
-  assignCase, batchAssign, batchEdit, checkCaseReferences, createCase, deleteCase, exportCases, listCases,
+  EVIDENCE_GRADE_LABEL, EVIDENCE_GRADE_TYPE, isWeakEvidence, isPriorityHumanReview,
+  assignCase, batchAssign, batchDeleteCases, batchEdit, checkCaseReferences, createCase, deleteCase, exportCases, listCases,
   listFlakyRestoreProposals,
   reviewCase, setCaseExcellent, setCaseFlaky, updateCase,
-  type CaseItem, type CaseStep, type FlakyRestoreProposal, type ReviewAction,
+  type BatchDeleteCasesResult, type BatchDeleteFailureItem, type CaseItem, type CaseStep, type FlakyRestoreProposal, type ReviewAction,
 } from '@/api/case'
 import { checkCaseDelete } from '@/api/deletecheck'
 import { guardedDelete } from '@/utils/deleteGuard'
 import { resolveProjectFromQuery } from '@/utils/projectQuery'
 import { useProjectPageContext } from '@/composables/useProjectPageContext'
 import { downloadBase64Xlsx } from '@/utils/exportDownload'
-import FavoriteButton from '@/components/FavoriteButton.vue'
 import { useFavoriteSet } from '@/composables/useFavoriteSet'
+import { useFavoriteToggle } from '@/composables/useFavoriteToggle'
 import { useObjectSync } from '@/composables/useObjectSync'
 
 // : a landed case write silently re-reads THIS page as-is — same
@@ -729,7 +822,7 @@ const { t } = useI18n()
 // Fixed action column width in px. Single source for both the column itself
 // and the --tp-table-pin-overlay declaration (theme rule: focus scroll
 // reveals controls beside the sticky overlay, WCAG 2.4.11).
-const CASE_ACTION_COL_WIDTH = 240
+const CASE_ACTION_COL_WIDTH = 210
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
@@ -813,6 +906,7 @@ async function confirmFlakyRestore(p: FlakyRestoreProposal): Promise<void> {
 
 
 const favSet = useFavoriteSet('case')
+const favToggle = useFavoriteToggle()
 
 const filters = reactive<{ status?: number; priority?: number; confidence?: number; keyword: string; assigneeId?: number; phase?: number; tagIds?: number[]; excellentOnly?: boolean; sourceFacet?: string; evidenceGrade?: number }>({
   status: undefined,
@@ -916,7 +1010,7 @@ async function submitBatchEdit(): Promise<void> {
       ElMessage.success(t('case.batchEditOk', { n: ok }))
     }
     batchEditVisible.value = false
-    selection.value = []
+    clearSelection()
     await load()
   } catch (e: any) {
     ElMessage.error(bizErrorMsg(e, t('case.batchEditFail')))
@@ -932,8 +1026,16 @@ const quick = useQuickReview(() => list.value, {
   onBatch: () => openBatchReview('pass'),
 })
 
+const landingCaseId = ref<string | null>(readLandingCaseId(route.query))
+let landingFocusHandled = false
+// An empty list only becomes the fact "not in this filter result" after a load
+// completed; before that the honest answer is "still loading". The query
+// watcher below waits for this flag, load() itself answers earlier arrivals.
+const listLoadedOnce = ref(false)
+
 function rowClassName({ row }: { row: CaseItem }): string {
   const base = quick.rowClassName({ row })
+  const parts: string[] = []
   if (row.confidence === 3) {
     // Evidence grade joins the same red rule in-component (BH review-queue note):
     // grade < 2 (no evidence / off-site self-report) escalates the row for
@@ -941,10 +1043,26 @@ function rowClassName({ row }: { row: CaseItem }): string {
     // legacy low-confidence tint applies. The old criterion is never relaxed.
     // Threshold single-sourced in the api module (shared with the row badge).
     const escalated = isWeakEvidence(row)
-    const cls = escalated ? 'low-confidence-row low-evidence-row' : 'low-confidence-row'
-    return base ? `${base} ${cls}` : cls
+    parts.push(escalated ? 'low-confidence-row low-evidence-row' : 'low-confidence-row')
   }
-  return base
+  // The intake pre-review divergence route joins this same red-bar component
+  // (judge pre-review loop): a route-2 row carries the priority-human-review
+  // marker through the existing theme emphasis — deliberately no second sort
+  // or filter source restates the route anywhere else on the page.
+  if (isPriorityHumanReview(row)) {
+    parts.push('priority-review-row')
+  }
+  // Landing focus from the chat dock's flow-guide doors: the row for the case
+  // the door carried is marked so the eye lands on it instead of re-searching.
+  const landing = landingRowClass(row.id, landingCaseId.value)
+  if (landing) {
+    parts.push(landing)
+  }
+  if (parts.length === 0) {
+    return base
+  }
+  const cls = parts.join(' ')
+  return base ? `${base} ${cls}` : cls
 }
 
 
@@ -962,7 +1080,7 @@ const vsSpanMethod = vs.spanMethod
 const vsRowStyle = vs.rowStyle
 const vsRowClass = vs.rowClassName(rowClassName)
 
-const caseTableApi = ref<{ doLayout?: () => void } | null>(null)
+const caseTableApi = ref<{ doLayout?: () => void; clearSelection?: () => void } | null>(null)
 
 const selection = ref<CaseItem[]>([])
 const assignVisible = ref(false)
@@ -977,6 +1095,53 @@ const canAssign = computed(() => {
   const p = auth.projects.find((x) => x.projectId === projectId.value)
   return p?.role === 2
 })
+
+const batchDeleteVisible = ref(false)
+const batchDeleting = ref(false)
+const batchDeleteTargets = ref<CaseItem[]>([])
+const batchDeleteResult = ref<BatchDeleteCasesResult | null>(null)
+
+function openBatchDelete(): void {
+  if (!canAssign.value || !selection.value.length) return
+  batchDeleteTargets.value = [...selection.value]
+  batchDeleteResult.value = null
+  batchDeleteVisible.value = true
+}
+
+function caseNoById(id: number): string {
+  const row = batchDeleteTargets.value.find((r) => r.id === id) ?? list.value.find((r) => r.id === id)
+  return row?.caseNo ?? String(id)
+}
+
+/**
+ * The server hands back the message key plus its params so the reason reads in
+ * the viewer's language; when the key is not resolvable yet the raw server
+ * sentence is the honest fallback.
+ */
+function batchDeleteFailureText(f: BatchDeleteFailureItem): string {
+  if (!f.messageKey) return f.reason
+  const params = Array.isArray(f.params) ? (f.params as (string | number)[]) : []
+  const text = t(f.messageKey, params)
+  return text === f.messageKey ? f.reason : text
+}
+
+async function submitBatchDelete(): Promise<void> {
+  if (!projectId.value || !batchDeleteTargets.value.length || batchDeleting.value) return
+  batchDeleting.value = true
+  try {
+    const result = await batchDeleteCases({
+      projectId: projectId.value,
+      ids: batchDeleteTargets.value.map((r) => r.id),
+    })
+    batchDeleteResult.value = result
+    clearSelection()
+    await load()
+  } catch (e) {
+    ElMessage.error(bizErrorMsg(e, t('case.batchDeleteFailed')))
+  } finally {
+    batchDeleting.value = false
+  }
+}
 
 const autoAssignVisible = ref(false)
 const unassignedCount = ref(0)
@@ -1024,7 +1189,13 @@ function onSelectionChange(rows: CaseItem[]): void {
   selection.value = rows
 }
 
+/**
+ * Clear the selection bar and the table's own tick set together. Clearing
+ * only the bound array leaves the rows ticked, and the next
+ * selection-change event writes them straight back into the array.
+ */
 function clearSelection(): void {
+  caseTableApi.value?.clearSelection?.()
   selection.value = []
 }
 
@@ -1203,6 +1374,62 @@ function assigneeName(userId: number): string {
   return m ? (m.nickName || m.username || t('case.userFallback', { id: userId })) : t('case.userFallback', { id: userId })
 }
 
+/**
+ * Consume the flow-guide landing once: mark and reveal the carried case in the
+ * current page, or answer honestly with the one door that still works (open the
+ * case detail) when the row is not on screen. Later project switches and filter
+ * reloads never re-warn about a stale link.
+ */
+async function focusLandingCase(): Promise<void> {
+  const id = landingCaseId.value
+  if (!id || landingFocusHandled) return
+  landingFocusHandled = true
+  const index = list.value.findIndex((r) => String(r.id) === id)
+  if (index < 0) {
+    landingCaseId.value = null
+    ElMessageBox.confirm(
+      t('case.landingCaseMissing', { id }),
+      t('case.landingCaseMissingTitle'),
+      {
+        confirmButtonText: t('case.landingCaseOpenDetail'),
+        cancelButtonText: t('common.cancel'),
+        type: 'warning',
+        // Same contract as the execution screen: the honest answer door stays
+        // until the user answers it, even if the screen rewrites its own hash.
+        closeOnHashChange: false,
+      },
+    )
+      .then(() => router.push(`/cases/${id}`))
+      .catch(() => {
+        /* staying on the list is a legitimate answer */
+      })
+    return
+  }
+  if (vsEnabled.value) {
+    const scroller = document.querySelector<HTMLElement>('.layout-main')
+    if (scroller) {
+      scroller.scrollTop = Math.max(0, index * (vs.rowH.value || 40) - 120)
+      vs.onScroll(false)
+    }
+  }
+  await revealLandingRow()
+}
+
+// The chat dock pushes a new case id onto the screen the user is already on
+// (same path, new query): under keep-alive the component never remounts, so a
+// setup-only read would leave the mark and the honest miss answer unfired.
+// Re-arm on every new id, and let the next data load reveal the row.
+watch(
+  () => route.query.caseId,
+  (raw) => {
+    const next = readLandingCaseId({ caseId: raw })
+    if (next === landingCaseId.value) return
+    landingCaseId.value = next
+    landingFocusHandled = false
+    if (next && listLoadedOnce.value) void focusLandingCase()
+  },
+)
+
 async function load(p?: number): Promise<void> {
   // Deep-linked program view (lens on, project cleared) queries the
   // program-wide anchor; anchor resolution single-sourced (R40).
@@ -1233,6 +1460,7 @@ async function load(p?: number): Promise<void> {
     })
     list.value = result.list || []
     total.value = result.total || 0
+    listLoadedOnce.value = true
     void loadUnassignedCount()
     quick.afterLoad()
     if (vsEnabled.value) {
@@ -1243,6 +1471,7 @@ async function load(p?: number): Promise<void> {
         vs.refreshLayout(caseTableApi.value)
       }
     }
+    void focusLandingCase()
   } catch (e) {
     ElMessage.error(t('case.loadFailed', { msg: (e as Error).message || t('components.networkError') }))
   } finally {
@@ -1362,6 +1591,18 @@ function onProvenanceFilterChange(): void {
   void load(1)
 }
 
+/**
+ * A link that lands with provenance conditions in the query string is an
+ * explicit request to look at that narrowed set, so the advanced layer is
+ * presented expanded (values readable and adjustable) instead of collapsing
+ * into chips the reader has to decode first.
+ */
+function openAdvancedForQuery(): void {
+  if (filters.sourceFacet !== undefined || filters.evidenceGrade !== undefined) {
+    advancedOpen.value = true
+  }
+}
+
 function onReset(): void {
   filters.status = undefined
   filters.priority = undefined
@@ -1378,6 +1619,61 @@ function onReset(): void {
   void load(1)
 }
 
+
+// Two-tier search state: the advanced layer starts collapsed, and every
+// applied advanced condition is mirrored by a removable chip so a collapsed
+// layer can never narrow the list invisibly.
+const advancedOpen = ref(false)
+const advancedChips = computed<Array<{ key: string; text: string }>>(() => {
+  const chips: Array<{ key: string; text: string }> = []
+  if (filters.confidence !== undefined && filters.confidence !== null) {
+    chips.push({ key: 'confidence', text: `${t('case.chipConfidence')}: ${CONFIDENCE_LABEL[filters.confidence] ?? filters.confidence}` })
+  }
+  if (filters.phase !== undefined && filters.phase !== null) {
+    chips.push({ key: 'phase', text: `${t('case.chipPhase')}: ${PHASE_LABEL[filters.phase] ?? filters.phase}` })
+  }
+  if (filters.sourceFacet) {
+    chips.push({ key: 'sourceFacet', text: `${t('case.chipSourceFacet')}: ${FACET_LABEL[filters.sourceFacet] ?? filters.sourceFacet}` })
+  }
+  if (filters.evidenceGrade !== undefined && filters.evidenceGrade !== null) {
+    chips.push({ key: 'evidenceGrade', text: `${t('case.chipEvidence')}: ${EVIDENCE_GRADE_LABEL[filters.evidenceGrade] ?? filters.evidenceGrade}` })
+  }
+  const tagIds = filters.tagIds ?? []
+  if (tagIds.length > 0) {
+    const names = tagIds
+      .map((id) => projectTags.value.find((tag) => tag.id === id)?.name)
+      .filter((name): name is string => !!name)
+    chips.push({ key: 'tagIds', text: `${t('case.chipTags')}: ${names.length ? names.join(', ') : tagIds.length}` })
+  }
+  if (filters.assigneeId !== undefined && filters.assigneeId !== null) {
+    const name = filters.assigneeId === 0
+      ? t('case.assigneeUnassigned')
+      : filters.assigneeId === myUserId.value
+        ? t('case.assigneeMe')
+        : (members.value.find((m) => m.userId === filters.assigneeId)?.nickName
+          || members.value.find((m) => m.userId === filters.assigneeId)?.username
+          || filters.assigneeId)
+    chips.push({ key: 'assigneeId', text: `${t('case.chipAssignee')}: ${name}` })
+  }
+  if (filters.excellentOnly === true) {
+    chips.push({ key: 'excellentOnly', text: t('case.excellentFilter') })
+  }
+  return chips
+})
+
+function clearAdvancedFilter(key: string): void {
+  if (key === 'confidence') filters.confidence = undefined
+  else if (key === 'phase') filters.phase = undefined
+  else if (key === 'sourceFacet') filters.sourceFacet = undefined
+  else if (key === 'evidenceGrade') filters.evidenceGrade = undefined
+  else if (key === 'tagIds') filters.tagIds = []
+  else if (key === 'assigneeId') filters.assigneeId = undefined
+  else if (key === 'excellentOnly') filters.excellentOnly = undefined
+  // The two provenance conditions are mirrored in the query string; a chip
+  // close must land there too or a refresh would resurrect the cleared filter.
+  syncProvenanceQuery()
+  void load(1)
+}
 
 const hasActiveFilter = computed(() =>
   filters.status !== undefined || filters.priority !== undefined ||
@@ -1594,6 +1890,10 @@ function caseRowActions(row: CaseItem) {
     ...(row.excellent !== 1
       ? [{ key: "excellent-mark", label: t("case.excellentMark"), type: "warning" as const, perm: "perm:feedback:excellent-mark" }]
       : [{ key: "excellent-unmark", label: t("case.excellentUnmark"), type: "success" as const, perm: "perm:feedback:excellent-mark" }]),
+    // Favourite is a low-frequency action (user ruling, same fold as the
+    // requirement list): it lives in the "more" dropdown, not as a direct
+    // star in the band.
+    { key: "fav", label: favSet.ids.value.has(row.id) ? t("favorite.unfavAria") : t("favorite.favAria"), type: "info" as const },
     { key: "delete", label: t("common.delete"), type: "danger" as const },
   ]
 }
@@ -1605,7 +1905,19 @@ function onCaseRowCmd(key: string, row: CaseItem): void {
   else if (key === "flaky-release") void handleSetFlaky(row, false)
   else if (key === "excellent-mark") void handleSetExcellent(row, true)
   else if (key === "excellent-unmark") void handleSetExcellent(row, false)
+  else if (key === "fav") void handleCaseFavCmd(row)
   else if (key === "delete") void handleDelete(row)
+}
+
+/** Favourite fold: the dropdown entry toggles through the shared single-source
+ *  round-trip (same shape as the requirement list). */
+async function handleCaseFavCmd(row: CaseItem): Promise<void> {
+  const next = await favToggle.toggle("case", row.id, favSet.ids.value.has(row.id))
+  if (next === null) {
+    ElMessage.error(t('favorite.failedFallback'))
+    return
+  }
+  favSet.apply(row.id, next)
 }
 
 
@@ -1780,6 +2092,7 @@ function applyProjectQuery(): boolean {
 onMounted(() => {
   applyKeywordQuery()
   applyProvenanceQuery()
+  openAdvancedForQuery()
   // Landing for the case-detail handoff: the recycle door is offered only for a real
   // delete record, so arriving with the flag must actually open the drawer.
   if (route.query.recycle === '1') recycleVisible.value = true
@@ -1886,6 +2199,29 @@ onBeforeUnmount(() => {
   overflow-y: auto;
 }
 
+/* Batch delete outcome: the plain counts line carries the numbers even when the
+   localised sentence is still pending, and the failure list scrolls inside a
+   bounded box so a long list never stretches the dialog. */
+.batch-delete-counts {
+  margin: 8px 0 4px;
+  color: var(--tp-text-secondary);
+  font-size: 13px;
+}
+
+.batch-delete-failures {
+  margin: 0;
+  padding-left: 18px;
+  max-height: 160px;
+  overflow-y: auto;
+  font-size: 13px;
+  line-height: 1.7;
+
+  li {
+    display: flex;
+    gap: 8px;
+  }
+}
+
 .quick-hint {
   display: flex;
   align-items: center;
@@ -1955,6 +2291,21 @@ onBeforeUnmount(() => {
 
 .empty-box {
   padding-top: 10px;
+}
+
+/* The load skeleton covers the live table instead of replacing it, so the
+   table instance (and its reserved tick set) survives every reload. */
+.case-table-host {
+  position: relative;
+}
+
+.case-table-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  padding: 12px;
+  overflow: hidden;
+  background: var(--el-bg-color);
 }
 
 

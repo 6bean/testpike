@@ -37,7 +37,20 @@ public class AiGenConsumer {
 
     @RabbitListener(queues = {AiGenQueueConfig.QUEUE_NAME, AiGenQueueConfig.WINDOW_QUEUE_NAME})
     public void onMessage(AiGenMessage message) {
-        log.info("AI 生成任务消费 taskId={} projectId={} taskType={}",
+        // Bind/restore the message-carried UI locale for the whole turn
+        // (LocaleThreadScope single shape shared with the
+        // classify/chat/explore consumers, R40): titles, steps and the
+        // outcome prose generated downstream follow the originating
+        // request track, and the pooled thread never leaks it onward.
+        try (com.sixbean.testpike.common.config.LocaleThreadScope ignored =
+                     com.sixbean.testpike.common.config.LocaleThreadScope
+                             .bind(message.locale())) {
+            consume(message);
+        }
+    }
+
+    private void consume(AiGenMessage message) {
+        log.info("AI generation task consumed taskId={} projectId={} taskType={}",
                 message.taskId(), message.projectId(), message.taskType());
         // Dedup key carries the generation sequence (11-20 restart fix): a
         // retried/restarted task publishes the SAME taskId, and without the
@@ -49,7 +62,7 @@ public class AiGenConsumer {
         ConsumeOutcome outcome = consumeSupport.consumeOnce(dedupKey, token,
                 () -> idempotentRunner.run(message, token), CONSUME_LEASE_MILLIS);
         if (outcome == ConsumeOutcome.DUPLICATE) {
-            log.info("AI 生成任务重复投递幂等跳过 taskId={} taskType={}",
+            log.info("AI generation task duplicate delivery skipped idempotently taskId={} taskType={}",
                     message.taskId(), message.taskType());
             Map<String, Object> before = new LinkedHashMap<>();
             before.put("taskId", message.taskId());
@@ -59,7 +72,7 @@ public class AiGenConsumer {
         }
         if (outcome == ConsumeOutcome.ENTITY_GONE_SKIPPED) {
             // noise reduction: target entity already deleted → ack + skip
-            log.info("AI 生成任务实体已删除降噪跳过 taskId={} taskType={}",
+            log.info("AI generation task entity gone noise skip taskId={} taskType={}",
                     message.taskId(), message.taskType());
             Map<String, Object> before = new LinkedHashMap<>();
             before.put("taskId", message.taskId());

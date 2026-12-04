@@ -7,11 +7,10 @@ from playwright.sync_api import expect
 
 from conftest import assert_no_errors, nav_to, pick_project_in_header
 from conftest import api_client, logged_in, sql_query, uniq  # noqa: F401
+from conftest import API_BASE, core_base_url
+from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 pytestmark = pytest.mark.timeout(180)
-
-CORE = "http://localhost:8083"
-API = "http://localhost:8081/api/v1"
 
 STEP_A = "打开登录页"
 STEP_B = "输入账号密码"
@@ -45,7 +44,7 @@ def _mk_fixture(api, uid):
             {"stepId": 3, "action": "expect", "target": {"css": ".welcome"}}],
         "env": {"ENV": "dev"},
     }, ensure_ascii=False)
-    r = httpx.post(f"{CORE}/internal/scripts", timeout=30,
+    r = httpx.post(f"{core_base_url()}/internal/scripts", timeout=30,
                    json={"caseId": cid, "schemaVersion": "v2",
                          "actionJson": action, "generatedBy": 1})
     assert r.status_code == 200 and r.json().get("code") == "0", f"预置脚本失败: {r.text[:200]}"
@@ -80,6 +79,8 @@ def test_v7_step_alias_register_reload_and_group_readback(logged_in, api_client,
         expect(dialog).to_be_visible()
         page.locator('[data-test="step-alias-name-input"]').fill(alias)
         expect(page.locator('[data-test="step-alias-hint"]')).to_contain_text(alias)
+        geo = assert_dialog_zero_phantom_scrollbar(page, '[data-test="step-alias-dialog"]')
+        print('[GAUGE] step-alias-dialog create', geo)
         page.locator('[data-test="step-alias-save"]').click()
         expect(page.locator(".el-message").filter(has_text="步骤别名已登记")).to_be_visible(timeout=8000)
 
@@ -93,6 +94,8 @@ def test_v7_step_alias_register_reload_and_group_readback(logged_in, api_client,
         page.locator('[data-test="step-rename-btn-1"]').click()
         expect(page.locator('[data-test="step-alias-current"]')).to_contain_text(alias)
         expect(page.locator('[data-test="step-alias-name-input"]')).to_have_value(alias)
+        edit_geo = assert_dialog_zero_phantom_scrollbar(page, '[data-test="step-alias-dialog"]')
+        print('[GAUGE] step-alias-dialog edit', edit_geo)
         page.locator('[data-test="step-alias-cancel"]').click()
 
         nav_to(page, "角色与绑定", "/role-bindings",
@@ -117,12 +120,12 @@ def test_v7_step_alias_register_reload_and_group_readback(logged_in, api_client,
         assert_no_errors(collectors, "引用变量别名三入口用户端链")
     finally:
         if pid:
-            r = httpx.get(f"{API}/apitest/step-aliases", headers=api_client.headers,
+            r = httpx.get(f"{API_BASE}/apitest/step-aliases", headers=api_client.headers,
                           params={"projectId": pid}, timeout=15)
             if r.status_code == 200:
                 for a in r.json().get("data") or []:
                     alias_ids.append(a["id"])
-                    httpx.delete(f"{API}/apitest/step-aliases/{a['id']}",
+                    httpx.delete(f"{API_BASE}/apitest/step-aliases/{a['id']}",
                                  headers=api_client.headers, timeout=15)
             api_client.delete(f"/projects/{pid}/purge?force=true")
         left = sql_query(

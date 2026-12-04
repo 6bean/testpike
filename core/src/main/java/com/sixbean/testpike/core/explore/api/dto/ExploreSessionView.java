@@ -14,6 +14,9 @@ public class ExploreSessionView {
  
     public static final int STATUS_CANCELLED = 5;
 
+    /** Parked for a clarification answer: not finished, stays resumable. */
+    public static final int STATUS_AWAITING_ANSWER = 6;
+
     private Long id;
     private Long projectId;
     private String goalText;
@@ -32,8 +35,18 @@ public class ExploreSessionView {
  /** Login-state ledger handle (tp_login_state.state_name) declared at creation. */
     private String loginStateName;
 
+    /** Declared request verb of a survey session (tp_explore_session.request_method). */
+    private String requestMethod;
+
+    /**
+     * Stored masked request envelope as text (tp_explore_session.request_envelope,
+     * JSONB read back as text): method, masked headers, masked body/form and the
+     * auth block. Null for a legacy plain-GET survey.
+     */
+    private String requestEnvelope;
+
     public boolean isTerminal() {
-        return status != null && status != STATUS_RUNNING;
+        return status != null && status != STATUS_RUNNING && status != STATUS_AWAITING_ANSWER;
     }
 
     public Long getId() {
@@ -146,5 +159,21 @@ public class ExploreSessionView {
 
     public void setLoginStateName(String loginStateName) {
         this.loginStateName = loginStateName;
+    }
+
+    public String getRequestMethod() {
+        return requestMethod;
+    }
+
+    public void setRequestMethod(String requestMethod) {
+        this.requestMethod = requestMethod;
+    }
+
+    public String getRequestEnvelope() {
+        return requestEnvelope;
+    }
+
+    public void setRequestEnvelope(String requestEnvelope) {
+        this.requestEnvelope = requestEnvelope;
     }
 }

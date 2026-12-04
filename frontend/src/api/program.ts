@@ -30,11 +30,6 @@ export function listPrograms(): Promise<ProgramView[]> {
   return request({ url: '/programs', method: 'get' })
 }
 
-/** One program by id (missing rows surface through the shared error channel). */
-export function getProgram(id: number): Promise<ProgramView> {
-  return request({ url: `/programs/${id}`, method: 'get' })
-}
-
 /** Create a program; returns the new id. */
 export function createProgram(name: string, description?: string | null): Promise<number> {
   return request({ url: '/programs', method: 'post', data: { name, description } })

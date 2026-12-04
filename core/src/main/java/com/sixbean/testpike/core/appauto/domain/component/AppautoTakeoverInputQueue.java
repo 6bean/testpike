@@ -55,7 +55,7 @@ public class AppautoTakeoverInputQueue {
             try {
                 json.add(objectMapper.writeValueAsString(cmd));
             } catch (Exception e) {
-                log.warn("接管输入指令序列化失败（requestId={}）跳过: {}", requestId, e.getMessage());
+                log.warn("Takeover input command serialization failed, row skipped (requestId={}): {}", requestId, e.getMessage());
             }
         }
         if (json.isEmpty()) {
@@ -78,7 +78,7 @@ public class AppautoTakeoverInputQueue {
                 out.add(objectMapper.readValue(raw, new TypeReference<Map<String, Object>>() {
                 }));
             } catch (Exception e) {
-                log.warn("接管输入指令反序列化失败（requestId={}）诚实丢弃: {}", requestId, e.getMessage());
+                log.warn("Takeover input command deserialization failed, entry dropped (requestId={}): {}", requestId, e.getMessage());
             }
         }
         return out;

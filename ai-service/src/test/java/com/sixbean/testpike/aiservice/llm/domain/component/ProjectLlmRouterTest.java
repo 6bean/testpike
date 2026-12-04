@@ -26,7 +26,7 @@ class ProjectLlmRouterTest {
     }
 
     @Test
-    void route_项目选用_用项目模型配置() {
+    void routePrefersProjectSelectedModelConfig() {
         LlmConfigBrief brief = new LlmConfigBrief(7L, "deepseek-main", "deepseek",
                 "deepseek-chat", "sk-project", "https://api.deepseek.com/v1", "project");
         ProjectLlmRouter router = new ProjectLlmRouter(stubGateway(brief), new LlmProperties());
@@ -36,22 +36,22 @@ class ProjectLlmRouterTest {
         assertEquals("deepseek-chat", cfg.modelName());
         assertEquals("sk-project", cfg.apiKey());
         assertEquals("https://api.deepseek.com/v1", cfg.baseUrl());
-        assertEquals(LlmEndpointConfig.SOURCE_PROJECT, cfg.source(), "项目选用优先（TC-K9-02）");
+        assertEquals(LlmEndpointConfig.SOURCE_PROJECT, cfg.source(), "project selection takes precedence");
     }
 
     @Test
-    void route_未选用_回退系统默认模型() {
+    void routeFallsBackToSystemDefaultModelWhenNotSelected() {
         LlmConfigBrief brief = new LlmConfigBrief(3L, "sys-default", "openai",
                 "gpt-4o", "sk-default", "http://gw/v1", "default");
         ProjectLlmRouter router = new ProjectLlmRouter(stubGateway(brief), new LlmProperties());
 
         LlmEndpointConfig cfg = router.route(10L);
         assertEquals("gpt-4o", cfg.modelName());
-        assertEquals(LlmEndpointConfig.SOURCE_DEFAULT, cfg.source(), "系统默认（TC-K9-02）");
+        assertEquals(LlmEndpointConfig.SOURCE_DEFAULT, cfg.source(), "system default model source");
     }
 
     @Test
-    void route_无任何配置_回退配置文件() {
+    void routeFallsBackToConfigFileWithoutAnyConfig() {
         LlmProperties p = new LlmProperties();
         p.setProvider("deepseek");
         p.setModel("deepseek-chat");
@@ -63,29 +63,29 @@ class ProjectLlmRouterTest {
         assertEquals("deepseek", cfg.provider());
         assertEquals("deepseek-chat", cfg.modelName());
         assertEquals("sk-config", cfg.apiKey());
-        assertEquals(LlmEndpointConfig.SOURCE_CONFIG, cfg.source(), "无清单回退配置文件");
+        assertEquals(LlmEndpointConfig.SOURCE_CONFIG, cfg.source(), "falls back to the shipped config file");
     }
 
     @Test
-    void route_core不可达_回退配置文件_不抛异常() {
+    void routeFallsBackToConfigFileWhenCoreUnreachableWithoutThrowing() {
         LlmProperties p = new LlmProperties();
         p.setModel("fallback-model");
         CoreGateway broken = new CoreGateway("http://localhost:1") {
             @Override
             public LlmConfigBrief getProjectLlmConfig(long projectId) {
-                throw new RuntimeException("core 不可达");
+                throw new RuntimeException("core unreachable");
             }
         };
         ProjectLlmRouter router = new ProjectLlmRouter(broken, p);
 
         LlmEndpointConfig cfg = router.route(10L);
         assertEquals("fallback-model", cfg.modelName());
-        assertEquals(LlmEndpointConfig.SOURCE_CONFIG, cfg.source(), "降级路径如实回退不静默");
+        assertEquals(LlmEndpointConfig.SOURCE_CONFIG, cfg.source(), "degraded path falls back visibly, never silently");
     }
 
 
     @Test
-    void route_无清单_K8配置表默认端点() {
+    void routeUsesSysConfigTableEndpointWhenProjectSelectionMissing() {
         CoreGateway gw = new CoreGateway("http://localhost:8083") {
             @Override
             public LlmConfigBrief getProjectLlmConfig(long projectId) {
@@ -108,13 +108,13 @@ class ProjectLlmRouterTest {
         LlmEndpointConfig cfg = router.route(10L);
         assertEquals("openai", cfg.provider());
         assertEquals("gpt-4o-cfg", cfg.modelName());
-        assertEquals("sk-cfg", cfg.apiKey(), "密钥来自配置表（T56 密钥 .env→配置表）");
+        assertEquals("sk-cfg", cfg.apiKey(), "api key is served from the system config table");
         assertEquals("http://cfg-gw/v1", cfg.baseUrl());
-        assertEquals(LlmEndpointConfig.SOURCE_CONFIG_DB, cfg.source(), "无清单优先 K8 配置表");
+        assertEquals(LlmEndpointConfig.SOURCE_CONFIG_DB, cfg.source(), "config table wins over shipped config file");
     }
 
     @Test
-    void route_K8配置表有端点无apiKey_回退env密钥() {
+    void routeFallsBackToEnvApiKeyWhenConfigTableOmitsKey() {
         CoreGateway gw = new CoreGateway("http://localhost:8083") {
             @Override
             public LlmConfigBrief getProjectLlmConfig(long projectId) {
@@ -136,12 +136,12 @@ class ProjectLlmRouterTest {
         ProjectLlmRouter router = new ProjectLlmRouter(gw, p);
 
         LlmEndpointConfig cfg = router.route(10L);
-        assertEquals("sk-env", cfg.apiKey(), "配置表未设密钥 → .env 兜底");
+        assertEquals("sk-env", cfg.apiKey(), "missing config-table key falls back to the env value");
         assertEquals(LlmEndpointConfig.SOURCE_CONFIG_DB, cfg.source());
     }
 
     @Test
-    void route_K8配置全空_回退配置文件() {
+    void routeFallsBackToConfigFileWhenConfigTableEmpty() {
         LlmProperties p = new LlmProperties();
         p.setProvider("deepseek");
         p.setModel("deepseek-chat");
@@ -150,12 +150,12 @@ class ProjectLlmRouterTest {
         ProjectLlmRouter router = new ProjectLlmRouter(stubGateway(null), p);
 
         LlmEndpointConfig cfg = router.route(10L);
-        assertEquals(LlmEndpointConfig.SOURCE_CONFIG, cfg.source(), "K8 配置全空 → .env 配置文件兜底");
+        assertEquals(LlmEndpointConfig.SOURCE_CONFIG, cfg.source(), "empty config table falls back to the shipped config file");
         assertEquals("sk-config", cfg.apiKey());
     }
 
     @Test
-    void route_无清单且无K8配置_回退文案点名配置入口与参数名() {
+    void routeFallbackLogNamesConfigPagesAndKeyLiterals() {
         // R32 honest-pointer: whenever routing degrades to the shipped config
         // file, the operator must be told where to fix it (menu path literal +
         // config key literals) instead of seeing a silent fallback.

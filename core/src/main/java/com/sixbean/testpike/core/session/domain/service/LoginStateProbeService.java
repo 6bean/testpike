@@ -54,10 +54,21 @@ public interface LoginStateProbeService {
      *                     non-blank body under GET is dropped with a hint
      */
     default ProbeResult probe(long id, String targetUrl, String method, String bodyTemplate) {
-        return probe(id, targetUrl);
+        return probe(id, targetUrl, method, bodyTemplate, null);
     }
 
-    /** Tail handle for the drawer plus the one-word verdict. */
-    record ProbeResult(String runToken, Verdict verdict) {
+    /**
+     * Same door with the verdict rule the operator is authoring on screen. The
+     * trial and the scheduled round must judge by the same rule; a rule left
+     * blank falls back to the row's stored document and then to the shipped
+     * preset, exactly like the round does.
+     */
+    default ProbeResult probe(long id, String targetUrl, String method, String bodyTemplate,
+                              String expiryRule) {
+        return probe(id, targetUrl, method, bodyTemplate);
+    }
+
+    /** Tail handle for the drawer plus the one-word verdict and its wording. */
+    record ProbeResult(String runToken, Verdict verdict, String verdictHuman) {
     }
 }

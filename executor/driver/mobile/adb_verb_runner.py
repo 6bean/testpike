@@ -192,7 +192,7 @@ class AdbVerbRunner:
                     "detail": f"弱网代理起口失败（执行机端口资源/网络栈异常）：{e}"}
         self._net_proxy = proxy
         self._net_serial = serial
-        address = f"{'10.0.2.2' if emulator else self._lan_address()}:{proxy.port}"
+        address = f"{'10.0.2.2' if emulator else self._lan_address()}:{proxy.port}"  # leak-keep: android-emulator-nat-alias
         return self._exec_proxy_row(self._proxy_set_rows(address), serial,
                                     f"弱网档位生效（代理 {address}）")
 

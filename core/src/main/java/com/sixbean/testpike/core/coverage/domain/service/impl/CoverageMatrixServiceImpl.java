@@ -1,6 +1,7 @@
 package com.sixbean.testpike.core.coverage.domain.service.impl;
 
 import com.sixbean.testpike.core.coverage.api.dto.CoverageMatrixView;
+import com.sixbean.testpike.core.coverage.api.dto.EvidenceGradeCount;
 import com.sixbean.testpike.core.coverage.api.dto.MatrixCaseColumn;
 import com.sixbean.testpike.core.coverage.api.dto.MatrixChapter;
 import com.sixbean.testpike.core.coverage.api.dto.MatrixRequirementRow;
@@ -36,14 +37,14 @@ public class CoverageMatrixServiceImpl implements CoverageMatrixService {
                 projectId, chapter, chapter);
 
         List<Object[]> caseRows = jdbcTemplate.query("""
-                SELECT id, case_no, title, priority, end_type
+                SELECT id, case_no, title, priority, end_type, evidence_grade
                 FROM tp_test_case
                 WHERE project_id = ? AND deleted = 0 AND status <> 9
                   AND (?::int IS NULL OR priority = ?)
                   AND (?::varchar IS NULL OR end_type = ?)
                 ORDER BY id
                 """, (rs, i) -> new Object[]{rs.getLong(1), rs.getString(2), rs.getString(3),
-                rs.getInt(4), rs.getString(5)},
+                rs.getInt(4), rs.getString(5), rs.getInt(6)},
                 projectId, priority, priority, endType, endType);
 
         Map<Long, List<Long>> links = new HashMap<>();
@@ -86,7 +87,18 @@ public class CoverageMatrixServiceImpl implements CoverageMatrixService {
                 .map(e -> new MatrixChapter(e.getKey(), e.getValue())).toList();
         List<MatrixCaseColumn> cases = caseRows.stream()
                 .map(c -> new MatrixCaseColumn((Long) c[0], (String) c[1], (String) c[2],
-                        (Integer) c[3], (String) c[4])).toList();
-        return new CoverageMatrixView(chapters, cases, reqRows.size(), covered, uncoveredIds);
+                        (Integer) c[3], (String) c[4], (Integer) c[5])).toList();
+        // Evidence grade disclosure: fixed 0..3 axis, missing buckets zero-filled,
+        // counted over exactly the filtered column set the matrix renders.
+        Map<Integer, Long> gradeCounts = new HashMap<>();
+        for (Object[] c : caseRows) {
+            gradeCounts.merge((Integer) c[5], 1L, Long::sum);
+        }
+        List<EvidenceGradeCount> gradeDistribution = new ArrayList<>();
+        for (int grade = 0; grade <= 3; grade++) {
+            gradeDistribution.add(new EvidenceGradeCount(grade, gradeCounts.getOrDefault(grade, 0L)));
+        }
+        return new CoverageMatrixView(chapters, cases, reqRows.size(), covered, uncoveredIds,
+                gradeDistribution);
     }
 }

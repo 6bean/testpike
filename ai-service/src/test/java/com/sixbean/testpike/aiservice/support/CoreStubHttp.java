@@ -37,9 +37,11 @@ public final class CoreStubHttp {
         return "http://127.0.0.1:" + server.getAddress().getPort();
     }
 
-    /** Stops the stub server immediately (no drain wait). */
+    /** Stops the stub server immediately (no drain wait, null-safe). */
     public static void shutdown(HttpServer server) {
-        server.stop(0);
+        if (server != null) {
+            server.stop(0);
+        }
     }
 
     /**

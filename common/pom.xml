@@ -6,22 +6,23 @@
     <parent>
         <groupId>com.sixbean.testpike</groupId>
         <artifactId>testpike-parent</artifactId>
-        <version>0.1.0-SNAPSHOT</version>
+        <version>0.2.0-SNAPSHOT</version>
     </parent>
 
     <artifactId>testpike-common</artifactId>
     <name>testPike common</name>
-    <description>跨模块共享：统一错误码/全局异常处理（core/admin/api 复用，禁重复逻辑红线）</description>
+    <description>Cross-module shared layer: unified error codes / global exception handling
+        (reused by core/admin/api; duplicate logic is forbidden)</description>
 
     <dependencies>
-        <!-- common/exception、common/clientobject。
-             spring-web（GlobalExceptionHandler @RestControllerAdvice/ResponseEntity + RestClientInvoker RestClient）
-             与 slf4j-api -->
+        <!-- common/exception and common/clientobject need
+             spring-web (GlobalExceptionHandler @RestControllerAdvice/ResponseEntity +
+             RestClientInvoker RestClient) and slf4j-api -->
         <dependency>
             <groupId>org.springframework</groupId>
             <artifactId>spring-web</artifactId>
         </dependency>
-        <!-- NoResourceFoundException（spring-webmvc）+ BindException/BindingResult（spring-context，传递） -->
+        <!-- NoResourceFoundException (spring-webmvc) + BindException/BindingResult (spring-context, transitive) -->
         <dependency>
             <groupId>org.springframework</groupId>
             <artifactId>spring-webmvc</artifactId>
@@ -30,9 +31,11 @@
             <groupId>org.slf4j</groupId>
             <artifactId>slf4j-api</artifactId>
         </dependency>
- <!-- M2-β：Redis 可重入锁 + @Idempotent AOP（D2 锁件新建）。
-             装配守卫=common 不做组件扫描，宿主经 @Import 显式装配（AdminApplication 既有模式），
-             无 redis 配置的宿主不 Import 即零影响；Lettuce 惰性连接，Bean 存在不建连接。 -->
+ <!-- Redis reentrant lock + @Idempotent AOP lock components.
+             Assembly guard: common performs no component scanning; hosts assemble these
+             beans explicitly via @Import (the pattern already used by AdminApplication), so a
+             host without redis config that never imports them is unaffected; Lettuce connects
+             lazily, so a present bean opens no connection. -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-data-redis</artifactId>
@@ -41,7 +44,15 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-aop</artifactId>
         </dependency>
- <!-- 幂等结果回放序列化（IdempotentAspect；原仅 test scope） -->
+ <!-- Tomcat Connector part-count ceiling (MultipartPartCountCustomizer).
+             optional=true mirrors the spring-rabbit pattern above: hosts that embed a
+             servlet container already ship tomcat-embed-core on the runtime classpath. -->
+        <dependency>
+            <groupId>org.apache.tomcat.embed</groupId>
+            <artifactId>tomcat-embed-core</artifactId>
+            <optional>true</optional>
+        </dependency>
+ <!-- Idempotent result replay serialization (IdempotentAspect; previously test scope only) -->
         <dependency>
             <groupId>com.fasterxml.jackson.core</groupId>
             <artifactId>jackson-databind</artifactId>
@@ -54,14 +65,33 @@
             <artifactId>spring-rabbit</artifactId>
             <optional>true</optional>
         </dependency>
+ <!-- base-14 font provisioning (Standard14FontProvisioner): optional=true keeps
+       PDFBox off the admin/api classpath (they neither import the bean nor touch
+       PDFs); core and ai-service already declare pdfbox 2.0.24 directly, and the
+       version stays aligned with openhtmltopdf's transitive copy to prevent a
+       split. commons-logging stays on spring-jcl (same exclusion as core). -->
+        <dependency>
+            <groupId>org.apache.pdfbox</groupId>
+            <artifactId>pdfbox</artifactId>
+            <version>2.0.24</version>
+            <optional>true</optional>
+            <exclusions>
+                <exclusion>
+                    <groupId>commons-logging</groupId>
+                    <artifactId>commons-logging</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-test</artifactId>
             <scope>test</scope>
         </dependency>
-        <!-- 测试序列化断言（ResponseTest/GlobalExceptionHandlerTest 用 JsonNode）：
- 起 jackson-databind 升 compile（IdempotentAspect 回放序列化），此处 test 声明去重 -->
-        <!-- 编译期需要（NoResourceFoundException 继承链含 ServletException）；运行期由 web 容器提供 -->
+        <!-- Serialization assertions in tests (ResponseTest/GlobalExceptionHandlerTest use JsonNode);
+             jackson-databind was upgraded to compile scope for IdempotentAspect replay
+             serialization, so this test-scope declaration only deduplicates it -->
+        <!-- Needed at compile time (the NoResourceFoundException hierarchy includes ServletException);
+             the web container provides it at runtime -->
         <dependency>
             <groupId>jakarta.servlet</groupId>
             <artifactId>jakarta.servlet-api</artifactId>

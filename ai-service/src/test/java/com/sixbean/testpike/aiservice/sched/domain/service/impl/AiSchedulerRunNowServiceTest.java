@@ -37,9 +37,13 @@ class AiSchedulerRunNowServiceTest {
     private final com.sixbean.testpike.aiservice.llm.domain.component.LlmCapabilityReprobeScheduler
             capabilityReprobeScheduler = mock(
             com.sixbean.testpike.aiservice.llm.domain.component.LlmCapabilityReprobeScheduler.class);
+    private final com.sixbean.testpike.aiservice.doc.domain.component.ImageMatchRescanScheduler
+            imageMatchRescanScheduler = mock(
+            com.sixbean.testpike.aiservice.doc.domain.component.ImageMatchRescanScheduler.class);
 
     private final AiSchedulerRunNowServiceImpl service = new AiSchedulerRunNowServiceImpl(
-            reconcileScheduler, usageRefresher, distillScheduler, capabilityReprobeScheduler, coreGateway);
+            reconcileScheduler, usageRefresher, distillScheduler, capabilityReprobeScheduler,
+            imageMatchRescanScheduler, coreGateway);
 
     @Test
     void knownJobRoutesToItsScheduledMethodWithAudit() {
@@ -108,8 +112,7 @@ class AiSchedulerRunNowServiceTest {
                 }
             }
         }
-        assertEquals(4, total, "ai-service @SchedulerLock 注解面应为 4（实查 " + total + "）"
-                + "（第 4 枚=能力复探调度器 llmCapabilityReprobe，11-20 本包新增）");
+        assertEquals(5, total, "ai-service must declare five @SchedulerLock names (actual " + total + ")");
         assertTrue(missing.isEmpty(), "ai-service 调度任务未登记 run-now 注册表: " + missing);
     }
 }

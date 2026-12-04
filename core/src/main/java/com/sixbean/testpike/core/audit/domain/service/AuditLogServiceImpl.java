@@ -99,7 +99,7 @@ public class AuditLogServiceImpl implements AuditLogService {
      * the id DESC tie-break pinned; an off-list key is refused fail-closed.
      */
     private String orderClause(String sortBy, String sortDir) {
-        String column = SortColumnPolicy.require(sortBy, SORT_COLUMNS, "审计日志");
+        String column = SortColumnPolicy.require(sortBy, SORT_COLUMNS, "Audit log");
         if (column == null) {
             return " ORDER BY id DESC";
         }

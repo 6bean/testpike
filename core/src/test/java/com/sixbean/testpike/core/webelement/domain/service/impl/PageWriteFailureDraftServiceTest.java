@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sixbean.testpike.common.exception.ServiceException;
 import com.sixbean.testpike.common.webelement.PageWriteProfileView;
 import com.sixbean.testpike.core.aichat.domain.service.SystemDraftService;
+import com.sixbean.testpike.core.webelement.domain.component.CaseDraftPayloadAssembler;
 import com.sixbean.testpike.core.webelement.domain.service.PageWriteProfileQueryService;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -42,7 +43,7 @@ class PageWriteFailureDraftServiceTest {
     private final PageWriteProfileQueryService profiles = mock(PageWriteProfileQueryService.class);
     private final SystemDraftService drafts = mock(SystemDraftService.class);
     private final PageWriteFailureDraftServiceImpl service =
-            new PageWriteFailureDraftServiceImpl(profiles, drafts, mapper);
+            new PageWriteFailureDraftServiceImpl(profiles, drafts, new CaseDraftPayloadAssembler(mapper));
 
     private PageWriteProfileView rowWith(String... failureJsons) throws Exception {
         List<JsonNode> failures = new ArrayList<>();

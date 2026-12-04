@@ -11,6 +11,7 @@ import com.sixbean.testpike.core.requirement.api.dto.RequirementInfo;
 import com.sixbean.testpike.core.requirement.api.dto.RequirementLinkResult;
 import com.sixbean.testpike.core.requirement.api.dto.RequirementQuery;
 import com.sixbean.testpike.core.requirement.api.dto.RequirementUpdateInput;
+import com.sixbean.testpike.core.requirement.domain.component.RequirementSourceDocumentStatus;
 import com.sixbean.testpike.core.requirement.api.dto.RequirementVersionInfo;
 import com.sixbean.testpike.core.requirement.api.dto.RequirementReviewAction;
 import com.sixbean.testpike.core.requirement.domain.service.RequirementService;
@@ -22,6 +23,7 @@ import com.sixbean.testpike.core.common.component.dedup.DedupVerdict;
 import com.sixbean.testpike.common.exception.ServiceException;
 import com.sixbean.testpike.common.exception.OptimisticLockingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sixbean.testpike.core.requirement.api.dto.RequirementAnchorSource;
 import com.sixbean.testpike.core.requirement.api.dto.RequirementSourceAnchor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -77,27 +79,41 @@ public class RequirementServiceImpl implements RequirementService {
 
     private final JdbcTemplate jdbcTemplate;
     private final CaseService caseService;
+    // Door re-fire partner of linkCases (booking is idempotent and fail-soft
+    // inside the component itself).
+    private final com.sixbean.testpike.core.webelement.domain.component
+            .WebElementPrototypeCandidateLedger prototypeCandidateLedger;
     private final DedupGate dedupGate;
     private final RequirementEventPublisher requirementEventPublisher;
     private final com.sixbean.testpike.core.linkage.domain.service.ObjectChangedEventPublisher
             objectChangedEventPublisher;
     private final com.sixbean.testpike.core.config.domain.service.ConfigService configService;
     private final com.sixbean.testpike.core.behavior.domain.component.BehaviorOutcomeIntake behaviorOutcomeIntake;
+    private final RequirementSourceDocumentStatus sourceDocumentStatus;
+
+    private final com.sixbean.testpike.core.requirement.domain.service.RequirementAnchorService anchorService;
 
     public RequirementServiceImpl(JdbcTemplate jdbcTemplate, CaseService caseService,
+                                  com.sixbean.testpike.core.webelement.domain.component
+                                          .WebElementPrototypeCandidateLedger prototypeCandidateLedger,
                                   DedupGate dedupGate,
                                   RequirementEventPublisher requirementEventPublisher,
                                   com.sixbean.testpike.core.linkage.domain.service.ObjectChangedEventPublisher
                                           objectChangedEventPublisher,
                                   com.sixbean.testpike.core.config.domain.service.ConfigService configService,
-                                  com.sixbean.testpike.core.behavior.domain.component.BehaviorOutcomeIntake behaviorOutcomeIntake) {
+                                  com.sixbean.testpike.core.behavior.domain.component.BehaviorOutcomeIntake behaviorOutcomeIntake,
+                                  RequirementSourceDocumentStatus sourceDocumentStatus,
+                                  com.sixbean.testpike.core.requirement.domain.service.RequirementAnchorService anchorService) {
         this.jdbcTemplate = jdbcTemplate;
         this.caseService = caseService;
+        this.prototypeCandidateLedger = prototypeCandidateLedger;
         this.dedupGate = dedupGate;
         this.requirementEventPublisher = requirementEventPublisher;
         this.objectChangedEventPublisher = objectChangedEventPublisher;
         this.configService = configService;
         this.behaviorOutcomeIntake = behaviorOutcomeIntake;
+        this.sourceDocumentStatus = sourceDocumentStatus;
+        this.anchorService = anchorService;
     }
 
     @Audit(objectType = "requirement", action = "create",
@@ -109,12 +125,12 @@ public class RequirementServiceImpl implements RequirementService {
         String title = trimToNull(input.title());
         if (title == null || title.length() > 300) {
             throw new ServiceException("需求点标题不能为空且不超过 300 字，请在「新建需求点」弹窗重新填写标题",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("requirement.create.title_invalid");
         }
         int source = input.source() == null ? 3 : input.source();
         if (source < 1 || source > 3) {
             throw new ServiceException("需求点来源仅支持 1=Jira 2=文档提取 3=手工，请在「新建需求点」弹窗的「来源」改成 Jira、文档提取或手工三者之一",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("requirement.create.source_unsupported", source);
         }
         // Duplicate gate (design A7): three-tier verdict before insert, plus the
         // deterministic L1 re-check at write instant closing the card-to-commit
@@ -132,6 +148,10 @@ public class RequirementServiceImpl implements RequirementService {
             dedupGate.recheckRequirementL1(input.projectId(), title)
                     .ifPresent(RequirementServiceImpl::refuseExisting);
         }
+        // Anchor consistency gate: an anchor whose chunk ids belong to another
+        // document can never be read back, so the write is refused at this single
+        // landing site instead of surfacing later as an unreadable block.
+        assertAnchorOwnership(input.sourceAnchor());
         long id = Objects.requireNonNull(jdbcTemplate.queryForObject("""
                 INSERT INTO tp_requirement (project_id, source, source_id, title, acceptance_criteria,
                     status, chapter, created_by, source_anchor)
@@ -152,16 +172,16 @@ public class RequirementServiceImpl implements RequirementService {
                 "SELECT " + COLUMNS + " FROM tp_requirement WHERE id = ? AND deleted = 0", this::mapRow, id);
         if (rows.isEmpty()) {
             throw new ServiceException("需求点 %d 不存在或已被删除，请在「需求点管理」列表刷新确认可选的需求点",
-                    BizErrorCode.NOT_FOUND, id);
+                    BizErrorCode.NOT_FOUND, id).withMessageKey("requirement.get.missing", id);
         }
-        return rows.get(0);
+        return sourceDocumentStatus.decorate(rows).get(0);
     }
 
     @Override
     public PageResult<RequirementInfo> list(RequirementQuery query) {
         if (query.projectId() == null) {
             throw new ServiceException("projectId 必填（H1 隔离维度），请在顶栏选择项目后从「需求点管理」页发起查询",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("requirement.list.projectid_required");
         }
         int safePage = Math.max(query.page(), 1);
         int safeSize = Math.min(Math.max(query.size(), 1), MAX_SIZE);
@@ -187,7 +207,8 @@ public class RequirementServiceImpl implements RequirementService {
             if (query.ids().size() > MAX_SIZE) {
                 throw new ServiceException("按 ID 清单查询需求点一次最多 " + MAX_SIZE + " 条（当前 "
                         + query.ids().size() + " 条），请分批带入，或在「需求点管理」用关键词分页查询",
-                        BizErrorCode.VALIDATION_ERROR);
+                        BizErrorCode.VALIDATION_ERROR)
+                     .withMessageKey("requirement.list.ids_over_limit", MAX_SIZE, query.ids().size());
             }
             where.append(" AND id IN (")
                     .append(String.join(",", java.util.Collections.nCopies(query.ids().size(), "?")))
@@ -210,7 +231,7 @@ public class RequirementServiceImpl implements RequirementService {
         // Sort keys must resolve to a physical column through the shared whitelist —
         // user input never reaches the SQL string (SortColumnPolicy.require, same
         // posture as the plan/batch/suite domains; off-list key = fail-closed 400).
-        String sortColumn = SortColumnPolicy.require(query.sortBy(), SORT_COLUMNS, "需求点");
+        String sortColumn = SortColumnPolicy.require(query.sortBy(), SORT_COLUMNS, "Requirement point");
         String order = sortColumn == null
                 ? " ORDER BY id DESC"
                 : " ORDER BY " + sortColumn
@@ -222,7 +243,7 @@ public class RequirementServiceImpl implements RequirementService {
         List<RequirementInfo> list = jdbcTemplate.query(
                 "SELECT " + COLUMNS + " FROM tp_requirement" + where
                         + order + " LIMIT ? OFFSET ?", this::mapRow, listArgs.toArray());
-        return new PageResult<>(list, total != null ? total : 0L);
+        return new PageResult<>(sourceDocumentStatus.decorate(list), total != null ? total : 0L);
     }
 
     /** Normalize fingerprint input to the stored XXXX-XXXX display form :
@@ -250,7 +271,7 @@ public class RequirementServiceImpl implements RequirementService {
         if (!caseGapSuggestEnabled()) {
             throw new ServiceException("无用例需求点建议当前已关闭，可在「系统设置 > 参数配置」中打开 "
                     + RequirementService.KEY_CASE_GAP_SUGGEST + " 后即时生效",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("requirement.uncovered.gate_disabled");
         }
         int safePage = Math.max(page, 1);
         int safeSize = Math.min(Math.max(size, 1), MAX_SIZE);
@@ -277,7 +298,7 @@ public class RequirementServiceImpl implements RequirementService {
                         WHERE cr.requirement_id = r.id)
                 ORDER BY r.id DESC LIMIT ? OFFSET ?
                 """, this::mapRow, projectId, safeSize, offset);
-        return new PageResult<>(list, total != null ? total : 0L);
+        return new PageResult<>(sourceDocumentStatus.decorate(list), total != null ? total : 0L);
     }
 
     /** Factory-on boolean read (same honest posture as the extraction preview):
@@ -310,7 +331,7 @@ public class RequirementServiceImpl implements RequirementService {
             String trimmed = trimToNull(input.title());
             if (trimmed == null || trimmed.length() > 300) {
                 throw new ServiceException("需求点标题不能为空且不超过 300 字，请在「编辑需求点」弹窗重新填写标题",
-                        BizErrorCode.VALIDATION_ERROR);
+                        BizErrorCode.VALIDATION_ERROR).withMessageKey("requirement.update.title_invalid");
             }
             title = trimmed;
         }
@@ -318,7 +339,8 @@ public class RequirementServiceImpl implements RequirementService {
         if (input.source() != null) {
             if (input.source() < 1 || input.source() > 3) {
                 throw new ServiceException("需求点来源仅支持 1=Jira 2=文档提取 3=手工，请在「编辑需求点」弹窗的「来源」改成 Jira、文档提取或手工三者之一",
-                        BizErrorCode.VALIDATION_ERROR);
+                        BizErrorCode.VALIDATION_ERROR)
+                     .withMessageKey("requirement.update.source_unsupported", input.source());
             }
             source = input.source();
         }
@@ -338,7 +360,8 @@ public class RequirementServiceImpl implements RequirementService {
         if (input.status() != null) {
             if (input.status() < 1 || input.status() > 3) {
                 throw new ServiceException("需求点状态仅支持 1=活跃 2=已变更 3=已下线，请在「编辑需求点」弹窗的「状态」改成 活跃、已变更 或 已下线",
-                        BizErrorCode.VALIDATION_ERROR);
+                        BizErrorCode.VALIDATION_ERROR)
+                     .withMessageKey("requirement.update.status_unsupported", input.status());
             }
             status = input.status();
         }
@@ -416,7 +439,7 @@ public class RequirementServiceImpl implements RequirementService {
         if ((action == RequirementReviewAction.NEED_CHANGE || action == RequirementReviewAction.REJECT)
                 && trimToNull(remark) == null) {
             throw new ServiceException("评审动作为需修改或拒绝时必须填写评审意见，请在评审时补充修改或拒绝的原因，示例：验收标准缺少边界条件说明",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("requirement.review.remark_required");
         }
         List<Object[]> newest = jdbcTemplate.query(
                 "SELECT action, applied_version FROM tp_requirement_review_log"
@@ -480,7 +503,7 @@ public class RequirementServiceImpl implements RequirementService {
                 "SELECT count(*) FROM tp_case_requirement WHERE requirement_id = ?", Integer.class, id);
         if (linked != null && linked > 0) {
             throw new ServiceException("该需求点已被用例关联，请在「需求点管理」该行打开「关联用例」面板取消关联，或在「编辑需求点」弹窗将状态改成已下线",
-                    BizErrorCode.RESOURCE_CONFLICT);
+                    BizErrorCode.RESOURCE_CONFLICT).withMessageKey("requirement.delete.linked_cases_exist");
         }
         // Soft delete (F3): the row stays so the version chain keeps resolving and
         // auditors can replay history; every reader filters deleted = 0. The flag
@@ -490,7 +513,7 @@ public class RequirementServiceImpl implements RequirementService {
                 + "updated_at = now() WHERE id = ? AND deleted = 0", id);
         if (rows == 0) {
             throw new ServiceException("需求点 %d 不存在或已被删除，请在「需求点管理」列表刷新确认后再删除",
-                    BizErrorCode.NOT_FOUND, id);
+                    BizErrorCode.NOT_FOUND, id).withMessageKey("requirement.delete.missing", id);
         }
         writeSnapshot(id, current.version() + 1, snapshotOf(current, 1),
                 CHANGE_DELETE, operatorId, null);
@@ -533,7 +556,7 @@ public class RequirementServiceImpl implements RequirementService {
         RequirementInfo requirement = get(requirementId);
         if (caseIds == null || caseIds.isEmpty()) {
             throw new ServiceException("请选择要关联的用例，可在「需求点管理」该行打开「关联用例」面板从候选列表勾选后点击「关联所选」",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("requirement.link.cases_empty");
         }
         Set<Long> unique = new HashSet<>(caseIds);
         for (Long caseId : unique) {
@@ -542,14 +565,16 @@ public class RequirementServiceImpl implements RequirementService {
                     (rs, rowNum) -> rs.getLong("project_id"), caseId);
             if (caseProjectRows.isEmpty()) {
                 throw new ServiceException("用例 %s 不存在或已被删除，请在「用例管理」列表刷新后重新勾选要关联的用例",
-                        BizErrorCode.NOT_FOUND, caseId);
+                        BizErrorCode.NOT_FOUND, caseId).withMessageKey("requirement.link.case_missing", caseId);
             }
             if (!caseProjectRows.get(0).equals(requirement.projectId())) {
                 throw new ServiceException("用例 %s 不属于该需求点所在项目，请在顶栏切换到该用例所属项目后到「用例管理」确认，再回「需求点管理」关联",
-                        BizErrorCode.VALIDATION_ERROR, caseId);
+                        BizErrorCode.VALIDATION_ERROR, caseId)
+                     .withMessageKey("requirement.link.case_project_mismatch", caseId);
             }
         }
         int linked = 0;
+        List<Long> freshlyLinked = new ArrayList<>();
         for (Long caseId : unique) {
             Integer existed = jdbcTemplate.queryForObject(
                     "SELECT count(*) FROM tp_case_requirement WHERE case_id = ? AND requirement_id = ?",
@@ -560,6 +585,26 @@ public class RequirementServiceImpl implements RequirementService {
                         VALUES (?, ?, ?)
                         """, caseId, requirementId, operatorId);
                 linked++;
+                freshlyLinked.add(caseId);
+            }
+        }
+        // Requirement-linked booking fires here too, not only at the script
+        // save door: the generation chain saves the script BEFORE it links
+        // the case (persistCase then linkRequirement), so a save-time read
+        // of tp_case_requirement is structurally empty and the prototype
+        // candidate plane books zero for every generated case. Re-reading
+        // the same case's saved action document right after the link row
+        // lands closes that ordering gap; the ledger is idempotent, so the
+        // later save-door pass adds nothing and unlinked/manual cases are
+        // untouched (fail-soft inside the component, saves/links never
+        // blocked).
+        for (Long caseId : freshlyLinked) {
+            List<String> scripts = jdbcTemplate.query(
+                    "SELECT action_json::text FROM tp_script WHERE case_id = ?",
+                    (rs, n) -> rs.getString(1), caseId);
+            if (!scripts.isEmpty() && scripts.get(0) != null) {
+                prototypeCandidateLedger.recordRequirementLinkedCards(
+                        requirement.projectId(), List.of(requirementId), scripts.get(0));
             }
         }
         return new RequirementLinkResult(requirementId, new ArrayList<>(unique), linked);
@@ -577,7 +622,7 @@ public class RequirementServiceImpl implements RequirementService {
 
     @Override
     public List<RequirementInfo> listByCaseId(long caseId) {
-        return jdbcTemplate.query("""
+        List<RequirementInfo> rows = jdbcTemplate.query("""
                 SELECT r.id, r.project_id, r.source, r.source_id, r.title, r.acceptance_criteria,
                        r.status, r.chapter, r.created_by, r.created_at, r.updated_at, r.version,
                        r.source_anchor::text AS source_anchor, r.fingerprint
@@ -586,8 +631,8 @@ public class RequirementServiceImpl implements RequirementService {
                 WHERE cr.case_id = ?
                 ORDER BY cr.created_at, cr.id
                 """, this::mapRow, caseId);
+        return sourceDocumentStatus.decorate(rows);
     }
-
  
     @Override
     public List<CaseInfo> listCasesByRequirementId(long requirementId) {
@@ -749,7 +794,7 @@ public class RequirementServiceImpl implements RequirementService {
                 "SELECT count(*) FROM tp_project WHERE id = ? AND status = 1", Integer.class, projectId);
         if (count == null || count == 0) {
             throw new ServiceException("项目 %d 不存在或已归档，请在「项目管理」确认项目状态后重新选择",
-                    BizErrorCode.NOT_FOUND, projectId);
+                    BizErrorCode.NOT_FOUND, projectId).withMessageKey("requirement.project.not_active", projectId);
         }
     }
 
@@ -782,10 +827,39 @@ public class RequirementServiceImpl implements RequirementService {
             }
             com.fasterxml.jackson.databind.JsonNode evidenceNode = node.path("evidence");
             String evidence = evidenceNode.isTextual() ? evidenceNode.asText() : null;
-            if (documentId == null && chunkIds.isEmpty() && (evidence == null || evidence.isBlank())) {
+            java.util.List<Long> imageIds = new java.util.ArrayList<>();
+            for (com.fasterxml.jackson.databind.JsonNode id : node.path("imageIds")) {
+                if (id.isNumber() || id.isTextual()) {
+                    imageIds.add(id.asLong());
+                }
+            }
+            // Joint-extraction form: per-document entries of the anchors
+            // array; entries without any locator are dropped on read.
+            java.util.List<RequirementAnchorSource> sources = new java.util.ArrayList<>();
+            for (com.fasterxml.jackson.databind.JsonNode entry : node.path("anchors")) {
+                Long srcDoc = entry.path("documentId").isNumber()
+                        ? entry.path("documentId").asLong() : null;
+                java.util.List<Long> srcChunks = new java.util.ArrayList<>();
+                for (com.fasterxml.jackson.databind.JsonNode id : entry.path("chunkIds")) {
+                    if (id.isNumber() || id.isTextual()) {
+                        srcChunks.add(id.asLong());
+                    }
+                }
+                com.fasterxml.jackson.databind.JsonNode srcEvidence = entry.path("evidence");
+                String srcText = srcEvidence.isTextual() ? srcEvidence.asText() : null;
+                RequirementAnchorSource source = new RequirementAnchorSource(
+                        srcDoc, java.util.List.copyOf(srcChunks), srcText);
+                if (!source.empty()) {
+                    sources.add(source);
+                }
+            }
+            if (documentId == null && chunkIds.isEmpty() && (evidence == null || evidence.isBlank())
+                    && sources.isEmpty()) {
                 return null;
             }
-            return new RequirementSourceAnchor(documentId, java.util.List.copyOf(chunkIds), evidence);
+            return new RequirementSourceAnchor(documentId, java.util.List.copyOf(chunkIds), evidence,
+                    imageIds.isEmpty() ? null : java.util.List.copyOf(imageIds),
+                    sources.isEmpty() ? null : java.util.List.copyOf(sources));
         } catch (Exception e) {
             return null;
         }
@@ -799,6 +873,16 @@ public class RequirementServiceImpl implements RequirementService {
         return trimmed.isEmpty() ? null : trimmed;
     }
 
+    private void assertAnchorOwnership(RequirementSourceAnchor anchor) {
+        if (anchor == null) {
+            return;
+        }
+        anchorService.assertAnchorOwnership(anchor.documentId(), anchor.chunkIds());
+        for (RequirementAnchorSource source : anchor.effectiveSources()) {
+            anchorService.assertAnchorOwnership(source.documentId(), source.chunkIds());
+        }
+    }
+
     /** Evidence anchor as JSONB text; a null anchor writes SQL NULL (zero drift). */
     private static String anchorJson(RequirementSourceAnchor anchor) {
         if (anchor == null) {
@@ -808,6 +892,26 @@ public class RequirementServiceImpl implements RequirementService {
         payload.put("documentId", anchor.documentId());
         payload.put("chunkIds", anchor.chunkIds() == null ? List.of() : anchor.chunkIds());
         payload.put("evidence", anchor.evidence());
+        // The picture branch is grown only when citations resolved to owned
+        // assets: pictureless flows (pdf / md / plain text) keep the exact
+        // three-key legacy JSONB shape, byte for byte.
+        if (anchor.imageIds() != null && !anchor.imageIds().isEmpty()) {
+            payload.put("imageIds", anchor.imageIds());
+        }
+        // The joint branch is grown only for multi-source anchors: every
+        // single-source row (pdf / md / picture / manual flows) keeps the
+        // exact legacy JSONB key set, byte for byte.
+        if (anchor.anchors() != null && !anchor.anchors().isEmpty()) {
+            List<Map<String, Object>> entries = new java.util.ArrayList<>();
+            for (RequirementAnchorSource source : anchor.anchors()) {
+                Map<String, Object> entry = new java.util.LinkedHashMap<>();
+                entry.put("documentId", source.documentId());
+                entry.put("chunkIds", source.chunkIds() == null ? List.of() : source.chunkIds());
+                entry.put("evidence", source.evidence());
+                entries.add(entry);
+            }
+            payload.put("anchors", entries);
+        }
         try {
             return SNAPSHOT_MAPPER.writeValueAsString(payload);
         } catch (Exception e) {

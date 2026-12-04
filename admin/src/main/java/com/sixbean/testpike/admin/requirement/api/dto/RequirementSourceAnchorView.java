@@ -16,6 +16,9 @@ import java.util.List;
  * @param chunkIds source chunk row ids (empty when the excerpt could not be
  * attributed to a chunk)
  * @param evidence verbatim supporting excerpt captured at adoption time
+ * @param imageIds prototype-picture asset ids cited inside the evidence and
+ * verified to belong to the source document; null when nothing was cited
  */
-public record RequirementSourceAnchorView(Long documentId, List<Long> chunkIds, String evidence) {
+public record RequirementSourceAnchorView(Long documentId, List<Long> chunkIds,
+                                          String evidence, List<Long> imageIds) {
 }

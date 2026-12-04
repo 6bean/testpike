@@ -64,22 +64,22 @@ class JwtAuthFilterPasswordExpiryTest {
     }
 
     @Test
-    void 过期用户访问业务接口_428人话且不进链() throws Exception {
+    void expiredUser_businessRequest_gets428WithoutReachingChain() throws Exception {
         stubToken(7L, 1L);
         when(passwordPolicy.isExpired(7L)).thenReturn(true);
         MockHttpServletResponse resp = new MockHttpServletResponse();
 
         filter.doFilter(request("/api/v1/cases", 7L), resp, chain);
 
-        assertEquals(428, resp.getStatus(), "过期+非白名单 → 428 Precondition Required");
+        assertEquals(428, resp.getStatus(), "expired + non-whitelisted path -> 428 Precondition Required");
         String body = resp.getContentAsString(StandardCharsets.UTF_8);
-        assertTrue(body.contains("密码已过期"), "人话: " + body);
-        assertTrue(body.contains("42801"), "业务码 42801: " + body);
+        assertTrue(body.contains("password has expired"), "body: " + body);
+        assertTrue(body.contains("42801"), "business code 42801: " + body);
         verify(chain, never()).doFilter(any(), any());
     }
 
     @Test
-    void 白名单端点_过期用户放行改密闭环() throws Exception {
+    void whitelistedEndpoints_expiredUserPassesForPasswordChange() throws Exception {
         stubToken(8L, 1L);
         when(passwordPolicy.isExpired(8L)).thenReturn(true);
 
@@ -87,13 +87,13 @@ class JwtAuthFilterPasswordExpiryTest {
                 "/api/v1/auth/logout", "/api/v1/auth/refresh")) {
             MockHttpServletResponse resp = new MockHttpServletResponse();
             filter.doFilter(request(path, 8L), resp, chain);
-            assertEquals(200, resp.getStatus(), "白名单放行: " + path);
+            assertEquals(200, resp.getStatus(), "whitelisted path passes: " + path);
         }
         verify(chain, org.mockito.Mockito.times(4)).doFilter(any(), any());
     }
 
     @Test
-    void 无pwdIat旧token不检查不误伤() throws Exception {
+    void legacyTokenWithoutPwdIat_skipsCheckWithoutHarm() throws Exception {
         stubToken(9L, null);
         MockHttpServletResponse resp = new MockHttpServletResponse();
 
@@ -104,7 +104,7 @@ class JwtAuthFilterPasswordExpiryTest {
     }
 
     @Test
-    void 过期用户改密后即时放行_判定实时无缓存() throws Exception {
+    void expiredUserAfterPasswordChange_passesWithoutCaching() throws Exception {
         stubToken(10L, 1L);
         when(passwordPolicy.isExpired(10L)).thenReturn(false);
         MockHttpServletResponse resp = new MockHttpServletResponse();
@@ -116,7 +116,7 @@ class JwtAuthFilterPasswordExpiryTest {
     }
 
     @Test
-    void SSO模式跳过R5检查() throws Exception {
+    void ssoModeSkipsExpiryCheck() throws Exception {
         filter = new JwtAuthFilter(jwtTokenService, sessionTokens,
                 new com.sixbean.testpike.admin.auth.config.AuthProperties("sso"), passwordPolicy);
         stubToken(11L, 1L);

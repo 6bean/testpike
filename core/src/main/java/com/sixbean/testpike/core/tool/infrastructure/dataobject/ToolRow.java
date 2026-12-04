@@ -20,6 +20,7 @@ public class ToolRow {
     private String description;
     private String body;
     private String tagsJson;
+    private String keywordsJson;
     private String inputSchemaJson;
     private String outputSchemaJson;
     private Integer execKind;
@@ -40,7 +41,7 @@ public class ToolRow {
         int typeCode = type == null ? 0 : type;
         int statusCode = status == null ? 0 : status;
         return new ToolInfo(id, projectId, name, typeCode, ToolType.labelOf(typeCode),
-                category, description, ViewFormats.preview(body), tagsJson,
+                category, description, ViewFormats.preview(body), tagsJson, keywordsJson,
                 inputSchemaJson, outputSchemaJson, execKind,
                 execKind == null ? null : ToolExecKind.labelOf(execKind),
                 execSpecJson, timeoutMs == null ? 0 : timeoutMs,
@@ -55,7 +56,7 @@ public class ToolRow {
         int typeCode = type == null ? 0 : type;
         int statusCode = status == null ? 0 : status;
         return new ToolDetail(id, projectId, name, typeCode, ToolType.labelOf(typeCode),
-                category, description, body, tagsJson,
+                category, description, body, tagsJson, keywordsJson,
                 inputSchemaJson, outputSchemaJson, execKind,
                 execKind == null ? null : ToolExecKind.labelOf(execKind),
                 execSpecJson, timeoutMs == null ? 0 : timeoutMs,
@@ -127,6 +128,14 @@ public class ToolRow {
 
     public void setTagsJson(String tagsJson) {
         this.tagsJson = tagsJson;
+    }
+
+    public String getKeywordsJson() {
+        return keywordsJson;
+    }
+
+    public void setKeywordsJson(String keywordsJson) {
+        this.keywordsJson = keywordsJson;
     }
 
     public String getInputSchemaJson() {

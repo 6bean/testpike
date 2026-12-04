@@ -57,10 +57,10 @@ public class LoginStateRetentionSweeper {
         try {
             int removed = purgeExpired();
             if (removed > 0) {
-                log.info("登录态失效条目保留清理：{} 行超窗已删除", removed);
+                log.info("login-state expired entry retention sweep: {} rows beyond window deleted", removed);
             }
         } catch (Exception e) {
-            log.warn("登录态失效条目保留清理失败（下轮自动重试，幂等续清）: {}", e.getMessage());
+            log.warn("login-state retention sweep failed (auto retry next round, idempotent continuation): {}", e.getMessage());
             jobRunner.alert("loginStateRetentionSweep", e);
         }
     }
@@ -82,7 +82,7 @@ public class LoginStateRetentionSweeper {
      */
     public int sweepWithWindow(int days) {
         if (days <= 0) {
-            log.warn("登录态保留窗非法（days={}）：本轮拒绝清理，保持全量", days);
+            log.warn("invalid login-state retention window (days={}): cleanup skipped this round, data retained", days);
             return 0;
         }
         MapSqlParameterSource params = new MapSqlParameterSource("days", days);
@@ -93,7 +93,7 @@ public class LoginStateRetentionSweeper {
                 + "SELECT 1 FROM tp_login_state l WHERE l.credential_id = c.id)",
                 new MapSqlParameterSource());
         if (purged > 0) {
-            log.info("登录态失效条目保留清理：{} 条采集密文行失去引用已随窗删除", purged);
+            log.info("login-state retention sweep: {} captured credential rows lost their references and were purged with the window", purged);
         }
         return removed;
     }

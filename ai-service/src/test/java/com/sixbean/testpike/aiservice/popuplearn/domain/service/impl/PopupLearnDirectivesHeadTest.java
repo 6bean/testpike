@@ -6,7 +6,13 @@ import com.sixbean.testpike.aiservice.llm.domain.component.AiCallLogWriter;
 import com.sixbean.testpike.aiservice.llm.domain.component.LlmFallbackChain;
 import com.sixbean.testpike.aiservice.llm.pipeline.BehaviorKernelHeadProbe;
 import com.sixbean.testpike.aiservice.popuplearn.domain.component.PopupLearnPromptTemplate;
+import com.sixbean.testpike.aiservice.vision.domain.component.VisionRunRecorder;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.i18n.LocaleContextHolder;
+
+import java.util.Locale;
 
 import static org.mockito.Mockito.mock;
 
@@ -22,7 +28,20 @@ class PopupLearnDirectivesHeadTest {
     private final CoreGateway coreGateway = mock(CoreGateway.class);
     private final PopupLearnServiceImpl service = new PopupLearnServiceImpl(
             coreGateway, mock(LlmFallbackChain.class), mock(AiCallLogWriter.class),
-            new ObjectMapper(), new PopupLearnPromptTemplate());
+            new ObjectMapper(), new PopupLearnPromptTemplate(), mock(VisionRunRecorder.class));
+
+    private Locale previousLocale;
+
+    @BeforeEach
+    void pinChineseTrack() {
+        previousLocale = LocaleContextHolder.getLocale();
+        LocaleContextHolder.setLocale(Locale.SIMPLIFIED_CHINESE);
+    }
+
+    @AfterEach
+    void restoreThreadLocale() {
+        LocaleContextHolder.setLocale(previousLocale);
+    }
 
     @Test
     void publishedTemplateRowReplacesBuiltinContractAndKernelClauseAppearsOnce() {

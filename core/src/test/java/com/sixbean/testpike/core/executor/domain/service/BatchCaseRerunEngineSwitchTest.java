@@ -184,8 +184,8 @@ class BatchCaseRerunEngineSwitchTest {
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> execTaskService.rerunBatchCase(appTaskId, null, "HYPIUM"));
         assertEquals(BizErrorCode.VALIDATION_ERROR, ex.getCode());
-        assertTrue(ex.getMessage().contains("停用") || ex.getMessage().contains("下架"),
-                "人话含停用/下架：" + ex.getMessage());
+        assertEquals("appauto.rerun.err.engineDisabled", ex.getMessageKey());
+        assertTrue(ex.getMessage().contains("disabled"), ex.getMessage());
     }
 
 

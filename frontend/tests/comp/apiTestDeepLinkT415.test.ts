@@ -57,7 +57,10 @@ describe('T415: the named absence state wins over the create-inducement empty st
     // railEmptyCopy computed in the script region, so the bare key literal
     // sits before the rail branches now. The rail branch element that
     // renders the empty guide is pinned instead.
-    const emptyIdx = viewRaw.indexOf('v-else-if="filteredCollections.length === 0"')
+    // The rail empty branch now reads the single flattened row source
+    // (parents + sub-collections), so the same position contract is pinned
+    // against the new literal.
+    const emptyIdx = viewRaw.indexOf('v-else-if="railRows.length === 0"')
     expect(invalidIdx).toBeGreaterThan(-1)
     expect(pickIdx).toBeGreaterThan(invalidIdx)
     expect(emptyIdx).toBeGreaterThan(pickIdx)

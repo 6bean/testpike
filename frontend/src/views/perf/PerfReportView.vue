@@ -19,6 +19,7 @@ import {
   type PerfRunInsightView,
   type PerfRunItem,
 } from '@/api/perf'
+import { mergeRemoteOptions } from '@/utils/selectorRemote'
 import { CHART_H, CHART_W, buildPolySegments, fmtNum, fmtRate, fmtTime, maxOf, runStatusTag, scaleX, scaleY, targetVersionOf } from './chartUtils'
 
 const props = defineProps<{
@@ -77,7 +78,32 @@ const errorTopN = ref<PerfErrorClassItem[]>([])
 
 /** U-8 layer 3: a pinned golden run of the same scenario, if any — one click
  *  compares against it without hunting through the dropdown. */
-const goldenCandidate = computed(() => candidates.value.find((r) => r.mark === 'GOLDEN') ?? null)
+const goldenCandidate = computed(() => goldenRun.value)
+
+/** Compare picker search (selector tier 2): the run history grows with every
+ *  launch, so the door takes a server-side keyword and a bounded newest window
+ *  instead of hauling the whole list. The chosen row's label is kept by the
+ *  single merge helper even when it drops out of a narrow page. */
+const candidateLoading = ref(false)
+const candidateKeyword = ref('')
+const goldenRun = ref<PerfRunItem | null>(null)
+
+function comparableRun(r: PerfRunItem): boolean {
+  return r.status !== 1 && r.id !== props.runId
+}
+
+async function searchCandidates(keyword: string): Promise<void> {
+  candidateKeyword.value = keyword.trim()
+  candidateLoading.value = true
+  try {
+    const rows = await listPerfRuns(props.projectId, props.scenarioId, candidateKeyword.value, 50)
+    candidates.value = mergeRemoteOptions(rows.filter(comparableRun), compareRunB.value, candidates.value)
+  } catch {
+    candidates.value = []
+  } finally {
+    candidateLoading.value = false
+  }
+}
 
 async function loadReport() {
   report.value = null
@@ -98,11 +124,12 @@ async function loadReport() {
   } catch {
     errorTopN.value = []
   }
+  await searchCandidates('')
   try {
-    const all = await listPerfRuns(props.projectId, props.scenarioId)
-    candidates.value = all.filter((r) => r.status !== 1 && r.id !== props.runId)
+    const golden = await listPerfRuns(props.projectId, props.scenarioId, undefined, 1, 'GOLDEN')
+    goldenRun.value = golden.find(comparableRun) ?? null
   } catch {
-    candidates.value = []
+    goldenRun.value = null
   }
 }
 
@@ -417,11 +444,21 @@ function ceilingRowClass({ row }: { row: { step: number; passed: boolean } }) {
 
     <div v-if="report" class="perf-report__compare" data-test="perf-compare">
       <h4 class="perf-report__subtitle">{{ t('perf.report.compareTitle') }}</h4>
-      <p v-if="!candidates.length" class="perf-report__hint">{{ t('perf.report.compareEmpty') }}</p>
+      <p v-if="!candidates.length && !candidateKeyword" class="perf-report__hint">{{ t('perf.report.compareEmpty') }}</p>
       <div v-else class="perf-report__compare-bar">
         <span class="cmp-label">A #{{ runId }}</span>
         <span class="cmp-vs">vs</span>
-        <el-select v-model="compareRunB" filterable style="width: 280px" data-test="perf-compare-select" :placeholder="t('perf.report.comparePick')">
+        <el-select
+          v-model="compareRunB"
+          filterable
+          remote
+          reserve-keyword
+          :remote-method="searchCandidates"
+          :loading="candidateLoading"
+          style="width: 280px"
+          data-test="perf-compare-select"
+          :placeholder="t('perf.report.comparePick')"
+        >
           <el-option
             v-for="c in candidates"
             :key="c.id"

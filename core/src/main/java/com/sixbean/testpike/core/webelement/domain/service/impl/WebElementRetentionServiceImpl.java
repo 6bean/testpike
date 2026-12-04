@@ -69,7 +69,7 @@ public class WebElementRetentionServiceImpl implements WebElementRetentionServic
                 moved++;
             } catch (ServiceException e) {
                 // Concurrent edit won the race: the row moves next round.
-                log.debug("候选自动退役跳过 id={}: {}", row[0], e.getMessage());
+                log.debug("candidate auto-retire skipped id={}: {}", row[0], e.getMessage());
             }
         }
         return moved;

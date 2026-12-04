@@ -4,7 +4,9 @@ import java.util.List;
 
 
 public record KnowledgeReconcileResult(List<Long> repairedDocIds, List<Long> orphanDeletedDocIds,
-                                       int ledgerActiveRows, int vectorRowsAfter) {
+                                       int ledgerActiveRows, int vectorRowsAfter,
+                                       List<KnowledgeOversizedSkip> skippedOversized,
+                                       List<KnowledgeSplitDoc> splitDocs) {
 
     
     public boolean clean() {

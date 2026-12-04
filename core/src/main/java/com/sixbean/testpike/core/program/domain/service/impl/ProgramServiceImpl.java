@@ -39,7 +39,9 @@ public class ProgramServiceImpl implements ProgramService {
     @Override
     public long create(String name, String description, long operatorId) {
         if (name == null || name.isBlank()) {
-            throw new ServiceException("Program name is required", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Program name is required -- enter a name in the \"New Program Set\""
+                            + " dialog on the Programs page, then submit again",
+                    BizErrorCode.VALIDATION_ERROR);
         }
         KeyHolder keyHolder = new GeneratedKeyHolder();
         try {
@@ -51,7 +53,9 @@ public class ProgramServiceImpl implements ProgramService {
                             .addValue("operatorId", operatorId),
                     keyHolder, new String[]{"id"});
         } catch (DuplicateKeyException e) {
-            throw new ServiceException("A program with this name already exists: " + name,
+            throw new ServiceException("A program with this name already exists: " + name
+                            + " -- pick another name in the \"New Program Set\" dialog, or open"
+                            + " the existing program from the list on the Programs page and retry",
                     BizErrorCode.RESOURCE_CONFLICT);
         }
         return keyHolder.getKey().longValue();
@@ -67,14 +71,16 @@ public class ProgramServiceImpl implements ProgramService {
                         .addValue("description", description)
                         .addValue("id", programId));
         if (rows == 0) {
-            throw new ServiceException("Program no longer exists", BizErrorCode.NOT_FOUND);
+            throw new ServiceException("Program no longer exists -- reopen the Programs page to"
+                            + " refresh the list, then retry the edit", BizErrorCode.NOT_FOUND);
         }
     }
 
     @Override
     public void setState(long programId, int state, long operatorId) {
         if (state != 0 && state != 1) {
-            throw new ServiceException("Program state must be 1 (active) or 0 (archived)",
+            throw new ServiceException("Program state must be 1 (active) or 0 (archived) -- use the"
+                            + " Archive or Restore action in the row menu on the Programs page",
                     BizErrorCode.VALIDATION_ERROR);
         }
         requireExists(programId);
@@ -94,7 +100,8 @@ public class ProgramServiceImpl implements ProgramService {
                 new MapSqlParameterSource("pid", programId), Integer.class);
         if (referencedJourneys != null && referencedJourneys > 0) {
             throw new ServiceException("This program still has " + referencedJourneys
-                    + " journey plan(s) referencing it; delete those journeys first",
+                    + " journey plan(s) referencing it; open the Journeys page and remove those journeys"
+                    + " first, then remove the program",
                     BizErrorCode.RESOURCE_CONFLICT);
         }
         // The lens holds nothing else: dropping it only removes membership and grant rows.
@@ -114,7 +121,8 @@ public class ProgramServiceImpl implements ProgramService {
                         rs.getString("description"), rs.getInt("state"),
                         ViewFormats.formatTs(rs.getTimestamp("created_at"))));
         if (rows.isEmpty()) {
-            throw new ServiceException("Program does not exist or was deleted", BizErrorCode.NOT_FOUND);
+            throw new ServiceException("Program does not exist or was deleted -- reopen the"
+                            + " Programs page to refresh the list", BizErrorCode.NOT_FOUND);
         }
         return rows.get(0);
     }
@@ -135,7 +143,10 @@ public class ProgramServiceImpl implements ProgramService {
         Integer project = jdbc.queryForObject("SELECT count(*) FROM tp_project WHERE id = :id",
                 new MapSqlParameterSource("id", projectId), Integer.class);
         if (project == null || project == 0) {
-            throw new ServiceException("Project does not exist: " + projectId, BizErrorCode.NOT_FOUND);
+            throw new ServiceException("Project does not exist: " + projectId
+                            + " -- pick an existing project in the \"Manage Projects\" picker on"
+                            + " the program detail page, then add it again",
+                    BizErrorCode.NOT_FOUND);
         }
         try {
             jdbc.update("INSERT INTO tp_program_project (program_id, project_id, created_by) "
@@ -145,7 +156,8 @@ public class ProgramServiceImpl implements ProgramService {
                             .addValue("proj", projectId)
                             .addValue("operatorId", operatorId));
         } catch (DuplicateKeyException e) {
-            throw new ServiceException("This project is already in the program",
+            throw new ServiceException("This project is already in the program -- check the project"
+                            + " list under \"Manage Projects\" on the program detail page",
                     BizErrorCode.RESOURCE_CONFLICT);
         }
     }
@@ -200,7 +212,8 @@ public class ProgramServiceImpl implements ProgramService {
         Integer n = jdbc.queryForObject("SELECT count(*) FROM tp_program WHERE id = :id",
                 new MapSqlParameterSource("id", programId), Integer.class);
         if (n == null || n == 0) {
-            throw new ServiceException("Program does not exist or was deleted", BizErrorCode.NOT_FOUND);
+            throw new ServiceException("Program does not exist or was deleted -- reopen the"
+                            + " Programs page to refresh the list", BizErrorCode.NOT_FOUND);
         }
     }
 }

@@ -1,5 +1,8 @@
 package com.sixbean.testpike.core.appauto.api.controller;
 
+import com.sixbean.testpike.common.storage.Upload;
+import com.sixbean.testpike.common.storage.UploadChannel;
+
 import com.sixbean.testpike.common.clientobject.Response;
 import com.sixbean.testpike.common.exception.BizErrorCode;
 import com.sixbean.testpike.common.exception.ServiceException;
@@ -51,6 +54,7 @@ public class AppautoAppInternalController {
     }
 
     
+    @Upload(UploadChannel.APP_PACKAGE)
     @PostMapping("/apps/{id}/package")
     public Response<String> uploadPackage(@PathVariable long id,
                                           @RequestPart("file") MultipartFile file) throws IOException {
@@ -71,9 +75,9 @@ public class AppautoAppInternalController {
             @RequestBody java.util.Map<String, Object> body) {
         Object taskId = body.get("taskId");
         if (taskId == null) {
-            throw new ServiceException("taskId 不能为空：下载授权按任务行反查归属——"
-                    + "请在「被测应用档案」页从具体任务发起下载（示例请求体：{\"taskId\":123}）",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("taskId is required: the download grant resolves ownership from the task row - "
+                    + "start the download from a concrete task on the app profile page (example body: {\"taskId\":123})",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("appauto.appTask.err.taskIdRequired");
         }
         return Response.builderSuccess(appService.grantPackageDownload(
                 Long.parseLong(String.valueOf(taskId)), body.get("artifactRef")));

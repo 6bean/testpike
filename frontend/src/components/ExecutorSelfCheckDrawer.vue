@@ -1,5 +1,5 @@
 <template>
-  <el-drawer v-model="visible" size="620px" :title="t('exec.selfCheckTitle')" data-test="self-check-drawer">
+  <el-drawer v-model="visible" size="720px" :title="t('exec.selfCheckTitle')" data-test="self-check-drawer">
     <TableSkeleton v-if="loading" :cols="4" data-test="self-check-skeleton" />
     <el-empty v-else-if="!report" :description="t('exec.selfCheckLoadFail')" data-test="self-check-empty" />
     <template v-else>

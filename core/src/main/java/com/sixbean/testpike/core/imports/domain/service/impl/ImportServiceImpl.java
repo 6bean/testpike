@@ -132,7 +132,8 @@ public class ImportServiceImpl implements ImportService {
     public ImportResult retryFailedCases(Long operatorId, long projectId, byte[] file, String fileName,
                                          Integer targetStatus, List<Integer> retryRows) {
         if (retryRows == null || retryRows.isEmpty()) {
-            throw new ServiceException("重试请求未包含失败行号（行号不能为空）——请在「存量导入」结果的「失败明细」勾选需重试的行，再点「一键重试失败项」", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("重试请求未包含失败行号（行号不能为空）——请在「存量导入」结果的「失败明细」勾选需重试的行，再点「一键重试失败项」", BizErrorCode.VALIDATION_ERROR) // no-cjk-keep: legacy refusal sentence kept verbatim; the locale sentence renders from the attached key
+                    .withMessageKey("import.retry.emptyRows");
         }
         projectService.get(projectId);
         int status = normalizeTargetStatus(targetStatus);
@@ -178,7 +179,8 @@ public class ImportServiceImpl implements ImportService {
         int status = targetStatus == null ? TARGET_STATUS_PENDING_REVIEW : targetStatus;
         if (status != TARGET_STATUS_PENDING_REVIEW && status != TARGET_STATUS_APPROVED) {
             throw new ServiceException("导入后状态仅支持「待评审」(1) 或「已通过」(3)，实际传入: " + status + "——请在「存量导入」弹窗「导入后状态」下拉重新选择",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("import.status.unsupported", status);
         }
         return status;
     }

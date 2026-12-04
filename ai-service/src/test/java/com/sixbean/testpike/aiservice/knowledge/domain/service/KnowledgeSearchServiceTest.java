@@ -45,6 +45,9 @@ class KnowledgeSearchServiceTest {
     private static final long PROJECT_A = 7001L;
     private static final long PROJECT_B = 7002L;
 
+    private final java.util.concurrent.atomic.AtomicLong nextSeedDocId =
+            new java.util.concurrent.atomic.AtomicLong(780_000L);
+
     @Autowired
     private PgVectorStore store;
 
@@ -82,7 +85,11 @@ class KnowledgeSearchServiceTest {
         String id = UUID.randomUUID().toString();
         createdIds.add(id);
         Map<String, Object> metadata = new HashMap<>();
-        metadata.put(KnowledgeMetadataFields.DOC_ID, 1L);
+        // Distinct ledger doc ids per seeded row: the fixtures model separate
+        // documents; sharing one doc_id would trip the per-document chunk cap
+        // (kb.search.max-chunks-per-doc) and confuse flooding tests with the
+        // plain ranking corpus.
+        metadata.put(KnowledgeMetadataFields.DOC_ID, nextSeedDocId.getAndIncrement());
         metadata.put(KnowledgeMetadataFields.PROJECT_ID, projectId);
         metadata.put(KnowledgeMetadataFields.PACK_ID, 0L);
         metadata.put(KnowledgeMetadataFields.SOURCE_TYPE, sourceType);
@@ -196,7 +203,7 @@ class KnowledgeSearchServiceTest {
 
 
     @Test
-    void TC_G2_01_双路融合含项目A与全局_零泄漏项目B() {
+    void dualRouteFusionCoversProjectAndGlobalWithZeroCrossProjectLeak() {
         seed(PROJECT_A, "TEST_CASE", false, "zh", "A项目用例规范", false);
         seed(0L, "TEST_SPEC", false, "zh", "全局通用规范", false);
         seed(PROJECT_B, "TEST_CASE", false, "zh", "B项目私有", false);
@@ -204,14 +211,16 @@ class KnowledgeSearchServiceTest {
         List<KnowledgeSearchItem> items = service(new KnowledgeSearchProperties())
                 .search(request(PROJECT_A, "CASE_GEN", null));
 
-        assertTrue(items.stream().anyMatch(i -> "A项目用例规范".equals(i.title())), "项目内链路必命中：" + titles(items));
-        assertTrue(items.stream().anyMatch(i -> "全局通用规范".equals(i.title())), "全局链路必命中（H5）：" + titles(items));
-        assertFalse(items.stream().anyMatch(i -> "B项目私有".equals(i.title())),
-                "跨项目零泄漏（14 §9.2 应用层强制）：" + titles(items));
+        assertTrue(items.stream().anyMatch(i -> "A项目用例规范".equals(i.title())), // no-cjk-keep: project title is the CJK corpus fixture
+                "project-scoped route must be hit: " + titles(items));
+        assertTrue(items.stream().anyMatch(i -> "全局通用规范".equals(i.title())), // no-cjk-keep: global title is the CJK corpus fixture
+                "global route must be hit (H5): " + titles(items));
+        assertFalse(items.stream().anyMatch(i -> "B项目私有".equals(i.title())), // no-cjk-keep: other-project title is the CJK corpus fixture
+                "zero cross-project leakage must hold at the application layer: " + titles(items));
     }
 
     @Test
-    void IT_KB_01_INACTIVE行检索必过滤() {
+    void inactiveChunkIsFilteredFromSearch() {
         String id = UUID.randomUUID().toString();
         createdIds.add(id);
         Map<String, Object> metadata = new HashMap<>();
@@ -225,12 +234,12 @@ class KnowledgeSearchServiceTest {
 
         List<KnowledgeSearchItem> items = service(new KnowledgeSearchProperties())
                 .search(request(PROJECT_A, "CASE_GEN", null));
-        assertFalse(titles(items).contains("已下线规范"), "T177 软下线行禁进结果集（14 §4.4）");
+        assertFalse(titles(items).contains("已下线规范"), "soft-disabled rows must not enter the result set"); // no-cjk-keep: disabled title is the CJK corpus fixture
     }
 
 
     @Test
-    void IT_KB_02_阈值边界_低于不注入_达标命中() {
+    void thresholdBoundaryKeepsAtScoreAndExcludesBelow() {
         seed(PROJECT_A, "TEST_SPEC", false, "zh", "达标命中", 0.9);
         seed(PROJECT_A, "TEST_SPEC", false, "zh", "低于阈值排除", 0.5);
 
@@ -238,13 +247,13 @@ class KnowledgeSearchServiceTest {
         props.setCaseGenThreshold(0.8);
         List<KnowledgeSearchItem> items = service(props).search(request(PROJECT_A, "CASE_GEN", null));
 
-        assertTrue(titles(items).contains("达标命中"), "达标命中：" + titles(items));
-        assertFalse(titles(items).contains("低于阈值排除"), "低于阈值不注入防噪音：" + titles(items));
+        assertTrue(titles(items).contains("达标命中"), "chunk meeting the threshold must be kept: " + titles(items)); // no-cjk-keep: pass title is the CJK corpus fixture
+        assertFalse(titles(items).contains("低于阈值排除"), "chunk below the threshold must be excluded as noise: " + titles(items)); // no-cjk-keep: below-threshold title is the CJK corpus fixture
     }
 
 
     @Test
-    void rerank_excellent加权仅TEST_CASE_SPEC反馈各按其系数() {
+    void rerankWeightsExcellentOnlyForTestCaseAndAppliesPerSourceFactors() {
         seed(PROJECT_A, "TEST_CASE", true, "zh-CN", "优秀用例", 0.9);        // 0.9*1.2+0.05=1.13
         seed(PROJECT_A, "TEST_SPEC", true, "en", "规范也带excellent", 0.9);
         seed(PROJECT_A, "FEEDBACK", false, "en", "反馈样本", 0.9);            // 0.9*0.8=0.72
@@ -254,18 +263,18 @@ class KnowledgeSearchServiceTest {
         props.setGlobalWeight(0.0);
         List<KnowledgeSearchItem> items = service(props).search(request(PROJECT_A, "CASE_GEN", null));
 
-        assertEquals(List.of("优秀用例", "规范也带excellent", "反馈样本"), titles(items),
-                "排序=excellent×1.2 仅 TEST_CASE、SPEC×1.1、FEEDBACK×0.8（14 §5.2）");
+        assertEquals(List.of("优秀用例", "规范也带excellent", "反馈样本"), titles(items), // no-cjk-keep: result titles are the CJK corpus fixture
+                "rank order: excellent x1.2 applies to TEST_CASE only, SPEC x1.1, FEEDBACK x0.8");
         Map<String, Double> byTitle = new HashMap<>();
         items.forEach(i -> byTitle.put(i.title(), i.score()));
-        assertEquals(0.9 * 1.2 + 0.05, byTitle.get("优秀用例"), 1e-6, "lang 命中 +0.05 叠加");
-        assertEquals(0.9 * 1.1, byTitle.get("规范也带excellent"), 1e-6,
-                "TEST_SPEC 类 excellent=true 不乘用例系数（×1.2 仅 TEST_CASE）");
+        assertEquals(0.9 * 1.2 + 0.05, byTitle.get("优秀用例"), 1e-6, "language match adds the +0.05 bonus on top"); // no-cjk-keep: case title is the CJK corpus fixture
+        assertEquals(0.9 * 1.1, byTitle.get("规范也带excellent"), 1e-6, // no-cjk-keep: spec title is the CJK corpus fixture
+                "TEST_SPEC rows with excellent=true must not take the case factor (x1.2 is TEST_CASE only)");
         assertEquals(0.9 * 0.8, byTitle.get("反馈样本"), 1e-6);
     }
 
     @Test
-    void lang一致加分0_05_不一致不加分() {
+    void matchingLanguageGetsBonusAndMismatchGetsNone() {
         seed(PROJECT_A, "TEST_SPEC", false, "zh-CN", "同语言", false);
         seed(PROJECT_A, "TEST_SPEC", false, "en", "异语言", false);
 
@@ -273,15 +282,15 @@ class KnowledgeSearchServiceTest {
         props.setFusionMode("weighted");
         List<KnowledgeSearchItem> items = service(props).search(request(PROJECT_A, "CASE_GEN", null));
 
-        assertEquals(List.of("同语言", "异语言"), titles(items), "lang==项目默认语言(+0.05) 排前");
+        assertEquals(List.of("同语言", "异语言"), titles(items), "language-matching chunk ranks first with the bonus"); // no-cjk-keep: language titles are the CJK corpus fixture
         double zh = items.get(0).score();
         double en = items.get(1).score();
-        assertEquals(0.05, zh - en, 1e-6, "加分差=lang-bonus 面值");
+        assertEquals(0.05, zh - en, 1e-6, "score gap equals the language-bonus face value");
     }
 
 
     @Test
-    void weighted融合_项目内0_7_全局0_3() {
+    void weightedFusionScoresProjectRouteAboveGlobalRoute() {
         seed(PROJECT_A, "TEST_CASE", false, "en", "项目内", false);
         seed(0L, "TEST_CASE", false, "en", "全局", false);
 
@@ -289,13 +298,13 @@ class KnowledgeSearchServiceTest {
         props.setFusionMode("weighted");
         List<KnowledgeSearchItem> items = service(props).search(request(PROJECT_A, "CASE_GEN", null));
 
-        assertEquals(List.of("项目内", "全局"), titles(items), "项目内权重链路压过全局（H5 项目内优先）");
+        assertEquals(List.of("项目内", "全局"), titles(items), "project route outweighs the global route under weighted fusion (H5 project-first)"); // no-cjk-keep: route titles are the CJK corpus fixture
         assertEquals(0.7, items.get(0).score(), 1e-6);
-        assertEquals(0.3, items.get(1).score(), 1e-6, "global-weight=0.3（14 §5.1）");
+        assertEquals(0.3, items.get(1).score(), 1e-6, "global route scores with the 0.3 global weight");
     }
 
     @Test
-    void RRF融合_k60_两条链路名次合成() {
+    void rrfFusionCombinesRanksFromBothRoutes() {
         seed(PROJECT_A, "TEST_CASE", false, "en", "A链路第1", 1.0);
         seed(PROJECT_A, "TEST_CASE", false, "en", "A链路第2", 0.9);
         seed(0L, "TEST_CASE", false, "en", "B链路第1", 1.0);
@@ -304,36 +313,102 @@ class KnowledgeSearchServiceTest {
         props.setFusionMode("rrf");
         List<KnowledgeSearchItem> items = service(props).search(request(PROJECT_A, "CASE_GEN", null));
 
-        assertEquals(3, items.size(), "三行全融合：" + titles(items));
-        assertEquals(1.0 / 61, items.get(0).score(), 1e-6, "rank1 RRF 分=1/(60+1)");
+        assertEquals(3, items.size(), "all three seeded rows must survive fusion: " + titles(items));
+        assertEquals(1.0 / 61, items.get(0).score(), 1e-6, "rank-1 RRF score equals 1/(60+1)");
         KnowledgeSearchItem last = items.get(2);
-        assertEquals(1.0 / 62, last.score(), 1e-6, "A 链路第 2 名=1/(60+2) 排末");
+        assertEquals(1.0 / 62, last.score(), 1e-6, "route-A rank-2 scores 1/(60+2) and lands last");
         assertEquals("A链路第2", last.title());
-        assertTrue(titles(items).subList(0, 2).containsAll(List.of("A链路第1", "B链路第1")),
-                "两条链路 rank1 并列压过 rank2：" + titles(items));
+        assertTrue(titles(items).subList(0, 2).containsAll(List.of("A链路第1", "B链路第1")), // no-cjk-keep: route titles are the CJK corpus fixture
+                "both rank-1 rows from the two routes tie ahead of rank-2: " + titles(items));
     }
 
 
     @Test
-    void 场景topK截断_请求覆写生效_未知场景人话拒() {
+    void sceneTopKTruncatesAndUnknownSceneIsRejectedWithAnExplicitError() {
         for (int i = 1; i <= 7; i++) {
             seed(PROJECT_A, "TEST_SPEC", false, "en", "行" + i, false);
         }
         List<KnowledgeSearchItem> items = service(new KnowledgeSearchProperties())
                 .search(request(PROJECT_A, "CASE_GEN", null));
-        assertEquals(5, items.size(), "场景默认 topK 截断");
+        assertEquals(5, items.size(), "scene default topK truncates the result set");
 
         List<KnowledgeSearchItem> overridden = service(new KnowledgeSearchProperties())
                 .search(request(PROJECT_A, "CASE_GEN", 2));
-        assertEquals(2, overridden.size(), "请求 topK 覆写（重排后截断）");
+        assertEquals(2, overridden.size(), "request topK override truncates after reranking");
 
         assertThrows(ServiceException.class,
                 () -> service(new KnowledgeSearchProperties()).search(request(PROJECT_A, "NO_SUCH", null)),
-                "未知场景人话拒（禁静默按兜底跑）");
+                "unknown scene must be rejected with an explicit error instead of silently using the fallback");
     }
 
     @Test
-    void 场景枚举面值锚_14_5_3表() {
+    void perDocumentChunkCapsSplitFloodWhileLettingOtherDocsThrough() {
+        long floodedDoc = 790_001L;
+        for (int seq = 1; seq <= 4; seq++) {
+            seedChunkOfDoc(floodedDoc, seq, "拆分文档第" + seq + "块");
+        }
+        seed(PROJECT_A, "TEST_SPEC", false, "en", "另一篇文档", false);
+        try {
+            List<KnowledgeSearchItem> items = service(new KnowledgeSearchProperties())
+                    .search(request(PROJECT_A, "BUSINESS", 6));
+            long floodedKept = items.stream()
+                    .filter(i -> Long.valueOf(floodedDoc).equals(i.docId())).count();
+            assertEquals(2, floodedKept, "default kb.search.max-chunks-per-doc=2 caps one split doc");
+            assertTrue(items.stream().anyMatch(i -> "另一篇文档".equals(i.title())),
+                    "other documents keep their slots: " + items); // no-cjk-keep: fixture title assertion
+        } finally {
+            deleteChunksOfDoc(floodedDoc);
+        }
+    }
+
+    @Test
+    void perDocumentChunkCapIsHotOverridableViaK8() {
+        long floodedDoc = 790_002L;
+        for (int seq = 1; seq <= 4; seq++) {
+            seedChunkOfDoc(floodedDoc, seq, "放开上限第" + seq + "块");
+        }
+        try {
+            CoreGateway gateway = mock(CoreGateway.class);
+            when(gateway.getSysConfig("kb.search.max-chunks-per-doc")).thenReturn("4");
+            when(gateway.getProject(anyLong())).thenReturn(new CoreGateway.ProjectBrief(1L, "P", "zh-CN", 1));
+            KnowledgeSearchProperties props = new KnowledgeSearchProperties();
+            KnowledgeSearchServiceImpl raised = new KnowledgeSearchServiceImpl(store,
+                    new KnowledgeSearchConfigResolver(gateway, props), props,
+                    new KnowledgeLangResolver(gateway), mock(KnowledgeHitRecorder.class),
+                    new NamedParameterJdbcTemplate(jdbcTemplate));
+            List<KnowledgeSearchItem> items = raised.search(request(PROJECT_A, "BUSINESS", 6));
+            long floodedKept = items.stream()
+                    .filter(i -> Long.valueOf(floodedDoc).equals(i.docId())).count();
+            assertEquals(4, floodedKept, "K8 override raises the per-document ceiling to 4");
+        } finally {
+            deleteChunksOfDoc(floodedDoc);
+        }
+    }
+
+    private void seedChunkOfDoc(long ledgerDocId, int chunkIndex, String title) {
+        String id = UUID.randomUUID().toString();
+        createdIds.add(id);
+        Map<String, Object> meta = new HashMap<>();
+        meta.put(KnowledgeMetadataFields.DOC_ID, ledgerDocId);
+        meta.put(KnowledgeMetadataFields.PROJECT_ID, PROJECT_A);
+        meta.put(KnowledgeMetadataFields.PACK_ID, 0L);
+        meta.put(KnowledgeMetadataFields.SOURCE_TYPE, "TEST_SPEC");
+        meta.put(KnowledgeMetadataFields.CASE_ID, 0L);
+        meta.put(KnowledgeMetadataFields.CHUNK_INDEX, chunkIndex);
+        meta.put(KnowledgeMetadataFields.TITLE, title);
+        meta.put(KnowledgeMetadataFields.LANG, "zh");
+        meta.put(KnowledgeMetadataFields.EXCELLENT, false);
+        meta.put(KnowledgeMetadataFields.STATUS, KnowledgeMetadataFields.ACTIVE);
+        store.add(List.of(Document.builder().id(id).text("标题 " + title).metadata(meta).build()));
+    }
+
+    private void deleteChunksOfDoc(long ledgerDocId) {
+        jdbcTemplate.update("DELETE FROM knowledge.tp_knowledge_chunk WHERE metadata->>'doc_id' = ?",
+                String.valueOf(ledgerDocId));
+    }
+
+    @Test
+    void sceneEnumDefaultFaceValuesMatchTheConfiguredTable() {
         assertEquals(5, KnowledgeSearchScene.CASE_GEN.getDefaultTopK());
         assertEquals(0.65, KnowledgeSearchScene.CASE_GEN.getDefaultThreshold(), 1e-9);
         assertEquals(3, KnowledgeSearchScene.SIMILARITY.getDefaultTopK());

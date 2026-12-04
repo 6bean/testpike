@@ -1,4 +1,6 @@
 import { ht } from '../utils/dictLabel'
+import { resolveBizMessage } from '../utils/bizErrorLocale'
+import { getLocale } from '../utils/i18n'
 import axios, { type AxiosInstance, type AxiosRequestConfig, type AxiosResponse, type InternalAxiosRequestConfig } from 'axios'
 import { showGuidedError } from '../utils/errorNotify'
 
@@ -8,6 +10,8 @@ export interface ApiResponse<T = unknown> {
   msg: string
   data: T
   success?: boolean
+  message_key?: string | null
+  params?: unknown[] | null
 }
 
 
@@ -85,12 +89,33 @@ const instance: AxiosInstance = axios.create({
   ...NO_XSRF,
 })
 
+/**
+ * Single point stamping the live UI locale onto every outgoing request.
+ * The backend entry resolver (X-Locale header -> request locale) keys all
+ * localized refusals/error contracts on this value, so one road serves all
+ * pages — no per-call-site header may exist (duplicate-source guard lives
+ * in the request layer, not per view).
+ */
+export function applyLocaleHeader(config: InternalAxiosRequestConfig): InternalAxiosRequestConfig {
+  config.headers['X-Locale'] = getLocale()
+  return config
+}
+
+/**
+ * Same single stamp for the bare-fetch doors (chat stream, task-event tail
+ * SSE): those roads physically bypass the axios interceptor, so they build
+ * their headers through this piece instead of repeating the key per call.
+ */
+export function localeStampedHeaders(extra: Record<string, string> = {}): Record<string, string> {
+  return { ...extra, 'X-Locale': getLocale() }
+}
+
 instance.interceptors.request.use((config: InternalAxiosRequestConfig) => {
   const token = getToken()
   if (token) {
     config.headers.Authorization = `Bearer ${token}`
   }
-  return config
+  return applyLocaleHeader(config)
 })
 
 /**
@@ -123,7 +148,7 @@ function tryRefresh(): Promise<boolean | 'transient'> {
       .post<ApiResponse<{ accessToken: string; tokenType: string; refreshToken?: string | null }>>(
         '/api/v1/auth/refresh',
         { refreshToken },
-        { timeout: 10000, ...NO_XSRF },
+        { timeout: 10000, ...NO_XSRF, headers: { 'X-Locale': getLocale() } },
       )
       .then((resp) => {
         const body = resp.data
@@ -222,9 +247,9 @@ instance.interceptors.response.use(
     }
     if (body.code === '403' || body.code === '40301') {
       gotoLogin()
-      showGuidedError(body.msg || ht('http.sessionExpired'), ht('components.nextStep'))
+      showGuidedError(resolveBizMessage(body, body.msg || ht('http.sessionExpired')), ht('components.nextStep'))
     }
-    throw new BizError(body.code, body.msg || ht('http.requestFailed'))
+    throw new BizError(body.code, resolveBizMessage(body, body.msg || ht('http.requestFailed')))
   },
   async (error) => {
     const config = error?.config as (AxiosRequestConfig & { _tpRetry?: boolean }) | undefined
@@ -242,7 +267,8 @@ instance.interceptors.response.use(
         // every time the NIC flaps .
         throw new BizError(NETWORK_ERROR_CODE, ht('http.networkError'))
       }
-      const msg = (error?.response?.data as ApiResponse | undefined)?.msg || ht('http.sessionExpired')
+      const raw401 = error?.response?.data as ApiResponse | undefined
+      const msg = resolveBizMessage(raw401, raw401?.msg || ht('http.sessionExpired'))
       gotoLogin()
       showGuidedError(msg, ht('components.nextStep'))
       throw new BizError('401', msg)
@@ -252,7 +278,7 @@ instance.interceptors.response.use(
     let msg = ''
     let bizCode = ''
     if (data && typeof data === 'object') {
-      msg = data.msg || data.message || ''
+      msg = resolveBizMessage(data as ApiResponse, data.msg || data.message || '')
       bizCode = data.code || ''
     }
     if (status === 428) {

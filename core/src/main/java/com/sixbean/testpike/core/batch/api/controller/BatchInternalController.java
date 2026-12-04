@@ -3,6 +3,7 @@ package com.sixbean.testpike.core.batch.api.controller;
 import com.sixbean.testpike.common.clientobject.Response;
 import com.sixbean.testpike.core.audit.domain.component.OperatorContext;
 import com.sixbean.testpike.core.batch.api.dto.BatchCaseInfo;
+import com.sixbean.testpike.core.batch.api.dto.BatchChangeRef;
 import com.sixbean.testpike.core.batch.api.dto.BatchCreateInput;
 import com.sixbean.testpike.core.batch.api.dto.BatchFromTemplateInput;
 import com.sixbean.testpike.core.batch.api.dto.BatchInfo;
@@ -120,6 +121,10 @@ public class BatchInternalController {
                                             @RequestBody(required = false) BatchStartInput body) {
         long operator = OperatorContext.currentOperatorId();
         EnvOverrideInput overrides = body == null ? null : body.envOverrides();
+        List<BatchChangeRef> changedRefs = body == null ? null : body.changedRefs();
+        if (changedRefs != null && !changedRefs.isEmpty()) {
+            return Response.builderSuccess(batchService.start(operator, id, overrides, changedRefs));
+        }
         return Response.builderSuccess(overrides == null || !overrides.hasAny()
                 ? batchService.start(operator, id)
                 : batchService.start(operator, id, overrides));

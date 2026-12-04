@@ -128,6 +128,11 @@ public class ExecTaskServiceImpl implements ExecTaskService {
     private final com.sixbean.testpike.core.webelement.domain.component.WebElementAnchorStatWriteback webElementAnchorStatWriteback;
     /** Self-heal evidence rows land in the heal ledger verbatim (single write path). */
     private final com.sixbean.testpike.core.webelement.domain.component.StepHealEvidenceWriteback stepHealEvidenceWriteback;
+    private final com.sixbean.testpike.core.webelement.domain.component.WebElementAnchorLocateWriteback webElementAnchorLocateWriteback;
+    /** Assertion-validity probe notes settle on the shared fidelity ledger (single write path). */
+    private final com.sixbean.testpike.core.executor.domain.component.AssertionValidityProbeLedgerWriteback assertionValidityProbeLedgerWriteback;
+    /** On-site grade-3 owner: raises a passed functional relay whose probe run killed every applied assertion. */
+    private final com.sixbean.testpike.core.cases.domain.component.CaseEvidenceGradePromoter caseEvidenceGradePromoter;
     /** grade-3 owner: settles write-back platform-reproof ledger entries with the terminal result. */
     private final com.sixbean.testpike.core.script.domain.component.ScriptWritebackPlatformReproof scriptWritebackPlatformReproof;
     
@@ -175,6 +180,10 @@ public class ExecTaskServiceImpl implements ExecTaskService {
  *  engine face of the claiming executor (claim skip + order-side early reject). */
     private final com.sixbean.testpike.core.perf.domain.component.PerfEngineRoutingSupport
             perfEngineRoutingSupport;
+    /** Browser-kernel routing: claim-side candidate skip + order-side
+     *  all-red rejection (GA-4 posture, honest absence never read as red). */
+    private final com.sixbean.testpike.core.executor.domain.component
+            .BrowserKernelDispatchSupport browserKernelDispatchSupport;
 
  
     private final com.sixbean.testpike.core.executor.domain.component.AppAutoDispatchSupport
@@ -208,6 +217,12 @@ public class ExecTaskServiceImpl implements ExecTaskService {
                                        webElementAnchorStatWriteback,
                                com.sixbean.testpike.core.webelement.domain.component.StepHealEvidenceWriteback
                                        stepHealEvidenceWriteback,
+                               com.sixbean.testpike.core.webelement.domain.component.WebElementAnchorLocateWriteback
+                                       webElementAnchorLocateWriteback,
+                               com.sixbean.testpike.core.executor.domain.component.AssertionValidityProbeLedgerWriteback
+                                       assertionValidityProbeLedgerWriteback,
+                               com.sixbean.testpike.core.cases.domain.component.CaseEvidenceGradePromoter
+                                       caseEvidenceGradePromoter,
                                com.sixbean.testpike.core.script.domain.component.ScriptWritebackPlatformReproof
                                        scriptWritebackPlatformReproof,
                                com.sixbean.testpike.core.batch.domain.component.BatchContextStore batchContextStore,
@@ -229,6 +244,8 @@ public class ExecTaskServiceImpl implements ExecTaskService {
                                        perfRunResultFinalizer,
                                com.sixbean.testpike.core.perf.domain.component.PerfEngineRoutingSupport
                                        perfEngineRoutingSupport,
+                               com.sixbean.testpike.core.executor.domain.component.BrowserKernelDispatchSupport
+                                       browserKernelDispatchSupport,
                                com.sixbean.testpike.core.executor.domain.component.AppAutoDispatchSupport
                                        appAutoDispatchSupport,
                                com.sixbean.testpike.core.executor.domain.component.AppAutoPreflightGate
@@ -264,6 +281,9 @@ public class ExecTaskServiceImpl implements ExecTaskService {
         this.sessionAuthRejectionWriteback = sessionAuthRejectionWriteback;
         this.webElementAnchorStatWriteback = webElementAnchorStatWriteback;
         this.stepHealEvidenceWriteback = stepHealEvidenceWriteback;
+        this.webElementAnchorLocateWriteback = webElementAnchorLocateWriteback;
+        this.assertionValidityProbeLedgerWriteback = assertionValidityProbeLedgerWriteback;
+        this.caseEvidenceGradePromoter = caseEvidenceGradePromoter;
         this.scriptWritebackPlatformReproof = scriptWritebackPlatformReproof;
         this.batchContextStore = batchContextStore;
         this.sessionDeclarationSupport = sessionDeclarationSupport;
@@ -275,6 +295,7 @@ public class ExecTaskServiceImpl implements ExecTaskService {
         this.perfRunDispatchSupport = perfRunDispatchSupport;
         this.perfRunResultFinalizer = perfRunResultFinalizer;
         this.perfEngineRoutingSupport = perfEngineRoutingSupport;
+        this.browserKernelDispatchSupport = browserKernelDispatchSupport;
         this.appAutoDispatchSupport = appAutoDispatchSupport;
         this.appAutoPreflightGate = appAutoPreflightGate;
         this.appautoLeaseRunRecorder = appautoLeaseRunRecorder;
@@ -287,38 +308,59 @@ public class ExecTaskServiceImpl implements ExecTaskService {
     @Transactional
     public long create(ExecTaskCreateInput input) {
         if (input.projectId() <= 0 || input.caseId() <= 0) {
-            throw new ServiceException("项目与用例不能为空——请在顶栏选择所属项目后，从「用例详情」发起试运行", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("项目与用例不能为空——请在顶栏选择所属项目后，从「用例详情」发起试运行", BizErrorCode.VALIDATION_ERROR).withMessageKey("exec.preflight.case_required");
         }
         if (input.actionJson() == null || input.actionJson().isBlank()) {
-            throw new ServiceException("动作 JSON 不能为空——请在「用例详情」点「生成脚本」产出脚本后再发起试运行", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("动作 JSON 不能为空——请在「用例详情」点「生成脚本」产出脚本后再发起试运行", BizErrorCode.VALIDATION_ERROR).withMessageKey("exec.preflight.script_required");
         }
         if (input.envId() == null) {
-            throw new ServiceException("请选择执行环境（开发/测试/预发/生产）——请在「选择执行环境」下拉中选择环境后重试", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("请选择执行环境（开发/测试/预发/生产）——请在「选择执行环境」下拉中选择环境后重试", BizErrorCode.VALIDATION_ERROR).withMessageKey("exec.preflight.env_required");
         }
         ProjectEnvInfo env = projectEnvService.get(input.projectId(), input.envId());
         if (env.envType() == 4) {
             throw new ServiceException("生产环境默认禁止执行（生产防护）——请在「选择执行环境」下拉改为开发/测试/预发环境后重试",
-                    BizErrorCode.FORBIDDEN);
+                    BizErrorCode.FORBIDDEN).withMessageKey("exec.preflight.prod_forbidden");
         }
         String effectiveUrl = input.effectiveBaseUrl(env.baseUrl());
         if (prodBlacklistGuard.matches(effectiveUrl)) {
             throw new ServiceException("目标地址 " + effectiveUrl
                     + " 命中生产域名黑名单，禁止执行——请在「项目管理」环境配置改用非生产地址后重试；"
                     + "确需执行生产时请联系管理员核实域名黑名单",
-                    BizErrorCode.FORBIDDEN);
+                    BizErrorCode.FORBIDDEN).withMessageKey("exec.preflight.prod_blacklisted", effectiveUrl);
         }
         String browser = BrowserKernelSupport.resolve(input.browser(), env);
+        // Worker routing face: null keeps the legacy default (1 = functional run).
+        // The assertion-validity probe dispatcher passes 4 so the replay rides
+        // the api-test worker (envelope kind api-test-run has no browser steps —
+        // the shared claim->worker pick is purely by task_type).
+        int effectiveTaskType = input.taskType() == null ? 1 : input.taskType();
+        // Browser-kernel order gate: reject only when an online fleet exists
+        // and every row self-reports a broken kernel (zero rows written;
+        // empty fleet / unknown faces keep the normal queue contract).
+        if (effectiveTaskType == com.sixbean.testpike.core.executor.domain.component
+                .BrowserKernelDispatchSupport.TASK_TYPE_BROWSER) {
+            java.util.List<java.util.Map<String, Object>> onlineFaces =
+                    executorService.onlineCapabilities();
+            String kernelReject = browserKernelDispatchSupport
+                    .explainNoCapableBrowserExecutor(onlineFaces);
+            if (kernelReject != null) {
+                throw new ServiceException(kernelReject, BizErrorCode.VALIDATION_ERROR)
+                        .withMessageKey("executor.dispatch.noBrowserKernel", onlineFaces.size());
+            }
+        }
         jdbcTemplate.update("""
                 UPDATE tp_test_case SET status = 6, version = version + 1, updated_at = now()
                 WHERE id = ? AND status = 3 AND deleted = 0
                 """, input.caseId());
         return jdbcTemplate.queryForObject("""
                 INSERT INTO tp_exec_task (project_id, case_id, status, schema_version,
-                                          action_json, env_base_url, env_version_snapshot, batch_id, browser)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id
+                                          action_json, env_base_url, env_version_snapshot,
+                                          batch_id, browser, task_type)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id
                 """, Long.class, input.projectId(), input.caseId(), STATUS_PENDING,
                 input.schemaVersion() == null ? "v2" : input.schemaVersion(),
-                input.actionJson(), effectiveUrl, env.versionSnapshot(), input.batchId(), browser);
+                input.actionJson(), effectiveUrl, env.versionSnapshot(), input.batchId(),
+                browser, effectiveTaskType);
     }
 
     
@@ -337,10 +379,10 @@ public class ExecTaskServiceImpl implements ExecTaskService {
     @Transactional
     public long createExploreAct(long projectId, String actionJson) {
         if (projectId <= 0) {
-            throw new ServiceException("探索动作的项目不能为空——请先在顶栏「所属项目」下拉选择项目，再发起探索动作", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("探索动作的项目不能为空——请先在顶栏「所属项目」下拉选择项目，再发起探索动作", BizErrorCode.VALIDATION_ERROR).withMessageKey("exec.preflight.explore_project_required");
         }
         if (actionJson == null || actionJson.isBlank()) {
-            throw new ServiceException("动作 JSON 不能为空——请在「用例详情」点「生成脚本」产出动作 JSON 后再发起", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("动作 JSON 不能为空——请在「用例详情」点「生成脚本」产出动作 JSON 后再发起", BizErrorCode.VALIDATION_ERROR).withMessageKey("exec.preflight.action_json_required");
         }
         validateExploreMobileShape(actionJson);
         return jdbcTemplate.queryForObject("""
@@ -370,14 +412,14 @@ public class ExecTaskServiceImpl implements ExecTaskService {
         if (!engine.isObject() || engine.isEmpty()) {
             throw new ServiceException("移动探索信封 engine 缺失（引擎描述符必随信封自带，"
                     + "执行器无会话语境禁猜引擎）——请补齐信封，格式：engine=引擎描述符对象",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("exec.envelope.engine_missing");
         }
         String serial = envelope.path("leaseRef").path("serial").asText("");
         if (serial.isBlank()) {
             throw new ServiceException("移动探索信封 leaseRef.serial 缺失（设备会话由 serial 定位，"
                     + "探索动作必须自带设备序列号）——请补齐信封，格式：leaseRef.serial=已预约设备序列号"
                     + "（可在「设备预约日历」确认设备已预约）",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("exec.envelope.serial_missing");
         }
     }
 
@@ -385,10 +427,10 @@ public class ExecTaskServiceImpl implements ExecTaskService {
     @Transactional
     public long createApiTestRun(long projectId, String actionJson) {
         if (projectId <= 0) {
-            throw new ServiceException("API 测试运行的项目不能为空——请在顶栏选择所属项目后，从「用例详情」发起 API 测试运行", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("API 测试运行的项目不能为空——请在顶栏选择所属项目后，从「用例详情」发起 API 测试运行", BizErrorCode.VALIDATION_ERROR).withMessageKey("exec.preflight.api_project_required");
         }
         if (actionJson == null || actionJson.isBlank()) {
-            throw new ServiceException("动作 JSON 不能为空——请在「用例详情」点「生成脚本」产出动作 JSON 后再发起", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("动作 JSON 不能为空——请在「用例详情」点「生成脚本」产出动作 JSON 后再发起", BizErrorCode.VALIDATION_ERROR).withMessageKey("exec.preflight.action_json_required");
         }
         return jdbcTemplate.queryForObject("""
                 INSERT INTO tp_exec_task (project_id, case_id, status, schema_version,
@@ -401,7 +443,7 @@ public class ExecTaskServiceImpl implements ExecTaskService {
     @Transactional
     public long createPerfRunTask(long projectId, String actionJson) {
         if (projectId <= 0) {
-            throw new ServiceException("压测运行任务的项目不能为空——请先在顶栏「所属项目」下拉选择项目，再发起压测运行", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("压测运行任务的项目不能为空——请先在顶栏「所属项目」下拉选择项目，再发起压测运行", BizErrorCode.VALIDATION_ERROR).withMessageKey("exec.preflight.load_project_required");
         }
         perfRunDispatchSupport.validateEnvelope(projectId, actionJson);
         // GA-4 order-side early rejection (mirrors the app-auto health gate):
@@ -430,7 +472,7 @@ public class ExecTaskServiceImpl implements ExecTaskService {
     @Transactional
     public long createAppAutoRun(long projectId, long caseId, Long batchId, String actionJson) {
         if (projectId <= 0) {
-            throw new ServiceException("APP 自动化任务的项目不能为空——请先在顶栏「所属项目」下拉选择项目，再发起 APP 自动化任务", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("APP 自动化任务的项目不能为空——请先在顶栏「所属项目」下拉选择项目，再发起 APP 自动化任务", BizErrorCode.VALIDATION_ERROR).withMessageKey("exec.preflight.app_project_required");
         }
         appAutoDispatchSupport.validateEnvelope(projectId, actionJson);
         String preflight = appAutoPreflightGate.explainFailure(projectId, actionJson);
@@ -469,10 +511,10 @@ public class ExecTaskServiceImpl implements ExecTaskService {
     public ClaimTaskView claim(long executorId) {
         ExecutorInfo executor = executorService.get(executorId);
         if (executor == null) {
-            throw new ServiceException("执行器未注册——请启动执行器程序完成注册后再领取任务（注册状态可在「执行与试运行」的执行器总览查看）", BizErrorCode.NOT_FOUND);
+            throw new ServiceException("执行器未注册——请启动执行器程序完成注册后再领取任务（注册状态可在「执行与试运行」的执行器总览查看）", BizErrorCode.NOT_FOUND).withMessageKey("exec.runtime.executor_unregistered");
         }
         if (!executorService.isOnline(executorId)) {
-            throw new ServiceException("执行器不在线，无法领取任务——请检查执行机进程是否存活（心跳超过 15 秒未上报即判离线，在线状态可在「执行与试运行」的执行器总览查看）", BizErrorCode.STATE_MACHINE_REJECT);
+            throw new ServiceException("执行器不在线，无法领取任务——请检查执行机进程是否存活（心跳超过 15 秒未上报即判离线，在线状态可在「执行与试运行」的执行器总览查看）", BizErrorCode.STATE_MACHINE_REJECT).withMessageKey("exec.runtime.executor_offline");
         }
         if (executor.runningCnt() >= executor.capacity()) {
             return null;
@@ -496,6 +538,7 @@ public class ExecTaskServiceImpl implements ExecTaskService {
  // this executor's capability face skips the queue position (same candidate-
  // level continue posture as app-auto; parse happens once here at assembly).
         Map<Long, Boolean> perfSkipByTask = new LinkedHashMap<>();
+        Map<Long, Boolean> browserKernelSkipByTask = new LinkedHashMap<>();
         Map<Long, String> appSerialByTask = new LinkedHashMap<>();
         Map<Long, String> leaseKindByTask = new LinkedHashMap<>();
  // A-14 budget self-healing: envelope budgetMs is parsed once at candidate
@@ -505,7 +548,7 @@ public class ExecTaskServiceImpl implements ExecTaskService {
         Map<Long, Long> budgetByTask = new LinkedHashMap<>();
         List<long[]> candidates = jdbcTemplate.query("""
                 SELECT t.id, t.project_id, COALESCE(t.batch_id, 0) AS batch_id, COALESCE(b.env_id, 0) AS env_id,
-                       b.pool_tag_id, t.action_json
+                       b.pool_tag_id, COALESCE(t.task_type, 1) AS task_type, t.action_json
                 FROM tp_exec_task t
                 LEFT JOIN tp_exec_batch b ON b.id = t.batch_id
                 WHERE t.status = ? AND b.status IS DISTINCT FROM ?
@@ -528,6 +571,8 @@ public class ExecTaskServiceImpl implements ExecTaskService {
                     actionJson, executor.capabilities()));
             perfSkipByTask.put(taskId, perfEngineRoutingSupport.shouldSkipForExecutor(
                     actionJson, executor.capabilities()));
+            browserKernelSkipByTask.put(taskId, browserKernelDispatchSupport.shouldSkipForExecutor(
+                    rs.getInt("task_type"), executor.capabilities()));
             String deviceSerial = appAutoDispatchSupport.leaseDeviceSerial(actionJson);
             String leaseKind = com.sixbean.testpike.core.appauto.domain.component
                     .AppautoLeaseRunRecorder.KIND_DEVICE;
@@ -551,6 +596,9 @@ public class ExecTaskServiceImpl implements ExecTaskService {
             }
             if (Boolean.TRUE.equals(perfSkipByTask.get(cand[0]))) {
                 continue;   // GA-4: perf candidate without a matching engine face — queued, next candidate judged
+            }
+            if (Boolean.TRUE.equals(browserKernelSkipByTask.get(cand[0]))) {
+                continue;   // browser candidate on an all-known-broken kernel face — queued, next candidate judged
             }
             if (perProjectMax > 0 && runningByProject.getOrDefault(cand[1], 0L) >= perProjectMax) {
                 continue;
@@ -616,8 +664,10 @@ public class ExecTaskServiceImpl implements ExecTaskService {
                     UPDATE tp_executor SET running_cnt = running_cnt + 1, updated_at = now() WHERE id = ?
                     """, executorId);
             if (view.batchId() != null) {
+                // First dispatch re-pins the total-timeout clock: the queue stretch
+                // before an executor picked the batch up is not execution time.
                 jdbcTemplate.update("UPDATE tp_exec_batch SET status = ?, version = version + 1,"
-                                + " updated_at = now() WHERE id = ? AND status = ?",
+                                + " watchdog_anchor_at = now(), updated_at = now() WHERE id = ? AND status = ?",
                         4, view.batchId(), STATUS_QUEUED_BATCH);
                 // R62 B-face: dispatch frame rides the same shared ledger (single
                 // writer door, no second channel) so the tail replays who took the task.
@@ -636,20 +686,20 @@ public class ExecTaskServiceImpl implements ExecTaskService {
                 "SELECT batch_id, status, claim_token, action_json, executor_id, project_id"
                         + " FROM tp_exec_task WHERE id = ?", input.taskId());
         if (rows.isEmpty()) {
-            throw new ServiceException("执行任务不存在——请在「执行与试运行」刷新任务列表确认任务仍在；如需重跑请在「用例详情」重新发起试运行", BizErrorCode.NOT_FOUND);
+            throw new ServiceException("执行任务不存在——请在「执行与试运行」刷新任务列表确认任务仍在；如需重跑请在「用例详情」重新发起试运行", BizErrorCode.NOT_FOUND).withMessageKey("exec.callback.task_missing");
         }
         java.util.Map<String, Object> task = rows.get(0);
         if (((Number) task.get("status")).intValue() != STATUS_RUNNING) {
-            throw new ServiceException("任务不在执行中，拒绝回注会话工件——请在「执行与试运行」确认任务处于执行中后再回注（已结束的任务不会重新进入执行）", BizErrorCode.STATE_MACHINE_REJECT);
+            throw new ServiceException("任务不在执行中，拒绝回注会话工件——请在「执行与试运行」确认任务处于执行中后再回注（已结束的任务不会重新进入执行）", BizErrorCode.STATE_MACHINE_REJECT).withMessageKey("exec.callback.task_not_running");
         }
         if (input.claimToken() == null || !input.claimToken().equals(task.get("claim_token"))) {
-            throw new ServiceException("任务领取令牌不匹配，拒绝回注（防重放）——请使用最近一次领取任务返回的「领取令牌」重新提交（令牌在重新领取后刷新）", BizErrorCode.VERSION_CONFLICT);
+            throw new ServiceException("任务领取令牌不匹配，拒绝回注（防重放）——请使用最近一次领取任务返回的「领取令牌」重新提交（令牌在重新领取后刷新）", BizErrorCode.VERSION_CONFLICT).withMessageKey("exec.callback.claim_token_stale_submit");
         }
         Long batchId = task.get("batch_id") == null ? null : ((Number) task.get("batch_id")).longValue();
         if (batchId == null) {
             throw new ServiceException("试运行任务不属于任何批次，会话工件无法回注批次上下文——如需批次归集请改从「执行批次」发起；"
                     + "试运行工件仍随任务自身保留",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("exec.callback.task_unbatched");
         }
         if (input.artifacts() != null) {
             input.artifacts().forEach((key, value) -> {
@@ -851,16 +901,16 @@ public class ExecTaskServiceImpl implements ExecTaskService {
     public void submitResult(ExecResultInput input) {
         ExecTaskInfo task = get(input.taskId());
         if (task == null) {
-            throw new ServiceException("执行任务不存在——请在「执行与试运行」刷新任务列表确认任务仍在；如需重跑请在「用例详情」重新发起试运行", BizErrorCode.NOT_FOUND);
+            throw new ServiceException("执行任务不存在——请在「执行与试运行」刷新任务列表确认任务仍在；如需重跑请在「用例详情」重新发起试运行", BizErrorCode.NOT_FOUND).withMessageKey("exec.callback.task_missing");
         }
         if (task.status() != STATUS_RUNNING) {
             return;
         }
         if (input.claimToken() == null || !input.claimToken().equals(task.claimToken())) {
-            throw new ServiceException("任务领取令牌不匹配，拒绝回传（防重放）——请使用最近一次领取任务返回的「领取令牌」重新回传（令牌在重新领取后刷新）", BizErrorCode.VERSION_CONFLICT);
+            throw new ServiceException("任务领取令牌不匹配，拒绝回传（防重放）——请使用最近一次领取任务返回的「领取令牌」重新回传（令牌在重新领取后刷新）", BizErrorCode.VERSION_CONFLICT).withMessageKey("exec.callback.claim_token_stale_report");
         }
         if (input.result() == null || input.result().isBlank()) {
-            throw new ServiceException("执行结果不能为空——请按格式：executionResult=pass/fail/manual_skip 回传", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("执行结果不能为空——请按格式：executionResult=pass/fail/manual_skip 回传", BizErrorCode.VALIDATION_ERROR).withMessageKey("exec.callback.result_missing");
         }
         execStepSnapshotSupport.validate(input.protocolSnapshots());
         int targetStatus = switch (input.result()) {
@@ -869,7 +919,7 @@ public class ExecTaskServiceImpl implements ExecTaskService {
             case "manual_skip" -> STATUS_SKIPPED;
             case "cancelled" -> STATUS_CANCELLED;
             default -> throw new ServiceException("执行结果仅支持 pass/fail/manual_skip/cancelled——请改用上述取值回传，示例：executionResult=fail",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("exec.callback.result_invalid");
         };
         jdbcTemplate.update("""
                 UPDATE tp_exec_task SET status = ?, error_type = ?, error_detail = ?,
@@ -900,6 +950,23 @@ public class ExecTaskServiceImpl implements ExecTaskService {
         // idempotent early return guards replays, failures never break the
         // relay chain).
         stepHealEvidenceWriteback.onResultSubmitted(task, input);
+        // Locate-test run tail: the ordered per-anchor report becomes frames of
+        // the run's own process tail (same hook discipline as the line above).
+        webElementAnchorLocateWriteback.onResultSubmitted(task, input);
+        // Assertion-validity probe face: relayed perturbation notes settle on
+        // the shared fidelity ledger (task_type assert-perturb, V716) as the
+        // invalid-assertion account. Same hook discipline as the line above
+        // (after the terminal UPDATE, idempotent early return guards replays,
+        // failures never break the relay chain).
+        assertionValidityProbeLedgerWriteback.onResultSubmitted(task, input);
+        // Evidence grading (on-site branch): a passed functional relay whose
+        // newest applied probe run killed every applied assertion raises the
+        // case to grade 3. Must sit after the probe-writeback line above so
+        // same-run notes are settled before they are read, in one
+        // transaction. Same hook discipline as the line above (after the
+        // terminal UPDATE, idempotent early return guards replays, failures
+        // never break the relay chain).
+        caseEvidenceGradePromoter.onResultSubmitted(task, input);
         // a registered write-back reproof settles with this
         // terminal result (pass -> evidence grade 3 + review artifact, any
         // other verdict -> grade kept + failure recorded). Same hook
@@ -922,7 +989,8 @@ public class ExecTaskServiceImpl implements ExecTaskService {
                 CaseEventType.EXEC_TASK_FAILED.name(), task.caseId(), task.projectId(), null,
                 null, null, null, null, null, System.currentTimeMillis(), null,
                 task.id(), input.errorType(), truncateDetail(input.errorDetail()),
-                lastScreenshotKey(input.screenshots())));
+                lastScreenshotKey(input.screenshots()), null, null,
+                com.sixbean.testpike.common.config.XLocaleResolver.currentTag()));
     }
 
     
@@ -1022,7 +1090,7 @@ public class ExecTaskServiceImpl implements ExecTaskService {
         } catch (Exception e) {
             throw new ServiceException("步骤时间戳/截图 JSON 序列化失败: " + e.getMessage()
                     + "——请重试回传；持续失败时请携带「任务ID」联系管理员排查执行记录",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("exec.callback.step_serialize_failed", e.getMessage());
         }
     }
 
@@ -1033,6 +1101,7 @@ public class ExecTaskServiceImpl implements ExecTaskService {
                 && isEmptyEvidence(input.dbDigest())
                 && isEmptyEvidence(input.recordEvents())
                 && isEmptyEvidence(input.mockNotes())
+                && isEmptyEvidence(input.perturbNotes())
                 && isEmptyEvidence(input.mobilePerfSummary())) {
             return null;
         }
@@ -1047,6 +1116,13 @@ public class ExecTaskServiceImpl implements ExecTaskService {
         // free of empty-array noise for non-mock tasks (same discipline as recordEvents).
         if (!isEmptyEvidence(input.mockNotes())) {
             ext.put("mockNotes", input.mockNotes());
+        }
+        // Assertion-validity probe notes: one audit row per requested
+        // perturbation, stored verbatim. An empty list never writes the key,
+        // keeping result_ext free of empty-array noise for non-probe tasks
+        // (same discipline as recordEvents and mockNotes).
+        if (!isEmptyEvidence(input.perturbNotes())) {
+            ext.put("perturbNotes", input.perturbNotes());
         }
         // Mobile sampling rollup: the executor is the only aggregation point, so core
         // copies the numbers verbatim. An empty object never writes the key, which keeps
@@ -1114,7 +1190,7 @@ public class ExecTaskServiceImpl implements ExecTaskService {
      * human-readable message (single-source in core — the admin bridge and
      * the page never re-implement this decision).
      */
-    private static List<Integer> parseStatusWhitelist(String statusIn) {
+    static List<Integer> parseStatusWhitelist(String statusIn) {
         if (statusIn == null || statusIn.isBlank()) {
             return List.of();
         }
@@ -1124,11 +1200,12 @@ public class ExecTaskServiceImpl implements ExecTaskService {
             try {
                 code = Integer.parseInt(token.trim());
             } catch (NumberFormatException e) {
-                throw new ValidationException("执行任务状态筛选必须是逗号分隔的状态码（收到：" + token + "）");
+                throw new ValidationException("执行任务状态筛选必须是逗号分隔的状态码（收到：" + token + "）") // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
+                    .withMessageKey("exec.task.status_filter_not_numeric", token);
             }
             if (!TASK_STATUS_WHITELIST.contains(code)) {
                 throw new ValidationException("执行任务状态筛选只接受 1 待派发/2 执行中/3 成功/4 失败/5 超时/6 跳过（收到："
-                        + code + "）");
+                        + code + "）").withMessageKey("exec.task.status_filter_unknown", code); // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
             }
             if (!codes.contains(code)) {
                 codes.add(code);
@@ -1174,7 +1251,7 @@ public class ExecTaskServiceImpl implements ExecTaskService {
      * An off-list key is refused fail-closed by the shared whitelist gate.
      */
     private String orderClause(String sortBy, String sortDir) {
-        String column = SortColumnPolicy.require(sortBy, SORT_COLUMNS, "执行任务");
+        String column = SortColumnPolicy.require(sortBy, SORT_COLUMNS, "Execution task");
         if (column == null) {
             return " ORDER BY id DESC";
         }
@@ -1217,11 +1294,11 @@ public class ExecTaskServiceImpl implements ExecTaskService {
                     }
                 }
             } catch (Exception e) {
-                throw new ServiceException("截图产物解析失败: " + e.getMessage() + "——请重新上传截图后重试；持续失败时请携带「任务ID」联系管理员排查产物存储", BizErrorCode.INTERNAL_ERROR);
+                throw new ServiceException("截图产物解析失败: " + e.getMessage() + "——请重新上传截图后重试；持续失败时请携带「任务ID」联系管理员排查产物存储", BizErrorCode.INTERNAL_ERROR).withMessageKey("exec.artifact.screenshot_parse_failed", e.getMessage());
             }
         }
         if (!inGate) {
-            throw new ServiceException("截图不属于该执行任务，拒绝签发——请核对「任务ID」与截图归属同一任务后重新签发", BizErrorCode.FORBIDDEN);
+            throw new ServiceException("截图不属于该执行任务，拒绝签发——请核对「任务ID」与截图归属同一任务后重新签发", BizErrorCode.FORBIDDEN).withMessageKey("exec.artifact.screenshot_foreign_task");
         }
         return artifactStorage.grantViewUrl(objectKey);
     }
@@ -1272,7 +1349,7 @@ public class ExecTaskServiceImpl implements ExecTaskService {
         } catch (ServiceException e) {
             throw e;
         } catch (Exception e) {
-            throw new ServiceException("步骤证据解析失败: " + e.getMessage() + "——请重新提交步骤证据；持续失败时请携带「任务ID」联系管理员排查", BizErrorCode.INTERNAL_ERROR);
+            throw new ServiceException("步骤证据解析失败: " + e.getMessage() + "——请重新提交步骤证据；持续失败时请携带「任务ID」联系管理员排查", BizErrorCode.INTERNAL_ERROR).withMessageKey("exec.artifact.evidence_parse_failed", e.getMessage());
         }
     }
 
@@ -1304,7 +1381,7 @@ public class ExecTaskServiceImpl implements ExecTaskService {
         } catch (ServiceException e) {
             throw e;
         } catch (Exception e) {
-            throw new ServiceException("截图产物解析失败: " + e.getMessage() + "——请重新上传截图后重试；持续失败时请携带「任务ID」联系管理员排查产物存储", BizErrorCode.INTERNAL_ERROR);
+            throw new ServiceException("截图产物解析失败: " + e.getMessage() + "——请重新上传截图后重试；持续失败时请携带「任务ID」联系管理员排查产物存储", BizErrorCode.INTERNAL_ERROR).withMessageKey("exec.artifact.screenshot_parse_failed", e.getMessage());
         }
     }
 
@@ -1314,7 +1391,7 @@ public class ExecTaskServiceImpl implements ExecTaskService {
                 "SELECT COUNT(*) FROM tp_test_case WHERE id = ? AND project_id = ? AND deleted = 0",
                 Integer.class, caseId, projectId);
         if (caseCnt == null || caseCnt == 0) {
-            throw new ServiceException("用例不存在——请在「用例库」刷新列表确认该用例仍在（若已删除可在「回收站」找回）", BizErrorCode.NOT_FOUND);
+            throw new ServiceException("用例不存在——请在「用例库」刷新列表确认该用例仍在（若已删除可在「回收站」找回）", BizErrorCode.NOT_FOUND).withMessageKey("exec.rerun.case_missing");
         }
         int limit = PageQueryPolicy.enforceSize(size <= 0 ? 10 : size);
         int offset = (int) PageQueryPolicy.clampOffset(page, limit, Integer.MAX_VALUE);
@@ -1413,7 +1490,7 @@ public class ExecTaskServiceImpl implements ExecTaskService {
         List<String> logs = jdbcTemplate.query("SELECT log FROM tp_exec_task WHERE id = ?",
                 (rs, rowNum) -> rs.getString("log"), taskId);
         if (logs.isEmpty()) {
-            throw new ServiceException("执行任务不存在——请在「执行与试运行」刷新任务列表确认任务仍在；如需重跑请在「用例详情」重新发起试运行", BizErrorCode.NOT_FOUND);
+            throw new ServiceException("执行任务不存在——请在「执行与试运行」刷新任务列表确认任务仍在；如需重跑请在「用例详情」重新发起试运行", BizErrorCode.NOT_FOUND).withMessageKey("exec.callback.task_missing");
         }
         return logs.get(0);
     }
@@ -1584,7 +1661,7 @@ public class ExecTaskServiceImpl implements ExecTaskService {
         ExecTaskInfo task = source.task();
         if (task.status() == STATUS_PENDING || task.status() == STATUS_RUNNING) {
             throw new ServiceException("该用例正在排队或执行中，请等待本次执行结束后，再在「用例详情」点击重跑",
-                    BizErrorCode.STATE_MACHINE_REJECT);
+                    BizErrorCode.STATE_MACHINE_REJECT).withMessageKey("exec.rerun.already_running");
         }
         Long pending = source.batchId() == null
                 ? jdbcTemplate.query("SELECT id FROM tp_exec_task WHERE case_id = ? AND batch_id IS NULL"
@@ -1606,7 +1683,7 @@ public class ExecTaskServiceImpl implements ExecTaskService {
             if (!appTask) {
                 throw new ServiceException("换引擎重跑仅适用于 App 自动化任务——本任务不是 App "
                         + "自动化信封（网页用例不挂引擎），请在「用例详情」清空「目标引擎」后按原脚本重跑",
-                        BizErrorCode.VALIDATION_ERROR);
+                        BizErrorCode.VALIDATION_ERROR).withMessageKey("exec.rerun.engine_swap_not_app");
             }
             com.sixbean.testpike.core.appauto.api.dto.AppautoPortabilityInfo pre =
                     appautoPortabilityService.precheck(task.projectId(), task.caseId(), engineCode);
@@ -1614,7 +1691,7 @@ public class ExecTaskServiceImpl implements ExecTaskService {
                     .equals(pre.verdict())) {
                 throw new ServiceException("换引擎「" + pre.engineName() + "」预检未通过，已拒派"
                         + "（不烧执行机会话）——需改写：请先在「用例详情」的 App 步骤区调整编排后重试。改写清单："
-                        + String.join("；", pre.items()), BizErrorCode.VALIDATION_ERROR);
+                        + String.join("；", pre.items()), BizErrorCode.VALIDATION_ERROR).withMessageKey("exec.rerun.engine_swap_precheck_failed", pre.engineName(), String.join("；", pre.items()));
             }
             effectiveActionJson = toJson(appAutoDispatchSupport.buildEnvelope(task.projectId(),
                     engineCode, envelopeEnvProfileId(task.actionJson()),
@@ -1669,7 +1746,7 @@ public class ExecTaskServiceImpl implements ExecTaskService {
         ExecTaskInfo task = get(taskId);
         if (task.status() != STATUS_PENDING && task.status() != STATUS_RUNNING) {
             throw new ServiceException("该任务已结束（当前状态码 " + task.status()
-                    + "），无需取消——如需重跑请在「用例详情」重新发起试运行", BizErrorCode.STATE_MACHINE_REJECT);
+                    + "），无需取消——如需重跑请在「用例详情」重新发起试运行", BizErrorCode.STATE_MACHINE_REJECT).withMessageKey("exec.cancel.task_finished", task.status());
         }
         cancelRunningTask(task, "已由操作人取消（操作人 id=" + operatorId
                 + "，终止指令将随下一次心跳下发执行器终止进程）");
@@ -1681,7 +1758,7 @@ public class ExecTaskServiceImpl implements ExecTaskService {
         List<Long> ids = taskIds == null ? List.of() : taskIds;
         if (ids.size() > BATCH_CANCEL_MAX) {
             throw new ServiceException("批量取消单次最多 " + BATCH_CANCEL_MAX + " 条（当前 "
-                    + ids.size() + " 条），请在「执行批次」任务列表每批勾选不超过上限的条数分批取消", BizErrorCode.VALIDATION_ERROR);
+                    + ids.size() + " 条），请在「执行批次」任务列表每批勾选不超过上限的条数分批取消", BizErrorCode.VALIDATION_ERROR).withMessageKey("exec.cancel.batch_over_limit", BATCH_CANCEL_MAX, ids.size());
         }
         int cancelled = 0;
         List<Long> rejected = new ArrayList<>();
@@ -1787,7 +1864,7 @@ public class ExecTaskServiceImpl implements ExecTaskService {
      * off-list key is refused fail-closed by the shared whitelist gate.
      */
     private String runningOrderClause(String sortBy, String sortDir) {
-        String column = SortColumnPolicy.require(sortBy, RUNNING_SORT_COLUMNS, "执行中任务");
+        String column = SortColumnPolicy.require(sortBy, RUNNING_SORT_COLUMNS, "Running task");
         if (column == null) {
             return " ORDER BY t.id ASC";
         }
@@ -1831,7 +1908,7 @@ public class ExecTaskServiceImpl implements ExecTaskService {
             }
         }
         throw new ServiceException("无法确定重跑的执行环境（原环境已删除或未记录）——请在「用例详情」重新选择「选择执行环境」后发起试运行",
-                BizErrorCode.VALIDATION_ERROR);
+                BizErrorCode.VALIDATION_ERROR).withMessageKey("exec.rerun.env_unresolved");
     }
 
     
@@ -1840,7 +1917,7 @@ public class ExecTaskServiceImpl implements ExecTaskService {
     public void updateAiClassify(long taskId, Integer aiFailureClass, String aiFailureNote) {
         if (aiFailureClass == null || aiFailureClass < AI_CLASS_MIN || aiFailureClass > AI_CLASS_MAX) {
             throw new ServiceException("失败归因取值非法——请按格式：1=产品缺陷 / 2=AI定位错误 / 3=环境问题 填写",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("exec.rerun.fail_reason_invalid");
         }
         String note = aiFailureNote == null ? null
                 : aiFailureNote.length() <= AI_NOTE_MAX_LEN
@@ -1852,7 +1929,7 @@ public class ExecTaskServiceImpl implements ExecTaskService {
                  WHERE id = ?
                 """, aiFailureClass, note, taskId);
         if (updated == 0) {
-            throw new ServiceException("执行任务不存在——请在「执行与试运行」刷新任务列表确认任务仍在；如需重跑请在「用例详情」重新发起试运行", BizErrorCode.NOT_FOUND);
+            throw new ServiceException("执行任务不存在——请在「执行与试运行」刷新任务列表确认任务仍在；如需重跑请在「用例详情」重新发起试运行", BizErrorCode.NOT_FOUND).withMessageKey("exec.callback.task_missing");
         }
     }
 

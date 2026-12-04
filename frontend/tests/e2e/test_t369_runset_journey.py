@@ -15,10 +15,11 @@ Journey doors:
  restore);
 2. launch-disabled spectra: the button stays disabled until an environment is
  picked (no post-submit generic error);
-3. launch through the UI with CONTINUE_AND_SUMMARY -> the drawer opens on the
- live detail -> 30 per-hop traffic lights -> poll to a terminal ledger
- verdict on the real executor chain; the forward hop honestly ends non-green
- (its pool key did not exist yet);
+3. launch through the UI with CONTINUE_AND_SUMMARY — the shipped launch
+ preconditions refuse a forward reference (no earlier producer, no pool value)
+ before any ledger row opens, naming the hop and the key; following that
+ guidance (move the producer ahead) makes the relaunch run 30 hops to a
+ terminal all-green verdict on the real executor chain;
 4. reload persistence: re-enter the page, open the history drawer — the run is
  still listed (ledger rows are DB truth, not frontend state);
 5. zero-tolerance gates: 4xx/5xx, console error/warn, browser Issues
@@ -36,31 +37,28 @@ from conftest import (
     BASE_URL,
     assert_no_errors,
     inject_token,
+    sql_query,
+    whitelist_expected_reject,
 )
+from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
-pytestmark = pytest.mark.timeout(600)
+pytestmark = [pytest.mark.timeout(600),
+              pytest.mark.usefixtures("chain_executor_runner")]
 
 LIVE_BASE = "http://127.0.0.1:8899"
 HOPS = 30  # worst-case scale fixture
-
-
-def sql(q):
-    import subprocess
-    r = subprocess.run(
-        ["docker", "exec", "testpike-postgres", "psql", "-U", "testpike", "-d", "testpike", "-tAc", q],
-        check=True, capture_output=True, text=True)
-    return r.stdout.strip()
 
 
 def wait_set_terminal(set_id, secs=300):
     """Poll the collection-run ledger to a terminal verdict (2 passed/3 failed/4 interrupted)."""
     deadline = time.time() + secs
     while time.time() < deadline:
-        st = sql(f"SELECT status FROM tp_apitest_run_set WHERE id={set_id}")
+        st = sql_query(f"SELECT status FROM tp_apitest_run_set WHERE id={set_id}").strip()
         if st in ("2", "3", "4"):
             return st
         time.sleep(3)
     return "timeout"
+
 
 
 def pick_option(page, select_test, option_text):
@@ -81,6 +79,7 @@ def test_t369_runset_journey(page, collectors, api_client, uniq):
             "headersJson": '[{"name":"Content-Type","value":"application/json"}]',
             "bodyText": body, "authJson": "{}", "assertionsJson": assertions})
         assert rr.json().get("code") == "0", f"建请求 {name} 失败: {rr.text[:300]}"
+        return rr.json()["data"]["id"]
 
     try:
         # ── Arrange: project + env + one collection with 30 hops (real API) ──
@@ -102,22 +101,25 @@ def test_t369_runset_journey(page, collectors, api_client, uniq):
         col_id = r.json()["data"]["id"]
 
         # Producer hop: extract a value into the pool for later consumers.
-        save_req("提取登录值", '{"username":"e2e"}',
+        req_ids = []
+        req_ids.append(save_req("提取登录值", '{"username":"e2e"}',
                  '[{"type":"status","op":"equals","expect":200},'
-                 '{"type":"extract","path":"$.data.login","saveAs":"loginok"}]')
+                 '{"type":"extract","path":"$.data.login","saveAs":"loginok"}]'))
         # Backward-reference hop: consumes loginok produced one seq earlier —
         # resolves through the single {{VAR:}} parser on the live runner.
-        save_req("消费已产出值", '{"marker":"{{VAR:loginok}}"}', plain)
+        req_ids.append(save_req("消费已产出值", '{"marker":"{{VAR:loginok}}"}', plain))
         # Forward-reference hop: consumes a key whose producer sits LAST, so the
-        # preview flags it honestly and the launch banner shows count 1.
-        save_req("前向引用跳", '{"marker":"{{VAR:latekey}}"}', plain)
+        # preview flags it honestly and the launch preconditions refuse it
+        # until the order is fixed.
+        req_ids.append(save_req("前向引用跳", '{"marker":"{{VAR:latekey}}"}', plain))
         # Fill to the worst-case fixture size with plain green hops.
         for i in range(HOPS - 4):
-            save_req(f"探针跳{i:02d}", '{"i":%d}' % i, plain)
+            req_ids.append(save_req(f"探针跳{i:02d}", '{"i":%d}' % i, plain))
         # Late producer: extracts the key the forward hop tried to consume early.
-        save_req("末位产出者", '{"last":true}',
+        late_id = save_req("末位产出者", '{"last":true}',
                  '[{"type":"status","op":"equals","expect":200},'
                  '{"type":"extract","path":"$.data.login","saveAs":"latekey"}]')
+        req_ids.append(late_id)
 
         # ── Door 1: deep link -> dialog -> preview card at worst-case scale ──
         inject_token(page)
@@ -126,6 +128,12 @@ def test_t369_runset_journey(page, collectors, api_client, uniq):
         expect(run_btn).to_be_enabled(timeout=20000)
         run_btn.click()
         expect(page.locator('[data-test="apitest-runset-dialog"]')).to_be_visible(timeout=10000)
+
+        # R81 gate: the preview dialog must not scroll before its content
+        # reaches the max-height cap (worst-case 30-row fixture is the subject).
+        gauge = assert_dialog_zero_phantom_scrollbar(
+            page, '[data-test="apitest-runset-dialog"]')
+        print(f"[GAUGE] apitest-runset-dialog {gauge}")
 
         rows = page.locator('[data-test="apitest-runset-preview-row"]')
         expect(rows).to_have_count(HOPS, timeout=15000)
@@ -155,13 +163,47 @@ def test_t369_runset_journey(page, collectors, api_client, uniq):
         launch_btn = page.locator('[data-test="apitest-runset-launch-btn"]')
         expect(launch_btn).to_be_disabled(timeout=5000)
 
-        # ── Door 3: pick env + CONTINUE_AND_SUMMARY, launch through the UI ──
+        # ── Door 3: the shipped launch preconditions refuse a forward reference ──
+        # Core's preflight refuses a hop whose variable has no earlier producer
+        # and no pool value: a ledger must not open for a run that would send a
+        # literal placeholder. The refusal names the hop and the key, and no
+        # ledger row is written.
         pick_option(page, "apitest-runset-env-select", env_name)
         expect(launch_btn).to_be_enabled(timeout=5000)
         page.locator('[data-test="apitest-runset-mode-group"] .el-radio').nth(1).click()
         launch_btn.click()
-        # Toast copy follows the naming decision that renames Collection in
-        # user-facing wording; the assertion tracks the shipped text.
+        refusal = page.locator(".el-message--error").first
+        expect(refusal).to_contain_text("本次集合运行未发起", timeout=15000)
+        expect(refusal).to_contain_text("前向引用跳", timeout=5000)
+        expect(refusal).to_contain_text("latekey", timeout=5000)
+        expect(page.locator('[data-test="apitest-runset-dialog"]')).to_be_visible()
+        assert sql_query(
+            f"SELECT count(*) FROM tp_apitest_run_set WHERE collection_id={col_id}"
+        ).strip() == "0", "被拒的发起不应写出账本行"
+        # The refusal is the expected behaviour under test, so its single 400
+        # (and the browser's generic console line for that resource) is booked
+        # by the shared narrow exemption; every other 4xx/5xx still fails.
+        dropped = whitelist_expected_reject(collectors, "/apitest/run-sets", status=400)
+        assert dropped == 1, f"预期一次被拒发起，实际记到 {dropped} 条 400"
+
+        # ── Door 3b: follow the refusal guidance, then launch for real ──
+        # Move the late producer ahead of its consumer through the order door
+        # (the same persisted order the drag rail writes), then reopen the
+        # dialog so the preview reloads from the new order.
+        ordered = [late_id] + [i for i in req_ids if i != late_id]
+        r = api_client.put(f"/apitest/requests/{col_id}/order", json=ordered)
+        assert r.json().get("code") == "0", f"调序失败: {r.text[:300]}"
+        page.locator('[data-test="apitest-runset-cancel-btn"]').click()
+        expect(page.locator('[data-test="apitest-runset-dialog"]')).to_be_hidden(timeout=8000)
+        run_btn.click()
+        expect(page.locator('[data-test="apitest-runset-dialog"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="apitest-runset-forward-alert"]')) \
+            .to_have_count(0, timeout=8000)
+
+        pick_option(page, "apitest-runset-env-select", env_name)
+        expect(launch_btn).to_be_enabled(timeout=5000)
+        page.locator('[data-test="apitest-runset-mode-group"] .el-radio').nth(1).click()
+        launch_btn.click()
         expect(page.locator(".el-message--success").first).to_contain_text(
             "接口集运行已发起", timeout=15000)
 
@@ -170,8 +212,8 @@ def test_t369_runset_journey(page, collectors, api_client, uniq):
             .to_be_visible(timeout=15000)
         expect(page.locator('[data-test="apitest-runset-detail"]')).to_be_visible(timeout=15000)
 
-        set_id = int(sql(f"SELECT id FROM tp_apitest_run_set WHERE collection_id={col_id}"
-                         " ORDER BY id DESC LIMIT 1"))
+        set_id = int(sql_query(f"SELECT id FROM tp_apitest_run_set WHERE collection_id={col_id}"
+                               " ORDER BY id DESC LIMIT 1").strip())
         assert set_id > 0, "发起后账本未落库"
 
         lights = page.locator('[data-test="apitest-runset-light"]')
@@ -183,13 +225,13 @@ def test_t369_runset_journey(page, collectors, api_client, uniq):
         # The terminal verdict is rendered, not merely stored.
         expect(page.locator('[data-test="apitest-runset-status-tag"]')).to_contain_text(
             re.compile("全部通过|存在失败|已中断"), timeout=15000)
-        # The forward hop honestly ended non-green (its pool key did not exist).
-        forward_green = sql(
-            "SELECT count(*) FROM tp_apitest_run rs JOIN tp_apitest_request q"
-            " ON q.id=rs.request_id WHERE rs.run_set_id=%s AND q.name='前向引用跳'"
-            " AND rs.status=1" % set_id)
-        assert forward_green == "0", (
-            f"前向引用跳被池值意外救活（status=1 计 {forward_green}，fail-closed 谱失守）")
+        # The relaunch runs on a fixed order, so every hop must be green: the
+        # late producer moved ahead of its consumer and no hop sends a literal
+        # placeholder.
+        green = sql_query(
+            f"SELECT count(*) FROM tp_apitest_run WHERE run_set_id={set_id}"
+            " AND status=1").strip()
+        assert green == str(HOPS), f"重排后 30 跳应全绿（status=1 计 {green}）"
 
         # ── Door 4: reload persistence — history is DB truth, not page state ──
         # Leave to another route first: a goto of the identical hash URL is a
@@ -205,14 +247,20 @@ def test_t369_runset_journey(page, collectors, api_client, uniq):
         expect(page.locator('[data-test="apitest-runset-history-row"]').first) \
             .to_be_visible(timeout=15000)
 
+        # R81 gate: the run-set detail drawer (whole-screen drawer form) must
+        # keep a zero-reservation scrollbar slot while the content fits.
+        gauge = assert_dialog_zero_phantom_scrollbar(
+            page, '[data-test="apitest-runset-drawer"]')
+        print(f"[GAUGE] apitest-runset-drawer {gauge}")
+
         assert_no_errors(collectors, "T369 collection-run full journey")
     finally:
         # Purge for real (run/run-set rows precede their parents since the
         # same-day purge-order fix), then reconcile residue to zero.
         try:
             if set_id:
-                sql("UPDATE tp_apitest_run SET status = 3 WHERE run_set_id = %s"
-                    " AND status IN (0,1)" % set_id)
+                sql_query("UPDATE tp_apitest_run SET status = 3 WHERE run_set_id = %s"
+                          " AND status IN (0,1)" % set_id)
             if pid:
                 r = api_client.delete(f"/projects/{pid}/purge?force=true")
                 assert r.json().get("code") == "0", f"purge 失败: {r.text[:200]}"
@@ -231,7 +279,7 @@ def test_t369_runset_journey(page, collectors, api_client, uniq):
                      f" ON c.id=q.collection_id WHERE c.project_id={pid}"),
                 ]
                 for tbl, q in checks:
-                    left = sql(q)
+                    left = sql_query(q).strip()
                     assert left == "0", f"purge 后 {tbl} 残留 {left}"
         except Exception as cleanup_error:  # noqa: BLE001 — surface, never swallow
             print(f"[t369 cleanup] {cleanup_error}")

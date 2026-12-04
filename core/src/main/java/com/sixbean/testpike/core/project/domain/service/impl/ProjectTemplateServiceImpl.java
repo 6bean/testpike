@@ -77,7 +77,7 @@ public class ProjectTemplateServiceImpl implements ProjectTemplateService {
                     """, Long.class, name, industry, toJson(input.content()), operatorId);
             return id == null ? 0L : id;
         } catch (DuplicateKeyException e) {
-            throw new ServiceException("模板名称「%s」已存在，请更换", BizErrorCode.RESOURCE_CONFLICT, name);
+            throw ProjectTemplateRefusals.nameTaken(name);
         }
     }
 
@@ -97,7 +97,7 @@ public class ProjectTemplateServiceImpl implements ProjectTemplateService {
                     updated_at = now() WHERE id = ?
                     """, name, industry, toJson(input.content()), templateId);
         } catch (DuplicateKeyException e) {
-            throw new ServiceException("模板名称「%s」已存在，请更换", BizErrorCode.RESOURCE_CONFLICT, name);
+            throw ProjectTemplateRefusals.nameTaken(name);
         }
         return get(templateId);
     }
@@ -198,8 +198,7 @@ public class ProjectTemplateServiceImpl implements ProjectTemplateService {
             }
             int envType = env.envType() == null ? 0 : env.envType();
             if (envType < 1 || envType > 3) {
-                throw new ServiceException("示例环境类型仅支持 1=开发 2=测试 3=预发（禁止预置生产环境，"
-                        + "生产配置请在项目环境中人工确认）", BizErrorCode.VALIDATION_ERROR);
+                throw ProjectTemplateRefusals.envTypeInvalid(envType);
             }
         }
     }

@@ -42,7 +42,7 @@ public class MockRecordingFrameConsumer {
     @RabbitListener(queues = MockRecordingFrameQueueConfig.QUEUE_NAME)
     public void onMessage(MockRecordingFrameBatchMessage message) {
         if (message == null || message.batchId() == null || message.batchId().isBlank()) {
-            log.warn("Mock 录制帧批次缺 batchId——拒收进死信留痕，禁静默 ack");
+            log.warn("mock recording frame batch missing batchId, rejected into dead letter with a record (never silently acked)");
             throw new IllegalArgumentException("frame batch without batchId cannot be deduplicated");
         }
         String dedupKey = "mock-rec-frame:" + message.batchId();
@@ -50,7 +50,7 @@ public class MockRecordingFrameConsumer {
         ConsumeOutcome outcome = consumeSupport.consumeOnce(dedupKey, token,
                 () -> idempotentRunner.run(message, token), CONSUME_LEASE_MILLIS);
         if (outcome == ConsumeOutcome.DUPLICATE) {
-            log.info("Mock 录制帧重复投递幂等跳过 batchId={}", message.batchId());
+            log.info("duplicate mock recording frame delivery skipped idempotently batchId={}", message.batchId());
         }
     }
 }

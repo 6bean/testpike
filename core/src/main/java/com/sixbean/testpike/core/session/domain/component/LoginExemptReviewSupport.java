@@ -119,21 +119,38 @@ public class LoginExemptReviewSupport {
     private String requireKind(String kind) {
         String form = kind == null ? "" : kind.trim();
         if (!LoginExemptSupport.isKnownKind(form)) {
-            throw new ServiceException("登录豁免形态「" + form + "」不在复核范围——请在项目详情"
-                    + "「环境配置」该行点「登录豁免」，把弹窗「豁免方式」改为以下之一："
-                    + LoginExemptSupport.kindOptions() + "。",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw formOutOfReviewScope(form);
         }
         return form;
+    }
+
+    /**
+     * Refusal shape for a declared form that falls outside the review scope;
+     * the wording lists the legal forms in dialog order.
+     */
+    ServiceException formOutOfReviewScope(String form) {
+        return new ServiceException("登录豁免形态「" + form + "」不在复核范围——请在项目详情" // no-cjk-keep: user-facing message fallback
+                + "「环境配置」该行点「登录豁免」，把弹窗「豁免方式」改为以下之一：" // no-cjk-keep: user-facing message fallback
+                + LoginExemptSupport.kindOptions() + "。", BizErrorCode.VALIDATION_ERROR) // no-cjk-keep: user-facing message fallback
+                .withMessageKey("session.exempt.review_form_out_of_scope", form);
+    }
+
+    /**
+     * Refusal shape for an observation outside the review signal vocabulary;
+     * the wording lists the legal signals with their machine values.
+     */
+    ServiceException signalUnsupported(String observed) {
+        return new ServiceException("复核信号「" + observed + "」不被支持——请在项目详情" // no-cjk-keep: user-facing message fallback
+                + "「环境配置」该行点「登录豁免」，在弹窗「复核结论」改选以下之一：" // no-cjk-keep: user-facing message fallback
+                + signalOptions() + "。", BizErrorCode.VALIDATION_ERROR) // no-cjk-keep: user-facing message fallback
+                .withMessageKey("session.exempt.review_signal_unsupported", observed);
     }
 
     private String requireSignal(LoginExemptReviewSignal signal) {
         String observed = signal == null || signal.signal() == null
                 ? "" : signal.signal().trim();
         if (!SIGNALS.contains(observed)) {
-            throw new ServiceException("复核信号「" + observed + "」不被支持——请在项目详情"
-                    + "「环境配置」该行点「登录豁免」，在弹窗「复核结论」改选以下之一："
-                    + signalOptions() + "。", BizErrorCode.VALIDATION_ERROR);
+            throw signalUnsupported(observed);
         }
         return observed;
     }

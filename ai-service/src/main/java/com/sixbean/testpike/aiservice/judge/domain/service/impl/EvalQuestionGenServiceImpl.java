@@ -16,6 +16,7 @@ import com.sixbean.testpike.aiservice.llm.domain.component.RunBudgetAbort;
 import com.sixbean.testpike.aiservice.llm.domain.component.LlmEndpointConfig;
 import com.sixbean.testpike.aiservice.llm.pipeline.BehaviorKernelAssembly;
 import com.sixbean.testpike.aiservice.llm.pipeline.RecallDirectiveSwitch;
+import com.sixbean.testpike.aiservice.llm.pipeline.RequirementGranularityContract;
 import com.sixbean.testpike.aiservice.llm.api.dto.ChatCompletionRequest;
 import com.sixbean.testpike.aiservice.llm.api.dto.ChatMessage;
 import com.sixbean.testpike.aiservice.llm.domain.LlmChatResult;
@@ -122,7 +123,8 @@ public class EvalQuestionGenServiceImpl implements EvalQuestionGenService {
                 // : recall block appended at the assembled-head tail so
                 // both the template-row path and the built-in fallback carry the
                 // count contract; OFF state stays byte-identical to the pre- head.
-                + recallSegment();
+                + recallSegment()
+                + granularitySegment();
     }
 
     /**
@@ -136,6 +138,17 @@ public class EvalQuestionGenServiceImpl implements EvalQuestionGenService {
     String recallSegment() {
         return RecallDirectiveSwitch.segment(
                 coreGateway.getSysConfig(KEY_RECALL_DIRECTIVE_ENABLED), KEY_RECALL_DIRECTIVE_ENABLED);
+    }
+
+    /**
+     * Output-granularity paragraph on the judge question-generation face,
+     * governed by the same switch; the face trims the requirement-specific
+     * five-way split and keeps the atomic-criterion / pending guard.
+     */
+    String granularitySegment() {
+        return RecallDirectiveSwitch.granularitySegment(
+                coreGateway.getSysConfig(KEY_RECALL_DIRECTIVE_ENABLED), KEY_RECALL_DIRECTIVE_ENABLED,
+                RequirementGranularityContract.Face.QUESTION);
     }
 
     private final CoreGateway coreGateway;
@@ -622,7 +635,10 @@ public class EvalQuestionGenServiceImpl implements EvalQuestionGenService {
                     sourceTokens, chunks.size(), nodeCount, distinctChapters, meter,
                     items.size(), anchored, estimateTokens,
                     new PlaneLabels(GEN_MARKER, GEN_MARKER + ":summary",
-                            GEN_MARKER + ":gap")));
+                            GEN_MARKER + ":gap"),
+                    // the question-generation material is server-composed
+                    // requirement text, never a transcribed image document.
+                    ExtractFidelityLedger.SOURCE_NATIVE_TEXT));
         } catch (Exception e) {
             log.warn(ExtractFidelityLedger.rejectNote(
                     ExtractFidelityLedger.TASK_QA_GEN, documentId, runId, e));

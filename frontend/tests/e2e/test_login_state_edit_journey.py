@@ -12,6 +12,7 @@ from conftest import (
 )
 from playwright.sync_api import expect
 from test_immediate_test_tails import _open_exchange_detail
+from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 pytestmark = pytest.mark.timeout(300)
 
@@ -127,6 +128,8 @@ def test_login_state_edit_journey(logged_in, collectors, api_client, uniq):
         # --- 1/2. edit door opens prefilled; unchanged save stays disabled
         row.locator('[data-test="login-state-edit-btn"]').click()
         expect(page.locator(EDIT_DIALOG)).to_be_visible(timeout=10000)
+        # page repayment (R81): edit dialog must not show a phantom scrollbar
+        assert_dialog_zero_phantom_scrollbar(page, EDIT_DIALOG)
         expect(dialog_field(page, "登录态名称")).to_have_value(name_a)
         expect(dialog_field(page, "引用键")).to_have_value(key_a)
         assert extra_row_count(page) == 2, "stored combined headers arrive as editable rows"
@@ -230,6 +233,8 @@ def test_login_state_probe_post_body_direct(logged_in, collectors, api_client, u
         row = row_of(page, name)
         row.locator('[data-test="login-state-probe-btn"]').click()
         expect(page.locator('[data-test="login-state-probe-dialog"]')).to_be_visible(timeout=10000)
+        # page repayment (R81): probe dialog must not show a phantom scrollbar
+        assert_dialog_zero_phantom_scrollbar(page, '[data-test="login-state-probe-dialog"]')
         expect(page.locator('[data-test="login-state-probe-body-wrap"]')).to_have_count(0)
 
         page.locator('[data-test="login-state-probe-url"]').fill("http://localhost:8899/api/login")

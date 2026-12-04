@@ -21,7 +21,7 @@ class FailureTriageTest {
         assertEquals(FailureTriage.ENVIRONMENT,
                 FailureTriage.classify("java.net.SocketTimeoutException: read timed out"));
         assertEquals(FailureTriage.ENVIRONMENT,
-                FailureTriage.classify("Connection refused to host 10.0.0.1:8083"));
+                FailureTriage.classify("Connection refused to host 192.0.2.1:8083"));
         assertEquals(FailureTriage.ENVIRONMENT,
                 FailureTriage.classify("HTTP 503 Service Unavailable from upstream"));
     }
@@ -39,7 +39,7 @@ class FailureTriageTest {
         assertEquals(FailureTriage.GENUINE_FAILURE,
                 FailureTriage.classify("HTTP 400: priority must be one of P0..P3"));
         assertEquals(FailureTriage.GENUINE_FAILURE,
-                FailureTriage.classify("完全陌生的报错形态"));
+                FailureTriage.classify("completely unknown failure shape"));
         assertEquals(FailureTriage.GENUINE_FAILURE, FailureTriage.classify(null));
     }
 

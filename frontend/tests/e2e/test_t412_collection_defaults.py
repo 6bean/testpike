@@ -1,6 +1,5 @@
 
 import json
-import subprocess
 
 import pytest
 from conftest import (
@@ -8,18 +7,12 @@ from conftest import (
     assert_no_errors,
     inject_token,
     pick_project_in_header,
+    sql_query,
 )
+from dialog_geom import assert_dialog_zero_phantom_scrollbar
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(180)
-
-
-def _sql(q):
-    r = subprocess.run(["docker", "exec", "testpike-postgres", "psql", "-U", "testpike",
-                        "-d", "testpike", "-tAc", q],
-                       capture_output=True, text=True)
-    assert r.returncode == 0, f"sql failed: {r.stderr[:200]}"
-    return r.stdout.strip()
 
 
 def _seed(api_client, uniq):
@@ -56,6 +49,9 @@ def test_t412_collection_defaults_persist(page, collectors, api_client, uniq):
 
         # 2-click reach + fill one header row
         _open_defaults_dialog(page, f"默认值接口集{uniq}")
+        gauge = assert_dialog_zero_phantom_scrollbar(
+            page, '[data-test="apitest-defaults-dialog"]')
+        print(f"[GAUGE] apitest-defaults-dialog (opened, empty rows) {gauge}")
         page.locator('[data-test="apitest-defaults-header-add"]').click()
         row = page.locator('[data-test="apitest-defaults-header-row-0"]')
         row.locator("input").nth(0).fill("X-T412-E2E")
@@ -67,15 +63,18 @@ def test_t412_collection_defaults_persist(page, collectors, api_client, uniq):
         page.goto(f"{BASE_URL}/#/api-test", wait_until="domcontentloaded")
         pick_project_in_header(page, f"T412默认值项目{uniq}")
         _open_defaults_dialog(page, f"默认值接口集{uniq}")
+        gauge = assert_dialog_zero_phantom_scrollbar(
+            page, '[data-test="apitest-defaults-dialog"]')
+        print(f"[GAUGE] apitest-defaults-dialog (reopened, one stored row) {gauge}")
         name_box = page.locator('[data-test="apitest-defaults-header-row-0"] input').nth(0)
         expect(name_box).to_have_value("X-T412-E2E", timeout=8000)
         expect(page.locator('[data-test="apitest-defaults-header-row-0"] input').nth(1)).to_have_value("persist-check")
 
         # structural DB assertion (jsonb text spacing is not stable — parse it)
-        raw = _sql(f"SELECT headers_json::text FROM tp_apitest_collection WHERE id = {cid}")
+        raw = sql_query(f"SELECT headers_json::text FROM tp_apitest_collection WHERE id = {cid}")
         stored = json.loads(raw)
         assert {"name": "X-T412-E2E", "value": "persist-check"} in stored, f"DB 行缺该头: {raw[:200]}"
-        tags = _sql(f"SELECT tags FROM tp_apitest_collection WHERE id = {cid}")
+        tags = sql_query(f"SELECT tags FROM tp_apitest_collection WHERE id = {cid}")
         assert tags == "keep-me", f"defaults 保存擦掉了 tags: {tags!r}"
 
         assert_no_errors(collectors, "T412 collection defaults persist")

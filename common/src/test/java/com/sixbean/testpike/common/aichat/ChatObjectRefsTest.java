@@ -102,6 +102,34 @@ class ChatObjectRefsTest {
         assertTrue(refusal.getMessage().contains("12"), refusal.getMessage());
     }
 
+    /** Every refusal carries the stable key plus the positional values the locale sentence interpolates. */
+    @Test
+    void refusalsCarryLocalizableKeys() {
+        ServiceException tooMany = assertThrows(ServiceException.class, () ->
+                ChatObjectRefs.canonicalize(List.of(
+                        new ChatObjectRef("case", 1L, "a"),
+                        new ChatObjectRef("case", 2L, "b")), 1));
+        assertEquals("chat.ref.too_many", tooMany.getMessageKey());
+        assertEquals(1, ((Number) tooMany.getParams()[0]).intValue());
+        assertEquals(2, ((Number) tooMany.getParams()[1]).intValue());
+
+        ServiceException badKind = assertThrows(ServiceException.class, () ->
+                ChatObjectRefs.canonicalize(List.of(new ChatObjectRef("widget", 1L, "x")), 10));
+        assertEquals("chat.ref.kind_unsupported", badKind.getMessageKey());
+        assertEquals("widget", badKind.getParams()[0]);
+
+        ServiceException noId = assertThrows(ServiceException.class, () ->
+                ChatObjectRefs.canonicalize(List.of(new ChatObjectRef("case", 0L, "x")), 10));
+        assertEquals("chat.ref.id_missing", noId.getMessageKey());
+        assertEquals("case", noId.getParams()[0]);
+
+        ServiceException noTitle = assertThrows(ServiceException.class, () ->
+                ChatObjectRefs.canonicalize(List.of(new ChatObjectRef("case", 5L, "  ")), 10));
+        assertEquals("chat.ref.title_missing", noTitle.getMessageKey());
+        assertEquals("case", noTitle.getParams()[0]);
+        assertEquals(5L, ((Number) noTitle.getParams()[1]).longValue());
+    }
+
     @Test
     void everyAdjudicatedKindPasses() {
         for (String kind : List.of("case", "defect", "batch", "doc")) {

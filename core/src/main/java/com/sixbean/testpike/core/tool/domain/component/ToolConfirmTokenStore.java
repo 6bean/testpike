@@ -50,10 +50,13 @@ public class ToolConfirmTokenStore {
             redis.opsForValue().set(KEY_PREFIX + token, String.valueOf(toolId),
                     Duration.ofSeconds(ttl));
         } catch (RuntimeException e) {
-            log.warn("确认票签发失败（Redis 不可用）toolId={}: {}", toolId, e.getMessage());
-            throw new ServiceException("写确认服务暂不可用：工具「" + toolId + "」的确认票未能保存（缓存服务暂不可达），"
-                    + "本次写入已停止——请稍后在「AI 对话」重新发起确认；多次仍未恢复请联系管理员检查 Redis 缓存服务",
-                    BizErrorCode.VALIDATION_ERROR);
+            log.warn("Confirm ticket issue failed (Redis unavailable) toolId={}: {}", toolId, e.getMessage());
+            throw new ServiceException("The write confirmation service is temporarily unavailable: the confirm ticket"
+                    + " for tool " + toolId + " could not be saved (cache service unreachable), so this write was"
+                    + " stopped - start the action again later in the AI chat; if it keeps failing, ask your"
+                    + " administrator to check the Redis cache service",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("tool.confirm.issueUnavailable", toolId);
         }
         return new ToolConfirmTicket(token, ttl);
     }
@@ -64,20 +67,27 @@ public class ToolConfirmTokenStore {
         try {
             bound = redis.opsForValue().getAndDelete(KEY_PREFIX + token);
         } catch (RuntimeException e) {
-            log.warn("确认票消费失败（Redis 不可用）toolId={}: {}", toolId, e.getMessage());
-            throw new ServiceException("写确认服务暂不可用：确认票未能校验（缓存服务暂不可达），"
-                    + "本次写入已停止——请稍后在「AI 对话」重新发起确认；多次仍未恢复请联系管理员检查 Redis 缓存服务",
-                    BizErrorCode.VALIDATION_ERROR);
+            log.warn("Confirm ticket consume failed (Redis unavailable) toolId={}: {}", toolId, e.getMessage());
+            throw new ServiceException("The write confirmation service is temporarily unavailable: the confirm ticket"
+                    + " could not be verified (cache service unreachable), so this write was stopped - start the"
+                    + " action again later in the AI chat; if it keeps failing, ask your administrator to check the"
+                    + " Redis cache service",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("tool.confirm.consumeUnavailable", toolId);
         }
         if (bound == null) {
-            throw new ServiceException("写确认票无效或已过期——工具「需人工确认」后才可执行，"
-                    + "请重新发起确认", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The write confirm ticket is invalid or expired - the tool runs only after"
+                    + " manual confirmation: start the action again in the AI chat panel and confirm on the"
+                    + " new card",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("tool.confirm.invalid");
         }
         if (!String.valueOf(toolId).equals(bound)) {
-            throw new ServiceException("写确认票与本工具不匹配（已拒绝执行）——"
-                    + "该确认票签发给其他工具或工具定义已变更，"
-                    + "请在「AI 对话」重新发起该操作，用新弹出的确认卡完成确认",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The write confirm ticket does not match this tool (execution refused) -"
+                    + " the ticket was issued for another tool or the tool definition changed: start the action"
+                    + " again in the AI chat panel and confirm on the newly shown card",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("tool.confirm.mismatch");
         }
     }
 

@@ -1,5 +1,8 @@
 package com.sixbean.testpike.core.project.domain.component;
 
+import com.sixbean.testpike.common.exception.BizErrorCode;
+import com.sixbean.testpike.common.exception.ServiceException;
+
 /**
  * Single-source refusal wording for the industry template doors under the
  * R63 smart-guidance contract: create/update field limits, template lookup,
@@ -24,6 +27,23 @@ public final class ProjectTemplateRefusals {
     public static final String TEMPLATE_FIELD = "「行业模板」";
 
     private ProjectTemplateRefusals() {
+    }
+
+    public static ServiceException nameTaken(String submitted) {
+        String message = "Template name \"" + submitted + "\" is already taken - open the"
+                + " \"Industry template\" field on the project creation dialog, enter a name that is"
+                + " not in use (example: Retail order platform) and submit again";
+        return new ServiceException(message, BizErrorCode.RESOURCE_CONFLICT)
+                .withMessageKey("project.template.name_taken", submitted);
+    }
+
+    public static ServiceException envTypeInvalid(int envType) {
+        String message = "Sample environment type " + envType + " is not supported (only 1=dev,"
+                + " 2=test, 3=stage) - set it to 1, 2 or 3 in the \"Sample environments\" list of the"
+                + " template and submit again; production settings are confirmed by hand under the"
+                + " project environment configuration";
+        return new ServiceException(message, BizErrorCode.VALIDATION_ERROR)
+                .withMessageKey("project.template.env_type_invalid", String.valueOf(envType));
     }
 
     public static String nameInvalid(String submitted) {

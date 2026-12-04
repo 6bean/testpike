@@ -22,4 +22,19 @@ public interface GoldenReplayRouteClient {
      */
     void runRouteReplay(String domain, String templateName, String controlModel,
                         String candidateModel, long projectId);
+
+    /**
+     * POST /internal/golden-replay/run-pipeline (path mirrors
+     * GoldenReplayInternalController character by character).
+     *
+     * <p>Pipeline-axis dispatch: the golden pack of the given domain is pushed
+     * through the live extraction/annotation pipeline so a fresh three-rate
+     * verdict lands on the drift ledger carrying the replay-input fingerprint.
+     * Fire-and-forget on the same posture as the route leg.</p>
+     *
+     * @param domain       prompt template domain whose golden pack is replayed
+     * @param templateName prompt template family (its released row is replayed)
+     * @param projectId    project whose effective route participates in the replay
+     */
+    void runPipelineReplay(String domain, String templateName, long projectId);
 }

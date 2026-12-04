@@ -12,6 +12,7 @@ import com.sixbean.testpike.common.pipeline.DenialGuidanceFrame;
 import com.sixbean.testpike.aiservice.llm.domain.component.PromptSizeGuard;
 import com.sixbean.testpike.aiservice.llm.domain.component.TokenEstimator;
 import com.sixbean.testpike.aiservice.llm.domain.component.TokenEstimatorRegistry;
+import com.sixbean.testpike.aiservice.llm.domain.component.ToolDefinitionTokenMeter;
 import com.sixbean.testpike.common.exception.BizErrorCode;
 import com.sixbean.testpike.common.exception.ServiceException;
 import org.slf4j.Logger;
@@ -102,7 +103,7 @@ public class LoopContextBudgetGate implements LoopContextFitting {
         PromptSizeGuard guard = new PromptSizeGuard(estimator);
         int est = guard.estimate(messages);
         if (ctxResolver.healEnabled()) {
-            est += toolTokens(estimator, request.tools());
+            est += ToolDefinitionTokenMeter.measure(estimator, request.tools());
         }
         if (est <= effectiveThreshold(endpoint)) {
             return request;
@@ -178,26 +179,6 @@ public class LoopContextBudgetGate implements LoopContextFitting {
             return limit;
         }
         return Math.max(1, (int) ((long) limit * ctxResolver.healPreflightRatio() / 100));
-    }
-
-    /** Serialized tool schema cost (name + description + parameter JSON) in tokens. */
-    private static int toolTokens(TokenEstimator estimator, List<ChatToolDef> tools) {
-        if (tools == null || tools.isEmpty()) {
-            return 0;
-        }
-        StringBuilder schemaText = new StringBuilder();
-        for (ChatToolDef tool : tools) {
-            if (tool == null || tool.function() == null) {
-                continue;
-            }
-            schemaText.append(tool.function().name()).append(' ')
-                    .append(tool.function().description() == null
-                            ? "" : tool.function().description())
-                    .append(tool.function().parameters() == null
-                            ? "" : tool.function().parameters().toString())
-                    .append('\n');
-        }
-        return estimator.countTexts(List.of(schemaText.toString()));
     }
 
     /** Route for the budget read; unroutable projects skip the gate (chain fails closed). */

@@ -139,6 +139,7 @@ class SpecUrlFetchServiceTest {
         ServiceException e = assertThrows(ServiceException.class,
                 () -> apiSpecService.fetchFromUrl(1L, projectId, "pet-api", baseUrl + "/spec"));
         assertEquals(BizErrorCode.FORBIDDEN, e.getCode());
+        assertEquals("spec.url_fetch.host_not_allowed", e.getMessageKey());
         assertTrue(e.getMessage().contains("白名单"), "人话提示需含白名单指引: " + e.getMessage());
     }
 
@@ -165,6 +166,7 @@ class SpecUrlFetchServiceTest {
         ServiceException e = assertThrows(ServiceException.class,
                 () -> apiSpecService.fetchFromUrl(1L, projectId, "pet-api", baseUrl + "/spec"));
         assertEquals(BizErrorCode.VALIDATION_ERROR, e.getCode());
+        assertEquals("spec.url_fetch.upstream_status", e.getMessageKey());
         assertTrue(e.getMessage().contains("502"), "人话提示需含上游状态码: " + e.getMessage());
     }
 
@@ -185,6 +187,7 @@ class SpecUrlFetchServiceTest {
         ServiceException e = assertThrows(ServiceException.class,
                 () -> apiSpecService.fetchFromUrl(1L, projectId, "pet-api", "file:///etc/passwd"));
         assertEquals(BizErrorCode.VALIDATION_ERROR, e.getCode());
+        assertEquals("spec.url_fetch.scheme_unsupported", e.getMessageKey());
         assertTrue(e.getMessage().contains("http"), "人话提示需说明仅支持 http/https: " + e.getMessage());
     }
 }

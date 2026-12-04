@@ -41,7 +41,7 @@ class ChatRunOrchestratorDataMomentWiringTest {
 
     private String systemPromptWithGroundedPool() {
         stubDialogDoors(gateway, runner, router, grounding);
-        when(grounding.assemble(anyLong(), any(), anyBoolean())).thenReturn(
+        when(grounding.assemble(anyLong(), any(), anyBoolean(), any(), any(), any())).thenReturn(
                 new GroundingOutcome(
                         List.of(new GroundingCitation(1, "knowledge", 7L, null,
                                 "回滚窗口说明", "字段：阈值=30分钟", 0.5, null, null)),

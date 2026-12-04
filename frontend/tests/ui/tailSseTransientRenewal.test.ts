@@ -112,4 +112,5 @@ describe('request.ts 续期三态（churn=transient 禁交旧 token / 拒件=fal
     expect(both).toEqual(['transient', 'transient'])
     expect(post).toHaveBeenCalledTimes(1)
   })
-})
+// Dynamic request-module import needs headroom while parallel chains load the box.
+}, 30000)

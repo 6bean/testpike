@@ -39,7 +39,10 @@
  be read (no chunk anchor recorded, or the chunk row went away after
  a document re-parse) the viewer still answers with the verbatim
  excerpt stored at adoption time. The note names the cause and the
- entry that can rebuild a real anchor. -->
+ entry that can rebuild a real anchor. When the server has just
+ judged the same anchor readable and the re-read still fails, the
+ note switches to the mismatch sentence so the two answers never
+ contradict each other. -->
       <template v-if="showFallback">
         <el-alert
           type="info"
@@ -47,7 +50,7 @@
           show-icon
           class="source-reason-alert"
           data-test="extract-source-fallback-note"
-          :description="t('document.extractSourceFallbackNote')"
+          :description="anchorMismatch ? t('document.extractSourceAnchorMismatchNote') : t('document.extractSourceFallbackNote')"
         />
         <pre v-if="hasFallback" class="source-content" data-test="extract-source-fallback-evidence">{{ fallbackEvidence }}</pre>
       </template>
@@ -97,6 +100,13 @@
     </div>
     <template #footer>
       <el-button
+        v-if="reanchorable && showFallback"
+        type="primary"
+        :loading="reanchorLoading"
+        data-test="extract-source-reanchor-btn"
+        @click="emit('reanchor')"
+      >{{ t('document.extractSourceReanchor') }}</el-button>
+      <el-button
         v-if="canSupplement && chunk"
         type="primary"
         :loading="supplementing"
@@ -137,14 +147,23 @@ const props = withDefaults(
     fallbackEvidence?: string
     /** Owning object named in the door title ('' = title carries only the chunk seq). */
     subject?: string
+    /** One-click relink door on the fallback face (only doors that can write). */
+    reanchorable?: boolean
+    /** In-flight flag of the caller's relink call, kept separate from the read. */
+    reanchorLoading?: boolean
+    /** Set by the caller when the server judged this anchor readable but the
+     *  re-read still failed: the fallback note then names the mismatch instead
+     *  of repeating the stale-chunk cause. */
+    anchorMismatch?: boolean
   }>(),
-  { gapReason: '', gapReasonTitle: '', canSupplement: false, supplementing: false, fallbackEvidence: '', subject: '' },
+  { gapReason: '', gapReasonTitle: '', canSupplement: false, supplementing: false, fallbackEvidence: '', subject: '', reanchorable: false, reanchorLoading: false, anchorMismatch: false },
 )
 
 const emit = defineEmits<{
   (e: 'update:modelValue', value: boolean): void
   (e: 'update:chunkId', value: number): void
   (e: 'supplement'): void
+  (e: 'reanchor'): void
 }>()
 
 const { t } = useI18n()
@@ -179,14 +198,14 @@ const titleText = computed(() => {
  *  expected state, not an error): the dialog stays open on the fallback face
  *  and answers with the recorded excerpt, or with the note alone when the
  *  door holds no excerpt. */
-async function loadChunk(id: number): Promise<void> {
+async function loadChunk(id: number): Promise<boolean> {
   loading.value = true
   chunk.value = null
   failed.value = false
   if (props.documentId == null) {
     failed.value = true
     loading.value = false
-    return
+    return false
   }
   try {
     const view = await getDocumentChunk(props.documentId, id)
@@ -207,7 +226,22 @@ async function loadChunk(id: number): Promise<void> {
   } finally {
     loading.value = false
   }
+  return !failed.value && chunk.value != null
 }
+
+/** Caller-driven re-read of the current anchor: after a relink answered
+ *  "unchanged" the dialog must drop the stale fallback face instead of
+ *  contradicting the server sentence. Resolves with whether the chunk read
+ *  back, so the caller can name a real mismatch. */
+async function reload(): Promise<boolean> {
+  if (props.chunkId == null) {
+    failed.value = true
+    return false
+  }
+  return loadChunk(props.chunkId)
+}
+
+defineExpose({ reload })
 
 /** Neighbour walk: the caller keeps the anchor so its own reason row follows. */
 function openChunk(id: number): void {

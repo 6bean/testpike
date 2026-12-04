@@ -16,6 +16,7 @@ from conftest import (
     sql_query,
 )
 from playwright.sync_api import expect
+from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 PAGE_SELECTOR = '[data-test="mcp-page"]'
@@ -106,6 +107,8 @@ def test_g5_auth_template_page(logged_in, collectors, mock_mcp):
         page.click('[data-test="mcp-tpl-create-open"]')
         drawer = page.locator('[data-test="mcp-tpl-form-drawer"]')
         expect(drawer).to_be_visible()
+        tpl_geo = assert_dialog_zero_phantom_scrollbar(page, '[data-test="mcp-tpl-form-drawer"]')
+        print(f"[GAUGE] mcp-tpl-form-drawer {tpl_geo}")
         drawer.locator('[data-test="mcp-tpl-form-name"]').fill(tpl_name)
         tools_combo = drawer.locator('[data-test="mcp-tpl-form-tools"]').get_by_role("combobox").first
         tools_combo.fill("kb_search")
@@ -131,6 +134,8 @@ def test_g5_auth_template_page(logged_in, collectors, mock_mcp):
         _tpl_row(page, tpl_name).locator('[data-test="ra-apply"]').click()
         dlg = page.locator('[data-test="mcp-apply-dialog"]')
         expect(dlg).to_be_visible()
+        apply_geo = assert_dialog_zero_phantom_scrollbar(page, '[data-test="mcp-apply-dialog"]')
+        print(f"[GAUGE] mcp-apply-dialog {apply_geo}")
         srv_item = dlg.locator('.apply-server-item', has_text=srv_name).first
         expect(srv_item).to_be_visible(timeout=5000)
         srv_item.click()
@@ -146,6 +151,8 @@ def test_g5_auth_template_page(logged_in, collectors, mock_mcp):
         page.locator('[data-test="mcp-inherit-setup"]').click()
         idlg = page.locator('[data-test="mcp-inherit-dialog"]')
         expect(idlg).to_be_visible()
+        inherit_geo = assert_dialog_zero_phantom_scrollbar(page, '[data-test="mcp-inherit-dialog"]')
+        print(f"[GAUGE] mcp-inherit-dialog {inherit_geo}")
         _pick_option(page, '[data-test="mcp-inherit-template"]', tpl_name)
         idlg.locator('[data-test="mcp-inherit-save"]').click()
         expect(page.locator('.el-message--success', has_text="继承配置已保存").first) \

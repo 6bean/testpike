@@ -90,7 +90,10 @@ public class SiteProfileController {
     @RequirePermission("perm:project:project-view")
     public Response<SiteProfileView> create(@RequestBody SiteProfileInput input) {
         if (input == null || input.projectId() == null) {
-            throw new ServiceException("尚未选择项目：请在顶栏项目下拉（未选时显示「请选择项目」）选定项目，再点「保存档案」", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException(
+                    "No project is selected yet: pick one in the header project dropdown"
+                            + " (shown as \"Select a project\" when empty), then press \"Save profile\".",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("admin.siteNeedsProject");
         }
         guard.assertCanManage(UserContext.current(), input.projectId());
         return Response.builderSuccess(client.create(input));

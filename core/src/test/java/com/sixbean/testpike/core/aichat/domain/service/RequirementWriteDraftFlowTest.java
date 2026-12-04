@@ -202,11 +202,11 @@ class RequirementWriteDraftFlowTest {
         // on a true conflict belong to the gate either way.
         ServiceException failure = assertThrows(ServiceException.class,
                 () -> confirmationService.apply(rig.userId(), draftId, ticket.token()));
-        assertTrue(failure.getMessage().contains("标题已被他人修改")
-                        && failure.getMessage().contains("以本次为准"),
+        assertTrue(failure.getMessage().matches("(?s).*requirement point \\([^)]+\\) were changed.*")
+                        && failure.getMessage().contains("Apply This Version"),
                 "the refusal names the changed field and the single-key way out");
-        assertTrue(failure.getMessage().contains("当前版本 2")
-                        && failure.getMessage().contains("草案基于版本 1"),
+        assertTrue(failure.getMessage().contains("current version 2")
+                        && failure.getMessage().contains("draft based on version 1"),
                 "the refusal carries the current version and the draft baseline");
         RequirementInfo untouched = requirementService.get(requirementId);
         assertEquals("human bump", untouched.title(), "the refused draft writes nothing");

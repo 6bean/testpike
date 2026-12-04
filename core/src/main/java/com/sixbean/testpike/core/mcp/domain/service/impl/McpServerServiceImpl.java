@@ -84,7 +84,8 @@ public class McpServerServiceImpl implements McpServerService {
     @Transactional
     public McpServerInfo create(Long operatorId, McpServerCreateInput input) {
         if (input == null) {
-            throw new ServiceException("MCP 服务内容不能为空，请在「MCP 服务」页点「注册 MCP 服务」填写名称与端点后提交", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("MCP 服务内容不能为空，请在「MCP 服务」页点「注册 MCP 服务」填写名称与端点后提交", BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("mcp.server.content_empty");
         }
         String name = validateName(input.name());
         String endpoint = mcpEndpointPolicy.validate(input.endpoint(), "端点");
@@ -114,7 +115,8 @@ public class McpServerServiceImpl implements McpServerService {
     public McpServerInfo get(Long id) {
         List<McpServerInfo> rows = queryInfo("WHERE m.id = :id", new MapSqlParameterSource("id", id));
         if (rows.isEmpty()) {
-            throw new ServiceException("MCP 服务不存在（id=" + id + "），请到「MCP 服务」页列表按名称搜索确认该服务是否已删除后重试", BizErrorCode.NOT_FOUND);
+            throw new ServiceException("MCP 服务不存在（id=" + id + "），请到「MCP 服务」页列表按名称搜索确认该服务是否已删除后重试", BizErrorCode.NOT_FOUND)
+                    .withMessageKey("mcp.server.server_missing", id);
         }
         return rows.get(0);
     }
@@ -124,7 +126,7 @@ public class McpServerServiceImpl implements McpServerService {
         int safePage = Math.max(query.page(), 1);
         int safeSize = PageQueryPolicy.enforceSize(query.size());
         long offset = PageQueryPolicy.clampOffset(safePage, safeSize, MAX_OFFSET);
-        String sortColumn = SortColumnPolicy.require(query.sortBy(), SORT_COLUMNS, ENTITY_LABEL);
+        String sortColumn = SortColumnPolicy.require(query.sortBy(), SORT_COLUMNS, "MCP server");
         if (sortColumn == null) {
             sortColumn = "m.created_at";
         }
@@ -156,7 +158,8 @@ public class McpServerServiceImpl implements McpServerService {
     @Transactional
     public McpServerInfo update(Long operatorId, Long id, McpServerUpdateInput input) {
         if (input == null) {
-            throw new ServiceException("MCP 服务编辑内容不能为空，请在「MCP 服务」页点该行「编辑」，在「编辑 MCP 服务」弹窗修改后提交", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("MCP 服务编辑内容不能为空，请在「MCP 服务」页点该行「编辑」，在「编辑 MCP 服务」弹窗修改后提交", BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("mcp.server.edit_content_empty");
         }
         McpServerRow current = queryRow(id);
         String name = input.name() == null ? current.getName() : validateName(input.name());
@@ -198,7 +201,7 @@ public class McpServerServiceImpl implements McpServerService {
     public McpServerInfo toggle(Long operatorId, Long id, int enabled) {
         if (enabled != 0 && enabled != 1) {
             throw new ServiceException("启停值 " + enabled + " 非法（1=启用 0=停用），请在「MCP 服务」页该行「启用」开关切换",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("mcp.server.toggle_value_invalid", enabled);
         }
         McpServerRow current = queryRow(id);
         named.update("UPDATE tp_mcp_server SET enabled = :enabled, updated_at = now() WHERE id = :id",
@@ -214,31 +217,33 @@ public class McpServerServiceImpl implements McpServerService {
     public McpServerInfo updateTools(Long operatorId, Long id, McpToolSelectionInput input) {
         if (input == null || input.toolNames() == null) {
             throw new ServiceException("工具勾选清单不能为空（要全部收回权限请提交空清单），请在该行「工具勾选」弹窗勾选后点「保存勾选」",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("mcp.server.tool_selection_missing");
         }
         McpServerRow current = queryRow(id);
         if (McpToolSnapshot.parse(current.getToolsJson()) == null) {
             throw new ServiceException("该 MCP 服务尚未获取工具清单，请先「连接测试」成功后再配置工具勾选",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("mcp.server.tool_snapshot_absent");
         }
         Set<String> selected = new LinkedHashSet<>();
         for (String raw : input.toolNames()) {
             if (raw == null || raw.isBlank()) {
-                throw new ServiceException("勾选清单含空工具名，请在该行「工具勾选」弹窗重新勾选后点「保存勾选」", BizErrorCode.VALIDATION_ERROR);
+                throw new ServiceException("勾选清单含空工具名，请在该行「工具勾选」弹窗重新勾选后点「保存勾选」", BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("mcp.server.tool_name_blank");
             }
             selected.add(raw.trim());
         }
         JsonNode snapshot = McpToolSnapshot.parse(current.getToolsJson());
         if (snapshot == null) {
             throw new ServiceException("工具快照格式异常（DB 直改等），请重新「连接测试」刷新快照后再勾选",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("mcp.server.tool_snapshot_malformed");
         }
         Set<String> snapshotNames = new LinkedHashSet<>();
         snapshot.forEach(node -> snapshotNames.add(node.path("name").asText("")));
         List<String> unknown = selected.stream().filter(n -> !snapshotNames.contains(n)).toList();
         if (!unknown.isEmpty()) {
             throw new ServiceException("以下工具不在连接测试快照中，无法勾选：" + String.join("、", unknown)
-                    + "（服务端工具清单变更后请重新「连接测试」刷新快照）", BizErrorCode.VALIDATION_ERROR);
+                    + "（服务端工具清单变更后请重新「连接测试」刷新快照）", BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("mcp.server.tools_outside_snapshot", String.join(", ", unknown));
         }
         for (JsonNode node : snapshot) {
             ((ObjectNode) node).put("enabled", selected.contains(node.path("name").asText("")));
@@ -260,7 +265,7 @@ public class McpServerServiceImpl implements McpServerService {
         if (referencedBy > 0) {
             throw new ServiceException("MCP 服务「" + current.getName() + "」已被 " + referencedBy
                     + " 条工具调用留痕引用，不能删除；请先到「MCP 服务」页用该行「启用」开关停用该服务（调用留痕为审计证据长期保留，不可解除）",
-                    BizErrorCode.RESOURCE_CONFLICT);
+                    BizErrorCode.RESOURCE_CONFLICT).withMessageKey("mcp.server.delete_referenced", current.getName(), referencedBy);
         }
         named.update("DELETE FROM tp_mcp_server WHERE id = :id", new MapSqlParameterSource("id", id));
         Map<String, Object> before = new LinkedHashMap<>();
@@ -284,12 +289,14 @@ public class McpServerServiceImpl implements McpServerService {
 
     private String validateName(String raw) {
         if (raw == null || raw.trim().isEmpty()) {
-            throw new ServiceException("MCP 服务名称不能为空，请在「注册 MCP 服务」或「编辑 MCP 服务」弹窗填写「名称」", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("MCP 服务名称不能为空，请在「注册 MCP 服务」或「编辑 MCP 服务」弹窗填写「名称」", BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("mcp.server.name_blank");
         }
         String name = raw.trim();
         if (name.length() > NAME_MAX) {
             throw new ServiceException("MCP 服务名称最长 " + NAME_MAX + " 字（当前 "
-                    + name.length() + " 字），请缩短「名称」后重新提交", BizErrorCode.VALIDATION_ERROR);
+                    + name.length() + " 字），请缩短「名称」后重新提交", BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("mcp.server.name_too_long", NAME_MAX, name.length());
         }
         return name;
     }
@@ -297,12 +304,13 @@ public class McpServerServiceImpl implements McpServerService {
     private McpTransport validateTransport(Integer raw) {
         if (raw == null) {
             throw new ServiceException("MCP 传输形态不能为空（可选：" + McpTransport.allLabels() + "），请在弹窗「传输形态」下拉选择",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("mcp.server.transport_missing", McpTransport.allLabels());
         }
         McpTransport transport = McpTransport.of(raw);
         if (transport == null) {
             throw new ServiceException("MCP 传输形态 " + raw + " 不在合法枚举（可选："
-                    + McpTransport.allLabels() + "），请改为「传输形态」下拉的可选值之一", BizErrorCode.VALIDATION_ERROR);
+                    + McpTransport.allLabels() + "），请改为「传输形态」下拉的可选值之一", BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("mcp.server.transport_invalid", raw, McpTransport.allLabels());
         }
         return transport;
     }
@@ -314,7 +322,7 @@ public class McpServerServiceImpl implements McpServerService {
         }
         if (plainAuth.getBytes(StandardCharsets.UTF_8).length > AUTH_MAX_BYTES) {
             throw new ServiceException("MCP 鉴权凭证超过 4KB 上限，请在「鉴权凭证」改填单行凭证文本（粘贴整个文件内容会导致超限）",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("mcp.server.auth_credential_too_large");
         }
         return configCipher.encrypt(plainAuth.trim());
     }
@@ -339,7 +347,7 @@ public class McpServerServiceImpl implements McpServerService {
 
     private ServiceException conflictName(String name) {
         return new ServiceException("MCP 服务名称「" + name + "」已存在（全局注册面不允许重名），请改用其他名称，或到「MCP 服务」页搜索该名称确认后直接编辑已有服务",
-                BizErrorCode.RESOURCE_CONFLICT);
+                BizErrorCode.RESOURCE_CONFLICT).withMessageKey("mcp.server.name_conflict", name);
     }
 
     // ------------------------------------------------------------------
@@ -350,7 +358,8 @@ public class McpServerServiceImpl implements McpServerService {
         List<McpServerRow> rows = named.query(SELECT_COLUMNS + " WHERE m.id = :id",
                 new MapSqlParameterSource("id", id), new BeanPropertyRowMapper<>(McpServerRow.class));
         if (rows.isEmpty()) {
-            throw new ServiceException("MCP 服务不存在（id=" + id + "），请到「MCP 服务」页列表按名称搜索确认该服务是否已删除后重试", BizErrorCode.NOT_FOUND);
+            throw new ServiceException("MCP 服务不存在（id=" + id + "），请到「MCP 服务」页列表按名称搜索确认该服务是否已删除后重试", BizErrorCode.NOT_FOUND)
+                    .withMessageKey("mcp.server.server_missing", id);
         }
         return rows.get(0);
     }

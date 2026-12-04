@@ -255,11 +255,11 @@ class PerfRunResultFinalizerTest {
         long runId = newRun();
 
         perfRunResultFinalizer.onResultSubmitted(5, projectId, envelope(runId),
-                input("fail", "operator 13912345678 aborted via li@corp.cn", null, null, null));
+                input("fail", "operator 13912345678 aborted via li@example.com", null, null, null));
 
         String reason = runStopReason(runId);
         assertThat(reason).doesNotContain("13912345678");
-        assertThat(reason).doesNotContain("li@corp.cn");
+        assertThat(reason).doesNotContain("li@example.com");
         assertThat(reason).contains("139****5678");
     }
 

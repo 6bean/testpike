@@ -50,16 +50,22 @@ public class MockStubServiceImpl implements MockStubService {
     private final DedupGate dedupGate;
     private final com.sixbean.testpike.core.linkage.domain.service.ObjectChangedEventPublisher
             objectChangedEvents;
+    /** Delete-path hook: a removed rule finalizes its pending impact rows at once. */
+    private final com.sixbean.testpike.core.linkage.domain.component.LinkageImpactOrphanSweeper
+            linkageImpactSweeper;
 
     public MockStubServiceImpl(NamedParameterJdbcTemplate jdbc, MockRuleValidator validator,
                                MockScenarioRules scenarioRules, DedupGate dedupGate,
                                com.sixbean.testpike.core.linkage.domain.service.ObjectChangedEventPublisher
-                                       objectChangedEvents) {
+                                       objectChangedEvents,
+                               com.sixbean.testpike.core.linkage.domain.component.LinkageImpactOrphanSweeper
+                                       linkageImpactSweeper) {
         this.jdbc = jdbc;
         this.validator = validator;
         this.scenarioRules = scenarioRules;
         this.dedupGate = dedupGate;
         this.objectChangedEvents = objectChangedEvents;
+        this.linkageImpactSweeper = linkageImpactSweeper;
     }
 
     @Override
@@ -76,11 +82,9 @@ public class MockStubServiceImpl implements MockStubService {
         DedupVerdict verdict = dedupGate.evaluateMockStub(spaceId,
                 input.method(), input.pathPattern(), matchers);
         if (verdict.blocksCreate()) {
-            throw new ServiceException(String.format(
-                    "本空间已存在相同路由规则（id=%d，名称《%s》），重复创建被检出拦截；"
-                            + "如需调整请编辑既有条目，如确属不同规则请修改方法、路径或匹配条件。"
-                            + "该拦截可在「系统设置 → 系统配置」将 ai.dedup.enabled 设为关闭（修改即时生效）",
-                    verdict.matched().id(), dedupGate.stubRuleName(verdict.matched().id())),
+            throw MockRuleRefusals.stubDedupBlocked(
+                            verdict.matched().id(),
+                            dedupGate.stubRuleName(verdict.matched().id()),
                     BizErrorCode.VALIDATION_ERROR);
         }
         String scenarioName = blankToNull(input.scenarioName());
@@ -190,8 +194,7 @@ public class MockStubServiceImpl implements MockStubService {
                  WHERE id = :id AND version = :expected
                 """, params);
         if (moved == 0) {
-            throw new ServiceException(MockRuleRefusals.stubVersionStale(stubId, expected),
-                    BizErrorCode.VERSION_CONFLICT);
+            throw MockRuleRefusals.stubVersionStale(stubId, expected, BizErrorCode.VERSION_CONFLICT);
         }
         // The saved row now carries version expected + 1 — announce exactly
         // that, so the impact ledger's version guard re-arms downstream edges
@@ -240,6 +243,11 @@ public class MockStubServiceImpl implements MockStubService {
         findStub(stubId); // ghost id refused in plain words before anything is removed
         jdbc.update("DELETE FROM tp_mock_stub WHERE id = :id",
                 new MapSqlParameterSource("id", stubId));
+        // Ledger hook: a removed rule's pending impact rows are finalized in
+        // the same transaction by the single-source sweeper (R40, no second
+        // pipeline; the row count is ignored because a rule without impacts is
+        // the normal case, not an error).
+        linkageImpactSweeper.sweepUpstream("mock", stubId);
     }
 
     /**
@@ -271,8 +279,7 @@ public class MockStubServiceImpl implements MockStubService {
                 + " FROM tp_mock_stub WHERE id = :id",
                 new MapSqlParameterSource("id", stubId), MAPPER);
         if (rows.isEmpty()) {
-            throw new ServiceException(MockRuleRefusals.stubMissing(stubId),
-                    BizErrorCode.VALIDATION_ERROR);
+            throw MockRuleRefusals.stubMissing(stubId);
         }
         return rows.get(0);
     }
@@ -316,22 +323,20 @@ public class MockStubServiceImpl implements MockStubService {
             // no orphan state columns: a state without a machine is meaningless
             // and would silently never fire on the traffic plane
             if (requiredState != null || newState != null) {
-                throw new ServiceException(MockRuleRefusals.stateColumnsWithoutScenario(),
-                        BizErrorCode.VALIDATION_ERROR);
+                throw MockRuleRefusals.stateColumnsWithoutScenario();
             }
             return;
         }
         Set<String> declared = declaredStatesOf(spaceId, scenarioName);
-        scenarioRules.requireDeclared(declared, requiredState, scenarioName, "触发状态");
-        scenarioRules.requireDeclared(declared, newState, scenarioName, "推进状态");
+        scenarioRules.requireDeclared(declared, requiredState, scenarioName, "enter state");
+        scenarioRules.requireDeclared(declared, newState, scenarioName, "advance state");
     }
 
     private void requireSpace(long spaceId) {
         Integer count = jdbc.queryForObject("SELECT COUNT(*) FROM tp_mock_space WHERE id = :id",
                 new MapSqlParameterSource("id", spaceId), Integer.class);
         if (count == null || count == 0) {
-            throw new ServiceException(MockRuleRefusals.stubSpaceMissing(spaceId),
-                    BizErrorCode.VALIDATION_ERROR);
+            throw MockRuleRefusals.stubSpaceMissing(spaceId);
         }
     }
 
@@ -348,8 +353,7 @@ public class MockStubServiceImpl implements MockStubService {
                 new MapSqlParameterSource("sid", spaceId).addValue("name", scenarioName),
                 String.class);
         if (definitions.isEmpty()) {
-            throw new ServiceException(MockRuleRefusals.scenarioGhost(scenarioName),
-                    BizErrorCode.VALIDATION_ERROR);
+            throw MockRuleRefusals.scenarioGhost(scenarioName);
         }
         return scenarioRules.declaredStates(definitions.get(0));
     }

@@ -5,7 +5,8 @@ import httpx
 import pytest
 from playwright.sync_api import expect
 
-from conftest import ADMIN_PASSWORD, ADMIN_USERNAME, API_BASE, BASE_URL, assert_no_errors, nav_to
+from conftest import ADMIN_PASSWORD, ADMIN_USERNAME, API_BASE, BASE_URL, assert_no_errors, nav_to, sql_query
+from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 
 
@@ -46,12 +47,15 @@ def test_k8_config_crud(logged_in, collectors, api_client, uniq):
         nav_to(page, "系统配置", "/configs", '[data-test="config-page"]', submenu="系统管理")
 
         rows = page.locator('[data-test="config-table"] tbody tr')
-        expect(rows.first).to_be_visible()
+        # Cold-start tolerance: the first list request hits a just-booted core, so
+        # the initial paint can take longer than the 5s expect default.
+        expect(rows.first).to_be_visible(timeout=20000)
         expect(page.locator('code:text-is("retention.video-days")').first).to_be_visible(timeout=10000)
         assert rows.count() >= 10, f"种子配置应 ≥10 条, got {rows.count()}"
 
         page.locator('[data-test="config-create"]').click()
         expect(page.locator('[data-test="config-dialog"]')).to_be_visible()
+        print(f"[GAUGE] {assert_dialog_zero_phantom_scrollbar(page, '[data-test=\"config-dialog\"]')}")
         page.locator('[data-test="config-key-input"]').fill(key)
         page.locator('[data-test="config-value-input"]').fill("42")
         page.locator('[data-test="config-submit"]').click()
@@ -138,13 +142,8 @@ def test_k8_config_sensitive(logged_in, collectors, api_client, uniq):
                              encrypt=1, desc="E2E 敏感配置")
         assert created.get("configValue") == "******", f"敏感配置应打码返回: {created}"
 
-        import os
-        import subprocess
-        db_user = os.environ.get("DB_USERNAME", "testpike")
-        out = subprocess.run(
-            ["docker", "exec", "testpike-postgres", "psql", "-U", db_user, "-d", "testpike", "-tAc",
-             f"SELECT config_value FROM tp_sys_config WHERE config_key='{key}'"],
-            capture_output=True, text=True).stdout.strip()
+        out = sql_query(
+            f"SELECT config_value FROM tp_sys_config WHERE config_key='{key}'")
         assert out and secret_val not in out, f"DB 存在明文! stored={out}"
 
         nav_to(page, "系统配置", "/configs", '[data-test="config-page"]', submenu="系统管理")

@@ -34,37 +34,38 @@ class CiBearerGateTest {
     private final CiBearerGate gate = new CiBearerGate(new McpBearerAuthenticator(client));
 
     @Test
-    void 缺凭据_40101且core人话原文透传() {
+    void missingCredentialRejectedUnauthorizedWithCoreTextPassedThrough() {
         ServiceException ex = assertThrows(ServiceException.class, () -> gate.requireCiPrincipal(null));
-        assertEquals(BizErrorCode.UNAUTHORIZED, ex.getCode(), "缺凭据=401 语义");
-        assertTrue(ex.getMessage().contains("Token"), "人话指路: " + ex.getMessage());
-        assertEquals(0, client.calls, "缺头不得外呼 core（认证单点本地拒）");
+        assertEquals(BizErrorCode.UNAUTHORIZED, ex.getCode(), "missing credential keeps the 401 semantic");
+        assertTrue(ex.getMessage().contains("Token"), "message must guide on the token: " + ex.getMessage());
+        assertEquals(0, client.calls, "no header means no core call (auth point rejects locally)");
     }
 
     @Test
-    void token无效_40101透传core文案() {
-        client.outcome = McpVerifyOutcome.revoked("Token 已被吊销，请在管理页重新创建");
+    void revokedTokenRejectedUnauthorizedWithCoreTextUnchanged() {
+        client.outcome = McpVerifyOutcome.revoked("Token has been revoked, recreate it on the admin page");
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> gate.requireCiPrincipal("Bearer tp_pat_x"));
         assertEquals(BizErrorCode.UNAUTHORIZED, ex.getCode());
-        assertTrue(ex.getMessage().contains("吊销"), "core 文案禁改写: " + ex.getMessage());
+        assertTrue(ex.getMessage().contains("revoked"), "core text must not be rewritten: " + ex.getMessage());
     }
 
     @Test
-    void 认证通过但无ci范围_40301人话与401区分() {
+    void authenticatedWithoutCiScopeRejectedForbiddenDistinctFromUnauthorized() {
         client.outcome = McpVerifyOutcome.ok(7L, List.of("mcp.case", "mcp.read"));
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> gate.requireCiPrincipal("Bearer tp_pat_x"));
-        assertEquals(BizErrorCode.FORBIDDEN, ex.getCode(), "scope 不足=403，与未认证 401 区分（IT-I8-01）");
-        assertTrue(ex.getMessage().contains("ci"), "人话须点名 ci scope: " + ex.getMessage());
+        assertEquals(BizErrorCode.FORBIDDEN, ex.getCode(),
+                "insufficient scope is 403, distinct from unauthenticated 401");
+        assertTrue(ex.getMessage().contains("ci"), "message must name the ci scope: " + ex.getMessage());
     }
 
     @Test
-    void ci范围通过_回传principal供操作人透传() {
+    void ciScopePassReturnsPrincipalForOperatorForwarding() {
         client.outcome = McpVerifyOutcome.ok(4242L, List.of("ci", "mcp.read"));
         McpPrincipal principal = gate.requireCiPrincipal("Bearer tp_pat_x");
         assertNotNull(principal);
-        assertEquals(4242L, principal.userId(), "userId=X-Operator-Id 透 core 审计归属原点");
+        assertEquals(4242L, principal.userId(), "userId feeds X-Operator-Id for core audit attribution");
         assertTrue(principal.scopes().contains("ci"));
     }
 }

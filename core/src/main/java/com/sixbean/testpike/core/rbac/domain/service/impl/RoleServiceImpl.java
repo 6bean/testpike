@@ -124,8 +124,9 @@ public class RoleServiceImpl implements RoleService {
         Long refCount = jdbcTemplate.queryForObject(
                 "SELECT count(*) FROM tp_user_role WHERE role_id = ?", Long.class, roleId);
         if (refCount != null && refCount > 0) {
-            throw new ServiceException("角色「%s」已分配给 %s 个用户，请先解除分配",
-                    BizErrorCode.RESOURCE_CONFLICT, current.name(), refCount);
+            throw new ServiceException(RoleRefusals.roleInUse(current.name(), refCount),
+                    BizErrorCode.RESOURCE_CONFLICT).withMessageKey("rbac.role.in_use",
+                    current.name(), refCount);
         }
         jdbcTemplate.update("DELETE FROM tp_role_func WHERE role_id = ?", roleId);
         jdbcTemplate.update("DELETE FROM tp_role_permission WHERE role_id = ?", roleId);

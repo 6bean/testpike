@@ -59,7 +59,7 @@ public class ToolExecutionServiceImpl implements ToolExecutionService {
     
     static final int MAX_OUTPUT_BYTES = 1024 * 1024;
     
-    static final String TRUNCATED_SUFFIX = "…[响应超 1MB，已截断]";
+    static final String TRUNCATED_SUFFIX = "…[响应超 1MB，已截断]"; // no-cjk-keep: trial-run result text awaits a messageKey channel on ToolTestRunResult (ticket due 2026-12-31)
     
     private static final int ERROR_MAX = 500;
     
@@ -171,9 +171,9 @@ public class ToolExecutionServiceImpl implements ToolExecutionService {
         }
         if (ToolWriteFlag.resolve(tool.inputSchemaJson())) {
             if (confirmToken == null || confirmToken.isBlank()) {
-                throw new ServiceException("工具「" + tool.name() + "」具有写语义（x-write），"
-                        + "需人工确认后执行——请先在「工具管理」页签发确认票（confirm-token）再携票调用",
-                        BizErrorCode.VALIDATION_ERROR);
+                throw new ServiceException("Tool \"" + tool.name() + "\" has write semantics (x-write): "
+                        + "please issue a confirm token on the Tool management page, then retry with the ticket",
+                        BizErrorCode.VALIDATION_ERROR).withMessageKey("tool.run.writeNeedsTicket", tool.name());
             }
             confirmTokenStore.consume(confirmToken, tool.id());
         }
@@ -186,8 +186,9 @@ public class ToolExecutionServiceImpl implements ToolExecutionService {
         ToolInfo tool = toolService.get(toolId);
         requirePublished(tool);
         if (!ToolWriteFlag.resolve(tool.inputSchemaJson())) {
-            throw new ServiceException("工具「" + tool.name() + "」非写语义（无 x-write），"
-                    + "无需确认票——请在「工具管理」页直接「发起试跑」或经 AI 链执行", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Tool \"" + tool.name() + "\" has no write semantics (no x-write), "
+                    + "so it needs no confirm token: start a trial run on the Tool management page, or run it through the AI chain",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("tool.run.noTicketNeeded", tool.name());
         }
         ToolConfirmTicket ticket = confirmTokenStore.issue(tool.id());
         Map<String, Object> after = new LinkedHashMap<>();
@@ -203,10 +204,12 @@ public class ToolExecutionServiceImpl implements ToolExecutionService {
     private void requirePublished(ToolInfo tool) {
         if (!ApprovalStateMachine.isPublished(tool.status())) {
             boolean retired = tool.status() == ApprovalStatus.RETIRED.code();
-            throw new ServiceException("工具「" + tool.name() + "」"
-                    + (retired ? "已下架" : "未发布（当前：" + ApprovalStatus.labelOf(tool.status()) + "）")
-                    + "，AI 生成链仅可调用已发布工具——请先在「工具管理」页完成发布，再到项目详情的「工具启用」页签重新启用",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Tool \"" + tool.name() + "\" is "
+                    + (retired ? "retired" : "not published (current status: " + ApprovalStatus.labelOf(tool.status()) + ")")
+                    + ": the AI generation chain only calls published tools. Publish it on the Tool management page, then enable it again on the Tool enablement tab of the project detail",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey(retired ? "tool.run.retired" : "tool.run.notPublished",
+                            tool.name(), ApprovalStatus.labelOf(tool.status()));
         }
     }
 
@@ -214,9 +217,11 @@ public class ToolExecutionServiceImpl implements ToolExecutionService {
     private ToolTestRunResult execute(Long operatorId, Long taskId, ToolInfo tool,
                                       String inputJson, String caller, String action) {
         if (tool.execKind() == null) {
-            throw new ServiceException("文档类工具无执行配置，"
-                    + (TRACE_CALLER_AI.equals(caller) ? "AI 生成链" : "试跑")
-                    + "仅支持可执行工具——请在「工具管理」页选择可执行形态的工具后重试", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("A document tool has no execution config: "
+                    + (TRACE_CALLER_AI.equals(caller) ? "the AI generation chain" : "a trial run")
+                    + " only works with executable tools. Pick a tool with an executable kind on the Tool management page and retry",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey(TRACE_CALLER_AI.equals(caller)
+                            ? "tool.run.docNotExecutableAi" : "tool.run.docNotExecutableTrial");
         }
         ToolExecKind kind = ToolExecKind.of(tool.execKind());
 
@@ -239,9 +244,10 @@ public class ToolExecutionServiceImpl implements ToolExecutionService {
             // a trace row pretending an analysis ran, so it is refused by name
             // before any trace is recorded (same zero-trace guard posture as the
             // GENKIT argument guard).
-            case ANALYSIS -> throw new ServiceException("工具「" + tool.name()
-                    + "」是只读分析工具，仅在 AI 对话的分析通道内执行（由服务端按当前项目取数），"
-                    + "不支持在工具试跑或通用调用面执行——请改从 AI 对话发起，或在「工具管理」页确认该工具形态", BizErrorCode.VALIDATION_ERROR);
+            case ANALYSIS -> throw new ServiceException("Tool \"" + tool.name()
+                    + "\" is a read-only analysis tool that only runs inside the analysis channel of the AI conversation (the server reads data for the current project),"
+                    + " not on trial runs or the generic call surface. Start it from the AI conversation instead, or confirm the tool kind on the Tool management page",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("tool.run.analysisOnly", tool.name());
             default -> executeHttp(tool, input, operatorId);
         };
         long durationMs = (System.nanoTime() - startedAt) / 1_000_000;
@@ -260,8 +266,8 @@ public class ToolExecutionServiceImpl implements ToolExecutionService {
         String script = jdbcTemplate.queryForObject(
                 "SELECT COALESCE(body, '') FROM tp_tool WHERE id = ?", String.class, tool.id());
         if (script.isBlank()) {
-            throw new ServiceException("EXECUTOR 工具脚本正文为空，请先在「工具管理」页「编辑工具」弹窗填写脚本正文后重新「发起试跑」",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The EXECUTOR tool script body is empty: fill the script body in the Edit tool dialog on the Tool management page, then start the trial run again",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("tool.run.executorScriptEmpty");
         }
         Map<String, Object> spec = parseSpec(tool);
         long budgetMs = Math.min(tool.timeoutMs(), EXECUTOR_SANDBOX_MAX_MS);
@@ -272,16 +278,24 @@ public class ToolExecutionServiceImpl implements ToolExecutionService {
 
         if (!executorService.hasOnlineExecutor()) {
             return fail(tool, "executor", null,
-                    "当前无可用执行器（未注册或全部离线），试跑任务已排队等待领取——执行器上线后重新试跑即可");
+                    "当前无可用执行器（未注册或全部离线），试跑任务已排队等待领取——执行器上线后重新试跑即可"); // no-cjk-keep: trial-run result text awaits a messageKey channel on ToolTestRunResult (ticket due 2026-12-31)
         }
 
+        // Two clocks: the queue wait keeps its own bound, while the execution
+        // budget starts when an executor claims the task, so a busy queue does not
+        // eat into the sandbox run time.
         long deadline = System.currentTimeMillis() + budgetMs;
+        boolean clockAnchored = false;
         while (System.currentTimeMillis() < deadline) {
             Map<String, Object> snap = jdbcTemplate.queryForList(
                     "SELECT status, log, error_detail FROM tp_exec_task WHERE id = ?", taskId)
                     .stream().findFirst().orElse(null);
             if (snap != null) {
                 int status = ((Number) snap.get("status")).intValue();
+                if (status == 2 && !clockAnchored) {
+                    clockAnchored = true;
+                    deadline = System.currentTimeMillis() + budgetMs;
+                }
                 if (status == 3) {
                     String out = (String) snap.get("log");
                     return ToolTestRunResult.ok(tool.id(), tool.name(),
@@ -290,21 +304,21 @@ public class ToolExecutionServiceImpl implements ToolExecutionService {
                 if (status == 4 || status == 5 || status == 6) {
                     String detail = (String) snap.get("error_detail");
                     return fail(tool, "executor", null,
-                            "执行器沙箱运行失败：" + (detail == null || detail.isBlank()
-                                    ? "脚本非零退出（详情见执行任务记录）" : detail));
+                            "执行器沙箱运行失败：" + (detail == null || detail.isBlank() // no-cjk-keep: trial-run result text awaits a messageKey channel on ToolTestRunResult (ticket due 2026-12-31)
+                                    ? "脚本非零退出（详情见执行任务记录）" : detail)); // no-cjk-keep: trial-run result text awaits a messageKey channel on ToolTestRunResult (ticket due 2026-12-31)
                 }
             }
             try {
                 Thread.sleep(EXECUTOR_POLL_INTERVAL_MS);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
-                return fail(tool, "timeout", BizErrorCode.AI_TIMEOUT, "沙箱试跑被中断");
+                return fail(tool, "timeout", BizErrorCode.AI_TIMEOUT, "沙箱试跑被中断"); // no-cjk-keep: trial-run result text awaits a messageKey channel on ToolTestRunResult (ticket due 2026-12-31)
             }
         }
         execTaskService.timeoutToolRun(taskId);
         return fail(tool, "timeout", BizErrorCode.AI_TIMEOUT,
-                "执行器沙箱在 " + budgetMs + " 毫秒内未回传结果（沙箱单次限时 "
-                        + budgetMs / 1000 + " 秒，超时已终止），请精简脚本或调大该工具的执行超时后重试");
+                "执行器沙箱在 " + budgetMs + " 毫秒内未回传结果（沙箱单次限时 " // no-cjk-keep: trial-run result text awaits a messageKey channel on ToolTestRunResult (ticket due 2026-12-31)
+                        + budgetMs / 1000 + " 秒，超时已终止），请精简脚本或调大该工具的执行超时后重试"); // no-cjk-keep: trial-run result text awaits a messageKey channel on ToolTestRunResult (ticket due 2026-12-31)
     }
 
     
@@ -320,8 +334,9 @@ public class ToolExecutionServiceImpl implements ToolExecutionService {
         try {
             return objectMapper.writeValueAsString(envelope);
         } catch (Exception e) {
-            throw new ServiceException("工具试跑任务信封构建失败：执行配置或入参无法序列化"
-                    + "——请在「工具管理」页「编辑工具」弹窗修正脚本与入参 JSON 后重试", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Failed to build the trial run envelope: the execution config or the input arguments cannot be serialized"
+                    + " -- fix the script and input JSON in the Edit tool dialog on the Tool management page and retry",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("tool.run.envelopeBuildFailed");
         }
     }
 
@@ -348,8 +363,9 @@ public class ToolExecutionServiceImpl implements ToolExecutionService {
             Map<String, Object> args = objectMapper.readValue(input, Map.class);
             return args;
         } catch (Exception e) {
-            throw new ServiceException("GENKIT 造数工具入参必须是 JSON 对象——示例：{\"seed\":123} 或 "
-                    + "{\"text\":\"原文\"}，请按正确格式修正入参后重试", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("GENKIT sample-data tool arguments must be a JSON object, use format: {\"seed\":123} or "
+                    + "{\"text\":\"<text>\"}, then retry",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("tool.run.genkitArgsNotObject");
         }
     }
 
@@ -367,13 +383,15 @@ public class ToolExecutionServiceImpl implements ToolExecutionService {
                         .filter(s -> serverId.equals(s.serverId()))
                         .findFirst().orElse(null);
         if (server == null) {
-            throw new ServiceException("MCP 服务 " + serverId + " 不存在或已停用"
-                    + "——请打开「MCP 服务」页核对该服务的注册与启用状态", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("MCP service " + serverId + " does not exist or is disabled"
+                    + ": open the MCP services page and check the registration and enabled state of that service",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("tool.run.mcpServerMissing", serverId);
         }
         if (remoteTool == null || !server.toolNames().contains(remoteTool)) {
-            throw new ServiceException("远端工具「" + remoteTool + "」不在 MCP 服务「"
-                    + server.name() + "」的白名单勾选集内（已拒绝）——请打开「MCP 服务」页，"
-                    + "对该服务「连接测试」成功后在「工具勾选」中补勾该工具再重试", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Remote tool \"" + remoteTool + "\" is not in the selected whitelist of MCP service \""
+                    + server.name() + "\" (refused). Open the MCP services page, run Connection test on that service successfully,"
+                    + " then tick that tool under Tool selection and retry",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("tool.run.mcpToolNotWhitelisted", remoteTool, server.name());
         }
         String endpoint = validateBridgeEndpoint(server.endpoint());
         JsonNode arguments = parseArguments(input);
@@ -389,7 +407,7 @@ public class ToolExecutionServiceImpl implements ToolExecutionService {
             // Refusal path: the body never left, so the trace facet stays
             // null ("no outbound body") instead of pretending 1 or 0.
             return new McpBridgeCall(fail(tool, "protocol", null,
-                    "出站内容脱敏失败，本次调用已拒绝"), null);
+                    "出站内容脱敏失败，本次调用已拒绝"), null); // no-cjk-keep: trial-run result text awaits a messageKey channel on ToolTestRunResult (ticket due 2026-12-31)
         }
         // The body handed to the MCP client is the prepared one either way;
         // the honest facet comes from the gate that prepared it (single
@@ -419,11 +437,12 @@ public class ToolExecutionServiceImpl implements ToolExecutionService {
     
     private String validateBridgeEndpoint(String endpoint) {
         try {
-            return endpointPolicy.validate(endpoint, "端点");
+            return endpointPolicy.validate(endpoint, "endpoint");
         } catch (ServiceException e) {
             String msg = e.getMessage() == null ? "" : e.getMessage().replaceFirst("^MCP ", "");
-            throw new ServiceException("MCP 桥接目标端点非法：" + msg
-                    + "——请在「MCP 服务」页「编辑 MCP 服务」弹窗把端点改为可访问的 http/https 地址后重新保存", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Invalid MCP bridge target endpoint: " + msg
+                    + " -- change the endpoint to a reachable http/https address in the Edit MCP service dialog on the MCP services page and save again",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("tool.run.bridgeEndpointInvalid", msg);
         }
     }
 
@@ -439,8 +458,9 @@ public class ToolExecutionServiceImpl implements ToolExecutionService {
             }
         } catch (IOException e) {
         }
-        throw new ServiceException("MCP_BRIDGE 试跑入参必须是 JSON 对象（远端工具 arguments）——"
-                + "示例：{\"key\":\"value\"}，请按该格式重新填写入参后重试", BizErrorCode.VALIDATION_ERROR);
+        throw new ServiceException("MCP_BRIDGE trial run arguments must be a JSON object (the remote tool arguments)"
+                + ", for example {\"key\":\"value\"}; fill the arguments in that shape and retry",
+                BizErrorCode.VALIDATION_ERROR).withMessageKey("tool.run.bridgeArgsNotObject");
     }
 
     private static Long longOf(Object value) {
@@ -484,8 +504,8 @@ public class ToolExecutionServiceImpl implements ToolExecutionService {
                     httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofInputStream());
             CappedBody capped = readCapped(resp.body());
             if (resp.statusCode() < 200 || resp.statusCode() >= 300) {
-                return fail(tool, "http", null, "目标服务返回 HTTP " + resp.statusCode()
-                        + "，响应：" + clipForError(capped.text(), 200));
+                return fail(tool, "http", null, "目标服务返回 HTTP " + resp.statusCode() // no-cjk-keep: trial-run result text awaits a messageKey channel on ToolTestRunResult (ticket due 2026-12-31)
+                        + "，响应：" + clipForError(capped.text(), 200)); // no-cjk-keep: trial-run result text awaits a messageKey channel on ToolTestRunResult (ticket due 2026-12-31)
             }
             if (capped.truncated()) {
                 return ToolTestRunResult.ok(tool.id(), tool.name(), capped.text(), 0L);
@@ -493,24 +513,24 @@ public class ToolExecutionServiceImpl implements ToolExecutionService {
             try {
                 objectMapper.readTree(capped.text());
             } catch (IOException e) {
-                return fail(tool, "format", null, "目标响应不是 JSON，无法解析为工具出参。原文（截断）："
+                return fail(tool, "format", null, "目标响应不是 JSON，无法解析为工具出参。原文（截断）：" // no-cjk-keep: trial-run result text awaits a messageKey channel on ToolTestRunResult (ticket due 2026-12-31)
                         + clipForError(capped.text(), 300));
             }
             return ToolTestRunResult.ok(tool.id(), tool.name(), capped.text(), 0L);
         } catch (HttpTimeoutException e) {
             return fail(tool, "timeout", BizErrorCode.AI_TIMEOUT,
-                    "目标服务在 " + tool.timeoutMs() + " 毫秒内未响应（试跑超时），"
-                            + "请检查目标地址连通性或调大该工具的执行超时");
+                    "目标服务在 " + tool.timeoutMs() + " 毫秒内未响应（试跑超时），" // no-cjk-keep: trial-run result text awaits a messageKey channel on ToolTestRunResult (ticket due 2026-12-31)
+                            + "请检查目标地址连通性或调大该工具的执行超时"); // no-cjk-keep: trial-run result text awaits a messageKey channel on ToolTestRunResult (ticket due 2026-12-31)
         } catch (UnknownHostException e) {
-            return fail(tool, "network", null, "无法连接目标服务（域名解析失败：" + e.getMessage() + "）");
+            return fail(tool, "network", null, "无法连接目标服务（域名解析失败：" + e.getMessage() + "）"); // no-cjk-keep: trial-run result text awaits a messageKey channel on ToolTestRunResult (ticket due 2026-12-31)
         } catch (ConnectException e) {
-            return fail(tool, "network", null, "无法连接目标服务（连接被拒绝：" + e.getMessage()
-                    + "），请检查地址与端口是否正确、服务是否已启动");
+            return fail(tool, "network", null, "无法连接目标服务（连接被拒绝：" + e.getMessage() // no-cjk-keep: trial-run result text awaits a messageKey channel on ToolTestRunResult (ticket due 2026-12-31)
+                    + "），请检查地址与端口是否正确、服务是否已启动"); // no-cjk-keep: trial-run result text awaits a messageKey channel on ToolTestRunResult (ticket due 2026-12-31)
         } catch (IOException e) {
-            return fail(tool, "network", null, "无法连接目标服务（" + e.getMessage() + "）");
+            return fail(tool, "network", null, "无法连接目标服务（" + e.getMessage() + "）"); // no-cjk-keep: trial-run result text awaits a messageKey channel on ToolTestRunResult (ticket due 2026-12-31)
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            return fail(tool, "network", null, "试跑被中断");
+            return fail(tool, "network", null, "试跑被中断"); // no-cjk-keep: trial-run result text awaits a messageKey channel on ToolTestRunResult (ticket due 2026-12-31)
         }
     }
 
@@ -571,8 +591,9 @@ public class ToolExecutionServiceImpl implements ToolExecutionService {
             Map<String, Object> spec = objectMapper.readValue(tool.execSpecJson(), Map.class);
             return spec;
         } catch (Exception e) {
-            throw new ServiceException("工具执行配置不是合法 JSON 对象，请先在「工具管理」页「编辑工具」弹窗修正执行配置字段",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The tool execution config is not a valid JSON object: fix the execution config field "
+                    + "in the Edit tool dialog on the Tool management page, then retry",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("tool.run.specNotJsonObject");
         }
     }
 
@@ -582,8 +603,9 @@ public class ToolExecutionServiceImpl implements ToolExecutionService {
             return endpointPolicy.validate(raw, "url");
         } catch (ServiceException e) {
             String msg = e.getMessage() == null ? "" : e.getMessage().replaceFirst("^MCP ", "");
-            throw new ServiceException("工具执行目标地址非法：" + msg
-                    + "——请在「工具管理」页「编辑工具」弹窗修正执行配置中的 url 后重试", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Invalid tool execution target URL: " + msg
+                    + " - fix the url field in the execution config of the Edit tool dialog on the Tool management page, then retry",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("tool.run.targetUrlInvalid", msg);
         }
     }
 

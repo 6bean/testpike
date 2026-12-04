@@ -75,7 +75,11 @@ class McpAuthBridgeTest {
     @Test
     void nonAdminRejectedBeforeCoreCall() {
         login();
-        doThrow(new ServiceException("「MCP 服务」页仅系统管理员可管理：如需注册或修改 MCP 服务，请联系系统管理员用管理员账号在「MCP 服务」页操作", BizErrorCode.FORBIDDEN))
+        doThrow(new ServiceException(
+                "The MCP Servers page can only be managed by system administrators. To register"
+                        + " or change an MCP service, ask a system administrator to sign in with"
+                        + " an admin account and operate on the MCP Servers page.",
+                BizErrorCode.FORBIDDEN))
                 .when(mcpGuard).assertCanManage(any(CurrentUser.class));
 
         ServiceException ex = assertThrows(ServiceException.class,

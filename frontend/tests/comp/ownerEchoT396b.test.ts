@@ -18,6 +18,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { describe, expect, it } from 'vitest'
 import { createI18n } from 'vue-i18n'
 import zhCN from '@/utils/locales/zh-CN'
+import enUS from '@/utils/locales/en-US'
 import type { LoginUser, ProjectBrief } from '@/api/auth'
 import echoRaw from '@/components/ProjectOwnerEcho.vue?raw'
 import ProjectOwnerEcho from '@/components/ProjectOwnerEcho.vue'
@@ -49,8 +50,14 @@ describe('T396b ProjectOwnerEcho: read-only echo, single source, no second selec
     // primaryId = first selected id = 7 → the echo must show that project's name
     expect(w.find('[data-test="owner-echo-value"]').text()).toBe('Proj-7')
     expect(w.text()).toContain('所属项目')
-    // plain-language switch pointer so users know where ownership is decided
-    expect(w.text()).toContain('顶栏')
+  })
+
+  it('keeps the echo a bare name - no "switch it in the header" restatement of a system default', () => {
+    const w = factory([7], [7])
+    // header-driven project slicing is a system-wide default, so telling the user
+    // where to switch it repeats the header; the echo carries the value only.
+    expect(w.text()).not.toContain('顶栏切换')
+    expect(echoRaw).not.toContain('switchHint')
   })
 
   it('shows the missing-context hint instead of a value when nothing is selected (rule 2 wording)', () => {
@@ -85,6 +92,13 @@ describe('T396b ProjectOwnerEcho: read-only echo, single source, no second selec
 
   it('the echo component itself never hosts a selector (rule 1: no second channel)', () => {
     expect(echoRaw).not.toMatch(/<el-select|ProjectSelect/)
+  })
+
+  // R86 (2026-12-01 report): "header-driven project slicing" is a system-wide
+  // The gate keeps the retired key from coming back in either language.
+  it('carries no "switch it in the header" hint key in either locale', () => {
+    expect((zhCN as any).components.ownerEcho.switchHint).toBeUndefined()
+    expect((enUS as any).components.ownerEcho.switchHint).toBeUndefined()
   })
 })
 

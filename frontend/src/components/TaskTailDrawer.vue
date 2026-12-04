@@ -58,7 +58,7 @@
       ref="listEl"
       class="task-tail-list"
       data-test="task-tail-list"
-      style="height: 260px"
+      :style="{ height: (listHeight ?? 260) + 'px' }"
       @scroll="onScroll"
     >
       <div v-if="expired" class="task-tail-expired" data-test="task-tail-expired">
@@ -197,6 +197,7 @@ import {
   type TrailDoorApi,
 } from '@/api/taskEvents'
 import { useWindowedList } from '@/composables/useWindowedList'
+import { useScrollFollow } from '@/composables/useScrollFollow'
 import { TAIL_HEARTBEAT_DEFAULT_S } from '@/composables/tailWindowConfig'
 
 const props = defineProps<{
@@ -232,17 +233,31 @@ const props = defineProps<{
   expired?: boolean
   /** the domain's retention parameter key, rendered verbatim in the pointer */
   retentionParam?: string
+  /**
+   * List height in px. Default 260 is the drawer form; an embedded host (the
+   * survey dialog's test console) passes a shorter value so the dialog keeps
+   * its edge gaps instead of turning the panel into a full-height drawer.
+   */
+  listHeight?: number
 }>()
 
 const emit = defineEmits<{ stop: [] }>()
 
 const { t } = useI18n()
 
-const LEVELS = ['thinking', 'step', 'error'] as const
+const LEVELS = ['thinking', 'step', 'ask', 'terminal', 'error'] as const
 
 const listEl = ref<HTMLElement | null>(null)
-const following = ref(true)
-const unread = ref(0)
+// Follow semantics live in the shared composable: the batch result list on the
+// generation page consumes the same one, so both panels pause, count and
+// resume identically instead of keeping two drifting copies.
+const {
+  following,
+  unread,
+  onScroll: trackFollow,
+  scrollToLatest,
+  resumeFollow,
+} = useScrollFollow({ el: () => listEl.value, afterScroll: () => win.sync() })
 const visibleLevels = ref<Set<string>>(new Set(LEVELS))
 const rowEls = new Map<string, HTMLElement>()
 
@@ -318,6 +333,8 @@ onBeforeUnmount(() => {
 
 function levelLabel(level: string): string {
   if (level === 'thinking') return t('document.tailLevelThinking')
+  if (level === 'ask') return t('document.tailLevelAsk')
+  if (level === 'terminal') return t('document.tailLevelTerminal')
   if (level === 'error') return t('document.tailLevelError')
   return t('document.tailLevelStep')
 }
@@ -389,26 +406,13 @@ function toggleLevel(level: string): void {
 }
 
 function onScroll(): void {
-  const el = listEl.value
-  if (!el) return
-  const distanceToBottom = el.scrollHeight - el.scrollTop - el.clientHeight
-  following.value = distanceToBottom < 40
+  trackFollow()
   win.sync()
   win.measurePitch()
 }
 
 function scrollToBottom(): void {
-  void nextTick(() => {
-    const el = listEl.value
-    if (el) el.scrollTop = el.scrollHeight
-    win.sync()
-  })
-}
-
-function resumeFollow(): void {
-  following.value = true
-  unread.value = 0
-  scrollToBottom()
+  scrollToLatest()
 }
 
 function jumpToLatestError(): void {

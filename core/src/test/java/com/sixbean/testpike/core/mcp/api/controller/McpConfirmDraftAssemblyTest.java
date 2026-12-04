@@ -1,6 +1,8 @@
 package com.sixbean.testpike.core.mcp.api.controller;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sixbean.testpike.common.exception.ServiceException;
 import com.sixbean.testpike.core.mcp.api.dto.McpConfirmDecisionInput;
 import com.sixbean.testpike.core.mcp.api.dto.McpConfirmGrantTicket;
 import com.sixbean.testpike.core.mcp.api.dto.McpConfirmOutcome;
@@ -12,6 +14,8 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -120,5 +124,28 @@ class McpConfirmDraftAssemblyTest {
         assertEquals("cf-9", settlement.confirmRef);
         assertEquals("reject", settlement.decision);
         assertTrue(settlement.reason.contains("手工步骤"));
+    }
+
+    @Test
+    void unreadablePayloadIsRefusedWithStableKey() {
+        McpConfirmInternalController failing = new McpConfirmInternalController(
+                settlement, new FailingObjectMapper());
+
+        ServiceException refusal = assertThrows(ServiceException.class,
+                () -> failing.draftScriptWriteback(new McpScriptWritebackDraftInput(
+                        11, 7, "v2", "{\"actions\":[]}", null, null)));
+
+        assertEquals("mcp.confirm.draft_payload_invalid", refusal.getMessageKey());
+        assertEquals(0, refusal.getParams().length);
+    }
+
+    /** Object mapper double whose serialization always fails, to reach the refusal path. */
+    private static final class FailingObjectMapper extends ObjectMapper {
+
+        @Override
+        public String writeValueAsString(Object value) throws JsonProcessingException {
+            throw new JsonProcessingException("payload not serializable") {
+            };
+        }
     }
 }

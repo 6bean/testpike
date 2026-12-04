@@ -8,6 +8,7 @@ import com.sixbean.testpike.core.session.api.dto.CaptureSessionInfo;
 import com.sixbean.testpike.core.session.api.dto.CaptureSessionInput;
 import com.sixbean.testpike.core.session.api.dto.CaptureSessionReport;
 import com.sixbean.testpike.core.session.api.dto.CaptureSlotStageInput;
+import com.sixbean.testpike.core.session.api.dto.CaptureStagedRowView;
 import com.sixbean.testpike.core.session.domain.service.CaptureSessionService;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -128,5 +129,16 @@ public class CaptureSessionInternalController {
     @GetMapping("/stage/{token}/names")
     public Response<List<String>> stagedNames(@PathVariable String token) {
         return Response.builderSuccess(captureSessionService.stagedNames(token));
+    }
+
+    /**
+     * Row-metadata probe for the draft card: same door as the name probe, one
+     * field wider — each staged row's name plus its kind so the human can read
+     * what a tick authorises (request header, cookie, local-storage entry).
+     * Values never cross this door either.
+     */
+    @GetMapping("/stage/{token}/rows")
+    public Response<List<CaptureStagedRowView>> stagedRows(@PathVariable String token) {
+        return Response.builderSuccess(captureSessionService.stagedRows(token));
     }
 }

@@ -1,5 +1,8 @@
 package com.sixbean.testpike.admin.apitest.infrastructure.remote.client;
 
+import com.sixbean.testpike.admin.apitest.api.dto.ApiRunEventsPage;
+import com.sixbean.testpike.admin.apitest.api.dto.RunSetClosureRunRequest;
+import com.sixbean.testpike.admin.apitest.api.dto.RunSetClosureView;
 import com.sixbean.testpike.admin.apitest.api.dto.RunSetCreateRequest;
 import com.sixbean.testpike.admin.apitest.api.dto.RunSetDetailView;
 import com.sixbean.testpike.admin.apitest.api.dto.RunSetPageView;
@@ -13,6 +16,7 @@ import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpMethod;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.util.UriComponentsBuilder;
 
 import java.util.List;
 
@@ -54,10 +58,38 @@ public class RestCoreApiRunSetClient implements CoreApiRunSetClient {
     }
 
     @Override
+    public RunSetClosureView runSetClosure(long collectionId, long requestId) {
+        return call(HttpMethod.GET, BASE + "/closures?collectionId=" + collectionId
+                        + "&requestId=" + requestId, null,
+                new ParameterizedTypeReference<Response<RunSetClosureView>>() {
+                });
+    }
+
+    @Override
+    public RunSetView createClosureRunSet(RunSetClosureRunRequest request) {
+        return call(HttpMethod.POST, BASE + "/closure-runs", request,
+                new ParameterizedTypeReference<Response<RunSetView>>() {
+                });
+    }
+
+    @Override
     public RunSetPageView listRunSetsByCollection(long collectionId, int page, int pageSize) {
         return call(HttpMethod.GET, BASE + "?collectionId=" + collectionId
                         + "&page=" + page + "&pageSize=" + pageSize, null,
                 new ParameterizedTypeReference<Response<RunSetPageView>>() {
+                });
+    }
+
+    @Override
+    public ApiRunEventsPage runSetProcessEvents(long id, long cursor, Integer limit) {
+        UriComponentsBuilder uri = UriComponentsBuilder
+                .fromPath(BASE + "/" + id + "/process-events")
+                .queryParam("cursor", cursor);
+        if (limit != null) {
+            uri.queryParam("limit", limit);
+        }
+        return call(HttpMethod.GET, uri.build().encode().toUriString(), null,
+                new ParameterizedTypeReference<Response<ApiRunEventsPage>>() {
                 });
     }
 

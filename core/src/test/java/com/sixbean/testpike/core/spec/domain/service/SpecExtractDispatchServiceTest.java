@@ -35,6 +35,7 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static com.sixbean.testpike.core.common.domain.component.RefusalAssertions.assertKey;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 
@@ -175,7 +176,7 @@ class SpecExtractDispatchServiceTest {
         ServiceException e = assertThrows(ServiceException.class,
                 () -> dispatchService.dispatch(1L, docId, null));
         assertEquals(BizErrorCode.STATE_MACHINE_REJECT, e.getCode());
-        assertTrue(e.getMessage().contains("解析"), "失败原因必须人话可读：" + e.getMessage());
+        assertKey(e, "spec.extract.doc_not_parsed");
     }
 
     
@@ -191,6 +192,7 @@ class SpecExtractDispatchServiceTest {
             ServiceException e = assertThrows(ServiceException.class,
                     () -> dispatchService.dispatch(1L, docId, null));
             assertEquals(BizErrorCode.VALIDATION_ERROR, e.getCode());
+            assertEquals("spec.extract.too_many_chunks", e.getMessageKey());
             assertTrue(e.getMessage().contains(AiSpecExtractMessage.KEY_MAX_CHUNKS),
                     "超限人话必须含 K8 键名供用户自助调整：" + e.getMessage());
             assertTrue(e.getMessage().contains("1"), "人话含当前配置值：" + e.getMessage());
@@ -243,8 +245,7 @@ class SpecExtractDispatchServiceTest {
             ServiceException e = assertThrows(ServiceException.class,
                     () -> dispatchService.dispatch(1L, docId, null));
             assertEquals(BizErrorCode.VALIDATION_ERROR, e.getCode());
-            assertTrue(e.getMessage().contains("拆分为多篇"),
-                    "关态必须维持旧字面人话拒：" + e.getMessage());
+            assertEquals("spec.extract.too_many_chunks", e.getMessageKey());
         } finally {
             configService.delete(1L, created.id());
             configService.delete(1L, gate.id());

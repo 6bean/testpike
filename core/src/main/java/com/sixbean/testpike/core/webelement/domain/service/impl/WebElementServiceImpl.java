@@ -81,11 +81,13 @@ public class WebElementServiceImpl implements WebElementService {
     @Override
     public WebElementView create(WebElementInput input) {
         if (input.projectId() == null) {
-            throw new ServiceException("请先在顶栏选择项目，再到「页面元素库」页点「新建元素」", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("请先在顶栏选择项目，再到「页面元素库」页点「新建元素」", BizErrorCode.VALIDATION_ERROR) // no-cjk-keep: user-facing message
+                .withMessageKey("webElement.write.project_missing");
         }
         if (input.name() == null || input.name().isBlank()) {
             throw new ServiceException("元素名称不能为空，请使用团队看得懂的业务名（如「登录按钮」）",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR)
+                .withMessageKey("webElement.name.blank");
         }
         List<WebElementAnchorInput> anchors = validateAnchors(input.anchors());
         String pageKey = pageKeys.pageKey(input.pageUrl());
@@ -114,7 +116,8 @@ public class WebElementServiceImpl implements WebElementService {
                 new MapSqlParameterSource("id", id), this::mapRow);
         if (rows.isEmpty()) {
             throw new ServiceException("该元素条目不存在（可能已被清理），请刷新「页面元素库」列表后重试；引用它的用例请按「用例管理」重新绑定元素",
-                    BizErrorCode.NOT_FOUND);
+                    BizErrorCode.NOT_FOUND)
+                .withMessageKey("webElement.read.record_missing");
         }
         return rows.get(0);
     }
@@ -210,7 +213,8 @@ public class WebElementServiceImpl implements WebElementService {
         for (WebElementVariantInput variant : variants) {
             if (variant == null || variant.viewport() == null || variant.viewport().isBlank()) {
                 throw new ServiceException("视口变体缺少档位名（mobile/tablet/desktop 之一），无法保存；请在「页面元素库」新建/编辑弹窗的视口变体区选定档位名",
-                        BizErrorCode.VALIDATION_ERROR);
+                        BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("webElement.variant.viewport_missing");
             }
             validated.add(new WebElementVariantInput(
                     variant.viewport().trim().toLowerCase(),
@@ -224,7 +228,8 @@ public class WebElementServiceImpl implements WebElementService {
             return mapper.writeValueAsString(variants);
         } catch (Exception e) {
             throw new ServiceException("视口变体无法保存（格式不受支持），请在「页面元素库」编辑弹窗删除该行变体、重选档位后重试",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR)
+                .withMessageKey("webElement.variant.format_unsupported");
         }
     }
 
@@ -264,7 +269,8 @@ public class WebElementServiceImpl implements WebElementService {
         WebElementView row = requireRevision(id, expectedRevision);
         if (newName == null || newName.isBlank()) {
             throw new ServiceException("元素名称不能为空，请输入团队看得懂的业务名（如「登录按钮」）",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR)
+                .withMessageKey("webElement.name.blank");
         }
         String trimmed = newName.trim();
         if (trimmed.equals(row.name())) {
@@ -293,7 +299,8 @@ public class WebElementServiceImpl implements WebElementService {
 
     private ServiceException samePageNameClash(String pageKey, String name) {
         return new ServiceException("该页面下已存在名为「%s」的元素，请改名或直接编辑现有条目的锚（页面 %s）",
-                BizErrorCode.RESOURCE_CONFLICT, name, pageKey);
+                BizErrorCode.RESOURCE_CONFLICT, name, pageKey)
+            .withMessageKey("webElement.write.name_clash", name, pageKey);
     }
 
     /** Both write doors consume the optimistic lock with the shared 40901 posture. */
@@ -307,7 +314,8 @@ public class WebElementServiceImpl implements WebElementService {
 
     private ServiceException refusedStale(WebElementView row) {
         return new ServiceException("元素「%s」已被他人更新（当前版本 %s），请刷新后基于最新版本重试",
-                BizErrorCode.VERSION_CONFLICT, row.name(), row.revision());
+                BizErrorCode.VERSION_CONFLICT, row.name(), row.revision())
+            .withMessageKey("webElement.write.stale_version", row.name(), row.revision());
     }
 
     /** Same 40901 wording when the row slips between the token check and the CAS. */
@@ -318,20 +326,24 @@ public class WebElementServiceImpl implements WebElementService {
     private List<WebElementAnchorInput> validateAnchors(List<WebElementAnchorInput> anchors) {
         if (anchors == null || anchors.isEmpty()) {
             throw new ServiceException("请至少提供一个定位锚（如 testid / css / xpath），空锚条目无法被执行器定位；入口：「页面元素库」新建/编辑弹窗的「定位锚」区",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR)
+                .withMessageKey("webElement.anchor.none_provided");
         }
         for (WebElementAnchorInput anchor : anchors) {
             if (anchor.type() == null || !ANCHOR_TYPES.contains(anchor.type().toLowerCase())) {
                 throw new ServiceException("锚类型「%s」不在支持范围，允许：css、xpath、text、placeholder、alt、testid、rel、role、label；请在「页面元素库」编辑弹窗把该锚的类型改为允许值之一",
-                        BizErrorCode.VALIDATION_ERROR, anchor.type());
+                        BizErrorCode.VALIDATION_ERROR, anchor.type())
+                    .withMessageKey("webElement.anchor.type_unsupported", anchor.type());
             }
             if (anchor.value() == null || anchor.value().isBlank()) {
                 throw new ServiceException("锚表达式不能为空（类型 " + anchor.type() + "），请在「页面元素库」编辑弹窗的该锚行补填定位表达式",
-                        BizErrorCode.VALIDATION_ERROR);
+                        BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("webElement.anchor.expression_blank", anchor.type());
             }
             if (anchor.strength() == null || anchor.strength() < 0 || anchor.strength() > 1) {
                 throw new ServiceException("锚强度必须是 0 到 1 之间的数字（当前 %s），它决定多锚尝试的排序权重；请在「页面元素库」编辑弹窗的该锚行改填 0~1（如 0.8）",
-                        BizErrorCode.VALIDATION_ERROR, anchor.strength());
+                        BizErrorCode.VALIDATION_ERROR, anchor.strength())
+                    .withMessageKey("webElement.anchor.strength_out_of_range", anchor.strength());
             }
         }
         return anchors;
@@ -340,6 +352,13 @@ public class WebElementServiceImpl implements WebElementService {
     @Override
     public List<WebElementView> findForDispatch(long projectId, java.util.Collection<String> names,
                                                 boolean allowCandidate) {
+        return findForDispatch(projectId, names, allowCandidate, false);
+    }
+
+    @Override
+    public List<WebElementView> findForDispatch(long projectId, java.util.Collection<String> names,
+                                                boolean allowCandidate,
+                                                boolean includePrototypeCandidates) {
         if (names == null || names.isEmpty()) {
             return List.of();
         }
@@ -347,30 +366,59 @@ public class WebElementServiceImpl implements WebElementService {
                 new org.springframework.jdbc.core.namedparam.MapSqlParameterSource()
                         .addValue("projectId", projectId)
                         .addValue("names", names)
+                        .addValue("foldProto", includePrototypeCandidates)
                         // state domain: 0=candidate 1=confirmed 2=stale 3=retired
                         .addValue("states", allowCandidate ? List.of(0, 1) : List.of(1));
         return jdbc.query("""
                 SELECT id, project_id, name, page_key, anchors, variants, state, confidence,
                        hit_count, miss_count, revision, created_at, updated_at
                   FROM tp_web_element
-                 WHERE project_id = :projectId AND name IN (:names) AND state IN (:states)
+                 WHERE project_id = :projectId AND name IN (:names)
+                   AND (state IN (:states)
+                        OR (:foldProto AND state = 0 AND anchors::text LIKE '%source=prototype%'))
                  ORDER BY page_key, name
                 """, params, this::mapRow);
     }
 
     @Override
     public List<WebElementView> promptSummary(long projectId, String pageKey, int limit) {
+        return promptSummary(projectId, pageKey, limit, 0);
+    }
+
+    @Override
+    public List<WebElementView> promptSummary(long projectId, String pageKey, int limit,
+                                              int prototypeLimit) {
         int clamped = Math.max(1, Math.min(limit, 500));
+        boolean pageScoped = pageKey != null && !pageKey.isBlank();
         String sql = "SELECT " + SELECT_COLUMNS + "FROM tp_web_element"
                 + " WHERE project_id = :pid AND state = 1"
-                + (pageKey == null || pageKey.isBlank() ? "" : " AND page_key = :pk")
+                + (pageScoped ? " AND page_key = :pk" : "")
                 + " ORDER BY confidence DESC, id ASC LIMIT :lim";
         MapSqlParameterSource params = new MapSqlParameterSource("pid", projectId)
                 .addValue("lim", clamped);
-        if (pageKey != null && !pageKey.isBlank()) {
+        if (pageScoped) {
             params.addValue("pk", pageKey);
         }
-        return jdbc.query(sql, params, this::mapRow);
+        List<WebElementView> rows = new ArrayList<>(jdbc.query(sql, params, this::mapRow));
+        int proto = Math.max(0, Math.min(prototypeLimit, 200));
+        if (proto == 0) {
+            return rows;
+        }
+        // Prototype candidates (registered from prototype images, never
+        // field-verified) travel after the confirmed block so the stable prompt
+        // prefix is untouched; the family marker lives in the anchor note.
+        String protoSql = "SELECT " + SELECT_COLUMNS + "FROM tp_web_element"
+                + " WHERE project_id = :pid AND state = 0"
+                + " AND anchors::text LIKE '%source=prototype%'"
+                + (pageScoped ? " AND page_key = :pk" : "")
+                + " ORDER BY id ASC LIMIT :plim";
+        MapSqlParameterSource protoParams = new MapSqlParameterSource("pid", projectId)
+                .addValue("plim", proto);
+        if (pageScoped) {
+            protoParams.addValue("pk", pageKey);
+        }
+        rows.addAll(jdbc.query(protoSql, protoParams, this::mapRow));
+        return rows;
     }
 
     private String writeAnchors(List<WebElementAnchorInput> anchors) {
@@ -378,7 +426,8 @@ public class WebElementServiceImpl implements WebElementService {
             return mapper.writeValueAsString(anchors);
         } catch (Exception e) {
             throw new ServiceException("锚集无法保存（格式不受支持），请在「页面元素库」编辑弹窗删除异常锚行后重新添加",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR)
+                .withMessageKey("webElement.anchor.format_unsupported");
         }
     }
 

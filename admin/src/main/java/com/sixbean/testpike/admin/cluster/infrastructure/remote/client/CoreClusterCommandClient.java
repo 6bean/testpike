@@ -18,4 +18,17 @@ public interface CoreClusterCommandClient {
      * @return command rows as core gave them.
      */
     List<ClusterCommandView> list(Long targetExecutorId);
+
+    /**
+     * Enqueue a platform self-upgrade command for one host token.
+     * <p>Thin forwarding onto core POST /internal/cluster/commands/enqueue with
+     * the fixed command/target type pair; every gate (pin required, token state,
+     * in-flight join) stays in core and the returned row is core's verdict.
+     *
+     * @param targetTokenId enrollment-token row id bound to the host
+     * @param targetVersion pinned release version for the whole-chain upgrade
+     * @return the command row core accepted (a live in-flight row is returned
+     *     unchanged instead of queueing a duplicate)
+     */
+    ClusterCommandView enqueuePlatformUpgrade(long targetTokenId, String targetVersion);
 }

@@ -6,11 +6,11 @@
 
     <groupId>com.sixbean.testpike</groupId>
     <artifactId>testpike-parent</artifactId>
-    <version>0.1.0-SNAPSHOT</version>
+    <version>0.2.0-SNAPSHOT</version>
     <packaging>pom</packaging>
 
     <name>testPike</name>
-    <description>AI 测试用例生成与评审系统（PRD v1.0 冻结基线）</description>
+    <description>AI test case generation and review platform</description>
 
     <modules>
         <module>common</module>
@@ -24,10 +24,12 @@
     <properties>
         <java.version>21</java.version>
         <spring-boot.version>3.5.3</spring-boot.version>
-        <!-- 分布式调度锁（多实例前置件；JDBC provider 用既有 PG 一张 shedlock 表，零新增服务） -->
+        <!-- Distributed scheduling lock (required for multi-instance; the JDBC provider reuses one
+             shedlock table in the existing PostgreSQL, so no extra service is needed) -->
         <shedlock.version>5.16.0</shedlock.version>
- <!-- 压测默认引擎（裁决 D1：Gatling 同 JVM 嵌入仍经适配层；
-             gatling-bom 3.13.5 不存在=直写三工件定版，勿引 BOM） -->
+ <!-- Default load-test engine (Gatling runs embedded in the same JVM but always behind an
+             adapter layer; gatling-bom 3.13.5 does not exist, so the three artifacts are
+             pinned directly — do not import the BOM) -->
         <gatling.version>3.13.5</gatling.version>
         <maven.compiler.source>21</maven.compiler.source>
         <maven.compiler.target>21</maven.compiler.target>
@@ -104,7 +106,7 @@
                     <artifactId>spring-boot-maven-plugin</artifactId>
                     <version>${spring-boot.version}</version>
                 </plugin>
-                <!-- JUnit 5 需要 surefire 3.x（Maven 默认 2.17 不支持 Jupiter） -->
+                <!-- JUnit 5 requires surefire 3.x (the Maven default 2.17 does not support Jupiter) -->
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-surefire-plugin</artifactId>
@@ -130,8 +132,9 @@
                         </systemPropertyVariables>
                     </configuration>
                 </plugin>
-                <!-- -parameters：保留方法参数名（Spring SpEL #参数名 / @PathVariable 解析必需，
-                     Spring Framework 6.2 起不再从字节码 LocalVariableTable 兜底） -->
+                <!-- -parameters keeps method parameter names (required for Spring SpEL #param names and
+                     @PathVariable resolution; Spring Framework 6.2+ no longer falls back to
+                     the bytecode LocalVariableTable) -->
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-compiler-plugin</artifactId>

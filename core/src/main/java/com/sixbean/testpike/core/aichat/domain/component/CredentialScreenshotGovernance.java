@@ -115,7 +115,7 @@ public class CredentialScreenshotGovernance {
             }
             return List.copyOf(keys);
         } catch (JacksonException ex) {
-            log.warn("凭证截图台账行不可解析，本轮按无凭证登记处理: {}", ex.toString());
+            log.warn("Credential screenshot ledger row is unparsable, this round treated as no credential registered: {}", ex.toString());
             return List.of();
         }
     }
@@ -178,7 +178,7 @@ public class CredentialScreenshotGovernance {
                 return object;
             }
         } catch (JacksonException ex) {
-            log.warn("帧 meta 不可解析，凭证标记按新建空对象落账: {}", ex.toString());
+            log.warn("Frame meta is unparsable, credential flag recorded on a freshly created empty object: {}", ex.toString());
         }
         return mapper.createObjectNode();
     }

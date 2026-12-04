@@ -58,7 +58,7 @@ public class ReportRetentionServiceImpl implements ReportRetentionService {
         after.put("purgedIds", removed);
         auditLogService.record(new AuditLogInput(ReportCenterServiceImpl.SYSTEM_OPERATOR_ID, null,
                 "report", "0", "retention-purge", null, after));
-        log.info("报表快照保留清理：{} 行已删除（retention-days={}）", removed.size(), days);
+        log.info("report snapshot retention cleanup removed {} rows (retention-days={})", removed.size(), days);
         return removed.size();
     }
 }

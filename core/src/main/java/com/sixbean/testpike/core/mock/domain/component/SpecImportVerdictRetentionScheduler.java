@@ -39,7 +39,7 @@ public class SpecImportVerdictRetentionScheduler {
         try {
             cleaner.trimExpired();
         } catch (Exception e) {
-            log.warn("导入智能建议保留清理失败（下轮自动重试，幂等续清）: {}", e.getMessage());
+            log.warn("import suggestion retention cleanup failed (retried automatically next round, idempotent): {}", e.getMessage());
             jobRunner.alert("mockSpecImportVerdictTrim", e);
         }
     }

@@ -8,6 +8,7 @@ import com.sixbean.testpike.core.judge.api.dto.RecordInput;
 import com.sixbean.testpike.core.judge.api.dto.RecordView;
 import com.sixbean.testpike.core.judge.api.dto.RunView;
 import com.sixbean.testpike.core.judge.domain.component.JudgeJsonCodec;
+import com.sixbean.testpike.core.judge.domain.component.JudgeScoreComposite;
 import com.sixbean.testpike.core.judge.domain.service.JudgeRecordService;
 import com.sixbean.testpike.core.judge.domain.service.JudgeRunService;
 import com.sixbean.testpike.core.judge.infrastructure.dataobject.JudgeRecordRow;
@@ -31,7 +32,8 @@ public class JudgeRecordServiceImpl implements JudgeRecordService {
                    rule_hits::text AS ruleHitsJson,
                    llm_scores::text AS llmScoresJson,
                    final_score, reasons::text AS reasonsJson,
-                   latency_ms, tokens, manual_final_score
+                   latency_ms, tokens, manual_final_score,
+                   evidence_table::text AS evidenceTableJson
             FROM tp_judge_record
             """;
 
@@ -39,27 +41,33 @@ public class JudgeRecordServiceImpl implements JudgeRecordService {
     private final JudgeJsonCodec codec;
     private final JudgeRunService runService;
     private final ArtifactStorage artifactStorage;
+    private final JudgeScoreComposite scoreComposite;
 
     public JudgeRecordServiceImpl(NamedParameterJdbcTemplate named, JudgeJsonCodec codec,
-                                  JudgeRunService runService, ArtifactStorage artifactStorage) {
+                                  JudgeRunService runService, ArtifactStorage artifactStorage,
+                                  JudgeScoreComposite scoreComposite) {
         this.named = named;
         this.codec = codec;
         this.runService = runService;
         this.artifactStorage = artifactStorage;
+        this.scoreComposite = scoreComposite;
     }
 
     @Override
     @Transactional
     public RecordView saveScore(RecordInput input) {
         if (input.runId() == null) {
-            throw new ValidationException("必须指定评测运行（runId 不能为空）");
+            throw new ValidationException("必须指定评测运行（runId 不能为空）")  // no-cjk-keep: user-facing message
+                    .withMessageKey("judge.record.run_id_required");
         }
         RunView run = runService.detail(input.runId());
         if (run == null) {
-            throw new ValidationException("评测运行不存在（id=" + input.runId() + "）");
+            throw new ValidationException("评测运行不存在（id=" + input.runId() + "）")  // no-cjk-keep: user-facing message
+                    .withMessageKey("judge.record.run_not_found", input.runId());
         }
         if (input.sampleId() == null) {
-            throw new ValidationException("必须指定被评样本（sampleId 不能为空）");
+            throw new ValidationException("必须指定被评样本（sampleId 不能为空）")  // no-cjk-keep: user-facing message
+                    .withMessageKey("judge.record.sample_id_required");
         }
         Integer owned = named.queryForObject("SELECT count(*) FROM tp_judge_sample "
                         + "WHERE id = :sid AND set_name = :setName AND version = :version",
@@ -69,36 +77,42 @@ public class JudgeRecordServiceImpl implements JudgeRecordService {
                         .addValue("version", run.evalsetVersion()),
                 Integer.class);
         if (owned == null || owned == 0) {
-            throw new ValidationException("样本（id=" + input.sampleId() + "）不存在或不属于本运行"
-                    + "绑定的评测集「" + run.evalsetName() + "」版本 " + run.evalsetVersion()
-                    + "——禁串集落分（归因红线）");
+            throw new ValidationException("样本（id=" + input.sampleId() + "）不存在或不属于本运行"  // no-cjk-keep: user-facing message
+                    + "绑定的评测集「" + run.evalsetName() + "」版本 " + run.evalsetVersion()  // no-cjk-keep: user-facing message
+                    + "——禁串集落分（归因红线）")  // no-cjk-keep: user-facing message
+                    .withMessageKey("judge.record.sample_not_in_run", input.sampleId(),
+                            run.evalsetName(), run.evalsetVersion());
         }
         if (input.ruleScore() == null && (input.llmScores() == null || input.llmScores().isEmpty())) {
-            throw new ValidationException("规则分与 LLM 分不能同时为空——无任何评分依据的落分无意义");
+            throw new ValidationException("规则分与 LLM 分不能同时为空——无任何评分依据的落分无意义")  // no-cjk-keep: user-facing message
+                    .withMessageKey("judge.record.score_basis_required");
         }
         requireRange("规则分", input.ruleScore());
         if (input.llmScores() != null) {
             for (Map.Entry<String, Double> e : input.llmScores().entrySet()) {
                 if (e.getValue() < 0 || e.getValue() > 100) {
-                    throw new ValidationException("维度「" + e.getKey() + "」LLM 分须在 0~100 之间（收到 "
-                            + e.getValue() + "）");
+                    throw new ValidationException("维度「" + e.getKey() + "」LLM 分须在 0~100 之间（收到 "  // no-cjk-keep: user-facing message
+                            + e.getValue() + "）")  // no-cjk-keep: user-facing message
+                            .withMessageKey("judge.record.dimension_score_range",
+                                    e.getKey(), e.getValue());
                 }
             }
         }
 
-        int finalScore = composite(run.rubricSnapshot(), input.ruleScore(), input.llmScores());
+        int finalScore = scoreComposite.composite(run.rubricSnapshot(), input.ruleScore(), input.llmScores());
 
         Long id = named.queryForObject("INSERT INTO tp_judge_record "
                         + "(run_id, sample_id, rule_score, rule_hits, llm_scores, final_score, "
-                        + "reasons, latency_ms, tokens) "
+                        + "reasons, latency_ms, tokens, evidence_table) "
                         + "VALUES (:runId, :sampleId, :ruleScore, CAST(:hits AS jsonb), "
                         + "CAST(:llm AS jsonb), :finalScore, CAST(:reasons AS jsonb), "
-                        + ":latency, :tokens) "
+                        + ":latency, :tokens, CAST(:evidence AS jsonb)) "
                         + "ON CONFLICT (run_id, sample_id) DO UPDATE SET "
                         + "rule_score = EXCLUDED.rule_score, rule_hits = EXCLUDED.rule_hits, "
                         + "llm_scores = EXCLUDED.llm_scores, final_score = EXCLUDED.final_score, "
                         + "reasons = EXCLUDED.reasons, latency_ms = EXCLUDED.latency_ms, "
-                        + "tokens = EXCLUDED.tokens, updated_at = now() "
+                        + "tokens = EXCLUDED.tokens, evidence_table = EXCLUDED.evidence_table, "
+                        + "updated_at = now() "
                         + "RETURNING id",
                 new MapSqlParameterSource()
                         .addValue("runId", input.runId())
@@ -109,79 +123,41 @@ public class JudgeRecordServiceImpl implements JudgeRecordService {
                         .addValue("finalScore", finalScore)
                         .addValue("reasons", codec.write(input.reasons()))
                         .addValue("latency", input.latencyMs())
-                        .addValue("tokens", input.tokens()), Long.class);
+                        .addValue("tokens", input.tokens())
+                        .addValue("evidence", codec.write(input.evidenceTable())), Long.class);
 
         JudgeRecordRow row = named.query(SELECT_COLUMNS + " WHERE id = :id",
                 new MapSqlParameterSource("id", id),
                 new BeanPropertyRowMapper<>(JudgeRecordRow.class)).get(0);
+        // Closure rides on the write that completed the coverage: no separate
+        // sweeper and no caller obligation, and a duplicate score is a no-op.
+        runService.convergeIfAllScored(input.runId());
         return toView(row);
     }
 
-    
     @Override
     public JudgeArtifactGrantView artifactGrant(long runId, long sampleId) {
         if (runId <= 0) {
-            throw new ValidationException("必须指定评测运行（runId 须为正整数，收到 " + runId + "）");
+            throw new ValidationException("必须指定评测运行（runId 须为正整数，收到 " + runId + "）")  // no-cjk-keep: user-facing message
+                    .withMessageKey("judge.record.run_id_invalid", runId);
         }
         if (sampleId <= 0) {
-            throw new ValidationException("必须指定样本（sampleId 须为正整数，收到 " + sampleId + "）");
+            throw new ValidationException("必须指定样本（sampleId 须为正整数，收到 " + sampleId + "）")  // no-cjk-keep: user-facing message
+                    .withMessageKey("judge.record.sample_id_invalid", sampleId);
         }
         StorageGrant grant = artifactStorage.grantJudgeArtifactUpload(runId, sampleId);
         return new JudgeArtifactGrantView(runId, grant.key(), grant.url());
     }
 
-    
-    private int composite(Map<String, Object> snapshot, Integer ruleScore,
-                          Map<String, Double> llmScores) {
-        if (llmScores == null || llmScores.isEmpty()) {
-            return ruleScore;
-        }
-        double llmWeighted = weightedDimensionMean(snapshot, llmScores);
-        if (ruleScore == null) {
-            return (int) Math.round(llmWeighted);
-        }
-        double wRule = numberOr(snapshot.get("wRule"), 0.4);
-        double wLlm = numberOr(snapshot.get("wLlm"), 0.6);
-        return (int) Math.round(ruleScore * wRule + llmWeighted * wLlm);
-    }
+    // The composite arithmetic (rule/rubric blend, dimension weights) moved to
+    // JudgeScoreComposite so the intake pre-review consumes the same source;
+    // recorded values are unchanged by the delegation.
 
-    
-    private double weightedDimensionMean(Map<String, Object> snapshot, Map<String, Double> llmScores) {
-        Map<String, Double> weights = dimensionWeights(snapshot);
-        double sum = 0;
-        double weightTotal = 0;
-        for (Map.Entry<String, Double> e : llmScores.entrySet()) {
-            double w = weights.getOrDefault(e.getKey(), 1.0);
-            sum += e.getValue() * w;
-            weightTotal += w;
-        }
-        if (weightTotal <= 0) {
-            return llmScores.values().stream().mapToDouble(Double::doubleValue).average().orElse(0);
-        }
-        return sum / weightTotal;
-    }
-
-    private Map<String, Double> dimensionWeights(Map<String, Object> snapshot) {
-        Map<String, Double> out = new java.util.HashMap<>();
-        Object raw = snapshot.get("dimensions");
-        if (!(raw instanceof List<?> list)) {
-            return out;
-        }
-        for (Object item : list) {
-            if (item instanceof Map<?, ?> m && m.get("name") != null && m.get("weight") != null) {
-                out.put(String.valueOf(m.get("name")), numberOr(m.get("weight"), 0));
-            }
-        }
-        return out;
-    }
-
-    private double numberOr(Object value, double fallback) {
-        return value instanceof Number n ? n.doubleValue() : fallback;
-    }
-
+    // Range guard is used for the rule score only, hence the key names it.
     private void requireRange(String label, Integer score) {
         if (score != null && (score < 0 || score > 100)) {
-            throw new ValidationException(label + "须在 0~100 之间（收到 " + score + "）");
+            throw new ValidationException(label + "须在 0~100 之间（收到 " + score + "）")  // no-cjk-keep: user-facing message
+                    .withMessageKey("judge.record.rule_score_range", score);
         }
     }
 
@@ -190,7 +166,8 @@ public class JudgeRecordServiceImpl implements JudgeRecordService {
                 row.getRuleScore(), readStringList(row.getRuleHitsJson()),
                 codec.readObjectMap(row.getLlmScoresJson()), row.getFinalScore(),
                 codec.readObjectMap(row.getReasonsJson()), row.getLatencyMs(),
-                row.getTokens(), row.getManualFinalScore());
+                row.getTokens(), row.getManualFinalScore(),
+                codec.readMapList(row.getEvidenceTableJson()));
     }
 
     private List<String> readStringList(String json) {

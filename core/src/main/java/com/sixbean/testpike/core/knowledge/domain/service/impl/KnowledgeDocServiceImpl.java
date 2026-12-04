@@ -52,10 +52,12 @@ public class KnowledgeDocServiceImpl implements KnowledgeDocService {
                                              int page, int size, String sortBy, String sortDir) {
         if (sourceType != null && !SOURCE_TYPES.contains(sourceType)) {
             throw new ValidationException("来源类型仅支持 " + String.join("/", SOURCE_TYPES)
-                    + "，当前请求：" + sourceType);
+                    + "，当前请求：" + sourceType) // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
+                    .withMessageKey("knowledge.doc.source_type_invalid", sourceType);
         }
         if (status != null && !STATUSES.contains(status)) {
-            throw new ValidationException("状态仅支持 ACTIVE/INACTIVE，当前请求：" + status);
+            throw new ValidationException("状态仅支持 ACTIVE/INACTIVE，当前请求：" + status) // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
+                    .withMessageKey("knowledge.doc.status_invalid", status);
         }
         int safeSize = PageQueryPolicy.enforceSize(size);
         long offset = (long) Math.max(page - 1, 0) * safeSize;
@@ -107,7 +109,7 @@ public class KnowledgeDocServiceImpl implements KnowledgeDocService {
      * an off-list key is refused fail-closed before any database read.
      */
     private String orderClause(String sortBy, String sortDir) {
-        String column = SortColumnPolicy.require(sortBy, SORT_COLUMNS, "知识库");
+        String column = SortColumnPolicy.require(sortBy, SORT_COLUMNS, "Knowledge base");
         if (column == null) {
             return " ORDER BY id DESC";
         }
@@ -121,7 +123,8 @@ public class KnowledgeDocServiceImpl implements KnowledgeDocService {
         List<KnowledgeDocRow> rows = named.query(SELECT_DOC + " WHERE id = :id",
                 new MapSqlParameterSource("id", id), new BeanPropertyRowMapper<>(KnowledgeDocRow.class));
         if (rows.isEmpty()) {
-            throw new ValidationException("知识文档不存在（id=" + id + "），请刷新列表重试");
+            throw new ValidationException("知识文档不存在（id=" + id + "），请刷新列表重试") // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
+                    .withMessageKey("knowledge.doc.missing", id);
         }
         KnowledgeDocRow row = rows.get(0);
         List<KnowledgeChunkItem> chunks = named.query("""

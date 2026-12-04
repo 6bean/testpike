@@ -84,7 +84,7 @@ class RepairProposalDraftTest {
                 new ScriptView(11L, "v2", OLD_ACTION_JSON, 7));
         when(router.route(anyLong())).thenReturn(new LlmEndpointConfig(
                 "p", "m-test", "k", "http://x", LlmEndpointConfig.SOURCE_DEFAULT));
-        when(grounding.assemble(anyLong(), any(), anyBoolean()))
+        when(grounding.assemble(anyLong(), any(), anyBoolean(), any(), any(), any()))
                 .thenReturn(GroundingOutcome.none());
         when(chain.chatHandle(any(), eq(3L), isNull())).thenReturn(handle(proposalContent));
         when(runner.runStreaming(any(), anyLong(), any(), anyLong(), isNull(), isNull(), anyLong(), any(ReActStreamSink.class))).thenReturn(outcome(10, 5));

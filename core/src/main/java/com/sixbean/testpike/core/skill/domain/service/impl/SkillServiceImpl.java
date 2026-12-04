@@ -8,6 +8,7 @@ import com.sixbean.testpike.common.exception.ServiceException;
 import com.sixbean.testpike.core.audit.api.dto.AuditLogInput;
 import com.sixbean.testpike.core.audit.domain.service.AuditLogService;
 import com.sixbean.testpike.core.common.clientobject.PageResult;
+import com.sixbean.testpike.core.common.domain.component.ApprovalTransitionColumns;
 import com.sixbean.testpike.core.common.domain.component.PageQueryPolicy;
 import com.sixbean.testpike.core.common.domain.component.SortColumnPolicy;
 import com.sixbean.testpike.core.skill.api.dto.SkillCreateInput;
@@ -57,6 +58,9 @@ public class SkillServiceImpl implements SkillService {
     private static final int MAX_OFFSET = 100_000;
     private static final String ENTITY_LABEL = "SKILL";
     private static final String OBJECT_TYPE = "skill";
+    /** Version-history reason codes; the UI renders them through the skill.versionReason.* keys. */
+    private static final String VERSION_REASON_CREATE = "CREATE";
+    private static final String VERSION_REASON_REPUBLISH = "REPUBLISH";
     
     private static final String SELECT_COLUMNS = """
             SELECT s.id, s.project_id, s.name, s.type, s.status, s.current_version, s.version,
@@ -93,8 +97,10 @@ public class SkillServiceImpl implements SkillService {
     @Transactional
     public SkillInfo create(Long operatorId, SkillCreateInput input) {
         if (input == null) {
-            throw new ServiceException("SKILL 内容不能为空——请在「SKILL 管理」页点「新建 SKILL」，"
-                    + "填写「名称」、选择「类型」并写入「正文」后保存", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The SKILL content is missing; open the SKILL management page,"
+                    + " click New SKILL, fill in the name, pick a type and write the body, then save",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("skill.service.createInputRequired");
         }
         String name = validateName(input.name());
         SkillType type = validateType(input.type());
@@ -121,12 +127,13 @@ public class SkillServiceImpl implements SkillService {
         named.update("""
                 INSERT INTO tp_skill_version (skill_id, version, body, frontmatter,
                     status_at_snapshot, reason, created_by)
-                VALUES (:skillId, 1, :body, :frontmatter::jsonb, :status, '新建', :operatorId)
+                VALUES (:skillId, 1, :body, :frontmatter::jsonb, :status, :reason, :operatorId)
                 """, new MapSqlParameterSource()
                 .addValue("skillId", id)
                 .addValue("body", body)
                 .addValue("frontmatter", blankToNull(input.frontmatterJson()))
                 .addValue("status", ApprovalStatus.DRAFT.code())
+                .addValue("reason", VERSION_REASON_CREATE)
                 .addValue("operatorId", operatorId));
         SkillInfo created = get(id);
         recordAudit(operatorId, created.projectId(), id, "create", null, created);
@@ -141,8 +148,11 @@ public class SkillServiceImpl implements SkillService {
         List<SkillInfo> rows = queryInfo("WHERE s.id = :id AND s.deleted = 0",
                 new MapSqlParameterSource("id", id));
         if (rows.isEmpty()) {
-            throw new ServiceException("SKILL 不存在或在回收站（id=" + id + "）——请刷新「SKILL 管理」列表确认；"
-                    + "若已被删除请打开「回收站」还原后再操作", BizErrorCode.NOT_FOUND);
+            throw new ServiceException("SKILL not found or currently in the recycle bin (id=" + id
+                    + "); check the \"SKILL Management\" list to confirm, and if it was deleted,"
+                    + " open the \"recycle bin\" and restore it first",
+                    BizErrorCode.NOT_FOUND)
+                    .withMessageKey("skill.service.notFound", id);
         }
         return rows.get(0);
     }
@@ -201,14 +211,20 @@ public class SkillServiceImpl implements SkillService {
     @Transactional
     public SkillInfo update(Long operatorId, Long id, SkillUpdateInput input) {
         if (input == null) {
-            throw new ServiceException("SKILL 编辑内容不能为空——请在「编辑 SKILL」弹窗填写「正文」等字段后保存",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Nothing to update; fill in the body and the other fields in"
+                    + " the Edit SKILL dialog before saving",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("skill.service.updateInputRequired");
         }
         SkillRow current = queryRow(id);
         if (current.getStatus() == ApprovalStatus.RETIRED.code()) {
-            throw new ServiceException("SKILL 已终止（" + ApprovalStatus.labelOf(current.getStatus())
-                    + "），不能编辑；如需复用请到「SKILL 管理」点「新建 SKILL」另建一份",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("This SKILL is retired (status "
+                    + ApprovalStatus.labelOf(current.getStatus())
+                    + ") and cannot be edited; to reuse the content, open the SKILL management page,"
+                    + " click New SKILL and create another copy",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("skill.service.retiredNotEditable",
+                            ApprovalStatus.labelOf(current.getStatus()));
         }
         String name = input.name() == null ? current.getName() : validateName(input.name());
         Integer typeCode = input.type() == null ? current.getType() : validateType(input.type()).code();
@@ -250,8 +266,9 @@ public class SkillServiceImpl implements SkillService {
             named.update("""
                     INSERT INTO tp_skill_version (skill_id, version, body, frontmatter,
                         status_at_snapshot, reason, created_by)
-                    VALUES (:id, :newVersion, :body, :frontmatter::jsonb, :pending, '改版重审', :operatorId)
-                    """, params.addValue("newVersion", newCurrentVersion));
+                    VALUES (:id, :newVersion, :body, :frontmatter::jsonb, :pending, :reason, :operatorId)
+                    """, params.addValue("newVersion", newCurrentVersion)
+                    .addValue("reason", VERSION_REASON_REPUBLISH));
         } else {
             newCurrentVersion = current.getCurrentVersion();
             if (published) {
@@ -318,9 +335,10 @@ public class SkillServiceImpl implements SkillService {
                 new BeanPropertyRowMapper<>(SkillVersionRow.class))
                 .stream().map(SkillVersionRow::toDetail).toList();
         if (rows.isEmpty()) {
-            throw new ServiceException("SKILL 版本快照不存在（id=" + id + ", v" + version
-                    + "）——请在「版本历史」抽屉重新选择要查看的版本",
-                    BizErrorCode.NOT_FOUND);
+            throw new ServiceException("No snapshot for SKILL id=" + id + " version " + version
+                    + "; pick another version in the version history drawer",
+                    BizErrorCode.NOT_FOUND)
+                    .withMessageKey("skill.service.versionSnapshotNotFound", id, version);
         }
         return rows.get(0);
     }
@@ -339,15 +357,20 @@ public class SkillServiceImpl implements SkillService {
                     WHERE ps.skill_id = :id ORDER BY p.name
                     """, new MapSqlParameterSource("id", current.getId()), String.class);
             if (!boundProjects.isEmpty()) {
-                throw new ServiceException("SKILL「" + current.getName() + "」已被 "
-                        + boundProjects.size() + " 个项目绑定（" + String.join("、", boundProjects)
-                        + "），不能删除；请到各项目的详情页「SKILL 配置」页签对该行点「解绑」并保存后再删除",
-                        BizErrorCode.RESOURCE_CONFLICT);
+                throw new ServiceException("SKILL " + current.getName() + " is bound to "
+                        + boundProjects.size() + " project(s): " + String.join(", ", boundProjects)
+                        + "; it cannot be deleted. Open each project detail page, go to the SKILL"
+                        + " binding tab, unbind that row, save, and delete again",
+                        BizErrorCode.RESOURCE_CONFLICT)
+                        .withMessageKey("skill.service.deleteBoundProjects", current.getName(),
+                                boundProjects.size(), String.join(", ", boundProjects));
             }
-            throw new ServiceException("已发布的 SKILL「" + current.getName()
-                    + "」不能直接删除——请先在「SKILL 管理」列表对该行点「下架」，"
-                    + "或前往「删除审批」页提交删除申请",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Published SKILL " + current.getName()
+                    + " cannot be deleted directly; use the \"Retire\" action on that row in the"
+                    + " \"SKILL Management\" list first, or submit a delete request on the delete"
+                    + " approval page",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("skill.service.deletePublished", current.getName());
         }
         int deleted = named.update("""
                 UPDATE tp_skill SET deleted = 1, updated_at = now()
@@ -400,9 +423,11 @@ public class SkillServiceImpl implements SkillService {
                 new MapSqlParameterSource("id", id), new BeanPropertyRowMapper<>(SkillRecycleRow.class))
                 .stream().map(SkillRecycleRow::toInfo).toList();
         if (rows.isEmpty()) {
-            throw new ServiceException("SKILL 不存在或不在回收站（活跃 SKILL 请直接查看）"
-                            + "——请在「SKILL 管理」列表查看活跃 SKILL，或刷新「回收站」确认该行是否已还原",
-                    BizErrorCode.NOT_FOUND);
+            throw new ServiceException("SKILL not found in the recycle bin (an active SKILL is"
+                            + " viewed directly); check the active list on the SKILL management page,"
+                            + " or refresh the recycle bin to see whether that row was restored",
+                    BizErrorCode.NOT_FOUND)
+                    .withMessageKey("skill.service.recycleEntryNotFound");
         }
         return rows.get(0);
     }
@@ -412,17 +437,20 @@ public class SkillServiceImpl implements SkillService {
     public SkillInfo restore(Long operatorId, Long id, int expectedVersion) {
         SkillRecycleInfo entry = recycleEntry(id);
         if (entry.version() != expectedVersion) {
-            throw new ServiceException("SKILL 版本已变更（当前版本 " + entry.version()
-                    + "），请刷新「SKILL 回收站」列表后重新发起还原", BizErrorCode.VERSION_CONFLICT);
+            throw new ServiceException("The SKILL version changed (current version " + entry.version()
+                    + "); refresh the SKILL recycle bin list and start the restore again",
+                    BizErrorCode.VERSION_CONFLICT)
+                    .withMessageKey("skill.service.restoreVersionChanged", entry.version());
         }
         int updated = named.update("""
                 UPDATE tp_skill SET deleted = 0, updated_at = now()
                 WHERE id = :id AND version = :expected AND deleted = 1
                 """, new MapSqlParameterSource("id", id).addValue("expected", expectedVersion));
         if (updated == 0) {
-            throw new ServiceException("SKILL 已被他人修改（版本冲突），"
-                    + "请刷新「SKILL 回收站」列表后重新发起还原",
-                    BizErrorCode.VERSION_CONFLICT);
+            throw new ServiceException("The SKILL was modified by someone else (version conflict);"
+                    + " refresh the SKILL recycle bin list and start the restore again",
+                    BizErrorCode.VERSION_CONFLICT)
+                    .withMessageKey("skill.service.restoreConflict");
         }
         auditLogService.record(new AuditLogInput(operatorId, entry.projectId(), OBJECT_TYPE,
                 String.valueOf(id), "restore", Map.of("deleted", true, "name", entry.name()),
@@ -451,13 +479,18 @@ public class SkillServiceImpl implements SkillService {
     @Transactional
     public SkillInfo reject(Long operatorId, Long id, int expectedVersion, String reason) {
         if (reason == null || reason.trim().isEmpty()) {
-            throw new ServiceException("拒绝必须填写原因——请在「审批拒绝」弹窗的输入框写清拒绝理由"
-                    + "后点「确认拒绝」", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("A rejection reason is required; write the reason in the input"
+                    + " box of the reject dialog, then click Confirm rejection",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("skill.service.rejectReasonRequired");
         }
         String trimmed = reason.trim();
         if (trimmed.length() > REASON_MAX) {
-            throw new ServiceException("拒绝原因最长 " + REASON_MAX + " 字（当前 " + trimmed.length()
-                    + " 字）——请精简「拒绝原因」后重新提交", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The rejection reason allows at most " + REASON_MAX
+                    + " characters (current " + trimmed.length() + "); please shorten the"
+                    + " \"Rejection reason\" box and submit again",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("skill.service.rejectReasonTooLong", REASON_MAX, trimmed.length());
         }
         return transition(operatorId, id, ApprovalEvent.REJECT, expectedVersion, trimmed, "reject");
     }
@@ -482,20 +515,10 @@ public class SkillServiceImpl implements SkillService {
         StringBuilder sql = new StringBuilder("""
                 UPDATE tp_skill SET status = :target, version = version + 1, updated_at = now()
                 """);
-        if (target == ApprovalStatus.PUBLISHED.code()) {
-            sql.append(", approved_by = :operatorId, approved_at = now(), reject_reason = NULL");
-            params.addValue("operatorId", operatorId);
-        } else if (target == ApprovalStatus.REJECTED.code()) {
-            sql.append(", reject_reason = :reason");
-            params.addValue("reason", rejectReason);
-        } else if (target == ApprovalStatus.PENDING_APPROVAL.code()) {
-            sql.append(", reject_reason = NULL");
-        }
+        ApprovalTransitionColumns.append(sql, target, params, operatorId, rejectReason);
         sql.append(" WHERE id = :id AND version = :expected");
         if (named.update(sql.toString(), params) == 0) {
-            throw new ServiceException("SKILL 已被他人修改（当前版本 "
-                    + current.version() + "）——请刷新「SKILL 管理」列表取最新版本后重试",
-                    BizErrorCode.VERSION_CONFLICT);
+            throw versionConflict(current.version());
         }
         if (target == ApprovalStatus.PUBLISHED.code()) {
             named.update("""
@@ -522,40 +545,52 @@ public class SkillServiceImpl implements SkillService {
 
     private String validateName(String raw) {
         if (raw == null || raw.trim().isEmpty()) {
-            throw new ServiceException("SKILL 名称不能为空——请在「名称」输入框填写名称"
-                    + "（示例：case-step-granularity-check）", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The SKILL name is required; fill it in the name input"
+                    + " (example: case-step-granularity-check)",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("skill.service.nameRequired");
         }
         String name = raw.trim();
         if (name.length() > NAME_MAX) {
-            throw new ServiceException("SKILL 名称最长 " + NAME_MAX + " 字（当前 "
-                    + name.length() + " 字）——请精简「名称」后重新保存",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The SKILL name allows at most " + NAME_MAX
+                    + " characters (current " + name.length() + "); please shorten the \"Name\" box"
+                    + " and save again",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("skill.service.nameTooLong", NAME_MAX, name.length());
         }
         return name;
     }
 
     private SkillType validateType(Integer raw) {
         if (raw == null) {
-            throw new ServiceException("SKILL 类型不能为空——请在「类型」下拉选择（可选："
-                    + SkillType.allLabels() + "）",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The SKILL type is required; pick one in the \"Type\" dropdown"
+                    + " (options: " + SkillType.allLabels() + "; example: 1)",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("skill.service.typeRequired", SkillType.allLabels());
         }
         SkillType type = SkillType.of(raw);
         if (type == null) {
-            throw new ServiceException("SKILL 类型 " + raw + " 不是合法取值——请在「类型」下拉选择（可选："
-                    + SkillType.allLabels() + "）", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("SKILL type " + raw + " is not a valid option; pick one in"
+                    + " the \"Type\" dropdown (options: " + SkillType.allLabels() + "; example: 1)",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("skill.service.typeInvalid", raw, SkillType.allLabels());
         }
         return type;
     }
 
     private String validateBody(String body) {
         if (body == null || body.trim().isEmpty()) {
-            throw new ServiceException("SKILL 正文（body）不能为空——请在「正文」编辑器写入 Markdown 内容后保存",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The SKILL body is required; enter Markdown content in the"
+                    + " \"Body\" editor and save (example: numbered check steps as Markdown)",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("skill.service.bodyRequired");
         }
         if (body.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > BODY_MAX_BYTES) {
-            throw new ServiceException("SKILL 正文超过 256KB 上限——请按主题拆分「正文」或精简内容后重新保存",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The SKILL body exceeds the 256KB limit; please split the body"
+                    + " by topic or trim the \"Body\" content and save again (example: split one long"
+                    + " document into two SKILLs)",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("skill.service.bodyTooLarge");
         }
         return body;
     }
@@ -584,9 +619,11 @@ public class SkillServiceImpl implements SkillService {
     }
 
     private ServiceException conflictName(String name) {
-        return new ServiceException("SKILL 名称「" + name + "」已存在（同一项目/系统级内不允许重名）"
-                + "——请改用其它名称，或在「SKILL 管理」搜索该名称后点「编辑」修改原文",
-                BizErrorCode.RESOURCE_CONFLICT);
+        return new ServiceException("A SKILL named " + name + " already exists (duplicate names are"
+                + " not allowed within the same project or in the system-level scope); use another"
+                + " name, or search that name on the SKILL management page and edit it",
+                BizErrorCode.RESOURCE_CONFLICT)
+                .withMessageKey("skill.service.nameConflict", name);
     }
 
     private static String blankToNull(String value) {
@@ -601,16 +638,21 @@ public class SkillServiceImpl implements SkillService {
         List<SkillRow> rows = named.query(SELECT_COLUMNS + " WHERE s.id = :id AND s.deleted = 0",
                 new MapSqlParameterSource("id", id), new BeanPropertyRowMapper<>(SkillRow.class));
         if (rows.isEmpty()) {
-            throw new ServiceException("SKILL 不存在或在回收站（id=" + id + "）——请刷新「SKILL 管理」列表确认；"
-                    + "若已被删除请打开「回收站」还原后再操作", BizErrorCode.NOT_FOUND);
+            throw new ServiceException("SKILL not found or currently in the recycle bin (id=" + id
+                    + "); check the \"SKILL Management\" list to confirm, and if it was deleted,"
+                    + " open the \"recycle bin\" and restore it first",
+                    BizErrorCode.NOT_FOUND)
+                    .withMessageKey("skill.service.notFound", id);
         }
         return rows.get(0);
     }
 
     private ServiceException versionConflict(int currentVersion) {
-        return new ServiceException("SKILL 已被他人修改（当前版本 "
-                + currentVersion + "）——请刷新「SKILL 管理」列表取最新版本后重试",
-                BizErrorCode.VERSION_CONFLICT);
+        return new ServiceException("The SKILL was modified by someone else (current version "
+                + currentVersion + "); refresh the SKILL management list, take the latest version"
+                + " and retry",
+                BizErrorCode.VERSION_CONFLICT)
+                .withMessageKey("skill.service.versionConflict", currentVersion);
     }
 
     

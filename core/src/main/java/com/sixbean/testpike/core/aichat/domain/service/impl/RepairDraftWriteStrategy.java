@@ -45,7 +45,9 @@ public class RepairDraftWriteStrategy implements DraftWriteStrategy {
         int baseVersion = ((Number) draftRow.get("base_version")).intValue();
         ScriptInfo current = scriptService.getByCaseId(caseId);
         if (current == null) {
-            throw new ServiceException("该用例当前没有脚本，修复草案无法落版——请在「AI 对话」对该用例执行「生成脚本」后，再回到「草案确认卡」确认修复草案",
+            throw new ServiceException("This case currently has no script, so the repair draft cannot land: "
+                    + "add a script for the case from the chat dock panel first, then re-confirm the "
+                    + "repair draft card",
                     BizErrorCode.NOT_FOUND);
         }
         if (current.version() != baseVersion
@@ -54,9 +56,10 @@ public class RepairDraftWriteStrategy implements DraftWriteStrategy {
             // line. Refused with the gate-baseline wording — both versions
             // the refresh/re-analyse dead-end is retired); a force choice
             // replays the repaired script onto the current line.
-            throw new ServiceException("脚本已被他人修改（草案基于版本 " + baseVersion
-                    + "，当前版本 " + current.version() + "），本次修复未写入——"
-                    + "请基于最新版本重新确认，或选择「以本次为准」让本修复方案直接落版",
+            throw new ServiceException("The script was modified by someone else (draft anchored on version "
+                    + baseVersion + ", live version " + current.version() + "), so this repair was not written: "
+                    + "re-confirm against the latest version, or choose keep-this-repair on the draft card to "
+                    + "let this repair land directly",
                     BizErrorCode.VERSION_CONFLICT);
         }
         ScriptInfo saved = scriptService.saveRepaired(caseId,

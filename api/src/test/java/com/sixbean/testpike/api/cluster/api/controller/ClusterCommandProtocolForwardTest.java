@@ -67,21 +67,21 @@ class ClusterCommandProtocolForwardTest {
     }
 
     @Test
-    void poll转发_请求体直传桥客户端_响应透传() {
+    void pollLegForwardsBodyToBridgeAndPassesResponseThrough() {
         RecordingClient client = new RecordingClient();
         ClusterEnrollProtocolController controller = new ClusterEnrollProtocolController(client);
         Map<String, Object> body = Map.of("token", "t1", "fingerprint", "fp");
         Response<List<Map<String, Object>>> resp = controller.poll(body);
         assertEquals("0", resp.getCode());
-        assertSame(client.pollReturn, resp.getData(), "响应零加工透传");
+        assertSame(client.pollReturn, resp.getData(), "response rides out unprocessed");
         String recorded = client.calls.get(0);
         assertTrue(recorded.startsWith("poll:") && recorded.contains("token=t1")
                         && recorded.contains("fingerprint=fp"),
-                "控制器零解析，token 明文原样交桥层折摘要（单点=桥客户端）: " + recorded);
+                "controller parses nothing; the plaintext token hands to the bridge for folding (single point = bridge client): " + recorded);
     }
 
     @Test
-    void progress与result转发_零解析直传() {
+    void progressAndResultLegsForwardWithoutParsing() {
         RecordingClient client = new RecordingClient();
         ClusterEnrollProtocolController controller = new ClusterEnrollProtocolController(client);
         controller.progress(Map.of("commandId", 12, "claimerId", 3, "step", "s1"));
@@ -95,18 +95,18 @@ class ClusterCommandProtocolForwardTest {
     }
 
     @Test
-    void heartbeat转发_step三键体透传桥客户端() {
+    void heartbeatLegForwardsStepTripleKeysToBridge() {
         RecordingClient client = new RecordingClient();
         ClusterEnrollProtocolController controller = new ClusterEnrollProtocolController(client);
         var resp = controller.heartbeat(Map.of("token", "t1", "fingerprint", "fp",
-                "step", "deps", "stepStatus", "done", "message", "依赖装毕"));
+                "step", "deps", "stepStatus", "done", "message", "dependencies installed"));
         assertEquals("0", resp.getCode());
         String recorded = client.calls.get(0);
-        assertTrue(recorded.startsWith("heartbeat:t1:fp:deps:done:依赖装毕"), recorded);
+        assertTrue(recorded.startsWith("heartbeat:t1:fp:deps:done:dependencies installed"), recorded);
     }
 
     @Test
-    void heartbeat转发_components尾追键原样交桥() {
+    void heartbeatLegHandsTrailingComponentsKeysToBridgeUntouched() {
         // pack C (03 §2.8): the protocol entry stays parse-free —
         // trailing components rows hand over to the bridge client untouched.
         RecordingClient client = new RecordingClient();
@@ -121,12 +121,12 @@ class ClusterCommandProtocolForwardTest {
     }
 
     @Test
-    void engineRecipe转发_按码直传_响应透传() {
+    void engineRecipeLegGetByCodeAndPassesResponseThrough() {
         RecordingClient client = new RecordingClient();
         ClusterEnrollProtocolController controller = new ClusterEnrollProtocolController(client);
         var resp = controller.engineRecipe("mobilewright");
         assertEquals("0", resp.getCode());
-        assertSame(client.recipeReturn, resp.getData(), "引擎详情零加工透传");
+        assertSame(client.recipeReturn, resp.getData(), "engine detail rides out unprocessed");
         assertEquals("recipe:mobilewright", client.calls.get(0));
     }
 }

@@ -1,16 +1,11 @@
 
 import pytest
 from conftest import BASE_URL, assert_no_errors, nav_to
+from dialog_geom import assert_dialog_zero_phantom_scrollbar
+from api_envelope import ok as _ok
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(180)
-
-
-def _ok(resp, what):
-    assert resp.status_code == 200, f"{what} HTTP {resp.status_code}: {resp.text[:200]}"
-    body = resp.json()
-    assert body.get("code") == "0", f"{what} 业务失败: {body.get('msg')}"
-    return body["data"]
 
 
 @pytest.fixture()
@@ -51,6 +46,8 @@ def test_perf_wizard_create_persist_edit_runs(logged_in, collectors, api_client,
 
     page.locator('[data-test="perf-create-btn"]').click()
     expect(page.locator('[data-test="perf-wizard"]')).to_be_visible()
+    wizard_gauge = assert_dialog_zero_phantom_scrollbar(page, '[data-test="perf-wizard"]')
+    print(f"[GAUGE] perf-wizard {wizard_gauge}", flush=True)
 
     expect(page.locator('[data-test="pw-step-target"]')).to_be_visible()
     env_sel = page.locator('[data-test="pw-env"]')
@@ -82,6 +79,26 @@ def test_perf_wizard_create_persist_edit_runs(logged_in, collectors, api_client,
     assert rows.count() >= 4, f"ladder rows missing (expect one row per gate door, got {rows.count()})"
     for i in range(rows.count()):
         assert rows.nth(i).inner_text().strip(), f"ladder row {i} has no text"
+
+    # R81 door family: the two gate explainer dialogs (workload whitelist and
+    # applied baseline) are opened from the gate step, measured, then closed
+    # with Escape so no whitelist or approval row is written.
+    page.locator('[data-test="pw-open-whitelist"]').click()
+    wl_door = '[data-test="pw-wl-dialog"]'
+    expect(page.locator(wl_door)).to_be_visible(timeout=10000)
+    wl_gauge = assert_dialog_zero_phantom_scrollbar(page, wl_door)
+    print(f"[GAUGE] pw-wl-dialog {wl_gauge}", flush=True)
+    page.keyboard.press("Escape")
+    expect(page.locator(wl_door)).not_to_be_visible(timeout=10000)
+
+    page.locator('[data-test="pw-open-approval"]').click()
+    ap_door = '[data-test="pw-ap-dialog"]'
+    expect(page.locator(ap_door)).to_be_visible(timeout=10000)
+    ap_gauge = assert_dialog_zero_phantom_scrollbar(page, ap_door)
+    print(f"[GAUGE] pw-ap-dialog {ap_gauge}", flush=True)
+    page.keyboard.press("Escape")
+    expect(page.locator(ap_door)).not_to_be_visible(timeout=10000)
+
     page.locator('[data-test="pw-next"]').click()
 
     expect(page.locator('[data-test="pw-step-confirm"]')).to_be_visible()
@@ -106,6 +123,8 @@ def test_perf_wizard_create_persist_edit_runs(logged_in, collectors, api_client,
 
     page.locator('[data-test="perf-row-runs"]').first.click()
     expect(page.locator('[data-test="perf-runs-drawer"]')).to_be_visible(timeout=10000)
+    runs_gauge = assert_dialog_zero_phantom_scrollbar(page, '[data-test="perf-runs-drawer"]')
+    print(f"[GAUGE] perf-runs-drawer {runs_gauge}", flush=True)
     page.keyboard.press("Escape")
 
     from conftest import sql_query

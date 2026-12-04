@@ -73,7 +73,7 @@ class ChatRunOrchestratorGoalAttributionWiringTest {
     @Test
     void continueFrameKeepsTheAutonomousCarry() {
         ChatRunOrchestrator orchestrator = harness();
-        initialAnswer("理解为 梳理回归计划｜约束 无\n【目标归属】续旧\n答");
+        initialAnswer("理解为 梳理回归计划｜约束 无\n【目标归属】续旧\n答"); // no-cjk-keep: protocol corpus line reproduced verbatim as the model emits both frames
         when(gateway.getSysConfig("ai.chat.goal.max-auto-batches")).thenReturn("1");
         stubLedgerReads(jdbc, List.of(OPEN_STEPS));
         orchestrator.run(RUN);
@@ -84,7 +84,7 @@ class ChatRunOrchestratorGoalAttributionWiringTest {
     @Test
     void openNewFrameClosesTheLedgerWithTraceAndCarriesNothing() {
         ChatRunOrchestrator orchestrator = harness();
-        initialAnswer("理解为 换话题问设备｜约束 无\n【目标归属】开新：先问设备清单\n答");
+        initialAnswer("理解为 换话题问设备｜约束 无\n【目标归属】开新：先问设备清单\n答"); // no-cjk-keep: protocol corpus line with the open-new frame and free-text reason
         stubLedgerReads(jdbc, List.of(OPEN_STEPS), List.of(OPEN_STEPS),
                 List.of(GoalPlanLedger.withNewGoalClosure(OPEN_STEPS)));
         orchestrator.run(RUN);
@@ -97,24 +97,24 @@ class ChatRunOrchestratorGoalAttributionWiringTest {
         verify(jdbc, atLeastOnce()).update(any(String.class), params.capture());
         boolean traced = params.getAllValues().stream().anyMatch(p ->
                 String.valueOf(p.getValue("steps")).contains(GoalPlanLedger.NOTE_NEW_GOAL_CLOSURE));
-        assertTrue(traced, "开新 closure must land in the stored ledger with its trace note");
+        assertTrue(traced, "open-new closure must land in the stored ledger with its trace note");
         // The user sees an honest sentence about the closed goal.
         assertTrue(stateFramePayloadsOf(gateway).stream()
-                        .anyMatch(s -> s.contains("旧目标已显式结束") || s.contains("开新")),
+                        .anyMatch(s -> s.contains("旧目标已显式结束") || s.contains("开新")), // no-cjk-keep: pins the ledger closure note and the open-new frame token pending the ledger file's own englishization
                 "closure must be reported to the dialog as a state frame");
     }
 
     @Test
     void missingFrameIsAFailSafeNoCarryAndLeavesTheLedgerUntouched() {
         ChatRunOrchestrator orchestrator = harness();
-        initialAnswer("答：直接回答了新话题");
+        initialAnswer("Answer: replied directly without any attribution frame");
         stubLedgerReads(jdbc, List.of(OPEN_STEPS), List.of(OPEN_STEPS));
         orchestrator.run(RUN);
         verify(runner, times(1)).runStreaming(any(), eq(3L), any(), eq(7L), isNull(),
                 isNull(), anyLong(),  any(ReActStreamSink.class));
         verify(jdbc, never()).update(any(String.class), any(MapSqlParameterSource.class));
         assertTrue(stateFramePayloadsOf(gateway).stream()
-                .anyMatch(s -> s.contains("目标归属") && s.contains("继续")));
+                .anyMatch(s -> s.contains("目标归属") && s.contains("继续"))); // no-cjk-keep: pins the fail-safe notice wording owned by the orchestrator screen-face until that file's englishization package
     }
 
     @Test
@@ -122,7 +122,7 @@ class ChatRunOrchestratorGoalAttributionWiringTest {
         when(gateway.getSysConfig(GoalAttributionGate.KEY_ENABLED)).thenReturn("false");
         when(gateway.getSysConfig("ai.chat.goal.max-auto-batches")).thenReturn("1");
         ChatRunOrchestrator orchestrator = harness();
-        initialAnswer("答：没有归属行的旧形态回答");
+        initialAnswer("Answer: legacy-style reply without an attribution line");
         stubLedgerReads(jdbc, List.of(OPEN_STEPS));
         orchestrator.run(RUN);
         verify(runner, times(2)).runStreaming(any(), eq(3L), any(), eq(7L), isNull(),
@@ -142,7 +142,7 @@ class ChatRunOrchestratorGoalAttributionWiringTest {
         verify(runner, atLeastOnce()).runStreaming(requests.capture(), anyLong(), any(), anyLong(),
                 any(), any(), anyLong(),  any(ReActStreamSink.class));
         assertTrue(requests.getAllValues().get(0).messages().get(0).textContent()
-                .contains("【目标归属】"), "head must instruct the self-report frame");
+                .contains("【目标归属】"), "head must instruct the self-report frame"); // no-cjk-keep: frame token the english clause must still expose verbatim
     }
 
     @Test
@@ -156,6 +156,6 @@ class ChatRunOrchestratorGoalAttributionWiringTest {
         verify(runner, atLeastOnce()).runStreaming(requests.capture(), anyLong(), any(), anyLong(),
                 any(), any(), anyLong(),  any(ReActStreamSink.class));
         assertTrue(!requests.getAllValues().get(0).messages().get(0).textContent()
-                .contains("【目标归属】"));
+                .contains("【目标归属】")); // no-cjk-keep: negative pin that the closed gate omits the frame token
     }
 }

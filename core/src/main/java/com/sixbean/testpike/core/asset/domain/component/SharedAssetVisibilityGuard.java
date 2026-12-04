@@ -30,7 +30,8 @@ public class SharedAssetVisibilityGuard {
             return;
         }
         throw new ServiceException("This asset belongs to project \"" + ownerProjectName
-                + "\"; only that project can publish or withdraw it", BizErrorCode.FORBIDDEN);
+                + "\"; only that project can publish or withdraw it. Switch the project picker"
+                + " in the top bar to that owner project and retry.", BizErrorCode.FORBIDDEN);
     }
 
     /**

@@ -28,7 +28,11 @@ export REPO_ROOT SLOT LIVE WINDOW_TAG=kajourney
 source tools/ops/e2e_slot_stack.sh
 
 say "KAJ start slot=$SLOT"
-if check_jars_fresh && ensure_backend_stack && ensure_frontend_preview; then
+# The freshness set must equal the preflight probe set. The window preflight
+# checks all four running roles, so a default (admin core api) freshness gate
+# lets a stale ai-service jar survive here and reject the window later —
+# observed 2026-12-02 r8: launch refused rc=6 on ai-service alone.
+if check_jars_fresh admin core api ai-service && ensure_backend_stack && ensure_frontend_preview; then
   say "KAJ-STACK-EXIT=0"
 else
   say "KAJ-STACK-EXIT=1"; echo "KAJ-EXIT=3" | tee "$ANCHOR_FILE" >> "$LIVE"; exit 3
@@ -63,7 +67,16 @@ say "KAJ-FIXTURE-EXIT=0 port=$FIXTURE_PORT"
 
 printf '%s\n' \
   "test_login_state_keepalive_journey.py::test_login_state_keepalive_journey" \
+  "test_login_state_keepalive_journey.py::test_keepalive_refusal_door_and_disabled_save" \
   > "$LOG_DIR/nodes.txt"
+# Extra files join the same window (one launch, one verdict) so a wider face
+# never costs a second stack bring-up.
+KA_TARGETS="${TP_KA_TARGETS:-test_login_state_keepalive_journey.py}"
+for extra in ${TP_KA_EXTRA_TARGETS:-}; do
+  KA_TARGETS="$KA_TARGETS $extra"
+  printf '%s\n' "$extra" >> "$LOG_DIR/nodes.txt"
+done
+say "KAJ targets=$KA_TARGETS"
 
 # The journey waits on real scheduler rounds and short-lived token expiry, so
 # its per-test budget sits above the pytest.ini default (same posture as the
@@ -75,7 +88,7 @@ bash tools/ops/run_verification_window.sh \
   --cap-seconds "${TP_KA_WINDOW_CAP_S:-1800}" \
   --node-list "$LOG_DIR/nodes.txt" \
   --owner t708-keepalive \
-  -- 'cd frontend/tests/e2e && TP_E2E_BASE_URL="http://localhost:${VITE_PORT}" TP_E2E_API_BASE="http://localhost:${ADMIN_PORT}/api/v1" FIXTURE_PORT='"$FIXTURE_PORT"' TP_E2E_TIMEOUT_S=${TP_E2E_TIMEOUT_S:-900} /usr/bin/python3 -m pytest -q test_login_state_keepalive_journey.py'
+  -- 'cd frontend/tests/e2e && TP_E2E_BASE_URL="http://localhost:${VITE_PORT}" TP_E2E_API_BASE="http://localhost:${ADMIN_PORT}/api/v1" FIXTURE_PORT='"$FIXTURE_PORT"' TP_E2E_TIMEOUT_S=${TP_E2E_TIMEOUT_S:-900} /usr/bin/python3 -m pytest -q '"$KA_TARGETS"''
 launch_rc=$?
 if [ "$launch_rc" -ne 0 ]; then
   say "KAJ-EXIT=6 (window launch refused rc=$launch_rc)"

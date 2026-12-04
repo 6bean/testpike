@@ -59,6 +59,8 @@ class LinkageUrgeServiceTest {
     private final List<Long> ownedRequirementIds = new ArrayList<>();
     private final List<Long> ownedProjectIds = new ArrayList<>();
     private final List<Long> ownedUserIds = new ArrayList<>();
+    private final List<Long> ownedMockSpaceIds = new ArrayList<>();
+    private final List<Long> ownedMockStubIds = new ArrayList<>();
     /** config_key -&gt; value before this test touched it; restored after each run. */
     private final java.util.Map<String, String> originalThresholds = new java.util.HashMap<>();
 
@@ -83,6 +85,16 @@ class LinkageUrgeServiceTest {
         if (!ownedEdgeKeys.isEmpty()) {
             named.update("DELETE FROM tp_linkage_impact WHERE edge_key IN (:keys)",
                     new MapSqlParameterSource("keys", ownedEdgeKeys));
+        }
+        if (!ownedMockStubIds.isEmpty()) {
+            named.update("DELETE FROM tp_mock_stub WHERE id IN (:ids)",
+                    new MapSqlParameterSource("ids", ownedMockStubIds));
+            ownedMockStubIds.clear();
+        }
+        if (!ownedMockSpaceIds.isEmpty()) {
+            named.update("DELETE FROM tp_mock_space WHERE id IN (:ids)",
+                    new MapSqlParameterSource("ids", ownedMockSpaceIds));
+            ownedMockSpaceIds.clear();
         }
         if (!ownedRequirementIds.isEmpty()) {
             named.update("DELETE FROM tp_requirement WHERE id IN (:ids)",
@@ -294,5 +306,71 @@ class LinkageUrgeServiceTest {
                 String.class, KEY_ESCALATE);
         assertEquals("24", urge, "出厂催办阈值=24 小时");
         assertEquals("168", escalate, "出厂升级阈值=7 日（168 小时）");
+    }
+
+    /**
+     * Creatorless upstream (mock stub: the space carries the project, the stub
+     * row has no creator column) must NOT be swept into the unresolvable WARN
+     * family. Stage 1 has nobody to address so it stays silent; stage 2 still
+     * reaches the project owners with an honest executor clause. Fixture rows
+     * are run-owned high ids, cleaned with the run.
+     */
+    @Test
+    void creatorlessMockUpstreamStaysSilentAtStageOneAndEscalatesAtStageTwo() {
+        long project = seedProject();
+        Long space = jdbc.queryForObject(
+                "INSERT INTO tp_mock_space (project_id, name, space_key) VALUES (?, ?, ?) RETURNING id",
+                Long.class, project, "联动催办夹具空间" + project, "lnkus" + project);
+        assertNotNull(space);
+        ownedMockSpaceIds.add(space);
+        long[] stubs = new long[2];
+        for (int i = 0; i < 2; i++) {
+            Long s = jdbc.queryForObject(
+                    "INSERT INTO tp_mock_stub (space_id, name, method, path_pattern, source)"
+                            + " VALUES (?, ?, 'GET', '/lnku/urge-" + project + "-" + i + "', 'manual')"
+                            + " RETURNING id",
+                    Long.class, space, "联动催办夹具桩" + project + "-" + i);
+            assertNotNull(s);
+            ownedMockStubIds.add(s);
+            stubs[i] = s;
+        }
+        long urgeAgeImpact = seedMockImpact("mock-quiet-" + project, stubs[0], 25);
+        long escalateAgeImpact = seedMockImpact("mock-escalate-" + project, stubs[1], 24 * 8);
+
+        urgeService.scan();
+
+        assertEquals(0, countByDedupPrefix("linkage-urge", urgeAgeImpact),
+                "无创建人的上游对象不得进入 stage-1 催办（无人可催）");
+        assertEquals(0, countByDedupPrefix("linkage-escalate", urgeAgeImpact),
+                "未到升级阈值时不得打扰项目负责人");
+        assertEquals(0, countByDedupPrefix("linkage-urge", escalateAgeImpact),
+                "无创建人的上游对象在升级轮同样不得发送催办");
+        assertTrue(countByDedupPrefix("linkage-escalate", escalateAgeImpact) >= 1,
+                "升级必须照常送达项目负责人，不得因缺创建人被整行跳过");
+        String content = jdbc.queryForObject(
+                "SELECT content FROM tp_notification WHERE dedup_key LIKE ? LIMIT 1",
+                String.class, "linkage-escalate:" + escalateAgeImpact + ":%");
+        assertNotNull(content);
+        assertTrue(content.contains("未登记"),
+                "执行人文案必须诚实回退，不得伪造姓名: " + content);
+    }
+
+    /** Pending impact row on a mock upstream aged {@code hoursAgo}. */
+    private long seedMockImpact(String edgeSuffix, long upstreamId, int hoursAgo) {
+        String edgeKey = "lnku:" + edgeSuffix;
+        ownedEdgeKeys.add(edgeKey);
+        Long id = named.queryForObject(
+                "INSERT INTO tp_linkage_impact (edge_key, upstream_object_type, upstream_object_id,"
+                        + " upstream_version, downstream_object_type, downstream_id,"
+                        + " disposition_strategy, status, annotated_at)"
+                        + " VALUES (:edge, 'mock', :up, 1, 'case', 988000009,"
+                        + " 'grouped_draft', 1,"
+                        + " now() - make_interval(hours => :h::int)) RETURNING id",
+                new MapSqlParameterSource("edge", edgeKey)
+                        .addValue("up", upstreamId)
+                        .addValue("h", hoursAgo),
+                Long.class);
+        assertNotNull(id);
+        return id;
     }
 }

@@ -73,10 +73,6 @@ export function listSuites(params: {
   return request<PageResult<SuiteView>>({ url: '/suites', method: 'get', params })
 }
 
-export function getSuite(id: number): Promise<SuiteView> {
-  return request<SuiteView>({ url: `/suites/${id}`, method: 'get' })
-}
-
 export function createSuite(payload: SuiteCreatePayload): Promise<SuiteView> {
   return request<SuiteView>({ url: '/suites', method: 'post', data: payload })
 }

@@ -5,15 +5,20 @@ import com.sixbean.testpike.common.exception.ServiceException;
 import com.sixbean.testpike.core.apitest.api.dto.ApiCollectionInfo;
 import com.sixbean.testpike.core.apitest.api.dto.ApiRequestInfo;
 import com.sixbean.testpike.core.apitest.api.dto.ApiRunSetDetail;
+import com.sixbean.testpike.core.apitest.api.dto.ApiRunSetClosure;
 import com.sixbean.testpike.core.apitest.api.dto.ApiRunSetInfo;
 import com.sixbean.testpike.core.apitest.api.dto.ApiRunSetPageView;
 import com.sixbean.testpike.core.apitest.api.dto.ApiRunSetPreviewDep;
 import com.sixbean.testpike.core.apitest.api.dto.ApiRunSetPreviewStep;
 import com.sixbean.testpike.core.apitest.api.dto.ApiRunSetStep;
+import com.sixbean.testpike.core.apitest.api.dto.ClosureRunCreateInput;
 import com.sixbean.testpike.core.apitest.api.dto.RunSetCreateInput;
 import com.sixbean.testpike.core.apitest.domain.component.ApiRequestSnapshotSupport;
+import com.sixbean.testpike.core.apitest.domain.component.ApiRunRefusals;
+import com.sixbean.testpike.core.apitest.domain.component.ApiRunSetRefusals;
 import com.sixbean.testpike.core.apitest.domain.component.ApiRunSetAdvancer;
 import com.sixbean.testpike.core.apitest.domain.component.ApiRunSetPlanSupport;
+import com.sixbean.testpike.core.apitest.domain.component.ApiRunSetPreflight;
 import com.sixbean.testpike.core.apitest.domain.component.ApiTestEnvGuard;
 import com.sixbean.testpike.core.apitest.domain.service.ApiCollectionService;
 import com.sixbean.testpike.core.apitest.domain.service.ApiRequestService;
@@ -21,6 +26,7 @@ import com.sixbean.testpike.core.apitest.domain.service.ApiRunSetService;
 import com.sixbean.testpike.core.apitest.infrastructure.dataobject.ApiRunSetRow;
 import com.sixbean.testpike.core.audit.domain.component.Audit;
 import com.sixbean.testpike.core.mock.domain.component.PageWindow;
+import com.fasterxml.jackson.databind.JsonNode;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.jdbc.core.BeanPropertyRowMapper;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
@@ -28,7 +34,13 @@ import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
 
 /**
  * Collection-run ledger implementation ; dev DB, NamedParameterJdbcTemplate
@@ -50,6 +62,7 @@ public class ApiRunSetServiceImpl implements ApiRunSetService {
     private final ApiRequestService apiRequestService;
     private final ApiTestEnvGuard envGuard;
     private final ApiRunSetPlanSupport planSupport;
+    private final ApiRunSetPreflight preflight;
     private final ApiRunSetAdvancer advancer;
 
     public ApiRunSetServiceImpl(NamedParameterJdbcTemplate namedJdbc,
@@ -57,12 +70,14 @@ public class ApiRunSetServiceImpl implements ApiRunSetService {
                                 @Lazy ApiRequestService apiRequestService,
                                 ApiTestEnvGuard envGuard,
                                 ApiRunSetPlanSupport planSupport,
+                                ApiRunSetPreflight preflight,
                                 ApiRunSetAdvancer advancer) {
         this.namedJdbc = namedJdbc;
         this.apiCollectionService = apiCollectionService;
         this.apiRequestService = apiRequestService;
         this.envGuard = envGuard;
         this.planSupport = planSupport;
+        this.preflight = preflight;
         this.advancer = advancer;
     }
 
@@ -71,28 +86,76 @@ public class ApiRunSetServiceImpl implements ApiRunSetService {
     @Audit(objectType = "apitestRunSet", action = "create", after = "#result")
     public ApiRunSetInfo create(Long operatorId, RunSetCreateInput input) {
         if (input == null || input.collectionId() == null || input.collectionId() <= 0) {
-            throw new ServiceException("集合运行必须指定目标集合——请在「接口测试」页先选择集合再发起运行", BizErrorCode.VALIDATION_ERROR);
+            throw ApiRunSetRefusals.collectionRequired();
         }
-        String mode = input.interruptionMode() == null || input.interruptionMode().isBlank()
-                ? ApiRunSetPlanSupport.MODE_STOP
-                : input.interruptionMode().trim();
-        // Mode domain guard is the plan component's single source (no second check here).
-        ApiRunSetPlanSupport.requireValidMode(mode);
+        String mode = resolveMode(input.interruptionMode());
         ApiCollectionInfo collection = apiCollectionService.get(input.collectionId());
         envGuard.requireSameProject(input.envId(), collection.projectId());
 
         List<ApiRequestInfo> requests = apiRequestService.list(collection.id());
         if (requests.isEmpty()) {
-            throw new ServiceException("集合内没有请求，无法发起集合运行——请先在「接口测试」页该集合下新建请求后重试", BizErrorCode.VALIDATION_ERROR);
+            throw ApiRunSetRefusals.collectionEmpty();
         }
+        return openRun(operatorId, collection, input.envId(), input.name(), mode, requests);
+    }
+
+    @Override
+    @Transactional
+    @Audit(objectType = "apitestRunSet", action = "create", after = "#result")
+    public ApiRunSetInfo createClosureRun(Long operatorId, ClosureRunCreateInput input) {
+        if (input == null || input.collectionId() == null || input.collectionId() <= 0) {
+            throw ApiRunSetRefusals.closureCollectionRequired();
+        }
+        if (input.requestId() == null || input.requestId() <= 0) {
+            throw ApiRunSetRefusals.closureRequestRequired(input.requestId());
+        }
+        String mode = resolveMode(input.interruptionMode());
+        ApiCollectionInfo collection = apiCollectionService.get(input.collectionId());
+        envGuard.requireSameProject(input.envId(), collection.projectId());
+
+        List<ApiRequestInfo> requests = apiRequestService.list(collection.id());
+        if (requests.isEmpty()) {
+            throw ApiRunSetRefusals.collectionEmpty();
+        }
+        ApiRunSetPlanSupport.RunSetPlan plan = planSupport.buildPlan(pinDefinitions(requests));
+        int targetIndex = indexOfRequest(requests, input.requestId());
+        JsonNode pool = ApiRequestSnapshotSupport.readJson(initialVars(collection.id()), "{}");
+        ClosurePlan computed = computeClosure(plan.steps(), targetIndex, pool);
+        if (!computed.missingKeys().isEmpty()) {
+            // A key with no earlier producer and no pool value cannot be closed
+            // from inside the collection: refuse by name before opening a ledger
+            // that would send the literal placeholder.
+            throw new ServiceException(ApiRunRefusals.runSetClosureVariableWithoutSource(
+                    requests.get(targetIndex).name(), computed.missingKeys().get(0)),
+                    BizErrorCode.VALIDATION_ERROR);
+        }
+        TreeSet<Integer> indices = new TreeSet<>(computed.predecessorIndices());
+        indices.add(targetIndex);
+        List<ApiRequestInfo> subset = new ArrayList<>();
+        for (int index : indices) {
+            subset.add(requests.get(index));
+        }
+        return openRun(operatorId, collection, input.envId(), input.name(), mode, List.copyOf(subset));
+    }
+
+    /**
+     * Ledger write shared by the whole-collection launch and the closure launch:
+     * mode already validated, ownership already proven, steps already chosen in
+     * tree order (pinning, pooling, preflight and child rows happen once here).
+     */
+    private ApiRunSetInfo openRun(Long operatorId, ApiCollectionInfo collection, Long envId,
+                                  String name, String mode, List<ApiRequestInfo> requests) {
         String pinnedJson = pinDefinitions(requests);
         // Fail fast on a broken snapshot before touching the ledger (the plan must
         // parse — same component the advancer will use later).
-        planSupport.buildPlan(pinnedJson);
+        ApiRunSetPlanSupport.RunSetPlan plan = planSupport.buildPlan(pinnedJson);
 
-        String initialVars = namedJdbc.queryForObject(
-                "SELECT vars_json::text FROM tp_apitest_collection WHERE id = :id",
-                new MapSqlParameterSource("id", collection.id()), String.class);
+        String initialVars = initialVars(collection.id());
+
+        // Four launch preconditions (environment selected, target domain present,
+        // every variable sourced, an online executor): refusing here keeps the
+        // screen honest instead of opening a ledger whose hops can never move.
+        preflight.requireLaunchable(envId, requests, plan, initialVars);
 
         Long setId = namedJdbc.queryForObject("""
                 INSERT INTO tp_apitest_run_set (collection_id, project_id, env_id, name,
@@ -103,11 +166,11 @@ public class ApiRunSetServiceImpl implements ApiRunSetService {
                 """, new MapSqlParameterSource()
                 .addValue("collectionId", collection.id())
                 .addValue("projectId", collection.projectId())
-                .addValue("envId", input.envId())
-                .addValue("name", input.name() == null ? "" : input.name())
+                .addValue("envId", envId)
+                .addValue("name", name == null ? "" : name)
                 .addValue("mode", mode)
                 .addValue("pinned", pinnedJson)
-                .addValue("initialVars", initialVars == null ? "{}" : initialVars)
+                .addValue("initialVars", initialVars)
                 .addValue("total", requests.size())
                 .addValue("operatorId", operatorId), Long.class);
 
@@ -119,7 +182,7 @@ public class ApiRunSetServiceImpl implements ApiRunSetService {
                     VALUES (:requestId, :envId, 0, :setId, :seq, :operatorId)
                     """, new MapSqlParameterSource()
                     .addValue("requestId", req.id())
-                    .addValue("envId", input.envId())
+                    .addValue("envId", envId)
                     .addValue("setId", setId)
                     .addValue("seq", seq)
                     .addValue("operatorId", operatorId));
@@ -133,12 +196,19 @@ public class ApiRunSetServiceImpl implements ApiRunSetService {
         return get(setId);
     }
 
+    /** Mode domain guard stays the shared plan component's single source. */
+    private static String resolveMode(String raw) {
+        String mode = raw == null || raw.isBlank() ? ApiRunSetPlanSupport.MODE_STOP : raw.trim();
+        ApiRunSetPlanSupport.requireValidMode(mode);
+        return mode;
+    }
+
     @Override
     public ApiRunSetInfo get(long runSetId) {
         List<ApiRunSetRow> rows = queryRows(" WHERE s.id = :id", new MapSqlParameterSource("id", runSetId));
         return rows.stream().findFirst()
                 .map(ApiRunSetServiceImpl::toInfo)
-                .orElseThrow(() -> new ServiceException("集合运行记录不存在或已清理——可在「接口测试」页的「接口集运行记录」中查看其余记录", BizErrorCode.NOT_FOUND));
+                .orElseThrow(() -> ApiRunSetRefusals.runSetNotFound(runSetId));
     }
 
     @Override
@@ -191,12 +261,33 @@ public class ApiRunSetServiceImpl implements ApiRunSetService {
         // the preview arrows are literally the dispatch dependency graph, so a
         // user reading the card sees what the run will actually do (no second
         // {{VAR:...}} parser anywhere in the stack).
+        return previewOf(requests, planSupport.buildPlan(pinDefinitions(requests)));
+    }
+
+    @Override
+    public ApiRunSetClosure closure(long collectionId, long requestId) {
+        // Ownership/non-existence reuse the collection service's single point (404).
+        apiCollectionService.get(collectionId);
+        List<ApiRequestInfo> requests = apiRequestService.list(collectionId);
         ApiRunSetPlanSupport.RunSetPlan plan = planSupport.buildPlan(pinDefinitions(requests));
-        List<ApiRunSetPreviewStep> out = new java.util.ArrayList<>();
+        int targetIndex = indexOfRequest(requests, requestId);
+        ClosurePlan computed = computeClosure(plan.steps(), targetIndex,
+                ApiRequestSnapshotSupport.readJson(initialVars(collectionId), "{}"));
+        List<ApiRunSetPreviewStep> previewSteps = previewOf(requests, plan);
+        List<ApiRunSetPreviewStep> predecessors = computed.predecessorIndices().stream()
+                .map(previewSteps::get).toList();
+        return new ApiRunSetClosure(collectionId, requestId, predecessors,
+                List.copyOf(computed.missingKeys()), predecessors.size());
+    }
+
+    /** One preview row per pinned step, in tree order (shared by preview and closure). */
+    private List<ApiRunSetPreviewStep> previewOf(List<ApiRequestInfo> requests,
+                                                 ApiRunSetPlanSupport.RunSetPlan plan) {
+        List<ApiRunSetPreviewStep> out = new ArrayList<>();
         for (int i = 0; i < plan.steps().size(); i++) {
             ApiRunSetPlanSupport.PinnedStep step = plan.steps().get(i);
             ApiRequestInfo req = requests.get(i);
-            List<ApiRunSetPreviewDep> deps = new java.util.ArrayList<>();
+            List<ApiRunSetPreviewDep> deps = new ArrayList<>();
             for (String key : step.references()) {
                 Producer producer = findProducer(plan.steps(), i, key);
                 if (producer != null) {
@@ -208,6 +299,74 @@ public class ApiRunSetServiceImpl implements ApiRunSetService {
                     List.copyOf(deps)));
         }
         return List.copyOf(out);
+    }
+
+    /** Index of the request inside the collection's tree order (404 by name when absent). */
+    private static int indexOfRequest(List<ApiRequestInfo> requests, long requestId) {
+        for (int i = 0; i < requests.size(); i++) {
+            if (requests.get(i).id() == requestId) {
+                return i;
+            }
+        }
+        throw new ServiceException(ApiRunRefusals.requestMissing(requestId), BizErrorCode.NOT_FOUND);
+    }
+
+    /**
+     * Backward walk over the plan graph: for every key the target references, the
+     * nearest earlier producer becomes a predecessor, and that predecessor's own
+     * references are walked the same way (transitive, tree order preserved).
+     * Keys with no earlier producer and no pool value are reported as missing —
+     * a later producer is not a valid prerequisite (the order cannot be flipped).
+     */
+    private static ClosurePlan computeClosure(List<ApiRunSetPlanSupport.PinnedStep> steps,
+                                              int targetIndex, JsonNode pool) {
+        TreeSet<Integer> predecessors = new TreeSet<>();
+        Set<String> missing = new LinkedHashSet<>();
+        ArrayDeque<Integer> pending = new ArrayDeque<>();
+        Set<Integer> visited = new HashSet<>();
+        pending.push(targetIndex);
+        visited.add(targetIndex);
+        while (!pending.isEmpty()) {
+            int consumerIndex = pending.pop();
+            for (String key : steps.get(consumerIndex).references()) {
+                if (pool.has(key)) {
+                    continue;
+                }
+                int producerIndex = earlierProducer(steps, consumerIndex, key);
+                if (producerIndex < 0) {
+                    missing.add(key);
+                    continue;
+                }
+                predecessors.add(producerIndex);
+                if (visited.add(producerIndex)) {
+                    pending.push(producerIndex);
+                }
+            }
+        }
+        return new ClosurePlan(List.copyOf(predecessors), List.copyOf(missing));
+    }
+
+    /** Nearest earlier extractor of the key (-1 when the collection cannot produce it first). */
+    private static int earlierProducer(List<ApiRunSetPlanSupport.PinnedStep> steps,
+                                       int consumerIndex, String key) {
+        for (int i = consumerIndex - 1; i >= 0; i--) {
+            if (steps.get(i).extracts().contains(key)) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /** Computed closure: predecessor indices in tree order plus uncloseable keys. */
+    private record ClosurePlan(List<Integer> predecessorIndices, List<String> missingKeys) {
+    }
+
+    /** Live pool snapshot of the collection row (single read shape for every door). */
+    private String initialVars(long collectionId) {
+        String vars = namedJdbc.queryForObject(
+                "SELECT vars_json::text FROM tp_apitest_collection WHERE id = :id",
+                new MapSqlParameterSource("id", collectionId), String.class);
+        return vars == null ? "{}" : vars;
     }
 
     /** Producer lookup: the nearest earlier extractor wins; a later one is flagged. */

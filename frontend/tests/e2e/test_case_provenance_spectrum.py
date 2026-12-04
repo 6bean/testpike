@@ -5,7 +5,7 @@ import uuid
 import pytest
 from playwright.sync_api import expect
 
-from conftest import BASE_URL, assert_no_errors, nav_to, pick_project_in_header
+from conftest import BASE_URL, assert_no_errors, nav_to, pick_project_in_header, open_case_advanced_filters
 
 
 def _slot_conn():
@@ -148,6 +148,7 @@ def test_provenance_filters_badges_and_deeplink(logged_in, api_client, collector
 
     # 2) Single quick filter: facet=chat -> exactly the 8 chat rows.
     chat_titles = [t for t, f in facet_of.items() if f == "chat"]
+    open_case_advanced_filters(page)
     _pick(page, "case-filter-facet", FACET_BADGE["chat"])
     _expect_titles(page, chat_titles)
 
@@ -155,6 +156,7 @@ def test_provenance_filters_badges_and_deeplink(logged_in, api_client, collector
     #    across every facet (facet selection cleared first via a fresh load).
     _open_list_again(page, prov)
     g1_titles = [t for t, g in grade_of.items() if g == 1]
+    open_case_advanced_filters(page)
     _pick(page, "case-filter-evidence", GRADE_BADGE[1])
     _expect_titles(page, g1_titles)
 

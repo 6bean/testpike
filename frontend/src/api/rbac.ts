@@ -16,11 +16,6 @@ export interface RoleView {
   createdAt?: string
 }
 
-export interface PermView {
-  code: string
-  name: string
-}
-
 export interface RoleSavePayload {
   name: string
   code: string
@@ -32,11 +27,6 @@ export interface RoleSavePayload {
 
 export function listRoles(): Promise<RoleView[]> {
   return request<RoleView[]>({ url: '/roles', method: 'get' })
-}
-
-
-export function listPermCatalog(): Promise<PermView[]> {
-  return request<PermView[]>({ url: '/roles/perms', method: 'get' })
 }
 
 
@@ -55,16 +45,6 @@ export function deleteRole(id: number): Promise<void> {
 }
 
 
-export function listRoleFuncs(id: number): Promise<string[]> {
-  return request<string[]>({ url: `/roles/${id}/funcs`, method: 'get' })
-}
-
-
-export function updateRoleFuncs(id: number, permCodes: string[]): Promise<void> {
-  return request<void>({ url: `/roles/${id}/funcs`, method: 'put', data: { permCodes } })
-}
-
-
 export function listUserRoles(userId: number): Promise<RoleView[]> {
   return request<RoleView[]>({ url: `/users/${userId}/roles`, method: 'get' })
 }
@@ -72,11 +52,6 @@ export function listUserRoles(userId: number): Promise<RoleView[]> {
 
 export function assignUserRoles(userId: number, roleIds: number[]): Promise<void> {
   return request<void>({ url: `/users/${userId}/roles`, method: 'put', data: { roleIds } })
-}
-
-
-export function myPerms(): Promise<string[]> {
-  return request<string[]>({ url: '/users/me/perms', method: 'get' })
 }
 
 

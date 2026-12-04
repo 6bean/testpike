@@ -61,19 +61,12 @@
               </el-radio-group>
             </el-form-item>
             <el-form-item v-if="form.targetKind === 'asset'" :label="t('journeys.colAsset')" class="form-cell">
-              <el-select
+              <SharedAssetPicker
                 v-model="form.assetRowId"
-                filterable
                 :placeholder="t('journeys.assetPlaceholder')"
                 data-test="journey-form-asset"
-              >
-                <el-option
-                  v-for="a in publishedAssets"
-                  :key="a.id"
-                  :label="`${a.name} · ${a.ownerProjectName} · v${a.assetVersion}`"
-                  :value="a.id"
-                />
-              </el-select>
+                option-test-prefix="journey-form-asset-opt"
+              />
             </el-form-item>
             <el-form-item v-else :label="t('journeys.colCase')" class="form-cell">
               <el-input-number
@@ -172,7 +165,7 @@ import TableSkeleton from '@/components/TableSkeleton.vue'
 import { useAuthStore } from '@/stores/auth'
 import { listProgramProjectIds, listPrograms } from '@/api/program'
 import { useProjectNameLookup } from '@/composables/useProjectNameLookup'
-import { listSharedAssets, type SharedAssetView } from '@/api/sharedAsset'
+import SharedAssetPicker from '@/components/SharedAssetPicker.vue'
 import {
   addJourneySegment,
   getJourney,
@@ -196,7 +189,6 @@ const adding = ref(false)
 const programs = ref<{ id: number; name: string }[]>([])
 const { projectById, projectName, loadProjectNames } = useProjectNameLookup()
 const memberProjectIds = ref<number[]>([])
-const publishedAssets = ref<SharedAssetView[]>([])
 
 const form = reactive({
   seqNo: 1,
@@ -280,9 +272,6 @@ onMounted(async () => {
       form.projectId = memberProjectIds.value[0]
     }
   }
-  const pool = await listSharedAssets({ page: 1, size: 200 })
-  // Only current published heads can be pinned by a plan row (core re-checks; this is the honest option set).
-  publishedAssets.value = pool.list.filter((a) => a.status === 1 && a.head)
 })
 </script>
 

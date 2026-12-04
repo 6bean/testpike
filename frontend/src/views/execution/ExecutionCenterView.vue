@@ -302,7 +302,7 @@
     <el-dialog
       v-model="detailVisible"
       :title="t('exec.taskDetail')"
-      width="640px"
+      class="tp-dialog--lg"
       destroy-on-close
       data-test="exec-detail-dialog"
     >
@@ -331,6 +331,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useProjectPageContext } from '@/composables/useProjectPageContext'
 import { requestFailureDiagnosis } from '@/composables/useChatDock'
 import { useVirtualRows } from '@/composables/useVirtualRows'
+import { readLandingCaseId, landingRowClass, revealLandingRow } from '@/composables/landingRowFocus'
 import ExecTaskResultView from '@/components/ExecTaskResultView.vue'
 import ExecTaskTypeBadge from '@/components/ExecTaskTypeBadge.vue'
 import ExecutorSelfCheckDrawer from '@/components/ExecutorSelfCheckDrawer.vue'
@@ -512,7 +513,7 @@ const size = 10
 const total = ref(0)
 
 // Column prop -> core exec-task SORT_COLUMNS whitelist key (single source for
-// the sortable decision and the request payload; . Sorting
+// the sortable decision and the request payload;. Sorting
 // happens server-side over the whole scoped window, not the loaded page.
 const SORT_KEY_MAP: Record<string, string> = {
   taskId: 'id',
@@ -561,7 +562,16 @@ const taskVs = useVirtualRows(tasks, {
 const tvRenderData = taskVs.renderData
 const tvSpanMethod = taskVs.spanMethod
 const tvRowStyle = taskVs.rowStyle
-const tvRowClass = taskVs.rowClassName()
+const landingCaseId = ref<string | null>(readLandingCaseId(route.query))
+let landingFocusHandled = false
+// A completed data load is what makes an empty list a fact ("not in this
+// filter result") rather than "not loaded yet". The query watcher below only
+// answers once that fact exists; earlier arrivals are answered by load().
+const tasksLoadedOnce = ref(false)
+// Landing focus: a flow-guide door that carries a case id marks every run row
+// that belongs to that case, so the execution side of the case is obvious at a
+// glance instead of being re-searched by hand.
+const tvRowClass = taskVs.rowClassName<ExecTask>(({ row }) => landingRowClass(row.caseId, landingCaseId.value))
 
 function onTaskSizeChange(s: number): void {
   taskSize.value = s
@@ -587,13 +597,72 @@ async function loadTasks(p?: number): Promise<void> {
     tasks.value = data.list
     total.value = data.total
     page.value = p ?? page.value
+    tasksLoadedOnce.value = true
     if (taskVsEnabled.value && !p) taskVs.onScroll()
+    void focusLandingCase()
   } catch (e) {
     ElMessage.error((e as Error).message || t('exec.loadTrialTasksFail'))
   } finally {
     taskLoading.value = false
   }
 }
+
+/**
+ * Consume the landing once: reveal the first run row of the carried case. When
+ * the case has no run in the current list, say so and offer the one door that
+ * works — the case detail — instead of leaving the user on a screen that looks
+ * unrelated to the answer they just read.
+ */
+async function focusLandingCase(): Promise<void> {
+  const id = landingCaseId.value
+  if (!id || landingFocusHandled) return
+  landingFocusHandled = true
+  const index = tasks.value.findIndex((r) => String(r.caseId) === id)
+  if (index < 0) {
+    landingCaseId.value = null
+    ElMessageBox.confirm(
+      t('exec.landingCaseNoRun', { id }),
+      t('exec.landingCaseNoRunTitle'),
+      {
+        confirmButtonText: t('exec.landingCaseOpenDetail'),
+        cancelButtonText: t('common.cancel'),
+        type: 'info',
+        // The answer door must outlive the screen's own URL writes: this view
+        // syncs the project segment into the hash right after load, and the
+        // default hash-change close would tear the box down before the user
+        // can take the door (measured: gone 0.4s after it appeared).
+        closeOnHashChange: false,
+      },
+    )
+      .then(() => router.push(`/cases/${id}`))
+      .catch(() => {
+        /* staying on the execution screen is a legitimate answer */
+      })
+    return
+  }
+  if (taskVsEnabled.value) {
+    const scroller = document.querySelector<HTMLElement>('.layout-main')
+    if (scroller) {
+      scroller.scrollTop = Math.max(0, index * (taskVs.rowH.value || 40) - 120)
+      taskVs.onScroll(false)
+    }
+  }
+  await revealLandingRow()
+}
+
+// A flow-guide door can push a new case id onto this same screen (same path,
+// new query). Re-arm on each new id so the mark and the honest no-run answer
+// are not lost to a stale setup-time read.
+watch(
+  () => route.query.caseId,
+  (raw) => {
+    const next = readLandingCaseId({ caseId: raw })
+    if (next === landingCaseId.value) return
+    landingCaseId.value = next
+    landingFocusHandled = false
+    if (next && tasksLoadedOnce.value) void focusLandingCase()
+  },
+)
 
 function openCase(caseId: number): void {
   router.push(`/cases/${caseId}`)

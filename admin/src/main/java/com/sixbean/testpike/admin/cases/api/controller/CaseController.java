@@ -2,8 +2,12 @@ package com.sixbean.testpike.admin.cases.api.controller;
 
 import com.sixbean.testpike.admin.auth.api.dto.CurrentUser;
 import com.sixbean.testpike.admin.auth.app.component.UserContext;
+import com.sixbean.testpike.admin.auth.infrastructure.remote.client.ConfigValueClient;
 import com.sixbean.testpike.admin.batch.api.dto.BatchStartResultView;
 import com.sixbean.testpike.admin.cases.api.dto.AssignBatchResultView;
+import com.sixbean.testpike.admin.cases.api.dto.BatchDeleteCasesRequest;
+import com.sixbean.testpike.admin.cases.api.dto.BatchDeleteCasesResultView;
+import com.sixbean.testpike.admin.cases.api.dto.BatchDeleteFailureItemView;
 import com.sixbean.testpike.admin.cases.api.dto.AssignCaseRequest;
 import com.sixbean.testpike.admin.cases.api.dto.AssignResultView;
 import com.sixbean.testpike.admin.cases.api.dto.AutoAssignRequest;
@@ -56,6 +60,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -70,18 +75,25 @@ public class CaseController {
     private final com.sixbean.testpike.admin.requirement.infrastructure.remote.client.CoreRequirementClient coreRequirementClient;
     private final ProjectAccessGuard guard;
     private final IdempotentGuard idempotentGuard;
+    private final ConfigValueClient configValueClient;
+
+    /** Hot-updatable ceiling for one batch delete call; a blank or non-numeric stored value falls back to the shipped default. */
+    private static final String BATCH_DELETE_MAX_IDS_KEY = "case.batch-delete.max-ids";
+    private static final int DEFAULT_BATCH_DELETE_MAX_IDS = 200;
 
     public CaseController(CoreCaseClient coreCaseClient, ProjectAccessGuard guard,
                           com.sixbean.testpike.admin.rbac.infrastructure.remote.client.CoreRoleClient coreRoleClient,
                           com.sixbean.testpike.admin.tags.infrastructure.remote.client.CoreTagClient coreTagClient,
                           com.sixbean.testpike.admin.requirement.infrastructure.remote.client.CoreRequirementClient coreRequirementClient,
-                          IdempotentGuard idempotentGuard) {
+                          IdempotentGuard idempotentGuard,
+                          ConfigValueClient configValueClient) {
         this.coreCaseClient = coreCaseClient;
         this.coreRoleClient = coreRoleClient;
         this.coreTagClient = coreTagClient;
         this.coreRequirementClient = coreRequirementClient;
         this.guard = guard;
         this.idempotentGuard = idempotentGuard;
+        this.configValueClient = configValueClient;
     }
 
     
@@ -101,14 +113,17 @@ public class CaseController {
                                              @RequestParam(required = false) Boolean excellentOnly,
                                              @RequestParam(defaultValue = "0") long programId,
                                              @RequestParam(required = false) String sourceFacet,
-                                             @RequestParam(required = false) Integer evidenceGrade) {
+                                             @RequestParam(required = false) Integer evidenceGrade,
+                                             @RequestParam(required = false) String automationTarget) {
         if (projectId == 0L) {
             if (programId == 0L) {
                 // Cross-project view without a lens: managers only (data scope = all).
                 if (coreRoleClient.dataScopeOfUser(UserContext.currentUserId()) != 1) {
-                    throw new ServiceException("仅数据范围为「全部项目」的角色可跨项目查看用例，"
-                            + "可先在顶栏选择具体项目，或由管理员在「角色管理」把角色数据范围改为「全部项目」",
-                            BizErrorCode.FORBIDDEN);
+                    throw new ServiceException(
+                            "Cross-project case viewing is limited to roles whose data scope is \"All projects\". "
+                            + "Pick a specific project in the header first, or ask an administrator to change "
+                            + "the role data scope to \"All projects\" in Role Management (role data scope setting).",
+                            BizErrorCode.FORBIDDEN).withMessageKey("admin.crossProjectViewGate");
                 }
             }
             // With a lens: core narrows to lens projects ∩ the caller's visible domain
@@ -118,7 +133,7 @@ public class CaseController {
         }
         PageView<CaseView> result = coreCaseClient.listCases(projectId, status, keyword, priority,
                 confidence, assigneeId, phase, tagIds, sortBy, sortDir, page, size, excellentOnly,
-                programId, sourceFacet, evidenceGrade);
+                programId, sourceFacet, evidenceGrade, automationTarget);
         if (projectId > 0 && result != null && result.list() != null && !result.list().isEmpty()) {
             Map<Long, List<TagView>> tagsByCase = coreTagClient.tagsByCases(projectId,
                     result.list().stream().map(CaseView::id).toList());
@@ -208,8 +223,10 @@ public class CaseController {
         CaseView view = coreCaseClient.getCase(id);
         guard.assertCanWriteCase(UserContext.current(), view.projectId());
         if (request == null || request.isolated() == null) {
-            throw new ServiceException("缺少隔离标记（isolated），请在请求体中补充该字段，"
-                    + "示例：{\"isolated\": true}", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException(
+                    "Missing the isolation flag (isolated): add the field to the request body and retry, "
+                    + "for example: {\"isolated\": true}", BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("admin.needIsolatedFlag");
         }
         return Response.builderSuccess(coreCaseClient.setFlaky(id, request.isolated(), request.reason()));
     }
@@ -221,12 +238,16 @@ public class CaseController {
         CaseView view = coreCaseClient.getCase(id);
         guard.assertCanWriteCase(UserContext.current(), view.projectId());
         if (request == null || request.excellent() == null) {
-            throw new ServiceException("缺少优秀标记（excellent），请在请求体中补充该字段，"
-                    + "示例：{\"excellent\": true}", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException(
+                    "Missing the excellent mark (excellent): add the field to the request body and retry, "
+                    + "for example: {\"excellent\": true}", BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("admin.needExcellentFlag");
         }
         if (request.version() == null) {
-            throw new ServiceException("缺少乐观锁版本号（version），请携带用例当前版本号重试，"
-                    + "示例：{\"version\": 12}", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException(
+                    "Missing the optimistic-lock version (version): retry with the current case version number, "
+                    + "for example: {\"version\": 12}", BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("admin.needVersionField");
         }
         return Response.builderSuccess(coreCaseClient.setExcellent(id, request.excellent(), request.version()));
     }
@@ -390,8 +411,10 @@ public class CaseController {
     public Response<BatchReviewResultView> batchReview(@RequestBody BatchReviewRequest request) {
         List<Long> ids = request.caseIds();
         if (ids == null || ids.isEmpty()) {
-            throw new ServiceException("请选择至少一条用例进行评审，"
-                    + "可在「测试用例」列表勾选行后再点「批量评审」", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException(
+                    "Select at least one case to review: tick the rows in the Test Cases list first, "
+                    + "then press \"Batch review\".", BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("admin.batchReviewNeedsSelection");
         }
         CaseView first = coreCaseClient.getCase(ids.get(0));
         guard.assertCanReview(UserContext.current(), first.projectId(), null);
@@ -422,12 +445,83 @@ public class CaseController {
     @RequirePermission("perm:security:case-batch-edit")
     public Response<BatchEditResultView> batchEdit(@RequestBody BatchEditRequest request) {
         if (request.caseIds() == null || request.caseIds().isEmpty()) {
-            throw new ServiceException("请选择至少一条用例进行编辑，"
-                    + "可在「测试用例」列表勾选行后再点「批量编辑」", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException(
+                    "Select at least one case to edit: tick the rows in the Test Cases list first, "
+                    + "then press \"Batch edit\".", BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("admin.batchEditNeedsSelection");
         }
         guard.assertCanWriteCase(UserContext.current(), request.projectId());
         return Response.builderSuccess(coreCaseClient.batchEditCases(
                 request.projectId(), request.caseIds(),
                 request.phase(), request.priority(), request.tagIds()));
+    }
+
+    /**
+     * Batch soft delete (POST /api/v1/cases/batch-delete): the ticked cases are
+     * moved to the recycle bin one by one through the existing single delete
+     * door, so the delete rules stay in one place. Permission is checked for
+     * every id before anything is written: one unauthorized case voids the whole
+     * batch and names the offending id. Item failures are collected instead of
+     * rolling the batch back, each carrying the message key the list needs to
+     * localise the reason. Counts above the hot ceiling reject upfront and name
+     * the carried count, the ceiling and the config key to change.
+     */
+    @PostMapping("/batch-delete")
+    public Response<BatchDeleteCasesResultView> batchDelete(@RequestBody BatchDeleteCasesRequest request) {
+        CurrentUser user = UserContext.current();
+        List<Long> ids = request.ids() == null ? List.of() : request.ids();
+        if (ids.isEmpty()) {
+            throw new ServiceException("Batch delete received no cases: tick the rows in the Test Cases "
+                    + "list first, then press \"Batch delete\".", BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("case.batchDeleteNone");
+        }
+        int max = batchDeleteMaxIds();
+        if (ids.size() > max) {
+            throw new ServiceException("Batch delete carries " + ids.size() + " cases, above the "
+                    + BATCH_DELETE_MAX_IDS_KEY + " ceiling (" + max + "); remove some rows from the "
+                    + "selection, or raise the ceiling in (System settings, Config Center) and retry.",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("case.batchDeleteFailed", ids.size(), max);
+        }
+        for (Long id : ids) {
+            CaseView view = coreCaseClient.getCase(id);
+            try {
+                guard.assertCanDeleteCase(user, view.projectId());
+            } catch (ServiceException denied) {
+                throw new ServiceException("Case " + id + " cannot be deleted: " + denied.getMessage()
+                        + "; check the case owner and your role in \"Test cases\" (only the case owner, the"
+                        + " project admin or a platform admin can delete it) and retry with that row removed"
+                        + " from the selection.",
+                        BizErrorCode.FORBIDDEN).withMessageKey("case.batchDeleteForbidden", id);
+            }
+        }
+        int succeeded = 0;
+        List<BatchDeleteFailureItemView> failures = new ArrayList<>();
+        for (Long id : ids) {
+            try {
+                coreCaseClient.deleteCaseInBatch(id, ids.size());
+                succeeded++;
+            } catch (ServiceException rejected) {
+                failures.add(new BatchDeleteFailureItemView(id, rejected.getMessage(),
+                        rejected.getMessageKey(), rejected.getParams()));
+            }
+        }
+        return Response.builderSuccess(new BatchDeleteCasesResultView(ids.size(), succeeded, failures));
+    }
+
+    /**
+     * Reads the batch delete ceiling hot per request; a blank, non-numeric or
+     * non-positive stored value falls back to the shipped default so a typo in
+     * the config table can never wedge deletion shut.
+     */
+    private int batchDeleteMaxIds() {
+        String raw = configValueClient.getValue(BATCH_DELETE_MAX_IDS_KEY,
+                String.valueOf(DEFAULT_BATCH_DELETE_MAX_IDS));
+        try {
+            int parsed = Integer.parseInt(raw == null ? "" : raw.trim());
+            return parsed > 0 ? parsed : DEFAULT_BATCH_DELETE_MAX_IDS;
+        } catch (RuntimeException invalidValue) {
+            return DEFAULT_BATCH_DELETE_MAX_IDS;
+        }
     }
 }

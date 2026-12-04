@@ -66,7 +66,7 @@ public class DeviceAutoIngestor {
                 // QUARANTINED profiles fail-closed (no second health channel).
                 appautoDeviceService.recordProbeResult(deviceId, true);
             } catch (RuntimeException e) {
-                log.warn("设备自动建档跳过（serial={}）: {}", serial, e.getMessage());
+                log.warn("device auto-enrollment skipped (serial={}): {}", serial, e.getMessage());
             }
         }
     }

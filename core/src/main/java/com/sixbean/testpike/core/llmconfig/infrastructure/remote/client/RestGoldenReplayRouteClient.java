@@ -47,4 +47,15 @@ public class RestGoldenReplayRouteClient implements GoldenReplayRouteClient {
                 body, new ParameterizedTypeReference<Response<Map<String, Object>>>() {
                 }, null);
     }
+
+    @Override
+    public void runPipelineReplay(String domain, String templateName, long projectId) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("domain", domain);
+        body.put("templateName", templateName);
+        body.put("projectId", projectId);
+        RestClientInvoker.call(rest, HttpMethod.POST, "/internal/golden-replay/run-pipeline",
+                body, new ParameterizedTypeReference<Response<Map<String, Object>>>() {
+                }, null);
+    }
 }

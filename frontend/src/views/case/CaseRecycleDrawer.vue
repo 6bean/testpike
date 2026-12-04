@@ -2,7 +2,7 @@
   <el-drawer draggable
     :model-value="modelValue"
     :title="t('caseRecycle.title')"
-    size="640px"
+    size="1080px"
     data-test="case-recycle-drawer"
     @update:model-value="emit('update:modelValue', $event)"
     @open="load(1)"

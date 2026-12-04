@@ -23,7 +23,7 @@ const flowCanvasChapterSeedSql = readFileSync(
 )
 
 describe('T343 包④ ? 悬浮说明 100% 覆盖契约', () => {
-  it('叶子总数=56 且每叶都带 helpDomain+helpTipKey（零漏叶）', () => {
+  it('叶子总数=57 且每叶都带 helpDomain+helpTipKey（零漏叶）', () => {
     // Count correction (stale-assertion class, not introduced here): the mock
     // endpoint inventory, scenario and recording pages added leaves without
     // bumping this number, so the assertion was already red on HEAD (62 leaves
@@ -55,7 +55,11 @@ describe('T343 包④ ? 悬浮说明 100% 覆盖契约', () => {
     // chapter Y|3 in the same batch — live rescan says 62.
     // net +1: /login-states leaf joined the appauto group beside the
     // vault with its help chapter X|93 in the same batch — live rescan says 63.
-    expect(allMenuLeaves.length).toBe(64)
+    // (stale-assertion correction: one merged batch added a leaf without
+    // bumping this number; live scan on the clean head said 65.)
+    // XF batch net +1: /quality overview leaf joined the results group with
+    // its help chapter in the same package — live rescan says 66.
+    expect(allMenuLeaves.length).toBe(66)
     // Y-wave net +1: /programs console leaf in the system group.
     // Y-wave net +1: /program-dashboard leaf (quality dashboard) joined
     // the results group with its help chapter in the same batch — live rescan says 58.
@@ -109,8 +113,10 @@ describe('T343 包④ ? 悬浮说明 100% 覆盖契约', () => {
   })
 
   
+  // J carries two chapters since the defect-library chapter landed, so it now
+  // joins the anchored set (live rows: sort 1 = import loop, sort 2 = this page).
   it('多章域（K/X/I/F/T/D/G/H/Q）每叶必带 helpAnchorKey 且 zh/en 双轨等值命中（漏配红）', () => {
-    const MULTI_CHAPTER_DOMAINS = ['K', 'X', 'I', 'F', 'T', 'D', 'G', 'H', 'Q', 'Y', 'Z']
+    const MULTI_CHAPTER_DOMAINS = ['K', 'X', 'I', 'F', 'T', 'D', 'G', 'H', 'J', 'Q', 'Y', 'Z']
     const leaves = allMenuLeaves.filter((l) => MULTI_CHAPTER_DOMAINS.includes(l.helpDomain))
     expect(leaves.length).toBeGreaterThanOrEqual(19)
     const missing = leaves.filter((l) => !l.helpAnchorKey).map((l) => `${l.helpDomain}:${l.path}`)
@@ -125,7 +131,7 @@ describe('T343 包④ ? 悬浮说明 100% 覆盖契约', () => {
   })
 
   it('非多章域叶子禁带 helpAnchorKey（单章域带锚=无效冗余，防口径漂移）', () => {
-    const MULTI_CHAPTER_DOMAINS = ['K', 'X', 'I', 'F', 'T', 'D', 'G', 'H', 'Q', 'Y', 'Z']
+    const MULTI_CHAPTER_DOMAINS = ['K', 'X', 'I', 'F', 'T', 'D', 'G', 'H', 'J', 'Q', 'Y', 'Z']
     const stray = allMenuLeaves
       .filter((l) => !MULTI_CHAPTER_DOMAINS.includes(l.helpDomain) && l.helpAnchorKey)
       .map((l) => l.path)
@@ -140,7 +146,7 @@ describe('T343 包④ ? 悬浮说明 100% 覆盖契约', () => {
   })
 
   it('多章域同域叶子锚值互异（共用锚=全跳同一章，假覆盖）', () => {
-    const MULTI_CHAPTER_DOMAINS = ['K', 'X', 'I', 'F', 'T', 'D', 'G', 'H', 'Q', 'Y', 'Z']
+    const MULTI_CHAPTER_DOMAINS = ['K', 'X', 'I', 'F', 'T', 'D', 'G', 'H', 'J', 'Q', 'Y', 'Z']
     const offenders: string[] = []
     for (const dom of MULTI_CHAPTER_DOMAINS) {
       const leaves = allMenuLeaves.filter((l) => l.helpDomain === dom && l.helpAnchorKey)

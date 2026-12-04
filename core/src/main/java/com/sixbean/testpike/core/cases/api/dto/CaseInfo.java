@@ -39,6 +39,10 @@ import java.util.List;
  *                        2 off-agent evidence pack, 3 platform re-proof (V552 column)
  * @param sourceFacet     provenance facet derived once server-side by CaseSourceFacet
  *                        (chat / off_agent / import / manual); pages never re-derive it
+ * @param preReviewRoute  intake pre-review route written by the judge gate for
+ *                        AI-generated rows: 0 not reviewed (legacy), 1 normal review
+ *                        queue, 2 priority manual review (V706 column; the review
+ *                        queue red bar is the only consumer — no second source)
  */
 public record CaseInfo(long id, String caseNo, long projectId, String title, String precondition,
                        String expectedResult, int priority, int confidence, String endType, int status,
@@ -49,7 +53,8 @@ public record CaseInfo(long id, String caseNo, long projectId, String title, Str
                        int flaky, String flakyReason, LocalDateTime flakyMarkedAt,
                        int excellent,
                        String automationTarget, String appautoEngine, Long appautoEnvProfileId,
-                       Long mockSpaceId, Integer evidenceGrade, String sourceFacet) {
+                       Long mockSpaceId, Integer evidenceGrade, String sourceFacet,
+                       Integer preReviewRoute) {
 
     /** Compatibility constructor for call sites written before the provenance columns existed. */
     public CaseInfo(long id, String caseNo, long projectId, String title, String precondition,
@@ -66,7 +71,7 @@ public record CaseInfo(long id, String caseNo, long projectId, String title, Str
                 endType, status, phase, version, assigneeId, assignedAt, source, sourceRef,
                 createdBy, createdAt, updatedAt, steps, flaky, flakyReason, flakyMarkedAt,
                 excellent, automationTarget, appautoEngine, appautoEnvProfileId, mockSpaceId,
-                null, null);
+                null, null, null);
     }
 
     /** Detail view: fill in the step list (record-derived copy keeps immutability). */
@@ -76,6 +81,6 @@ public record CaseInfo(long id, String caseNo, long projectId, String title, Str
                 source, sourceRef,
                 createdBy, createdAt, updatedAt, stepList, flaky, flakyReason, flakyMarkedAt, excellent,
                 automationTarget, appautoEngine, appautoEnvProfileId, mockSpaceId,
-                evidenceGrade, sourceFacet);
+                evidenceGrade, sourceFacet, preReviewRoute);
     }
 }

@@ -232,7 +232,7 @@ class WebElementCensusScriptMigrationServiceTest {
         jdbc.update("UPDATE tp_script SET version = 5 WHERE case_id = ?", caseId);
         ServiceException conflict = assertThrows(ServiceException.class,
                 () -> scriptRefDraftStrategy.land(card, 1L));
-        assertTrue(conflict.getMessage().contains("引用替换"), conflict.getMessage());
+        assertTrue(conflict.getMessage().contains("reference replacement"), conflict.getMessage());
         assertTrue(storedActionJson(caseId).contains("\"css\""),
                 "a refused landing writes nothing");
 

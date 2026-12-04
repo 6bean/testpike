@@ -77,9 +77,10 @@ public final class McpIdempotencyKey {
      * and what the retry semantics are — the client can comply from this message alone.
      */
     public static String missingKeyMessage() {
-        return "写操作缺少幂等键：请在工具参数中加 " + ARGUMENT + "（一次操作一个值，建议用随机串如 UUID）；"
-                + "同键重复调用返回首次结果、不会重复执行，换新键即为新的一次操作。"
-                + "能自定义请求头的客户端也可改用 HTTP 头 Idempotency-Key。";
+        return "Write operations need an idempotency key: add the tool argument " + ARGUMENT
+                + " (one value per operation, a random UUID works); repeating a call with the same key"
+                + " returns the first result without executing again, and a new key starts a new operation."
+                + " Clients that can set request headers may send the HTTP header Idempotency-Key instead.";
     }
 
     private static String headerValue(McpTransportContext ctx) {

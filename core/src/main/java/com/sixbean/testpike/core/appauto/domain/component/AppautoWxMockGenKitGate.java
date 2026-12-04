@@ -2,6 +2,7 @@ package com.sixbean.testpike.core.appauto.domain.component;
 
 import com.sixbean.testpike.common.genkit.GenFunction;
 import com.sixbean.testpike.common.genkit.GenKit;
+import com.sixbean.testpike.common.util.LocaleBundleText;
 import com.sixbean.testpike.core.appauto.api.dto.AppautoWxMockPruneResult;
 import org.springframework.stereotype.Component;
 
@@ -16,7 +17,13 @@ import java.util.Map;
 public class AppautoWxMockGenKitGate {
 
     
+    private static final String BUNDLE = "locales.appauto-wxmock";
     private static final String PLACEHOLDER_PREFIX = "${";
+
+    /** Resolve one prune-reason sentence from the locale bundle. */
+    private static String sentence(String key, Object... args) {
+        return LocaleBundleText.text(BUNDLE, key, args);
+    }
 
     
     public List<String> randomFamilyManifest() {
@@ -40,7 +47,7 @@ public class AppautoWxMockGenKitGate {
                 kept.add(row);
             } else {
                 String scenario = String.valueOf(row.get("scenario"));
-                rowReasons.forEach(r -> reasons.add("场景「" + scenario + "」" + r));
+                rowReasons.forEach(r -> reasons.add(sentence("reason.scenarioPrefix", scenario, r)));
             }
         }
         return new AppautoWxMockPruneResult(kept, mocks.size() - kept.size(), reasons);
@@ -73,11 +80,13 @@ public class AppautoWxMockGenKitGate {
             return;
         }
         String lower = key.toLowerCase(Locale.ROOT);
-        if (lower.contains("idcard") || key.contains("身份证")) {
+        // Chinese field names below are business data the model emits, matched
+        // as keys; keeping them literal is what makes the guard catch them.
+        if (lower.contains("idcard") || key.contains("身份证")) { // no-cjk-keep: business-data match key
             judgeIdCard(text, path, reasons);
-        } else if (lower.contains("bankcard") || lower.contains("cardno") || key.contains("银行卡")) {
+        } else if (lower.contains("bankcard") || lower.contains("cardno") || key.contains("银行卡")) { // no-cjk-keep: business-data match key
             judgeBankCard(text, path, reasons);
-        } else if (lower.contains("uscc") || lower.contains("creditcode") || key.contains("信用代码")) {
+        } else if (lower.contains("uscc") || lower.contains("creditcode") || key.contains("信用代码")) { // no-cjk-keep: business-data match key
             judgeUscc(text, path, reasons);
         } else if (lower.contains("iban")) {
             judgeIban(text, path, reasons);
@@ -91,8 +100,7 @@ public class AppautoWxMockGenKitGate {
         }
         if (!String.valueOf(GenKit.idCardCheckDigit(text.substring(0, 17)))
                 .equalsIgnoreCase(String.valueOf(text.charAt(17)))) {
-            reasons.add("字段 " + path + " 身份证号校验位不符 GB11643（疑似模型编造假号，"
-                    + "请改用 ${gen.idCard(seed=数字)} 占位符）");
+            reasons.add(sentence("reason.idCard", path));
         }
     }
 
@@ -102,8 +110,7 @@ public class AppautoWxMockGenKitGate {
             return;
         }
         if (!GenKit.luhnValid(text)) {
-            reasons.add("字段 " + path + " 银行卡号 Luhn 校验位不符（疑似模型编造假号，"
-                    + "请改用 ${gen.bankCard(seed=数字)} 占位符）");
+            reasons.add(sentence("reason.bankCard", path));
         }
     }
 
@@ -119,8 +126,7 @@ public class AppautoWxMockGenKitGate {
             return;
         }
         if (expected != text.charAt(17)) {
-            reasons.add("字段 " + path + " 统一社会信用代码校验码不符 GB32100（疑似模型编造假号，"
-                    + "请改用 ${gen.uscc(seed=数字)} 占位符）");
+            reasons.add(sentence("reason.uscc", path));
         }
     }
 
@@ -130,8 +136,7 @@ public class AppautoWxMockGenKitGate {
             return;
         }
         if (!GenKit.ibanValid(text)) {
-            reasons.add("字段 " + path + " IBAN mod97 校验不符（疑似模型编造假号，"
-                    + "请改用 ${gen.iban(seed=数字)} 占位符）");
+            reasons.add(sentence("reason.iban", path));
         }
     }
 }

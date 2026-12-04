@@ -3,9 +3,8 @@
   <el-dialog
     v-model="visible"
     :show-close="false"
-    width="640px"
     top="10vh"
-    class="global-search-dialog"
+    class="global-search-dialog tp-dialog--md"
     data-test="global-search-dialog"
     @keydown.down.prevent="moveCursor(1)"
     @keydown.up.prevent="moveCursor(-1)"

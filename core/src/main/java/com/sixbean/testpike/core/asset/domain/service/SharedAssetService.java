@@ -52,6 +52,15 @@ public interface SharedAssetService {
                                                  String sortBy, String sortDir);
 
     /**
+     * Same listing with an optional name keyword: matched case-insensitively as a
+     * substring, with LIKE wildcards in the typed text treated literally. Pickers
+     * that must find one asset among hundreds resolve it here instead of preloading
+     * a single page and filtering in the browser.
+     */
+    PageResult<SharedAssetInfo> listDiscoverable(String kind, String keyword, int page, int size,
+                                                 String sortBy, String sortDir);
+
+    /**
  * Resolve the head row id of one (project, kind, name) chain — SQL single source,
  * consumed by reference pinning and by the update notice fan-out.
  *

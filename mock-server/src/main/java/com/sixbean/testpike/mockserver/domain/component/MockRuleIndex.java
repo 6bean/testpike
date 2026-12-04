@@ -86,8 +86,8 @@ public class MockRuleIndex {
             long stubId = row.path("id").asLong(-1);
             if (stubId <= 0) {
                 throw new IllegalArgumentException(
-                        "快照规则行缺少 id（name=" + row.path("name").asText("?")
-                                + "），装载中止以上一轮规则继续服务");
+                        "snapshot rule row lacks id (name=" + row.path("name").asText("?")
+                                + "); loading aborted so the previous rule set keeps serving");
             }
             MockStubRule rule = new MockStubRule(stubId,
                     row.path("name").asText("stub-" + stubId),

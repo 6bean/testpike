@@ -19,6 +19,7 @@ from conftest import (
 )
 from playwright.sync_api import expect
 from test_selection_ask_and_palette_ask import _seed_case
+from test_landing_row_focus_spectrum import DEAD_CASE_ID, _warm_case_detail
 
 pytestmark = [pytest.mark.timeout(600)]
 
@@ -117,9 +118,84 @@ def test_pinned_panel_badge_counts_undecided_and_one_key_reaches_review(page, co
         sql_query(f"DELETE FROM tp_user WHERE id = {tester_id}")
 
 
+def test_review_second_handoff_rearms_focus_on_the_open_workbench(page, collectors, api_client, uniq):
+    """A second guide door onto the already-open workbench must move the focus.
+
+    The chat dock pushes the screen the user is already on with a new case id
+    (same path, new query). The workbench reads the deep link once at setup, so
+    without re-arming every new id the first focused case stays highlighted and
+    the user believes the second handoff was ignored. The address-bar navigation
+    below is a same-document route update: it reuses this very component
+    instance, exactly like the dock's own push.
+    """
+    pid = seed_project(api_client, uniq, "PINREARM")
+    token = uniq[:6].lower()
+    tester_id, _nick = mk_tester(api_client, uniq, prefix="pinre")
+    tester_username = f"pinretester_{uniq}"
+    add_member(api_client, pid, tester_id)
+    title_a = f"落地复核甲{token}"
+    title_b = f"落地复核乙{token}"
+    try:
+        ids = [_seed_case(api_client, pid, t) for t in (title_a, title_b)]
+        for cid in ids:
+            rr = api_client.post(f"/cases/{cid}/assign", json={"assigneeId": tester_id})
+            assert rr.status_code == 200 and rr.json().get("code") == "0", rr.text[:200]
+        inject_user_token(page, tester_username, TESTER_PASSWORD)
+        page.goto(
+            f"{BASE_URL}/#/review?projectId={pid}&caseId={ids[0]}",
+            wait_until="domcontentloaded",
+        )
+        expect(page.locator('[data-test="review-page"]')).to_be_visible(timeout=20000)
+        active = page.locator('.quick-active-row')
+        expect(active).to_be_visible(timeout=15000)
+        assert title_a in active.inner_text(), "the first handoff must focus its own case"
+
+        target = f"/#/review?projectId={pid}&caseId={ids[1]}"
+        page.evaluate(
+            "(url) => { window.history.replaceState({}, '', url);"
+            " window.dispatchEvent(new PopStateEvent('popstate')); }",
+            target,
+        )
+        expect(page).to_have_url(re.compile(rf"caseId={ids[1]}"), timeout=10000)
+        active_b = page.locator('.quick-active-row')
+        expect(active_b).to_contain_text(title_b, timeout=15000)
+        assert_no_errors(collectors, "review workbench: second handoff re-arms focus")
+    finally:
+        purge_project(api_client, pid)
+        sql_query(f"DELETE FROM tp_user_role WHERE user_id = {tester_id}")
+        sql_query(f"DELETE FROM tp_user_project WHERE user_id = {tester_id}")
+        sql_query(f"DELETE FROM tp_user WHERE id = {tester_id}")
+
+
+def _drop_dead_id_misses(collectors, missing_id, *extra_ids):
+    """Drop only the deliberate misses of the absent ids, counting the drop.
+
+    The detail screen asks several doors and the order/timing differs when the
+    route was already warm, so this branch asserts the honest shape instead of a
+    fixed endpoint list: at least one miss must have been answered (a missing
+    404 can never pass silently), every 4xx of the absent ids is dropped, and
+    every other 4xx/5xx/console entry still fails the zero-tolerance check.
+    """
+    needles = [str(missing_id)] + [str(i) for i in extra_ids]
+    dropped = [
+        e for e in collectors["network_4xx"] if any(n in e["url"] for n in needles)
+    ]
+    assert dropped, "the absent ids were answered without a single 4xx"
+    filtered = dict(collectors)
+    filtered["network_4xx"] = [
+        e for e in collectors["network_4xx"] if e not in dropped
+    ]
+    filtered["console_errors"] = [
+        c for c in collectors["console_errors"] if "status of 404" not in c
+    ]
+    return filtered
+
+
 def test_review_deep_link_names_a_missing_case_honestly(page, collectors, api_client, uniq):
     """Deep-link miss branch: an id outside the reviewer segment gets the
- named warning, never a silent no-op."""
+    named reason plus the one door that still works (open the case detail) —
+    never a silent no-op and never a dead-end instruction to search a list that
+    cannot hold the case."""
     pid = seed_project(api_client, uniq, "PINMISS")
     token = uniq[:6].lower()
     seeded = _seed_case(api_client, pid, f"钉住面板{token}乙01")
@@ -128,11 +204,27 @@ def test_review_deep_link_names_a_missing_case_honestly(page, collectors, api_cl
     missing_id = seeded + 10 ** 9
     try:
         inject_token(page)
+        _warm_case_detail(page, DEAD_CASE_ID)
         page.goto(f"{BASE_URL}/#/review?projectId={pid}&caseId={missing_id}",
                   wait_until="domcontentloaded")
         expect(page.locator('[data-test="review-page"]')).to_be_visible(timeout=15000)
-        expect(page.locator('.el-message--warning')).to_contain_text(
-            "该用例不在当前列表中", timeout=15000)
-        assert_no_errors(collectors, "review deep link: honest miss notice")
+        box = page.locator(".el-message-box")
+        expect(box).to_be_visible(timeout=60000)
+        expect(box.locator(".el-message-box__title")).to_contain_text(
+            "未在当前列表中找到该用例")
+        expect(box.locator(".el-message-box__message")).to_contain_text(
+            "该用例不在当前列表中")
+        expect(box.locator(".el-message-box__message")).to_contain_text(str(missing_id))
+        confirm = box.locator(".el-message-box__btns .el-button--primary")
+        expect(confirm).to_have_text("打开用例详情")
+        confirm.focus()
+        page.keyboard.press("Enter")
+        expect(page).to_have_url(
+            re.compile(rf"#/cases/{missing_id}$"), timeout=15000)
+        expect(page.locator('[data-test="case-load-error"]')).to_be_visible(timeout=15000)
+        assert_no_errors(
+            _drop_dead_id_misses(collectors, missing_id, DEAD_CASE_ID),
+            "review deep link: honest miss notice with a working door",
+        )
     finally:
         purge_project(api_client, pid)

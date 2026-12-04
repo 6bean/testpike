@@ -206,8 +206,12 @@ public class PerfWorkbenchInternalController {
     
     @GetMapping("/runs")
     public Response<List<Map<String, Object>>> listRuns(@RequestParam long projectId,
-                                                        @RequestParam long scenarioId) {
-        return Response.builderSuccess(runService.listByScenario(projectId, scenarioId));
+                                                        @RequestParam long scenarioId,
+                                                        @RequestParam(required = false) String keyword,
+                                                        @RequestParam(defaultValue = "0") int limit,
+                                                        @RequestParam(required = false) String mark) {
+        return Response.builderSuccess(runService.searchByScenario(projectId, scenarioId,
+                keyword, limit, mark));
     }
 
     /**

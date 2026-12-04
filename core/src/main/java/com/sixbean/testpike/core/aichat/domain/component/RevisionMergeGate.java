@@ -37,17 +37,17 @@ import java.util.Set;
 @Component
 public class RevisionMergeGate {
 
-    /** Proposal field key -> on-screen Chinese item name for refusal sentences. */
+    /** Proposal field key -> on-screen item name used in refusal sentences. */
     private static final Map<String, String> FIELD_LABELS = Map.of(
-            "title", "标题",
-            "precondition", "前置条件",
-            "expectedResult", "预期结果",
-            "priority", "优先级",
-            "confidence", "置信度",
-            "endType", "端类型",
-            "phase", "阶段",
-            "acceptanceCriteria", "验收标准",
-            "chapter", "章节");
+            "title", "Title",
+            "precondition", "Precondition",
+            "expectedResult", "Expected result",
+            "priority", "Priority",
+            "confidence", "Confidence",
+            "endType", "End type",
+            "phase", "Phase",
+            "acceptanceCriteria", "Acceptance criteria",
+            "chapter", "Chapter");
 
     /**
      * Requirement editable fields in fixed display order (title first): the
@@ -142,7 +142,7 @@ public class RevisionMergeGate {
             if (baseSteps.size() != latestSteps.size()) {
                 // Counterpart inserted or deleted a step: stepNo alignment is gone,
                 // structural change is judged conservatively as intersecting (ruling 11).
-                items.add("步骤");
+                items.add("steps");
             } else {
                 Map<Integer, CaseSnapshotStep> baseByNo = index(baseSteps);
                 Map<Integer, CaseSnapshotStep> latestByNo = index(latestSteps);
@@ -153,7 +153,7 @@ public class RevisionMergeGate {
                     boolean proposalKeepsBase = Objects.equals(p, b);
                     boolean counterpartMoved = l != null && !Objects.equals(l, b);
                     if (!proposalKeepsBase && counterpartMoved) {
-                        items.add("步骤 " + p.stepNo());
+                        items.add("step " + p.stepNo());
                     }
                     // Overlay: the proposal only rewrites what it actually moved;
                     // a step it left at base value takes the counterpart's newer content,

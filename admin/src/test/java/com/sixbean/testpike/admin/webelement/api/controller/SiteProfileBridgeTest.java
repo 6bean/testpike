@@ -84,7 +84,9 @@ class SiteProfileBridgeTest {
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> controller.create(input(null)));
 
-        assertEquals("尚未选择项目：请在顶栏项目下拉（未选时显示「请选择项目」）选定项目，再点「保存档案」", ex.getMessage());
+        assertEquals("No project is selected yet: pick one in the header project dropdown"
+                + " (shown as \"Select a project\" when empty), then press \"Save profile\".",
+                ex.getMessage());
         verify(client, never()).create(any());
     }
 

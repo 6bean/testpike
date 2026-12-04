@@ -74,7 +74,9 @@ public class MockRecordingController {
                                 @RequestBody MockRecordingStartRequest request) {
         if (request == null || request.targetBaseUrl() == null
                 || request.targetBaseUrl().isBlank()) {
-            throw new ServiceException("请先填写要录制/代理的上游基址（如 http://svc.test/api）",
+            throw new ServiceException("The upstream base URL is still empty - open the recording dialog on the "
+                    + "\"Recording Replay\" page, enter the base URL to record or proxy (for example "
+                    + "http://svc.test/api, only hosts on the allowlist are accepted), then submit again",
                     BizErrorCode.VALIDATION_ERROR);
         }
         return Response.builderSuccess(

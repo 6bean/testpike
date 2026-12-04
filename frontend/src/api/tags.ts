@@ -49,16 +49,6 @@ export function listTagStats(projectId: number): Promise<TagStatsItem[]> {
 }
 
 
-export function listVisibleTags(projectIds: number[]): Promise<TagItem[]> {
-  return request<TagItem[]>({ url: '/tags/visible', method: 'get', params: { projectIds: projectIds.join(',') } })
-}
-
-
-export function listVisibleTagStats(projectIds: number[]): Promise<TagStatsItem[]> {
-  return request<TagStatsItem[]>({ url: '/tags/stats/visible', method: 'get', params: { projectIds: projectIds.join(',') } })
-}
-
-
 export function createTag(payload: { projectId: number; name: string; type?: number }): Promise<TagItem> {
   return request<TagItem>({ url: '/tags', method: 'post', data: payload })
 }

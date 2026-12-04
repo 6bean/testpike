@@ -8,10 +8,13 @@ import com.sixbean.testpike.core.defects.api.dto.DefectExportRequest;
 import com.sixbean.testpike.core.defects.api.dto.DefectExportResult;
 import com.sixbean.testpike.core.defects.api.dto.DefectLibraryInfo;
 import com.sixbean.testpike.core.defects.api.dto.DefectQuery;
+import com.sixbean.testpike.core.defects.api.dto.DefectRetestConclusionInput;
+import com.sixbean.testpike.core.defects.api.dto.DefectRetestView;
 import com.sixbean.testpike.core.defects.api.dto.DefectSummary;
 import com.sixbean.testpike.core.defects.api.dto.DefectTransitionInput;
 import com.sixbean.testpike.core.defects.api.dto.DefectUpdateInput;
 import com.sixbean.testpike.core.defects.domain.service.DefectLibraryService;
+import com.sixbean.testpike.core.defects.domain.service.DefectRetestService;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -29,9 +32,12 @@ import java.util.List;
 public class DefectLibraryInternalController {
 
     private final DefectLibraryService defectLibraryService;
+    private final DefectRetestService defectRetestService;
 
-    public DefectLibraryInternalController(DefectLibraryService defectLibraryService) {
+    public DefectLibraryInternalController(DefectLibraryService defectLibraryService,
+                                           DefectRetestService defectRetestService) {
         this.defectLibraryService = defectLibraryService;
+        this.defectRetestService = defectRetestService;
     }
 
     
@@ -90,5 +96,26 @@ public class DefectLibraryInternalController {
     @GetMapping("/summary")
     public Response<DefectSummary> summaryByCase(@RequestParam long caseId) {
         return Response.builderSuccess(defectLibraryService.summaryByCase(caseId));
+    }
+
+    /** Launch a retest batch; an in-flight batch is returned as-is instead of a second one. */
+    @PostMapping("/{id}/retest")
+    public Response<DefectRetestView> initiateRetest(@PathVariable long id) {
+        return Response.builderSuccess(
+                defectRetestService.initiate(OperatorContext.currentOperatorId(), id));
+    }
+
+    /** Archive one retest conclusion; the fixed path advances the defect state machine. */
+    @PostMapping("/{id}/retest-conclusion")
+    public Response<DefectRetestView> recordRetestConclusion(@PathVariable long id,
+                                                             @RequestBody DefectRetestConclusionInput input) {
+        return Response.builderSuccess(
+                defectRetestService.recordConclusion(OperatorContext.currentOperatorId(), id, input));
+    }
+
+    /** Read face: linked batch plus the archived conclusion timeline (newest first). */
+    @GetMapping("/{id}/retest")
+    public Response<DefectRetestView> retest(@PathVariable long id) {
+        return Response.builderSuccess(defectRetestService.view(id));
     }
 }

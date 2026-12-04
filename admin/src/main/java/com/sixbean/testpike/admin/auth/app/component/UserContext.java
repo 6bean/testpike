@@ -28,7 +28,8 @@ public final class UserContext {
         CurrentUser user = HOLDER.get();
         if (user == null) {
             throw new ServiceException(
-                    "登录状态已失效，请重新登录", BizErrorCode.UNAUTHORIZED);
+                    "Your login state has expired (this request has no recognized login session). "
+                            + "Please return to the login page and sign in again to start a new session", BizErrorCode.UNAUTHORIZED);
         }
         return user.userId();
     }

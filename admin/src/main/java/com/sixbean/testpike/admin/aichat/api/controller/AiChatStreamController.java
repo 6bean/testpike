@@ -13,6 +13,7 @@ import com.sixbean.testpike.admin.auth.app.component.UserContext;
 import com.sixbean.testpike.admin.project.app.component.ProjectAccessGuard;
 import com.sixbean.testpike.admin.rbac.app.component.RequirePermission;
 import com.sixbean.testpike.common.clientobject.Response;
+import com.sixbean.testpike.common.config.LocaleThreadScope;
 import com.sixbean.testpike.common.exception.BizErrorCode;
 import com.sixbean.testpike.common.exception.ServiceException;
 import jakarta.servlet.http.HttpServletResponse;
@@ -68,7 +69,10 @@ public class AiChatStreamController {
         boolean systemManager = accessGuard.isSystemManager(UserContext.current());
         boolean fresh = request.prompt() != null && !request.prompt().isBlank();
         if (!fresh && request.resumeCursor() == null) {
-            throw new ServiceException("问题内容为空且未携带续传游标——请在「AI 对话」输入框输入问题后发送；要继续一条中断的回答，从「AI 对话」历史重新进入该会话即可续传",
+            throw new ServiceException("The question is empty and no resume cursor was provided -"
+                            + " type the question in the AI Chat dialog and send; to continue an"
+                            + " interrupted answer, reopen the session from the AI Chat history"
+                            + " list and it resumes from where it stopped",
                     BizErrorCode.VALIDATION_ERROR);
         }
         // Proxy buffering would batch the frames and recreate the "staring at a
@@ -79,19 +83,20 @@ public class AiChatStreamController {
         SseFrameWriter writer = new SseFrameWriter(emitter, response);
         // Virtual thread per stream: the pump blocks on ledger polls, which is
         // exactly what virtual threads are for; no bounded pool to starve.
-        Thread.ofVirtual().name("ai-chat-stream-" + sessionId).start(() -> {
+        Thread.ofVirtual().name("ai-chat-stream-" + sessionId).start(LocaleThreadScope.wrapCurrentLocale(() -> {
             try {
                 bridge.stream(sessionId, userId, fresh ? request.prompt() : null,
                         fresh ? request.refObjects() : null,
                         fresh ? request.attachments() : null,
                         request.resumeCursor(), writer, systemManager,
-                        fresh ? request.questionContext() : null);
+                        fresh ? request.questionContext() : null,
+                        fresh ? request.docAttachments() : null);
             } catch (RuntimeException pumpDied) {
                 writer.write("error", 0L,
-                        "对话服务暂时不可用：" + pumpDied.getMessage(), null);
+                        "Chat service temporarily unavailable: " + pumpDied.getMessage(), null);
                 writer.complete();
             }
-        });
+        }));
         return emitter;
     }
 

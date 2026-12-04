@@ -2,6 +2,7 @@
 from playwright.sync_api import expect
 
 from conftest import BASE_URL, TESTER_PASSWORD, api_login, assert_no_errors, mk_tester, nav_to
+from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 
 def _mk_project(api, uniq):
@@ -126,6 +127,8 @@ def test_o8_four_keys_and_ctx_panel(logged_in, api_client, collectors, uniq):
         page.keyboard.press("x")
         dlg = page.locator('[data-test="review-reason-dialog"]')
         expect(dlg).to_be_visible()
+        print("[GAUGE] review-reason-dialog "
+              f"{assert_dialog_zero_phantom_scrollbar(page, '[data-test=\"review-reason-dialog\"]')}")
         dlg.locator('[data-test="review-reason-input"]').fill("步骤过于简单")
         dlg.locator('[data-test="problem-type-step_inaccurate"]').click()
         dlg.locator('[data-test="review-reason-submit"]').click()

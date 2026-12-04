@@ -70,7 +70,7 @@ public class WebElementNamingServiceImpl implements WebElementNamingService {
      * (or the template read itself fails): the prompt is never empty, and the
      * output-schema requirement below stays coupled to the parser above.
      */
-    private static final String BUILT_IN_HEAD = """
+    static final String BUILT_IN_HEAD = """
             你是页面元素命名员。给定同一页面内的交互元素候选清单（key=定位锚身份，text=可见文本，\
             role/nearby=可选补充），为每个你能确定业务含义的候选起一个 12 字内的中文业务语义名。
             只输出一个 JSON 对象，不要输出其他文字，格式：{"names":[{"key":"原样回传的key","name":"业务语义名"}]}
@@ -162,18 +162,33 @@ public class WebElementNamingServiceImpl implements WebElementNamingService {
         return row;
     }
 
-    private String templateHead() {
+    String templateHead() {
         try {
             CoreGateway.PromptTemplateBrief brief = coreGateway.promptTemplateLatestByStatus(
                     TEMPLATE_NAME, TEMPLATE_DOMAIN, PUBLISHED_STATUS);
             if (brief != null && brief.content() != null && !brief.content().isBlank()) {
-                return brief.content();
+                return withOutputLanguageClause(brief.content());
             }
         } catch (Exception templateReadFailure) {
             log.warn("测绘命名模板读取失败，改用内置命名指令继续: {}",
                     templateReadFailure.getMessage());
         }
-        return BUILT_IN_HEAD;
+        return withOutputLanguageClause(BUILT_IN_HEAD);
+    }
+
+    /**
+     * One output-language clause per head assembly from the shared directive
+     * piece — the naming leg is a synchronous internal HTTP call, so the UI
+     * locale of the originating request is already bound to this thread by
+     * the shared X-Locale resolver (same mechanism the neighbouring repay
+     * rows pinned); an unbound thread keeps the Chinese default track. The
+     * head bytes (published template or built-in contract) stay untouched.
+     */
+    private static String withOutputLanguageClause(String head) {
+        return head + com.sixbean.testpike.aiservice.aichat.domain.component
+                .ChatBehaviorDirectives.outputLanguageClause(
+                        org.springframework.context.i18n.LocaleContextHolder
+                                .getLocale().toLanguageTag());
     }
 
     private SurveyNamingResult parseNames(SurveyNamingRequest request, String content) {

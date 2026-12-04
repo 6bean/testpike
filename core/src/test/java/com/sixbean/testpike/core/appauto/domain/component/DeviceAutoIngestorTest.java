@@ -164,12 +164,12 @@ class DeviceAutoIngestorTest {
         String serial = freshSerial("adb");
         Map<String, Object> fact = usbFact(serial);
         fact.put("deviceType", "ADB");
-        fact.put("adbAddress", "192.168.7.9:5555");
+        fact.put("adbAddress", "192.0.2.9:5555");
         ingestor.ingest(List.of(fact), null);
         Map<String, Object> row = profileOf(serial);
         assertNotNull(row);
         assertEquals("ADB", row.get("device_type"));
-        assertEquals("192.168.7.9:5555", row.get("adb_address"), "远程 ADB 接入地址=探活寻址源入账");
+        assertEquals("192.0.2.9:5555", row.get("adb_address"), "远程 ADB 接入地址=探活寻址源入账");
     }
 
     @Test

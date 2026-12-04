@@ -11,6 +11,7 @@ public record ToolInfo(
         String description,
         String bodyPreview,
         String tagsJson,
+        String keywordsJson,
         String inputSchemaJson,
         String outputSchemaJson,
         Integer execKind,

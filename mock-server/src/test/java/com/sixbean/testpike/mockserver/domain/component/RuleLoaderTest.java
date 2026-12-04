@@ -8,6 +8,8 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withServerError;
@@ -121,11 +123,75 @@ class RuleLoaderTest {
     }
 
     @Test
-    void staysIdleWithoutConfiguredSpaceKey() {
-        RuleLoader idle = new RuleLoader(
-                RestClient.builder().baseUrl(CORE_URL).build(), "", 30);
-        idle.refresh();
-        assertFalse(idle.everLoaded(), "no routing handle means no pull");
-        assertTrue(idle.isStale(), "nothing pinned is by definition stale");
+    void pollsEveryPublishedSpaceWhenNoHandleIsConfigured() {
+        RestClient.Builder builder = RestClient.builder().baseUrl(CORE_URL);
+        MockRestServiceServer multiServer = MockRestServiceServer.bindTo(builder).build();
+        RuleLoader multi = new RuleLoader(builder.build(), "", 30);
+        multiServer.expect(requestTo(CORE_URL + "/internal/mock/snapshot/list"))
+                .andRespond(withSuccess(
+                        "{\"code\":\"0\",\"msg\":\"ok\",\"data\":[\"alpha\",\"beta\"]}",
+                        MediaType.APPLICATION_JSON));
+        multiServer.expect(requestTo(CORE_URL + "/internal/mock/snapshot?spaceKey=alpha"))
+                .andRespond(withSuccess(
+                        "{\"code\":\"0\",\"data\":{\"version\":\"a1\","
+                                + "\"space\":{\"spaceKey\":\"alpha\"}}}",
+                        MediaType.APPLICATION_JSON));
+        multiServer.expect(requestTo(CORE_URL + "/internal/mock/snapshot?spaceKey=beta"))
+                .andRespond(withSuccess(
+                        "{\"code\":\"0\",\"data\":{\"version\":\"b1\","
+                                + "\"space\":{\"spaceKey\":\"beta\",\"id\":77,\"projectId\":9}}}",
+                        MediaType.APPLICATION_JSON));
+        multi.refresh();
+        assertNotNull(multi.pin("alpha"), "every published handle must hold a pin");
+        assertEquals("a1", multi.pin("alpha").version());
+        assertEquals("b1", multi.pin("beta").version());
+        assertEquals(77L, multi.pin("beta").spaceId());
+        assertEquals(9L, multi.pin("beta").projectId());
+        assertNull(multi.pin("gamma"), "an unpublished handle has no pin");
+        assertFalse(multi.isStale("alpha"));
+        multiServer.verify();
+    }
+
+    @Test
+    void dropsThePinOfASpaceThatLeftThePublishedList() {
+        RestClient.Builder builder = RestClient.builder().baseUrl(CORE_URL);
+        MockRestServiceServer multiServer = MockRestServiceServer.bindTo(builder).build();
+        RuleLoader multi = new RuleLoader(builder.build(), "", 30);
+        multiServer.expect(requestTo(CORE_URL + "/internal/mock/snapshot/list"))
+                .andRespond(withSuccess("{\"code\":\"0\",\"data\":[\"alpha\",\"beta\"]}",
+                        MediaType.APPLICATION_JSON));
+        multiServer.expect(requestTo(CORE_URL + "/internal/mock/snapshot?spaceKey=alpha"))
+                .andRespond(withSuccess("{\"code\":\"0\",\"data\":{\"version\":\"a1\",\"space\":{}}}",
+                        MediaType.APPLICATION_JSON));
+        multiServer.expect(requestTo(CORE_URL + "/internal/mock/snapshot?spaceKey=beta"))
+                .andRespond(withSuccess("{\"code\":\"0\",\"data\":{\"version\":\"b1\",\"space\":{}}}",
+                        MediaType.APPLICATION_JSON));
+        multi.refresh();
+        assertNotNull(multi.pin("beta"));
+        multiServer.reset();
+        multiServer.expect(requestTo(CORE_URL + "/internal/mock/snapshot/list"))
+                .andRespond(withSuccess("{\"code\":\"0\",\"data\":[\"alpha\"]}",
+                        MediaType.APPLICATION_JSON));
+        multiServer.expect(requestTo(CORE_URL + "/internal/mock/snapshot?spaceKey=alpha"))
+                .andRespond(withSuccess("{\"code\":\"0\",\"data\":{\"version\":\"a1\",\"space\":{}}}",
+                        MediaType.APPLICATION_JSON));
+        multi.refresh();
+        assertNull(multi.pin("beta"), "a handle that is no longer published must stop serving");
+        assertNotNull(multi.pin("alpha"));
+        multiServer.verify();
+    }
+
+    @Test
+    void staysClosedWhenNoSpaceIsPublished() {
+        RestClient.Builder builder = RestClient.builder().baseUrl(CORE_URL);
+        MockRestServiceServer multiServer = MockRestServiceServer.bindTo(builder).build();
+        RuleLoader multi = new RuleLoader(builder.build(), "", 30);
+        multiServer.expect(requestTo(CORE_URL + "/internal/mock/snapshot/list"))
+                .andRespond(withSuccess("{\"code\":\"0\",\"data\":[]}",
+                        MediaType.APPLICATION_JSON));
+        multi.refresh();
+        assertFalse(multi.everLoaded(), "an empty published list means no pull");
+        assertTrue(multi.isStale("anything"), "nothing pinned is by definition stale");
+        multiServer.verify();
     }
 }

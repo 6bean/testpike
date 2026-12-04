@@ -37,6 +37,14 @@ package com.sixbean.testpike.core.executor.api.dto;
  * StepHealEvidenceWriteback into tp_exec_step_heal_evidence
  * (V554) as the audit trail behind a self-healed run.
  * Absent or empty = key omitted (trailing-key precedent).
+ * @param perturbNotes (03 trailing key, assertion-validity channel) assertion-validity probe
+ * audit rows {@code [{family,path,applied[,target][,reason]}]} — one note
+ * per requested response perturbation in spec order, produced by the
+ * executor's single-source assembler. Core stores them verbatim into
+ * result_ext and settles the invalid-assertion account via
+ * AssertionValidityProbeLedgerWriteback (task_type 'assert-perturb').
+ * Absent or empty = key omitted, legacy relays untouched
+ * (trailing-key precedent).
  */
 public record ExecResultInput(long taskId, String claimToken, String result,
                               Integer errorType, String errorDetail,
@@ -49,7 +57,30 @@ public record ExecResultInput(long taskId, String claimToken, String result,
                               Object mobilePerfSummary,
                               Object sessionAuthRejections,
                               Object elementAnchorHits,
-                              Object stepHealEvidence) {
+                              Object stepHealEvidence,
+                              Object perturbNotes) {
+
+ /**
+  * 23-arg compatibility constructor: executors built before the perturbation
+  * trailing key never send perturbNotes, so the probe plane stays absent and
+  * every legacy relay keeps its exact shape (trailing-key compatibility
+  * precedent).
+  */
+ public ExecResultInput(long taskId, String claimToken, String result,
+                        Integer errorType, String errorDetail,
+                        Object stepsTimeline, Object screenshots, Integer durationMs,
+                        String log, Object consoleViolations, Object netHits,
+                        Object dbDigest, Object protocolSnapshots, Object vars,
+                        Object perfFrames, Object perfEvents, Integer perfStatus,
+                        Object recordEvents, Object mockNotes,
+                        Object mobilePerfSummary, Object sessionAuthRejections,
+                        Object elementAnchorHits, Object stepHealEvidence) {
+     this(taskId, claimToken, result, errorType, errorDetail, stepsTimeline,
+             screenshots, durationMs, log, consoleViolations, netHits, dbDigest,
+             protocolSnapshots, vars, perfFrames, perfEvents, perfStatus, recordEvents,
+             mockNotes, mobilePerfSummary, sessionAuthRejections, elementAnchorHits,
+             stepHealEvidence, null);
+}
 
  /**
   * 22-arg compatibility constructor: executors built before the heal-evidence

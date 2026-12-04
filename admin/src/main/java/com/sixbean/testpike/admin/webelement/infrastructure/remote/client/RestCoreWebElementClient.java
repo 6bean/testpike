@@ -4,9 +4,16 @@ import com.sixbean.testpike.admin.auth.app.component.UserContext;
 import com.sixbean.testpike.admin.webelement.api.dto.CensusPostingBridgeResult;
 import com.sixbean.testpike.admin.webelement.api.dto.CreateWebElementRequest;
 import com.sixbean.testpike.admin.webelement.api.dto.HealEvidencePage;
+import com.sixbean.testpike.admin.webelement.api.dto.LocateRunBridgeResult;
+import com.sixbean.testpike.admin.webelement.api.dto.TriggerLocateTestRequest;
 import com.sixbean.testpike.admin.webelement.api.dto.ReferencingCasePage;
 import com.sixbean.testpike.admin.webelement.api.dto.SurveyBridgeResult;
 import com.sixbean.testpike.admin.webelement.api.dto.SurveyEventsPage;
+import com.sixbean.testpike.admin.webelement.api.dto.SurveyProbeBridgeResult;
+import com.sixbean.testpike.admin.webelement.api.dto.SurveyTryBridgeResult;
+import com.sixbean.testpike.admin.webelement.api.dto.TriggerSurveyTryRequest;
+import com.sixbean.testpike.admin.webelement.api.dto.SurveyDraftBridgeResult;
+import com.sixbean.testpike.admin.webelement.api.dto.TriggerSurveyRequest;
 import com.sixbean.testpike.admin.webelement.api.dto.RevisionStormRow;
 import com.sixbean.testpike.admin.webelement.api.dto.WebElementAnchor;
 import com.sixbean.testpike.admin.webelement.api.dto.WebElementHealthRow;
@@ -95,9 +102,8 @@ public class RestCoreWebElementClient implements CoreWebElementClient {
     }
 
     @Override
-    public SurveyBridgeResult survey(long projectId, String startUrl) {
-        return call(HttpMethod.POST, "/internal/web-elements/survey",
-                java.util.Map.of("projectId", projectId, "startUrl", startUrl),
+    public SurveyBridgeResult survey(TriggerSurveyRequest request) {
+        return call(HttpMethod.POST, "/internal/web-elements/survey", request,
                 new ParameterizedTypeReference<>() {
                 });
     }
@@ -161,6 +167,124 @@ public class RestCoreWebElementClient implements CoreWebElementClient {
             uri.queryParam("limit", limit);
         }
         return call(HttpMethod.GET, uri.build().encode().toUriString(), null,
+                new ParameterizedTypeReference<>() {
+                });
+    }
+
+    @Override
+    public SurveyEventsPage locateProcessEvents(long elementId, String runToken, long cursor, Integer limit) {
+        UriComponentsBuilder uri = UriComponentsBuilder
+                .fromPath("/internal/web-elements/locate/" + elementId + "/process-events")
+                .queryParam("runToken", runToken)
+                .queryParam("cursor", cursor);
+        if (limit != null) {
+            uri.queryParam("limit", limit);
+        }
+        return call(HttpMethod.GET, uri.build().encode().toUriString(), null,
+                new ParameterizedTypeReference<>() {
+                });
+    }
+
+    @Override
+    public SurveyProbeBridgeResult probeSurveySession(long sessionId) {
+        return call(HttpMethod.POST,
+                "/internal/web-elements/survey/sessions/" + sessionId + "/probe", null,
+                new ParameterizedTypeReference<>() {
+                });
+    }
+
+    /**
+     * Pre-dispatch test door: forwards the edited request unchanged. Core builds
+     * the envelope snapshot and answers the run token before the exchange runs,
+     * so this hop is fast and the console starts following at once.
+     */
+    @Override
+    public SurveyTryBridgeResult surveyTry(TriggerSurveyTryRequest request) {
+        return call(HttpMethod.POST, "/internal/web-elements/survey/try", request,
+                new ParameterizedTypeReference<>() {
+                });
+    }
+
+    /** Cursor window of one test run; a null limit defers to the core hot key. */
+    @Override
+    public SurveyEventsPage surveyTryProcessEvents(String runToken, long projectId, long cursor,
+                                                   Integer limit) {
+        UriComponentsBuilder uri = UriComponentsBuilder
+                .fromPath("/internal/web-elements/survey/try/" + runToken + "/process-events")
+                .queryParam("projectId", projectId)
+                .queryParam("cursor", cursor);
+        if (limit != null) {
+            uri.queryParam("limit", limit);
+        }
+        return call(HttpMethod.GET, uri.build().encode().toUriString(), null,
+                new ParameterizedTypeReference<>() {
+                });
+    }
+
+    /** Recent test runs of one project (revisit list of the console window). */
+    @Override
+    public List<com.sixbean.testpike.admin.ai.api.dto.AiTaskRunView> surveyTryRuns(long projectId,
+                                                                                  Integer limit) {
+        UriComponentsBuilder uri = UriComponentsBuilder
+                .fromPath("/internal/web-elements/survey/try-runs")
+                .queryParam("projectId", projectId);
+        if (limit != null) {
+            uri.queryParam("limit", limit);
+        }
+        return call(HttpMethod.GET, uri.build().encode().toUriString(), null,
+                new ParameterizedTypeReference<>() {
+                });
+    }
+
+    @Override
+    public com.sixbean.testpike.admin.project.api.dto.TrailRevealView surveyTryRevealField(
+            long projectId, long eventId, String field) {
+        String uri = UriComponentsBuilder
+                .fromPath("/internal/web-elements/survey/try/events/" + eventId + "/reveal")
+                .queryParam("projectId", projectId)
+                .queryParam("field", field)
+                .build().encode().toUriString();
+        return call(HttpMethod.GET, uri, null, new ParameterizedTypeReference<>() {
+        });
+    }
+
+    @Override
+    public com.sixbean.testpike.admin.project.api.dto.TrailFullTextView surveyTryFullText(
+            long projectId, long eventId, int from, Integer limit) {
+        UriComponentsBuilder uri = UriComponentsBuilder
+                .fromPath("/internal/web-elements/survey/try/events/" + eventId + "/full")
+                .queryParam("projectId", projectId)
+                .queryParam("from", from);
+        if (limit != null) {
+            uri.queryParam("limit", limit);
+        }
+        return call(HttpMethod.GET, uri.build().encode().toUriString(), null,
+                new ParameterizedTypeReference<>() {
+                });
+    }
+
+    @Override
+    public SurveyDraftBridgeResult surveyDraft(long sessionId, int observedStatus) {
+        String uri = UriComponentsBuilder
+                .fromPath("/internal/web-elements/survey/sessions/" + sessionId + "/draft")
+                .queryParam("observedStatus", observedStatus)
+                .build().encode().toUriString();
+        return call(HttpMethod.POST, uri, null, new ParameterizedTypeReference<>() {
+        });
+    }
+
+    @Override
+    public LocateRunBridgeResult testLocate(TriggerLocateTestRequest request) {
+        java.util.Map<String, Object> body = new java.util.LinkedHashMap<>();
+        body.put("elementId", request.elementId());
+        body.put("pageUrl", request.pageUrl());
+        if (request.anchors() != null) {
+            body.put("anchors", request.anchors());
+        }
+        if (request.loginStateName() != null) {
+            body.put("loginStateName", request.loginStateName());
+        }
+        return call(HttpMethod.POST, "/internal/web-elements/test-locate", body,
                 new ParameterizedTypeReference<>() {
                 });
     }

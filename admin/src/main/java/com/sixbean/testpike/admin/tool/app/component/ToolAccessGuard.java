@@ -24,8 +24,11 @@ public class ToolAccessGuard {
     public void assertCanManage(CurrentUser user, Long projectId) {
         if (projectId == null) {
             if (!projectAccessGuard.isAdmin(user)) {
-                throw new ServiceException("系统级工具仅系统管理员可管理，请联系管理员",
-                        BizErrorCode.FORBIDDEN);
+                throw new ServiceException(
+                        "System-level tools are restricted to system administrators (the signed-in account is not one). "
+                        + "Ask a system administrator to grant this account the system administrator role from "
+                        + "System Management - User Management, then retry.",
+                        BizErrorCode.FORBIDDEN).withMessageKey("admin.toolSystemLevelAdmin");
             }
             return;
         }
@@ -34,17 +37,18 @@ public class ToolAccessGuard {
 
     
     public void assertAdmin(CurrentUser user) {
-        requireAdmin(user, "工具调用历史仅系统管理员可查，请联系管理员");
+        requireAdmin(user, "Tool invocation history is visible to system administrators only; please contact an administrator.",
+                "admin.toolHistoryAdmin");
     }
 
     
-    public void assertAdmin(CurrentUser user, String actionSubject) {
-        requireAdmin(user, actionSubject + "仅系统管理员可操作，请联系管理员");
+    public void assertAdmin(CurrentUser user, String wireMessage, String messageKey) {
+        requireAdmin(user, wireMessage, messageKey);
     }
 
-    private void requireAdmin(CurrentUser user, String message) {
+    private void requireAdmin(CurrentUser user, String message, String messageKey) {
         if (!projectAccessGuard.isAdmin(user)) {
-            throw new ServiceException(message, BizErrorCode.FORBIDDEN);
+            throw new ServiceException(message, BizErrorCode.FORBIDDEN).withMessageKey(messageKey);
         }
     }
 }

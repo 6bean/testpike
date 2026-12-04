@@ -1,5 +1,8 @@
 package com.sixbean.testpike.core.imports.api.controller;
 
+import com.sixbean.testpike.common.storage.Upload;
+import com.sixbean.testpike.common.storage.UploadChannel;
+
 import com.sixbean.testpike.core.audit.domain.component.OperatorContext;
 import com.sixbean.testpike.core.imports.api.dto.ImportResult;
 import com.sixbean.testpike.core.imports.domain.service.ImportService;
@@ -27,6 +30,7 @@ public class ImportInternalController {
     }
 
     
+    @Upload(UploadChannel.IMPORT_CASES)
     @PostMapping("/cases")
     public Response<ImportResult> importCases(@RequestParam long projectId,
                                               @RequestParam(required = false) Integer targetStatus,
@@ -36,6 +40,7 @@ public class ImportInternalController {
     }
 
     
+    @Upload(UploadChannel.IMPORT_CASES)
     @PostMapping("/requirements")
     public Response<ImportResult> importRequirements(@RequestParam long projectId,
                                                      @RequestPart("file") MultipartFile file) throws IOException {
@@ -44,6 +49,7 @@ public class ImportInternalController {
     }
 
     
+    @Upload(UploadChannel.IMPORT_CASES)
     @PostMapping("/cases/retry")
     public Response<ImportResult> retryFailedCases(@RequestParam long projectId,
                                                    @RequestParam(required = false) Integer targetStatus,

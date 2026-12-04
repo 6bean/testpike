@@ -2,11 +2,6 @@
   <div class="page-root" data-test="tool-market-page">
     <div :class="embedded ? 'tool-market-embedded' : 'page-card'">
       <div class="toolbar">
-        <div class="toolbar-left">
-          <!-- R23: page name lives on the top bar only; this market block is
- embedded as a tab, its duplicate h2 was retired . -->
-          <span class="page-subtitle">{{ t('market.toolSubtitle') }}</span>
-        </div>
         <div class="toolbar-right">
           <el-button type="primary" data-test="tool-market-import-open" @click="openImport">
             <el-icon><Upload /></el-icon>{{ t('market.importTool') }}

@@ -82,6 +82,9 @@ class AppautoEnvDoctorServiceTest {
 
     @Test
     void runtime_below_descriptor_requirement_blocks_with_version_in_reason() {
+        // Baseline delta (shared-db hygiene): the ready line is compared with the pre-fixture
+        // face so ambient rows cannot turn "adds no ready executor" into a false red.
+        int readyBefore = find(envDoctorService.health(false), "MOBILEWRIGHT").readyExecutors();
         registerWithCaps("doctor-ex-oldnode", Map.of(
                 "hostOs", "linux",
                 "tools", Map.of("mobilecli", true, "adb", true),
@@ -90,7 +93,7 @@ class AppautoEnvDoctorServiceTest {
                 "platforms", List.of("ANDROID"),
                 "deviceKinds", List.of("EMULATOR")));
         AppautoEngineHealthInfo mw = find(envDoctorService.health(false), "MOBILEWRIGHT");
-        assertEquals(0, mw.readyExecutors(), "node 18 低于描述符 >=22.12=不满足");
+        assertEquals(readyBefore, mw.readyExecutors(), "node 18 低于描述符 >=22.12=不满足");
         assertTrue(mw.blockingItems().stream()
                         .anyMatch(s -> s.contains("node") && s.contains("22.12")),
                 "差集必须人话点名版本要求: " + mw.blockingItems());
@@ -98,6 +101,8 @@ class AppautoEnvDoctorServiceTest {
 
     @Test
     void missing_tool_from_env_check_spec_names_install_guidance() {
+        // Baseline delta (shared-db hygiene): same rationale as the runtime-below case.
+        int readyBefore = find(envDoctorService.health(false), "MOBILEWRIGHT").readyExecutors();
         registerWithCaps("doctor-ex-notool", Map.of(
                 "hostOs", "linux",
                 "tools", Map.of("mobilecli", false, "adb", true),
@@ -106,7 +111,7 @@ class AppautoEnvDoctorServiceTest {
                 "platforms", List.of("ANDROID"),
                 "deviceKinds", List.of("EMULATOR")));
         AppautoEngineHealthInfo mw = find(envDoctorService.health(false), "MOBILEWRIGHT");
-        assertEquals(0, mw.readyExecutors());
+        assertEquals(readyBefore, mw.readyExecutors());
         assertTrue(mw.blockingItems().stream()
                         .anyMatch(s -> s.contains("mobilecli") && s.contains("安装")),
                 "工具缺件必须人话点名装机指引（用户自装不随包分发）: " + mw.blockingItems());

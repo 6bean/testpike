@@ -9,9 +9,6 @@
               {{ t('mockScenarioDetail.danglingTag', { n: graph.dangling.length }) }}
             </el-tag>
           </h2>
-          <p class="page-subtitle" data-test="mock-scenario-detail-subtitle">
-            {{ t('mockScenarioDetail.subtitle', { project: ctx.primaryName || '—', space: spaceName || '—' }) }}
-          </p>
         </div>
         <div class="header-actions">
           <!-- deep-link discipline: the return door rides the space/project query
@@ -214,7 +211,6 @@ void load()
 .mock-scenario-detail-page { padding: 16px 20px; }
 .page-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; margin-bottom: 12px; }
 .page-title { margin: 0; font-size: 18px; }
-.page-subtitle { margin: 4px 0 0; font-size: 12px; color: var(--el-text-color-secondary); }
 .header-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .empty-block { padding: 24px 0; }
 .muted { color: var(--el-text-color-secondary); }

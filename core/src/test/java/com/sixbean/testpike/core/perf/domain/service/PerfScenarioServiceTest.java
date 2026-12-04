@@ -151,7 +151,7 @@ class PerfScenarioServiceTest {    /** Suite-exclusive executor seat prefix (fre
                         Map.of("startRps", 300, "peakRps", 10, "rampSeconds", 60, "holdSeconds", 60),
                         null, null, requestSteps(), null)))
                 .isInstanceOf(ServiceException.class)
-                .hasMessageContaining("峰值");
+                .hasMessageContaining("peak RPS");
     }
 
     // ---------- B-2 four new pressure models ----------
@@ -176,8 +176,8 @@ class PerfScenarioServiceTest {    /** Suite-exclusive executor seat prefix (fre
                 new PerfScenarioInput("无终止条件", envId, "FIXED_VU",
                         Map.of("vu", 50), null, null, requestSteps(), null)))
                 .isInstanceOf(ServiceException.class)
-                .hasMessageContaining("循环次数")
-                .hasMessageContaining("持续秒数");
+                .hasMessageContaining("loop-count")
+                .hasMessageContaining("duration-seconds");
     }
 
     @Test
@@ -356,7 +356,7 @@ class PerfScenarioServiceTest {    /** Suite-exclusive executor seat prefix (fre
                     new PerfScenarioInput("超上限场景", envId, "CONSTANT_RPS",
                             Map.of("targetRps", 10, "durationSeconds", 60), null, null, steps, null)))
                     .isInstanceOf(ServiceException.class)
-                    .hasMessageContaining("3 步").hasMessageContaining("上限 2");
+                    .hasMessageContaining("3 steps").hasMessageContaining("limit 2");
             assertThat(jdbcTemplate.queryForObject(
                     "SELECT count(*) FROM tp_perf_scenario WHERE project_id = ?",
                     Long.class, projectId)).isZero();
@@ -541,7 +541,7 @@ class PerfScenarioServiceTest {    /** Suite-exclusive executor seat prefix (fre
                 new PerfScenarioInput("越权", envId, "CONSTANT_RPS",
                         Map.of("targetRps", 5, "durationSeconds", 60), null, null, requestSteps(), null)))
                 .isInstanceOf(ServiceException.class)
-                .hasMessageContaining("不存在");
+                .hasMessageContaining("does not exist");
     }
 
 
@@ -791,7 +791,7 @@ class PerfScenarioServiceTest {    /** Suite-exclusive executor seat prefix (fre
                 Map.of("targetRps", 5, "durationSeconds", 60), null, null,
                 requestSteps(), null, null, null, "CYCLE")))
                 .isInstanceOf(ServiceException.class)
-                .hasMessageContaining("数据集");
+                .hasMessageContaining("dataset");
         // unknown spelling names the offender and the allowed set
         long datasetId = seedDataset(projectId);
         assertThatThrownBy(() -> perfScenarioService.create(projectId, new PerfScenarioInput(
@@ -815,7 +815,7 @@ class PerfScenarioServiceTest {    /** Suite-exclusive executor seat prefix (fre
                 Map.of("targetRps", 5, "durationSeconds", 60), null, null,
                 requestSteps(), null, null, foreignDataset, null)))
                 .isInstanceOf(ServiceException.class)
-                .hasMessageContaining("不存在");
+                .hasMessageContaining("does not exist");
         jdbcTemplate.update("DELETE FROM tp_perf_dataset WHERE project_id = ?", otherProject);
         jdbcTemplate.update("DELETE FROM tp_project WHERE id = ?", otherProject);
     }
@@ -928,7 +928,7 @@ class PerfScenarioServiceTest {    /** Suite-exclusive executor seat prefix (fre
                 requestSteps(), null, null, null, null,
                 "0 30 2 * * *", true, foreignEnv)))
                 .isInstanceOf(ServiceException.class)
-                .hasMessageContaining("不属于该项目");
+                .hasMessageContaining("does not belong to this project");
     }
 
     // ---------- B-9 custom-script mount: source/engine/script columns + save chain ----------
@@ -960,7 +960,7 @@ class PerfScenarioServiceTest {    /** Suite-exclusive executor seat prefix (fre
                 null, null, null, null, null, null, null, null,
                 "CUSTOM", CLEAN_K6_SCRIPT, null)))
                 .isInstanceOf(ServiceException.class)
-                .hasMessageContaining("引擎");
+                .hasMessageContaining("engine");
     }
 
     @Test
@@ -982,7 +982,7 @@ class PerfScenarioServiceTest {    /** Suite-exclusive executor seat prefix (fre
                 null, null, null, null, null, null, null, null,
                 "CUSTOM", "  ", "K6")))
                 .isInstanceOf(ServiceException.class)
-                .hasMessageContaining("脚本");
+                .hasMessageContaining("script");
     }
 
     @Test
@@ -993,7 +993,7 @@ class PerfScenarioServiceTest {    /** Suite-exclusive executor seat prefix (fre
                 requestSteps(), null, null, null, null, null, null, null,
                 "DSL", CLEAN_K6_SCRIPT, "K6")))
                 .isInstanceOf(ServiceException.class)
-                .hasMessageContaining("不能同时");
+                .hasMessageContaining("cannot also");
     }
 
     @Test
@@ -1006,7 +1006,7 @@ class PerfScenarioServiceTest {    /** Suite-exclusive executor seat prefix (fre
                 requestSteps(), null, null, null, null, null, null, null,
                 "CUSTOM", CLEAN_K6_SCRIPT, "K6")))
                 .isInstanceOf(ServiceException.class)
-                .hasMessageContaining("自定义脚本");
+                .hasMessageContaining("custom-script");
     }
 
     @Test
@@ -1042,7 +1042,7 @@ class PerfScenarioServiceTest {    /** Suite-exclusive executor seat prefix (fre
         long runId = perfRunService.launch(projectId, scenarioId, null);
         assertThatThrownBy(() -> perfScenarioService.delete(projectId, scenarioId))
                 .isInstanceOf(ServiceException.class)
-                .hasMessageContaining("运行中");
+                .hasMessageContaining("running");
         // The refusal must not half-delete anything.
         assertThat(perfScenarioService.view(projectId, scenarioId)).isNotNull();
         jdbcTemplate.update("UPDATE tp_perf_run SET status = 2 WHERE id = ?", runId);
@@ -1113,7 +1113,7 @@ class PerfScenarioServiceTest {    /** Suite-exclusive executor seat prefix (fre
     void deleteOfForeignOrUnknownScenarioIsRefusedWithoutLeak() {
         assertThatThrownBy(() -> perfScenarioService.delete(projectId, 999_999_999L))
                 .isInstanceOf(ServiceException.class)
-                .hasMessageContaining("不存在");
+                .hasMessageContaining("does not exist");
     }
 
     // ---------- W-d engine binding on the DSL face: explicit engine per scenario ----------

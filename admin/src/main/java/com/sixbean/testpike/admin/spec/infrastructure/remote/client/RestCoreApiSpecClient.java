@@ -42,6 +42,17 @@ public class RestCoreApiSpecClient implements CoreApiSpecClient {
     }
 
     @Override
+    public ApiSpecView importMaterial(long projectId, String name, byte[] file) {
+        MultipartBodyBuilder body = new MultipartBodyBuilder();
+        body.part("file", file, MediaType.APPLICATION_OCTET_STREAM).filename(name);
+        body.part("projectId", projectId);
+        body.part("name", name);
+        return RestClientInvoker.callMultipart(rest, "/internal/api-specs/import-material", body,
+                new ParameterizedTypeReference<Response<ApiSpecView>>() {
+                }, UserContext.currentUserId());
+    }
+
+    @Override
     public ApiSpecView fetchFromUrl(long projectId, String name, String url) {
         return call(HttpMethod.POST, "/internal/api-specs/fetch-url",
                 new SpecUrlFetchRequest(projectId, name, url),
@@ -50,9 +61,11 @@ public class RestCoreApiSpecClient implements CoreApiSpecClient {
     }
 
     @Override
-    public PageView<ApiSpecView> list(long projectId, int page, int size) {
+    public PageView<ApiSpecView> list(long projectId, int page, int size, String keyword) {
+        String kw = keyword == null || keyword.isBlank()
+                ? "" : "&keyword=" + URLEncoder.encode(keyword.trim(), StandardCharsets.UTF_8);
         return call(HttpMethod.GET, "/internal/api-specs?projectId=" + projectId
-                + "&page=" + page + "&size=" + size, null,
+                + "&page=" + page + "&size=" + size + kw, null,
                 new ParameterizedTypeReference<>() {
                 });
     }
@@ -66,8 +79,20 @@ public class RestCoreApiSpecClient implements CoreApiSpecClient {
 
     @Override
     public List<ApiSpecView> history(long projectId, String name) {
-        return call(HttpMethod.GET, "/internal/api-specs/history?projectId=" + projectId
-                + "&name=" + URLEncoder.encode(name, StandardCharsets.UTF_8), null,
+        return history(projectId, name, null, 0);
+    }
+
+    @Override
+    public List<ApiSpecView> history(long projectId, String name, String keyword, int limit) {
+        StringBuilder url = new StringBuilder("/internal/api-specs/history?projectId=").append(projectId)
+                .append("&name=").append(URLEncoder.encode(name, StandardCharsets.UTF_8));
+        if (keyword != null && !keyword.isBlank()) {
+            url.append("&keyword=").append(URLEncoder.encode(keyword.trim(), StandardCharsets.UTF_8));
+        }
+        if (limit > 0) {
+            url.append("&limit=").append(limit);
+        }
+        return call(HttpMethod.GET, url.toString(), null,
                 new ParameterizedTypeReference<>() {
                 });
     }

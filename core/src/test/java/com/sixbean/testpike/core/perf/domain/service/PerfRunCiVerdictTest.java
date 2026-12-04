@@ -141,7 +141,7 @@ class PerfRunCiVerdictTest {    /** Suite-exclusive executor seat prefix (fresh-
         assertThat((String) verdict.get("verdict")).isEqualTo("pass");
         assertThat((String) verdict.get("mark")).isEqualTo("GOLDEN");
         assertThat((List<?>) verdict.get("breachedGates")).isEmpty();
-        assertThat(String.valueOf(verdict.get("verdictPhrase"))).contains("SLA 三门禁全部通过");
+        assertThat(String.valueOf(verdict.get("verdictPhrase"))).contains("All three SLA gates passed");
     }
 
     /** Red anchor 2: terminal run breaching the P95 gate → fail naming breached gates. */
@@ -155,7 +155,7 @@ class PerfRunCiVerdictTest {    /** Suite-exclusive executor seat prefix (fresh-
 
         assertThat((String) verdict.get("verdict")).isEqualTo("fail");
         assertThat((List<?>) verdict.get("breachedGates")).isNotEmpty();
-        assertThat(String.valueOf(verdict.get("verdictPhrase"))).contains("SLA 未通过");
+        assertThat(String.valueOf(verdict.get("verdictPhrase"))).contains("SLA failed");
     }
 
     /** Red anchor 3: in-flight run → pending with the current status named, no hard judge. */
@@ -170,7 +170,7 @@ class PerfRunCiVerdictTest {    /** Suite-exclusive executor seat prefix (fresh-
 
         assertThat((String) verdict.get("verdict")).isEqualTo("pending");
         assertThat((List<?>) verdict.get("breachedGates")).isEmpty();
-        assertThat(String.valueOf(verdict.get("verdictPhrase"))).contains("尚未结束");
+        assertThat(String.valueOf(verdict.get("verdictPhrase"))).contains("has not finished");
     }
 
     /** Red anchor 4: VOID-marked terminal run → pending, the void named as the reason. */
@@ -184,7 +184,7 @@ class PerfRunCiVerdictTest {    /** Suite-exclusive executor seat prefix (fresh-
         Map<String, Object> verdict = perfReportService.ciVerdict(projectId, runId);
 
         assertThat((String) verdict.get("verdict")).isEqualTo("pending");
-        assertThat(String.valueOf(verdict.get("verdictPhrase"))).contains("作废");
+        assertThat(String.valueOf(verdict.get("verdictPhrase"))).contains("voided");
     }
 
     /** Red anchor 5: foreign project = NOT_FOUND human wording, existence never leaked. */

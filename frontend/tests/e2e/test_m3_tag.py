@@ -2,7 +2,9 @@
 import httpx
 from playwright.sync_api import expect
 
-from conftest import API_BASE, BASE_URL, assert_no_errors, nav_to, row_cmd
+from conftest import (API_BASE, BASE_URL, assert_no_errors, nav_to,
+                      open_case_advanced_filters, row_cmd)
+from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 
 
@@ -95,6 +97,8 @@ def test_m3_tag_manage(logged_in, collectors, api_client, uniq):
         page.locator('[data-test="tag-create-btn"]').click()
         expect(page.locator('[data-test="tag-create-name"]')).to_be_visible(timeout=5000)
         page.locator('[data-test="tag-create-name"]').fill("冒烟标签")
+        print("[GAUGE] tag-create-dialog", assert_dialog_zero_phantom_scrollbar(
+            page, '[data-test="tag-create-dialog"]'))
         page.locator('[data-test="tag-create-submit"]').click()
         expect(page.locator('[data-test="tag-table"]').get_by_text("冒烟标签")).to_be_visible(timeout=10000)
 
@@ -102,6 +106,8 @@ def test_m3_tag_manage(logged_in, collectors, api_client, uniq):
         row.locator('[data-test="tag-rename-btn"]').click()
         expect(page.locator('[data-test="tag-rename-input"]')).to_be_visible(timeout=5000)
         page.locator('[data-test="tag-rename-input"]').fill("冒烟标签V2")
+        print("[GAUGE] tag-rename-dialog", assert_dialog_zero_phantom_scrollbar(
+            page, '[data-test="tag-rename-dialog"]'))
         page.locator('[data-test="tag-rename-submit"]').click()
         expect(page.locator('[data-test="tag-table"]').get_by_text("冒烟标签V2")).to_be_visible(timeout=10000)
 
@@ -117,6 +123,8 @@ def test_m3_tag_manage(logged_in, collectors, api_client, uniq):
         expect(page.locator('[data-test="tag-merge-to"]')).to_be_visible(timeout=5000)
         page.locator('[data-test="tag-merge-to"]').click()
         page.locator(f'.el-select-dropdown:visible .el-select-dropdown__item:has-text("支付核心"):visible').first.click()
+        print("[GAUGE] tag-merge-dialog", assert_dialog_zero_phantom_scrollbar(
+            page, '[data-test="tag-merge-dialog"]'))
         page.locator('[data-test="tag-merge-submit"]').click()
         expect(page.locator('[data-test="tag-table"]').get_by_text("回归范围")).to_have_count(0, timeout=10000)
         t1row = page.locator('[data-test="tag-table"] tbody tr', has_text="支付核心")
@@ -155,6 +163,8 @@ def test_m3_case_tag_assign(logged_in, collectors, api_client, uniq):
 
         row_cmd(page, page.locator('[data-test="case-table"] tbody tr').first, "tag")
         expect(page.locator('[data-test="case-tag-dialog"]')).to_be_visible(timeout=5000)
+        geo = assert_dialog_zero_phantom_scrollbar(page, '[data-test="case-tag-dialog"]')
+        print('[GAUGE] case-tag-dialog', geo)
         page.locator('[data-test="case-tag-select"]').click()
         tag_opt = page.locator('.el-select-dropdown:visible .el-select-dropdown__item:has-text("支付核心"):visible').first
         expect(tag_opt).to_be_visible(timeout=10000)
@@ -172,6 +182,9 @@ def test_m3_case_tag_assign(logged_in, collectors, api_client, uniq):
         page.locator('[data-test="case-tag-submit"]').click()
         expect(page.locator('.el-message').get_by_text("用例标签已更新")).to_be_visible(timeout=10000)
 
+        # The tag filter sits in the collapsed advanced layer (two-tier search);
+        # expand it through the shared helper before touching the control.
+        open_case_advanced_filters(page)
         page.locator('[data-test="case-filter-tag"]').click()
         page.locator('.el-select-dropdown:visible .el-select-dropdown__item:has-text("支付核心"):visible').first.click()
         page.keyboard.press("Escape")

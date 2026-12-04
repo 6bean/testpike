@@ -32,7 +32,7 @@ public class McpServerHandler implements McpStatelessServerHandler {
     private static final String JOB_PREFIX = "mcp:";
 
  
-    private static final String TOOL_NOT_FOUND = "Tool not found（工具不存在或当前 Token 无权限）";
+    private static final String TOOL_NOT_FOUND = "Tool not found, or access forbidden for the presented API token";
 
     private final McpToolCatalog catalog;
     private final McpToolVisibilityFilter visibilityFilter;
@@ -87,11 +87,11 @@ public class McpServerHandler implements McpStatelessServerHandler {
                 McpSchema.LATEST_PROTOCOL_VERSION,
                 McpSchema.ServerCapabilities.builder().tools(true).build(),
                 new McpSchema.Implementation("testpike", "1.0.0"),
-                "testPike 智能生态 MCP 服务：建用例（落待评审）、删除（走审批单）、打标与"
-                        + "需求/用例/脚本/执行结果只读查询，外加 Mock 自助面（查空间/检视命中只读，"
-                        + "建规则/发布空间须 mcp.mock）。全部操作按 API Token 的项目 RBAC 隔离，"
-                        + "写操作必须携带幂等键：工具参数 idempotency_key（客户端无法自定义请求头时用它），"
-                        + "等价通道=HTTP 头 Idempotency-Key。");
+                "testPike MCP server: create cases (landing in review), delete (through the approval ticket), tag,"
+                        + " plus read-only queries over requirements/cases/scripts/executions and a Mock self-service"
+                        + " face (inspect spaces and hits read-only; creating rules or publishing spaces needs"
+                        + " mcp.mock). Every call is scoped by the API token project RBAC; write calls must carry an"
+                        + " idempotency key — the tool argument idempotency_key, or the HTTP header Idempotency-Key.");
     }
 
 
@@ -149,12 +149,13 @@ public class McpServerHandler implements McpStatelessServerHandler {
             Map<String, Object> properties = (Map<String, Object>) schema.get("properties");
             properties.putIfAbsent(McpIdempotencyKey.ARGUMENT, Map.of(
                     "type", "string",
-                    "description", "写操作幂等键：一次操作一个值（建议随机串），同键重复调用返回首次结果、"
-                            + "不重复执行；无法自定义请求头的客户端用本参数即可。"));
+                    "description", "Idempotency key of a write call: one value per operation (a random string works);"
+                            + " repeating the same key returns the first result instead of running again. Clients that"
+                            + " cannot set request headers use this argument."));
             return jsonMapper.writeValueAsString(schema);
         } catch (IOException | RuntimeException ex) {
             // A malformed catalog schema must not take the whole tool list down with it.
-            log.warn("MCP 写工具幂等参数补挂失败 tool={} err={}", definition.name(), ex.getMessage());
+            log.warn("MCP idempotency argument injection failed tool={} err={}", definition.name(), ex.getMessage());
             return definition.inputSchemaJson();
         }
     }
@@ -187,7 +188,7 @@ public class McpServerHandler implements McpStatelessServerHandler {
         String schemaError = validateArguments(tool, arguments);
         if (schemaError != null) {
             return Mono.just(error(request, McpSchema.ErrorCodes.INVALID_PARAMS,
-                    "参数不符合工具 input schema：" + schemaError));
+                    "Arguments do not match the tool input schema: " + schemaError));
         }
 
 
@@ -208,7 +209,7 @@ public class McpServerHandler implements McpStatelessServerHandler {
                 recordCall(userId, tokenId, tool.name(), arguments, start, null);
                 return Mono.just(success(request, toolResult(toContentMap(json))));
             } catch (RuntimeException ex) {
-                log.warn("MCP 直通只读工具执行失败 tool={} err={}", tool.name(), ex.getMessage());
+                log.warn("MCP pass-through read tool failed tool={} err={}", tool.name(), ex.getMessage());
                 recordCall(userId, tokenId, tool.name(), arguments, start, ex.getMessage());
                 return Mono.just(success(request, errorResult(ex.getMessage())));
             }
@@ -219,8 +220,9 @@ public class McpServerHandler implements McpStatelessServerHandler {
             // is re-checked once inside core (S2b door), never twice on this face.
             if (tokenId == null) {
                 return Mono.just(error(request, McpSchema.ErrorCodes.INVALID_PARAMS,
-                        "tokens.usage 汇报的是本次调用所出示 API Token 的用量账，当前认证结果未关联到"
-                                + "令牌行，无法给出数字——请确认出示的凭据是平台创建的 API Token"));
+                        "tokens.usage reports the usage ledger of the API token presented on this very call, but the"
+                                + " authenticated result is not linked to a token row, so no number can be given --"
+                                + " confirm the presented credential is an API token created by the platform"));
             }
             long start = System.nanoTime();
             try {
@@ -228,7 +230,7 @@ public class McpServerHandler implements McpStatelessServerHandler {
                 recordCall(userId, tokenId, tool.name(), arguments, start, null);
                 return Mono.just(success(request, toolResult(toContentMap(json))));
             } catch (RuntimeException ex) {
-                log.warn("MCP 令牌用量读件执行失败 tool={} err={}", tool.name(), ex.getMessage());
+                log.warn("MCP token usage read failed tool={} err={}", tool.name(), ex.getMessage());
                 recordCall(userId, tokenId, tool.name(), arguments, start, ex.getMessage());
                 return Mono.just(success(request, errorResult(ex.getMessage())));
             }
@@ -246,11 +248,11 @@ public class McpServerHandler implements McpStatelessServerHandler {
                 recordCall(userId, tokenId, tool.name(), arguments, start, null);
                 return Mono.just(success(request, toolResult(result)));
             } catch (ServiceException ex) {
-                log.warn("MCP 写工具执行失败 tool={} err={}", tool.name(), ex.getMessage());
+                log.warn("MCP write tool failed tool={} err={}", tool.name(), ex.getMessage());
                 recordCall(userId, tokenId, tool.name(), arguments, start, ex.getMessage());
                 return Mono.just(success(request, errorResult(ex.getMessage())));
             } catch (RuntimeException ex) {
-                log.warn("MCP 写工具执行失败 tool={} err={}", tool.name(), ex.getMessage());
+                log.warn("MCP write tool failed tool={} err={}", tool.name(), ex.getMessage());
                 recordCall(userId, tokenId, tool.name(), arguments, start, ex.getMessage());
                 return Mono.just(success(request, errorResult(ex.getMessage())));
             }
@@ -261,7 +263,7 @@ public class McpServerHandler implements McpStatelessServerHandler {
             recordCall(userId, tokenId, tool.name(), arguments, start, null);
             return Mono.just(success(request, toolResult(toContentMap(json))));
         } catch (RuntimeException ex) {
-            log.warn("MCP 只读工具执行失败 tool={} err={}", tool.name(), ex.getMessage());
+            log.warn("MCP read tool failed tool={} err={}", tool.name(), ex.getMessage());
             recordCall(userId, tokenId, tool.name(), arguments, start, ex.getMessage());
             return Mono.just(success(request, errorResult(ex.getMessage())));
         }
@@ -296,7 +298,7 @@ public class McpServerHandler implements McpStatelessServerHandler {
         try {
             return jsonMapper.readValue(schemaJson, Map.class);
         } catch (Exception ex) {
-            throw new IllegalStateException("工具 input schema 解析失败（目录件自校验漏网，理论不可达）", ex);
+            throw new IllegalStateException("Tool input schema parsing failed (catalog self-check should make this unreachable)", ex);
         }
     }
 
@@ -324,7 +326,7 @@ public class McpServerHandler implements McpStatelessServerHandler {
 
     private McpSchema.CallToolResult errorResult(String message) {
         return new McpSchema.CallToolResult(
-                List.of(new McpSchema.TextContent("执行失败：" + (message == null ? "未知错误" : message))), true);
+                List.of(new McpSchema.TextContent("Execution failed: " + (message == null ? "unknown error" : message))), true);
     }
 
 
@@ -335,7 +337,7 @@ public class McpServerHandler implements McpStatelessServerHandler {
 
     private static McpSchema.JSONRPCResponse unauthenticated(McpSchema.JSONRPCRequest request) {
         return error(request, McpSchema.ErrorCodes.INVALID_REQUEST,
-                "缺少认证上下文（请经 /mcp 端点携带 Bearer API Token 调用）");
+                "Missing authentication context: call the /mcp endpoint with a Bearer API token");
     }
 
     private static McpSchema.JSONRPCResponse success(McpSchema.JSONRPCRequest request, Object result) {

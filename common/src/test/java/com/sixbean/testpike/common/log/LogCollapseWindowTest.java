@@ -23,7 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class LogCollapseWindowTest {
 
-    private static final String NOTE = "明细见死信台账页";
+    private static final String NOTE = "details stay on the dead-letter ledger page";
     private static final String TEST_PROPERTY = "tp.unittest-collapse-window-ms";
 
     private static LogCollapseWindow fixedWindow(AtomicLong clock, long windowMillis) {
@@ -41,7 +41,7 @@ class LogCollapseWindowTest {
         String rollover = window.admit("fp-a", "repeat 4", NOTE);
         assertNotNull(rollover);
         assertTrue(rollover.startsWith("repeat 4"), "rollover keeps the live line");
-        assertTrue(rollover.contains("折叠 2 条"), "rollover carries the suppressed count");
+        assertTrue(rollover.contains("collapsed 2 repeats"), "rollover carries the suppressed count");
         assertTrue(rollover.contains(NOTE), "rollover points at the authoritative ledger");
     }
 
@@ -82,10 +82,10 @@ class LogCollapseWindowTest {
 
     @Test
     void normalizeMasksDigitsSoTimestampsCannotSplitFingerprints() {
-        String one = LogCollapseWindow.normalize("第1次(07:31:02) 模型调用超时 12000ms");
-        String two = LogCollapseWindow.normalize("第2次(07:44:59) 模型调用超时 500ms");
+        String one = LogCollapseWindow.normalize("attempt 1 (07:31:02) model call timeout 12000ms");
+        String two = LogCollapseWindow.normalize("attempt 2 (07:44:59) model call timeout 500ms");
         assertEquals(one, two, "digit-masked templates must collide");
-        assertTrue(one.contains("第N次"), "digits become N");
+        assertTrue(one.contains("attempt N"), "digits become N");
     }
 
     @Test
@@ -94,7 +94,7 @@ class LogCollapseWindowTest {
         LogCollapseWindow window = fixedWindow(clock, 30_000L);
         assertNotNull(window.admit("fp-a", "open", NOTE));
         clock.set(30_001L);
-        assertTrue(window.admit("fp-a", "again", NOTE).contains("30s 窗内"),
+        assertTrue(window.admit("fp-a", "again", NOTE).contains("in the last 30s"),
                 "rollover names the window length for operators");
     }
 }

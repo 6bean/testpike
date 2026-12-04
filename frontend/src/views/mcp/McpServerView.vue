@@ -91,7 +91,7 @@
     <el-dialog
       v-model="formVisible"
       :title="editingId ? t('mcp.editTitle') : t('mcp.createBtn')"
-      width="640px"
+      class="tp-dialog--md"
       destroy-on-close
       data-test="mcp-form-dialog"
     >
@@ -140,7 +140,7 @@
     <el-dialog
       v-model="toolsDialogVisible"
       :title="probeMode ? t('mcp.probeTitle') : t('mcp.toolSelectTitle')"
-      width="640px"
+      class="tp-dialog--md"
       data-test="mcp-probe-dialog"
     >
       <el-alert

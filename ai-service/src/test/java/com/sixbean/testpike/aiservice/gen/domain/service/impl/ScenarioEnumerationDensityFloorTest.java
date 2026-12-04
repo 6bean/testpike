@@ -47,7 +47,8 @@ class ScenarioEnumerationDensityFloorTest {
     private final LlmFallbackChain llmChain = mock(LlmFallbackChain.class);
     private final ProjectLlmRouter llmRouter = mock(ProjectLlmRouter.class);
     private final ScenarioEnumerationServiceImpl service = new ScenarioEnumerationServiceImpl(
-            llmChain, llmRouter, coreGateway, new ScenarioListParser(new ObjectMapper()));
+            llmChain, llmRouter, coreGateway, new ScenarioListParser(new ObjectMapper()),
+            mock(com.sixbean.testpike.aiservice.llm.domain.component.AiCallLogWriter.class));
 
     private ListAppender<ILoggingEvent> appender;
 

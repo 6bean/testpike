@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -59,23 +60,23 @@ class MockSpaceReferenceGateBindingTest {
         long caseId = insertCase(suffix, spaceId, projectId);
         long suiteId = insertSuite(suffix, spaceId, projectId);
         try {
-            List<String> reasons = gate.blockingReferences(spaceId);
-            assertTrue(reasons.stream().anyMatch(r -> r.contains("用例")),
+            List<String> reasons = gate.blockingReferences(spaceId).blockerLines();
+            assertTrue(reasons.stream().anyMatch(r -> r.contains("case assertion")),
                     "gate must name bound cases, got: " + reasons);
-            assertTrue(reasons.stream().anyMatch(r -> r.contains("套件")),
+            assertTrue(reasons.stream().anyMatch(r -> r.contains("regression suite")),
                     "gate must name bound suites, got: " + reasons);
 
             // unbind the case — only the suite reason may remain
             jdbc.update("UPDATE tp_test_case SET mock_space_id = NULL WHERE id = :id",
                     new MapSqlParameterSource("id", caseId));
-            List<String> afterCase = gate.blockingReferences(spaceId);
+            List<String> afterCase = gate.blockingReferences(spaceId).blockerLines();
             assertEquals(1, afterCase.size(), "suite alone must leave exactly one reason: " + afterCase);
-            assertTrue(afterCase.get(0).contains("套件"));
+            assertTrue(afterCase.get(0).contains("regression suite"));
 
             // unbind everything — free again
             jdbc.update("UPDATE tp_regression_suite SET mock_space_id = NULL WHERE id = :id",
                     new MapSqlParameterSource("id", suiteId));
-            assertTrue(gate.blockingReferences(spaceId).isEmpty(),
+            assertFalse(gate.blockingReferences(spaceId).blocking(),
                     "no bindings = no blockers");
         } finally {
             cleanup(caseId, suiteId, spaceId, projectId);

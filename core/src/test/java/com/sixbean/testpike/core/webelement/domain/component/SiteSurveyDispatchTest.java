@@ -177,6 +177,9 @@ class SiteSurveyDispatchTest {
                 "refusal must name the run already in flight: " + msg);
         assertTrue(msg.contains("查看进度"), "refusal must point at the progress entry: " + msg);
         assertTrue(msg.contains("站点档案"), "refusal must name where that entry lives: " + msg);
+        assertEquals("webelement.survey.run_in_flight", refusal.getMessageKey());
+        assertEquals(3, refusal.getParams().length,
+                "the localized sentence needs the profile name, the run id and the start time");
         assertEquals(1, runCountOf(profile.getId()),
                 "a refused dispatch must not add a second ledger row");
         assertEquals(1, sessionCountOf(projectId),

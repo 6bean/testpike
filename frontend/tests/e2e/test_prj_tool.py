@@ -3,6 +3,7 @@ import re
 
 import pytest
 from conftest import BASE_URL, assert_no_errors, nav_to, sql_query
+from dialog_geom import assert_dialog_zero_phantom_scrollbar
 from playwright.sync_api import expect
 
 
@@ -113,6 +114,8 @@ def test_prj_tool_bind_save_reload_unbind(logged_in, collectors, project_and_too
     page.click(f'[data-test="tool-view-{tid}"]')
     drawer = page.locator('[data-test="tool-detail-drawer"]')
     expect(drawer).to_be_visible(timeout=5000)
+    gauge = assert_dialog_zero_phantom_scrollbar(page, '[data-test="tool-detail-drawer"]')
+    print(f"[GAUGE] tool-detail-drawer {gauge}")
     body_cell = page.locator('[data-test="tool-detail-body"]').first
     expect(body_cell).to_be_visible(timeout=8000)
     assert "U4 绑定链造数正文" in body_cell.inner_text(), \

@@ -32,11 +32,11 @@ public class SpecSubscriptionScheduler {
         try {
             SubscriptionScanResult result = subscriptionService.scanDue();
             if (result.scanned() > 0) {
-                log.info("契约订阅扫描：到期 {} 条（更新 {} / 无变化 {} / 失败 {}）",
+                log.info("spec subscription scan: {} due (updated {} / unchanged {} / failed {})",
                         result.scanned(), result.updated(), result.unchanged(), result.failed());
             }
         } catch (Exception e) {
-            log.warn("契约订阅扫描失败（下轮自动重试，逐订阅幂等）: {}", e.getMessage());
+            log.warn("spec subscription scan failed (retried automatically next round, idempotent per subscription): {}", e.getMessage());
             jobRunner.alert("specSubscriptionScan", e);
         }
     }

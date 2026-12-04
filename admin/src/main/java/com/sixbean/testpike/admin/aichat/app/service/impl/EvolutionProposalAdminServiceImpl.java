@@ -34,7 +34,10 @@ public class EvolutionProposalAdminServiceImpl implements EvolutionProposalAdmin
     @Override
     public EvolutionProposalsMirrorView generate(CurrentUser user, String month, Long projectId) {
         if (projectId == null) {
-            throw new ServiceException("自进化提案需要选定项目——请将顶栏切换到目标项目后在「AI 对话」重新发起生成，或调用时带上项目编号参数 projectId",
+            throw new ServiceException("Self-evolution proposal needs a selected project - switch"
+                            + " to the target project in the header project menu, then start the"
+                            + " generation again in the AI Chat dialog; or provide the projectId"
+                            + " parameter with the call",
                     BizErrorCode.VALIDATION_ERROR);
         }
         guard.assertCanManage(user, projectId);

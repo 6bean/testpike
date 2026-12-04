@@ -101,7 +101,7 @@ public class SchedulerHealthServiceImpl implements SchedulerHealthService {
      */
     private static List<SchedulerHealthInfo> orderRows(List<SchedulerHealthInfo> rows,
                                                        String sortBy, String sortDir) {
-        String key = SortColumnPolicy.require(sortBy, SORT_KEYS, "调度健康卡");
+        String key = SortColumnPolicy.require(sortBy, SORT_KEYS, "Scheduler health");
         if (key == null) {
             return rows;
         }

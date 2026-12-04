@@ -11,6 +11,7 @@ import com.sixbean.testpike.admin.aichat.api.dto.ChatSessionUsagePageMirrorView;
 import com.sixbean.testpike.admin.aichat.api.dto.ChatSessionView;
 import com.sixbean.testpike.admin.aichat.api.dto.DraftApplyReceiptView;
 import com.sixbean.testpike.admin.aichat.api.dto.DraftTicketView;
+import com.sixbean.testpike.common.aichat.ChatDocAttachment;
 import com.sixbean.testpike.common.aichat.ChatImageAttachment;
 import com.sixbean.testpike.common.aichat.ChatObjectRef;
 import com.sixbean.testpike.common.client.RestClientInvoker;
@@ -54,15 +55,16 @@ public class RestCoreAiChatClient implements CoreAiChatClient {
     public long startRun(long sessionId, long userId, String prompt,
                          List<ChatObjectRef> refObjects,
                          List<ChatImageAttachment> attachments,
-                         boolean systemManager, String questionContext) {
+                         boolean systemManager, String questionContext,
+                         List<ChatDocAttachment> docAttachments) {
         ChatRunView run = RestClientInvoker.call(rest, HttpMethod.POST,
                 "/internal/ai-chat/sessions/" + sessionId + "/runs",
                 new StartRunPayload(userId, prompt, refObjects, attachments, systemManager,
-                        questionContext),
+                        questionContext, docAttachments),
                 new ParameterizedTypeReference<Response<ChatRunView>>() {
                 }, userId);
         if (run == null) {
-            throw new IllegalStateException("core 开单未返回运行句柄：sessions/" + sessionId + "/runs");
+            throw new IllegalStateException("core did not return a run handle for sessions/" + sessionId + "/runs");
         }
         return run.assistantMessageId();
     }
@@ -295,8 +297,9 @@ public class RestCoreAiChatClient implements CoreAiChatClient {
                 }, userId);
         if (cardId == null) {
             throw new com.sixbean.testpike.common.exception.ServiceException(
-                    "撤销草案登记失败（core 未返回草案编号）",
-                    com.sixbean.testpike.common.exception.BizErrorCode.RESOURCE_CONFLICT);
+                    "Undoing the draft registration failed (core returned no draft id).",
+                    com.sixbean.testpike.common.exception.BizErrorCode.RESOURCE_CONFLICT)
+                    .withMessageKey("admin.draftUndoNoDraftId");
         }
         return cardId;
     }

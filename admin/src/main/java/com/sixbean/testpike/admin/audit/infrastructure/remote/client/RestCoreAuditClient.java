@@ -37,7 +37,7 @@ public class RestCoreAuditClient implements CoreAuditClient {
         try {
             postAuditLog(request);
         } catch (Exception e) {
-            log.warn("越权审计写入失败（不阻断 403 判定）deniedProject={} err={}",
+            log.warn("Access-denied audit write failed (does not block the 403 verdict) deniedProject={} err={}",
                     request.projectId(), e.getMessage());
         }
     }
@@ -52,7 +52,7 @@ public class RestCoreAuditClient implements CoreAuditClient {
                     java.util.Map.of("scriptVersion", scriptVersion),
                     java.util.Map.of("taskId", taskId)));
         } catch (Exception e) {
-            log.warn("重生成覆盖审计写入失败（不阻断任务创建）caseId={} err={}",
+            log.warn("Regeneration-overwrite audit write failed (does not block task creation) caseId={} err={}",
                     caseId, e.getMessage());
         }
     }

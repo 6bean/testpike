@@ -54,7 +54,26 @@ public class ReportCenterServiceImpl implements ReportCenterService {
             "exec-p95", "token-cost-window", "feedback-reject-type", "fix-adopt-rate");
 
     
-    private static final List<String> DISTRIBUTION_CODES = List.of("feedback-reject-type");
+    private static final List<String> DISTRIBUTION_CODES = List.of("feedback-reject-type",
+            "compliance-framework-dist");
+
+    /**
+     * Codes written into every snapshot: the scalar set plus any distribution
+     * caliber that is not already in it. The detail drawer renders whatever
+     * blocks the payload carries, so every registered distribution code must be
+     * assembled here or the page can never show it.
+     */
+    private static final List<String> ASSEMBLED_CODES = assembledCodes();
+
+    private static List<String> assembledCodes() {
+        List<String> codes = new ArrayList<>(SNAPSHOT_CODES);
+        for (String code : DISTRIBUTION_CODES) {
+            if (!codes.contains(code)) {
+                codes.add(code);
+            }
+        }
+        return List.copyOf(codes);
+    }
 
     
     public static final long SYSTEM_OPERATOR_ID = 0L;
@@ -214,7 +233,7 @@ public class ReportCenterServiceImpl implements ReportCenterService {
      * requires the tie-break); an off-list key is refused fail-closed.
      */
     private String orderClause(String sortBy, String sortDir) {
-        String column = SortColumnPolicy.require(sortBy, SORT_COLUMNS, "报表快照");
+        String column = SortColumnPolicy.require(sortBy, SORT_COLUMNS, "Report snapshot");
         if (column == null) {
             return " ORDER BY period_start DESC, id DESC";
         }
@@ -234,14 +253,14 @@ public class ReportCenterServiceImpl implements ReportCenterService {
         String fmt = format == null ? "" : format.trim().toLowerCase();
         if (!EXPORT_FORMATS.contains(fmt)) {
             throw new ServiceException("导出格式仅支持 csv/pdf（当前: " + format + "）；请在「报表中心」点击「导出」时选择 csv 或 pdf",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("report.export.format_unsupported", format);
         }
         boolean dark = false;
         if ("pdf".equals(fmt)) {
             String t = theme == null || theme.isBlank() ? "light" : theme.trim().toLowerCase();
             if (!EXPORT_THEMES.contains(t)) {
                 throw new ServiceException("PDF 主题仅支持 light/dark（当前: " + theme + "）；请改成 light 或 dark（「报表中心」导出面板的主题选项）",
-                        BizErrorCode.VALIDATION_ERROR);
+                        BizErrorCode.VALIDATION_ERROR).withMessageKey("report.export.theme_unsupported", theme);
             }
             dark = "dark".equals(t);
         }
@@ -254,7 +273,7 @@ public class ReportCenterServiceImpl implements ReportCenterService {
         if (rowCount > maxRows) {
             throw new ServiceException("报表导出 " + rowCount + " 行超过上限 " + maxRows
                     + "（请在「报表中心」收窄「期间起」「期间止」或范围后重新导出；调高上限请管理员在「系统配置」修改参数 report.export-max-rows）",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("report.export.rows_over_limit", rowCount, maxRows);
         }
 
         String base = fileNameBase(row);
@@ -394,7 +413,8 @@ public class ReportCenterServiceImpl implements ReportCenterService {
                 """, new MapSqlParameterSource("id", id),
                 rs -> rs.next() ? REPORT_ROW.mapRow(rs, 0) : null);
         if (row == null) {
-            throw new ServiceException("报表快照不存在: " + id + "；请在「报表中心」刷新列表后选择有效快照（周报/月报由系统自动生成，过旧快照可能已清理）", BizErrorCode.NOT_FOUND);
+            throw new ServiceException("报表快照不存在: " + id + "；请在「报表中心」刷新列表后选择有效快照（周报/月报由系统自动生成，过旧快照可能已清理）", BizErrorCode.NOT_FOUND)
+                 .withMessageKey("report.snapshot.missing", id);
         }
         return row;
     }
@@ -404,7 +424,8 @@ public class ReportCenterServiceImpl implements ReportCenterService {
             return objectMapper.readTree(row.getPayload());
         } catch (Exception e) {
             throw new ServiceException("报表 payload 解析失败（快照数据损坏？id=" + row.getId() + "）；请在「报表中心」对该期间重新「手动补生成」覆盖损坏快照",
-                    BizErrorCode.INTERNAL_ERROR, e);
+                    BizErrorCode.INTERNAL_ERROR, e)
+                 .withMessageKey("report.snapshot.payload_parse_failed", row.getId());
         }
     }
 
@@ -427,14 +448,15 @@ public class ReportCenterServiceImpl implements ReportCenterService {
         String projectSetParam = scopeType == 3
                 ? CaliberService.projectSetParam(programService.listProjectIds(scopeId))
                 : null;
-        for (String code : SNAPSHOT_CODES) {
+        for (String code : ASSEMBLED_CODES) {
             calibers.set(code, caliberBlock(code, scopeType, scopeId, projectSetParam, start, end));
         }
         root.put("caliber_registry_size", CaliberService.listAll().size());
         try {
             return objectMapper.writeValueAsString(root);
         } catch (Exception e) {
-            throw new ServiceException("报表 payload 序列化失败；请稍后在「报表中心」重新「手动补生成」，仍失败请联系管理员在「系统配置」核查口径注册表", BizErrorCode.INTERNAL_ERROR, e);
+            throw new ServiceException("报表 payload 序列化失败；请稍后在「报表中心」重新「手动补生成」，仍失败请联系管理员在「系统配置」核查口径注册表", BizErrorCode.INTERNAL_ERROR, e)
+                 .withMessageKey("report.snapshot.payload_serialize_failed");
         }
     }
 
@@ -453,7 +475,7 @@ public class ReportCenterServiceImpl implements ReportCenterService {
                 case "toTime" -> end;
                 default -> throw new ServiceException(
                         "报表快照不支持口径 " + code + " 的参数: " + p + "（注册表新增口径需同步快照装配）；请联系管理员在「系统配置」核查口径注册表后重新生成",
-                        BizErrorCode.INTERNAL_ERROR);
+                        BizErrorCode.INTERNAL_ERROR).withMessageKey("report.scope.code_unsupported", code, p);
             });
         }
         // Run + block assembly live in CaliberBlockRunner (single source shared with
@@ -467,7 +489,8 @@ public class ReportCenterServiceImpl implements ReportCenterService {
     private static long requireType(Integer value, String label, long min, long max) {
         if (value == null || value < min || value > max) {
             throw new ServiceException(label + "非法: " + value + "（合法值 " + min + "~" + max + "）；请改成该范围内的取值后在「报表中心」重新提交",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR)
+                 .withMessageKey("report.param.value_out_of_range", label, value, min, max);
         }
         return value;
     }
@@ -481,7 +504,8 @@ public class ReportCenterServiceImpl implements ReportCenterService {
             throw new ServiceException(scopeType == 3
                     ? "项目集维报表必须提供 scopeId（项目集 id）；请在「报表中心」选择具体项目集，全局口径请改选「全局维」"
                     : "项目维报表必须提供 scopeId（项目 id）；请在「报表中心」选择具体项目，全局口径请改选「全局维」",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR)
+                 .withMessageKey(scopeType == 3 ? "report.scope.scopeid_required_for_set" : "report.scope.scopeid_required_for_project");
         }
         if (scopeType == 3) {
             // Program existence comes from ProgramService.get (single source, R40) —
@@ -490,7 +514,8 @@ public class ReportCenterServiceImpl implements ReportCenterService {
             return scopeId;
         }
         if (!projectService.exists(scopeId)) {
-            throw new ServiceException("项目不存在: " + scopeId + "；请在「报表中心」重新选择项目（项目可能已删除或当前账号无该项目权限）", BizErrorCode.NOT_FOUND);
+            throw new ServiceException("项目不存在: " + scopeId + "；请在「报表中心」重新选择项目（项目可能已删除或当前账号无该项目权限）", BizErrorCode.NOT_FOUND)
+                 .withMessageKey("report.scope.project_missing", scopeId);
         }
         return scopeId;
     }
@@ -499,13 +524,14 @@ public class ReportCenterServiceImpl implements ReportCenterService {
     private static LocalDateTime parsePeriod(String raw, String label) {
         if (raw == null || raw.isBlank()) {
             throw new ServiceException("期间" + label + "缺失（格式：ISO 日期时间，示例 2026-09-07T00:00）；请在「报表中心」选择「期间起」「期间止」",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("report.period.boundary_missing", label);
         }
         try {
             return LocalDateTime.parse(raw.trim());
         } catch (DateTimeParseException e) {
             throw new ServiceException("期间" + label + "格式非法: " + raw
-                    + "（正确写法：2026-09-07T00:00，格式：ISO 日期时间）；请在「报表中心」用日期选择器重新选择该期间边界", BizErrorCode.VALIDATION_ERROR);
+                    + "（正确写法：2026-09-07T00:00，格式：ISO 日期时间）；请在「报表中心」用日期选择器重新选择该期间边界", BizErrorCode.VALIDATION_ERROR)
+                 .withMessageKey("report.period.format_invalid", label, raw);
         }
     }
 
@@ -513,27 +539,30 @@ public class ReportCenterServiceImpl implements ReportCenterService {
     private void validatePeriodShape(long reportType, LocalDateTime start, LocalDateTime end) {
         if (!start.isBefore(end)) {
             throw new ServiceException("期间边界倒序: 起(" + start + ") 应早于 止(" + end
-                    + ")（含起不含止）；请改成「期间起」早于「期间止」的范围后重新提交", BizErrorCode.VALIDATION_ERROR);
+                    + ")（含起不含止）；请改成「期间起」早于「期间止」的范围后重新提交", BizErrorCode.VALIDATION_ERROR)
+                 .withMessageKey("report.period.boundaries_reversed", start, end);
         }
         if (reportType == 1) {
             if (start.getDayOfWeek() != DayOfWeek.MONDAY || !end.equals(start.plusDays(7))) {
                 throw new ServiceException("周报期间必须以周一起算的 7 天整窗（起=" + start
                         + "，止=" + end + "；应为周一 00:00 起、止=次周一 00:00）；请在「报表中心」重新选择满足该形状的期间",
-                        BizErrorCode.VALIDATION_ERROR);
+                        BizErrorCode.VALIDATION_ERROR)
+                     .withMessageKey("report.period.weekly_window_required", start, end);
             }
         } else {
             boolean naturalMonth = YearMonth.from(start).atDay(1).atStartOfDay().equals(start)
                     && YearMonth.from(start).plusMonths(1).atDay(1).atStartOfDay().equals(end);
             if (!naturalMonth) {
                 throw new ServiceException("月报期间必须为自然月（起=1 日 00:00，止=次月 1 日 00:00；"
-                        + "当前 起=" + start + "，止=" + end + "）；请改成自然月窗口后在「报表中心」重新提交", BizErrorCode.VALIDATION_ERROR);
+                        + "当前 起=" + start + "，止=" + end + "）；请改成自然月窗口后在「报表中心」重新提交", BizErrorCode.VALIDATION_ERROR)
+                     .withMessageKey("report.period.monthly_window_required", start, end);
             }
         }
         Timestamp dbNow = named.getJdbcTemplate()
                 .queryForObject("SELECT now()", Timestamp.class);
         if (start.isAfter(dbNow.toLocalDateTime())) {
             throw new ServiceException("期间起(" + start + ")晚于当前时间，未来期不可生成（数据未产生）；请改成不晚于当前时间的「期间起」",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("report.period.start_in_future", start);
         }
     }
 

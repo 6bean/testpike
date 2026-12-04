@@ -3,7 +3,9 @@ package com.sixbean.testpike.core.common.domain.component;
 import com.sixbean.testpike.common.exception.ValidationException;
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -33,6 +35,16 @@ class PageQueryPolicyTest {
                 () -> PageQueryPolicy.enforceSize(100_000), "更大超限同样拒绝");
     }
 
+
+    @Test
+    void oversizedPageSizeRefusalCarriesKeyAndRequestedSize() {
+        ValidationException refusal = assertThrows(ValidationException.class,
+                () -> PageQueryPolicy.enforceSize(201));
+        assertNotNull(refusal.refusalKey(), "the refusal must carry a stable message key");
+        assertEquals("common.page.size_over_limit", refusal.refusalKey().key());
+        assertArrayEquals(new Object[]{PageQueryPolicy.MAX_REQUEST_SIZE, 201}, refusal.refusalKey().params(),
+                "the key params must carry the requested page size");
+    }
 
     @Test
     void clampSize_虚拟滚动白名单_正常区间原样返回() {

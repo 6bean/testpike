@@ -29,9 +29,15 @@ function section(src: string, header: RegExp, closer = '\n}'): string {
   return src.slice(start, end)
 }
 
-/** The keys declared inside a locale sub-namespace (dict.case.<namespace>). */
-function keysUnder(src: string, namespace: string): string[] {
-  const start = src.indexOf(`${namespace}: {`)
+/** The keys declared inside a locale sub-namespace (dict.case.<namespace>).
+ * `after` scopes the search: several domains ship an `evidence` namespace, so
+ * an unscoped lookup reads whichever block happens to come first and the
+ * contract then asserts against the wrong domain (probe-shape defect, not a
+ * locale drift). */
+function keysUnder(src: string, namespace: string, after = ''): string[] {
+  const from = after ? src.indexOf(after) : 0
+  expect(from, `scope anchor not found: ${after}`).toBeGreaterThanOrEqual(0)
+  const start = src.indexOf(`${namespace}: {`, from)
   expect(start, `locale namespace not found: ${namespace}`).toBeGreaterThanOrEqual(0)
   const body = src.slice(start, src.indexOf('\n      }', start))
   return [...body.matchAll(/^ {8}(\w+):/gm)].map((m) => m[1])
@@ -105,10 +111,38 @@ describe('case provenance quick-filter and badge surface', () => {
     expect(cell).toContain('isWeakEvidence')
   })
 
+  it('collapsed advanced layer keeps applied conditions visible as removable chips', () => {
+    // The seven advanced conditions collapse behind one toggle; when the layer
+    // is closed every applied condition still shows as a chip, so a collapsed
+    // surface can never narrow the list invisibly. Chip text comes from the
+    // shared label maps, and the toggle advertises the applied count.
+    expect(page).toMatch(/data-test="case-filter-advanced-toggle"/)
+    expect(page).toMatch(/advancedOpen \? t\('case\.advancedCollapse'\) : t\('case\.advancedExpand'\)/)
+    expect(page).toMatch(/v-if="!advancedOpen && advancedChips\.length"[\s\S]{0,80}advancedChips\.length \}\}/)
+    const chipsBlock = page.slice(page.indexOf('v-for="chip in advancedChips"'), page.indexOf('@close="clearAdvancedFilter(chip.key)"') + 60)
+    expect(chipsBlock).toContain(':key="chip.key"')
+    expect(chipsBlock).toContain('closable')
+    expect(chipsBlock).toContain('@close="clearAdvancedFilter(chip.key)"')
+    // Chip vocabulary mirrors the advanced condition set one-for-one.
+    const computed = section(page, /const advancedChips = computed<Array<\{ key: string; text: string \}>>\(\(\) => \{/)
+    for (const key of ['confidence', 'phase', 'sourceFacet', 'evidenceGrade', 'tagIds', 'assigneeId', 'excellentOnly']) {
+      expect(computed).toContain(`key: '${key}'`)
+    }
+  })
+
+  it('clearing an advanced chip also drops the URL parameter it mirrors', () => {
+    // Page state is URL-recoverable for the two provenance conditions; a chip
+    // close that left the query string untouched would resurrect the cleared
+    // filter on refresh, i.e. chip and page state disagreeing.
+    const fn = section(page, /function clearAdvancedFilter\(key: string\): void \{/)
+    expect(fn).toContain('syncProvenanceQuery()')
+    expect(fn).toContain('void load(1)')
+  })
+
   it('zh and en locale key sets stay symmetric', () => {
     for (const src of [zh, en]) {
       expect(keysUnder(src, 'facet')).toEqual(['chat', 'offAgent', 'import', 'manual'])
-      expect(keysUnder(src, 'evidence')).toEqual(['none', 'selfReport', 'attested', 'platformReproof'])
+      expect(keysUnder(src, 'evidence', 'facet: {')).toEqual(['none', 'selfReport', 'attested', 'platformReproof'])
     }
     for (const key of ['createChannelAll', 'evidenceAll']) {
       expect(zh).toContain(`${key}:`)

@@ -178,8 +178,8 @@ class PerfMetricServiceTest {    /** Suite-exclusive executor seat prefix (fresh
                 new PerfMetricFrame(0, 10.0, 100.0, 0.5, null, null, null, null, null,
                         3L, 5L, 300.0, null, null, ""))))
                 .isInstanceOf(ServiceException.class)
-                .hasMessageContaining("第 1 帧")
-                .hasMessageContaining("大于请求数");
+                .hasMessageContaining("Frame 1")
+                .hasMessageContaining("above reqCount");
     }
 
     /** The O10 v2.0 caliber SQL executes against real ingested frames (the registry is the
@@ -254,8 +254,8 @@ class PerfMetricServiceTest {    /** Suite-exclusive executor seat prefix (fresh
         assertThatThrownBy(() -> perfMetricService.recordFrames(projectId, runId,
                 List.of(frame(3, 99.0, 999.0, 0.5))))
                 .isInstanceOf(ServiceException.class)
-                .hasMessageContaining("重放内容不一致")
-                .hasMessageContaining("secondOffset」= 3");
+                .hasMessageContaining("does not match the stored row")
+                .hasMessageContaining("secondOffset= 3");
         assertThat(((Number) perfMetricService.listFrames(projectId, runId).get(0)
                 .get("rps")).doubleValue()).isEqualTo(40.0);
     }
@@ -266,8 +266,8 @@ class PerfMetricServiceTest {    /** Suite-exclusive executor seat prefix (fresh
         assertThatThrownBy(() -> perfMetricService.recordFrames(projectId, runId,
                 List.of(frame(0, 1.0, 1.0, 0.0))))
                 .isInstanceOf(ServiceException.class)
-                .hasMessageContaining("已结束")
-                .hasMessageContaining("不再写入曲线数据");
+                .hasMessageContaining("already finished")
+                .hasMessageContaining("no longer written into the curve data");
     }
 
     @Test
@@ -279,7 +279,7 @@ class PerfMetricServiceTest {    /** Suite-exclusive executor seat prefix (fresh
         assertThatThrownBy(() -> perfMetricService.recordFrames(other, runId,
                 List.of(frame(0, 1.0, 1.0, 0.0))))
                 .isInstanceOf(ServiceException.class)
-                .hasMessageContaining("不存在或不属于项目");
+                .hasMessageContaining("does not exist or does not belong to project");
     }
 
     @Test
@@ -287,12 +287,12 @@ class PerfMetricServiceTest {    /** Suite-exclusive executor seat prefix (fresh
         assertThatThrownBy(() -> perfMetricService.recordFrames(projectId, runId,
                 List.of(frame(0, 10.0, 100.0, 0.0), frame(1, 10.0, 100.0, 1.5))))
                 .isInstanceOf(ServiceException.class)
-                .hasMessageContaining("第 2 帧")
+                .hasMessageContaining("Frame 2")
                 .hasMessageContaining("1.5");
         assertThatThrownBy(() -> perfMetricService.recordFrames(projectId, runId,
                 List.of(frame(-3, 10.0, 100.0, 0.0))))
                 .isInstanceOf(ServiceException.class)
-                .hasMessageContaining("第 1 帧")
+                .hasMessageContaining("Frame 1")
                 .hasMessageContaining("secondOffset");
     }
 
@@ -305,7 +305,7 @@ class PerfMetricServiceTest {    /** Suite-exclusive executor seat prefix (fresh
         assertThatThrownBy(() -> perfMetricService.recordFrames(projectId, runId, flood))
                 .isInstanceOf(ServiceException.class)
                 .hasMessageContaining("7200")
-                .hasMessageContaining("拆分");
+                .hasMessageContaining("split the upload");
     }
 
     // ---------- B-6 error-class TopN ----------
@@ -519,12 +519,12 @@ class PerfMetricServiceTest {    /** Suite-exclusive executor seat prefix (fresh
         assertThatThrownBy(() -> perfMetricService.recordEvents(projectId, runId,
                 List.of(new PerfEventRow(1, " ", "空类型"))))
                 .isInstanceOf(ServiceException.class)
-                .hasMessageContaining("「eventKind」为空");
+                .hasMessageContaining("blank eventKind");
         assertThatThrownBy(() -> perfMetricService.recordEvents(projectId, runId,
                 List.of(new PerfEventRow(1, "ERR", "x".repeat(4001)))))
                 .isInstanceOf(ServiceException.class)
                 .hasMessageContaining("4000")
-                .hasMessageContaining("摘要");
+                .hasMessageContaining("summarize");
     }
 
     /**

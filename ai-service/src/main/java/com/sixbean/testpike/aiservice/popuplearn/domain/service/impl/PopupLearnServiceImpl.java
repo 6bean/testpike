@@ -3,9 +3,11 @@ package com.sixbean.testpike.aiservice.popuplearn.domain.service.impl;
 import com.sixbean.testpike.common.pipeline.DenialGuidanceFrame;
 
 import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sixbean.testpike.aiservice.aichat.domain.component.ChatBehaviorDirectives;
+import com.sixbean.testpike.aiservice.doc.domain.component.VisionOutputParser;
+import com.sixbean.testpike.aiservice.doc.domain.component.VisionOutputSchema;
+import com.sixbean.testpike.aiservice.doc.domain.component.VisionParseResult;
 import com.sixbean.testpike.aiservice.gen.infrastructure.remote.CoreGateway;
 import com.sixbean.testpike.aiservice.llm.api.dto.ChatCompletionRequest;
 import com.sixbean.testpike.aiservice.llm.pipeline.BehaviorKernelAssembly;
@@ -15,11 +17,15 @@ import com.sixbean.testpike.aiservice.llm.domain.component.LlmFallbackChain;
 import com.sixbean.testpike.aiservice.popuplearn.api.dto.PopupLearnRequest;
 import com.sixbean.testpike.aiservice.popuplearn.domain.component.PopupLearnPromptTemplate;
 import com.sixbean.testpike.aiservice.popuplearn.domain.service.PopupLearnService;
+import com.sixbean.testpike.aiservice.vision.domain.component.VisionFeatureRegistry;
+import com.sixbean.testpike.aiservice.vision.domain.component.VisionMaterialArchive;
+import com.sixbean.testpike.aiservice.vision.domain.component.VisionPromptFamilyReader;
+import com.sixbean.testpike.aiservice.vision.domain.component.VisionRunRecorder;
 import com.sixbean.testpike.common.exception.BizErrorCode;
 import com.sixbean.testpike.common.exception.ServiceException;
-import com.sixbean.testpike.common.util.JsonOutputExtractor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.util.LinkedHashMap;
@@ -62,10 +68,37 @@ public class PopupLearnServiceImpl implements PopupLearnService {
      * to the built-in contract and never takes the learning run down.
      */
     String behaviorDirectivesHead() {
+        String localeTag = org.springframework.context.i18n.LocaleContextHolder
+                .getLocale().toLanguageTag();
         return BehaviorKernelAssembly.assembleHeadFromGateway(coreGateway,
                 KEY_DIRECTIVES_ENABLED, TEMPLATE_NAME, TEMPLATE_DOMAIN,
-                PopupLearnPromptTemplate.SYSTEM,
-                "行为指令模板读路径不可用，本轮弹窗学习回退内置契约");
+                PopupLearnPromptTemplate.systemContractFor(localeTag),
+                "behavior-directive template read path unavailable; this popup "
+                        + "learning round falls back to the built-in contract",
+                localeTag);
+    }
+
+    /**
+     * Head for one learning round: the face's published vision family while the
+     * face's template route is open and the thread is on the Chinese track, else
+     * the legacy directive route, else the built-in contract. The family store
+     * carries no language dimension and its seed row repeats the Chinese
+     * contract, so an English thread keeps its own English contract instead of
+     * receiving a Chinese head. The resolved tier names the version the ledger
+     * pins, so a stored run says which family version it really sent.
+     */
+    VisionPromptFamilyReader.ResolvedFamily resolvePromptFamily() {
+        String localeTag = org.springframework.context.i18n.LocaleContextHolder
+                .getLocale().toLanguageTag();
+        String gate = coreGateway.getSysConfig(KEY_DIRECTIVES_ENABLED);
+        boolean englishTrack = "en-US".equals(
+                com.sixbean.testpike.common.config.XLocaleResolver.normalizeTag(localeTag));
+        if (englishTrack || promptFamilyReader == null) {
+            return VisionPromptFamilyReader.withoutReader(gate, this::behaviorDirectivesHead);
+        }
+        return promptFamilyReader.resolveGated(VisionOutputSchema.Feature.POPUP_LEARN,
+                PopupLearnPromptTemplate.systemContractFor(localeTag), gate,
+                this::behaviorDirectivesHead);
     }
 
     private final CoreGateway coreGateway;
@@ -73,15 +106,34 @@ public class PopupLearnServiceImpl implements PopupLearnService {
     private final AiCallLogWriter aiCallLogWriter;
     private final ObjectMapper objectMapper;
     private final PopupLearnPromptTemplate promptTemplate;
+    private final VisionRunRecorder visionRunRecorder;
+    private final VisionMaterialArchive visionMaterialArchive;
+    private final VisionPromptFamilyReader promptFamilyReader;
 
+    /** Seam without the material archive or the family reader (pure-chain tests). */
     public PopupLearnServiceImpl(CoreGateway coreGateway, LlmFallbackChain llmFallbackChain,
                                  AiCallLogWriter aiCallLogWriter, ObjectMapper objectMapper,
-                                 PopupLearnPromptTemplate promptTemplate) {
+                                 PopupLearnPromptTemplate promptTemplate,
+                                 VisionRunRecorder visionRunRecorder) {
+        this(coreGateway, llmFallbackChain, aiCallLogWriter, objectMapper, promptTemplate,
+                visionRunRecorder, null, null);
+    }
+
+    @Autowired
+    public PopupLearnServiceImpl(CoreGateway coreGateway, LlmFallbackChain llmFallbackChain,
+                                 AiCallLogWriter aiCallLogWriter, ObjectMapper objectMapper,
+                                 PopupLearnPromptTemplate promptTemplate,
+                                 VisionRunRecorder visionRunRecorder,
+                                 VisionMaterialArchive visionMaterialArchive,
+                                 VisionPromptFamilyReader promptFamilyReader) {
         this.coreGateway = coreGateway;
         this.llmFallbackChain = llmFallbackChain;
         this.aiCallLogWriter = aiCallLogWriter;
         this.objectMapper = objectMapper;
         this.promptTemplate = promptTemplate;
+        this.visionRunRecorder = visionRunRecorder;
+        this.visionMaterialArchive = visionMaterialArchive;
+        this.promptFamilyReader = promptFamilyReader;
     }
 
     @Override
@@ -107,13 +159,48 @@ public class PopupLearnServiceImpl implements PopupLearnService {
         List<String> dataUrls = images.stream()
                 .map(b64 -> "data:image/png;base64," + b64)
                 .toList();
-        LlmChatHandle handle = llmFallbackChain.chatHandle(
-                ChatCompletionRequest.of(model, promptTemplate.messages(images.size(), dataUrls,
-                        behaviorDirectivesHead())),
-                request.projectId(), null);
+        VisionPromptFamilyReader.ResolvedFamily head = resolvePromptFamily();
+        long runId = visionRunRecorder.begin(
+                VisionOutputSchema.Feature.POPUP_LEARN.token(),
+                VisionFeatureRegistry.TARGET_POPUP_RULE,
+                "task-" + request.taskId(),
+                VisionRunRecorder.digestBase64(String.join("\n", images)), model,
+                head.promptVersion());
+        if (visionMaterialArchive != null) {
+            Map<String, Object> rerunContext = new java.util.LinkedHashMap<>();
+            rerunContext.put("taskId", request.taskId());
+            rerunContext.put("projectId", request.projectId());
+            for (String frame : images) {
+                visionMaterialArchive.archiveInlineBase64ForRun(runId,
+                        VisionOutputSchema.Feature.POPUP_LEARN.token(),
+                        VisionFeatureRegistry.TARGET_POPUP_RULE, "task-" + request.taskId(),
+                        "image/png", frame, rerunContext);
+            }
+        }
+        LlmChatHandle handle;
+        try {
+            handle = llmFallbackChain.chatHandle(
+                    ChatCompletionRequest.of(model, promptTemplate.messages(images.size(), dataUrls,
+                            head.head())),
+                    request.projectId(), null);
+        } catch (RuntimeException providerFailure) {
+            visionRunRecorder.sealFailed(runId, "vision.popup-learn.failed",
+                    VisionRunRecorder.reasonOf(providerFailure), null);
+            throw providerFailure;
+        }
         writeCallLog(request, handle);
 
-        Map<String, Object> exchange = parseStrict(request.taskId(), handle.result().content());
+        Map<String, Object> exchange;
+        try {
+            exchange = parseStrict(request.taskId(), handle.result().content());
+        } catch (RuntimeException contractFailure) {
+            visionRunRecorder.sealFailed(runId, "vision.popup-learn.failed",
+                    VisionRunRecorder.reasonOf(contractFailure), VisionRunRecorder.latencyOf(handle));
+            throw contractFailure;
+        }
+        visionRunRecorder.sealSucceeded(runId, handle.result().content(),
+                handle.result().promptTokens(), handle.result().completionTokens(),
+                VisionRunRecorder.latencyOf(handle));
         log.info("弹窗学习应答 taskId={} frames={} title={} model={}",
                 request.taskId(), images.size(), exchange.get("title"),
                 handle.result().model());
@@ -130,18 +217,14 @@ public class PopupLearnServiceImpl implements PopupLearnService {
 
     
     private Map<String, Object> parseStrict(Long taskId, String content) {
-        JsonNode parsed;
-        try {
-            parsed = objectMapper.readTree(JsonOutputExtractor.extractJson(content));
-        } catch (Exception e) {
-            throw new ServiceException("弹窗识别模型返回的不是可解析的规则 JSON（任务#"
-                    + taskId + "），本次自学零落草稿，可稍后重试", BizErrorCode.AI_FORMAT_ERROR);
+        VisionParseResult parsed = VisionOutputParser.parse(content,
+                VisionOutputSchema.Feature.POPUP_LEARN);
+        if (!parsed.structured()) {
+            throw new ServiceException("弹窗识别模型返回的不是契约内的规则 JSON（任务#" // no-cjk-keep: user-facing refusal, keyed with the surface i18n batch
+                    + taskId + "，问题：" + String.join("；", parsed.defects()) // no-cjk-keep: user-facing refusal, keyed with the surface i18n batch
+                    + "），本次自学零落草稿，可稍后重试", BizErrorCode.AI_FORMAT_ERROR); // no-cjk-keep: user-facing refusal, keyed with the surface i18n batch
         }
-        if (parsed == null || !parsed.isObject()) {
-            throw new ServiceException("弹窗识别模型未返回规则对象（任务#" + taskId
-                    + "），本次自学零落草稿", BizErrorCode.AI_FORMAT_ERROR);
-        }
-        return objectMapper.convertValue(parsed, new TypeReference<LinkedHashMap<String, Object>>() {
+        return objectMapper.convertValue(parsed.json(), new TypeReference<LinkedHashMap<String, Object>>() {
         });
     }
 

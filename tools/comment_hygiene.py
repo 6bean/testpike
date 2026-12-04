@@ -17,7 +17,9 @@ The scanner is lexical (real comment-span recognition per language), so
 as comments. Files whose extension has no lexer here are skipped.
 """
 import argparse
+import contextlib
 import fnmatch
+import io
 import os
 import re
 import subprocess
@@ -104,6 +106,8 @@ def iter_tracked(paths=None):
     seen = set()
     for item in raw:
         rel = item.decode("utf-8", "replace")
+        if not rel:
+            continue
         if paths and not any(rel.startswith(p) for p in paths):
             continue
         info = is_tracked_and_eligible(os.path.join(ROOT, rel))
@@ -480,7 +484,7 @@ def edits_for(rel, lang, src, do_tokens):
     return edits, stats
 
 
-def apply_edits(src, edits, lang):
+def apply_edits(src, edits, lang) -> str:
     """Apply non-overlapping edits back-to-front; drop emptied comment-only
     lines; keep py bodies non-empty."""
     # merge overlapping spans (py line comments vs docstrings do not overlap,
@@ -505,16 +509,53 @@ def apply_edits(src, edits, lang):
     return out
 
 
-def run(mode, paths, do_tokens, limit_report=40):
+def _read_source(path):
+    """Read one source file; return (text, kind, problem) with kind in
+    (None, 'binary', 'error'). A file that cannot be read or decoded must be
+    reported, never dropped from the population: a gate that silently shrinks
+    its population reports a clean tree it never looked at."""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return fh.read(), None, None
+    except UnicodeDecodeError as exc:
+        return None, "binary", f"{type(exc).__name__}: {exc}"
+    except OSError as exc:
+        return None, "error", f"{type(exc).__name__}: {exc}"
+
+
+def population_floor():
+    """Files floor (env hot-update); returns (floor, problem)."""
+    raw = os.environ.get("COMMENT_HYGIENE_MIN_FILES", "9000")
+    try:
+        floor = int(raw)
+    except ValueError:
+        return None, f"COMMENT_HYGIENE_MIN_FILES is not an integer: {raw!r}"
+    if floor < 1:
+        return None, f"COMMENT_HYGIENE_MIN_FILES must be positive: {floor}"
+    return floor, None
+
+
+def run(mode, paths, do_tokens, limit_report=40, root=None, items=None):
+    root = root or ROOT
+    pop = {"eligible": 0, "text": 0, "binary": 0, "unreadable": 0}
+    problems = []
+    floor, floor_problem = population_floor()
+    if floor_problem:
+        problems.append(floor_problem)
     total_files = changed = 0
     cjk_hits = tok_hits = 0
     report = []
-    for rel, lang in iter_tracked(paths):
-        p = os.path.join(ROOT, rel)
-        try:
-            src = open(p, encoding="utf-8").read()
-        except (UnicodeDecodeError, OSError):
+    for rel, lang in (items if items is not None else iter_tracked(paths)):
+        pop["eligible"] += 1
+        src, kind, problem = _read_source(os.path.join(root, rel))
+        if kind == "binary":
+            pop["binary"] += 1
             continue
+        if kind == "error":
+            pop["unreadable"] += 1
+            problems.append(f"{rel}: {problem}")
+            continue
+        pop["text"] += 1
         total_files += 1
         edits, stats = edits_for(rel, lang, src, do_tokens)
         if not edits:
@@ -525,7 +566,7 @@ def run(mode, paths, do_tokens, limit_report=40):
             report.append(f"{rel}: cjk-comment-spans={stats['cjk']} tokens={stats['tok']}")
         else:
             try:
-                out = apply_edits(src, edits, lang)
+                out: str = apply_edits(src, edits, lang)
             except Exception as exc:  # never corrupt a file on lexer doubt
                 report.append(f"{rel}: EDIT-ERROR {exc}")
                 continue
@@ -547,13 +588,26 @@ def run(mode, paths, do_tokens, limit_report=40):
                         print(f"SKIPPED {rel} (post-edit compile fail)")
                     continue
                 os.unlink(tmp)
-            open(p, "w", encoding="utf-8").write(out)
+            open(os.path.join(root, rel), "w", encoding="utf-8").write(out)
             changed += 1
+    print(f"comment hygiene population: eligible={pop['eligible']} "
+          f"text={pop['text']} binary_skipped={pop['binary']} "
+          f"unreadable={pop['unreadable']} floor={floor}")
     if mode == "check" and report:
         for line in report[:limit_report]:
             print("OFFENDER", line)
         print(f"COMMENT HYGIENE FAIL: {len(report)} files with residue "
               f"(cjk spans={cjk_hits}, tokens={tok_hits})")
+    if floor is not None and pop["text"] < floor:
+        problems.append(f"population {pop['text']} text files is below the "
+                        f"floor {floor}; refusing to judge a tree this small")
+    if problems:
+        for p in problems:
+            print(f"POPULATION PROBLEM {p}")
+        print(f"COMMENT HYGIENE REFUSED: {len(problems)} population problems, "
+              f"verdict not issued")
+        return 2
+    if mode == "check" and report:
         return 1
     print(f"COMMENT HYGIENE {'APPLIED' if mode == 'apply' else 'OK'}: "
           f"files-scanned={total_files} files-changed={changed} "
@@ -561,13 +615,124 @@ def run(mode, paths, do_tokens, limit_report=40):
     return 0
 
 
+def _selftest_case(name, _tree, items, mode="check", do_tokens=False,
+                   floor="1", root=None):
+    """Run one fixture and report (name, rc, out)."""
+    old = os.environ.get("COMMENT_HYGIENE_MIN_FILES")
+    os.environ["COMMENT_HYGIENE_MIN_FILES"] = floor
+    buf = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(buf):
+            rc = run(mode, None, do_tokens, root=root, items=items)
+    finally:
+        if old is None:
+            os.environ.pop("COMMENT_HYGIENE_MIN_FILES", None)
+        else:
+            os.environ["COMMENT_HYGIENE_MIN_FILES"] = old
+    return name, rc, buf.getvalue()
+
+
+def selftest():
+    """Bidirectional fixtures for the population ledger and the verdict."""
+    import tempfile
+    cases = []
+    with tempfile.TemporaryDirectory() as tmp:
+        def write(name, body, mode="w"):
+            path = os.path.join(tmp, name)
+            os.makedirs(os.path.dirname(path) or tmp, exist_ok=True)
+            with open(path, mode, encoding=None if "b" in mode else "utf-8") as fh:
+                fh.write(body)
+            return path
+
+        write("clean.java", 'class A { String s = "x"; // english note\n}\n')
+        cases.append(_selftest_case("clean source passes", None,
+                                    [("clean.java", "c")], root=tmp, floor="1"))
+        cjk_note = "".join(chr(c) for c in (0x4E2D, 0x6587, 0x6CE8, 0x91CA))
+        write("dirty.java", f"class B {{ // {cjk_note}\n}}\n")
+        cases.append(_selftest_case("chinese comment is an offender", None,
+                                    [("dirty.java", "c")], root=tmp, floor="1"))
+        write("token.java", "class C { // T999 follow-up\n}\n")
+        cases.append(_selftest_case("token without flag passes", None,
+                                    [("token.java", "c")], root=tmp, floor="1"))
+        cases.append(_selftest_case("token with flag offends", None,
+                                    [("token.java", "c")], do_tokens=True,
+                                    root=tmp, floor="1"))
+        write("blob.py", b"\xff\xfe\x00broken", mode="wb")
+        cases.append(_selftest_case("binary file leaves the population", None,
+                                    [("blob.py", "py")], root=tmp, floor="1"))
+        locked = write("locked.java", "class D {}\n")
+        os.chmod(locked, 0o000)
+        unreadable_readable = os.access(locked, os.R_OK)
+        cases.append(_selftest_case("unreadable file refuses the verdict", None,
+                                    [("locked.java", "c")], root=tmp, floor="1"))
+        os.chmod(locked, 0o644)
+        cases.append(_selftest_case("floor above population refuses", None,
+                                    [("clean.java", "c")], root=tmp, floor="5"))
+        cases.append(_selftest_case("empty population refuses", None, [],
+                                    root=tmp, floor="1"))
+        cases.append(_selftest_case("bad floor value refuses", None,
+                                    [("clean.java", "c")], root=tmp,
+                                    floor="not-a-number"))
+        repo = os.path.join(tmp, "repo")
+        os.makedirs(os.path.join(repo, "tools"), exist_ok=True)
+        with open(os.path.join(repo, "One.java"), "w", encoding="utf-8") as fh:
+            fh.write("class One {}\n")
+        subprocess.run(["git", "init", "-q", repo], capture_output=True)
+        subprocess.run(["git", "-C", repo, "add", "-A"], capture_output=True)
+        old_root = globals().get("ROOT")
+        globals()["ROOT"] = repo
+        try:
+            listed = [rel for rel, _lang in iter_tracked(None)]
+        finally:
+            globals()["ROOT"] = old_root
+        ok = listed == ["One.java"]
+        print(("PASS " if ok else "FAIL ") + f"index entries list one file: {listed}")
+        if not ok:
+            selftest_extra_failures = 1
+        else:
+            selftest_extra_failures = 0
+    expect = {
+        "clean source passes": 0,
+        "chinese comment is an offender": 1,
+        "token without flag passes": 0,
+        "token with flag offends": 1,
+        "binary file leaves the population": 2,
+        "unreadable file refuses the verdict": 2,
+        "floor above population refuses": 2,
+        "empty population refuses": 2,
+        "bad floor value refuses": 2,
+    }
+    failures = selftest_extra_failures
+    for name, rc, out in cases:
+        want = expect[name]
+        ok = rc == want
+        if name == "unreadable file refuses the verdict" and unreadable_readable:
+            print(f"SKIP {name}: chmod 000 stayed readable for this user")
+            continue
+        if name == "unreadable file refuses the verdict" and "locked.java" not in out:
+            ok = False
+        if not ok:
+            failures += 1
+            print(f"FAIL {name}: rc={rc} want={want} out={out.strip()[:200]}")
+        else:
+            print(f"PASS {name}")
+    print(f"selftest cases={len(cases)} failures={failures}")
+    return 0 if failures == 0 else 1
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("mode", choices=["check", "apply"])
+    ap.add_argument("mode", nargs="?", choices=["check", "apply"])
     ap.add_argument("--paths", nargs="*", default=None)
     ap.add_argument("--tokens", action="store_true",
                     help="also strip bookkeeping task tokens from comments")
+    ap.add_argument("--selftest", action="store_true",
+                    help="run the fixture suite and exit")
     args = ap.parse_args()
+    if args.selftest:
+        sys.exit(selftest())
+    if not args.mode:
+        ap.error("mode is required (check or apply) unless --selftest is used")
     sys.exit(run(args.mode, args.paths, args.tokens))
 
 

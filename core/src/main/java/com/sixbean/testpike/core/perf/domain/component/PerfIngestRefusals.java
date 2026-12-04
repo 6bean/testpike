@@ -6,90 +6,95 @@ package com.sixbean.testpike.core.perf.domain.component;
  * validation, the intra-batch unique anchor, replay consistency against
  * stored rows, the event-stream row checks and the run-state gates. The
  * refusals surface on the perf run detail screen and back to the executor,
- * so every sentence echoes the offending value, quotes the protocol field
- * or the on-screen entry in 「」, and names the concrete next step.
+ * so every sentence echoes the offending value, names the protocol field or
+ * the on-screen repair entry, and states the concrete next step.
  *
- * <p>The quoted literals must match the shipped frontend wording: the
- * load-test workbench page and the perf run ledger page. Keep them in sync
- * when the screens change.
+ * <p>Repair entries reuse the shared page-name constants defined once in
+ * {@link PerfRunRefusals} (Perf Workbench page, Load Run Ledger page) so a
+ * screen rename only has to be applied in one place.
  */
 public final class PerfIngestRefusals {
-
-    /** Repair entry quoted for stored-data lookups. */
-    public static final String RUNS_ENTRY = "「压测运行台账」页";
-
-    /** Repair entry quoted for starting a fresh run. */
-    public static final String WORKBENCH_ENTRY = "「压测工作台」页";
 
     private PerfIngestRefusals() {
     }
 
     public static String batchTooLong(int submitted, int cap) {
-        return "本批指标帧共 " + submitted + " 帧，超过单批上限 " + cap + " 帧（按 2 小时秒采样设计）；"
-                + "请把每批拆分到不超过 " + cap + " 帧后再继续通过「上报指标帧」接口回传";
+        return "This metric-frame batch carries " + submitted + " frames, above the per-batch limit of "
+                + cap + " frames (sized for a 2-hour second-by-second sample); split the upload so each batch"
+                + " stays within " + cap + " frames, then report the frames again through the ingest endpoint";
     }
 
     public static String secondOffsetIllegal(int rowNo, long value) {
-        return "第 " + rowNo + " 帧的「secondOffset」= " + value + " 非法——秒偏移从 0 起计数（示例 0、1、2）；"
-                + "请修正该帧取值后重新上报，已入库数据可在" + RUNS_ENTRY + "点开运行行核对";
+        return "Frame " + rowNo + " carries an illegal secondOffset= " + value
+                + " -- second offsets are counted from 0 (examples: 0, 1, 2); correct the frame and resubmit,"
+                + " stored rows can be verified by opening the run on the " + PerfRunRefusals.RUNS_ENTRY;
     }
 
     public static String errorRateIllegal(int rowNo, double value) {
-        return "第 " + rowNo + " 帧的「errorRate」= " + value + " 超出取值范围——该字段是 0 到 1 的小数"
-                + "（0=零错误，0.05=错误率 5%）；请把百分比换算成小数后再重新上报";
+        return "Frame " + rowNo + " carries errorRate= " + value + ", outside the accepted range -- the field is"
+                + " a decimal between 0 and 1 (0 = no errors, 0.05 = a 5% error rate); convert the percentage to"
+                + " a decimal and resubmit the frame";
     }
 
     public static String reqCountIllegal(int rowNo, long value) {
-        return "第 " + rowNo + " 帧的「reqCount」= " + value + " 非法——请求数不能为负（示例 120）；"
-                + "请检查执行器侧该秒的请求统计逻辑，修正后重新上报";
+        return "Frame " + rowNo + " carries an illegal reqCount= " + value + " -- request counts cannot be"
+                + " negative (example: 120); check the per-second request tally on the executor side, correct it"
+                + " and resubmit";
     }
 
     public static String failExceedsRequest(int rowNo, long failCount, long reqCount) {
-        return "第 " + rowNo + " 帧失败数「failCount」= " + failCount + " 大于请求数「reqCount」= " + reqCount
-                + "，两值矛盾；请核对执行器归帧逻辑（每帧只统计当秒自身的请求与失败），修正后重新上报";
+        return "Frame " + rowNo + " reports failCount= " + failCount + " above reqCount= " + reqCount
+                + ", which is contradictory -- each frame should only tally the requests and failures of its own"
+                + " second; fix the framing logic on the executor side and resubmit";
     }
 
     public static String durationSumIllegal(int rowNo, double value) {
-        return "第 " + rowNo + " 帧的「durationSumMs」= " + value + " 非法——响应耗时合计（毫秒）不能为负"
-                + "（示例 8300）；请修正后重新上报";
+        return "Frame " + rowNo + " carries an illegal durationSumMs= " + value + " -- the summed response time"
+                + " in milliseconds cannot be negative (example: 8300); correct the value and resubmit";
     }
 
     public static String duplicateAnchorInBatch(int rowNo, long secondOffset, String stepKey) {
-        return "第 " + rowNo + " 帧的「secondOffset」= " + secondOffset + " 与步骤「" + stepKey
-                + "」组合和本批前序帧重复——同批内「secondOffset+步骤」必须唯一；"
-                + "请把重复帧合并为一帧后重新上报，或到" + RUNS_ENTRY + "核对已入库行再定位错乱来源";
+        return "Frame " + rowNo + " repeats the anchor secondOffset= " + secondOffset + " with step " + stepKey
+                + " already used by an earlier frame in this batch -- the secondOffset+step pair must be unique"
+                + " inside one batch; merge the duplicate frames into one and resubmit, or check the stored rows"
+                + " on the " + PerfRunRefusals.RUNS_ENTRY + " to locate the mixed-up source";
     }
 
     public static String replayMismatch(int rowNo, long secondOffset, String stepKey,
                                         double storedValue, double submittedValue) {
-        return "第 " + rowNo + " 帧「secondOffset」= " + secondOffset + " 步骤「" + stepKey
-                + "」已入库吞吐 " + storedValue + "，本次提交 " + submittedValue
-                + "，重放内容不一致，疑似跨运行错投或补报旧秒；请核对「runId」是否为本次运行编号"
-                + "（可在" + RUNS_ENTRY + "点开运行行查看），用正确编号重新上报";
+        return "Frame " + rowNo + " (secondOffset= " + secondOffset + ", step " + stepKey + ") already stores"
+                + " throughput " + storedValue + " while this submission carries " + submittedValue
+                + " -- the replayed content does not match the stored row, which suggests a cross-run misfire"
+                + " or a late report for an old second; confirm the runId points at this run (open the run on the"
+                + " " + PerfRunRefusals.RUNS_ENTRY + ") and resubmit with the right id";
     }
 
     public static String eventKindBlank(int rowNo) {
-        return "第 " + rowNo + " 条事件的「eventKind」为空，事件流无法归档；请补填协议约定的类型值"
-                + "（示例 start、finish、error）后重新上报";
+        return "Event " + rowNo + " has a blank eventKind, so the event stream cannot be archived; fill in a"
+                + " protocol-defined kind (examples: start, finish, error) and resubmit";
     }
 
     public static String eventOffsetIllegal(int rowNo, long value) {
-        return "第 " + rowNo + " 条事件的「secondOffset」= " + value + " 非法——秒偏移从 0 起计数；"
-                + "请修正后重新上报";
+        return "Event " + rowNo + " carries an illegal secondOffset= " + value
+                + " -- second offsets are counted from 0; correct the value and resubmit";
     }
 
     public static String eventDetailTooLong(int rowNo, int length, int cap) {
-        return "第 " + rowNo + " 条事件正文共 " + length + " 字符，超过「detail」单条上限 " + cap
-                + " 字符；请在执行器侧先做摘要（如保留首行报错并省略重复堆栈）再重新上报";
+        return "Event " + rowNo + " detail is " + length + " characters, above the per-event cap of " + cap
+                + " characters for the detail field; summarize it on the executor side (e.g. keep the first error"
+                + " line and drop repeated stack frames) before resubmitting";
     }
 
     public static String runNotFound(long runId, long projectId) {
-        return "runId= " + runId + " 的压测运行不存在或不属于项目 projectId= " + projectId
-                + "，采集数据无法入库；请到" + RUNS_ENTRY + "核对该运行编号是否属于本项目，用正确「runId」重新上报";
+        return "The perf run runId= " + runId + " does not exist or does not belong to project projectId= "
+                + projectId + ", so the collected data cannot be stored; check on the "
+                + PerfRunRefusals.RUNS_ENTRY + " whether the run belongs to this project, then resubmit with"
+                + " the correct runId";
     }
 
     public static String runFinished(long runId) {
-        return "runId= " + runId + " 的压测运行已结束，停压后的迟到帧不再写入曲线数据；"
-                + "需要继续采集请到" + WORKBENCH_ENTRY + "新建一次运行，并用新的「runId」上报";
+        return "The perf run runId= " + runId + " has already finished, so frames arriving after the load stopped"
+                + " are no longer written into the curve data; to keep collecting, create a new run on the "
+                + PerfRunRefusals.WORKBENCH_ENTRY + " and report against that new runId";
     }
 }

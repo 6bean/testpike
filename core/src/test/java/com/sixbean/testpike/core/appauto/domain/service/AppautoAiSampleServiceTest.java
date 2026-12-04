@@ -81,7 +81,8 @@ class AppautoAiSampleServiceTest {
         ServiceException e = assertThrows(ServiceException.class, () ->
                 aiSampleService.recordSample(
                         sample(7002L, 8001L, 1, "tap:锚", "vision", "confirmed", null, null)));
-        assertTrue(e.getMessage().contains("坐标"), e.getMessage());
+        assertEquals("appauto.aiSample.err.confirmNeedsCoords", e.getMessageKey(),
+                "actual=" + e.getMessage());
     }
 
     @Test

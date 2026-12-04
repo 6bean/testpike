@@ -18,10 +18,12 @@ public final class CalibrationSampler {
                                     double rollingKappa, CalibrationParams params,
                                     Random random) {
         if (candidates == null) {
-            throw new ValidationException("抽样候选缺失（candidates=null——派发侧必须先取本 Run 评分记录）");
+            throw new ValidationException("抽样候选缺失（candidates=null——派发侧必须先取本 Run 评分记录）")  // no-cjk-keep: user-facing message
+                    .withMessageKey("judge.calibration.samples_required");
         }
         if (params == null) {
-            throw new ValidationException("校准参数缺失（params=null——六键须经 JudgeCalibrationConfig 读取注入，禁件内兜底造默认）");
+            throw new ValidationException("校准参数缺失（params=null——六键须经 JudgeCalibrationConfig 读取注入，禁件内兜底造默认）")  // no-cjk-keep: user-facing message
+                    .withMessageKey("judge.calibration.params_required");
         }
         if (candidates.isEmpty()) {
             return new SamplingPlan(CalibrationStage.BOOTSTRAP, List.of(), 0, 0);

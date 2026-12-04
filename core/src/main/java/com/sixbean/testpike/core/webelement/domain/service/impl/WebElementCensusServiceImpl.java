@@ -53,7 +53,8 @@ public class WebElementCensusServiceImpl implements WebElementCensusService {
     public WebElementCensusReport censusProject(Long projectId) {
         if (projectId == null || projectId <= 0) {
             throw new ServiceException("普查需要指定具体项目——请先在顶栏项目选择器选择一个项目，再到「页面元素库」页点「批量迁移入库」或「批量引用替换」重新发起",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("webelement.census.project_required");
         }
         LinkedHashMap<Long, String> actionJsonByScript = new LinkedHashMap<>();
         jdbc.query(SELECT_WEB_SCRIPTS,

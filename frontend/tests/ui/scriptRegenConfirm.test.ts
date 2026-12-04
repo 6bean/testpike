@@ -1,6 +1,7 @@
 
 import { describe, expect, it, vi } from 'vitest'
 import { submitRegenWithOverwriteGuard, type ScriptRegenResult } from '@/utils/scriptRegenConfirm'
+import { i18n } from '@/utils/i18n'
 
 function ok(taskId: number): ScriptRegenResult {
   return { taskId }
@@ -80,5 +81,27 @@ describe('submitRegenWithOverwriteGuard：need_confirm 覆盖确认链路', () =
     const taskId = await submitRegenWithOverwriteGuard(call, confirm)
     expect(confirm).toHaveBeenCalledTimes(1)
     expect(taskId).toBe(1000)
+  })
+
+  it('message_key resolvable in locale wins over the raw backend message', async () => {
+    const rawMessage = 'Regenerating overwrites the manually edited script (current version v9).'
+    const call = vi
+      .fn<(force: boolean) => Promise<ScriptRegenResult>>()
+      .mockResolvedValueOnce({
+        need_confirm: true,
+        message_key: 'admin.scriptRegenOverwriteConfirm',
+        params: ['v9'],
+        message: rawMessage,
+      } as unknown as ScriptRegenResult)
+      .mockResolvedValueOnce(ok(3001))
+    const confirm = vi.fn(async () => undefined)
+    const taskId = await submitRegenWithOverwriteGuard(call, confirm)
+    expect(taskId).toBe(3001)
+    const show = (key: string, params: string[]): string =>
+      String((i18n.global as unknown as { t: (k: string, p: string[]) => unknown }).t(key, params))
+    const shown = String(confirm.mock.calls[0][0])
+    expect(shown).toBe(show('errors.admin.scriptRegenOverwriteConfirm', ['v9']))
+    expect(shown).toContain('v9')
+    expect(shown).not.toBe(rawMessage)
   })
 })

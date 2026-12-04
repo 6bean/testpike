@@ -14,7 +14,7 @@ from site_survey_worker import SITE_SURVEY_ACTION, run_site_survey_task
 
 ENVELOPE_KIND = "explore-act"
 BUILTIN_ACTIONS = ("page-snapshot", "click-path", "input-path", "assert",
-                   "element-candidates")
+                   "element-candidates", "locate-anchors")
 MOBILE_TARGET = "mobile"
 MOBILE_ROAM_ACTIONS = ("tree-snapshot", "tap", "back", "swipe", "home")
 TREE_ACTION = "tree-snapshot"
@@ -80,6 +80,16 @@ def build_script_doc(envelope: dict) -> dict:
         tiers = envelope.get(VIEWPORT_CLASSES_STEP_KEY)
         if isinstance(tiers, list) and tiers:
             step[VIEWPORT_CLASSES_STEP_KEY] = tiers
+        steps = [step]
+    elif action == "locate-anchors":
+        # Ordered anchor trials for one registered element (page element
+        # editor "test locate"): the envelope carries the anchors exactly as
+        # the ledger ordered them; the per-request cap rides arguments.
+        step: dict = {"action": "locate-anchors",
+                      "anchors": envelope.get("anchors") or []}
+        cap = args.get("maxAnchors")
+        if isinstance(cap, int) and cap > 0:
+            step["maxAnchors"] = cap
         steps = [step]
     elif action == "click-path":
         steps = [{"action": "click", "target": args.get("target") or {}}]

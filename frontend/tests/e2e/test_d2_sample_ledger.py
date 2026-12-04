@@ -3,6 +3,7 @@ import json
 
 from playwright.sync_api import expect
 
+from dialog_geom import assert_dialog_zero_phantom_scrollbar
 from conftest import BASE_URL, assert_no_errors, nav_to, reload_boot_snapshot, sql_query
 
 
@@ -99,6 +100,8 @@ def test_d2_sample_ledger_view_filter_persist(logged_in, api_client, collectors,
         page.locator('[data-test="sample-detail-open"]').first.click()
         drawer = page.locator('[data-test="sample-detail-drawer"]')
         expect(drawer).to_be_visible()
+        print("[GAUGE] sample-detail-drawer "
+              f"{assert_dialog_zero_phantom_scrollbar(page, '[data-test=\"sample-detail-drawer\"]')}")
         content = drawer.locator('[data-test="sample-detail-json"]').inner_text()
         assert "diff" in content and len(content) > 10, f"抽屉 JSON 不完整: {content[:120]}"
         page.keyboard.press("Escape")

@@ -43,10 +43,17 @@ public class RepairConsumer {
         log.info("B4 修复环消费 taskId={} caseId={} projectId={} errorType={}",
                 message.execTaskId(), message.caseId(), message.projectId(),
                 message.execErrorType());
-        String dedupKey = "exec-repair:task:" + message.execTaskId();
+        String dedupKey = dedupKey(message);
         String token = UUID.randomUUID().toString();
-        ConsumeOutcome outcome = consumeSupport.consumeOnce(dedupKey, token,
-                () -> idempotentRunner.run(message, token), CONSUME_LEASE_MILLIS);
+        // Bind the originating request language for the whole turn (the same
+        // scope shape the classify and chat consumers use, R40): the card the
+        // repair loop lands then follows the operator's language.
+        ConsumeOutcome outcome;
+        try (com.sixbean.testpike.common.config.LocaleThreadScope ignored =
+                     com.sixbean.testpike.common.config.LocaleThreadScope.bind(message.locale())) {
+            outcome = consumeSupport.consumeOnce(dedupKey, token,
+                    () -> idempotentRunner.run(message, token), CONSUME_LEASE_MILLIS);
+        }
         if (outcome == ConsumeOutcome.DUPLICATE) {
             log.info("B4 修复环重复投递幂等跳过 taskId={}", message.execTaskId());
             Map<String, Object> before = new LinkedHashMap<>();
@@ -69,5 +76,18 @@ public class RepairConsumer {
     
     private static boolean isRepairable(ExecFailedEventMessage message) {
         return message != null && message.execTaskId() != null && message.projectId() != null;
+    }
+
+    /**
+     * Dedup slot of one failure message, shared with the idempotent runner so
+     * the two guards can never disagree. A resumed round carries its own action
+     * marker and must ride a separate slot: keyed only by the execution task
+     * id, the resume would be dropped as a duplicate of the failure that opened
+     * the question card. A bare redelivery keeps the legacy key.
+     */
+    public static String dedupKey(ExecFailedEventMessage message) {
+        String base = "exec-repair:task:" + message.execTaskId();
+        String action = message.action();
+        return action == null || action.isBlank() ? base : base + ":" + action;
     }
 }

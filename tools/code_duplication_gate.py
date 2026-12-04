@@ -20,16 +20,28 @@ Usage:
   code_duplication_gate.py <root>                       # full scan
   code_duplication_gate.py <root> --diff-from REF       # flag groups touching
                                                         # files changed since REF
+                                                        # (untracked new files count
+                                                        # as fully changed)
   code_duplication_gate.py <root> --emit-baseline F     # record stock groups
   code_duplication_gate.py <root> --baseline F          # exempt stock only for
                                                         # the SAME file sets --
                                                         # a new copy into a new
                                                         # file turns RED
-  code_duplication_gate.py --selftest                   # 17 checks, exit 1 if
+  code_duplication_gate.py --selftest                   # 30 checks, exit 1 if
                                                         # the gate misfires
+
+Population accounting (P18: a checker must never fold its own failure into a
+clean verdict):
+  * every verdict run prints a population line (files/windows/groups plus the
+    unreadable count) -- "GREEN" over an empty or shrunken tree is visible;
+  * an unreadable source file is named and refuses the verdict (rc 2): a file
+    the gate cannot read may hold the copy it is supposed to catch;
+  * file population below DUP_GATE_MIN_FILES refuses the verdict (rc 2);
+  * a missing root is a state error (rc 2), never a clean scan.
 
 Config (hot-updatable; projects must not hardcode):
   DUP_GATE_MIN_LINES     window in non-blank lines, default 8
+  DUP_GATE_MIN_FILES     scanned-file floor for a verdict, default 7300
   DUP_GATE_EXCLUDES      comma-separated path fragments to skip
   DUP_GATE_INCLUDE_EXT   comma-separated source extensions
 
@@ -56,6 +68,18 @@ DEFAULT_EXCLUDES = (
     "frontend/tests/e2e/report,_scratch,db/migration,docs"
 )
 DEFAULT_EXT = ".py,.java,.ts,.js,.vue,.go,.kt,.rs"
+
+
+def env_int(name, default, minimum=0):
+    """Integer env knob with a named refusal: a non-numeric threshold must not
+    die in a traceback (exit 1 reads as a duplicate verdict, not a usage
+    error), it is a state error. Returns None after printing."""
+    raw = os.environ.get(name, str(default))
+    try:
+        return max(minimum, int(raw))
+    except ValueError:
+        print(f"GATE ERROR: {name} must be an integer, got {raw!r}")
+        return None
 
 COMMENT_RE = re.compile(r"^\s*(//|/\*|\*|#(?!!))")
 
@@ -139,19 +163,37 @@ def iter_files(root, excludes, exts):
                 yield os.path.join(dirpath, fn)
 
 
-def shingles(path, k):
-    """Yield (block_hash, start_index, first_normalized_line, file_span)
-    windows of k lines; file_span = (first_file_line, last_file_line) of the
-    window in the CURRENT file (positions after normalization stay pinned)."""
+def read_source(path):
+    """(text, problem): tri-state read. A file the gate cannot open is a
+    reported problem, never a silent zero-window result (P18: an unreadable
+    file may hold exactly the copy this gate exists to catch)."""
     try:
         with open(path, encoding="utf-8", errors="replace") as f:
-            text = f.read()
-    except OSError:
+            return f.read(), None
+    except OSError as e:
+        return None, f"{path}: {type(e).__name__}: {e}"
+
+
+def shingles(path, k, pop=None):
+    """Yield (block_hash, start_index, first_normalized_line, file_span)
+    windows of k lines; file_span = (first_file_line, last_file_line) of the
+    window in the CURRENT file (positions after normalization stay pinned).
+    Population counters (files/windows) and read problems land in `pop`."""
+    text, problem = read_source(path)
+    if pop is not None:
+        pop["files"] += 1
+        if problem:
+            pop["unreadable"].append(problem)
+            return
+    if text is None:
         return
     if path.endswith(".py"):
         text = py_prose_masked(text)
     entries = norm_lines(text)
-    for i in range(0, max(0, len(entries) - k + 1)):
+    windows = max(0, len(entries) - k + 1)
+    if pop is not None:
+        pop["windows"] += windows
+    for i in range(0, windows):
         window_entries = entries[i:i + k]
         window_lines = [l for l, _ in window_entries]
         if all(BOILERPLATE_RE.match(l) for l in window_lines):
@@ -161,10 +203,10 @@ def shingles(path, k):
         yield h, i, window_lines[0], (window_entries[0][1], window_entries[-1][1])
 
 
-def scan_all_windows(root, k, excludes, exts):
+def scan_all_windows(root, k, excludes, exts, pop=None):
     seen = {}
     for path in iter_files(root, excludes, exts):
-        for h, start, sample, span in shingles(path, k):
+        for h, start, sample, span in shingles(path, k, pop):
             seen.setdefault(h, []).append((path, start, sample, span))
     return seen
 
@@ -286,6 +328,21 @@ def changed_line_ranges(root, ref):
             n = int(m.group(2)) if m.group(2) is not None else 1
             if n > 0:
                 ranges[cur].append((start, start + n - 1))
+    # Untracked files are absent from `git diff`: a copy created in a brand new
+    # file that is not staged yet was invisible in diff mode (live false green,
+    # gate self-check 2026-12-04). They count as fully changed.
+    try:
+        raw_new = subprocess.check_output(
+            ["git", "-C", root, "ls-files", "--others", "--exclude-standard"],
+            text=True, stderr=subprocess.STDOUT)
+    except (subprocess.CalledProcessError, FileNotFoundError) as e:
+        print(f"GATE ERROR: git untracked listing failed: {e}")
+        return None
+    for rel in raw_new.splitlines():
+        if not rel.strip():
+            continue
+        p = os.path.normpath(os.path.join(root, rel.strip()))
+        ranges.setdefault(p, []).append((1, 10 ** 9))
     return ranges
 
 
@@ -296,17 +353,31 @@ def overlaps(span, file_ranges):
     return False
 
 
-def run(k, excludes, exts, root, baseline_path, diff_from, emit_path):
+def run(k, excludes, exts, root, baseline_path, diff_from, emit_path,
+        min_files=None):
+    if not os.path.isdir(root):
+        print(f"GATE ERROR: root is not a directory: {root}")
+        return 2
+    if min_files is None:
+        env_floor = env_int("DUP_GATE_MIN_FILES", 7300)
+        if env_floor is None:
+            return 2
+        min_files = env_floor
     ranges = {}
     if diff_from:
         ranges = changed_line_ranges(root, diff_from)
         if ranges is None:
             return 2
 
-    seen = scan_all_windows(root, k, excludes, exts)
+    pop = {"files": 0, "windows": 0, "unreadable": []}
+    seen = scan_all_windows(root, k, excludes, exts, pop)
     all_groups = groups_of(seen)
 
     if emit_path:
+        if not pop["files"]:
+            print("GATE ERROR: refusing to emit a baseline from an empty "
+                  f"population (files=0) root={root}")
+            return 2
         # Portable form: repo-relative paths keep identity literals out of
         # shipped baselines and load_baseline resolves them against the live root.
         groups = {h: sorted(os.path.relpath(p, root) for p in files_of(spots))
@@ -349,6 +420,19 @@ def run(k, excludes, exts, root, baseline_path, diff_from, emit_path):
     scope = f"changed-since-{diff_from}" if diff_from else "full"
     print(f"summary: mode={scope} stock_groups_exempted={stock_exempt} "
           f"flagged_groups={count} min_lines={k}")
+    print(f"population: files={pop['files']} windows={pop['windows']} "
+          f"groups={len(all_groups)} unreadable={len(pop['unreadable'])} "
+          f"floor={min_files}")
+    # A verdict over a half-read tree is not a verdict (P18): name what could
+    # not be read and refuse, without hiding the hits already found above.
+    if pop["unreadable"]:
+        print("GATE ERROR: unreadable sources -- " + " | ".join(pop["unreadable"][:10]))
+        return 2
+    if pop["files"] < min_files:
+        print(f"GATE ERROR: population below floor ({pop['files']} < "
+              f"{min_files}); set DUP_GATE_MIN_FILES only for an intentionally "
+              "small tree -- a shrunken scan cannot clear the gate")
+        return 2
     if count:
         print("GATE RED: identical logic blocks beyond baseline -- R40: "
               "extract a shared component, consume the single source.")
@@ -440,13 +524,15 @@ def selftest(k, excludes, exts):
             gcommit("commit", "-qm", "two copies")
             with open(os.path.join(rp, "a.py"), "a") as f:
                 f.write("\n\ndef far_extra_a(x):\n    return x + 1\n")
-            untouched_block_green = run(k, excludes, exts, rp, None, "HEAD", None) == 0
+            untouched_block_green = run(k, excludes, exts, rp, None, "HEAD",
+                                        None, min_files=0) == 0
             gcommit("add", "-A")
             gcommit("commit", "-qm", "far edit")
             with open(os.path.join(rp, "c.py"), "w") as f:
                 f.write("def f_c():\n" + body + "\n    return value\n")
             gcommit("add", "c.py")
-            staged_new_copy_red = run(k, excludes, exts, rp, None, "HEAD", None) == 1
+            staged_new_copy_red = run(k, excludes, exts, rp, None, "HEAD",
+                                      None, min_files=0) == 1
             os.remove(os.path.join(rp, "c.py"))
             with open(os.path.join(rp, "b.py"), encoding="utf-8") as f:
                 content = f.read()
@@ -456,13 +542,68 @@ def selftest(k, excludes, exts):
             with open(os.path.join(rp, "b.py"), "w") as f:
                 f.write(content.replace("    value = step1 * 2 + offset\n",
                                         "    value = step1 * 2 + offset\n\n", 1))
-            touched_block_red = run(k, excludes, exts, rp, None, "HEAD", None) == 1
+            touched_block_red = run(k, excludes, exts, rp, None, "HEAD",
+                                    None, min_files=0) == 1
+
+            # Untracked-file blind spot (live false green, gate self-check
+            # 2026-12-04: `git diff` never lists a file that is not staged
+            # yet, so a copy landing in a brand-new file passed diff mode).
+            # Needs a miss case (clean tree green) and a hit case.
+            with tempfile.TemporaryDirectory() as up:
+                def ucommit(*a):
+                    subprocess.check_call(["git", *a], cwd=up, env=genv,
+                                          stdout=subprocess.DEVNULL)
+                ucommit("init", "-q")
+                for name in ("a.py", "b.py"):
+                    with open(os.path.join(up, name), "w") as f:
+                        f.write(f"def f_{name[0]}():\n" + body
+                                + "\n    return value\n")
+                ucommit("add", "-A")
+                ucommit("commit", "-qm", "two copies")
+                untracked_clean_green = run(k, excludes, exts, up, None, "HEAD",
+                                            None, min_files=0) == 0
+                with open(os.path.join(up, "c.py"), "w") as f:
+                    f.write("def f_c():\n" + body + "\n    return value\n")
+                untracked_copy_red = run(k, excludes, exts, up, None, "HEAD",
+                                         None, min_files=0) == 1
+
+        # Population accounting (P18): a verdict the gate cannot actually
+        # reach is refused, never reported clean -- missing root, unreadable
+        # source, shrunken tree, non-numeric threshold all exit 2.
+        missing_root_rc2 = run(k, excludes, exts,
+                               os.path.join(td, "no-such-dir"),
+                               None, None, None, min_files=0) == 2
+        with tempfile.TemporaryDirectory() as up2:
+            for name in ("a.py", "b.py"):
+                with open(os.path.join(up2, name), "w") as f:
+                    f.write(f"def f_{name[0]}():\n" + body
+                            + "\n    return value\n")
+            readable_pair_red = run(k, excludes, exts, up2, None, None, None,
+                                    min_files=0) == 1
+            os.chmod(os.path.join(up2, "b.py"), 0o000)
+            try:
+                unreadable_source_rc2 = run(k, excludes, exts, up2, None, None,
+                                            None, min_files=0) == 2
+            finally:
+                os.chmod(os.path.join(up2, "b.py"), 0o644)
+        population_floor_rc2 = run(k, excludes, exts, td, None, None, None,
+                                   min_files=9999) == 2
+        prev_floor = os.environ.get("DUP_GATE_MIN_FILES")
+        os.environ["DUP_GATE_MIN_FILES"] = "not-a-number"
+        try:
+            bad_floor_env_rc2 = run(k, excludes, exts, td, None, None,
+                                    None) == 2
+        finally:
+            if prev_floor is None:
+                os.environ.pop("DUP_GATE_MIN_FILES", None)
+            else:
+                os.environ["DUP_GATE_MIN_FILES"] = prev_floor
 
         sub = os.path.join(td, "sub")
         os.makedirs(sub, exist_ok=True)
         with open(os.path.join(sub, "c.py"), "w") as f:
             f.write("def gamma():\n" + body + "\n    return value\n")
-        third_red = run(k, excludes, exts, td, bl, None, None) == 1
+        third_red = run(k, excludes, exts, td, bl, None, None, min_files=0) == 1
 
         # Boilerplate filter, bidirectional (the exclusion branch needs both
         # a hit case and a miss case or it is a silent spin):
@@ -652,6 +793,13 @@ def selftest(k, excludes, exts):
                "line-aware-untouched-block-not-flagged": untouched_block_green,
                "line-aware-staged-new-copy-flagged": staged_new_copy_red,
                "line-aware-touched-block-flagged": touched_block_red,
+               "diff-mode-clean-tree-green": untracked_clean_green,
+               "diff-mode-untracked-copy-flagged": untracked_copy_red,
+               "repeated-pair-red-before-chmod": readable_pair_red,
+               "missing-root-refuses-verdict": missing_root_rc2,
+               "unreadable-source-refuses-verdict": unreadable_source_rc2,
+               "population-floor-refuses-verdict": population_floor_rc2,
+               "non-numeric-floor-env-refuses-verdict": bad_floor_env_rc2,
                "pure-import-window-excluded": boilerplate_green,
                "logic-after-imports-still-flagged": logic_after_imports_red,
                "parenthesized-import-window-excluded": paren_green,
@@ -682,7 +830,9 @@ def main():
                          "since this ref are flagged (stock untouched)")
     ap.add_argument("--selftest", action="store_true")
     args = ap.parse_args()
-    k = max(2, int(os.environ.get("DUP_GATE_MIN_LINES", "8")))
+    k = env_int("DUP_GATE_MIN_LINES", 8, minimum=2)
+    if k is None:
+        sys.exit(2)
     excludes = os.environ.get("DUP_GATE_EXCLUDES", DEFAULT_EXCLUDES).split(",")
     exts = {e.strip().lower() for e in
             os.environ.get("DUP_GATE_INCLUDE_EXT", DEFAULT_EXT).split(",")}

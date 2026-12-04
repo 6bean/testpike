@@ -16,6 +16,7 @@ Real browser + real admin->core chain only; every assertion is unconditional
 from playwright.sync_api import expect
 
 from conftest import assert_no_errors, nav_to, pick_project_in_header, row_cmd
+from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 _PAGE_SIZE = 10  # RequirementListView default `size = ref(10)`
 
@@ -136,6 +137,8 @@ def test_requirement_version_history_dialog(logged_in, api_client, collectors, u
 
     dialog = page.locator('[data-test="req-version-dialog"]')
     expect(dialog).to_be_visible(timeout=10000)
+    print("[GAUGE] req-version-dialog "
+          f"{assert_dialog_zero_phantom_scrollbar(page, '[data-test=\"req-version-dialog\"]')}")
     expect(dialog.locator('[data-test="req-version-target"]')).to_contain_text(f"{uniq}-chain-edit2")
 
     version_rows = dialog.locator('[data-test="req-version-table"] tbody tr.el-table__row')

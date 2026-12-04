@@ -32,10 +32,10 @@ public class ReportGenerateScheduler {
         try {
             int generated = reportGenerateService.runWeekly();
             if (generated > 0) {
-                log.info("报表中心周报生成完成：{} 期（含全局维）", generated);
+                log.info("report center weekly generation complete: {} periods (global dimension included)", generated);
             }
         } catch (Exception e) {
-            log.warn("周报生成失败（下周自动重试，幂等覆盖）: {}", e.getMessage());
+            log.warn("weekly report generation failed (auto retry next week, idempotent overwrite): {}", e.getMessage());
             jobRunner.alert("reportWeeklyGenerate", e);
         }
     }
@@ -47,10 +47,10 @@ public class ReportGenerateScheduler {
         try {
             int generated = reportGenerateService.runMonthly();
             if (generated > 0) {
-                log.info("报表中心月报生成完成：{} 期（含全局维）", generated);
+                log.info("report center monthly generation complete: {} periods (global dimension included)", generated);
             }
         } catch (Exception e) {
-            log.warn("月报生成失败（下月自动重试，幂等覆盖）: {}", e.getMessage());
+            log.warn("monthly report generation failed (auto retry next month, idempotent overwrite): {}", e.getMessage());
             jobRunner.alert("reportMonthlyGenerate", e);
         }
     }

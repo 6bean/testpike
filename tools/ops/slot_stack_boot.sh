@@ -19,8 +19,12 @@ export REPO_ROOT
 # (otherwise chain_slot.py sees no slot and the boot aborts with SLOT_ENV_MISSING).
 cd "$REPO_ROOT" || { echo "CWD_UNREACHABLE: $REPO_ROOT" >&2; exit 2; }
 
-# Slot env for this chain: resolved, never named (main chain has none by design).
-CHAIN_SLOT="$(python3 "$REPO_ROOT/scripts/chain_slot.py" env-path --no-create 2>/dev/null || true)"
+# Slot env for this chain: resolved through the single-source accessor. On the
+# main tree env-path refuses by design (slot 0 runs on the repo .env), so the
+# bare env-path call that used to live here aborted every main-chain window.
+# shellcheck source=/dev/null
+source "$REPO_ROOT/tools/ops/service_launcher.sh"
+CHAIN_SLOT="$(tp_resolve_slot_env "$REPO_ROOT" || true)"
 SLOT_ENV="${SLOT_ENV:-$CHAIN_SLOT}"
 if [ -z "$SLOT_ENV" ]; then
   echo "SLOT_ENV_MISSING: this chain has no slot env" >&2
@@ -31,9 +35,13 @@ fi
 # port overrides for chain slot 1. Secrets stay out of this file (R1) — the
 # unit sources ./.env first, then this override layer.
 export TP_SLOT_ENV="${TP_SLOT_ENV:-$SLOT_ENV}"
-# Slot number is derived from the slot env file name (e.g. "<chain>.slot3.env"),
-# never hardcoded: per-slot log roots keep parallel chains from colliding (R47).
-SLOT_NO="$(basename "$SLOT_ENV" .env | sed 's/.*slot//')"
+# Slot number is derived from the slot env file name (e.g. "<chain>.slot3.env");
+# the repo .env (main chain, slot 0) has no slot token, so fall back to 0 —
+# never hardcoded per file: parallel chains keep collision-free per-slot log roots (R47).
+case "$(basename "$SLOT_ENV")" in
+  .env) SLOT_NO=0 ;;
+  *)    SLOT_NO="$(basename "$SLOT_ENV" .env | sed 's/.*slot//')" ;;
+esac
 LIVE="${TP_LIVE_LOG:-/tmp/testpike-tick-live.log}"
 LOG_DIR="/tmp/tp-slot${SLOT_NO}-stack"
 BOOT_LOG="$LOG_DIR/boot.log"

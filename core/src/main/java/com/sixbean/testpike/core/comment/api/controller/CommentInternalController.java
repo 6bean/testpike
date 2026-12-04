@@ -1,5 +1,8 @@
 package com.sixbean.testpike.core.comment.api.controller;
 
+import com.sixbean.testpike.common.storage.Upload;
+import com.sixbean.testpike.common.storage.UploadChannel;
+
 import com.sixbean.testpike.common.clientobject.Response;
 import com.sixbean.testpike.common.storage.StorageGrant;
 import com.sixbean.testpike.core.comment.api.dto.CommentAttachmentInfo;
@@ -72,6 +75,7 @@ public class CommentInternalController {
     }
 
     /** Comment attachment upload (multipart byte relay, same pattern as ToolMarket import; validation rejection means no database persistence and no object is stored). */
+    @Upload(UploadChannel.COMMENT_ATTACHMENT)
     @PostMapping("/{commentId}/attachments")
     public Response<CommentAttachmentInfo> uploadAttachment(@PathVariable long commentId,
                                                             @RequestPart("file") MultipartFile file)

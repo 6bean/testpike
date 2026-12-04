@@ -3,6 +3,7 @@ package com.sixbean.testpike.admin.ai.infrastructure.remote.client;
 import com.sixbean.testpike.admin.ai.api.dto.ChunkContextView;
 import com.sixbean.testpike.admin.ai.api.dto.ConfirmExtractionRequest;
 import com.sixbean.testpike.admin.ai.api.dto.ConfirmExtractionResultView;
+import com.sixbean.testpike.admin.ai.api.dto.ResolveExtractionConflictRequest;
 import com.sixbean.testpike.admin.ai.api.dto.DocumentCategoryRequest;
 import com.sixbean.testpike.admin.ai.api.dto.DocumentChunkView;
 import com.sixbean.testpike.admin.ai.api.dto.DocumentInfoView;
@@ -10,6 +11,9 @@ import com.sixbean.testpike.admin.ai.api.dto.DocumentUsageSwitchesRequest;
 import com.sixbean.testpike.admin.ai.api.dto.ExtractRequest;
 import com.sixbean.testpike.admin.ai.api.dto.ExtractionPreviewView;
 import com.sixbean.testpike.admin.ai.api.dto.ExtractionEventView;
+import com.sixbean.testpike.admin.ai.api.dto.ImageAssetRerunReceiptView;
+import com.sixbean.testpike.admin.ai.api.dto.ImageLinkOcrTextView;
+import com.sixbean.testpike.admin.ai.api.dto.ImageLinkQueueView;
 import com.sixbean.testpike.admin.auth.app.component.UserContext;
 import com.sixbean.testpike.admin.project.api.dto.PageView;
 import com.sixbean.testpike.common.client.RestClientInvoker;
@@ -59,12 +63,16 @@ public class RestCoreDocumentClient implements CoreDocumentClient {
     }
 
     @Override
-    public DocumentInfoView upload(long projectId, byte[] file, String fileName, String category) {
+    public DocumentInfoView upload(long projectId, byte[] file, String fileName, String category,
+                                   Long setId) {
         MultipartBodyBuilder body = new MultipartBodyBuilder();
         body.part("file", file, MediaType.APPLICATION_OCTET_STREAM).filename(fileName);
         body.part("projectId", projectId);
         if (category != null && !category.isBlank()) {
             body.part("category", category);
+        }
+        if (setId != null) {
+            body.part("setId", setId);
         }
         return RestClientInvoker.callMultipart(rest, "/internal/documents", body,
                 new ParameterizedTypeReference<Response<DocumentInfoView>>() {
@@ -73,7 +81,7 @@ public class RestCoreDocumentClient implements CoreDocumentClient {
 
     @Override
     public PageView<DocumentInfoView> list(long projectId, Integer status, String keyword, String category,
-                                           int page, int size, String sortBy, String sortDir) {
+                                           Long setId, int page, int size, String sortBy, String sortDir) {
         StringBuilder uri = new StringBuilder("/internal/documents?projectId=").append(projectId);
         if (status != null) {
             uri.append("&status=").append(status);
@@ -84,6 +92,9 @@ public class RestCoreDocumentClient implements CoreDocumentClient {
         if (category != null && !category.isBlank()) {
             uri.append("&category=").append(URLEncoder.encode(category.trim().toUpperCase(),
                     StandardCharsets.UTF_8));
+        }
+        if (setId != null) {
+            uri.append("&setId=").append(setId);
         }
         uri.append("&page=").append(page).append("&size=").append(size);
         if (sortBy != null && !sortBy.isBlank()) {
@@ -139,10 +150,97 @@ public class RestCoreDocumentClient implements CoreDocumentClient {
     }
 
     @Override
-    public ExtractionPreviewView extraction(long id, int page, int size) {
-        return callReadOnly("/internal/documents/" + id + "/extraction?page="
-                + page + "&size=" + size, new ParameterizedTypeReference<>() {
+    public DocumentInfoView reparseImage(long id) {
+        return call(HttpMethod.POST, "/internal/documents/" + id + "/reparse", null,
+                new ParameterizedTypeReference<>() {
                 });
+    }
+
+    @Override
+    public ImageLinkQueueView imageLinkQueue(long id, String status, int page, int size) {
+        StringBuilder uri = new StringBuilder("/internal/documents/").append(id)
+                .append("/image-links/queue?page=").append(page)
+                .append("&size=").append(size);
+        if (status != null && !status.isBlank()) {
+            uri.append("&status=").append(URLEncoder.encode(status.trim(), StandardCharsets.UTF_8));
+        }
+        return callReadOnly(uri.toString(), new ParameterizedTypeReference<>() {
+        });
+    }
+
+    @Override
+    public void confirmImageLink(long id, long linkId) {
+        call(HttpMethod.POST, "/internal/documents/" + id + "/image-links/" + linkId + "/confirm",
+                null, new ParameterizedTypeReference<Response<Void>>() {
+                });
+    }
+
+    @Override
+    public void rejectImageLink(long id, long linkId) {
+        call(HttpMethod.POST, "/internal/documents/" + id + "/image-links/" + linkId + "/reject",
+                null, new ParameterizedTypeReference<Response<Void>>() {
+                });
+    }
+
+    @Override
+    public String imageLinkViewUrl(long id, long linkId) {
+        return callReadOnly("/internal/documents/" + id + "/image-links/" + linkId + "/view-url",
+                new ParameterizedTypeReference<>() {
+                });
+    }
+
+    @Override
+    public String saveImageLinkSupplement(long id, long linkId, String supplement) {
+        return call(HttpMethod.PUT, "/internal/documents/" + id + "/image-links/" + linkId + "/supplement",
+                new com.sixbean.testpike.admin.ai.api.dto.ImageLinkSupplementRequest(supplement),
+                new ParameterizedTypeReference<>() {
+                });
+    }
+
+    @Override
+    public ImageLinkOcrTextView imageLinkOcrText(long id, long linkId) {
+        return callReadOnly("/internal/documents/" + id + "/image-links/" + linkId + "/ocr-text",
+                new ParameterizedTypeReference<>() {
+                });
+    }
+
+    @Override
+    public ImageAssetRerunReceiptView rerunImageLinkTranscription(long id, long linkId) {
+        return call(HttpMethod.POST,
+                "/internal/documents/" + id + "/image-links/" + linkId + "/retranscribe",
+                null, new ParameterizedTypeReference<>() {
+                });
+    }
+
+    @Override
+    public ExtractionPreviewView extraction(long id, int page, int size) {
+        try {
+            return callReadOnly("/internal/documents/" + id + "/extraction?page="
+                    + page + "&size=" + size, new ParameterizedTypeReference<>() {
+                    });
+        } catch (RuntimeException ex) {
+            if (hasTimeoutCause(ex)) {
+                throw previewTimeoutRejection(id);
+            }
+            throw ex;
+        }
+    }
+
+    /**
+     * Rejection once the preview read outlives the internal read window: names the
+     * cause (response timeout), the document under preview, the applied window and
+     * the entry that retries, so the operator does not mistake it for the service
+     * being down.
+     */
+    ServiceException previewTimeoutRejection(long documentId) {
+        long windowSeconds = RestClientInvoker.internalReadWindow().toSeconds();
+        return new ServiceException(
+                "The preview of document " + documentId + " did not come back within "
+                        + windowSeconds + " s, so the request timed out while the preview was"
+                        + " still being assembled. Open the Documents page and use the"
+                        + " \"Preview\" entry of this document again shortly.",
+                BizErrorCode.SERVICE_UNAVAILABLE)
+                .withMessageKey("document.preview.timeout", documentId, windowSeconds);
     }
 
     @Override
@@ -194,6 +292,30 @@ public class RestCoreDocumentClient implements CoreDocumentClient {
     }
 
     @Override
+    public List<ExtractionEventView> imageParseEvents(long id, long cursor, Integer limit) {
+        return imageParseEvents(id, cursor, limit, null);
+    }
+
+    @Override
+    public List<ExtractionEventView> imageParseEvents(long id, long cursor, Integer limit,
+                                                      String runToken) {
+        String url = "/internal/documents/" + id + "/image-parse-events?cursor=" + cursor
+                + (limit == null || limit <= 0 ? "" : "&limit=" + limit)
+                + (runToken == null || runToken.isBlank() ? "" : "&runToken=" + runToken);
+        return callReadOnly(url, new ParameterizedTypeReference<>() {
+        });
+    }
+
+    @Override
+    public List<com.sixbean.testpike.admin.ai.api.dto.AiTaskRunView> imageParseRuns(
+            long id, Integer limit) {
+        String url = "/internal/documents/" + id + "/image-parse-runs"
+                + (limit == null || limit <= 0 ? "" : "?limit=" + limit);
+        return callReadOnly(url, new ParameterizedTypeReference<>() {
+        });
+    }
+
+    @Override
     public List<DocumentChunkView> chunks(long id) {
         return call(HttpMethod.GET, "/internal/documents/" + id + "/chunks", null,
                 new ParameterizedTypeReference<>() {
@@ -212,6 +334,13 @@ public class RestCoreDocumentClient implements CoreDocumentClient {
     public ConfirmExtractionResultView confirmExtraction(long id, ConfirmExtractionRequest request) {
         return call(HttpMethod.POST, "/internal/documents/" + id + "/confirm-extraction",
                 request, new ParameterizedTypeReference<>() {
+                });
+    }
+
+    @Override
+    public void resolveExtractionConflict(long id, ResolveExtractionConflictRequest request) {
+        call(HttpMethod.POST, "/internal/documents/" + id + "/extraction/resolve-conflict",
+                request, new ParameterizedTypeReference<Response<Void>>() {
                 });
     }
 
@@ -242,10 +371,12 @@ public class RestCoreDocumentClient implements CoreDocumentClient {
      */
     ServiceException confirmAllTimeoutRejection(long documentId) {
         return new ServiceException(
-                "全部入库本轮未在 " + confirmAllWindow.toSeconds() + " 秒转发时限内返回"
-                        + "（服务层可能仍在继续入库；时限可经启动配置 "
-                        + "ai.document.confirm-all-forward-read-timeout-seconds 调整，重启生效）。"
-                        + "稍后重新点击「全部入库并生成用例」即可续上，已入库条目自动跳过、不会重复写入",
+                "The store-all request did not return within " + confirmAllWindow.toSeconds()
+                        + " s (the service layer may still be writing; the limit is adjustable via"
+                        + " the startup config"
+                        + " ai.document.confirm-all-forward-read-timeout-seconds and takes effect"
+                        + " after a restart). Click \"Store All & Generate Cases\" again later to"
+                        + " resume - stored items are skipped automatically, nothing is written twice",
                 BizErrorCode.SERVICE_UNAVAILABLE);
     }
 

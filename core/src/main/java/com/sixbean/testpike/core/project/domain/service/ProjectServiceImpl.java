@@ -175,7 +175,7 @@ public class ProjectServiceImpl implements ProjectService {
                 this::mapRow, viewerId, projectId);
         if (rows.isEmpty()) {
             throw new ServiceException("项目 %d 不存在或已被删除，请前往「项目管理」重新选择项目",
-                    BizErrorCode.NOT_FOUND, projectId);
+                    BizErrorCode.NOT_FOUND, projectId).withMessageKey("project.query.missing", projectId);
         }
         return rows.get(0);
     }
@@ -188,11 +188,11 @@ public class ProjectServiceImpl implements ProjectService {
         String code = trimToNull(input.code());
         if (name == null || name.length() > 100) {
             throw new ServiceException("项目名称不能为空且不超过 100 字，请在「新建项目」弹窗重新填写项目名称",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("project.create.name_invalid");
         }
         if (code == null || code.length() > 20) {
             throw new ServiceException("项目编码不能为空且不超过 20 字符，请在「新建项目」弹窗按正确格式填写（如 TP-001）",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("project.create.code_invalid");
         }
         String lang = input.defaultLang() == null || input.defaultLang().isBlank()
                 ? "zh-CN" : input.defaultLang().trim();
@@ -212,7 +212,7 @@ public class ProjectServiceImpl implements ProjectService {
         } catch (DuplicateKeyException e) {
             throw new ServiceException(
                     "项目编码 %s 已存在，请在「新建项目」弹窗改成未被占用的编码（如 TP-001）后重试",
-                    BizErrorCode.RESOURCE_CONFLICT, code);
+                    BizErrorCode.RESOURCE_CONFLICT, code).withMessageKey("project.create.code_duplicate", code);
         }
     }
 
@@ -223,13 +223,13 @@ public class ProjectServiceImpl implements ProjectService {
         String name = trimToNull(input.name());
         if (name == null || name.length() > 100) {
             throw new ServiceException("项目名称不能为空且不超过 100 字，请在「编辑项目」弹窗重新填写项目名称",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("project.update.name_invalid");
         }
         String jiraKey = trimToNull(input.jiraProjectId());
         if (jiraKey != null && !JIRA_KEY_PATTERN.matcher(jiraKey).matches()) {
             throw new ServiceException(
                     "JIRA 项目键格式非法（仅大写字母开头，字母数字 2~10 位），请在「编辑项目」的「项目属性」区改成正确写法（如 TP2026）",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("project.update.jira_key_invalid");
         }
         Long testOwner = input.testOwnerId();
         Long devOwner = input.devOwnerId();
@@ -242,28 +242,28 @@ public class ProjectServiceImpl implements ProjectService {
         Integer mode = input.storageMode();
         if (mode != null && (mode < 1 || mode > 3)) {
             throw new ServiceException("存储模式仅支持 1=系统默认 2=本地 3=云，请在「编辑项目」的「项目属性」区改成三者之一",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("project.update.storage_mode_invalid");
         }
         Integer kbEnabled = input.kbEnabled();
         if (kbEnabled != null && (kbEnabled < 0 || kbEnabled > 1)) {
             throw new ServiceException("知识库开关仅接受 0=关 1=开，请在「编辑项目」的「项目属性」区改成 0 或 1",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("project.update.kb_switch_invalid");
         }
         Integer notifyFeishu = input.notifyFeishu();
         if (notifyFeishu != null && (notifyFeishu < 0 || notifyFeishu > 1)) {
             throw new ServiceException("飞书群通知开关仅接受 0=仅站内 1=开，请在「编辑项目」的「项目属性」区改成 0 或 1",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("project.update.feishu_switch_invalid");
         }
         Integer poolQuotaPct = input.poolQuotaPct();
         if (poolQuotaPct != null && (poolQuotaPct < 1 || poolQuotaPct > 100)) {
             throw new ServiceException(
                     "资源池并发配额仅支持 1~100 的百分比（留空=不限），请在「编辑项目」的「项目属性」区改成该区间内的数值或留空",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("project.update.pool_quota_invalid");
         }
         Integer pageInspectEnabled = input.pageInspectEnabled();
         if (pageInspectEnabled != null && (pageInspectEnabled < 0 || pageInspectEnabled > 1)) {
             throw new ServiceException("页面探查开关仅接受 0=关 1=开，请在「编辑项目」的「项目属性」区改成 0 或 1",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("project.update.inspect_switch_invalid");
         }
         jdbcTemplate.update("""
                 UPDATE tp_project SET name = ?, default_lang = ?, default_priority = ?,
@@ -292,7 +292,8 @@ public class ProjectServiceImpl implements ProjectService {
         if (alive == null || alive == 0) {
             throw new ServiceException(
                     "%s不存在（用户 %d 未找到或已删除），请在「编辑项目」的负责人下拉中重新选择在职成员",
-                    BizErrorCode.VALIDATION_ERROR, label, userId);
+                    BizErrorCode.VALIDATION_ERROR, label, userId)
+                 .withMessageKey("project.owner.missing", label, userId);
         }
     }
 
@@ -300,7 +301,7 @@ public class ProjectServiceImpl implements ProjectService {
     private void assertStoragePath(String path, String label) {
         if (path != null && path.length() > 300) {
             throw new ServiceException("%s不能超过 300 字符，请在「编辑项目」的「项目属性」区改成更短的路径",
-                    BizErrorCode.VALIDATION_ERROR, label);
+                    BizErrorCode.VALIDATION_ERROR, label).withMessageKey("project.path.too_long", label);
         }
     }
 
@@ -337,7 +338,7 @@ public class ProjectServiceImpl implements ProjectService {
         ProjectInfo info = get(projectId);
         if (info.status() != 2) {
             throw new ServiceException("项目未归档（不在「归档项目」列表），无需还原；如需还原请前往「归档项目」列表选择已归档项目",
-                    BizErrorCode.NOT_FOUND);
+                    BizErrorCode.NOT_FOUND).withMessageKey("project.restore.not_archived");
         }
         jdbcTemplate.update("UPDATE tp_project SET status = 1, updated_at = now() WHERE id = ?", projectId);
         return get(projectId);
@@ -353,7 +354,8 @@ public class ProjectServiceImpl implements ProjectService {
         if (!check.deletable() && !force) {
             throw new ServiceException(
                     "该项目下还有 %s，无法删除；如确认级联删除，请在「项目管理」列表点击「彻底删除」并在弹窗确认级联后重试",
-                    BizErrorCode.RESOURCE_CONFLICT, DeleteGuard.joinMessages(check.refs()));
+                    BizErrorCode.RESOURCE_CONFLICT, DeleteGuard.joinMessages(check.refs()))
+                 .withMessageKey("project.purge.referenced", DeleteGuard.joinMessages(check.refs()));
         }
         jdbcTemplate.update("DELETE FROM tp_plan_deviation WHERE plan_id IN (SELECT id FROM tp_exec_plan WHERE project_id = ?)", projectId);
         jdbcTemplate.update("DELETE FROM tp_plan_case WHERE plan_id IN (SELECT id FROM tp_exec_plan WHERE project_id = ?)", projectId);

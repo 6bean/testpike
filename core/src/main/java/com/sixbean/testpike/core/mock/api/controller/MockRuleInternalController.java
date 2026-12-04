@@ -144,6 +144,16 @@ public class MockRuleInternalController {
         return Response.builderSuccess(spaceService.snapshot(spaceKey));
     }
 
+    /**
+     * Routing handles of every published space: the traffic plane polls this
+     * list, then one snapshot per handle, so publishing a new space reaches the
+     * mock server without a restart.
+     */
+    @GetMapping("/snapshot/list")
+    public Response<List<String>> listPublishedSnapshots() {
+        return Response.builderSuccess(spaceService.listPublishedSpaceKeys());
+    }
+
     /** Create a stub rule under a space (save-chain validation single point). */
     @PostMapping("/stub/create")
     public Response<Long> createStub(@RequestParam long spaceId, @RequestBody MockStubInput input) {

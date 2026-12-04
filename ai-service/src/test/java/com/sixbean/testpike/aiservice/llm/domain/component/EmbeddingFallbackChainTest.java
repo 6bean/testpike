@@ -34,7 +34,6 @@ class EmbeddingFallbackChainTest {
         return new LlmEmbeddingResult(List.of(new float[dimension]), "dashscope-compatible",
                 "text-embedding-v3", 5, 10L);
     }
-
     
     private EmbeddingRouter stubRouter(List<EmbeddingEndpointConfig> chain) {
         return new EmbeddingRouter(new CoreGateway("http://localhost:8083"), new EmbeddingProperties()) {
@@ -57,7 +56,7 @@ class EmbeddingFallbackChainTest {
     }
 
     @Test
-    void 空链_failclosed_50201人话点名配置路径() {
+    void emptyRouteChainFailsClosedAndNamesEmbeddingProvider() {
         LlmProviderFactory factory = new LlmProviderFactory(
                 new MockLlmProvider("m"), new LlmProperties(), new ObjectMapper()) {
             @Override
@@ -67,14 +66,13 @@ class EmbeddingFallbackChainTest {
         };
         ServiceException ex = assertThrows(ServiceException.class, () -> chain(factory, List.of(),
                 new LlmRetryPolicy(1, 1, 2))
-                .embed(EmbeddingCompletionRequest.of("text-embedding-v3", List.of("文本")), 1L));
+                .embed(EmbeddingCompletionRequest.of("text-embedding-v3", List.of("文本")), 1L)); // no-cjk-keep: chinese embedding payload is the business-content corpus fixture
         assertEquals(BizErrorCode.AI_PROVIDER_ERROR, ex.getCode());
-        assertTrue(ex.getMessage().contains("embedding"), "人话须点名 embedding：" + ex.getMessage());
+        assertTrue(ex.getMessage().contains("embedding"), "refusal must name embedding: " + ex.getMessage());
     }
-
     
     @Test
-    void 首位候选端点模型名锚路由端点_不残留调用方缺省名() {
+    void firstCandidateModelNameAnchorsRoutedEndpointNotCallerDefault() {
         List<String> sentModels = new ArrayList<>();
         LlmProviderFactory factory = new LlmProviderFactory(
                 new MockLlmProvider("m"), new LlmProperties(), new ObjectMapper()) {
@@ -96,14 +94,14 @@ class EmbeddingFallbackChainTest {
                         "sk-x", "http://localhost:4000/v1",
                         EmbeddingEndpointConfig.SOURCE_DEFAULT_EMB, 1536, 1196L)),
                 new LlmRetryPolicy(1, 1, 2))
-                .embed(EmbeddingCompletionRequest.of("text-embedding-v3", List.of("文本")), 0L);
+                .embed(EmbeddingCompletionRequest.of("text-embedding-v3", List.of("文本")), 0L); // no-cjk-keep: chinese embedding payload is the business-content corpus fixture
         assertEquals(List.of("text-embedding-v4"), sentModels,
-                "首位候选端点请求模型名=路由端点自有模型名（清单权威），禁残留调用方缺省 v3");
-        assertEquals(1536, result.embeddings().get(0).length, "维度 guard 放行=入库可行");
+                "the routed request must carry the endpoint's own model name (catalog authority), never the caller default v3");
+        assertEquals(1536, result.embeddings().get(0).length, "guard passes the routed dimension so persisting stays feasible");
     }
 
     @Test
-    void 首位候选端点失败_降级次候选端点成功() {
+    void firstCandidateFailureFallsBackToSecondCandidate() {
         AtomicInteger calls = new AtomicInteger();
         LlmProviderFactory factory = new LlmProviderFactory(
                 new MockLlmProvider("m"), new LlmProperties(), new ObjectMapper()) {
@@ -116,7 +114,7 @@ class EmbeddingFallbackChainTest {
             public LlmEmbeddingResult embedFor(EmbeddingCompletionRequest request,
                                                EmbeddingEndpointConfig endpoint, Duration timeout) {
                 if (calls.incrementAndGet() == 1) {
-                    throw new ServiceException("AI 供应商调用失败: 503", BizErrorCode.AI_PROVIDER_ERROR);
+                    throw new ServiceException("AI provider call failed: 503", BizErrorCode.AI_PROVIDER_ERROR);
                 }
                 return vectors(endpoint.dimension());
             }
@@ -124,13 +122,13 @@ class EmbeddingFallbackChainTest {
         LlmEmbeddingResult result = chain(factory,
                 List.of(endpoint(1L, "https://a/v1", 3), endpoint(2L, "https://b/v1", 3)),
                 new LlmRetryPolicy(1, 1, 2)).embed(
-                        EmbeddingCompletionRequest.of("emb-1", List.of("文本")), 1L);
-        assertEquals(2, calls.get(), "首位候选端点 1 次 + 次候选端点 1 次（retry=1 不重掷）");
+                        EmbeddingCompletionRequest.of("emb-1", List.of("文本")), 1L); // no-cjk-keep: chinese embedding payload is the business-content corpus fixture
+        assertEquals(2, calls.get(), "first candidate once + second candidate once (retry=1, no re-roll)");
         assertEquals(3, result.embeddings().get(0).length);
     }
 
     @Test
-    void 重试耗尽_换链路次数含退避基数() {
+    void retryExhaustionWalksEveryEndpointWithinBackoffBudget() {
         AtomicInteger calls = new AtomicInteger();
         LlmProviderFactory factory = new LlmProviderFactory(
                 new MockLlmProvider("m"), new LlmProperties(), new ObjectMapper()) {
@@ -143,19 +141,19 @@ class EmbeddingFallbackChainTest {
             public LlmEmbeddingResult embedFor(EmbeddingCompletionRequest request,
                                                EmbeddingEndpointConfig endpoint, Duration timeout) {
                 calls.incrementAndGet();
-                throw new ServiceException("模型调用超时", BizErrorCode.AI_TIMEOUT);
+                throw new ServiceException("model call timeout", BizErrorCode.AI_TIMEOUT);
             }
         };
         ServiceException ex = assertThrows(ServiceException.class, () -> chain(factory,
                 List.of(endpoint(1L, "https://a/v1", 3), endpoint(2L, "https://b/v1", 3)),
                 new LlmRetryPolicy(2, 1, 2)).embed(
-                        EmbeddingCompletionRequest.of("emb-1", List.of("文本")), 1L));
-        assertEquals(4, calls.get(), "逐链路重试耗尽后降级（IT-EMB-05 退避≤3 语义的小基数复现）");
-        assertEquals(BizErrorCode.AI_TIMEOUT, ex.getCode(), "保留最后一次错误码");
+                        EmbeddingCompletionRequest.of("emb-1", List.of("文本")), 1L)); // no-cjk-keep: chinese embedding payload is the business-content corpus fixture
+        assertEquals(4, calls.get(), "each endpoint exhausts its retries before falling back (small-number replay of IT-EMB-05 backoff<=3 semantics)");
+        assertEquals(BizErrorCode.AI_TIMEOUT, ex.getCode(), "the last error code is preserved");
     }
 
     @Test
-    void mock模式_直抛人话禁假向量() {
+    void mockModeThrowsPlainRefusalWithoutFakeVectors() {
         AtomicInteger calls = new AtomicInteger();
         LlmProviderFactory mockFactory = new LlmProviderFactory(
                 new MockLlmProvider("m"), new LlmProperties(), new ObjectMapper()) {
@@ -163,22 +161,22 @@ class EmbeddingFallbackChainTest {
             public LlmEmbeddingResult embedFor(EmbeddingCompletionRequest request,
                                                EmbeddingEndpointConfig endpoint, Duration timeout) {
                 calls.incrementAndGet();
-                throw new ServiceException("embedding 服务不可用：当前为 mock 替身模式，"
-                        + "请配置真实 embedding 供应商（llm.mock-enabled=false）",
+                throw new ServiceException("embedding service unavailable: running in mock provider mode, "
+                        + "configure a real embedding provider (llm.mock-enabled=false)",
                         BizErrorCode.AI_PROVIDER_ERROR);
             }
         };
         assertTrue(mockFactory.isMock());
         ServiceException ex = assertThrows(ServiceException.class, () -> chain(mockFactory,
                 List.of(endpoint(1L, "https://a/v1", 3)), new LlmRetryPolicy(3, 1, 2))
-                .embed(EmbeddingCompletionRequest.of("emb", List.of("文本")), 1L));
+                .embed(EmbeddingCompletionRequest.of("emb", List.of("文本")), 1L)); // no-cjk-keep: chinese embedding payload is the business-content corpus fixture
         assertEquals(BizErrorCode.AI_PROVIDER_ERROR, ex.getCode());
-        assertTrue(ex.getMessage().contains("mock"), "人话点名 mock 替身：" + ex.getMessage());
-        assertEquals(0, calls.get(), "mock 直抛不进重试/降级链（禁假向量禁空烧）");
+        assertTrue(ex.getMessage().contains("mock"), "refusal must name the mock provider mode: " + ex.getMessage());
+        assertEquals(0, calls.get(), "mock throws before the retry/fallback chain (no fake vectors, no wasted retries)");
     }
 
     @Test
-    void 维度不符_guard拦截_不入库() {
+    void dimensionMismatchIsBlockedByGuardBeforePersist() {
         LlmProviderFactory factory = new LlmProviderFactory(
                 new MockLlmProvider("m"), new LlmProperties(), new ObjectMapper()) {
             @Override
@@ -194,9 +192,9 @@ class EmbeddingFallbackChainTest {
         };
         ServiceException ex = assertThrows(ServiceException.class, () -> chain(factory,
                 List.of(endpoint(1L, "https://a/v1", 3)), new LlmRetryPolicy(1, 1, 2))
-                .embed(EmbeddingCompletionRequest.of("emb", List.of("文本")), 1L));
+                .embed(EmbeddingCompletionRequest.of("emb", List.of("文本")), 1L)); // no-cjk-keep: chinese embedding payload is the business-content corpus fixture
         assertEquals(BizErrorCode.VALIDATION_ERROR, ex.getCode(),
-                "维度 fail-fast（IT-VEC-01 锚在降级链出口统一守）");
-        assertTrue(ex.getMessage().contains("维度"));
+                "dimension fail-fast is anchored at the fallback chain exit (IT-VEC-01)");
+        assertTrue(ex.getMessage().contains("vector dimension"));
     }
 }

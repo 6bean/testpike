@@ -98,13 +98,15 @@ public class LinkageImpactQueryServiceImpl implements LinkageImpactQueryService 
             throw new ServiceException("上游对象类型 " + kind + " 尚未接入联动关系，"
                     + "其待处置影响无法在「待处置的未提交改动」面板展示归属项目；"
                     + "可直接打开对应草稿卡逐条查看处理；如需为该类型建立联动请联系管理员登记配置",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR)  // no-cjk-keep: the fallback sentence keeps its reader wording
+                    .withMessageKey("linkage.impact.upstream_kind_unsupported", kind);
         }
         UpstreamOwnership owner = ownership.resolve(kind, upstreamObjectId)
                 .orElseThrow(() -> new ServiceException("上游" + kind + "对象 " + upstreamObjectId
                         + " 已不存在或不再指向任何项目，其下游影响无法在「待处置的未提交改动」面板展示；"
                         + "若该对象确已删除可先忽略本条，否则请重新保存上游对象重建归属，"
-                        + "仍失败请联系管理员核对归属记录", BizErrorCode.NOT_FOUND));
+                        + "仍失败请联系管理员核对归属记录", BizErrorCode.NOT_FOUND)  // no-cjk-keep: keeps the fallback wording
+                        .withMessageKey("linkage.impact.upstream_missing", kind, upstreamObjectId));
         return new LinkagePendingImpacts(owner.projectId(), pending);
     }
 }

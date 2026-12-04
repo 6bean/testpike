@@ -374,7 +374,7 @@ class DeleteRequestServiceTest {
         ServiceException offList = assertThrows(ServiceException.class,
                 () -> deleteRequestService.list(projectId, null, 1, 20, "reason", "asc"));
         assertEquals(BizErrorCode.VALIDATION_ERROR, offList.getCode());
-        assertTrue(offList.getMessage().contains("删除申请"), offList.getMessage());
+        assertTrue(offList.getMessage().contains("not in the allowlist"), offList.getMessage());
         assertTrue(offList.getMessage().contains("target_summary"),
                 "报错须列出允许键: " + offList.getMessage());
 

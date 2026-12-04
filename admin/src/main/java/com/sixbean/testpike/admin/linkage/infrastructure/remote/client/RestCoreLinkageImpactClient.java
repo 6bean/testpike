@@ -1,6 +1,7 @@
 package com.sixbean.testpike.admin.linkage.infrastructure.remote.client;
 
 import com.sixbean.testpike.admin.auth.app.component.UserContext;
+import com.sixbean.testpike.common.linkage.LinkageGraphImpact;
 import com.sixbean.testpike.common.linkage.LinkagePendingImpacts;
 import com.sixbean.testpike.common.client.RestClientInvoker;
 import com.sixbean.testpike.common.clientobject.Response;
@@ -52,6 +53,17 @@ public class RestCoreLinkageImpactClient implements CoreLinkageImpactClient {
         return RestClientInvoker.call(rest, org.springframework.http.HttpMethod.GET, uri, null,
                 new ParameterizedTypeReference<
                         Response<java.util.List<com.sixbean.testpike.common.linkage.LinkageDraftImpact>>>() {
+                }, UserContext.currentUserId());
+    }
+
+    @Override
+    public LinkageGraphImpact graph(String upstreamType, long upstreamId) {
+        String uri = UriComponentsBuilder.fromUriString("/internal/linkage-impacts/graph")
+                .queryParam("upstreamType", upstreamType)
+                .queryParam("upstreamId", upstreamId)
+                .build().toUriString();
+        return RestClientInvoker.call(rest, org.springframework.http.HttpMethod.GET, uri, null,
+                new ParameterizedTypeReference<Response<LinkageGraphImpact>>() {
                 }, UserContext.currentUserId());
     }
 }

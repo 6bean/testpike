@@ -1,5 +1,6 @@
 package com.sixbean.testpike.core.mock.api.dto;
 
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -8,6 +9,10 @@ import java.util.Map;
  * plain-word explanation the traffic plane may surface in its 404 trace, and
  * a cache hit reports {@code cacheHit=true} with {@code tokensSpent=0} — the
  * honesty invariant of the whole cache table is that reads re-pay nothing.
+ * <p>{@code missReasonKey} plus {@code missReasonParams} mirror the same
+ * explanation as a stable dictionary key and its positional values, so the
+ * api layer renders it in the caller's language; both stay null when the
+ * plain sentence is the only form available.
  *
  * @param served whether an answer stands behind this envelope
  * @param cacheHit whether the answer came from the generated-answer cache
@@ -18,6 +23,8 @@ import java.util.Map;
  * @param missReason plain words for why nothing was served (null when served)
  * @param cacheKey fingerprint key looked up (echoed so writers and readers
  * can prove they speak the same scheme)
+ * @param missReasonKey dictionary key mirroring the miss sentence (null when served)
+ * @param missReasonParams positional values the keyed sentence interpolates
  */
 public record MockLlmFallbackAnswer(
         boolean served,
@@ -27,10 +34,19 @@ public record MockLlmFallbackAnswer(
         String body,
         int tokensSpent,
         String missReason,
-        String cacheKey) {
+        String cacheKey,
+        String missReasonKey,
+        List<Object> missReasonParams) {
 
     /** Honest miss with an explanation — the only unserved shape allowed. */
     public static MockLlmFallbackAnswer miss(String cacheKey, String reason) {
-        return new MockLlmFallbackAnswer(false, false, 0, Map.of(), null, 0, reason, cacheKey);
+        return new MockLlmFallbackAnswer(false, false, 0, Map.of(), null, 0, reason, cacheKey,
+                null, null);
+    }
+
+    /** Honest miss carrying both the plain sentence and its dictionary key. */
+    public static MockLlmFallbackAnswer miss(String cacheKey, MockRefusalReason reason) {
+        return new MockLlmFallbackAnswer(false, false, 0, Map.of(), null, 0,
+                reason.message(), cacheKey, reason.messageKey(), reason.params());
     }
 }

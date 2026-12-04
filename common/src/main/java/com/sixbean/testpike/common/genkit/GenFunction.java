@@ -220,7 +220,7 @@ public enum GenFunction {
     static {
         for (GenFunction f : values()) {
             if (!f.functionName.matches("[a-z][A-Za-z0-9]*")) {
-                throw new IllegalStateException("genkit 注册函数名不合法: " + f.functionName);
+                throw new IllegalStateException("genkit function name is not a valid identifier: " + f.functionName);
             }
         }
     }

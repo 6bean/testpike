@@ -29,8 +29,11 @@ public class ChatSessionExportServiceImpl implements ChatSessionExportService {
 
     /** Turn labels of the Q/A structure — the same question/answer words the
  * session panel renders . */
-    private static final String LABEL_QUESTION = "问";
-    private static final String LABEL_ANSWER = "答";
+    // The exported markdown is a document deliverable paired with the Chinese
+    // conversation corpus, so its structural labels stay zh-first: business
+    // content exemption under the code-face language rule (R79 ledger face).
+    private static final String LABEL_QUESTION = "问"; // no-cjk-keep: export document label (deliverable content)
+    private static final String LABEL_ANSWER = "答"; // no-cjk-keep: export document label (deliverable content)
 
     private static final DateTimeFormatter FILE_STAMP = DateTimeFormatter.ofPattern("yyyyMMdd-HHmm");
 
@@ -55,9 +58,9 @@ public class ChatSessionExportServiceImpl implements ChatSessionExportService {
         List<ChatMessageInfo> turns = frameService.listSealedMessages(userId, sessionId);
 
         StringBuilder out = new StringBuilder();
-        String title = blankToDefault(session.title(), "AI 对话记录");
+        String title = blankToDefault(session.title(), "AI 对话记录"); // no-cjk-keep: export document default title (deliverable content)
         out.append("# ").append(title).append("\n\n");
-        out.append("生成于 ")
+        out.append("生成于 ") // no-cjk-keep: export document line label (deliverable content)
                 .append(java.time.LocalDateTime.now().format(RENDER_STAMP)).append("\n\n");
 
         int round = 0;
@@ -72,7 +75,7 @@ public class ChatSessionExportServiceImpl implements ChatSessionExportService {
                 questionTurns++;
             }
             out.append("## ").append(question ? LABEL_QUESTION : LABEL_ANSWER)
-                    .append(" · 第 ").append(round).append(" 轮\n\n");
+                    .append(" · 第 ").append(round).append(" 轮\n\n"); // no-cjk-keep: export round label (deliverable content)
             String body = DesensitizeUtils.maskSecrets(
                     DesensitizeUtils.maskText(blankToDefault(turn.content(), "")));
             out.append(body).append("\n\n");

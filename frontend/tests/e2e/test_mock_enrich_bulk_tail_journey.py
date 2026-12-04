@@ -35,6 +35,10 @@ import httpx
 from playwright.sync_api import expect
 
 from conftest import API_BASE, BASE_URL, assert_no_errors, sql_query
+from dialog_geom import (
+    assert_dialog_zero_phantom_scrollbar,
+    assert_fixed_panel_zero_phantom_scrollbar,
+)
 from issues_monitor import assert_no_browser_issues
 # The space/project/publish doors are already owned by the sibling journey on
 # this page; re-importing them beats writing a second copy of the same flow.
@@ -198,6 +202,11 @@ def _purge(api_client, pid, space_id):
 def _tail_window(page):
     window = page.locator('[data-test="mock-ai-job-tail-drawer"]')
     expect(window).to_be_visible(timeout=20000)
+    # The process tail is a fixed-height scrolling panel (R62), not a
+    # dialog/drawer body, so it measures through the panel branch.
+    gauge = assert_fixed_panel_zero_phantom_scrollbar(
+        page, '[data-test="mock-ai-job-tail-drawer"] [data-test="task-tail-list"]')
+    print(f"[GAUGE] mock-ai-job-tail-drawer {gauge}")
     return window
 
 
@@ -210,6 +219,9 @@ def _open_jobs_panel(page):
     page.locator('[data-test="mock-docs-ai-jobs"]').click()
     panel = page.locator('[data-test="mock-ai-jobs-drawer"]')
     expect(panel).to_be_visible(timeout=10000)
+    gauge = assert_dialog_zero_phantom_scrollbar(
+        page, '[data-test="mock-ai-jobs-drawer"]')
+    print(f"[GAUGE] mock-ai-jobs-drawer {gauge}")
     return panel
 
 
@@ -237,6 +249,12 @@ def test_mock_enrich_bulk_filing_journey(logged_in, collectors, api_client, uniq
         # one selector in the form, and no second picker of any kind.
         expect(dialog.locator('[data-test="owner-echo-value"]')).to_contain_text(
             f"MockEnb {uniq}", timeout=8000)
+        # The picker queries this project's parsed contract versions when the
+        # dialog opens, so wait for the resolved control (or the honest empty
+        # state) before counting selectors - otherwise the loading beat reads
+        # as a missing picker.
+        picker = dialog.locator('[data-test="mock-ai-bulk-spec"]')
+        expect(picker).to_be_visible(timeout=15000)
         assert dialog.locator('.el-select').count() == 1, (
             "the bulk form carries a second selector besides the contract version")
 

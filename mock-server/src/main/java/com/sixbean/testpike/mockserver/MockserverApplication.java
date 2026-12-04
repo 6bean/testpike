@@ -15,6 +15,7 @@ import com.sixbean.testpike.mockserver.domain.component.MockScenarioStateStore;
 import com.sixbean.testpike.mockserver.domain.component.ProxyForwarder;
 import com.sixbean.testpike.mockserver.domain.component.RedisMockScenarioStateStore;
 import com.sixbean.testpike.mockserver.domain.component.RuleLoader;
+import com.sixbean.testpike.mockserver.domain.component.SpacePin;
 import org.apache.catalina.connector.Connector;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -90,14 +91,17 @@ public class MockserverApplication {
         return new MockHitAmqpSink(rabbitTemplate);
     }
 
-    /** Staging buffer of the ledger: thresholds from config, pin identity from the loader. */
+    /** Staging buffer of the ledger: thresholds from config, pins read per space. */
     @Bean
     public MockHitRecorder mockHitRecorder(
             MockHitBatchSink sink, RuleLoader ruleLoader,
             @Value("${testpike.mock.hit.batch-size:200}") int batchSize,
             @Value("${testpike.mock.hit.buffer-capacity:5000}") int capacity) {
         return new MockHitRecorder(sink, ruleLoader::pinnedSpaceKey,
-                ruleLoader::pinnedVersion, batchSize, capacity);
+                spaceKey -> {
+                    SpacePin pin = ruleLoader.pin(spaceKey);
+                    return pin == null ? null : pin.version();
+                }, batchSize, capacity);
     }
 
     /** Recording frame transport onto the shared event exchange . */

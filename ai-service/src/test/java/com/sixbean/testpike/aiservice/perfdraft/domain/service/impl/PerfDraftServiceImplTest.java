@@ -68,6 +68,21 @@ class PerfDraftServiceImplTest {
     @MockitoBean
     private ProjectLlmRouter projectLlmRouter;
 
+    /**
+     * Context bootstrap noise guard: the eager DocExtractServiceImpl bean
+     * arms the ledger seam on the shared LlmFallbackChain mock once during
+     * context creation, and Boot resets @MockitoBean mocks only after each
+     * method — so a class that creates the cached context first would see
+     * that single wiring call in its first method's verifyNoInteractions.
+     * Clearing recorded invocations before each body keeps the contract
+     * ("this method performs zero model calls") intact while making the
+     * suite shape-independent (R70: fixed at discovery, not by reordering).
+     */
+    @org.junit.jupiter.api.BeforeEach
+    void clearBootstrapInteractions() {
+        org.mockito.Mockito.clearInvocations(coreGateway, llmFallbackChain, projectLlmRouter);
+    }
+
     @AfterEach
     void cleanup() {
         jdbcTemplate.update("DELETE FROM tp_ai_call_log WHERE project_id >= ? AND project_id < ?",

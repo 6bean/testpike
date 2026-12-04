@@ -34,7 +34,6 @@ public class ProjectToolServiceImpl implements ProjectToolService {
 
     private static final String OBJECT_TYPE = "project_tool";
     private static final String AUDIT_ACTION = "bind";
-    private static final String ENTITY_LABEL = "工具";
     
     private static final String SELECT_BINDINGS = """
             SELECT pt.tool_id, pt.enabled,
@@ -67,14 +66,16 @@ public class ProjectToolServiceImpl implements ProjectToolService {
         projectLock.lockProjectOrThrow(projectId);
         long currentRevision = currentRevision(projectId);
         if (input.expectedVersion() != null && input.expectedVersion() != currentRevision) {
-            throw new ServiceException("项目 " + ENTITY_LABEL + " 启用状态已被他人修改（当前版本 " + currentRevision + "）——"
-                    + "请在「工具管理」刷新读取最新启用清单，重新勾选后提交",
-                    BizErrorCode.VERSION_CONFLICT);
+            throw new ServiceException("The tool enablement of this project changed since you loaded it (current revision "
+                    + currentRevision + "): press Refresh on the Tool management page, re-tick the tools "
+                    + "and submit again", BizErrorCode.VERSION_CONFLICT)
+                    .withMessageKey("tool.project.staleBindings", currentRevision);
         }
         List<ProjectToolBindingItem> items = input.tools();
         if (items == null) {
-            throw new ServiceException("tools 不能为空（全量替换语义：清空请传 []），请在项目详情「工具启用」页签完成勾选后保存；清空请提交空清单",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("tools must not be null (full replacement: send [] to clear): press Save after ticking the tools on "
+                    + "the Tool enablement tab of the project detail and save; send an empty list to clear",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("tool.project.itemsRequired");
         }
         List<ResolvedProjectToolBinding> resolved = resolveAndValidate(items, projectId);
 
@@ -105,7 +106,9 @@ public class ProjectToolServiceImpl implements ProjectToolService {
         Integer n = named.queryForObject("SELECT count(*) FROM tp_project WHERE id = :id",
                 new MapSqlParameterSource("id", projectId), Integer.class);
         if (n == null || n == 0) {
-            throw new ServiceException("项目不存在（id=" + projectId + "），请在顶栏「项目切换」选择存在且有权限的项目", BizErrorCode.NOT_FOUND);
+            throw new ServiceException("Project not found (id=" + projectId + "): pick an existing project you have "
+                    + "access to in the project switcher of the top bar (header project selector)", BizErrorCode.NOT_FOUND)
+                    .withMessageKey("tool.project.notFound", projectId);
         }
         return buildView(projectId);
     }
@@ -150,12 +153,14 @@ public class ProjectToolServiceImpl implements ProjectToolService {
         for (ProjectToolBindingItem item : items) {
             Long toolId = item.toolId();
             if (toolId == null) {
-                throw new ServiceException("启用的 " + ENTITY_LABEL + " id 不能为空，请在项目详情「工具启用」重新勾选工具后保存",
-                        BizErrorCode.NOT_FOUND);
+                throw new ServiceException("The enabled tool id must not be null: press Refresh and re-tick the tools on the Tool "
+                        + "enablement tab of the project detail and save again", BizErrorCode.NOT_FOUND)
+                        .withMessageKey("tool.project.toolIdRequired");
             }
             if (!seen.add(toolId)) {
-                throw new ServiceException("启用的 " + ENTITY_LABEL + " id " + toolId
-                        + " 重复（同一工具只能启用一次），请在项目详情「工具启用」去掉重复勾选后保存", BizErrorCode.VALIDATION_ERROR);
+                throw new ServiceException("Enabled tool id " + toolId + " appears twice (a tool can be enabled only "
+                        + "once): remove the duplicate tick on the Tool enablement tab and save again",
+                        BizErrorCode.VALIDATION_ERROR).withMessageKey("tool.project.duplicateTool", toolId);
             }
             int enabled = resolveEnabled(item.enabled());
             resolved.add(new ResolvedProjectToolBinding(toolId, enabled));
@@ -171,8 +176,9 @@ public class ProjectToolServiceImpl implements ProjectToolService {
             return 1;
         }
         if (raw != 0 && raw != 1) {
-            throw new ServiceException("启停开关 " + raw + " 只能为 0（停用）或 1（启用），请在项目详情「工具启用」用行内开关切换启停后保存",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The enable switch accepts only 0 (disabled) or 1 (enabled), got " + raw
+                    + ": use the row switch on the Tool enablement tab of the project detail and save again",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("tool.project.enabledInvalid", raw);
         }
         return raw;
     }
@@ -191,22 +197,26 @@ public class ProjectToolServiceImpl implements ProjectToolService {
         for (ResolvedProjectToolBinding rb : resolved) {
             Map<String, Object> tool = byId.get(rb.toolId());
             if (tool == null) {
-                throw new ServiceException(ENTITY_LABEL + " 不存在（id=" + rb.toolId() + "），工具可能已被删除，请到「工具管理 → 工具市场」确认后重新勾选",
-                        BizErrorCode.NOT_FOUND);
+                throw new ServiceException("Tool not found (id=" + rb.toolId() + "); it may have been deleted: check "
+                        + "it on the Tool management page -> Tool marketplace, then tick it again", BizErrorCode.NOT_FOUND)
+                        .withMessageKey("tool.project.toolMissing", rb.toolId());
             }
             String name = (String) tool.get("name");
             Object owner = tool.get("project_id");
             if (owner != null && ((Number) owner).longValue() != projectId) {
-                throw new ServiceException(ENTITY_LABEL + "「" + name + "」是其他项目的"
-                        + "项目级 " + ENTITY_LABEL + "，只能启用于其所属项目（系统级 " + ENTITY_LABEL
-                        + " 可全局启用），请到该工具所属项目的「工具启用」页签勾选，或先在「工具管理」将其发布为系统级", BizErrorCode.VALIDATION_ERROR);
+                throw new ServiceException("Tool \"" + name + "\" is a project-level tool of another project and can "
+                        + "only be enabled in its own project (system-level tools can be enabled anywhere): enable it on "
+                        + "the Tool enablement tab of that project, or publish it as system-level on the Tool "
+                        + "management page first", BizErrorCode.VALIDATION_ERROR)
+                        .withMessageKey("tool.project.crossProject", name);
             }
             int status = ((Number) tool.get("status")).intValue();
             if (!ApprovalStateMachine.isPublished(status)) {
-                throw new ServiceException(ENTITY_LABEL + "「" + name + "」未发布"
-                        + "（当前 " + ApprovalStatus.labelOf(status) + "），"
-                        + ENTITY_LABEL + " 须先通过审批（published）才能被项目启用，请到「工具管理 → 工具市场」完成审批（状态=已发布）后再启用",
-                        BizErrorCode.VALIDATION_ERROR);
+                throw new ServiceException("Tool \"" + name + "\" is not published (current status: "
+                        + ApprovalStatus.labelOf(status) + "): a tool must be approved (published) before a project "
+                        + "can enable it; finish the approval under Tool management -> Tool marketplace "
+                        + "(status = published), then enable it again", BizErrorCode.VALIDATION_ERROR)
+                        .withMessageKey("tool.project.notPublished", name, ApprovalStatus.labelOf(status));
             }
         }
     }

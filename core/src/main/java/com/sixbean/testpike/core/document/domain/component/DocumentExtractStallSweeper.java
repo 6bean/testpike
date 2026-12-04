@@ -49,14 +49,27 @@ public class DocumentExtractStallSweeper {
     /** K8 key holding the stall window in minutes (V293 seeds 30). */
     public static final String STALL_MINUTES_KEY = "ai.doc.extract-stall-minutes";
 
+    /** K8 key for the image-parsing stall window (V678 seeds 45). */
+    public static final String PARSE_STALL_MINUTES_KEY = "ai.doc.image.parse-stall-minutes";
+
     /** Seeded default; fail-closed fallback for unreadable values. */
     static final int DEFAULT_STALL_MINUTES = 30;
+
+    /** Image branch fallback: transcription deadline 30min + write-back margin. */
+    static final int DEFAULT_PARSE_STALL_MINUTES = 45;
 
     /** Human-readable error shown on the document card after reclaim (VARCHAR(500) safe). */
     static final String STALL_ERROR_TEXT = "提取任务疑似中断（长时间未回写），已恢复为可提取状态，请重试提取";
 
+    /** Guidance text for a reclaimed image-parsing row — names the action door. */
+    static final String PARSE_STALL_ERROR_TEXT =
+            "图片解析超时未完成（转录队列或模型服务可能中断），已置为失败；"
+                    + "请在「需求提取」列表对该行点「重新解析」重试，仍失败可删除后重新上传";
+
     /** tp_document status values touched by this sweep (01 v2.11 task-state bits). */
+    private static final int STATUS_PARSING = 0;
     private static final int STATUS_PARSE_OK = 1;
+    private static final int STATUS_PARSE_FAILED = 2;
     private static final int STATUS_EXTRACTING = 3;
 
     private final NamedParameterJdbcTemplate jdbc;
@@ -93,9 +106,11 @@ public class DocumentExtractStallSweeper {
      * @return document rows moved 3 -&gt; 1 this round
      */
     public int sweepStalled() {
-        int minutes = parseStallMinutes(configService.getValue(STALL_MINUTES_KEY,
-                String.valueOf(DEFAULT_STALL_MINUTES)));
-        return sweepWithWindow(minutes);
+        int minutes = parseWindow(configService.getValue(STALL_MINUTES_KEY,
+                String.valueOf(DEFAULT_STALL_MINUTES)), DEFAULT_STALL_MINUTES);
+        int parseMinutes = parseWindow(configService.getValue(PARSE_STALL_MINUTES_KEY,
+                String.valueOf(DEFAULT_PARSE_STALL_MINUTES)), DEFAULT_PARSE_STALL_MINUTES);
+        return sweepWithWindow(minutes) + sweepParseWithWindow(parseMinutes);
     }
 
     /**
@@ -128,13 +143,47 @@ public class DocumentExtractStallSweeper {
      * "keep everything", honored).
      */
     static int parseStallMinutes(String raw) {
+        return parseWindow(raw, DEFAULT_STALL_MINUTES);
+    }
+
+    /**
+     * Image-parsing stall branch: rows still at status 0 while carrying a
+     * generation token (only image uploads mint one) and idle past
+     * {@code minutes} fall to the failed state with re-parse guidance, so the
+     * list offers the operator a real retry door instead of an eternal
+     * "parsing" badge. Rows without a token belong to the synchronous parse
+     * path and are never touched here.
+     */
+    public int sweepParseWithWindow(int minutes) {
+        if (minutes <= 0) {
+            log.warn("Image-parsing stall window invalid (minutes={}): refusing the "
+                    + "sweep, every in-flight row kept", minutes);
+            return 0;
+        }
+        return jdbc.update("UPDATE tp_document SET status = :failed, error_msg = :err, "
+                        + "updated_at = now() "
+                        + "WHERE status = :parsing AND parse_token IS NOT NULL "
+                        + "AND updated_at < now() - make_interval(mins => :minutes)",
+                new MapSqlParameterSource()
+                        .addValue("failed", STATUS_PARSE_FAILED)
+                        .addValue("err", PARSE_STALL_ERROR_TEXT)
+                        .addValue("parsing", STATUS_PARSING)
+                        .addValue("minutes", minutes));
+    }
+
+    /**
+     * K8 value -&gt; minutes with a per-branch fallback (fail-closed for
+     * garbage/blank; negative/zero pass through so the refuse branch keeps
+     * every in-flight row instead of resetting everything).
+     */
+    static int parseWindow(String raw, int fallback) {
         if (raw == null || raw.isBlank()) {
-            return DEFAULT_STALL_MINUTES;
+            return fallback;
         }
         try {
             return Integer.parseInt(raw.trim());
         } catch (NumberFormatException e) {
-            return DEFAULT_STALL_MINUTES;
+            return fallback;
         }
     }
 }

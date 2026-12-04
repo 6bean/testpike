@@ -408,6 +408,36 @@
           </el-tag>
         </el-tooltip>
       </div>
+      <!-- The same pick door now also carries documents. Each
+ doc chip speaks its upload state; an oversized pick (core's inline
+ budget verdict) keeps riding the question as a truncated card but
+ additionally offers the one-click detour to the extraction page.
+ The strip reads as two stacked rows : chips above, the sentences
+ that explain them below, and the detour link sits on the same
+ baseline as its own hint sentence (five-dimension scoring verdict,
+ 11-27). Vertical rhythm comes from one theme token. -->
+      <div v-if="pendingDocs.length > 0" class="chat-doc-strip" data-test="chat-doc-strip">
+        <div class="chat-doc-strip-chips" data-test="chat-doc-strip-chips">
+          <span class="chat-image-strip-hint" data-test="chat-doc-queue-hint">{{ t('layout.chatDock.doc.queueHint') }}</span>
+          <el-tooltip v-for="doc in pendingDocs" :key="doc.key" :disabled="doc.status !== 'failed'"
+            :content="doc.error || ''" placement="top">
+            <el-tag size="small" closable
+              :type="doc.status === 'failed' ? 'danger' : doc.status === 'uploading' ? 'info' : doc.oversized ? 'warning' : 'success'"
+              :data-test="`chat-doc-item-${doc.status}`" @close="removeDoc(doc)">
+              {{ doc.fileName }}{{ doc.status === 'uploading' ? t('layout.chatDock.doc.uploadingSuffix') : '' }}
+            </el-tag>
+          </el-tooltip>
+        </div>
+        <div v-if="pendingDocs.some((d) => d.status === 'ready')" class="chat-doc-strip-notes">
+          <span class="chat-image-strip-hint" data-test="chat-doc-default-hint">{{ t('layout.chatDock.docStripDefaultHint') }}</span>
+          <span v-if="pendingDocs.some((d) => d.oversized && d.status === 'ready')" class="chat-doc-detour-line">
+            <span class="chat-image-strip-hint" data-test="chat-doc-detour-hint">{{ t('layout.chatDock.doc.detourHintLead') }}</span>
+            <el-button size="small" type="primary" link
+              data-test="chat-doc-detour-link" @click="gotoExtraction()">{{ t('layout.chatDock.doc.detourAction') }}</el-button>
+            <span class="chat-image-strip-hint">{{ t('layout.chatDock.doc.detourHintTail') }}</span>
+          </span>
+        </div>
+      </div>
       <!-- Next-step suggestion chips : the sealed run
  offered 1-3 questions it can still serve this actor (the
  orchestrator dropped every capability outside the turn's
@@ -466,7 +496,7 @@
             </span>
           </el-tooltip>
           <input ref="imageInputEl" type="file" hidden multiple
-            accept="image/png,image/jpeg,image/gif,image/webp"
+            :accept="imageAcceptList"
             data-test="chat-image-input" @change="onPickImages" />
         </div>
         <div class="chat-action-group-right" data-test="chat-action-group-right">
@@ -539,13 +569,16 @@ import {
   openChatStream,
   submitChatMessageFeedback,
   uploadChatImage,
+  uploadChatDoc,
   type ChatMessageRowView,
   type ChatStreamFailure,
   type ChatStreamHandle,
   type ChatStreamRequest,
   type RefObjectPayload,
 } from '@/api/aiChat'
+import { DOC_ACCEPT } from '@/api/document'
 import { applyFrameToTurn, createAssistantTurn, createUserTurn, isFirstOfDay, type DockTurn, type FlowGuideActionButton, type SourceCitation } from '@/composables/chatDockReducer'
+import { createRevealPacer, type RevealPacer } from '@/composables/streamReveal'
 import ChatDraftCard from '@/components/ChatDraftCard.vue'
 import ChatDraftGroup from '@/components/ChatDraftGroup.vue'
 import ChatLiveCard from '@/components/ChatLiveCard.vue'
@@ -677,9 +710,9 @@ function chatCtxKey(): string | null {
 }
 
 /**
- * Owning-slice pointer (design option A, §two.4): which project segment the open
+ * Owning-project pointer: which project segment the open
  * conversation belongs to, stamped when the session is created or opened.
- * A conversation never mixes slices — after a header switch to another
+ * A conversation never spans segments — after a header switch to another
  * project the panel names the boundary and offers the one-click fresh
  * start in the current segment, it never silently swaps the thread.
  */
@@ -697,7 +730,7 @@ const projectBoundary = computed(() => ownsOtherSlice(sessionProjectId.value, ct
 const turns = ref<FailureTurn[]>([])
 
 /**
- * Worst-case scale (S group, 500-message fixture): the thread window-slices
+ * Worst-case scale (500-message fixture): the thread windows
  * through the shared useWindowedList — DOM rows stay ≤ one window + buffers
  * regardless of session length, spacers keep the scrollbar honest. A small
  * list renders unpadded with the identical shape.
@@ -887,6 +920,8 @@ const sealedTurnCount = computed(() =>
 const badgeId = ref<number | null>(props.badgeExecutionId ?? null)
 let handle: ChatStreamHandle | null = null
 let rowSeq = 0
+/** Active typewriter pacer of the live stream (null between streams). */
+let revealPacer: RevealPacer<FailureTurn> | null = null
 
 /**
  * Next-step suggestion chips : the done frame's gated
@@ -1102,12 +1137,78 @@ function attachImageFiles(files: File[]) {
   for (const file of files) void uploadOneImage(ctx.primaryId, file)
 }
 
-/** Every file chosen at once starts its upload through the shared door. */
+/** Shared pick door: image kinds keep the image channel
+ * (single upload implementation), everything else takes the document
+ * channel. accept consumes the shared DOC_ACCEPT single source so the
+ * picker and the server gate can never advertise different sets. */
+const imageAcceptList = `image/png,image/jpeg,image/gif,image/webp,${DOC_ACCEPT}`
+
+function isChatImageFile(file: File) {
+  if (file.type.startsWith('image/')) return true
+  return /\.(png|jpe?g|gif|webp|bmp)$/i.test(file.name)
+}
+
 function onPickImages(e: Event) {
   const input = e.target as HTMLInputElement
   const files = Array.from(input.files ?? [])
   input.value = ''
-  attachImageFiles(files)
+  attachComposerFiles(files)
+}
+
+function attachComposerFiles(files: File[]) {
+  if (files.length === 0) return
+  if (ctx.primaryId == null) {
+    ElMessage.warning(t('layout.chatDock.noProjectTip'))
+    return
+  }
+  const images = files.filter((file) => isChatImageFile(file))
+  const docs = files.filter((file) => !isChatImageFile(file))
+  if (images.length > 0) attachImageFiles(images)
+  for (const file of docs) void uploadOneDoc(ctx.primaryId as number, file)
+}
+
+// ─── document chips ───────────────────────────────────────────
+interface PendingDoc {
+  key: number
+  fileName: string
+  objectKey: string
+  status: 'uploading' | 'ready' | 'failed'
+  oversized: boolean
+  error?: string
+}
+
+const pendingDocs = ref<PendingDoc[]>([])
+let docSeq = 0
+
+/** Upload one document through the admin doc door; same read-back posture
+ *  as images (mutate the proxy in the reactive array, never the plain push
+ *  handle). The oversized verdict comes from core alone — the chip only
+ *  renders the detour card around it. */
+async function uploadOneDoc(projectId: number, file: File) {
+  const seq = ++docSeq
+  pendingDocs.value.push({ key: seq, fileName: file.name, objectKey: '', status: 'uploading', oversized: false })
+  const item = pendingDocs.value.find((x) => x.key === seq)
+  if (!item) return
+  try {
+    const view = await uploadChatDoc(projectId, file)
+    item.objectKey = view.objectKey
+    item.fileName = view.fileName
+    item.oversized = view.oversized
+    item.status = 'ready'
+  } catch (err) {
+    item.status = 'failed'
+    item.error = (err as Error)?.message || t('layout.chatDock.doc.uploadFailed')
+  }
+}
+
+function removeDoc(doc: PendingDoc) {
+  pendingDocs.value = pendingDocs.value.filter((x) => x.key !== doc.key)
+}
+
+/** Deep link target scanned from the live route table (ExtractionHost,
+ *  path 'extraction' under the layout root) — never a guessed literal. */
+function gotoExtraction() {
+  router.push('/extraction')
 }
 
 // Paste spectrum : clipboard images ride the attachment door, table
@@ -1407,16 +1508,25 @@ async function send() {
     ElMessage.warning(t('layout.chatDock.noProjectTip'))
     return
   }
-  // Images must settle BEFORE the question opens (an in-flight upload would
-  // otherwise silently ride out of the payload). A failed pick never blocks:
-  // it is dropped with its name spoken, then the send proceeds without it.
+  // Attachments must settle BEFORE the question opens (an in-flight upload
+  // would otherwise silently ride out of the payload). Each family points to
+  // its own chip row so the spoken reason names the right objects. A failed
+  // pick never blocks: it is dropped with its name spoken, then proceeds.
   if (pendingImages.value.some((p) => p.status === 'uploading')) {
     ElMessage.warning(t('layout.chatDock.image.uploadingTip'))
+    return
+  }
+  if (pendingDocs.value.some((p) => p.status === 'uploading')) {
+    ElMessage.warning(t('layout.chatDock.doc.uploadingTip'))
     return
   }
   const failedImages = pendingImages.value.filter((p) => p.status === 'failed')
   if (failedImages.length > 0) {
     ElMessage.warning(t('layout.chatDock.image.droppedTip', { names: failedImages.map((f) => f.fileName).join('、') }))
+  }
+  const failedDocs = pendingDocs.value.filter((p) => p.status === 'failed')
+  if (failedDocs.length > 0) {
+    ElMessage.warning(t('layout.chatDock.doc.droppedTip', { names: failedDocs.map((f) => f.fileName).join('、') }))
   }
   // F5 double-send guard : flip the running flag SYNCHRONOUSLY before
   // the first await. Opening the session door is itself an await — without
@@ -1435,16 +1545,21 @@ async function send() {
     .filter((p) => p.status === 'ready')
     .map((p) => ({ objectKey: p.objectKey, fileName: p.fileName }))
   pendingImages.value = []
+  const docPayload = pendingDocs.value
+    .filter((p) => p.status === 'ready')
+    .map((p) => ({ objectKey: p.objectKey, fileName: p.fileName }))
+  pendingDocs.value = []
   try {
     await startStream({
       prompt: text,
       refObjects: payload,
       attachments: imagePayload.length > 0 ? imagePayload : undefined,
+      docAttachments: docPayload.length > 0 ? docPayload : undefined,
       // Per-question ask-from anchor : header project + the page this
       // question is sent from, built by the SAME whitelist builder the
       // session door uses; core re-validates and lands it on the audited
       // frame. A reconnect (resume) never carries an anchor.
-      questionContext: buildPageContext(route.path, route.query, ctx.primaryId),
+      questionContext: buildPageContext(route.path, route.query, ctx.primaryId, null, currentPageTitle.value),
     })
   } catch {
     // A refused session door restores the composer — running never sticks on.
@@ -1637,7 +1752,7 @@ async function startStream(req: ChatStreamRequest) {
       // never filter/tab/keyword noise (whitelist, core re-validates). The
       // badge pointer rides in when this thread was born from a
       // failure badge; the core run door folds it into the diagnosis chain.
-      contextJson: buildPageContext(route.path, route.query, ctx.primaryId, badgeId.value),
+      contextJson: buildPageContext(route.path, route.query, ctx.primaryId, badgeId.value, currentPageTitle.value),
     })
     sessionId.value = session.id
     sessionProjectId.value = session.projectId
@@ -1660,12 +1775,35 @@ async function startStream(req: ChatStreamRequest) {
   }
   resumeAvailable.value = false
   running.value = true
+  // Typewriter reveal seam : answer deltas paint through a paced
+  // queue (a proportional chunk per animation frame) instead of directly on
+  // arrival. The wire/ledger granularity and replay semantics are untouched —
+  // only WHEN characters land on screen. Every non-delta frame (and every
+  // terminal seal) flushes the queue first, so the displayed order always
+  // equals the ledger order and no frame can observe a half-revealed body.
+  const pacer = createRevealPacer<FailureTurn>((turn, chunk) => {
+    applyFrameToTurn(turn, { event: 'delta', id: null, data: chunk })
+    void nextTick(scrollToBottom)
+  })
+  // A previous stream's half-revealed tail lands on its own turn before the
+  // replacement pacer takes over (resume/re-send path: one visual order, the
+  // ledger order).
+  if (revealPacer) {
+    revealPacer.flush()
+    revealPacer.stop()
+  }
+  revealPacer = pacer
   handle = openChatStream(
     sessionId.value,
     req,
     (frame) => {
       const turn = pendingTurn()
-      if (turn) applyFrameToTurn(turn, frame)
+      if (frame.event === 'delta' && turn && revealPacer === pacer) {
+        pacer.feed(turn, frame.data)
+      } else {
+        pacer.flush()
+        if (turn) applyFrameToTurn(turn, frame)
+      }
       // A done frame that seals NO answer text is an empty completion: an
       // honest failed line with the resend door, never a fake sealed bubble
       // on the shared empty-body placeholder (the fourth failure class).
@@ -1684,6 +1822,9 @@ async function startStream(req: ChatStreamRequest) {
       }
     },
     (failure) => {
+      // Whatever the ledger already carried must be on screen when the line
+      // turns into a failed row — the partial answer stays, honestly sealed.
+      pacer.flush()
       const turn = pendingTurn()
       if (turn && turn.state === 'running') {
         turn.state = 'failed'
@@ -1698,6 +1839,11 @@ async function startStream(req: ChatStreamRequest) {
     },
   )
   await handle.settled
+  // The reader is gone: the reveal queue can no longer be fed, so its last
+  // chunk lands now (no text may die mid-animation after a sealed turn).
+  pacer.flush()
+  pacer.stop()
+  if (revealPacer === pacer) revealPacer = null
   running.value = false
   if (threadReloadPending) {
     // A degraded steering note is already on the ledger as its own message:
@@ -1729,6 +1875,12 @@ async function startStream(req: ChatStreamRequest) {
 function resetThread(): void {
   if (handle) handle.close()
   handle = null
+  // A wiped thread drops the half-revealed tail with it (the ledger keeps the
+  // full text; reload replays it) — no sink survives its surface.
+  if (revealPacer) {
+    revealPacer.stop()
+    revealPacer = null
+  }
   running.value = false
   resumeAvailable.value = false
   pendingTurnId.value = null
@@ -1746,6 +1898,7 @@ function resetThread(): void {
   refs.value = []
   mentionItems.value = []
   pendingImages.value = []
+  pendingDocs.value = []
   caret.value = 0
 }
 
@@ -1975,6 +2128,11 @@ watch(() => auth.user?.userId, () => {
 
 onBeforeUnmount(() => {
   if (handle) handle.close()
+  handle = null
+  if (revealPacer) {
+    revealPacer.stop()
+    revealPacer = null
+  }
   // Leaving the surface (standalone page navigation) drops the mirror flag;
   // the dock shell never unmounts its panel, so a collapsed-dock stream keeps
   // its halo through this seam untouched.
@@ -2363,11 +2521,12 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 8px;
 }
-/* Pending-image queue hint : names what the chips will do on send. */
+/* Pending-image queue hint : names what the chips will do on send.
+   Separation is carried by the flex gap tokens only (single rhythm
+   scale, no per-page margins). */
 .chat-image-strip-hint {
   font-size: 12px;
   color: var(--tp-text-secondary, #98a2b3);
-  margin-right: 4px;
 }
 /* Popup rides above the composer, bounded so a long candidate list never
    eats the thread (max-height + its own scroll = S-group worst-case rule). */
@@ -2444,7 +2603,35 @@ onBeforeUnmount(() => {
 .chat-image-strip {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  align-items: center;
+  gap: var(--tp-composer-band-gap);
+}
+/* Document-attachment strip : two stacked rows (chips line, then the
+   sentences that explain them) with one shared vertical token, so the
+   group boundary is visible instead of everything fusing into one
+   block. The detour link rides the baseline of its own hint sentence. */
+.chat-doc-strip {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tp-strip-row-gap);
+}
+.chat-doc-strip-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--tp-composer-band-gap);
+}
+.chat-doc-strip-notes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tp-strip-row-gap);
+}
+.chat-doc-detour-line {
+  /* Inline sentence flow: the one-click link must ride the hint's last
+  line as part of the sentence. A flex row pushed the tall link button
+  onto its own detached row below the wrapped text (measured in the
+  detour journey E2E). */
+  display: block;
 }
 .chat-suggest-strip {
   display: flex;

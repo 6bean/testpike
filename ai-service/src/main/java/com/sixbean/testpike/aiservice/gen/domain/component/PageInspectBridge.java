@@ -37,9 +37,6 @@ public class PageInspectBridge {
             "ai.gen.truth-source.ui-pageinspect";
 
     
-    static final int ENV_TYPE_PRODUCTION = 4;
-
-    
     static final int EXEC_STATUS_SUCCESS = 3;
 
     
@@ -107,13 +104,7 @@ public class PageInspectBridge {
     
     CoreGateway.EnvBrief pickEnv(long projectId, long taskId) {
         try {
-            List<CoreGateway.EnvBrief> envs = coreGateway.listProjectEnvs(projectId);
-            return envs.stream()
-                    .filter(en -> en != null && en.baseUrl() != null
-                            && !en.baseUrl().isBlank()
-                            && !Integer.valueOf(ENV_TYPE_PRODUCTION).equals(en.envType()))
-                    .min(Comparator.comparing(CoreGateway.EnvBrief::id))
-                    .orElse(null);
+            return coreGateway.pickProjectEnv(projectId);
         } catch (Exception e) {
             log.warn("G4 探查环境清单读路径失败 projectId={} taskId={}: {}",
                     projectId, taskId, e.getMessage());

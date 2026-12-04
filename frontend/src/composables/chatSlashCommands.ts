@@ -41,7 +41,7 @@ export interface TriggerState {
 /**
  * Which popup (if any) the caret currently sits inside.
  * A marker fires only at the start of a line or right after whitespace, and
- * the token may not contain another marker — emails (`a@b.com`) and paths
+ * the token may not contain another marker — emails (`a@b.com`) and paths  # leak-keep:generic-placeholder-domain-in-doc-comment
  * (`x/y`) never hijack the input (TC-AO word-table honesty spectrum).
  */
 export function detectTrigger(value: string, caret: number): TriggerState {

@@ -317,4 +317,45 @@ class SessionStateSupportTest {
         assertNull(support.parseExpiresAt("storage_state", "{\"cookies\":[]}"));
         assertNull(support.parseExpiresAt("storage_state", "not-json"));
     }
+
+    // ---- replay headers: captured cookie + credential headers together ----
+
+    @Test
+    void vaultReplayHeadersCarriesCapturedCookieAndHeadersTogether() {
+        String captured = "["
+                + "{\"kind\":\"cookie\",\"name\":\"sid\",\"value\":\"v1\",\"origin\":\"https://app.example.com\"},"
+                + "{\"kind\":\"cookie\",\"name\":\"theme\",\"value\":\"dark\",\"origin\":\"https://app.example.com\"},"
+                + "{\"kind\":\"header\",\"name\":\"Authorization\",\"value\":\"Bearer abc\","
+                + "\"origin\":\"https://app.example.com\"},"
+                + "{\"kind\":\"header\",\"name\":\"X-API-Key\",\"value\":\"k-1\","
+                + "\"origin\":\"https://app.example.com\"},"
+                + "{\"kind\":\"local_storage\",\"name\":\"ignored\",\"value\":\"x\","
+                + "\"origin\":\"https://app.example.com\"}]";
+        var headers = support.vaultReplayHeaders("storage_state", "双头件", captured);
+        assertEquals("sid=v1; theme=dark", headers.get("Cookie"),
+                "captured cookie entries must still rebuild the Cookie line");
+        assertEquals("Bearer abc", headers.get("Authorization"),
+                "a captured Authorization header must ride the replay map as captured");
+        assertEquals("k-1", headers.get("X-API-Key"));
+        assertEquals(3, headers.size(), "no header may be invented beyond cookie + two captured ones");
+    }
+
+    @Test
+    void vaultReplayHeadersSkipsUnsafeHeaderEntriesAndRefusesWhenNothingRemains() {
+        String unsafe = "["
+                + "{\"kind\":\"header\",\"name\":\"Host\",\"value\":\"evil.example.com\"},"
+                + "{\"kind\":\"header\",\"name\":\"Bad Name\",\"value\":\"v\"},"
+                + "{\"kind\":\"header\",\"name\":\"X-Auth-Token\",\"value\":\"line1\\nline2\"}]";
+        ServiceException refused = assertThrows(ServiceException.class,
+                () -> support.vaultReplayHeaders("storage_state", "坏头件", unsafe));
+        assertTrue(refused.getMessage().contains("3 条请求头"),
+                "the refusal must name how many entries were skipped: " + refused.getMessage());
+
+        String mixed = "["
+                + "{\"kind\":\"header\",\"name\":\"Host\",\"value\":\"evil.example.com\"},"
+                + "{\"kind\":\"header\",\"name\":\"Authorization\",\"value\":\"Bearer keep\"}]";
+        var headers = support.vaultReplayHeaders("storage_state", "混合件", mixed);
+        assertEquals(java.util.Map.of("Authorization", "Bearer keep"), headers,
+                "managed header names are dropped, the credential header survives");
+    }
 }

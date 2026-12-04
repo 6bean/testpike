@@ -14,5 +14,43 @@ public record ToolFcAssemblyItem(
         String inputSchemaJson,
         int timeoutMs,
         boolean write,
-        String functionName) {
+        String functionName,
+        String description,
+        String keywordsJson,
+        String catalogRevision,
+        String examplesJson) {
+
+    /**
+     * Shape used before the catalog carried argument examples: kept so every
+     * pre-existing construction site stays valid without churn.
+     */
+    public ToolFcAssemblyItem(long toolId, String name, int type, Integer execKind,
+                              String inputSchemaJson, int timeoutMs, boolean write,
+                              String functionName, String description, String keywordsJson,
+                              String catalogRevision) {
+        this(toolId, name, type, execKind, inputSchemaJson, timeoutMs, write, functionName,
+                description, keywordsJson, catalogRevision, null);
+    }
+
+    /**
+     * Shape used before the catalog gained revision stamping: kept so every
+     * pre-existing construction site stays valid without churn.
+     */
+    public ToolFcAssemblyItem(long toolId, String name, int type, Integer execKind,
+                              String inputSchemaJson, int timeoutMs, boolean write,
+                              String functionName, String description, String keywordsJson) {
+        this(toolId, name, type, execKind, inputSchemaJson, timeoutMs, write, functionName,
+                description, keywordsJson, null);
+    }
+
+    /**
+     * Shape used before the catalog gained description and keywords: kept so
+     * every pre-existing construction site stays valid without churn.
+     */
+    public ToolFcAssemblyItem(long toolId, String name, int type, Integer execKind,
+                              String inputSchemaJson, int timeoutMs, boolean write,
+                              String functionName) {
+        this(toolId, name, type, execKind, inputSchemaJson, timeoutMs, write, functionName,
+                null, null, null);
+    }
 }

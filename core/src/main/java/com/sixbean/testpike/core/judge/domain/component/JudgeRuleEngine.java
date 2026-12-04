@@ -53,16 +53,21 @@ public class JudgeRuleEngine {
         String action = raw == null ? ACTION_ZERO : String.valueOf(raw).strip();
         if (!ACTION_ZERO.equals(action) && !ACTION_CAP.equals(action)) {
             throw new ValidationException("规则「" + checkerName + "」的 action 非法：" + raw
-                    + "（可选 zero=命中短路 0 分 / cap=封上限分续跑）");
+                    + "（可选 zero=命中短路 0 分 / cap=封上限分续跑）")  // no-cjk-keep: user-facing message
+                    .withMessageKey("judge.rule.action_invalid", checkerName, raw);
         }
         return action;
     }
 
     private static int capScoreOf(Map<String, Object> params, String checkerName) {
         Integer cap = RuleParams.intOpt(params, "capScore");
-        if (cap == null || cap < 0 || cap > 100) {
-            throw new ValidationException("规则「" + checkerName + "」action=cap 必须配 capScore（0~100，当前="
-                    + params.get("capScore") + "）");
+        if (cap == null) {
+            throw new ValidationException("规则「" + checkerName + "」action=cap 必须配 capScore（0~100，当前未配置）")  // no-cjk-keep: user-facing message
+                    .withMessageKey("judge.rule.cap_score_required", checkerName);
+        }
+        if (cap < 0 || cap > 100) {
+            throw new ValidationException("规则「" + checkerName + "」的封顶分须在 0~100 之间（当前=" + cap + "）")  // no-cjk-keep: user-facing message
+                    .withMessageKey("judge.rule.cap_score_range", checkerName, cap);
         }
         return cap;
     }

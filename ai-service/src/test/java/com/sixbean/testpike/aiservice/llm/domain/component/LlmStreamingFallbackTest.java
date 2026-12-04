@@ -113,7 +113,7 @@ class LlmStreamingFallbackTest {
         ServiceException ex = assertThrows(ServiceException.class, () ->
                 chain.chatStreamHandle(request(), 1L, null, events::add));
         assertEquals(BizErrorCode.AI_PROVIDER_ERROR, ex.getCode(), "50201 fail-closed");
-        assertTrue(ex.getMessage().contains("未配置可用 LLM 供应商"), "human-readable: " + ex.getMessage());
+        assertTrue(ex.getMessage().contains("No usable LLM provider configured"), "human-readable: " + ex.getMessage());
         assertTrue(events.isEmpty(), "an empty route must not emit any frame content");
     }
 

@@ -59,7 +59,8 @@ describe('T372 auth editor: page wiring is single-source', () => {
 describe('T372 auth editor: kernel and preset bridge reuse, zero second copy', () => {
   it('the editor consumes utils/authForm vocabulary (no inline type list)', () => {
     expect(editorRaw).toMatch(/from '@\/utils\/authForm'/)
-    expect(editorRaw).toMatch(/AUTH_TYPES/)
+    // Form vocabulary = executor five + the login-state selector (AUTH_FORM_TYPES).
+    expect(editorRaw).toMatch(/AUTH_FORM_TYPES/)
     // No inline vocabulary re-implementation.
     expect(editorRaw).not.toMatch(/'api-key',\s*'basic',\s*'bearer'/)
     // Verdict copy lives in utils/authForm.ts only.

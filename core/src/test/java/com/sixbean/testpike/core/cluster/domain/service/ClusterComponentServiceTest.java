@@ -162,13 +162,35 @@ class ClusterComponentServiceTest {
     }
 
     @Test
-    void blankNodeOrFamily_rejectedWithHumanMessage() {
+    void blankNodeOrFamily_rejectedWithStableKey() {
         ServiceException e1 = assertThrows(ServiceException.class,
                 () -> componentService.upsert("  ", "core", "1.0", "heartbeat", null, null));
-        assertTrue(e1.getMessage().contains("节点标识"), e1.getMessage());
+        assertEquals("cluster.component.node_required", e1.getMessageKey(), e1.getMessage());
+        assertTrue(e1.getMessage().contains("node_id"), e1.getMessage());
         ServiceException e2 = assertThrows(ServiceException.class,
                 () -> componentService.upsert("node-t797-i", null, "1.0", "heartbeat", null, null));
-        assertTrue(e2.getMessage().contains("部件族"), e2.getMessage());
+        assertEquals("cluster.component.family_required", e2.getMessageKey(), e2.getMessage());
+        assertTrue(e2.getMessage().contains("component_family"), e2.getMessage());
+    }
+
+    @Test
+    void oversizedIdentifiersAndSourceRejectedWithStableKey() {
+        ServiceException longNode = assertThrows(ServiceException.class,
+                () -> componentService.upsert("n".repeat(121), "core", "1.0", "heartbeat", null, null));
+        assertEquals("cluster.component.node_too_long", longNode.getMessageKey(), longNode.getMessage());
+        assertTrue(longNode.getMessage().contains("121"), longNode.getMessage());
+        ServiceException longFamily = assertThrows(ServiceException.class,
+                () -> componentService.upsert("node-t797-l", "f".repeat(81), "1.0", "heartbeat", null, null));
+        assertEquals("cluster.component.family_too_long", longFamily.getMessageKey(), longFamily.getMessage());
+        assertTrue(longFamily.getMessage().contains("81"), longFamily.getMessage());
+        ServiceException badSource = assertThrows(ServiceException.class,
+                () -> componentService.upsert("node-t797-m", "core", "1.0", "sideload", null, null));
+        assertEquals("cluster.component.source_invalid", badSource.getMessageKey(), badSource.getMessage());
+        assertTrue(badSource.getMessage().contains("sideload"), badSource.getMessage());
+        ServiceException noTarget = assertThrows(ServiceException.class,
+                () -> componentService.applyReleaseTarget("  "));
+        assertEquals("cluster.component.release_target_required", noTarget.getMessageKey(),
+                noTarget.getMessage());
     }
 
     @Test

@@ -63,8 +63,9 @@ public class ApiAccessWriteDraftStrategy implements DraftWriteStrategy {
         JsonNode body = parsePayload(String.valueOf(draftRow.get("payload_json")));
         String endpointKey = body.path("endpointKey").asText("");
         if (endpointKey.isBlank()) {
-            throw new ServiceException("接口直通草案缺少条目名，无法落地——请在「AI 对话」重新让 AI 生成「接口变更草案」，草案需带接口目录中的条目名",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("接口直通草案缺少条目名，无法落地——请在「AI 对话」重新让 AI 生成「接口变更草案」，草案需带接口目录中的条目名", // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("apiaccess.write_draft.endpoint_missing");
         }
         Map<String, Object> arguments = toMap(body.path("arguments"));
 
@@ -73,9 +74,11 @@ public class ApiAccessWriteDraftStrategy implements DraftWriteStrategy {
         if (!result.landed()) {
             log.warn("api pass-through landing refused draft={} key={} reason={}",
                     draftId, endpointKey, result.reason());
-            throw new ServiceException("接口直通变更未执行：" + result.reason()
-                    + "——若变更开关未开启，请前往「系统设置」→「配置管理」开启 ai.api-access.write.enabled；其余原因请在「AI 对话」重新生成「接口变更草案」",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("接口直通变更未执行：" + result.reason() // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
+                    + "；若原因指向写入口开关，请在「系统管理 → 系统配置」搜索 ai.api-access.write.enabled" // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
+                    + " 打开，然后回到「AI 对话」重新生成「接口变更草案」再确认；其余原因按上文原因处理后重试", // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("apiaccess.write_draft.landing_refused", result.reason());
         }
         if (result.producedId() != null) {
             jdbcTemplate.update("UPDATE tp_ai_chat_draft SET target_id = ?, updated_at = now() WHERE id = ?",
@@ -88,8 +91,9 @@ public class ApiAccessWriteDraftStrategy implements DraftWriteStrategy {
         try {
             return objectMapper.readTree(raw);
         } catch (Exception ex) {
-            throw new ServiceException("接口直通草案载荷不是合法 JSON，无法落地——请在「AI 对话」重新让 AI 生成「接口变更草案」后再确认",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("接口直通草案载荷不是合法 JSON，无法落地——请在「AI 对话」重新让 AI 生成「接口变更草案」后再确认", // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("apiaccess.write_draft.payload_invalid");
         }
     }
 

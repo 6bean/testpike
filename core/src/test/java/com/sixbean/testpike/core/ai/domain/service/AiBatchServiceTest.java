@@ -319,7 +319,74 @@ class AiBatchServiceTest {
     }
 
     @Test
+    void get_parkedItemKeepsItsOwnBucketAndAllSixBucketsSumToTotal() {
+        AiBatchCreateResult result = aiBatchService.createBatch(
+                AiBatchCreateInput.fromTexts(10L, 5L,
+                        reqs("Login flow", "Order payment", "Inventory query", "Refund flow", "Search filter", "Export report")));
+        long batchId = result.batchId();
+        java.util.List<Long> ids = result.taskIds();
+        aiTaskService.markRunning(ids.get(0));
+        aiTaskService.markDone(ids.get(0), 901L);
+        aiTaskService.markRunning(ids.get(1));
+        aiTaskService.markFailed(ids.get(1), "MODEL_TIMEOUT", "Model call timed out");
+        aiTaskService.markRunning(ids.get(2));
+        aiTaskService.markRunning(ids.get(3));
+        aiTaskService.cancelTask(ids.get(3));
+        aiTaskService.markRunning(ids.get(4));
+        assertTrue(aiTaskService.parkForAnswer(ids.get(4)),
+                "a running row must park into the awaiting-answer state");
+        // ids.get(5) stays pending.
+
+        AiBatchInfo batch = aiBatchService.get(batchId);
+
+        assertEquals(1, batch.awaiting(), "a parked row counts in the awaiting bucket");
+        assertEquals(1, batch.done());
+        assertEquals(1, batch.failed());
+        assertEquals(1, batch.running());
+        assertEquals(1, batch.cancelled());
+        assertEquals(1, batch.pending());
+        assertEquals(batch.total(),
+                batch.pending() + batch.running() + batch.done() + batch.failed()
+                        + batch.cancelled() + batch.awaiting(),
+                "every row lands in exactly one bucket, so the six counts equal the total");
+    }
+
+    @Test
     void get_批次不存在_返回null() {
         assertNull(aiBatchService.get(999999L));
+    }
+
+    private void setScenarioConcurrencyValue(String value) {
+        // Write through the service channel so the config cache is evicted too.
+        jdbcTemplate.update("DELETE FROM tp_sys_config WHERE config_key = ?",
+                AiBatchServiceImpl.KEY_SCENARIO_PREVIEW_CONCURRENCY);
+        configService.create(1L, new ConfigInput(
+                AiBatchServiceImpl.KEY_SCENARIO_PREVIEW_CONCURRENCY, value, "系统", "int", 0, "预览枚举并发行宽（测试写入）"));
+    }
+
+    @Test
+    void 场景枚举并发_缺行_回退出厂三() {
+        Long id = jdbcTemplate.query(
+                "SELECT id FROM tp_sys_config WHERE config_key = ?",
+                (rs, n) -> rs.getLong(1), AiBatchServiceImpl.KEY_SCENARIO_PREVIEW_CONCURRENCY)
+                .stream().findFirst().orElse(null);
+        if (id != null) {
+            configService.delete(1L, id);
+        }
+        assertEquals(3, aiBatchService.currentScenarioConcurrency(),
+                "missing row must keep the shipped default of three rows in flight");
+        setScenarioConcurrencyValue("3");
+    }
+
+    @Test
+    void 场景枚举并发_在册值_原样读回() {
+        try {
+            setScenarioConcurrencyValue("5");
+            assertEquals(5, aiBatchService.currentScenarioConcurrency());
+            setScenarioConcurrencyValue("1");
+            assertEquals(1, aiBatchService.currentScenarioConcurrency(), "one is the serial escape value");
+        } finally {
+            setScenarioConcurrencyValue("3");
+        }
     }
 }

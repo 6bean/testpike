@@ -23,11 +23,11 @@ public final class EvidenceAnchorGate {
     private static final Pattern CITATION_MARK = Pattern.compile("\\[\\s*C\\s*\\d+\\s*]");
 
     
-    private static final String EVIDENCE_NOTE = "依据：";
+    private static final String EVIDENCE_NOTE = "依据："; // no-cjk-keep: detection marker inside Chinese answers
 
     /** Assertive wording that turns a sentence into a claim needing an anchor. */
     private static final List<String> ASSERTIVE_MARKERS =
-            List.of("结论", "综上", "因此", "总计", "统计结果", "共 ");
+            List.of("结论", "综上", "因此", "总计", "统计结果", "共 "); // no-cjk-keep: detection markers inside Chinese answers
 
     private EvidenceAnchorGate() {
     }
@@ -53,13 +53,13 @@ public final class EvidenceAnchorGate {
         boolean evidenceBacked = toolEvidenceTexts != null && !toolEvidenceTexts.isEmpty()
                 && unsourced.isEmpty();
         if (!unsourced.isEmpty() && !evidenceBacked) {
-            return reminder(String.join("、", unsourced));
+            return reminder(String.join("、", unsourced)); // no-cjk-keep: enumeration separator joining Chinese figure fragments quoted verbatim from the draft answer
         }
         if (unsourced.isEmpty() && evidenceBacked) {
             return null;
         }
         if (hasAssertiveWording(answer)) {
-            return reminder("整段无锚断言");
+            return reminder("unanchored whole-answer assertion");
         }
         return null;
     }
@@ -93,7 +93,7 @@ public final class EvidenceAnchorGate {
         }
         int claims = 0;
         int covered = 0;
-        for (String sentence : draft.split("[\\n。；;！!？?]+")) {
+        for (String sentence : draft.split("[\\n。；;！!？?]+")) { // no-cjk-keep: sentence-split class covers CJK full-width terminators so Chinese drafts split sentence-wise
             String s = sentence.trim();
             if (s.isEmpty() || !hasAssertiveWording(s)) {
                 continue;
@@ -111,10 +111,12 @@ public final class EvidenceAnchorGate {
 
     private static String reminder(String offending) {
         List<String> lines = new ArrayList<>();
-        lines.add("收口对账：以下结论缺少可复核锚（[C<n>] 引用、（依据：…）原文锚，"
-                + "或本会话工具返回可对上）：" + offending + "。");
-        lines.add("请补充真实证据锚后再收口；确实拿不到锚时，改用假设语气并标注「未验证」——"
-                + "该标注会留在目标账本上，不得删除。");
+        lines.add("Finish check: the conclusions below carry no re-checkable anchor "
+                + "([C<n>] citation, an inline evidence note, or figures traceable to "
+                + "this session's tool returns): " + offending + ".");
+        lines.add("Attach real evidence anchors before finishing; when no anchor is obtainable, "
+                + "restate with assumption wording and mark it 「未验证」 " // no-cjk-keep: ledger marker literal kept Chinese, GoalPlanLedger note surface moves as its own family
+                + "— the mark stays on the goal ledger and must not be removed.");
         return String.join("\n", lines);
     }
 }

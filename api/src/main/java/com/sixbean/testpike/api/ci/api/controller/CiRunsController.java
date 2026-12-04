@@ -54,8 +54,9 @@ public class CiRunsController {
         McpPrincipal principal = gate.requireCiPrincipal(authorization);
         validator.validate(input);
         if (idempotencyKey == null || idempotencyKey.isBlank()) {
-            throw new ServiceException("缺少 Idempotency-Key 请求头：CI 触发必须携带幂等键"
-                    + "（同键重复调用返回首次结果、不重复建批/启动——防管道重试重复跑批）",
+            throw new ServiceException("Missing Idempotency-Key header: every CI trigger must carry an "
+                    + "idempotency key (a repeated call with the same key returns the first result instead of "
+                    + "creating and starting the batch twice when the pipeline retries)",
                     BizErrorCode.VALIDATION_ERROR);
         }
         return Response.builderSuccess(idempotentGuard.execute(JOB_PREFIX + idempotencyKey,
@@ -100,13 +101,13 @@ public class CiRunsController {
     
     private Map<String, Object> doRun(CiRunInput input, long operatorId) {
         if (input.batch() != null) {
-            return batchClient.start(input.batch(), toOverride(input), operatorId);
+            return batchClient.start(input.batch(), toOverride(input), input.changedRefs(), operatorId);
         }
         long templateId = resolveTemplateId(input.projectId(), input.profile());
         Map<String, Object> created = batchClient.createFromTemplate(
                 new CiCreateFromTemplateInput(templateId, null, input.envId()), operatorId);
         long newBatchId = ((Number) created.get("id")).longValue();
-        return batchClient.start(newBatchId, toOverride(input), operatorId);
+        return batchClient.start(newBatchId, toOverride(input), input.changedRefs(), operatorId);
     }
 
     
@@ -124,13 +125,15 @@ public class CiRunsController {
                 .filter(t -> profile.equals(t.get("name")))
                 .toList();
         if (matched.isEmpty()) {
-            throw new ServiceException("项目 " + projectId + " 下无名为「" + profile
-                    + "」的批次模板：请在 testPike「批次模板」页确认名称，或改用 batch 直传批次 id",
+            throw new ServiceException("Project " + projectId + " has no batch template named \"" + profile
+                    + "\": confirm the name on the Batch Templates page of the testPike console, "
+                    + "or pass batch with the draft batch id instead",
                     BizErrorCode.NOT_FOUND);
         }
         if (matched.size() > 1) {
-            throw new ServiceException("模板名「" + profile + "」在项目 " + projectId
-                    + " 下有 " + matched.size() + " 个同名模板，无法消歧：请改用 batch 直传批次 id",
+            throw new ServiceException("Template name \"" + profile + "\" matches " + matched.size()
+                    + " templates in project " + projectId + " and cannot be resolved: "
+                    + "pass batch with the draft batch id instead",
                     BizErrorCode.VALIDATION_ERROR);
         }
         return ((Number) matched.get(0).get("id")).longValue();

@@ -161,7 +161,7 @@
       <el-dialog
         v-model="testVisible"
         :title="t('appauto.credential.testTitle', { name: testRow?.name || '' })"
-        width="640px"
+        class="tp-dialog--md"
         append-to-body
         data-test="credential-test-dialog"
       >
@@ -246,7 +246,7 @@
       <el-dialog
         v-model="dialogVisible"
         :title="editing ? t('appauto.credential.editTitle') : t('appauto.credential.createTitle')"
-        width="520px"
+        class="tp-dialog--md"
         data-test="credential-dialog"
       >
         <!-- ownership echo (iron rule 1): read-only, single-sourced from the

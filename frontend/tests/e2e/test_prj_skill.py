@@ -5,6 +5,7 @@ import pytest
 from playwright.sync_api import expect
 
 from conftest import BASE_URL, assert_no_errors, sql_query
+from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 
 def _create_project(api_client, uniq):
@@ -130,6 +131,8 @@ def test_prj_skill_bind_save_reload_unbind(logged_in, collectors, project_and_sk
     page.click(f'[data-test="skill-view-{sid}"]')
     drawer = page.locator('[data-test="skill-detail-drawer"]')
     expect(drawer).to_be_visible(timeout=5000)
+    gauge = assert_dialog_zero_phantom_scrollbar(page, '[data-test="skill-detail-drawer"]')
+    print(f"[GAUGE] skill-detail-drawer {gauge}")
     body_cell = page.locator('[data-test="skill-detail-body"]').first
     expect(body_cell).to_be_visible(timeout=8000)
     assert "S4 绑定链造数正文" in body_cell.inner_text(), \

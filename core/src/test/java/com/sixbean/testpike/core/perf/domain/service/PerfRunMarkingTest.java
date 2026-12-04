@@ -161,7 +161,7 @@ class PerfRunMarkingTest {    /** Suite-exclusive executor seat prefix (fresh-in
 
         ServiceException e = assertThrows(ServiceException.class,
                 () -> perfRunService.mark(projectId, activeRun, "GOLDEN", operatorId));
-        assertTrue(e.getMessage().contains("运行中"),
+        assertTrue(e.getMessage().contains("still running cannot be marked"),
                 "拒单必须点名运行中不可打标: " + e.getMessage());
         assertNull(markOf(activeRun));
     }

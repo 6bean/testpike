@@ -9,6 +9,10 @@ from playwright.sync_api import expect
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__),
                                          "..", "..", ".."))
+# Demo page shared by the ledger specs; one literal keeps the seeded group
+# key and the fixture page address from drifting apart between suites.
+DEMO_PAGE_URL = "https://shop.example.com/demo/page0"
+DEMO_PAGE_KEY = "/demo/page0"
 PAGES_TABLE = "[data-test='ledger-pages-table']"
 # Only outer (group) rows carry the expand toggle; inner element tables have
 # no expand column, so this selector counts groups and never their contents.
@@ -33,6 +37,30 @@ def purge_ledger_fixture(project_id, ids):
         cur.execute("DELETE FROM tp_web_element WHERE id = ANY(%s)", (ids,))
         cur.execute("DELETE FROM tp_project WHERE id = %s", (project_id,))
         conn.commit()
+
+
+def seed_page_element(project_suffix, anchors_json, page_key=DEMO_PAGE_KEY):
+    """Create a throwaway project holding one page group with one anchored
+    element and return (project_id, element_id). Callers purge both by id."""
+    with psycopg2.connect(dsn()) as conn, conn.cursor() as cur:
+        cur.execute(
+            "INSERT INTO tp_project (name, code, created_by) "
+            "VALUES (%s, %s, 1) RETURNING id",
+            (project_suffix, project_suffix),
+        )
+        inserted = cur.fetchone()
+        assert inserted is not None
+        project_id = inserted[0]
+        cur.execute(
+            "INSERT INTO tp_web_element (project_id, name, page_key, anchors, state) "
+            "VALUES (%s, %s, %s, %s::jsonb, %s) RETURNING id",
+            (project_id, f"elem_{project_suffix}_00", page_key, anchors_json, 0),
+        )
+        inserted = cur.fetchone()
+        assert inserted is not None
+        element_id = inserted[0]
+        conn.commit()
+    return project_id, element_id
 
 
 def group_row(page, page_key):

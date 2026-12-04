@@ -29,51 +29,51 @@ public class StubCoreReportClient implements CoreReportClient {
 
     @Override
     public PersonalReviewView personalReview(long projectId, Long userId) {
-        throw new UnsupportedOperationException("守卫单测不触发");
+        throw new UnsupportedOperationException("guard unit tests do not exercise this method");
     }
 
     @Override
     public List<TeamMemberStatView> teamBoard(long projectId) {
-        throw new UnsupportedOperationException("守卫单测不触发");
+        throw new UnsupportedOperationException("guard unit tests do not exercise this method");
     }
 
     @Override
     public AiQualityView aiQuality(long projectId) {
-        throw new UnsupportedOperationException("守卫单测不触发");
+        throw new UnsupportedOperationException("guard unit tests do not exercise this method");
     }
 
     @Override
     public CoverageView coverage(long projectId) {
-        throw new UnsupportedOperationException("守卫单测不触发");
+        throw new UnsupportedOperationException("guard unit tests do not exercise this method");
     }
 
     @Override
     public ExecutionStatView executionStat(long projectId) {
-        throw new UnsupportedOperationException("守卫单测不触发");
+        throw new UnsupportedOperationException("guard unit tests do not exercise this method");
     }
 
     @Override
     public ExecutionStatView executionStat(long projectId, Long planId) {
-        throw new UnsupportedOperationException("守卫单测不触发");
+        throw new UnsupportedOperationException("guard unit tests do not exercise this method");
     }
 
     @Override
     public List<PhaseCount> phaseDist(long projectId) {
-        throw new UnsupportedOperationException("守卫单测不触发");
+        throw new UnsupportedOperationException("guard unit tests do not exercise this method");
     }
 
     @Override
     public ExportResultView export(ReportExportRequest request) {
-        throw new UnsupportedOperationException("守卫单测不触发");
+        throw new UnsupportedOperationException("guard unit tests do not exercise this method");
     }
 
     @Override
     public List<ExportTaskView> listExportTasks(long projectId) {
-        throw new UnsupportedOperationException("守卫单测不触发");
+        throw new UnsupportedOperationException("guard unit tests do not exercise this method");
     }
 
     @Override
     public ExportDownloadView exportTaskDownload(long projectId, long taskId) {
-        throw new UnsupportedOperationException("守卫单测不触发");
+        throw new UnsupportedOperationException("guard unit tests do not exercise this method");
     }
 }

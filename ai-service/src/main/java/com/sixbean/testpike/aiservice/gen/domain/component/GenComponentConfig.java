@@ -4,9 +4,12 @@ import com.sixbean.testpike.common.util.ActionJsonValidator;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sixbean.testpike.aiservice.gen.infrastructure.remote.CoreGateway;
+import com.sixbean.testpike.aiservice.judge.domain.component.AdaptiveRoundEvidencePublisher;
 import com.sixbean.testpike.aiservice.llm.domain.component.EmbeddingFallbackChain;
 import com.sixbean.testpike.aiservice.llm.domain.component.EmbeddingProperties;
+import com.sixbean.testpike.aiservice.llm.domain.component.LlmFallbackChain;
 import com.sixbean.testpike.aiservice.llm.domain.component.LlmPromptAssembler;
+import com.sixbean.testpike.aiservice.llm.domain.component.ProjectLlmRouter;
 import com.sixbean.testpike.aiservice.llm.domain.component.TokenCounter;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -114,5 +117,48 @@ public class GenComponentConfig {
     @Bean
     public LlmPromptAssembler llmPromptAssembler(TokenCounter tokenCounter) {
         return new LlmPromptAssembler(tokenCounter);
+    }
+
+    /**
+     * Adaptive round loop, one instance per door: the supervisor rides the
+     * project router and the shared fallback chain, the budget verdict stays in
+     * the round budget door, and the target dispatch stays in the API run gate.
+     * No door is reimplemented here (R40).
+     */
+    @Bean
+    public AdaptiveRoundTarget adaptiveRoundTarget(CoreGateway coreGateway, ObjectMapper objectMapper) {
+        return new AdaptiveRoundTargetImpl(coreGateway, objectMapper,
+                AdaptiveRoundTargetImpl.DEFAULT_AWAIT_CAP_MS,
+                AdaptiveRoundTargetImpl.DEFAULT_POLL_INTERVAL_MS);
+    }
+
+    @Bean
+    public AdaptiveRoundBudgetDoor adaptiveRoundBudgetDoor(CoreGateway coreGateway) {
+        return new AdaptiveRoundBudgetDoor(coreGateway);
+    }
+
+    @Bean
+    public AdaptiveRoundPorts adaptiveRoundPorts(ProjectLlmRouter projectLlmRouter,
+                                                 LlmFallbackChain llmFallbackChain,
+                                                 AdaptiveRoundBudgetDoor adaptiveRoundBudgetDoor,
+                                                 AdaptiveRoundTarget adaptiveRoundTarget) {
+        return new AdaptiveRoundPortsImpl(projectLlmRouter, llmFallbackChain,
+                adaptiveRoundBudgetDoor, adaptiveRoundTarget);
+    }
+
+    @Bean
+    public AdaptiveRoundTrail adaptiveRoundTrail(
+            com.sixbean.testpike.aiservice.taskstream.domain.component.TaskProcessEventStore processEvents) {
+        return new AdaptiveRoundTrail(processEvents);
+    }
+
+    @Bean
+    public AdaptiveRoundCaseGenerator adaptiveRoundCaseGenerator(CoreGateway coreGateway,
+                                                                 CoverageChecker coverageChecker,
+                                                                 AdaptiveRoundPorts adaptiveRoundPorts,
+                                                                 AdaptiveRoundTrail adaptiveRoundTrail,
+                                                                 AdaptiveRoundEvidencePublisher adaptiveRoundEvidencePublisher) {
+        return new AdaptiveRoundCaseGenerator(coreGateway, coverageChecker, adaptiveRoundPorts,
+                adaptiveRoundTrail, adaptiveRoundEvidencePublisher);
     }
 }

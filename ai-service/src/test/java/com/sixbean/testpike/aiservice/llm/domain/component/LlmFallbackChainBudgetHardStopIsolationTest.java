@@ -75,7 +75,7 @@ class LlmFallbackChainBudgetHardStopIsolationTest {
      * provider call is granted.
      */
     @Test
-    void 台账预算面钳制值必须实际下发给供应商调用() {
+    void clampedLedgerBudgetMustReachTheProviderCall() {
         when(router.routeChain(PROJECT_ID)).thenReturn(List.of(endpoint("a")));
         List<Duration> granted = new ArrayList<>();
         when(factory.chatFor(any(), any(), any(Duration.class))).thenAnswer(invocation -> {
@@ -84,12 +84,13 @@ class LlmFallbackChainBudgetHardStopIsolationTest {
         });
         LlmFallbackChain door = door(new LlmRetryPolicy(3, 1, 2));
         door.enableCallLedger(writer, () -> "gen-token",
-                "F2 需求点提取外呼", timeout -> Duration.ofSeconds(7));
+                "F2 requirement-point extraction calls", timeout -> Duration.ofSeconds(7));
 
         door.chat(ChatCompletionRequest.of("m", List.of()), PROJECT_ID, null);
 
         assertEquals(List.of(Duration.ofSeconds(7)), granted,
-                "门台账面钳到 7s 就必须按 7s 下发；丢弃钳制值=窗口将尽仍按 300s 满烧");
+                "a window clamped to 7s by the ledger seam must grant exactly 7s; "
+                        + "discarding the clamped value lets a nearly-spent window burn a full 300s call");
     }
 
     /**
@@ -100,13 +101,13 @@ class LlmFallbackChainBudgetHardStopIsolationTest {
      * NOT claim b as a failed supplier (b was never attempted — false audit).
      */
     @Test
-    void 窗口中途耗尽的硬停不得把未发起的端点洗白成失败供应商明细() {
+    void midWindowHardStopMustNotLaunderUnattemptedEndpointIntoFailureDetail() {
         when(router.routeChain(PROJECT_ID)).thenReturn(List.of(endpoint("a"), endpoint("b")));
         AtomicLong now = new AtomicLong();
         ExtractDeadline deadline = new ExtractDeadline(150_000L, now::get);
         when(factory.chatFor(any(), any(), any(Duration.class))).thenAnswer(invocation -> {
             now.addAndGet(150_000L);
-            throw new ServiceException("供应商连接失败", BizErrorCode.AI_PROVIDER_ERROR);
+            throw new ServiceException("provider connection failed", BizErrorCode.AI_PROVIDER_ERROR);
         });
 
         ServiceException ex = assertThrows(ServiceException.class,
@@ -115,21 +116,21 @@ class LlmFallbackChainBudgetHardStopIsolationTest {
                         null, false, deadline::clamp));
 
         assertEquals(BizErrorCode.AI_TIMEOUT, ex.getCode());
-        assertTrue(ex.getMessage().contains("时长上限"),
-                "硬停须点名任务时长预算, 实际=" + ex.getMessage());
-        assertFalse(ex.getMessage().contains("全链失败明细"),
-                "b 端点从未发起，禁混进失败供应商明细（审计假归因）, 实际=" + ex.getMessage());
+        assertTrue(ex.getMessage().contains("时长上限"), // no-cjk-keep: pins the budget wording emitted by ExtractDeadline/DocExtractServiceImpl until that family is translated
+                "the hard stop must name the task duration budget, actual=" + ex.getMessage());
+        assertFalse(ex.getMessage().contains("full-chain failure details"),
+                "endpoint b was never attempted, it must not surface in the provider-failure detail (false audit attribution), actual=" + ex.getMessage());
         verify(factory, times(1)).chatFor(any(), any(), any(Duration.class));
     }
 
     /** Guard pin: the ledger seam's spent form (throw) hard-stops the door
      *  before any provider attempt with zero ledger rows booked. */
     @Test
-    void 台账预算面抛耗尽异常时门原样硬停零外呼() {
+    void ledgerSpentThrowHardStopsTheDoorWithZeroProviderCalls() {
         when(router.routeChain(PROJECT_ID)).thenReturn(List.of(endpoint("a")));
         ExtractDeadline spent = new ExtractDeadline(0L, () -> 1_000L);
         LlmFallbackChain door = door(new LlmRetryPolicy(3, 1, 2));
-        door.enableCallLedger(writer, () -> "gen-token", "F2 需求点提取外呼", spent::clamp);
+        door.enableCallLedger(writer, () -> "gen-token", "F2 requirement-point extraction calls", spent::clamp);
 
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> door.chat(ChatCompletionRequest.of("m", List.of()), PROJECT_ID, null));
@@ -144,18 +145,18 @@ class LlmFallbackChainBudgetHardStopIsolationTest {
     /** Guard pin: the door's null-return seam form still aborts with the
      *  door-level budget-spent message and zero provider calls. */
     @Test
-    void 台账预算面返回null形态仍按门级硬停文案中止() {
+    void nullClampFormStillAbortsTheDoorWithTheBudgetSpentMessage() {
         when(router.routeChain(PROJECT_ID)).thenReturn(List.of(endpoint("a")));
         UnaryOperator<Duration> nullForm = timeout -> null;
         LlmFallbackChain door = door(new LlmRetryPolicy(3, 1, 2));
-        door.enableCallLedger(writer, () -> "gen-token", "F2 需求点提取外呼", nullForm);
+        door.enableCallLedger(writer, () -> "gen-token", "F2 requirement-point extraction calls", nullForm);
 
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> door.chat(ChatCompletionRequest.of("m", List.of()), PROJECT_ID, null));
 
         assertEquals(BizErrorCode.AI_TIMEOUT, ex.getCode());
-        assertTrue(ex.getMessage().contains("任务时间窗口已用尽"),
-                "null 形态保留门级硬停文案, 实际=" + ex.getMessage());
+        assertTrue(ex.getMessage().contains("task time budget is exhausted"),
+                "the null clamp form must keep the door-level hard-stop message, actual=" + ex.getMessage());
         verify(factory, never()).chatFor(any(), any(), any(Duration.class));
     }
 }

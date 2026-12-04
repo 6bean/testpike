@@ -78,7 +78,7 @@ describe('trigger detection (one input, two popups)', () => {
     expect(detectTrigger('@', 1)).toMatchObject({ kind: 'mention', token: '' })
   })
   it('mid-word punctuation never fires a trigger (email/path safety)', () => {
-    expect(detectTrigger('a@b.com', 7)).toMatchObject({ kind: null, token: '' })
+    expect(detectTrigger('a@example.com', 7)).toMatchObject({ kind: null, token: '' })
     expect(detectTrigger('path/x/y', 8)).toMatchObject({ kind: null, token: '' })
   })
   it('no trigger when the caret sits before the marker', () => {

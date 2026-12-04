@@ -1,5 +1,8 @@
 package com.sixbean.testpike.core.skill.api.controller;
 
+import com.sixbean.testpike.common.storage.Upload;
+import com.sixbean.testpike.common.storage.UploadChannel;
+
 import com.sixbean.testpike.common.clientobject.Response;
 import com.sixbean.testpike.core.audit.domain.component.OperatorContext;
 import com.sixbean.testpike.core.common.clientobject.PageResult;
@@ -186,6 +189,7 @@ public class SkillInternalController {
     }
 
  
+    @Upload(UploadChannel.SKILL_MARKET)
     @PostMapping("/market/import")
     public Response<SkillInfo> marketImport(@RequestParam(required = false) Long projectId,
                                             @RequestPart("file") MultipartFile file) throws IOException {

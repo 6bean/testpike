@@ -46,6 +46,19 @@ public class MockGenConsumer {
 
     @RabbitListener(queues = MockGenQueueConfig.QUEUE_NAME)
     public void onMessage(MockGenMessage message) {
+        // Bind/restore the message-carried UI locale for the whole drafting
+        // turn (LocaleThreadScope single shape shared with the
+        // gen/classify/chat/explore consumers, R40): drafted rule names and
+        // scenario prose follow the originating request track, and the
+        // pooled thread never leaks it onward.
+        try (com.sixbean.testpike.common.config.LocaleThreadScope ignored =
+                     com.sixbean.testpike.common.config.LocaleThreadScope
+                             .bind(message.locale())) {
+            consume(message);
+        }
+    }
+
+    private void consume(MockGenMessage message) {
         log.info("AI mock 起草任务消费 jobId={} spaceId={} projectId={} jobType={}",
                 message.jobId(), message.spaceId(), message.projectId(), message.jobType());
         String dedupKey = "ai-mock-gen:" + message.jobId() + ":" + message.publishToken();

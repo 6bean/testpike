@@ -16,6 +16,7 @@ GET /api/v1/llm-configs/route-replays:
  - three zero-tolerance checks (4xx/5xx, console error/warning, browser Issues).
 """
 import os
+import re
 
 import psycopg2
 import pytest
@@ -25,6 +26,7 @@ from playwright.sync_api import expect
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 PAGE_SIZE = 20
+TRIPLE = re.compile(r"^\d+\.\d{2} / \d+\.\d{2} / \d+\.\d{2}$")
 
 
 def dsn():
@@ -43,7 +45,10 @@ def _seed_namespace(domain, rows_per_route=30):
     """Route-axis verdict rows for one run-unique template domain.
 
     Returns captured ids; the caller owns the purge. Route names derive from
-    the same domain suffix, so filling the domain isolates a whole spec."""
+    the same domain suffix, so filling the domain isolates a whole spec.
+    Route "-a" rows carry both readings (exact + semantic triples); route "-b"
+    rows predate the semantic axis and keep those three columns NULL, which is
+    how the page is pinned to show a dash instead of a fabricated zero."""
     conn = psycopg2.connect(dsn())
     conn.autocommit = True
     cur = conn.cursor()
@@ -54,21 +59,27 @@ def _seed_namespace(domain, rows_per_route=30):
         # carries the real template family domain, the switch sides live in
         # control_ref / candidate_ref — the domain filter is exact-match.
         for i in range(rows_per_route):
+            semantic = (i * 2, i + 40, i % 3) if axis == "a" else (None, None, None)
             cur.execute(
                 """
                 INSERT INTO tp_ai_golden_drift_verdict
                     (template_domain, template_name, candidate_version_id,
                      control_version_id, pack_name, pack_version, snapshot_digest,
                      sample_total, drifted_count, drift_percent_pp, threshold_pp,
-                     pass_flag, note, comparison_kind, control_ref, candidate_ref)
+                     pass_flag, note, comparison_kind, control_ref, candidate_ref,
+                     recall_percent, precision_percent, hallucination_percent,
+                     semantic_recall_percent, semantic_precision_percent,
+                     semantic_hallucination_percent)
                 VALUES (%s, %s, 9000, 9001,
                         'ut-drift-pack', 1,
                         rpad(%s::text, 64, '0'),
-                        40, %s, %s, %s, %s, 'E2E 夹具', 'route',
-                        'ut-model-old', %s)
+                        40, %s, %s, %s, %s, 'E2E fixture', 'route',
+                        'ut-model-old', %s,
+                        %s, %s, %s, %s, %s, %s)
                 RETURNING id""",
                 (domain, route, i, i % 5,
-                 format(i % 5 * 1.25, ".2f"), 15, 1 if i % 5 == 0 else 0, route),
+                 format(i % 5 * 1.25, ".2f"), 15, 1 if i % 5 == 0 else 0, route,
+                 i, i % 5, float(i % 5) * 1.25, *semantic),
             )
             ids.append(cur.fetchone()[0])
     cur.close()
@@ -145,9 +156,33 @@ def test_golden_ledger_pages_and_filters_at_worst_scale(
     expect(table.locator(".el-table__body tr.el-table__row")).to_have_count(PAGE_SIZE)
     expect(pager.locator(".el-pagination__total")).to_contain_text("30")
 
+    # Dual readings side by side: both column groups are on screen and every
+    # "-a" row carries a numeric triplet in each (exact keeps its audit value,
+    # semantic carries the pass line).
+    expect(dialog.locator(".el-table__header th", has_text="精确（召回/精确/幻觉）")).to_have_count(1)
+    expect(dialog.locator(".el-table__header th", has_text="语义（召回/精确/幻觉）")).to_have_count(1)
+    exact_cells = table.locator("[data-test='golden-ledger-exact-cell']")
+    semantic_cells = table.locator("[data-test='golden-ledger-semantic-cell']")
+    expect(exact_cells).to_have_count(PAGE_SIZE)
+    expect(semantic_cells).to_have_count(PAGE_SIZE)
+    exact_texts = [t.strip() for t in exact_cells.all_inner_texts()]
+    semantic_texts = [t.strip() for t in semantic_cells.all_inner_texts()]
+    assert all(TRIPLE.match(t) for t in exact_texts), exact_texts
+    assert all(TRIPLE.match(t) for t in semantic_texts), semantic_texts
+
     # Page 2 carries the remaining window of the same route.
     pager.get_by_role("listitem", name="2").click()
     expect(table.locator(".el-table__body tr.el-table__row")).to_have_count(10)
+
+    # Pre-semantic history (route "-b" rows, NULL semantic columns) reads a
+    # dash rather than a fabricated zero; the exact triple still reads.
+    dialog.locator("[data-test='golden-ledger-route-input']").fill(f"{domain}-b")
+    dialog.locator("[data-test='golden-ledger-search']").click()
+    expect(pager.locator(".el-pagination__total")).to_contain_text("30")
+    expect(semantic_cells).to_have_count(PAGE_SIZE)
+    assert all(t.strip() == "—" for t in semantic_cells.all_inner_texts()), \
+        semantic_cells.all_inner_texts()
+    assert all(TRIPLE.match(t.strip()) for t in exact_cells.all_inner_texts())
 
     # Back to the namespace window: both fixture routes mixed in.
     dialog.locator("[data-test='golden-ledger-route-input']").fill("")

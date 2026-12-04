@@ -81,7 +81,7 @@ public class MonitorTargetServiceImpl implements MonitorTargetService {
                     params, Long.class);
         } catch (DuplicateKeyException e) {
             throw new ServiceException("项目内已存在同名监控目标「" + input.name() + "」；请前往「监控中心」点击「新建监控目标」改用其他名称后重新提交",
-                    BizErrorCode.RESOURCE_CONFLICT);
+                    BizErrorCode.RESOURCE_CONFLICT).withMessageKey("monitor.target.name_conflict", input.name());
         }
     }
 
@@ -118,10 +118,12 @@ public class MonitorTargetServiceImpl implements MonitorTargetService {
     public MonitorTargetPageView page(long projectId, int page, int pageSize, String sortBy, String sortDir,
                                       String status, String targetType, String keyword) {
         if (page < 1) {
-            throw new ServiceException("监控目标列表页码必须从 1 开始，收到：" + page + "；请在「监控中心」列表底部的分页控件点击第 1 页或更后的页码", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("监控目标列表页码必须从 1 开始，收到：" + page + "；请在「监控中心」列表底部的分页控件点击第 1 页或更后的页码", BizErrorCode.VALIDATION_ERROR)
+                 .withMessageKey("monitor.target.page_below_min", page);
         }
         if (pageSize < 1) {
-            throw new ServiceException("监控目标列表每页条数必须大于 0，收到：" + pageSize + "；请在「监控中心」列表底部的分页控件重新选择每页条数", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("监控目标列表每页条数必须大于 0，收到：" + pageSize + "；请在「监控中心」列表底部的分页控件重新选择每页条数", BizErrorCode.VALIDATION_ERROR)
+                 .withMessageKey("monitor.target.page_size_invalid", pageSize);
         }
         return queryPage(projectId, page, Math.min(pageSize, MAX_PAGE_SIZE), sortBy, sortDir,
                 status, targetType, keyword);
@@ -149,7 +151,7 @@ public class MonitorTargetServiceImpl implements MonitorTargetService {
     private MonitorTargetPageView queryPage(long projectId, int page, int pageSizeOrUnlimited,
                                             String sortBy, String sortDir,
                                             String status, String targetType, String keyword) {
-        String column = SortColumnPolicy.require(sortBy, SORT_COLUMNS, "监控目标");
+        String column = SortColumnPolicy.require(sortBy, SORT_COLUMNS, "Monitor target");
         String dir = "desc".equalsIgnoreCase(sortDir == null ? "" : sortDir.trim()) ? "DESC" : "ASC";
         String order = " ORDER BY " + (column == null ? "id" : column) + " " + dir + ", id ASC";
         StringBuilder where = new StringBuilder(" WHERE project_id = :pid");
@@ -184,7 +186,8 @@ public class MonitorTargetServiceImpl implements MonitorTargetService {
             String normalized = statusToken.toUpperCase();
             if (!WALL_STATUSES.contains(normalized)) {
                 throw new ServiceException("监控状态筛选仅支持 DISABLED/SILENCED/UP/DOWN/FLAPPING/"
-                        + "RECOVERING/UNKNOWN，收到「" + statusToken + "」；请在「监控中心」筛选行的「状态筛选」下拉中选择上述之一", BizErrorCode.VALIDATION_ERROR);
+                        + "RECOVERING/UNKNOWN，收到「" + statusToken + "」；请在「监控中心」筛选行的「状态筛选」下拉中选择上述之一", BizErrorCode.VALIDATION_ERROR)
+                     .withMessageKey("monitor.target.status_filter_invalid", statusToken);
             }
             switch (normalized) {
                 case "DISABLED" -> where.append(" AND enabled = FALSE");
@@ -202,7 +205,8 @@ public class MonitorTargetServiceImpl implements MonitorTargetService {
             String normalized = typeToken.toUpperCase();
             if (!TARGET_TYPES.contains(normalized)) {
                 throw new ServiceException("监控类型仅支持 HTTP/LOGIN/ONLINE/DB/CERT，收到「"
-                        + typeToken + "」；请在「监控中心」筛选行的「类型筛选」下拉中选择上述之一", BizErrorCode.VALIDATION_ERROR);
+                        + typeToken + "」；请在「监控中心」筛选行的「类型筛选」下拉中选择上述之一", BizErrorCode.VALIDATION_ERROR)
+                     .withMessageKey("monitor.target.type_filter_invalid", typeToken);
             }
             where.append(" AND target_type = :typeFilter");
             params.addValue("typeFilter", normalized);
@@ -249,10 +253,11 @@ public class MonitorTargetServiceImpl implements MonitorTargetService {
         findOr404(id);
         if (reason == null || reason.isBlank()) {
             throw new ServiceException("静默必须填写理由（将记入审计）；请在「监控中心」目标卡点击「静默1小时」并在弹窗填写理由（如「版本发布窗口」）",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("monitor.target.silence_reason_missing");
         }
         if (minutes <= 0 || minutes > 7 * 24 * 60) {
-            throw new ServiceException("静默时长需在 1 分钟到 7 天之间；请前往「监控中心」点击「静默1小时」重新填写 1~10080 之间的分钟数", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("静默时长需在 1 分钟到 7 天之间；请前往「监控中心」点击「静默1小时」重新填写 1~10080 之间的分钟数", BizErrorCode.VALIDATION_ERROR)
+                 .withMessageKey("monitor.target.silence_duration_invalid");
         }
         jdbc.update("UPDATE tp_monitor_target SET silence_until = now() + make_interval(mins => :m), "
                 + "silence_reason = :reason, updated_at = now() WHERE id = :id",
@@ -396,18 +401,21 @@ public class MonitorTargetServiceImpl implements MonitorTargetService {
     private void validate(long projectId, MonitorTargetInput input) {
         if (input.targetType() == null || !TARGET_TYPES.contains(input.targetType().trim().toUpperCase())) {
             throw new ServiceException("监控类型仅支持 HTTP/LOGIN/ONLINE/DB/CERT，收到「"
-                    + input.targetType() + "」；请在「新建监控目标」表单的「探测类型」中选择上述之一", BizErrorCode.VALIDATION_ERROR);
+                    + input.targetType() + "」；请在「新建监控目标」表单的「探测类型」中选择上述之一", BizErrorCode.VALIDATION_ERROR)
+                 .withMessageKey("monitor.target.type_unsupported", input.targetType());
         }
         int floor = minIntervalSeconds();
         if (input.checkIntervalSeconds() == null || input.checkIntervalSeconds() < floor) {
             throw new ServiceException("探测频率不得低于 " + floor + " 秒（测试平台不能变成 DDoS 源；请在「新建监控目标」把探测频率调高到不低于该秒数后重新提交，"
-                    + "可经配置键 " + MonitorConfigReader.KEY_MIN_INTERVAL + " 调整下限（管理员在「系统配置」中修改）)", BizErrorCode.VALIDATION_ERROR);
+                    + "可经配置键 " + MonitorConfigReader.KEY_MIN_INTERVAL + " 调整下限（管理员在「系统配置」中修改）)", BizErrorCode.VALIDATION_ERROR)
+                 .withMessageKey("monitor.target.interval_below_floor", floor, MonitorConfigReader.KEY_MIN_INTERVAL);
         }
         List<Long> envProjects = jdbc.queryForList(
                 "SELECT project_id FROM tp_project_env WHERE id = :eid",
                 new MapSqlParameterSource("eid", input.envId()), Long.class);
         if (envProjects.isEmpty() || !envProjects.get(0).equals(projectId)) {
-            throw new ServiceException("环境不存在或不属于本项目；请在「新建监控目标」的「监控环境」下拉中选择本项目下的环境", BizErrorCode.FORBIDDEN);
+            throw new ServiceException("环境不存在或不属于本项目；请在「新建监控目标」的「监控环境」下拉中选择本项目下的环境", BizErrorCode.FORBIDDEN)
+                 .withMessageKey("monitor.target.env_outside_project");
         }
         if ("LOGIN".equalsIgnoreCase(input.targetType().trim())) {
             validateLoginCredentialRef(input.probeConfig());
@@ -418,11 +426,12 @@ public class MonitorTargetServiceImpl implements MonitorTargetService {
     private void validateLoginCredentialRef(Map<String, Object> config) {
         if (config == null) {
             throw new ServiceException("LOGIN 监控需配置 probe_config（url + credential 凭据引用）；请在「新建监控目标」填写探测地址并选择「登录凭据引用」",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("monitor.target.login_config_missing");
         }
         if (config.containsKey("password") || config.containsKey("username")) {
             throw new ServiceException("LOGIN 探测凭证禁用明文；请先在「凭据保险箱」登记凭据，"
-                    + "再在「新建监控目标」的「登录凭据引用」中选择 @cred/ 开头的引用", BizErrorCode.VALIDATION_ERROR);
+                    + "再在「新建监控目标」的「登录凭据引用」中选择 @cred/ 开头的引用", BizErrorCode.VALIDATION_ERROR)
+                 .withMessageKey("monitor.target.login_plaintext_forbidden");
         }
         if (LoginProbe.isStateReadMode(textOf(config, LoginProbe.KEY_MODE))) {
             // Direct-read shape (LoginProbe form two): a ledger row name plus the
@@ -435,14 +444,14 @@ public class MonitorTargetServiceImpl implements MonitorTargetService {
                 throw new ServiceException("登录态直读探测需要 stateName 与 checkUrl 两项："
                         + "stateName 在「登录态账本」页选取条目（token 或 cookie_set 形态可直读，"
                         + "浏览器快照形态请用于 UI 用例执行），checkUrl 填被测系统的受保护或健康地址",
-                        BizErrorCode.VALIDATION_ERROR);
+                        BizErrorCode.VALIDATION_ERROR).withMessageKey("monitor.target.login_state_fields_missing");
             }
             return;
         }
         Object credential = config.get(LoginProbe.KEY_CREDENTIAL);
         if (credential == null || !String.valueOf(credential).startsWith("@cred/")) {
             throw new ServiceException("LOGIN 探测凭证必须为 @cred/ 凭据引用；请在「新建监控目标」的「登录凭据引用」中选择（形如 @cred/键名，键先在「凭据保险箱」登记）",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("monitor.target.login_ref_required");
         }
     }
 
@@ -472,14 +481,16 @@ public class MonitorTargetServiceImpl implements MonitorTargetService {
         try {
             return objectMapper.writeValueAsString(config == null ? Map.of() : config);
         } catch (JsonProcessingException e) {
-            throw new ServiceException("探针配置序列化失败；请检查探测配置中是否含异常字符后重新提交，仍失败请联系管理员在「系统配置」核查", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("探针配置序列化失败；请检查探测配置中是否含异常字符后重新提交，仍失败请联系管理员在「系统配置」核查", BizErrorCode.VALIDATION_ERROR)
+                 .withMessageKey("monitor.target.probe_config_unserializable");
         }
     }
 
     private MonitorTarget findOr404(long id) {
         List<MonitorTarget> rows = findRows("id = :id", new MapSqlParameterSource("id", id));
         if (rows.isEmpty()) {
-            throw new ServiceException("监控目标不存在（id=" + id + "）；请在「监控中心」刷新列表后重新选择目标（可能已被删除或不在当前项目）", BizErrorCode.NOT_FOUND);
+            throw new ServiceException("监控目标不存在（id=" + id + "）；请在「监控中心」刷新列表后重新选择目标（可能已被删除或不在当前项目）", BizErrorCode.NOT_FOUND)
+                 .withMessageKey("monitor.target.target_missing", id);
         }
         return rows.get(0);
     }

@@ -81,6 +81,14 @@ public class WebElementDispatchSnapshot {
     static final double DEFAULT_RE_ANCHOR_SIM_FLOOR = 0.85;
     static final String RE_ANCHOR_FLOOR_KEY = "element.re-anchor.similarity-floor";
 
+    /**
+     * Prototype-candidate fold gate (prototype trial-anchor): hot key, absent row means
+     * ON (B2 summary-gate precedent) — prototype images are registered to be
+     * trial-anchored, so the default is hands-free; a project can roll the
+     * behaviour back to the exact pre-feature dispatch shape by setting 0.
+     */
+    static final String PROTOTYPE_FOLD_KEY = "element.dispatch.prototype-candidates.enabled";
+
     private final ObjectMapper mapper;
     private final WebElementService webElementService;
     private final ConfigService configService;
@@ -131,8 +139,8 @@ public class WebElementDispatchSnapshot {
         String viewportClass = root.path("elementAnchors").path("viewportClass").asText(null);
         Map<String, List<ElementSnapshot>> elements = new LinkedHashMap<>();
         names.forEach(name -> elements.put(name, new ArrayList<>()));
-        for (WebElementView row
-                : webElementService.findForDispatch(projectId, names, allowCandidate)) {
+        for (WebElementView row : webElementService.findForDispatch(
+                projectId, names, allowCandidate, prototypeFoldEnabled())) {
             elements.computeIfAbsent(row.name(), name -> new ArrayList<>())
                     .add(snapshotOf(row, viewportClass));
         }
@@ -156,6 +164,16 @@ public class WebElementDispatchSnapshot {
         } catch (RuntimeException unparsable) {
             return DEFAULT_RE_ANCHOR_SIM_FLOOR;
         }
+    }
+
+    /**
+     * Hot read of the prototype fold gate at claim time: absent or non-"0"
+     * value means ON (factory behaviour); only an explicit "0" restores the
+     * exact pre-feature dispatch read (rollback door, never a crash).
+     */
+    private boolean prototypeFoldEnabled() {
+        String raw = configService.getValue(PROTOTYPE_FOLD_KEY, "1");
+        return raw == null || !"0".equals(raw.trim());
     }
 
     /**

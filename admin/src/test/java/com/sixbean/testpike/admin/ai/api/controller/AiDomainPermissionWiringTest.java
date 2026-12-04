@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.lang.reflect.Method;
+import java.util.List;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -74,11 +75,13 @@ class AiDomainPermissionWiringTest {
                 "阶段0预览运行=生成写路径同律（assertCanWriteCase）");
         assertNull(permOf(AiController.class, "listScenarioPreviews", long.class),
                 "阶段0预览回读=成员只读路径（按 core 回显归属 assertCanView）");
-        // The document list lane carries the server-side category filter and the sort pair
-        // (sortBy/sortDir) on top of the paging window — pin the full current signature.
+        // The document list lane carries the server-side category filter, the
+        // document-set filter (setId) and the sort pair (sortBy/sortDir) on top
+        // of the paging window — pin the full current signature.
         assertNull(permOf(DocumentController.class, "list", long.class, Integer.class, String.class,
-                String.class, int.class, int.class, String.class, String.class), "文档列表=成员只读路径");
-        assertNull(permOf(DocumentController.class, "upload", long.class, String.class, MultipartFile.class),
+                String.class, Long.class, int.class, int.class, String.class, String.class), "文档列表=成员只读路径");
+        assertNull(permOf(DocumentController.class, "upload", long.class, String.class,
+                Long.class, MultipartFile.class),
                 "上传=需求输入写路径（assertCanWriteRequirement 角色闸）");
         assertNull(permOf(DocumentController.class, "get", long.class), "文档详情=成员只读路径");
         assertNull(permOf(DocumentController.class, "delete", long.class), "删除=需求输入写路径");
@@ -107,6 +110,22 @@ class AiDomainPermissionWiringTest {
                         long.class, long.class, jakarta.servlet.http.HttpServletResponse.class),
                 "提取过程事件实时流=成员只读路径");
 
+        // Document-set grouping facade: read legs pass assertCanView, write legs
+        // pass assertCanWriteRequirement; no candidate key expresses the role
+        // gate, so all seven doors stay annotation-free and registered.
+        assertNull(permOf(DocSetController.class, "list", long.class, int.class, int.class),
+                "文档集列表=成员只读路径");
+        assertNull(permOf(DocSetController.class, "create", long.class, String.class, String.class),
+                "新建文档集=需求输入写路径");
+        assertNull(permOf(DocSetController.class, "get", long.class), "文档集详情=成员只读路径");
+        assertNull(permOf(DocSetController.class, "rename", long.class, String.class, String.class),
+                "文档集改名=需求输入写路径");
+        assertNull(permOf(DocSetController.class, "delete", long.class), "文档集删除=需求输入写路径");
+        assertNull(permOf(DocSetController.class, "assign", long.class, List.class),
+                "文档归入=需求输入写路径");
+        assertNull(permOf(DocSetController.class, "unassign", long.class, List.class),
+                "文档移出=需求输入写路径");
+
         // Assertion 2: an endpoint with no key must be registered as an exemption in the whitelist
         // file (no bare gaps) — every ai-domain endpoint sits on the exemption face.
         String[][] exempt = {
@@ -132,6 +151,13 @@ class AiDomainPermissionWiringTest {
                 {"GET", "/api/v1/ai/documents/7/chunks/3"},
                 {"GET", "/api/v1/ai/documents/7/extraction-events"},
                 {"GET", "/api/v1/ai/documents/7/extraction-events/stream"},
+                {"GET", "/api/v1/ai/doc-sets"},
+                {"POST", "/api/v1/ai/doc-sets"},
+                {"GET", "/api/v1/ai/doc-sets/7"},
+                {"PATCH", "/api/v1/ai/doc-sets/7"},
+                {"DELETE", "/api/v1/ai/doc-sets/7"},
+                {"POST", "/api/v1/ai/doc-sets/7/assign"},
+                {"POST", "/api/v1/ai/doc-sets/unassign"},
         };
         for (String[] ep : exempt) {
             assertTrue(PublicEndpointRegistry.isPublic(ep[0], ep[1]),

@@ -107,7 +107,7 @@ class AppautoReservationBridgeTest {
         login(7L);
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> reservation.list(9L, null, null, false));
-        assertEquals(true, ex.getMessage().contains("项目"), "实际=" + ex.getMessage());
+        assertTrue(ex.getMessage().contains("Device Reservation Calendar"), "actual=" + ex.getMessage());
         verifyNoInteractions(client);
     }
 
@@ -175,7 +175,7 @@ class AppautoReservationBridgeTest {
 
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> reservation.calendar(null, from, to));
-        assertTrue(ex.getMessage().contains("项目"), "应人话提示先选项目");
+        assertTrue(ex.getMessage().contains("Device Reservation Calendar"), "calendar refusal must name the page entry");
         verifyNoInteractions(appService);
 
         ReservationCalendarView view = new ReservationCalendarView(List.of(), 0, from, to);

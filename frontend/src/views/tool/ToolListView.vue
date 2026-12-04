@@ -182,7 +182,7 @@
       <el-dialog
         v-model="formVisible"
         :title="editingId ? t('tool.editTitle') : t('tool.create')"
-        width="640px"
+        class="tp-dialog--lg"
         destroy-on-close
         data-test="tool-form-dialog"
       >
@@ -208,6 +208,9 @@
           </el-form-item>
           <el-form-item :label="t('tool.desc')">
             <el-input v-model="form.description" type="textarea" :rows="2" maxlength="500" data-test="tool-form-desc" />
+          </el-form-item>
+          <el-form-item :label="t('tool.keywords')">
+            <el-input v-model="form.keywords" :placeholder="t('tool.keywordsPh')" maxlength="400" data-test="tool-form-keywords" />
           </el-form-item>
           <el-form-item v-if="form.type === 1" :label="t('tool.bodyLabel')">
             <el-input
@@ -251,6 +254,8 @@
                 :loading="genkitCatalogLoading"
                 clearable
                 filterable
+                remote
+                :remote-method="searchGenkitCatalog"
                 style="width: 100%"
                 popper-class="tp-tool-form-genkit-fn-popper"
                 data-test="tool-form-genkit-fn"
@@ -300,7 +305,7 @@
       <el-dialog
         v-model="invVisible"
         :title="t('tool.invTitle', { name: invToolName })"
-        width="860px"
+        class="tp-dialog--lg"
         destroy-on-close
         data-test="tool-inv-dialog"
       >
@@ -438,7 +443,7 @@
       <el-dialog
         v-model="confirmVisible"
         :title="t('tool.confirmTitle')"
-        width="520px"
+        class="tp-dialog--md"
         :close-on-click-modal="false"
         destroy-on-close
         data-test="tool-confirm-dialog"
@@ -462,7 +467,7 @@
       <el-drawer
         v-model="detailVisible"
         :title="t('tool.detailTitle', { name: detailName })"
-        size="640px"
+        size="1080px"
         destroy-on-close
         data-test="tool-detail-drawer"
       >
@@ -848,6 +853,7 @@ const form = reactive({
   projectId: null as number | null,
   category: '',
   description: '',
+  keywords: '',
   body: '',
   inputSchemaJson: '',
   outputSchemaJson: '',
@@ -866,6 +872,7 @@ const genkitCatalog = ref<GenFunctionGroup[]>([])
 const genkitCatalogLoading = ref(false)
 const genkitCatalogLoaded = ref(false)
 const selectedFnName = ref<string | null>(null)
+const selectedFnRow = ref<GenFunctionItem | null>(null)
 
 function findGenFunction(name: string | null): GenFunctionItem | null {
   if (!name) return null
@@ -873,14 +880,42 @@ function findGenFunction(name: string | null): GenFunctionItem | null {
     const hit = g.functions.find((f) => f.name === name)
     if (hit) return hit
   }
-  return null
+  return selectedFnRow.value && selectedFnRow.value.name === name ? selectedFnRow.value : null
 }
+
+let genkitSearchTimer: ReturnType<typeof setTimeout> | null = null
 
 async function ensureGenkitCatalog(): Promise<void> {
   if (genkitCatalogLoaded.value || genkitCatalogLoading.value) return
   genkitCatalogLoading.value = true
   try {
     genkitCatalog.value = await getGenkitCatalog()
+    genkitCatalogLoaded.value = true
+  } catch (e) {
+    ElMessage.error(bizErrorMsg(e, t('tool.fnLoadFailed')))
+  } finally {
+    genkitCatalogLoading.value = false
+  }
+}
+
+/**
+ * Server-side keyword narrowing for the function picker: the registry grows
+ * with the platform, so the option list is filtered on the server instead of
+ * shipping the full catalog to every select open. Chosen row is kept so its
+ * hint does not vanish when a narrower keyword drops it from the page.
+ */
+async function searchGenkitCatalog(keyword: string): Promise<void> {
+  if (genkitSearchTimer) clearTimeout(genkitSearchTimer)
+  if (!keyword.trim()) {
+    await ensureGenkitCatalog()
+    return
+  }
+  await new Promise<void>((resolve) => {
+    genkitSearchTimer = setTimeout(resolve, 250)
+  })
+  genkitCatalogLoading.value = true
+  try {
+    genkitCatalog.value = await getGenkitCatalog(keyword)
     genkitCatalogLoaded.value = true
   } catch (e) {
     ElMessage.error(bizErrorMsg(e, t('tool.fnLoadFailed')))
@@ -904,6 +939,7 @@ const selectedFnHint = computed(() => {
 
 function applyGenkitFunction(name: string | null): void {
   if (!name) return
+  selectedFnRow.value = findGenFunction(name)
   let spec: Record<string, unknown> = { function: name }
   const text = form.execSpecJson.trim()
   if (text) {
@@ -953,6 +989,7 @@ function openCreate(): void {
   form.projectId = projectId.value
   form.category = ''
   form.description = ''
+  form.keywords = ''
   form.body = ''
   form.inputSchemaJson = ''
   form.outputSchemaJson = ''
@@ -972,6 +1009,7 @@ async function openEdit(row: ToolItem): Promise<void> {
   form.projectId = row.projectId
   form.category = row.category || ''
   form.description = row.description || ''
+  form.keywords = keywordsText(row.keywordsJson)
   form.inputSchemaJson = row.inputSchemaJson || ''
   form.outputSchemaJson = row.outputSchemaJson || ''
   form.execKind = row.execKind
@@ -986,6 +1024,21 @@ async function openEdit(row: ToolItem): Promise<void> {
     return
   }
   formVisible.value = true
+}
+
+function keywordsPayload(text: string): string | null {
+  const terms = text.split(/[,\uFF0C]/).map((item) => item.trim()).filter(Boolean)
+  return terms.length ? JSON.stringify(terms) : null
+}
+
+function keywordsText(json: string | null | undefined): string {
+  if (!json) return ''
+  try {
+    const parsed = JSON.parse(json) as unknown
+    return Array.isArray(parsed) ? parsed.map((item) => String(item)).join(', ') : ''
+  } catch {
+    return ''
+  }
 }
 
 async function submitForm(): Promise<void> {
@@ -1007,6 +1060,7 @@ async function submitForm(): Promise<void> {
         name: form.name.trim(),
         category: form.category.trim() || null,
         description: form.description.trim() || null,
+        keywordsJson: keywordsPayload(form.keywords),
         body: form.body.trim() ? form.body : null,
         inputSchemaJson: inputSchema,
         outputSchemaJson: outputSchema,
@@ -1022,6 +1076,7 @@ async function submitForm(): Promise<void> {
         type: form.type,
         category: form.category.trim() || null,
         description: form.description.trim() || null,
+        keywordsJson: keywordsPayload(form.keywords),
         body: form.body || null,
         inputSchemaJson: inputSchema,
         outputSchemaJson: outputSchema,

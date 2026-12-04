@@ -144,7 +144,8 @@ class AppautoRecordFlowServiceTest {
                 () -> recordFlowService.generate(
                         request("HYPIUM", "scrcpy", List.of(Map.of("kind", "tap")))));
         assertEquals(BizErrorCode.VALIDATION_ERROR, ex.getCode());
-        assertTrue(ex.getMessage().contains("下架"), "须点名引擎已下架：" + ex.getMessage());
+        assertTrue(ex.getMessage().contains("offline"), "the refusal must name the offline engine: " + ex.getMessage());
+        assertEquals("appauto.record.flow.err.engineOffline", ex.getMessageKey());
         verifyNoInteractions(aiServiceRecordFlowClient);
     }
 
@@ -212,7 +213,8 @@ class AppautoRecordFlowServiceTest {
                 () -> recordFlowService.generate(
                         request("MOBILEWRIGHT", "native", List.of(Map.of("kind", "tap")))));
         assertEquals(BizErrorCode.VALIDATION_ERROR, ex.getCode());
-        assertTrue(ex.getMessage().contains("步骤"), ex.getMessage());
+        assertTrue(ex.getMessage().contains("no steps"), ex.getMessage());
+        assertEquals("appauto.record.flow.err.emptyAnswer", ex.getMessageKey());
         assertEquals(0, draftRowCount());
     }
 
@@ -225,7 +227,7 @@ class AppautoRecordFlowServiceTest {
                 () -> recordFlowService.generate(
                         request("MOBILEWRIGHT", "native", List.of(Map.of("kind", "swipe")))));
         assertEquals(BizErrorCode.VALIDATION_ERROR, ex.getCode());
-        assertTrue(ex.getMessage().contains("第 1 步"), "须点名违例步号：" + ex.getMessage());
+        assertTrue(ex.getMessage().contains("step 1"), "the refusal must name the offending step: " + ex.getMessage());
         assertEquals(0, draftRowCount());
     }
 
@@ -238,7 +240,8 @@ class AppautoRecordFlowServiceTest {
                 () -> recordFlowService.generate(
                         request("MOBILEWRIGHT", "native", List.of(Map.of("kind", "tap")))));
         assertEquals(BizErrorCode.VALIDATION_ERROR, ex.getCode());
-        assertTrue(ex.getMessage().contains("定位器对象"), "须点名 target 对象形要求：" + ex.getMessage());
+        assertTrue(ex.getMessage().contains("locator object"), "the refusal must name the object-form requirement: " + ex.getMessage());
+        assertEquals("appauto.record.flow.err.locatorNotObject", ex.getMessageKey());
         assertEquals(0, draftRowCount());
     }
 }

@@ -62,26 +62,46 @@ public final class ScenarioStrategy {
     }
 
     /**
-     * Mandatory kinds still absent after the filter — the checker segment of
-     * the deliberation ring feeds these back as named disputes (empty list =
-     * converged). P0 mandates counter example + boundary, P2 mandates the
-     * main flow, P1 mandates nothing beyond the list itself.
+     * Kinds a requirement at this priority must cover (the single rule source:
+     * the checker below derives its gaps from it, and the proposer brief below
+     * spells the same list out so the first pass is complete — a revision only
+     * happens when a mandated kind is genuinely missing). P0 mandates counter
+     * example + boundary, P2 mandates the main flow, P1 mandates nothing
+     * beyond the list itself.
      */
-    public static List<ScenarioKind> missingMandatoryKinds(int priority, List<ScenarioItem> items) {
+    public static List<ScenarioKind> mandatoryKinds(int priority) {
         if (priority == PRIORITY_P0) {
-            List<ScenarioKind> missing = new ArrayList<>();
-            if (items.stream().noneMatch(i -> i.kind() == ScenarioKind.COUNTER_EXAMPLE)) {
-                missing.add(ScenarioKind.COUNTER_EXAMPLE);
-            }
-            if (items.stream().noneMatch(i -> i.kind() == ScenarioKind.BOUNDARY)) {
-                missing.add(ScenarioKind.BOUNDARY);
-            }
-            return missing;
+            return List.of(ScenarioKind.COUNTER_EXAMPLE, ScenarioKind.BOUNDARY);
         }
-        if (priority == PRIORITY_P2 && items.stream().noneMatch(i -> i.kind() == ScenarioKind.MAIN_FLOW)) {
+        if (priority == PRIORITY_P2) {
             return List.of(ScenarioKind.MAIN_FLOW);
         }
         return List.of();
+    }
+
+    /**
+     * Mandatory kinds still absent after the filter — the checker segment of
+     * the deliberation ring feeds these back as named disputes (empty list =
+     * converged).
+     */
+    public static List<ScenarioKind> missingMandatoryKinds(int priority, List<ScenarioItem> items) {
+        List<ScenarioKind> missing = new ArrayList<>();
+        for (ScenarioKind kind : mandatoryKinds(priority)) {
+            if (items.stream().noneMatch(i -> i.kind() == kind)) {
+                missing.add(kind);
+            }
+        }
+        return missing;
+    }
+
+    /** Mandatory-kind clause rendered from {@link #mandatoryKinds(int)}; empty for priorities without one. */
+    static String mandatoryKindClause(int priority) {
+        List<ScenarioKind> mandated = mandatoryKinds(priority);
+        if (mandated.isEmpty()) {
+            return "";
+        }
+        String codes = String.join("、", mandated.stream().map(ScenarioKind::code).toList()); // no-cjk-keep: zh list separator inside the prompt clause
+        return "必须覆盖 " + codes + "（缺少任一型会被退回补齐）"; // no-cjk-keep: zh prompt clause the model reads
     }
 
     /**
@@ -108,15 +128,21 @@ public final class ScenarioStrategy {
     /**
      * One-line prompt brief for the proposer segment: which kinds the draft
      * must expand for this priority (P0 rich, P2 main flow only, P1 standard).
-     * Text only — no model call, no second loop.
+     * Text only — no model call, no second loop. The must-cover part is
+     * rendered from {@link #mandatoryKinds(int)} — the same rule the checker
+     * uses — so the first pass already carries every mandated kind and a
+     * revision only fires when one is truly missing; optional kinds stay
+     * advisory (P0 keeps state-combination conditional).
      */
     public static String proposerKindBrief(int priority) {
         if (priority == PRIORITY_P2) {
-            return "只列主流程与等价正例（main-flow、equivalence），不要反例、边界与状态组合";
+            String onlyPositive = "只列主流程与等价正例（main-flow、equivalence），不要反例、边界与状态组合；"; // no-cjk-keep: zh prompt clause the model reads
+            return onlyPositive + mandatoryKindClause(priority);
         }
         if (priority == PRIORITY_P0) {
-            return "必须覆盖 main-flow、equivalence，并额外扩出 counter-example 与 boundary，"
-                    + "条件允许时补 state-combination";
+            String mustCoverFirst = "先列主流程与等价正例（main-flow、equivalence），"; // no-cjk-keep: zh prompt clause the model reads
+            return mustCoverFirst + mandatoryKindClause(priority)
+                    + "，条件允许时补 state-combination"; // no-cjk-keep: zh prompt clause the model reads
         }
         return "覆盖 main-flow 与 equivalence，并按需求点特征补充 counter-example、boundary、state-combination";
     }

@@ -81,7 +81,7 @@ public final class ProcessEventPump {
                 rows = window.apply(cursor);
             } catch (RuntimeException doorDown) {
                 writer.write(FRAME_ERROR, cursor + 1,
-                        "无法读取" + subject + "过程事件：" + doorDown.getMessage(), null);
+                        "Unable to read " + subject + " process events: " + doorDown.getMessage(), null);
                 writer.complete();
                 return;
             }
@@ -94,8 +94,8 @@ public final class ProcessEventPump {
                 // label-doubling reason as the quiet milestone above.
                 drainOnce(window, cursor, writer);
                 writer.write(FRAME_STEP, cursor + 1,
-                        "实时跟随已达单窗上限 " + (tailMaxMillis / 1000) + " 秒，本窗到此结束；"
-                                + "重连后可继续跟随", null);
+                        "Live tail reached the single-window cap of " + (tailMaxMillis / 1000) + " seconds; "
+                                + "this window seals here — reconnect to continue following", null);
                 writer.complete();
                 return;
             }
@@ -121,7 +121,7 @@ public final class ProcessEventPump {
                     settled = settledProbe.getAsBoolean();
                 } catch (RuntimeException doorDown) {
                     writer.write(FRAME_ERROR, cursor + 1,
-                            "无法读取" + subject + "任务状态：" + doorDown.getMessage(), null);
+                            "Unable to read " + subject + " task status: " + doorDown.getMessage(), null);
                     writer.complete();
                     return;
                 }
@@ -142,8 +142,8 @@ public final class ProcessEventPump {
                 // "step" level label before it, so a subject that starts with
                 // the same word rendered doubled on screen (recap shots).
                 writer.write(FRAME_STEP, cursor + 1,
-                        "已超过 " + (idleMillis / 1000) + " 秒没有新事件，"
-                                + "任务仍在进行，将继续跟随", null);
+                        "No new events for " + (idleMillis / 1000) + " seconds; "
+                                + "the run is still in progress — following continues", null);
                 lastFrameAt = now;
             }
             sleepQuietly(pollMillis);
@@ -164,7 +164,7 @@ public final class ProcessEventPump {
             // reached the viewer through the page, a lost tail row must not
             // turn a clean close into an error face.
             writer.write(FRAME_ERROR, cursor + 1,
-                    "收尾事件读取失败：" + doorDown.getMessage(), null);
+                    "Failed to read the closing events: " + doorDown.getMessage(), null);
         }
     }
 

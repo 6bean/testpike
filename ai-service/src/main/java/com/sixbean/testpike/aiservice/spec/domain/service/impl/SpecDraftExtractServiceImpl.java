@@ -24,6 +24,7 @@ import com.sixbean.testpike.aiservice.llm.pipeline.RecallDensityGate;
 import com.sixbean.testpike.aiservice.llm.domain.component.SysConfigInts;
 import com.sixbean.testpike.aiservice.llm.pipeline.BehaviorKernelAssembly;
 import com.sixbean.testpike.aiservice.llm.pipeline.RecallDirectiveSwitch;
+import com.sixbean.testpike.aiservice.llm.pipeline.RequirementGranularityContract;
 import com.sixbean.testpike.aiservice.spec.domain.component.SpecDraftItemsParser;
 import com.sixbean.testpike.aiservice.spec.domain.component.SpecDraftParseOutcome;
 import com.sixbean.testpike.aiservice.spec.domain.service.SpecDraftExtractService;
@@ -432,7 +433,10 @@ public class SpecDraftExtractServiceImpl implements SpecDraftExtractService {
                     sourceTokens, chunks.size(), nodeCount, distinctChapters, meter,
                     items.size(), anchored, estimateTokens,
                     new PlaneLabels(EXTRACT_MARKER, EXTRACT_MARKER + ":summary",
-                            EXTRACT_MARKER + ":gap")));
+                            EXTRACT_MARKER + ":gap"),
+                    // the channel-B material is contract text written by the
+                    // service itself - never a transcribed image document.
+                    ExtractFidelityLedger.SOURCE_NATIVE_TEXT));
         } catch (Exception e) {
             // : readable reject through the single-source note; a booked
             // account that silently vanished is what hid the qa-gen gap.
@@ -453,8 +457,14 @@ public class SpecDraftExtractServiceImpl implements SpecDraftExtractService {
                 coreGateway.getSysConfig(KEY_DIRECTIVES_ENABLED),
                 () -> coreGateway.promptTemplateLatestByStatus(TEMPLATE_NAME,
                         TEMPLATE_DOMAIN, ChatBehaviorDirectives.PUBLISHED_STATUS),
-                buildSystemPrompt() + recallSegment(),
-                "行为指令模板读路径不可用，本轮抽取改用内置指令模板");
+                buildSystemPrompt() + recallSegment() + granularitySegment(),
+                "行为指令模板读路径不可用，本轮抽取改用内置指令模板", // no-cjk-keep: pre-existing degrade note string, bytes untouched by this change
+                // One output-language clause per assembly from the shared
+                // directive piece: the drafted endpoint titles and descriptions
+                // follow the UI locale the consumer bound from the message
+                // (same door as the sibling gen/mock heads).
+                org.springframework.context.i18n.LocaleContextHolder
+                        .getLocale().toLanguageTag());
     }
 
     /**
@@ -472,6 +482,18 @@ public class SpecDraftExtractServiceImpl implements SpecDraftExtractService {
     }
 
     /**
+     * Output-granularity paragraph on the contract-extraction face, governed by
+     * the same switch as the recall block: the contract face trims the
+     * requirement-specific five-way split and keeps the atomic-criterion and
+     * pending-placeholder guard. Off = zero injected bytes.
+     */
+    String granularitySegment() {
+        return RecallDirectiveSwitch.granularitySegment(
+                coreGateway.getSysConfig(KEY_RECALL_DIRECTIVE_ENABLED), KEY_RECALL_DIRECTIVE_ENABLED,
+                RequirementGranularityContract.Face.CONTRACT);
+    }
+
+    /**
  * Kept as the conservative fallback head; the published template row, when
  * present, replaces this text and must therefore retain the marker and
  * output-schema contract (seeded row below carries it verbatim). */
@@ -483,7 +505,7 @@ public class SpecDraftExtractServiceImpl implements SpecDraftExtractService {
                 + "\"requestContentType\":\"application/json 等，可空\",\n"
                 + "\"paramsSkeletonJson\":{\"查询/路径参数名\":{\"example\":\"示例值\"}}，可空,\n"
                 + "\"bodySkeleton\":{\"请求体结构示例\"}，可空,\n"
-                + "\"assertionsJson\":[{\"type\":\"status\",\"expected\":\"200\"}]，可空,\n"
+                + "\"assertionsJson\":[{\"type\":\"status\",\"expect\":200}]，可空,\n"
                 + "\"securityRefs\":[\"凭据键名\"],可空,\"authHintJson\":可空,\n"
                 + "\"sourceAnchor\":\"该接口在原文中的连续原文片段（必填，逐字引用）\"}]}\n"
                 + "硬性约束：只抽取分块文本中真实存在的接口，绝不发明文档外接口；"

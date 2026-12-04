@@ -102,7 +102,7 @@
     <el-drawer
       v-model="detailVisible"
       :title="t('sample.detailTitle', { id: detail?.id ?? '' })"
-      size="640px"
+      size="720px"
       destroy-on-close
       data-test="sample-detail-drawer"
     >

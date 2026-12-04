@@ -29,7 +29,7 @@
               :disabled="!!projectId"
             >
               <span>
-                <el-button type="primary" :icon="Plus" :disabled="!projectId" data-test="plan-create-btn" @click="openWizard">
+                <el-button type="primary" :icon="Plus" :disabled="!projectId" data-test="plan-create-btn" @click="openWizard()">
                   {{ t('plan.create') }}
                 </el-button>
               </span>
@@ -89,7 +89,7 @@
         </el-table-column>
         <template #empty>
           <el-empty :description="t('common.emptyNoData')">
-            <el-button type="primary" plain data-test="plan-empty-create" @click="openWizard">{{ t('plan.create') }}</el-button>
+            <el-button type="primary" plain data-test="plan-empty-create" @click="openWizard()">{{ t('plan.create') }}</el-button>
           </el-empty>
         </template>
       </el-table>
@@ -108,7 +108,7 @@
       </div>
 
    
-      <el-dialog v-model="wizardVisible" :title="t('plan.createTitle')" width="640px" :before-close="wizardDraftGuard.beforeClose" data-test="plan-wizard-dialog">
+      <el-dialog v-model="wizardVisible" :title="wizardTitle" class="tp-dialog--md" :before-close="wizardDraftGuard.beforeClose" data-test="plan-wizard-dialog">
         <!-- ownership echo (iron rule 1): read-only, single-sourced from the
  header project context - the record lands on the visible segment -->
         <ProjectOwnerEcho />
@@ -197,7 +197,7 @@
         <template #footer>
           <el-button v-if="wizardStep > 0" data-test="plan-wizard-prev" @click="wizardStep--">{{ t('plan.prev') }}</el-button>
           <el-button v-if="wizardStep < 2" type="primary" data-test="plan-wizard-next" @click="nextStep">{{ t('plan.next') }}</el-button>
-          <el-button v-else type="primary" :loading="saving" data-test="plan-wizard-submit" @click="submitCreate">{{ t('plan.confirmCreate') }}</el-button>
+          <el-button v-else type="primary" :loading="saving" data-test="plan-wizard-submit" @click="submitCreate">{{ editingId === null ? t('plan.confirmCreate') : t('plan.confirmSave') }}</el-button>
         </template>
       </el-dialog>
     </div>
@@ -206,7 +206,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useDraftGuard } from '@/composables/useDraftGuard'
 import { useKeepAliveList } from '@/composables/useKeepAliveList'
@@ -226,20 +226,24 @@ import {
   createPlan,
   deletePlan,
   generatePlanBatches,
+  getPlan,
   listPlans,
   planStatusTag,
   publishPlan,
+  updatePlan,
   type PlanCreatePayload,
   type PlanView,
 } from '@/api/plan'
 import { listTags, type TagItem } from '@/api/tags'
 import { PHASE_LABEL, PRIORITY_LABEL } from '@/api/case'
 import { td } from '@/utils/dictLabel'
+import { planWizardEditId } from '@/utils/planWizardTarget'
 
 defineOptions({ name: 'PlanList' })
 
 const { t } = useI18n()
 const router = useRouter()
+const route = useRoute()
 const auth = useAuthStore()
 
 const projects = computed(() => auth.projects)
@@ -355,6 +359,7 @@ function goDetail(id: number): void {
 function planRowActions(row: PlanView) {
   return [
     { key: "view", label: t("plan.detail") },
+    { key: "edit", label: t("plan.edit"), disabled: row.status !== 1 },
     { key: "publish", label: t("plan.publish"), disabled: row.status !== 1 },
     { key: "genbatch", label: t("plan.genBatches"), disabled: row.status !== 2 },
     { key: "delete", label: t("plan.delete"), type: "danger" as const, disabled: !(row.status === 1 || row.status === 5) },
@@ -362,6 +367,7 @@ function planRowActions(row: PlanView) {
 }
 function onPlanRowCmd(key: string, row: PlanView): void {
   if (key === "view") goDetail(row.id)
+  else if (key === "edit") void openWizard(row)
   else if (key === "publish") publish(row)
   else if (key === "genbatch") generateBatches(row)
   else if (key === "delete") remove(row)
@@ -407,6 +413,9 @@ function remove(row: PlanView): void {
 const wizardVisible = ref(false)
 const wizardStep = ref(0)
 const saving = ref(false)
+/** Non-null when the wizard edits an existing draft plan (update door). */
+const editingId = ref<number | null>(null)
+const wizardTitle = computed(() => (editingId.value === null ? t('plan.createTitle') : t('plan.editTitle')))
 const baseFormRef = ref<FormInstance>()
 const period = ref<[string, string] | null>(null)
 
@@ -456,14 +465,77 @@ function onPeriodChange(val: [string, string] | null): void {
   form.planEnd = val ? val[1] : null
 }
 
-async function openWizard(): Promise<void> {
-  if (form.projectId !== projectId.value) wizardDraftGuard.discard()
+async function openWizard(row?: unknown): Promise<void> {
+  // A create click arrives as the DOM MouseEvent (buttons bind the handler with
+  // no argument), never as a row: only a real positive id opens the edit branch.
+  const editId = planWizardEditId(row)
+  if (editId !== null) {
+    editingId.value = editId
+    applyPlanToForm(await getPlan(editId))
+    wizardVisible.value = true
+    wizardDraftGuard.snapshot()
+    await loadEnvs()
+    await loadTags()
+    return
+  }
+  if (editingId.value !== null) {
+    editingId.value = null
+    resetWizardForm()
+  } else if (form.projectId !== projectId.value) {
+    wizardDraftGuard.discard()
+  }
+  // Creating a plan needs the project context: without it the wizard used to fire
+  // /projects/undefined/... and the operator got a 500 with nothing on screen.
+  if (!projectId.value) {
+    ElMessage.warning(t('plan.projectContextMissing'))
+    return
+  }
   wizardVisible.value = true
   wizardDraftGuard.snapshot()
   
   await loadEnvs()
  
   await loadTags()
+}
+
+/** Prefill the three-step wizard from a saved draft plan. */
+function applyPlanToForm(p: PlanView): void {
+  Object.assign(form, {
+    projectId: p.projectId,
+    name: p.name,
+    targetVersion: p.targetVersion,
+    ownerId: p.ownerId,
+    envIds: [...p.envIds],
+    caseScope: {
+      phases: [...(p.caseScope?.phases ?? [])],
+      priorities: [...(p.caseScope?.priorities ?? [])],
+      keyword: p.caseScope?.keyword ?? null,
+      tagIds: [...(p.caseScope?.tagIds ?? [])],
+    },
+    entryCriteria: { requireSmokePass: p.entryCriteria?.requireSmokePass ?? true },
+    exitCriteria: {
+      minPassRate: p.exitCriteria?.minPassRate ?? 0.95,
+      noOpenDefects: p.exitCriteria?.noOpenDefects ?? true,
+    },
+    planStart: p.planStart,
+    planEnd: p.planEnd,
+    lockMode: p.lockMode,
+  })
+  period.value = p.planStart && p.planEnd ? [p.planStart, p.planEnd] : null
+  wizardStep.value = 0
+}
+
+/** Entry from the detail page: /plans?edit=<id> opens the wizard pre-filled. */
+function openFromQuery(): void {
+  const raw = route.query.edit
+  const id = Number(Array.isArray(raw) ? raw[0] : raw)
+  if (!raw || !Number.isFinite(id) || id <= 0) return
+  void router.replace({ path: '/plans' })
+  if (!projectId.value) {
+    ElMessage.warning(t('plan.editNeedsProject'))
+    return
+  }
+  void openWizard({ id })
 }
 
 async function nextStep(): Promise<void> {
@@ -492,12 +564,23 @@ async function submitCreate(): Promise<void> {
   try {
     form.planStart = period.value ? period.value[0] : null
     form.planEnd = period.value ? period.value[1] : null
+    if (editingId.value !== null) {
+      const updated = await updatePlan(editingId.value, form)
+      ElMessage.success(t('plan.updateOk', { count: updated.caseCount }))
+      wizardVisible.value = false
+      wizardDraftGuard.discard()
+      editingId.value = null
+      load()
+      return
+    }
     const created = await createPlan(form)
     ElMessage.success(t('plan.createOk', { count: created.caseCount }))
     wizardVisible.value = false
     wizardDraftGuard.discard()
     load()
     router.push({ path: `/plans/${created.id}` })
+  } catch (e: unknown) {
+    ElMessage.error(bizErrorMsg(e, t('plan.saveFail')))
   } finally {
     saving.value = false
   }
@@ -505,8 +588,9 @@ async function submitCreate(): Promise<void> {
 
 onMounted(() => {
   if (projectId.value) {
-    load()
+    void load()
   }
+  openFromQuery()
 })
 
 watch(followTick, () => {
@@ -517,6 +601,7 @@ watch(followTick, () => {
 useKeepAliveList(async () => {
   if (!projectId.value) return
   await Promise.all([loadEnvs(), loadTags(), load()])
+  openFromQuery()
 })
 </script>
 

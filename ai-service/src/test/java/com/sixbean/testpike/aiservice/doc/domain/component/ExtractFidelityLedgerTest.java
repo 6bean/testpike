@@ -46,7 +46,8 @@ class ExtractFidelityLedgerTest {
                                int nodeCount, int chapters, int items, int anchored,
                                int estimateTokens) {
         return ExtractFidelityLedger.entry(DOC, TOKEN, TASK_TYPE, sourceTokens, chunkCount, nodeCount,
-                chapters, meter, items, anchored, estimateTokens, LABELS);
+                chapters, meter, items, anchored, estimateTokens, LABELS,
+                ExtractFidelityLedger.SOURCE_NATIVE_TEXT);
     }
 
     // ---- pure accounting side (no door, no model) ----

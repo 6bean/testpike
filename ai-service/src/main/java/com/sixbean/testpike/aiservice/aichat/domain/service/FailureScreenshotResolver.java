@@ -6,13 +6,18 @@ import com.sixbean.testpike.aiservice.aichat.domain.component.FailureScenePrompt
 import com.sixbean.testpike.aiservice.aichat.domain.component.FailureScreenshotBytesFetcher;
 import com.sixbean.testpike.aiservice.aichat.domain.component.FailureScreenshotEvidence;
 import com.sixbean.testpike.aiservice.aichat.infrastructure.remote.TaskScreenshotView;
+import com.sixbean.testpike.aiservice.doc.domain.component.VisionOutputSchema;
 import com.sixbean.testpike.aiservice.gen.infrastructure.remote.CoreGateway;
 import com.sixbean.testpike.aiservice.llm.pipeline.BehaviorKernelAssembly;
-import com.sixbean.testpike.aiservice.llm.api.dto.ChatCompletionRequest;
 import com.sixbean.testpike.aiservice.llm.domain.component.AiCallLogWriter;
-import com.sixbean.testpike.aiservice.llm.domain.component.LlmChatHandle;
 import com.sixbean.testpike.aiservice.llm.domain.component.LlmFallbackChain;
 import com.sixbean.testpike.aiservice.llm.domain.component.SysConfigInts;
+import com.sixbean.testpike.aiservice.vision.domain.component.VisionChatFaceRerun;
+import com.sixbean.testpike.aiservice.vision.domain.component.VisionContextValues;
+import com.sixbean.testpike.aiservice.vision.domain.component.VisionFeatureRegistry;
+import com.sixbean.testpike.aiservice.vision.domain.component.VisionPromptFamilyReader;
+import com.sixbean.testpike.aiservice.vision.domain.component.VisionReadRound;
+import com.sixbean.testpike.aiservice.vision.domain.component.VisionRunRecorder;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -20,6 +25,7 @@ import org.springframework.stereotype.Service;
 
 import java.util.Base64;
 import java.util.List;
+import java.util.Map;
 import com.sixbean.testpike.aiservice.llm.domain.component.SysConfigBooleans;
 import com.sixbean.testpike.aiservice.ocr.api.dto.OcrFallbackOutcome;
 import com.sixbean.testpike.aiservice.ocr.domain.service.OcrTextFallbackReader;
@@ -60,7 +66,7 @@ import com.sixbean.testpike.aiservice.ocr.domain.service.OcrTextFallbackReader;
  * {@link AiCallLogWriter} (same door as every other application point).
  */
 @Service
-public class FailureScreenshotResolver {
+public class FailureScreenshotResolver implements VisionChatFaceRerun {
 
     /** Vision master gate (shared upstream switch, V155 seed). */
     static final String KEY_VISION_ENABLED = "ai.vision.enabled";
@@ -83,6 +89,9 @@ public class FailureScreenshotResolver {
     /** Prompt-weight bound of the vision observation block. */
     private static final int SCENE_MAX_CHARS = 600;
 
+    /** Named reason when the vision answer carries no readable description. */
+    private static final String EMPTY_SCENE_REASON = "视觉模型没有给出这张截图的可读描述"; // no-cjk-keep: user-facing degraded line, keyed with the surface i18n batch
+
     private static final Logger log = LoggerFactory.getLogger(FailureScreenshotResolver.class);
 
     /** Behaviour-directive gate key for failure-screenshot reading (factory default on). */
@@ -93,32 +102,41 @@ public class FailureScreenshotResolver {
     public static final String TEMPLATE_DOMAIN = "aichat-failure-scene";
 
     private final CoreGateway coreGateway;
-    private final LlmFallbackChain llmFallbackChain;
-    private final AiCallLogWriter aiCallLogWriter;
     private final FailureScenePromptTemplate promptTemplate;
     private final FailureScreenshotBytesFetcher bytesFetcher;
     private final OcrTextFallbackReader fallbackReader;
+    private final VisionRunRecorder visionRunRecorder;
+
+    /** Single-source read round shared with every single-picture face. */
+    private final VisionReadRound readRound;
+
+    /** Published family reader; {@code null} in the test seams keeps the built-in path. */
+    private final VisionPromptFamilyReader promptFamilyReader;
 
     @Autowired
-    public FailureScreenshotResolver(CoreGateway coreGateway, LlmFallbackChain llmFallbackChain,
-                                     AiCallLogWriter aiCallLogWriter,
-                                     FailureScenePromptTemplate promptTemplate,
+    public FailureScreenshotResolver(CoreGateway coreGateway, FailureScenePromptTemplate promptTemplate,
                                      FailureScreenshotBytesFetcher bytesFetcher,
-                                     OcrTextFallbackReader fallbackReader) {
+                                     OcrTextFallbackReader fallbackReader,
+                                     VisionRunRecorder visionRunRecorder,
+                                     VisionReadRound readRound,
+                                     VisionPromptFamilyReader promptFamilyReader) {
         this.coreGateway = coreGateway;
-        this.llmFallbackChain = llmFallbackChain;
-        this.aiCallLogWriter = aiCallLogWriter;
         this.promptTemplate = promptTemplate;
         this.bytesFetcher = bytesFetcher;
         this.fallbackReader = fallbackReader;
+        this.visionRunRecorder = visionRunRecorder;
+        this.readRound = readRound;
+        this.promptFamilyReader = promptFamilyReader;
     }
 
     /** Seam without the fallback reader (head-directive tests): legacy refusal on blank model. */
     public FailureScreenshotResolver(CoreGateway coreGateway, LlmFallbackChain llmFallbackChain,
                                      AiCallLogWriter aiCallLogWriter,
                                      FailureScenePromptTemplate promptTemplate,
-                                     FailureScreenshotBytesFetcher bytesFetcher) {
-        this(coreGateway, llmFallbackChain, aiCallLogWriter, promptTemplate, bytesFetcher, null);
+                                     FailureScreenshotBytesFetcher bytesFetcher,
+                                     VisionRunRecorder visionRunRecorder) {
+        this(coreGateway, promptTemplate, bytesFetcher, null, visionRunRecorder,
+                new VisionReadRound(llmFallbackChain, aiCallLogWriter, visionRunRecorder, null), null);
     }
 
     /**
@@ -131,6 +149,20 @@ public class FailureScreenshotResolver {
                 KEY_DIRECTIVES_ENABLED, TEMPLATE_NAME, TEMPLATE_DOMAIN,
                 FailureScenePromptTemplate.SYSTEM,
                 "行为指令模板读路径不可用，本轮失败现场读图回退内置契约");
+    }
+
+    /**
+     * Head for this run: the face's published vision family when one exists,
+     * else the legacy dialog directive route, else the built-in contract. The
+     * resolved tier carries the version the ledger pins, so a stored run names
+     * a family version only when one was really sent.
+     */
+    VisionPromptFamilyReader.ResolvedFamily resolvePromptFamily() {
+        String gate = coreGateway.getSysConfig(KEY_DIRECTIVES_ENABLED);
+        return promptFamilyReader == null
+                ? VisionPromptFamilyReader.withoutReader(gate, this::behaviorDirectivesHead)
+                : promptFamilyReader.resolveGated(VisionOutputSchema.Feature.FAILURE_SCREENSHOT,
+                        FailureScenePromptTemplate.SYSTEM, gate, this::behaviorDirectivesHead);
     }
 
     /**
@@ -168,34 +200,79 @@ public class FailureScreenshotResolver {
             return FailureScreenshotEvidence.absent("该执行记录（#" + diagnosis.executionId()
                     + "）没有可用的失败现场截图产物，本次回答仅基于失败详情文本。");
         }
+        long runId = VisionRunRecorder.NO_ROW;
         try {
             // Download once through the presigned url, then inline as a base64
             // data url — the provider cannot reach the storage host itself.
             int maxBytes = SysConfigInts.positiveInt(
                     coreGateway.getSysConfig(KEY_MAX_BYTES), DEFAULT_MAX_BYTES);
             byte[] image = bytesFetcher.fetch(shot.url(), maxBytes);
-            String dataUrl = "data:image/png;base64," + Base64.getEncoder().encodeToString(image);
-            LlmChatHandle handle = llmFallbackChain.chatHandle(
-                    ChatCompletionRequest.of(model, promptTemplate.messages(
-                            behaviorDirectivesHead(), diagnosis.errorDetail(), dataUrl)), projectId, null);
-            aiCallLogWriter.insert(projectId, handle.result().provider(), handle.result().model(),
-                    FUNCTION_NAME, handle.result().promptTokens(),
-                    handle.result().completionTokens(), handle.result().latencyMs());
-            String scene = handle.result().content() == null
-                    ? "" : handle.result().content().strip();
-            if (scene.isEmpty()) {
+            String detail = diagnosis.errorDetail();
+            // Keep the diagnosis text beside the picture: the prompt the model
+            // read is part of the face input, so a re-run must not have to
+            // re-download or re-derive it.
+            VisionPromptFamilyReader.ResolvedFamily head = resolvePromptFamily();
+            VisionReadRound.Outcome round = readRound.read(new VisionReadRound.Request(
+                    VisionOutputSchema.Feature.FAILURE_SCREENSHOT,
+                    VisionFeatureRegistry.TARGET_CHAT_TURN,
+                    "execution-" + diagnosis.executionId(), projectId, model, "image/png", image,
+                    picture -> promptTemplate.messages(head.head(), detail, picture),
+                    FUNCTION_NAME,
+                    Map.of("projectId", projectId,
+                            "executionId", diagnosis.executionId(),
+                            "errorDetail", detail == null ? "" : detail),
+                    head.promptVersion()));
+            runId = round.runId();
+            if (round.failed()) {
+                throw new IllegalStateException(VisionRunRecorder.reasonOf(round.failure()),
+                        round.failure());
+            }
+            if (round.empty()) {
+                visionRunRecorder.sealFailed(runId, "vision.failure-screenshot.failed",
+                        EMPTY_SCENE_REASON, round.latencyMs());
                 return FailureScreenshotEvidence.absent("视觉模型对截图未给出可读描述，"
                         + "本次回答仅基于失败详情文本。");
             }
             log.info("Failure screenshot reading done projectId={} executionId={} model={}",
-                    projectId, diagnosis.executionId(), handle.result().model());
-            return FailureScreenshotEvidence.attached(bound(scene), shot.objectKey());
+                    projectId, diagnosis.executionId(), model);
+            return FailureScreenshotEvidence.attached(bound(round.observation()), shot.objectKey());
         } catch (RuntimeException failure) {
+            visionRunRecorder.sealFailed(runId, "vision.failure-screenshot.failed",
+                    VisionRunRecorder.reasonOf(failure), null);
             // Enhancement leg only: the text-only answer proceeds with one honest line.
             log.warn("Failure screenshot reading degraded executionId={} err={}",
                     diagnosis.executionId(), failure.getMessage());
             return FailureScreenshotEvidence.absent("失败现场截图读取未完成（"
                     + failure.getMessage() + "），本次回答仅基于失败详情文本。");
+        }
+    }
+
+    @Override
+    public String featureToken() {
+        return VisionOutputSchema.Feature.FAILURE_SCREENSHOT.token();
+    }
+
+    /**
+     * Run this face again from the screenshot and diagnosis text kept with the
+     * run, so the re-run asks the same question the first run asked. A missing
+     * vision model refuses by naming the key, and every refusal seals its new
+     * row so a dead re-run never blocks the next one.
+     */
+    @Override
+    public void rerunFromArchivedMaterial(Map<String, Object> context, byte[] image, String mime) {
+        String model = VisionReadRound.requireModel(coreGateway);
+        long projectId = VisionContextValues.longOf(context == null ? null : context.get("projectId"));
+        long executionId = VisionContextValues.longOf(context == null ? null : context.get("executionId"));
+        String detail = VisionContextValues.textOf(context == null ? null : context.get("errorDetail"));
+        String mimeType = mime == null || mime.isBlank() ? "image/png" : mime;
+        VisionPromptFamilyReader.ResolvedFamily head = resolvePromptFamily();
+        VisionReadRound.Outcome round = readRound.read(new VisionReadRound.Request(
+                VisionOutputSchema.Feature.FAILURE_SCREENSHOT, VisionFeatureRegistry.TARGET_CHAT_TURN,
+                "execution-" + executionId, projectId, model, mimeType, image,
+                picture -> promptTemplate.messages(head.head(), detail, picture),
+                FUNCTION_NAME, VisionContextValues.of(context), head.promptVersion()));
+        if (round.failed() || round.empty()) {
+            readRound.requireUsable(round, "vision.failure-screenshot.failed", EMPTY_SCENE_REASON);
         }
     }
 

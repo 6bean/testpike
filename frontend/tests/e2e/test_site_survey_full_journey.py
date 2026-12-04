@@ -35,6 +35,7 @@ import uuid
 import psycopg2
 import pytest
 from conftest import BASE_URL, assert_no_errors, nav_to
+from dialog_geom import gauge_dialog
 from issues_monitor import assert_no_browser_issues
 from playwright.sync_api import expect
 from web_element_ledger_kit import (
@@ -57,7 +58,7 @@ RUN_WAIT_S = int(os.environ.get("TP_E2E_SITE_JOURNEY_WAIT_S", "1200"))
 DRAIN_WAIT_S = int(os.environ.get("TP_E2E_SITE_JOURNEY_DRAIN_S", "120"))
 TERMINAL_RUN_STATES = ("completed", "partial", "failed", "cancelled")
 TERMINAL_RE = re.compile(
-    r"^(测绘完成|预算耗尽自动暂停|同页连续无进展提前结束|测绘会话已停止)")
+    r"^(测绘完成|达到采集步数上限自动暂停|同页连续无进展提前结束|测绘会话已停止)")  # no-cjk-keep: wire-contract SURVEY_TERMINAL_PREFIXES
 
 
 def _sweep_project_rows(cur, project_id):
@@ -197,6 +198,7 @@ def test_site_survey_full_journey(logged_in, collectors, journey_project):
     expect(dialog).to_be_visible(timeout=10000)
     window = page.locator("[data-test='run-tail-window']")
     expect(window).to_be_visible()
+    gauge_dialog(page, "[data-test='run-tail-dialog']", "run-tail-dialog")
 
     page.wait_for_selector(".task-tail-empty, .task-tail-row",
                            timeout=FIRST_FRAME_MS)

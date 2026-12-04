@@ -1,8 +1,6 @@
 package com.sixbean.testpike.core.reportcenter.domain.service.impl;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.sixbean.testpike.common.exception.BizErrorCode;
-import com.sixbean.testpike.common.exception.ServiceException;
 import com.sixbean.testpike.common.report.CaliberService;
 import com.sixbean.testpike.core.defects.api.dto.DefectBurnWindow;
 import com.sixbean.testpike.core.defects.domain.component.DefectBurnWindowQuery;
@@ -17,6 +15,7 @@ import com.sixbean.testpike.core.reportcenter.api.dto.CaliberFootnote;
 import com.sixbean.testpike.core.reportcenter.api.dto.ProgramOverview;
 import com.sixbean.testpike.core.reportcenter.api.dto.ProjectPassRate;
 import com.sixbean.testpike.core.reportcenter.domain.component.CaliberBlockRunner;
+import com.sixbean.testpike.core.reportcenter.domain.component.ProgramOverviewRefusals;
 import com.sixbean.testpike.core.reportcenter.domain.service.ProgramOverviewService;
 import org.springframework.stereotype.Service;
 
@@ -63,17 +62,15 @@ public class ProgramOverviewServiceImpl implements ProgramOverviewService {
     public ProgramOverview overview(long programId, Long operatorId,
                                     String periodFrom, String periodTo) {
         if (programId <= 0) {
-            throw new ServiceException("项目集 id 必须为正整数（收到 " + programId + "）",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw ProgramOverviewRefusals.programIdInvalid(programId);
         }
         // Existence + meta come from ProgramService.get (single source — an unknown id
         // surfaces as its 40401; this endpoint never runs a second existence query).
         ProgramInfo program = programService.get(programId);
-        LocalDateTime to = parseOrDefault(periodTo, LocalDateTime.now(), "期间止");
-        LocalDateTime from = parseOrDefault(periodFrom, to.minusDays(DEFAULT_WINDOW_DAYS), "期间起");
+        LocalDateTime to = parseOrDefault(periodTo, LocalDateTime.now(), "Period end", "periodTo");
+        LocalDateTime from = parseOrDefault(periodFrom, to.minusDays(DEFAULT_WINDOW_DAYS), "Period start", "periodFrom");
         if (!from.isBefore(to)) {
-            throw new ServiceException("期间起必须早于期间止（当前 " + from + " ~ " + to + "）",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw ProgramOverviewRefusals.periodInverted(from, to);
         }
         // The project segment uses the same lens decision component as the list
         // endpoints: lens projects ∩ caller visibility; an empty segment is an honest
@@ -123,15 +120,14 @@ public class ProgramOverviewServiceImpl implements ProgramOverviewService {
     }
 
     /** Optional ISO period text; blank = caller default, malformed = 40001 with the field named. */
-    private static LocalDateTime parseOrDefault(String raw, LocalDateTime fallback, String label) {
+    private static LocalDateTime parseOrDefault(String raw, LocalDateTime fallback, String label, String param) {
         if (raw == null || raw.isBlank()) {
             return fallback;
         }
         try {
             return LocalDateTime.parse(raw.trim());
         } catch (Exception e) {
-            throw new ServiceException(label + "格式不合法: " + raw
-                    + "（应为 ISO 日期时间，如 2026-10-01T00:00）", BizErrorCode.VALIDATION_ERROR);
+            throw ProgramOverviewRefusals.periodInvalid(label, raw, param);
         }
     }
 }

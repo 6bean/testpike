@@ -1,13 +1,12 @@
 
-import os
-import subprocess
 import uuid
 
 import httpx
 import pytest
 from playwright.sync_api import expect
 
-from conftest import ADMIN_PASSWORD, ADMIN_USERNAME, API_BASE, BASE_URL, assert_no_errors, nav_to
+from conftest import ADMIN_PASSWORD, ADMIN_USERNAME, API_BASE, BASE_URL, assert_no_errors, nav_to, sql_query
+from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 
 
@@ -37,7 +36,8 @@ def _cleanup_models(api, names):
     r = api.get("/llm-configs")
     for x in r.json().get("data", []):
         if x.get("name") in names:
-            api.delete(f"/llm-configs/{x['id']}")
+            d = api.delete(f"/llm-configs/{x['id']}")
+            assert d.status_code == 200, f"model cleanup failed: {d.status_code} {d.text[:200]}"
 
 
 def _cleanup_projects(api, codes):
@@ -46,7 +46,8 @@ def _cleanup_projects(api, codes):
     items = data.get("list") or data.get("records") or (data if isinstance(data, list) else [])
     for x in items:
         if x.get("code") in codes:
-            api.delete(f"/projects/{x['id']}")
+            d = api.delete(f"/projects/{x['id']}/purge?force=true")
+            assert d.status_code == 200, f"project cleanup failed: {d.status_code} {d.text[:200]}"
 
 
 
@@ -61,6 +62,7 @@ def test_k9_llm_crud(logged_in, collectors, api_client, uniq):
 
         page.locator('[data-test="llm-create"]').click()
         expect(page.locator('[data-test="llm-dialog"]')).to_be_visible()
+        print(f"[GAUGE] {assert_dialog_zero_phantom_scrollbar(page, '[data-test=\"llm-dialog\"]')}")
         page.locator('[data-test="llm-name-input"]').fill(name)
         page.locator('[data-test="llm-model-input"]').fill("deepseek-chat")
         page.locator('[data-test="llm-key-input"]').fill(secret)
@@ -75,11 +77,7 @@ def test_k9_llm_crud(logged_in, collectors, api_client, uniq):
         created = [x for x in r.json()["data"] if x.get("name") == name]
         assert created and created[0].get("apiKeyMasked") == "******", f"API 应打码: {created}"
 
-        db_user = os.environ.get("DB_USERNAME", "testpike")
-        out = subprocess.run(
-            ["docker", "exec", "testpike-postgres", "psql", "-U", db_user, "-d", "testpike", "-tAc",
-             f"SELECT api_key FROM tp_llm_config WHERE name='{name}'"],
-            capture_output=True, text=True).stdout.strip()
+        out = sql_query(f"SELECT api_key FROM tp_llm_config WHERE name='{name}'")
         assert out and secret not in out, f"DB 存在明文! stored={out}"
 
         page.goto(f"{BASE_URL}/#/llm-configs", wait_until="domcontentloaded")

@@ -32,7 +32,7 @@ public class LlmFallbackChain {
     /** Rollover ledger pointer: every degradation occurrence is audited through
      *  CoreGateway.writeAudit, whose records surface on the llm_fallback audit
      *  page (R53 — collapsing never removes the authoritative record). */
-    private static final String PROVIDER_LEDGER_NOTE = "明细见大模型降级审计与任务错误记录";
+    private static final String PROVIDER_LEDGER_NOTE = "Details live in the LLM degradation audit and the task error log";
 
     /** Shared default window: property-driven, re-resolved per occurrence (static like the family itself). */
     private static volatile LogCollapseWindow collapseWindow = new LogCollapseWindow(COLLAPSE_PROPERTY);
@@ -305,7 +305,7 @@ public class LlmFallbackChain {
         }
         List<LlmEndpointConfig> chain = router.routeChain(projectId);
         if (chain.isEmpty()) {
-            throw new ServiceException("未配置可用 LLM 供应商：请在系统设置-大模型清单启用至少一个端点",
+            throw new ServiceException("No usable LLM provider configured: enable at least one endpoint under System Settings - LLM Models",
                     BizErrorCode.AI_PROVIDER_ERROR);
         }
         List<Map<String, Object>> failedEndpoints = new ArrayList<>();
@@ -380,7 +380,7 @@ public class LlmFallbackChain {
                                     ? timeout : ledgerBudget.apply(timeout);
                             if (stepped == null) {
                                 throw new ServiceException(
-                                        "任务时间窗口已用尽，提取链未再发起供应商调用",
+                                        "The task time budget is exhausted; the extraction chain issued no further provider call. Raise the task time budget or start a new task to continue",
                                         BizErrorCode.AI_TIMEOUT);
                             }
                             return budget.apply(stepped);
@@ -423,7 +423,7 @@ public class LlmFallbackChain {
                 // written below (R53, never silently swallowed).
                 LlmDegradationLogCollapse.admitAndLog(collapseWindow, warnSink, "llm-provider-fail",
                         PROVIDER_LEDGER_NOTE,
-                        "LLM 供应商失败 projectId={} provider={} err={}（尝试降级下一供应商）",
+                        "LLM provider failure projectId={} provider={} err={} (degrading to the next provider)",
                         projectId, endpoint.provider(), e.getMessage());
             }
         }
@@ -438,7 +438,7 @@ public class LlmFallbackChain {
             throw last;
         }
         throw new ServiceException(
-                last.getMessage() + "；全链失败明细：" + formatProviderFailureDetails(failedEndpoints),
+                last.getMessage() + "; full-chain failure details: " + formatProviderFailureDetails(failedEndpoints),
                 last.getCode());
     }
 
@@ -514,9 +514,9 @@ public class LlmFallbackChain {
             // Same single-source rendering as the exhausted-chain aggregation (R40).
             String reason = formatProviderFailureDetails(failedEndpoints);
             coreGateway.createNotification(notice.userId(), notice.projectId(),
-                    "AI_LLM_FALLBACK", "AI 服务已自动切换供应商",
-                    notice.title() + " 调用供应商失败：" + reason
-                            + "；系统已自动切换到 " + target.provider() + " 继续完成，无需处理。",
+                    "AI_LLM_FALLBACK", "AI service switched the LLM provider automatically",
+                    notice.title() + " provider call failed: " + reason
+                            + "; the system switched to " + target.provider() + " automatically so the task continues, no action needed.",
                     "llm-fallback:" + projectId + ":" + target.provider());
         }
         log.info("LLM fallback projectId={} from={} to={}", projectId,

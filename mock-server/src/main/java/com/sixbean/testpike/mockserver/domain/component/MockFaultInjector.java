@@ -118,7 +118,7 @@ public class MockFaultInjector {
                 int chunkDelayMs = Math.min(fault.path("chunkDelayMs").asInt(100), maxDelayMs);
                 yield new MockFaultDecision(true, "dribble", 0, 0, chunkBytes, chunkDelayMs);
             }
-            default -> throw new ServiceException("故障类型「" + type + "」未接入决策分支",
+            default -> throw new ServiceException("fault type '" + type + "' has no decision branch wired",
                     BizErrorCode.VALIDATION_ERROR);
         };
     }

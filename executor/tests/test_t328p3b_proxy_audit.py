@@ -53,11 +53,11 @@ def _argv_rows(log_path):
 
 def test_残留代理_探测行后单源清行并上报对账行(tmp_path, monkeypatch):
     pass
-    log = _install_shim(tmp_path, monkeypatch, value="10.0.2.2:8888")
+    log = _install_shim(tmp_path, monkeypatch, value="192.0.2.2:8888")
     row = AdbVerbRunner().audit_net_proxy("emulator-5554")
     assert row is not None
     assert row["serial"] == "emulator-5554"
-    assert row["proxy"] == "10.0.2.2:8888"
+    assert row["proxy"] == "192.0.2.2:8888"
     assert row["action"] == "cleared"
     rows = _argv_rows(log)
     assert any("shell settings get global http_proxy" in r for r in rows)
@@ -79,10 +79,10 @@ def test_清位值_诚实静默零清除零上报(tmp_path, monkeypatch):
 
 def test_清除行失败_仍上报clear_failed禁假装已清(tmp_path, monkeypatch):
     pass
-    _install_shim(tmp_path, monkeypatch, value="192.168.1.7:9000", put_rc=1)
-    row = AdbVerbRunner().audit_net_proxy("192.168.1.50:5555")
+    _install_shim(tmp_path, monkeypatch, value="198.51.100.7:9000", put_rc=1)
+    row = AdbVerbRunner().audit_net_proxy("198.51.100.50:5555")
     assert row is not None and row["action"] == "clear-failed"
-    assert row["proxy"] == "192.168.1.7:9000"
+    assert row["proxy"] == "198.51.100.7:9000"
     assert "非零退出" in str(row["detail"])
 
 
@@ -134,7 +134,7 @@ def test_心跳尾追键_空或缺省不出键_有值原样带出():
         assert "netProxyAudits" not in _RecorderHandler.bodies[0]
         client.heartbeat(0, net_proxy_audits=[])
         assert "netProxyAudits" not in _RecorderHandler.bodies[1]
-        audits = [{"serial": "emulator-5554", "proxy": "10.0.2.2:8080",
+        audits = [{"serial": "emulator-5554", "proxy": "192.0.2.2:8080",
                    "action": "cleared", "detail": "已清"}]
         client.heartbeat(0, net_proxy_audits=audits)
         assert _RecorderHandler.bodies[2]["netProxyAudits"] == audits

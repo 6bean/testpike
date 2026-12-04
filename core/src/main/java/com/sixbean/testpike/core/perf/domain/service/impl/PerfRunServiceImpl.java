@@ -465,6 +465,36 @@ public class PerfRunServiceImpl implements PerfRunService {
     }
 
     /**
+ * Bounded, keyword-narrowed run window for the report compare picker. The
+ * keyword matches what the picker shows (run id and start stamp); an optional
+ * mark narrows to one footing (the golden baseline read stays reachable even
+ * when it fell outside the first newest window). Newest first, hard cap 200.
+ */
+    @Override
+    public List<Map<String, Object>> searchByScenario(long projectId, long scenarioId,
+                                                      String keyword, int limit, String mark) {
+        int safeLimit = limit <= 0 ? 50 : Math.min(limit, 200);
+        MapSqlParameterSource params = new MapSqlParameterSource("p", projectId)
+                .addValue("s", scenarioId)
+                .addValue("limit", safeLimit);
+        StringBuilder sql = new StringBuilder("SELECT " + SELECT_COLUMNS + " FROM tp_perf_run "
+                + "WHERE project_id = :p AND scenario_id = :s");
+        if (keyword != null && !keyword.isBlank()) {
+            sql.append(" AND (CAST(id AS TEXT) ILIKE :kw"
+                    + " OR to_char(started_at, 'YYYY-MM-DD HH24:MI:SS') ILIKE :kw)");
+            params.addValue("kw", "%" + keyword.trim() + "%");
+        }
+        if (mark != null && !mark.isBlank()) {
+            sql.append(" AND mark = :fm");
+            params.addValue("fm", mark.trim());
+        }
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                sql.append(" ORDER BY id DESC LIMIT :limit").toString(), params);
+        perfQueueNote.annotate(rows);
+        return rows;
+    }
+
+    /**
  * Paged run window : clamp via the shared PageWindow so a
  * mis-typed drawer request still shows data, total counts every run of the
  * scenario for the load-more affordance, and rows keep the historical
@@ -545,7 +575,7 @@ public class PerfRunServiceImpl implements PerfRunService {
             "created_at", "created_at");
 
     private static String ledgerOrderClause(String sortBy, String sortDir) {
-        String column = SortColumnPolicy.require(sortBy, LEDGER_SORT_COLUMNS, "压测运行台账");
+        String column = SortColumnPolicy.require(sortBy, LEDGER_SORT_COLUMNS, "perf run ledger");
         if (column == null) {
             return " ORDER BY id DESC";
         }

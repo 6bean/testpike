@@ -19,6 +19,7 @@ import yaml
 
 REPO = Path(__file__).resolve().parents[2]
 DOCKERFILE_BACKEND = REPO / "deploy" / "docker" / "Dockerfile.backend"
+DOCKERFILE_EXECUTOR = REPO / "deploy" / "docker" / "Dockerfile.executor"
 DOCKERFILE_FRONTEND = REPO / "deploy" / "docker" / "Dockerfile.frontend"
 NGINX_TEMPLATE = REPO / "deploy" / "docker" / "nginx.conf.template"
 DOCKER_IGNORE = REPO / ".dockerignore"
@@ -241,3 +242,55 @@ def test_env_template_exposes_tokenizer_family_key():
     text = (REPO / ".env.example").read_text(encoding="utf-8")
     assert re.search(r"^LLM_TOKENIZER_FAMILY=$", text, re.M), (
         ".env.example must expose LLM_TOKENIZER_FAMILY (empty = auto-derive)")
+
+
+def test_executor_image_bakes_the_playwright_driver_runtime_library():
+    # Field finding 2026-12-02 (executor host in the lab network): the playwright driver
+    # node binary needs libatomic, which python:3.11-slim does not carry and
+    # `playwright install-deps` does not pull (it only covers browser library
+    # deps). Every freshly built container died at driver start with
+    # "libatomic.so.1: cannot open shared object file" until the operator
+    # patched the running container by hand. The image must ship the library so
+    # a new install never hits that step and the self-test can repair instead of
+    # only detecting.
+    assert DOCKERFILE_EXECUTOR.is_file(), "executor image recipe is missing"
+    text = DOCKERFILE_EXECUTOR.read_text(encoding="utf-8")
+    compact = re.sub(r"\\\s*\n\s*", " ", text)  # join line continuations
+    assert "apt-get install" in compact, (
+        "the runtime stage must add the driver's system library via apt-get")
+    assert "libatomic1" in compact, (
+        "the playwright driver node dies without libatomic.so.1")
+    assert "rm -rf /var/lib/apt/lists/*" in compact, (
+        "apt lists must not bloat the runtime layer")
+    assert re.search(r"^USER ", text, re.M), "runtime must stay non-root"
+
+
+def test_executor_image_bakes_the_chromium_kernel_and_its_system_libraries():
+    # Field finding 2026-12-03 : installing the browser
+    # python package alone leaves the kernel unusable inside the image -- the
+    # chromium build was never fetched, and once fetched it died with "error
+    # while loading shared libraries: libglib-2.0.so.0" because the browser's
+    # own library set was absent. The image therefore bakes BOTH at build time
+    # (browser + --with-deps), so no runtime download or apt step is required.
+    text = DOCKERFILE_EXECUTOR.read_text(encoding="utf-8")
+    compact = re.sub(r"\\\s*\n\s*", " ", text)
+    assert "playwright install --with-deps chromium" in compact, (
+        "the runtime stage must bake chromium together with its system libraries")
+    assert "PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers" in compact, (
+        "browsers must live at a fixed path the non-root service user can read")
+    assert "chmod -R a+rX /opt/pw-browsers" in compact, (
+        "the non-root service user must be able to read and execute the browsers")
+    user_at = text.index("USER ")
+    install_at = text.index("playwright install --with-deps chromium")
+    assert install_at < user_at, (
+        "the browser install needs root; it must run before the USER switch")
+
+
+def test_executor_requirements_pin_the_playwright_version():
+    # A version range drifts to whatever the index serves: field evidence is the
+    # client jumping 1.62.0 -> 1.65.3 on the same mirror while the cached
+    # chromium build stayed at 1234, which reads as a "download failure". The
+    # pin keeps the client's requested browser build stable and cacheable.
+    text = (REPO / "executor" / "requirements.txt").read_text(encoding="utf-8")
+    assert re.search(r"^playwright==\d+\.\d+\.\d+$", text, re.M), (
+        "playwright must be pinned exactly, not a >= range")

@@ -19,9 +19,11 @@ import com.sixbean.testpike.aiservice.llm.domain.component.ProjectLlmRouter;
 import com.sixbean.testpike.aiservice.llm.pipeline.BehaviorKernelAssembly;
 import com.sixbean.testpike.aiservice.tool.domain.FcPlan;
 import com.sixbean.testpike.common.webelement.PageWriteRiskView;
+import com.sixbean.testpike.aiservice.tool.domain.component.ClarifyAskBridge;
 import com.sixbean.testpike.aiservice.tool.domain.component.LlmFunctionCalling;
 import com.sixbean.testpike.aiservice.tool.domain.component.ToolCallOutcome;
 import com.sixbean.testpike.aiservice.tool.domain.component.ToolDispatcher;
+import com.sixbean.testpike.aiservice.taskstream.domain.component.TaskProcessEvent;
 import com.sixbean.testpike.common.clientobject.ExploreRunStatsUpdate;
 import com.sixbean.testpike.common.exception.BizErrorCode;
 import com.sixbean.testpike.common.exception.ServiceException;
@@ -119,7 +121,7 @@ public class ExploreLoopKernel {
     private final AiCallLogWriter aiCallLog;
     private final ObjectMapper objectMapper;
     /** AP-2 per-round prompt-budget fitting , same gate as the
- * ReAct loop — one implementation, two consumers). */
+     * ReAct loop — one implementation, two consumers). */
     private final com.sixbean.testpike.aiservice.llm.domain.component.LoopContextFitting
             loopFitting;
 
@@ -128,8 +130,8 @@ public class ExploreLoopKernel {
             folder;
 
     /** segment P1: process event ledger door (null = legacy zero-report — the
- * exploration loop never hinges on this bookkeeping; same optional-seam
- * posture as the extraction pipeline). */
+     * exploration loop never hinges on this bookkeeping; same optional-seam
+     * posture as the extraction pipeline). */
     private com.sixbean.testpike.aiservice.taskstream.domain.component.TaskProcessEventStore
             processEvents;
 
@@ -174,11 +176,33 @@ public class ExploreLoopKernel {
 
     
     public void run(ExploreSessionBrief session, long actorId) {
+        // A session parked on a clarification card has no work to do until the
+        // operator answers. The answer frame is the single read channel; a
+        // parked session without a readable answer must not start a round on a
+        // guess (it would replan over the operator's pending question).
+        boolean parked = session.status() != null
+                && session.status() == ExploreSessionBrief.STATUS_AWAITING_ANSWER;
+        String answered = latestAnswer(session);
+        if (parked && answered.isBlank()) {
+            log.info("explore run skipped: session still awaiting a clarification answer"
+                    + " sessionId={}", session.id());
+            return;
+        }
         // Whole-site survey dialect : the crawl is deterministic —
         // one envelope, real-browser BFS on the executor, zero model rounds.
         if (ExploreEnvelopeContract.isSiteSurveyGoal(session.goalText())) {
             runSiteSurvey(session);
             return;
+        }
+        // Page survey try-it: the first round of a survey session replays the
+        // declared request once before the collection crawl starts, so the
+        // operator sees whether the frozen method/headers/login state really
+        // reach the page. Core answers the family and writes the frames into
+        // the same survey tail window (no second channel here); a failed
+        // try-it is a side observation and never blocks the collection.
+        if ((session.stepsUsed() == null || session.stepsUsed() == 0)
+                && ExploreEnvelopeContract.isPageSurveyGoal(session.goalText())) {
+            probeDeclaredSurveyRequest(session);
         }
         ExploreBudgetPolicy policy =
                 ExploreBudgetPolicy.parse(session.budgetSnapshot(), objectMapper);
@@ -192,11 +216,21 @@ public class ExploreLoopKernel {
         List<ChatToolDef> builtinDefs = mobile
                 ? builtinToolCatalog.mobileToolDefs() : builtinToolCatalog.toolDefs();
         List<ChatToolDef> tools = new ArrayList<>(builtinDefs);
+        // The clarification card is a built-in of the dialog surface; the loop
+        // mounts the same definition so the model can stop and ask once a run
+        // needs a key slot it cannot infer.
+        tools.add(ClarifyAskBridge.toolDef());
         tools.addAll(plan.tools());
         FcPlan effectivePlan = new FcPlan(List.copyOf(tools), plan.index());
         List<ChatMessage> messages = new ArrayList<>(List.of(
                 new ChatMessage("system", systemPrompt(session, mobile, riskPages)),
                 new ChatMessage("user", userPrompt(session, mobile))));
+        // A resumed run carries the operator's answer into the same message
+        // list the previous round paused on, so the model continues the plan
+        // instead of asking the same question again.
+        if (!answered.isBlank() && session.stepsUsed() != null && session.stepsUsed() > 0) {
+            messages.add(new ChatMessage("user", ClarifyAskBridge.resumePrompt(answered)));
+        }
 
         recordProcessEvent(session, "step",
                 "已发起自动浏览｜" + (mobile ? "移动应用" : "网页") + "｜目标："
@@ -206,7 +240,10 @@ public class ExploreLoopKernel {
                 Map.of("startUrl", String.valueOf(session.startUrl()),
                         "maxSteps", policy.maxSteps()));
 
-        int stepsUsed = 0;
+        // A resumed round continues the step books it paused on; resetting
+        // them would hand the model a fresh budget and let one parked run
+        // exceed maxSteps by the length of every pause.
+        int stepsUsed = session.stepsUsed() == null ? 0 : session.stepsUsed();
         int pagesVisited = session.pagesVisited() == null ? 0 : session.pagesVisited();
         String lastUrl = null;
         int noProgressStreak = 0;
@@ -216,6 +253,10 @@ public class ExploreLoopKernel {
         List<String> irStepSequence = new ArrayList<>();
         boolean crashSeen = false;
         int outcome = ExploreBudgetPolicy.OUTCOME_RUNNING;
+        int clarifyCards = 0;
+        int clarifyMax = ClarifyAskBridge.readMaxPerRun(coreGateway);
+        boolean parkedForAnswer = false;
+        String parkedQuestion = "";
 
         while (true) {
             ChatCompletionRequest base = new ChatCompletionRequest(endpoint.modelName(),
@@ -274,6 +315,29 @@ public class ExploreLoopKernel {
             messages.add(ChatMessage.assistantWithToolCalls(result.content(), calls));
 
             for (LlmToolCall call : calls) {
+                if (ClarifyAskBridge.isClarifyCall(call.name())) {
+                    // The card executes nothing: the shared dialog tool decides
+                    // shape and answers the wording, the loop only decides
+                    // whether the run can pause (budget) and lands the frame.
+                    var clarification = com.sixbean.testpike.aiservice.tool.domain
+                            .component.ClarifyTool.clarify(call.argumentsJson());
+                    if (!clarification.success() || clarifyCards >= clarifyMax) {
+                        String refusal = clarification.success()
+                                ? "本次浏览的追问额度已用完：请按最可能的解释继续，并在首行声明所用假设，不要再调用本工具" // no-cjk-keep: model-facing observation keeps the module's Chinese prompt dialect
+                                : clarification.content();
+                        messages.add(ChatMessage.tool(call.id(),
+                                toJson(Map.of("ok", false, "observation", refusal))));
+                        continue;
+                    }
+                    clarifyCards++;
+                    messages.add(ChatMessage.tool(call.id(),
+                            toJson(Map.of("ok", true, "observation", clarification.content()))));
+                    parkedQuestion = ClarifyAskBridge.question(call.argumentsJson());
+                    recordProcessEvent(session, ClarifyAskBridge.LEVEL_ASK, parkedQuestion,
+                            ClarifyAskBridge.askDetail(call.argumentsJson(), stepsUsed));
+                    parkedForAnswer = true;
+                    break;
+                }
                 stepsUsed++;
                 if (mobile && !ExploreEnvelopeContract.isMobileRoamAction(call.name())
                         && isForbiddenRoamVerb(call.name())) {
@@ -342,6 +406,9 @@ public class ExploreLoopKernel {
                         act.stepResultJson());
                 recordStepIdempotent(session, stepsUsed, call, act, domKey, result.content());
             }
+            if (parkedForAnswer) {
+                break;
+            }
             long elapsed = (System.currentTimeMillis() - startMs) / 1000L;
             outcome = mobile
                     ? policy.classifyMobile(stepsUsed, tokensUsed, elapsed, false,
@@ -351,6 +418,24 @@ public class ExploreLoopKernel {
             if (outcome != ExploreBudgetPolicy.OUTCOME_RUNNING) {
                 break;
             }
+        }
+
+        if (parkedForAnswer) {
+            // Parking is a resumable state, not an end: progress stays on the
+            // books (a resumed round must not reset steps or pages), no
+            // terminal frame and no final report overwrite.
+            recordProcessEvent(session, "step",
+                    "已暂停本轮等待回答｜问题：" + parkedQuestion + "｜回答后从下一步继续", // no-cjk-keep: user-visible process event follows the module's existing event wording; locale-keying of event text is a separate segment
+                    Map.of("parked", true, "stepsUsed", stepsUsed,
+                            "pagesVisited", pagesVisited));
+            coreGateway.updateExploreStats(session.id(),
+                    new ExploreRunStatsUpdate(pagesVisited, null, null));
+            coreGateway.updateExploreStatus(session.id(),
+                    com.sixbean.testpike.aiservice.explore.infrastructure.remote
+                            .ExploreSessionBrief.STATUS_AWAITING_ANSWER);
+            log.info("explore loop parked for a clarification answer sessionId={} steps={} pages={}",
+                    session.id(), stepsUsed, pagesVisited);
+            return;
         }
 
         recordProcessEvent(session, "step",
@@ -468,16 +553,16 @@ public class ExploreLoopKernel {
     }
 
     /**
- * Deterministic whole-site survey run : no model is
- * ever asked on this branch. The loop reads the dispatch-time rules
- * snapshot from core, submits ONE site-survey envelope through the shared
- * /acts door, waits for the crawl's terminal task state within the
- * deadline-derived poll cap, and replays every page journal frame back
- * through the single step door (the core relay tallies pages and the
- * collector keeps its one ingest path there). Honest terminals: an
- * unreadable snapshot or unreachable read path closes the session partial
- * with guidance — never done, never thrown.
- */
+     * Deterministic whole-site survey run : no model is
+     * ever asked on this branch. The loop reads the dispatch-time rules
+     * snapshot from core, submits ONE site-survey envelope through the shared
+     * /acts door, waits for the crawl's terminal task state within the
+     * deadline-derived poll cap, and replays every page journal frame back
+     * through the single step door (the core relay tallies pages and the
+     * collector keeps its one ingest path there). Honest terminals: an
+     * unreadable snapshot or unreachable read path closes the session partial
+     * with guidance — never done, never thrown.
+     */
     private void runSiteSurvey(ExploreSessionBrief session) {
         JsonNode rules;
         try {
@@ -574,6 +659,23 @@ public class ExploreLoopKernel {
         envelope.put("url", rules.path("startUrl").asText(null));
         envelope.put(ExploreEnvelopeContract.SITE_SURVEY_RULES_FIELD, rules);
         return toJson(envelope);
+    }
+
+    /**
+     * Replays the declared request of a page-survey session exactly once
+     * before the collection rounds start. A failure of the try-it door is
+     * logged and swallowed: the collection must still run, and core already
+     * owns the outcome classification and the process frames.
+     */
+    private void probeDeclaredSurveyRequest(ExploreSessionBrief session) {
+        try {
+            CoreGateway.SurveyProbeBrief probe = coreGateway.probeSurveySession(session.id());
+            log.info("survey try-it answered sessionId={} method={} family={} status={}",
+                    session.id(), probe.method(), probe.family(), probe.statusCode());
+        } catch (RuntimeException probeFailure) {
+            log.warn("survey try-it skipped sessionId={} reason={}",
+                    session.id(), probeFailure.getMessage());
+        }
     }
 
     /** Honest stop before any crawl when the snapshot door has no answer
@@ -759,6 +861,42 @@ public class ExploreLoopKernel {
     }
 
     /**
+     * Answer text of the newest answer frame on this session's own process
+     * stream (job kind = explore, job ref = run token = session id). Pages
+     * forward until the tail so a long run whose answer frame sits beyond the
+     * first window is still read; an unreachable store reads as no answer.
+     */
+    private String latestAnswer(ExploreSessionBrief session) {
+        if (processEvents == null || session == null || session.id() == null) {
+            return "";
+        }
+        String anchor = String.valueOf(session.id());
+        String found = "";
+        long cursor = 0L;
+        for (int page = 0; page < 10; page++) {
+            List<TaskProcessEvent> window =
+                    processEvents.fetchSince(PROCESS_JOB_KIND, anchor, anchor, cursor, 500);
+            if (window == null || window.isEmpty()) {
+                break;
+            }
+            for (TaskProcessEvent event : window) {
+                if (!ClarifyAskBridge.ANSWER_KIND.equals(event.summary())) {
+                    continue;
+                }
+                String answer = ClarifyAskBridge.answerOf(event.detail());
+                if (!answer.isBlank()) {
+                    found = answer;
+                }
+            }
+            cursor = window.get(window.size() - 1).cursor();
+            if (window.size() < 500) {
+                break;
+            }
+        }
+        return found;
+    }
+
+    /**
      * Append one exploration process event (tp_ai_task_event through the
      * shared store door). Quiet on every face by design: an uninstalled seam
      * is a zero-touch no-op, a detail serialisation hiccup degrades the
@@ -800,22 +938,31 @@ public class ExploreLoopKernel {
     }
 
     /**
- * System head for one exploration round through the shared L0 assembly
- * : governance gate first (closed = zero template reads),
- * the published row of the modality's family when open, the built-in
- * contract on any miss, and the kernel invariant appended exactly once —
- * all single-sourced in BehaviorKernelAssembly.
- */
+     * System head for one exploration round through the shared L0 assembly
+     * : governance gate first (closed = zero template reads),
+     * the published row of the modality's family when open, the built-in
+     * contract on any miss, and the kernel invariant appended exactly once —
+     * all single-sourced in BehaviorKernelAssembly.
+     */
     String behaviorDirectivesHead(boolean mobile) {
+        // micro-4b: the exploration prose reaches the run tail and the
+        // approval views, so the head carries one output-language clause of
+        // the locale the consumer thread bound from the message.
+        String localeTag = org.springframework.context.i18n.LocaleContextHolder
+                .getLocale().toLanguageTag();
         return mobile
                 ? BehaviorKernelAssembly.assembleHeadFromGateway(coreGateway,
                         KEY_MOBILE_DIRECTIVES_ENABLED, TEMPLATE_NAME_MOBILE,
                         TEMPLATE_DOMAIN_MOBILE, BUILTIN_MOBILE_CONTRACT,
-                        "行为指令模板读路径不可用，本轮移动探索改用内置指令模板")
+                        "behavior-directive template read path unavailable; this mobile "
+                                + "exploration round falls back to the built-in contract",
+                        localeTag)
                 : BehaviorKernelAssembly.assembleHeadFromGateway(coreGateway,
                         KEY_WEB_DIRECTIVES_ENABLED, TEMPLATE_NAME_WEB,
                         TEMPLATE_DOMAIN_WEB, BUILTIN_WEB_CONTRACT,
-                        "行为指令模板读路径不可用，本轮网页探索改用内置指令模板");
+                        "behavior-directive template read path unavailable; this web "
+                                + "exploration round falls back to the built-in contract",
+                        localeTag);
     }
 
     /**

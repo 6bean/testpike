@@ -32,11 +32,11 @@ public class ReviewRemindScheduler {
         try {
             ReviewRemindResult result = reviewRemindService.scan();
             if (result.reminded() > 0 || result.escalated() > 0) {
-                log.info("评审催办扫描：待办 {} 条，催办 {} 条，升级 {} 条，同日去重跳过 {} 条",
+                log.info("Review reminder scan: pending {}, reminded {}, escalated {}, same-day deduped {}",
                         result.scanned(), result.reminded(), result.escalated(), result.deduped());
             }
         } catch (Exception e) {
-            log.warn("评审催办扫描失败（下轮自动重试）: {}", e.getMessage());
+            log.warn("Review reminder scan failed, auto retry next round: {}", e.getMessage());
             jobRunner.alert("reviewRemindHourly", e);
         }
     }

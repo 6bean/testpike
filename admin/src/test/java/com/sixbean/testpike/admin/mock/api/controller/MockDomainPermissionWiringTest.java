@@ -38,22 +38,23 @@ class MockDomainPermissionWiringTest {
             return ann == null ? null : ann.value();
         } catch (NoSuchMethodException e) {
             throw new IllegalStateException(
-                    "mock 域签名漂移（测试先于实现核对方法名/参数）：" + e.getMessage(), e);
+                    "mock domain signature drift (method name/params checked ahead of the implementation): "
+                            + e.getMessage(), e);
         }
     }
 
     @Test
     void mockControllerLanesCarryTheirCatalogKeys() {
         assertEquals("perm:mock:read", permOf(MockSpaceController.class, "list", long.class),
-                "空间列表=查看键");
+                "space list carries the read key");
         assertEquals("perm:mock:write", permOf(MockSpaceController.class, "create",
                         MockSpaceCreateRequest.class),
-                "空间创建=编辑键（写闸与用例编辑同权起步，AG 裁决）");
+                "space create carries the write key (write gate starts at case-edit parity per the design ruling)");
         assertEquals("perm:mock:read", permOf(MockStubController.class, "list", long.class),
-                "规则列表=查看键");
+                "rule list carries the read key");
         assertEquals("perm:mock:write", permOf(MockStubController.class, "create",
                         long.class, MockStubCreateRequest.class),
-                "规则创建=编辑键");
+                "rule create carries the write key");
         // Hit-ledger browsing is a traffic-observation act: it carries the RUN-family
         // key (perm:mock:traffic), NOT read — inspecting live mocked traffic belongs to
         // the executing roles per the AG ruling.
@@ -62,15 +63,15 @@ class MockDomainPermissionWiringTest {
         assertEquals("perm:mock:traffic", permOf(MockHitController.class, "list",
                         long.class, Boolean.class, int.class, int.class,
                         String.class, String.class),
-                "命中流水列表=流量键（RUN 族，AG 裁决）");
+                "hit ledger list carries the traffic key (RUN family per the design ruling)");
         // Scenario declarations are rule-plane configuration: browsing reads the
         // VIEW key, filing a machine writes the EDIT key (same audience split as
         // the stub lanes — keeps the two-face contract of the ruling).
         assertEquals("perm:mock:read", permOf(MockScenarioController.class, "list", long.class),
-                "场景列表=查看键");
+                "scenario list carries the read key");
         assertEquals("perm:mock:write", permOf(MockScenarioController.class, "create",
                         long.class, MockScenarioCreateRequest.class),
-                "场景创建=编辑键");
+                "scenario create carries the write key");
         // paged windows for the admin plane (display-scale iron law).
         // They browse rule-plane configuration, so they carry the VIEW key — zero
         // new permission keys (reuse confirmed by live scan of the mock catalog).
@@ -84,13 +85,13 @@ class MockDomainPermissionWiringTest {
         // bridge door consumes perm:mock:publish, registered since pack C.
         assertEquals("perm:mock:publish", permOf(MockSpaceController.class, "transition",
                         long.class, MockSpaceTransitionRequest.class),
-                "空间发布/退役=发布键（APPROVE 族，AG 裁决归项目管理者起）");
+                "space publish/retire carries the publish key (APPROVE family, reserved for project manager and up)");
         // saving the miss ladder is space configuration (same
         // EDIT family as create) — zero new permission keys (reuse confirmed by
         // live scan of the mock catalog).
         assertEquals("perm:mock:write", permOf(MockSpaceController.class, "updatePolicy",
                         long.class, MockSpacePolicyRequest.class),
-                "未命中策略保存=编辑键（配置动作，与空间创建同族）");
+                "miss-policy save carries the write key (configuration act, same family as space create)");
     }
 
     @Test
@@ -100,7 +101,7 @@ class MockDomainPermissionWiringTest {
         assertEquals(PermActionFamily.APPROVE, PermissionCatalog.fromKey("perm:mock:publish").family());
         assertEquals(PermActionFamily.RUN, PermissionCatalog.fromKey("perm:mock:traffic").family());
         assertEquals("mock", PermissionCatalog.fromKey("perm:mock:read").domain().token(),
-                "键中段=域 token（域一致性纪律）");
+                "key middle segment equals the domain token (domain consistency discipline)");
     }
 
     @Test
@@ -111,13 +112,13 @@ class MockDomainPermissionWiringTest {
         Set<String> admin = RoleTemplate.ADMIN.baselineKeys();
 
         assertTrue(developer.contains("perm:mock:read") && developer.contains("perm:mock:write"),
-                "开发人员=查看+编辑（写闸同权起步）");
+                "developer template holds read + write (write gate starts at parity)");
         assertTrue(!developer.contains("perm:mock:publish"),
-                "发布/退役不入开发模板（管理动作，AG 裁决归项目管理者起）");
-        assertTrue(pm.contains("perm:mock:publish"), "项目经理=APPROVE 族命中发布键");
-        assertTrue(tester.contains("perm:mock:traffic"), "测试人员=RUN 族命中流量归属键");
+                "publish/retire stays out of the developer template (management act reserved for project manager and up)");
+        assertTrue(pm.contains("perm:mock:publish"), "project manager template hits the publish key via APPROVE family");
+        assertTrue(tester.contains("perm:mock:traffic"), "tester template hits the traffic key via RUN family");
         assertTrue(admin.contains("perm:mock:read") && admin.contains("perm:mock:write")
                         && admin.contains("perm:mock:publish") && admin.contains("perm:mock:traffic"),
-                "管理员=全目录展开四键齐命中");
+                "admin template resolves all four mock keys from the catalog");
     }
 }

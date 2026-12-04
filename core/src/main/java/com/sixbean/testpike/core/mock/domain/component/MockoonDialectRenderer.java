@@ -50,7 +50,7 @@ public class MockoonDialectRenderer {
         try {
             content = MockExportSupport.MAPPER.writerWithDefaultPrettyPrinter().writeValueAsString(root);
         } catch (Exception e) {
-            throw new IllegalStateException("Mockoon 方言导出序列化失败: " + e.getMessage(), e);
+            throw new IllegalStateException("Mockoon dialect export serialization failed: " + e.getMessage(), e);
         }
         return new ExportDialectResult(FORMAT, content, notes);
     }
@@ -66,8 +66,8 @@ public class MockoonDialectRenderer {
         ArrayNode responses = node.putArray("response");
         responses.add(response(stub, notes));
         if (stub.scenarioName() != null && !stub.scenarioName().isBlank()) {
-            notes.add("「" + stub.name() + "」状态机场景「" + stub.scenarioName()
-                    + "」：Mockoon 无原生 scenario，导入后需拆成多条路由手工接链");
+            notes.add("Stub \"" + stub.name() + "\" uses scenario \"" + stub.scenarioName()
+                    + "\": Mockoon has no native scenario support — split it into several routes and chain them by hand after import");
         }
         return node;
     }
@@ -88,18 +88,18 @@ public class MockoonDialectRenderer {
         node.put("body", MockExportSupport.bodyText(payload));
         String faultType = payload.path("fault").path("type").asText("");
         if (!faultType.isBlank()) {
-            notes.add("「" + stub.name() + "」故障注入 " + faultType
-                    + "：Mockoon 只支持延迟与状态码改写，其余（断连/畸形/慢速）导入后丢失");
+            notes.add("Stub \"" + stub.name() + "\" fault injection " + faultType
+                    + ": Mockoon only supports latency and status overrides — disconnect/malformed/slow faults are lost on import");
         }
         if (MockExportSupport.isTemplateBody(payload)) {
-            notes.add("「" + stub.name() + "」响应正文是平台模板（{{mock.*}}/{{gen.*}}）："
-                    + "Mockoon 用自己的模板语言，占位符按原文导出需手工替换");
+            notes.add("Stub \"" + stub.name() + "\" response body is a platform template ({{mock.*}}/{{gen.*}}): "
+                    + "Mockoon uses its own template language — placeholders export verbatim and must be replaced by hand");
         }
         List<String> kinds = MockExportSupport.unsupportedMatcherKinds(
                 MockExportSupport.matcherRows(stub), false);
         if (!kinds.isEmpty()) {
-            notes.add("「" + stub.name() + "」匹配器 " + String.join("/", kinds)
-                    + "：Mockoon 无等价能力，该路由导入后匹配面放宽，需人工复核");
+            notes.add("Stub \"" + stub.name() + "\" matchers " + String.join("/", kinds)
+                    + ": Mockoon has no equivalent capability — the route's matching widens after import, review it manually");
         }
         return node;
     }

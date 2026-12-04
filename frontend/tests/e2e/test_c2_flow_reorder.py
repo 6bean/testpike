@@ -6,11 +6,15 @@ import pytest
 from playwright.sync_api import expect
 
 from conftest import api_client
-from conftest import assert_no_errors, logged_in, sql_query, uniq  # noqa: F401
+from conftest import assert_no_errors, core_base_url, logged_in, sql_query, uniq  # noqa: F401
+from dialog_geom import assert_dialog_zero_phantom_scrollbar
+
+# Single source: the chain-slot overlay exports CORE_BASE_URL; a hard-coded
+# main-lane 8083 sent this journey's script seed into a database that never
+# saw the case created through the slot lane (404 on a freshly created id).
+CORE = core_base_url()
 
 pytestmark = pytest.mark.timeout(180)
-
-CORE = "http://localhost:8083"
 
 STEP_A = "打开登录页"
 STEP_B = "输入账号密码"
@@ -121,6 +125,8 @@ def test_c2_flow_reorder_drag_diff_save_persist(logged_in, api_client, collector
         save_btn.click()
         dialog = page.locator('[data-test="flow-diff-dialog"]')
         expect(dialog).to_be_visible()
+        geo = assert_dialog_zero_phantom_scrollbar(page, '[data-test="flow-diff-dialog"]')
+        print('[GAUGE] flow-diff-dialog', geo)
         expect(dialog.locator('[data-test="flow-diff-before"]').first).to_contain_text(STEP_A)
         expect(dialog.locator('[data-test="flow-diff-after"]').first).to_contain_text(STEP_B)
 

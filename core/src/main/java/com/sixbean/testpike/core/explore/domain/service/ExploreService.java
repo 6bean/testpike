@@ -2,6 +2,8 @@ package com.sixbean.testpike.core.explore.domain.service;
 
 import com.sixbean.testpike.common.clientobject.ExploreRunStatsUpdate;
 import com.sixbean.testpike.core.common.clientobject.PageResult;
+import com.sixbean.testpike.core.explore.api.dto.ExploreAnswerAck;
+import com.sixbean.testpike.core.explore.api.dto.ExploreAnswerInput;
 import com.sixbean.testpike.core.explore.api.dto.ExploreCreateInput;
 import com.sixbean.testpike.core.explore.api.dto.ExploreCancelResult;
 import com.sixbean.testpike.core.explore.api.dto.ExploreEstimate;
@@ -66,4 +68,13 @@ public interface ExploreService {
 
     
     void recordStep(long sessionId, ExploreStepInput input);
+
+    /**
+     * Submit the answer to the clarification question this session parked on.
+     * The answer frame lands on the session process stream, the session goes
+     * back to running, and the ack tells the caller whether this call owns
+     * the one dispatch for the answer (a replay answers false, so a double
+     * click never starts a second round).
+     */
+    ExploreAnswerAck submitAnswer(long operatorId, long sessionId, ExploreAnswerInput input);
 }

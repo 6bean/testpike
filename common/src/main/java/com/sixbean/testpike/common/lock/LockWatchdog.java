@@ -57,10 +57,10 @@ public class LockWatchdog {
     private void renewQuietly(String key, String ownerId, long leaseMillis) {
         try {
             if (!lock.renew(key, ownerId, leaseMillis)) {
-                log.warn("看门狗续租未命中（锁已失或非属主）key={} owner={}", key, ownerId);
+                log.warn("lock watchdog renewal missed (lock lost or not the owner) key={} owner={}", key, ownerId);
             }
         } catch (RuntimeException e) {
-            log.warn("看门狗续租异常（下轮重试）key={} err={}", key, e.getMessage());
+            log.warn("lock watchdog renewal error (retried next round) key={} err={}", key, e.getMessage());
         }
     }
 

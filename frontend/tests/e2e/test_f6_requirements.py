@@ -5,6 +5,7 @@ import pytest
 from playwright.sync_api import expect
 
 from conftest import nav_to, row_cmd, assert_no_errors, BASE_URL
+from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 
 
@@ -63,6 +64,8 @@ def test_f6_requirement_crud(logged_in, api_client, collectors, uniq):
 
     page.locator('[data-test="req-create"]').click()
     expect(page.locator('[data-test="req-edit-dialog"]')).to_be_visible()
+    print("[GAUGE] req-edit-dialog create "
+          f"{assert_dialog_zero_phantom_scrollbar(page, '[data-test=\"req-edit-dialog\"]')}")
     page.locator('[data-test="req-source-id"]').fill(f"R-HAND-{uniq}")
     page.locator('[data-test="req-title"]').fill(f"手工登录需求_{uniq}")
     page.locator('[data-test="req-acceptance"]').fill(f"验收标准：登录成功（{uniq}）")
@@ -101,6 +104,8 @@ def test_f6_requirement_crud(logged_in, api_client, collectors, uniq):
     row = page.locator(f'[data-test="req-table"] tbody tr.el-table__row:has-text("手工登录需求_{uniq}")')
     row_cmd(page, row, "edit")
     expect(page.locator('[data-test="req-edit-dialog"]')).to_be_visible()
+    print("[GAUGE] req-edit-dialog edit "
+          f"{assert_dialog_zero_phantom_scrollbar(page, '[data-test=\"req-edit-dialog\"]')}")
     page.locator('[data-test="req-title"]').fill(f"手工登录需求改_{uniq}")
     page.locator('[data-test="req-status"]').click()
     page.locator(".el-select-dropdown:visible .el-select-dropdown__item:visible").filter(has_text="已下线").first.click()
@@ -145,6 +150,8 @@ def test_f6_requirement_link_cases_and_409(logged_in, api_client, collectors, un
     frow = page.locator('[data-test="req-table"] tbody tr.el-table__row').first
     row_cmd(page, frow, "link")
     expect(page.locator('[data-test="req-link-dialog"]')).to_be_visible()
+    print("[GAUGE] req-link-dialog "
+          f"{assert_dialog_zero_phantom_scrollbar(page, '[data-test=\"req-link-dialog\"]')}")
     expect(page.locator('[data-test="req-linked-empty"]')).to_be_visible()
     expect(page.locator('[data-test="req-candidate-table"]')).to_contain_text(c1["caseNo"])
     expect(page.locator('[data-test="req-candidate-table"]')).to_contain_text(c2["caseNo"])

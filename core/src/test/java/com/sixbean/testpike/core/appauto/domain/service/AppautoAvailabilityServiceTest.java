@@ -50,14 +50,21 @@ class AppautoAvailabilityServiceTest {
 
     @Test
     void online_executor_reporting_engine_makes_it_available_with_counted_executors() {
+        // Baseline delta (shared-db hygiene): counts compare against the pre-fixture face so
+        // ambient online executors outside this suite can never inflate the fixture count.
+        AppautoEngineAvailabilityInfo mwBefore =
+                find(availabilityService.availability(false), "MOBILEWRIGHT");
+        AppautoEngineAvailabilityInfo maestroBefore =
+                find(availabilityService.availability(false), "MAESTRO");
         registerWithEngines("avail-ex-1", List.of("MOBILEWRIGHT", "MAESTRO"));
         registerWithEngines("avail-ex-2", List.of("MOBILEWRIGHT"));
         List<AppautoEngineAvailabilityInfo> rows = availabilityService.availability(false);
         AppautoEngineAvailabilityInfo mobilewright = find(rows, "MOBILEWRIGHT");
         assertNotNull(mobilewright, "启用面必须含默认引擎 Mobilewright");
         assertTrue(mobilewright.available(), "两台在线执行器均上报=可用");
-        assertEquals(2, mobilewright.onlineCount(), "onlineCount=上报该引擎的在线台数");
-        assertEquals(1, find(rows, "MAESTRO").onlineCount());
+        assertEquals(mwBefore.onlineCount() + 2, mobilewright.onlineCount(),
+                "onlineCount=上报该引擎的在线台数（基线差两只增）");
+        assertEquals(maestroBefore.onlineCount() + 1, find(rows, "MAESTRO").onlineCount());
         assertTrue(mobilewright.missingReasons().isEmpty(), "可用引擎不得挂缺失原因");
     }
 

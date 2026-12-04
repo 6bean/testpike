@@ -1,16 +1,6 @@
-<!-- tp-subtitle-exempt: the subtitle carries the ownership-rule echo "this list is the current project segment" (rule G clause 3) — segment semantics the top bar (project name only) cannot express; the ledger table has no owner column because every row is the segment by definition. -->
 <template>
   <div class="page-root" data-test="perf-run-ledger-page">
     <div class="page-card">
-      <!-- segment visibility (ownership-echo iron law 3): the ledger is a project
- window — the subtitle names the segment it is reading. Page name itself
- rides the header single source (R23: no in-page title row). -->
-      <p class="page-subtitle" data-test="perf-ledger-subtitle">
-        {{ projectId
-          ? t('perf.ledger.subtitle', { project: projectName })
-          : t('perf.ledger.noProject') }}
-      </p>
-
       <!-- Filter band (R21 bands): status/mark narrowing filters lead the
            band (query submit stays implicit on change — server-paged window),
            view-state actions (column settings, refresh) park in the trailing
@@ -191,11 +181,6 @@ const markFilter = ref<string>('')
  *  marking door writes (core PerfRunService), kept in sync there. */
 const LEDGER_MARK_OPTIONS = ['GOLDEN', 'CANDIDATE', 'VOID'] as const
 
-const projectName = computed(() => {
-  const hit = auth.projects.find((p) => p.projectId === projectId.value)
-  return hit?.projectName ?? String(projectId.value ?? '')
-})
-
 /** Column prop -> core ledger whitelist key (status/mark/started_at/finished_at/
  *  created_at; scenario_name deliberately absent — annotation field, the server
  *  refuses an off-list key fail-closed so the map is the only source here). */
@@ -370,9 +355,4 @@ watch([projectId, followTick], () => {
 </script>
 
 <style scoped>
-.page-subtitle {
-  margin: 0 0 8px;
-  font-size: 12px;
-  color: var(--el-text-color-secondary);
-}
 </style>

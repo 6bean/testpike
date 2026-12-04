@@ -120,9 +120,9 @@ public class RequirementWriteDraftStrategy implements DraftWriteStrategy {
                 return landUpdateBranch(draftId, projectId, updateBranch, operatorId, forceLatest);
             }
             throw new ServiceException(
-                    "该草案同时提供「新建」与「变更」两种写入，需要人工明确二选一后再确认"
-                            + "（请在确认卡片上选择对应操作）；本次未写入任何数据",
-                    BizErrorCode.VALIDATION_ERROR);
+                    "This draft offers both a create and an update write; one of them must be confirmed before applying"
+                            + " (choose it on the draft card); no data was written",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.draft.draftOffersBothA");
         }
         Object targetRaw = draftRow.get("target_id");
         return targetRaw == null
@@ -139,9 +139,9 @@ public class RequirementWriteDraftStrategy implements DraftWriteStrategy {
                                boolean informedOverride) {
         String title = DraftPayloadReads.text(body, "title");
         if (title == null || title.isBlank()) {
-            throw new ServiceException("AI 需求草案缺少标题（草案载荷 title 为空），无法创建需求点"
-                    + "——请在右侧对话坞「草案卡」处重新让 AI 生成带标题的需求提案，本卡无需再确认",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The AI requirement draft is missing its title (payload field title is empty), so the requirement point cannot be created"
+                    + " -- please ask the AI in the draft card of the chat dock on the right to regenerate a titled proposal; this card no longer needs confirming",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.draft.aiRequirementDraftIs");
         }
         RequirementInfo created = requirementService.create(operatorId, new RequirementCreateInput(
                 projectId, SOURCE_MANUAL, null, title.trim(),
@@ -164,9 +164,9 @@ public class RequirementWriteDraftStrategy implements DraftWriteStrategy {
         JsonNode baseVersion = branch.get("baseVersion");
         if (target == null || !target.canConvertToLong()
                 || baseVersion == null || !baseVersion.canConvertToInt()) {
-            throw new ServiceException("该变更草案缺少目标需求点编号 targetId 或版本锚点 baseVersion，无法写入"
-                    + "——请在左侧菜单「需求点管理」确认目标需求点仍在，再回右侧对话坞「草案卡」处重新让 AI 生成提案",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("This update draft is missing the target requirement id targetId or the version anchor baseVersion, so it cannot be written"
+                    + " -- check the target requirement still exists under Requirements in the left menu, then ask the AI in the draft card of the chat dock on the right for a new proposal",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.draft.updateDraftIsMissing");
         }
         long requirementId = target.asLong();
         int anchor = baseVersion.asInt();
@@ -208,26 +208,26 @@ public class RequirementWriteDraftStrategy implements DraftWriteStrategy {
                               JsonNode body, long operatorId, boolean forceLatest) {
         RequirementInfo current = requirementService.get(requirementId);
         if (current.projectId() != projectId) {
-            throw new ServiceException("该草案指向的需求点 " + requirementId + " 属于项目 "
-                    + current.projectId() + "，不是当前会话所在项目 " + projectId + "，确认写入已拒绝"
-                    + "——请在顶栏「选择项目」切换到该需求点所属项目后再点「应用草案」，或在本项目重新让 AI 生成提案",
-                    BizErrorCode.FORBIDDEN);
+            throw new ServiceException("The requirement point " + requirementId + " targeted by this draft belongs to project "
+                    + current.projectId() + ", not the current session project " + projectId + ", so the confirmed write was rejected"
+                    + " -- switch to the requirement's project with the project picker in the top bar and click Apply Draft again, or ask the AI to regenerate the proposal in this project",
+                    BizErrorCode.FORBIDDEN).withMessageKey("aichat.draft.requirementPointTargetedBy", requirementId, current.projectId(), projectId);
         }
         int anchor = baseVersion;
         if (current.version() != baseVersion) {
             RevisionMergeOutcome outcome = revisionMergeGate.assessRequirement(
                     requirementId, baseVersion, current.version(), proposalFields(body));
             if (outcome.status() == RevisionMergeStatus.BASELINE_MISSING) {
-                throw new ServiceException("无法核对草案的基线内容（需求点 " + requirementId
-                        + " 基于版本 " + baseVersion + " 的历史快照缺失或不可读），为避免覆盖他人的修改，本次编辑未写入"
-                        + "——请在左侧菜单「需求点管理」打开该需求点查看最新内容，再回右侧对话坞「草案卡」处重新让 AI 基于最新版本生成提案",
-                        BizErrorCode.VERSION_CONFLICT);
+                throw new ServiceException("The draft baseline cannot be checked (the snapshot of requirement point " + requirementId
+                        + " at version " + baseVersion + " is missing or unreadable); to avoid overwriting others' changes, this edit was not written"
+                        + " -- go to the requirement under Requirements in the left menu to see the latest content, then ask the AI in the draft card of the chat dock on the right to regenerate a proposal from the latest version",
+                        BizErrorCode.VERSION_CONFLICT).withMessageKey("aichat.draft.draftBaselineCannotBe", requirementId, baseVersion);
             }
             if (outcome.status() == RevisionMergeStatus.CONFLICT && !forceLatest) {
-                throw new ServiceException("需求点的" + String.join("、", outcome.conflictItems())
-                        + "已被他人修改（草案基于版本 " + baseVersion + "，当前版本 " + current.version()
-                        + "），本次编辑未写入——请基于最新版本重新确认，或选择「以本次为准」让本提案覆盖对方对这些字段的修改",
-                        BizErrorCode.VERSION_CONFLICT);
+                throw new ServiceException("These fields of the requirement point (" + String.join(", ", outcome.conflictItems())
+                        + ") were changed by someone else (draft based on version " + baseVersion + ", current version " + current.version()
+                        + "); this edit was not written -- re-confirm against the latest version, or choose \"Apply This Version\" to override their changes to these fields",
+                        BizErrorCode.VERSION_CONFLICT).withMessageKey("aichat.draft.fieldsOfTheRequirement", String.join(", ", outcome.conflictItems()), baseVersion, current.version());
             }
             anchor = current.version();
         }
@@ -251,7 +251,7 @@ public class RequirementWriteDraftStrategy implements DraftWriteStrategy {
     }
 
     private JsonNode parseBody(String payloadJson) {
-        return DraftPayloadReads.parseOrRefuse(objectMapper, payloadJson, "AI 需求草案内容无法解析，确认写入已拒绝（请重新让 AI 生成提案）");
+        return DraftPayloadReads.parseOrRefuse(objectMapper, payloadJson, "The AI requirement draft payload could not be parsed, so the confirmed write was rejected -- ask the AI to generate a new proposal");
     }
 
 }

@@ -1,7 +1,5 @@
 package com.sixbean.testpike.core.spec.domain.service.impl;
 
-import com.sixbean.testpike.common.exception.BizErrorCode;
-import com.sixbean.testpike.common.exception.ServiceException;
 import com.sixbean.testpike.common.config.FactoryOnSwitch;
 import com.sixbean.testpike.common.mq.AiSpecExtractMessage;
 import com.sixbean.testpike.core.config.domain.component.SystemConfigReader;
@@ -9,6 +7,7 @@ import com.sixbean.testpike.core.document.api.dto.DocumentInfo;
 import com.sixbean.testpike.core.document.domain.service.DocumentService;
 import com.sixbean.testpike.core.events.domain.service.AiGenPublisher;
 import com.sixbean.testpike.core.spec.api.dto.SpecExtractEstimate;
+import com.sixbean.testpike.core.spec.domain.component.SpecExtractRefusals;
 import com.sixbean.testpike.core.spec.domain.service.SpecExtractDispatchService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -60,30 +59,26 @@ public class SpecExtractDispatchServiceImpl implements SpecExtractDispatchServic
         DocumentInfo doc = documentService.get(documentId);
         int status = doc.status();
         if (status != STATUS_PARSE_OK && status != STATUS_EXTRACTED) {
-            throw new ServiceException(
-                    status == 0 ? "文档正在解析中，请在「文档列表」查看该行解析状态，解析完成后再发起接口清单抽取"
-                            : status == 3 ? "该文档的需求点提取正在进行中，请在「文档列表」查看该行状态，提取完成后再发起接口清单抽取"
-                            : "文档解析未成功，无法抽取接口清单；请修复源文件后在「文档列表」重新上传",
-                    BizErrorCode.STATE_MACHINE_REJECT);
+            throw SpecExtractRefusals.documentNotReady(status);
         }
         List<Map<String, Object>> chunks = documentService.chunks(documentId);
         int maxChunks = currentMaxChunks();
         if (chunks.size() > maxChunks && !groupedIntakeOpen()) {
-            throw new ServiceException("文档分块数 " + chunks.size() + " 超过单次抽取上限 "
-                    + maxChunks + "——可在「系统设置」把 apitest.spec-extract.max-chunks 上调后重新发起，"
-                    + "或先把文档拆分为多篇再上传抽取", BizErrorCode.VALIDATION_ERROR);
+            throw SpecExtractRefusals.tooManyChunks(chunks.size(), maxChunks);
         }
         long estimatedTokens = estimateTokens(chunks);
         try {
             aiGenPublisher.publishSpecExtract(new AiSpecExtractMessage(
                     documentId, doc.projectId(), operatorId,
                     modelHint == null || modelHint.isBlank() ? null : modelHint.trim(),
-                    UUID.randomUUID().toString()));
+                    UUID.randomUUID().toString(),
+                    // The thread locale rides the message so the
+                    // drafted spec follows the originating request track.
+                    org.springframework.context.i18n.LocaleContextHolder
+                            .getLocale().toLanguageTag()));
         } catch (RuntimeException e) {
             log.warn("通道 B 抽取任务派发失败 documentId={} err={}", documentId, e.toString());
-            throw new ServiceException("接口清单抽取任务提交失败（消息服务暂不可达）——"
-                            + "请稍后在「文档列表」重新发起抽取；持续失败请联系管理员检查消息服务（RabbitMQ）状态",
-                    BizErrorCode.STATE_MACHINE_REJECT, e);
+            throw SpecExtractRefusals.publishFailed(e);
         }
         return new SpecExtractEstimate(chunks.size(), estimatedTokens, maxChunks);
     }

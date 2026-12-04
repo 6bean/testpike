@@ -135,19 +135,20 @@ describe('T396b rule 1: create dialogs echo the owning project read-only', () =>
 })
 
 // T396b pack-3 follow-up stroke: the AI generate wizard rides the header
-// context too — the legacy in-page ai-gen-project selector retires here.
+// context too — the legacy in-page ai-gen-project selector retired there.
+// 2026-12-01 report: the wizard also drops the ownership echo row — the project
+// segment is a system-wide default carried by the header sitting right above the
 describe('T396b rule 1+2 (AiGenerateView): wizard inherits the header context', () => {
-  it('imports the shared context wiring piece and the echo component (single source)', () => {
+  it('imports the shared context wiring piece (single source)', () => {
     expect(aiGenRaw).toContain("import { useProjectPageContext } from '@/composables/useProjectPageContext'")
-    expect(aiGenRaw).toContain("import ProjectOwnerEcho from '@/components/ProjectOwnerEcho.vue'")
   })
   it('retires the legacy project selector site-wide (rule 1: no second channel)', () => {
     expect(aiGenRaw).not.toMatch(/<ProjectSelect/)
     expect(aiGenRaw).not.toMatch(/ai-gen-project/)
   })
-  it('echoes the owning project read-only inside both form modes', () => {
-    const echoes = aiGenRaw.match(/<ProjectOwnerEcho\s*\/?>/g) || []
-    expect(echoes.length).toBeGreaterThanOrEqual(2)
+  it('shows no ownership echo row: the header above the form is the one place it lives', () => {
+    expect(aiGenRaw).not.toMatch(/<ProjectOwnerEcho\s*\/?>/)
+    expect(aiGenRaw).not.toContain('components.ownerEcho.label')
   })
   it('gates the single submit button on the global context with the pointer tooltip', () => {
     expect(aiGenRaw).toMatch(/:disabled="[^"]*!projectId[^"]*"[\s\S]{0,200}?data-test="ai-gen-submit"/)

@@ -93,7 +93,7 @@ public class McpTransportAuthValidator implements ServerTransportSecurityValidat
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             return HexFormat.of().formatHex(digest.digest(plaintext.getBytes(StandardCharsets.UTF_8)));
         } catch (NoSuchAlgorithmException ex) {
-            throw new IllegalStateException("SHA-256 不可用（JVM 规范算法，理论不可达）", ex);
+            throw new IllegalStateException("SHA-256 is unavailable (a JVM-required algorithm, so this is unreachable in practice)", ex);
         }
     }
 

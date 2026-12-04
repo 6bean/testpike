@@ -40,66 +40,61 @@ class SkillAssemblyBridgeTest {
         return new LlmEndpointConfig("openai", "m", "k", "http://x", "config", modelLimit);
     }
 
-    
     @Test
-    void 候选装配注入段与留痕转发() {
+    void candidateAssemblyInjectsSegmentAndForwardsUsageTrace() {
         when(gateway.getProjectAssembly(PROJECT_ID)).thenReturn(List.of(
-                item(11L, 3, 5, "接口断言必须显式"),
-                item(12L, 1, 9, "脚本开发规范")));
+                item(11L, 3, 5, "API assertions must be explicit"),
+                item(12L, 1, 9, "script coding standard")));
         String segment = bridge.assemblySegment(SkillStage.CASE_GEN, PROJECT_ID, 42L, endpoint(null));
-        assertTrue(segment.contains("项目 SKILL 规范"), "通用 SKILL 段缺失: " + segment);
-        assertTrue(segment.contains("接口断言必须显式"));
-        assertFalse(segment.contains("脚本开发规范"), "role=1 不进 stage1（路由单一判型点）");
+        assertTrue(segment.contains("项目 SKILL 规范"), "generic SKILL section header missing: " + segment); // no-cjk-keep: pins the production-emitted prompt section header literal
+        assertTrue(segment.contains("API assertions must be explicit"));
+        assertFalse(segment.contains("script coding standard"), "role=1 never enters stage1 (routing decided at the single predicate point)");
 
         ArgumentCaptor<List<SkillUsageRemoteInput>> cap = ArgumentCaptor.forClass(List.class);
         verify(gateway, timeout(3000)).recordSkillUsages(cap.capture());
         List<SkillUsageRemoteInput> sent = cap.getValue();
-        assertEquals(1, sent.size(), "仅被消费阶段命中的候选留痕");
+        assertEquals(1, sent.size(), "only the candidate consumed by this stage is traced");
         assertEquals(11L, sent.get(0).skillId());
-        assertEquals(2, sent.get(0).stage(), "CASE_GEN→usage.stage=2");
+        assertEquals(2, sent.get(0).stage(), "CASE_GEN maps to usage.stage=2");
         assertEquals(0, sent.get(0).dropped());
         assertEquals(42L, sent.get(0).taskId());
     }
 
- 
     @Test
-    void 超预算丢弃不抛留痕dropped() {
+    void overBudgetItemsAreDroppedWithoutThrowingAndDropIsTraced() {
         when(gateway.getSysConfig(anyString())).thenReturn(null);
         when(gateway.getSysConfig("ai.doc.token-budget")).thenReturn("100");
         when(gateway.getProjectAssembly(PROJECT_ID)).thenReturn(List.of(
-                item(21L, 3, 9, "范".repeat(400))));
+                item(21L, 3, 9, "filler ".repeat(400))));
         String segment = bridge.assemblySegment(SkillStage.SCRIPT_GEN, PROJECT_ID, 7L, endpoint(1_000_000));
-        assertTrue(segment.isEmpty(), "超预算=全丢弃段空，禁半残注入");
+        assertTrue(segment.isEmpty(), "over budget drops every item instead of injecting a half segment");
 
         ArgumentCaptor<List<SkillUsageRemoteInput>> cap = ArgumentCaptor.forClass(List.class);
         verify(gateway, timeout(3000)).recordSkillUsages(cap.capture());
-        assertEquals(1, cap.getValue().get(0).dropped(), "TC-S-05 丢弃留痕 dropped=1");
-        assertEquals(3, cap.getValue().get(0).stage(), "SCRIPT_GEN→stage=3");
+        assertEquals(1, cap.getValue().get(0).dropped(), "drop trace recorded with dropped=1");
+        assertEquals(3, cap.getValue().get(0).stage(), "SCRIPT_GEN maps to stage=3");
     }
 
-    
     @Test
-    void 模型上限取小生效() {
+    void modelPromptLimitNarrowsTheEffectiveCap() {
         when(gateway.getSysConfig(anyString())).thenReturn(null);
         when(gateway.getProjectAssembly(PROJECT_ID)).thenReturn(List.of(
-                item(31L, 3, 5, "规".repeat(400))));
+                item(31L, 3, 5, "rule ".repeat(400))));
         String segment = bridge.assemblySegment(SkillStage.F2_EXTRACT, PROJECT_ID, null, endpoint(50));
-        assertTrue(segment.isEmpty(), "min(5000,50)=50 超限应丢弃");
+        assertTrue(segment.isEmpty(), "min(5000,50)=50 is exceeded, so the item must be dropped");
         verify(gateway, timeout(3000)).recordSkillUsages(anyList());
     }
 
-    
     @Test
-    void 空候选零留痕() {
+    void emptyCandidatesInjectNothingAndTraceNothing() {
         when(gateway.getSysConfig(anyString())).thenReturn(null);
         when(gateway.getProjectAssembly(anyLong())).thenReturn(List.of());
         assertEquals("", bridge.assemblySegment(SkillStage.CASE_GEN, PROJECT_ID, 1L, endpoint(null)));
         verify(gateway, never()).recordSkillUsages(anyList());
     }
 
-    
     @Test
-    void 取数异常failsoft() {
+    void assemblyFetchFailureFailsSoftWithEmptySegment() {
         when(gateway.getSysConfig(anyString())).thenReturn(null);
         when(gateway.getProjectAssembly(anyLong())).thenThrow(new RuntimeException("core down"));
         assertEquals("", bridge.assemblySegment(SkillStage.CASE_GEN, PROJECT_ID, 1L, endpoint(null)));

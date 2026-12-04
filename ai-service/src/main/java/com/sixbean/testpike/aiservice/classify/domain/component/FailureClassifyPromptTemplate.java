@@ -1,6 +1,8 @@
 package com.sixbean.testpike.aiservice.classify.domain.component;
 
+import com.sixbean.testpike.aiservice.aichat.domain.component.ChatBehaviorDirectives;
 import com.sixbean.testpike.aiservice.llm.api.dto.ChatMessage;
+import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
@@ -26,12 +28,19 @@ public class FailureClassifyPromptTemplate {
     
     public List<ChatMessage> messages(Integer executorErrorType, String errorDetail,
                                       String imageUrl, String systemHead) {
+        // One output-language clause per assembly from the shared directive
+        // piece : the classification note shows on the
+        // execution report face, so it follows the thread locale the MQ
+        // consumer bound, not the error-detail language (same shape as the
+        // repair-draft precedent, R40).
+        String head = systemHead + ChatBehaviorDirectives.outputLanguageClause(
+                LocaleContextHolder.getLocale().toLanguageTag());
         String user = "执行器上报分类码：" + (executorErrorType == null ? "无" : executorErrorType)
                 + "\n失败详情原文：\n" + errorDetail
                 + "\n请归因并按契约输出 JSON。";
         ChatMessage userMsg = imageUrl == null || imageUrl.isBlank()
                 ? new ChatMessage("user", user)
                 : ChatMessage.userVision(user, imageUrl);
-        return List.of(new ChatMessage("system", systemHead), userMsg);
+        return List.of(new ChatMessage("system", head), userMsg);
     }
 }

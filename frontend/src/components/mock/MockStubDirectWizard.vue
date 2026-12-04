@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import {
@@ -20,6 +20,7 @@ import {
   flattenDraftUnits,
 } from '@/composables/mockDraftWindow'
 import { listApiSpecs, uploadApiSpec, type ApiSpecView } from '@/api/apiSpec'
+import { mergeRemoteOptions } from '@/utils/selectorRemote'
 import { bizErrorMsg } from '@/utils/bizError'
 import { mockSpaceLabel } from '@/utils/mockSpaceLabel'
 
@@ -68,6 +69,15 @@ import { createLateFrameNotice, loadPreviewFirstFrameConfig, previewFirstFrameMs
 // ---------- step 1: contract + destination space ----------
 const specs = ref<ApiSpecView[]>([])
 const specsLoading = ref(false)
+// The contract list is one server page, not the whole project: a project with
+// many contract versions must still reach the row the user knows by name.
+// Typing narrows on the server; the already-picked row rides along so the
+// selection and its label never disappear under a narrowed keyword.
+const specKeyword = ref('')
+const specSearchMiss = ref(false)
+const SPEC_SEARCH_DEBOUNCE_MS = 250
+let specSearchTimer: ReturnType<typeof setTimeout> | null = null
+let specSearchSeq = 0
 const pickedSpecId = ref<number | null>(null)
 const spaces = ref<MockSpaceItem[]>([])
 const spacesLoading = ref(false)
@@ -141,6 +151,8 @@ async function onUploadSpec(): Promise<void> {
 
 async function loadStep1(): Promise<void> {
   step1Error.value = ''
+  specKeyword.value = ''
+  specSearchMiss.value = false
   if (props.projectId === null) return
   specsLoading.value = true
   spacesLoading.value = true
@@ -160,6 +172,45 @@ async function loadStep1(): Promise<void> {
     spacesLoading.value = false
   }
 }
+
+/**
+ * Server-side contract search (debounced while typing). A narrowed page
+ * replaces the visible rows; the picked row is merged back in front so the
+ * preview step never loses its target. Responses must apply in order — a slow
+ * earlier request never overwrites a newer page.
+ */
+function onSpecSearchInput(): void {
+  if (specSearchTimer !== null) clearTimeout(specSearchTimer)
+  specSearchTimer = setTimeout(() => {
+    specSearchTimer = null
+    void searchSpecs()
+  }, SPEC_SEARCH_DEBOUNCE_MS)
+}
+
+async function searchSpecs(): Promise<void> {
+  if (props.projectId === null) return
+  const seq = ++specSearchSeq
+  specsLoading.value = true
+  try {
+    const page = await listApiSpecs({
+      projectId: props.projectId,
+      keyword: specKeyword.value.trim() || undefined,
+      page: 1,
+      size: 50,
+    })
+    if (seq !== specSearchSeq) return
+    specs.value = mergeRemoteOptions(page.list, pickedSpecId.value, specs.value)
+    specSearchMiss.value = specKeyword.value.trim() !== '' && page.list.length === 0
+  } catch (e) {
+    if (seq === specSearchSeq) step1Error.value = bizErrorMsg(e, t('apitest.stubImport.loadSpecsFail'))
+  } finally {
+    if (seq === specSearchSeq) specsLoading.value = false
+  }
+}
+
+onBeforeUnmount(() => {
+  if (specSearchTimer !== null) clearTimeout(specSearchTimer)
+})
 
 /**
  * Destination space name for the read-only echo in steps 2/3: the host-provided
@@ -542,6 +593,15 @@ watch(
            the user would get no visible feedback for the write they triggered. -->
       <p v-if="uploadDone" class="sd-hint" data-test="stub-direct-upload-done">{{ uploadDone }}</p>
       <h4 v-if="sourceMode === 'existing'" class="sd-block-title">{{ t('apitest.stubImport.specBlock') }}</h4>
+      <el-input
+        v-if="sourceMode === 'existing'"
+        v-model="specKeyword"
+        clearable
+        :placeholder="t('apitest.stubImport.specSearchPh')"
+        class="sd-spec-search"
+        data-test="stub-direct-spec-search"
+        @input="onSpecSearchInput"
+      />
       <el-table border
         v-if="sourceMode === 'existing' && specs.length > 0"
         v-loading="specsLoading"
@@ -569,6 +629,12 @@ watch(
           <template #default="{ row }">{{ row.specFormat }}</template>
         </el-table-column>
       </el-table>
+      <!-- The miss hint stands on its own: a narrowed page that drops every hit
+           still keeps the picked row on screen, so tying the hint to an empty
+           table would silently tell the user the kept row matched the keyword. -->
+      <p v-if="sourceMode === 'existing' && !specsLoading && specSearchMiss" class="sd-hint" data-test="stub-direct-spec-no-match">
+        {{ t('apitest.stubImport.specSearchNoMatch', { kw: specKeyword.trim() }) }}
+      </p>
       <p v-else-if="sourceMode === 'existing' && !specsLoading" class="sd-hint" data-test="stub-direct-no-specs">
         {{ t('apitest.stubImport.noSpecs') }}
       </p>
@@ -836,6 +902,9 @@ watch(
 <style scoped>
 .sd-body { margin-top: 14px; display: flex; flex-direction: column; gap: 10px; }
 .sd-block-title { margin: 6px 0 0; font-size: 13px; }
+/* Server-searched contract picker: a bounded input keeps the table below the
+   fold of the eye rather than stretching across the dialog. */
+.sd-spec-search { max-width: 320px; margin-bottom: 6px; }
 .sd-hint { margin: 0; font-size: 12px; color: var(--el-text-color-secondary); }
 /* Read-only destination echo: slightly stronger than a hint so the write
    target is visible at a glance in the confirm and receipt steps. */

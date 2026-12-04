@@ -14,34 +14,13 @@ from conftest import (
     BASE_URL,
     assert_no_errors,
     executor_runner_control,
+    inject_token,
     probe_executor_runner_unit,
+    sql_query as sql,
 )
+from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 pytestmark = pytest.mark.timeout(600)
-
-
-def sql(q):
-    r = subprocess.run(
-        ["docker", "exec", "testpike-postgres", "psql", "-U", "testpike", "-d", "testpike", "-tAc", q],
-        check=True, capture_output=True, text=True)
-    return r.stdout.strip()
-
-
-def inject_token(page):
-    pass
-    from conftest import ADMIN_PASSWORD, api_login
-    for attempt in (1, 2):
-        token = api_login("admin", ADMIN_PASSWORD)
-        page.goto(f"{BASE_URL}/#/login", wait_until="domcontentloaded")
-        page.evaluate(f"() => {{ localStorage.setItem('tp_access_token', '{token}'); localStorage.setItem('tp_onboarding_dismissed', '1') }}")
-        page.goto(f"{BASE_URL}/#/dashboard", wait_until="domcontentloaded")
-        try:
-            expect(page.locator('[data-test="my-project-table"]').first).to_be_visible(timeout=15000)
-            return page
-        except AssertionError:
-            if attempt == 2:
-                raise AssertionError("inject_token 注入后未进入工作台（/users/me 疑似网络抖动被踢回登录）")
-    raise AssertionError("unreachable")
 
 
 def create_console_dataset(api, uniq):
@@ -203,6 +182,8 @@ def test_i3_batch_crash_recovery(page, collectors, api_client, uniq):
         # manual reclaim + auto-sweep reclaim, so wherever the tasks went the numbers audit.
         dlg = page.locator('[data-test="batch-recover-dialog"]')
         expect(dlg).to_be_visible(timeout=10000)
+        recover_geo = assert_dialog_zero_phantom_scrollbar(page, '[data-test="batch-recover-dialog"]')
+        print(f"[GAUGE] batch-recover-dialog {recover_geo}")
         msg = page.locator('[data-test="batch-recover-message"]')
         expect(dlg).to_be_visible(timeout=10000)
         manual_n = int(sql(f"SELECT count(*) FROM tp_exec_task WHERE batch_id = {bid} "

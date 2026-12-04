@@ -14,25 +14,13 @@ import 'element-plus/dist/index.css'
 import { mount } from '@vue/test-utils'
 import ElementPlus, { ElMessage } from 'element-plus'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { emptyConfigModuleMock, openPermAuthModuleMock, requestModuleMock } from '../fixtures/requestMock'
+const request = vi.fn()
+vi.mock('@/api/request', () => requestModuleMock({ request: (...args: unknown[]) => request(...args) }))
+vi.mock('@/api/config', () => emptyConfigModuleMock())
+vi.mock('@/stores/auth', () => openPermAuthModuleMock())
 import { createI18n } from 'vue-i18n'
 import zhCN from '@/utils/locales/zh-CN'
-
-const request = vi.fn()
-vi.mock('@/api/request', () => ({
-  getToken: () => 'test-token',
-  request: (...args: unknown[]) => request(...args),
-  // Mirror every export the tail module graph names at import time (see
-  // taskTailDrawer spec; pre-existing red cleared 11-22).
-  ensureFreshAccessToken: vi.fn(async () => 'test-token'),
-  renewAccessTokenOnce: vi.fn(async () => false),
-}))
-
-vi.mock('@/api/config', () => ({
-  listConfigs: vi.fn(async () => []),
-}))
-vi.mock('@/stores/auth', () => ({
-  useAuthStore: () => ({ hasPerm: () => true }),
-}))
 
 import { credentialTrailDoors, probeTrailDoors } from '@/api/taskEvents'
 import TaskTailDrawer from '@/components/TaskTailDrawer.vue'

@@ -159,7 +159,7 @@
       <el-dialog
         v-model="formVisible"
         :title="form.id === 0 ? t('program.createTitle') : t('program.editTitle')"
-        width="480px"
+        class="tp-dialog--sm"
         append-to-body
         :data-test="form.id === 0 ? 'program-create-dialog' : 'program-edit-dialog'"
       >
@@ -196,7 +196,7 @@
            control at all (mode 2 honest absence) — the column-settings control
            above binds only to the main table, so there is no cross-container
            scope mismatch to guard. -->
-      <el-drawer v-model="drawerVisible" :title="drawerTitle" size="56%" :data-test="`program-drawer-${drawerTab}`">
+      <el-drawer v-model="drawerVisible" :title="drawerTitle" size="1080px" :data-test="`program-drawer-${drawerTab}`">
         <el-tabs v-model="drawerTab" data-test="program-drawer-tabs">
           <el-tab-pane :label="t('program.tabProjects')" name="projects">
             <div class="drawer-toolbar">

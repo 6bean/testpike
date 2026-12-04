@@ -8,16 +8,24 @@
  duplicate in-page h2 was retired . -->
         </div>
         <div class="toolbar-right">
-          <el-button
-            type="success"
-            plain
-            :icon="Select"
-            :disabled="batchPassTargets.length === 0"
-            data-test="review-batch-pass"
-            @click="openBatchPass"
-          >
-            {{ t('review.batchPass') }}<template v-if="batchPassTargets.length">（{{ batchPassTargets.length }}）</template>
-          </el-button>
+          <!-- Availability uses the same judge as the backend review door, so a
+               refused account reads a disabled button plus the reason instead of
+               discovering the refusal after the click. -->
+          <el-tooltip :content="t('review.batchPassNoPermission')" :disabled="canReview" placement="bottom">
+            <!-- Span wrapper so the reason stays reachable while the button is disabled. -->
+            <span>
+              <el-button
+                type="success"
+                plain
+                :icon="Select"
+                :disabled="batchPassTargets.length === 0 || !canReview"
+                data-test="review-batch-pass"
+                @click="openBatchPass"
+              >
+                {{ t('review.batchPass') }}<template v-if="batchPassTargets.length">（{{ batchPassTargets.length }}）</template>
+              </el-button>
+            </span>
+          </el-tooltip>
           <el-tooltip :content="t('case.quickReviewHint')" placement="bottom">
             <el-button
               :type="quick.quickMode.value ? 'warning' : 'default'"
@@ -70,7 +78,7 @@
       <div v-if="projectId && unassignedCount > 0" class="quick-hint" data-test="review-unassigned-hint">
         <el-icon color="var(--tp-warning)"><WarningFilled /></el-icon>
         <span>{{ t('case.autoAssignRowHint', { n: unassignedCount }) }}</span>
-        <el-button v-if="canAssign" size="small" type="primary" plain data-test="review-auto-assign" @click="autoAssignVisible = true">
+        <el-button v-if="canAutoAssign" size="small" type="primary" plain data-test="review-auto-assign" @click="autoAssignVisible = true">
           {{ t('case.autoAssign') }}
         </el-button>
       </div>
@@ -113,6 +121,13 @@
           </el-select>
           <el-button :icon="Refresh" data-test="review-reset" @click="onReset">{{ t('case.reset') }}</el-button>
           <div class="filter-bar-actions">
+            <el-button
+              :type="nearDup.open.value ? 'primary' : 'default'"
+              :plain="nearDup.open.value"
+              :icon="Collection"
+              data-test="review-cluster-toggle"
+              @click="onToggleClusters"
+            >{{ t('review.clusterToggle') }}</el-button>
             <ColumnSettings
               :columns="settingsRows"
               :density="colCfg.state.density"
@@ -125,14 +140,47 @@
           </div>
         </div>
 
-        
+        <!-- Near-duplicate clusters: a read-only view of the current screening.
+             Reviewer acts on one case through the existing row actions. -->
+        <div v-if="nearDup.open.value" class="cluster-panel" data-test="review-cluster-panel">
+          <div class="cluster-panel-head">
+            <span class="cluster-panel-title" data-test="review-cluster-title">{{ t('review.clusterTitle') }}</span>
+            <span class="cluster-panel-hint">{{ t('review.clusterHint') }}</span>
+          </div>
+          <div v-if="nearDup.loading.value" class="cluster-panel-note" data-test="review-cluster-loading">{{ t('review.clusterLoading') }}</div>
+          <div v-else-if="nearDup.failed.value" class="cluster-panel-note" data-test="review-cluster-failed">{{ t('review.clusterFailed') }}</div>
+          <div v-else-if="nearDup.clusters.value.length === 0" class="cluster-panel-note" data-test="review-cluster-empty">{{ t('review.clusterEmpty') }}</div>
+          <ul v-else class="cluster-list" data-test="review-cluster-list">
+            <li v-for="(cluster, ci) in nearDup.clusters.value" :key="cluster.representative.id" class="cluster-item" :data-test="`review-cluster-item-${ci}`">
+              <div class="cluster-item-head">
+                <span class="mono" data-test="review-cluster-rep-no">{{ cluster.representative.caseNo }}</span>
+                <span class="cluster-rep-title" data-test="review-cluster-rep-title">{{ cluster.representative.title }}</span>
+                <el-tag size="small" type="warning" data-test="review-cluster-size">{{ t('review.clusterSize', { n: cluster.size }) }}</el-tag>
+                <el-button link type="primary" :data-test="`review-cluster-expand-${ci}`" @click="toggleCluster(ci)">
+                  {{ expandedCluster === ci ? t('review.clusterCollapse') : t('review.clusterExpand') }}
+                </el-button>
+              </div>
+              <ul v-if="expandedCluster === ci" class="cluster-members">
+                <li v-for="m in cluster.members" :key="m.id" class="cluster-member" data-test="review-cluster-member">
+                  <span class="mono">{{ m.caseNo }}</span>
+                  <span class="cluster-member-title">{{ m.title }}</span>
+                  <el-button link type="primary" :data-test="`review-cluster-view-${m.id}`" @click="router.push(`/cases/${m.id}`)">
+                    {{ t('review.clusterView') }}
+                  </el-button>
+                </li>
+              </ul>
+            </li>
+          </ul>
+        </div>
+
         <div class="workbench-split">
           <div class="split-main">
-        <TableSkeleton v-if="loading" :cols="colCfg.visibleColumns.value.length + 2" data-test="reviewworkbenchview-skeleton" />
+        <TableSkeleton v-if="loading && !list.length" :cols="colCfg.visibleColumns.value.length + 2" data-test="reviewworkbenchview-skeleton" />
         <el-table border
           :size="colCfg.state.density"
           :data="list"
           row-key="id"
+          ref="reviewTableRef"
           data-test="review-table"
           :default-sort="{ prop: 'priority', order: 'ascending' }"
           @sort-change="onSortChange"
@@ -145,7 +193,7 @@
               <EmptyState :title="t('review.empty')" :hint="t('review.emptyGuide')" />
             </div>
           </template>
-          <el-table-column type="selection" width="46" :selectable="(row: CaseItem) => row.status === 1 || row.status === 2" />
+          <el-table-column type="selection" reserve-selection width="46" :selectable="(row: CaseItem) => row.status === 1 || row.status === 2" />
           <el-table-column
             v-for="col in colCfg.visibleColumns.value"
             :key="col.key"
@@ -243,8 +291,10 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Clock, CircleCheck, Operation, Refresh, Select, WarningFilled } from '@element-plus/icons-vue'
+import type { TableInstance } from 'element-plus'
+import { Clock, CircleCheck, Collection, Operation, Refresh, Select, WarningFilled } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
+import { canAutoAssignCase, canReviewCase, capabilitySubject } from '@/utils/capabilityGate'
 import { useProjectPageContext } from '@/composables/useProjectPageContext'
 import { useQuickReview } from '@/composables/useQuickReview'
 import { useBatchReview } from '@/composables/useBatchReview'
@@ -262,6 +312,8 @@ import EmptyState from '@/components/EmptyState.vue'
 import ColumnSettings from '@/components/ColumnSettings.vue'
 import { useColumnConfig, type ColumnDef } from '@/composables/useColumnConfig'
 import { useObjectSync } from '@/composables/useObjectSync'
+import { useCaseNearDuplicateClusters } from '@/composables/useCaseNearDuplicateClusters'
+import { readLandingCaseId } from '@/composables/landingRowFocus'
 
 const { t } = useI18n()
 
@@ -302,6 +354,7 @@ const myUserId = computed(() => auth.user?.userId ?? 0)
 const loading = ref(false)
 const reviewing = ref(false)
 const list = ref<CaseItem[]>([])
+const listLoadedOnce = ref(false)
 const total = ref(0)
 const page = ref(1)
 const size = ref(10)
@@ -321,6 +374,25 @@ const filters = reactive<{ status?: number; priority?: number; confidence?: numb
   confidence: undefined,
 })
 
+// Near-duplicate clusters of the current screening (view state, read-only).
+// The grouping itself is server-side, so this panel never re-derives a rule.
+const nearDup = useCaseNearDuplicateClusters()
+const expandedCluster = ref<number | null>(null)
+
+function clusterQuery() {
+  return { projectId: projectId.value ?? 0, status: filters.status }
+}
+
+async function onToggleClusters(): Promise<void> {
+  if (!projectId.value) return
+  expandedCluster.value = null
+  await nearDup.setOpen(!nearDup.open.value, clusterQuery())
+}
+
+function toggleCluster(index: number): void {
+  expandedCluster.value = expandedCluster.value === index ? null : index
+}
+
 const todoCount = ref(0)
 const doneCount = ref(0)
 const assignedTotal = computed(() => todoCount.value + doneCount.value)
@@ -328,11 +400,20 @@ const ratePercent = computed(() => (assignedTotal.value ? Math.round((doneCount.
 const rateTagType = computed(() => (ratePercent.value >= 80 ? 'success' : ratePercent.value >= 50 ? 'primary' : 'warning'))
 const lowConfidenceCount = ref(0)
 
-const canAssign = computed(() => {
-  if (auth.isAdmin) return true
-  const p = auth.projects.find((x) => x.projectId === projectId.value)
-  return p?.role === 2
-})
+/**
+ * Availability judges reuse the backend guard's own rule (utils/capabilityGate):
+ * granted capability key first, then the project owner/manager role, with the
+ * administrator role highest. The previous page-local check (`role === 2`) ignored
+ * the capability axis, so a granted account saw live buttons and collected 403
+ * from POST /cases/batch-review and /cases/auto-assign.
+ */
+const capability = computed(() => capabilitySubject(auth, projectId.value))
+/** Batch review ("pass selected") asks the same question as
+ * ProjectAccessGuard#assertCanReview with no assignee lane (batch level). */
+const canReview = computed(() => canReviewCase(capability.value))
+/** The auto-assign load balancer is gated by its own key (the endpoint carries
+ * @RequirePermission on it), so the opener must not reuse the assignment judge. */
+const canAutoAssign = computed(() => canAutoAssignCase(capability.value))
 const autoAssignVisible = ref(false)
 const unassignedCount = ref(0)
 
@@ -361,10 +442,16 @@ const quick = useQuickReview(() => list.value, {
 
 const batchReviewActions = useBatchReview(t)
 const selection = ref<CaseItem[]>([])
+const reviewTableRef = ref<TableInstance>()
 const batchPassTargets = computed(() => selection.value)
 
 function onSelectionChange(rows: CaseItem[]): void {
   selection.value = rows
+}
+
+function clearPickedSelection(): void {
+  selection.value = []
+  reviewTableRef.value?.clearSelection()
 }
 
 async function openBatchPass(): Promise<void> {
@@ -377,7 +464,9 @@ async function openBatchPass(): Promise<void> {
     try {
       const result = await batchReviewActions.submitBatch(selection.value, 'pass', '')
       if (result) {
-        selection.value = []
+        /* Clear the table instance too: the refilled page still renders the
+         * checked rows when only the picked array is emptied. */
+        clearPickedSelection()
         await load()
         await refreshStats()
         ctxPanel.value?.refresh()
@@ -405,17 +494,34 @@ function onRowClick(row: CaseItem): void {
 // filter reloads never re-warn about a stale link. When the case is not in
 // the current page segment (assigned to another reviewer, or beyond page 1)
 // the user gets an honest message instead of a silent no-op.
-let deepLinkCaseHandled = false
+let deepLinkHandled: string | null = null
 async function focusCaseFromQuery(): Promise<void> {
-  if (deepLinkCaseHandled) return
-  const raw = route.query.caseId
-  const caseId = Array.isArray(raw) ? raw[0] : raw
-  if (!caseId) return
-  deepLinkCaseHandled = true
-  let target = list.value.find((r) => String(r.id) === String(caseId))
+  const caseId = readLandingCaseId(route.query)
+  if (!caseId || caseId === deepLinkHandled) return
+  deepLinkHandled = caseId
+  let target = list.value.find((r) => String(r.id) === caseId)
   if (!target) target = (await jumpToDeepLinkPage(caseId)) ?? undefined
+  // A newer door landed while the page locator was working: that door owns the
+  // focus now, so this stale answer must not overwrite it.
+  if (caseId !== deepLinkHandled) return
   if (!target) {
-    ElMessage.warning(t('review.deepLinkCaseMissing'))
+    // The queue segment (capped at the documented worst scale) has no such row,
+    // so "look in the list" would be a dead end. Answer with the reason and the
+    // one door that still works: open the case detail.
+    ElMessageBox.confirm(
+      t('review.deepLinkCaseMissing', { id: caseId }),
+      t('case.landingCaseMissingTitle'),
+      {
+        confirmButtonText: t('case.landingCaseOpenDetail'),
+        cancelButtonText: t('common.cancel'),
+        type: 'warning',
+        closeOnHashChange: false,
+      },
+    )
+      .then(() => router.push(`/cases/${caseId}`))
+      .catch(() => {
+        /* staying on the workbench is a legitimate answer */
+      })
     return
   }
   if (!quick.quickMode.value) quick.toggleQuickMode()
@@ -505,10 +611,12 @@ async function load(p?: number): Promise<void> {
   if (!projectId.value) return
   if (p) page.value = p
   loading.value = true
+  if (nearDup.open.value) void nearDup.reload(clusterQuery())
   try {
     const result = await listCases(queueQuery(projectId.value, page.value, size.value))
     list.value = result.list || []
     total.value = result.total || 0
+    listLoadedOnce.value = true
     quick.afterLoad()
   } catch (e) {
     ElMessage.error(t('case.loadFailed', { msg: (e as Error).message || t('components.networkError') }))
@@ -560,6 +668,7 @@ function onSortChange({ prop, order }: { prop: string; order: string | null }): 
 }
 
 function onReset(): void {
+  clearPickedSelection()
   filters.status = undefined
   filters.priority = undefined
   filters.confidence = undefined
@@ -641,11 +750,23 @@ async function submitReview(row: CaseItem, action: ReviewAction, remark: string,
 onMounted(async () => {
   if (projectId.value) {
     await load()
+    listLoadedOnce.value = true
     await focusCaseFromQuery()
     void refreshStats()
   }
   window.addEventListener('keydown', quick.onKeydown)
 })
+
+// The chat dock can push a new case id onto the workbench the user is already
+// on (same path, new query): the component never remounts, so a setup-only
+// read would keep the first focused case and ignore the second handoff.
+// Re-arm on every new id once the queue segment has loaded.
+watch(
+  () => route.query.caseId,
+  () => {
+    if (listLoadedOnce.value) void focusCaseFromQuery()
+  },
+)
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', quick.onKeydown)
@@ -807,4 +928,76 @@ onBeforeUnmount(() => {
 
 
 .empty-guide { max-width: 460px; margin: 0 auto 12px; }
+
+.cluster-panel {
+  margin-bottom: var(--tp-band-gap);
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: var(--tp-radius, 8px);
+  background: var(--el-bg-color);
+  padding: 12px 16px;
+}
+
+.cluster-panel-head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.cluster-panel-title {
+  font-weight: 600;
+}
+
+.cluster-panel-hint {
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+}
+
+.cluster-panel-note {
+  color: var(--el-text-color-secondary);
+  font-size: 13px;
+}
+
+.cluster-list,
+.cluster-members {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cluster-item + .cluster-item {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--el-border-color-lighter);
+}
+
+.cluster-item-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.cluster-rep-title,
+.cluster-member-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cluster-members {
+  margin-top: 6px;
+  padding-left: 12px;
+}
+
+.cluster-member {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  font-size: 13px;
+  padding: 2px 0;
+}
 </style>

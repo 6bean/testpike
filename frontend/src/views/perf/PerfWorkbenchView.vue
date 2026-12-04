@@ -523,12 +523,6 @@ onMounted(() => {
   <!-- tp-page-root-exempt: root carries its own 16px padding (live-measured
        1440x900), content edge gap present without the theme .page-root. -->
   <div class="perf-page" data-test="perf-page">
-    <div class="page-header">
-      <div>
-        <p class="perf-page__desc">{{ t('perf.pageDesc') }}</p>
-      </div>
-    </div>
-
     <!-- FB same-band merge (10-22 ruling, tag-list precedent): no row-level batch
          bar and zero screening conditions, so the page-level variant action
          (create) rides the .filter-bar-actions trailing slot on the same row as
@@ -659,7 +653,7 @@ onMounted(() => {
         @current-change="loadAll"
       />
     </div>
-    <el-drawer v-model="drawerOpen" size="520px" :title="currentScenario ? `${currentScenario.name} · ${t('perf.runsTitle')}` : t('perf.runsTitle')" data-test="perf-runs-drawer">
+    <el-drawer v-model="drawerOpen" size="720px" :title="currentScenario ? `${currentScenario.name} · ${t('perf.runsTitle')}` : t('perf.runsTitle')" data-test="perf-runs-drawer">
       <el-skeleton v-if="runsLoading" :rows="3" animated />
       <template v-else>
         <p v-if="!runs.length" class="perf-drawer__empty">{{ t('perf.runsEmpty') }}</p>
@@ -700,7 +694,7 @@ onMounted(() => {
  renders only the visible window of rows. -->
     <el-drawer
       v-model="trendOpen"
-      size="720px"
+      size="1080px"
       :title="trendScenarioName ? `${trendScenarioName} · ${t('perf.trendTitle')}` : t('perf.trendTitle')"
       data-test="perf-trend-drawer"
     >
@@ -761,7 +755,7 @@ onMounted(() => {
     <el-dialog
       v-model="launchDialogOpen"
       :title="t('perf.launchTitle')"
-      width="560px"
+      class="tp-dialog--md"
       data-test="perf-launch-dialog"
     >
       <p class="perf-launch__confirm">{{ t('perf.launchConfirm', { name: launchTarget?.name ?? '' }) }}</p>
@@ -809,7 +803,7 @@ onMounted(() => {
     <el-dialog
       v-model="deleteDialogOpen"
       :title="t('perf.deleteTitle', { name: deleteTarget?.name ?? '' })"
-      width="560px"
+      class="tp-dialog--md"
       data-test="perf-delete-dialog"
     >
       <el-skeleton v-if="deleteImpactLoading" :rows="3" animated />
@@ -848,7 +842,6 @@ onMounted(() => {
 
 <style scoped>
 .perf-page { padding: 16px; }
-.perf-page__desc { margin: 0; color: var(--el-text-color-secondary); font-size: 13px; max-width: 720px; }
 /* U-9 three-step empty-state card: numbered journey, step 1 actionable. */
 .perf-empty-guide { max-width: 680px; margin: 24px auto; padding: 20px 24px; border: 1px solid var(--el-border-color); border-radius: 10px; background: var(--el-fill-color-blank); }
 .perf-empty-guide__title { margin: 0 0 14px; font-size: 15px; font-weight: 600; color: var(--el-text-color-primary); }

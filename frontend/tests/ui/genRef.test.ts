@@ -60,7 +60,7 @@ describe('genSkeleton：选中函数 → 插入骨架（必填参数留空跳填
 describe('buildGenGroups：目录 → el-option-group 分组候选（单源透传禁复制清单）', () => {
   it('保持入参分组顺序，叶子带函数名+描述+示例', () => {
     const groups = buildGenGroups([
-      { group: '证件族', functions: [{ name: 'email', description: '生成邮箱', params: [], example: 'a@b.com' }] },
+      { group: '证件族', functions: [{ name: 'email', description: '生成邮箱', params: [], example: 'a@example.com' }] },
       { group: '编码族', functions: [{ name: 'md5', description: 'MD5', params: ['text:string=必填原文'], example: '90015…' }] },
     ])
     expect(groups.map((g) => g.label)).toEqual(['证件族', '编码族'])

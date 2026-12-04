@@ -57,7 +57,7 @@
         </template>
       </el-table-column>
       <el-table-column :label="t('siteProfile.colUpdatedAt')" width="150">
-        <template #default="{ row }"><TimeCell :value="row.updatedAt" /></template>
+        <template #default="{ row }"><TimeCell :iso="row.updatedAt" /></template>
       </el-table-column>
       <el-table-column :label="t('siteProfile.colActions')" width="186" fixed="right">
         <template #default="{ row }">
@@ -97,7 +97,7 @@
       <el-table-column :label="t('siteProfile.runColLedger')" width="84" prop="ledgerUpserted" />
       <el-table-column :label="t('siteProfile.runColDegraded')" width="96" prop="namingDegraded" />
       <el-table-column :label="t('siteProfile.runColStarted')" width="150">
-        <template #default="{ row }"><TimeCell :value="row.startedAt" /></template>
+        <template #default="{ row }"><TimeCell :iso="row.startedAt" /></template>
       </el-table-column>
       <el-table-column :label="t('siteProfile.runColActions')" width="104" fixed="right">
         <template #default="{ row }">

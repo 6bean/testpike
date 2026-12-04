@@ -14,27 +14,21 @@ Parallel safety: uniq-suffixed fixture project; purge on teardown; never uses
 the demo projects.
 """
 import pytest
-from conftest import BASE_URL, assert_no_errors
+from conftest import BASE_URL, assert_no_errors, api_ok
+from dialog_geom import assert_dialog_zero_phantom_scrollbar
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(180)
 
 
-def _ok(resp, what):
-    assert resp.status_code == 200, f"{what} HTTP {resp.status_code}: {resp.text[:200]}"
-    body = resp.json()
-    assert body.get("code") == "0", f"{what} 业务失败: {body.get('msg')}"
-    return body["data"]
-
-
 @pytest.fixture()
 def preflight_env(api_client, uniq):
-    pid = _ok(api_client.post("/projects", json={
+    pid = api_ok(api_client.post("/projects", json={
         "name": f"预检卡片E2E项目{uniq}", "code": f"PF{uniq[:5].upper()}"}), "建项目")
-    env_id = _ok(api_client.post(f"/projects/{pid}/envs", json={
+    env_id = api_ok(api_client.post(f"/projects/{pid}/envs", json={
         "name": f"预检环境{uniq}", "envType": 2,
         "baseUrl": "http://localhost:8083/actuator/health"}), "建环境")
-    sid = _ok(api_client.post("/perf/scenarios", json={
+    sid = api_ok(api_client.post("/perf/scenarios", json={
         "projectId": pid, "name": f"预检场景{uniq}", "envId": env_id,
         "pressureModel": "CONSTANT_RPS",
         "pressureConfig": {"targetRps": 2, "durationSeconds": 8},
@@ -71,10 +65,15 @@ def test_launch_dialog_shows_preflight_card_without_gating(logged_in, collectors
     confirm = dialog.locator('[data-test="perf-launch-confirm"]')
     expect(confirm).to_be_enabled(timeout=5000)
 
+    # R81 gauge: pre-flight card fills asynchronously — the dialog body still
+    # must not scroll or reserve a gutter before it reaches the height cap
+    gauge = assert_dialog_zero_phantom_scrollbar(page, '[data-test="perf-launch-dialog"]')
+    print(f"[GAUGE] perf-launch-dialog {gauge}")
+
     # cancel creates nothing (positive launch spectra are proven at L3)
     dialog.locator('.el-dialog__footer button:has-text("取消")').first.click()
     expect(dialog).to_be_hidden(timeout=5000)
-    data = _ok(api_client.get(f"/perf/runs/page?projectId={pid}&scenarioId={sid}&page=1&pageSize=10"),
+    data = api_ok(api_client.get(f"/perf/runs/page?projectId={pid}&scenarioId={sid}&page=1&pageSize=10"),
                "运行列表")
     items = data.get("list") if isinstance(data, dict) else data
     assert len(items or []) == 0

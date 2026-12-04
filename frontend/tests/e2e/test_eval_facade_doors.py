@@ -31,7 +31,9 @@ from urllib.parse import quote
 
 import pytest
 from conftest import assert_no_errors, inject_token, sql_query
+from dialog_geom import assert_dialog_zero_phantom_scrollbar
 from playwright.sync_api import expect
+from r81_doors_shared import open_page
 
 # The two doors share one fixture namespace (NS) and each _seed() clears it
 # wholesale, so xdist must keep them on a single worker (loadgroup) — running
@@ -144,18 +146,29 @@ def _pick_option(page, selector: str, needle: str) -> None:
 def test_eval_set_door(page, collectors):
     """Eval-set page: deep link load, keyword narrowing, manual publish lineage."""
     seed = _seed()
-    base = None
     try:
         inject_token(page)
-        base = page.url.split("#")[0]
 
         # 1. Deep link on set name + version 1 loads the seeded samples.
-        page.goto(f"{base}#/judge/evalset?setName={quote(seed['set'])}&version=1",
-                  wait_until="domcontentloaded")
-        expect(page.locator("[data-test='judge-evalset-page']")).to_be_visible()
+        # open_page absorbs the first-nav session-restore race with one
+        # deterministic re-navigation (R40 single source; r14 red shape).
+        open_page(page, f"judge/evalset?setName={quote(seed['set'])}&version=1",
+                  "judge-evalset-page")
         page.locator("[data-test='evalset-search-btn']").click()
         expect(page.locator(f"[data-test='evalset-sample-table'] {TABLE_ROWS}")).to_have_count(2)
         expect(page.locator("[data-test='evalset-total-chip']")).to_contain_text("2")
+
+        # 1b. R81 door repayment : the qa-gen wizard opens on its
+        # document step, well below the height cap; the shared gauge must
+        # see no phantom scrollbar and no reserved gutter.
+        page.locator("[data-test='evalset-qagen-btn']").click()
+        wizard = page.locator("[data-test='qagen-wizard-dialog']")
+        expect(wizard).to_be_visible(timeout=20000)
+        gauge = assert_dialog_zero_phantom_scrollbar(
+            page, '[data-test="qagen-wizard-dialog"]')
+        print(f"[GAUGE] qagen-wizard-dialog {gauge}")
+        wizard.locator(".el-dialog__headerbtn").click()
+        expect(wizard).to_be_hidden(timeout=10000)
 
         # 2. Keyword narrowing shrinks the visible rows and lands in the URL.
         page.locator("[data-test='evalset-keyword-input']").fill(seed["marker_a"])
@@ -176,6 +189,10 @@ def test_eval_set_door(page, collectors):
         page.locator("[data-test='evalset-manual-btn']").click()
         dialog = page.locator("[data-test='evalset-write-dialog']")
         expect(dialog).to_be_visible()
+        # R81 door repayment: the empty manual draft sits far below the
+        # dialog height cap, so any scrollbar or reserved gutter here is
+        # the phantom form (single-source gauge, page-by-page shape).
+        assert_dialog_zero_phantom_scrollbar(page, '[data-test="evalset-write-dialog"]')
         confirm = page.locator("[data-test='evalset-write-confirm-btn']")
         expect(confirm).to_be_disabled()
         expect(page.locator("[data-test='evalset-write-guard']")).to_be_visible()
@@ -215,12 +232,9 @@ def test_eval_run_door(page, collectors):
     seed = _seed()
     try:
         inject_token(page)
-        base = page.url.split("#")[0]
 
         # 1. The seeded pending run is listed with its status chip.
-        page.goto(f"{base}#/judge/runs?setName={quote(seed['set'])}",
-                  wait_until="domcontentloaded")
-        expect(page.locator("[data-test='judge-runs-page']")).to_be_visible()
+        open_page(page, f"judge/runs?setName={quote(seed['set'])}", "judge-runs-page")
         page.locator("[data-test='judge-runs-search-btn']").click()
         expect(page.locator(f"[data-test='judge-runs-table'] {TABLE_ROWS}")).to_have_count(1)
         expect(page.locator(f"[data-test='judge-run-status-{seed['run']}']")).to_be_visible()
@@ -229,6 +243,9 @@ def test_eval_run_door(page, collectors):
         page.locator("[data-test='judge-runs-create-btn']").click()
         dialog = page.locator("[data-test='judge-runs-create-dialog']")
         expect(dialog).to_be_visible()
+        # R81 door repayment : the create dialog opens with three
+        # empty pickers, well below its height cap.
+        assert_dialog_zero_phantom_scrollbar(page, '[data-test="judge-runs-create-dialog"]')
         submit = page.locator("[data-test='judge-run-create-submit']")
         expect(submit).to_be_disabled()
         expect(page.locator("[data-test='judge-run-create-guard']")).to_be_visible()

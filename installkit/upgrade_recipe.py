@@ -17,7 +17,13 @@ Pipeline owned by install.sh --scenario=upgrade, one subcommand per step:
               resource tier's profiles;
   rollout     rolling re-create with the same profile set;
   probe       bounded wait for the admin service to answer (hot-updatable
-              UPGRADE_PROBE_TIMEOUT_S), refusing with the literal log entry.
+              UPGRADE_PROBE_TIMEOUT_S), refusing with the literal log entry;
+  status      read-only version anchor (installed commit x migration ledger):
+              reports ALREADY_TARGET instead of walking the pipeline again
+              when the checkout already sits on the target version.
+
+Every step prints its position, its elapsed time and a heartbeat when it goes
+silent beyond UPGRADE_PROGRESS_FIRST_FRAME_MS (see installkit/progress.py).
 
 Database access and credentials never inline here: everything routes through
 migrate_apply's psql channel (which mirrors the install .env keys), and no
@@ -35,6 +41,7 @@ from pathlib import Path
 import host_ports
 import image_relay
 import migrate_apply
+import progress
 import resource_tiers
 import s1_bootstrap
 
@@ -73,6 +80,7 @@ def _heads_path(state_dir):
     return Path(state_dir) / HEADS_NAME
 
 
+@progress.tracked("fetch")
 def cmd_fetch(args):
     state = Path(args.state_dir)
     state.mkdir(parents=True, exist_ok=True)
@@ -151,6 +159,134 @@ def _resolve_db():
     return migrate_apply.db_from_url()
 
 
+def _resolve_target(branch, explicit):
+    """Read-only resolution of the upgrade target commit.
+
+    Without an explicit ref, the remote-tracking branch is used: it is what
+    the fetch step will fast-forward onto, and reading it costs no network
+    (the upgrade scenario fetches first, so the operator sees the published
+    head there). Returns (commit, label, note).
+    """
+    if explicit:
+        commit = _git("rev-parse", "--verify", "%s^{commit}" % explicit)
+        return commit, explicit, ""
+    ref = "origin/" + branch if branch and branch != "HEAD" else "origin/HEAD"
+    try:
+        return _git("rev-parse", "--verify", "%s^{commit}" % ref), ref, ""
+    except RuntimeError:
+        head = _git("rev-parse", "HEAD")
+        return head, "HEAD", ("no remote-tracking ref for %s: this checkout "
+                              "compares against itself, run the upgrade "
+                              "scenario to fetch first" % ref)
+
+
+def _migration_names():
+    return [p.name for p in migrate_apply.list_migrations(MIGRATIONS_DIR)]
+
+
+def upgrade_anchor(target_ref=""):
+    """Collect the version anchor: installed commit against the upgrade
+    target, plus the migration ledger's real state on the installed database.
+
+    Read-only by design (the web console polls it): git rev-parse/describe and
+    one SELECT against tp_migration_ledger, nothing else.
+    """
+    info = {"head": "", "branch": "", "target": "", "target_ref": "",
+            "build_version": "", "database": "", "ledger_applied": None,
+            "migrations_total": 0, "pending": [], "note": "",
+            "verdict": progress.VERDICT_UNKNOWN, "reason": ""}
+    # The file side of the anchor costs nothing and stays useful even when the
+    # database is unreachable, so it is collected first.
+    on_disk = _migration_names()
+    info["migrations_total"] = len(on_disk)
+    try:
+        info["branch"] = _git("rev-parse", "--abbrev-ref", "HEAD")
+        info["head"] = _git("rev-parse", "HEAD")
+        info["target"], info["target_ref"], info["note"] = _resolve_target(
+            info["branch"], target_ref)
+        try:
+            info["build_version"] = _git("describe", "--tags", "--always",
+                                         info["head"])
+        except RuntimeError:
+            info["build_version"] = ""
+    except RuntimeError as exc:
+        info["reason"] = str(exc)
+        return info
+    try:
+        info["database"] = _resolve_db()
+        applied = migrate_apply._applied_names(info["database"])
+    except (RuntimeError, ValueError) as exc:
+        info["reason"] = str(exc)
+        return info
+    info["ledger_applied"] = len(applied)
+    info["pending"] = [n for n in on_disk if n not in applied]
+    if info["head"] != info["target"]:
+        info["verdict"] = progress.VERDICT_UPGRADE_AVAILABLE
+    elif info["pending"]:
+        info["verdict"] = progress.VERDICT_SCHEMA_PENDING
+    else:
+        info["verdict"] = progress.VERDICT_ALREADY_TARGET
+    return info
+
+
+def _print_anchor(info):
+    """Human-readable anchor report; the same fields feed the JSON channel."""
+    head = info["head"][:10] or "unknown"
+    target = info["target"][:10] or "unknown"
+    build = (" " + info["build_version"]) if info["build_version"] else ""
+    print("upgrade anchor check (read-only, no writes)")
+    print("  code head:  %s @ %s%s" % (info["branch"] or "detached", head, build))
+    print("  target:     %s @ %s%s" % (info["target_ref"] or "-", target,
+                                       " (same commit)" if head == target else ""))
+    if info["note"]:
+        print("  note:       %s" % info["note"])
+    if info["verdict"] != progress.VERDICT_UNKNOWN:
+        print("  database:   %s - %d migration file(s), %d recorded in the "
+              "ledger, %d pending" % (info["database"], info["migrations_total"],
+                                      info["ledger_applied"], len(info["pending"])))
+    verdict = info["verdict"]
+    if verdict == progress.VERDICT_ALREADY_TARGET:
+        print("verdict: %s - this checkout is already at the upgrade target: "
+              "nothing to apply, the upgrade re-runs no step and changes no "
+              "data (no writes)" % verdict)
+    elif verdict == progress.VERDICT_UPGRADE_AVAILABLE:
+        print("verdict: %s - the target is ahead of this checkout (%s -> %s); "
+              "run: bash installkit/install.sh --scenario=upgrade"
+              % (verdict, head, target))
+    elif verdict == progress.VERDICT_SCHEMA_PENDING:
+        print("verdict: %s - the code is current but %d migration file(s) are "
+              "not recorded on %s:" % (verdict, len(info["pending"]),
+                                       info["database"]))
+        for name in info["pending"]:
+            print("  - %s" % name)
+        print("run: bash installkit/install.sh --scenario=upgrade (the ledger "
+              "replays only these files)")
+    else:
+        # Keep the report in reading order even when stdout is redirected to a
+        # log file (stdout is block-buffered there, stderr is not).
+        sys.stdout.flush()
+        print("  migrations on disk: %d file(s); ledger state unreadable, so "
+              "pending files cannot be listed" % info["migrations_total"],
+              file=sys.stderr)
+        print("verdict: %s - the anchor cannot be proven: %s" % (verdict,
+                                                                 info["reason"]),
+              file=sys.stderr)
+        print("fix: start the middleware and re-check (automatic repair path: "
+              "bash installkit/install.sh --scenario=repair); the database must "
+              "be reachable to read the migration ledger", file=sys.stderr)
+
+
+def cmd_status(args):
+    info = upgrade_anchor(args.target or "")
+    if args.as_json:
+        json.dump(info, sys.stdout, ensure_ascii=False)
+        sys.stdout.write("\n")
+    else:
+        _print_anchor(info)
+    return 0 if info["verdict"] != progress.VERDICT_UNKNOWN else 1
+
+
+@progress.tracked("baseline")
 def cmd_baseline(args):
     heads = _read_heads(args.state_dir)
     if heads is None:
@@ -185,7 +321,18 @@ def cmd_baseline(args):
             print("refused: the recorded old commit predates db/migration — nothing "
                   "to baseline, run migrate directly instead", file=sys.stderr)
             return 1
-        count = migrate_apply.mark_baseline(db, old_dir, allow_main=True)
+        # Baseline only the names this checkout still ships: the migration
+        # ledger keys on version, so a renumbered file in the old tree (two
+        # names, one version) would collide with the successor here. The
+        # successor file replays through migrate instead — its inserts are
+        # guarded, so a re-run is a no-op on already-built schemas.
+        keep = set(_migration_names())
+        scratch_dir = Path(worktree) / "db" / "migration-baseline-mark"
+        scratch_dir.mkdir(exist_ok=True)
+        for path in migrate_apply.list_migrations(old_dir):
+            if path.name in keep:
+                (scratch_dir / path.name).write_bytes(path.read_bytes())
+        count = migrate_apply.mark_baseline(db, scratch_dir, allow_main=True)
         print("ledger baseline marked from %s (%d files recorded without execution)"
               % (heads["old"][:10], count))
         return 0
@@ -194,6 +341,7 @@ def cmd_baseline(args):
             _git_stream("worktree", "remove", "--force", str(worktree))
 
 
+@progress.tracked("migrate")
 def cmd_migrate(args):
     heads = _read_heads(args.state_dir) if args.state_dir else None
     if heads is not None and not heads.get("pulled"):
@@ -241,6 +389,7 @@ def _compose_base():
             "compose", "-f", str(COMPOSE_FILE)]
 
 
+@progress.tracked("images")
 def cmd_images(args):
     if os.environ.get("INSTALLKIT_COMPOSE_BIN", "").strip():
         print("image build: skipped in compose substitute mode (test shape)")
@@ -259,6 +408,7 @@ def cmd_images(args):
     return rc
 
 
+@progress.tracked("rollout")
 def cmd_rollout(args):
     if os.environ.get("INSTALLKIT_COMPOSE_BIN", "").strip():
         print("rolling re-create: skipped in compose substitute mode (test shape)")
@@ -272,6 +422,7 @@ def cmd_rollout(args):
     return rc
 
 
+@progress.tracked("probe")
 def cmd_probe(args):
     _load_tree_env()
     deadline = time.time() + float(os.environ.get("UPGRADE_PROBE_TIMEOUT_S", "300"))
@@ -290,6 +441,12 @@ def cmd_probe(args):
           "at docker compose logs admin; after fixing, re-run the same command "
           "(completed checkpoints stay, only this step re-runs)" % url, file=sys.stderr)
     return 1
+
+
+def _kernel_selftest(args):
+    """Post-upgrade checkpoint: browser kernel must really launch and open a page."""
+    import browser_kernel_selftest
+    return browser_kernel_selftest.main(["probe"] if args.probe_only else ["ensure"])
 
 
 def main(argv=None):
@@ -317,6 +474,23 @@ def main(argv=None):
     p_roll.set_defaults(func=cmd_rollout)
     p_probe = sub.add_parser("probe")
     p_probe.set_defaults(func=cmd_probe)
+    p_status = sub.add_parser(
+        "status",
+        help="read-only upgrade anchor: installed commit against the target "
+             "plus the migration ledger state (says when the version is "
+             "already current instead of re-running the pipeline)")
+    p_status.add_argument("--target", default="",
+                          help="ref to compare against (default: the "
+                               "remote-tracking branch of this checkout)")
+    p_status.add_argument("--json", dest="as_json", action="store_true",
+                          help="machine-readable payload for scripted consumers")
+    p_status.set_defaults(func=cmd_status)
+    p_kernel = sub.add_parser(
+        "kernel-selftest",
+        help="post-upgrade execution-chain kernel smoke + autonomous repair "
+             "(the web run path must really open a page, not just answer HTTP)")
+    p_kernel.add_argument("--probe-only", dest="probe_only", action="store_true")
+    p_kernel.set_defaults(func=_kernel_selftest)
     args = parser.parse_args(argv)
     return args.func(args)
 

@@ -24,7 +24,8 @@ public interface CoreSharedAssetClient {
     SharedAssetView get(long id);
 
     /** Globally discoverable published heads, optional kind filter and sort (whitelist in core). */
-    PageView<SharedAssetView> list(String kind, int page, int size, String sortBy, String sortDir);
+    PageView<SharedAssetView> list(String kind, String keyword, int page, int size,
+                                   String sortBy, String sortDir);
 
     /** Withdraw the whole (project, kind, name) chain, owner project only. */
     void withdraw(long callerProjectId, long assetId, boolean force);

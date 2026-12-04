@@ -34,10 +34,10 @@ public class RetentionCleanupScheduler {
         try {
             List<RetentionItem> items = retentionService.run();
             if (items.stream().anyMatch(i -> i.count() > 0)) {
-                log.info("每日保留清理完成：{}", items);
+                log.info("Daily retention cleanup finished: {}", items);
             }
         } catch (Exception e) {
-            log.warn("保留清理失败（下轮自动重试，幂等续清）: {}", e.getMessage());
+            log.warn("Retention cleanup failed, auto retry next round, idempotent resume: {}", e.getMessage());
             jobRunner.alert("retentionCleanupDaily", e);
         }
     }

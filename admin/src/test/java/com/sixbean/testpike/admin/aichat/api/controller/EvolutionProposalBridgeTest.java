@@ -102,8 +102,10 @@ class EvolutionProposalBridgeTest {
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> controller.generateProposals("2026-10", null));
         assertEquals(40001, ex.getCode());
-        assertEquals("自进化提案需要选定项目——请将顶栏切换到目标项目后在「AI 对话」重新发起生成，"
-                + "或调用时带上项目编号参数 projectId", ex.getMessage());
+        assertEquals("Self-evolution proposal needs a selected project - switch to the target "
+                + "project in the header project menu, then start the generation again in "
+                + "the AI Chat dialog; or provide the projectId parameter with the call",
+                ex.getMessage());
         verifyNoInteractions(coreClient);
     }
 
@@ -134,19 +136,21 @@ class EvolutionProposalBridgeTest {
     void rollbackRefusalTravelsVerbatim_withZeroBridgeRewriting() {
         login(7L, "TESTER");
         when(coreClient.rollbackEvolutionProposal(91L, 7L)).thenThrow(
-                new ServiceException("该提案尚未确认生效，没有可回滚的变更（先确认或在对话里作废）",
+                new ServiceException("This proposal is not confirmed yet, so there is nothing to"
+                                + " roll back (confirm it first, or void it in the chat)",
                         com.sixbean.testpike.common.exception.BizErrorCode.RESOURCE_CONFLICT));
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> controller.rollbackProposal(91L));
         assertEquals(40904, ex.getCode());
-        assertEquals("该提案尚未确认生效，没有可回滚的变更（先确认或在对话里作废）", ex.getMessage());
+        assertEquals("This proposal is not confirmed yet, so there is nothing to roll back"
+                + " (confirm it first, or void it in the chat)", ex.getMessage());
     }
 
     @Test
     void rollbackOfAForeignCard_isRefusedCoreSide_andTheDoorAddsNoJudgment() {
         login(7L, "TESTER");
         when(coreClient.rollbackEvolutionProposal(91L, 7L)).thenThrow(
-                new ServiceException("无权操作该会话",
+                new ServiceException("No permission to operate this session",
                         com.sixbean.testpike.common.exception.BizErrorCode.FORBIDDEN));
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> controller.rollbackProposal(91L));

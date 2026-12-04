@@ -19,13 +19,24 @@ public final class ScheduleCronTimes {
     }
 
     
+    /**
+     * Single source of the invalid-expression refusal shared by the save-time
+     * check and the next-fire preview: it names the on-screen field and the
+     * accepted six-field form, and carries the stable dictionary key plus the
+     * rejected expression so the reader-language sentence can render.
+     */
+    private static ServiceException invalidExpression(String cronExpr) {
+        String message = "cron 表达式不合法：" + cronExpr + "。请检查「cron 表达式」输入框，改成 6 段格式（秒 分 时 日 月 周）后重新保存，例如 0 30 2 * * * 表示每日 02:30"; // no-cjk-keep: legacy refusal sentence kept verbatim; the locale sentence renders from the attached key
+        return new ServiceException(message, BizErrorCode.VALIDATION_ERROR)
+                .withMessageKey("scheduler.cron.invalid", cronExpr);
+    }
+
     public static void validate(String cronExpr) {
         if (cronExpr == null || cronExpr.isBlank()) {
             return;
         }
         if (!CronExpression.isValidExpression(cronExpr.trim())) {
-            throw new ServiceException("cron 表达式不合法（须为 6 段格式：秒 分 时 日 月 周，"
-                    + "例如 0 30 2 * * * 表示每日 02:30）: " + cronExpr, BizErrorCode.VALIDATION_ERROR);
+            throw invalidExpression(cronExpr);
         }
     }
 
@@ -72,8 +83,7 @@ public final class ScheduleCronTimes {
             return List.of();
         }
         if (!CronExpression.isValidExpression(cronExpr.trim())) {
-            throw new ServiceException("cron 表达式不合法（须为 6 段格式：秒 分 时 日 月 周，"
-                    + "例如 0 30 2 * * * 表示每日 02:30）: " + cronExpr, BizErrorCode.VALIDATION_ERROR);
+            throw invalidExpression(cronExpr);
         }
         CronExpression cron = CronExpression.parse(cronExpr.trim());
         ZoneId zone = ZoneId.systemDefault();

@@ -51,7 +51,7 @@ class StubDraftMapperTest {
                 "/orders/{id}": {
                   "get": {
                     "operationId": "getOrder",
-                    "summary": "查询订单详情",
+                    "summary": "Query order detail",
                     "parameters": [
                       {"name": "id", "in": "path", "required": true,
                        "schema": {"type": "integer"}},
@@ -92,7 +92,7 @@ class StubDraftMapperTest {
         MockStubDraft order = out.stream()
                 .filter(d -> d.endpointKey().equals("GET /orders/{id}"))
                 .findFirst().orElseThrow();
-        assertEquals("查询订单详情", order.name());
+        assertEquals("Query order detail", order.name());
         assertEquals("GET", order.method());
         assertEquals("template", order.pathMatchType());
         assertEquals("/orders/{id}", order.pathPattern());
@@ -148,7 +148,7 @@ class StubDraftMapperTest {
                  "paths":{"/x":{"get":{"summary":"%s",
                   "responses":{"200":{"description":"ok",
                    "content":{"application/json":{"schema":{"type":"object"}}}}}}}}}
-                """.formatted("订单".repeat(80));
+                """.formatted("order".repeat(80));
         ParsedApiSpec parsed = parser.parse(
                 api.getBytes(StandardCharsets.UTF_8), "openapi3-json");
         MockStubDraft draft = mapper.fromParsedSpec(1L, parsed).get(0);

@@ -42,8 +42,8 @@ public class MockScenarioMachines {
         for (JsonNode row : scenariosNode) {
             String name = row.path("name").asText(null);
             if (name == null || name.isBlank()) {
-                throw new IllegalArgumentException("快照场景行缺少 name——无名机器无法承载泳道状态，"
-                        + "装载中止以上一轮场景继续服务");
+                throw new IllegalArgumentException("snapshot scenario row lacks name; an unnamed machine cannot carry lane state, "
+                        + "loading aborted so the previous scenario set keeps serving");
             }
             Set<String> declared = scenarioRules.declaredStates(row.path("definitionJson").asText(""));
             JsonNode definition = parseDefinition(row.path("definitionJson").asText("{}"));
@@ -62,7 +62,7 @@ public class MockScenarioMachines {
         try {
             return DEFINITION_READER.readTree(definitionJson);
         } catch (Exception e) {
-            throw new IllegalArgumentException("快照场景行的 definitionJson 无法解析：" + e.getMessage(), e);
+            throw new IllegalArgumentException("definitionJson of snapshot scenario row cannot be parsed: " + e.getMessage(), e);
         }
     }
 }

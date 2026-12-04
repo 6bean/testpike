@@ -1,4 +1,5 @@
 
+import dialog_geom
 import json
 
 import pytest
@@ -98,6 +99,7 @@ def test_perf_trend_deep_link_worst_scale_and_caliber_wording(logged_in, collect
     _land(page, pid, trend=sid)
     drawer = page.locator('[data-test="perf-trend-drawer"]')
     expect(drawer).to_be_visible(timeout=15000)
+    dialog_geom.gauge_dialog(page, '[data-test="perf-trend-drawer"]', "perf-trend-drawer")
 
     # curve + foot count: the window carries all 40 terminal runs (ascending)
     expect(page.locator('[data-test="perf-trend-chart"]')).to_be_visible()

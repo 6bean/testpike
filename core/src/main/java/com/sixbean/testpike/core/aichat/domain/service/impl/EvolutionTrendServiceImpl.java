@@ -62,7 +62,7 @@ public class EvolutionTrendServiceImpl implements EvolutionTrendService {
         EvolutionSignalView before = signalService.observe(month, projectId);
         if (projectId == null) {
             throw new ServiceException(
-                    "趋势报告需要选定项目——请将顶栏切换到目标项目后，在「AI 对话」的该项目进化会话里重新生成趋势报告（全平台视图不支持出报告）",
+                    "The evolution trend report needs a selected project -- switch to the target project with the project picker in the top bar, then regenerate the report inside that project's evolution session in the AI Chat panel (the all-platform view does not produce reports)",
                     BizErrorCode.VALIDATION_ERROR);
         }
         YearMonth runMonth = YearMonth.parse(month, MONTH_FORMAT);
@@ -126,7 +126,7 @@ public class EvolutionTrendServiceImpl implements EvolutionTrendService {
                 """, new MapSqlParameterSource()
                 .addValue("objectType", DraftObjectType.EVOLUTION_PROPOSAL.wireName)
                 .addValue("projectId", projectId)
-                .addValue("title", "自进化提案 " + month),
+                .addValue("title", "自进化提案 " + month), // no-cjk-keep: persisted session title, matched verbatim as the dedup key (same literal as the mint side)
                 (rs, i) -> new Object[]{rs.getLong("id"), rs.getString("target_name")});
     }
 

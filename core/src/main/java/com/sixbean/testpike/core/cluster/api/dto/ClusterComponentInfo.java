@@ -19,5 +19,9 @@ public record ClusterComponentInfo(
         String source,
         LocalDateTime reportedAt,
         /** Third-party homepage resolved core-side (single source); null = no external homepage. */
-        String homepageUrl) {
+        String homepageUrl,
+        /** Consecutive landings where the host still reported the old version running. */
+        Integer startupFailureStreak,
+        /** Stamped when the misses reach the threshold: the new version waits for a human decision. */
+        LocalDateTime pendingConfirmationAt) {
 }

@@ -8,6 +8,7 @@ from playwright.sync_api import expect
 
 from conftest import (API_BASE, BASE_URL, ADMIN_PASSWORD, ADMIN_USERNAME,
                       api_login, assert_no_errors)
+from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 QUEUE_URL = f"{BASE_URL}/#/api-spec-change-analysis"
 INVENTORY_URL = f"{BASE_URL}/#/api-inventory"
@@ -148,6 +149,10 @@ def test_t371s4b_queue_page_journey(logged_in, collectors, api_client, uniq):
     first_pending.locator('[data-test="spec-change-handle-btn"]').click()
     dialog = page.locator('[data-test="spec-change-dialog"]')
     expect(dialog).to_be_visible(timeout=10000)
+    # R81 door gauge: the disposition dialog (impact list + note box) must
+    # not reserve a scrollbar gutter while its body stays below the cap.
+    _gauge = assert_dialog_zero_phantom_scrollbar(page, '[data-test="spec-change-dialog"]')
+    print(f"[GAUGE] spec-change-dialog {_gauge}")
     confirm = dialog.locator('[data-test="spec-change-dialog-confirm"]')
     expect(confirm).to_be_disabled()
     dialog.locator('[data-test="spec-change-note-input"]').fill("E2E 复核：端点差异已知悉")

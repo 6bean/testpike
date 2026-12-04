@@ -8,6 +8,7 @@ import com.sixbean.testpike.core.config.api.dto.ConfigInput;
 import com.sixbean.testpike.core.config.domain.service.ConfigService;
 import com.sixbean.testpike.core.common.clientobject.PageResult;
 import com.sixbean.testpike.core.document.api.dto.DocumentInfo;
+import com.sixbean.testpike.core.document.domain.component.ExtractionSourceId;
 import com.sixbean.testpike.core.executor.domain.component.ArtifactStorage;
 import com.sixbean.testpike.core.project.api.dto.ProjectCreateInput;
 import com.sixbean.testpike.core.project.domain.service.ProjectService;
@@ -176,9 +177,10 @@ class DocumentServiceTest {
         assertEquals(BizErrorCode.VALIDATION_ERROR, exe.getCode());
         assertTrue(exe.getMessage().contains("类型"), "人话点名类型，实际=" + exe.getMessage());
 
-        ServiceException txt = assertThrows(ServiceException.class,
-                () -> documentService.upload(1L, projectId, "note.txt", md("hello"), null));
-        assertEquals(BizErrorCode.VALIDATION_ERROR, txt.getCode());
+        // Plain text joined the accepted upload formats with the
+        // upload-format extension batch (terminal set pdf/md/txt/csv/docx/
+        // xlsx/pptx/images): a .txt row is stored, not refused.
+        documentService.upload(1L, projectId, "note.txt", md("hello"), null);
 
         ServiceException noExt = assertThrows(ServiceException.class,
                 () -> documentService.upload(1L, projectId, "README", md("hello"), null));
@@ -186,7 +188,7 @@ class DocumentServiceTest {
 
         Long docRows = jdbcTemplate.queryForObject(
                 "SELECT count(*) FROM tp_document WHERE project_id=?", Long.class, projectId);
-        assertEquals(0L, docRows, "白名单拒绝不得在本夹具项目留痕入库（计数域=项目，R37 基线常驻）");
+        assertEquals(1L, docRows, "refused uploads leave no row in the fixture project; the only stored row is the accepted .txt (R37 project-scope count)");
     }
 
     @Test
@@ -386,6 +388,40 @@ class DocumentServiceTest {
                 "SELECT count(*) FROM tp_document_chunk WHERE document_id=?", Long.class, info.id());
         assertEquals(0L, chunkRows, "分块 FK CASCADE 随删");
         assertFalse(artifactStorage.exists(storageKey), "IT-DOC-05：S3 原件随删");
+    }
+
+    @Test
+    void test_f1_delete_records_anchor_disposition_and_keeps_anchor() {
+        long projectId = createProject();
+        DocumentInfo info = documentService.upload(1L, projectId, "anchored-req.md", md(headingDoc("anchor")), null);
+        long requirementId = insertAnchoredRequirement(projectId, info.id());
+
+        documentService.delete(1L, info.id());
+
+        // The requirement row keeps the dangling anchor verbatim (recall history),
+        // and the delete path appends exactly one disposition row naming the loss.
+        Map<String, Object> row = jdbcTemplate.queryForMap(
+                "SELECT reason, source FROM tp_requirement_anchor_audit"
+                        + " WHERE requirement_id = ? AND anchor_document_id = ?",
+                requirementId, info.id());
+        assertEquals("source-document-deleted", row.get("reason"), "disposition names the deleted document");
+        assertEquals("document-delete", row.get("source"), "disposition is written by the delete path");
+        String anchor = jdbcTemplate.queryForObject(
+                "SELECT source_anchor->>'documentId' FROM tp_requirement WHERE id = ?",
+                String.class, requirementId);
+        assertEquals(String.valueOf(info.id()), anchor, "anchor stays untouched, only the ledger grows");
+        Long docRows = jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM tp_document WHERE id = ?", Long.class, info.id());
+        assertEquals(0L, docRows, "document row is gone");
+    }
+
+    private long insertAnchoredRequirement(long projectId, long documentId) {
+        Long id = jdbcTemplate.queryForObject(
+                "INSERT INTO tp_requirement (project_id, source, source_id, title, status, source_anchor)"
+                        + " VALUES (?, 2, ?, ?, 1, ?::jsonb) RETURNING id",
+                Long.class, projectId, ExtractionSourceId.forDocument(documentId), "anchored requirement point",
+                "{\"documentId\": \"" + documentId + "\"}");
+        return id == null ? 0L : id;
     }
 
 

@@ -61,10 +61,10 @@
     />
     <el-table v-else :data="runs" size="small" border data-test="qagen-runs-table">
       <el-table-column :label="t('judge.evalset.qaGenRuns.colStart')" min-width="150">
-        <template #default="{ row }"><TimeCell :value="row.firstAt" /></template>
+        <template #default="{ row }"><TimeCell :iso="row.firstAt" /></template>
       </el-table-column>
       <el-table-column :label="t('judge.evalset.qaGenRuns.colLast')" min-width="150">
-        <template #default="{ row }"><TimeCell :value="row.lastAt" /></template>
+        <template #default="{ row }"><TimeCell :iso="row.lastAt" /></template>
       </el-table-column>
       <el-table-column :label="t('judge.evalset.qaGenRuns.colStatus')" width="96">
         <template #default="{ row }">
@@ -100,14 +100,7 @@
       data-test="qagen-runs-tail-dialog"
     >
       <TaskTailDrawer
-        :events="tailEvents"
-        :live="tailRunning"
-        :expired="tailExpired"
-        retention-param="ai.stream.event-retention-days"
-        :stalled="tailRunning ? tailStalled : false"
-        :interrupted="tailRunning ? tailInterrupted : false"
-        :heartbeat-seconds="tailHeartbeatSeconds"
-        :first-frame-ms="tailFirstFrameMs"
+        v-bind="tailDrawerProps"
         class="qagen-runs-tail-window"
         data-test="qagen-runs-tail-window"
       />
@@ -129,8 +122,7 @@ import { listDocuments } from '@/api/document'
 import type { DocumentView } from '@/api/document'
 import { getQaGenEvents, listQaGenRuns } from '@/api/evalSet'
 import type { QaGenRun } from '@/api/evalSet'
-import { useTestRunTail } from '@/composables/useTestRunTail'
-import { tailFirstFrameMs, tailHeartbeatSeconds } from '@/composables/tailWindowConfig'
+import { useTailReplayDoor } from '@/composables/useTestRunTail'
 
 const props = defineProps<{
   modelValue: boolean
@@ -188,29 +180,14 @@ function statusText(status: string): string {
 // ---------- replay over the shared cursor base (R40) ----------
 const activeRun = ref<QaGenRun | null>(null)
 const tailRunLabel = computed(() => activeRun.value?.runToken ?? '')
-
-// One cursor channel for every run of this door: the fetcher reads the
-// document captured at open time, so the base stays the stock (token,
-// cursor) contract. A failed run seals on its error frame; a done run
-// drains to stream end; a live run keeps following between frames.
-// The grace budget is per open: a sealed history row stops after a few
-// empty polls, a live row stays patient (the base reads the option at
-// each openRun, so mutating this object before the call is the seam).
-const tailWindowOptions = {
-  terminal: (row: { level: string }) => row.level === 'error',
-  emptyGracePolls: 3,
-  maxPolls: 1200,
-  pollIntervalMs: 600,
-  heartbeatMs: () => tailHeartbeatSeconds.value * 1000,
-}
-const tailBase = useTestRunTail(
+// One cursor channel for every run of this door; the window policy and the
+// drawer bindings live once in useTailReplayDoor.
+const tailDoor = useTailReplayDoor(
   (runToken, cursor) => fetchTailWindow(runToken, cursor),
-  tailWindowOptions,
+  'ai.stream.event-retention-days',
 )
-const {
-  events: tailEvents, running: tailRunning, drawerOpen: tailOpen,
-  stalled: tailStalled, interrupted: tailInterrupted, expired: tailExpired, openRun,
-} = tailBase
+const { drawerProps: tailDrawerProps, openTailRun, noteReplayExpiry,
+  running: tailRunning, drawerOpen: tailOpen } = tailDoor
 
 async function fetchTailWindow(runToken: string, cursor: number) {
   const doc = documentId.value
@@ -222,12 +199,11 @@ async function openTail(run: QaGenRun) {
   activeRun.value = run
   // live rows follow patiently (a quiet minute of frames is still a live
   // run); sealed rows stop after a short drain so the window settles.
-  tailWindowOptions.emptyGracePolls = run.status === 'running' ? 100 : 3
-  await openRun({ runToken: run.runToken })
+  await openTailRun(run.runToken, run.status === 'running')
   // Retention exit: the run history proves frames existed, the cursor
   // window came back empty — the sweeper retired them, so the drawer
   // swaps to the pointer sentence instead of an empty box.
-  if (tailEvents.value.length === 0 && run.eventCount > 0) tailExpired.value = true
+  noteReplayExpiry(run.eventCount)
   // A live row that just sealed should not keep a stale badge on screen.
   if (run.status === 'running') void loadRuns()
 }

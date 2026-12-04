@@ -2,7 +2,7 @@
   <el-drawer
     v-model="visible"
     :title="editing ? t('mockDocs.drawerTitleEdit') : t('mockDocs.drawerTitle')"
-    size="520px"
+    size="720px"
     data-test="mock-docs-create-drawer"
   >
     <!-- ownership echo (iron rule 1): read-only, single-sourced from the

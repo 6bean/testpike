@@ -56,7 +56,7 @@ class ChatRunOrchestratorGoalCostWiringTest {
         when(gateway.getSysConfig("ai.chat.exec-enabled")).thenReturn("true");
         when(router.route(anyLong())).thenReturn(new LlmEndpointConfig(
                 "p", "m-test", "k", "http://x", LlmEndpointConfig.SOURCE_DEFAULT));
-        when(grounding.assemble(anyLong(), any(), anyBoolean()))
+        when(grounding.assemble(anyLong(), any(), anyBoolean(), any(), any(), any()))
                 .thenReturn(GroundingOutcome.none());
         when(runner.runStreaming(any(), anyLong(), any(), anyLong(), isNull(), isNull(), anyLong(), any(ReActStreamSink.class))).thenReturn(GoalPlanOrchestratorFixtures.outcome());
         return new ChatRunOrchestrator(gateway, runner, router, grounding,

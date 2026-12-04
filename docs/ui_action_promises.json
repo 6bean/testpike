@@ -1,0 +1,26 @@
+{
+  "note": "S-19 promised-action door registry (user order 2026-11-28, T790 anti-recurrence). Each row pairs a user-facing action promised by a close-out row with the data-test control on the surface file and the test surface that references the token. Reconciled by tools/ui_structure_audit.py on every run; feature packages add their row in the same commit that closes the entry.",
+  "entries": [
+    {
+      "id": "t790-upload-set-door-select",
+      "task": "T790",
+      "surface": "frontend/src/views/ai/DocumentListView.vue",
+      "data_test": "doc-upload-set-select",
+      "evidence": "frontend/tests/e2e/test_docset_manager_drawer_spectrum.py"
+    },
+    {
+      "id": "t790-upload-set-inline-create",
+      "task": "T790",
+      "surface": "frontend/src/views/ai/DocumentListView.vue",
+      "data_test": "doc-upload-set-create",
+      "evidence": "frontend/tests/e2e/test_docset_manager_drawer_spectrum.py"
+    },
+    {
+      "id": "t790-set-manager-create-button",
+      "task": "T790",
+      "surface": "frontend/src/components/DocSetManagerDrawer.vue",
+      "data_test": "doc-set-create-btn",
+      "evidence": "frontend/tests/comp/docSetManagerDrawer.test.ts"
+    }
+  ]
+}

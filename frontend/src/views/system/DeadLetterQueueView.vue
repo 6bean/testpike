@@ -256,7 +256,7 @@
       </div>
 
       
-      <el-dialog v-model="payloadVisible" :title="t('deadLetter.payloadTitle')" width="720px" data-test="dead-letter-payload-dialog">
+      <el-dialog v-model="payloadVisible" :title="t('deadLetter.payloadTitle')" class="tp-dialog--lg" data-test="dead-letter-payload-dialog">
         <pre class="payload-pre" data-test="dead-letter-payload-body">{{ payloadText }}</pre>
         <template #footer>
           <el-button type="primary" data-test="dead-letter-payload-close" @click="payloadVisible = false">
@@ -266,7 +266,7 @@
       </el-dialog>
 
       
-      <el-dialog v-model="staleDialogVisible" :title="t('deadLetter.staleTitle')" width="520px" data-test="dead-letter-stale-dialog">
+      <el-dialog v-model="staleDialogVisible" :title="t('deadLetter.staleTitle')" class="tp-dialog--md" data-test="dead-letter-stale-dialog">
         <p class="confirm-lead">{{ t('deadLetter.staleLead', { fp: staleRow ? shortFp(staleRow.messageFingerprint) : '', hours: DEAD_LETTER_STALE_HOURS }) }}</p>
         <p class="confirm-note">{{ t('deadLetter.staleNote') }}</p>
         <template #footer>
@@ -278,7 +278,7 @@
       </el-dialog>
 
       
-      <el-dialog v-model="batchDialogVisible" :title="batchMode === 'queue' ? t('deadLetter.batchQueueTitle') : t('deadLetter.batchClassTitle')" width="560px" data-test="dead-letter-batch-dialog">
+      <el-dialog v-model="batchDialogVisible" :title="batchMode === 'queue' ? t('deadLetter.batchQueueTitle') : t('deadLetter.batchClassTitle')" class="tp-dialog--md" data-test="dead-letter-batch-dialog">
         <p class="confirm-lead">
           <span>{{ t('deadLetter.batchScopeLabel') }}</span>
           <el-tag size="small" class="scope-tag">{{ batchQueue }}</el-tag>
@@ -298,7 +298,7 @@
       </el-dialog>
 
       
-      <el-dialog v-model="voidDialogVisible" :title="t('deadLetter.voidTitle')" width="520px" data-test="dead-letter-void-dialog">
+      <el-dialog v-model="voidDialogVisible" :title="t('deadLetter.voidTitle')" class="tp-dialog--md" data-test="dead-letter-void-dialog">
         <p class="confirm-lead">{{ t('deadLetter.voidLead', { fp: voidRow ? shortFp(voidRow.messageFingerprint) : '' }) }}</p>
         <el-form label-position="top">
           <el-form-item :label="t('deadLetter.voidReasonLabel')" required>

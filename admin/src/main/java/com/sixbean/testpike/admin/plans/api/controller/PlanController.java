@@ -98,7 +98,11 @@ public class PlanController {
     public Response<Integer> assign(@PathVariable long id, @RequestBody PlanAssignRequest request) {
         CurrentUser user = UserContext.current();
         PlanView plan = corePlanClient.get(id);
-        guard.assertCanManage(user, plan.projectId());
+        // Same capability as the case-list assignment doors: the plan dialog is a
+        // second entry into "assign executors", so it must not answer a different
+        // authorization question than /cases/{id}/assign (granted key or project
+        // owner/manager, administrator first).
+        guard.assertCanAssignCase(user, plan.projectId());
         return Response.builderSuccess(corePlanClient.assign(id, request));
     }
 

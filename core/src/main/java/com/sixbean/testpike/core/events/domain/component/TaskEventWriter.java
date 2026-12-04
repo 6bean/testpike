@@ -31,6 +31,12 @@ public class TaskEventWriter {
 
     public static final String LEVEL_STEP = "step";
     public static final String LEVEL_ERROR = "error";
+    /**
+     * End-of-stream mark of a run that ended as expected: the tail door seals
+     * on this level (or error), so a normal finish no longer borrows the
+     * failure level to make the window stop following.
+     */
+    public static final String LEVEL_TERMINAL = "terminal";
 
     private final JdbcTemplate jdbc;
     private final ConfigService configService;
@@ -70,6 +76,11 @@ public class TaskEventWriter {
         append(jobKind, jobRef, runToken, LEVEL_ERROR, summary, detail, null, null);
     }
 
+    /** Run ended as expected: the stream is sealed on this end mark. */
+    public void terminal(String jobKind, String jobRef, String runToken, String summary, String detail) {
+        append(jobKind, jobRef, runToken, LEVEL_TERMINAL, summary, detail, null, null);
+    }
+
     /** Current detail display budget; an unreadable knob row falls back to the default. */
     public int detailBudget() {
         try {
@@ -103,7 +114,7 @@ public class TaskEventWriter {
                 ? value
                 : value.substring(0, budget) + "\n…（共 "
                         + value.getBytes(StandardCharsets.UTF_8).length
-                        + " 字节，超出显示上限，可点「展开全文」）";
+                        + " 字节，超出显示上限，可点「展开全文」）"; // no-cjk-keep: wire-contract TRAIL_FULL_POINTER_MARK parsed by frontend/src/utils/serverTextWire.ts
     }
 }
 

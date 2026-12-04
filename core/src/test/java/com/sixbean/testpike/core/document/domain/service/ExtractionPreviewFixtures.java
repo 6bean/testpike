@@ -16,6 +16,34 @@ final class ExtractionPreviewFixtures {
     private ExtractionPreviewFixtures() {
     }
 
+    /**
+     * Stable 64-hex digest from a seed: the picture asset table dedupes rows
+     * per (document, sha256), so fixtures seed two uuid halves to keep replant
+     * deterministic. Shared single source for every test that plants assets.
+     */
+    static String sha64(String seed) {
+        String a = UUID.nameUUIDFromBytes(seed.getBytes(StandardCharsets.UTF_8))
+                .toString().replace("-", "");
+        String b = UUID.nameUUIDFromBytes((seed + "#pad").getBytes(StandardCharsets.UTF_8))
+                .toString().replace("-", "");
+        return a + b;
+    }
+
+    /**
+     * Bulk-delete rows by the ids a test planted, then reset the list so the
+     * same fixture stays reusable across cases. Single source for the DELETE
+     * shape every picture/doc fixture sweep needs (empty list = no-op).
+     */
+    static void deleteByIds(JdbcTemplate jdbc, String table, List<Long> ids) {
+        if (ids.isEmpty()) {
+            return;
+        }
+        jdbc.update("DELETE FROM " + table + " WHERE id IN ("
+                + String.join(",", ids.stream().map(x -> "?").toList()) + ")",
+                ids.toArray());
+        ids.clear();
+    }
+
     record Docs(long projectId, long docId) {
     }
 

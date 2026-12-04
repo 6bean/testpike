@@ -155,7 +155,9 @@ class ScriptRepairServiceTest {
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> scriptRepairService.record(recordInput(pid, info.id(), 4)));
         assertEquals(BizErrorCode.VALIDATION_ERROR, ex.getCode());
-        assertTrue(ex.getMessage().contains("1=通过 2=未过 3=闸外跳过"), "人话点名合法值域：" + ex.getMessage());
+        assertTrue(ex.getMessage().contains("1=passed 2=not passed 3=skipped outside the gate"),
+                "fallback must name the allowed outcome values: " + ex.getMessage());
+        assertEquals("repair.service.outcome_unsupported", ex.getMessageKey());
     }
 
     @Test
@@ -262,7 +264,8 @@ class ScriptRepairServiceTest {
                 () -> scriptRepairService.trialTask(
                         new TrialRepairTaskInput(999_999_999L, "v2", actionJson("修复"))));
         assertEquals(BizErrorCode.NOT_FOUND, ex.getCode());
-        assertTrue(ex.getMessage().contains("来源任务不存在"), "人话点名：" + ex.getMessage());
+        assertEquals("repair.service.source_task_not_found", ex.getMessageKey(),
+                "refusal must carry its dictionary key");
     }
 
     @Test
@@ -276,7 +279,9 @@ class ScriptRepairServiceTest {
                     () -> scriptRepairService.trialTask(
                             new TrialRepairTaskInput(source, "v2", actionJson("修复"))));
             assertEquals(BizErrorCode.NOT_FOUND, ex.getCode());
-            assertTrue(ex.getMessage().contains("无法发起修复验证"), "人话点名：" + ex.getMessage());
+            assertTrue(ex.getMessage().contains("Execution environments"),
+                    "fallback must quote the repair entry: " + ex.getMessage());
+            assertEquals("repair.service.environment_changed", ex.getMessageKey());
         } finally {
             cleanRepairFootprint(pid);
         }

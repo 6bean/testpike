@@ -172,7 +172,7 @@
       <el-dialog
         v-model="createVisible"
         :title="t('appauto.reservation.createTitle')"
-        width="640px"
+        class="tp-dialog--md"
         data-test="reservation-create-dialog"
       >
         <!-- ownership echo (iron rule 1): read-only, single-sourced from the
@@ -300,6 +300,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useProjectPageContext } from '@/composables/useProjectPageContext'
+import { startPointerDragSession } from '@/composables/usePointerDragSession'
 import ProjectOwnerEcho from '@/components/ProjectOwnerEcho.vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Refresh } from '@element-plus/icons-vue'
@@ -453,33 +454,38 @@ function msAt(laneEl: HTMLElement, clientX: number): number {
   return Math.round(raw / SNAP_MS) * SNAP_MS
 }
 
+let endBandDrag: (() => void) | null = null
+
 function onLanePointerDown(ev: PointerEvent, lane: ReservationCalendarLane) {
   if (!canCreate.value || ev.button !== 0) return
   const el = ev.currentTarget as HTMLElement
   const start = msAt(el, ev.clientX)
   drag.value = { lane, a: start, b: start }
   dragMoved.value = false
-  const move = (e: PointerEvent) => {
-    if (!drag.value) return
-    drag.value.b = msAt(el, e.clientX)
-    if (Math.abs(drag.value.b - drag.value.a) > SNAP_MS / 2) dragMoved.value = true
-  }
-  const up = () => {
-    window.removeEventListener('pointermove', move)
-    window.removeEventListener('pointerup', up)
-    const d = drag.value
-    drag.value = null
-    if (!d) return
-    const lo = Math.min(d.a, d.b)
-    const hi = Math.max(d.a, d.b)
-    if (dragMoved.value && hi - lo >= SNAP_MS) {
-      openCreateDialog(lane, isoOf(lo), isoOf(hi))
-    } else if (!dragMoved.value && d.a >= fromMs.value && d.a <= toMs.value) {
-      openCreateDialog(lane, isoOf(d.a), isoOf(Math.min(d.a + 3600000, toMs.value)))
-    }
-  }
-  window.addEventListener('pointermove', move)
-  window.addEventListener('pointerup', up)
+  endBandDrag?.()
+  // One fold for move/up/cancel: an interrupted band drag must not leave the
+  // window listeners alive (hover would keep re-banding the selection and a
+  // stray later click could fire the create dialog nobody asked for).
+  endBandDrag = startPointerDragSession(ev, {
+    onMove: (e) => {
+      if (!drag.value) return
+      drag.value.b = msAt(el, e.clientX)
+      if (Math.abs(drag.value.b - drag.value.a) > SNAP_MS / 2) dragMoved.value = true
+    },
+    onEnd: (e, cancelled) => {
+      endBandDrag = null
+      const d = drag.value
+      drag.value = null
+      if (!d || cancelled) return
+      const lo = Math.min(d.a, d.b)
+      const hi = Math.max(d.a, d.b)
+      if (dragMoved.value && hi - lo >= SNAP_MS) {
+        openCreateDialog(lane, isoOf(lo), isoOf(hi))
+      } else if (!dragMoved.value && d.a >= fromMs.value && d.a <= toMs.value) {
+        openCreateDialog(lane, isoOf(d.a), isoOf(Math.min(d.a + 3600000, toMs.value)))
+      }
+    },
+  })
 }
 
 const createVisible = ref(false)
@@ -612,6 +618,8 @@ onMounted(() => {
   load()
 })
 onUnmounted(() => {
+  endBandDrag?.()
+  endBandDrag = null
   drag.value = null
 })
 

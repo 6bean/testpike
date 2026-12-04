@@ -52,10 +52,14 @@ class CaseSimilarityBridgeTest {
     @Test
     void blankQueryRejected() {
         login();
-        assertThrows(ServiceException.class,
+        ServiceException missingText = assertThrows(ServiceException.class,
                 () -> controller.check(new SimilarityCheckRequest(11L, "  ", null)));
-        assertThrows(ServiceException.class,
+        assertTrue(missingText.getMessage().contains("用例详情"),
+                "queryText refusal must name the editor entry: " + missingText.getMessage());
+        ServiceException missingProject = assertThrows(ServiceException.class,
                 () -> controller.check(new SimilarityCheckRequest(null, "文本", null)));
+        assertTrue(missingProject.getMessage().contains("顶栏"),
+                "projectId refusal must name the header switch: " + missingProject.getMessage());
     }
 
     

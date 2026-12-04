@@ -54,7 +54,7 @@ class EnvDeployAccessGuardTest {
                 () -> controller.recordDeploy(1L, new DeployInfoRequest("v2.0.1")),
                 "普通成员记录部署 → 403（IT-L6-01：非负责人 403）");
         assertEquals(40301, ex.getCode());
-        assertEquals("该操作仅项目负责人可执行", ex.getMessage());
+        assertEquals("Only the project owner may perform this action. Ask the owner to run it, or have an administrator adjust the project roles on the Members tab of the project detail page", ex.getMessage());
     }
 
     @Test

@@ -3,7 +3,6 @@ package com.sixbean.testpike.common.storage;
 import com.sixbean.testpike.common.exception.BizErrorCode;
 import com.sixbean.testpike.common.exception.ServiceException;
 
-import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 
@@ -13,62 +12,97 @@ public final class UploadFileTypes {
     
     public static final long MAX_ATTACHMENT_BYTES = 10L * 1024 * 1024;
 
-    
-    private static final Map<String, String> MIME_EXT = ordered(
-            "image/png", ".png",
-            "image/jpeg", ".jpg/.jpeg",
-            "image/gif", ".gif",
-            "image/webp", ".webp");
-
-    
-    private static final Map<String, String> EXT_MIME = ordered(
-            ".png", "image/png",
-            ".jpg", "image/jpeg",
-            ".jpeg", "image/jpeg",
-            ".gif", "image/gif",
-            ".webp", "image/webp");
-
     private UploadFileTypes() {
     }
 
     
     public static String validateAttachment(String fileName, String declaredContentType, byte[] content) {
+        return validateAttachment(UploadChannel.CHAT_IMAGE, fileName, declaredContentType, content);
+    }
+
+    /**
+     * Channel-aware attachment validation against the upload catalog single
+     * source. Image channels keep the strict per-format byte sniff; document
+     * additions (pdf / docx / xlsx on the comment door) are verified by their
+     * container signature only, because OOXML parts share one ZIP signature
+     * and the comment door stores the file verbatim without parsing it.
+     */
+    public static String validateAttachment(UploadChannel channel, String fileName,
+            String declaredContentType, byte[] content) {
+        UploadFormatSpec spec = UploadFormatCatalog.spec(channel);
+        boolean docCapable = spec.magicMimes().contains(UploadFormatCatalog.ZIP_MAGIC);
         if (content == null || content.length == 0) {
-            throw new ServiceException("附件内容为空", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("附件内容为空", BizErrorCode.VALIDATION_ERROR).withMessageKey("upload.attach.empty"); // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
         }
         if (content.length > MAX_ATTACHMENT_BYTES) {
             throw new ServiceException("附件大小超过限制（上限 10MB，当前 "
-                    + (content.length / 1024 / 1024) + "MB）", BizErrorCode.VALIDATION_ERROR);
+                    + (content.length / 1024 / 1024) + "MB）", BizErrorCode.VALIDATION_ERROR).withMessageKey("upload.attach.too_large", (content.length / 1024 / 1024)); // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key chain
         }
         String lower = fileName == null ? "" : basename(fileName).toLowerCase(Locale.ROOT);
-        String byExt = EXT_MIME.entrySet().stream()
+        String byExt = spec.extensionToMime().entrySet().stream()
                 .filter(e -> lower.endsWith(e.getKey()))
                 .map(Map.Entry::getValue)
                 .findFirst()
                 .orElse(null);
         if (byExt == null) {
-            throw new ServiceException("附件格式不支持（可选：" + String.join(" / ", MIME_EXT.values()) + "）",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("附件格式不支持（可选：" + spec.acceptHint() + "）",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("upload.attach.format_unsupported", spec.acceptHint());
         }
-        String magic = detectMagic(content);
+        if (isLegacyOle2(content)) {
+            throw new ServiceException("「" + fileName + "」是旧版 Office 格式（.doc/.xls/.ppt），"
+                    + "不被接受；请在评论输入框的附件入口改传另存为 .docx/.xlsx 的文件",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("upload.attach.legacy_office", fileName);
+        }
+        String magic = detectMagic(content, docCapable);
         if (magic == null) {
-            throw new ServiceException("「" + fileName + "」不是有效的图片文件（文件内容与扩展名不符）",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("「" + fileName + "」不是有效的"
+                    + (docCapable ? "图片/文档" : "图片") + "文件（文件内容与扩展名不符）",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("upload.attach.content_mismatch", fileName);
         }
-        if (!magic.equals(byExt)) {
-            throw new ServiceException("附件扩展名与实际图片格式不符（拒绝伪装文件）",
-                    BizErrorCode.VALIDATION_ERROR);
+        boolean matches = magic.equals(byExt)
+                || (UploadFormatCatalog.ZIP_MAGIC.equals(magic)
+                        && byExt.startsWith("application/vnd.openxmlformats"));
+        if (!matches) {
+            throw new ServiceException("附件扩展名与实际"
+                    + (docCapable ? "文件" : "图片") + "格式不符（拒绝伪装文件）",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("upload.attach.extension_mismatch");
         }
         String declared = normalizeDeclared(declaredContentType);
-        if (!declared.isEmpty() && !magic.equals(declared)) {
+        boolean declaredOk = declared.isEmpty() || magic.equals(declared)
+                // Browsers routinely stamp opaque MIME on drag-dropped files;
+                // for container-checked documents any application/* label is
+                // informational, the byte sniff is authoritative.
+                || (docCapable && declared.equals("application/octet-stream"))
+                || (docCapable && UploadFormatCatalog.ZIP_MAGIC.equals(magic)
+                        && declared.startsWith("application/"));
+        if (!declaredOk) {
             throw new ServiceException("附件声明格式与实际内容不符（拒绝伪装文件）",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("upload.attach.declared_mismatch");
         }
-        return magic;
+        return magic.equals(UploadFormatCatalog.ZIP_MAGIC) ? byExt : magic;
     }
 
     
-    private static String detectMagic(byte[] b) {
+    /** OLE2 compound file (legacy .doc/.xls/.ppt) — refused with save-as guidance. */
+    private static boolean isLegacyOle2(byte[] b) {
+        return b.length >= 4 && (b[0] & 0xFF) == 0xD0 && (b[1] & 0xFF) == 0xCF
+                && (b[2] & 0xFF) == 0x11 && (b[3] & 0xFF) == 0xE0;
+    }
+
+    /**
+     * Byte sniff. Container signatures (ZIP for OOXML, PDF) are only
+     * reported for channels whose catalog row declares them, so image doors
+     * keep refusing zip/pdf payloads with the legacy wording path.
+     */
+    private static String detectMagic(byte[] b, boolean containerAware) {
+        if (containerAware) {
+            if (b.length >= 4 && b[0] == '%' && b[1] == 'P' && b[2] == 'D' && b[3] == 'F') {
+                return "application/pdf";
+            }
+            if (b.length >= 4 && b[0] == 'P' && b[1] == 'K' && b[2] == 0x03 && b[3] == 0x04) {
+                return UploadFormatCatalog.ZIP_MAGIC;
+            }
+        }
         if (b.length >= 4 && (b[0] & 0xFF) == 0x89 && b[1] == 'P' && b[2] == 'N' && b[3] == 'G') {
             return "image/png";
         }
@@ -99,14 +133,5 @@ public final class UploadFileTypes {
     private static String basename(String fileName) {
         int slash = Math.max(fileName.lastIndexOf('/'), fileName.lastIndexOf('\\'));
         return slash >= 0 ? fileName.substring(slash + 1) : fileName;
-    }
-
-    
-    private static Map<String, String> ordered(String... kv) {
-        Map<String, String> m = new LinkedHashMap<>();
-        for (int i = 0; i < kv.length; i += 2) {
-            m.put(kv[i], kv[i + 1]);
-        }
-        return java.util.Collections.unmodifiableMap(m);
     }
 }

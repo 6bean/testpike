@@ -2,6 +2,7 @@ package com.sixbean.testpike.core.webelement.domain.component;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sixbean.testpike.common.clientobject.Response;
+import com.sixbean.testpike.common.exception.ServiceException;
 import com.sixbean.testpike.core.CoreApplication;
 import com.sixbean.testpike.core.explore.api.dto.ExploreSessionView;
 import com.sixbean.testpike.core.project.domain.service.ProjectService;
@@ -21,6 +22,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -238,6 +240,14 @@ class SiteSurveyDiffProposalTest {
 
     private static String tail() {
         return UUID.randomUUID().toString().substring(0, 8);
+    }
+
+    /** A run with no ledger row refuses with the stable key the UI renders. */
+    @Test
+    void unknownRunRefusalCarriesTheDiffKey() {
+        ServiceException refusal = assertThrows(ServiceException.class,
+                () -> diffProposal.proposal(-1L, -1L));
+        assertEquals("webelement.survey.diff_run_not_found", refusal.getMessageKey());
     }
 
     @AfterEach

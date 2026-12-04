@@ -113,7 +113,7 @@ class EmbeddingFallbackChainProviderCapTest {
     }
 
     @Test
-    void 超限输入按端点上限拆分_向量序与用量守恒() {
+    void overCapInputsSplitByEndpointCapPreservingOrderAndUsage() {
         List<Integer> sentSizes = new ArrayList<>();
         List<List<String>> sentInputs = new ArrayList<>();
         LlmProviderFactory factory = recordingFactory(sentSizes, sentInputs, Map.of());
@@ -123,7 +123,7 @@ class EmbeddingFallbackChainProviderCapTest {
                 resolverWithK8(null, new EmbeddingProperties()))
                 .embed(EmbeddingCompletionRequest.of("caller-default-model", inputs(25)), 0L);
 
-        assertEquals(List.of(10, 10, 5), sentSizes, "25 条输入在 cap=10 端点上须拆为 10/10/5 三请求");
+        assertEquals(List.of(10, 10, 5), sentSizes, "25 inputs on a cap=10 endpoint must split into requests of 10/10/5");
         List<Float> order = new ArrayList<>();
         for (float[] vector : result.embeddings()) {
             order.add(vector[0]);
@@ -132,14 +132,14 @@ class EmbeddingFallbackChainProviderCapTest {
         for (int i = 0; i < 25; i++) {
             expected.add((float) i);
         }
-        assertEquals(expected, order, "分段结果拼接后序=输入序（批量对齐前提不破坏）");
-        assertEquals(25, result.totalTokens(), "token 用量=各分段求和，禁只取末段");
-        assertEquals(15L, result.latencyMs(), "耗时=各分段求和");
+        assertEquals(expected, order, "merged segment order must equal input order so batch alignment holds");
+        assertEquals(25, result.totalTokens(), "token usage must sum every segment instead of only the last");
+        assertEquals(15L, result.latencyMs(), "latency must sum every segment");
         assertEquals("dashscope-compatible", result.provider());
     }
 
     @Test
-    void 上限内批次单发零漂移() {
+    void withinCapBatchGoesOutAsOneUnchangedRequest() {
         List<Integer> sentSizes = new ArrayList<>();
         List<List<String>> sentInputs = new ArrayList<>();
         LlmProviderFactory factory = recordingFactory(sentSizes, sentInputs, Map.of());
@@ -150,13 +150,13 @@ class EmbeddingFallbackChainProviderCapTest {
                 resolverWithK8(null, new EmbeddingProperties()))
                 .embed(EmbeddingCompletionRequest.of("caller-default-model", input), 0L);
 
-        assertEquals(List.of(8), sentSizes, "cap 内=单请求原样发出，零拆分零漂移");
-        assertEquals(List.of(input), sentInputs, "请求 input 引用集与顺序原样");
+        assertEquals(List.of(8), sentSizes, "within cap the batch is sent as a single unchanged request");
+        assertEquals(List.of(input), sentInputs, "per-request input sets and their order stay unchanged");
         assertEquals(8, result.embeddings().size());
     }
 
     @Test
-    void 端点无上限值时取保守缺省10() {
+    void missingEndpointCapFallsBackToConservativeDefaultTen() {
         List<Integer> sentSizes = new ArrayList<>();
         List<List<String>> sentInputs = new ArrayList<>();
         LlmProviderFactory factory = recordingFactory(sentSizes, sentInputs, Map.of());
@@ -168,11 +168,11 @@ class EmbeddingFallbackChainProviderCapTest {
         chain(factory, List.of(noCap), new EmbeddingBatchSizeResolver(null, new EmbeddingProperties()))
                 .embed(EmbeddingCompletionRequest.of("m", inputs(12)), 0L);
 
-        assertEquals(List.of(10, 2), sentSizes, "无行级 cap=保守缺省 10 钳制（12→10/2）");
+        assertEquals(List.of(10, 2), sentSizes, "missing per-endpoint cap clamps to conservative default 10 (12 -> 10/2)");
     }
 
     @Test
-    void K8热更键覆写保守缺省() {
+    void hotConfigKeyOverridesConservativeDefault() {
         List<Integer> sentSizes = new ArrayList<>();
         List<List<String>> sentInputs = new ArrayList<>();
         LlmProviderFactory factory = recordingFactory(sentSizes, sentInputs, Map.of());
@@ -182,11 +182,11 @@ class EmbeddingFallbackChainProviderCapTest {
                 resolverWithK8("4", new EmbeddingProperties()))
                 .embed(EmbeddingCompletionRequest.of("m", inputs(9)), 0L);
 
-        assertEquals(List.of(4, 4, 1), sentSizes, "K8 ai.embedding.provider-batch-cap=4 即下一请求生效");
+        assertEquals(List.of(4, 4, 1), sentSizes, "config key ai.embedding.provider-batch-cap=4 applies from the next request");
     }
 
     @Test
-    void 拆分后某段维度不符仍逐段fail_fast() {
+    void segmentDimensionMismatchFailsFastWithoutSilentStorage() {
         List<Integer> sentSizes = new ArrayList<>();
         List<List<String>> sentInputs = new ArrayList<>();
         // segment 2 answers with 3-dim vectors while the endpoint anchor is 4
@@ -197,6 +197,6 @@ class EmbeddingFallbackChainProviderCapTest {
                 resolverWithK8(null, new EmbeddingProperties()))
                 .embed(EmbeddingCompletionRequest.of("m", inputs(12)), 0L));
 
-        assertEquals(List.of(10, 2), sentSizes, "第二段维度违规即断链，禁静默入库错维向量");
+        assertEquals(List.of(10, 2), sentSizes, "second segment dimension violation breaks the chain instead of storing wrong-dimension vectors");
     }
 }

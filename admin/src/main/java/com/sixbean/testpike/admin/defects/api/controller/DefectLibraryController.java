@@ -6,6 +6,8 @@ import com.sixbean.testpike.admin.cases.app.component.CaseProjectResolver;
 import com.sixbean.testpike.admin.defects.api.dto.DefectCreateRequest;
 import com.sixbean.testpike.admin.defects.api.dto.DefectExportResultView;
 import com.sixbean.testpike.admin.defects.api.dto.DefectLibraryView;
+import com.sixbean.testpike.admin.defects.api.dto.DefectRetestConclusionRequest;
+import com.sixbean.testpike.admin.defects.api.dto.DefectRetestView;
 import com.sixbean.testpike.admin.defects.api.dto.DefectSummaryView;
 import com.sixbean.testpike.admin.defects.api.dto.DefectTransitionRequest;
 import com.sixbean.testpike.admin.defects.api.dto.DefectUpdateRequest;
@@ -121,5 +123,36 @@ public class DefectLibraryController {
     public Response<DefectExportResultView> export(@RequestBody ExportDefectsRequest request) {
         guard.assertCanExportDefect(UserContext.current(), request.projectId());
         return Response.builderSuccess(coreDefectLibraryClient.exportDefects(request));
+    }
+
+    /** Launch a retest batch from the defect drawer (in-flight batches are reused). */
+    @PostMapping("/{id}/retest")
+    @RequirePermission("perm:testops:defect-lib")
+    public Response<DefectRetestView> initiateRetest(@PathVariable long id) {
+        CurrentUser user = UserContext.current();
+        DefectLibraryView defect = coreDefectLibraryClient.get(id);
+        guard.assertCanWriteCase(user, defect.projectId());
+        return Response.builderSuccess(coreDefectLibraryClient.initiateRetest(id));
+    }
+
+    /** Archive one retest conclusion; the fixed path closes through the defect state machine. */
+    @PostMapping("/{id}/retest-conclusion")
+    @RequirePermission("perm:testops:defect-lib")
+    public Response<DefectRetestView> recordRetestConclusion(@PathVariable long id,
+                                                             @RequestBody DefectRetestConclusionRequest request) {
+        CurrentUser user = UserContext.current();
+        DefectLibraryView defect = coreDefectLibraryClient.get(id);
+        guard.assertCanWriteCase(user, defect.projectId());
+        return Response.builderSuccess(coreDefectLibraryClient.recordRetestConclusion(id, request));
+    }
+
+    /** Read the linked retest batch and the archived conclusion timeline. */
+    @GetMapping("/{id}/retest")
+    @RequirePermission("perm:testops:defect-lib")
+    public Response<DefectRetestView> retest(@PathVariable long id) {
+        CurrentUser user = UserContext.current();
+        DefectLibraryView defect = coreDefectLibraryClient.get(id);
+        guard.assertCanView(user, defect.projectId());
+        return Response.builderSuccess(coreDefectLibraryClient.retest(id));
     }
 }

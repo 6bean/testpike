@@ -13,6 +13,8 @@ from conftest import (ADMIN_PASSWORD, BASE_URL, API_ORIGIN, core_base_url,
                       launch_provider_stub)
 from playwright.sync_api import expect
 
+from dialog_geom import gauge_dialog
+
 pytestmark = pytest.mark.timeout(300)
 
 # All service doors come from the conftest single source (chain-slot aware);
@@ -120,6 +122,7 @@ def test_nl_step_wizard_generate_merge_persist(page, collectors):
         page.locator('[data-test="detail-script-tree-edit"]').click()
         dialog = page.locator('[data-test="step-tree-dialog"]')
         expect(dialog).to_be_visible(timeout=10000)
+        gauge_dialog(page, '[data-test="step-tree-dialog"]', "step-tree-dialog")
         nl_btn = page.locator('[data-test="step-tree-nl-open"]')
         expect(nl_btn).to_be_visible(timeout=10000)
         expect(nl_btn).to_be_enabled(timeout=5000)
@@ -128,6 +131,7 @@ def test_nl_step_wizard_generate_merge_persist(page, collectors):
         nl_btn.click()
         nl_dialog = page.locator('[data-test="step-tree-nl-dialog"]')
         expect(nl_dialog).to_be_visible(timeout=10000)
+        gauge_dialog(page, '[data-test="step-tree-nl-dialog"]', "step-tree-nl-dialog")
         page.locator('[data-test="step-tree-nl-desc"]').fill("点击结算按钮")
         page.locator('[data-test="step-tree-nl-generate"]').click()
         gate_alert = page.locator('[data-test="step-tree-nl-gate-off-alert"]')
@@ -157,6 +161,7 @@ def test_nl_step_wizard_generate_merge_persist(page, collectors):
         page.locator('[data-test="step-tree-save"]').click()
         diff_dialog = page.locator('[data-test="step-tree-diff-dialog"]')
         expect(diff_dialog).to_be_visible(timeout=10000)
+        gauge_dialog(page, '[data-test="step-tree-diff-dialog"]', "step-tree-diff-dialog")
         page.locator('[data-test="step-tree-diff-confirm"]').click()
         expect(diff_dialog).not_to_be_visible(timeout=30000)
         expect(dialog).not_to_be_visible(timeout=10000)

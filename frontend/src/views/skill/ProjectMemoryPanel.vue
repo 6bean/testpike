@@ -133,14 +133,14 @@
     <el-dialog
       v-model="formVisible"
       :title="t('skill.memoryCreateTitle')"
-      width="640px"
+      class="tp-dialog--md"
       destroy-on-close
       data-test="memory-form-dialog"
     >
       <el-form ref="formRef" :model="form" :rules="formRules" label-width="110px" scroll-to-error>
         <el-form-item :label="t('skill.projectLabel')">
           <span class="owner-echo" data-test="memory-owner-echo">
-            {{ t('components.ownerEcho.label') }}{{ projectName }}{{ t('components.ownerEcho.switchHint') }}
+            {{ t('components.ownerEcho.label') }}{{ projectName }}
           </span>
         </el-form-item>
         <el-form-item :label="t('skill.memoryContentLabel')" prop="content">

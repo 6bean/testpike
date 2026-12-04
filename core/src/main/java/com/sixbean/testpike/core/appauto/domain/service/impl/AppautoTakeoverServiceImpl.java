@@ -61,13 +61,17 @@ public class AppautoTakeoverServiceImpl implements AppautoTakeoverService {
                 new MapSqlParameterSource("devId", input.deviceId()),
                 rs -> rs.next() ? rs.getLong(1) : null);
         if (projectId == null) {
-            throw new ServiceException("设备不存在或已被移除——请先在「APP 自动化 → 设备台账」确认设备",
-                    BizErrorCode.NOT_FOUND);
+            throw new ServiceException("Device not found or already removed - check the device on the"
+                    + " device inventory page under App Automation first", BizErrorCode.NOT_FOUND)
+                    .withMessageKey("appauto.takeover.err.deviceMissing");
         }
         Long occupierId = resolveOccupier(input.deviceId());
         if (occupierId == null) {
-            throw new ServiceException("该设备当前没有进行中的占用会话（空闲）——无需接管，"
-                    + "请在「设备墙」对该设备直接发起「执行监看」或派发执行批次", BizErrorCode.RESOURCE_CONFLICT);
+            throw new ServiceException("The device has no active occupancy session right now (idle), so a"
+                    + " takeover is unnecessary - start Execution monitoring for this device on the"
+                    + " \"Device wall\" page or dispatch a run batch instead",
+                    BizErrorCode.RESOURCE_CONFLICT)
+                    .withMessageKey("appauto.takeover.err.deviceIdle");
         }
         Long inflight = jdbc.query("""
                 SELECT id FROM tp_appauto_takeover_request
@@ -77,9 +81,11 @@ public class AppautoTakeoverServiceImpl implements AppautoTakeoverService {
                 .addValue("req", input.requesterId()),
                 rs -> rs.next() ? rs.getLong(1) : null);
         if (inflight != null) {
-            throw new ServiceException("你已有一条对该设备的接管申请正在等待对方确认（同设备在途仅一条）"
-                    + "——请先联系占用者在「执行监看」处理该申请，或待申请到期后重新点击「申请接管」",
-                    BizErrorCode.RESOURCE_CONFLICT);
+            throw new ServiceException("You already have a takeover request for this device waiting for"
+                    + " the occupier to confirm (only one in flight per device) - ask the occupier to"
+                    + " decide on the \"Execution monitoring\" page, or click \"Request takeover\" again"
+                    + " after this request expires", BizErrorCode.RESOURCE_CONFLICT)
+                    .withMessageKey("appauto.takeover.err.requestInflight");
         }
         LocalDateTime expiresAt = LocalDateTime.now()
                 .plusSeconds(configReader.takeoverRequestTtlSeconds());
@@ -100,10 +106,8 @@ public class AppautoTakeoverServiceImpl implements AppautoTakeoverService {
                 """, params, Long.class);
         long requestId = id == null ? 0L : id;
         notify(occupierId, projectId, "TAKEOVER_REQUEST",
-                "有人申请接管你占用的设备",
-                "用户申请在你的设备会话期间直接操作设备（接管不改占用归属，你的跑批任务不受影响，"
-                        + "但接管期间的画面操作可能干扰当前会话）。请确认或拒绝；同意即生效，"
-                        + "超时未处理申请自动作废。",
+                "有人申请接管你占用的设备", // no-cjk-keep: notification title is stored as plain text, no locale key channel (ticket in progress ledger)
+                "用户申请在你的设备会话期间直接操作设备（接管不改占用归属，你的跑批任务不受影响，但接管期间的画面操作可能干扰当前会话）。请确认或拒绝；同意即生效，超时未处理申请自动作废。", // no-cjk-keep: notification body is stored as plain text, no locale key channel (ticket in progress ledger)
                 "TAKEOVER_REQ:" + requestId);
         return get(requestId);
     }
@@ -112,11 +116,11 @@ public class AppautoTakeoverServiceImpl implements AppautoTakeoverService {
     @Audit(objectType = "appauto_takeover", action = "agree", objectId = "#requestId")
     public AppautoTakeoverView agree(long requestId, long deciderId) {
         AppautoTakeoverView current = get(requestId);
-        requirePending(current, "同意");
-        requireOccupier(current, deciderId, "同意");
+        requirePending(current);
+        requireOccupier(current, deciderId);
         flipDecision(requestId, STATE_ACTIVE, deciderId);
-        receipt(current, "已同意你的接管申请", "对方已同意，现在可以在设备页进行接管操作。"
-                + "操作全程留痕，结束接管后画面自动归还原会话。");
+        receipt(current, "已同意你的接管申请", // no-cjk-keep: notification title is stored as plain text, no locale key channel (ticket in progress ledger)
+                "对方已同意，现在可以在设备页进行接管操作。操作全程留痕，结束接管后画面自动归还原会话。"); // no-cjk-keep: notification body is stored as plain text, no locale key channel (ticket in progress ledger)
         return get(requestId);
     }
 
@@ -124,11 +128,11 @@ public class AppautoTakeoverServiceImpl implements AppautoTakeoverService {
     @Audit(objectType = "appauto_takeover", action = "reject", objectId = "#requestId")
     public AppautoTakeoverView reject(long requestId, long deciderId) {
         AppautoTakeoverView current = get(requestId);
-        requirePending(current, "驳回");
-        requireOccupier(current, deciderId, "驳回");
+        requirePending(current);
+        requireOccupier(current, deciderId);
         flipDecision(requestId, STATE_REJECTED, deciderId);
-        receipt(current, "已拒绝你的接管申请", "对方拒绝了本次接管申请。如确有协作需要，"
-                + "建议先与对方沟通后再发起。");
+        receipt(current, "已拒绝你的接管申请", // no-cjk-keep: notification title is stored as plain text, no locale key channel (ticket in progress ledger)
+                "对方拒绝了本次接管申请。如确有协作需要，建议先与对方沟通后再发起。"); // no-cjk-keep: notification body is stored as plain text, no locale key channel (ticket in progress ledger)
         return get(requestId);
     }
 
@@ -136,12 +140,11 @@ public class AppautoTakeoverServiceImpl implements AppautoTakeoverService {
     @Audit(objectType = "appauto_takeover", action = "force", objectId = "#requestId")
     public AppautoTakeoverView force(long requestId, long adminOperatorId) {
         AppautoTakeoverView current = get(requestId);
-        requirePending(current, "强制接管");
+        requirePending(current);
         flipDecision(requestId, STATE_FORCED, adminOperatorId);
         notify(current.occupierId(), current.projectId(), "TAKEOVER_FORCED",
-                "管理员已强制接管你的设备会话",
-                "管理员对你的设备会话执行了强制接管（接管不改占用归属，你的跑批任务不受影响，"
-                        + "但接管期间的画面操作可能干扰当前会话）。原因与操作全程留痕可查。",
+                "管理员已强制接管你的设备会话", // no-cjk-keep: notification title is stored as plain text, no locale key channel (ticket in progress ledger)
+                "管理员对你的设备会话执行了强制接管（接管不改占用归属，你的跑批任务不受影响，但接管期间的画面操作可能干扰当前会话）。原因与操作全程留痕可查。", // no-cjk-keep: notification body is stored as plain text, no locale key channel (ticket in progress ledger)
                 "TAKEOVER_FORCED:" + requestId);
         return get(requestId);
     }
@@ -151,8 +154,10 @@ public class AppautoTakeoverServiceImpl implements AppautoTakeoverService {
     public AppautoTakeoverView end(long requestId, long operatorId) {
         AppautoTakeoverView current = get(requestId);
         if (!STATE_ACTIVE.equals(current.state()) && !STATE_FORCED.equals(current.state())) {
-            throw new ServiceException("该接管不在进行中（当前状态：" + current.state()
-                    + "）——请仅对进行中的接管在「执行监看」点击「结束接管」", BizErrorCode.RESOURCE_CONFLICT);
+            throw new ServiceException("This takeover is not active (current state: " + current.state()
+                    + ") - only an active takeover can be ended; click \"End takeover\" on the"
+                    + " \"Execution monitoring\" page once it is active", BizErrorCode.RESOURCE_CONFLICT)
+                    .withMessageKey("appauto.takeover.err.notActive", current.state());
         }
         int updated = jdbc.update("""
                 UPDATE tp_appauto_takeover_request
@@ -182,11 +187,12 @@ public class AppautoTakeoverServiceImpl implements AppautoTakeoverService {
     @Override
     public void enqueueInput(long requestId, long operatorId, List<Map<String, Object>> commands) {
         AppautoTakeoverView current = get(requestId);
-        requireChannelOpen(current, "下发输入指令");
+        requireChannelOpen(current);
         if (current.requesterId() != operatorId) {
-            throw new ServiceException("仅接管申请人可以向本次接管下发操作指令"
-                    + "——请用发起「申请接管」的账号操作，或重新点击「申请接管」",
-                    BizErrorCode.FORBIDDEN);
+            throw new ServiceException("Only the requester of this takeover can send operation commands"
+                    + " - retry with the account that created the request, or click Request takeover"
+                    + " again on the execution monitoring page", BizErrorCode.FORBIDDEN)
+                    .withMessageKey("appauto.takeover.err.notRequester");
         }
         if (commands == null || commands.isEmpty()) {
             return;
@@ -194,10 +200,13 @@ public class AppautoTakeoverServiceImpl implements AppautoTakeoverService {
         int cap = inputQueue.queueMax();
         long inflight = inputQueue.size(requestId);
         if (inflight + commands.size() > cap) {
-            throw new ServiceException("该接管的待注入指令已排队 " + inflight + " 条（上限 "
-                    + cap + " 条）——本批 " + commands.size() + " 条未受理，请等画面操作消化后再发"
-                    + "（连点过快会被丢弃，整批拒禁部分入账）——请在「执行监看」画面操作消化后再发送下一批",
-                    BizErrorCode.RESOURCE_CONFLICT);
+            throw new ServiceException("This takeover already has " + inflight + " queued input commands"
+                    + " (limit " + cap + "), so the " + commands.size() + " commands in this batch were not"
+                    + " accepted - wait for the on-screen operations to drain on the"
+                    + " \"Execution monitoring\" page, then send the next batch (rapid repeated taps are"
+                    + " dropped as a whole batch, never partially applied)",
+                    BizErrorCode.RESOURCE_CONFLICT)
+                    .withMessageKey("appauto.takeover.err.inputQueueFull", inflight, cap, commands.size());
         }
         inputQueue.enqueue(requestId, commands);
     }
@@ -205,11 +214,13 @@ public class AppautoTakeoverServiceImpl implements AppautoTakeoverService {
     @Override
     public List<Map<String, Object>> pollInputCommands(long requestId, long executorId, int limit) {
         AppautoTakeoverView current = get(requestId);
-        requireChannelOpen(current, "领取输入指令");
+        requireChannelOpen(current);
         Long holder = activeHolderExecutorId(current.deviceId());
         if (holder == null || !holder.equals(executorId)) {
-            throw new ServiceException("领取输入指令的执行器与设备当前持有的执行器不一致"
-                    + "（输入只能注入到真正握着设备的机器，防串机误注）", BizErrorCode.FORBIDDEN); // error-guidance-keep: executor-facing claim protocol error, consumer is the executor link (no on-screen entry; holder authority = lease rows)
+            throw new ServiceException("The executor claiming input commands is not the executor that"
+                    + " currently holds the device (input can only be injected into the machine really"
+                    + " holding it, which keeps injections from reaching another device)",
+                    BizErrorCode.FORBIDDEN); // error-guidance-keep: executor-facing claim protocol error, consumer is the executor link (no on-screen entry; holder authority = lease rows)
         }
         return inputQueue.drain(requestId, clampLimit(limit));
     }
@@ -238,11 +249,13 @@ public class AppautoTakeoverServiceImpl implements AppautoTakeoverService {
 
 
     
-    private void requireChannelOpen(AppautoTakeoverView current, String verb) {
+    private void requireChannelOpen(AppautoTakeoverView current) {
         if (!STATE_ACTIVE.equals(current.state()) && !STATE_FORCED.equals(current.state())) {
-            throw new ServiceException("接管尚未生效（当前状态：" + current.state()
-                    + "）——请等占用者「同意接管」或管理员「强制接管」生效后再" + verb,
-                    BizErrorCode.RESOURCE_CONFLICT);
+            throw new ServiceException("Takeover is not active yet (current state: " + current.state()
+                    + ") - wait until the occupier approves the request or an administrator forces it,"
+                    + " then retry the takeover action on the execution monitoring page",
+                    BizErrorCode.RESOURCE_CONFLICT)
+                    .withMessageKey("appauto.takeover.err.channelNotOpen", current.state());
         }
     }
 
@@ -289,8 +302,9 @@ public class AppautoTakeoverServiceImpl implements AppautoTakeoverService {
                 FROM tp_appauto_takeover_request WHERE id = :id
                 """, params, rs -> rs.next() ? toView(rs) : null);
         if (view == null) {
-            throw new ServiceException("接管申请不存在或已被移除（请刷新「执行监看」查看最新状态）",
-                    BizErrorCode.NOT_FOUND);
+            throw new ServiceException("Takeover request not found or already removed - please refresh"
+                    + " the execution monitoring page to see the latest state", BizErrorCode.NOT_FOUND)
+                    .withMessageKey("appauto.takeover.err.requestMissing");
         }
         if (STATE_PENDING.equals(view.state())
                 && view.expiresAt() != null && view.expiresAt().isBefore(LocalDateTime.now())) {
@@ -304,24 +318,28 @@ public class AppautoTakeoverServiceImpl implements AppautoTakeoverService {
         return view;
     }
 
-    private void requirePending(AppautoTakeoverView current, String verb) {
+    private void requirePending(AppautoTakeoverView current) {
         if (STATE_EXPIRED.equals(current.state())) {
-            throw new ServiceException("该接管申请已过期作废——请在「执行监看」重新点击「申请接管」",
-                    BizErrorCode.RESOURCE_CONFLICT);
+            throw new ServiceException("This takeover request already expired - click \"Request takeover\""
+                    + " again on the \"Execution monitoring\" page", BizErrorCode.RESOURCE_CONFLICT)
+                    .withMessageKey("appauto.takeover.err.requestExpired");
         }
         if (!STATE_PENDING.equals(current.state())) {
-            throw new ServiceException("该接管申请已被处理（当前状态：" + current.state()
-                    + "），本次" + verb + "未生效（请到「执行监看」刷新查看最新状态）",
-                    BizErrorCode.RESOURCE_CONFLICT);
+            throw new ServiceException("This takeover request has already been handled (current state: "
+                    + current.state() + "), so this action did not take effect - please refresh the"
+                    + " execution monitoring page for the latest state",
+                    BizErrorCode.RESOURCE_CONFLICT)
+                    .withMessageKey("appauto.takeover.err.requestHandled", current.state());
         }
     }
 
     
-    private void requireOccupier(AppautoTakeoverView current, long deciderId, String verb) {
+    private void requireOccupier(AppautoTakeoverView current, long deciderId) {
         if (current.occupierId() != deciderId) {
-            throw new ServiceException("仅设备当前占用会话的负责人可以" + verb
-                    + "接管申请；如需强制接管请联系管理员在「执行监看」使用「强制接管」",
-                    BizErrorCode.FORBIDDEN);
+            throw new ServiceException("Only the owner of the session currently occupying the device can"
+                    + " decide on this takeover request; for a forced takeover ask an administrator to use"
+                    + " \"Force takeover\" on the \"Execution monitoring\" page", BizErrorCode.FORBIDDEN)
+                    .withMessageKey("appauto.takeover.err.notOccupier");
         }
     }
 
@@ -337,7 +355,8 @@ public class AppautoTakeoverServiceImpl implements AppautoTakeoverService {
 
     private void receipt(AppautoTakeoverView current, String head, String detail) {
         notify(current.requesterId(), current.projectId(), "TAKEOVER_REQUEST",
-                "接管申请" + head, "设备（编号 " + current.deviceId() + "）的占用者" + detail,
+                "接管申请" + head, // no-cjk-keep: notification title is stored as plain text, no locale key channel (ticket in progress ledger)
+                "设备（编号 " + current.deviceId() + "）的占用者" + detail, // no-cjk-keep: notification body is stored as plain text, no locale key channel (ticket in progress ledger)
                 "TAKEOVER_DECIDED:" + current.id());
     }
 
@@ -347,7 +366,8 @@ public class AppautoTakeoverServiceImpl implements AppautoTakeoverService {
             notificationService.create(new NotificationCreateInput(
                     userId, projectId, eventType, title, content, dedupKey));
         } catch (Exception e) {
-            log.warn("接管站内信发送失败（接收人 id={} 事件={}）: {}", userId, eventType, e.getMessage());
+            log.warn("Takeover notification delivery failed (recipient id={} event={}): {}",
+                    userId, eventType, e.getMessage());
         }
     }
 

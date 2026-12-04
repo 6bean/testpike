@@ -200,8 +200,10 @@ public class DraftConfirmationServiceImpl implements DraftConfirmationService {
         }
         if (payload == null || !payload.isObject() || !payload.path("entries").isArray()) {
             throw new ServiceException(
-                    "该草案没有可勾选的候选条目，勾选清单无法修改——请回到对话中重新让 AI 生成提案，再点「确认草案」",
-                    BizErrorCode.VALIDATION_ERROR);
+                    "This draft carries no checkable candidate entries, so the check list cannot be"
+                    + " edited; have the AI regenerate the proposal in the conversation, then press"
+                    + " Confirm on the new card.",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.gate.confirm.draftCarriesNoCheckable");
         }
         Set<String> wanted = new LinkedHashSet<>();
         if (selectedNames != null) {
@@ -228,9 +230,11 @@ public class DraftConfirmationServiceImpl implements DraftConfirmationService {
                 // Fail-closed whole-edit refusal: the authorization list may
                 // only ever name what the server-side snapshot carries.
                 throw new ServiceException(
-                        "勾选清单包含草案候选之外的条目「" + name + "」，本次修改已拒绝"
-                                + "（勾选以服务端解析结果为唯一依据；请重新让 AI 生成提案后在卡上勾选，再点「确认草案」）",
-                        BizErrorCode.VALIDATION_ERROR);
+                        "The check list names an entry outside this draft's candidates: " + name
+                                + ". The edit was refused: ticks are authorized against the"
+                                + " server-side parse result only. Have the AI regenerate the"
+                                + " proposal, tick it on the card, then press Confirm.",
+                        BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.gate.confirm.checkListNamesAn", name);
             }
         }
         if (wanted.equals(current)) {
@@ -247,8 +251,9 @@ public class DraftConfirmationServiceImpl implements DraftConfirmationService {
         try {
             updated = payloadReader.writeValueAsString(payload);
         } catch (JsonProcessingException impossibleForATreeBuiltHere) {
-            throw new ServiceException("勾选清单无法保存——请在卡上重新保存一次；若仍失败，请重新让 AI 生成提案后再点「确认草案」",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The check list could not be saved; save it again on the card, and if it still"
+                    + " fails have the AI regenerate the proposal before you press Confirm.",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.gate.confirm.checkListCouldNot");
         }
         int flipped = named.update("""
                 UPDATE tp_ai_chat_draft SET payload_json = :payload, updated_at = now()
@@ -259,8 +264,10 @@ public class DraftConfirmationServiceImpl implements DraftConfirmationService {
                 .addValue("pending", STATUS_PENDING));
         if (flipped == 0) {
             throw new ServiceException(
-                    "草案状态已变化，勾选清单未保存——请刷新对话查看最新状态；卡上仍是待确认时，可重新点「确认草案」",
-                    BizErrorCode.RESOURCE_CONFLICT);
+                    "The draft status changed underneath this edit, so the check list was not saved;"
+                    + " reload the conversation to read the latest status, and while the card still"
+                    + " shows it as pending you can press Confirm again.",
+                    BizErrorCode.RESOURCE_CONFLICT).withMessageKey("aichat.gate.confirm.draftStatusChangedUnderneath");
         }
         return wanted.size();
     }
@@ -300,8 +307,10 @@ public class DraftConfirmationServiceImpl implements DraftConfirmationService {
         // One-shot consume before anything moves: without a live ticket the
         // door stays shut (proposal never self-applies — red line).
         if (confirmToken == null || confirmToken.isBlank()) {
-            throw new ServiceException("AI 草案需人工确认后才会写入——请先在对话卡上点「确认草案」申请确认票，再携票点「应用草案」",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("An AI draft is written only after a human confirms it; press Confirm on the"
+                    + " conversation card to request a confirmation ticket, then carry that ticket to"
+                    + " Apply draft. (AI chat panel)",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.gate.confirm.aiDraftIsWritten");
         }
         tokenStore.consume(confirmToken, draftId);
 
@@ -310,8 +319,9 @@ public class DraftConfirmationServiceImpl implements DraftConfirmationService {
         if (strategy == null) {
             // Loud refusal beats a silent half-apply: the ticket is spent and
             // nothing was written, an operator investigates the kind mismatch.
-            throw new ServiceException("该草案类型暂不支持确认写入（object_type=" + objectType
-                    + "），本次应用未生效——请重新让 AI 生成提案后再点「确认草案」", BizErrorCode.RESOURCE_CONFLICT);
+            throw new ServiceException("This draft type cannot be applied yet (object_type=" + objectType
+                    + "); nothing was written. Have the AI regenerate the proposal, then press"
+                    + " Confirm. (AI chat panel)", BizErrorCode.RESOURCE_CONFLICT).withMessageKey("aichat.gate.confirm.draftTypeCannotBe", objectType);
         }
         // The human's either-or choice (dual-payload requirement cards, )
         // rides through the SAME door; kinds without a dual shape ignore it.
@@ -326,8 +336,10 @@ public class DraftConfirmationServiceImpl implements DraftConfirmationService {
         if (flipToApplied(draftId, appliedVersion, operatorId) == 0) {
             // CAS lost (same draft applied concurrently): the ticket is spent,
             // the target row was written by the winning caller — refuse loudly.
-            throw new ServiceException("该草案已被处理，本次应用未生效——请刷新对话查看最新状态；卡上仍显示待确认时，可再点「应用草案」",
-                    BizErrorCode.RESOURCE_CONFLICT);
+            throw new ServiceException("This draft was already handled, so this apply did nothing; reload the"
+                    + " conversation to read the latest status, and while the card still shows it as"
+                    + " pending you can press Apply draft again. (AI chat panel)",
+                    BizErrorCode.RESOURCE_CONFLICT).withMessageKey("aichat.gate.confirm.draftWasAlreadyHandled");
         }
         // The same won CAS settles the linkage ledger row this card was
         // minted for (keyed by the draft context; no anchor = no-op).
@@ -406,8 +418,10 @@ public class DraftConfirmationServiceImpl implements DraftConfirmationService {
             byId.put(((Number) row.get("id")).longValue(), row);
         }
         if (confirmToken == null || confirmToken.isBlank()) {
-            throw new ServiceException("AI 草案组需人工确认后才会写入——请先在对话卡上点「一次全部接受」申请组确认票，再携票点「确认应用」",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("A group of AI drafts is written only after a human confirms it; press Accept all"
+                    + " on the conversation card to request the group ticket, then carry that ticket"
+                    + " to Confirm and apply. (AI chat panel)",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.gate.confirm.groupOfAiDrafts");
         }
         Set<Long> selected = new LinkedHashSet<>();
         if (selectedDraftIds != null) {
@@ -416,18 +430,23 @@ public class DraftConfirmationServiceImpl implements DraftConfirmationService {
                     // Shape error before the one-shot consume: a mistyped or
                     // cross-answer selection burns nothing, the human corrects
                     // the check-list and retries with the SAME ticket.
-                    throw new ServiceException("勾选的草案不在本回答的待确认清单中（id=" + id
-                            + "），本次组确认未生效，确认票未消耗——请在组卡上按卡面标题重新勾选，再点「一次全部接受」", BizErrorCode.VALIDATION_ERROR);
+                    throw new ServiceException("The checked draft is not in this answer's pending list (id=" + id
+                            + "); the group confirmation did not run and no confirmation ticket was"
+                            + " spent. Re-tick the cards by the titles shown on the group card, then"
+                            + " press Accept all. (AI chat panel)", BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.gate.confirm.checkedDraftIsNot", id);
                 }
                 if (!selected.add(id)) {
-                    throw new ServiceException("同一张草案卡被重复勾选（id=" + id
-                            + "），本次组确认未生效，确认票未消耗——请在组卡上取消重复勾选后重新点「一次全部接受」", BizErrorCode.VALIDATION_ERROR);
+                    throw new ServiceException("The same draft card was ticked twice (id=" + id
+                            + "); the group confirmation did not run and no confirmation ticket was"
+                            + " spent. Remove the duplicate tick on the group card, then press Accept"
+                            + " all. (AI chat panel)", BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.gate.confirm.sameDraftCardWas", id);
                 }
             }
         }
         if (selected.isEmpty()) {
-            throw new ServiceException("组确认未勾选任何草案卡——请在对话卡上勾选要接受的提案，再点「一次全部接受」",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The group confirmation received no ticked draft card; tick the proposals to"
+                    + " accept on the conversation card, then press Accept all. (AI chat panel)",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.gate.confirm.groupConfirmationReceivedNo");
         }
 
         tokenStore.consumeGroup(confirmToken, scope.wire());
@@ -454,15 +473,17 @@ public class DraftConfirmationServiceImpl implements DraftConfirmationService {
                 String keptName = targetNameOf(keptKind, keptTarget);
                 keptLines.add(new DraftGroupApplyItem(draftId, keptKind, keptName, keptTarget,
                         null, DraftGroupApplyItem.OUTCOME_NOT_TICKED,
-                        (keptName == null ? "本卡" : "「" + keptName + "」")
-                                + "本次未勾选，未写入——仍是待确认卡，之后可勾选再确认。"));
+                        (keptName == null ? "this card" : "\"" + keptName + "\"")
+                                + " was not ticked this round, so nothing was written; it stays a"
+                                + " pending card you can tick and confirm later."));
                 continue;
             }
             String objectType = (String) row.get("object_type");
             DraftWriteStrategy strategy = strategies.get(objectType);
             if (strategy == null) {
-                throw new ServiceException("该草案类型暂不支持确认写入（object_type=" + objectType
-                        + "），本次组确认未生效——请重新让 AI 生成提案后再点「一次全部接受」", BizErrorCode.RESOURCE_CONFLICT);
+                throw new ServiceException("This draft type cannot be applied yet (object_type=" + objectType
+                        + "); the group confirmation did not run. Have the AI regenerate the"
+                        + " proposal, then press Accept all. (AI chat panel)", BizErrorCode.RESOURCE_CONFLICT).withMessageKey("aichat.gate.confirm.draftTypeCannotBe2", objectType);
             }
             Long targetId = row.get("target_id") == null
                     ? null : ((Number) row.get("target_id")).longValue();
@@ -484,9 +505,10 @@ public class DraftConfirmationServiceImpl implements DraftConfirmationService {
                     row.put("base_version", current);
                 } else {
                     String objectName = targetNameOf(objectType, targetId);
-                    String note = "「" + objectName + "」已被其他改动更新到版本 " + current
-                            + "（本卡基于版本 " + base + "），本卡改动与其重叠，未写入——"
-                            + "可在该卡上一键重新生成新提案后再确认。";
+                    String note = "\"" + objectName + "\" was moved to version " + current
+                            + " by another change (this card is based on version " + base + ");"
+                            + " this card overlaps that change, so it was not written. Regenerate a"
+                            + " fresh proposal on this card, then confirm it.";
                     named.update("""
                             UPDATE tp_ai_chat_draft SET status = :stale, status_note = :note,
                                    updated_at = now()
@@ -503,9 +525,10 @@ public class DraftConfirmationServiceImpl implements DraftConfirmationService {
         }
         for (Map.Entry<Long, List<Long>> entry : checkedByTarget.entrySet()) {
             if (entry.getValue().size() > 1) {
-                throw new ServiceException("本次组确认在同一对象上勾选了多张草案卡（对象 id=" + entry.getKey()
-                        + "，卡 " + entry.getValue() + "）——一个对象一次组确认只落一张提案，"
-                        + "请取消其一后重新点「一次全部接受」发起确认", BizErrorCode.VALIDATION_ERROR);
+                throw new ServiceException("This group confirmation ticks several cards for the same object (object id="
+                        + entry.getKey() + ", cards " + entry.getValue() + "); one group run lands"
+                        + " one proposal per object. Untick one of them, then press Accept all again (AI chat panel)",
+                        BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.gate.confirm.groupConfirmationTicksSeveral", entry.getKey(), entry.getValue());
             }
         }
 
@@ -518,8 +541,10 @@ public class DraftConfirmationServiceImpl implements DraftConfirmationService {
             Integer appliedVersion = strategies.get(objectType).land(row, user, null);
             Long landedTarget = readBackTarget(draftId);
             if (flipToApplied(draftId, appliedVersion, operatorId) == 0) {
-                throw new ServiceException("该草案已被处理，本次组确认整组回滚——请刷新对话查看最新状态；仍是待确认的卡可重新点「一次全部接受」",
-                        BizErrorCode.RESOURCE_CONFLICT);
+                throw new ServiceException("This draft was already handled, so the whole group rolled back; reload the"
+                        + " conversation to read the latest status, and cards still pending can"
+                        + " press Accept all again (AI chat panel).",
+                        BizErrorCode.RESOURCE_CONFLICT).withMessageKey("aichat.gate.confirm.draftWasAlreadyHandled2");
             }
             // Each won line settles its own keyed ledger row inside the same
             // group transaction: a later refusal rolls the whole write set —
@@ -608,16 +633,26 @@ public class DraftConfirmationServiceImpl implements DraftConfirmationService {
             // A ticket binds ONE explicit group (its wire is the bound
             // value), so the read-all enumeration never opens the door.
             throw new ServiceException(
-                    "确认票只能针对单个对象类型的分组发起（形如 system:项目:对象类型 或 message:编号），"
-                            + "请在「待处置的未提交改动」中选中该分组后再点「一次全部接受」，本次确认未生效，确认票未消耗",
-                    BizErrorCode.VALIDATION_ERROR);
+                    "A confirmation ticket binds exactly one group of one object type (shaped like"
+                            + " system:<project>:<objectType> or message:<id>); select that group under"
+                            + " Un-landed changes to dispose, then press Accept all. This confirmation"
+                            + " did not run and no confirmation ticket was spent. (AI chat panel)",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.gate.confirm.confirmationTicketBindsExactly");
         }
         List<Map<String, Object>> rows = resolveGroupRows(scope);
         if (rows.isEmpty()) {
-            throw new ServiceException(scope.dialogScoped()
-                    ? "该回答下已没有待确认的草案卡（可能已处理或过期），本次确认未生效——请重新让 AI 生成提案后再点「一次全部接受」"
-                    : "该分组下已没有待确认的草案卡（可能已处理或过期），本次确认未生效——请回到「待处置的未提交改动」刷新后重新选择该分组",
-                    BizErrorCode.RESOURCE_CONFLICT);
+            if (scope.dialogScoped()) {
+                throw new ServiceException("This answer has no pending draft cards left (they were"
+                                + " handled or expired); this confirmation did not run. Have the AI"
+                                + " regenerate the proposal, then press Accept all.",
+                        BizErrorCode.RESOURCE_CONFLICT)
+                        .withMessageKey("aichat.gate.confirm.answerHasNoPending");
+            }
+            throw new ServiceException("This group has no pending draft cards left (they were"
+                            + " handled or expired); this confirmation did not run. Reload Un-landed"
+                            + " changes to dispose and select that group again.",
+                    BizErrorCode.RESOURCE_CONFLICT)
+                    .withMessageKey("aichat.gate.confirm.groupHasNoPending");
         }
         return rows;
     }
@@ -726,8 +761,9 @@ public class DraftConfirmationServiceImpl implements DraftConfirmationService {
         long projectId = draftProjectAnchor.requireStoredAnchor(row);
         projectAccessService.requireProjectMember(projectId, uid);
         if (!roleService.permsOfUser(uid).contains(PermissionCatalog.AICHAT_PROJECT_MEMORY.key())) {
-            throw new ServiceException("缺少权限：项目记忆账本（"
-                    + PermissionCatalog.AICHAT_PROJECT_MEMORY.key() + "）——请前往「角色管理」为该角色开通对应权限后重试", BizErrorCode.FORBIDDEN);
+            throw new ServiceException("Missing permission: project memory ledger ("
+                    + PermissionCatalog.AICHAT_PROJECT_MEMORY.key() + "). Open Role management on the settings page, grant"
+                    + " that permission to this role, then retry.", BizErrorCode.FORBIDDEN).withMessageKey("aichat.gate.confirm.missingPermissionProjectMemory", PermissionCatalog.AICHAT_PROJECT_MEMORY.key());
         }
         return projectId;
     }
@@ -738,8 +774,9 @@ public class DraftConfirmationServiceImpl implements DraftConfirmationService {
         try {
             row = jdbcTemplate.queryForMap(SELECT_DRAFT, draftId);
         } catch (RuntimeException e) {
-            throw new ServiceException("AI 草案不存在或已失效——请回到对话中重新让 AI 生成提案，再点「确认草案」",
-                    BizErrorCode.NOT_FOUND);
+            throw new ServiceException("This AI draft does not exist or has expired; have the AI regenerate the"
+                    + " proposal in the conversation, then press Confirm. (AI chat panel)",
+                    BizErrorCode.NOT_FOUND).withMessageKey("aichat.gate.confirm.aiDraftDoesNot");
         }
         return row;
     }
@@ -747,7 +784,9 @@ public class DraftConfirmationServiceImpl implements DraftConfirmationService {
     /** The door is human-only: a caller without a login identity cannot open it. */
     private long requireUser(Long operatorId) {
         if (operatorId == null) {
-            throw new ServiceException("确认操作需登录身份，匿名请求无法开门——请登录后回到对话中点「确认草案」再应用", BizErrorCode.FORBIDDEN);
+            throw new ServiceException("Confirmation needs a logged-in identity, so an anonymous request cannot open"
+                    + " this door. Sign in, then press Confirm on the conversation card and apply (AI chat panel)",
+                    BizErrorCode.FORBIDDEN).withMessageKey("aichat.gate.confirm.confirmationNeedsALogged");
         }
         return operatorId;
     }
@@ -756,11 +795,24 @@ public class DraftConfirmationServiceImpl implements DraftConfirmationService {
     private void requirePending(Map<String, Object> row) {
         int status = ((Number) row.get("status")).intValue();
         if (status != STATUS_PENDING) {
-            throw new ServiceException(status == STATUS_APPLIED
-                    ? "该草案已应用过，不可重复确认——请刷新对话查看已生效结果；如需继续修改，请重新让 AI 生成提案后再点「确认草案」"
-                    : status == STATUS_STALE
-                            ? "该草案指向的对象已被其他改动更新，本卡已陈旧——请在卡上一键重新生成新提案，再点「确认草案」确认"
-                            : "该草案已作废，不可确认应用——请重新让 AI 生成提案，再点「确认草案」", BizErrorCode.RESOURCE_CONFLICT);
+            if (status == STATUS_APPLIED) {
+                throw new ServiceException("This draft was already applied and cannot be confirmed"
+                                + " twice; press Refresh on the chat panel to read the applied result, and to"
+                                + " keep editing have the AI regenerate the proposal, then press Confirm.",
+                        BizErrorCode.RESOURCE_CONFLICT)
+                        .withMessageKey("aichat.gate.confirm.draftAlreadyApplied");
+            }
+            if (status == STATUS_STALE) {
+                throw new ServiceException("The object this draft points at was updated by another"
+                                + " change, so this card is stale; press Regenerate in the chat panel for a fresh proposal on the"
+                                + " card, then press Confirm.",
+                        BizErrorCode.RESOURCE_CONFLICT)
+                        .withMessageKey("aichat.gate.confirm.draftStale");
+            }
+            throw new ServiceException("This draft was voided and can no longer be confirmed or"
+                            + " applied; have the AI regenerate the proposal in the chat panel, then press Confirm.",
+                    BizErrorCode.RESOURCE_CONFLICT)
+                    .withMessageKey("aichat.gate.confirm.draftVoided");
         }
     }
 
@@ -834,9 +886,10 @@ public class DraftConfirmationServiceImpl implements DraftConfirmationService {
                             + " updated_at = now() WHERE id = :id AND status = :pending",
                     new MapSqlParameterSource()
                             .addValue("stale", STATUS_STALE)
-                            .addValue("note", "同一目标的另一提案已先行确认写入（本卡基于版本 "
-                                    + bases.get(id) + "，当前版本 " + current
-                                    + "），本卡内容与其冲突，未写入——可一键重新生成新提案。")
+                            .addValue("note", "Another proposal for the same target was confirmed and"
+                                    + " written first (this card is based on version " + bases.get(id)
+                                    + ", current version " + current + "); this card conflicts with it,"
+                                    + " so it was not written. Regenerate a fresh proposal on this card.")
                             .addValue("id", id).addValue("pending", STATUS_PENDING));
         }
         plan.voidedByExclusiveGate().forEach((id, reason) -> named.update(

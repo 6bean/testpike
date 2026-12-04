@@ -85,5 +85,7 @@ class PerfAiSwitchGateTest {
                 () -> gate.requireOpen("telepathy"));
         assertTrue(e.getMessage().contains("telepathy"),
                 "refusal must name the point the caller asked for: " + e.getMessage());
+        assertEquals("perf.ai.pointUnknown", e.getMessageKey(),
+                "unknown point must travel on the keyed channel: " + e.getMessage());
     }
 }

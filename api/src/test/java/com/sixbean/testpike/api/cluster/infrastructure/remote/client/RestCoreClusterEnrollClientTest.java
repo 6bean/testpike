@@ -38,7 +38,7 @@ class RestCoreClusterEnrollClientTest {
     }
 
     @Test
-    void poll口_明文令牌折摘要后转发_明文零残留() {
+    void pollLegFoldsPlaintextTokenIntoDigestBeforeForwarding() {
         core.enqueue(StubCoreHttpServer.ok("[]"));
         Map<String, Object> body = new HashMap<>();
         body.put("token", "  abc ");
@@ -49,28 +49,28 @@ class RestCoreClusterEnrollClientTest {
         assertEquals("POST", call.method());
         assertEquals("/internal/cluster/commands/poll", call.path());
         assertTrue(call.body().contains("\"tokenDigest\":\"" + SHA_ABC + "\""),
-                "api 层必把明文令牌折成 trim 后 sha256 摘要: " + call.body());
+                "the api layer must fold the plaintext token into the trimmed sha256 digest: " + call.body());
         assertFalse(call.body().contains("abc") && !call.body().contains(SHA_ABC),
-                "明文令牌禁残留转发体（红线 4）: " + call.body());
-        assertFalse(call.body().contains("\"token\":\""), "token 明文键必须摘除: " + call.body());
-        assertTrue(call.body().contains("fp-01"), "指纹原样透传: " + call.body());
-        assertTrue(call.body().contains("\"limit\":3"), "limit 原样透传: " + call.body());
+                "the plaintext token must never linger in the forwarded body: " + call.body());
+        assertFalse(call.body().contains("\"token\":\""), "the plaintext token key must be dropped: " + call.body());
+        assertTrue(call.body().contains("fp-01"), "fingerprint forwards untouched: " + call.body());
+        assertTrue(call.body().contains("\"limit\":3"), "limit forwards untouched: " + call.body());
     }
 
     @Test
-    void poll口_executorId直领形态_零折键透传() {
+    void pollLegWithExecutorIdKeepsShapeWithoutDigestKey() {
         core.enqueue(StubCoreHttpServer.ok("[]"));
         Map<String, Object> body = new HashMap<>();
         body.put("executorId", 9);
         body.put("limit", 1);
         client.pollCommand(body);
         var call = core.call(0);
-        assertFalse(call.body().contains("tokenDigest"), "无令牌形态禁注入摘要键: " + call.body());
+        assertFalse(call.body().contains("tokenDigest"), "a token-less shape must not gain a digest key: " + call.body());
         assertTrue(call.body().contains("\"executorId\":9"), call.body());
     }
 
     @Test
-    void poll口_成功信封列表解析透传() {
+    void pollLegParsesSuccessEnvelopeList() {
         core.enqueue(StubCoreHttpServer.ok(
                 "[{\"id\":12,\"commandType\":\"engine-install\",\"status\":1}]"));
         List<Map<String, Object>> polled = client.pollCommand(
@@ -80,10 +80,10 @@ class RestCoreClusterEnrollClientTest {
     }
 
     @Test
-    void progress口_URL与体透传_Void信封零炸() {
+    void progressLegForwardsUrlAndBodyAndToleratesVoidEnvelope() {
         core.enqueue(StubCoreHttpServer.ok("null"));
         client.progressCommand(Map.of("commandId", 12, "claimerId", 3,
-                "step", "install-npm", "message", "装引擎中"));
+                "step", "install-npm", "message", "installing engine"));
         var call = core.call(0);
         assertEquals("POST", call.method());
         assertEquals("/internal/cluster/commands/progress", call.path());
@@ -91,10 +91,10 @@ class RestCoreClusterEnrollClientTest {
     }
 
     @Test
-    void result口_URL与体透传() {
+    void resultLegForwardsUrlAndBody() {
         core.enqueue(StubCoreHttpServer.ok("null"));
         client.completeCommand(Map.of("commandId", 12, "claimerId", 3,
-                "success", true, "resultDetail", "装毕"));
+                "success", true, "resultDetail", "install finished"));
         var call = core.call(0);
         assertEquals("/internal/cluster/commands/result", call.path());
         assertTrue(call.body().contains("\"success\":true"), call.body());
@@ -128,40 +128,42 @@ class RestCoreClusterEnrollClientTest {
     }
 
     @Test
-    void core业务失败信封_人话ServiceException透传() {
-        core.enqueue(StubCoreHttpServer.fail("40001", "领取命令必须携带执行器 id 或入池令牌摘要之一"));
+    void coreBusinessFailureEnvelopeRaisesServiceExceptionWithOriginalText() {
+        core.enqueue(StubCoreHttpServer.fail("40001",
+                "Claiming a command requires either an executor id or an enrollment token digest"));
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> client.pollCommand(Map.of("limit", 1)));
-        assertEquals("领取命令必须携带执行器 id 或入池令牌摘要之一", ex.getMessage());
+        assertEquals("Claiming a command requires either an executor id or an enrollment token digest",
+                ex.getMessage());
         assertEquals(40001, ex.getCode());
     }
 
     @Test
-    void heartbeat口_step尾追三键_有值才下发() {
+    void heartbeatLegAppendsStepKeysOnlyWhenPresent() {
         core.enqueue(StubCoreHttpServer.ok("{\"accepted\":true}"));
-        client.heartbeat("tk", "fp", "register", "running", "开工打点入池");
+        client.heartbeat("tk", "fp", "register", "running", "kickoff registration heartbeat");
         var call = core.call(0);
         assertEquals("POST", call.method());
         assertEquals("/internal/cluster/enroll/heartbeat", call.path());
         assertTrue(call.body().contains("\"step\":\"register\""), call.body());
         assertTrue(call.body().contains("\"stepStatus\":\"running\""), call.body());
-        assertTrue(call.body().contains("开工打点入池"), call.body());
+        assertTrue(call.body().contains("kickoff registration heartbeat"), call.body());
         assertTrue(call.body().contains("\"token\":\"tk\""), call.body());
     }
 
     @Test
-    void heartbeat口_旧口径打点_step键零注入() {
+    void heartbeatLegWithLegacyReporterInjectsNoStepKey() {
         core.enqueue(StubCoreHttpServer.ok("null"));
         client.heartbeat("tk", "fp", null, null, null);
         var call = core.call(0);
         assertFalse(call.body().contains("\"step\""),
-                "step=null 禁注入键（core 旧口径零残留）: " + call.body());
+                "step=null must not inject the key (core legacy shape stays byte-identical): " + call.body());
         assertFalse(call.body().contains("\"components\""),
                 "components=null must not inject the key (old reporters zero drift): " + call.body());
     }
 
     @Test
-    void heartbeat口_components尾追键_原样透传不落空键() {
+    void heartbeatLegAppendsComponentsKeyForwardingRowsUntouched() {
         // pack C (03 §2.8): agent platform-family rows forward as-is
         // (no re-shaping here; validation and ledger gates live in core);
         // an empty list = key omitted = old reporters zero drift.
@@ -177,11 +179,11 @@ class RestCoreClusterEnrollClientTest {
         core.enqueue(StubCoreHttpServer.ok("{\"accepted\":true}"));
         client.heartbeat("tk", "fp-a", null, null, null, List.of());
         assertFalse(core.call(1).body().contains("\"components\""),
-                "空清单禁注入键: " + core.call(1).body());
+                "an empty list must not inject the key: " + core.call(1).body());
     }
 
     @Test
-    void engineRecipe口_按码GET转发core引擎详情_响应透传() {
+    void engineRecipeLegGetByCodeAndPassesResponseThrough() {
         core.enqueue(StubCoreHttpServer.ok(
                 "{\"code\":\"mobilewright\",\"installRecipe\":{\"hosts\":{}}}"));
         Map<String, Object> info = client.engineRecipe("mobilewright");
@@ -192,12 +194,12 @@ class RestCoreClusterEnrollClientTest {
     }
 
     @Test
-    void enroll既有链路_明文令牌原样下发core核销() {
+    void enrollLegStillSendsPlaintextTokenForCoreRedemption() {
         core.enqueue(StubCoreHttpServer.ok("{\"tokenId\":5,\"role\":\"executor\"}"));
         Map<String, Object> result = client.enroll("plain-token", "fp-02");
         assertEquals(5, ((Number) result.get("tokenId")).intValue());
         var call = core.call(0);
         assertEquals("/internal/cluster/enroll", call.path());
-        assertTrue(call.body().contains("plain-token"), "enroll 口明文照旧: " + call.body());
+        assertTrue(call.body().contains("plain-token"), "the enroll leg keeps the plaintext token: " + call.body());
     }
 }

@@ -9,6 +9,9 @@
     data-test="help-drawer"
     @update:model-value="onVisibleChange"
   >
+    <!-- tp-dialog-exempt: percentage width keeps the two-column help
+         layout (index rail + prose) proportional to the viewport and never
+         overflows a narrow screen; a fixed tier would break that measure. -->
     <template #header>
       <span class="help-drawer-title" data-test="help-drawer-title">{{ t('help.title') }}</span>
     </template>
@@ -59,8 +62,7 @@ import { useI18n } from 'vue-i18n'
 import { getHelpDomainDocs, listHelpDocs, type HelpDocItem } from '@/api/help'
 import { closeHelp, helpDrawerState } from '@/composables/useHelpDrawer'
 import MarkdownPreview from '@/components/MarkdownPreview.vue'
-
-const { t, te } = useI18n()
+const { t, te, locale } = useI18n()
 
 
 function domainLabel(code: string): string {
@@ -126,15 +128,29 @@ async function applyAnchor(): Promise<void> {
   if (target) await selectDoc(target)
 }
 
-watch(visible, async (opened) => {
-  if (!opened) return
+async function refreshIndex(): Promise<void> {
   try {
     index.value = await listHelpDocs()
   } catch {
     index.value = []
   }
   await applyAnchor()
+}
+
+watch(visible, async (opened) => {
+  if (!opened) return
+  await refreshIndex()
 }, { immediate: true })
+
+// Live language switch must re-read both the index and the open chapter in
+// the new track: the per-domain cache is language-keyed content, so it is
+// dropped on locale change and the anchor is re-applied against the fresh
+// rows (help follows the UI locale without closing/reopening the drawer).
+watch(locale, async () => {
+  for (const key of Object.keys(domainCache)) delete domainCache[key]
+  if (!visible.value) return
+  await refreshIndex()
+})
 </script>
 
 <style scoped lang="scss">

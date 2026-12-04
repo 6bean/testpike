@@ -109,7 +109,7 @@ class WebElementLedgerSummaryWiringTest {
     void confirmedRowsRideStage2PromptTail() {
         stubBase();
         stubLlm();
-        when(coreGateway.getLedgerPromptSummary(eq(PROJECT_ID), isNull(), anyInt()))
+        when(coreGateway.getLedgerPromptSummary(eq(PROJECT_ID), isNull(), anyInt(), anyInt()))
                 .thenReturn(confirmedRows());
 
         runGenerate();
@@ -131,7 +131,7 @@ class WebElementLedgerSummaryWiringTest {
 
         runGenerate();
 
-        verify(coreGateway, never()).getLedgerPromptSummary(eq(PROJECT_ID), isNull(), anyInt());
+        verify(coreGateway, never()).getLedgerPromptSummary(eq(PROJECT_ID), isNull(), anyInt(), anyInt());
         assertFalse(stage2UserMessages.get(0).contains(ANCHOR), "闸关不得注入摘要段");
         verify(coreGateway).saveScript(eq(CASE_ID), eq("v2"), any(), eq(1), eq(OPERATOR_ID));
     }
@@ -140,7 +140,7 @@ class WebElementLedgerSummaryWiringTest {
     void emptyLedgerKeepsLegacyBytes() {
         stubBase();
         stubLlm();
-        when(coreGateway.getLedgerPromptSummary(eq(PROJECT_ID), isNull(), anyInt()))
+        when(coreGateway.getLedgerPromptSummary(eq(PROJECT_ID), isNull(), anyInt(), anyInt()))
                 .thenReturn(List.of());
 
         runGenerate();
@@ -153,7 +153,7 @@ class WebElementLedgerSummaryWiringTest {
     void doorFailureIsFailSoftAndGenerationCompletes() {
         stubBase();
         stubLlm();
-        when(coreGateway.getLedgerPromptSummary(eq(PROJECT_ID), isNull(), anyInt()))
+        when(coreGateway.getLedgerPromptSummary(eq(PROJECT_ID), isNull(), anyInt(), anyInt()))
                 .thenThrow(new IllegalStateException("core prompt-summary door unreachable"));
 
         runGenerate();
@@ -166,7 +166,7 @@ class WebElementLedgerSummaryWiringTest {
     void ringRoundsReuseOneSummaryRead() {
         stubBase();
         stubLlm("这不是合法动作 JSON", STAGE2_JSON);
-        when(coreGateway.getLedgerPromptSummary(eq(PROJECT_ID), isNull(), anyInt()))
+        when(coreGateway.getLedgerPromptSummary(eq(PROJECT_ID), isNull(), anyInt(), anyInt()))
                 .thenReturn(confirmedRows());
 
         runGenerate();
@@ -174,6 +174,6 @@ class WebElementLedgerSummaryWiringTest {
         assertTrue(stage2UserMessages.size() >= 2, "应出现修订轮: " + stage2UserMessages.size());
         assertTrue(stage2UserMessages.get(1).contains(ANCHOR), "修订轮必须复用同一摘要段");
         // Once-per-task guard: a per-round re-read would push the door past 1.
-        verify(coreGateway, times(1)).getLedgerPromptSummary(eq(PROJECT_ID), isNull(), anyInt());
+        verify(coreGateway, times(1)).getLedgerPromptSummary(eq(PROJECT_ID), isNull(), anyInt(), anyInt());
     }
 }

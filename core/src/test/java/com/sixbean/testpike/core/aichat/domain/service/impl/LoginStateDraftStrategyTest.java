@@ -1,11 +1,13 @@
 package com.sixbean.testpike.core.aichat.domain.service.impl;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sixbean.testpike.common.exception.ServiceException;
 import com.sixbean.testpike.core.aichat.api.dto.ChatSessionInfo;
 import com.sixbean.testpike.core.aichat.domain.service.ChatSessionService;
 import com.sixbean.testpike.core.session.api.dto.CaptureCommittedEntry;
 import com.sixbean.testpike.core.session.api.dto.LoginStateInput;
 import com.sixbean.testpike.core.session.domain.component.CaptureSessionStore;
+import com.sixbean.testpike.core.session.domain.component.JacksonRowJsonWriter;
 import com.sixbean.testpike.core.session.domain.component.LoginStateEntriesComposer;
 import com.sixbean.testpike.core.session.domain.service.LoginStateService;
 import org.junit.jupiter.api.BeforeEach;
@@ -55,7 +57,7 @@ class LoginStateDraftStrategyTest {
         sessionService = mock(ChatSessionService.class);
         jdbcTemplate = mock(JdbcTemplate.class);
         strategy = new LoginStateDraftStrategy(loginStateService, store,
-                new LoginStateEntriesComposer(), sessionService, jdbcTemplate);
+                new LoginStateEntriesComposer(new JacksonRowJsonWriter(new ObjectMapper())), sessionService, jdbcTemplate);
         when(sessionService.findById(anyLong()))
                 .thenReturn(new ChatSessionInfo(5L, 77L, 1L, "t", 0, null, 1, 0L, 0L));
     }
@@ -111,7 +113,7 @@ class LoginStateDraftStrategyTest {
         assertTrue(landed.secret().contains("c-value"));
         assertTrue(!landed.secret().contains("j-value"));
         assertTrue(landed.credKey().startsWith("capture_"));
-        assertTrue(landed.remark().contains("截图登记"));
+        assertTrue(landed.remark().contains("screenshot registration"));
         // Terminal state: the slot is deleted and the produced row id pinned.
         verify(store).remove("tok-1");
         verify(jdbcTemplate).update(anyString(), eq(4242L), eq(900L));
@@ -147,7 +149,7 @@ class LoginStateDraftStrategyTest {
 
         ServiceException error = assertThrows(ServiceException.class,
                 () -> strategy.land(draftRow(payload), 1L));
-        assertTrue(error.getMessage().contains("已过期"));
+        assertTrue(error.getMessage().contains("expired"));
         verify(loginStateService, never()).register(anyLong(), any());
         verify(store, never()).remove(anyString());
     }
@@ -161,7 +163,7 @@ class LoginStateDraftStrategyTest {
 
         ServiceException error = assertThrows(ServiceException.class,
                 () -> strategy.land(draftRow(payload), 1L));
-        assertTrue(error.getMessage().contains("会话"));
+        assertTrue(error.getMessage().contains("session"));
         verify(loginStateService, never()).register(anyLong(), any());
     }
 
@@ -174,7 +176,7 @@ class LoginStateDraftStrategyTest {
 
         ServiceException error = assertThrows(ServiceException.class,
                 () -> strategy.land(draftRow(payload), 1L));
-        assertTrue(error.getMessage().contains("勾选"));
+        assertTrue(error.getMessage().contains("tick"));
         verify(loginStateService, never()).register(anyLong(), any());
     }
 
@@ -199,7 +201,7 @@ class LoginStateDraftStrategyTest {
     void missingTokenOrStateNameIsRefused() {
         ServiceException error = assertThrows(ServiceException.class,
                 () -> strategy.land(draftRow("{\"entries\":[]}"), 1L));
-        assertTrue(error.getMessage().contains("重新"));
+        assertTrue(error.getMessage().contains("again"));
         verify(loginStateService, never()).register(anyLong(), any());
     }
 

@@ -68,6 +68,32 @@ class RepairConsumerTest {
                 taskId, 2, "元素未找到：#submit-btn", null);
     }
 
+    private ExecFailedEventMessage resume(Long caseId, Long projectId, Long taskId, String action) {
+        return new ExecFailedEventMessage("EXEC_TASK_FAILED", caseId, projectId, null,
+                action, null, null, null, null, 1_700_000_000_000L, null,
+                taskId, 2, "element not found: #submit-btn", null);
+    }
+
+    @Test
+    void answeredResume_ridesItsOwnDedupSlot() {
+        RedisReentrantLock lock = new RedisReentrantLock(redis);
+        CountingRepairService service = new CountingRepairService();
+        RepairConsumer consumer = harness(service, lock);
+        long taskId = TASK_BASE + 30;
+        String resumeAction = "repair-answer:2";
+
+        consumer.onMessage(message(1L, 1L, taskId));
+        consumer.onMessage(message(1L, 1L, taskId));
+        assertEquals(1, service.calls.get(), "bare redelivery stays deduplicated");
+
+        consumer.onMessage(resume(1L, 1L, taskId, resumeAction));
+        assertEquals(2, service.calls.get(),
+                "the answered resume rides its own slot instead of the failure's");
+
+        consumer.onMessage(resume(1L, 1L, taskId, resumeAction));
+        assertEquals(2, service.calls.get(), "the same resume replayed runs once");
+    }
+
     @Test
     void sameTaskRedelivery_deduplicated_newTaskAllowed() {
         RedisReentrantLock lock = new RedisReentrantLock(redis);

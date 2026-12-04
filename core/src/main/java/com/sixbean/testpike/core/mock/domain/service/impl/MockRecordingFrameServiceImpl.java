@@ -9,6 +9,7 @@ import com.sixbean.testpike.common.mq.MockRecordingFrameBatchMessage;
 import com.sixbean.testpike.common.mq.MockRecordingFrameMessage;
 import com.sixbean.testpike.core.mock.domain.component.MockBodyTruncator;
 import com.sixbean.testpike.core.mock.domain.component.MockRecordingFrameStore;
+import com.sixbean.testpike.core.mock.domain.component.MockRuntimeRefusals;
 import com.sixbean.testpike.core.mock.domain.component.RecordingPathNormalizer;
 import com.sixbean.testpike.core.mock.domain.service.MockRecordingFrameService;
 import org.slf4j.Logger;
@@ -72,7 +73,8 @@ public class MockRecordingFrameServiceImpl implements MockRecordingFrameService 
         requireOpenBox(recordingId);
         frameStore.append(recordingId, capped);
         refreshSummary(recordingId, capped);
-        log.info("Mock 录制帧批次入盒 batch={} box={} frames={}", batch.batchId(), recordingId,
+        log.info("Mock recording frame batch landed in box batch={} box={} frames={}",
+                batch.batchId(), recordingId,
                 capped.size());
     }
 
@@ -90,13 +92,10 @@ public class MockRecordingFrameServiceImpl implements MockRecordingFrameService 
                 "SELECT status FROM tp_mock_recording WHERE id = :id",
                 new MapSqlParameterSource("id", recordingId), String.class);
         if (statuses.isEmpty()) {
-            throw new ServiceException("录制帧指向不存在的录制盒「" + recordingId
-                    + "」——整批拒收进死信留痕，禁静默丢", BizErrorCode.NOT_FOUND);
+            throw MockRuntimeRefusals.recordingBoxMissing(recordingId, BizErrorCode.NOT_FOUND);
         }
         if (!"recording".equals(statuses.get(0))) {
-            throw new ServiceException("录制盒 " + recordingId
-                    + " 已封停，迟到帧拒收——封盒即捕获窗口关闭，多余流量不应再入账",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw MockRuntimeRefusals.frameBatchAfterSeal(recordingId);
         }
     }
 
@@ -154,7 +153,8 @@ public class MockRecordingFrameServiceImpl implements MockRecordingFrameService 
                     return object;
                 }
             } catch (Exception e) {
-                log.warn("Mock 录制盒 summary_json 损坏（重建空聚合，计数继续）: {}", e.getMessage());
+                log.warn("Mock recording box summary_json is corrupt (rebuilding an empty aggregate; counters keep running): {}",
+                        e.getMessage());
             }
         }
         ObjectNode fresh = objectMapper.createObjectNode();

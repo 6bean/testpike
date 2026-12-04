@@ -53,9 +53,9 @@ public final class SessionTokenService {
         try {
             redis.opsForValue().set(LOGOUT_KEY_PREFIX + jti, "1", Duration.ofSeconds(remainingSeconds));
         } catch (RuntimeException e) {
-            log.error("登出吊销失败（Redis 不可用）jti={}", jti, e);
-            throw new ServiceException("系统繁忙，登出未完全生效——请稍后点击右上角头像菜单中的「退出登录」"
-                    + "重新退出一次；本次会话将在访问令牌到期后自动失效", BizErrorCode.SERVICE_UNAVAILABLE);
+            log.error("logout revocation failed (Redis unavailable) jti={}", jti, e);
+            throw new ServiceException("The system is busy and the sign-out did not fully take effect. Please open the Sign out item in the avatar menu at the top right "
+                    + "and sign out once more; this session expires automatically when the access token runs out", BizErrorCode.SERVICE_UNAVAILABLE);
         }
     }
 
@@ -67,7 +67,7 @@ public final class SessionTokenService {
         try {
             return redis.opsForValue().get(LOGOUT_KEY_PREFIX + jti) != null;
         } catch (RuntimeException e) {
-            log.warn("黑名单查询降级（Redis 不可用，不误杀会话）jti={}", jti, e);
+            log.warn("revocation lookup degraded (Redis unavailable; sessions kept) jti={}", jti, e);
             return false;
         }
     }
@@ -90,9 +90,9 @@ public final class SessionTokenService {
         } catch (ServiceException e) {
             throw e;
         } catch (RuntimeException e) {
-            log.error("refresh 签发失败（Redis 不可用）userId={}", userId, e);
-            throw new ServiceException("系统繁忙，暂无法建立会话——请稍后点击右上角头像菜单中的「退出登录」，"
-                    + "再到「登录页」重新登录", BizErrorCode.SERVICE_UNAVAILABLE);
+            log.error("refresh issuance failed (Redis unavailable) userId={}", userId, e);
+            throw new ServiceException("The system is busy and a new session could not be established. Please open the Sign out item in the avatar menu at the top right "
+                    + "and sign in again from the login page", BizErrorCode.SERVICE_UNAVAILABLE);
         }
         return token;
     }
@@ -100,34 +100,34 @@ public final class SessionTokenService {
     
     public RotateOutcome rotateRefresh(String token, long refreshTtlDays) {
         if (!isLegalRefresh(token)) {
-            throw new ServiceException("登录会话凭证无效（长度 "
-                    + (token == null ? "空" : token.length()) + "，应为 43 位）"
-                    + "——请在「登录页」重新登录后继续操作", BizErrorCode.UNAUTHORIZED);
+            throw new ServiceException("The login session credential is invalid (length "
+                    + (token == null ? "null" : token.length()) + ", expected 43)"
+                    + ". Please sign in again from the login page to continue", BizErrorCode.UNAUTHORIZED);
         }
         String key = REFRESH_KEY_PREFIX + sha256Hex(token);
         String raw;
         try {
             raw = redis.opsForValue().getAndDelete(key);
         } catch (RuntimeException e) {
-            log.error("refresh 轮换失败（Redis 不可用）", e);
-            throw new ServiceException("系统繁忙，登录会话续期未完成——请稍后点击右上角头像菜单中的「退出登录」，"
-                    + "再到「登录页」重新登录", BizErrorCode.SERVICE_UNAVAILABLE);
+            log.error("refresh rotation failed (Redis unavailable)", e);
+            throw new ServiceException("The system is busy and the session renewal did not complete. Please open the Sign out item in the avatar menu at the top right "
+                    + "and sign in again from the login page", BizErrorCode.SERVICE_UNAVAILABLE);
         }
         if (raw == null) {
-            throw new ServiceException("登录会话已过期或已注销——请在「登录页」重新登录后继续操作",
+            throw new ServiceException("The login session has expired or been revoked. Please sign in again from the login page to continue",
                     BizErrorCode.UNAUTHORIZED);
         }
         JSONObject obj = parseQuietly(raw);
         long userId = obj == null ? 0 : obj.getLongValue("userId");
         Long consumedAt = obj == null ? null : obj.getLong("consumedAt");
         if (userId <= 0) {
-            throw new ServiceException("登录会话记录异常（无法识别归属用户）——请在「登录页」重新登录",
+            throw new ServiceException("The login session record is inconsistent (the owning user cannot be resolved). Please sign in again from the login page",
                     BizErrorCode.UNAUTHORIZED);
         }
         if (consumedAt != null) {
             if (System.currentTimeMillis() - consumedAt <= REPLAY_GRACE_MILLIS) {
-                throw new ServiceException("该登录凭证在 " + REPLAY_GRACE_MILLIS
-                        + " 毫秒内被重复使用，本次续期已终止——请在「登录页」重新登录",
+                throw new ServiceException("This login credential was replayed within " + REPLAY_GRACE_MILLIS
+                        + " ms, so this renewal was terminated. Please sign in again from the login page",
                         BizErrorCode.UNAUTHORIZED);
             }
             revokeAllSessions(userId);
@@ -140,7 +140,7 @@ public final class SessionTokenService {
             redis.opsForValue().set(key, marker.toJSONString(), Duration.ofDays(refreshTtlDays));
             redis.opsForSet().remove(USER_SESSIONS_KEY_PREFIX + userId, key);
         } catch (RuntimeException e) {
-            log.warn("refresh 宽窗标记写入失败 userId={}", userId, e);
+            log.warn("refresh grace-window marker write failed userId={}", userId, e);
         }
         return new RotateOutcome(userId, false);
     }
@@ -162,7 +162,7 @@ public final class SessionTokenService {
                 redis.opsForSet().remove(USER_SESSIONS_KEY_PREFIX + obj.getLongValue("userId"), key);
             }
         } catch (RuntimeException e) {
-            log.warn("refresh 删除失败（Redis 不可用，TTL 兜底自然过期）", e);
+            log.warn("refresh delete failed (Redis unavailable; the key expires on its own via TTL)", e);
         }
     }
 
@@ -176,9 +176,9 @@ public final class SessionTokenService {
             }
             redis.delete(indexKey);
         } catch (RuntimeException e) {
-            log.error("全会话吊销失败（Redis 不可用）userId={}", userId, e);
-            throw new ServiceException("系统繁忙，未能注销账号（用户号 " + userId
-                    + "）的全部登录会话——请稍后点击右上角头像菜单中的「退出登录」重试",
+            log.error("revoke-all-sessions failed (Redis unavailable) userId={}", userId, e);
+            throw new ServiceException("The system is busy and the login sessions of the account (user id " + userId
+                    + ") could not be revoked. Please retry the Sign out item in the avatar menu at the top right",
                     BizErrorCode.SERVICE_UNAVAILABLE);
         }
     }
@@ -216,7 +216,7 @@ public final class SessionTokenService {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             return HexFormat.of().formatHex(digest.digest(input.getBytes(StandardCharsets.UTF_8)));
         } catch (Exception e) {
-            throw new IllegalStateException("SHA-256 不可用", e);
+            throw new IllegalStateException("SHA-256 unavailable", e);
         }
     }
 }

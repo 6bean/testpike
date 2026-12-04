@@ -67,14 +67,16 @@ public class LoginExemptSupport {
             throw new ServiceException(
                     "登录豁免形态未填写——请在项目详情「环境配置」该行点「登录豁免」，"
                             + "在弹窗「豁免方式」中选择，可选：" + kindOptions() + "。",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR)
+                        .withMessageKey("session.exempt.kind_blank");
         }
         String kind = input.kind().trim();
         if (!KIND_LABELS.containsKey(kind)) {
             throw new ServiceException(
                     "登录豁免形态「" + kind + "」不在登记范围——请在「登录豁免声明」弹窗"
                             + "把「豁免方式」改为以下之一，可选：" + kindOptions() + "。",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR)
+                        .withMessageKey("session.exempt.kind_unknown", kind);
         }
         String reviewMethod = requireReviewMethod(input.reviewMethod());
         String credKey = null;
@@ -99,7 +101,8 @@ public class LoginExemptSupport {
             return objectMapper.writeValueAsString(storage);
         } catch (Exception writeFailed) {
             throw new ServiceException("登录豁免声明保存失败（声明内容写入未成功）；请在项目详情「环境配置」该行点「登录豁免」重新保存，持续失败时请反馈本页面异常。",
-                    BizErrorCode.INTERNAL_ERROR);
+                    BizErrorCode.INTERNAL_ERROR)
+                        .withMessageKey("session.exempt.storage_write_failed");
         }
     }
 
@@ -144,14 +147,16 @@ public class LoginExemptSupport {
         if (raw == null || raw.isBlank()) {
             throw new ServiceException(
                     "复核方式未填写——请在「登录豁免声明」弹窗的「复核方式」中选择，"
-                            + "可选：试登录观察 / 人工复核。", BizErrorCode.VALIDATION_ERROR);
+                            + "可选：试登录观察 / 人工复核。", BizErrorCode.VALIDATION_ERROR) // no-cjk-keep: user-facing message
+                                .withMessageKey("session.exempt.review_method_blank");
         }
         String method = raw.trim();
         if (!REVIEW_TRIAL_LOGIN.equals(method) && !REVIEW_MANUAL.equals(method)) {
             throw new ServiceException(
                     "复核方式「" + method + "」不被支持——请在「登录豁免声明」弹窗"
                             + "把「复核方式」改为：试登录观察 / 人工复核。",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR)
+                        .withMessageKey("session.exempt.review_method_unsupported", method);
         }
         return method;
     }
@@ -162,7 +167,8 @@ public class LoginExemptSupport {
                     "豁免形态为「万能验证码」时必须填写凭据键——请先在「凭据保险箱」页建档万能码凭据，"
                             + "再到「登录豁免声明」弹窗的「万能验证码凭据键」引用键名"
                             + "（口令值不填在这里，只保存在凭据库中打码留存）。",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR)
+                        .withMessageKey("session.exempt.cred_key_blank");
         }
         String key = raw.trim();
         if (key.length() > MAX_CRED_KEY_LEN
@@ -171,7 +177,8 @@ public class LoginExemptSupport {
                     "凭据键「" + key + "」格式不合规——需与「凭据保险箱」建档同一规则："
                             + "字母或下划线开头，仅字母、数字、下划线，不超过 64 位；"
                             + "请在「登录豁免声明」弹窗的「万能验证码凭据键」改填已建档的键名。",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR)
+                        .withMessageKey("session.exempt.cred_key_invalid", key);
         }
         return key;
     }
@@ -189,14 +196,16 @@ public class LoginExemptSupport {
             throw new ServiceException(
                     "豁免形态为「白名单账号免验证码」时至少要有一个免验证码账号——"
                             + "请在「登录豁免声明」弹窗的「免验证码账号」输入账号后回车添加。",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR)
+                        .withMessageKey("session.exempt.accounts_blank");
         }
         if (cleaned.size() > MAX_ACCOUNTS) {
             throw new ServiceException(
                     "免验证码账号清单超过上限 " + MAX_ACCOUNTS + " 个——"
                             + "请在「登录豁免声明」弹窗的「免验证码账号」删除多余项，"
                             + "按被测环境实际白名单收窄登记。",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR)
+                        .withMessageKey("session.exempt.accounts_over_limit", MAX_ACCOUNTS);
         }
         return List.copyOf(cleaned);
     }
@@ -229,8 +238,33 @@ public class LoginExemptSupport {
             return objectMapper.writeValueAsString(storage);
         } catch (Exception writeFailed) {
             throw new ServiceException("登录豁免复核结果保存失败（复核结果写入未成功）；请在项目详情「环境配置」该行点「登录豁免」重新提交复核，持续失败时请反馈本页面异常。",
-                    BizErrorCode.INTERNAL_ERROR);
+                    BizErrorCode.INTERNAL_ERROR)
+                        .withMessageKey("session.exempt.review_write_failed");
         }
+    }
+
+    /**
+     * Refusal shape for a master-code credential key that has no vault entry in
+     * this project. Single wording source for the declaration path.
+     */
+    public ServiceException credNotRegistered(String credKey) {
+        return new ServiceException(
+                "凭据键「" + credKey + "」在本项目尚未建档——" // no-cjk-keep: user-facing message fallback
+                        + "请先到「凭据保险箱」页登记该键名的凭据，再回到「登录豁免声明」弹窗的" // no-cjk-keep: user-facing message fallback
+                        + "「万能验证码凭据键」重新引用后保存。", // no-cjk-keep: user-facing message fallback
+                BizErrorCode.VALIDATION_ERROR)
+                .withMessageKey("session.exempt.cred_not_registered", credKey);
+    }
+
+    /**
+     * Refusal shape for a review request against an environment profile that has
+     * no declaration recorded yet.
+     */
+    public ServiceException declarationMissing(long envId) {
+        return new ServiceException(
+                "环境档案 #" + envId + " 尚未登记登录豁免声明——请先在项目详情「环境配置」该行点「登录豁免」登记声明，再提交复核。", // no-cjk-keep: user-facing message fallback
+                BizErrorCode.VALIDATION_ERROR)
+                .withMessageKey("session.exempt.declaration_missing", envId);
     }
 
     static String kindOptions() {

@@ -2,6 +2,7 @@ package com.sixbean.testpike.common.config;
 
 import com.sixbean.testpike.common.exception.BizErrorCode;
 import com.sixbean.testpike.common.exception.OptimisticLockingException;
+import com.sixbean.testpike.common.exception.RefusalKey;
 
 import com.sixbean.testpike.common.clientobject.Response;
 import com.sixbean.testpike.common.exception.ServiceException;
@@ -46,9 +47,11 @@ public class GlobalExceptionHandler {
         int code = ex.getCode() != null ? ex.getCode() : BizErrorCode.INTERNAL_ERROR;
         String message = format(ex.getMessage(), ex.getArgs());
         if (code == BizErrorCode.INTERNAL_ERROR) {
-            log.warn("ServiceException 未指定业务错误码，兜底 50000: message={}", message);
+            log.warn("ServiceException without an explicit business error code, falling back to 50000: message={}", message);
         }
-        return build(code, message);
+        return build(code, message, ex.getMessageKey(),
+                ex.getMessageKey() == null ? null
+                        : (ex.getParams() != null ? ex.getParams() : ex.getArgs()));
     }
 
     
@@ -60,7 +63,9 @@ public class GlobalExceptionHandler {
     
     @ExceptionHandler(ValidationException.class)
     public ResponseEntity<Response<Void>> handleValidation(ValidationException ex) {
-        return build(BizErrorCode.VALIDATION_ERROR, ex.getMessage());
+        RefusalKey key = ex.refusalKey();
+        return build(BizErrorCode.VALIDATION_ERROR, ex.getMessage(),
+                key == null ? null : key.key(), key == null ? null : key.params());
     }
 
     
@@ -76,7 +81,8 @@ public class GlobalExceptionHandler {
     
     @ExceptionHandler(org.springframework.web.servlet.resource.NoResourceFoundException.class)
     public ResponseEntity<Response<Void>> handleNoResource(org.springframework.web.servlet.resource.NoResourceFoundException ex) {
-        return build(BizErrorCode.NOT_FOUND, "接口不存在: " + ex.getResourcePath());
+        return build(BizErrorCode.NOT_FOUND, "接口不存在: " + ex.getResourcePath(),  // no-cjk-keep: bilingual zh fallback of the keyed error contract
+                "http.route.notFound", new Object[]{ex.getResourcePath()});
     }
 
     
@@ -85,14 +91,16 @@ public class GlobalExceptionHandler {
             org.springframework.web.HttpRequestMethodNotSupportedException ex) {
         return build(BizErrorCode.METHOD_NOT_ALLOWED,
                 "接口不支持 " + ex.getMethod() + " 方法（" + (ex.getSupportedHttpMethods() == null
-                        ? "仅支持其他方法" : "支持方法=" + ex.getSupportedHttpMethods()) + "）");
+                        ? "仅支持其他方法" : "支持方法=" + ex.getSupportedHttpMethods()) + "）",  // no-cjk-keep: bilingual zh fallback of the keyed error contract
+                "http.route.methodNotSupported", new Object[]{ex.getMethod()});
     }
 
     
     @ExceptionHandler(org.springframework.web.bind.MissingServletRequestParameterException.class)
     public ResponseEntity<Response<Void>> handleMissingRequestParam(
             org.springframework.web.bind.MissingServletRequestParameterException ex) {
-        return build(BizErrorCode.VALIDATION_ERROR, "缺少必填参数: " + ex.getParameterName());
+        return build(BizErrorCode.VALIDATION_ERROR, "缺少必填参数: " + ex.getParameterName(),  // no-cjk-keep: bilingual zh fallback of the keyed error contract
+                "http.param.missing", new Object[]{ex.getParameterName()});
     }
 
     
@@ -102,9 +110,11 @@ public class GlobalExceptionHandler {
         Throwable cause = ex.getCause();
         if (cause instanceof com.fasterxml.jackson.databind.JsonMappingException jme) {
             return build(BizErrorCode.VALIDATION_ERROR,
-                    "请求体字段类型不匹配: " + jme.getPathReference() + "（请检查字段值格式）");
+                    "请求体字段类型不匹配: " + jme.getPathReference() + "（请检查字段值格式）",  // no-cjk-keep: bilingual zh fallback of the keyed error contract
+                    "http.body.fieldTypeMismatch", new Object[]{jme.getPathReference()});
         }
-        return build(BizErrorCode.VALIDATION_ERROR, "请求体 JSON 格式非法，无法解析，请检查提交内容");
+        return build(BizErrorCode.VALIDATION_ERROR, "请求体 JSON 格式非法，无法解析，请检查提交内容",  // no-cjk-keep: bilingual zh fallback of the keyed error contract
+                "http.body.unreadable", null);
     }
 
     
@@ -112,10 +122,40 @@ public class GlobalExceptionHandler {
     public ResponseEntity<Response<Void>> handleMaxUploadSizeExceeded(
             org.springframework.web.multipart.MaxUploadSizeExceededException ex) {
         long maxMb = ex.getMaxUploadSize() > 0 ? ex.getMaxUploadSize() / 1024 / 1024 : -1;
-        return build(BizErrorCode.VALIDATION_ERROR, maxMb > 0
-                ? "文件超过服务器上传上限（" + maxMb + "MB），请联系管理员调整配置"
-                : "文件超过服务器上传上限，请联系管理员调整配置");
+        return maxMb > 0
+                ? build(BizErrorCode.VALIDATION_ERROR,
+                        "文件超过服务器上传上限（" + maxMb + "MB），请联系管理员调整配置",  // no-cjk-keep: bilingual zh fallback of the keyed error contract
+                        "http.upload.sizeExceeded", new Object[]{maxMb})
+                : build(BizErrorCode.VALIDATION_ERROR,
+                        "文件超过服务器上传上限，请联系管理员调整配置",  // no-cjk-keep: bilingual zh fallback of the keyed error contract
+                        "http.upload.limitUnknown", null);
     }
+
+    /**
+     * Multipart parse failures that are not size-driven. Spring wraps Tomcat's
+     * FileCountLimitExceededException (more file parts than
+     * spring.servlet.multipart.max-file-count) into a plain MultipartException,
+     * which otherwise falls into the catch-all and surfaces as an opaque 500.
+     * Batch upload requests must get the same actionable typing as size
+     * overruns: which limit tripped, what to change, where to change it.
+     */
+    @ExceptionHandler(org.springframework.web.multipart.MultipartException.class)
+    public ResponseEntity<Response<Void>> handleMultipartParseFailure(
+            org.springframework.web.multipart.MultipartException ex) {
+        Throwable cause = ex.getCause();
+        if (cause != null && cause.getClass().getSimpleName().equals("FileCountLimitExceededException")) {
+            return build(BizErrorCode.VALIDATION_ERROR,
+                    "一次请求最多携带 " + multipartMaxFileCount + " 个文件，本次提交超过上限：请减少文件数重新上传，或由管理员在装机配置 .env 调高环境变量 TP_MULTIPART_MAX_FILE_COUNT（重启服务后生效）",  // no-cjk-keep: bilingual zh fallback of the keyed error contract
+                    "http.upload.fileCountExceeded", new Object[]{multipartMaxFileCount});
+        }
+        return build(BizErrorCode.VALIDATION_ERROR,
+                "上传请求内容无法解析：请回到「需求提取」页，重新点击「上传文档」打开弹窗、选好文件后提交；连续失败时请减少一次选择的文件数或换用更小的文件重试",  // no-cjk-keep: bilingual zh fallback of the keyed error contract
+                "http.multipart.unparseable", null);
+    }
+
+    /** Mirrors the shipped default of the connector customizer so the guidance number is never guessed. */
+    @org.springframework.beans.factory.annotation.Value("${TP_MULTIPART_MAX_FILE_COUNT:64}")
+    private int multipartMaxFileCount;
 
     /**
  * Downstream forwarding failure typing : while core was half-dead, the
@@ -138,7 +178,7 @@ public class GlobalExceptionHandler {
         if (toLog != null) {
             log.error(toLog);
         }
-        return build(BizErrorCode.INTERNAL_ERROR, "系统繁忙，请稍后重试");
+        return build(BizErrorCode.INTERNAL_ERROR, "系统繁忙，请稍后重试", "system.busy", null);  // no-cjk-keep: bilingual zh fallback of the keyed error contract
     }
 
     /** Extract the relayed target (host:port+path); fall back to a readable prefix when the
@@ -175,19 +215,23 @@ public class GlobalExceptionHandler {
     public ResponseEntity<Void> handleAsyncRequestNotUsable(
             org.springframework.web.context.request.async.AsyncRequestNotUsableException ex) {
         Throwable root = ex.getCause() == null ? ex : ex.getCause();
-        log.warn("异步/SSE 响应因客户端断连不可用: {}", String.valueOf(root));
+        log.warn("async/SSE response became unusable because the client disconnected: {}", String.valueOf(root));
         return ResponseEntity.status(HttpStatus.CONFLICT).build();
     }
 
     
     @ExceptionHandler(Exception.class)
     public ResponseEntity<Response<Void>> handleException(Exception ex) {
-        log.error("未预期异常", ex);
-        return build(BizErrorCode.INTERNAL_ERROR, "系统繁忙，请稍后重试");
+        log.error("Unexpected exception escaped the mapped handlers", ex);
+        return build(BizErrorCode.INTERNAL_ERROR, "系统繁忙，请稍后重试", "system.busy", null);  // no-cjk-keep: bilingual zh fallback of the keyed error contract
     }
 
     private ResponseEntity<Response<Void>> build(int code, String message) {
-        Response<Void> body = Response.builderFail(String.valueOf(code), message);
+        return build(code, message, null, null);
+    }
+
+    private ResponseEntity<Response<Void>> build(int code, String message, String messageKey, Object[] params) {
+        Response<Void> body = Response.builderFail(String.valueOf(code), message, messageKey, params);
         return ResponseEntity.status(httpStatus(code)).body(body);
     }
 
@@ -220,7 +264,7 @@ public class GlobalExceptionHandler {
             try {
                 return String.format(message, args);
             } catch (Exception e) {
-                log.warn("ServiceException message 格式化失败，原样返回: message={}", message);
+                log.warn("ServiceException message formatting failed, returning the raw template: message={}", message);
             }
         }
         return message;

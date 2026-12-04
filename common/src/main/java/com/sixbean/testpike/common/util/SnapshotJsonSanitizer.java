@@ -49,6 +49,10 @@ public final class SnapshotJsonSanitizer {
             return out;
         }
         if (value instanceof String s) {
+            String valueFormMasked = maskValueForm(s);
+            if (valueFormMasked != null) {
+                return valueFormMasked;
+            }
             String trimmed = s.trim();
             if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
                 try {
@@ -65,6 +69,56 @@ public final class SnapshotJsonSanitizer {
     private static boolean isSensitiveKey(String key) {
         String normalized = key.toLowerCase().replace("_", "").replace("-", "").replace(" ", "");
         return SENSITIVE_KEY_TOKENS.stream().anyMatch(normalized::contains);
+    }
+
+    /**
+     * Value-form redaction: a credential is judged by its shape as well as by the
+     * key name, because request headers can be named freely (an {@code X-Cred-Embedded}
+     * row still transports a bearer token) and a captured body may echo a JWT under
+     * an innocuous key. Scheme prefixes keep their label so the audit trail still
+     * shows which auth form was used; the credential itself is never retained.
+     * Returns null when the text carries no credential shape.
+     */
+    private static String maskValueForm(String text) {
+        String trimmed = text.trim();
+        if (isJwtShaped(trimmed)) {
+            return MASKED;
+        }
+        for (String scheme : AUTH_SCHEME_PREFIXES) {
+            if (trimmed.length() <= scheme.length()
+                    || !trimmed.regionMatches(true, 0, scheme, 0, scheme.length())) {
+                continue;
+            }
+            String token = trimmed.substring(scheme.length());
+            // A real scheme credential is one whitespace-free run; prose such as
+            // "token of appreciation" keeps its word gap and is left untouched.
+            if (token.length() >= 6 && token.indexOf(' ') < 0 && token.indexOf('\t') < 0) {
+                return trimmed.substring(0, scheme.length()) + MASKED;
+            }
+        }
+        return null;
+    }
+
+    /** Three base64url segments whose header decodes from a JSON object prefix ("eyJ"). */
+    private static boolean isJwtShaped(String text) {
+        String[] parts = text.split("\\.", -1);
+        if (parts.length != 3 || !parts[0].startsWith("eyJ")) {
+            return false;
+        }
+        for (String part : parts) {
+            if (part.isEmpty()) {
+                return false;
+            }
+            for (int i = 0; i < part.length(); i++) {
+                char c = part.charAt(i);
+                boolean allowed = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
+                        || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '=';
+                if (!allowed) {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
     

@@ -2,7 +2,7 @@
   <el-dialog
     :model-value="modelValue"
     :title="t('appauto.rerun.title')"
-    width="640px"
+    class="tp-dialog--md"
     destroy-on-close
     data-test="engine-rerun-dialog"
     @update:model-value="emit('update:modelValue', $event)"

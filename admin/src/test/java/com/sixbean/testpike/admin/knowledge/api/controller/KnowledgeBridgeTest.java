@@ -1,6 +1,7 @@
 package com.sixbean.testpike.admin.knowledge.api.controller;
 
 import com.sixbean.testpike.admin.knowledge.api.dto.KnowledgeDocView;
+import com.sixbean.testpike.admin.knowledge.api.dto.KnowledgeOversizedSkipView;
 import com.sixbean.testpike.admin.knowledge.api.dto.KnowledgeRebuildResultView;
 import com.sixbean.testpike.admin.knowledge.infrastructure.remote.client.KnowledgeAiClient;
 import com.sixbean.testpike.admin.knowledge.infrastructure.remote.client.KnowledgeCoreClient;
@@ -65,7 +66,8 @@ class KnowledgeBridgeTest {
     @Test
     void rebuildDelegatesToAiService() {
         when(aiClient.rebuild()).thenReturn(
-                new KnowledgeRebuildResultView(List.of(7L), List.of(9L), 12, 13));
+                new KnowledgeRebuildResultView(List.of(7L), List.of(9L), 12, 13,
+                        List.of(new KnowledgeOversizedSkipView(8639L, "TEST_SPEC", 139125))));
 
         Response<KnowledgeRebuildResultView> resp = controller.rebuild();
 
@@ -73,6 +75,8 @@ class KnowledgeBridgeTest {
         assertNotNull(resp.getData());
         assertEquals(List.of(7L), resp.getData().repairedDocIds());
         assertEquals(List.of(9L), resp.getData().orphanDeletedDocIds());
+        assertEquals(1, resp.getData().skippedOversized().size());
+        assertEquals(8639L, resp.getData().skippedOversized().get(0).docId());
         assertEquals(12, resp.getData().ledgerActiveRows());
         assertEquals(13, resp.getData().vectorRowsAfter());
         verify(aiClient).rebuild();

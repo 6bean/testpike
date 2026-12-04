@@ -86,7 +86,8 @@ class AppautoEngineUpdateTest {
         ServiceException ex = assertThrows(ServiceException.class, () -> engineService.update(
                 "MOBILEWRIGHT", new AppautoEngineUpdateInput("  ", 10, null, 1)));
         assertEquals(BizErrorCode.VALIDATION_ERROR, ex.getCode());
-        assertTrue(ex.getMessage().contains("名称"), ex.getMessage());
+        assertEquals("appauto.engine.err.nameRequired", ex.getMessageKey());
+        assertTrue(ex.getMessage().contains("Engine display name is required"), ex.getMessage());
     }
 
     @Test
@@ -94,7 +95,8 @@ class AppautoEngineUpdateTest {
         ServiceException ex = assertThrows(ServiceException.class, () -> engineService.update(
                 "MOBILEWRIGHT", new AppautoEngineUpdateInput("Mobilewright", 10, null, 7)));
         assertEquals(BizErrorCode.VALIDATION_ERROR, ex.getCode());
-        assertTrue(ex.getMessage().contains("1=启用"), "状态值域文案要人话讲清 0/1 语义");
+        assertEquals("appauto.engine.err.statusUnsupported", ex.getMessageKey());
+        assertTrue(ex.getMessage().contains("1=enabled"), "The message must spell out the 0/1 value domain");
     }
 
 

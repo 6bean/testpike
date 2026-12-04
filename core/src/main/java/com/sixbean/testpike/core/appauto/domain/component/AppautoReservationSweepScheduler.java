@@ -32,7 +32,7 @@ public class AppautoReservationSweepScheduler {
         try {
             sweepExpiredReservations();
         } catch (Exception e) {
-            log.warn("设备预约超时清扫失败（下轮自动重试）: {}", e.getMessage());
+            log.warn("Device reservation timeout sweep failed, auto retry next round: {}", e.getMessage());
             jobRunner.alert("appautoReservationSweep", e);
         }
     }
@@ -41,7 +41,7 @@ public class AppautoReservationSweepScheduler {
     public int sweepExpiredReservations() {
         int swept = reservationService.sweepExpired();
         if (swept > 0) {
-            log.info("设备预约超时清扫：本轮自动释放 {} 条超窗预约（已留系统释放痕）", swept);
+            log.info("Device reservation timeout sweep: auto-released {} expired reservations this round, system release records kept", swept);
         }
         return swept;
     }

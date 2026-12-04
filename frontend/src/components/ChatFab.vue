@@ -71,6 +71,7 @@ import {
   type BlockedBand,
   type FabPoint,
 } from '@/composables/useChatFabPosition'
+import { startPointerDragSession } from '@/composables/usePointerDragSession'
 
 const { t } = useI18n()
 const authStore = useAuthStore()
@@ -142,6 +143,7 @@ let startY = 0
 let originLeft = 0
 let originTop = 0
 let dragging = false
+let endDragSession: (() => void) | null = null
 
 function onPointerDown(e: PointerEvent) {
   startX = e.clientX
@@ -149,34 +151,106 @@ function onPointerDown(e: PointerEvent) {
   originLeft = point.value.left
   originTop = point.value.top
   dragging = false
-  window.addEventListener('pointermove', onPointerMove)
-  window.addEventListener('pointerup', onPointerUp)
-}
-
-function onPointerMove(e: PointerEvent) {
-  const dx = e.clientX - startX
-  const dy = e.clientY - startY
-  if (!dragging && !isFabDrag(dx, dy)) return
-  dragging = true
-  e.preventDefault?.()
-  point.value = clampFabPosition(originLeft + dx, originTop + dy, viewport(), blockedBands())
-}
-
-function onPointerUp(e: PointerEvent) {
-  window.removeEventListener('pointermove', onPointerMove)
-  window.removeEventListener('pointerup', onPointerUp)
-  if (dragging) {
-    // release snaps to the nearer edge (12px inset), keep the vertical slot
-    const snapped = snapFabToEdge(e.clientX - FAB_SIZE / 2, viewport())
-    point.value = clampFabPosition(snapped, point.value.top, viewport(), blockedBands())
-    persist()
-  } else {
-    activate()
-  }
+  endDragSession?.()
+  endDragSession = startPointerDragSession(e, {
+    onMove: (ev) => {
+      const dx = ev.clientX - startX
+      const dy = ev.clientY - startY
+      if (!dragging && !isFabDrag(dx, dy)) return
+      dragging = true
+      ev.preventDefault?.()
+      point.value = clampFabPosition(originLeft + dx, originTop + dy, viewport(), blockedBands())
+    },
+    onEnd: (ev, cancelled) => {
+      endDragSession = null
+      if (cancelled) {
+        // Interrupted (system gesture / lost release): nothing was committed —
+        // back to the last slot the user actually owns, no persist, and a
+        // cancel never counts as the click that opens the dock.
+        if (dragging) point.value = { left: originLeft, top: originTop }
+        dragging = false
+        return
+      }
+      if (dragging) {
+        // release snaps to the nearer edge (12px inset), keep the vertical slot
+        const snapped = snapFabToEdge(ev.clientX - FAB_SIZE / 2, viewport())
+        point.value = clampFabPosition(snapped, point.value.top, viewport(), blockedBands())
+        persist()
+      } else {
+        activate()
+      }
+      dragging = false
+    },
+  })
 }
 
 function onResize() {
   point.value = clampFabPosition(point.value.left, point.value.top, viewport(), blockedBands())
+}
+
+/**
+ * Blocked bands arrive after this bubble does: routes mount the table and its
+ * pager asynchronously, so a mount-time clamp alone leaves the bubble sitting
+ * on the pagination strip (users then cannot press the pager buttons). Watch
+ * band nodes being added/removed and their size changes, and re-clamp on the
+ * next frame. One coalesced pass per frame; every observer and the pending
+ * frame are released on unmount, so no listener outlives the component.
+ */
+let bandObserver: MutationObserver | null = null
+let bandSizeObserver: ResizeObserver | null = null
+let bandReclampFrame = 0
+
+function scheduleBandReclamp(): void {
+  if (bandReclampFrame !== 0) return
+  bandReclampFrame = requestAnimationFrame(() => {
+    bandReclampFrame = 0
+    point.value = clampFabPosition(point.value.left, point.value.top, viewport(), blockedBands())
+  })
+}
+
+function bandsWithin(node: Node): Element[] {
+  if (node.nodeType !== Node.ELEMENT_NODE) return []
+  const el = node as Element
+  const inside = Array.from(el.querySelectorAll('.el-pagination'))
+  return el.matches('.el-pagination') ? [el, ...inside] : inside
+}
+
+function watchBandLayout(): void {
+  if (typeof MutationObserver === 'undefined') return
+  if (typeof ResizeObserver !== 'undefined') {
+    bandSizeObserver = new ResizeObserver(() => scheduleBandReclamp())
+    document.querySelectorAll('.el-pagination').forEach((el) => bandSizeObserver?.observe(el))
+  }
+  bandObserver = new MutationObserver((records) => {
+    let changed = false
+    for (const record of records) {
+      record.addedNodes.forEach((node) => {
+        const bands = bandsWithin(node)
+        if (bands.length === 0) return
+        changed = true
+        bands.forEach((band) => bandSizeObserver?.observe(band))
+      })
+      record.removedNodes.forEach((node) => {
+        const bands = bandsWithin(node)
+        if (bands.length === 0) return
+        changed = true
+        bands.forEach((band) => bandSizeObserver?.unobserve(band))
+      })
+    }
+    if (changed) scheduleBandReclamp()
+  })
+  bandObserver.observe(document.body, { childList: true, subtree: true })
+}
+
+function stopBandLayoutWatch(): void {
+  bandObserver?.disconnect()
+  bandObserver = null
+  bandSizeObserver?.disconnect()
+  bandSizeObserver = null
+  if (bandReclampFrame !== 0) {
+    cancelAnimationFrame(bandReclampFrame)
+    bandReclampFrame = 0
+  }
 }
 
 onMounted(() => {
@@ -190,12 +264,14 @@ onMounted(() => {
     blockedBands(),
   )
   window.addEventListener('resize', onResize)
+  watchBandLayout()
 })
 
 onUnmounted(() => {
   window.removeEventListener('resize', onResize)
-  window.removeEventListener('pointermove', onPointerMove)
-  window.removeEventListener('pointerup', onPointerUp)
+  stopBandLayoutWatch()
+  endDragSession?.()
+  endDragSession = null
 })
 </script>
 

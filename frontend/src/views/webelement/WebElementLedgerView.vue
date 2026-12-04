@@ -62,6 +62,13 @@
             data-test="ledger-survey-live" class="ledger-survey-live">
             {{ t('webElement.survey.tailRunning') }}
           </el-tag>
+          <!-- Try-one door: only meaningful once a survey session exists, so the
+               button stays absent until this page knows one (dispatch ack or a
+               deep-linked run) instead of failing on the core admission gate -->
+          <el-button v-if="probeSessionId" data-test="ledger-survey-probe-btn"
+            :loading="probing" @click="runProbe">
+            {{ t('webElement.survey.probeButton') }}
+          </el-button>
           <el-tag v-if="siteSurveyLive" size="small" type="warning" effect="light"
             data-test="ledger-site-live" class="ledger-survey-live">
             {{ t('siteProfile.siteLive') }}
@@ -219,10 +226,42 @@
               <span class="candidate-head-text">
                 {{ t('webElement.survey.batchLine', { n: pendingCandidatesOf(row.pageKey) }) }}
               </span>
-              <el-button link type="success" :loading="approving"
-                data-test="ledger-approve-all" @click="approveAll(row.pageKey)">
-                {{ t('webElement.survey.batchConfirm') }}
-              </el-button>
+              <span class="candidate-head-actions">
+                <el-tag
+                  v-if="approveLedgerPage === row.pageKey && approveProgress.running.value"
+                  size="small"
+                  type="info"
+                  data-test="ledger-approve-progress"
+                >
+                  {{ t('webElement.survey.approveProgress', { done: approveProgress.done.value, total: approveProgress.total.value }) }}
+                </el-tag>
+                <el-tag
+                  v-else-if="approveLedgerPage === row.pageKey && approveProgress.finishedWithFailures.value"
+                  size="small"
+                  type="danger"
+                  data-test="ledger-approve-failed-count"
+                >
+                  {{ t('webElement.survey.approveFailedCount', { n: approveProgress.failureCount.value }) }}
+                </el-tag>
+                <el-button link type="success" :loading="approveProgress.running.value"
+                  data-test="ledger-approve-all" @click="approveAll(row.pageKey)">
+                  {{ t('webElement.survey.batchConfirm') }}
+                </el-button>
+              </span>
+            </div>
+            <div
+              v-if="approveLedgerPage === row.pageKey && approveProgress.failureCount.value > 0"
+              class="approve-failures"
+              data-test="ledger-approve-failures"
+            >
+              <div v-for="fr in approveFailedRows" :key="fr.id" class="approve-failure-line">
+                <span class="approve-failure-name">{{ fr.name }}</span>
+                <span class="approve-failure-reason">{{ fr.reason }}</span>
+                <el-button link type="primary" :data-test="`ledger-approve-retry-${fr.id}`"
+                  @click="retryApproveRow(fr.id)">
+                  {{ t('webElement.survey.approveRetry') }}
+                </el-button>
+              </div>
             </div>
             <el-table
               border
@@ -261,7 +300,7 @@
                 <template #default="{ row: el }">{{ el.anchors.length }}</template>
               </el-table-column>
               <el-table-column :label="t('webElement.col.updated')" width="170">
-                <template #default="{ row: el }"><TimeCell :value="el.updatedAt" /></template>
+                <template #default="{ row: el }"><TimeCell :iso="el.updatedAt" /></template>
               </el-table-column>
               <el-table-column :label="t('webElement.col.actions')" width="320" fixed="right">
                 <template #default="{ row: el }">
@@ -347,6 +386,49 @@
         data-test="ledger-survey-tail"
       />
 
+      <!-- Locate test result card + its own process tail (R62/R63): dispatch
+           opens the window before the round trip; the card replays the
+           per-anchor report once the run seals. One row per anchor, with the
+           fix sentence of every miss shown in place. -->
+      <div v-if="locateCard" class="locate-card" data-test="ledger-locate-card">
+        <div class="locate-card-head">
+          <span class="locate-card-url">{{ t('webElement.locate.cardTitle', { url: locateCard.pageUrl }) }}</span>
+          <el-tag size="small" :type="locateCard.hits > 0 ? 'success' : 'info'" data-test="ledger-locate-summary">
+            {{ t('webElement.locate.cardSummary', { tried: locateCard.tried, hits: locateCard.hits }) }}
+          </el-tag>
+        </div>
+        <div v-if="locateCard.dropped > 0" class="locate-card-hint" data-test="ledger-locate-dropped">
+          {{ t('webElement.locate.dropped', { n: locateCard.dropped }) }}
+        </div>
+        <div class="locate-rows">
+          <div v-for="(row, idx) in locateCard.rows" :key="idx" class="locate-row" data-test="ledger-locate-row">
+            <span class="locate-row-index">{{ idx + 1 }}</span>
+            <span class="locate-row-anchor" data-test="ledger-locate-anchor">
+              {{ t('webElement.locate.anchorLabel', { type: row.type, value: row.value }) }}
+            </span>
+            <el-tag size="small" :type="row.hit ? 'success' : 'info'">
+              {{ row.hit ? t('webElement.locate.hit') : t('webElement.locate.miss') }}
+            </el-tag>
+            <span class="locate-row-elapsed">{{ t('webElement.locate.elapsed', { ms: row.elapsedMs }) }}</span>
+            <span class="locate-row-guidance">{{ locateGuidance(row) }}</span>
+          </div>
+        </div>
+      </div>
+      <div v-else-if="locateNoReport" class="locate-card locate-card-warn" data-test="ledger-locate-no-report">
+        {{ t('webElement.locate.noReport') }}
+      </div>
+      <TaskTailDrawer
+        v-if="locateTailOpen"
+        :events="locateTailEvents"
+        :live="locateTailRunning"
+        :stalled="locateTailStalled"
+        :interrupted="locateTailInterrupted"
+        :heartbeat-seconds="tailHeartbeatSeconds"
+        :first-frame-ms="tailFirstFrameMs"
+        class="ledger-locate-tail"
+        data-test="ledger-locate-tail"
+      />
+
       <el-dialog
         v-model="createVisible"
         :title="t('webElement.createTitle')"
@@ -381,25 +463,217 @@
       </el-dialog>
 
       <el-dialog
+        v-model="probeVisible"
+        :title="t('webElement.survey.probeTitle')"
+        data-test="ledger-survey-probe-dialog"
+      >
+        <template v-if="probeResult">
+          <div class="probe-grid" data-test="ledger-survey-probe-result">
+            <div class="probe-row">
+              <span class="probe-label">{{ t('webElement.survey.probeUrl') }}</span>
+              <code>{{ probeResult.method }} {{ probeResult.url }}</code>
+            </div>
+            <div class="probe-row">
+              <span class="probe-label">{{ t('webElement.survey.probeStatus') }}</span>
+              <span>{{ probeResult.summary }} · {{ probeResult.statusCode }} ·
+                {{ t('webElement.survey.probeElapsed', { ms: probeResult.elapsedMillis }) }}</span>
+            </div>
+            <div class="probe-row">
+              <span class="probe-label">{{ t('webElement.survey.probeAuth', { state: '' }) }}</span>
+              <span>{{ probeResult.authHeaderApplied
+                ? t('webElement.survey.probeAuthApplied')
+                : t('webElement.survey.probeAuthNone') }}</span>
+            </div>
+            <div v-if="probeResult.maskedEntries > 0" class="probe-row" data-test="ledger-survey-probe-masked">
+              <span>{{ t('webElement.survey.probeMasked', { n: probeResult.maskedEntries }) }}</span>
+            </div>
+            <div v-if="probeResult.authRetried" class="probe-row" data-test="ledger-survey-probe-retried">
+              <el-tag size="small" type="warning">{{ t('webElement.survey.probeRetried') }}</el-tag>
+            </div>
+          </div>
+          <div v-if="probeGuidance" class="probe-guidance" data-test="ledger-survey-probe-guidance">
+            <span>{{ probeGuidance }}</span>
+            <el-button v-if="probeGuidanceTarget === 'ledger'" size="small" type="primary" plain
+              data-test="ledger-survey-probe-ledger" @click="goLoginLedger">
+              {{ t('webElement.survey.probeOpenLedger') }}
+            </el-button>
+          </div>
+          <el-alert v-if="probeFailed" type="warning" :closable="false" show-icon
+            class="probe-hint" data-test="ledger-survey-probe-hint"
+            :title="t('webElement.survey.probeFailedHint')" />
+          <div v-if="probeFailed" class="probe-actions" data-test="ledger-survey-probe-draft-actions">
+            <el-button size="small" type="primary" :loading="probeDrafting"
+              data-test="ledger-survey-probe-to-draft" @click="toCaseDraftFromProbe">
+              {{ t('webElement.survey.probeToDraft') }}
+            </el-button>
+          </div>
+        </template>
+        <template #footer>
+          <el-button data-test="ledger-survey-probe-close" @click="probeVisible = false">
+            {{ t('webElement.cancel') }}
+          </el-button>
+        </template>
+      </el-dialog>
+
+      <el-dialog
         v-model="surveyVisible"
         :title="t('webElement.survey.title')"
-        class="tp-dialog--lg"
+        class="tp-dialog--lg survey-dialog"
+        align-center
         data-test="ledger-survey-dialog"
       >
         <ProjectOwnerEcho />
-        <el-form label-position="top" class="create-form">
-          <el-form-item :label="t('webElement.survey.url')" required>
+        <el-form label-position="top" class="create-form survey-form">
+          <div class="survey-grid">
+            <el-form-item>
+              <template #label>
+                <span class="survey-label-help">
+                  {{ t('webElement.survey.method') }}
+                  <el-tooltip :content="t('webElement.survey.methodHint')" placement="top">
+                    <el-icon class="survey-label-help__icon" data-test="ledger-survey-method-hint">
+                      <QuestionFilled />
+                    </el-icon>
+                  </el-tooltip>
+                </span>
+              </template>
+              <!-- One page address is surveyed with exactly one verb: a URL
+                   cannot answer GET and POST as the same request, so the menu
+                   is single-select. -->
+              <el-select v-model="surveyForm.method"
+                data-test="ledger-survey-method" :disabled="surveying">
+                <el-option v-for="m in SURVEY_METHODS" :key="m" :label="m" :value="m" />
+              </el-select>
+            </el-form-item>
+            <el-form-item :label="t('webElement.survey.url')" required>
+              <el-input
+                v-model="surveyForm.startUrl"
+                :placeholder="t('webElement.survey.urlPlaceholder')"
+                data-test="ledger-survey-url"
+              />
+            </el-form-item>
+          </div>
+          <div class="form-hint">{{ t('webElement.survey.urlHint') }}</div>
+
+          <!-- Headers: one row per name/value pair; sensitive values are shown
+               masked on screen and masked again in every stored copy. -->
+          <el-form-item :label="t('webElement.survey.headers')">
+            <div v-for="(h, i) in surveyForm.headers" :key="i" class="survey-kv-row">
+              <el-input v-model="h.name" :placeholder="t('webElement.survey.headerName')"
+                :data-test="`ledger-survey-header-name-${i}`" />
+              <el-input v-model="h.value" :placeholder="t('webElement.survey.headerValue')"
+                type="password" show-password :data-test="`ledger-survey-header-value-${i}`" />
+              <el-button link type="danger" :data-test="`ledger-survey-header-remove-${i}`"
+                @click="removeHeaderRow(i)">{{ t('webElement.survey.removeRow') }}</el-button>
+            </div>
+            <el-button link type="primary" icon="Plus" data-test="ledger-survey-header-add"
+              @click="addHeaderRow">{{ t('webElement.survey.addHeader') }}</el-button>
+            <div class="form-hint">{{ t('webElement.survey.headersHint') }}</div>
+          </el-form-item>
+
+          <!-- Body: only verbs that carry one; JSON document and form fields
+               are mutually exclusive, exactly like the server judgement. -->
+          <el-form-item v-if="surveyBodyAllowed" :label="t('webElement.survey.body')">
+            <el-radio-group v-model="surveyForm.bodyMode" data-test="ledger-survey-body-mode">
+              <el-radio-button value="json">{{ t('webElement.survey.bodyJson') }}</el-radio-button>
+              <el-radio-button value="form">{{ t('webElement.survey.bodyForm') }}</el-radio-button>
+            </el-radio-group>
             <el-input
-              v-model="surveyForm.startUrl"
-              :placeholder="t('webElement.survey.urlPlaceholder')"
-              data-test="ledger-survey-url"
+              v-if="surveyForm.bodyMode === 'json'"
+              v-model="surveyForm.bodyJson"
+              type="textarea"
+              :autosize="{ minRows: 4, maxRows: 10 }"
+              :placeholder="t('webElement.survey.bodyJsonPlaceholder')"
+              data-test="ledger-survey-body-json"
             />
-            <div class="form-hint">{{ t('webElement.survey.urlHint') }}</div>
+            <template v-else>
+              <div v-for="(f, i) in surveyForm.formFields" :key="i" class="survey-kv-row">
+                <el-input v-model="f.name" :placeholder="t('webElement.survey.fieldName')"
+                  :data-test="`ledger-survey-field-name-${i}`" />
+                <el-input v-model="f.value" :placeholder="t('webElement.survey.fieldValue')"
+                  type="password" show-password :data-test="`ledger-survey-field-value-${i}`" />
+                <el-button link type="danger" :data-test="`ledger-survey-field-remove-${i}`"
+                  @click="removeFormRow(i)">{{ t('webElement.survey.removeRow') }}</el-button>
+              </div>
+              <el-button link type="primary" icon="Plus" data-test="ledger-survey-field-add"
+                @click="addFormRow">{{ t('webElement.survey.addField') }}</el-button>
+            </template>
+            <div class="form-hint">{{ t('webElement.survey.bodyHint') }}</div>
+          </el-form-item>
+
+          <!-- Login state: the project ledger rows; the name is the handle the
+               survey binds, so the menu sends the name, never a raw secret. -->
+          <el-form-item :label="t('webElement.survey.auth')">
+            <el-select v-model="surveyForm.loginStateName" clearable filterable
+              :placeholder="t('webElement.survey.authNone')"
+              data-test="ledger-survey-login-state" class="survey-auth-select">
+              <el-option v-for="s in surveyLoginStates" :key="s.id"
+                :label="s.accountLabel ? `${s.stateName} · ${s.accountLabel}` : s.stateName"
+                :value="s.stateName" />
+            </el-select>
+            <div class="form-hint">{{ t('webElement.survey.authHint') }}</div>
+          </el-form-item>
+
+          <!-- Production guard: write verbs aimed at production targets need a
+               per-request confirmation; the server refuses otherwise. -->
+          <el-form-item v-if="surveyWriteMethod">
+            <el-checkbox v-model="surveyForm.confirmProductionWrite"
+              data-test="ledger-survey-confirm-prod">
+              {{ t('webElement.survey.confirmProdWrite') }}
+            </el-checkbox>
+            <div class="form-hint">{{ t('webElement.survey.confirmProdWriteHint') }}</div>
           </el-form-item>
         </el-form>
+        <!-- Pre-dispatch test console (R62/R67): one real exchange per ticked
+             verb on its own process window, followed in place so the operator
+             debugs the request inside the dialog instead of dispatching a
+             survey first. The shared drawer keeps its constant-height, windowed
+             list and pause-on-scroll follow; the terminal frame settles it. -->
+        <div v-if="tryOpen" class="survey-try-console" data-test="ledger-survey-try-console">
+          <div class="survey-try-meta">
+            <span class="survey-try-meta-title">{{ t('webElement.survey.tryConsole') }}</span>
+            <el-tag size="small" :type="tryRunning ? 'warning' : 'info'" effect="light"
+              data-test="ledger-survey-try-stage">
+              {{ tryRunning ? t('webElement.survey.tryRunning') : t('webElement.survey.tryEnded') }}
+            </el-tag>
+            <span v-if="tryMethodsLabel" class="survey-try-methods" data-test="ledger-survey-try-methods">
+              {{ tryMethodsLabel }}
+            </span>
+            <el-tag v-if="tryDirty && !tryRunning" size="small" type="info" effect="plain"
+              data-test="ledger-survey-try-dirty">
+              {{ t('webElement.survey.tryDirty') }}
+            </el-tag>
+            <span class="survey-try-spacer" />
+            <el-select v-if="tryRuns.length > 0" v-model="tryRunPick" size="small" clearable filterable
+              class="survey-try-history" :placeholder="t('webElement.survey.tryHistory')"
+              data-test="ledger-survey-try-history" @change="replayTryRun">
+              <el-option v-for="run in tryRuns" :key="run.runToken" :value="run.runToken"
+                :label="tryRunLabel(run)" />
+            </el-select>
+          </div>
+          <TaskTailDrawer
+            :events="tryEvents"
+            :live="tryRunning"
+            :doors="tryDoors"
+            :stalled="tryStalled"
+            :interrupted="tryInterrupted"
+            :heartbeat-seconds="tailHeartbeatSeconds"
+            :first-frame-ms="tailFirstFrameMs"
+            :expired="tryExpired"
+            :retention-param="TRY_RETENTION_PARAM"
+            :list-height="200"
+            data-test="ledger-survey-try-tail"
+          />
+        </div>
         <template #footer>
           <el-button data-test="ledger-survey-cancel" @click="surveyVisible = false">
             {{ t('webElement.cancel') }}
+          </el-button>
+          <el-button v-if="tryRuns.length > 0" link type="primary"
+            data-test="ledger-survey-try-history-open" @click="openTryHistory">
+            {{ t('webElement.survey.tryHistoryOpen', { n: tryRuns.length }) }}
+          </el-button>
+          <el-button :loading="tryBusy" data-test="ledger-survey-test" @click="testSurvey">
+            {{ t('webElement.survey.test') }}
           </el-button>
           <el-button type="primary" :loading="surveying" data-test="ledger-survey-submit" @click="submitSurvey">
             {{ t('webElement.survey.submit') }}
@@ -511,6 +785,15 @@
           </el-tag>
         </div>
         <WebElementAnchorEditor v-if="anchorTarget" v-model="anchorsDraft" />
+        <div v-if="anchorTarget" class="locate-panel" data-test="ledger-locate-panel">
+          <div class="locate-panel-label">{{ t('webElement.locate.urlLabel') }}</div>
+          <el-input
+            v-model="locatePageUrl"
+            placeholder="https://example.com/orders/detail"
+            data-test="ledger-locate-url"
+          />
+          <div class="locate-panel-hint">{{ t('webElement.locate.urlHint') }}</div>
+        </div>
         
         <div class="heal-recent" data-test="ledger-heal-recent">
           <div class="heal-recent-title">{{ t('webElement.heal.recentTitle') }}</div>
@@ -548,6 +831,9 @@
         </div>
         </div>
         <template #footer>
+          <el-button :loading="locating" data-test="ledger-locate-test" @click="runLocateTest">
+            {{ t('webElement.locate.testButton') }}
+          </el-button>
           <el-button data-test="ledger-anchors-cancel" @click="anchorsVisible = false">
             {{ t('webElement.cancel') }}
           </el-button>
@@ -569,8 +855,9 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { useProjectPageContext } from '@/composables/useProjectPageContext'
+import { useBatchProgress } from '@/composables/useBatchProgress'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Plus, Refresh, Search, EditPen, Compass, Tickets, Switch, Collection } from '@element-plus/icons-vue'
+import { Plus, Refresh, Search, EditPen, Compass, Tickets, Switch, Collection, QuestionFilled } from '@element-plus/icons-vue'
 import EmptyState from '@/components/EmptyState.vue'
 import TableSkeleton from '@/components/TableSkeleton.vue'
 import TimeCell from '@/components/TimeCell.vue'
@@ -581,7 +868,17 @@ import WebElementAnchorEditor from './WebElementAnchorEditor.vue'
 import TaskTailDrawer from '@/components/TaskTailDrawer.vue'
 import SiteProfileDrawer from './SiteProfileDrawer.vue'
 import { listSiteSurveyRuns } from '@/api/siteProfiles'
+import { listSessionStates, type LoginStateRow } from '@/api/sessionState'
 import { useTestRunTail } from '@/composables/useTestRunTail'
+import type { AiTaskRunRow } from '@/api/taskEvents'
+import { getExecTask } from '@/api/executor'
+import {
+  fetchLocateProcessEvents,
+  isLocateEndRow,
+  testWebElementLocate,
+  type WebElementLocateRun,
+} from '@/api/webElements'
+import { parseLocateReport, type LocateAnchorRow, type LocateReport } from '@/utils/locateResult'
 import { loadTailWindowConfig, surveyTailCap, tailFirstFrameMs, tailHeartbeatSeconds, tailTerminalDwellMs } from '@/composables/tailWindowConfig'
 import { bizErrorMsg } from '@/utils/bizError'
 import {
@@ -594,8 +891,16 @@ import {
   webElementHealEvidenceByElement,
   webElementReferencingCasesByElement,
   webElementSurvey,
+  probeWebElementSurvey,
+  toCaseDraftFromSurveyProbe,
   fetchSurveyProcessEvents,
+  tryWebElementSurvey,
+  fetchSurveyTryProcessEvents,
+  listSurveyTryRuns,
+  surveyTryTrailDoors,
   isSurveyTerminalRow,
+  SURVEY_METHODS,
+  isSurveyWriteMethod,
   webElementCensusLedgerDrafts,
   webElementCensusScriptRefDrafts,
   webElementStorms,
@@ -607,6 +912,7 @@ import {
   type ReferencingCaseRow,
   type WebElementHealthRow,
   type WebElementLedgerRow,
+  type WebElementSurveyProbeResult,
   type WebElementPageGroup,
 } from '@/api/webElements'
 import { formatHealRate, healAnchorDiffText } from '@/utils/webElementHealReport'
@@ -874,6 +1180,9 @@ const renameDirty = computed(() => {
 function openAnchors(el: WebElementLedgerRow) {
   anchorTarget.value = el
   anchorsDraft.value = el.anchors.map((a) => ({ ...a }))
+  // Page-folded keys may already be a full address; prefill then, otherwise
+  // leave the field for the operator to fill (the door names the fix either way).
+  locatePageUrl.value = /^https?:\/\//i.test(el.pageKey ?? '') ? el.pageKey : ''
   renameDraft.value = el.name
   anchorsVisible.value = true
   void loadHealRecent(1)
@@ -1022,18 +1331,167 @@ const {
 } = surveyTailBase
 const surveyVisible = ref(false)
 const surveying = ref(false)
-const surveyForm = reactive({ startUrl: '' })
-function openSurvey() {
-  surveyForm.startUrl = ''
-  surveyVisible.value = true
+/** One editable name/value row (headers and form fields share the shape). */
+interface SurveyKvRow { name: string; value: string }
+const surveyForm = reactive({
+  /** One page address = one verb: a URL cannot answer GET and POST as the
+   *  same request, so the menu is single-select and the dispatch opens one
+   *  session for exactly this verb. */
+  method: 'GET' as string,
+  startUrl: '',
+  headers: [] as SurveyKvRow[],
+  bodyMode: 'json' as 'json' | 'form',
+  bodyJson: '',
+  formFields: [] as SurveyKvRow[],
+  loginStateName: null as string | null,
+  confirmProductionWrite: false,
+})
+/** Login-state rows of the current project; the menu shows the ledger names
+ *  (the handle the survey binds), never a raw secret. */
+const surveyLoginStates = ref<LoginStateRow[]>([])
+/** Body controls only matter for verbs that carry one (GET/DELETE lead with
+ *  path and query, so an empty body group would be dead UI for them). */
+const surveyBodyAllowed = computed(() => surveyForm.method === 'POST'
+  || surveyForm.method === 'PUT' || surveyForm.method === 'PATCH')
+const surveyWriteMethod = computed(() => isSurveyWriteMethod(surveyForm.method))
+
+function addHeaderRow() { surveyForm.headers.push({ name: '', value: '' }) }
+function removeHeaderRow(index: number) { surveyForm.headers.splice(index, 1) }
+function addFormRow() { surveyForm.formFields.push({ name: '', value: '' }) }
+function removeFormRow(index: number) { surveyForm.formFields.splice(index, 1) }
+
+/** Collapse editable rows into a name→value map; blank names are dropped, and
+ *  a repeated name is refused here because the server would keep only one of
+ *  them (two rows for one header is always a typo, never intent). */
+function surveyRowsToMap(rows: SurveyKvRow[], kind: 'header' | 'field'): Record<string, string> | null {
+  const out: Record<string, string> = {}
+  const seen = new Set<string>()
+  for (const row of rows) {
+    const name = row.name.trim()
+    if (!name) continue
+    const key = name.toLowerCase()
+    if (seen.has(key)) {
+      ElMessage.warning(kind === 'header'
+        ? t('webElement.survey.duplicateHeader', { name })
+        : t('webElement.survey.duplicateField', { name }))
+      return null
+    }
+    seen.add(key)
+    out[name] = row.value
+  }
+  return out
 }
-async function submitSurvey() {
-  if (!projectId.value) return
+
+function resetSurveyForm() {
+  surveyForm.method = 'GET'
+  surveyForm.startUrl = ''
+  surveyForm.headers = []
+  surveyForm.bodyMode = 'json'
+  surveyForm.bodyJson = ''
+  surveyForm.formFields = []
+  surveyForm.loginStateName = null
+  surveyForm.confirmProductionWrite = false
+}
+
+function openSurvey() {
+  resetSurveyForm()
+  // A fresh dialog starts clean: no console from a previous open, and the
+  // project's test history is loaded so the revisit door is available even
+  // before this session runs anything.
+  tryOpen.value = false
+  tryTestedSignature.value = ''
+  tryMethods.value = []
+  tryRunPick.value = null
+  void loadTryRuns()
+  surveyVisible.value = true
+  void loadSurveyLoginStates()
+}
+
+async function loadSurveyLoginStates() {
+  const pid = projectId.value
+  if (!pid) { surveyLoginStates.value = []; return }
+  try {
+    surveyLoginStates.value = await listSessionStates(pid, true)
+  } catch {
+    surveyLoginStates.value = []
+  }
+}
+
+/** Payload the survey form produces; both the test door and the dispatch door
+ *  consume this one reading, so they can never judge the same form differently
+ *  (R40: one validation source, no second copy in the test button). */
+interface SurveyPayload {
+  projectId: number
+  startUrl: string
+  method: string
+  headers?: Record<string, string>
+  bodyJson?: string
+  formFields?: Record<string, string>
+  authMode: 'none' | 'login-state'
+  loginStateName: string | null
+  confirmProductionWrite?: boolean
+}
+
+/**
+ * Validate the form in place (R63: name the field, then the next action) and
+ * return the payload. Null means the form refused and the caller stops.
+ */
+function readSurveyPayload(): SurveyPayload | null {
+  const pid = projectId.value
+  if (!pid) return null
   const url = surveyForm.startUrl.trim()
   if (!url) {
     ElMessage.warning(t('webElement.survey.emptyUrl'))
-    return
+    return null
   }
+  const headers = surveyRowsToMap(surveyForm.headers, 'header')
+  if (headers === null) return null
+  // Single verb by design: a page address answers one request shape, so the
+  // menu cannot tick GET and POST at once.
+  const method = surveyForm.method
+  if (!(SURVEY_METHODS as readonly string[]).includes(method)) {
+    ElMessage.warning(t('webElement.survey.methodRequired'))
+    return null
+  }
+  let bodyJson: string | undefined
+  let formFields: Record<string, string> | undefined
+  if (surveyBodyAllowed.value) {
+    if (surveyForm.bodyMode === 'json') {
+      const raw = surveyForm.bodyJson.trim()
+      if (raw) {
+        try {
+          JSON.parse(raw)
+        } catch (err) {
+          ElMessage.warning(t('webElement.survey.invalidJson', {
+            reason: err instanceof Error ? err.message : String(err),
+          }))
+          return null
+        }
+        bodyJson = raw
+      }
+    } else {
+      const fields = surveyRowsToMap(surveyForm.formFields, 'field')
+      if (fields === null) return null
+      if (Object.keys(fields).length > 0) formFields = fields
+    }
+  }
+  return {
+    projectId: pid,
+    startUrl: url,
+    method,
+    headers: Object.keys(headers).length > 0 ? headers : undefined,
+    bodyJson,
+    formFields,
+    authMode: surveyForm.loginStateName ? 'login-state' : 'none',
+    loginStateName: surveyForm.loginStateName,
+    confirmProductionWrite: surveyForm.confirmProductionWrite || undefined,
+  }
+}
+
+async function submitSurvey() {
+  if (!projectId.value) return
+  const payload = readSurveyPayload()
+  if (!payload) return
   surveying.value = true
   // r4 fix (R62): open the tail window BEFORE the dispatch round trip.
   // The r4 red measured the first server frame at 3378ms — every millisecond
@@ -1044,7 +1502,8 @@ async function submitSurvey() {
   beginPending()
   surveyVisible.value = false
   try {
-    const ack = await webElementSurvey({ projectId: projectId.value, startUrl: url })
+    const ack = await webElementSurvey(payload)
+    probeSessionId.value = ack.sessionId
     ElMessage.success(t('webElement.survey.dispatched', { id: ack.sessionId }))
     void openRun({ runToken: String(ack.sessionId) }).then(() => load())
   } catch (err) {
@@ -1052,6 +1511,312 @@ async function submitSurvey() {
     ElMessage.error(bizErrorMsg(err, t('webElement.msg.saveFailed')))
   } finally {
     surveying.value = false
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Pre-dispatch test console (survey dialog): one real exchange per ticked verb
+// on the test face's own process window. The dialog follows it in place, so a
+// wrong address, header or login state is caught before a survey is dispatched.
+// Same tail base as every other window (R40): no second poller, no second
+// renderer; the memory cap, heartbeat and first-frame budget ride the shared
+// hot keys, and the terminal frame settles the follow.
+// ---------------------------------------------------------------------------
+const TRY_RETENTION_PARAM = 'ai.stream.event-retention-days'
+const surveyTryBase = useTestRunTail(
+  (runToken, cursor) => (projectId.value
+    ? fetchSurveyTryProcessEvents(runToken, projectId.value, cursor)
+    : Promise.resolve([])),
+  {
+    // This face always writes a terminal frame (success or failure), so the
+    // window settles on the end mark rather than on an error row: the verdict
+    // sentence of the run stays the last thing the operator reads.
+    terminal: (row) => row.level === 'terminal',
+    emptyGracePolls: 120,
+    maxPolls: 1200,
+    cap: () => surveyTailCap.value,
+    heartbeatMs: () => tailHeartbeatSeconds.value * 1000,
+  },
+)
+const {
+  events: tryEvents, running: tryRunning, drawerOpen: tryOpen,
+  stalled: tryStalled, interrupted: tryInterrupted, expired: tryExpired,
+  beginPending: tryBeginPending, cancelPending: tryCancelPending,
+  openRun: tryOpenRun, readSnapshot: tryReadSnapshot,
+  noteReplayExpiry: tryNoteReplayExpiry,
+} = surveyTryBase
+
+// Locate test door of one element. Dispatch opens the run's own process window
+// before the round trip (R62); once the stream seals, the per-anchor report is
+// read from the run record and shown as a result card with the fix sentence of
+// every miss (R63). Wording stays single-source: frames for the stream, the
+// locale track for the card labels and reason sentences.
+const locateTailBase = useTestRunTail(
+  (runToken, cursor) => fetchLocateProcessEvents(locateElementId.value ?? 0, runToken, cursor),
+  {
+    terminal: isLocateEndRow, emptyGracePolls: 600, maxPolls: 2400, closeOnTerminal: true,
+    terminalDwellMs: () => tailTerminalDwellMs.value,
+    cap: () => surveyTailCap.value,
+    heartbeatMs: () => tailHeartbeatSeconds.value * 1000,
+  },
+)
+const tryDoors = computed(() => (projectId.value ? surveyTryTrailDoors(projectId.value) : undefined))
+const tryLoading = ref(false)
+/** One busy flag for the button: request in flight or the run still following. */
+const tryBusy = computed(() => tryLoading.value || tryRunning.value)
+/** Methods the last test sent (menu order), shown in the console header. */
+const tryMethods = ref<string[]>([])
+const tryMethodsLabel = computed(() => (tryMethods.value.length === 0
+  ? '' : t('webElement.survey.tryMethods', { list: tryMethods.value.join(' / ') })))
+/** Recent test runs of this project (revisit list, newest first). */
+const tryRuns = ref<AiTaskRunRow[]>([])
+const tryRunPick = ref<string | null>(null)
+/** Form snapshot the last test was started with; a changed form shows the
+ *  "params changed" tag so the console is never mistaken for the new values. */
+const tryTestedSignature = ref('')
+const tryDirty = computed(() => Boolean(tryOpen.value)
+  && tryTestedSignature.value !== '' && surveyFormSignature() !== tryTestedSignature.value)
+
+/** Raw form fingerprint (no validation side effects, safe on every keystroke). */
+function surveyFormSignature(): string {
+  return JSON.stringify({
+    method: surveyForm.method,
+    startUrl: surveyForm.startUrl.trim(),
+    headers: surveyForm.headers.map((h) => [h.name.trim(), h.value]),
+    bodyMode: surveyForm.bodyMode,
+    bodyJson: surveyForm.bodyJson,
+    formFields: surveyForm.formFields.map((f) => [f.name.trim(), f.value]),
+    loginStateName: surveyForm.loginStateName,
+    confirmProductionWrite: surveyForm.confirmProductionWrite,
+  })
+}
+
+/** One test run label: clock time plus the frame count of that run. */
+function tryRunLabel(run: AiTaskRunRow): string {
+  const stamp = run.lastAt ?? ''
+  const cut = stamp.indexOf('T')
+  const clock = cut >= 0 ? stamp.slice(cut + 1, cut + 9) : stamp
+  return `${clock} · ${t('webElement.survey.tryRunFrames', { n: run.eventCount })}`
+}
+
+async function loadTryRuns() {
+  const pid = projectId.value
+  if (!pid) { tryRuns.value = []; return }
+  try {
+    tryRuns.value = await listSurveyTryRuns(pid, 20)
+  } catch {
+    tryRuns.value = []
+  }
+}
+
+async function testSurvey() {
+  if (!projectId.value) return
+  const payload = readSurveyPayload()
+  if (!payload) return
+  tryTestedSignature.value = surveyFormSignature()
+  tryMethods.value = [payload.method]
+  tryRunPick.value = null
+  tryLoading.value = true
+  // Open the console before the round trip: the waiting frame is on screen
+  // instantly and the first server frame continues the same cursor stream.
+  tryBeginPending()
+  try {
+    const ack = await tryWebElementSurvey(payload)
+    void tryOpenRun({ runToken: ack.runToken }).then(() => loadTryRuns())
+  } catch (err) {
+    tryCancelPending()
+    ElMessage.error(bizErrorMsg(err, t('webElement.survey.tryFailed')))
+  } finally {
+    tryLoading.value = false
+  }
+}
+
+/** Replay a finished test run into the same console (R67 revisit entry). */
+async function replayTryRun(runToken: string | null) {
+  if (!runToken || tryRunning.value) return
+  const pid = projectId.value
+  if (!pid) return
+  const run = tryRuns.value.find((row) => row.runToken === runToken)
+  tryMethods.value = []
+  tryTestedSignature.value = ''
+  tryRunPick.value = runToken
+  // A replay is not a live follow: open the window statically, then fill the
+  // buffer once (readSnapshot). No poller stays armed for a sealed run.
+  tryOpen.value = true
+  await tryReadSnapshot(runToken)
+  tryNoteReplayExpiry(run?.eventCount)
+}
+
+/** Open the console on the newest finished test without re-running anything. */
+function openTryHistory() {
+  const newest = tryRuns.value[0]
+  if (newest) void replayTryRun(newest.runToken)
+}
+
+// Locate tail bindings: the merge with the pre-dispatch console kept both tail
+// bases and this block lost its opening header, which broke the whole module.
+const {
+  events: locateTailEvents, running: locateTailRunning, drawerOpen: locateTailOpen,
+  stalled: locateTailStalled, interrupted: locateTailInterrupted,
+  openRun: openLocateTail, beginPending: beginLocatePending, cancelPending: cancelLocatePending,
+} = locateTailBase
+const locating = ref(false)
+const locateElementId = ref<number | null>(null)
+const locatePageUrl = ref('')
+const locateRun = ref<WebElementLocateRun | null>(null)
+const locateReport = ref<LocateReport | null>(null)
+const locateNoReport = ref(false)
+/** Executor reason codes the card knows how to phrase; anything else keeps the
+ *  raw code visible through the generic sentence (never a blank line). */
+const LOCATE_REASONS = ['anchor_not_found', 'anchor_selector_error', 'anchor_rel_not_tried']
+const locateCard = computed(() => {
+  const run = locateRun.value
+  const report = locateReport.value
+  if (!run || !report || report.rows.length === 0) return null
+  return {
+    pageUrl: run.pageUrl,
+    tried: report.rows.length,
+    hits: report.rows.filter((row) => row.hit).length,
+    dropped: report.dropped,
+    rows: report.rows,
+  }
+})
+function locateGuidance(row: LocateAnchorRow): string {
+  if (row.hit) return t('webElement.locate.reason.hit', { n: row.candidates })
+  if (!row.reason) return t('webElement.locate.reason.anchor_not_found')
+  return LOCATE_REASONS.includes(row.reason)
+    ? t(`webElement.locate.reason.${row.reason}`)
+    : t('webElement.locate.reason.unknown', { code: row.reason })
+}
+/** Dispatch one real locate test with the rows currently in the editor. */
+async function runLocateTest() {
+  const target = anchorTarget.value
+  if (!target) return
+  const pageUrl = locatePageUrl.value.trim()
+  if (!/^https?:\/\//i.test(pageUrl)) {
+    ElMessage.warning(t('webElement.locate.badUrl', {
+      url: pageUrl || t('webElement.locate.emptyUrl'),
+    }))
+    return
+  }
+  const anchors = anchorsDraft.value.map((a) => ({
+    type: a.type, value: a.value, strength: a.strength, note: a.note,
+  }))
+  if (anchors.length === 0 || anchors.some((a) => !a.type || !a.value.trim())) {
+    ElMessage.warning(t('webElement.locate.anchorIncomplete'))
+    return
+  }
+  locating.value = true
+  locateElementId.value = target.id
+  locateRun.value = null
+  locateReport.value = null
+  locateNoReport.value = false
+  // Same posture as the survey door: the window opens before the POST, so the
+  // kickoff is on screen from the first millisecond.
+  beginLocatePending()
+  anchorsVisible.value = false
+  try {
+    const ack = await testWebElementLocate({ elementId: target.id, pageUrl, anchors })
+    locateRun.value = ack
+    ElMessage.success(t('webElement.locate.dispatched', { n: ack.anchorsTried }))
+    void openLocateTail({ runToken: ack.runToken })
+  } catch (err) {
+    cancelLocatePending()
+    ElMessage.error(bizErrorMsg(err, t('webElement.locate.failed')))
+  } finally {
+    locating.value = false
+  }
+}
+// Replay the per-anchor report once the stream seals: the run record carries
+// the executor's ordered rows (hit / candidates / elapsed / reason code).
+watch(locateTailEvents, (list) => {
+  const run = locateRun.value
+  const last = list[list.length - 1]
+  if (!run || locateReport.value || !last || !isLocateEndRow(last)) return
+  if (last.level === 'error') {
+    locateNoReport.value = true
+    return
+  }
+  void getExecTask(run.execTaskId)
+    .then((task) => {
+      const report = parseLocateReport(task)
+      locateReport.value = report.rows.length > 0 ? report : null
+      locateNoReport.value = report.rows.length === 0
+    })
+    .catch(() => {
+      locateNoReport.value = true
+    })
+})
+
+// Try-one door: sends the request this survey session froze at dispatch time
+// once. The frames land on the same survey tail the collection writes, so the
+// result card and the tail drawer read one channel (no second poller).
+const probeSessionId = ref<number | null>(null)
+const probing = ref(false)
+const probeVisible = ref(false)
+const probeResult = ref<WebElementSurveyProbeResult | null>(null)
+const probeFailed = computed(() => {
+  const r = probeResult.value
+  return r !== null && (r.statusCode < 200 || r.statusCode >= 300)
+})
+/** Guidance sentence the result card shows: the locale track keyed by the
+ *  server's stable guidance key, falling back to the server sentence when the
+ *  key is unknown to this build (never a blank line). */
+const probeGuidanceSuffix = computed(() => {
+  const key = probeResult.value?.guidanceKey ?? ''
+  const cut = key.lastIndexOf('.')
+  return cut >= 0 ? key.slice(cut + 1) : ''
+})
+const probeGuidance = computed(() => {
+  const suffix = probeGuidanceSuffix.value
+  const r = probeResult.value
+  if (!suffix || !r) return ''
+  const key = `webElement.survey.guidance.${suffix}`
+  const text = t(key, { code: r.statusCode, method: r.method, url: r.url })
+  return text === key ? r.guidance : text
+})
+/** Expired or refused answers are fixed in the login-state ledger, so the card
+ *  gives the one-click way there. */
+const probeGuidanceTarget = computed(() =>
+  ['auth_expired', 'refused'].includes(probeGuidanceSuffix.value) ? 'ledger' : '')
+function goLoginLedger() {
+  void router.push('/login-states')
+}
+watch(surveyRunFromUrl, (v) => {
+  if (v !== null && v > 0) probeSessionId.value = v
+}, { immediate: true })
+async function runProbe() {
+  const id = probeSessionId.value
+  if (!id || probing.value) return
+  probing.value = true
+  try {
+    const answer = await probeWebElementSurvey(id)
+    probeResult.value = answer
+    probeVisible.value = true
+    void openRun({ runToken: String(answer.sessionId) })
+  } catch (err) {
+    ElMessage.error(bizErrorMsg(err, t('webElement.survey.probeNoSession')))
+  } finally {
+    probing.value = false
+  }
+}
+
+/** Single-flight conversion of the failed try into a pending case draft: the
+ *  card is a proposal, the draft still waits for the one-click confirmation on
+ *  the draft side before any case is written. */
+const probeDrafting = ref(false)
+async function toCaseDraftFromProbe() {
+  const id = probeSessionId.value
+  const result = probeResult.value
+  if (!id || !result || probeDrafting.value) return
+  probeDrafting.value = true
+  try {
+    await toCaseDraftFromSurveyProbe(id, result.statusCode)
+    ElMessage.success(t('webElement.survey.probeToDraftOk'))
+  } catch (err) {
+    ElMessage.error(bizErrorMsg(err, t('webElement.survey.probeToDraftFailed')))
+  } finally {
+    probeDrafting.value = false
   }
 }
 
@@ -1087,39 +1852,84 @@ function pendingCandidatesOf(pageKey: string): number {
   return group ? group.elements.filter((el) => el.state === 0).length : 0
 }
 
-const approving = ref(false)
+/** Per-row ledger for the approve fan-out (R40 single source with the
+ *  case-detail baseline face — one cursor, no page-local counters). */
+const approveProgress = useBatchProgress()
+/** The badge belongs to the page group that started the batch (control scope
+ *  equals effect scope, R25); the cursor itself is shared. */
+const approveLedgerPage = ref<string | null>(null)
+const approveFailedRows = computed(() =>
+  Object.entries(approveProgress.failures.value).map(([id, reason]) => ({
+    id: Number(id),
+    name: ledgerElementName(Number(id)),
+    reason,
+  })),
+)
+function ledgerElementName(elId: number): string {
+  for (const g of groups.value) {
+    const hit = g.elements.find((el) => el.id === elId)
+    if (hit) return hit.name
+  }
+  return `#${elId}`
+}
 /** One-click approve for the whole page: each row rides the existing CAS
  *  state door (server-side transition table + element-ledger audit event per
- *  row) — no second write path, failures are counted, never swallowed. */
+ *  row) — no second write path; failed rows keep a named reason plus a retry
+ *  door in the ledger, never swallowed counts. */
 async function approveAll(pageKey: string) {
+  if (approveProgress.running.value) return
   const group = groups.value.find((g) => g.pageKey === pageKey)
   const targets = group ? group.elements.filter((el) => el.state === 0) : []
   if (targets.length === 0) {
     ElMessage.info(t('webElement.survey.batchNothing'))
     return
   }
-  approving.value = true
-  let ok = 0
-  let fail = 0
+  approveLedgerPage.value = pageKey
+  approveProgress.begin(targets.length)
   for (const el of targets) {
     try {
       await webElementChangeState(el.id, 1, el.revision)
-      ok += 1
-    } catch {
-      fail += 1
+      approveProgress.succeed(el.id)
+    } catch (err) {
+      approveProgress.fail(el.id, bizErrorMsg(err, t('webElement.survey.approveRowFailed')))
     }
   }
   try {
     await load()
   } catch {
-    // reload failure keeps the honest per-row counts already reported
+    // reload failure keeps the per-row ledger already visible on screen
   }
+  const fail = approveProgress.failureCount.value
+  const ok = approveProgress.total.value - fail
   ElMessage[fail > 0 ? 'warning' : 'success'](
     fail > 0
       ? t('webElement.survey.batchPartial', { ok, fail })
       : t('webElement.survey.batchDone', { ok }),
   )
-  approving.value = false
+}
+/** Retry one failed candidate through the same state door. The ledger entry
+ *  clears only on success, so a still-failing row keeps its named reason. */
+async function retryApproveRow(elId: number) {
+  approveProgress.retryStart(elId)
+  let revision = -1
+  for (const g of groups.value) {
+    const hit = g.elements.find((el) => el.id === elId)
+    if (hit) {
+      revision = hit.revision
+      break
+    }
+  }
+  try {
+    await webElementChangeState(elId, 1, revision)
+    approveProgress.succeed(elId)
+  } catch (err) {
+    approveProgress.fail(elId, bizErrorMsg(err, t('webElement.survey.approveRowFailed')))
+  }
+  try {
+    await load()
+  } catch {
+    // the ledger stays authoritative even when the list reload fails
+  }
 }
 
 void WEB_ELEMENT_STATES
@@ -1128,6 +1938,98 @@ void WEB_ELEMENT_STATES
 <style scoped>
 .web-element-ledger-page .usage-alert {
   margin-bottom: 12px;
+}
+.probe-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.probe-row {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+}
+.probe-label {
+  flex: 0 0 96px;
+  color: var(--el-text-color-secondary);
+}
+.probe-row code {
+  word-break: break-all;
+}
+.probe-hint {
+  margin-top: 12px;
+}
+.probe-guidance {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  margin-top: 12px;
+  line-height: 1.6;
+  word-break: break-word;
+}
+.survey-grid {
+  display: grid;
+  grid-template-columns: 140px minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+.survey-form :deep(.el-form-item) {
+  margin-bottom: 14px;
+}
+.survey-kv-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) 64px;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+.survey-auth-select {
+  width: 100%;
+}
+/* Survey dialog: the form keeps its own scroll area and the test console stays
+   pinned at the bottom, so the dialog never grows past the viewport and the
+   process frames remain visible while the operator edits the request (R65/R81:
+   no nested phantom scrollbar — the form only scrolls once its own content
+   really exceeds the remaining height). */
+:deep(.survey-dialog .el-dialog__body) {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: calc(100vh - 200px);
+  overflow: hidden;
+}
+:deep(.survey-dialog .survey-form) {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+.survey-try-console {
+  flex: 0 0 auto;
+  border-top: 1px dashed var(--el-border-color-lighter);
+  padding-top: 10px;
+}
+.survey-try-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  margin-bottom: 6px;
+}
+.survey-try-meta-title {
+  font-size: 13px;
+  font-weight: 600;
+}
+.survey-try-methods {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+  white-space: nowrap;
+}
+.survey-try-spacer {
+  flex: 1;
+}
+.survey-try-history {
+  width: 190px;
 }
 .pages-table {
   margin-top: 4px;
@@ -1144,6 +2046,32 @@ void WEB_ELEMENT_STATES
   font-size: 13px;
 }
 .candidate-head-text {
+  color: var(--el-text-color-secondary);
+}
+.candidate-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.approve-failures {
+  margin: 0 12px 6px;
+  padding: 6px 10px;
+  border: 1px solid var(--el-color-danger-light-7);
+  border-radius: 6px;
+  background: var(--el-color-danger-light-9);
+}
+.approve-failure-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 1.9;
+}
+.approve-failure-name {
+  font-weight: 600;
+}
+.approve-failure-reason {
+  flex: 1;
   color: var(--el-text-color-secondary);
 }
 .empty-box {
@@ -1258,5 +2186,95 @@ void WEB_ELEMENT_STATES
   font-size: 12px;
   line-height: 1.6;
   color: var(--el-text-color-secondary);
+}
+.survey-label-help {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.survey-label-help__icon {
+  color: var(--el-text-color-secondary);
+  cursor: help;
+}
+.ledger-locate-tail {
+  margin-top: 16px;
+}
+/* Locate test panel inside the element editor: page address plus one hint
+   line (R63: the hint names where to fix, never a bare field). */
+.locate-panel {
+  margin-top: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.locate-panel-label {
+  font-size: 13px;
+  color: var(--el-text-color-regular);
+}
+.locate-panel-hint {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+  line-height: 1.5;
+}
+/* Result card: one row per anchor, guidance wraps instead of forcing a
+   horizontal scrollbar (R81/R65). */
+.locate-card {
+  margin-top: 16px;
+  padding: 12px 16px;
+  border: 1px solid var(--el-border-color-light);
+  border-radius: 8px;
+  background: var(--el-bg-color);
+}
+.locate-card-warn {
+  color: var(--el-color-warning);
+}
+.locate-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+  color: var(--el-text-color-regular);
+}
+.locate-card-url {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.locate-card-hint {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+.locate-rows {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+}
+.locate-row {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1.2fr) 72px 96px minmax(0, 2fr);
+  align-items: start;
+  gap: 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--el-border-color-lighter);
+  font-size: 13px;
+}
+.locate-row > * {
+  min-width: 0;
+}
+.locate-row-index {
+  color: var(--el-text-color-secondary);
+}
+.locate-row-anchor {
+  overflow-wrap: anywhere;
+  font-family: var(--el-font-family-mono, monospace);
+}
+.locate-row-elapsed {
+  color: var(--el-text-color-secondary);
+}
+.locate-row-guidance {
+  color: var(--el-text-color-regular);
+  overflow-wrap: anywhere;
+  line-height: 1.5;
 }
 </style>

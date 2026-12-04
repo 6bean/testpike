@@ -55,6 +55,58 @@ class SpecDraftItemsParserTest {
         assertThrows(IllegalArgumentException.class, () -> parser.parse("not json at all"));
     }
 
+    /** The extraction prompt taught the model the shape
+     *  {"type":"status","expected":"200"} while the apply-side
+     *  validator only accepts {"expect": <integer 100..599>}, so every
+     *  one-click write through the shared door was refused with 40001. The
+     *  parser is the single seam that turns model answers into draft items,
+     *  so it canonicalizes the alias and the numeric-string value here. */
+    @Test
+    void statusAssertionAliasWithStringValueIsNormalizedToCanonicalExpect() {
+        List<Map<String, Object>> items = parser.parse(
+                "{\"items\":[{\"method\":\"GET\",\"path\":\"/pets\","
+                        + "\"assertionsJson\":[{\"type\":\"status\",\"expected\":\"200\"}]}]}")
+                .items();
+        assertEquals("[{\"type\":\"status\",\"expect\":200}]",
+                String.valueOf(items.get(0).get("assertionsJson")),
+                "status rows land in the canonical expect:int shape the validator accepts");
+    }
+
+    @Test
+    void statusAssertionAliasAndValueInsideJsonStringFormAreAlsoNormalized() {
+        List<Map<String, Object>> items = parser.parse(
+                "{\"items\":[{\"method\":\"POST\",\"path\":\"/pets\","
+                        + "\"assertionsJson\":\"[{\\\"type\\\":\\\"status\\\",\\\"expected\\\":\\\"201\\\"}]\"}]}")
+                .items();
+        assertEquals("[{\"type\":\"status\",\"expect\":201}]",
+                String.valueOf(items.get(0).get("assertionsJson")),
+                "a whole assertion list arriving as one JSON string gets the same canonicalization");
+    }
+
+    @Test
+    void canonicalAndNonStatusAssertionShapesAreLeftByteIdentical() {
+        List<Map<String, Object>> items = parser.parse(
+                "{\"items\":[{\"method\":\"GET\",\"path\":\"/pets\","
+                        + "\"assertionsJson\":[{\"type\":\"status\",\"expect\":204},"
+                        + "{\"type\":\"body\",\"path\":\"$.id\",\"expect\":\"ok\"}]}]}")
+                .items();
+        assertEquals("[{\"type\":\"status\",\"expect\":204},"
+                        + "{\"type\":\"body\",\"path\":\"$.id\",\"expect\":\"ok\"}]",
+                String.valueOf(items.get(0).get("assertionsJson")),
+                "already-valid rows and body-string expectations must not drift");
+    }
+
+    @Test
+    void outOfRangeStatusAliasKeepsHonestValidationInsteadOfSilentCoercion() {
+        List<Map<String, Object>> items = parser.parse(
+                "{\"items\":[{\"method\":\"GET\",\"path\":\"/pets\","
+                        + "\"assertionsJson\":[{\"type\":\"status\",\"expected\":\"99\"}]}]}")
+                .items();
+        assertEquals("[{\"type\":\"status\",\"expect\":99}]",
+                String.valueOf(items.get(0).get("assertionsJson")),
+                "alias renamed but the value stays as the model said it, so the validator refuses with the three-element guidance");
+    }
+
     /** R52 root-cause pair (dead letters 28746/28747): the LLM occasionally
      *  returns one entry without a path inside an otherwise healthy array.
      *  The path contract stays enforced (such an entry never becomes a

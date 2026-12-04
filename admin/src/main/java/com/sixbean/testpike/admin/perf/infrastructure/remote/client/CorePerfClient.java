@@ -113,6 +113,10 @@ public interface CorePerfClient {
     
     List<Map<String, Object>> listRuns(long projectId, long scenarioId);
 
+    /** Bounded keyword-narrowed run window for the report compare picker. */
+    List<Map<String, Object>> searchRuns(long projectId, long scenarioId,
+                                         String keyword, int limit, String mark);
+
     /** One paged window of a scenario's runs the run
  * drawer door; clamp and the truthful total are core semantics and the
  * bridge never re-paginates). */

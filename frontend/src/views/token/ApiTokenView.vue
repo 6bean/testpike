@@ -70,7 +70,7 @@
 
     <!-- create dialog: name + scope multi (allow-create) + GA1 project pin +
          optional expiry; validation authority is core, the form only hints shape -->
-    <el-dialog v-model="createVisible" :title="t('apiToken.createDialogTitle')" width="640px" destroy-on-close data-test="token-create-dialog">
+    <el-dialog v-model="createVisible" :title="t('apiToken.createDialogTitle')" class="tp-dialog--md" destroy-on-close data-test="token-create-dialog">
       <el-form :model="form" label-width="100px">
         <el-form-item :label="t('apiToken.colName')" required>
           <el-input
@@ -151,7 +151,7 @@
     <el-dialog
       v-model="plainVisible"
       :title="t('apiToken.plainTitle')"
-      width="640px"
+      class="tp-dialog--md"
       :close-on-click-modal="false"
       :show-close="false"
       data-test="token-plaintext-dialog">

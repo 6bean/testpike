@@ -54,7 +54,7 @@ public class VisualBaselineCaptureSupport {
         String stepKey = row.path("stepKey").asText("").trim();
         String artifactKey = row.path("artifactKey").asText("").trim();
         if (stepKey.isEmpty() || artifactKey.isEmpty()) {
-            log.warn("视觉候选回传行缺 stepKey 或 artifactKey，跳过登记（taskId={}, stepNo={}）",
+            log.warn("visual baseline candidate row missing stepKey or artifactKey, registration skipped (taskId={}, stepNo={})",
                     task.id(), row.path("stepNo").asInt());
             return;
         }
@@ -63,7 +63,7 @@ public class VisualBaselineCaptureSupport {
                     task.projectId(), stepKey, task.id(), artifactKey,
                     tolerances.get(stepKey)));
         } catch (ServiceException e) {
-            log.warn("视觉候选登记被拒（taskId={}, stepKey={}）：{}", task.id(), stepKey, e.getMessage());
+            log.warn("visual candidate registration rejected (taskId={}, stepKey={}): {}", task.id(), stepKey, e.getMessage());
         }
     }
 

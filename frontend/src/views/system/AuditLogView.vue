@@ -159,7 +159,7 @@
     <el-dialog
       v-model="detailVisible"
       :title="t('audit.detailTitle', { id: detail?.id ?? '' })"
-      width="800px"
+      class="tp-dialog--lg"
       destroy-on-close
       data-test="audit-detail-dialog"
     >
@@ -374,6 +374,7 @@ async function loadUsers() {
       if (r.list.length < 200) break
     }
   } catch {
+    // best-effort operator-name map: unresolved ids render the raw id
   }
 }
 
@@ -515,10 +516,6 @@ onMounted(() => {
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
-}
-.page-subtitle {
-  font-size: 12px;
-  opacity: 0.65;
 }
 .action-code {
   font-family: 'JetBrains Mono', Consolas, monospace;

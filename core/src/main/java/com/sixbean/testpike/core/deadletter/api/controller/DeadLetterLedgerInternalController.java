@@ -128,6 +128,7 @@ public class DeadLetterLedgerInternalController {
         }
         throw new ValidationException("失败分型无效（" + value + "），可选值："
                 + String.join("/", Arrays.stream(DeadLetterFailureClass.values())
-                        .map(DeadLetterFailureClass::name).toList()));
+                        .map(DeadLetterFailureClass::name).toList()))
+                .withMessageKey("deadletter.internal.failure_class_invalid", value);
     }
 }

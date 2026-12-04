@@ -44,13 +44,65 @@ export const AI_TASK_STATUS: Record<number, { label: string; type: 'info' | 'war
   // Status 5 = stopped by a human through the cancel door; it is a settled
   // state, so the cards need a word here instead of the raw number.
   5: { get label() { return td('dict.ai.task.cancelled') }, type: 'info' },
+  // Status 6 = parked on a clarification question: the run waits for the
+  // operator instead of streaming, so the card says so rather than reading
+  // like a failure.
+  6: { get label() { return td('dict.ai.task.awaiting') }, type: 'warning' },
 }
 
-export const AI_TASK_TYPE_LABEL: Record<number, string> = {
-  get 1() { return td('dict.ai.type.caseGen') },
-  get 2() { return td('dict.ai.type.scriptGen') },
+/**
+ * Long read budget of one adaptive multi-round run: the server loops up to six
+ * model rounds inside a single request, so the global 30s axios default would
+ * cut an honest run short. Scoped to this endpoint only.
+ */
+export const ADAPTIVE_ROUND_REQUEST_TIMEOUT_MS = 900_000
+
+export interface AdaptiveRoundPayload {
+  projectId: number
+  taskId: number
+  targetType?: string
+  seedScenario: string
+  acceptanceCriteria?: string
 }
 
+/** Terminal reason of the loop: ALL_COVERED, FLAT, MAX_ROUNDS or BUDGET_EXHAUSTED. */
+export interface AdaptiveRoundResult {
+  stopReason: string
+  rounds: number
+  flatRounds: number
+  transcript: string
+  /** Anchor task row of the run: the page opens the shared tail drawer on it. */
+  taskId: number
+}
+
+/**
+ * Book the anchor row of one adaptive run before the round starts, so the
+ * shared tail drawer can follow the run while it is in flight and replay it
+ * after it settles (R62/R67). Same write gate as the run itself server-side.
+ */
+export function anchorAdaptiveRound(data: {
+  projectId: number
+  seedScenario: string
+}): Promise<{ taskId: number }> {
+  return request<{ taskId: number }>({
+    url: '/ai/generate/adaptive-round/anchor',
+    method: 'post',
+    data,
+  })
+}
+
+/**
+ * Start one adaptive multi-round batch (POST /ai/generate/adaptive-round). The
+ * request is the admin bridge contract verbatim, forwarded whole at every leg.
+ */
+export function runAdaptiveRound(data: AdaptiveRoundPayload): Promise<AdaptiveRoundResult> {
+  return request<AdaptiveRoundResult>({
+    url: '/ai/generate/adaptive-round',
+    method: 'post',
+    data,
+    timeout: ADAPTIVE_ROUND_REQUEST_TIMEOUT_MS,
+  })
+}
 
 export function generateCases(data: AiGeneratePayload, idempotencyKey?: string): Promise<{ taskId: number }> {
   return request<{ taskId: number }>({
@@ -145,9 +197,18 @@ export function runScenarioPreview(data: {
   projectId: number
   requirementText: string
   priority: number
-}): Promise<number> {
+}, stopSignal?: AbortSignal): Promise<number> {
   const controller = new AbortController()
   let deadline: ReturnType<typeof setTimeout> | undefined
+  // The operator's stop travels on its own signal: forwarding it to this row's
+  // controller drops the socket instead of letting the row run to the long
+  // budget. The listener is detached in finally so a long plan never
+  // accumulates one handler per finished row.
+  const forwardStop = (): void => controller.abort()
+  if (stopSignal) {
+    if (stopSignal.aborted) controller.abort()
+    else stopSignal.addEventListener('abort', forwardStop, { once: true })
+  }
   return new Promise<number>((resolve, reject) => {
     deadline = setTimeout(() => {
       controller.abort()
@@ -160,7 +221,10 @@ export function runScenarioPreview(data: {
       signal: controller.signal,
       timeout: SCENARIO_PREVIEW_REQUEST_TIMEOUT_MS,
     }).then(resolve, reject)
-  }).finally(() => clearTimeout(deadline))
+  }).finally(() => {
+    clearTimeout(deadline)
+    stopSignal?.removeEventListener('abort', forwardStop)
+  })
 }
 
 /** Read a preview group back for circle-selection (GET /ai/batch/scenario-previews?batchId=; empty list returns empty). */
@@ -169,8 +233,8 @@ export function listScenarioPreviews(batchId: number): Promise<ScenarioPreviewVi
 }
 
 
-export function getAiBatchLimit(): Promise<{ maxCount: number; autoEnumerate?: number }> {
-  return request<{ maxCount: number; autoEnumerate?: number }>({ url: '/ai/batch/limit', method: 'get' })
+export function getAiBatchLimit(): Promise<{ maxCount: number; autoEnumerate?: number; scenarioConcurrency?: number; scenarioConcurrencyMax?: number }> {
+  return request<{ maxCount: number; autoEnumerate?: number; scenarioConcurrency?: number; scenarioConcurrencyMax?: number }>({ url: '/ai/batch/limit', method: 'get' })
 }
 
 
@@ -198,6 +262,10 @@ export interface AiBatch {
   createdAt?: string
   /** Stopped-by-a-human bucket, counted separately from failed (cancel door ). */
   cancelled: number
+  /** Parked rows waiting for an operator answer (the clarify card). Its own
+   *  bucket from the server: pending + running + done + failed + cancelled +
+   *  awaiting always equals the batch total. */
+  awaiting: number
   items: AiBatchItem[]
   /** Server-assembled waiting notice (reason / current backlog / recovery
    *  estimate); null while there is nothing worth telling. Rendered verbatim. */
@@ -210,6 +278,20 @@ export interface AiBatch {
  *  semantic itself lives in core (single source). */
 export function cancelAiTask(taskId: number): Promise<void> {
   return request<void>({ url: `/ai/tasks/${taskId}/cancel`, method: 'post' })
+}
+
+/** Answer the question card a parked generation run waits on (the answer
+ *  door of the progress face). The whole answer semantic lives in core: the
+ *  empty-text refusal, the parked-state check, the answer frame and the
+ *  re-publish of the resumed round. The replay verdict comes back as data
+ *  (`true` = this submission resumed the run, `false` = already applied), so
+ *  a second press never starts a second round. */
+export function answerAiTaskAsk(taskId: number, answer: string): Promise<boolean> {
+  return request<boolean>({
+    url: `/ai/tasks/${taskId}/answer`,
+    method: 'post',
+    data: { answer },
+  })
 }
 
 

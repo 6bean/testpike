@@ -80,6 +80,13 @@
             {{ t('judge.runs.createBtn') }}
           </el-button>
           <el-button
+            :icon="DataAnalysis"
+            data-test="judge-runs-compare-btn"
+            @click="compareVisible = true"
+          >
+            {{ t('judge.targetComparison.entryBtn') }}
+          </el-button>
+          <el-button
             :icon="Refresh"
             circle
             :disabled="loading"
@@ -263,6 +270,8 @@
         </el-button>
       </template>
     </el-dialog>
+
+    <TargetComparisonDialog v-model="compareVisible" />
   </div>
 </template>
 
@@ -271,9 +280,10 @@ import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { Search, Refresh, Plus } from '@element-plus/icons-vue'
+import { Search, Refresh, Plus, DataAnalysis } from '@element-plus/icons-vue'
 import EmptyState from '@/components/EmptyState.vue'
 import TableSkeleton from '@/components/TableSkeleton.vue'
+import TargetComparisonDialog from './TargetComparisonDialog.vue'
 import {
   createJudgeRun,
   dispatchJudgeRun,
@@ -302,6 +312,7 @@ const loading = ref(false)
 const hasLoaded = ref(false)
 
 const hasFiltered = computed(() => filterName.value !== '' || filterStatus.value !== '')
+const compareVisible = ref(false)
 
 const STATUS_KEYS: Record<number, string> = { 0: 'pending', 1: 'running', 2: 'done', 3: 'failed' }
 const STATUS_LABEL_KEYS: Record<number, string> = {

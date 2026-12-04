@@ -17,6 +17,7 @@ import com.sixbean.testpike.core.spec.api.dto.ApiSpecInfo;
 import com.sixbean.testpike.core.spec.domain.component.ApiEndpoint;
 import com.sixbean.testpike.core.spec.domain.component.OpenApiSpecParser;
 import com.sixbean.testpike.core.spec.domain.component.ParsedApiSpec;
+import com.sixbean.testpike.core.spec.domain.component.RequestMaterialParser;
 import com.sixbean.testpike.core.spec.domain.component.SpecDiff;
 import com.sixbean.testpike.core.spec.domain.component.SpecUrlFetcher;
 import com.sixbean.testpike.core.spec.domain.service.ApiSpecChangeAnalysisService;
@@ -51,6 +52,9 @@ public class ApiSpecServiceImpl implements ApiSpecService {
     
     static final int MAX_BYTES = 5 * 1024 * 1024;
 
+    /** Source tag for request-material captures (HAR/curl/Postman) on the shared core. */
+    static final String SOURCE_MATERIAL = "material";
+
     private static final String SELECT_COLUMNS = """
             SELECT id, project_id, document_id, name, spec_format, spec_title,
                    content_sha256, spec_version, endpoints::text AS endpoints_text,
@@ -61,6 +65,8 @@ public class ApiSpecServiceImpl implements ApiSpecService {
 
     private final NamedParameterJdbcTemplate named;
     private final OpenApiSpecParser parser;
+    /** Request-material facade (HAR/curl/Postman) feeding the same version core. */
+    private final RequestMaterialParser materialParser;
     private final SpecUrlFetcher urlFetcher;
     private final ApiRequestService apiRequestService;
     private final ApiSpecChangeAnalysisService changeAnalysis;
@@ -71,12 +77,14 @@ public class ApiSpecServiceImpl implements ApiSpecService {
             objectChangedEvents;
 
     public ApiSpecServiceImpl(NamedParameterJdbcTemplate named, OpenApiSpecParser parser,
+                              RequestMaterialParser materialParser,
                               SpecUrlFetcher urlFetcher, ApiRequestService apiRequestService,
                               ApiSpecChangeAnalysisService changeAnalysis, DedupGate dedupGate,
                               com.sixbean.testpike.core.linkage.domain.service.ObjectChangedEventPublisher
                                       objectChangedEvents) {
         this.named = named;
         this.parser = parser;
+        this.materialParser = materialParser;
         this.urlFetcher = urlFetcher;
         this.apiRequestService = apiRequestService;
         this.changeAnalysis = changeAnalysis;
@@ -93,6 +101,19 @@ public class ApiSpecServiceImpl implements ApiSpecService {
         return uploadInternal(operatorId, projectId, name, content, documentId, "upload");
     }
 
+    /** Import door for captured request material: the payload decides the format
+     *  label (har | curl | postman-collection) and the bytes go through the very
+     *  same version core as upload — sha idempotence, duplicate-definition gate
+     *  and version-chain diff are single source, no second channel. */
+    @Override
+    @Audit(objectType = "api_spec", action = "spec_import_material", objectId = "#result.id",
+            after = "#result")
+    @Transactional
+    public ApiSpecInfo importMaterial(long operatorId, long projectId, String name,
+                                      byte[] content) {
+        return uploadInternal(operatorId, projectId, name, content, null, SOURCE_MATERIAL);
+    }
+
     /** Upload core (shared single source for upload and fetchFromUrl — no copy;
      *  audit advice only on the outward-facing methods). source=upload|fetch: a
      *  non-empty endpoint diff lands one change-analysis queue row per (prev,id)
@@ -102,17 +123,31 @@ public class ApiSpecServiceImpl implements ApiSpecService {
                                        byte[] content, Long documentId, String source) {
         String trimmedName = name == null ? "" : name.trim();
         if (trimmedName.isEmpty()) {
-            throw new ServiceException("契约名称不能为空——请在「接口清单」页右上角「上传契约」弹窗填写契约名称后重试", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("契约名称不能为空——请在「接口清单」页右上角「上传契约」弹窗填写契约名称后重试", BizErrorCode.VALIDATION_ERROR) // no-cjk-keep: fallback message
+                .withMessageKey("spec.contract.name_required");
         }
         if (content == null || content.length == 0) {
             throw new ServiceException("契约文件内容为空，请检查上传文件——请重新选择 OpenAPI 文件（格式：JSON 以 { 或 [ 开头，或 YAML 含 openapi 段）",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR)
+                        .withMessageKey("spec.contract.content_empty");
         }
         if (content.length > MAX_BYTES) {
-            throw new ServiceException("契约文件超过大小上限 5MB——请拆分契约（只保留本项目相关 paths 段）后重新上传，正确写法：单文件不超过 5MB", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("契约文件超过大小上限 5MB——请拆分契约（只保留本项目相关 paths 段）后重新上传，正确写法：单文件不超过 5MB", BizErrorCode.VALIDATION_ERROR) // no-cjk-keep: fallback message
+                .withMessageKey("spec.contract.file_too_large");
         }
-        String format = detectFormat(content);
-        ParsedApiSpec parsed = parser.parse(content, format);
+        // Material captures (HAR/curl/Postman) route to the material facade; the
+        // format label comes from the parser itself, so one version core serves
+        // both doors — sha gate, dedup gate, version chain, diff and hooks stay
+        // single source (no second import channel).
+        ParsedApiSpec parsed;
+        String format;
+        if (SOURCE_MATERIAL.equals(source)) {
+            parsed = materialParser.parse(content);
+            format = parsed.specFormat();
+        } else {
+            format = detectFormat(content);
+            parsed = parser.parse(content, format);
+        }
         String sha256 = DigestHex.sha256(content);
 
         // Duplicate-definition gate (design A7 business key): every endpoint
@@ -128,14 +163,16 @@ public class ApiSpecServiceImpl implements ApiSpecService {
                                 + "如需更新请在原契约上传新版本，如确属不同接口请调整方法或路径。"
                                 + "该拦截可在「系统设置 → 系统配置」将 ai.dedup.enabled 设为关闭（修改即时生效）",
                         ep.method(), ep.path(), verdict.matched().title(), verdict.matched().id()),
-                        BizErrorCode.VALIDATION_ERROR);
+                        BizErrorCode.VALIDATION_ERROR)
+                            .withMessageKey("spec.contract.duplicate_endpoint", ep.method(), ep.path(), verdict.matched().title(), verdict.matched().id());
             }
         }
 
         ApiSpecInfo latest = findLatest(projectId, trimmedName);
         if (latest != null && sha256.equals(latest.contentSha256())) {
             throw new ServiceException("契约与现有版本内容一致（" + trimmedName
-                    + " v" + latest.specVersion() + "），无需重复上传——如需更新契约内容，请在「接口清单」页修改文件后再上传新版本", BizErrorCode.RESOURCE_CONFLICT);
+                    + " v" + latest.specVersion() + "），无需重复上传——如需更新契约内容，请在「接口清单」页修改文件后再上传新版本", BizErrorCode.RESOURCE_CONFLICT) // no-cjk-keep: fallback message
+                        .withMessageKey("spec.contract.content_unchanged", trimmedName, latest.specVersion());
         }
 
         SpecDiff diff = latest == null ? null : diffOf(parseEndpoints(latest), parsed);
@@ -222,7 +259,8 @@ public class ApiSpecServiceImpl implements ApiSpecService {
                 .addValue("name", providerSpecName.trim()), String.class);
         if (texts.isEmpty()) {
             throw new ServiceException("提供方项目内没有契约「" + providerSpecName
-                    + "」，订阅源已失效——请在提供方项目的「接口清单」页核对契约名与在列版本，修正订阅名后重试", BizErrorCode.NOT_FOUND);
+                    + "」，订阅源已失效——请在提供方项目的「接口清单」页核对契约名与在列版本，修正订阅名后重试", BizErrorCode.NOT_FOUND) // no-cjk-keep: fallback message
+                        .withMessageKey("spec.contract.provider_spec_missing", providerSpecName);
         }
         return uploadInternal(operatorId, projectId, name,
                 texts.get(0).getBytes(StandardCharsets.UTF_8), null, "program");
@@ -233,32 +271,66 @@ public class ApiSpecServiceImpl implements ApiSpecService {
         List<ApiSpecInfo> rows = query(SELECT_COLUMNS + " WHERE id = :id",
                 new MapSqlParameterSource("id", id));
         if (rows.isEmpty()) {
-            throw new ServiceException("契约版本不存在: " + id + "——请在「接口清单」页选择现有版本后重试", BizErrorCode.NOT_FOUND);
+            throw new ServiceException("契约版本不存在: " + id + "——请在「接口清单」页选择现有版本后重试", BizErrorCode.NOT_FOUND) // no-cjk-keep: fallback message
+                .withMessageKey("spec.contract.not_found", id);
         }
         return rows.get(0);
     }
 
     @Override
     public List<ApiSpecInfo> history(long projectId, String name) {
-        return query(SELECT_COLUMNS + " WHERE project_id = :pid AND name = :name"
-                        + " ORDER BY spec_version ASC",
-                new MapSqlParameterSource("pid", projectId).addValue("name", name.trim()));
+        return history(projectId, name, null, 0);
+    }
+
+    /**
+ * One version chain of a contract name, narrowed for the compare pickers:
+ * keyword matches the version label or the creation stamp (what the picker
+ * shows), and a positive limit keeps only the newest windows — the chain then
+ * rides back version-ascending, so "latest" stays the last element for every
+ * caller. A blank keyword with limit 0 is the historical whole-chain read.
+ */
+    @Override
+    public List<ApiSpecInfo> history(long projectId, String name, String keyword, int limit) {
+        MapSqlParameterSource params = new MapSqlParameterSource("pid", projectId)
+                .addValue("name", name.trim());
+        StringBuilder sql = new StringBuilder(SELECT_COLUMNS)
+                .append(" WHERE project_id = :pid AND name = :name");
+        if (keyword != null && !keyword.isBlank()) {
+            sql.append(" AND (spec_version::text ILIKE :kw"
+                    + " OR to_char(created_at, 'YYYY-MM-DD HH24:MI:SS') ILIKE :kw)");
+            params.addValue("kw", "%" + keyword.trim() + "%");
+        }
+        int safeLimit = limit <= 0 ? 0 : Math.min(limit, 200);
+        if (safeLimit == 0) {
+            sql.append(" ORDER BY spec_version ASC");
+            return query(sql.toString(), params);
+        }
+        List<ApiSpecInfo> newestFirst = query(sql.append(" ORDER BY spec_version DESC LIMIT :limit").toString(),
+                params.addValue("limit", safeLimit));
+        java.util.Collections.reverse(newestFirst);
+        return newestFirst;
     }
 
     @Override
-    public PageResult<ApiSpecInfo> list(long projectId, int page, int size) {
+    public PageResult<ApiSpecInfo> list(long projectId, int page, int size, String keyword) {
         int safeSize = PageQueryPolicy.enforceSize(size);
         int safePage = Math.max(page, 1);
+        // Contract pickers search by name; a blank keyword means the whole
+        // project. The count runs over the same predicate as the page so the
+        // total the picker shows never disagrees with what it can reach.
+        String nameFilter = keyword == null || keyword.isBlank()
+                ? "" : " AND name ILIKE '%' || :kw || '%'";
+        String kw = keyword == null ? "" : keyword.trim();
         Long total = named.queryForObject(
-                "SELECT count(DISTINCT name) FROM tp_api_spec WHERE project_id = :pid",
-                new MapSqlParameterSource("pid", projectId), Long.class);
-        String sql = SELECT_COLUMNS + """
-                WHERE id IN (SELECT MAX(id) FROM tp_api_spec WHERE project_id = :pid
-                             GROUP BY name)
-                ORDER BY updated_at DESC, id DESC
-                LIMIT :limit OFFSET :offset
-                """;
+                "SELECT count(DISTINCT name) FROM tp_api_spec WHERE project_id = :pid" + nameFilter,
+                new MapSqlParameterSource("pid", projectId).addValue("kw", kw), Long.class);
+        String sql = SELECT_COLUMNS
+                + " WHERE id IN (SELECT MAX(id) FROM tp_api_spec WHERE project_id = :pid"
+                + nameFilter + " GROUP BY name)"
+                + " ORDER BY updated_at DESC, id DESC"
+                + " LIMIT :limit OFFSET :offset";
         List<ApiSpecInfo> rows = query(sql, new MapSqlParameterSource("pid", projectId)
+                .addValue("kw", kw)
                 .addValue("limit", safeSize).addValue("offset", (long) (safePage - 1) * safeSize));
         return new PageResult<>(rows, total == null ? 0 : total);
     }
@@ -299,7 +371,8 @@ public class ApiSpecServiceImpl implements ApiSpecService {
         } catch (DuplicateKeyException e) {
             throw new ServiceException("契约「" + name + "」版本 " + version
                     + " 正在被并发写入（重复提交）——请刷新「接口清单」确认该版本是否已入列表，未入再重新提交",
-                    BizErrorCode.RESOURCE_CONFLICT);
+                    BizErrorCode.RESOURCE_CONFLICT)
+                        .withMessageKey("spec.contract.concurrent_write", name, version);
         }
     }
 
@@ -389,7 +462,8 @@ public class ApiSpecServiceImpl implements ApiSpecService {
             return c == '{' || c == '[' ? OpenApiSpecParser.FORMAT_JSON
                     : OpenApiSpecParser.FORMAT_YAML;
         }
-        throw new ServiceException("契约文件内容为空，请检查上传文件——请重新选择 OpenAPI 文件（格式：JSON 以 { 或 [ 开头，或 YAML 含 openapi 段）", BizErrorCode.VALIDATION_ERROR);
+        throw new ServiceException("契约文件内容为空，请检查上传文件——请重新选择 OpenAPI 文件（格式：JSON 以 { 或 [ 开头，或 YAML 含 openapi 段）", BizErrorCode.VALIDATION_ERROR) // no-cjk-keep: fallback message
+            .withMessageKey("spec.contract.content_empty");
     }
 
     private ApiSpecInfo findLatest(long projectId, String name) {

@@ -9,6 +9,8 @@ import com.sixbean.testpike.aiservice.gen.domain.service.ScenarioEnumerationServ
 import com.sixbean.testpike.aiservice.gen.infrastructure.remote.CoreGateway;
 import com.sixbean.testpike.aiservice.llm.api.dto.ChatCompletionRequest;
 import com.sixbean.testpike.aiservice.llm.api.dto.ChatMessage;
+import com.sixbean.testpike.aiservice.llm.domain.LlmChatResult;
+import com.sixbean.testpike.aiservice.llm.domain.component.AiCallLogWriter;
 import com.sixbean.testpike.aiservice.llm.domain.component.LlmEndpointConfig;
 import com.sixbean.testpike.aiservice.llm.domain.component.LlmFallbackChain;
 import com.sixbean.testpike.aiservice.llm.domain.component.LlmFallbackNotice;
@@ -19,6 +21,7 @@ import com.sixbean.testpike.aiservice.llm.domain.component.SysConfigBooleans;
 import com.sixbean.testpike.aiservice.llm.pipeline.DeliberationLoop;
 import com.sixbean.testpike.aiservice.llm.pipeline.DeliberationOutcome;
 import com.sixbean.testpike.aiservice.llm.pipeline.RecallDirectiveSwitch;
+import com.sixbean.testpike.aiservice.llm.pipeline.RequirementGranularityContract;
 import com.sixbean.testpike.common.exception.BizErrorCode;
 import com.sixbean.testpike.common.exception.ServiceException;
 import org.slf4j.Logger;
@@ -61,15 +64,21 @@ public class ScenarioEnumerationServiceImpl implements ScenarioEnumerationServic
     private final ProjectLlmRouter projectLlmRouter;
     private final CoreGateway coreGateway;
     private final ScenarioListParser scenarioListParser;
+    private final AiCallLogWriter aiCallLogWriter;
+
+    /** Ledger function label of every enumeration model pass (one row per call). */
+    static final String CALL_LOG_FUNCTION = "场景枚举预览"; // no-cjk-keep: business label shown on the call-log page
 
     public ScenarioEnumerationServiceImpl(LlmFallbackChain llmFallbackChain,
                                           ProjectLlmRouter projectLlmRouter,
                                           CoreGateway coreGateway,
-                                          ScenarioListParser scenarioListParser) {
+                                          ScenarioListParser scenarioListParser,
+                                          AiCallLogWriter aiCallLogWriter) {
         this.llmFallbackChain = llmFallbackChain;
         this.projectLlmRouter = projectLlmRouter;
         this.coreGateway = coreGateway;
         this.scenarioListParser = scenarioListParser;
+        this.aiCallLogWriter = aiCallLogWriter;
     }
 
     @Override
@@ -161,18 +170,26 @@ public class ScenarioEnumerationServiceImpl implements ScenarioEnumerationServic
         return disputes;
     }
 
-    /** Proposer/reviser segment: one model pass, disputes through the shared renderer. */
+    /**
+     * Proposer/reviser segment: one model pass, disputes through the shared
+     * renderer, and one ledger row per pass through the shared
+     * {@link AiCallLogWriter} so the preview plane's cost and latency become
+     * answerable from the call log (rows = calls made by the ring).
+     */
     private String askEnumeration(LlmEndpointConfig endpoint, LlmFallbackNotice notice,
                                   long projectId, String requirementText, int priority,
                                   List<String> disputes) {
         String user = "优先级场景扩列指令：" + ScenarioStrategy.proposerKindBrief(priority) + "\n\n"
                 + "需求点原文：\n" + requirementText + "\n\n"
                 + RegenerationFeedback.render(disputes, "上一轮清单未通过核对，请只针对以下缺项定向修订：");
-        return llmFallbackChain.chat(new ChatCompletionRequest(
+        LlmChatResult result = llmFallbackChain.chat(new ChatCompletionRequest(
                 endpoint.modelName(), List.of(
-                new ChatMessage("system", ENUMERATION_SYSTEM + recallSegment()),
+                new ChatMessage("system", enumerationSystemPrompt()),
                 new ChatMessage("user", user)), null, null),
-                projectId, notice).content();
+                projectId, notice);
+        aiCallLogWriter.insert(projectId, result.provider(), result.model(), CALL_LOG_FUNCTION,
+                result.promptTokens(), result.completionTokens(), result.latencyMs());
+        return result.content();
     }
 
     /**
@@ -186,5 +203,34 @@ public class ScenarioEnumerationServiceImpl implements ScenarioEnumerationServic
     String recallSegment() {
         return RecallDirectiveSwitch.segment(
                 coreGateway.getSysConfig(KEY_RECALL_DIRECTIVE_ENABLED), KEY_RECALL_DIRECTIVE_ENABLED);
+    }
+
+    /**
+     * Output-granularity paragraph on the enumeration face, governed by the same
+     * switch: the face keeps the atomic-criterion and pending-placeholder guard
+     * and trims the requirement-specific five-way split. Off = zero bytes.
+     */
+    String granularitySegment() {
+        return RecallDirectiveSwitch.granularitySegment(
+                coreGateway.getSysConfig(KEY_RECALL_DIRECTIVE_ENABLED), KEY_RECALL_DIRECTIVE_ENABLED,
+                RequirementGranularityContract.Face.SCENARIO);
+    }
+
+    /**
+ * The system message for one enumeration pass: published contract header,
+ * optional recall block, then exactly one output-language clause from the
+ * single source {@link ChatBehaviorDirectives#outputLanguageClause} bound
+ * to the thread locale (R83 batch: — enumerated
+ * scenario titles render on the preview face, so they follow the UI
+ * locale; verbatim anchors stay machine-checked against the source text,
+ * a translated anchor fails the contract rejection, so content fidelity
+ * never depends on the clause).
+ */
+    String enumerationSystemPrompt() {
+        return ENUMERATION_SYSTEM + recallSegment() + granularitySegment()
+                + com.sixbean.testpike.aiservice.aichat.domain.component
+                        .ChatBehaviorDirectives.outputLanguageClause(
+                                org.springframework.context.i18n.LocaleContextHolder
+                                        .getLocale().toLanguageTag());
     }
 }

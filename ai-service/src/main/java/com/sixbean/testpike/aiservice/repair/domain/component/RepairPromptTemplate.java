@@ -1,6 +1,8 @@
 package com.sixbean.testpike.aiservice.repair.domain.component;
 
+import com.sixbean.testpike.aiservice.aichat.domain.component.ChatBehaviorDirectives;
 import com.sixbean.testpike.aiservice.llm.api.dto.ChatMessage;
+import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
@@ -27,12 +29,31 @@ public class RepairPromptTemplate {
 
     
     public List<ChatMessage> messages(String systemHead, String currentActionJson, String errorDetail, String imageUrl) {
+        return messages(systemHead, currentActionJson, errorDetail, imageUrl, "");
+    }
+
+    /**
+     * Same assembly with the resume context of an answered question card: the
+     * directive line sits between the failure detail and the output request so
+     * the repaired proposal follows the operator's answer instead of repeating
+     * the round that parked.
+     */
+    public List<ChatMessage> messages(String systemHead, String currentActionJson, String errorDetail,
+                                      String imageUrl, String resumeDirective) {
+        // One output-language clause per assembly from the shared directive
+        // piece: repair draft card titles, step descriptions and outcome
+        // sentences follow the UI locale instead of the failure-detail
+        // language (both repair legs pass through this method — R40).
+        String head = systemHead + ChatBehaviorDirectives.outputLanguageClause(
+                LocaleContextHolder.getLocale().toLanguageTag());
+        String resume = resumeDirective == null ? "" : resumeDirective;
         String user = "当前动作 JSON：\n" + currentActionJson
                 + "\n失败详情原文：\n" + errorDetail
+                + resume
                 + "\n请输出修复后的完整动作 JSON。";
         ChatMessage userMsg = imageUrl == null || imageUrl.isBlank()
                 ? new ChatMessage("user", user)
                 : ChatMessage.userVision(user, imageUrl);
-        return List.of(new ChatMessage("system", systemHead), userMsg);
+        return List.of(new ChatMessage("system", head), userMsg);
     }
 }

@@ -42,7 +42,7 @@ public class CallbackRateLimiter {
         }
         int retryAfter = Math.max(1, counter.remainingSeconds(key));
         return CallbackDecision.deny(
-                "飞书回调已达每分钟上限（" + limit + " 次），请约 " + retryAfter + " 秒后重试",
+                "Feishu callback rate limit reached (" + limit + " per window), retry in about " + retryAfter + " seconds",
                 retryAfter);
     }
 }

@@ -53,6 +53,20 @@ def _publish(api, space_id, version):
     assert r.status_code == 200 and r.json().get("code") == "0", f"publish failed: {r.text[:300]}"
 
 
+def _land_twice(page, url, ready):
+    """Open `url` twice: the first hop pays the dev server's one-time route-chunk
+    compile, the second one is the measured landing on a warm module cache.
+
+    Without this the spec turns into a machine-load timer: a warm cache lands in
+    ~5s, while the same hop took longer than the 15s assertion window when other
+    windows were compiling at the same time. Both hops still assert the same
+    product state — the generous bound is only on the warm-up hop.
+    """
+    page.goto(url, wait_until="domcontentloaded")
+    ready(60000)
+    page.goto(url, wait_until="domcontentloaded")
+
+
 def test_t359b_docs_journey_paste_curl_and_card(logged_in, collectors, api_client, uniq):
     """Paste-curl fast create -> doc card renders the rule -> reload keeps it."""
     page = logged_in
@@ -60,11 +74,19 @@ def test_t359b_docs_journey_paste_curl_and_card(logged_in, collectors, api_clien
     space_key = f"doc{uniq}".lower()
     space_id = _mk_space(api_client, pid, f"docs-space-{uniq}", space_key)
     _publish(api_client, space_id, 0)
+    # The serving URL is configuration-driven (public base + traffic prefix may
+    # be re-pointed by the deployment). Read the same supply the page reads so
+    # this assertion follows config instead of freezing a host in the spec.
+    serving = api_client.get("/mock/serving-url").json()["data"]
+    serving_root = f"{serving['publicBaseUrl']}{serving['trafficBasePath']}"
     try:
-        page.goto(_wb(space_id, pid), wait_until="domcontentloaded")
+        _land_twice(
+            page,
+            _wb(space_id, pid),
+            lambda to: expect(page.locator('[data-test="mock-docs-page"]')).to_be_visible(timeout=to),
+        )
         expect(page.locator('[data-test="mock-docs-page"]')).to_be_visible(timeout=15000)
-
-        # : the deep link lands in the global header context. Freshly
+        # The deep link lands in the global header context. Freshly
         # created project = id-fallback (#pid) until the snapshot refreshes.
         expect(page.locator('[data-test="project-ctx-trigger"]')).to_contain_text(
             str(pid), timeout=10000)
@@ -93,7 +115,7 @@ def test_t359b_docs_journey_paste_curl_and_card(logged_in, collectors, api_clien
             "200", timeout=5000)
         # the composed URL quotes the serving supply gate verbatim
         expect(card).to_contain_text(
-            f"http://localhost:18086/mocks/{space_key}/api/ping", timeout=5000)
+            f"{serving_root}/{space_key}/api/ping", timeout=5000)
 
         # reload keeps truth: the stub row lives in the DB
         page.reload(wait_until="domcontentloaded")
@@ -119,7 +141,11 @@ def test_t359b_docs_response_sample_block(logged_in, collectors, api_client, uni
     space_id = _mk_space(api_client, pid, f"docs2-space-{uniq}", space_key)
     _publish(api_client, space_id, 0)
     try:
-        page.goto(_wb(space_id, pid), wait_until="domcontentloaded")
+        _land_twice(
+            page,
+            _wb(space_id, pid),
+            lambda to: expect(page.locator('[data-test="mock-docs-page"]')).to_be_visible(timeout=to),
+        )
         box = page.locator('[data-test="mock-docs-curl-box"]')
         expect(box).to_be_visible(timeout=15000)
         box.locator('[data-test="mock-docs-curl-input"]').fill(
@@ -163,7 +189,11 @@ def test_t359b_docs_help_anchor_and_menu(logged_in, collectors):
  only the survivors.
  """
     page = logged_in
-    page.goto(DOCS_URL, wait_until="domcontentloaded")
+    _land_twice(
+        page,
+        DOCS_URL,
+        lambda to: expect(page).to_have_url(re.compile(r"/#/mock/spaces\?"), timeout=to),
+    )
     expect(page).to_have_url(re.compile(r"/#/mock/spaces\?"), timeout=15000)
     expect(page.locator('[data-test="header-help-btn"]')).to_be_visible(timeout=10000)
     page.locator('[data-test="header-help-btn"]').first.click()

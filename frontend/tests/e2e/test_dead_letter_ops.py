@@ -22,11 +22,13 @@ import uuid
 import pytest
 
 from conftest import (
+    BASE_URL,
     assert_no_errors,
     nav_to,
     sql_query,
 )
 from issues_monitor import assert_no_browser_issues
+from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 PROBE_QUEUE = "tp_e2e_deadletter_probe"
 PAGE_ROOT = '[data-test="dead-letter-page"]'
@@ -60,6 +62,29 @@ def _delete_probe_rows(fps: list) -> None:
     sql_query(f"DELETE FROM tp_mq_dead_letter WHERE message_fingerprint IN ({in_list})")
 
 
+BACKLOG_QUEUE = "e2e-dlq-backlog"
+
+
+@pytest.fixture
+def backlog_halo():
+    """Seed one queue above the backlog-threshold so the banner renders
+    deterministically: a freshly provisioned slot database carries no ambient
+    backlog, so leaning on ambient rows made this assertion environment-bound.
+    Rows live in their own queue, which keeps the ledger row and queue-panel
+    assertions of the probe flow untouched; teardown deletes them by queue."""
+    sql_query(
+        "INSERT INTO tp_mq_dead_letter (message_fingerprint, queue_name,"
+        " orig_exchange, orig_routing_key, payload_json, failure_class,"
+        " failure_reason, status)"
+        " SELECT 'e2e-dlq-halo-' || g, '" + BACKLOG_QUEUE + "', 'e2e.ex', 'rk.halo',"
+        " '{\"probeToken\": \"halo\"}', 'PROVIDER_TRANSIENT',"
+        " 'e2e backlog row created by the fixture', 'pending'"
+        " FROM generate_series(1, 501) AS g")
+    yield
+    sql_query("DELETE FROM tp_mq_dead_letter WHERE queue_name = '"
+              + BACKLOG_QUEUE + "'")
+
+
 @pytest.fixture
 def probe_rows():
     """Function scope: test_dead_letter_ops_page cleans the probe rows inside its
@@ -73,7 +98,7 @@ def probe_rows():
     _delete_probe_rows(fps)
 
 
-def test_dead_letter_ops_page(logged_in, collectors, probe_rows):
+def test_dead_letter_ops_page(logged_in, collectors, probe_rows, backlog_halo):
     """Navigate via menu, verify panels/paging/narrowing/dialog/filters/cleanup."""
     suffix, fps = probe_rows
     page = logged_in
@@ -126,6 +151,10 @@ def test_dead_letter_ops_page(logged_in, collectors, probe_rows):
     page.locator('[data-test="dead-letter-payload-open"]').first.click()
     dialog = page.locator('[data-test="dead-letter-payload-dialog"]')
     dialog.wait_for(state="visible", timeout=5000)
+    gauge_payload = assert_dialog_zero_phantom_scrollbar(
+        page, '[data-test="dead-letter-payload-dialog"]')
+    print(f"[GAUGE] dead-letter-payload-dialog {gauge_payload}", flush=True)
+    assert gauge_payload["kind"] == "dialog", f"unexpected door kind: {gauge_payload}"
     assert suffix in page.locator('[data-test="dead-letter-payload-body"]').inner_text(), \
         "payload 原文未含探针 token"
     page.locator('[data-test="dead-letter-payload-close"]').click()
@@ -210,6 +239,10 @@ def test_dead_letter_row_void_flow(logged_in, collectors, probe_rows):
     page.locator('[data-test="dead-letter-row-void"]').first.click()
     void_dialog = page.locator('[data-test="dead-letter-void-dialog"]')
     void_dialog.wait_for(state="visible", timeout=5000)
+    gauge_void = assert_dialog_zero_phantom_scrollbar(
+        page, '[data-test="dead-letter-void-dialog"]')
+    print(f"[GAUGE] dead-letter-void-dialog {gauge_void}", flush=True)
+    assert gauge_void["kind"] == "dialog", f"unexpected door kind: {gauge_void}"
 
     # confirm stays disabled until a reason is typed (required-field guard)
     confirm = page.locator('[data-test="dead-letter-void-confirm"]')
@@ -242,3 +275,70 @@ def test_dead_letter_row_void_flow(logged_in, collectors, probe_rows):
 
     assert_no_errors(collectors, "dead letter void flow")
     assert_no_browser_issues(collectors["browser_issues"], "dead letter void flow")
+
+
+def _insert_stale_probe_row(suffix: str) -> str:
+    """Insert one pending probe row dated past the stale replay window.
+
+    The stale branch is time-based (created older than 24h), so the row is
+    seeded with an explicit created_at instead of sleeping. Returns the
+    fingerprint for teardown.
+    """
+    fp = f"e2e-dlq-{suffix}-stale"
+    sql_query(
+        "INSERT INTO tp_mq_dead_letter (message_fingerprint, queue_name,"
+        " orig_exchange, orig_routing_key, payload_json, failure_class,"
+        " failure_reason, status, created_at, updated_at)"
+        " VALUES ("
+        f" '{fp}', '{PROBE_QUEUE}', 'e2e.ex', 'rk.e2e',"
+        f" '{{\"probeToken\": \"{suffix}\", \"class\": \"stale\"}}',"
+        " 'PROVIDER_TRANSIENT', 'e2e stale probe row', 'pending',"
+        " now() - interval '48 hours', now() - interval '48 hours')")
+    return fp
+
+
+def test_r81_dead_letter_doors_spectrum(logged_in, collectors):
+    """Bulk-replay and stale-replay confirm doors, measured with the shared gauge."""
+    suffix = uuid.uuid4().hex[:8]
+    fps = _insert_probe_rows(suffix)
+    stale_fp = _insert_stale_probe_row(suffix)
+    page = logged_in
+    try:
+        page.goto(f"{BASE_URL}/#/mq-dead-letter", wait_until="domcontentloaded")
+        page.reload(wait_until="domcontentloaded")
+        page.locator(PAGE_ROOT).wait_for(state="visible", timeout=20000)
+
+        queue_row = page.locator(
+            f'[data-test="dead-letter-queue-table"] .el-table__row:has-text("{PROBE_QUEUE}")').first
+        queue_row.wait_for(state="visible", timeout=15000)
+
+        # Door 1: bulk replay confirm dialog, queue scope.
+        queue_row.locator('[data-test="dead-letter-queue-replay-open"]').click()
+        batch_dialog = page.locator('[data-test="dead-letter-batch-dialog"]')
+        batch_dialog.wait_for(state="visible", timeout=10000)
+        gauge1 = assert_dialog_zero_phantom_scrollbar(
+            page, '[data-test="dead-letter-batch-dialog"]')
+        print(f"[GAUGE] dead-letter-batch-dialog {gauge1}", flush=True)
+        assert gauge1["kind"] == "dialog", f"unexpected door kind: {gauge1}"
+        page.locator('[data-test="dead-letter-batch-cancel"]').click()
+        batch_dialog.wait_for(state="hidden", timeout=8000)
+
+        # Door 2: stale replay confirm dialog, opened from the aged row.
+        queue_row.click()
+        stale_row = page.locator(
+            f'[data-test="dead-letter-table"] .el-table__row:has-text("{stale_fp}")').first
+        stale_row.wait_for(state="visible", timeout=15000)
+        stale_row.locator('[data-test="dead-letter-row-replay"]').click()
+        stale_dialog = page.locator('[data-test="dead-letter-stale-dialog"]')
+        stale_dialog.wait_for(state="visible", timeout=10000)
+        gauge2 = assert_dialog_zero_phantom_scrollbar(
+            page, '[data-test="dead-letter-stale-dialog"]')
+        print(f"[GAUGE] dead-letter-stale-dialog {gauge2}", flush=True)
+        assert gauge2["kind"] == "dialog", f"unexpected door kind: {gauge2}"
+        page.locator('[data-test="dead-letter-stale-cancel"]').click()
+        stale_dialog.wait_for(state="hidden", timeout=8000)
+
+        assert_no_errors(collectors, "dead letter doors")
+        assert_no_browser_issues(collectors["browser_issues"], "dead letter doors")
+    finally:
+        _delete_probe_rows(fps + [stale_fp])

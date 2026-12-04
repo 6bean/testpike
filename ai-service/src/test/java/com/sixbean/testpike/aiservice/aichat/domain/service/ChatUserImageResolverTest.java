@@ -20,12 +20,21 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import com.sixbean.testpike.aiservice.doc.domain.component.VisionOutputSchema;
+import com.sixbean.testpike.aiservice.vision.api.dto.VisionRunFinishRequest;
+import com.sixbean.testpike.aiservice.vision.api.dto.VisionRunOpenRequest;
+import com.sixbean.testpike.aiservice.vision.api.dto.VisionRunView;
+import com.sixbean.testpike.aiservice.vision.domain.component.VisionFeatureRegistry;
+import com.sixbean.testpike.aiservice.vision.domain.component.VisionRunRecorder;
+import com.sixbean.testpike.aiservice.vision.domain.component.VisionRunLedger;
+import com.sixbean.testpike.aiservice.vision.domain.service.VisionRunService;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -94,6 +103,8 @@ class ChatUserImageResolverTest {
     @AfterEach
     void cleanup() {
         AiCallLogTestCleanup.purgeProjectRange(jdbcTemplate, PROJECT_BASE);
+        jdbcTemplate.update("DELETE FROM tp_vision_material WHERE target_id = ?",
+                "session-" + SESSION);
     }
 
     private static List<ChatImageAttachment> twoImages() {
@@ -101,6 +112,10 @@ class ChatUserImageResolverTest {
                 new ChatImageAttachment(PROJECT + "/chat-image/202610/ab12-崩溃首页.png", "崩溃首页.png"),
                 new ChatImageAttachment(PROJECT + "/chat-image/202610/cd34-报错弹窗.jpg", "报错弹窗.jpg"));
     }
+
+/** Ledger seam under test: bookings and seals for the user-picture face. */
+    @MockitoBean
+    private VisionRunService visionRunService;
 
     private void switches(String master, String sub) {
         when(coreGateway.getSysConfig("ai.vision.enabled")).thenReturn(master);
@@ -117,6 +132,135 @@ class ChatUserImageResolverTest {
                         observation, "test-provider", "glm-vision-test", 300, 40, 800L),
                         new LlmEndpointConfig("test-provider", "glm-vision-test", "k",
                                 "http://x", "config")));
+    }
+
+    private static VisionRunView runningRow(long id, String feature, String targetType,
+                                            String targetId) {
+        return new VisionRunView(id, feature, targetType, targetId, "digest", null, "vision-test",
+                VisionRunLedger.STATUS_RUNNING, null, null, null, null, null, null, null, null);
+    }
+
+    @Test
+    void userImageFaceBooksOneLedgerRowPerPictureAndSealsTheBilledNumbers() {
+        switches("1", "1");
+        modelSet();
+        List<ChatImageAttachment> images = twoImages();
+        when(coreGateway.chatImageUrl(PROJECT, images.get(0).objectKey()))
+                .thenReturn("http://storage.local/presigned-a");
+        when(coreGateway.chatImageUrl(PROJECT, images.get(1).objectKey()))
+                .thenReturn("http://storage.local/presigned-b");
+        when(bytesFetcher.fetch(eq("http://storage.local/presigned-a"), anyInt()))
+                .thenReturn(new byte[]{(byte) 0x89, 'P', 'N', 'G', 1, 2, 3});
+        when(bytesFetcher.fetch(eq("http://storage.local/presigned-b"), anyInt()))
+                .thenReturn(new byte[]{(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, 4, 5});
+        stubHappyVision("red banner on top, submit greyed out");
+        when(visionRunService.open(any(VisionRunOpenRequest.class))).thenReturn(runningRow(61L,
+                VisionOutputSchema.Feature.USER_IMAGE.token(),
+                VisionFeatureRegistry.TARGET_CHAT_TURN, "session-" + SESSION));
+
+        ChatUserImageEvidence evidence = resolver.resolve(PROJECT, SESSION, twoImages());
+
+        assertTrue(evidence.attached(), "observation block expected");
+        ArgumentCaptor<VisionRunOpenRequest> booking = ArgumentCaptor.forClass(VisionRunOpenRequest.class);
+        verify(visionRunService, times(2)).open(booking.capture());
+        for (VisionRunOpenRequest one : booking.getAllValues()) {
+            assertEquals(VisionOutputSchema.Feature.USER_IMAGE.token(), one.feature());
+            assertEquals(VisionFeatureRegistry.TARGET_CHAT_TURN, one.targetType());
+            assertEquals("session-" + SESSION, one.targetId());
+            assertEquals(64, one.inputDigest().length(),
+                    "each booking hashes the exact bytes the model saw");
+        }
+        Integer archived = jdbcTemplate.queryForObject(
+                "SELECT count(1) FROM tp_vision_material WHERE feature = ? AND target_id = ?",
+                Integer.class, VisionOutputSchema.Feature.USER_IMAGE.token(),
+                "session-" + SESSION);
+        assertEquals(2, archived,
+                "each picture the model saw is archived so the face can be re-run later");
+        String archivedDigest = jdbcTemplate.queryForObject(
+                "SELECT digest FROM tp_vision_material WHERE feature = ? AND target_id = ?"
+                        + " ORDER BY id DESC LIMIT 1",
+                String.class, VisionOutputSchema.Feature.USER_IMAGE.token(),
+                "session-" + SESSION);
+        assertEquals(VisionRunRecorder.digest(
+                        new byte[]{(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, 4, 5}),
+                archivedDigest, "the archived bytes are the exact ones the model saw");
+        Integer budgetMarked = jdbcTemplate.queryForObject(
+                "SELECT count(1) FROM tp_vision_material WHERE feature = ? AND target_id = ?"
+                        + " AND truncated",
+                Integer.class, VisionOutputSchema.Feature.USER_IMAGE.token(),
+                "session-" + SESSION);
+        assertEquals(0, budgetMarked, "small test pictures fit the size budget");
+        String storedContext = jdbcTemplate.queryForObject(
+                "SELECT context_json FROM tp_vision_material WHERE feature = ? AND target_id = ?"
+                        + " ORDER BY id DESC LIMIT 1",
+                String.class, VisionOutputSchema.Feature.USER_IMAGE.token(),
+                "session-" + SESSION);
+        assertNotNull(storedContext,
+                "the material carries the face input, so a re-run needs no re-download");
+        assertTrue(storedContext.contains("\"projectId\":" + PROJECT), storedContext);
+        assertTrue(storedContext.contains("\"chatSessionId\":" + SESSION), storedContext);
+        assertTrue(storedContext.contains("\"objectKey\":"), storedContext);
+
+        ArgumentCaptor<VisionRunFinishRequest> sealing = ArgumentCaptor.forClass(VisionRunFinishRequest.class);
+        verify(visionRunService, times(2)).finish(eq(61L), sealing.capture());
+        for (VisionRunFinishRequest one : sealing.getAllValues()) {
+            assertEquals(VisionRunLedger.STATUS_SUCCEEDED, one.status());
+            assertEquals(300, one.promptTokens());
+            assertEquals(40, one.completionTokens());
+            assertEquals(800, one.durationMs());
+        }
+    }
+
+    @Test
+    void userImageFaceSealsEveryFailedLegNamingTheReasonKey() {
+        switches("1", "1");
+        modelSet();
+        when(coreGateway.chatImageUrl(anyLong(), anyString()))
+                .thenReturn("http://storage.local/presigned-a");
+        when(bytesFetcher.fetch(anyString(), anyInt()))
+                .thenReturn(new byte[]{(byte) 0x89, 'P', 'N', 'G', 1, 2, 3});
+        when(visionRunService.open(any(VisionRunOpenRequest.class))).thenReturn(runningRow(62L,
+                VisionOutputSchema.Feature.USER_IMAGE.token(),
+                VisionFeatureRegistry.TARGET_CHAT_TURN, "session-" + SESSION));
+        when(llmFallbackChain.chatHandle(any(ChatCompletionRequest.class), eq(PROJECT), isNull()))
+                .thenThrow(new IllegalStateException("provider timeout"));
+
+        ChatUserImageEvidence evidence = resolver.resolve(PROJECT, SESSION, twoImages());
+
+        assertTrue(evidence.absent(), "both legs failed");
+        ArgumentCaptor<VisionRunFinishRequest> sealing = ArgumentCaptor.forClass(VisionRunFinishRequest.class);
+        verify(visionRunService, times(2)).finish(eq(62L), sealing.capture());
+        for (VisionRunFinishRequest one : sealing.getAllValues()) {
+            assertEquals(VisionRunLedger.STATUS_FAILED, one.status());
+            assertEquals("vision.user-image.failed", one.errorKey());
+            assertEquals("provider timeout", one.errorText());
+        }
+    }
+
+    @Test
+    void refusedBookingLeavesTheUserImageLegsUntouched() {
+        switches("1", "1");
+        modelSet();
+        List<ChatImageAttachment> images = twoImages();
+        when(coreGateway.chatImageUrl(PROJECT, images.get(0).objectKey()))
+                .thenReturn("http://storage.local/presigned-a");
+        when(coreGateway.chatImageUrl(PROJECT, images.get(1).objectKey()))
+                .thenReturn("http://storage.local/presigned-b");
+        when(bytesFetcher.fetch(eq("http://storage.local/presigned-a"), anyInt()))
+                .thenReturn(new byte[]{(byte) 0x89, 'P', 'N', 'G', 1, 2, 3});
+        when(bytesFetcher.fetch(eq("http://storage.local/presigned-b"), anyInt()))
+                .thenReturn(new byte[]{(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, 4, 5});
+        stubHappyVision("red banner on top, submit greyed out");
+        when(visionRunService.open(any(VisionRunOpenRequest.class)))
+                .thenReturn(VisionRunView.refused(VisionOutputSchema.Feature.USER_IMAGE.token(),
+                        VisionFeatureRegistry.TARGET_CHAT_TURN, "session-" + SESSION,
+                        "vision.run.already_running", "a live run exists"));
+
+        ChatUserImageEvidence evidence = resolver.resolve(PROJECT, SESSION, twoImages());
+
+        assertTrue(evidence.attached(),
+                "a refused ledger booking must not block the picture reading");
+        verify(visionRunService, never()).finish(anyLong(), any(VisionRunFinishRequest.class));
     }
 
     @Test

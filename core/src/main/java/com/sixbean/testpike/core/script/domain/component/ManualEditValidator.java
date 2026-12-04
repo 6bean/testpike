@@ -27,9 +27,11 @@ public class ManualEditValidator {
         ActionCheckResult result = actionJsonValidator.validate(
                 actionJson, stepAliasService.aliasNames(projectId));
         if (!result.passed()) {
-            throw new ServiceException("脚本内容校验未通过：" + String.join("；", result.errors())
+            String reasons = String.join("；", result.errors()); // no-cjk-keep: the locale dictionary keeps the same separator so the sentence reads the same after rendering
+            throw new ServiceException("脚本内容校验未通过：" + reasons // no-cjk-keep: legacy refusal sentence kept verbatim; the locale sentence renders from the attached key
                             + "——请在脚本编辑页按上述原因修正对应步骤的「动作 JSON」后重新保存",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("script.manual.invalid", reasons); // no-cjk-keep: legacy refusal sentence kept verbatim; the locale sentence renders from the attached key
         }
     }
 

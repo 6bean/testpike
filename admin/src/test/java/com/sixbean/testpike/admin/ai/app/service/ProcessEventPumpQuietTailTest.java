@@ -36,16 +36,16 @@ class ProcessEventPumpQuietTailTest {
         // so the spectra seals within one idle interval instead of parking the suite.
         BooleanSupplier settledAfterMilestone = () -> !writer.frameTypes.isEmpty();
 
-        new ProcessEventPump(door).tail("提取", NO_NEW_ROWS, settledAfterMilestone, 0, writer);
+        new ProcessEventPump(door).tail("extraction", NO_NEW_ROWS, settledAfterMilestone, 0, writer);
 
         assertTrue(writer.completed, "a settled run must seal the stream");
         assertFalse(writer.frameTypes.contains("error"),
                 "a quiet-but-still-running job must not surface a false disconnect");
         assertEquals(List.of("step"), writer.frameTypes,
                 "quiet must land exactly one step-level milestone, no error frame");
-        assertTrue(writer.payloads.get(0).contains("仍在进行"),
+        assertTrue(writer.payloads.get(0).contains("still in progress"),
                 "the milestone must tell the viewer the run is still in progress");
-        assertTrue(writer.payloads.get(0).contains("继续跟随"),
+        assertTrue(writer.payloads.get(0).contains("following continues"),
                 "the milestone must say the stream keeps following");
     }
 
@@ -54,15 +54,15 @@ class ProcessEventPumpQuietTailTest {
         CoreAiChatClient door = quietGuardConfigDoor(5, 10);
         StreamFrameRecorder writer = new StreamFrameRecorder();
 
-        new ProcessEventPump(door).tail("步骤生成", NO_NEW_ROWS, () -> false, 0, writer);
+        new ProcessEventPump(door).tail("step generation", NO_NEW_ROWS, () -> false, 0, writer);
 
         assertTrue(writer.completed, "the single-window cap must end the stream");
         assertFalse(writer.frameTypes.contains("error"),
                 "reaching the window cap is a designed close, not an error face");
-        assertTrue(writer.payloads.stream().anyMatch(p -> p.contains("仍在进行")),
+        assertTrue(writer.payloads.stream().anyMatch(p -> p.contains("still in progress")),
                 "the quiet milestone must have landed before the cap sealed the window");
         String last = writer.payloads.get(writer.payloads.size() - 1);
-        assertTrue(last.contains("重连后可继续跟随"),
+        assertTrue(last.contains("reconnect to continue following"),
                 "the seal frame must name the reconnect continuation with the W2 wording");
     }
 
@@ -81,7 +81,7 @@ class ProcessEventPumpQuietTailTest {
         CoreAiChatClient door = quietGuardConfigDoor(5, 10);
         StreamFrameRecorder writer = new StreamFrameRecorder();
 
-        new ProcessEventPump(door).tail("步骤生成", NO_NEW_ROWS, () -> false, 0, writer);
+        new ProcessEventPump(door).tail("step generation", NO_NEW_ROWS, () -> false, 0, writer);
 
         List<String> stepBodies = new java.util.ArrayList<>();
         for (int i = 0; i < writer.frameTypes.size(); i++) {
@@ -91,10 +91,10 @@ class ProcessEventPumpQuietTailTest {
         }
         assertFalse(stepBodies.isEmpty(), "the spectra must land step-level frames");
         for (String body : stepBodies) {
-            assertFalse(body.startsWith("步骤生成"),
+            assertFalse(body.startsWith("step generation"),
                     "a step body must not open with the task subject it repeats on screen: " + body);
-            assertFalse(body.startsWith("步骤"),
-                    "a step body must not open with the first word of the level label: " + body);
+            assertFalse(body.startsWith("Step"),
+                    "a step body must not open with the level label word: " + body);
         }
     }
 
@@ -108,21 +108,21 @@ class ProcessEventPumpQuietTailTest {
      */
     @Test
     void pumpStepFramesCarryNoManualRefreshInstructionWording() {
-        java.util.regex.Pattern zhForbidden =
-                java.util.regex.Pattern.compile("(请刷新|刷新后重试|刷新页面|刷新后的列表|以刷新)");
+        java.util.regex.Pattern refreshForbidden =
+                java.util.regex.Pattern.compile("(?i)(refresh|re-?load)");
         CoreAiChatClient door = quietGuardConfigDoor(5, 10);
         StreamFrameRecorder writer = new StreamFrameRecorder();
 
-        new ProcessEventPump(door).tail("提取", NO_NEW_ROWS, () -> false, 0, writer);
+        new ProcessEventPump(door).tail("extraction", NO_NEW_ROWS, () -> false, 0, writer);
 
         assertFalse(writer.payloads.isEmpty(), "the spectra must land step-level frames");
         for (String body : writer.payloads) {
-            assertFalse(zhForbidden.matcher(body).find(),
+            assertFalse(refreshForbidden.matcher(body).find(),
                     "a pump frame must not instruct a manual refresh: " + body);
         }
-        assertTrue(zhForbidden.matcher("任务状态请以刷新后的列表为准").find(),
+        assertTrue(refreshForbidden.matcher("The task status list refreshes on its own").find(),
                 "the guard pattern must reject a planted refresh instruction");
-        assertTrue(zhForbidden.matcher("也可刷新页面查看最新状态").find(),
+        assertTrue(refreshForbidden.matcher("You can also reload the page for the newest state").find(),
                 "the guard pattern must reject a planted trailing refresh clause");
     }
 }

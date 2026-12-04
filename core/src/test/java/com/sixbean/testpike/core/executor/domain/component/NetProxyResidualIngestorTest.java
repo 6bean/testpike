@@ -48,7 +48,7 @@ class NetProxyResidualIngestorTest {
         assertTrue(admins > 0, "dev 库必须存在系统管理员（种子 admin）");
 
         ingestor.ingest(List.of(Map.of(
-                "serial", SERIAL, "proxy", "10.0.2.2:18899",
+                "serial", SERIAL, "proxy", "192.0.2.2:18899",
                 "action", "cleared", "detail", "")));
 
         List<Map<String, Object>> rows = jdbcTemplate.queryForList(
@@ -57,7 +57,7 @@ class NetProxyResidualIngestorTest {
         for (Map<String, Object> r : rows) {
             String content = (String) r.get("content");
             assertTrue(content.contains(SERIAL), "正文必须含设备序列号: " + content);
-            assertTrue(content.contains("10.0.2.2:18899"), "正文必须含残留代理地址: " + content);
+            assertTrue(content.contains("192.0.2.2:18899"), "正文必须含残留代理地址: " + content);
             assertTrue(content.contains("已自动清除"), "cleared 语义=已自动清除人话: " + content);
             assertNotNull(r.get("dedup_key"), "dedup 键必填=同日窗合并单源");
         }
@@ -66,7 +66,7 @@ class NetProxyResidualIngestorTest {
     @Test
     void clearFailedRow_alertsAsksManualAction() {
         ingestor.ingest(List.of(Map.of(
-                "serial", SERIAL, "proxy", "10.0.2.2:18899",
+                "serial", SERIAL, "proxy", "192.0.2.2:18899",
                 "action", "clear-failed", "detail", "adb 返回非零")));
 
         // The ingestor fans one alert row out per system admin (same design the
@@ -84,7 +84,7 @@ class NetProxyResidualIngestorTest {
 
     @Test
     void sameDayRepeat_dedupMergedNoSpam() {
-        Map<String, Object> row = Map.of("serial", SERIAL, "proxy", "10.0.2.2:18899",
+        Map<String, Object> row = Map.of("serial", SERIAL, "proxy", "192.0.2.2:18899",
                 "action", "cleared", "detail", "");
         ingestor.ingest(List.of(row));
         int first = countAlerts();
@@ -96,8 +96,8 @@ class NetProxyResidualIngestorTest {
     void badRows_skippedHonestly_goodRowsLanded() {
         assertDoesNotThrow(() -> ingestor.ingest(List.of(
                 "not-a-map",
-                Map.of("proxy", "10.0.2.2:18899", "action", "cleared"),
-                Map.of("serial", SERIAL, "proxy", "10.0.2.2:18899", "action", "cleared", "detail", ""))));
+                Map.of("proxy", "192.0.2.2:18899", "action", "cleared"),
+                Map.of("serial", SERIAL, "proxy", "192.0.2.2:18899", "action", "cleared", "detail", ""))));
         assertTrue(countAlerts() >= adminAlertRecipients.adminUserIds().size(),
                 "坏行逐行跳过后好行必须照常告警");
     }

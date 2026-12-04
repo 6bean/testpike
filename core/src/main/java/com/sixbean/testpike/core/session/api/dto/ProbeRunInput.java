@@ -7,5 +7,11 @@ package com.sixbean.testpike.core.session.api.dto;
  * echoes it with {@code {{CRED:key}}} placeholders intact (resolved values
  * go to the wire, never to the ledger; red line unchanged).
  */
-public record ProbeRunInput(String method, String bodyTemplate) {
+public record ProbeRunInput(String method, String bodyTemplate, String expiryRule) {
+
+    /** Historical shape: request verb plus body template, shipped rule. */
+    public ProbeRunInput(String method, String bodyTemplate) {
+        this(method, bodyTemplate, null);
+    }
+
 }

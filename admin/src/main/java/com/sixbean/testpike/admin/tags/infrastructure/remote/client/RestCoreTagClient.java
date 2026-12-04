@@ -132,6 +132,69 @@ public class RestCoreTagClient implements CoreTagClient {
                 });
     }
 
+    @Override
+    public List<TagView> listComplianceTags() {
+        return call(HttpMethod.GET, "/internal/tags/compliance", null,
+                new ParameterizedTypeReference<>() {
+                });
+    }
+
+    @Override
+    public com.sixbean.testpike.admin.tags.api.dto.ComplianceFrameworkCoverageView complianceCoverage(
+            long projectId) {
+        return call(HttpMethod.GET, "/internal/tags/compliance-coverage?projectId=" + projectId, null,
+                new ParameterizedTypeReference<>() {
+                });
+    }
+
+    @Override
+    public List<TagView> setRequirementTags(long requirementId, long projectId, List<Long> tagIds) {
+        return call(HttpMethod.PUT, "/internal/tags/requirements/" + requirementId + "/tags",
+                linkBody(projectId, tagIds), new ParameterizedTypeReference<>() {
+                });
+    }
+
+    @Override
+    public List<TagView> requirementTags(long requirementId) {
+        return call(HttpMethod.GET, "/internal/tags/requirements/" + requirementId + "/tags", null,
+                new ParameterizedTypeReference<>() {
+                });
+    }
+
+    @Override
+    public List<TagView> setEvaluationSetTags(String setName, int setVersion, long projectId,
+            List<Long> tagIds) {
+        return call(HttpMethod.PUT, evaluationSetPath(setName, setVersion) + "/tags",
+                linkBody(projectId, tagIds), new ParameterizedTypeReference<>() {
+                });
+    }
+
+    @Override
+    public List<TagView> evaluationSetTags(String setName, int setVersion, long projectId) {
+        // Encoded path segment: an off-whitelist set name reaches core as data,
+        // never as a URI structure element.
+        String uri = UriComponentsBuilder.fromPath(evaluationSetPath(setName, setVersion))
+                .pathSegment("tags")
+                .queryParam("projectId", projectId)
+                .build().encode().toUriString();
+        return call(HttpMethod.GET, uri, null, new ParameterizedTypeReference<>() {
+        });
+    }
+
+    private static String evaluationSetPath(String setName, int setVersion) {
+        return UriComponentsBuilder.fromPath("/internal/tags/evaluation-sets")
+                .pathSegment(setName == null ? "" : setName)
+                .pathSegment(String.valueOf(setVersion))
+                .build().encode().toUriString();
+    }
+
+    private static Map<String, Object> linkBody(long projectId, List<Long> tagIds) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("projectId", projectId);
+        body.put("tagIds", tagIds == null ? List.of() : tagIds);
+        return body;
+    }
+
     
     private <T> T call(HttpMethod method, String uri, Object body,
                        ParameterizedTypeReference<com.sixbean.testpike.common.clientobject.Response<T>> type) {

@@ -79,11 +79,11 @@ class CoverageCheckerSemanticTest {
     }
 
     @Test
-    void check_近义改写零片段命中_语义判覆盖且旧判据必漏() {
-        String criteria = "登录成功后三秒内跳转首页";
-        // paraphrase carries none of the head/tail 6-char fragments — the
-        // legacy rule MUST miss it, the cosine verdict MUST catch it
-        String caseText = "用户完成登录之后页面会在三秒钟之内自动进入首页";
+    void checkNearParaphraseWithoutFragmentOverlapCountsCoveredSemantically() {
+        // the legacy verdict walks head/tail 6-char fragments: the paraphrase below carries
+        // none of them — the legacy rule MUST miss it, the cosine verdict MUST catch it
+        String criteria = "登录成功后三秒内跳转首页"; // no-cjk-keep: Chinese criterion corpus under test
+        String caseText = "用户完成登录之后页面会在三秒钟之内自动进入首页"; // no-cjk-keep: paraphrase pairing is the behavior under test
         Map<String, float[]> table = new HashMap<>();
         table.put(criteria, AGG);
         table.put(caseText, AGG);
@@ -94,7 +94,7 @@ class CoverageCheckerSemanticTest {
         CoverageResult semantic = semanticChecker(chain, gateway)
                 .check(criteria, caseText, 3L, 901L);
 
-        assertTrue(semantic.passed(), "近义改写应被语义对账判为覆盖");
+        assertTrue(semantic.passed(), "a paraphrased criterion counts as covered under semantic reconciliation");
         assertEquals(1, semantic.coveredCount());
 
         // detection proof: same inputs on the legacy shape miss the criterion
@@ -104,19 +104,20 @@ class CoverageCheckerSemanticTest {
         assertEquals(List.of(criteria), legacy.uncovered());
 
         // one check = one batched round-trip: n items + the aggregate text
-        assertEquals(1, calls[0], "一次覆盖对账只允许一轮 embedding 批量往返");
+        assertEquals(1, calls[0], "one coverage reconciliation must issue exactly one batched embedding round-trip");
         ArgumentCaptor<EmbeddingCompletionRequest> captor =
                 ArgumentCaptor.forClass(EmbeddingCompletionRequest.class);
         verify(chain, times(1)).embed(captor.capture(), eq(3L));
         List<String> inputs = captor.getValue().input();
         assertEquals(2, inputs.size());
-        assertEquals(caseText, inputs.get(inputs.size() - 1), "聚合文本必须随条目同批出站");
+        assertEquals(caseText, inputs.get(inputs.size() - 1),
+                "the aggregate text must ride the same batch as the items");
     }
 
     @Test
-    void check_无关长文语义判未覆盖() {
-        String criteria = "优惠券满减金额校验";
-        String caseText = "系统支持多语言界面切换，并提供深色与浅色主题设置入口";
+    void checkUnrelatedLongTextIsNotCoveredSemantically() {
+        String criteria = "优惠券满减金额校验"; // no-cjk-keep: Chinese criterion corpus under test
+        String caseText = "系统支持多语言界面切换，并提供深色与浅色主题设置入口"; // no-cjk-keep: unrelated Chinese text corpus under test
         Map<String, float[]> table = new HashMap<>();
         table.put(criteria, AGG);
         // unrelated aggregate stays orthogonal → cosine 0 < threshold
@@ -132,12 +133,16 @@ class CoverageCheckerSemanticTest {
     }
 
     @Test
-    void check_链不可用_整条对账回落旧片段语义并WARN点名任务() {
-        String criteria = "账号密码正确可登录\n优惠券满减校验";
-        String caseText = "账号密码正确可登录后进入首页";
+    void checkChainFailureFallsBackToLegacyFragmentsWithWarnNamingTask() {
+        // the case text shares an exact line with the criteria, so the legacy fragment
+        // fallback MUST cover it while the second criterion stays uncovered
+        String criteria = "账号密码正确可登录\n优惠券满减校验"; // no-cjk-keep: Chinese criterion corpus under test
+        String caseText = "账号密码正确可登录后进入首页"; // no-cjk-keep: fragment-overlap pairing is the behavior under test
         EmbeddingFallbackChain chain = mock(EmbeddingFallbackChain.class);
         when(chain.embed(any(EmbeddingCompletionRequest.class), anyLong()))
-                .thenThrow(new ServiceException("embedding 服务不可用：mock 替身模式",
+                .thenThrow(new ServiceException(
+                        com.sixbean.testpike.aiservice.llm.domain.component
+                                .EmbeddingAvailabilityRefusals.MOCK_MODE,
                         BizErrorCode.AI_PROVIDER_ERROR));
         CoreGateway gateway = gatewayOn("0.82");
 
@@ -145,20 +150,21 @@ class CoverageCheckerSemanticTest {
         try (LogbackSink sink = LogbackSink.attach(CoverageChecker.class)) {
             result = semanticChecker(chain, gateway).check(criteria, caseText, 3L, 907L);
             assertTrue(sink.warns().stream().anyMatch(w -> w.contains("taskId=907")
-                            && w.contains("回落")),
-                    "降级必须 WARN 点名 taskId 并如实标注回落，实际=" + sink.warns());
+                            && w.contains("falling back")),
+                    "the degrade WARN must name the taskId and label the fallback truthfully, "
+                            + "actual=" + sink.warns());
         }
 
         // zero drift: the degraded verdict is exactly the legacy fragment shape
         assertFalse(result.passed());
         assertEquals(1, result.coveredCount());
-        assertEquals(List.of("优惠券满减校验"), result.uncovered());
+        assertEquals(List.of("优惠券满减校验"), result.uncovered()); // no-cjk-keep: literal pairs with the criteria corpus above
     }
 
     @Test
-    void check_开关关闭_旧行为等值且零外呼() {
-        String criteria = "登录成功后三秒内跳转首页";
-        String caseText = "用户完成登录之后页面会在三秒钟之内自动进入首页";
+    void checkDisabledSwitchKeepsLegacyBehaviorWithZeroOutboundCalls() {
+        String criteria = "登录成功后三秒内跳转首页"; // no-cjk-keep: Chinese criterion corpus under test
+        String caseText = "用户完成登录之后页面会在三秒钟之内自动进入首页"; // no-cjk-keep: paraphrase pairing is the legacy-rule case under test
         EmbeddingFallbackChain chain = mock(EmbeddingFallbackChain.class);
         CoreGateway gateway = mock(CoreGateway.class);
         when(gateway.getSysConfig(CoverageChecker.SEMANTIC_ENABLED_KEY)).thenReturn("false");
@@ -166,15 +172,15 @@ class CoverageCheckerSemanticTest {
         CoverageResult result = semanticChecker(chain, gateway)
                 .check(criteria, caseText, 3L, 903L);
 
-        assertFalse(result.passed(), "off 态=旧片段判据，近义改写维持未覆盖");
+        assertFalse(result.passed(), "the off switch equals the legacy fragment rule: a paraphrase stays uncovered");
         assertEquals(List.of(criteria), result.uncovered());
         verify(chain, never()).embed(any(), anyLong());
     }
 
     @Test
-    void check_阈值热更现读_判定线随每轮配置生效() {
-        String criteria = "优惠券满减金额校验";
-        String caseText = "结算页自动核销满足门槛的优惠券并展示抵扣金额";
+    void checkThresholdIsReadFreshEveryRound() {
+        String criteria = "优惠券满减金额校验"; // no-cjk-keep: Chinese criterion corpus under test
+        String caseText = "结算页自动核销满足门槛的优惠券并展示抵扣金额"; // no-cjk-keep: near-match Chinese text corpus under test
         float[] nearItem = {0.8f, 0.6f, 0f}; // cosine with the unit aggregate = 0.80
         float[] aggregate = {1f, 0f, 0f};
         Map<String, float[]> table = new HashMap<>();
@@ -191,14 +197,14 @@ class CoverageCheckerSemanticTest {
         CoreGateway gatewayLoose = gatewayOn("0.75");
         CoverageResult withLoose = semanticChecker(stubChain(table, new int[1]), gatewayLoose)
                 .check(criteria, caseText, 3L, 905L);
-        assertTrue(withLoose.passed(), "阈值热更必须当轮现读生效");
+        assertTrue(withLoose.passed(), "a hot-updated threshold must take effect within the same round");
     }
 
     @Test
-    void check_空验收标准_不阻断旧契约零改() {
+    void checkEmptyCriteriaKeepsLegacyContractUnblocked() {
         EmbeddingFallbackChain chain = mock(EmbeddingFallbackChain.class);
         CoverageResult result = semanticChecker(chain, gatewayOn("0.82"))
-                .check("", "任何用例内容", 3L, 906L);
+                .check("", "any case content", 3L, 906L);
 
         assertTrue(result.passed());
         assertTrue(result.noCriteria());

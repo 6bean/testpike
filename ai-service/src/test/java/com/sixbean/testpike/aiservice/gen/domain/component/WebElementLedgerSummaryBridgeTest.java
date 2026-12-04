@@ -9,8 +9,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
-import java.net.URLDecoder;
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -18,6 +16,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import com.sixbean.testpike.aiservice.support.GenTestFixtures;
 
 /**
  * Ledger prompt-summary bridge contracts (WE batch S5, piece B):
@@ -41,59 +40,23 @@ class WebElementLedgerSummaryBridgeTest {
 
     @BeforeEach
     void startStub() throws IOException {
-        server = CoreStubHttp.startServer(exchange -> {
-            String path = URLDecoder.decode(exchange.getRequestURI().getPath(),
-                    StandardCharsets.UTF_8);
-            seenPaths.add(path);
-            if (path.startsWith("/internal/web-elements/prompt-summary")) {
-                summaryCalls.incrementAndGet();
-                if (summaryFails) {
-                    exchange.sendResponseHeaders(500, -1);
-                    exchange.close();
-                    return;
-                }
-                CoreStubHttp.respondRawJson(exchange,
-                        "{\"code\":\"0\",\"data\":" + summaryJson + "}");
-                return;
-            }
-            if (path.startsWith("/internal/configs/value")) {
-                String query = exchange.getRequestURI().getQuery();
-                String key = query == null ? "" : URLDecoder.decode(query,
-                        StandardCharsets.UTF_8);
-                String value = switch (nullToEmpty(extractKey(key))) {
+        server = GenTestFixtures.startBridgeStub(seenPaths,
+                "/internal/web-elements/prompt-summary",
+                () -> summaryFails, summaryCalls, () -> summaryJson,
+                k -> switch (k) {
                     case WebElementLedgerSummaryBridge.KEY_ENABLED -> configEnabled;
                     case WebElementLedgerSummaryBridge.KEY_MAX_ROWS -> configMaxRows;
                     case WebElementLedgerSummaryBridge.KEY_MAX_CHARS -> configMaxChars;
                     default -> null;
-                };
-                CoreStubHttp.respondRawJson(exchange, "{\"code\":\"0\",\"data\":"
-                        + (value == null ? "null" : "\"" + value + "\"") + "}");
-                return;
-            }
-            CoreStubHttp.respondRawJson(exchange, "{\"code\":\"0\",\"data\":null}");
-        });
+                });
     }
 
     @AfterEach
-    void stopStub() {
-        if (server != null) {
-            CoreStubHttp.shutdown(server);
-        }
+    void stopLedgerStub() {
+        CoreStubHttp.shutdown(server);
     }
 
-    private static String nullToEmpty(String s) {
-        return s == null ? "" : s;
-    }
 
-    private static String extractKey(String query) {
-        for (String part : query.split("&")) {
-            if (part.startsWith("key=")) {
-                int amp = part.indexOf('&', 4);
-                return amp < 0 ? part.substring(4) : part.substring(4, amp);
-            }
-        }
-        return "";
-    }
 
     private WebElementLedgerSummaryBridge bridge() {
         return new WebElementLedgerSummaryBridge(

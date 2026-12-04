@@ -15,6 +15,7 @@ from conftest import (BASE_URL, assert_no_errors, core_base_url, mock_mgmt_port,
                       mock_plane_kill, mock_plane_start, mock_traffic_port,
                       s3_bucket, s3_client,
                       sql_query, upstream_port)
+from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 pytestmark = [pytest.mark.timeout(600), pytest.mark.xdist_group("mock-plane-live")]
 
@@ -160,6 +161,8 @@ def test_t362c_recording_replay_full_journey(logged_in, collectors, api_client, 
         open_btn.click()
         dialog = page.locator('[data-test="mock-recording-start-dialog"]')
         expect(dialog).to_be_visible(timeout=5000)
+        print("[GAUGE] mock-recording-start-dialog",
+              assert_dialog_zero_phantom_scrollbar(page, '[data-test="mock-recording-start-dialog"]'))
         # ownership echo (iron rule 1): read-only single source = header name
         echo = page.locator('[data-test="owner-echo-value"]')
         expect(echo).to_have_text(f"RecE2E {uniq}", timeout=10000)

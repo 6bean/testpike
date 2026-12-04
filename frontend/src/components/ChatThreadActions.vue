@@ -61,19 +61,42 @@
         <el-icon><RefreshLeft /></el-icon>
       </el-button>
     </el-tooltip>
+    <!-- Vision ledger for this thread: the pictures the user attached and the
+         screenshots read inside it, face-filtered, one shared drawer. -->
+    <el-tooltip :content="t('layout.chatDock.threadActions.visionLedgerAction')" placement="bottom">
+      <el-button
+        text
+        size="small"
+        data-test="chat-vision-ledger-btn"
+        :disabled="sessionId == null"
+        :aria-label="t('layout.chatDock.threadActions.visionLedgerAction')"
+        @click="visionLedgerOpen = true"
+      >
+        <el-icon><View /></el-icon>
+      </el-button>
+    </el-tooltip>
+    <VisionRunLedgerDrawer
+      v-model="visionLedgerOpen"
+      target-type="chat-turn"
+      :target-id="`session-${sessionId}`"
+      feature="user-image"
+      :can-rerun="canVisionRerun"
+    />
   </span>
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElTooltip, ElButton, ElIcon, ElLink } from 'element-plus'
 import { h } from 'vue'
-import { Collection, Download, RefreshLeft } from '@element-plus/icons-vue'
+import { Collection, Download, RefreshLeft, View } from '@element-plus/icons-vue'
 import { exportChatSession, sedimentChatSession, undoChatSession } from '@/api/aiChat'
 import { downloadTextFile } from '@/utils/exportDownload'
 import ChatSharePanel from '@/components/ChatSharePanel.vue'
+import VisionRunLedgerDrawer from '@/components/VisionRunLedgerDrawer.vue'
+import { useAuthStore } from '@/stores/auth'
 
 const props = defineProps<{
   /** Current thread id — null before the first exchange opens a session. */
@@ -82,6 +105,9 @@ const props = defineProps<{
 
 const { t } = useI18n()
 const router = useRouter()
+const auth = useAuthStore()
+const visionLedgerOpen = ref(false)
+const canVisionRerun = computed(() => auth.hasPerm('perm:document:vision-run:rerun'))
 const exporting = ref(false)
 const sedimenting = ref(false)
 const undoing = ref(false)

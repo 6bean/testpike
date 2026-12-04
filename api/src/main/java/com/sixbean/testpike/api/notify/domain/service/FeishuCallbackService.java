@@ -47,13 +47,13 @@ public class FeishuCallbackService {
             throw new ServiceException(budget.message(), BizErrorCode.RATE_LIMITED);
         }
         if (!verifier.verifyTimestamp(ts)) {
-            deny("时间戳缺失或超出 ±5 分钟容差", ts, nonce);
+            deny("Timestamp missing or outside the +/- 5 minute tolerance", ts, nonce);
         }
         if (!verifier.verify(ts, nonce, rawBody, sig)) {
-            deny("回调签名校验失败（密钥不匹配/体被篡改/密钥未配置）", ts, nonce);
+            deny("Callback signature verification failed (key mismatch, tampered body or encrypt key not configured)", ts, nonce);
         }
         if (!replayGuard.firstSeen(nonce)) {
-            deny("nonce 重放（同随机数二次回调）", ts, nonce);
+            deny("Nonce replay (the same random value arrived twice)", ts, nonce);
         }
         JsonNode body = parse(rawBody, ts, nonce);
         String eventId = body.path("event_id").asText("");
@@ -61,10 +61,10 @@ public class FeishuCallbackService {
         String tokenPayload = action.path("payload").asText("");
         String tokenSig = action.path("sig").asText("");
         if (eventId.isBlank() || tokenPayload.isBlank()) {
-            deny("回调体缺 event_id 或按钮回传值", ts, nonce);
+            deny("Callback body carries no event_id or button value", ts, nonce);
         }
         if (!ReadTokenSigner.verify(tokenPayload, tokenSig, verifier.encryptKey())) {
-            deny(403, "已读令牌验签失败（payload 与签名不一致=伪造/篡改）", ts, nonce);
+            deny(403, "Read-token signature mismatch (payload and signature disagree = forged or tampered)", ts, nonce);
         }
         long[] bound = parseToken(tokenPayload, ts, nonce);
         long notificationId = bound[0];
@@ -73,7 +73,7 @@ public class FeishuCallbackService {
             readClient.markRead(notificationId, userId);
             return null;
         });
-        log.info("飞书回调标记已读成功 notificationId={} userId={} eventId={}",
+        log.info("Feishu callback marked read notificationId={} userId={} eventId={}",
                 notificationId, userId, eventId);
     }
 
@@ -81,7 +81,7 @@ public class FeishuCallbackService {
         try {
             return mapper.readTree(rawBody == null ? "" : rawBody);
         } catch (Exception e) {
-            deny(400, "回调体不是合法 JSON", ts, nonce);
+            deny(400, "Callback body is not valid JSON", ts, nonce);
             throw new IllegalStateException("unreachable");
         }
     }
@@ -94,7 +94,7 @@ public class FeishuCallbackService {
             }
             return new long[]{Long.parseLong(parts[0]), Long.parseLong(parts[1])};
         } catch (NumberFormatException e) {
-            deny(400, "已读令牌格式非法（应为 站内信ID:收件人ID:时间戳）", ts, nonce);
+            deny(400, "Malformed read token (expected notificationId:recipientId:timestamp)", ts, nonce);
             throw new IllegalStateException("unreachable");
         }
     }
@@ -107,15 +107,15 @@ public class FeishuCallbackService {
     
     private void deny(int httpCode, String reason, String ts, String nonce) {
         try {
-            deniedAuditor.accept(reason + "（ts=" + ts + " nonce=" + nonce + "）");
+            deniedAuditor.accept(reason + " (ts=" + ts + " nonce=" + nonce + ")");
         } catch (RuntimeException ex) {
-            log.warn("飞书回调拒绝审计写入失败（不阻断拒绝判定）：{}", ex.getMessage());
+            log.warn("Feishu callback denial audit write failed (the denial itself still stands): {}", ex.getMessage());
         }
         int bizCode = switch (httpCode) {
             case 400 -> BizErrorCode.VALIDATION_ERROR;
             case 403 -> BizErrorCode.FORBIDDEN;
             default -> BizErrorCode.UNAUTHORIZED;
         };
-        throw new ServiceException("回调校验失败：" + reason, bizCode);
+        throw new ServiceException("Callback validation failed: " + reason, bizCode);
     }
 }

@@ -69,7 +69,7 @@ public class SiteSurveyRunInternalController {
                             + "请从「站点档案」页对该站点重新发起整站测绘；"
                             + "需要延长历史留存，可在系统设置参数配置中按名称 "
                             + "element.survey-site.event-retention-days 调整留存天数。",
-                    BizErrorCode.NOT_FOUND);
+                    BizErrorCode.NOT_FOUND).withMessageKey("webelement.survey.rules_missing");
         }
         return Response.builderSuccess(
                 new SiteSurveyRulesView(surveyEnvelopeTiers.withDeclaredTiers(snapshot)));
@@ -100,7 +100,7 @@ public class SiteSurveyRunInternalController {
             throw new ServiceException(
                     "该测绘记录不存在或已随档案删除，无法生成差异复核提案。"
                             + "请从「站点档案」抽屉的测绘记录清单中选择一条在档记录。",
-                    BizErrorCode.NOT_FOUND);
+                    BizErrorCode.NOT_FOUND).withMessageKey("webelement.survey.run_not_found");
         }
         ledger.assertRunWithinProject(runId, projectId);
         return Response.builderSuccess(diffProposal.proposal(profileId, runId));
@@ -127,9 +127,14 @@ public class SiteSurveyRunInternalController {
             throw new ServiceException(
                     "整站测绘未能发起｜本次运行未关联到测绘会话，过程明细无法展示。"
                             + "请重新发起整站测绘；若反复出现，请到「系统设置 → 服务日志」按关键词 site-survey 查看记录。",
-                    BizErrorCode.INTERNAL_ERROR);
+                    BizErrorCode.INTERNAL_ERROR).withMessageKey("webelement.survey.dispatch_session_missing");
         }
-        aiGenPublisher.publishExploreRun(new ExploreRunMessage(sessionId, projectId, operatorId));
+        // micro-4b: the thread locale (X-Locale resolved by the HTTP
+        // door) rides the message so the run-tail narration and exploration
+        // prose answer in the UI language across the broker.
+        aiGenPublisher.publishExploreRun(new ExploreRunMessage(sessionId, projectId,
+                operatorId, org.springframework.context.i18n.LocaleContextHolder
+                        .getLocale().toLanguageTag()));
         taskEvents.step(AiTaskEventTrimSweeper.KIND_WEB_ELEMENT_SURVEY_SITE,
                 String.valueOf(sessionId),
                 String.valueOf(sessionId),

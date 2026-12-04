@@ -382,6 +382,12 @@ public class ChatRunOrchestrator {
                     + "每张图片附有一行〔会话句柄 …〕，需要逐字提取文字或读取表格时，\n"
                     + "请把该句柄原样传给只读贴图工具（ocr.text_extract / ocr.grid_read），不要用文件名代替。\n";
 
+    /** Appended when chat documents attached to the question were read. */
+    private static final String USER_DOCS_SUFFIX =
+            "\n「文档正文」是用户随提问附上的对话文档经解析后的原文（超长部分已按注入上限截断并在块内点名），属第一手材料：\n"
+                    + "回答必须优先依据文档原文；未读取成功的文档已在块内点名，不得假装看过；\n"
+                    + "需要文档全量参与提取时，引导用户到「需求提取」页注册该文档走全链提取。\n";
+
     /**
  * Write-proposal draft card ( stage 2, generalized by the
  * tool-surface clearing batch stage 2, emitter side): the dialog
@@ -459,7 +465,7 @@ public class ChatRunOrchestrator {
                 if (proposal == null) {
                     proposal = DraftProposalShapes.toWriteProposal(
                             name, objectType, call.function().arguments(), draftBodyReader,
-                            projectId, this::stagedLoginStateNames, liveStagingTokens);
+                            projectId, stagedProbe(), liveStagingTokens);
                 }
             }
         }
@@ -488,13 +494,16 @@ public class ChatRunOrchestrator {
  * answers the empty list — the shape then refuses the card honestly
  * instead of offering rows the landing door would refuse forever.
  */
-    private java.util.List<String> stagedLoginStateNames(String token) {
-        try {
-            return coreGateway.getStagedLoginStateNames(token);
-        } catch (RuntimeException probeDown) {
-            log.warn("Staged login name-domain probe failed, draft proposal omitted this turn reason={}", probeDown.getMessage());
-            return java.util.List.of();
+    /** Probe singleton for the login-state card (names + row kinds, fail-soft). */
+    private volatile com.sixbean.testpike.aiservice.aichat.domain.component.LoginStateStagedNames stagedProbe;
+
+    private com.sixbean.testpike.aiservice.aichat.domain.component.LoginStateStagedNames stagedProbe() {
+        com.sixbean.testpike.aiservice.aichat.domain.component.LoginStateStagedNames probe = stagedProbe;
+        if (probe == null) {
+            probe = new com.sixbean.testpike.aiservice.aichat.domain.component.StagedLoginStateProbe(coreGateway);
+            stagedProbe = probe;
         }
+        return probe;
     }
 
     /**
@@ -687,6 +696,14 @@ public class ChatRunOrchestrator {
  */
     private final com.sixbean.testpike.aiservice.aichat.domain.component.ChatImageLedgerScanner
             imageLedgerScanner;
+    /**
+ * Dialog document assembly resolver : turns carrying chat documents gain
+ * the bounded {@code <doc_upload>} context card read through core's single
+ * doc door — null keeps the exact pre-channel shape (unit wiring), and a
+ * closed switch with documents in hand still lands ONE visible state
+ * sentence (never silence).
+ */
+    private final ChatUserDocResolver chatUserDocResolver;
 
     /** The ledger version the dialog writes and reads today (v2+ minting: ). */
     private static final int CURRENT_PLAN_VERSION = 1;
@@ -749,7 +766,7 @@ public class ChatRunOrchestrator {
         this(coreGateway, reActRunner, projectLlmRouter, groundingService, refObjectResolver,
                 failureDiagnosisResolver, failureScreenshotResolver, repairProposalGenerator,
                 timeTravelContextResolver, chatUserImageResolver, ctxResolver, rollingSummary,
-                goalPlanStore, domainExperience, null);
+                goalPlanStore, domainExperience, null, null);
     }
 
     @org.springframework.beans.factory.annotation.Autowired
@@ -770,7 +787,8 @@ public class ChatRunOrchestrator {
                                com.sixbean.testpike.aiservice.aichat.domain.component
                                        .DomainExperienceReader domainExperience,
                                com.sixbean.testpike.aiservice.aichat.domain.component
-                                       .ChatImageLedgerScanner imageLedgerScanner) {
+                                       .ChatImageLedgerScanner imageLedgerScanner,
+                               ChatUserDocResolver chatUserDocResolver) {
         this.coreGateway = coreGateway;
         this.reActRunner = reActRunner;
         this.projectLlmRouter = projectLlmRouter;
@@ -786,6 +804,7 @@ public class ChatRunOrchestrator {
         this.goalPlanStore = goalPlanStore;
         this.domainExperience = domainExperience;
         this.imageLedgerScanner = imageLedgerScanner;
+        this.chatUserDocResolver = chatUserDocResolver;
     }
 
     /** Execute one dialog run; every outcome lands in the frame ledger. */
@@ -892,9 +911,35 @@ public class ChatRunOrchestrator {
                                 + userImages.readCount() + " 枚，图片观察将并入回答依据",
                         null);
             }
+            // Chat document channel: documents attached to THIS question
+            // are read through core's single doc door and inlined as the
+            // bounded <doc_upload> card. Closed switch or total failure =
+            // ONE visible state sentence naming why (never silence once the
+            // user attached files); attached = the count rides the frame
+            // and the card joins the system prompt below.
+            com.sixbean.testpike.aiservice.aichat.domain.component.ChatUserDocEvidence
+                    userDocs = chatUserDocResolver == null
+                            ? com.sixbean.testpike.aiservice.aichat.domain.component
+                                    .ChatUserDocEvidence.NONE
+                            : chatUserDocResolver.resolve(message.projectId(),
+                                    message.docAttachments());
+            if (userDocs.absent()) {
+                coreGateway.appendChatFrame(sessionId, assistantMessageId, "state",
+                        userDocs.absentReason(), null);
+            }
+            if (userDocs.attached()) {
+                coreGateway.appendChatFrame(sessionId, assistantMessageId, "state",
+                        "已读取文档 " + userDocs.readCount() + " 份，正文将并入回答依据", null);
+            }
             emitVariableParsingFrame(sessionId, assistantMessageId, message.prompt());
+            // The session's pinned context is read ONCE per turn and serves both
+            // the grounding page-anchor and the pinned-facts render.
+            String pinnedContextJson = readPinnedContextQuietly(message);
+            java.util.List<String> pageAnchor =
+                    SessionPinnedFacts.pageAnchor(pinnedContextJson);
             GroundingOutcome grounding = groundingService.assemble(message.projectId(),
-                    message.prompt(), message.systemManager());
+                    message.prompt(), message.systemManager(),
+                    pageAnchor.get(0), pageAnchor.get(1), message.locale());
             // Knife P5 : a pointer that passed the diagnosis segment gate
             // also feeds the replay timeline block (time-travel Q&A). No
             // pointer, an unverified pointer, or a null resolver seam = no
@@ -923,7 +968,7 @@ public class ChatRunOrchestrator {
                     "模型调用中，正在生成回答", null);
             ReActOutcome outcome = reActRunner.runStreaming(
                     buildRequest(message, grounding, refs, diagnosis, scene, replay,
-                            userImages, null),
+                            userImages, userDocs, null, pinnedContextJson),
                     message.projectId(),
                     new LlmFallbackNotice(message.userId(), message.projectId(),
                             "在线 AI 对话#" + assistantMessageId),
@@ -951,8 +996,8 @@ public class ChatRunOrchestrator {
             emitPlanFrame(sessionId, assistantMessageId, outcome);
             emitClarifyFrame(sessionId, assistantMessageId, outcome, writeRouted);
             if (!runGoalAutoBatches(message, sessionId, assistantMessageId, sink,
-                    grounding, refs, diagnosis, scene, replay, userImages,
-                    attributionText(sink, outcome))) {
+                    grounding, refs, diagnosis, scene, replay, userImages, userDocs,
+                    attributionText(sink, outcome), pinnedContextJson)) {
                 return;
             }
             appendDoneThenClose(sessionId, assistantMessageId, outcome, message.projectId(),
@@ -1106,7 +1151,10 @@ public class ChatRunOrchestrator {
                                                TimeTravelContext replay,
                                                com.sixbean.testpike.aiservice.aichat.domain.component
                                                        .ChatUserImageEvidence userImages,
-                                               String ledgerJsonCarry) {
+                                               com.sixbean.testpike.aiservice.aichat.domain.component
+                                                       .ChatUserDocEvidence userDocs,
+                                               String ledgerJsonCarry,
+                                               String pinnedContextJson) {
         String model = projectLlmRouter.route(message.projectId()).modelName();
         // Pre-send redaction (behaviour kernel round-2 item 2, R40 single
         // source): the outbound dialog payload — free-text prompt and both
@@ -1137,6 +1185,16 @@ public class ChatRunOrchestrator {
                     .append(RedactGate.redactOutbound(redactSwitch, redactForms,
                             userImages.observationBlock()));
         }
+        if (userDocs != null && userDocs.attached()) {
+            system.append(USER_DOCS_SUFFIX)
+                    .append(RedactGate.redactOutbound(redactSwitch, redactForms,
+                            userDocs.contextBlock()));
+        }
+        // Closed-family map : one line per registered closed API-access family
+        // rides the dialog tool-skeleton section (capped server-side), so the
+        // loop stops probing closed faces endpoint by endpoint. Fail-soft: a
+        // dead door simply omits the map, never the turn.
+        system.append(closedFamiliesSection(message, pinnedContextJson));
         if (replay.present()) {
             system.append("\n\n").append(replay.block());
         }
@@ -1163,7 +1221,8 @@ public class ChatRunOrchestrator {
         // and a missing door renders the honest "no older context" shape
         // instead of a fabricated summary.
         return ChatCompletionRequest.of(model, ConversationContextAssembler.assemble(
-                new ConversationAssemblyRequest(system.toString(), pinnedFactsFor(message),
+                new ConversationAssemblyRequest(system.toString(),
+                        pinnedFactsFor(message, pinnedContextJson),
                         historyFor(message),
                         RedactGate.redactOutbound(redactSwitch, redactForms, message.prompt()),
                         ctxResolver.sessionKeepRecentTurns()),
@@ -1208,7 +1267,11 @@ public class ChatRunOrchestrator {
                         "行为指令模板读路径不可用，本轮对话回退内置保守条款（不影响对话执行）")
                 + goalEchoClauseGroup()
                 + goalAttributionClauseGroup()
-                + domainExperienceSection(projectId);
+                + domainExperienceSection(projectId)
+                + com.sixbean.testpike.aiservice.aichat.domain.component
+                        .ChatBehaviorDirectives.outputLanguageClause(
+                        org.springframework.context.i18n.LocaleContextHolder
+                                .getLocale().toLanguageTag());
     }
 
     /**
@@ -1319,14 +1382,54 @@ public class ChatRunOrchestrator {
  * payload keeps the turn alive without the pinned section — same
  * fail-soft posture as the history read door.
  */
-    private List<String> pinnedFactsFor(AiChatRunMessage message) {
+    private List<String> pinnedFactsFor(AiChatRunMessage message, String contextJson) {
         try {
-            return SessionPinnedFacts.render(
-                    coreGateway.sessionContext(message.userId(), message.sessionId()));
+            return SessionPinnedFacts.render(contextJson != null ? contextJson
+                    : coreGateway.sessionContext(message.userId(), message.sessionId()));
         } catch (RuntimeException e) {
             log.warn("pinned-context door unavailable, turn runs without pinned facts: {}",
                     e.toString());
             return List.of();
+        }
+    }
+
+    /**
+     * Closed-family map block for this turn's system prompt (dialog loop guard
+     * set ③): rows arrive pre-rendered from the core door (page-anchor family
+     * first, hard line cap). Same fail-soft posture as the pinned-facts read —
+     * an unavailable door costs the map, never the turn.
+     */
+    private String closedFamiliesSection(AiChatRunMessage message, String pinnedContextJson) {
+        try {
+            String contextJson = pinnedContextJson != null ? pinnedContextJson
+                    : coreGateway.sessionContext(message.userId(), message.sessionId());
+            List<String> lines = coreGateway.apiAccessClosedFamilies(
+                    SessionPinnedFacts.routeOf(contextJson));
+            if (lines.isEmpty()) {
+                return "";
+            }
+            StringBuilder block = new StringBuilder(
+                    "\n\n—— 已定性封闭的接口面（勿逐面试探，同域端点已一并核实）——"); // no-cjk-keep: zh dialog prompt block header pending locale-key migration
+            for (String line : lines) {
+                block.append('\n').append(line);
+            }
+            block.append("\n需要这些数据时改用可达工具面，或指路用户到对应功能页面。"); // no-cjk-keep: zh dialog prompt guidance line pending locale-key migration
+            return block.toString();
+        } catch (RuntimeException doorFault) {
+            log.warn("closed-family door unavailable, turn runs without the map: {}",
+                    doorFault.toString());
+            return "";
+        }
+    }
+
+    /** One read of the session's pinned context per turn (null = door unavailable). */
+    private String readPinnedContextQuietly(AiChatRunMessage message) {
+        try {
+            return coreGateway.sessionContext(message.userId(), message.sessionId());
+        } catch (RuntimeException e) {
+            log.warn("pinned-context door unavailable, turn runs without the page anchor: {}",
+                    e.toString());
+            return null;
         }
     }
 
@@ -1551,7 +1654,10 @@ public class ChatRunOrchestrator {
                                        TimeTravelContext replay,
                                        com.sixbean.testpike.aiservice.aichat.domain.component
                                                .ChatUserImageEvidence userImages,
-                                       String lastAnswer) {
+                                       com.sixbean.testpike.aiservice.aichat.domain.component
+                                               .ChatUserDocEvidence userDocs,
+                                       String lastAnswer,
+                                       String pinnedContextJson) {
         if (goalPlanStore == null) {
             return true;
         }
@@ -1637,7 +1743,7 @@ public class ChatRunOrchestrator {
                                     + "），自动接续第 " + auto + " 批。", consumed), null);
             ReActOutcome outcome = reActRunner.runStreaming(
                     buildRequest(message, grounding, refs, diagnosis, scene, replay,
-                            userImages, stepsJson),
+                            userImages, userDocs, stepsJson, pinnedContextJson),
                     message.projectId(),
                     new LlmFallbackNotice(message.userId(), message.projectId(),
                             "在线 AI 对话#" + assistantMessageId),

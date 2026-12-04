@@ -95,8 +95,9 @@ public class IdempotentAspect {
             if (existing != null && existing.startsWith(DONE_PREFIX)) {
                 return replay(signature, existing.substring(DONE_PREFIX.length()));
             }
-            throw new ServiceException("重复请求：相同 Idempotency-Key 的请求正在处理中，请勿重复提交",
-                    BizErrorCode.IDEMPOTENT_DUPLICATE);
+            throw new ServiceException("重复请求：相同 Idempotency-Key 的请求正在处理中，请勿重复提交", // no-cjk-keep: legacy fallback sentence; the locale sentence renders from the attached key
+                    BizErrorCode.IDEMPOTENT_DUPLICATE)
+                    .withMessageKey("common.idempotent.duplicate_in_flight");
         }
 
         Object result;
@@ -109,7 +110,8 @@ public class IdempotentAspect {
         try {
             redis.opsForValue().set(redisKey, DONE_PREFIX + mapper.writeValueAsString(result), window);
         } catch (Exception e) {
-            log.warn("幂等结果序列化失败（回放将返回空）key={} err={}", redisKey, e.getMessage());
+            log.warn("idempotent result serialization failed (replay will return null) key={} err={}",
+                    redisKey, e.getMessage());
             redis.opsForValue().set(redisKey, DONE_PREFIX + "null", window);
         }
         return result;
@@ -180,7 +182,7 @@ public class IdempotentAspect {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             return HexFormat.of().formatHex(digest.digest(input.getBytes(StandardCharsets.UTF_8)));
         } catch (Exception e) {
-            throw new IllegalStateException("SHA-256 不可用", e);
+            throw new IllegalStateException("SHA-256 digest unavailable", e);
         }
     }
 }

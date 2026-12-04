@@ -215,7 +215,7 @@
       <el-main class="layout-main">
         <router-view v-slot="{ Component }">
           <keep-alive :include="CACHED_LIST_VIEWS">
-            <component :is="Component" />
+            <component :is="Component" :key="detailKey" />
           </keep-alive>
         </router-view>
       </el-main>
@@ -235,6 +235,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { detailRouteKey } from '@/router/detailRouteKey'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useAppStore } from '@/stores/app'
@@ -297,6 +298,16 @@ useFormHotkeys()
 // stay in the cache whitelist, otherwise a retired name silently dead-weights
 // the include list.
 const CACHED_LIST_VIEWS = ['CaseList', 'PlanList', 'BatchList', 'DefectLibrary', 'DataFactoryList', 'ExtensionsHost', 'DocumentList', 'RequirementList']
+
+/**
+ * Detail screens read their record id once at setup, so a same-path id change
+ * (search dialog, chat draft link, handoff from another screen) would keep the
+ * previous record on screen and never ask the server again. Keying the routed
+ * component by that id gives the new record a fresh setup. Routes without an
+ * `id` param keep an undefined key, so list views and their keep-alive caches
+ * are untouched.
+ */
+const detailKey = computed(() => detailRouteKey(route))
 
 const collapsed = ref(false)
 

@@ -26,6 +26,14 @@
           <el-option :label="t('appauto.popupRules.statusRejected')" :value="3" />
         </el-select>
         <div class="filter-bar-actions">
+          <el-button
+            v-if="canVisionView"
+            :icon="View"
+            data-test="popup-rule-vision-ledger-btn"
+            @click="visionLedgerOpen = true"
+          >
+            {{ t('appauto.popupRules.visionLedgerBtn') }}
+          </el-button>
           <el-tooltip :content="t('components.ownerEcho.pickInHeader')" placement="bottom" :disabled="!!projectId">
             <span>
               <el-button
@@ -158,11 +166,20 @@
         <p class="caliber-note">{{ t('appauto.popupRules.caliber') }}</p>
       </template>
 
+      <!-- Vision analysis ledger for learned popup rules: the learning face
+           first, re-run per the permission the user actually holds. -->
+      <VisionRunLedgerDrawer
+        v-model="visionLedgerOpen"
+        target-type="popup-rule"
+        feature="popup-learn"
+        :can-rerun="canVisionRerun"
+      />
+
       
       <el-dialog
         v-model="learnDialogVisible"
         :title="t('appauto.popupRules.learnDialogTitle')"
-        width="560px"
+        class="tp-dialog--md"
         data-test="popup-rule-learn-dialog"
       >
         <!-- ownership echo (iron rule 1): the learned rule set is scoped to the
@@ -209,8 +226,10 @@ import { useI18n } from 'vue-i18n'
 import { useProjectPageContext } from '@/composables/useProjectPageContext'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { MagicStick, Refresh, Setting } from '@element-plus/icons-vue'
+import { MagicStick, Refresh, Setting, View } from '@element-plus/icons-vue'
 import EmptyState from '@/components/EmptyState.vue'
+import VisionRunLedgerDrawer from '@/components/VisionRunLedgerDrawer.vue'
+import { useAuthStore } from '@/stores/auth'
 import ProjectOwnerEcho from '@/components/ProjectOwnerEcho.vue'
 import TableSkeleton from '@/components/TableSkeleton.vue'
 import TimeCell from '@/components/TimeCell.vue'
@@ -234,6 +253,13 @@ import { listExecTasks, type ExecTask } from '@/api/executor'
 
 const { t } = useI18n()
 const router = useRouter()
+const auth = useAuthStore()
+
+// Vision ledger entry: rows are server facts, the re-run button follows the
+// permission the signed-in user actually holds (no fabricated capability).
+const visionLedgerOpen = ref(false)
+const canVisionView = computed(() => auth.hasPerm('perm:document:vision-run:view'))
+const canVisionRerun = computed(() => auth.hasPerm('perm:document:vision-run:rerun'))
 
 // : the project segment rides the global header context (the page-level
 // selector is gone); an empty context keeps the honest "pick a project"

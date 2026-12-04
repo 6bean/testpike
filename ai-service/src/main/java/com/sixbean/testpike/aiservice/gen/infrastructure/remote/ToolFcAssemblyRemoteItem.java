@@ -19,7 +19,45 @@ public record ToolFcAssemblyRemoteItem(
         String inputSchemaJson,
         int timeoutMs,
         boolean write,
-        String functionName) {
+        String functionName,
+        String description,
+        String keywordsJson,
+        String catalogRevision,
+        String examplesJson) {
+
+    /**
+     * Shape used before the catalog carried argument examples. Kept so
+     * every pre-existing construction site stays valid without churn.
+     */
+    public ToolFcAssemblyRemoteItem(long toolId, String name, int type, Integer execKind,
+                                    String inputSchemaJson, int timeoutMs, boolean write,
+                                    String functionName, String description, String keywordsJson,
+                                    String catalogRevision) {
+        this(toolId, name, type, execKind, inputSchemaJson, timeoutMs, write, functionName,
+                description, keywordsJson, catalogRevision, null);
+    }
+
+    /**
+     * Shape used before the catalog stamped a revision on each row. Kept so
+     * every pre-existing construction site stays valid without churn.
+     */
+    public ToolFcAssemblyRemoteItem(long toolId, String name, int type, Integer execKind,
+                                    String inputSchemaJson, int timeoutMs, boolean write,
+                                    String functionName, String description, String keywordsJson) {
+        this(toolId, name, type, execKind, inputSchemaJson, timeoutMs, write, functionName,
+                description, keywordsJson, null);
+    }
+
+    /**
+     * Eight-field shape from before the catalog carried description and
+     * keywords. Kept so every pre-existing construction site stays valid.
+     */
+    public ToolFcAssemblyRemoteItem(long toolId, String name, int type, Integer execKind,
+                                    String inputSchemaJson, int timeoutMs, boolean write,
+                                    String functionName) {
+        this(toolId, name, type, execKind, inputSchemaJson, timeoutMs, write, functionName,
+                null, null, null);
+    }
 
     /**
      * Seven-field shape from before the analysis kind (function name absent).
@@ -27,6 +65,7 @@ public record ToolFcAssemblyRemoteItem(
      */
     public ToolFcAssemblyRemoteItem(long toolId, String name, int type, Integer execKind,
                                     String inputSchemaJson, int timeoutMs, boolean write) {
-        this(toolId, name, type, execKind, inputSchemaJson, timeoutMs, write, null);
+        this(toolId, name, type, execKind, inputSchemaJson, timeoutMs, write, null, null, null,
+                null);
     }
 }

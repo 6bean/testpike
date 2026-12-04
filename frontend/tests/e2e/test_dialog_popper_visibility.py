@@ -10,23 +10,7 @@ from conftest import (
     purge_project,
     seed_project,
 )
-
-
-def _open_select_in(page, sel):
-    """Toggle an EP2 select via its inner wrapper and return the visible items.
-
-    Clicking the component root raced the teleported dropdown and read zero
-    items (measured in the sibling document tests), so the wrapper is preferred
-    whenever it exists.
-    """
-    wrapper = sel.locator(".el-select__wrapper")
-    if wrapper.count():
-        wrapper.first.click()
-    else:
-        sel.first.click()
-    items = page.locator(".el-select-dropdown:visible .el-select-dropdown__item")
-    expect(items.first).to_be_visible(timeout=5000)
-    return items
+from doc_page_fixtures import open_select
 
 
 def test_upload_dialog_category_options_all_visible(page, collectors, api_client, uniq):
@@ -56,7 +40,7 @@ def test_upload_dialog_category_options_all_visible(page, collectors, api_client
         gap = metrics["dropTop"] - metrics["rowBottom"]
         assert gap >= 8, f"category row and drop zone flush (gap={gap:.1f}px)"
 
-        items = _open_select_in(page, dialog.locator('[data-test="doc-category-select"]'))
+        items = open_select(page, dialog.locator('[data-test="doc-category-select"]'))
         total = items.count()
         assert total >= 4, f"category option source shrank: total={total}"
         visible = page.locator(

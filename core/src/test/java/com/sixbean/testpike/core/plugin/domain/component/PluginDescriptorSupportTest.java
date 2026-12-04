@@ -134,4 +134,54 @@ class PluginDescriptorSupportTest {
         assertThrows(ServiceException.class, () -> support.parse("   \n  "));
         assertThrows(ServiceException.class, () -> support.parse(null));
     }
+
+    @Test
+    void attach_stable_message_keys_for_every_refusal() {
+        ServiceException blank = assertThrows(ServiceException.class, () -> support.parse(null));
+        assertEquals("plugin.descriptor.empty", blank.getMessageKey());
+
+        String big = "name: x\npadding: \"" + "a".repeat(64 * 1024) + "\"\n";
+        ServiceException oversize = assertThrows(ServiceException.class, () -> support.parse(big));
+        assertEquals("plugin.descriptor.too_large", oversize.getMessageKey());
+        assertEquals(64, oversize.getParams()[0]);
+
+        ServiceException malformed = assertThrows(ServiceException.class,
+                () -> support.parse("name: [unclosed\n  bad: : :\t\t- x"));
+        assertEquals("plugin.descriptor.parse_failed", malformed.getMessageKey());
+        assertTrue(String.valueOf(malformed.getParams()[0]).length() > 0);
+
+        ServiceException scalar = assertThrows(ServiceException.class, () -> support.parse("just a plain text line"));
+        assertEquals("plugin.descriptor.not_mapping_scalar", scalar.getMessageKey());
+
+        ServiceException emptyDoc = assertThrows(ServiceException.class, () -> support.parse("# only a comment\n"));
+        assertEquals("plugin.descriptor.not_mapping_empty", emptyDoc.getMessageKey());
+
+        ServiceException missing = assertThrows(ServiceException.class,
+                () -> support.parse("name: only-name\nindustry: POS\n"));
+        assertEquals("plugin.descriptor.missing_key", missing.getMessageKey());
+        assertEquals("version", missing.getParams()[0]);
+
+        ServiceException unknown = assertThrows(ServiceException.class,
+                () -> support.parse("name: n\nindustry: POS\nversion: 1\nauthor: x\n"));
+        assertEquals("plugin.descriptor.unknown_key", unknown.getMessageKey());
+        assertEquals("author", unknown.getParams()[0]);
+
+        ServiceException executable = assertThrows(ServiceException.class,
+                () -> support.parse("name: n\nindustry: POS\nversion: 1\nexecutable: x\n"));
+        assertEquals("plugin.descriptor.executable_forbidden", executable.getMessageKey());
+        assertEquals("executable", executable.getParams()[0]);
+
+        ServiceException typeList = assertThrows(ServiceException.class,
+                () -> support.parse("name: n\nindustry: POS\nversion: 1\ndefault_skills: not-a-list\n"));
+        assertEquals("plugin.descriptor.type_invalid_list", typeList.getMessageKey());
+        assertEquals("default_skills", typeList.getParams()[0]);
+
+        ServiceException typeMap = assertThrows(ServiceException.class,
+                () -> support.parse("name: n\nindustry: POS\nversion: 1\nparam_template: [1]\n"));
+        assertEquals("plugin.descriptor.type_invalid_map", typeMap.getMessageKey());
+
+        ServiceException typeString = assertThrows(ServiceException.class,
+                () -> support.parse("name: n\nindustry: POS\nversion: 1\ncontent_pack: [1]\n"));
+        assertEquals("plugin.descriptor.type_invalid_string", typeString.getMessageKey());
+    }
 }

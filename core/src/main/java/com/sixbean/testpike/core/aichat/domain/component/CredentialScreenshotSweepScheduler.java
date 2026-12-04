@@ -40,12 +40,12 @@ public class CredentialScreenshotSweepScheduler {
         try {
             int purged = governance.sweepPastGrace(LocalDateTime.now());
             if (purged > 0) {
-                log.info("凭证截图原图补扫：本轮按锚精删 {} 个对象", purged);
+                log.info("Credential screenshot original-image sweep: precisely deleted {} objects by anchor this round", purged);
             }
         } catch (RuntimeException ex) {
             // A failing pass never kills the schedule; the next pass retries
             // the same rows (delete is idempotent, ledger stays).
-            log.warn("凭证截图补扫本轮未完成，下轮续清: {}", ex.toString());
+            log.warn("Credential screenshot sweep incomplete this round, continues next round: {}", ex.toString());
             jobRunner.alert("credentialScreenshotSweep", ex);
         }
     }

@@ -2,8 +2,6 @@ package com.sixbean.testpike.core.executor.domain.component;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sixbean.testpike.core.executor.api.dto.ExecStepSnapshotView;
-import com.sixbean.testpike.common.exception.BizErrorCode;
-import com.sixbean.testpike.common.exception.ServiceException;
 import com.sixbean.testpike.common.util.SnapshotJsonSanitizer;
 import com.sixbean.testpike.core.config.domain.service.ConfigService;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -44,20 +42,17 @@ public class ExecStepSnapshotSupport {
             return;
         }
         if (!(protocolSnapshots instanceof List<?> list)) {
-            throw new ServiceException("protocolSnapshots 必须是数组（03 v2.40 result 尾追键）"
-                    + "——请执行器按协议以数组形态上报（格式：result 内 protocolSnapshots=[{...}]）",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw ExecutorRefusals.snapshotShapeInvalid(
+                    protocolSnapshots.getClass().getSimpleName());
         }
-        for (Object item : list) {
+        for (int i = 0; i < list.size(); i++) {
+            Object item = list.get(i);
             if (!(item instanceof Map<?, ?> element) || !element.containsKey("stepNo")) {
-                throw new ServiceException("protocolSnapshots 元素必须含 stepNo（03 v2.40）"
-                        + "——请补齐每个快照元素的步骤号后重传（格式：\"stepNo\": 1）",
-                        BizErrorCode.VALIDATION_ERROR);
+                throw ExecutorRefusals.snapshotStepNoMissing(i + 1);
             }
             if (!(element.get("stepNo") instanceof Number)) {
-                throw new ServiceException("protocolSnapshots 元素 stepNo 必须是数字（03 v2.40）"
-                        + "——请去掉步骤号的引号改为数字（示例：\"stepNo\": 1 而非 \"stepNo\": \"1\"）",
-                        BizErrorCode.VALIDATION_ERROR);
+                throw ExecutorRefusals.snapshotStepNoNotNumber(
+                        String.valueOf(element.get("stepNo")));
             }
         }
     }
@@ -153,9 +148,7 @@ public class ExecStepSnapshotSupport {
         try {
             return objectMapper.writeValueAsString(value);
         } catch (Exception e) {
-            throw new ServiceException("协议快照 JSON 序列化失败: " + e.getMessage()
-                    + "——请检查快照内是否存在无法序列化的对象（示例：循环引用节点），改为基础类型后重传",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw ExecutorRefusals.snapshotSerializeFailed(e.getMessage());
         }
     }
 

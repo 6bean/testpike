@@ -12,6 +12,7 @@ from conftest import (
     nav_to,
     sql_query,
 )
+from dialog_geom import assert_dialog_zero_phantom_scrollbar
 from playwright.sync_api import expect
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
@@ -70,6 +71,9 @@ def _create_via_ui(page, name, endpoint, transport_label="streamable-http", auth
     option.click()
     if auth is not None:
         dialog.locator('[data-test="mcp-form-auth"]').fill(auth)
+    form_geo = assert_dialog_zero_phantom_scrollbar(
+        page, '[data-test="mcp-form-dialog"]')
+    print(f"[GAUGE] mcp-form-dialog create {form_geo}")
     dialog.locator('[data-test="mcp-form-submit"]').click()
 
 
@@ -110,7 +114,11 @@ def test_t169_mcp_crud_test_flow(logged_in, collectors, mock_mcp):
     assert "e2e-secret" not in row.inner_text(), "页面泄漏 auth 明文"
 
     row = _mcp_row(page, name)
-    row.locator('[data-test="ra-edit"]').click()
+    # RowActions inline cap is 2 (RowActions.vue: allowed.segment(0, max)) and
+    # rowActions() order is test, sync, edit, tools, delete (McpServerView.vue:461-469),
+    # so edit lives in the overflow dropdown since the knowledge-sync action landed.
+    row.locator('[data-test="ra-more"]').click()
+    page.locator('[data-test="ra-edit"]:visible').click()
     dialog = page.locator('[data-test="mcp-form-dialog"]')
     expect(dialog).to_be_visible()
     auth_input = dialog.locator('[data-test="mcp-form-auth"]')
@@ -119,6 +127,9 @@ def test_t169_mcp_crud_test_flow(logged_in, collectors, mock_mcp):
         "auth 编辑占位应说明「留空=不修改」"
     assert "e2e-secret" not in auth_input.input_value(), "编辑表单回填了 auth 明文"
     new_name = f"{name}-edit"
+    edit_geo = assert_dialog_zero_phantom_scrollbar(
+        page, '[data-test="mcp-form-dialog"]')
+    print(f"[GAUGE] mcp-form-dialog edit {edit_geo}")
     dialog.locator('[data-test="mcp-form-name"]').fill(new_name)
     dialog.locator('[data-test="mcp-form-submit"]').click()
     row = _mcp_row(page, new_name)
@@ -142,6 +153,9 @@ def test_t169_mcp_crud_test_flow(logged_in, collectors, mock_mcp):
     assert checks.count() == 5, f"工装 normal 模式应 5 工具: {checks.count()}"
     assert probe.locator('[data-test="mcp-tool-check"].is-checked').count() == 0, \
         "握手快照默认全拒（G5 白名单），勾选面初始应零勾选"
+    probe_geo = assert_dialog_zero_phantom_scrollbar(
+        page, '[data-test="mcp-probe-dialog"]')
+    print(f"[GAUGE] mcp-probe-dialog probe {probe_geo}")
 
     checks.filter(has_text="jira_get_issue").first.click()
     checks.filter(has_text="kb_search").first.click()
@@ -172,6 +186,9 @@ def test_t169_mcp_crud_test_flow(logged_in, collectors, mock_mcp):
     sel_checks = sel.locator('[data-test="mcp-tool-check"]')
     assert sel.locator('[data-test="mcp-tool-check"].is-checked').count() == 2, \
         f"reload 后勾选回显丢失: {sel_checks.all_inner_texts()}"
+    tools_geo = assert_dialog_zero_phantom_scrollbar(
+        page, '[data-test="mcp-probe-dialog"]')
+    print(f"[GAUGE] mcp-probe-dialog tools {tools_geo}")
 
     for label in ("jira_get_issue", "kb_search"):
         sel_checks.filter(has_text=label).first.click()

@@ -362,6 +362,47 @@ class LoginStateDraftShapeTest {
     }
 
     @Test
+    void rowsCarryTheStagedKindSoTheCardCanLabelWhatATickAuthorises() {
+        // A header row and a cookie row read identically on the card unless the
+        // kind rides along. The kind comes from the SAME server-side slot read
+        // that aligns names — never from the model, which only transcribes.
+        com.sixbean.testpike.aiservice.aichat.domain.component.LoginStateStagedNames probe =
+                new com.sixbean.testpike.aiservice.aichat.domain.component.LoginStateStagedNames() {
+                    @Override
+                    public List<String> names(String stagingToken) {
+                        return List.of("Authorization", "JSESSIONID", "auth_token");
+                    }
+
+                    @Override
+                    public List<com.sixbean.testpike.aiservice.aichat.domain.component.StagedLoginRow>
+                            rows(String stagingToken) {
+                        return List.of(
+                                new com.sixbean.testpike.aiservice.aichat.domain.component.StagedLoginRow(
+                                        "Authorization", "header"),
+                                new com.sixbean.testpike.aiservice.aichat.domain.component.StagedLoginRow(
+                                        "JSESSIONID", "cookie"),
+                                new com.sixbean.testpike.aiservice.aichat.domain.component.StagedLoginRow(
+                                        "auth_token", "local_storage"));
+                    }
+                };
+        WriteProposal proposal = DraftProposalShapes.toWriteProposal(
+                "session.login-state.register", "LOGIN_STATE_WRITE",
+                "{\"stagingToken\":\"slot-9\",\"stateName\":\"双头登录态\","
+                        + "\"entries\":[{\"name\":\"Authorization\",\"selected\":true},"
+                        + "{\"name\":\"JSESSIONID\",\"selected\":true},"
+                        + "{\"name\":\"auth_token\",\"selected\":false}]}",
+                reader, 0L, probe, List.of());
+
+        assertNotNull(proposal, "both credential header and cookie ride one card");
+        assertTrue(proposal.actionJson().contains("\"name\":\"Authorization\",\"selected\":true,\"kind\":\"header\""),
+                "the header row says it is a request header");
+        assertTrue(proposal.actionJson().contains("\"name\":\"JSESSIONID\",\"selected\":true,\"kind\":\"cookie\""),
+                "the cookie row says it is a cookie");
+        assertTrue(proposal.actionJson().contains("\"kind\":\"local_storage\""),
+                "a local-storage row keeps its own kind");
+    }
+
+    @Test
     void kindOwnsExactlyItsSwitchKeyInTheAssemblyTable() throws Exception {
         Field field = ChatRunOrchestrator.class.getDeclaredField("DRAFT_SWITCH_KEYS");
         field.setAccessible(true);

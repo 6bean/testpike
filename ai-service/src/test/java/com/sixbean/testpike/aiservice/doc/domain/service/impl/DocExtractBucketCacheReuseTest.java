@@ -14,6 +14,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -139,6 +140,18 @@ class DocExtractBucketCacheReuseTest {
         return raw.stream().map(java.util.TreeMap::new).map(m -> (Map<String, Object>) m).toList();
     }
 
+    /** Mutable row shaped like a parsed model item (anchor stamping writes keys). */
+    private static Map<String, Object> row(String title, String acceptance, String chapter,
+                                           String evidence) {
+        Map<String, Object> item = new java.util.LinkedHashMap<>();
+        item.put("title", title);
+        item.put("acceptanceCriteria", acceptance);
+        item.put("chapter", chapter);
+        item.put("confidence", 0.9);
+        item.put("evidence", evidence);
+        return item;
+    }
+
     private static List<String> titlesOf(List<Map<String, Object>> rows) {
         return rows.stream().map(row -> String.valueOf(row.get("title"))).sorted().toList();
     }
@@ -172,6 +185,45 @@ class DocExtractBucketCacheReuseTest {
         runOnce("gen-bc-off-2", "订单退款七个工作日内原路退回", cache);
         assertEquals(2, providerCalls.size(), "disabled cache must not reuse");
         assertEquals(0, bucketStore.size(), "disabled cache must not store");
+    }
+
+    /**
+     * The reuse branch must sit behind the same consumption-point sieve as a
+     * fresh generation. A bucket cached before the sieve existed (or produced
+     * under an older judgement) still carries element-existence and document
+     * metadata rows; reading it back must never write those rows to the
+     * document, and the cached raw list must stay untouched (the sieve runs on
+     * a copy, so a later judgement change can still re-apply).
+     */
+    @Test
+    void 缓存命中分支消费点剔除元素与说明层条目() {
+        DocBucketResultCache cache = mapBackedCache(true);
+        runOnce("gen-sieve-warm", "订单退款七个工作日内原路退回", cache);
+        assertEquals(2, providerCalls.size(), "warm run burns both buckets");
+
+        List<Map<String, Object>> firstBucket = List.of(
+                row("提交退款申请后系统提示受理成功", "点击提交后系统提示受理成功", "第一章",
+                        "会话令牌五分钟过期"),
+                row("登录页展示图形验证码输入框 captchaInput", "页面展示验证码输入框", "第一章",
+                        "会话令牌五分钟过期"),
+                row("编写目的", "本册说明退款流程", "第一章", "会话令牌五分钟过期"));
+        List<Map<String, Object>> secondBucket = List.of(
+                row("导出报表后系统提示下载完成", "点击导出后系统提示下载完成", "第二章",
+                        "订单退款七个工作日内原路退回"),
+                row("订单页存在数量输入框", "页面存在数量输入框", "第二章",
+                        "订单退款七个工作日内原路退回"),
+                row("修订记录", "本册记录修订历史", "第二章",
+                        "订单退款七个工作日内原路退回"));
+        bucketStore.replaceAll((key, value) ->
+                key.contains("会话令牌") ? firstBucket : secondBucket);
+
+        List<Map<String, Object>> landed = runOnce("gen-sieve-heat",
+                "订单退款七个工作日内原路退回", cache);
+        assertEquals(0, providerCalls.size(), "the poisoned buckets stay reuse hits");
+        assertEquals(List.of("导出报表后系统提示下载完成", "提交退款申请后系统提示受理成功"),
+                titlesOf(landed), "only behaviour rows survive the reuse consumption point");
+        assertEquals(3, bucketStore.values().iterator().next().size(),
+                "the cached raw list is never pruned in place");
     }
 
     /** Ticket 1 (reuse-scoped fidelity): the zero-call reuse leg must book

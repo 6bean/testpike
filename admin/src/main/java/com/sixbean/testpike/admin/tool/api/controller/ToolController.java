@@ -153,7 +153,9 @@ public class ToolController {
     @PostMapping("/{id}/test-run")
     public Response<ToolTestRunResult> testRun(@PathVariable long id,
                                                @RequestBody(required = false) ToolTestRunInput input) {
-        toolGuard.assertAdmin(UserContext.current(), "工具试跑");
+        toolGuard.assertAdmin(UserContext.current(),
+                "Tool dry-runs are restricted to system administrators; please contact an administrator.",
+                "admin.toolDryRunAdmin");
         return Response.builderSuccess(toolClient.testRun(id, input));
     }
 
@@ -161,7 +163,9 @@ public class ToolController {
     @RequirePermission("perm:tool:tool-market")
     @PostMapping("/{id}/confirm-token")
     public Response<ToolConfirmTicketView> confirmToken(@PathVariable long id) {
-        toolGuard.assertAdmin(UserContext.current(), "写确认票签发");
+        toolGuard.assertAdmin(UserContext.current(),
+                "Issuing write-confirmation tickets is restricted to system administrators; please contact an administrator.",
+                "admin.toolWriteTicketAdmin");
         return Response.builderSuccess(toolClient.confirmTicket(id));
     }
 
@@ -170,7 +174,9 @@ public class ToolController {
     @PostMapping("/{id}/invoke")
     public Response<ToolTestRunResult> invoke(@PathVariable long id,
                                               @RequestBody(required = false) ToolInvokeRequest request) {
-        toolGuard.assertAdmin(UserContext.current(), "工具执行");
+        toolGuard.assertAdmin(UserContext.current(),
+                "Tool execution is restricted to system administrators; please contact an administrator.",
+                "admin.toolExecutionAdmin");
         return Response.builderSuccess(toolClient.invoke(id, request));
     }
 

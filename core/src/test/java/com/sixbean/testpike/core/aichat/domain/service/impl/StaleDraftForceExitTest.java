@@ -54,7 +54,7 @@ class StaleDraftForceExitTest {
 
         ServiceException error = assertThrows(ServiceException.class, () -> strategy.land(
                 quarantineDraft(3, "{\"reason\":\"r\"}"), 9L));
-        assertGateWording(error.getMessage(), "用例已被他人修改");
+        assertGateWording(error.getMessage(), "The case was modified by someone else", FORCE_GATE);
     }
 
     @Test
@@ -82,7 +82,7 @@ class StaleDraftForceExitTest {
 
         ServiceException error = assertThrows(ServiceException.class,
                 () -> strategy.land(editDraft(3, "{\"name\":\"renamed by AI\"}"), 9L));
-        assertGateWording(error.getMessage(), "规则已被他人修改");
+        assertGateWording(error.getMessage(), "was modified by someone else", EN_GATE);
     }
 
     @Test
@@ -113,7 +113,7 @@ class StaleDraftForceExitTest {
 
         ServiceException error = assertThrows(ServiceException.class,
                 () -> strategy.land(repairDraft(3), 9L));
-        assertGateWording(error.getMessage(), "脚本已被他人修改");
+        assertGateWording(error.getMessage(), "The script was modified by someone else", FORCE_GATE);
     }
 
     @Test
@@ -131,16 +131,23 @@ class StaleDraftForceExitTest {
 
     // ---- helpers -------------------------------------------------------------
 
+    /** Gate-wording presets for the two englishized eras of this campaign: the
+     *  quoted-button posture (mock rule) and the action-phrase posture
+     *  (keep-this-* on the draft card, since the quarantine/repair wave). */
+    private static final String[] EN_GATE = {"draft anchored on version 3", "live version 5",
+            "Apply This Version", "refresh", "re-analyse"};
+    private static final String[] FORCE_GATE = {"draft anchored on version 3", "live version 5",
+            "keep-this", "refresh", "re-analyse"};
+
     /** Refusal wording must match the case-write gate baseline: object named,
      *  both versions named, force exit offered, refresh dead-end removed. */
-    private static void assertGateWording(String message, String expectedHead) {
+    private static void assertGateWording(String message, String expectedHead, String[] gate) {
         assertTrue(message.contains(expectedHead), "must name what moved: " + message);
-        assertTrue(message.contains("草案基于版本 3"), "must echo the draft anchor: " + message);
-        assertTrue(message.contains("当前版本 5"), "must echo the live version: " + message);
-        assertTrue(message.contains("以本次为准"), "must offer the one-key override: " + message);
-        assertFalse(message.contains("刷新"), "refresh dead-end wording is retired: " + message);
-        assertFalse(message.contains("重新让 AI 分析"),
-                "re-analyse dead-end wording is retired: " + message);
+        assertTrue(message.contains(gate[0]), "must echo the draft anchor: " + message);
+        assertTrue(message.contains(gate[1]), "must echo the live version: " + message);
+        assertTrue(message.contains(gate[2]), "must offer the one-key override: " + message);
+        assertFalse(message.contains(gate[3]), "refresh dead-end wording is retired: " + message);
+        assertFalse(message.contains(gate[4]), "re-analyse dead-end wording is retired: " + message);
     }
 
     private static FlakyIsolationDraftStrategy flakyStrategy(CaseInfo moved) {

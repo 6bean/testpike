@@ -2,7 +2,6 @@ package com.sixbean.testpike.core.tool.domain.component;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.sixbean.testpike.common.pipeline.DenialGuidanceFrame;
 import com.sixbean.testpike.common.exception.BizErrorCode;
 import com.sixbean.testpike.common.exception.ServiceException;
 import com.sixbean.testpike.core.config.domain.service.ConfigService;
@@ -63,9 +62,12 @@ public class ToolAccessGate {
                 || adminAlertRecipients.adminUserIds().contains(actorId)) {
             return;
         }
-        throw new ServiceException("无权访问该项目的工具装配：仅项目成员或系统管理员可查看（项目 id="
-                + projectId + "）——请前往「工具管理」切换到您所属的项目，"
-                + "或请项目负责人在「成员管理」中把您添加为成员", BizErrorCode.FORBIDDEN);
+        throw new ServiceException("No access to this project's tool assembly: only project members"
+                + " or system administrators may view it (project id=" + projectId + ")"
+                + " - open the Tools page and switch to a project you belong to,"
+                + " or ask the project owner to add you under Member management, then retry",
+                BizErrorCode.FORBIDDEN)
+                .withMessageKey("tool.gate.projectForbidden", projectId);
     }
 
     /** Execution-class master switch state (single key source, factory default on). */
@@ -92,9 +94,12 @@ public class ToolAccessGate {
                                      String toolName) {
         requireProjectVisible(projectId, actorId);
         if (isExecClass(execKind) && !execSwitchOn()) {
-            throw new ServiceException(DenialGuidanceFrame.switchClosed(
-                    "工具「" + toolName + "」执行类动作", KEY_EXEC_ENABLED),
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Execution actions of tool \"" + toolName
+                    + "\" are turned off: go to System settings - System configuration, search "
+                    + KEY_EXEC_ENABLED + " and turn the switch on, then retry"
+                    + " (no model call was made)",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("tool.gate.execSwitchClosed", toolName, KEY_EXEC_ENABLED);
         }
     }
 
@@ -159,8 +164,7 @@ public class ToolAccessGate {
         if (offenders.isEmpty()) {
             return null;
         }
-        return "参数中的项目/操作者身份由服务端注入，不接受模型自带值——请移除 "
-                + String.join("、", offenders) + " 后重试";
+        return "参数中的项目/操作者身份由服务端注入，不接受模型自带值——请移除 " + String.join(", ", offenders) + " 后重试"; // no-cjk-keep: user-facing refusal, ToolTestRunResult has no messageKey channel yet (ticket due 2026-12-31)
     }
 
     private static final ObjectMapper TAMPER_READER = new ObjectMapper();

@@ -1,8 +1,8 @@
 package com.sixbean.testpike.core.tags.domain.service;
 
-import com.sixbean.testpike.core.tags.api.dto.CaseTagSetInput;
 import com.sixbean.testpike.core.tags.api.dto.TagCreateInput;
 import com.sixbean.testpike.core.tags.api.dto.TagInfo;
+import com.sixbean.testpike.core.tags.api.dto.TagLinkInput;
 import com.sixbean.testpike.core.tags.api.dto.TagMergeInput;
 import com.sixbean.testpike.core.tags.api.dto.TagRenameInput;
 import com.sixbean.testpike.core.tags.api.dto.TagStats;
@@ -59,7 +59,31 @@ public interface TagService {
     List<TagStats> statsVisible(List<Long> projectIds);
 
  
-    List<TagInfo> setCaseTags(Long operatorId, long caseId, CaseTagSetInput input);
+    List<TagInfo> setCaseTags(Long operatorId, long caseId, TagLinkInput input);
+
+    /**
+     * Compliance framework entries shipped in the system bucket. Read-only:
+     * the registry resource owns the set, callers never create or edit them.
+     */
+    List<TagInfo> listCompliance();
+
+    /**
+     * Replaces the tags pinned on a requirement point. Accepted entries are the
+     * requirement's own project tags plus the shipped compliance entries; a tag
+     * from another project is refused.
+     */
+    List<TagInfo> setRequirementTags(Long operatorId, long requirementId, TagLinkInput input);
+
+    List<TagInfo> requirementTags(long requirementId);
+
+    /**
+     * Replaces the tags pinned on one evaluation set version. The set has no
+     * entity row of its own, so the caller supplies the owning project.
+     */
+    List<TagInfo> setEvaluationSetTags(Long operatorId, String setName, Integer setVersion,
+            TagLinkInput input);
+
+    List<TagInfo> evaluationSetTags(String setName, Integer setVersion, long projectId);
 
     
     List<TagInfo> caseTags(long caseId);

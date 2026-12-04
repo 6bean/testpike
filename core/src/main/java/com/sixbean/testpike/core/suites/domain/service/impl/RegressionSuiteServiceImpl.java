@@ -181,7 +181,7 @@ public class RegressionSuiteServiceImpl implements RegressionSuiteService {
         // Sort keys must resolve to a physical column (or select alias) through the
         // shared whitelist — user input never reaches the SQL string (SortColumnPolicy.require,
         // same posture as the plan/batch/mcp/skill/tool domains; off-list key = fail-closed 400).
-        String sortColumn = SortColumnPolicy.require(query.sortBy(), SORT_COLUMNS, "回归集");
+        String sortColumn = SortColumnPolicy.require(query.sortBy(), SORT_COLUMNS, "Regression suite");
         String order = sortColumn == null
                 ? " ORDER BY s.id DESC"
                 : " ORDER BY " + sortColumn

@@ -101,7 +101,8 @@ public class McpConnectivityServiceImpl implements McpConnectivityService {
             return configCipher.decrypt(enc);
         } catch (ServiceException e) {
             throw new ServiceException("MCP 鉴权凭证解密失败：请打开「编辑 MCP 服务」弹窗，在「鉴权凭证」字段重新填写并保存，再点击「连接测试」验证",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("mcp.connectivity.credential_decrypt_failed", id);
         }
     }
 

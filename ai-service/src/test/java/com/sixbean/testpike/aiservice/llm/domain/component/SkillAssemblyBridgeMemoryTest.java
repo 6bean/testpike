@@ -27,7 +27,7 @@ import static org.mockito.Mockito.when;
  * the system prompt, and no second injection chain exists (SKILL channel reused).
  * Injected ids reach the hit writer asynchronously through the recorder's
  * bounded queue (observation plane never blocks generation). Cold start with no
- * rows returns the empty segment unchanged (honest absence).
+ * rows returns the empty segment unchanged (absence is reported as empty, never as an error).
  */
 class SkillAssemblyBridgeMemoryTest {
 
@@ -41,7 +41,7 @@ class SkillAssemblyBridgeMemoryTest {
             new AiCtxConfigResolver(gateway, new AiCtxProperties()));
 
     private static SkillAssemblyRemoteItem memory(long id, String body) {
-        return new SkillAssemblyRemoteItem(id, "项目记忆", 3, 0, 1, 0, body, 1);
+        return new SkillAssemblyRemoteItem(id, "project memory", 3, 0, 1, 0, body, 1);
     }
 
     private static SkillAssemblyRemoteItem skill(long id, String body) {
@@ -49,30 +49,30 @@ class SkillAssemblyBridgeMemoryTest {
     }
 
     @Test
-    void 记忆按上限取舍最新在前_注入命中异步自增() {
+    void memoryIsTrimmedToCapNewestFirstAndHitsAreRecordedAsync() {
         when(gateway.getSysConfig(anyString())).thenReturn(null);
         when(gateway.getSysConfig("ai.doc.token-budget")).thenReturn("4000");
         when(gateway.getSysConfig(AiCtxConfigResolver.KEY_MEMORY_MAX_ITEMS)).thenReturn("2");
         when(gateway.getProjectAssembly(PROJECT_ID)).thenReturn(List.of(
-                skill(9L, "接口断言必须显式"),
-                memory(21, "记忆一"), memory(22, "记忆二"),
-                memory(23, "记忆三"), memory(24, "记忆四")));
+                skill(9L, "API assertions must be explicit"),
+                memory(21, "memory one"), memory(22, "memory two"),
+                memory(23, "memory three"), memory(24, "memory four")));
 
         String segment = bridge.assemblySegment(SkillStage.CASE_GEN, PROJECT_ID, 42L, null);
 
-        assertTrue(segment.contains("接口断言必须显式"), "SKILL 通道零破坏");
-        assertTrue(segment.contains("记忆四"), "最新记忆缺失: " + segment);
-        assertTrue(segment.contains("记忆三"));
-        assertFalse(segment.contains("记忆二"), "超出上限 2 的旧记忆必须被裁剪");
-        assertFalse(segment.contains("记忆一"));
+        assertTrue(segment.contains("API assertions must be explicit"), "SKILL channel stays intact");
+        assertTrue(segment.contains("memory four"), "newest memory missing: " + segment);
+        assertTrue(segment.contains("memory three"));
+        assertFalse(segment.contains("memory two"), "memories beyond cap 2 must be trimmed");
+        assertFalse(segment.contains("memory one"));
 
         ArgumentCaptor<List<Long>> captor = ArgumentCaptor.forClass(List.class);
         verify(hitWriter, timeout(2000)).recordHits(captor.capture());
-        assertEquals(List.of(24L, 23L), captor.getValue(), "命中=实际注入的两条最新");
+        assertEquals(List.of(24L, 23L), captor.getValue(), "hits are exactly the two newest injected rows");
     }
 
     @Test
-    void 冷启动空集诚实缺席_零段零命中() {
+    void coldStartWithoutRowsReturnsEmptySegmentAndZeroHits() {
         when(gateway.getSysConfig(anyString())).thenReturn(null);
         when(gateway.getProjectAssembly(PROJECT_ID)).thenReturn(List.of());
 

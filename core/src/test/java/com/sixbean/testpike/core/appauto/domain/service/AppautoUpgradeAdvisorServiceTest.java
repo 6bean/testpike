@@ -104,13 +104,19 @@ class AppautoUpgradeAdvisorServiceTest {
         ServiceException noProject = assertThrows(ServiceException.class,
                 () -> advisorService.advise(new AppautoUpgradeAdviceRequest(null, manifestVersion)));
         assertEquals(BizErrorCode.VALIDATION_ERROR, noProject.getCode());
+        assertEquals("appauto.upgrade.advisor.err.projectRequired", noProject.getMessageKey(),
+                "missing project id must carry a stable message key for the localized rendering");
         ServiceException noVersion = assertThrows(ServiceException.class,
                 () -> advisorService.advise(new AppautoUpgradeAdviceRequest(projectId, "  ")));
-        assertTrue(noVersion.getMessage().contains("版本"), "缺版本文案须人话点名发版本号：" + noVersion.getMessage());
+        assertEquals("appauto.upgrade.advisor.err.versionRequired", noVersion.getMessageKey());
+        assertTrue(noVersion.getMessage().contains("target release version"),
+                "missing version message must name the target release: " + noVersion.getMessage());
         seedManifest("[]");
         ServiceException unknown = assertThrows(ServiceException.class,
                 () -> advisorService.advise(new AppautoUpgradeAdviceRequest(projectId, "v-不存在-000")));
-        assertTrue(unknown.getMessage().contains("发布清单"), "清单缺行须人话指引去登记：" + unknown.getMessage());
+        assertEquals("appauto.upgrade.advisor.err.manifestMissing", unknown.getMessageKey());
+        assertTrue(unknown.getMessage().contains("Release manifest has no row"),
+                "missing manifest row must point at the registration page: " + unknown.getMessage());
         verifyNoInteractions(aiServiceUpgradeAdvisorClient);
     }
 

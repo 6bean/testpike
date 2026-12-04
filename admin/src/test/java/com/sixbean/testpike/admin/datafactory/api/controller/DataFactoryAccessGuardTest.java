@@ -157,7 +157,7 @@ class DataFactoryAccessGuardTest {
             }
 
             @Override
-            public List<com.sixbean.testpike.admin.datafactory.api.dto.GenFunctionGroupView> genkitCatalog() {
+            public List<com.sixbean.testpike.admin.datafactory.api.dto.GenFunctionGroupView> genkitCatalog(String keyword) {
                 return List.of();
             }
         }, guard);

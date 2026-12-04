@@ -184,7 +184,7 @@ class MockListPagingServiceTest {
 
         ServiceException refusal = assertThrows(ServiceException.class,
                 () -> scenarioService.listBySpacePaged(spaceId, 1, 20, "name; DROP TABLE x", "asc"));
-        assertTrue(refusal.getMessage().contains("白名单"), "plain-word refusal naming the gate");
+        assertTrue(refusal.getMessage().contains("allowlist"), "plain-word refusal naming the gate");
         assertTrue(refusal.getMessage().contains("states_count"), "the allowed keys are listed");
 
         // The refusal happens before any query — the window still reads fine.

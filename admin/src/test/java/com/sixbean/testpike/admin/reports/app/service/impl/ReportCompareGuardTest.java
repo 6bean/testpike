@@ -50,6 +50,8 @@ class ReportCompareGuardTest {
                 "P3 越权 → 整体 403（TC-H6-02，禁返回 P1 部分结果）");
         assertEquals(BizErrorCode.FORBIDDEN, ex.getCode());
         assertTrue(ex.getMessage().contains("3"), "人话点名越权项目: " + ex.getMessage());
+        assertTrue(ex.getMessage().contains("cross-project comparison"),
+                "refusal must name the compare tab entry: " + ex.getMessage());
         assertTrue(reportClient.requested.isEmpty(), "越权时 core 桥接不得被调用（禁部分返回）");
     }
 

@@ -1,6 +1,6 @@
 <template>
   
-  <el-tooltip :content="t('layout.langSwitchTip')" placement="bottom">
+  <el-tooltip :content="t('layout.langSwitchTip')" placement="bottom" popper-class="lang-switch-tip-popper">
     <el-dropdown trigger="click" data-test="lang-switch" @command="onSelect">
       <el-icon class="lang-switch-icon" :size="18"><Operation /></el-icon>
       <template #dropdown>

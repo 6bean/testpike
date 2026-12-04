@@ -36,9 +36,11 @@ public class SkillConsumptionServiceImpl implements SkillConsumptionService {
         Integer n = named.queryForObject("SELECT count(*) FROM tp_project WHERE id = :id",
                 new MapSqlParameterSource("id", projectId), Integer.class);
         if (n == null || n == 0) {
-            throw new ServiceException("项目不存在（id=" + projectId + "）："
-                    + "请改用真实存在的 projectId（可在「项目管理」页查看项目清单）",
-                    BizErrorCode.NOT_FOUND);
+            throw new ServiceException("Project not found (id=" + projectId
+                    + "); please pass an existing projectId — the project list is on the project"
+                    + " management page",
+                    BizErrorCode.NOT_FOUND)
+                    .withMessageKey("skill.consumption.projectNotFound", projectId);
         }
         // AR batch: published system-level skills (project_id IS NULL) assemble with
         // zero binding rows; defaults mirror the column semantics (role=general,
@@ -64,7 +66,7 @@ public class SkillConsumptionServiceImpl implements SkillConsumptionService {
                       AND ((s.project_id IS NULL AND COALESCE(ps.enabled, 1) = 1)
                            OR (s.project_id = :projectId AND ps.enabled = 1))
                     UNION ALL
-                    SELECT m.id AS skill_id, '项目记忆' AS name, 3 AS role, 0 AS priority,
+                    SELECT m.id AS skill_id, '项目记忆' AS name, 3 AS role, 0 AS priority, -- no-cjk-keep: system pseudo-skill name kept as a business data value
                            1 AS enabled, 0 AS version, m.content AS body, 1 AS kind
                     FROM tp_ai_ctx_memory m
                     WHERE m.project_id = :projectId AND m.inject_status = 1 AND m.deleted = 0
@@ -106,20 +108,27 @@ public class SkillConsumptionServiceImpl implements SkillConsumptionService {
     
     private void validateShape(SkillUsageInput u) {
         if (u == null || u.skillId() == null || u.skillId() <= 0) {
-            throw new ServiceException("SKILL 留痕缺少 skillId：正确写法 skillId=SKILL 的数字 id，"
-                    + "可在「SKILL 管理」页或「SKILL 市场」页列表获取",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The SKILL usage record is missing skillId; please pass skillId"
+                    + " as the numeric id of the SKILL — ids are shown in the SKILL management"
+                    + " and SKILL market pages (example: skillId=12)",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("skill.consumption.skillIdRequired");
         }
         if (u.stage() == null || u.stage() < STAGE_MIN || u.stage() > STAGE_MAX) {
-            throw new ServiceException("SKILL 留痕阶段非法（stage=" + u.stage()
-                    + "）：格式：stage 请取 " + STAGE_MIN + "=F2提取、" + (STAGE_MIN + 1) + "=用例、"
-                    + (STAGE_MIN + 2) + "=脚本、" + STAGE_MAX + "=修复循环",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Invalid SKILL usage stage (stage=" + u.stage()
+                    + "); please pass " + STAGE_MIN + "=F2 extraction, " + (STAGE_MIN + 1) + "=cases, "
+                    + (STAGE_MIN + 2) + "=scripts, or " + STAGE_MAX + "=repair loop"
+                    + " — format: a number from " + STAGE_MIN + " to " + STAGE_MAX,
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("skill.consumption.stageInvalid", u.stage(), STAGE_MIN,
+                            STAGE_MIN + 1, STAGE_MIN + 2, STAGE_MAX);
         }
         if (u.dropped() == null || (u.dropped() != 0 && u.dropped() != 1)) {
-            throw new ServiceException("SKILL 留痕丢弃标记只能是 0（已注入）或 1（超预算丢弃），当前 "
-                    + u.dropped() + "：请按正确写法传 dropped=0 或 dropped=1",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The dropped flag of a SKILL usage record accepts only"
+                    + " 0 (injected) or 1 (dropped over budget); received " + u.dropped()
+                    + " — please pass dropped=0 or dropped=1",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("skill.consumption.droppedInvalid", u.dropped());
         }
     }
 }

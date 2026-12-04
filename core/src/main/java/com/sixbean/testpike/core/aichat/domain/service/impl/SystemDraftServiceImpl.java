@@ -74,25 +74,32 @@ public class SystemDraftServiceImpl implements SystemDraftService {
     public long postSystemDraft(SystemDraftInput input) {
         if (input == null || input.projectId() == null
                 || !projectService.exists(input.projectId())) {
-            throw new ServiceException("系统草案缺少有效的项目归属，已拒绝登记"
-                    + "——页面发起的草案由系统按顶栏「选择项目」自动携带归属，若顶栏未显示项目请先选择项目再重试；"
-                    + "接口对接请改成携带有效的 projectId（正例：projectId=1 且该项目存在）后重试",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("This system draft has no valid project anchor, so it"
+                    + " was not registered. Drafts raised from a page carry the project chosen"
+                    + " in the header selector automatically; if no project is shown there,"
+                    + " select one first and retry. For API integrations, pass a valid"
+                    + " projectId (example: projectId=1 pointing to an existing project) and"
+                    + " retry.",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.draft.systemDraftHasNo");
         }
         String objectType = input.objectType() == null ? "" : input.objectType().trim();
         if (DraftObjectType.resolveOrDefault(objectType).isEmpty()
                 || !landableKinds.contains(objectType)) {
-            throw new ServiceException("该系统草案类型暂不支持落地（object_type="
-                    + objectType + "），已拒绝登记——正确写法：把 object_type 改成下列受支持的对象类型之一后重试，当前支持："
-                    + String.join(" / ", new TreeSet<>(landableKinds)),
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("This system draft kind cannot be applied yet"
+                    + " (object_type=" + objectType + "). It was not registered. Fix: set"
+                    + " object_type to one of the supported kinds below and retry (the draft card in AI chat)."
+                    + " Supported now: " + String.join(" / ", new TreeSet<>(landableKinds)),
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.draft.systemDraftKindCannot", objectType, String.join(" / ", new TreeSet<>(landableKinds)));
         }
         String content = input.content() == null ? "" : input.content().trim();
         if (content.isEmpty()) {
-            throw new ServiceException("系统草案缺少条目正文，已拒绝登记"
-                    + "——条目正文来自对话中生成的草案内容；若内容为空请补充诉求后在对话里重新发起一次生成"
-                    + "（可从「历史对话」找回原会话，或点「新建对话」重新开始）；接口对接请携带非空 content 后重试",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("This system draft has no entry text, so it was not"
+                    + " registered. The entry text comes from the draft content generated in"
+                    + " the conversation; if it is empty, add your request and run a new"
+                    + " generation in the chat (reopen the original conversation from"
+                    + " History, or click New chat). For API integrations, pass a non-empty"
+                    + " content and retry (the AI chat page).",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.draft.systemDraftHasNo2");
         }
         ObjectNode payload = objectMapper.createObjectNode();
         payload.put("content", content);
@@ -106,25 +113,32 @@ public class SystemDraftServiceImpl implements SystemDraftService {
     public long postStructuredDraft(Long projectId, String objectType, String summary,
                                     String payloadJson, Long targetId) {
         if (projectId == null || !projectService.exists(projectId)) {
-            throw new ServiceException("系统草案缺少有效的项目归属，已拒绝登记"
-                    + "——页面发起的草案由系统按顶栏「选择项目」自动携带归属，若顶栏未显示项目请先选择项目再重试；"
-                    + "接口对接请改成携带有效的 projectId（正例：projectId=1 且该项目存在）后重试",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("This system draft has no valid project anchor, so it"
+                    + " was not registered. Drafts raised from a page carry the project chosen"
+                    + " in the header selector automatically; if no project is shown there,"
+                    + " select one first and retry. For API integrations, pass a valid"
+                    + " projectId (example: projectId=1 pointing to an existing project) and"
+                    + " retry.",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.draft.systemDraftHasNo");
         }
         String kind = objectType == null ? "" : objectType.trim();
         if (DraftObjectType.resolveOrDefault(kind).isEmpty()
                 || !landableKinds.contains(kind)) {
-            throw new ServiceException("该系统草案类型暂不支持落地（object_type="
-                    + kind + "），已拒绝登记——正确写法：把 object_type 改成下列受支持的对象类型之一后重试，当前支持："
-                    + String.join(" / ", new TreeSet<>(landableKinds)),
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("This system draft kind cannot be applied yet"
+                    + " (object_type=" + kind + "). It was not registered. Fix: set"
+                    + " object_type to one of the supported kinds below and retry (the draft card in AI chat)."
+                    + " Supported now: " + String.join(" / ", new TreeSet<>(landableKinds)),
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.draft.systemDraftKindCannot", kind, String.join(" / ", new TreeSet<>(landableKinds)));
         }
         if (summary == null || summary.isBlank() || payloadJson == null
                 || payloadJson.isBlank()) {
-            throw new ServiceException("系统草案缺少卡片摘要或提案内容，已拒绝登记"
-                    + "——摘要与提案内容由系统在登记时装配，缺失即中止；请在对话里重新发起一次生成"
-                    + "（可从「历史对话」找回原会话，或点「新建对话」重新开始）；接口对接请分别携带非空 summary 与 payloadJson 后重试",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("This system draft is missing its card summary or"
+                    + " proposal payload, so it was not registered. Both are assembled by the"
+                    + " system at registration time; a missing one aborts. Run a new"
+                    + " generation in the chat (reopen the original conversation from"
+                    + " History, or click New chat). For API integrations, pass a non-empty"
+                    + " summary and payloadJson and retry (the AI chat page).",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.draft.systemDraftIsMissing");
         }
         return insertDraft(projectId, kind, targetId, summary, payloadJson);
     }
@@ -147,10 +161,12 @@ public class SystemDraftServiceImpl implements SystemDraftService {
                 .addValue("summary", summary)
                 .addValue("payloadJson", payloadJson), Long.class);
         if (draftId == null) {
-            throw new ServiceException("系统草案登记失败（台账未返回编号）"
-                    + "——系统侧登记异常，与您的输入无关，请重试一次；若仍失败请稍后再试，"
-                    + "并可在「历史对话」中原会话追问查看结果，持续失败请联系管理员核查",
-                    BizErrorCode.RESOURCE_CONFLICT);
+            throw new ServiceException("Registering the system draft failed (the ledger"
+                    + " returned no id). This is a system-side failure, unrelated to your"
+                    + " input; retry once. If it still fails, try again later and follow up"
+                    + " in the original conversation under History to check the result; for"
+                    + " persistent failures, contact an administrator to investigate.",
+                    BizErrorCode.RESOURCE_CONFLICT).withMessageKey("aichat.draft.registeringTheSystemDraft");
         }
         return draftId;
     }
@@ -159,24 +175,30 @@ public class SystemDraftServiceImpl implements SystemDraftService {
     public long mintLinkageDraft(SystemDraftMintInput input) {
         if (input == null || input.impactId() == null || input.projectId() == null
                 || input.targetId() == null || !projectService.exists(input.projectId())) {
-            throw new ServiceException("联动草案缺少有效的项目或用例锚点，已拒绝登记"
-                    + "——该影响项指向的目标可能已被删除；请在「待处置的未提交改动」面板打开对应目标页面确认其仍存在，"
-                    + "目标已删除时先重建目标再重新发起联动；页面发起的归属由顶栏「选择项目」自动携带",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("This linkage draft has no valid project or case"
+                    + " anchor, so it was not registered. The target of this impact item may"
+                    + " have been deleted; reopen the target page from the Uncommitted"
+                    + " changes panel to confirm it still exists, and if it is gone,"
+                    + " recreate the target before relinking. Page-initiated drafts carry"
+                    + " the header-selected project automatically.",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.draft.linkageDraftHasNo");
         }
         String objectType = input.objectType() == null ? "" : input.objectType().trim();
         if (DraftObjectType.resolveOrDefault(objectType).isEmpty()
                 || !landableKinds.contains(objectType)) {
-            throw new ServiceException("联动草案类型暂不支持落地（object_type="
-                    + objectType + "），已拒绝登记——正确写法：把 object_type 改成下列受支持的对象类型之一后重试，当前支持："
-                    + String.join(" / ", new TreeSet<>(landableKinds)),
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("This linkage draft kind cannot be applied yet"
+                    + " (object_type=" + objectType + "). It was not registered. Fix: set"
+                    + " object_type to one of the supported kinds below and retry (the draft card in AI chat)."
+                    + " Supported now: " + String.join(" / ", new TreeSet<>(landableKinds)),
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.draft.linkageDraftKindCannot", objectType, String.join(" / ", new TreeSet<>(landableKinds)));
         }
         if (input.payloadJson() == null || input.payloadJson().isBlank()) {
-            throw new ServiceException("联动草案缺少提案正文，已拒绝登记"
-                    + "——提案正文由系统随联动变更装配，缺失即中止；请在「待处置的未提交改动」面板对该影响项重新发起一次联动；"
-                    + "接口对接请携带非空 payloadJson 后重试",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("This linkage draft has no proposal payload, so it"
+                    + " was not registered. The payload is assembled by the system alongside"
+                    + " the linkage change; a missing one aborts. Re-trigger the linkage for"
+                    + " this impact item in the Uncommitted changes panel. For API"
+                    + " integrations, pass a non-empty payloadJson and retry.",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.draft.linkageDraftHasNo2");
         }
         String summary = clampSummary(input.summary());
         MapSqlParameterSource keyed = new MapSqlParameterSource("impactId",
@@ -239,10 +261,12 @@ public class SystemDraftServiceImpl implements SystemDraftService {
                 .addValue("contextJson",
                         "{\"linkageImpactId\": " + input.impactId() + "}"), Long.class);
         if (draftId == null) {
-            throw new ServiceException("联动草案登记失败（台账未返回编号）"
-                    + "——系统侧登记异常，与您的输入无关，请在「待处置的未提交改动」面板对该影响项重试一次；"
-                    + "若仍失败请稍后再试，持续失败请联系管理员核查",
-                    BizErrorCode.RESOURCE_CONFLICT);
+            throw new ServiceException("Registering the linkage draft failed (the ledger"
+                    + " returned no id). This is a system-side failure, unrelated to your"
+                    + " input; retry this impact item in the Uncommitted changes panel."
+                    + " If it still fails, try again later; for persistent failures,"
+                    + " contact an administrator to investigate.",
+                    BizErrorCode.RESOURCE_CONFLICT).withMessageKey("aichat.draft.registeringTheLinkageDraft");
         }
         return draftId;
     }
@@ -250,10 +274,13 @@ public class SystemDraftServiceImpl implements SystemDraftService {
     private static String clampSummary(String raw) {
         String content = raw == null ? "" : raw.trim();
         if (content.isEmpty()) {
-            throw new ServiceException("联动草案缺少摘要文案，已拒绝登记"
-                    + "——摘要由系统从变更内容截取生成，空摘要即中止登记；请在「待处置的未提交改动」面板对该影响项重新发起一次联动，"
-                    + "或在原变更描述里补充文字后再生成；接口对接请携带非空 summary 后重试",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("This linkage draft has no summary text, so it was"
+                    + " not registered. The summary is trimmed from the change content by"
+                    + " the system; an empty summary aborts registration. Re-trigger the"
+                    + " linkage for this impact item in the Uncommitted changes panel, or"
+                    + " add text to the change description and regenerate. For API"
+                    + " integrations, pass a non-empty summary and retry.",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.draft.linkageDraftHasNo3");
         }
         return content.substring(0, Math.min(content.length(), SUMMARY_MAX_CHARS));
     }

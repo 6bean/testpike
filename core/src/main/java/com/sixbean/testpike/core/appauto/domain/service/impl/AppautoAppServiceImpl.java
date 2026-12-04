@@ -62,12 +62,16 @@ public class AppautoAppServiceImpl implements AppautoAppService {
     @Audit(objectType = "appauto_app", action = "create", objectId = "#result")
     public long create(long projectId, AppautoAppInput input) {
         if (input == null || input.name() == null || input.name().isBlank()) {
-            throw new ServiceException("应用名称不能为空——请在「被测应用档案」新建表单填写「应用名称」",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The app archive is missing its name - fill in the \"App name\""
+                    + " field in the create form on the \"App archives\" list and retry",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.app.err.nameRequired");
         }
         if (input.packageName() == null || input.packageName().isBlank()) {
-            throw new ServiceException("应用包名不能为空——请在「被测应用档案」新建表单填写「应用包名」",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The app archive is missing its package name - fill in the"
+                    + " \"Package name\" field in the create form on the \"App archives\" list and retry",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.app.err.packageNameRequired");
         }
         String platform = normalizePlatform(input.platformCode());
         String version = input.version() == null || input.version().isBlank()
@@ -106,8 +110,10 @@ public class AppautoAppServiceImpl implements AppautoAppService {
                         + "AND package_name = :packageName AND " + matchVersion,
                 params, Long.class);
         if (existing.isEmpty()) {
-            throw new ServiceException("应用档案建档冲突（同包名同版本已存在），请到「被测应用档案」确认既有档案后重试",
-                    BizErrorCode.RESOURCE_CONFLICT);
+            throw new ServiceException("An app archive with the same package name and version already"
+                    + " exists - check the existing entry on the \"App archives\" list, then retry with a"
+                    + " different version", BizErrorCode.RESOURCE_CONFLICT)
+                    .withMessageKey("appauto.app.err.archiveConflict");
         }
         long id = existing.get(0);
         jdbc.update("UPDATE tp_appauto_app SET name = :name, platform_code = :platformCode, "
@@ -118,15 +124,13 @@ public class AppautoAppServiceImpl implements AppautoAppService {
 
     @Override
     public AppautoAppInfo get(long id) {
-        List<AppautoAppInfo> rows = queryInfos("id = :id",
-                new MapSqlParameterSource("id", id), "应用档案不存在（id=" + id + "）");
-        return rows.get(0);
+        return toInfo(requireApp(id));
     }
 
     @Override
     public List<AppautoAppInfo> list(long projectId) {
         return queryInfos("project_id = :projectId",
-                new MapSqlParameterSource("projectId", projectId), null);
+                new MapSqlParameterSource("projectId", projectId));
     }
 
     @Override
@@ -134,14 +138,18 @@ public class AppautoAppServiceImpl implements AppautoAppService {
     public String uploadPackage(long id, byte[] content, String fileName) {
         AppautoApp app = requireApp(id);
         if (content == null || content.length == 0) {
-            throw new ServiceException("包文件内容为空，拒收——请在「被测应用档案」的「上传包」重新选择安装包文件",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The package file is empty - choose the installer file again"
+                    + " with the \"Upload package\" action on the \"App archives\" list",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.app.err.packageEmpty");
         }
         long maxBytes = configReader.pkgMaxSizeBytes();
         if (content.length > maxBytes) {
-            throw new ServiceException("包文件 " + content.length + " 字节，超过上传上限 "
-                    + maxBytes + " 字节——请改传不超限的安装包，或到「系统设置」调高 appauto.pkg-max-size 后重试",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The package file is " + content.length + " bytes, above the"
+                    + " upload limit of " + maxBytes + " bytes - upload a package within the limit, or"
+                    + " raise appauto.pkg-max-size on the \"System settings\" page and retry",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.app.err.packageTooLarge", content.length, maxBytes);
         }
         String safeName = fileName == null || fileName.isBlank() ? "app-package.bin" : fileName;
         String objectKey = artifactStorage.buildProjectObjectKey(
@@ -158,7 +166,7 @@ public class AppautoAppServiceImpl implements AppautoAppService {
         if (previousKey != null && !previousKey.isBlank() && !previousKey.equals(objectKey)) {
             artifactStorage.deleteQuietly(previousKey);
         }
-        log.info("应用包工件归档完成: appId={} key={} size={}", id, objectKey, content.length);
+        log.info("App package artifact archived: appId={} key={} size={}", id, objectKey, content.length);
         return objectKey;
     }
 
@@ -179,9 +187,10 @@ public class AppautoAppServiceImpl implements AppautoAppService {
         AppautoApp app = resolveArchive(task.projectId(), artifactRef);
         String objectKey = app.getApkArtifactKey();
         if (objectKey == null || objectKey.isBlank()) {
-            throw new ServiceException("包档案「" + app.getName() + "」（id=" + app.getId()
-                    + "）尚未上传包工件，无处可下载——请到「被测应用档案」为该档案先执行「上传包」",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The app archive \"" + app.getName() + "\" (id=" + app.getId()
+                    + ") has no uploaded package artifact yet - upload one for this archive on the"
+                    + " \"App archives\" list first, then retry", BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.app.err.packageNotUploaded", app.getName(), app.getId());
         }
         return new AppautoPackageGrantView(app.getId(), app.getProjectId(), app.getPackageName(),
                 app.getVersion(), fileNameOf(objectKey), artifactStorage.grantViewUrl(objectKey),
@@ -192,16 +201,19 @@ public class AppautoAppServiceImpl implements AppautoAppService {
     private AppautoApp resolveArchive(long projectId, Object artifactRef) {
         String ref = artifactRef == null ? "" : String.valueOf(artifactRef).trim();
         if (ref.isEmpty()) {
-            throw new ServiceException("包源引用（artifactRef）不能为空"
-                    + "——请在派发参数填写包档案 id 或包名（可在「被测应用档案」列表复制）",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The package source reference (artifactRef) is empty - enter the"
+                    + " archive id or package name in the dispatch parameters (copy it from the"
+                    + " \"App archives\" list)", BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.app.err.artifactRefRequired");
         }
         if (ref.chars().allMatch(Character::isDigit)) {
             AppautoApp app = requireApp(Long.parseLong(ref));
             if (app.getProjectId() == null || app.getProjectId() != projectId) {
-                throw new ServiceException("包档案（id=" + app.getId() + "）不属于任务所在项目"
-                        + "（id=" + projectId + "），跨项目禁借档下载"
-                        + "——请在任务所属项目的「被测应用档案」选择本项目的包档案", BizErrorCode.NOT_FOUND);
+                throw new ServiceException("The app archive (id=" + app.getId() + ") does not belong to"
+                        + " the task project (id=" + projectId + "), so cross-project downloads are"
+                        + " refused - select an archive of this project on the \"App archives\" list",
+                        BizErrorCode.NOT_FOUND)
+                        .withMessageKey("appauto.app.err.archiveForeignProject", app.getId(), projectId);
             }
             return app;
         }
@@ -212,8 +224,10 @@ public class AppautoAppServiceImpl implements AppautoAppService {
                 new MapSqlParameterSource().addValue("pid", projectId).addValue("pkg", ref),
                 new BeanPropertyRowMapper<>(AppautoApp.class));
         if (rows.isEmpty()) {
-            throw new ServiceException("项目内未找到包名「" + ref + "」已上传包工件的包档案"
-                    + "——请先在「被测应用档案」建档并「上传包」后重试", BizErrorCode.NOT_FOUND);
+            throw new ServiceException("No app archive named \"" + ref + "\" with an uploaded package"
+                    + " artifact exists in this project - create the archive and run \"Upload package\""
+                    + " on the \"App archives\" list, then retry", BizErrorCode.NOT_FOUND)
+                    .withMessageKey("appauto.app.err.packageNameNotFound", ref);
         }
         return rows.get(0);
     }
@@ -229,20 +243,19 @@ public class AppautoAppServiceImpl implements AppautoAppService {
         List<AppautoApp> rows = jdbc.query("SELECT " + SELECT_COLUMNS + " FROM tp_appauto_app WHERE id = :id",
                 new MapSqlParameterSource("id", id), new BeanPropertyRowMapper<>(AppautoApp.class));
         if (rows.isEmpty()) {
-            throw new ServiceException("应用档案不存在（id=" + id + "）——请刷新「被测应用档案」列表确认档案仍在",
-                    BizErrorCode.NOT_FOUND);
+            throw new ServiceException("The app archive was not found (id=" + id + ") - refresh the"
+                    + " \"App archives\" list to confirm the archive still exists, then retry",
+                    BizErrorCode.NOT_FOUND)
+                    .withMessageKey("appauto.app.err.notFound", id);
         }
         return rows.get(0);
     }
 
     
-    private List<AppautoAppInfo> queryInfos(String where, MapSqlParameterSource params, String notFoundMessage) {
+    private List<AppautoAppInfo> queryInfos(String where, MapSqlParameterSource params) {
         List<AppautoApp> rows = jdbc.query(
                 "SELECT " + SELECT_COLUMNS + " FROM tp_appauto_app WHERE " + where + " ORDER BY id DESC",
                 params, new BeanPropertyRowMapper<>(AppautoApp.class));
-        if (rows.isEmpty() && notFoundMessage != null) {
-            throw new ServiceException(notFoundMessage, BizErrorCode.NOT_FOUND);
-        }
         return rows.stream().map(AppautoAppServiceImpl::toInfo).toList();
     }
 
@@ -268,7 +281,7 @@ public class AppautoAppServiceImpl implements AppautoAppService {
             }
             return sb.toString();
         } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException("JVM 缺 SHA-256 摘要算法", e);
+            throw new IllegalStateException("The JVM lacks the SHA-256 digest algorithm", e);
         }
     }
 

@@ -224,7 +224,7 @@ class ChatFrameProtocolTest {
         frameService.closeMessage(message, "done");
 
         ServiceException ex = assertThrows(ServiceException.class, () -> frameService.abort(message));
-        assertTrue(ex.getMessage().contains("已完成"), ex.getMessage());
+        assertTrue(ex.getMessage().contains("already finished"), ex.getMessage());
     }
 
     @Test

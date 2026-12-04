@@ -97,7 +97,7 @@ class LoginStateCheckedSubsetTest {
         givenDraft(SNAPSHOT, 2);
         ServiceException error = assertThrows(ServiceException.class,
                 () -> service.updateCheckedSubset(9L, 900L, List.of("theme")));
-        assertTrue(error.getMessage().contains("已应用"), error.getMessage());
+        assertTrue(error.getMessage().contains("already applied"), error.getMessage());
         verify(named, never()).update(anyString(), any(MapSqlParameterSource.class));
     }
 
@@ -154,7 +154,7 @@ class LoginStateCheckedSubsetTest {
         when(named.update(anyString(), any(MapSqlParameterSource.class))).thenReturn(0);
         ServiceException error = assertThrows(ServiceException.class,
                 () -> service.updateCheckedSubset(9L, 900L, List.of("theme")));
-        assertTrue(error.getMessage().contains("勾选清单未保存"), error.getMessage());
+        assertTrue(error.getMessage().contains("the check list was not saved"), error.getMessage());
     }
 
     @Test
@@ -162,7 +162,7 @@ class LoginStateCheckedSubsetTest {
         givenDraft("{\"caseId\":5}", 1);
         ServiceException error = assertThrows(ServiceException.class,
                 () -> service.updateCheckedSubset(9L, 900L, List.of("theme")));
-        assertTrue(error.getMessage().contains("没有可勾选"), error.getMessage());
+        assertTrue(error.getMessage().contains("no checkable candidate entries"), error.getMessage());
         verify(named, never()).update(anyString(), any(MapSqlParameterSource.class));
     }
 }

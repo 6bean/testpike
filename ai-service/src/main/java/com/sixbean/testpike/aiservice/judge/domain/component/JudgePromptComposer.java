@@ -10,6 +10,9 @@ import java.util.Map;
 @Component
 public class JudgePromptComposer {
 
+    /** Header of the direct scoring template; wording reused verbatim from the legacy prompt. */
+    private static final String DIRECT_TEMPLATE_HEADER = "请按以下评分维度对被测产出判分（分值 0~100）。\n\n评分维度：\n"; // no-cjk-keep: legacy prompt wording reused verbatim by the direct template
+
     
     @SuppressWarnings("unchecked")
     public List<String> dimensionNames(Map<String, Object> rubricSnapshot) {
@@ -27,8 +30,15 @@ public class JudgePromptComposer {
     
     public List<ChatMessage> compose(Map<String, Object> rubricSnapshot, String input,
                                      String output, List<String> referenceDocs) {
+        boolean decomposed = JudgeRubricTemplate.decomposed(rubricSnapshot);
         StringBuilder user = new StringBuilder();
-        user.append("请按以下评分维度对被测产出判分（分值 0~100）。\n\n评分维度：\n");
+        user.append(decomposed
+                ? "Score the evaluated output against the rubric dimensions below (score 0~100)."
+                        + " For every dimension first split its assertion into atomic sub-questions"
+                        + " (usually 2 to 5), answer each sub-question, and ground every answer in a"
+                        + " verbatim anchor quoted from the evaluated output or the reference documents."
+                        + "\n\nRubric dimensions:\n"
+                : DIRECT_TEMPLATE_HEADER);
         for (Map<String, Object> d : dimensionMaps(rubricSnapshot)) {
             user.append("- ").append(d.get("name")).append("：").append(d.get("definition"));
             Object anchors = d.get("anchorExamples");
@@ -41,6 +51,21 @@ public class JudgePromptComposer {
                 .append("\n\n【被测产出】\n").append(nullSafe(output));
         if (referenceDocs != null && !referenceDocs.isEmpty()) {
             user.append("\n\n【参考件（可作引用锚）】\n").append(String.join("\n", referenceDocs));
+        }
+        if (decomposed) {
+            user.append("\n\nReturn JSON only, no other text. Format: "
+                    + "{\"dimensions\":[{\"name\":\"dimension name\",\"score\":85,"
+                    + "\"reason\":\"why this score\",\"subquestions\":[{\"question\":\"atomic sub-question\","
+                    + "\"answer\":\"answer found in the material\","
+                    + "\"anchor\":\"verbatim quote from the evaluated output or reference documents\"}]}]}. "
+                    + "Every atomic sub-question needs its own verbatim anchor; a sub-question without a "
+                    + "verbatim anchor makes that whole dimension unscorable.");
+            return List.of(
+                    new ChatMessage("system",
+                            "You are a strict test-case review judge. You decompose each rubric assertion "
+                                    + "into atomic sub-questions and ground every answer in a verbatim anchor "
+                                    + "quoted from the judged material; a fabricated anchor voids the score."),
+                    new ChatMessage("user", user.toString()));
         }
         user.append("\n\n只输出 JSON，不要其他文本。格式："
                 + "{\"dimensions\":[{\"name\":\"维度名\",\"score\":85,\"reason\":\"判分理由\","

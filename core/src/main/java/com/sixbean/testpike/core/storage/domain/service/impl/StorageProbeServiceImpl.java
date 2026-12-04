@@ -1,5 +1,7 @@
 package com.sixbean.testpike.core.storage.domain.service.impl;
 
+import com.sixbean.testpike.core.storage.domain.component.StorageProbeRefusals;
+
 import com.sixbean.testpike.common.exception.BizErrorCode;
 import com.sixbean.testpike.common.exception.ServiceException;
 import com.sixbean.testpike.common.storage.LocalStorageProvider;
@@ -64,8 +66,7 @@ public class StorageProbeServiceImpl implements StorageProbeService {
             case LocalStorageProvider.NAME -> localProvider(request);
             case S3StorageProvider.NAME -> s3Provider;
             case AliyunOssStorageProvider.NAME -> ossProvider(request);
-            default -> throw new ServiceException("暂不支持的连通测试提供方: " + provider + "；请在「系统配置」的存储连通测试中选择支持的提供方",
-                    BizErrorCode.VALIDATION_ERROR);
+            default -> throw StorageProbeRefusals.providerUnsupported(provider);
         };
         String key = StorageKeys.build(storageRouter.keyPrefix(), 0L,
                 "exec-artifact", "probe.txt");
@@ -96,15 +97,11 @@ public class StorageProbeServiceImpl implements StorageProbeService {
     
     private static String requireProvider(String raw) {
         if (raw == null || raw.isBlank()) {
-            throw new ServiceException("必须指定存储提供方 provider（可选 "
-                    + String.join("/", StorageRouter.PROVIDER_ENUM.stream().sorted().toList()) + "）；请在「系统配置」的存储连通测试表单选择其一后重试",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw StorageProbeRefusals.providerRequired(String.join("/", StorageRouter.PROVIDER_ENUM.stream().sorted().toList()));
         }
         String p = raw.trim().toLowerCase(Locale.ROOT);
         if (!StorageRouter.PROVIDER_ENUM.contains(p)) {
-            throw new ServiceException("存储提供方仅支持 "
-                    + String.join("/", StorageRouter.PROVIDER_ENUM.stream().sorted().toList())
-                    + "（当前值 \"" + raw + "\"）；请改成上述清单内的取值后重试（提供方在「系统配置」的存储连通测试表单选择）", BizErrorCode.VALIDATION_ERROR);
+            throw StorageProbeRefusals.providerInvalid(String.join("/", StorageRouter.PROVIDER_ENUM.stream().sorted().toList()), raw);
         }
         return p;
     }
@@ -113,8 +110,7 @@ public class StorageProbeServiceImpl implements StorageProbeService {
     private StorageProvider localProvider(StorageProbeRequest request) {
         String root = effective(request.localRoot(), "storage.local-root");
         if (root.isBlank()) {
-            throw new ServiceException("本地存储未配置：请填写 localRoot 或在系统配置设置 "
-                    + "storage.local-root 根目录（入口：「系统配置」页检索参数 storage.local-root）", BizErrorCode.VALIDATION_ERROR);
+            throw StorageProbeRefusals.localRootMissing();
         }
         return new LocalStorageProvider(root, localPublicBaseUrl, localSignSecret);
     }
@@ -148,7 +144,7 @@ public class StorageProbeServiceImpl implements StorageProbeService {
     public static String classify(String message) {
         String m = message == null ? "" : message.toLowerCase(Locale.ROOT);
         if (containsAny(m, "invalidaccesskey", "accessdenied", "signature", "forbidden",
-                "403", "invalid credential", "access key", "accesskey", "securitytoken",
+                "403", "invalid credential", "credential", "access key", "accesskey", "securitytoken",
                 "nosuchuser", "invalidaccesskeyid", "unauthorized", "凭据未配置", "凭据缺失")) {
             return StorageProbeResult.CATEGORY_AUTH;
         }

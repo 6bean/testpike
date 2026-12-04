@@ -397,7 +397,7 @@ describe('docs page keeps only the summary bar + client-side stub screening (T39
     const zh = zhCN as Record<string, any>
     const en = enUS as Record<string, any>
     for (const k of [
-      'pageTitle', 'pageSubtitle', 'newScenario', 'colName', 'colLane', 'colStates',
+      'pageTitle', 'newScenario', 'colName', 'colLane', 'colStates',
       'colTransitions', 'colHealth', 'colUpdated', 'healthyTag', 'danglingTag', 'unreadable',
       'empty', 'searchNote', 'drawerTitle', 'fieldName', 'fieldStates', 'fieldTransitions',
       'danglingWarn', 'formIncomplete', 'laneSession', 'laneRole', 'laneGlobal',

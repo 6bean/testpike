@@ -27,29 +27,44 @@ public class AppautoIrStepGate {
     public void checkStep(Map<String, Object> step, List<String> allowedVerbs, int stepNo) {
         Object action = step == null ? null : step.get("action");
         if (action == null || String.valueOf(action).isBlank()) {
-            throw new ServiceException("模型应答第 " + stepNo + " 步缺少动作名（action 字段）"
-                    + "——步形不完整，请重试或把描述写得更具体（正确写法示例：打开登录页并点击登录按钮）",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Model answer step " + stepNo + " has no action name (the action field)"
+                    + " - the step shape is incomplete; retry, or make the description more specific"
+                    + " (a valid example: open the login page and tap the login button)",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.irStep.err.actionMissing", stepNo);
         }
         String actionName = String.valueOf(action);
         if (!UiActionContract.isAppAction(actionName)) {
-            throw new ServiceException("模型应答第 " + stepNo + " 步「" + actionName
-                    + "」不是 app. 前缀的抽象动作——自然语言步骤只产 app.* IR 动作"
-                    + "（换引擎零改用例是 IR 的命门），请重试，或改成「app.launch」这类 app. 前缀动作",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Model answer step " + stepNo + " uses \"" + actionName
+                    + "\", which is not an app-prefixed abstract action - natural-language steps produce"
+                    + " only app.* IR actions (that is what lets a case switch engines unchanged); retry,"
+                    + " or rewrite the step in the Case Detail page using an app-prefixed action such as app.launch",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.irStep.err.actionNotApp", stepNo, actionName);
         }
         String violation = UiActionContract.appActionViolation(actionName);
         if (violation != null) {
-            throw new ServiceException("模型应答第 " + stepNo + " 步被拒：" + violation
-                    + "——请按被拒原因改写该步描述后重试；自然语言步骤可在「用例详情」重新生成",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Model answer step " + stepNo + " was refused: " + actionName
+                    + " is not in the abstract action IR baseline - engine-agnostic actions cover only the "
+                    + UiActionContract.IR_VERBS.size() + " baseline verbs: "
+                    + String.join(" / ", UiActionContract.IR_VERBS)
+                    + " (that baseline is what lets a case switch engines unchanged; platform-specific"
+                    + " abilities belong in the engine descriptor capability flags, not in new verbs)"
+                    + " - rewrite that step description accordingly and retry; for natural-language steps"
+                    + " you can generate again in the Case Detail page",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.irStep.err.actionViolated", stepNo, actionName,
+                            UiActionContract.IR_VERBS.size(), String.join(" / ", UiActionContract.IR_VERBS));
         }
         Set<String> allowed = allowedVerbs.stream().collect(Collectors.toSet());
         String verb = actionName.substring(APP_PREFIX_LEN);
         if (!allowed.contains(verb)) {
-            throw new ServiceException("模型应答第 " + stepNo + " 步「" + actionName
-                    + "」超出目标引擎能力位图（该引擎不支持这个动作）——本次生成已整体拒绝，"
-                    + "请前往「引擎中心」换选支持该动作的引擎，或改写描述", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Model answer step " + stepNo + " uses \"" + actionName
+                    + "\", which is outside the target engine capability bitmap (that engine does not"
+                    + " support this action) - the whole generation was refused; pick an engine that"
+                    + " supports it in the Engine Center page, or rewrite the description",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.irStep.err.actionUnsupported", stepNo, actionName);
         }
     }
 }

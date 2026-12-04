@@ -110,7 +110,7 @@ class CommentAttachmentServiceTest {
     void 幽灵评论外键400_零落库() throws Exception {
         ServiceException e = assertThrows(ServiceException.class,
                 () -> attachmentService.upload(999999L, "a.png", "image/png", pngBytes()));
-        assertTrue(e.getMessage().contains("评论"), "人话: " + e.getMessage());
+        assertTrue(e.getMessage().contains("Comment "), "names the comment: " + e.getMessage());
         assertEquals(0, jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM tp_comment_attachment", Long.class));
     }

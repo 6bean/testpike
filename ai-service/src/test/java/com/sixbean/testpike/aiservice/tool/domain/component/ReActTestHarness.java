@@ -5,6 +5,8 @@ import com.sixbean.testpike.aiservice.gen.infrastructure.remote.CoreGateway;
 import com.sixbean.testpike.aiservice.gen.infrastructure.remote.ToolFcAssemblyRemoteItem;
 import com.sixbean.testpike.aiservice.llm.api.dto.ChatCompletionRequest;
 import com.sixbean.testpike.aiservice.llm.api.dto.ChatMessage;
+import com.sixbean.testpike.aiservice.llm.api.dto.ChatToolDef;
+import com.sixbean.testpike.aiservice.llm.api.dto.ChatToolFunction;
 import com.sixbean.testpike.aiservice.llm.domain.LlmChatResult;
 import com.sixbean.testpike.aiservice.llm.domain.LlmToolCall;
 import com.sixbean.testpike.aiservice.llm.domain.component.LlmChatHandle;
@@ -41,6 +43,27 @@ final class ReActTestHarness {
     final LlmFallbackChain chain = mock(LlmFallbackChain.class);
     /** Provider answer script (consumed in call order; empty = fixture gap). */
     final Deque<LlmChatResult> script = new ArrayDeque<>();
+
+    /** Runner with the trace search built-in mounted (single wiring source). */
+    ReActRunner runnerWithTraceSearch(TraceSearchTool traceTool) {
+        return new ReActRunner(chain,
+                new LlmFunctionCalling(gateway, MAPPER),
+                new ToolDispatcher(gateway, MAPPER),
+                new FcRoundPolicy(gateway),
+                new AggregateQueryTool(gateway, MAPPER),
+                com.sixbean.testpike.aiservice.llm.domain.component.LoopContextFitting.NONE,
+                null, null, null, null, null, traceTool);
+    }
+
+    /** Assembly plus built-in definition stub shared by the trace search specs. */
+    void mountTraceSearchPlan(long projectId, Long actorId, TraceSearchTool traceTool)
+            throws Exception {
+        when(gateway.getProjectFcAssembly(projectId, actorId)).thenReturn(List.of(
+                item(1L, "registered tool", 2, false)));
+        when(traceTool.toolDef()).thenReturn(new ChatToolDef(new ChatToolFunction(
+                TraceSearchTool.NAME, "search the process", MAPPER
+                .readTree("{\"type\":\"object\"}"))));
+    }
 
     /** Wire the stubbed chain onto the script, failing loudly when it runs dry. */
     void scriptChain() {

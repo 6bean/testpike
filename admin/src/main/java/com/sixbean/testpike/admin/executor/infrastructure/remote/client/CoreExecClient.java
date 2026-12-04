@@ -1,5 +1,6 @@
 package com.sixbean.testpike.admin.executor.infrastructure.remote.client;
 
+import com.sixbean.testpike.admin.executor.api.dto.AssertPerturbSummaryView;
 import com.sixbean.testpike.admin.executor.api.dto.BatchCaseRerunView;
 import com.sixbean.testpike.admin.executor.api.dto.CaseExecHistoryView;
 import com.sixbean.testpike.admin.executor.api.dto.ExecStepEvidenceView;
@@ -88,4 +89,10 @@ public interface CoreExecClient {
 
  
     List<PoolView> listPools();
+
+    /**
+     * Per-case kill-rate rows of the assertion-validity probe face.
+     * Cases never probed stay absent (honest empty state, not 0%).
+     */
+    List<AssertPerturbSummaryView> assertPerturbSummaries(List<Long> caseIds);
 }

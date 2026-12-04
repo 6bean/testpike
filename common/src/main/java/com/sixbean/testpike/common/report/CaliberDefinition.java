@@ -167,7 +167,46 @@ public enum CaliberDefinition {
             GROUP BY 1 ORDER BY count(*) DESC
             """),
 
-    
+    /**
+     * Compliance framework spread: how many live cases each shipped framework
+     * entry labels, plus one explicit untagged bucket (NULL label) so the
+     * remainder is counted instead of vanishing.
+     */
+    COMPLIANCE_FRAMEWORK_DIST("compliance-framework-dist", "合规框架标签分布", "v1.0", // no-cjk-keep: caliber display text rendered in the report tooltip; the registry has no locale key channel yet
+            "按合规框架词条统计挂标用例数（OWASP LLM Top 10 / NIST AI RMF / ISO 42001 等登记词条）；" // no-cjk-keep: caliber display text rendered in the report tooltip; the registry has no locale key channel yet
+                    + "未挂任何合规框架的用例归「未打标」桶单独计数，不并入任何词条", // no-cjk-keep: caliber display text rendered in the report tooltip; the registry has no locale key channel yet
+            """
+            WITH scoped AS (
+            %1$s
+            )
+            SELECT td.name AS value, count(DISTINCT ct.case_id)::text AS extra
+            FROM tp_case_tag ct
+            JOIN tp_tag_dict td ON td.id = ct.tag_id AND td.namespace = %2$d
+            WHERE ct.case_id IN (SELECT id FROM scoped)
+            GROUP BY td.id, td.name
+            UNION ALL
+            SELECT NULL AS value, count(*)::text AS extra
+            FROM (%3$s
+            ) untagged
+            """.formatted(ComplianceTagSql.SCOPED_CASES, ComplianceTagSql.NAMESPACE_COMPLIANCE,
+            ComplianceTagSql.UNTAGGED_CASES)),
+
+    /** Share of live cases carrying at least one compliance framework tag. */
+    COMPLIANCE_TAG_COVERAGE("compliance-tag-coverage", "合规框架打标覆盖率", "v1.0", // no-cjk-keep: caliber display text rendered in the report tooltip; the registry has no locale key channel yet
+            "已挂至少一个合规框架标签的在册用例数÷项目在册用例总数；没有在册用例时返回空值（无可比基数）", // no-cjk-keep: caliber display text rendered in the report tooltip; the registry has no locale key channel yet
+            """
+            WITH scoped AS (
+            %1$s
+            ),
+            tagged AS (
+            %2$s
+            )
+            SELECT (SELECT count(*) FROM tagged)::numeric / NULLIF((SELECT count(*) FROM scoped), 0) AS value,
+                   (SELECT count(*) FROM tagged)::bigint AS tagged_cases,
+                   (SELECT count(*) FROM scoped)::bigint AS total_cases
+            """.formatted(ComplianceTagSql.SCOPED_CASES, ComplianceTagSql.TAGGED_CASES)),
+
+
     FIX_ADOPT_RATE("fix-adopt-rate", "修复采纳率", "v1.0",
             "评审中发生『需修改』的用例中，最终评审通过(status=3)的占比；D6 修复采纳率数据源",
             """

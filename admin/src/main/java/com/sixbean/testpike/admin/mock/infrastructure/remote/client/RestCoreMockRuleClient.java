@@ -2,6 +2,7 @@ package com.sixbean.testpike.admin.mock.infrastructure.remote.client;
 
 import com.sixbean.testpike.admin.auth.app.component.UserContext;
 import com.sixbean.testpike.admin.mock.api.dto.MockAiJobEstimateView;
+import com.sixbean.testpike.admin.mock.api.dto.MockAiJobConfirmResultView;
 import com.sixbean.testpike.admin.mock.api.dto.MockAiJobCreateRequest;
 import com.sixbean.testpike.admin.mock.api.dto.MockAiJobDraftItemView;
 import com.sixbean.testpike.admin.mock.api.dto.MockAiJobView;
@@ -394,10 +395,10 @@ public class RestCoreMockRuleClient implements CoreMockRuleClient {
     }
 
     @Override
-    public List<MockStubView> confirmAiJob(long jobId, List<MockStubInput> selectedStubs) {
+    public MockAiJobConfirmResultView confirmAiJob(long jobId, List<MockStubInput> selectedStubs) {
         return RestClientInvoker.call(rest, HttpMethod.POST,
                 BASE + "/jobs/" + jobId + "/confirm", selectedStubs,
-                new ParameterizedTypeReference<Response<List<MockStubView>>>() {
+                new ParameterizedTypeReference<Response<MockAiJobConfirmResultView>>() {
                 }, UserContext.currentUserId());
     }
 

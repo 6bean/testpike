@@ -6,6 +6,7 @@ import com.sixbean.testpike.core.judge.api.dto.RunDiffView;
 import com.sixbean.testpike.core.judge.api.dto.RunSampleCardPageView;
 import com.sixbean.testpike.core.judge.api.dto.RunScorecardView;
 import com.sixbean.testpike.core.judge.api.dto.ScorecardTrendPointView;
+import com.sixbean.testpike.core.judge.api.dto.TargetComparisonView;
 
 import java.util.List;
 
@@ -43,4 +44,15 @@ public interface JudgeScorecardService {
 
     
     RunCostCardView costCard(Long runId);
+
+    /**
+     * Target comparison: the latest completed run per evaluated target inside
+     * one eval-set version, with the scorecard average, pass rate, token spend
+     * and cost per sample of that run. Composed strictly from the scorecard and
+     * cost-card primitives above — no score is recomputed and the Welch diff
+     * stays in {@link #diffRuns}. Rows scored under a different rubric version
+     * or a different sample snapshot are returned but flagged incomparable with
+     * a caveat, so the screen never presents a fake side-by-side.
+     */
+    TargetComparisonView compareTargets(String evalsetName, Integer evalsetVersion);
 }

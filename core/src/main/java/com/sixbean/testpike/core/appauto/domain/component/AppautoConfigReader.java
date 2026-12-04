@@ -334,11 +334,11 @@ public class AppautoConfigReader {
                     scales.add(parsed);
                 }
             } catch (NumberFormatException e) {
-                log.warn("配置键 {} 含非法倍率「{}」，该项跳过", KEY_ELEMENT_CAPTURE_DEFAULT_SCALES, token);
+                log.warn("config key {} contains invalid scale '{}'; entry skipped", KEY_ELEMENT_CAPTURE_DEFAULT_SCALES, token);
             }
         }
         if (scales.isEmpty()) {
-            log.warn("配置键 {} 解析后为空，回退出厂倍率集 {}",
+            log.warn("config key {} parsed empty, falling back to shipped scale set {}",
                     KEY_ELEMENT_CAPTURE_DEFAULT_SCALES, DEFAULT_ELEMENT_CAPTURE_SCALES);
             scales = elementCaptureParseScales(DEFAULT_ELEMENT_CAPTURE_SCALES);
         }
@@ -389,7 +389,7 @@ public class AppautoConfigReader {
                     return parsed;
                 }
             } catch (NumberFormatException e) {
-                log.warn("配置键 {} 非法值「{}」，回退保守默认 {}", KEY_PKG_MAX_SIZE, raw, DEFAULT_PKG_MAX_SIZE);
+                log.warn("config key {} invalid value '{}', falling back to conservative default {}", KEY_PKG_MAX_SIZE, raw, DEFAULT_PKG_MAX_SIZE);
             }
         }
         return DEFAULT_PKG_MAX_SIZE;
@@ -476,7 +476,7 @@ public class AppautoConfigReader {
                     return parsed;
                 }
             } catch (NumberFormatException e) {
-                log.warn("配置键 {} 非法值「{}」，回退保守默认 {}", key, raw, fallback);
+                log.warn("config key {} invalid value '{}', falling back to conservative default {}", key, raw, fallback);
             }
         }
         return fallback;

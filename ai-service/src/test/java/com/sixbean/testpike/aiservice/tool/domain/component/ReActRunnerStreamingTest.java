@@ -107,8 +107,8 @@ class ReActRunnerStreamingTest {
                         org.mockito.ArgumentMatchers.any());
         boolean mounted = captor.getAllValues().get(captor.getAllValues().size() - 1).tools()
                 .stream().anyMatch(d -> d.function().name()
-                        .equals(
-                                com.sixbean.testpike.aiservice.tool.domain.component.PlanProposeTool.NAME));
+                        .equals(FcWireNames.assign(
+                                java.util.List.of(PlanProposeTool.NAME)).get(PlanProposeTool.NAME)));
         assertTrue(mounted, "the dialog surface must offer plan.propose on every round: "
                 + captor.getAllValues().get(captor.getAllValues().size() - 1).tools());
         assertTrue(sink.log.stream().anyMatch(l -> l.startsWith("tool_done:plan.propose:true")),

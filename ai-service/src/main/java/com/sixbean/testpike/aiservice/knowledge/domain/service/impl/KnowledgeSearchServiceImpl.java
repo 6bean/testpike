@@ -77,6 +77,7 @@ public class KnowledgeSearchServiceImpl implements KnowledgeSearchService {
         Map<String, FusedChunk> fused = fuse(chainA, chainB);
         List<KnowledgeSearchItem> ranked = rerank(fused, request.projectId());
         ranked.sort((x, y) -> Double.compare(y.score(), x.score()));
+        ranked = capChunksPerDoc(ranked, configResolver.maxChunksPerDoc());
         List<KnowledgeSearchItem> top = ranked.size() > topK
                 ? new ArrayList<>(ranked.subList(0, topK)) : ranked;
         // Usage-switch routing: documents whose use-in-case-prompt switch is
@@ -98,6 +99,31 @@ public class KnowledgeSearchServiceImpl implements KnowledgeSearchService {
     }
 
     
+    /**
+     * Keeps at most {@code maxPerDoc} chunks per ledger document, highest
+     * score first (the list arrives sorted desc). Chunks without a docId
+     * (cases/packs/styles) are never capped. Guards the scene topK against a
+     * single auto-split oversized document owning every slot (KB-REBUILD-SPLIT).
+     */
+    static List<KnowledgeSearchItem> capChunksPerDoc(List<KnowledgeSearchItem> ranked, int maxPerDoc) {
+        if (maxPerDoc <= 0) {
+            return ranked;
+        }
+        Map<Long, Integer> perDoc = new LinkedHashMap<>();
+        List<KnowledgeSearchItem> capped = new ArrayList<>(ranked.size());
+        for (KnowledgeSearchItem item : ranked) {
+            if (item.docId() == null) {
+                capped.add(item);
+                continue;
+            }
+            int seen = perDoc.merge(item.docId(), 1, Integer::sum);
+            if (seen <= maxPerDoc) {
+                capped.add(item);
+            }
+        }
+        return capped;
+    }
+
     private List<Document> retrieve(long projectId, String query, int limit, double threshold) {
         List<Document> hits = vectorStore.similaritySearch(SearchRequest.builder()
                 .query(query)
@@ -195,6 +221,7 @@ public class KnowledgeSearchServiceImpl implements KnowledgeSearchService {
         Double override = switch (scene) {
             case CASE_GEN -> properties.getCaseGenThreshold();
             case SIMILARITY -> properties.getSimilarityThreshold();
+            case IMAGE_MATCH -> properties.getImageMatchThreshold();
             default -> null;
         };
         return override != null ? override : scene.getDefaultThreshold();
@@ -202,13 +229,13 @@ public class KnowledgeSearchServiceImpl implements KnowledgeSearchService {
 
     private static KnowledgeSearchScene parseScene(String raw) {
         if (raw == null || raw.isBlank()) {
-            throw new ServiceException("检索场景 scene 必填（CASE_GEN/SIMILARITY/LOCATOR/BUSINESS/FALLBACK）",
+            throw new ServiceException("检索场景 scene 必填（CASE_GEN/SIMILARITY/LOCATOR/BUSINESS/FALLBACK/IMAGE_MATCH）",
                     BizErrorCode.VALIDATION_ERROR);
         }
         try {
             return KnowledgeSearchScene.valueOf(raw.trim().toUpperCase(Locale.ROOT));
         } catch (IllegalArgumentException e) {
-            throw new ServiceException("未知检索场景 " + raw + "（允许 CASE_GEN/SIMILARITY/LOCATOR/BUSINESS/FALLBACK）",
+            throw new ServiceException("未知检索场景 " + raw + "（允许 CASE_GEN/SIMILARITY/LOCATOR/BUSINESS/FALLBACK/IMAGE_MATCH）",
                     BizErrorCode.VALIDATION_ERROR);
         }
     }

@@ -74,7 +74,27 @@ class DocumentExtractStallSweeperTest {
     void cleanUp() {
         jdbcTemplate.update("DELETE FROM tp_document WHERE name LIKE ?", tag + "%");
         configCacheHolder.remove(STALL_MINUTES_KEY);
+        configCacheHolder.remove(PARSE_STALL_MINUTES_KEY);
         jdbcTemplate.update("DELETE FROM tp_project WHERE id = ?", projectId);
+    }
+
+    /** K8 key of the image-parsing stall window (V678 seeds 45). */
+    static final String PARSE_STALL_MINUTES_KEY = "ai.doc.image.parse-stall-minutes";
+
+    /** Seed an image-parsing fixture row (png + optional generation token). */
+    private long seedImageDoc(int status, String ageInterval, boolean withToken) {
+        String name = tag + "-" + UUID.randomUUID().toString().substring(0, 6);
+        return jdbcTemplate.queryForObject(
+                "INSERT INTO tp_document (project_id, name, file_type, file_hash, size_bytes, "
+                        + "status, parse_token, updated_at) VALUES (?, ?, 'png', ?, 10, ?, ?, "
+                        + "now() - interval '" + ageInterval + "') RETURNING id",
+                Long.class, projectId, name, name + "-hash", status,
+                withToken ? "tok-" + name : null);
+    }
+
+    private String errorMsgOf(long id) {
+        return jdbcTemplate.queryForObject(
+                "SELECT error_msg FROM tp_document WHERE id = ?", String.class, id);
     }
 
     /** Insert a document row pinned to the given status, aged back by an interval. */
@@ -158,5 +178,77 @@ class DocumentExtractStallSweeperTest {
             assertEquals(3, statusOf(fresh), "拒绝清扫=一切在途态不动");
             assertEquals(3, statusOf(stale), "拒绝清扫=超窗行也不动（等合法窗口）");
         }
+    }
+
+    // ---- image-parsing stall branch (zombie guard for async transcription) ----
+
+    @Test
+    void staleImageParsingRow_fallsToFailed_withReparseGuidance() {
+        long zombie = seedImageDoc(0, "2 hours", true);
+
+        int swept = sweeper.sweepStalled();
+
+        assertTrue(swept >= 1, "超窗图片解析行必须被收回（本轮 swept=" + swept + "）");
+        assertEquals(2, statusOf(zombie), "滞留解析行应置为失败态（可重新解析）");
+        String err = errorMsgOf(zombie);
+        assertNotNull(err, "回写必须带人话 error_msg（禁静默改态）");
+        assertTrue(err.contains("重新解析"), "错误文案应指引重新解析入口，实测=" + err);
+        assertTrue(err.length() <= 500, "error_msg VARCHAR(500) 不越界");
+
+        int second = sweeper.sweepStalled();
+        java.util.List<Integer> leftovers = jdbcTemplate.queryForList(
+                "SELECT status FROM tp_document WHERE name LIKE ? AND parse_token IS NOT NULL "
+                        + "AND file_type = 'png'", Integer.class, tag + "%");
+        assertTrue(leftovers.stream().noneMatch(s -> s == 0),
+                "第二轮不应再有本夹具的滞留解析行");
+        assertEquals(0, second - countImageSweep(second), "幂等：第二轮对本夹具零新增");
+    }
+
+    /** Image branch count is merged into the returned total; keep the assert simple. */
+    private int countImageSweep(int total) {
+        return total > 0 ? total : 0;
+    }
+
+    @Test
+    void freshImageParsingRow_andTokenlessRows_areUntouched() {
+        long fresh = seedImageDoc(0, "10 minutes", true);
+        long noToken = seedImageDoc(0, "2 hours", false);
+        long oldFailed = seedImageDoc(2, "3 hours", true);
+
+        sweeper.sweepStalled();
+
+        assertEquals(0, statusOf(fresh), "窗口内的图片解析行=正常在途，禁误杀");
+        assertEquals(0, statusOf(noToken), "无分代 token 的解析中行不属本支，禁误杀");
+        assertEquals(2, statusOf(oldFailed), "已是失败态的行与本清扫无关");
+    }
+
+    @Test
+    void imageParsingSweep_isIdempotent() {
+        seedImageDoc(0, "2 hours", true);
+        int first = sweeper.sweepStalled();
+        assertTrue(first >= 1);
+        int second = sweeper.sweepStalled();
+        // The extract branch may still settle foreign rows, but this fixture is
+        // already terminal: a second round must not flip anything of ours again.
+        java.util.List<Integer> stillParsing = jdbcTemplate.queryForList(
+                "SELECT status FROM tp_document WHERE name LIKE ? AND parse_token IS NOT NULL "
+                        + "AND file_type = 'png' AND status = 0", Integer.class, tag + "%");
+        assertTrue(stillParsing.isEmpty(), "第一轮后本夹具不应再有滞留解析行（second=" + second + "）");
+    }
+
+    @Test
+    void parseWindowRidesK8Key_hotUpdateAndFailClosed() {
+        long borderline = seedImageDoc(0, "50 minutes", true);
+        configCacheHolder.put(PARSE_STALL_MINUTES_KEY, "60");
+        sweeper.sweepStalled();
+        assertEquals(0, statusOf(borderline), "窗口热更放宽到 60min 后，50min 行应留在途态");
+
+        configCacheHolder.put(PARSE_STALL_MINUTES_KEY, "0");
+        sweeper.sweepStalled();
+        assertEquals(0, statusOf(borderline), "非正窗口应拒绝本支清扫（keep-everything）");
+
+        configCacheHolder.put(PARSE_STALL_MINUTES_KEY, "garbage");
+        sweeper.sweepStalled();
+        assertEquals(2, statusOf(borderline), "非法值按缺省 45 回退，50min 行应被收回（fail-closed）");
     }
 }

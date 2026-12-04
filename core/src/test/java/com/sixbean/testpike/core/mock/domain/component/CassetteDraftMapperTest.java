@@ -144,7 +144,7 @@ class CassetteDraftMapperTest {
     void draftNamesCarryMethodAndPathForHumans() {
         List<MockStubDraft> drafts = mapper.strictDrafts(7L, List.of(
                 frame("f1", "GET", "/payments/123", 200, Map.of(), "{}", 1L)));
-        assertEquals("回放 GET /payments/123", drafts.get(0).name());
+        assertEquals("Replay GET /payments/123", drafts.get(0).name());
     }
 
     private JsonNode readJson(String text) {

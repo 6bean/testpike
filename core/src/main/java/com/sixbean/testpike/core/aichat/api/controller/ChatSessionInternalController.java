@@ -152,7 +152,7 @@ public class ChatSessionInternalController {
             @RequestBody GenerateEvolutionProposalsRequest request) {
         if (request.operatorId() == null) {
             throw new com.sixbean.testpike.common.exception.ServiceException(
-                    "无法确定提案触动人，请重新登录后再试",
+                    "the proposal operator cannot be identified; log in again and retry",
                     com.sixbean.testpike.common.exception.BizErrorCode.VALIDATION_ERROR);
         }
         return Response.builderSuccess(evolutionProposalService.generate(
@@ -175,7 +175,7 @@ public class ChatSessionInternalController {
                                       RollbackEvolutionProposalRequest request) {
         if (request.operatorId() == null) {
             throw new com.sixbean.testpike.common.exception.ServiceException(
-                    "无法确定回滚操作人，请重新登录后再试",
+                    "the rollback operator cannot be identified; log in again and retry",
                     com.sixbean.testpike.common.exception.BizErrorCode.VALIDATION_ERROR);
         }
         return Response.builderSuccess(
@@ -219,7 +219,7 @@ public class ChatSessionInternalController {
                                           @RequestBody StartRunRequest request) {
         return Response.builderSuccess(runService.openRun(sessionId, request.userId(),
                 request.prompt(), request.refObjects(), request.attachments(),
-                request.systemManager(), request.questionContext()));
+                request.systemManager(), request.questionContext(), request.docAttachments()));
     }
 
     /**

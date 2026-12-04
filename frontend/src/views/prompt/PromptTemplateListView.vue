@@ -168,7 +168,7 @@
     <el-drawer
       v-model="detailVisible"
       :title="t('promptTpl.detailTitle', { name: detail?.name ?? '', version: detail?.version ?? '' })"
-      size="680px"
+      size="720px"
       destroy-on-close
       data-test="prompt-tpl-detail-drawer"
     >

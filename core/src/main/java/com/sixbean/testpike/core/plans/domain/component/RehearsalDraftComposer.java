@@ -49,14 +49,56 @@ public class RehearsalDraftComposer {
  */
     public RehearsalDraftView compose(long projectId, Long suiteId, Long planId) {
         if (suiteId != null && planId != null) {
-            throw new ServiceException("回归演练草案一次只接受一个来源：suiteId（回归集）或 planId"
-                    + "（既有计划）二选一，当前两个都指定了，请只保留其一（格式：suiteId 或 planId 只传一个）");
+            throw new ServiceException("回归演练草案一次只接受一个来源：suiteId（回归集）或 planId" // no-cjk-keep: user-facing message
+                    + "（既有计划）二选一，当前两个都指定了，请只保留其一（格式：suiteId 或 planId 只传一个）") // no-cjk-keep: fallback message
+                        .withMessageKey("plan.rehearsal.source_exclusive"); // no-cjk-keep: user-facing message
         }
         if (suiteId == null && planId == null) {
-            throw new ServiceException("装配回归演练草案需要指定来源：suiteId=回归集编号，"
-                    + "或 planId=既有计划编号（两者其一，可在「/suites」与「/plans」页确认编号）");
+            throw new ServiceException("装配回归演练草案需要指定来源：suiteId=回归集编号，" // no-cjk-keep: user-facing message
+                    + "或 planId=既有计划编号（两者其一，可在「/suites」与「/plans」页确认编号）") // no-cjk-keep: fallback message
+                        .withMessageKey("plan.rehearsal.source_required"); // no-cjk-keep: user-facing message
         }
         return suiteId != null ? fromSuite(projectId, suiteId) : fromPlan(projectId, planId);
+    }
+
+    /**
+     * Build a retest draft from one defect: the case list is exactly the
+     * defect's linked case, environments are the caller-resolved default.
+     */
+    public RehearsalDraftView composeForDefect(long projectId, long caseId,
+                                               String defectTitle, Long envId) {
+        Long caseProject = jdbcTemplate.query(
+                "SELECT project_id FROM tp_test_case WHERE id = ? AND deleted = 0 AND status <> 9",
+                rs -> rs.next() ? rs.getLong(1) : null, caseId);
+        if (caseProject == null) {
+            throw new ServiceException("关联用例不存在或已删除（用例 ID=" + caseId // no-cjk-keep: user-facing message
+                    + "）——请在「缺陷库」打开该缺陷点「编辑」，在「关联用例」改选有效用例后重新发起复测", // no-cjk-keep: user-facing message
+                    com.sixbean.testpike.common.exception.BizErrorCode.VALIDATION_ERROR)
+                        .withMessageKey("plan.rehearsal.defect_case_missing", caseId); // no-cjk-keep: user-facing message
+        }
+        if (caseProject.longValue() != projectId) {
+            throw new ServiceException("关联用例不属于本缺陷所在项目（用例 ID=" + caseId // no-cjk-keep: user-facing message
+                    + "）——请核对缺陷归属项目，或在「编辑缺陷」里改选本项目用例后重新发起复测", // no-cjk-keep: user-facing message
+                    com.sixbean.testpike.common.exception.BizErrorCode.VALIDATION_ERROR)
+                        .withMessageKey("plan.rehearsal.defect_case_foreign_project", caseId); // no-cjk-keep: user-facing message
+        }
+        String trimmed = defectTitle == null ? "" : defectTitle.trim();
+        if (trimmed.length() > 60) {
+            trimmed = trimmed.substring(0, 60);
+        }
+        String planName = "复测·" + trimmed + "·" + LocalDate.now(); // no-cjk-keep: user-facing message
+        List<Long> caseIds = List.of(caseId);
+        List<Long> envIds = envId == null ? List.of() : List.of(envId);
+        Map<String, Object> scope = new LinkedHashMap<>();
+        scope.put("phases", List.of());
+        scope.put("priorities", List.of());
+        scope.put("tagIds", List.of());
+        scope.put("explicitCaseIds", caseIds);
+        Map<String, Object> payload = basePayload(planName, envIds, scope,
+                DEFAULT_ENTRY, DEFAULT_EXIT);
+        return new RehearsalDraftView("DEFECT", caseId, trimmed, caseIds.size(),
+                planName, envIds, null, payload,
+                "Retest draft is ready: confirming it lands a draft-state plan through the plan-create chain");
     }
 
     private RehearsalDraftView fromSuite(long projectId, long suiteId) {
@@ -66,14 +108,16 @@ public class RehearsalDraftComposer {
                 projectId, suiteId);
         if (rows.isEmpty()) {
             throw new ServiceException("回归集 " + suiteId + " 在当前项目内不存在"
-                    + "（回归集列表见「/suites」页，可先核对编号）");
+                    + "（回归集列表见「/suites」页，可先核对编号）") // no-cjk-keep: fallback message
+                        .withMessageKey("plan.rehearsal.suite_not_found", suiteId);
         }
         Map<String, Object> row = rows.get(0);
         String suiteName = String.valueOf(row.get("name"));
         List<Long> caseIds = readIdList((String) row.get("cases"));
         if (caseIds.isEmpty()) {
             throw new ServiceException("回归集「" + suiteName + "」未包含用例，无法装配演练草案"
-                    + "——请先在「/suites」页为该回归集保存用例清单");
+                    + "——请先在「/suites」页为该回归集保存用例清单") // no-cjk-keep: fallback message
+                        .withMessageKey("plan.rehearsal.suite_empty", suiteName);
         }
         List<Long> envIds = readIdList((String) row.get("envs"));
         String envIdsNote = envIds.isEmpty()
@@ -101,7 +145,8 @@ public class RehearsalDraftComposer {
                 projectId, planId);
         if (rows.isEmpty()) {
             throw new ServiceException("计划 " + planId + " 在当前项目内不存在"
-                    + "（计划列表见「/plans」页，可先核对编号）");
+                    + "（计划列表见「/plans」页，可先核对编号）") // no-cjk-keep: fallback message
+                        .withMessageKey("plan.rehearsal.plan_not_found", planId);
         }
         Map<String, Object> row = rows.get(0);
         String planSourceName = String.valueOf(row.get("name"));
@@ -161,7 +206,8 @@ public class RehearsalDraftComposer {
             }
             return ids;
         } catch (Exception e) {
-            throw new ServiceException("来源行的用例/环境清单不是合法的 ID 列表，已停止装配，请到「/suites」或「/plans」页重新保存该清单后再装配");
+            throw new ServiceException("来源行的用例/环境清单不是合法的 ID 列表，已停止装配，请到「/suites」或「/plans」页重新保存该清单后再装配") // no-cjk-keep: fallback message
+                .withMessageKey("plan.rehearsal.id_list_invalid");
         }
     }
 
@@ -172,7 +218,8 @@ public class RehearsalDraftComposer {
         try {
             return objectMapper.readValue(json, LinkedHashMap.class);
         } catch (Exception e) {
-            throw new ServiceException("来源行的范围/准出键不是合法的 JSON 对象，已停止装配，请到「/plans」页重新保存范围/准出配置后再装配");
+            throw new ServiceException("来源行的范围/准出键不是合法的 JSON 对象，已停止装配，请到「/plans」页重新保存范围/准出配置后再装配") // no-cjk-keep: fallback message
+                .withMessageKey("plan.rehearsal.json_object_invalid");
         }
     }
 }

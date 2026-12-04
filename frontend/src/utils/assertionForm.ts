@@ -1,6 +1,16 @@
 
 
 
+import { i18n } from '@/utils/i18n'
+
+/** Locale renderer for violation sentences shown by the assertion builder.
+ *  Trajectory keys are shared with the backend error contract
+ *  (`errors.trajAssert.*`), so an inline rejection and a saved-server
+ *  rejection render the same locale sentence (bizErrorLocale single source). */
+function tv(key: string, params: (string | number)[] = []): string {
+  return String(i18n.global.t(`errors.${key}`, params))
+}
+
 const JSON_PATH_SUBSET = /^\$(\.[A-Za-z_]\w*|\[[0-9]+\])*$/
 
 
@@ -20,13 +30,19 @@ export const STATUS_MIN = 100
 export const STATUS_MAX = 599
 
 /** Assertion type vocabulary (HTTP face): five plus the schema type for JSON Structure checks (script assertions stay refused). */
-export const ASSERTION_TYPES = ['body', 'duration', 'extract', 'header', 'schema', 'status'] as const
+export const ASSERTION_TYPES = [
+  'body', 'duration', 'extract', 'header', 'schema', 'status',
+  'call_count_max', 'call_order', 'terminal_closed', 'tool_called',
+] as const
+
+/** Order modes accepted by call_order rows (mirrors core TRAJECTORY_ORDER_MODES). */
+export const TRAJECTORY_ORDER_MODES = ['exact', 'subsequence']
 
 /** WebSocket-face assertion vocabulary (mirrors common ApiWsContract.WS_ASSERTION_TYPES — no second copy). */
 export const WS_ASSERTION_TYPES = ['ws.frequency', 'ws.order', 'ws.receive'] as const
 
 /** Transport vocabulary mirrored from common ApiWsContract (dropdown single source). */
-export const TRANSPORT_PROTOCOLS = ['http', 'ws'] as const
+export const TRANSPORT_PROTOCOLS = ['http', 'https', 'ws', 'wss'] as const
 
 /** Schema-source dialects mirrored from core SCHEMA_VIAS (inline = pasted schema, contract = spec responseSchemas). */
 const SCHEMA_VIAS = ['inline', 'contract']
@@ -143,6 +159,9 @@ export interface AssertionTypeMeta {
   example: string
   
   expectHint: string
+  /** true = the type judges the payload itself and takes no expected value;
+   *  the builder disables the operand input instead of accepting dead text. */
+  noOperand?: boolean
 }
 
 
@@ -172,16 +191,44 @@ export const ASSERTION_TYPE_META: Record<string, AssertionTypeMeta> = {
     expectHint: '期望值（regex 填正则）',
   },
   extract: {
-    label: '变量提取(saveAs)',
+    label: 'apitest.assertionType.extract.label',
     ops: [],
-    example: '例：source=body 按 $.data.token 提取；source=header / cookie 按名称读取（如 Set-Cookie），存为 TOKEN 后用 {{VAR:TOKEN}} 引用',
-    expectHint: '无需期望值（先选提取来源 source）',
+    example: 'apitest.assertionType.extract.example',
+    expectHint: 'apitest.assertionType.extract.hint',
   },
   schema: {
     label: 'JSON 结构校验',
     ops: [],
     example: '例：来源=引用已保存的响应结构（可指定响应码），或粘贴 JSON Schema 文本',
     expectHint: '选择来源：contract / inline',
+  },
+  // Trajectory rows: label/example/hint carry i18n keys (new vocabulary is
+  // locale-owned per R79); the builder resolves them with a raw fallback, so
+  // legacy inline entries keep working untouched.
+  tool_called: {
+    label: 'apitest.trajMeta.toolCalled.label',
+    ops: [],
+    example: 'apitest.trajMeta.toolCalled.example',
+    expectHint: 'apitest.trajMeta.toolCalled.hint',
+  },
+  call_order: {
+    label: 'apitest.trajMeta.callOrder.label',
+    ops: [],
+    example: 'apitest.trajMeta.callOrder.example',
+    expectHint: 'apitest.trajMeta.callOrder.hint',
+  },
+  call_count_max: {
+    label: 'apitest.trajMeta.callCountMax.label',
+    ops: [],
+    example: 'apitest.trajMeta.callCountMax.example',
+    expectHint: 'apitest.trajMeta.callCountMax.hint',
+  },
+  terminal_closed: {
+    label: 'apitest.trajMeta.terminalClosed.label',
+    ops: [],
+    example: 'apitest.trajMeta.terminalClosed.example',
+    expectHint: 'apitest.trajMeta.terminalClosed.hint',
+    noOperand: true,
   },
   'ws.receive': {
     label: '窗口内收到消息',
@@ -271,6 +318,81 @@ function matchRowViolation(row: Record<string, unknown>): string | null {
   }
   if (row.expect === null || row.expect === undefined) {
     return '断言还差期望值：请在 expect 填写预期返回的内容'
+  }
+  return null
+}
+
+const TRUNCATE_AT = 60
+
+function truncateText(text: string): string {
+  return text.length <= TRUNCATE_AT ? text : `${text.slice(0, TRUNCATE_AT)}…`
+}
+
+function hasTextOperand(row: Record<string, unknown>, ...keys: string[]): boolean {
+  return keys.some((key) => typeof row[key] === 'string' && (row[key] as string).trim() !== '')
+}
+
+/** Whole-number slot: number node or digits-only text (mirrors core parseWholeNumber). */
+function parseWholeNumber(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isInteger(value)) {
+    return value
+  }
+  if (typeof value === 'string' && /^-?\d+$/.test(value.trim())) {
+    const parsed = Number(value.trim())
+    return Number.isSafeInteger(parsed) ? parsed : null
+  }
+  return null
+}
+
+/** Trajectory violations mirror the core gate shape-for-shape (shared fixture
+ *  pins both anchor sets); the rendered sentence itself is locale-owned
+ *  (errors.trajAssert.* keys, same namespace the backend detail carries). */
+const TRAJ = 'trajAssert'
+
+function trajectoryToolViolation(row: Record<string, unknown>): string | null {
+  if (hasTextOperand(row, 'expect', 'tool', 'name')) {
+    return null
+  }
+  return tv(`${TRAJ}.toolMissing`)
+}
+
+function trajectoryOrderViolation(row: Record<string, unknown>): string | null {
+  const mode = String(row.mode ?? '')
+  if (mode.trim() !== '' && !TRAJECTORY_ORDER_MODES.includes(mode)) {
+    return tv(`${TRAJ}.orderBadMode`, [mode])
+  }
+  const sequence = row.tools ?? row.expect
+  if (sequence === null || sequence === undefined) {
+    return tv(`${TRAJ}.orderMissing`)
+  }
+  if (Array.isArray(sequence)) {
+    if (sequence.length === 0) {
+      return tv(`${TRAJ}.orderEmptyArray`)
+    }
+    for (const item of sequence) {
+      if (typeof item !== 'string' && typeof item !== 'number') {
+        return tv(`${TRAJ}.orderBadItem`, [String(item)])
+      }
+    }
+    return null
+  }
+  if (typeof sequence === 'string' && sequence.trim() !== '') {
+    return null // comma-separated single-string dialect
+  }
+  return tv(`${TRAJ}.orderBadShape`, [truncateText(String(sequence))])
+}
+
+function trajectoryBoundViolation(row: Record<string, unknown>): string | null {
+  const value = row.max ?? row.expect
+  if (value === null || value === undefined) {
+    return tv(`${TRAJ}.boundMissing`)
+  }
+  const bound = parseWholeNumber(value)
+  if (bound === null) {
+    return tv(`${TRAJ}.boundNotWhole`, [truncateText(String(value))])
+  }
+  if (bound < 0) {
+    return tv(`${TRAJ}.boundNegative`, [String(bound)])
   }
   return null
 }
@@ -377,6 +499,15 @@ export function validateAssertionRow(row: unknown, protocol = 'http'): string | 
     }
     case 'schema':
       return schemaViolation(rec)
+    case 'tool_called':
+      return trajectoryToolViolation(rec)
+    case 'call_order':
+      return trajectoryOrderViolation(rec)
+    case 'call_count_max':
+      return trajectoryBoundViolation(rec)
+    case 'terminal_closed':
+      // No operand: the executor kernel reads call closure from the payload itself.
+      return null
     default: {
       // extract: three lanes (source defaults to body; legacy rows keep the JsonPath lane).
       // Messages mirror core ApiAssertionFormContract exactly — shared fixture pins them.

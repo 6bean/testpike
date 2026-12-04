@@ -1,0 +1,19 @@
+-- Migration: retire the case-dedup master switch.
+--
+-- Why this file exists:
+--   Refusing a duplicate case is the correct behaviour of the generation
+--   path, not an operator option. While the switch existed, an installation
+--   that turned it off went back to "every submit generates", which is the
+--   very defect the guard was built to fix (one requirement point used to
+--   accumulate up to fourteen near-identical cases and reviewers folded them
+--   by hand). A row whose "off" position is a known defect is not a setting;
+--   it is an escape hatch that only ever loses.
+--
+-- What stays tunable:
+--   ai.gen.case-dedup-threshold keeps the similarity cut for the cross-kind
+--   restatement check (0.5~1.0, factory 0.90). How strict the guard is has
+--   real business meaning; whether to check at all does not.
+--
+-- Impact: one config row deleted. Nothing reads the key any more, so an
+-- existing deployment loses only the row on upgrade; re-running is a no-op.
+DELETE FROM tp_sys_config WHERE config_key = 'ai.gen.case-dedup.enabled';

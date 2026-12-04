@@ -27,6 +27,13 @@ import java.time.LocalDateTime;
  * @param comparisonKind replay axis: template / route / head
  * @param controlRef control subject name on non-template axes (model route row)
  * @param candidateRef candidate subject name on non-template axes
+ * @param recallPercent pipeline axis: exact recall percentage (null on other axes)
+ * @param precisionPercent pipeline axis: exact precision percentage (null on other axes)
+ * @param hallucinationPercent pipeline axis: exact anchorless-output percentage (null on other axes)
+ * @param semanticRecallPercent pipeline axis: semantic recall percentage (null when the
+ *                              embedding route was unavailable or on other axes)
+ * @param semanticPrecisionPercent pipeline axis: semantic precision percentage
+ * @param semanticHallucinationPercent pipeline axis: semantic-reading anchorless-output percentage
  */
 public record GoldenDriftVerdict(
         Long id,
@@ -46,5 +53,24 @@ public record GoldenDriftVerdict(
         LocalDateTime createdAt,
         String comparisonKind,
         String controlRef,
-        String candidateRef) {
+        String candidateRef,
+        BigDecimal recallPercent,
+        BigDecimal precisionPercent,
+        BigDecimal hallucinationPercent,
+        BigDecimal semanticRecallPercent,
+        BigDecimal semanticPrecisionPercent,
+        BigDecimal semanticHallucinationPercent) {
+
+    /** Pre-semantic shape: the semantic triple stays null (rows recorded before the axis landed). */
+    public GoldenDriftVerdict(Long id, String templateDomain, String templateName, long candidateVersionId,
+                              long controlVersionId, String packName, Integer packVersion,
+                              String snapshotDigest, int sampleTotal, int driftedCount,
+                              BigDecimal driftPercentPp, int thresholdPp, boolean passed,
+                              String note, LocalDateTime createdAt,
+                              String comparisonKind, String controlRef, String candidateRef) {
+        this(id, templateDomain, templateName, candidateVersionId, controlVersionId, packName,
+                packVersion, snapshotDigest, sampleTotal, driftedCount, driftPercentPp,
+                thresholdPp, passed, note, createdAt, comparisonKind, controlRef, candidateRef,
+                null, null, null, null, null, null);
+    }
 }

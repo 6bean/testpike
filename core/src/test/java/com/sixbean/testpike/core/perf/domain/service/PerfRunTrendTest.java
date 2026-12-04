@@ -272,6 +272,6 @@ class PerfRunTrendTest {    /** Suite-exclusive executor seat prefix (fresh-inst
 
         assertThatThrownBy(() -> perfReportService.trend(otherProject, scenarioId))
                 .isInstanceOf(ServiceException.class)
-                .hasMessageContaining("压测场景不存在或不属于该项目");
+                .hasMessageContaining("perf scenario does not exist");
     }
 }

@@ -12,6 +12,7 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.util.UriComponentsBuilder;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * RestClient implementation of the cluster command read port
@@ -38,6 +39,23 @@ public class RestCoreClusterCommandClient implements CoreClusterCommandClient {
         }
         return RestClientInvoker.call(rest, HttpMethod.GET, builder.build().encode().toUriString(), null,
                 new ParameterizedTypeReference<Response<List<ClusterCommandView>>>() {
+                }, UserContext.currentUserId());
+    }
+
+    @Override
+    public ClusterCommandView enqueuePlatformUpgrade(long targetTokenId, String targetVersion) {
+        // The body shape is core's enqueue contract; the command/target type pair is
+        // fixed here because this bridge exists only for the platform self-upgrade
+        // face (engine/node dispatch stays on its own plan surfaces). No local
+        // pre-verdict: core answers blank pins and dead tokens with readable refusals.
+        Map<String, Object> body = Map.of(
+                "commandType", "platform-upgrade",
+                "targetType", "enroll-token",
+                "targetId", targetTokenId,
+                "payload", Map.of("target_version", targetVersion == null ? "" : targetVersion),
+                "operator", String.valueOf(UserContext.currentUserId()));
+        return RestClientInvoker.call(rest, HttpMethod.POST, "/internal/cluster/commands/enqueue", body,
+                new ParameterizedTypeReference<Response<ClusterCommandView>>() {
                 }, UserContext.currentUserId());
     }
 }

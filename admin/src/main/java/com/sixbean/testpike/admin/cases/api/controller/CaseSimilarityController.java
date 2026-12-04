@@ -47,10 +47,17 @@ public class CaseSimilarityController {
     @PostMapping("/similarity-check")
     public Response<List<SimilarityHitView>> check(@RequestBody SimilarityCheckRequest request) {
         if (request == null || request.projectId() == null) {
-            throw new ServiceException("缺少项目 ID（projectId）", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException(
+                    "Missing project id (projectId): similarity checks run per project. Pick a"
+                            + " project in the header, then start the check from the editing area on"
+                            + " the case detail page.",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("admin.simNeedsProject");
         }
         if (request.queryText() == null || request.queryText().isBlank()) {
-            throw new ServiceException("缺少待检测文本（queryText）", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException(
+                    "Missing text to check (queryText): fill in the case title or body in the"
+                            + " editing area on the case detail page, then start the similarity check.",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("admin.simNeedsText");
         }
         guard.assertCanView(UserContext.current(), request.projectId());
 
@@ -58,7 +65,7 @@ public class CaseSimilarityController {
         try {
             hits = aiClient.search(request.projectId(), request.queryText(), SCENE_SIMILARITY, null);
         } catch (RuntimeException e) {
-            log.warn("A9 相似检测暂不可用（project={}）：{}", request.projectId(), e.getMessage());
+            log.warn("A9 similarity check is temporarily unavailable (project={}): {}", request.projectId(), e.getMessage());
             return Response.builderSuccess(List.of());
         }
 

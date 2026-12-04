@@ -6,6 +6,7 @@ import sys
 
 from config import ExecutorConfig
 from driver.visual_diff import diff_ratio
+from driver.driver_death import classify_driver_death, plain_driver_death_detail
 from driver.webdriver import BrowserLaunchError, RunOutcome, WebDriverExecutor
 from protocol import ExecutorProtocolClient
 
@@ -81,6 +82,9 @@ def main(argv: list[str]) -> int:
         executor._visual_compare = build_visual_compare_port(
             executor, ExecutorProtocolClient(cfg.api_base_url,
                                              cfg.request_timeout))
+        # Registered executor identity for plain-word failure copy (the
+        # driver-death notice names the machine exactly as the fleet knows it).
+        executor.executor_name = cfg.name
         executor.start()
         outcome = executor.run(
             task.get("actionJson", ""),
@@ -100,7 +104,11 @@ def main(argv: list[str]) -> int:
     except BrowserLaunchError as e:
         outcome = RunOutcome(result="fail", error_type=3, error_detail=str(e))
     except Exception as e:
-        outcome = RunOutcome(result="fail", error_type=3, error_detail=f"执行异常: {e}")
+        kind = classify_driver_death(str(e))
+        outcome = RunOutcome(
+            result="fail", error_type=3,
+            error_detail=(plain_driver_death_detail(kind, cfg.name, str(e))
+                          if kind else f"执行异常: {e}"))  # no-cjk-keep: pre-existing fallback wording, zero drift
     finally:
         if executor is not None:
             try:

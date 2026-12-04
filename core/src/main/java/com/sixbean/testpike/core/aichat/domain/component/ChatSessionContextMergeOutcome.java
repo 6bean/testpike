@@ -21,5 +21,6 @@ public record ChatSessionContextMergeOutcome(boolean changed, String mergedJson)
 
     /** The anchor keys a question may move on the session context. */
     public static final List<String> OVERRIDE_KEYS =
-            List.of("route", "projectId", "objectId", "executionId", "analysisId", "documentId");
+            List.of("route", "projectId", "objectId", "executionId",
+                    "analysisId", "documentId", "helpDomain", "pageTitle");
 }

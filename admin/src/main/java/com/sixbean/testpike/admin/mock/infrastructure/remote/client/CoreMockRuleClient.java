@@ -1,6 +1,7 @@
 package com.sixbean.testpike.admin.mock.infrastructure.remote.client;
 
 import com.sixbean.testpike.admin.mock.api.dto.MockAiJobCreateRequest;
+import com.sixbean.testpike.admin.mock.api.dto.MockAiJobConfirmResultView;
 import com.sixbean.testpike.admin.mock.api.dto.MockAiJobDraftItemView;
 import com.sixbean.testpike.admin.mock.api.dto.MockAiJobEstimateView;
 import com.sixbean.testpike.admin.mock.api.dto.MockAiJobView;
@@ -235,9 +236,10 @@ public interface CoreMockRuleClient {
      * Human-ticked drafts into the rule source — the only AI ingress. The
      * preview-only state gate, per-stub save-chain validation and the forced
      * source=nl-ai provenance all stay core-side; the bridge forwards the
-     * ticked list and lands nothing itself.
+     * ticked list and lands nothing itself. The receipt names every refused
+     * row, so a bulk pass is never all-or-nothing.
      */
-    List<MockStubView> confirmAiJob(long jobId, List<MockStubInput> selectedStubs);
+    MockAiJobConfirmResultView confirmAiJob(long jobId, List<MockStubInput> selectedStubs);
 
     /** Throw a live job away (terminal-state refusal is core's sealed-history rule). */
     MockAiJobView ignoreAiJob(long jobId);

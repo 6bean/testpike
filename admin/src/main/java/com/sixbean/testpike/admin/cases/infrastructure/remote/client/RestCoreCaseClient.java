@@ -61,7 +61,8 @@ public class RestCoreCaseClient implements CoreCaseClient {
                                         Integer confidence, Long assigneeId, Integer phase,
                                         List<Long> tagIds, String sortBy, String sortDir, int page, int size,
                                         Boolean excellentOnly, long programId,
-                                        String sourceFacet, Integer evidenceGrade) {
+                                        String sourceFacet, Integer evidenceGrade,
+                                        String automationTarget) {
         String uri = UriComponentsBuilder.fromPath("/internal/cases")
                 .queryParam("projectId", projectId)
                 .queryParamIfPresent("programId",
@@ -78,6 +79,7 @@ public class RestCoreCaseClient implements CoreCaseClient {
                 .queryParamIfPresent("excellentOnly", Optional.ofNullable(excellentOnly))
                 .queryParamIfPresent("sourceFacet", Optional.ofNullable(sourceFacet))
                 .queryParamIfPresent("evidenceGrade", Optional.ofNullable(evidenceGrade))
+                .queryParamIfPresent("automationTarget", Optional.ofNullable(automationTarget))
                 .queryParam("page", page)
                 .queryParam("size", size)
                 .build().encode().toUriString();
@@ -201,6 +203,14 @@ public class RestCoreCaseClient implements CoreCaseClient {
     public long deleteCase(long caseId) {
         Long id = call(HttpMethod.DELETE, "/internal/cases/" + caseId, null, new ParameterizedTypeReference<>() {
         });
+        return id == null ? 0L : id;
+    }
+
+    @Override
+    public long deleteCaseInBatch(long caseId, int batchSize) {
+        Long id = call(HttpMethod.DELETE, "/internal/cases/" + caseId + "?batchSize=" + batchSize, null,
+                new ParameterizedTypeReference<>() {
+                });
         return id == null ? 0L : id;
     }
 

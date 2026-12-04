@@ -21,6 +21,8 @@ export interface DocumentView {
   errorMsg: string | null
   /** category value (doc_category: TEST_SPEC / REQUIREMENT_DOC / DDL_DICT / REFERENCE) */
   category: string | null
+  /** owning document-set id (null = the document lives on its own; server single source) */
+  setId: number | null
   /** per-document switch: feeds the requirement-point extraction pipeline */
   useForExtraction: boolean
   /** per-document switch: injects this document into case-generation prompts */
@@ -41,7 +43,18 @@ export interface DocumentView {
 export const DOC_MAX_SIZE_MB = 50
 
 
-export const DOC_ACCEPT = '.md,.markdown,.pdf'
+export const DOC_ACCEPT = '.md,.markdown,.pdf,.docx,.xlsx,.pptx,.txt,.csv,.png,.jpg,.jpeg,.webp,.gif,.bmp'
+
+/** Image-family document types that ride the async transcription chain.
+ *  Mirrors common DocumentFileTypes.IMAGE_TYPES (png / jpg / webp / gif /
+ *  bmp) — keep both sides in one batch when extending. */
+const IMAGE_DOC_TYPES = new Set(['png', 'jpg', 'webp', 'gif', 'bmp'])
+
+/** True when a stored document's type goes through image transcription, i.e.
+ *  its row carries an image-parse process trail (parse-detail door gate). */
+export function isImageDocType(fileType: string | null | undefined): boolean {
+  return !!fileType && IMAGE_DOC_TYPES.has(fileType)
+}
 
 /** Document category options (doc_category value set; mirrors core DocumentServiceImpl.CATEGORIES — keep both sides in one batch when extending).
  *  Display order follows the user mindset on the document surfaces (the
@@ -75,12 +88,13 @@ export function docCategoryTagType(v: string | null | undefined): 'primary' | 'w
   return 'info'
 }
 
-/** Document list (project segment; optional status/category/keyword filters — category is an exact value, empty = all) */
+/** Document list (project segment; optional status/category/keyword/setId filters — category is an exact value, empty = all; setId narrows to one document set, absent = every row) */
 export function listDocuments(params: {
   projectId: number
   status?: number | null
   category?: string | null
   keyword?: string
+  setId?: number | null
   page?: number
   size?: number
   sortBy?: string
@@ -133,13 +147,75 @@ export function uploadDocument(
   projectId: number,
   file: File,
   category?: string | null,
+  setId?: number | null,
   onProgress?: ProgressFn,
 ): Promise<DocumentView> {
   const extra: Record<string, string> = { projectId: String(projectId) }
   if (category) {
     extra.category = category
   }
+  if (setId != null) {
+    extra.setId = String(setId)
+  }
   return postMultipart<DocumentView>('/ai/documents', file, extra, onProgress, 120000)
+}
+
+/** One rejected file inside a batch upload (mirrors the admin DTO). */
+export interface DocumentBatchFailure {
+  /** 1-based position within the submitted selection. */
+  index: number
+  fileName: string
+  reason: string
+  messageKey: string | null
+  params: unknown[]
+}
+
+/** Outcome of one batch upload request (partial failure is the designed shape). */
+export interface DocumentBatchResult {
+  total: number
+  successCount: number
+  failureCount: number
+  documents: DocumentView[]
+  failures: DocumentBatchFailure[]
+}
+
+/**
+ * Batch upload door: the whole selection lands in one request against
+ * POST /ai/documents/batch, which reuses the verified single-file pipeline per
+ * file server-side — there is deliberately no second validation ladder and no
+ * client-side fan-out loop here. A rejected file never voids its siblings; the
+ * result itemises every failure for a per-file retry.
+ */
+export function uploadDocumentsBatch(
+  projectId: number,
+  files: File[],
+  category?: string | null,
+  setId?: number | null,
+  onProgress?: ProgressFn,
+): Promise<DocumentBatchResult> {
+  const fd = new FormData()
+  for (const f of files) {
+    fd.append('files', f)
+  }
+  fd.append('projectId', String(projectId))
+  if (category) {
+    fd.append('category', category)
+  }
+  if (setId != null) {
+    fd.append('setId', String(setId))
+  }
+  // Batch bodies are larger than a single document; keep the same budget as
+  // the one-file channel scaled by nothing artificial — 300s covers 50 small
+  // files over LAN and the ceiling is hot-configurable server-side.
+  return request<DocumentBatchResult>({
+    url: '/ai/documents/batch',
+    method: 'post',
+    data: fd,
+    timeout: 300000,
+    onUploadProgress: (e) => {
+      if (onProgress && e.total) onProgress(Math.round((e.loaded / e.total) * 100))
+    },
+  })
 }
 
 
@@ -165,6 +241,33 @@ export interface ExtractionItem {
   evidence?: string | null
   /** Source anchor: owning chunk row id (null = not attributable, jump disabled) */
   chunkId?: number | null
+  /** Ambiguity marks booked at extraction (absent/empty = nothing flagged):
+   *  wording the reviewer may want to re-check, echoed per row as a marker. */
+  ambiguity?: string[] | null
+  /** Cross-document conflict cards booked under this row's requirement title
+   *  (joint set runs only — single-document previews never carry this key). */
+  conflict?: ExtractionConflictCard[] | null
+}
+
+/** One side of a booked cross-document clash (mirror of admin
+ *  ExtractionConflictClashView): the contributing document row plus its
+ *  verbatim bound face. */
+export interface ExtractionConflictClash {
+  documentId: number | null
+  expression: string
+  bound: string | null
+  unit: string | null
+}
+
+/** Cross-document conflict card booked under one normalised requirement
+ *  title (mirror of admin ExtractionConflictCardView). resolvedDocumentId
+ *  non-null = a reviewer already adopted that document's face through the
+ *  door below; null = the card still awaits the one-click decision. */
+export interface ExtractionConflictCard {
+  title: string
+  documentIds: number[]
+  clash: ExtractionConflictClash[]
+  resolvedDocumentId: number | null
 }
 
 /** One preceding neighbour beside a requested chunk (mirror of admin
@@ -197,6 +300,14 @@ export interface DocumentChunk {
    *  after a re-parse, or foreign): an expected state answered as 200 with
    *  no content, so the door can open on its recorded-excerpt fallback */
   found?: boolean
+}
+
+/** One near-duplicate group of a single extraction generation (candidate only:
+ *  every member row stays in the preview until the reviewer decides). */
+export interface ExtractionMergeGroup {
+  representativeId: number
+  representativeTitle: string
+  memberIds: number[]
 }
 
 /** One uncovered source chunk with the coverage ledger's own reason (mirror
@@ -262,6 +373,14 @@ export interface ExtractionPreview {
   uncoveredChunkCount: number
   /** Source chunk row ids behind the pending steps (ascending). */
   uncoveredChunkIds: number[]
+  /** Rows of this whole generation that read like element or field statements
+   *  rather than testable behaviours (server-computed candidate hint; covers
+   *  every row, not just the current page). 0 or absent = nothing to hint. */
+  assetCandidates?: number
+  /** Near-duplicate row groups of this whole generation (candidate only):
+   *  every member row stays in the preview, nothing is folded without the
+   *  reviewer. 0 groups or absent = nothing to hint. */
+  mergeCandidateGroups?: ExtractionMergeGroup[]
   /** Per-chunk reason rows of the pending coverage steps ( segment A:
  * the residual-gap banner answers "why" straight from these rows). Empty
  * on backends without the ledger half — the banner then keeps its count
@@ -281,6 +400,10 @@ export interface ExtractionPreview {
  * coefficients. Null before the run lands its ledger row (or on backends
  * without the echo) — the view then shows nothing, never a guessed number. */
   fidelity?: ExtractionFidelity | null
+  /** Which transcription leg produced an image upload's text (booked
+   * server-side at the parse-result door). Null/absent for text documents and
+   * while a reparse generation is unbooked — the badge stays hidden. */
+  transcribeRoute?: string | null
   page: number
   size: number
   total: number
@@ -319,6 +442,19 @@ export function extractDocument(
 
 export function getExtraction(id: number, page = 1, size = 20): Promise<ExtractionPreview> {
   return request({ url: `/ai/documents/${id}/extraction`, method: 'get', params: { page, size } })
+}
+
+/** Conflict adoption door (POST /ai/documents/{id}/extraction/resolve-conflict):
+ *  adopts one document face of a booked card. The server rewrites every preview
+ *  row carrying that title to the adopted expression and pins the card closed;
+ *  unknown titles and foreign document ids are refused with the offending value
+ *  named, and replaying the same choice lands nothing new. */
+export function resolveExtractionConflict(
+  id: number,
+  cardTitle: string,
+  chosenDocumentId: number,
+): Promise<void> {
+  return request({ url: `/ai/documents/${id}/extraction/resolve-conflict`, method: 'post', data: { cardTitle, chosenDocumentId } })
 }
 
 /** Explicitly cancel a running extraction (POST /ai/documents/{id}/extraction-cancel).
@@ -361,6 +497,135 @@ export function confirmAllExtraction(id: number): Promise<ConfirmExtractionResul
   // carries a 360s budget (startup key ai.document.confirm-all-forward-read-timeout-seconds),
   // so this call must outlast it rather than abort first.
   return request({ url: `/ai/documents/${id}/confirm-all-extraction`, method: 'post', timeout: 390000 })
+}
+
+
+/** Re-submit door for a failed image parse (POST /ai/documents/{id}/reparse).
+ *  The server claims the failed row under a fresh generation token, flips it
+ *  back to "parsing" and re-dispatches the transcription; the returned view
+ *  carries the new state and revision. */
+export function reparseDocument(id: number): Promise<DocumentView> {
+  return request({ url: `/ai/documents/${id}/reparse`, method: 'post' })
+}
+
+
+/** One row of the picture-text confirmation queue: both sides of the pair
+ * travel inline (picture file name + summary excerpt, matched chapter) plus
+ * the decision fields, so the operator answers a row with one click. Field
+ * names mirror the admin bridge verbatim — nothing is renamed here. */
+export interface ImageLinkQueueRow {
+  linkId: number
+  imageId: number
+  chunkId: number
+  fileName: string
+  summary: string | null
+  chapter: string | null
+  /** anchor = direct structural hit (embedded position), semantic = similarity pick */
+  channel: string
+  /** match confidence in [0,1]; anchor rows carry 1.0 */
+  confidence: number
+  status: string
+  createdAt: string | null
+  /** Reviewer supplement of the picture (null/absent = none). It is merged
+   *  into the digest injected into extraction and case generation, while the
+   *  model summary above stays untouched. */
+  supplement?: string | null
+  /** Archive state of the picture's OCR text layer (null = never archived).
+   *  1 = text archived, 2 = the engine produced no usable text, 3 = read failed. */
+  ocrStatus?: number | null
+  /** Character count of the archived text (null when nothing was archived);
+   *  the text itself rides its own read door. */
+  ocrTextChars?: number | null
+}
+
+export interface ImageLinkQueuePage {
+  items: ImageLinkQueueRow[]
+  total: number
+  page: number
+  size: number
+}
+
+/** Paged confirmation queue of one document (GET /ai/documents/{id}/image-links/queue).
+ * Ordering, page clamping and the unknown-status refusal live in the core ledger. */
+export function fetchImageLinkQueue(
+  id: number,
+  status: string,
+  page = 1,
+  size = 20,
+): Promise<ImageLinkQueuePage> {
+  return request({ url: `/ai/documents/${id}/image-links/queue`, method: 'get', params: { status, page, size } })
+}
+
+/** One-click accept of a candidate link (POST .../image-links/{linkId}/confirm):
+ * the row flips to linked and the pair becomes consumable by extraction. */
+export function confirmImageLink(id: number, linkId: number): Promise<void> {
+  return request({ url: `/ai/documents/${id}/image-links/${linkId}/confirm`, method: 'post' })
+}
+
+/** One-click refusal (POST .../image-links/{linkId}/reject): the candidate is
+ * kept as a rejected row for audit, never silently dropped. */
+export function rejectImageLink(id: number, linkId: number): Promise<void> {
+  return request({ url: `/ai/documents/${id}/image-links/${linkId}/reject`, method: 'post' })
+}
+
+/** Original-picture url of one queue row (GET .../image-links/{linkId}/view-url):
+ *  the clicked picture name answers a short-lived signed read of the stored
+ *  bytes, so the reviewer checks the very picture before answering the row.
+ *  The row's document ownership and the object-existence refusal live in the
+ *  core ledger — do not re-check them here. */
+export function fetchImageLinkViewUrl(id: number, linkId: number): Promise<string> {
+  return request({ url: `/ai/documents/${id}/image-links/${linkId}/view-url`, method: 'get' })
+}
+
+/** Reviewer supplement of one queue row's picture (PUT .../image-links/{linkId}/supplement):
+ *  the model summary is structural, so the reviewer writes down the evidence it
+ *  lost; the text is merged into every downstream digest. A blank text clears it. */
+export function saveImageLinkSupplement(
+  id: number,
+  linkId: number,
+  supplement: string,
+): Promise<string | null> {
+  return request({ url: `/ai/documents/${id}/image-links/${linkId}/supplement`, method: 'put', data: { supplement } })
+}
+
+/** Archived OCR text of one queue row (GET .../image-links/{linkId}/ocr-text):
+ *  the comparison window's text tab asks for the one row under review, so the
+ *  reviewer cross-checks the characters read off the picture against the
+ *  summary. The queue row carries only the archive state and a count; a row
+ *  that was never archived answers a keyed refusal that names the archive
+ *  switch and where to turn it on. */
+export interface ImageLinkOcrText {
+  /** 1 = text archived, 2 = engine produced no usable text, 3 = read failed */
+  status: number
+  engine: string | null
+  archivedAt: string | null
+  text: string | null
+  textChars: number
+  error: string | null
+  /** Words the picture carries but the summary never wrote (deterministic
+   *  comparison, never a model call); each one can be folded into the
+   *  reviewer supplement with one click. */
+  missingKeywords: string[]
+  /** Why the gap list is empty: no-ocr-text / no-summary; null when it stands. */
+  missingReason: string | null
+}
+
+export function fetchImageLinkOcrText(id: number, linkId: number): Promise<ImageLinkOcrText> {
+  return request({ url: `/ai/documents/${id}/image-links/${linkId}/ocr-text`, method: 'get' })
+}
+
+/** Receipt of one single-picture rerun (POST .../image-links/{linkId}/retranscribe). */
+export interface ImageAssetRerunReceipt {
+  imageAssetId: number
+  parseToken: string
+  status: string
+}
+
+/** Re-run the visual summary of exactly this picture (POST .../image-links/{linkId}/retranscribe):
+ *  the rest of the document stays as it is; a second click while one run is in
+ *  flight is refused by name, so the row can surface the reason verbatim. */
+export function rerunImageLinkTranscription(id: number, linkId: number): Promise<ImageAssetRerunReceipt> {
+  return request({ url: `/ai/documents/${id}/image-links/${linkId}/retranscribe`, method: 'post' })
 }
 
 

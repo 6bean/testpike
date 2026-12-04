@@ -104,7 +104,7 @@ class FlakyIsolationDraftFlowTest {
 
         ServiceException error = assertThrows(ServiceException.class, () -> strategy.land(
                 draftRow(42L, 3, "{\"reason\":\"r\"}"), 9L));
-        assertEquals(true, error.getMessage().contains("版本"),
+        assertEquals(true, error.getMessage().contains("draft anchored on version"),
                 "conflict wording must name the version drift for the human");
         verify(caseService, never()).setFlaky(anyLong(), anyLong(), anyBoolean(), anyString());
     }

@@ -86,7 +86,7 @@ class CaseRollbackDraftStrategyTest {
         ServiceException error = assertThrows(ServiceException.class, () -> strategy.land(
                 draftRow(42L, 3, "{\"targetVersion\":1}"), 9L));
         assertEquals(BizErrorCode.VERSION_CONFLICT, error.getCode().intValue());
-        assertEquals(true, error.getMessage().contains("版本"),
+        assertEquals(true, error.getMessage().contains("version"),
                 "conflict wording must name the version drift for the human");
         verify(caseService, never()).rollback(anyLong(), anyLong(), anyInt(), anyInt());
     }

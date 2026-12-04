@@ -15,18 +15,22 @@ import com.sixbean.testpike.core.script.domain.service.ScriptService;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
+import java.text.MessageFormat;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.ResourceBundle;
 import java.util.Set;
 
 
 @Service
 public class AppautoPortabilityServiceImpl implements AppautoPortabilityService {
 
-    
+    /** Wording bundle of the portability precheck result lines; no display sentence is composed here. */
+    private static final String BUNDLE = "locales.appauto-portability";
+
     private static final Map<String, String> FRAMEWORK_FLAG_KEYS = Map.of("FLUTTER", "flutter");
 
     private final JdbcTemplate jdbcTemplate;
@@ -62,33 +66,45 @@ public class AppautoPortabilityServiceImpl implements AppautoPortabilityService 
                         : null,
                 caseId);
         if (caseRow == null) {
-            throw new ServiceException("用例不存在或已删除（id=" + caseId + "）——"
-                    + "迁移预检需要有现行版本的用例，请先确认用例在列（入口：「用例管理」列表）", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Case " + caseId + " does not exist or has been deleted - the"
+                    + " portability precheck needs the current version of the case, so check it in the"
+                    + " \"Case management\" list and start again", BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.rerun.err.caseNotFound", String.valueOf(caseId));
         }
         if (!Long.valueOf(projectId).equals(caseRow.get("projectId"))) {
-            throw new ServiceException("该用例不属于当前项目，无法在本项目发起迁移预检——"
-                    + "请切换到用例所属项目后重试（项目切片在顶栏切换，成员配置见「项目管理」→「成员管理」）", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("This case belongs to another project, so the precheck cannot"
+                    + " start here - switch to the owning project in the header project picker (member"
+                    + " setup lives on the \"Project management\" page) and retry",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.rerun.err.foreignProject");
         }
         if (engineCode == null || engineCode.isBlank()) {
-            throw new ServiceException("迁移预检必须指定目标引擎（换哪个引擎跑）——"
-                    + "请在引擎选择卡片中选择目标引擎后重试（引擎可用目录见「引擎中心」）", BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The portability precheck needs a target engine (the engine to"
+                    + " run on) - pick one in the engine selection card of the \"Case details\" page"
+                    + " and retry", BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.rerun.err.engineRequired");
         }
         AppautoEngineInfo target = engineService.getByCode(
                 engineCode.trim().toUpperCase(Locale.ROOT));
         if (target.status() != 1) {
-            throw new ServiceException("目标引擎「" + target.name() + "（" + target.code()
-                    + "）」已停用/下架，预检不给可跑假象——请在引擎目录启用或换引擎",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Target engine \"" + target.name() + " (" + target.code()
+                    + ")\" is disabled or de-listed, so the precheck would not pretend it can run -"
+                    + " enable it in the engine center page or choose another engine",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.rerun.err.engineDisabled",
+                            target.name(), target.code());
         }
         ScriptInfo script = scriptService.getByCaseId(caseId);
         List<Map<String, Object>> steps = dispatchSupport.extractAppSteps(
                 script == null ? null : script.actionJson());
+        String verbExamples = String.join("/", UiActionContract.IR_VERBS.stream()
+                .map(v -> "app." + v).toList());
         if (steps.isEmpty()) {
-            throw new ServiceException("该用例未编排 app.* IR 步骤（或含 web 步骤混排）——"
-                    + "迁移预检仅适用于纯 App 步骤用例，请先在用例的 App 步骤区编排动作（正确写法：每步动作以 app. 开头，如 "
-                    + String.join("/", UiActionContract.IR_VERBS.stream()
-                            .map(v -> "app." + v).toList()) + "）",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("This case has no app.* IR steps (or mixes web steps in), so"
+                    + " the portability precheck only applies to pure App cases - add the actions in"
+                    + " the App step section of the case first (format: every action starts with app.,"
+                    + " e.g. " + verbExamples + ")", BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("appauto.rerun.err.appStepsRequired", verbExamples);
         }
 
         List<String> rewrites = collectVerbAndFrameworkGaps(target, steps,
@@ -122,9 +138,8 @@ public class AppautoPortabilityServiceImpl implements AppautoPortabilityService 
             }
             String verb = action.substring(UiActionContract.APP_NAMESPACE.length());
             if (!Boolean.TRUE.equals(caps.get(verb))) {
-                gaps.add("第 " + step.getOrDefault("stepNo", "?") + " 步「" + action
-                        + "」——目标引擎「" + target.name() + "」描述符能力位图缺该动词，"
-                        + "需改写：换用该引擎已具备的动作组合实现同等意图，或改选支持该动词的引擎");
+                gaps.add(text("gap.verb", step.getOrDefault("stepNo", "?"), action,
+                        target.name()));
             }
         }
         for (String note : collectFrameworkGaps(profileIdRef, target)) {
@@ -146,11 +161,8 @@ public class AppautoPortabilityServiceImpl implements AppautoPortabilityService 
             if (!UiActionContract.stepRequestsWebview(step)) {
                 continue;
             }
-            gaps.add("第 " + step.getOrDefault("stepNo", "?") + " 步「" + step.get("action")
-                    + "」标记落 WebView 区域（webview 旗标）——目标引擎「" + target.name()
-                    + "」不支持混合 WebView 定位，需改写：换 Appium(WEBVIEW context)/automator"
-                    + "(web 节点)/Mobilewright(无障碍树穿透) 任一支持混合载体的引擎，"
-                    + "或改写该步为原生控件定位（禁静默回落原生层冒充命中）");
+            gaps.add(text("gap.webview", step.getOrDefault("stepNo", "?"), step.get("action"),
+                    target.name()));
         }
         return gaps;
     }
@@ -172,10 +184,7 @@ public class AppautoPortabilityServiceImpl implements AppautoPortabilityService 
         if (supported) {
             return List.of();
         }
-        return List.of("被测应用框架为 " + fw + "（载体档案「" + profile.name()
-                + "」声明）——目标引擎「" + target.name() + "」不具备 " + flagKey
-                + " 能力，该组合无法稳定驱动控件定位，需改写：为该应用改选支持 " + fw
-                + " 的引擎（如 Maestro/Appium），或调整被测应用形态");
+        return List.of(text("gap.framework", fw, profile.name(), target.name(), flagKey));
     }
 
     
@@ -195,11 +204,22 @@ public class AppautoPortabilityServiceImpl implements AppautoPortabilityService 
             boolean dst = target.capabilities() != null
                     && Boolean.TRUE.equals(target.capabilities().get(flag));
             if (src && !dst) {
-                notes.add("能力收窄提示：原引擎「" + source.name() + "」具备 " + flag
-                        + " 能力，目标引擎「" + target.name() + "」不具备——相关步骤仍能执行，"
-                        + "但该形态能力（如混合页内定位）将回落为原生控件视角，结果需人工复核");
+                notes.add(text("note.flagShrink", source.name(), flag, target.name()));
             }
         }
         return List.copyOf(notes);
+    }
+
+    /** Reads one display pattern from the wording bundle; args are pre-stringified to keep digits literal. */
+    private static String text(String key, Object... args) {
+        String pattern = ResourceBundle.getBundle(BUNDLE).getString(key);
+        if (args.length == 0) {
+            return pattern;
+        }
+        String[] values = new String[args.length];
+        for (int i = 0; i < args.length; i++) {
+            values[i] = String.valueOf(args[i]);
+        }
+        return new MessageFormat(pattern).format(values);
     }
 }

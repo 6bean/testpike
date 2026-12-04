@@ -8,6 +8,7 @@ import com.sixbean.testpike.common.rbac.RoleTemplate;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Method;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -49,6 +50,8 @@ class ExecutorDomainPermissionWiringTest {
         assertEquals(KEY_J5, permOf("listCaseHistory", long.class, long.class,
                         int.class, int.class),
                 "用例执行历史=J5 功能点即本端点（02 §2.7 J5 数据源）");
+        assertEquals(KEY_J5, permOf("assertPerturbSummaries", long.class, List.class),
+                "杀断率读面与用例执行历史同 J5 切片（用例详情/覆盖账共用）");
 
         assertTrue(permOf("listTasks", long.class, int.class, int.class,
                         String.class, String.class, Long.class, String.class) == null,

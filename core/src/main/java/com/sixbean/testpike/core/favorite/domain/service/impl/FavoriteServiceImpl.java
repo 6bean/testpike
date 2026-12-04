@@ -1,9 +1,8 @@
 package com.sixbean.testpike.core.favorite.domain.service.impl;
 
-import com.sixbean.testpike.common.exception.BizErrorCode;
-import com.sixbean.testpike.common.exception.ServiceException;
 import com.sixbean.testpike.core.favorite.api.dto.FavoriteItem;
 import com.sixbean.testpike.core.favorite.domain.component.FavoriteEntitySpec;
+import com.sixbean.testpike.core.favorite.domain.component.FavoriteRefusals;
 import com.sixbean.testpike.core.favorite.domain.service.FavoriteService;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -51,8 +50,7 @@ public class FavoriteServiceImpl implements FavoriteService {
         Long total = jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM tp_favorite WHERE user_id = ?", Long.class, userId);
         if (total != null && total >= MAX_FAVORITES) {
-            throw new ServiceException("收藏数量已达上限（" + MAX_FAVORITES + "），请清理后重试",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw FavoriteRefusals.limitReached(MAX_FAVORITES);
         }
         try {
             jdbcTemplate.update("INSERT INTO tp_favorite (user_id, entity_type, entity_id) VALUES (?, ?, ?)",
@@ -131,8 +129,7 @@ public class FavoriteServiceImpl implements FavoriteService {
 
     private void validateType(String entityType) {
         if (entityType == null || !ENTITY_TYPES.contains(entityType)) {
-            throw new ServiceException("收藏类型不支持（仅支持：用例/需求点/缺陷/项目）",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw FavoriteRefusals.typeNotSupported(entityType);
         }
     }
 
@@ -142,8 +139,7 @@ public class FavoriteServiceImpl implements FavoriteService {
             case "requirement" -> REQUIREMENT;
             case "defect" -> DEFECT;
             case "project" -> PROJECT;
-            default -> throw new ServiceException("收藏类型不支持（仅支持：用例/需求点/缺陷/项目）",
-                    BizErrorCode.VALIDATION_ERROR);
+            default -> throw FavoriteRefusals.typeNotSupported(entityType);
         };
     }
 }

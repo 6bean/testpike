@@ -78,7 +78,7 @@ public class SkillMarketServiceImpl implements SkillMarketService {
         int safePage = Math.max(query.page(), 1);
         int safeSize = PageQueryPolicy.enforceSize(query.size());
         long offset = PageQueryPolicy.clampOffset(safePage, safeSize, MAX_OFFSET);
-        String sortColumn = SortColumnPolicy.require(query.sortBy(), SORT_COLUMNS, "SKILL 市场");
+        String sortColumn = SortColumnPolicy.require(query.sortBy(), SORT_COLUMNS, "SKILL market");
         if (sortColumn == null) {
             sortColumn = "s.created_at";
         }
@@ -134,17 +134,20 @@ public class SkillMarketServiceImpl implements SkillMarketService {
     public SkillMarketDownloadView download(Long skillId, String format) {
         SkillInfo skill = skillService.get(skillId);
         if (!ApprovalStateMachine.isPublished(skill.status())) {
-            throw new ServiceException("仅「已发布」的 SKILL 可下载（当前状态：" + skill.statusLabel()
-                    + "）：未发布内容请到「SKILL 管理」页经「提交审批」发布后再下载，"
-                    + "历史版本可在「版本历史」查看",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Only published SKILLs can be downloaded (current status: "
+                    + skill.statusLabel()
+                    + "); click Submit for approval on the SKILL management page and download after"
+                    + " it is published — earlier versions stay in the version history drawer",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("skill.market.downloadNotPublished", skill.statusLabel());
         }
         String fmt = format == null ? "" : format.trim().toLowerCase();
         if (!FORMAT_MD.equals(fmt) && !FORMAT_ZIP.equals(fmt)) {
-            throw new ServiceException("下载格式不支持（当前传入：" + format + "）："
-                    + "正确写法 format=md（单文件）或 zip（打包），"
-                    + "请在「SKILL 市场」页点击「下载」选择格式",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Unsupported download format (received: " + format
+                    + "); use format=md for a single file or zip for a package — pick the format"
+                    + " in the Download dialog on the SKILL market page",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("skill.market.formatUnsupported", format);
         }
         String markdown = skillPackSupport.reconstructMarkdown(
                 readFrontmatter(skill.frontmatterJson()), skillBody(skill.id()));
@@ -169,9 +172,11 @@ public class SkillMarketServiceImpl implements SkillMarketService {
     @Transactional
     public SkillInfo importSkill(Long operatorId, Long projectId, String filename, byte[] content) {
         if (content == null || content.length == 0) {
-            throw new ServiceException("导入文件内容为空：请在「SKILL 市场」页点击「导入 SKILL」"
-                    + "重新选择非空的 .md 或 .zip 文件（提交钮为「导入」）",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The imported file is empty; click Import SKILL on the"
+                    + " SKILL market page and choose a non-empty .md or .zip file"
+                    + " (the submit button is Import)",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("skill.market.importEmpty");
         }
         String name = filename == null ? "" : filename.toLowerCase();
         String markdown = name.endsWith("." + FORMAT_ZIP)
@@ -204,9 +209,12 @@ public class SkillMarketServiceImpl implements SkillMarketService {
             return objectMapper.readValue(json, new TypeReference<>() {
             });
         } catch (Exception e) {
-            throw new ServiceException("SKILL frontmatter 存储内容异常（元数据反序列化失败）："
-                    + "请到「SKILL 管理」页打开「编辑」重新保存以重建元数据，仍失败再联系管理员",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("The stored SKILL frontmatter cannot be read (metadata"
+                    + " deserialization failed); please open Edit on the SKILL management page and save"
+                    + " again to rebuild the metadata, and contact the administrator if it still"
+                    + " fails",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("skill.market.frontmatterUnreadable");
         }
     }
 
@@ -214,9 +222,11 @@ public class SkillMarketServiceImpl implements SkillMarketService {
         try {
             return objectMapper.writeValueAsString(map);
         } catch (Exception e) {
-            throw new ServiceException("frontmatter 序列化失败：" + e.getMessage()
-                    + "——请减少 SKILL 元数据中的特殊字符，再到「SKILL 管理」页「编辑」重新保存重试",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw new ServiceException("Failed to serialize the frontmatter: " + e.getMessage()
+                    + " — please reduce special characters in the SKILL metadata, then save again from"
+                    + " Edit on the SKILL management page",
+                    BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("skill.market.frontmatterSerializeFailed", e.getMessage());
         }
     }
 }

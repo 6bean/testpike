@@ -2,11 +2,6 @@
   <div class="page-root" data-test="skill-market-page">
     <div :class="embedded ? 'skill-market-embedded' : 'page-card'">
       <div class="toolbar">
-        <div class="toolbar-left">
-          <!-- R23: page name lives on the top bar only; this market block is
- embedded as a tab, its duplicate h2 was retired . -->
-          <span class="page-subtitle">{{ t('market.skillSubtitle') }}</span>
-        </div>
         <div class="toolbar-right">
           <el-button type="primary" data-test="market-import-open" @click="openImport">
             <el-icon><Upload /></el-icon>{{ t('market.importSkill') }}
@@ -272,7 +267,7 @@ async function loadTags(): Promise<void> {
           if (!seen.has(tag.id)) seen.set(tag.id, tag)
         }
       } catch {
-        
+        // best-effort tag aggregation: a failed pack keeps its earlier tags
       }
     }
     tagOptions.value = [...seen.values()].sort((a, b) => a.name.localeCompare(b.name, 'zh-CN'))

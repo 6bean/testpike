@@ -66,15 +66,17 @@ public class MockSpaceCreateDraftStrategy implements DraftWriteStrategy {
     @Override
     public Integer land(Map<String, Object> draftRow, long operatorId) {
         DraftLandContext ctx = DraftLandContext.open(draftRow, sessionService, objectMapper,
-                "AI Mock 空间草案内容无法解析，确认创建已拒绝（请重新让 AI 生成提案）");
+                "The AI mock-space draft payload could not be parsed, so the confirmed create was rejected"
+                        + " -- ask the AI to generate a new proposal");
         JsonNode body = ctx.body();
         long draftId = ctx.draftId(), sessionId = ctx.sessionId(), projectId = ctx.projectId();
         String name = body.path("name").asText("").trim();
         String spaceKey = body.path("spaceKey").asText("").trim();
         if (name.isEmpty() || spaceKey.isEmpty()) {
             throw new ServiceException(
-                    "AI Mock 空间草案缺少空间名称 name 或路由标识 spaceKey，无法创建——请在「AI 对话」补全两项后重新生成提案；也可在「仿真空间」页新建空间",
-                    BizErrorCode.VALIDATION_ERROR);
+                    "The AI mock-space draft is missing the space name (payload field name) or the route key (payload field spaceKey), so the space cannot be created"
+                            + " -- ask the AI in the AI Chat panel to fill both fields and regenerate the proposal, or create the space on the Mock Spaces page",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.draft.aiMockSpaceDraft");
         }
         // Every other legality decision (key shape, mode/auth/policy one-of,
         // production-env ban, cross-project env, uniqueness conflict) is

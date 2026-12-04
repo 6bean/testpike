@@ -12,23 +12,19 @@
            action, so the trailing slot carries the settings control ahead of
            refresh, and both screening controls stay in the condition flow. -->
       <div class="filter-bar" data-test="step-healing-filter-bar">
-        <el-select
+        <!-- Case screening reuses the shared remote-search selector (SE ruling
+             tier for large option sources): the previous inline control fetched
+             a single capped page, so any project above that page could not reach
+             its later cases. The shared piece searches server-side and pages on
+             demand, so the picker stays usable at the worst-case scale. -->
+        <CaseSelect
           v-model="caseId"
-          filterable
-          clearable
-          :loading="casesLoading"
-          :placeholder="t('appauto.healing.selectCase')"
-          style="width: 240px"
+          :project-id="projectId"
+          width="240px"
           data-test="step-healing-case-select"
+          :placeholder="t('appauto.healing.selectCase')"
           @change="load"
-        >
-          <el-option
-            v-for="c in caseOptions"
-            :key="c.id"
-            :label="`${c.caseNo} · ${c.title}`"
-            :value="c.id"
-          />
-        </el-select>
+        />
         <el-select
           v-model="statusFilter"
           clearable
@@ -196,7 +192,8 @@ import {
   rejectStepSuggestion,
   type AppautoStepSuggestion,
 } from '@/api/appauto'
-import { getCaseScript, listCases, type CaseItem } from '@/api/case'
+import { getCaseScript } from '@/api/case'
+import CaseSelect from '@/components/CaseSelect.vue'
 
 const { t } = useI18n()
 const router = useRouter()
@@ -232,10 +229,8 @@ const { projectId, followTick } = useProjectPageContext()
 const caseId = ref<number | null>(null)
 const statusFilter = ref<number | '' | undefined>(undefined)
 const loading = ref(false)
-const casesLoading = ref(false)
 const busyId = ref<number | null>(null)
 const rows = ref<AppautoStepSuggestion[]>([])
-const caseOptions = ref<CaseItem[]>([])
 const gateOffVisible = ref(false)
 
 function statusTagType(status: number): 'warning' | 'success' | 'info' {
@@ -269,17 +264,6 @@ async function load() {
 async function onProjectChange() {
   caseId.value = null
   rows.value = []
-  caseOptions.value = []
-  if (!projectId.value) return
-  casesLoading.value = true
-  try {
-    const r = await listCases({ projectId: projectId.value, page: 1, size: 200 })
-    caseOptions.value = r.list || []
-  } catch (e) {
-    ElMessage.error(bizErrorMsg(e, t('appauto.healing.loadFailed')))
-  } finally {
-    casesLoading.value = false
-  }
 }
 
 

@@ -148,6 +148,16 @@ def test_login_state_probe_revisit_journey(logged_in, collectors, api_client, un
         history_btn.first.click()
         dialog = page.locator('[data-test="run-history-table"]')
         expect(dialog).to_be_visible(timeout=15000)
+        # Time columns carry two different business meanings: start = the run's
+        # first frame, last activity = its newest frame. Both must render the
+        # absolute instant to the second; relative wording collapsed them into
+        # one identical string before (the report that filed this check).
+        ts_re = re.compile(r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$")
+        start_text = dialog.locator('[data-test^="run-history-start-"]').first.inner_text().strip()
+        last_text = dialog.locator('[data-test^="run-history-last-"]').first.inner_text().strip()
+        assert ts_re.match(start_text), f"start column not yyyy-MM-dd HH:mm:ss: {start_text!r}"
+        assert ts_re.match(last_text), f"last-activity column not yyyy-MM-dd HH:mm:ss: {last_text!r}"
+        assert start_text <= last_text, f"start after last activity: {start_text} > {last_text}"
         window = open_replay_tail_window(page, run_token)
         # DOM frames catch up with the stored trail (cap-sized window may
         # page lazily; wait bounded, then reconcile against the door).

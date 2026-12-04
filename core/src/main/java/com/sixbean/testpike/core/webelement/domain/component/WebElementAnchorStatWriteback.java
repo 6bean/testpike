@@ -91,15 +91,18 @@ public class WebElementAnchorStatWriteback {
     private final NamedParameterJdbcTemplate namedJdbcTemplate;
     private final ConfigService configService;
     private final WebElementHealthService healthService;
+    private final ExploreVerifiedAnchorUpsert verifiedAnchorUpsert;
 
     public WebElementAnchorStatWriteback(ObjectMapper objectMapper,
                                          NamedParameterJdbcTemplate namedJdbcTemplate,
                                          ConfigService configService,
-                                         WebElementHealthService healthService) {
+                                         WebElementHealthService healthService,
+                                         ExploreVerifiedAnchorUpsert verifiedAnchorUpsert) {
         this.objectMapper = objectMapper;
         this.namedJdbcTemplate = namedJdbcTemplate;
         this.configService = configService;
         this.healthService = healthService;
+        this.verifiedAnchorUpsert = verifiedAnchorUpsert;
     }
 
     /** Result-relay tail hook: see class contract. Never throws. */
@@ -158,6 +161,41 @@ public class WebElementAnchorStatWriteback {
                 recomputeElement(elementId, weight, touched[0] > 0, touched[1] > 0));
         rollDaily(dailyTotals);
         perElementTotals.keySet().forEach(healthService::evaluateDrift);
+        promotePrototypeHits(perElementTotals);
+    }
+
+    /**
+     * Trial-anchor promotion (prototype trial-anchor): a prototype candidate whose
+     * anchor just HIT on the live page has proven itself — it crosses the
+     * execution-verified edge through the one and only lifecycle door
+     * ({@link ExploreVerifiedAnchorUpsert#promoteKnownElement}), no second
+     * state machine, no touch of confirmed rows (replays are no-ops by door
+     * contract). A first-run miss stays a candidate: the stat buckets already
+     * record the attempt, inventing a demotion would be a second scoring
+     * source. Fail-soft: a promotion hiccup never breaks the result relay.
+     */
+    private void promotePrototypeHits(Map<Long, long[]> perElementTotals) {
+        List<Long> hitIds = new ArrayList<>();
+        perElementTotals.forEach((elementId, totals) -> {
+            if (totals[0] > 0) {
+                hitIds.add(elementId);
+            }
+        });
+        if (hitIds.isEmpty()) {
+            return;
+        }
+        try {
+            List<Long> prototypeIds = namedJdbcTemplate.queryForList(
+                    "SELECT id FROM tp_web_element WHERE id IN (:ids) AND state = 0"
+                            + " AND anchors::text LIKE '%source=prototype%'",
+                    new MapSqlParameterSource("ids", hitIds), Long.class);
+            for (Long id : prototypeIds) {
+                verifiedAnchorUpsert.promoteKnownElement(id);
+            }
+        } catch (RuntimeException promotionSkipped) {
+            log.warn("prototype candidate promotion skipped for one relay: {}",
+                    promotionSkipped.getMessage());
+        }
     }
 
     /**

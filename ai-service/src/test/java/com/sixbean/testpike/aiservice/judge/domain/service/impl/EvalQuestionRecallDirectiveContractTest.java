@@ -5,6 +5,7 @@ import com.sixbean.testpike.aiservice.gen.infrastructure.remote.CoreGateway;
 import com.sixbean.testpike.aiservice.llm.domain.component.LlmFallbackChain;
 import com.sixbean.testpike.aiservice.llm.domain.component.ProjectLlmRouter;
 import com.sixbean.testpike.aiservice.llm.pipeline.ExhaustiveRecallDirectives;
+import com.sixbean.testpike.aiservice.llm.pipeline.RequirementGranularityContract;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -37,6 +38,9 @@ class EvalQuestionRecallDirectiveContractTest {
         }
         assertTrue(head.contains(ExhaustiveRecallDirectives.block()),
                 "注入段字节必须等于公共件 block，禁另一份拼写");
+        assertTrue(head.contains(
+                        RequirementGranularityContract.block(RequirementGranularityContract.Face.QUESTION)),
+                "产出粒度段字节必须等于公共件 block（造题面裁掉需求点五类分流）");
     }
 
     @Test
@@ -46,12 +50,15 @@ class EvalQuestionRecallDirectiveContractTest {
         String off = service.behaviorDirectivesHead();
 
         assertFalse(off.contains("【穷尽召回】"), "关态必须零注入");
+        assertFalse(off.contains("【产出粒度】"), "关态必须零注入产出粒度段");
 
         when(coreGateway.getSysConfig(EvalQuestionGenServiceImpl.KEY_RECALL_DIRECTIVE_ENABLED))
                 .thenReturn("1");
         String on = service.behaviorDirectivesHead();
 
-        assertEquals(off + ExhaustiveRecallDirectives.block(), on,
+        assertEquals(off + ExhaustiveRecallDirectives.block()
+                        + RequirementGranularityContract.block(
+                                RequirementGranularityContract.Face.QUESTION), on,
                 "开态=关态逐字节+公共段尾追加（'1' 与 'true' 同判，值域按形状判定）");
     }
 

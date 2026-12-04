@@ -2,6 +2,9 @@
   <!--
  Global AI chat dock shell ( stage 2b, kernel-extracted at stage 3;
  resize + click-outside per adjudication §sixteen rule 6 / D2).
+ tp-dialog-exempt: the width is the persisted per-user drag preference
+ (clamped 320-640, double-click reset, keyboard steps), not a page-level
+ sizing literal -- a fixed tier would remove the resize affordance.
  Right-side drawer mounted once in MainLayout so it opens over any page
  carrying that page's context (§seven). This file is mount-only: the whole
  conversation engine lives in ChatPanel (shared with the standalone page —
@@ -82,6 +85,7 @@ import {
   writeDockPin,
 } from '@/composables/useChatDockPin'
 import { dockOverlayOffsetPx, dockResident as dockResidentJudge } from '@/composables/chatDockLayout'
+import { startPointerDragSession } from '@/composables/usePointerDragSession'
 import {
   DOCK_DEFAULT_WIDTH,
   DOCK_MAX_WIDTH,
@@ -208,40 +212,54 @@ watch(
 
 // Drag persists live (release keeps the last clamped value; the same clamp
 // function covers keyboard steps and the double-click reset — one fold point).
+// The reset path suppresses exactly one write so the bucket stays CLEARED
+// (documented contract: reset = factory default shows again; a stale explicit
+// default written right after the clear would pin today's number forever).
+let skipNextWidthWrite = false
 watch(width, (w) => {
+  if (skipNextWidthWrite) {
+    skipNextWidthWrite = false
+    return
+  }
   writeDockWidth(localStorage, bucket(), w)
 })
 
 function resetWidth() {
-  writeDockWidth(localStorage, bucket(), null)
+  // The guard keeps the skip flag armed only when the watcher will actually
+  // fire (a reset while already at default must not swallow a later write).
+  if (width.value !== DOCK_DEFAULT_WIDTH) skipNextWidthWrite = true
   width.value = DOCK_DEFAULT_WIDTH
+  writeDockWidth(localStorage, bucket(), null)
 }
 
 function stepWidth(delta: number) {
   width.value = clampDockWidth(width.value + delta)
 }
 
-/* Grab strip: pointer drag horizontally resizes; clamped live each move. */
+/* Grab strip: pointer drag horizontally resizes; clamped live each move.
+   The session rides the single fold (usePointerDragSession): pointercancel and
+   a release lost off-window END the drag — window listeners left behind would
+   turn later unpressed pointer moves into unrequested width changes that the
+   live watch then persists (the "dock drifts on its own" defect). */
 let resizeStartX = 0
 let resizeStartWidth = 0
+let endResizeSession: (() => void) | null = null
 
 function onResizePointerDown(e: PointerEvent) {
   resizeStartX = e.clientX
   resizeStartWidth = width.value
-  window.addEventListener('pointermove', onResizePointerMove)
-  window.addEventListener('pointerup', onResizePointerUp)
-}
-
-function onResizePointerMove(e: PointerEvent) {
-  // Dock hangs on the right edge: dragging left grows it, right shrinks it.
-  width.value = clampDockWidth(resizeStartWidth + (resizeStartX - e.clientX))
-}
-
-function onResizePointerUp() {
-  window.removeEventListener('pointermove', onResizePointerMove)
-  window.removeEventListener('pointerup', onResizePointerUp)
-  // Release keeps the clamped value already persisted through the watch.
-  writeDockWidth(localStorage, bucket(), width.value)
+  endResizeSession?.()
+  endResizeSession = startPointerDragSession(e, {
+    onMove: (ev) => {
+      // Dock hangs on the right edge: dragging left grows it, right shrinks it.
+      width.value = clampDockWidth(resizeStartWidth + (resizeStartX - ev.clientX))
+    },
+    onEnd: () => {
+      endResizeSession = null
+      // Release keeps the clamped value already persisted through the watch.
+      writeDockWidth(localStorage, bucket(), width.value)
+    },
+  })
 }
 
 /**
@@ -350,8 +368,8 @@ onUnmounted(() => {
   document.removeEventListener('pointerdown', onDocumentPointerDown, true)
   document.removeEventListener('keydown', onDocumentKeydown, true)
   compactQuery?.removeEventListener('change', syncCompactViewport)
-  window.removeEventListener('pointermove', onResizePointerMove)
-  window.removeEventListener('pointerup', onResizePointerUp)
+  endResizeSession?.()
+  endResizeSession = null
   document.documentElement.style.removeProperty(DOCK_RESERVE_VAR)
   document.documentElement.style.removeProperty(DOCK_OFFSET_VAR)
   document.documentElement.classList.remove('dock-resident')
@@ -388,9 +406,10 @@ onUnmounted(() => {
 </style>
 
 <style>
-/* Drawer body padding zeroed so the grab strip truly hugs the left edge
-   (global scope: the drawer teleports to the body, outside this file's
-   scoped selectors). Width transitions off while dragging stay snappy. */
+/* The drawer body padding is zero on purpose: the 4px grab strip must hug the
+   left edge and the chat panel inside supplies its own band spacing.
+   tp-dialog-gap-exempt: structural edge hug, not a flush form-to-block gap. */
+/* Width transitions off while dragging stay snappy. */
 .ai-chat-drawer .el-drawer__body {
   padding: 0;
 }

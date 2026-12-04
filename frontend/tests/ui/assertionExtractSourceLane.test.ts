@@ -54,10 +54,14 @@ describe('extract source lane: single-source vocabulary', () => {
     expect(v).toContain('变量提取来源 source 仅支持 body / header / cookie')
   })
 
-  it('extract grey example names the three lanes (editor hint width = gate face)', () => {
-    expect(ASSERTION_TYPE_META.extract.example).toContain('source')
+  it('extract grey example names the three lanes (editor hint width = gate face)', async () => {
+    // The meta now carries a locale key (technical vocabulary stays off the
+    // label face); the rendered zh example must still name every lane.
+    const zh = (await import('@/utils/locales/zh-CN')).default
+    const example: string = (zh as any).apitest.assertionType.extract.example
+    expect(example).toContain('source')
     for (const lane of ['body', 'header', 'cookie']) {
-      expect(ASSERTION_TYPE_META.extract.example, `示例缺 ${lane} 支`).toContain(lane)
+      expect(example, `example missing lane ${lane}`).toContain(lane)
     }
   })
 })

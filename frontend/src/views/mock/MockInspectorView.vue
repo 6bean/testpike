@@ -129,7 +129,7 @@
 
       <!-- Request snapshot & match trace (values arrive pre-masked from the pipeline;
            this panel renders them as-is — a second redaction step is deliberately absent). -->
-      <el-drawer v-model="detailVisible" size="46%" :title="t('mockInspector.detailTitle')">
+      <el-drawer v-model="detailVisible" size="720px" :title="t('mockInspector.detailTitle')">
         <div v-if="detail" class="detail-body" data-test="mock-inspector-detail">
           <el-descriptions :column="1" border>
             <el-descriptions-item :label="t('mockInspector.snapshotMethod')">{{ snapText(detail, 'method') }}</el-descriptions-item>
@@ -524,7 +524,6 @@ void loadSpaces()
 .mock-inspector-page { padding: 16px 20px; }
 .page-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; margin-bottom: 12px; }
 .page-title { margin: 0; font-size: 18px; }
-.page-subtitle { margin: 4px 0 0; font-size: 12px; color: var(--el-text-color-secondary); }
 .header-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .health-bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 6px; margin-bottom: 12px; font-size: 13px; }
 .health-bar .health-icon { flex: none; }

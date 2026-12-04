@@ -9,7 +9,6 @@ import com.sixbean.testpike.admin.apitest.api.dto.RunView;
 import com.sixbean.testpike.admin.apitest.app.component.ApiTestAccessResolver;
 import com.sixbean.testpike.admin.apitest.infrastructure.remote.client.CoreApiRunClient;
 import com.sixbean.testpike.admin.auth.api.dto.CurrentUser;
-import com.sixbean.testpike.admin.auth.app.component.UserContext;
 import com.sixbean.testpike.admin.project.app.component.ProjectAccessGuard;
 import com.sixbean.testpike.common.clientobject.Response;
 import com.sixbean.testpike.common.exception.BizErrorCode;
@@ -55,22 +54,14 @@ class ApiRunCompareBridgeTest {
 
     @AfterEach
     void clearUser() {
-        UserContext.clear();
-    }
-
-    private void login() {
-        UserContext.set(new CurrentUser(7L, "u", "名", "部", List.of("TESTER"), 0L, null));
-    }
-
-    private RunView run(long id, long requestId) {
-        return new RunView(id, requestId, 2L, 1, 120L, "[]", "", "");
+        ApiRunBridgeTestSupport.clearUser();
     }
 
     @Test
     void compare_guards_both_sides_before_core_and_passes_view_through() {
-        login();
-        when(client.getRun(11L)).thenReturn(run(11L, 5L));
-        when(client.getRun(12L)).thenReturn(run(12L, 6L));
+        ApiRunBridgeTestSupport.login();
+        when(client.getRun(11L)).thenReturn(ApiRunBridgeTestSupport.run(11L, 5L));
+        when(client.getRun(12L)).thenReturn(ApiRunBridgeTestSupport.run(12L, 6L));
         when(accessResolver.projectIdOfRequest(5L)).thenReturn(11L);
         when(accessResolver.projectIdOfRequest(6L)).thenReturn(11L);
         when(client.compareRuns(11L, 12L)).thenReturn(new ResponseCompareView(
@@ -91,9 +82,9 @@ class ApiRunCompareBridgeTest {
 
     @Test
     void compare_nonmember_is_refused_and_core_compare_is_never_called() {
-        login();
-        when(client.getRun(11L)).thenReturn(run(11L, 5L));
-        when(client.getRun(12L)).thenReturn(run(12L, 6L));
+        ApiRunBridgeTestSupport.login();
+        when(client.getRun(11L)).thenReturn(ApiRunBridgeTestSupport.run(11L, 5L));
+        when(client.getRun(12L)).thenReturn(ApiRunBridgeTestSupport.run(12L, 6L));
         when(accessResolver.projectIdOfRequest(5L)).thenReturn(11L);
         when(accessResolver.projectIdOfRequest(6L)).thenReturn(99L);
         org.mockito.Mockito.doThrow(new ServiceException("无权限", BizErrorCode.FORBIDDEN))
@@ -105,9 +96,9 @@ class ApiRunCompareBridgeTest {
 
     @Test
     void compare_core_400_no_snapshot_text_passes_through_verbatim() {
-        login();
-        when(client.getRun(11L)).thenReturn(run(11L, 5L));
-        when(client.getRun(12L)).thenReturn(run(12L, 5L));
+        ApiRunBridgeTestSupport.login();
+        when(client.getRun(11L)).thenReturn(ApiRunBridgeTestSupport.run(11L, 5L));
+        when(client.getRun(12L)).thenReturn(ApiRunBridgeTestSupport.run(12L, 5L));
         when(accessResolver.projectIdOfRequest(5L)).thenReturn(11L);
         when(client.compareRuns(11L, 12L)).thenThrow(new ServiceException(
                 "该运行未派发执行或派发单已清理，无响应快照可比对", BizErrorCode.VALIDATION_ERROR));

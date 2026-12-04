@@ -4,6 +4,7 @@ import re
 import httpx
 import pytest
 from playwright.sync_api import expect
+from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 from conftest import (
     BASE_URL,
@@ -86,6 +87,7 @@ def _j6_full_flow(page, api_client, collectors, uniq, pid):
 
     page.locator('[data-test="detail-trial-run"]').click()
     expect(page.locator('[data-test="env-select-dialog"]')).to_be_visible(timeout=10000)
+    print("[GAUGE]", assert_dialog_zero_phantom_scrollbar(page, '[data-test="env-select-dialog"]'))
 
     page.locator('[data-test="env-select"]').click()
     options = page.locator(".el-select-dropdown:visible .el-select-dropdown__item")
@@ -101,6 +103,7 @@ def _j6_full_flow(page, api_client, collectors, uniq, pid):
     page.locator('.el-select-dropdown:visible .el-select-dropdown__item:has-text("测试")').first.click()
     page.locator('[data-test="env-select-confirm"]').click()
     expect(page.locator('[data-test="trial-result-dialog"]')).to_be_visible(timeout=10000)
+    print("[GAUGE]", assert_dialog_zero_phantom_scrollbar(page, '[data-test="trial-result-dialog"]'))
     wait_trial_success(page)
     page.locator('[data-test="trial-dialog-close"]').click()
 

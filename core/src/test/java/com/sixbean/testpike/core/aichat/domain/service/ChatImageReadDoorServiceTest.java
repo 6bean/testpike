@@ -75,7 +75,7 @@ class ChatImageReadDoorServiceTest {
         ServiceException refusal = assertThrows(ServiceException.class,
                 () -> chatImageService.presignReadUrl(otherProject, info.objectKey()));
 
-        assertTrue(refusal.getMessage().contains("不属于"), refusal.getMessage());
+        assertTrue(refusal.getMessage().contains("belongs to another project"), refusal.getMessage());
     }
 
     @Test

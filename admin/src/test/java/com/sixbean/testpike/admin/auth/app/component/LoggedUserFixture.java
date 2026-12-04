@@ -20,7 +20,7 @@ public final class LoggedUserFixture {
 
     /** Bind a TEST_LEAD member user (id=userId) as the current request user. */
     public static void loginAsTestLead(long userId) {
-        UserContext.set(new CurrentUser(userId, "u" + userId, "U", "测试",
+        UserContext.set(new CurrentUser(userId, "u" + userId, "U", "Test",
                 List.of("TEST_LEAD"), System.currentTimeMillis() + 3600_000, null));
     }
 

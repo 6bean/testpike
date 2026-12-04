@@ -1,5 +1,6 @@
 package com.sixbean.testpike.core.aichat.domain.service;
 
+import com.sixbean.testpike.common.aichat.ChatDocAttachment;
 import com.sixbean.testpike.common.aichat.ChatImageAttachment;
 import com.sixbean.testpike.common.aichat.ChatObjectRef;
 import com.sixbean.testpike.core.aichat.api.dto.ChatRunInfo;
@@ -26,6 +27,10 @@ public interface ChatRunService {
  * @param attachments raw user-image attachments from the wire — likewise
  * canonicalised here , including the
  * project-slice check of every storage key
+ * @param docAttachments raw chat-document attachments from the wire
+ * — canonicalised and project-slice re-checked at
+ * the same single door (chat-doc channel), an
+ * absent list keeps the exact old run shape
  * @param systemManager vertical verdict decided once on the admin session
  * face — forwarded verbatim
  * onto the run message; core never re-reads the session
@@ -38,7 +43,16 @@ public interface ChatRunService {
     ChatRunInfo openRun(long sessionId, long userId, String prompt,
                         List<ChatObjectRef> refObjects,
                         List<ChatImageAttachment> attachments, boolean systemManager,
-                        String questionContextJson);
+                        String questionContextJson, List<ChatDocAttachment> docAttachments);
+
+    /** Pre-document-channel door shape (old wire bodies): empty doc list. */
+    default ChatRunInfo openRun(long sessionId, long userId, String prompt,
+                                List<ChatObjectRef> refObjects,
+                                List<ChatImageAttachment> attachments, boolean systemManager,
+                                String questionContextJson) {
+        return openRun(sessionId, userId, prompt, refObjects, attachments, systemManager,
+                questionContextJson, null);
+    }
 
     /** Pre-question-context door shape (old callers): no per-question anchor. */
     default ChatRunInfo openRun(long sessionId, long userId, String prompt,
@@ -54,3 +68,4 @@ public interface ChatRunService {
         return openRun(sessionId, userId, prompt, refObjects, attachments, false);
     }
 }
+

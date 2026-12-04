@@ -12,10 +12,13 @@ import com.sixbean.testpike.admin.judge.api.dto.EvalSetRaiseBody;
 import com.sixbean.testpike.admin.judge.api.dto.EvalSampleView;
 import com.sixbean.testpike.admin.judge.api.dto.EvalSetVersionOptionView;
 import com.sixbean.testpike.admin.judge.api.dto.EvalSetVersionView;
+import com.sixbean.testpike.admin.judge.api.dto.GenerationBatchView;
 import com.sixbean.testpike.admin.judge.api.dto.QaGenEventView;
 import com.sixbean.testpike.admin.judge.api.dto.QaGenJobView;
 import com.sixbean.testpike.admin.judge.api.dto.QaGenRunView;
 import com.sixbean.testpike.admin.judge.api.dto.QaGenSubmitView;
+import com.sixbean.testpike.admin.judge.api.dto.VariantExpandBody;
+import com.sixbean.testpike.admin.judge.api.dto.VariantStrategyView;
 import com.sixbean.testpike.admin.judge.infrastructure.remote.client.CoreJudgeClient;
 import com.sixbean.testpike.admin.judge.infrastructure.remote.client.JudgeAiClient;
 import com.sixbean.testpike.admin.project.app.component.ProjectAccessGuard;
@@ -121,6 +124,63 @@ public class EvalSetController {
      * core's samples GET — version/anchor decisions stay single-source in
      * core, this bridge rethrows core rejections with the same code).
      */
+    /** Variant-lineage ledger door (which generation batches still own rows). */
+    @RequirePermission("perm:judge:evalset:view")
+    @GetMapping("/variant-batches")
+    public Response<List<GenerationBatchView>> variantBatches() {
+        return Response.builderSuccess(coreClient.variantBatches());
+    }
+
+    /** One-click exact rollback of a variant generation batch (manage door). */
+    @RequirePermission("perm:judge:evalset:manage")
+    @PostMapping("/variant-batches/remove")
+    public Response<Integer> removeVariantBatch(@RequestParam String genBatch) {
+        return Response.builderSuccess(
+                coreClient.removeVariantBatch(genBatch, UserContext.currentUserId()));
+    }
+
+    /**
+     * Variant-expansion submit door. The declared project is guarded here;
+     * which seed rows qualify, how strategies are planned and how produced rows
+     * are published are decided inside ai-service, so the bridge only forwards
+     * the body with the session identity. The answer is the generation-batch id,
+     * which is also the tail-window run token and the rollback key.
+     */
+    @RequirePermission("perm:judge:qagen:run")
+    @PostMapping("/variant-expand")
+    public Response<String> variantExpand(@RequestBody VariantExpandBody request) {
+        CurrentUser user = UserContext.current();
+        guard.assertCanView(user, request.projectId());
+        return Response.builderSuccess(aiClient.submitExpansion(request, user.userId()));
+    }
+
+    /**
+     * Tail window of one expansion batch (replay-idempotent cursor face, same
+     * event view as the question-generation lane). A null limit defers to the
+     * ai-service hot key so no second default value exists here.
+     */
+    @RequirePermission("perm:judge:qagen:run")
+    @GetMapping("/variant-expand-events")
+    public Response<List<QaGenEventView>> variantExpandEvents(@RequestParam String batchId,
+                                                             @RequestParam(defaultValue = "0") long cursor,
+                                                             @RequestParam(required = false) Integer limit) {
+        return Response.builderSuccess(
+                aiClient.expansionEvents(batchId, cursor, limit, UserContext.currentUserId()));
+    }
+
+    /**
+     * Strategy catalog door for the variant dialog. The registry lives in
+     * ai-service (adding a catalog row reaches the page with no code change);
+     * this bridge relays the rows untouched and only needs the set-view key,
+     * so an operator can inspect what is registered before deciding to run.
+     */
+    @RequirePermission("perm:judge:evalset:view")
+    @GetMapping("/variant-strategies")
+    public Response<List<VariantStrategyView>> variantStrategies() {
+        return Response.builderSuccess(
+                aiClient.variantStrategies(UserContext.currentUserId()));
+    }
+
     @RequirePermission("perm:judge:evalset:view")
     @GetMapping("/samples")
     public Response<List<EvalSampleView>> samples(@RequestParam String setName,

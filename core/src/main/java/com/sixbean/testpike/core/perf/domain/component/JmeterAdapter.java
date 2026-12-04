@@ -2,8 +2,6 @@ package com.sixbean.testpike.core.perf.domain.component;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.sixbean.testpike.common.exception.BizErrorCode;
-import com.sixbean.testpike.common.exception.ServiceException;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -104,14 +102,11 @@ public class JmeterAdapter implements EngineAdapter {
     public String launch(String artifact, Map<String, Object> runContext) {
         Path binary = resolveBinary();
         if (binary == null) {
-            throw new ServiceException("JMeter 引擎二进制缺失（进程边界口径=执行机自装，"
-                    + "PATH 未找到 jmeter）：请在执行机安装 Apache JMeter 并加入 PATH，"
-                    + "或配置 testpike.perf.jmeter-bin 指向可执行文件后重试；"
-                    + "禁止静默切换 K6/Gatling 顶替 JMeter 引擎", BizErrorCode.VALIDATION_ERROR);
+            throw PerfEngineRefusals.binaryMissing("JMeter",
+                    "PATH does not contain jmeter and \"testpike.perf.jmeter-bin\" is unset or not executable");
         }
         if (!artifactBundler.handleReadable(artifact)) {
-            throw new ServiceException("JMeter 压测无法启动：编译产物不存在或不可读「"
-                    + artifact + "」——请到「压测工作台」相应场景行重新「保存场景」触发编译，成功后再「发起压测」", BizErrorCode.VALIDATION_ERROR);
+            throw PerfEngineRefusals.artifactUnreadable("JMeter", artifact);
         }
         // The subprocess `jmeter -n -t plan.jmx -l result.jtl` belongs to the
         // perf_worker collection chain; the control plane freezes the handle.
@@ -158,15 +153,12 @@ public class JmeterAdapter implements EngineAdapter {
 
     private void requireHttpSteps(JsonNode steps) {
         if (steps == null || !steps.isArray() || steps.isEmpty()) {
-            throw new ServiceException("JMeter 场景缺少请求步骤，无法生成 JMX 产物"
-                    + "——请在「压测工作台」打开该场景的编辑向导，在「请求步骤」表里至少添加一行 HTTP 请求", BizErrorCode.VALIDATION_ERROR);
+            throw PerfEngineRefusals.stepsMissing();
         }
         for (JsonNode step : steps) {
             String url = step.path("url").asText("");
             if (url.isBlank()) {
-                throw new ServiceException("JMeter 引擎仅能编译 HTTP 请求步骤"
-                        + "（存在缺少请求路径的步骤），请在「请求步骤」表为每行填写请求路径（如 https://api.example.com/products），或改用 UI 场景引擎",
-                        BizErrorCode.VALIDATION_ERROR);
+                throw PerfEngineRefusals.httpStepsOnly();
             }
         }
     }

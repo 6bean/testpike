@@ -19,6 +19,7 @@ import com.sixbean.testpike.core.cluster.domain.service.ReleaseManifestService;
 import com.sixbean.testpike.core.cluster.domain.service.UpgradePlanService;
 import com.sixbean.testpike.core.appauto.domain.service.AppautoEngineService;
 import com.sixbean.testpike.core.config.domain.component.ConfigCacheHolder;
+import com.sixbean.testpike.core.config.domain.component.IntegerConfigReader;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.RowMapper;
@@ -199,7 +200,7 @@ public class UpgradePlanServiceImpl implements UpgradePlanService {
         if (rows.isEmpty()) {
             throw new ServiceException("升级计划 #" + planId + " 不存在（可能已被清理）——请前往「升级中心」"
                     + "的「升级计划」页签从列表确认现存计划，或点「新建计划」重建",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("plan.upgrade.not_found", planId);
         }
         return rows.get(0);
     }
@@ -254,7 +255,8 @@ public class UpgradePlanServiceImpl implements UpgradePlanService {
         // not. An empty rolled-back set = human-worded rejection, no empty plan.
         List<Map<String, Object>> rollbackRows = new ArrayList<>();
         List<Map<String, Object>> ledger = jdbc.queryForList(
-                "SELECT node_id, component_family, current_version, last_known_good"
+                "SELECT node_id, component_family, current_version, last_known_good,"
+                        + " pending_confirmation_at, startup_failure_version"
                         + " FROM tp_cluster_component ORDER BY node_id, component_family",
                 new MapSqlParameterSource());
         for (Map<String, Object> row : ledger) {
@@ -262,8 +264,20 @@ public class UpgradePlanServiceImpl implements UpgradePlanService {
             if (!WavePlanGenerator.platformFamily(family)) {
                 continue; // engine runtimes ride the existing engine-upgrade chain
             }
+            String current = trimToNull((String) row.get("current_version"));
             String good = trimToNull((String) row.get("last_known_good"));
-            if (good != null && !good.equals(trimToNull((String) row.get("current_version")))) {
+            String failed = trimToNull((String) row.get("startup_failure_version"));
+            // A parked row means the landed target never came up: the receipt-based
+            // last-known-good points at the build that refuses to start, so the rescue
+            // target is the version the host still reports running. Untouched when the
+            // host now reports the landed target (that landing is confirmed, nothing to
+            // rescue). Rows without a parked stamp keep the receipt-based authority.
+            boolean parked = row.get("pending_confirmation_at") != null;
+            if (parked && current != null && !current.equalsIgnoreCase(failed == null ? "" : failed)) {
+                row.put("rollback_target", current);
+                rollbackRows.add(row);
+            } else if (good != null && !good.equalsIgnoreCase(current == null ? "" : current)) {
+                row.put("rollback_target", good);
                 rollbackRows.add(row);
             }
         }
@@ -271,7 +285,7 @@ public class UpgradePlanServiceImpl implements UpgradePlanService {
             throw new ServiceException("当前无可回退部件——台账里没有「现版 ≠ 最后健康版」的"
                     + "平台族行（刚升级成功并落健康回执的节点才会被排入回滚；从未走过升级链的"
                     + "行没有可回退的目标，不冒充）；请在「升级中心」完成升级并落健康回执后再发起回退",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("plan.upgrade.rollback_nothing");
         }
 
         Map<String, Object> strategy = new java.util.LinkedHashMap<>();
@@ -306,7 +320,7 @@ public class UpgradePlanServiceImpl implements UpgradePlanService {
                     .addValue("planId", planId)
                     .addValue("node", row.get("node_id"))
                     .addValue("cur", trimToNull((String) row.get("current_version")))
-                    .addValue("target", trimToNull((String) row.get("last_known_good")))
+                    .addValue("target", trimToNull((String) row.get("rollback_target")))
                     .addValue("family", family)
                     .addValue("waveSeq", WavePlanGenerator.waveSeq(family)));
         }
@@ -328,13 +342,13 @@ public class UpgradePlanServiceImpl implements UpgradePlanService {
                     throw new ServiceException("升级计划 #" + planId + " 申报了生产范围，"
                             + "双人复核开严中（配置项「" + DUAL_REVIEW_KEY + "」=1）：启动前请先申报维护窗口"
                             + "（时间范围，如「2026-10-14 02:00–02:30」——告诉所有人什么时候动、"
-                            + "动了影响多大，窗口外不启动）", BizErrorCode.VALIDATION_ERROR);
+                            + "动了影响多大，窗口外不启动）", BizErrorCode.VALIDATION_ERROR).withMessageKey("plan.upgrade.review_window_required", planId, DUAL_REVIEW_KEY);
                 }
                 if (trimToNull(plan.reviewedBy()) == null) {
                     throw new ServiceException("升级计划 #" + planId + " 申报了生产范围，"
                             + "双人复核开严中：还缺第二人复核确认（发起人不能自审自批——"
                             + "请另一位持升级权限的同事在「升级中心」的「升级计划」页签对本计划点「双人复核」确认后再启动）",
-                            BizErrorCode.VALIDATION_ERROR);
+                            BizErrorCode.VALIDATION_ERROR).withMessageKey("plan.upgrade.review_second_missing", planId);
                 }
             }
         }
@@ -367,20 +381,20 @@ public class UpgradePlanServiceImpl implements UpgradePlanService {
         if (trimReviewer == null) {
             throw new ServiceException("复核确认必须携带复核人身份（登录态透传，禁空复核留痕）——"
                     + "请用已登录账号操作「双人复核」，或先在顶栏「选择项目」确认登录态后重试",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("plan.upgrade.review_identity_missing");
         }
         UpgradePlanInfo plan = get(planId);
         if (!PREVIEW.equals(plan.status())) {
             throw new ServiceException("升级计划 #" + planId + " 当前状态「"
                     + statusLabel(plan.status()) + "」不能复核确认——双人复核只对「预览」态计划开放"
                     + "（启动后改判请在「升级计划」页签点「终止」后重建计划，复核记录不覆写在途计划）",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("plan.upgrade.review_status_invalid", planId, statusLabel(plan.status()));
         }
         if (trimReviewer.equals(trimToNull(plan.operator()))) {
             throw new ServiceException("复核人不能是发起人本人（" + trimReviewer
                     + " 已发起该计划）——双人复核的意义就是两个不同的人，请换另一位同事"
                     + "登录账号后在「双人复核」入口确认",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("plan.upgrade.review_self_forbidden", trimReviewer);
         }
         int updated = jdbc.update("UPDATE tp_upgrade_plan SET reviewed_by = :reviewer,"
                 + " reviewed_at = now(), updated_at = now()"
@@ -395,7 +409,7 @@ public class UpgradePlanServiceImpl implements UpgradePlanService {
                     + (fresh.reviewedBy() == null ? "未复核" : fresh.reviewedBy())
                     + "」，状态「" + statusLabel(fresh.status())
                     + "」）——请在「升级中心」的「升级计划」页签刷新列表确认最新复核态后重试",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("plan.upgrade.review_state_changed", planId, (fresh.reviewedBy() == null ? "未复核" : fresh.reviewedBy()), statusLabel(fresh.status()));
         }
         return get(planId);
     }
@@ -422,7 +436,7 @@ public class UpgradePlanServiceImpl implements UpgradePlanService {
             throw new ServiceException("升级计划 #" + planId + " 当前状态「" + statusLabel(current.status())
                     + "」不能终止——终止只对「运行中/已暂停」的计划开放（在跑批次自然收尾，不掐已完成计划）；"
                     + "如需再操作请在「升级计划」页签查看该计划当前状态",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("plan.upgrade.terminate_status_invalid", planId, statusLabel(current.status()));
         }
         return get(planId);
     }
@@ -438,7 +452,7 @@ public class UpgradePlanServiceImpl implements UpgradePlanService {
         if (text == null) {
             throw new ServiceException("自动刹车必须写明原因（供通知与证据链展示，禁留空）——"
                     + "请在触发刹车的告警详情或调用参数「reason」里补填一句话原因（如「探针失败率超限」）",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("plan.upgrade.brake_reason_required");
         }
         if (text.length() > 500) {
             text = text.substring(0, 500);
@@ -454,7 +468,7 @@ public class UpgradePlanServiceImpl implements UpgradePlanService {
                     + " 或 platform（平台一键升级）之一（当前："
                     + (scope.isEmpty() ? "未提供" : scope) + "）——请改成上述三个取值之一，"
                     + "在「新建计划」第一步的「升级范围」中选择",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("plan.upgrade.scope_invalid", (scope.isEmpty() ? "未提供" : scope));
         }
         return scope;
     }
@@ -463,16 +477,16 @@ public class UpgradePlanServiceImpl implements UpgradePlanService {
         if ("engine".equals(scope) && engineCodes.isEmpty()) {
             throw new ServiceException("引擎升级请至少选择一个引擎（引擎中心的黄徽章清单可多选）——"
                     + "请在「新建计划」的引擎清单至少勾选一个，或先到「APP 自动化 → 引擎中心」确认引擎已上架",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("plan.upgrade.engine_scope_empty");
         }
         if ("node".equals(scope) && !engineCodes.isEmpty()) {
             throw new ServiceException("节点 agent 升级不需要选引擎（「引擎 code」应留空；"
-                    + "要升引擎请在「新建计划」改选引擎范围）", BizErrorCode.VALIDATION_ERROR);
+                    + "要升引擎请在「新建计划」改选引擎范围）", BizErrorCode.VALIDATION_ERROR).withMessageKey("plan.upgrade.node_scope_engine_empty");
         }
         if ("platform".equals(scope) && !engineCodes.isEmpty()) {
             throw new ServiceException("平台一键升级按发布清单波次推进，不需要选引擎"
                     + "（「引擎 code」应留空；要升引擎请在「新建计划」改选引擎范围）",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("plan.upgrade.platform_scope_engine_empty");
         }
     }
 
@@ -483,7 +497,7 @@ public class UpgradePlanServiceImpl implements UpgradePlanService {
             throw new ServiceException("维护窗口申报太长（" + trimmed.length()
                     + " 字符，上限 120）——请把「维护窗口」改短成一句话讲清时段的写法，"
                     + "如「2026-10-14 02:00–02:30」",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("plan.upgrade.window_too_long", trimmed.length());
         }
         return trimmed;
     }
@@ -493,7 +507,7 @@ public class UpgradePlanServiceImpl implements UpgradePlanService {
         if (batchSize < 1 || batchSize > BATCH_SIZE_MAX) {
             throw new ServiceException("分批大小必须在 1-" + BATCH_SIZE_MAX
                     + " 之间（当前：" + input.batchSize() + "）——请把「分批大小」改成该区间内的整数",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("plan.upgrade.batch_size_out_of_range", BATCH_SIZE_MAX, input.batchSize());
         }
         return batchSize;
     }
@@ -507,7 +521,7 @@ public class UpgradePlanServiceImpl implements UpgradePlanService {
             if (rows == null || rows == 0) {
                 throw new ServiceException("发布清单里没有版本「" + manifestVersion
                         + "」——升级权威缺失禁建计划，请到「升级中心」的「版本清单」页签登记该版本后重试",
-                        BizErrorCode.VALIDATION_ERROR);
+                        BizErrorCode.VALIDATION_ERROR).withMessageKey("plan.upgrade.manifest_version_missing", manifestVersion);
             }
         }
         return manifestVersion;
@@ -552,7 +566,7 @@ public class UpgradePlanServiceImpl implements UpgradePlanService {
         if (preview.isEmpty()) {
             throw new ServiceException("当前无可升级部件——台账里没有落在「可升级（黄）」态的目标节点×部件"
                     + "（已是最新或无金版本基准的行不冒充可升）；请到「升级中心」确认节点×部件"
-                    + "处于黄徽章可升级态后再新建计划", BizErrorCode.VALIDATION_ERROR);
+                    + "处于黄徽章可升级态后再新建计划", BizErrorCode.VALIDATION_ERROR).withMessageKey("plan.upgrade.nothing_upgradable");
         }
         return preview;
     }
@@ -568,7 +582,7 @@ public class UpgradePlanServiceImpl implements UpgradePlanService {
                 throw new ServiceException("灰度节点「" + node + "」不在本次可升级节点集内"
                         + "（可选：" + String.join(" / ", upgradableNodes)
                         + "）——灰度机必须是本轮黄徽章行，请把「灰度节点」改成上述可选值之一",
-                        BizErrorCode.VALIDATION_ERROR);
+                        BizErrorCode.VALIDATION_ERROR).withMessageKey("plan.upgrade.gray_node_out_of_scope", node, String.join(" / ", upgradableNodes));
             }
         }
         return canary;
@@ -590,7 +604,7 @@ public class UpgradePlanServiceImpl implements UpgradePlanService {
                     + statusLabel(current.status()) + "」不能" + actionLabel(to)
                     + "（" + statusLabel(from) + "态才能" + actionLabel(to)
                     + "，禁跳步）——请到「升级计划」页签刷新确认当前状态后再操作",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("plan.upgrade.transition_status_blocked", planId, statusLabel(current.status()), actionLabel(to), statusLabel(from), actionLabel(to));
         }
         return get(planId);
     }
@@ -610,7 +624,7 @@ public class UpgradePlanServiceImpl implements UpgradePlanService {
                         rs.getString("source"),
                         rs.getTimestamp("reported_at") == null ? null
                                 : rs.getTimestamp("reported_at").toLocalDateTime(),
-                        null)); // preview carrier rows feed step building only; homepage is a view-side field
+                        null, null, null)); // preview carrier rows feed step building only; homepage is a view-side field
 
         List<UpgradePlanStepView> steps = new ArrayList<>();
         if ("platform".equals(scope)) {
@@ -668,7 +682,8 @@ public class UpgradePlanServiceImpl implements UpgradePlanService {
     private static ClusterComponentInfo withTarget(ClusterComponentInfo row, String pinned) {
         return new ClusterComponentInfo(row.id(), row.nodeId(), row.componentFamily(),
                 row.currentVersion(), pinned, row.requirement(), row.supportState(),
-                row.stateReason(), row.source(), row.reportedAt(), row.homepageUrl());
+                row.stateReason(), row.source(), row.reportedAt(), row.homepageUrl(),
+                row.startupFailureStreak(), row.pendingConfirmationAt());
     }
 
     private static String lower(String value) {
@@ -689,7 +704,7 @@ public class UpgradePlanServiceImpl implements UpgradePlanService {
             throw new ServiceException("平台一键升级必须指定发布清单版本（升级权威：波次计划"
                     + "的目标版本、工件齐备、协议区间都以清单钉定为准——没有权威就不知道要升到哪）；"
                     + "请在「新建计划」的「关联发布清单版本」选择要钉定的版本",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("plan.upgrade.platform_manifest_required");
         }
         ReleaseManifestInfo manifest = manifestService.findByVersion(manifestVersion);
         // validatedManifestRef already guaranteed the row exists.
@@ -709,7 +724,7 @@ public class UpgradePlanServiceImpl implements UpgradePlanService {
             throw new ServiceException("发布清单「" + manifestVersion
                     + "」的部件矩阵/工件清单解析失败（" + e.getMessage()
                     + "）——无法核对波次权威，请到「升级中心」的「版本清单」页签重新登记该版本",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("plan.upgrade.manifest_parse_failed", manifestVersion, e.getMessage());
         }
     }
 
@@ -756,18 +771,7 @@ public class UpgradePlanServiceImpl implements UpgradePlanService {
 
     
     private int intConfig(String key, int fallback) {
-        String raw = configCacheHolder.get(key);
-        if (raw != null && !raw.isBlank()) {
-            try {
-                int parsed = Integer.parseInt(raw.trim());
-                if (parsed >= 0) {
-                    return parsed;
-                }
-            } catch (NumberFormatException e) {
-                log.warn("配置键 {} 非法值「{}」，回退保守默认 {}", key, raw, fallback);
-            }
-        }
-        return fallback;
+        return IntegerConfigReader.read(configCacheHolder, log, key, fallback);
     }
 
     private List<String> normalizeEngineCodes(List<String> codes) {
@@ -788,7 +792,7 @@ public class UpgradePlanServiceImpl implements UpgradePlanService {
                 throw new ServiceException("引擎「" + trimmed + "」不在引擎描述符目录"
                         + "（tp_appauto_engine）——请先到「APP 自动化 → 引擎中心」确认该 code 已上架，"
                         + "在架则照抄「引擎 code」原文再建计划",
-                        BizErrorCode.VALIDATION_ERROR);
+                        BizErrorCode.VALIDATION_ERROR).withMessageKey("plan.upgrade.engine_not_in_catalog", trimmed);
             }
             if (!out.contains(upper)) {
                 out.add(upper);
@@ -817,7 +821,7 @@ public class UpgradePlanServiceImpl implements UpgradePlanService {
         } catch (Exception e) {
             throw new ServiceException("升级计划策略序列化失败：" + e.getMessage()
                     + "——请重试保存；持续失败请到「升级中心」的「升级计划」页签新建计划并简化策略字段",
-                    BizErrorCode.VALIDATION_ERROR);
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("plan.upgrade.serialize_failed", e.getMessage());
         }
     }
 

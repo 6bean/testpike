@@ -48,6 +48,18 @@ def _first_published_asset(api_client, project_id):
         f"journey-pin-{project_id}", "[]")["id"]
 
 
+def _open_page(page: Page, url: str) -> None:
+    """Land a URL with a REAL document load.
+
+    A hash-only goto (the fixture already sits on /#/dashboard) is a
+    same-document navigation: Vue Router never remounts the route and the
+    assertions keep reading the previous page — a harness trap, not a product
+    defect. One explicit reload makes the deep link actually land.
+    """
+    page.goto(url, wait_until="domcontentloaded")
+    page.reload(wait_until="domcontentloaded")
+
+
 def test_journey_wall_stays_paged_at_35_rows(logged_in, page: Page, collectors, api_client, uniq):
     program_id = _seed_program(api_client, uniq)
     first_id = None
@@ -55,15 +67,15 @@ def test_journey_wall_stays_paged_at_35_rows(logged_in, page: Page, collectors, 
         journey_id = _seed_journey(api_client, program_id, f"{uniq}-journey-{i:02d}")
         first_id = first_id or journey_id
 
-    # No program selected: the create door is honestly disabled (R25) and
-    # points at the reason instead of failing later.
-    page.goto(f"{BASE_URL}/#/journeys", wait_until="domcontentloaded")
+    # No program picked in the header yet: the create door is honestly disabled
+    # (R25) and points at the header switcher instead of failing later.
+    _open_page(page, f"{BASE_URL}/#/journeys")
     expect(page.locator("[data-test=journey-wall-page]")).to_be_visible(timeout=10_000)
     expect(page.locator("[data-test=journey-create-disabled]")).to_be_visible()
 
-    # Program selected through the page-level query selector (exempt type 2:
-    # query parameter, not a project segment switch) — deep link is the source.
-    page.goto(f"{BASE_URL}/#/journeys?programId={program_id}", wait_until="domcontentloaded")
+    # Program segment lands from the URL through the header lens (the wall keeps
+    # no picker of its own; deep links stay the source, R22).
+    _open_page(page, f"{BASE_URL}/#/journeys?programId={program_id}")
     rows = page.locator("[data-test=journey-table] .el-table__body tbody tr")
     expect(rows).to_have_count(MAX_ROWS_PER_PAGE, timeout=10_000)
     expect(page.locator("[data-test=journey-pagination]")).to_be_visible()
@@ -74,16 +86,14 @@ def test_journey_wall_stays_paged_at_35_rows(logged_in, page: Page, collectors, 
     expect(rows).to_have_count(1, timeout=10_000)
 
     # Page-2 deep link returns a different segment (page state is URL, R22).
-    page.goto(
-        f"{BASE_URL}/#/journeys?programId={program_id}&page=2", wait_until="domcontentloaded"
-    )
+    _open_page(page, f"{BASE_URL}/#/journeys?programId={program_id}&page=2")
     page_rows = page.locator("[data-test=journey-table] .el-table__body tbody tr")
     expect(page_rows).to_have_count(WALL_ROWS - MAX_ROWS_PER_PAGE, timeout=10_000)
 
     # Opening a row lands on the plan detail page. The wall may order rows by recency,
     # so reach the known fixture row through its unique keyword (≤2 actions, S-group)
     # instead of assuming it sits on page one.
-    page.goto(f"{BASE_URL}/#/journeys?programId={program_id}", wait_until="domcontentloaded")
+    _open_page(page, f"{BASE_URL}/#/journeys?programId={program_id}")
     page.locator("[data-test=journey-keyword-input] input, [data-test=journey-keyword-input]").first.fill(
         f"{uniq}-journey-00")
     page.locator("[data-test=journey-query]").click()

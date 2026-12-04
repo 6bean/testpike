@@ -30,7 +30,7 @@ public class AppautoLeaseSweepScheduler {
         try {
             sweepExpiredDeviceLeases();
         } catch (Exception e) {
-            log.warn("设备租约周期回收失败（下轮自动重试）: {}", e.getMessage());
+            log.warn("Periodic device lease reclamation failed, auto retry next round: {}", e.getMessage());
             jobRunner.alert("appautoLeaseSweep", e);
         }
     }
@@ -39,7 +39,7 @@ public class AppautoLeaseSweepScheduler {
     public int sweepExpiredDeviceLeases() {
         int swept = leaseRunRecorder.sweepExpired();
         if (swept > 0) {
-            log.info("设备租约周期回收：本轮释放 {} 台断线占用（流水已归因 EXPIRED）", swept);
+            log.info("Periodic device lease reclamation: released {} disconnected occupations this round, records attributed EXPIRED", swept);
         }
         return swept;
     }

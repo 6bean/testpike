@@ -8,8 +8,10 @@ import com.sixbean.testpike.core.mock.api.dto.MockScenarioInfo;
 import com.sixbean.testpike.core.mock.api.dto.MockSpaceInput;
 import com.sixbean.testpike.core.mock.api.dto.MockSpaceInfo;
 import com.sixbean.testpike.core.mock.api.dto.MockStubInfo;
+import com.sixbean.testpike.core.mock.domain.component.MockSpaceReferences;
 import com.sixbean.testpike.core.mock.domain.component.MockRuleValidator;
 import com.sixbean.testpike.core.mock.domain.component.MockSpaceReferenceGate;
+import com.sixbean.testpike.core.mock.domain.component.MockSpaceRefusals;
 import com.sixbean.testpike.core.mock.domain.service.MockHitQueryService;
 import com.sixbean.testpike.core.mock.domain.service.MockScenarioService;
 import com.sixbean.testpike.core.mock.domain.service.MockSpaceService;
@@ -71,18 +73,17 @@ public class MockSpaceServiceImpl implements MockSpaceService {
     }
 
     /** Plain-word refusal naming the edge so operators learn the rule from the error. */
-    private static String describeRefusal(int from, int target) {
+    private static ServiceException describeRefusal(int from, int target) {
         if (from == STATUS_PUBLISHED && target == STATUS_DRAFT) {
-            return "已发布的空间不能撤销发布——它可能已对外提供仿真流量，如需停服请走退役";
+            return MockSpaceRefusals.transitionUnpublish();
         }
         if (from == STATUS_RETIRED) {
-            return "已退役的空间不可复活（保留历史供追溯）——需要重新对外服务请复制该空间";
+            return MockSpaceRefusals.transitionRevive();
         }
         if (from == STATUS_DRAFT && target == STATUS_RETIRED) {
-            return "草稿空间从未发布，无需退役；确认不再使用请直接删除";
+            return MockSpaceRefusals.transitionDraftRetire();
         }
-        return "不支持的空间状态转换：" + from + " → " + target
-                + "（合法路径仅 草稿→发布、发布→退役）";
+        return MockSpaceRefusals.transitionUnsupported(from, target);
     }
 
     private static final String SPACE_COLUMNS = """
@@ -129,9 +130,7 @@ public class MockSpaceServiceImpl implements MockSpaceService {
         // and a huge one is a CI leftover squatting under a fake short-lived
         // label. One year is the honest ceiling for "temporary".
         if (ttlHours != null && (ttlHours < 1 || ttlHours > 8760)) {
-            throw new ServiceException("TTL 小时数必须在 1-8760（一年）之间，当前传入 "
-                    + ttlHours + "，请在创建参数 ttlHours 改传该区间内的整数，示例：24（一天后自动到期）",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw MockSpaceRefusals.ttlOutOfRange(ttlHours);
         }
         validator.validateSpace(input);
         requireProject(projectId);
@@ -168,11 +167,7 @@ public class MockSpaceServiceImpl implements MockSpaceService {
                     RETURNING id
                     """, params, Long.class);
         } catch (DuplicateKeyException e) {
-            throw new ServiceException("路由标识「" + input.spaceKey().trim()
-                    + "」已被占用——它是对外访问路径的一部分，需全站唯一；"
-                    + "请换一个未被占用的标识，或点「刷新」在「仿真空间」列表确认现有空间，"
-                    + "命名格式：小写字母/数字开头，可用字母、数字、下划线、连字符",
-                    BizErrorCode.RESOURCE_CONFLICT);
+            throw MockSpaceRefusals.spaceKeyTaken(input.spaceKey().trim());
         }
     }
 
@@ -217,16 +212,13 @@ public class MockSpaceServiceImpl implements MockSpaceService {
     public MockRuleSnapshotView snapshot(String spaceKey) {
         String key = spaceKey == null ? null : spaceKey.trim();
         if (key == null || key.isBlank()) {
-            throw new ServiceException("缺少空间路由标识（spaceKey）——快照请求必须指名空间；"
-                    + "可在「仿真空间」列表的「路由标识」列查看取值后重试", BizErrorCode.VALIDATION_ERROR);
+            throw MockSpaceRefusals.snapshotKeyMissing();
         }
         List<MockSpaceDO> spaces = jdbc.query("SELECT " + SPACE_COLUMNS
                 + " FROM tp_mock_space WHERE space_key = :key",
                 new MapSqlParameterSource("key", key), SPACE_MAPPER);
         if (spaces.isEmpty()) {
-            throw new ServiceException("Mock 空间「" + key + "」不存在，"
-                    + "请点「刷新」回到「仿真空间」列表核对「路由标识」列拼写后重试",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw MockSpaceRefusals.snapshotSpaceMissing(key);
         }
         MockSpaceDO space = spaces.get(0);
         // Three-state serving gate: only a published space hands rules to the
@@ -264,6 +256,15 @@ public class MockSpaceServiceImpl implements MockSpaceService {
     }
 
     @Override
+    public List<String> listPublishedSpaceKeys() {
+        return jdbc.query("""
+                SELECT space_key FROM tp_mock_space
+                 WHERE status = 1
+                 ORDER BY space_key
+                """, (rs, rowNum) -> rs.getString(1));
+    }
+
+    @Override
     @Audit(objectType = "mock_space", action = "mock_space_transition",
             objectId = "#spaceId", before = "{expectedVersion: #expectedVersion}", after = "#result")
     @Transactional
@@ -271,7 +272,7 @@ public class MockSpaceServiceImpl implements MockSpaceService {
         MockSpaceDO row = findSpace(spaceId);
         int from = row.getStatus() == null ? 0 : row.getStatus();
         if (!LEGAL_EDGES.contains(edgeKey(from, targetStatus))) {
-            throw new ServiceException(describeRefusal(from, targetStatus), BizErrorCode.VALIDATION_ERROR);
+            throw describeRefusal(from, targetStatus);
         }
         if (targetStatus == STATUS_PUBLISHED) {
             // Re-run the production-env gate at publish time: an env that turned
@@ -282,11 +283,9 @@ public class MockSpaceServiceImpl implements MockSpaceService {
             // Reference gate , one single source shared with the
             // expiry sweep): retiring a space whose cassette box is still open
             // would silently drop a running recording — 409 with plain words.
-            List<String> blockers = referenceGate.blockingReferences(spaceId);
-            if (!blockers.isEmpty()) {
-                throw new ServiceException("空间暂不能退役：" + String.join("；", blockers)
-                        + "；处理完成后请回到「仿真空间」列表重试「退役空间」",
-                        BizErrorCode.RESOURCE_CONFLICT);
+            MockSpaceReferences references = referenceGate.blockingReferences(spaceId);
+            if (references.blocking()) {
+                throw MockSpaceRefusals.retireBlocked(references);
             }
         }
         int moved = jdbc.update("""
@@ -298,8 +297,7 @@ public class MockSpaceServiceImpl implements MockSpaceService {
                         .addValue("target", targetStatus)
                         .addValue("expected", expectedVersion));
         if (moved == 0) {
-            throw new ServiceException("空间已被其他人修改（期望版本 " + expectedVersion
-                    + " 已过期），请点「刷新」获取最新版本后重试", BizErrorCode.VERSION_CONFLICT);
+            throw MockSpaceRefusals.versionConflict(expectedVersion);
         }
         return toInfo(findSpace(spaceId));
     }
@@ -321,8 +319,7 @@ public class MockSpaceServiceImpl implements MockSpaceService {
                         .addValue("policy", stored)
                         .addValue("expected", expectedVersion));
         if (moved == 0) {
-            throw new ServiceException("空间已被其他人修改（期望版本 " + expectedVersion
-                    + " 已过期），请点「刷新」获取最新版本后重试", BizErrorCode.VERSION_CONFLICT);
+            throw MockSpaceRefusals.versionConflict(expectedVersion);
         }
         return toInfo(findSpace(spaceId));
     }
@@ -343,17 +340,13 @@ public class MockSpaceServiceImpl implements MockSpaceService {
     public void deleteDraft(long spaceId) {
         MockSpaceDO row = findSpace(spaceId);
         if (row.getStatus() == null || row.getStatus() != STATUS_DRAFT) {
-            throw new ServiceException("仅草稿空间可以删除；已对外服务的空间请走「退役空间」保留追溯，"
-                    + "入口在「仿真空间」列表行内操作",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw MockSpaceRefusals.deleteNotDraft();
         }
         // Same gate as the manual retire edge — a draft holding an open
         // recording box is not deletable either (fail-closed, one source).
-        List<String> blockers = referenceGate.blockingReferences(spaceId);
-        if (!blockers.isEmpty()) {
-            throw new ServiceException("空间暂不能删除：" + String.join("；", blockers)
-                    + "；处理完成后请回到「仿真空间」列表重试删除",
-                    BizErrorCode.RESOURCE_CONFLICT);
+        MockSpaceReferences references = referenceGate.blockingReferences(spaceId);
+        if (references.blocking()) {
+            throw MockSpaceRefusals.deleteBlocked(references);
         }
         // Child tables carry FK NO ACTION to the space (live schema scan):
         // delete in child-first order so the parent DELETE can never 500.
@@ -375,8 +368,7 @@ public class MockSpaceServiceImpl implements MockSpaceService {
                 + " FROM tp_mock_space WHERE id = :id",
                 new MapSqlParameterSource("id", id), SPACE_MAPPER);
         if (rows.isEmpty()) {
-            throw new ServiceException("Mock 空间不存在或已被删除，"
-                    + "请点「刷新」回到「仿真空间」列表重新选择", BizErrorCode.VALIDATION_ERROR);
+            throw MockSpaceRefusals.spaceMissing();
         }
         return rows.get(0);
     }
@@ -385,9 +377,7 @@ public class MockSpaceServiceImpl implements MockSpaceService {
         Integer count = jdbc.queryForObject("SELECT COUNT(*) FROM tp_project WHERE id = :pid",
                 new MapSqlParameterSource("pid", projectId), Integer.class);
         if (count == null || count == 0) {
-            throw new ServiceException("项目不存在，无法创建 Mock 空间——项目可能已被删除；"
-                    + "请先到「项目管理」确认项目在列，或在顶栏切换到有效项目后重试",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw MockSpaceRefusals.projectMissing();
         }
     }
 
@@ -404,14 +394,10 @@ public class MockSpaceServiceImpl implements MockSpaceService {
                 "SELECT env_type FROM tp_project_env WHERE id = :eid AND project_id = :pid",
                 new MapSqlParameterSource("eid", envId).addValue("pid", projectId), Integer.class);
         if (envTypes.isEmpty()) {
-            throw new ServiceException("所选环境不存在或不属于该项目，"
-                    + "请到「项目管理」该项目的「环境配置」页重新选择，或「新增环境」后再绑定",
-                    BizErrorCode.FORBIDDEN);
+            throw MockSpaceRefusals.envMissing();
         }
         if (envTypes.get(0) == 4) {
-            throw new ServiceException("禁止将 Mock 空间绑定到生产环境——仿真流量不得充当生产链路的替身，"
-                    + "请改绑测试/预发环境（环境类型可在「项目管理」该项目的「环境配置」页核对）",
-                    BizErrorCode.FORBIDDEN);
+            throw MockSpaceRefusals.envProduction();
         }
     }
 
@@ -485,10 +471,7 @@ public class MockSpaceServiceImpl implements MockSpaceService {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             return HexFormat.of().formatHex(digest.digest(text.getBytes(StandardCharsets.UTF_8)));
         } catch (NoSuchAlgorithmException e) {
-            throw new ServiceException("快照版本计算失败（摘要算法不可用）——运行 JVM 缺少 SHA-256，"
-                    + "请更换标准 JDK 后重启 core 服务再试，"
-                    + "示例：标准 OpenJDK 21（java -version 可查），精简/定制 JVM 需自带 SHA-256 实现",
-                    BizErrorCode.VALIDATION_ERROR);
+            throw MockSpaceRefusals.sha256Unavailable();
         }
     }
 

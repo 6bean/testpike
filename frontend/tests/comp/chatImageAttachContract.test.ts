@@ -15,7 +15,8 @@ describe('composer photo attach door', () => {
   it('renders the attach button and the hidden file input with data-test anchors', () => {
     expect(panelRaw).toMatch(/data-test="chat-image-attach"/)
     expect(panelRaw).toMatch(/data-test="chat-image-input"/)
-    expect(panelRaw).toMatch(/accept="image\/png,image\/jpeg,image\/gif,image\/webp"/)
+    expect(panelRaw).toMatch(/:accept="imageAcceptList"/)
+    expect(panelRaw).toMatch(/image\/png,image\/jpeg,image\/gif,image\/webp,\$\{DOC_ACCEPT\}/)
   })
 
   it('the door is disabled without a header slice (named pointer, zero silent no-op)', () => {
