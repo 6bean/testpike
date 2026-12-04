@@ -1158,7 +1158,7 @@ function defaultRuleRows() {
     // Mirrors the server shipped preset: the target's own expiry wording is
     // unambiguous evidence, while a bare envelope code is left to the operator.
     // no-cjk-keep: shipped rule value matches the target platform's own expiry wording
-    { type: 'bodyText', op: 'regex', path: '', expect: '令牌已过期|令牌过期|登录已过期|登录状态已失效|会话已过期|会话失效|请先登录|请重新登录|token expired|token is expired|session expired|session has expired|not logged in|login required' }, // no-cjk-keep: user-facing wording kept in the core trail, locale sweep pending
+    { type: 'bodyText', op: 'regex', path: '', expect: t('sessionState.kaRuleExpiredPreset') },
   ]
 }
 
@@ -1247,7 +1247,7 @@ function applyRulePreset(kind: string) {
     kaRuleRows.value = [{ type: 'bodyCode', op: 'notIn', path: 'code', expect: '0' }]
   } else if (kind === 'loginText') {
     kaRuleOnMatch.value = 'expired'
-    kaRuleRows.value = [{ type: 'bodyText', op: 'regex', path: '', expect: '登录|sign in' }] // no-cjk-keep: user-facing wording kept in the core trail, locale sweep pending
+    kaRuleRows.value = [{ type: 'bodyText', op: 'regex', path: '', expect: t('sessionState.kaRuleLoginTextPreset') }]
   }
 }
 const kaSaving = ref(false)

@@ -21,7 +21,10 @@ function block(src: string, start: string, end: string): string {
 
 describe('页面元素库命名统一守卫', () => {
   it('zh locale 的 webElement 域与 layout 元素叶不含「账本」', () => {
-    expect(block(zh, "webElement: {", "\n  },")).not.toContain('账本')
+    // Banned target is the legacy name of the web locator asset (the old ledger
+    // wording). The same namespace also carries copy that points at the login-state
+    // ledger, a different page whose name this guard must not touch.
+    expect(block(zh, "\n  webElement: {" ,"\n  },")).not.toMatch(/元素账本/)
     for (const key of ['webElementLedger']) {
       for (const m of zh.matchAll(new RegExp(`${key}[^\n]*`, 'g'))) {
         expect(m[0], 'zh leaf wording drifted').not.toContain('账本')
@@ -31,8 +34,8 @@ describe('页面元素库命名统一守卫', () => {
   })
 
   it('en locale 同域不含 ledger 字样且键值双轨在位', () => {
-    const webEn = block(en, "webElement: {", "\n  },")
-    expect(webEn).not.toMatch(/: '[^']*ledger[^']*'/i)
+    const webEn = block(en, "\n  webElement: {", "\n  },")
+    expect(webEn).not.toMatch(/element ledger/i)
     expect(en).toContain("webElementLedger: 'Page Element Library'")
     // the English track must not ship the Chinese label either (leafHelp tooltip face)
     // only the shipped VALUES are the user surface; the key name (identifier) is exempt

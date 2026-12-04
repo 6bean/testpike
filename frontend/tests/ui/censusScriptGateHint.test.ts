@@ -20,9 +20,10 @@ const zhSource = readFileSync(resolve(here, '../../src/utils/locales/zh-CN.ts'),
 const enSource = readFileSync(resolve(here, '../../src/utils/locales/en-US.ts'), 'utf8')
 
 function censusBlock(source: string): string {
-  const start = source.indexOf('census: {')
+  // Top-level (four-space) block: nested namespaces reuse the key name.
+  const start = source.indexOf('\n    census: {')
   expect(start, 'census locale block missing').toBeGreaterThan(-1)
-  const end = source.indexOf('}', start)
+  const end = source.indexOf('\n    },', start)
   return source.slice(start, end)
 }
 

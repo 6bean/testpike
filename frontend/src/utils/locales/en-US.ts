@@ -863,9 +863,9 @@ credential_plaintext: 'Login recipe field "{0}" stores a plaintext credential - 
         interval_below_floor: 'The probe interval cannot be lower than {0} seconds (a test platform must not become a flood source): raise the interval in New monitor target to at least that value; an admin can change the floor through the configuration key {1} on the System Settings page',
         env_outside_project: 'The environment does not exist or does not belong to this project: choose an environment of this project in the Monitor environment dropdown of New monitor target',
         login_config_missing: 'A LOGIN target needs probe_config (url plus a credential reference): fill the probe URL and choose a Login credential reference in New monitor target',
-        login_plaintext_forbidden: 'Plaintext credentials are not allowed in a LOGIN probe: open the "Credential Vault" page and register the credential first, then choose a reference starting with @cred/ in the "New monitor target" form',
+        login_plaintext_forbidden: 'Plaintext credentials are not allowed in a LOGIN probe: open the "Credential Vault" page and register the credential first, then choose a reference starting with {\'@\'}cred/ in the "New monitor target" form',
         login_state_fields_missing: 'A direct session-state probe needs both stateName and checkUrl: pick stateName on the Login state ledger page (token or cookie_set rows can be read directly, browser snapshot rows serve UI case execution), and set checkUrl to a protected or health URL of the system under test',
-        login_ref_required: 'The LOGIN probe credential must be an @cred/ reference: choose it in the "Login credential reference" field of the "New monitor target" form (format: @cred/key), and register the key in the "Credential Vault" page first',
+        login_ref_required: 'The LOGIN probe credential must be a {\'@\'}cred/ reference: choose it in the "Login credential reference" field of the "New monitor target" form (format: {\'@\'}cred/key), and register the key in the "Credential Vault" page first',
         probe_config_unserializable: 'The probe configuration could not be serialized: check it for abnormal characters and submit again; if it still fails, ask an admin to review the System Settings page',
         target_missing: 'Monitor target {0} does not exist: refresh the Monitoring Center list and select the target again (it may have been deleted or is not in the current project)',
       },
@@ -1898,7 +1898,7 @@ credential_plaintext: 'Login recipe field "{0}" stores a plaintext credential - 
           row_missing: 'Candidate row not found (id={0}): it may have been cleaned up; reopen the "Upgrade center" page to reload the pending candidates before acting',
           reload_missing: 'Reading back the candidate after writing failed (version={0}): reopen the "Upgrade center" page and retry; if it keeps failing, check the core service log to locate the cause',
           payload_parse_failed: 'Candidate detection payload must be a valid JSON object (parse failed: {0}): check the detection source so it submits an object carrying the "release_name" field set to the version, then trigger the detection again',
-          payload_not_object: 'Candidate detection payload must be a JSON object (for example {"release_name":"1.2.0"}), the current value is not an object: change the detection source to a JSON object and resubmit',
+          payload_not_object: 'Candidate detection payload must be a JSON object (for example {\'{"release_name":"1.2.0"}\'}), the current value is not an object: change the detection source to a JSON object and resubmit',
       },
       ack: {
           claim_owner_only: 'Only the machine that claimed this command may {0} (the current claimer is not this machine). Receipts belong to the claiming machine alone; to use another machine, re-issue the command from Upgrade Center > Upgrade Plans.',
@@ -2051,7 +2051,7 @@ credential_plaintext: 'Login recipe field "{0}" stores a plaintext credential - 
       },
       hmac: {
           failed: 'HMAC-SHA256 computation failed - check the key and the algorithm configuration, then retry - check the signing key reference and algorithm in the "Data-Gen Content" field and retry',
-          keyMissing: 'hmacSha256 requires the secret key parameter key - in auth templates reference the credential with @cred instead of writing a plaintext key',
+          keyMissing: 'hmacSha256 requires the secret key parameter key - in auth templates reference the credential with {\'@\'}cred instead of writing a plaintext key',
           textEmpty: 'The text to sign is empty - pass the payload before computing the signature - pass the payload to sign in the "Data-Gen Content" field and retry',
       },
       iban: {
@@ -8147,7 +8147,7 @@ projects: '多项目协作',
       app_duration_sec: 'Seconds to stay backgrounded; empty = engine default. Use "Bring app to foreground" to return',
       app_permissions: 'One permission per line (e.g. CAMERA, READ_EXTERNAL_STORAGE); pre-granting suppresses the runtime dialog (Android pm grant family)',
       app_net_profile: 'wifi = restore, slow2g/slow3g = throttled, offline = cut, custom = use the JSON parameters below',
-      app_net_custom: 'Custom JSON (bandwidth/latency/loss, e.g. {\'{\'{\'}\"bwKbps":200,"latencyMs":400,"lossPct":5{\'}\'}\'}); effective when profile=custom',
+      app_net_custom: 'Custom JSON (bandwidth/latency/loss, e.g. {\'{"bwKbps":200,"latencyMs":400,"lossPct":5}\'}); effective when profile=custom',
       app_artifact_ref: 'ID or archived object reference of the app package profile; empty = latest registered version for that package name',  // error-guidance-keep: script field hint documenting the accepted value
       app_expect_version: 'Expected version (reconciled against the package profile); the step fails outright and names the gap when the device-installed version differs — no fake-version fake pass',  // error-guidance-keep: field hint in step editor, not a refusal
       app_perf_expr: 'Format = metric + operator (<=, <, >=, >) + number, e.g. jankPct<=10; judged against the newest perf sample; no sample = honest fail naming the supported metrics — never a fake pass',  // error-guidance-keep: field hint in step editor, not a refusal
@@ -11969,7 +11969,7 @@ projects: '多项目协作',
       paramBodyPh: 'JSON or text; {\'{{VAR}}\'} tokens allowed',
       paramBodyNaNote: 'Requests such as {method} carry no body, so the Request body field stays disabled (use a method with a body such as POST)',
       paramExpectStatus: 'Expected status',
-      paramExpectNa: 'Leave the Expected status field empty to keep the engine default failure judgement (set a code to override it)',
+      paramExpectNa: 'Not set: the engine default failure judgement applies; set a code to override it',
       paramSaveAs: 'Capture variable (saveAs)',
       paramSaveAsPh: 'e.g. token or global.token',
       paramSaveAsInvalid: 'A variable name starts with a letter or underscore (optional global. prefix); the server still validates on save',
@@ -14004,6 +14004,9 @@ projects: '多项目协作',
     tailExpired: 'The process detail of this record passed its retention window and cannot be replayed. Retention days are controlled by parameter {param}; adjust it in System Settings -> Parameter Settings. Tasks started afterwards keep their full process detail.',
   },
   sessionState: {
+    kaRuleExpiredPreset:
+      '令牌已过期|令牌过期|登录已过期|登录状态已失效|会话已过期|会话失效|请先登录|请重新登录|token expired|token is expired|session expired|session has expired|not logged in|login required',
+    kaRuleLoginTextPreset: '登录|sign in',
     create: 'New login state',
     query: 'Query',
     keywordPlaceholder: 'Search by state name or account label',

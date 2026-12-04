@@ -46,7 +46,9 @@ function attrsOfAnchoredTag(src: string, anchor: string): string {
 
 /** Return the locale block that defines the sessionState.* keys. */
 function sessionStateBlock(localeSrc: string): string {
-  const start = localeSrc.indexOf('sessionState: {')
+  // Anchor on the top-level (two-space) block: the same key name also appears
+  // inside nested namespaces, and a bare indexOf picked the first nested one.
+  const start = localeSrc.indexOf('\n  sessionState: {')
   expect(start, 'sessionState locale block must exist').toBeGreaterThan(-1)
   const end = localeSrc.indexOf('\n  },', start)
   expect(end, 'sessionState locale block must close').toBeGreaterThan(start)

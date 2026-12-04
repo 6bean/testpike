@@ -19,6 +19,10 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 
+const caseSelectSrc = readFileSync(
+  new URL('../../src/components/CaseSelect.vue', import.meta.url),
+  'utf8',
+)
 const page = readFileSync(
   new URL('../../src/views/appauto/MatrixReportView.vue', import.meta.url),
   'utf8',
@@ -100,7 +104,10 @@ describe('matrix-report column-config wiring', () => {
   })
 
   it('keeps the case picker filterable and states the R25 scope declaration', () => {
-    expect(page).toContain('filterable')
+    // SE-1 lives in the shared picker (single source, R40): the page consumes
+    // CaseSelect, which renders a remote-backed filterable select.
+    expect(page).toContain('<CaseSelect')
+    expect(caseSelectSrc).toContain('filterable')
     expect(page).toContain('R25 mode declaration')
   })
 })

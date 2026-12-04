@@ -154,7 +154,14 @@ describe('T377 c-4 U-4 wizard wiring and scale guard', () => {
     expect(wizardRaw).toContain('data-test="pw-journey-enable"')
     expect(wizardRaw).toContain('data-test="pw-journey-clear"')
     // U-4 red line: cards + chips + slider + donut, never a table in a table.
-    expect(wizardRaw).not.toContain('<el-table')
+    // Scoped to the journey card zone: the wizard's whitelist and ticket lists
+    // are legitimate page-level tables of their own.
+    const cardZone = wizardRaw.slice(
+      wizardRaw.indexOf('data-test="pw-journey-card"'),
+      wizardRaw.indexOf('data-test="pw-journey-fold"'),
+    )
+    expect(cardZone.length, 'journey card zone must be locatable').toBeGreaterThan(0)
+    expect(cardZone).not.toContain('<el-table')
     // worst-scale guard: cards beyond the cap ride an honest fold, never full inline.
     expect(JOURNEY_CARD_CAP).toBeLessThanOrEqual(24)
     expect(wizardRaw).toContain('perf.wizard.journeyMoreLinks')

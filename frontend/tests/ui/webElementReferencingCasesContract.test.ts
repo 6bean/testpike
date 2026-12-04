@@ -52,6 +52,30 @@ function refsLocaleKeys(src: string): string[] {
   return [...block.matchAll(/^\s{6}(\w+):/gm)].map((m) => m[1])
 }
 
+/**
+ * Return the source line that defines one key inside the webElement refs block.
+ * Brace-scanned: a line index would silently point at a neighbouring key as
+ * soon as the block gains or loses a row.
+ */
+function refsKeyLine(src: string, key: string): string {
+  const anchorsAt = src.indexOf('anchorsTitle:')
+  const refsAt = src.indexOf('refs: {', anchorsAt)
+  expect(refsAt, 'refs block must exist').toBeGreaterThan(-1)
+  let depth = 0
+  let end = refsAt
+  for (let i = refsAt + 'refs: '.length; i < src.length; i++) {
+    if (src[i] === '{') depth++
+    else if (src[i] === '}') {
+      depth--
+      if (depth === 0) { end = i; break }
+    }
+  }
+  const block = src.slice(refsAt, end)
+  const line = block.split('\n').find((l) => l.trimStart().startsWith(`${key}:`))
+  expect(line, `${key} must exist inside the refs block`).toBeTruthy()
+  return line!
+}
+
 describe('referencing-case read door (element anchors dialog)', () => {
   it('api mirror addresses the admin door with a bounded page', () => {
     expect(apiSrc).toContain('webElementReferencingCasesByElement')
@@ -88,8 +112,8 @@ describe('referencing-case read door (element anchors dialog)', () => {
   it('load-failure copy names a followable retry entry (R63)', () => {
     // the retry path literal must appear inside the refs.loadFailed value,
     // not somewhere else in the file (placeholder text would pass a loose scan)
-    const zhFailed = zhSrc.slice(zhSrc.indexOf('refs: {')).split('\n')[8]
-    const enFailed = enSrc.slice(enSrc.indexOf('refs: {')).split('\n')[8]
+    const zhFailed = refsKeyLine(zhSrc, 'loadFailed')
+    const enFailed = refsKeyLine(enSrc, 'loadFailed')
     expect(zhFailed).toContain('loadFailed')
     expect(zhFailed).toContain('编辑锚')
     expect(enFailed).toContain('loadFailed')

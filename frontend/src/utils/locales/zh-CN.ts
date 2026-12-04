@@ -473,7 +473,7 @@ step_action_missing: 'APP 登录配方第 {0} 步缺少 action（动作名）—
 step_action_not_app: 'APP 登录配方第 {0} 步「{1}」不是 app. 前缀的动作——APP 配方只走引擎无关的动作表（换执行引擎用例零改动），请改成 app. 前缀的动作，如 app.tap',
 step_action_rejected: 'APP 登录配方第 {0} 步未通过动作表校验：{1}——请按动作表要求修正该步后在「共享资产池」重新发布',
 credential_ref_invalid: '登录配方字段「{0}」的凭据引用「{1}」写法不正确——引用键只能是字母或下划线开头的标识符（不含点号），请改成双花括号包引用键或 {\'@\'}cred/引用键（可先在「应用自动化 → 凭据保险箱」查该凭据的引用键）',
-credential_plaintext: '登录配方字段「{0}」保存了明文凭据值（共享资产池的载荷对所有可见项目开放读取，明文口令会随之扩散，值本身不在此回显）——请到「应用自动化 → 凭据保险箱」新建凭据，步骤里只写引用：双花括号包引用键或 {\'@\'}cred/引用键（保险箱实值在派发前由服务端注入，配方本身不保存口令）',
+credential_plaintext: '登录配方字段「{0}」保存了明文凭据值（共享资产池的载荷对所有可见项目开放读取，明文口令会随之扩散，值本身不在此回显）——请到「应用自动化 → 凭据保险箱」新建凭据，步骤里只写引用：双花括号包引用键或 {\'@\'}cred/引用键（保险箱里的密码或验证码本身在派发前由服务端注入，配方本身不保存口令）',
       },
     },
     ai: {
@@ -751,7 +751,7 @@ credential_plaintext: '登录配方字段「{0}」保存了明文凭据值（共
         enc_prefix:
           '环境参数 {0} 的值以 {1} 开头，该前缀由系统在保存时自动生成：请直接填写明文值，系统会自动加密保存（入口：项目详情「环境配置」→「环境参数」）',
         mask_without_cipher:
-          '环境参数 {0} 提交的是打码占位值，但系统里没有可保留的密文：请在项目详情「环境配置」→「环境参数」重新录入该键的真实值后保存',
+          '环境参数 {0} 提交的是打码占位值，但系统里没有可保留的密文：请在项目详情「环境配置」→「环境参数」重新录入该键的正确值后保存',
         key_invalid:
           '参数键名不合法（仅允许字母或下划线开头，其后为字母数字下划线，且不超过 {0} 字符）：{1}。请改用字母或下划线开头的键名（示例：db_password）后重新保存',
         cipher_not_configured:
@@ -854,9 +854,9 @@ credential_plaintext: '登录配方字段「{0}」保存了明文凭据值（共
         interval_below_floor: '探测频率不得低于 {0} 秒（测试平台不能变成 DDoS 源）：请在「新建监控目标」把探测频率调高到不低于该秒数后重新提交，可经配置键 {1} 调整下限（管理员在「系统配置」中修改）',
         env_outside_project: '环境不存在或不属于本项目：请在「新建监控目标」的「监控环境」下拉中选择本项目下的环境',
         login_config_missing: 'LOGIN 监控需配置 probe_config（url + credential 凭据引用）：请在「新建监控目标」填写探测地址并选择「登录凭据引用」',
-        login_plaintext_forbidden: 'LOGIN 探测凭证禁用明文：请先在「凭据保险箱」登记凭据，再在「新建监控目标」的「登录凭据引用」中选择 @cred/ 开头的引用',
+        login_plaintext_forbidden: 'LOGIN 探测凭证禁用明文：请先在「凭据保险箱」登记凭据，再在「新建监控目标」的「登录凭据引用」中选择 {\'@\'}cred/ 开头的引用',
         login_state_fields_missing: '登录态直读探测需要 stateName 与 checkUrl 两项：stateName 在「登录态账本」页选取条目（token 或 cookie_set 形态可直读，浏览器快照形态请用于 UI 用例执行），checkUrl 填被测系统的受保护或健康地址',
-        login_ref_required: 'LOGIN 探测凭证必须为 @cred/ 凭据引用：请在「新建监控目标」的「登录凭据引用」中选择（形如 @cred/键名，键先在「凭据保险箱」登记）',
+        login_ref_required: 'LOGIN 探测凭证必须为 {\'@\'}cred/ 凭据引用：请在「新建监控目标」的「登录凭据引用」中选择（形如 {\'@\'}cred/键名，键先在「凭据保险箱」登记）',
         probe_config_unserializable: '探针配置序列化失败：请检查探测配置中是否含异常字符后重新提交，仍失败请联系管理员在「系统配置」核查',
         target_missing: '监控目标不存在（id={0}）：请在「监控中心」刷新列表后重新选择目标（可能已被删除或不在当前项目）',
       },
@@ -1874,7 +1874,7 @@ credential_plaintext: '登录配方字段「{0}」保存了明文凭据值（共
           row_missing: '候选行不存在（id={0}）——可能已被清理，请在「升级中心」点「刷新」重新加载待确认候选后再操作',
           reload_missing: '候选写入后回读失败（version={0}）——请在「升级中心」点「刷新」后重试，持续失败请查看 core 服务日志定位',
           payload_parse_failed: '候选检出内容必须是合法 JSON 对象（解析失败：{0}）——请检出源改按示例格式提交（字段 release_name=版本号），修正后重新触发',
-          payload_not_object: '候选检出内容必须是 JSON 对象（示例：{"release_name":"1.2.0"}），当前不是对象形态——请检出源改为 JSON 对象后重新提交',
+          payload_not_object: '候选检出内容必须是 JSON 对象（示例：{\'{"release_name":"1.2.0"}\'}），当前不是对象形态——请检出源改为 JSON 对象后重新提交',
       },
       ack: {
           claim_owner_only: '只有领取该命令的机器才能{0}（当前领取者不是本机）——命令回执由领取机独占，换机请在「升级中心」→「升级计划」重新下发命令',
@@ -2027,7 +2027,7 @@ credential_plaintext: '登录配方字段「{0}」保存了明文凭据值（共
       },
       hmac: {
           failed: 'HMAC-SHA256 计算失败；请在「自动造数」→「新建造数脚本」的「造数内容」核对签名密钥与算法后重试',
-          keyMissing: 'hmacSha256 缺少密钥 key（认证模板侧请引用 @cred，禁明文密钥入模板）',
+          keyMissing: 'hmacSha256 缺少密钥 key（认证模板侧请引用 {\'@\'}cred，禁明文密钥入模板）',
           textEmpty: '待签名文本为空',
       },
       iban: {
@@ -2456,7 +2456,7 @@ credential_plaintext: '登录配方字段「{0}」保存了明文凭据值（共
       },
       override: {
           blank: '{0}不能为空串（不需要覆盖请传 null）——请在「执行批次」覆盖项里填写',
-          placeholderSyntax: '{0}含占位符/表达式语法，已被拒绝（防止模板注入）——请在「执行批次」覆盖项里把该值改成真实值（正确写法：不含双花括号，也不含美元符紧跟花括号）',
+          placeholderSyntax: '{0}含占位符/表达式语法，已被拒绝（防止模板注入）——请在「执行批次」覆盖项里把该值改成正确值（正确写法：不含双花括号，也不含美元符紧跟花括号）',
           tooLong: '{0}过长（上限 {1} 字符）——请在「执行批次」覆盖项里把该值缩短到 {2} 字符以内再提交',
           urlScheme: '{0}必须以 http:// 或 https:// 开头——请在「执行批次」覆盖项里把该值改为完整链接（示例：https://api.example.com/health）',
           whitespace: '{0}含空白字符（空格/换行/制表符），已拒绝——请在「执行批次」覆盖项里删除该值中的空格/换行/制表符后重新填写',
@@ -10481,7 +10481,7 @@ projects: '多项目协作',
       app_duration_sec: '退后台停留秒数，留空=引擎默认；回前台用「应用回前台」步',
       app_permissions: '每行一项权限（如 CAMERA、READ_EXTERNAL_STORAGE）；预授权=弹窗不再出现（Android pm grant 族）',
       app_net_profile: '网络档位：wifi=恢复、slow2g/slow3g=弱网、offline=断网、custom=按下栏自定义参数',
-      app_net_custom: '自定义参数 JSON（带宽/时延/丢包，形如 {\'{\'{\'}\"bwKbps":200,"latencyMs":400,"lossPct":5{\'}\'}\'}）；profile=custom 时生效',
+      app_net_custom: '自定义参数 JSON（带宽/时延/丢包，形如 {\'{"bwKbps":200,"latencyMs":400,"lossPct":5}\'}）；profile=custom 时生效',
       app_artifact_ref: '被测应用包档案的编号或归档引用，留空=按包名取档案表最近登记版本',
       app_expect_version: '期望版本号（与包档案登记的版本对账）；设备上现装版本不等于期望值时该步直接失败并点名差异，禁假版本假通过',  // error-guidance-keep: field hint in step editor, not a refusal
       app_perf_expr: '格式=指标+比较符（<=、<、>=、>）+数值，如 jankPct<=10；判定取最近一次采样读数，无采样=该步失败并点名支持指标，禁假过',  // error-guidance-keep: field hint in step editor, not a refusal
@@ -14021,6 +14021,11 @@ projects: '多项目协作',
     tailExpired: '该记录的进程详情已超过保留期，无法回放。保留天数由系统参数 {param} 控制，可在「系统设置 → 参数设置」页调整；此后新发起的任务都会完整保留过程记录。',
   },
   sessionState: {
+    // Wire patterns for the keep-alive rule presets: they mirror the server-shipped
+    // presets and are identical in both tracks on purpose (a rule is data, not copy).
+    kaRuleExpiredPreset:
+      '令牌已过期|令牌过期|登录已过期|登录状态已失效|会话已过期|会话失效|请先登录|请重新登录|token expired|token is expired|session expired|session has expired|not logged in|login required',
+    kaRuleLoginTextPreset: '登录|sign in',
     create: '新建登录态',
     query: '查询',
     keywordPlaceholder: '按登录态名称或账号说明检索',

@@ -4,7 +4,7 @@
  * The task cards read `AI_TASK_STATUS[status]?.label ?? status`, so a status
  * missing from the dictionary renders as a bare number — the user sees "5"
  * instead of a word for a task they just stopped. Covers the five backend
- * states (queued / generating / done / failed / cancelled) and pins that the
+ * states (queued / generating / done / failed / cancelled / awaiting clarification) and pins that the
  * cancelled label resolves through the dictionary translation seam (the
  * locale key has a real consumer, no orphan entry).
  */
@@ -13,8 +13,8 @@ import { AI_TASK_STATUS } from '@/api/ai'
 import aiApiRaw from '@/api/ai?raw'
 
 describe('AI task status label dictionary', () => {
-  it('covers all five backend task states including the cancelled door', () => {
-    expect(Object.keys(AI_TASK_STATUS).sort()).toEqual(['1', '2', '3', '4', '5'])
+  it('covers all six backend task states including the cancelled and awaiting doors', () => {
+    expect(Object.keys(AI_TASK_STATUS).sort()).toEqual(['1', '2', '3', '4', '5', '6'])
   })
 
   it('renders a word (never a raw number) for a stopped task', () => {
