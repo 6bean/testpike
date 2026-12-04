@@ -6713,7 +6713,7 @@ ON CONFLICT (domain_code, sort_no) DO UPDATE SET title = EXCLUDED.title, body_md
 
 -- ################ V231__mock_public_base_url.sql ################
 -- Migration: seed mock.public-base-url, the one config the workbench URL card was
--- missing. The card and the copy-curl example need the
+-- missing . The card and the copy-curl example need the
 -- externally reachable address of the traffic plane (default port 18086); a
 -- deployment behind a reverse proxy or a domain changes this single K8 key
 -- instead of editing code anywhere. Idempotent via WHERE NOT EXISTS.
@@ -6724,7 +6724,7 @@ SELECT 'mock.public-base-url', 'http://localhost:18086', '接口仿真', 'string
 WHERE NOT EXISTS (SELECT 1 FROM tp_sys_config WHERE config_key = 'mock.public-base-url');
 
 -- ################ V232__mock_recording_control_plane.sql ################
--- Migration: recording control plane columns.
+-- Migration: recording control plane columns .
 -- tp_mock_space gains the bound proxy target: start() writes it after the
 -- allowlist gate so 's forwarder reads one single source per space
 -- (NULL = this space never proxied). tp_mock_recording gains explicit
@@ -6745,20 +6745,20 @@ COMMENT ON COLUMN tp_mock_recording.ended_at IS 'Box-seal stamp written when the
 CREATE INDEX IF NOT EXISTS idx_mock_recording_space ON tp_mock_recording (space_id, id DESC);
 
 -- ################ V233__mock_hit_response_snapshot.sql ################
--- Migration: response plane of the hit ledger.
+-- Migration: response plane of the hit ledger .
 -- The inspector so far only saw the request side of a mocked call; answering
 -- "what did the mock actually reply" needs the served status/headers/body.
 -- response_snapshot is a nullable jsonb {status,headers,body}: NULL means no
 -- response facets were captured on that row (legacy rows and honest misses),
 -- deliberately NOT '{}' so "absent" and "empty document" stay tellable apart.
--- No new tp_sys_config keys here (the body-truncation key ships with.
+-- No new tp_sys_config keys here (the body-truncation key ships with .
 -- Usage: docker exec -i -e PGPASSWORD=... testpike-postgres psql -U ... -d testpike -f - < this file
 
 ALTER TABLE tp_mock_hit_log ADD COLUMN IF NOT EXISTS response_snapshot JSONB;
 COMMENT ON COLUMN tp_mock_hit_log.response_snapshot IS 'Masked stub response as jsonb {status,headers,body} (sensitive response headers star-valued and body masked BEFORE leaving the plane — same PII red line as request_snapshot; NULL = no response captured)';
 
 -- ################ V234__mock_recording_frame_keys.sql ################
--- Migration: recording frame plane seeds.
+-- Migration: recording frame plane seeds .
 -- mock.hit.max-body-chars is the single body-size bound every mock payload
 -- shares (hit ledger request/response facets and recording frame bodies alike
 -- — one MockBodyTruncator gate, no forked semantics): oversized bodies land
@@ -6779,7 +6779,7 @@ SELECT 'mock.recording.hold-ttl-seconds', '86400', '接口仿真', 'number', 0,
 WHERE NOT EXISTS (SELECT 1 FROM tp_sys_config WHERE config_key = 'mock.recording.hold-ttl-seconds');
 
 -- ################ V235__mock_space_chaos_percent.sql ################
--- Migration: mock space chaos dial column.
+-- Migration: mock space chaos dial column .
 -- chaos_percent is the space-level fault-injection dial: 0-100 percent of
 -- served requests the traffic plane answers with a plain 503 (retry-storm /
 -- frontend resilience drill). It is TRAFFIC CONTENT — the snapshot pin folds
@@ -6794,7 +6794,7 @@ ALTER TABLE tp_mock_space ADD CONSTRAINT ck_mock_space_chaos_percent CHECK (chao
 COMMENT ON COLUMN tp_mock_space.chaos_percent IS 'Space-level chaos dial 0-100 (percent of served requests answered 503 by the fault kernel); traffic content - folded into the snapshot pin';
 
 -- ################ V236__mock_space_expires_at.sql ################
--- Migration: mock space expiry column.
+-- Migration: mock space expiry column .
 -- expires_at is set when a CI door creates a throwaway space with a TTL:
 -- short-lived pipeline sandboxes must not leak into the routing plane
 -- forever. NULL = never expires (every UI-created space).
@@ -6806,7 +6806,7 @@ ALTER TABLE tp_mock_space ADD COLUMN IF NOT EXISTS expires_at TIMESTAMP;
 COMMENT ON COLUMN tp_mock_space.expires_at IS 'CI-created space expiry instant (NULL = never expires); swept by the scheduled expiry job, not a traffic-content field';
 
 -- ################ V237__case_suite_mock_binding.sql ################
--- Migration: declarative mock bindings for test cases and regression suites.
+-- Migration: declarative mock bindings for test cases and regression suites .
 -- mock_space_id names a published mock space whose rules stand in for the real
 -- environment during execution: NULL = run against the real system (default, zero
 -- drift for all existing rows). The executor only rewrites base_url (HTTP cases) or
@@ -6824,7 +6824,7 @@ COMMENT ON COLUMN tp_test_case.mock_space_id IS 'Published mock space this case 
 COMMENT ON COLUMN tp_regression_suite.mock_space_id IS 'Published mock space this suite runs against (NULL = real environment); blocks space retire while bound (C-4)';
 
 -- ################ V238__batch_report_mock_task_cnt.sql ################
--- V238: mock-serving count on the batch report snapshot.
+-- V238: mock-serving count on the batch report snapshot .
 -- tp_batch_report is a point-in-time snapshot row; the mock-task count is captured
 -- at finalize time (never recomputed on the read path) so the completion notice and
 -- the report page read the same row. A task counts as mock-served when its
@@ -7087,7 +7087,7 @@ ALTER TABLE tp_mock_space
     CHECK (miss_policy IN ('passthrough', 'reject', 'llm-fallback'));
 
 -- ################ V247__automation_target_api.sql ################
--- Migration: widen the automation_target domain with 'api'.
+-- Migration: widen the automation_target domain with 'api' .
 -- Rationale: promoting a tuned sandbox request into a regression case creates a real
 -- test case / suite asset whose automation target is api; it must flow through the
 -- quality management chain (suite -> plan -> batch -> report -> exit gate). The domain
@@ -7111,7 +7111,7 @@ COMMENT ON COLUMN tp_regression_suite.automation_target IS
     'suite automation target web/app/mp/harmony/api (NULL = unmounted, web semantics; same domain as tp_test_case since V247)';
 
 -- ################ V248__apitest_run_set.sql ################
--- Migration: collection-level run sets for the API test sandbox.
+-- Migration: collection-level run sets for the API test sandbox .
 -- Why: running a whole collection needs a parent ledger above the per-request
 -- tp_apitest_run rows. The set row carries the pinned definition snapshot
 -- (definitions frozen at launch — design W-c2: the variable pool keeps evolving
@@ -7172,7 +7172,7 @@ CREATE INDEX IF NOT EXISTS idx_apitest_run_run_set
     ON tp_apitest_run (run_set_id, seq_no);
 
 -- ################ V249__apitest_run_dispatch_stamp.sql ################
--- Migration: dispatch stamp + skipped terminal for collection-run orchestration.
+-- Migration: dispatch stamp + skipped terminal for collection-run orchestration .
 -- Why: the orchestrator sends one hop at a time and must never double-dispatch
 -- when two result callbacks race inside one set. A NULL dispatch stamp is the
 -- durable "never sent" marker — the row-level guard paired with the set-row
@@ -7488,7 +7488,7 @@ COMMENT ON COLUMN tp_api_spec_change_analysis.detected_source   IS 'upload | fet
 COMMENT ON COLUMN tp_api_spec_change_analysis.status            IS '0 = pending review, 1 = handled (trace only, never mutates case/request state machines)';
 
 -- ################ V254__help_doc_spec_change_chapter.sql ################
--- Help chapter for the contract change-analysis review queue leaf.
+-- Help chapter for the contract change-analysis review queue leaf .
 -- Why: the menu leaf '/api-spec-change-analysis' (domain T, multi-chapter) needs
 -- its own chapter — without one its "?" would land on another chapter and the
 -- per-leaf anchor contract (menuHelpCoverage) would be fake coverage.
@@ -7833,7 +7833,7 @@ SET title = EXCLUDED.title,
     updated_at = now();
 
 -- ################ V259__apitest_request_sort_order.sql ################
--- Migration: apitest request explicit member order.
+-- Migration: apitest request explicit member order .
 -- Why: the tree order used to be implicit (id asc); the orchestration batch lets
 --      users maintain the order inside a collection, and the launch preview plus
 --      whole-set execution freeze their definitions in that order.
@@ -7858,7 +7858,7 @@ CREATE INDEX IF NOT EXISTS idx_apitest_request_collection_sort
     ON tp_apitest_request (collection_id, sort_order);
 
 -- ################ V260__apitest_request_precondition_loop.sql ################
--- Migration: request-level orchestration columns.
+-- Migration: request-level orchestration columns .
 -- Why: the orchestration vocabulary (ApiOrchestrationContract) lets one request carry
 --      a precondition row (run / honestly skip) and a loop row (count / repeat-until).
 --      These belong to the request definition itself, so they are stored next to the
@@ -7878,7 +7878,7 @@ COMMENT ON COLUMN tp_apitest_request.loop_json IS
     'Loop form object {mode,times|until,maxTimes,delayMs} (empty {} = straight-line run). Domain single source = ApiOrchestrationContract; validated at save time.';
 
 -- ################ V261__apitest_request_protocol.sql ################
--- Migration: request transport protocol column.
+-- Migration: request transport protocol column .
 -- Why: WebSocket requests had nowhere to declare their transport — the request
 --      table only carried HTTP columns, so the executor could never branch on
 --      protocol=ws and users were pushed into "fill ws:// into an HTTP form and
@@ -7896,7 +7896,7 @@ COMMENT ON COLUMN tp_apitest_request.protocol IS
     'Transport protocol discriminator: http | ws (default http = legacy behavior). Save-gate validated by common ApiWsContract; envelope dispatch and the workbench form switch consume this value.';
 
 -- ################ V262__apitest_collection_auth_headers.sql ################
--- Migration: collection-level default auth and headers.
+-- Migration: collection-level default auth and headers .
 -- Why: every request inside a collection usually shares one authentication and
 --      a few default headers (tenant id, content type). Before this column pair
 --      users had to repeat the same auth/headers on every request row, which is
@@ -7999,7 +7999,7 @@ INSERT INTO tp_sys_config (config_key, config_value, group_name, value_type, enc
 ON CONFLICT (config_key) DO NOTHING;
 
 -- ################ V265__apitest_flow_template.sql ################
--- Migration: apitest flow templates.
+-- Migration: apitest flow templates .
 -- Why: a curated collection flow (steps + orchestration rows) must be reusable
 --      across projects ("save as template" -> "instantiate into a collection").
 --      The template stores a frozen snapshot in the same pinned shape the
@@ -8457,7 +8457,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_perf_run_golden_per_scenario
 COMMENT ON COLUMN tp_perf_run.mark IS 'Run mark (B-7): GOLDEN / CANDIDATE / VOID; NULL = unmarked legacy semantics; at most one golden per scenario';
 
 -- ################ V283__perf_trend_max_runs_key.sql ################
--- Migration V283: scenario trend read window key perf.trend.max-runs.
+-- Migration V283: scenario trend read window key perf.trend.max-runs .
 -- Trend read window (K8 discipline, hot-updatable): how many newest terminal runs one
 -- scenario-trend request covers. Default 200 bounds a thousand-run scenario from exploding
 -- the read; values below 1, dirty or missing rows fall back to 200 (a mistyped value can
@@ -8528,7 +8528,7 @@ VALUES
 ON CONFLICT (config_key) DO NOTHING;
 
 -- ################ V286__perf_canary_keys.sql ################
--- Migration V286: canary pre-flight keys perf.canary.*.
+-- Migration V286: canary pre-flight keys perf.canary.* .
 -- Before this segment a launch committed the whole run contract before anything
 -- ever touched the target: a dead or pathologically slow environment therefore
 -- burned the approval window on a run that could only fail at press time. The
@@ -8701,7 +8701,7 @@ INSERT INTO tp_sys_config (config_key, config_value, group_name, value_type, enc
 ON CONFLICT (config_key) DO NOTHING;
 
 -- ################ V293__doc_extract_stall_key.sql ################
--- Migration: stall window for zombie "extracting" documents.
+-- Migration: stall window for zombie "extracting" documents .
 --
 -- Why this file exists:
 --   An F2 extraction rides tp_document.status=3 from dispatch until ai-service
@@ -8719,7 +8719,7 @@ INSERT INTO tp_sys_config (config_key, config_value, group_name, value_type, enc
 ON CONFLICT (config_key) DO NOTHING;
 
 -- ################ V294__doc_extract_deadline_key.sql ################
--- Migration: task-level time budget for F2 document extraction.
+-- Migration: task-level time budget for F2 document extraction .
 --
 -- Why this file exists:
 --   A dispatched extraction has no wall-clock cap of its own: when a provider
@@ -8738,7 +8738,7 @@ INSERT INTO tp_sys_config (config_key, config_value, group_name, value_type, enc
 ON CONFLICT (config_key) DO NOTHING;
 
 -- ################ V295__ai_chat_frame_ledger.sql ################
--- Migration: online AI dialog storage foundation.
+-- Migration: online AI dialog storage foundation .
 --
 -- Why these tables exist:
 --   The dialog kernel streams nine frame types (state/reason/trace/delta/draft/cite/
@@ -8830,7 +8830,7 @@ CREATE INDEX IF NOT EXISTS idx_ai_chat_frame_message ON tp_ai_chat_frame (messag
 COMMENT ON TABLE tp_ai_chat_frame IS 'Append-only SSE frame ledger, one monotonic seq per session; heartbeat is a transport comment and is deliberately not a ledger type';
 
 -- ################ V296__ai_chat_config_seed.sql ################
--- Migration: K8 config group for the AI dialog transport.
+-- Migration: K8 config group for the AI dialog transport .
 --
 -- Why this file exists:
 --   The streamed dialog channel needs operator-tunable budgets that never
@@ -8854,7 +8854,7 @@ INSERT INTO tp_sys_config (config_key, config_value, group_name, value_type, enc
 ON CONFLICT (config_key) DO NOTHING;
 
 -- ################ V297__help_doc_ai_chat.sql ################
--- Help chapter for the AI chat page.
+-- Help chapter for the AI chat page .
 -- Why: the standalone chat page joined the menu as an AI-capability leaf whose
 -- help entry points at the domain code 'AI'; that domain had no chapter yet, so
 -- the "?" would fall back to a bare code. One chapter in the new domain covers
@@ -8890,7 +8890,7 @@ $mdq$,
 ON CONFLICT (domain_code, sort_no) DO NOTHING;
 
 -- ################ V298__ai_chat_grounding_keys.sql ################
--- Migration: K8 config group for dialog grounding.
+-- Migration: K8 config group for dialog grounding .
 --
 -- Why this file exists:
 --   Every dialog turn now grounds its answer in help chapters and knowledge
@@ -8911,7 +8911,7 @@ INSERT INTO tp_sys_config (config_key, config_value, group_name, value_type, enc
 ON CONFLICT (config_key) DO NOTHING;
 
 -- ################ V299__ai_chat_ref_max_objects_key.sql ################
--- Migration: K8 config key for the per-question reference cap.
+-- Migration: K8 config key for the per-question reference cap .
 --
 -- Why this file exists:
 --   @-mention chips now ride the dialog chain (admin → core → broker →
@@ -8926,7 +8926,7 @@ INSERT INTO tp_sys_config (config_key, config_value, group_name, value_type, enc
 ON CONFLICT (config_key) DO NOTHING;
 
 -- ################ V300__ai_chat_repair_draft_key.sql ################
--- Migration: K8 config key for the dialog repair-proposal draft.
+-- Migration: K8 config key for the dialog repair-proposal draft .
 --
 -- Why this file exists:
 --   When a question arrives through a failure badge and the diagnosis is on
@@ -8947,7 +8947,7 @@ INSERT INTO tp_sys_config (config_key, config_value, group_name, value_type, enc
 ON CONFLICT (config_key) DO NOTHING;
 
 -- ################ V301__ai_chat_repair_draft_table.sql ################
--- Migration: repair-draft landing table.
+-- Migration: repair-draft landing table .
 --
 -- Why this table exists:
 --   When the dialog attaches a repair-proposal card (draft frame), the frame
@@ -8999,7 +8999,7 @@ CREATE INDEX IF NOT EXISTS idx_tp_ai_chat_repair_draft_case
     ON tp_ai_chat_repair_draft (case_id, status);
 
 -- ################ V302__ai_chat_draft_generic_table.sql ################
--- Migration: generic AI draft ledger.
+-- Migration: generic AI draft ledger .
 --
 -- Why this table exists:
 --   tp_ai_chat_repair_draft (V301) welded one object type into the schema:
@@ -9085,7 +9085,7 @@ WHERE NOT EXISTS (
     SELECT 1 FROM tp_ai_chat_draft g WHERE g.message_id = d.message_id);
 
 -- ################ V303__ai_chat_case_draft_key.sql ################
--- Migration: K8 config key for the dialog case-write draft.
+-- Migration: K8 config key for the dialog case-write draft .
 --
 -- Why this file exists:
 --   When the dialog model asks for a case write (the case.create / case.update
@@ -9106,7 +9106,7 @@ INSERT INTO tp_sys_config (config_key, config_value, group_name, value_type, enc
 ON CONFLICT (config_key) DO NOTHING;
 
 -- ################ V304__drop_ai_chat_repair_draft_table.sql ################
--- Migration: drop the retired repair-draft table.
+-- Migration: drop the retired repair-draft table .
 --
 -- Why this table goes away:
 --   tp_ai_chat_repair_draft (V301) welded one object type into the schema —
@@ -9154,7 +9154,7 @@ SET body_md = replace(
 WHERE domain_code = 'AI' AND body_md LIKE '%发送钮点不动%' AND body_md NOT LIKE '%找不到「发送」按钮%';
 
 -- ################ V306__batch_insight_ledger.sql ################
--- Migration: batch failure-insight ledger.
+-- Migration: batch failure-insight ledger .
 --
 -- Why this table exists:
 --   When a batch finalizes, core broadcasts exec.batch.finalized; the ai-service
@@ -9251,7 +9251,7 @@ ON CONFLICT (config_key) DO NOTHING;
 --   The dialog screenshot read inlines the artifact bytes as a base64 data url
 --   because cloud vision providers cannot fetch the deployment's own storage
 --   host server-side (Dashscope rejected the presigned localhost url with 400,
--- live-proven). Inlining bounds the prompt payload, so the accepted
+-- live-proven ). Inlining bounds the prompt payload, so the accepted
 --   screenshot size needs an operator-tunable cap instead of a hardcoded one —
 --   per the platform-wide rule that every threshold is hot-tunable in system
 --   settings (read per call, no caching).
@@ -9870,7 +9870,7 @@ VALUES
 ON CONFLICT (config_key) DO NOTHING;
 
 -- ################ V329__requirement_version_base.sql ################
--- Requirement-side version base (dialog iteration batch,.
+-- Requirement-side version base (dialog iteration batch, .
 --
 -- Why this migration exists:
 --   tp_requirement was the only mutable business entity without a version
@@ -9990,7 +9990,7 @@ COMMENT ON COLUMN tp_ai_chat_message.feedback IS 'Per-turn user rating: 1 helpfu
 COMMENT ON COLUMN tp_ai_chat_message.feedback_reason IS 'One optional sentence captured with a down rating; cleared whenever the rating is not -1 so a stale complaint never rides on a positive signal';
 
 -- ################ V332__ai_chat_share_snapshot.sql ################
--- Read-only dialog snapshot shares.
+-- Read-only dialog snapshot shares .
 --
 -- Why this migration exists:
 --   A user wants to hand a conversation to a colleague who has no account and
@@ -10035,7 +10035,7 @@ CREATE INDEX IF NOT EXISTS ix_tp_ai_chat_share_expiry
 
 -- ################ V333__query_spec_readonly_targets.sql ################
 -- Declarative read-only query targets for the dialog aggregate cards (AO batch
--- P3, closing the QuerySpec debt first named under).
+-- P3, closing the QuerySpec debt first named under ).
 --
 -- Why this migration exists:
 --   The live in-dialog cards must show numbers the server computed, never
@@ -10095,7 +10095,7 @@ VALUES
 ON CONFLICT (target_key) DO NOTHING;
 
 -- ################ V334__chat_image_keys.sql ################
--- Dialog user-image channel switches.
+-- Dialog user-image channel switches .
 --
 -- Why these keys exist:
 --   Users can attach photos to a dialog question (phone-screenshot bug
@@ -10134,7 +10134,7 @@ ALTER TABLE tp_tool DROP CONSTRAINT IF EXISTS ck_tool_exec_kind;
 ALTER TABLE tp_tool ADD CONSTRAINT ck_tool_exec_kind CHECK (exec_kind IN (1, 2, 3, 4, 5));
 
 -- ################ V336__rehearsal_exec_gate_keys.sql ################
--- Migration: K8 config keys for the three-facet rehearsal launch gate.
+-- Migration: K8 config keys for the three-facet rehearsal launch gate .
 --
 -- Why this file exists:
 --   The conversation can now start a confirmed regression-rehearsal batch, so
@@ -10163,7 +10163,7 @@ ON CONFLICT (config_key) DO NOTHING;
 
 -- ################ V337__ai_chat_flaky_draft_key.sql ################
 -- Factory switch for flaky-quarantine draft cards in the online AI dialog
---.
+-- .
 --
 -- Why this key exists:
 --   When the dialog's failure analysis judges a failure to be environmental
@@ -10198,7 +10198,7 @@ ON CONFLICT (config_key) DO NOTHING;
 
 -- ################ V338__flaky_probe_ledger.sql ################
 -- Probe ledger for flaky-quarantined cases plus the hot-updatable keys that drive the
--- re-probe loop.
+-- re-probe loop .
 --
 -- Why this table exists:
 --   Once a case is quarantined as flaky (marked either by the daily detection or by the
@@ -10355,7 +10355,7 @@ CREATE INDEX IF NOT EXISTS idx_program_project_project ON tp_program_project (pr
 CREATE INDEX IF NOT EXISTS idx_user_program_user ON tp_user_program (user_id);
 
 -- ################ V341__mcp_knowledge_sync.sql ################
--- Migration: MCP knowledge sync subscriptions.
+-- Migration: MCP knowledge sync subscriptions .
 -- One row = one named subscription pulling an external MCP server's read-only
 -- tool into the G1 knowledge ledger on a schedule. Registration guards (server
 -- exists, tool present in the connection-test snapshot AND annotated read-only,
@@ -10401,7 +10401,7 @@ COMMENT ON COLUMN tp_mcp_knowledge_sync.last_error IS 'Last failure reason, trun
 COMMENT ON COLUMN tp_mcp_knowledge_sync.consecutive_failures IS 'Consecutive failed rounds, reset to 0 on success; K2 alert threshold consumed from the hot-updatable key group (ai.mcp.sync.*)';
 
 -- ################ V342__mcp_knowledge_sync_entry.sql ################
--- Migration: MCP knowledge sync lineage ledger.
+-- Migration: MCP knowledge sync lineage ledger .
 -- One row = one landed payload version of one subscription. The fingerprint
 -- (sha256 of the payload text) drives replay dedup; doc_id points at the
 -- tp_knowledge_doc ledger row that carries the versioned body (knowledge docs
@@ -10450,7 +10450,7 @@ ALTER TABLE tp_ai_chat_frame
         ('state', 'reason', 'trace', 'delta', 'draft', 'cite', 'done', 'error', 'user-inject'));
 
 -- ################ V344__mcp_sync_config_keys.sql ################
--- Migration: K8 config key group for the scheduled MCP knowledge sync.
+-- Migration: K8 config key group for the scheduled MCP knowledge sync .
 --
 -- Why this file exists:
 --   The knowledge sync loop needs operator-tunable budgets that never require a
@@ -10616,7 +10616,7 @@ INSERT INTO tp_sys_config (config_key, config_value, group_name, value_type, enc
 ON CONFLICT (config_key) DO NOTHING;
 
 -- ################ V350__ai_ctx_config_keys.sql ################
--- Migration: K8 config key group for the long-context quality batch.
+-- Migration: K8 config key group for the long-context quality batch .
 --
 -- Why this file exists:
 --   The dialog/assembly readers need operator-tunable context budgets that never
@@ -10662,7 +10662,7 @@ COMMENT ON COLUMN tp_doc_summary_cache.gen_token IS 'Extraction generation token
 COMMENT ON COLUMN tp_doc_summary_cache.blocks IS 'Renumbered summary blocks [{seq,chapter,content}] consumed by the extraction stage';
 
 -- ################ V352__fc_tool_catalog_keys.sql ################
--- Migration: AP-5 deferred tool-catalog assembly keys.
+-- Migration: AP-5 deferred tool-catalog assembly keys .
 -- Semantic: above ai.tool.catalog-threshold executable tools in a project's FC
 -- assembly, the prompt keeps only ai.tool.catalog-core-tools resident plus the
 -- built-in search_tools meta-tool; the rest ride a compact catalog line and are
@@ -10677,7 +10677,7 @@ INSERT INTO tp_sys_config (config_key, config_value, group_name, value_type, enc
 ON CONFLICT (config_key) DO NOTHING;
 
 -- ################ V353__ai_ctx_memory_table.sql ################
--- Migration: project memory entry table for the AP batch.
+-- Migration: project memory entry table for the AP batch .
 -- Semantic: distilled project-convention entries injected into the assembly
 -- context (caps ai.ctx.memory-max-items, relevance-trimmed). The pin-facts
 -- layer itself lives in tp_ai_chat_session.context_json and is independent of
@@ -10732,7 +10732,7 @@ COMMENT ON COLUMN tp_llm_usage_sample.cached_tokens IS
     'Prompt tokens served from the provider prefix cache for this call (usage.prompt_tokens_details.cached_tokens; 0 = none reported).';
 
 -- ################ V357__spec_subscription_program_source.sql ################
--- Migration V357: contract subscription gains the set-internal reference source.
+-- Migration V357: contract subscription gains the set-internal reference source .
 -- A tp_spec_subscription row now carries source_kind: 'url' = external http(s) pull
 -- (V131 original semantics) or 'program_spec' = consumer project subscribes the LATEST
 -- version of a provider project's spec inside a shared program (project set lens, V340).
@@ -10768,7 +10768,7 @@ ALTER TABLE tp_api_spec_change_analysis ADD CONSTRAINT ck_spec_change_analysis_s
 COMMENT ON COLUMN tp_api_spec_change_analysis.detected_source IS 'upload | fetch | poll | program (which entry point landed this version; program = set-internal subscription pull, T287)';
 
 -- ################ V358__shared_asset_publish_chain.sql ################
--- Migration V358: shared asset publish chain.
+-- Migration V358: shared asset publish chain .
 -- tp_asset is a single-table version chain modelled after tp_api_spec (V109) — reusing
 -- the established chain shape instead of a second version mechanism. Publishing the
 -- same (project_id, kind, name) again appends a row with asset_version+1 and links
@@ -10776,7 +10776,7 @@ COMMENT ON COLUMN tp_api_spec_change_analysis.detected_source IS 'upload | fetch
 -- published heads are globally discoverable, every write (re-publish / withdraw) is
 -- fenced to the owner project server-side (SharedAssetVisibilityGuard single source).
 -- status: 1 = published, 2 = withdrawn at chain level; superseded version rows stay
--- readable because references pin concrete row ids (tp_asset_reference,.
+-- readable because references pin concrete row ids (tp_asset_reference, .
 -- payload_json is a content snapshot of the publisher's entity, never a live pointer;
 -- credential material is stored as {{CRED:key}} names only (V257 discipline).
 -- Flyway not enabled: apply manually to dev db.
@@ -10810,7 +10810,7 @@ COMMENT ON COLUMN tp_asset.status        IS '1 = published (head globally discov
 COMMENT ON COLUMN tp_asset.payload_json  IS 'Per-kind content snapshot (case step array / action JSON fragment / login recipe template / data factory content); credential values stay out, only {{CRED:key}} names';
 
 -- ################ V359__shared_asset_reference_pin.sql ################
--- Migration V359: shared asset reference pins.
+-- Migration V359: shared asset reference pins .
 -- tp_asset_reference pins one host entity (referrer_kind + referrer_id) to exactly one
 -- concrete tp_asset version row. Re-publishing upstream never moves the pin: consumers
 -- see the staleness marker and explicitly re-pin (upsert keeps a single row per host),
@@ -10865,7 +10865,7 @@ INSERT INTO tp_sys_config (config_key, config_value, group_name, value_type, enc
 ON CONFLICT (config_key) DO NOTHING;
 
 -- ################ V361__ai_ctx_memory_deleted_flag.sql ################
--- Migration: soft-delete flag for the project-memory ledger.
+-- Migration: soft-delete flag for the project-memory ledger .
 -- Semantic: the ledger page governed by exposes disable/enable + delete only;
 -- delete moves an entry into the recycle bin instead of erasing it (mirrors the
 -- tp_skill.deleted precedent, V77), so the assembly read point filters deleted = 0
@@ -10905,7 +10905,7 @@ ALTER TABLE tp_document
 
 -- ################ V363__chat_draft_system_origin_and_memory_pending_state.sql ################
 -- Migration: open the draft ledger to system-originated proposals and restore the
--- memory pending-confirmation state (plan-A re-adjudication 11-03,).
+-- memory pending-confirmation state (plan-A re-adjudication 11-03, ).
 -- Semantics:
 --   * tp_ai_chat_draft gains the system-origin shape: a distilled project-memory
 --     proposal is minted by ai-service with NO dialog session and NO owning
@@ -11400,7 +11400,7 @@ COMMENT ON COLUMN tp_asset_reference.referrer_id IS
 COMMIT;
 
 -- ################ V380__journey_orchestration_tables.sql ################
--- Migration V380: cross-project journey orchestration tables.
+-- Migration V380: cross-project journey orchestration tables .
 -- A journey is a new orchestration entity living under a program (project set): an ordered
 -- list of segments where each segment belongs to exactly one member project and targets
 -- either a published shared-asset version row (pinned through tp_asset_reference, host kind
@@ -11750,7 +11750,7 @@ VALUES
 ON CONFLICT (endpoint_key) DO NOTHING;
 
 -- ################ V385__goal_auto_batch_cap_key.sql ################
--- Safety cap of the autonomous goal-plan continuation. When a chat
+-- Safety cap of the autonomous goal-plan continuation . When a chat
 -- turn finishes with the goal ledger still owing open steps, the run picks
 -- up the next batch on its own instead of asking the user to type a resume
 -- word; at most this many auto batches per turn before it stops and reports
@@ -12262,7 +12262,7 @@ ON CONFLICT (name, domain, version) DO NOTHING;
 
 -- ################ V395__mq_dead_letter_ledger.sql ################
 -- V395: AJ batch the dead-letter ledger table tp_mq_dead_letter.
--- Rationale: Rabbit DLQs currently have zero egress (RED anchor of). From on,
+-- Rationale: Rabbit DLQs currently have zero egress (RED anchor of ). From on,
 -- DLQ listeners consume each dead message and write one ledger row before acking, so the
 -- backlog metric becomes "rows with status=pending in this table", never Rabbit queue depth
 -- reports must state this explicitly to avoid reconciliation drift).
@@ -12370,7 +12370,7 @@ $$你是接口压测结果的归因解读助手。用户会给出一段压测归
 ON CONFLICT (name, domain, version) DO NOTHING;
 
 -- ################ V398__help_doc_dead_letter_chapter.sql ################
--- Help chapter for the dead-letter ops page leaf.
+-- Help chapter for the dead-letter ops page leaf .
 -- Why: the menu leaf '/mq-dead-letter' rides domain K (multi-chapter), so the
 -- per-leaf anchor contract (menuHelpCoverage) requires its own chapter —
 -- without one its "?" would land on another chapter and the coverage would be
@@ -12543,7 +12543,7 @@ VALUES
 ON CONFLICT (endpoint_key) DO NOTHING;
 
 -- ################ V403__dlq_auto_replay_keys.sql ################
--- Migration: dead-letter auto-replay loop + backlog alert config keys.
+-- Migration: dead-letter auto-replay loop + backlog alert config keys .
 -- Semantic: the auto-replay circuit (whitelist failure classes PROVIDER_TRANSIENT /
 -- CONFIG_MISSING / LLM_TIMEOUT) and the K2 backlog alert are driven by five hot-update
 -- keys, re-read fresh every round by DeadLetterAutoReplayScheduler:
@@ -13626,7 +13626,7 @@ INSERT INTO tp_sys_config (config_key, config_value, group_name, value_type, enc
 ON CONFLICT (config_key) DO NOTHING;
 
 -- ################ V414__api_access_catalog_corpus_backfill.sql ################
--- Corpus backfill for the catalog matcher (CC batch,).
+-- Corpus backfill for the catalog matcher (CC batch, ).
 --
 -- Rewrites ai_desc to verb + named object and registers curated synonyms
 -- for every reachable governance row. Every word is taken from the menu
@@ -14320,7 +14320,7 @@ INSERT INTO tp_sys_config (config_key, config_value, group_name, value_type, enc
 ON CONFLICT (config_key) DO NOTHING;
 
 -- ################ V416__help_doc_requirement_category_chapter.sql ################
--- Help chapter anchor for the document category taxonomy.
+-- Help chapter anchor for the document category taxonomy .
 -- (domain F, sort_no 1). REQUIREMENT_DOC joined the category enum in V415, so the
 -- chapter body must describe all four categories and the inline category switch,
 -- otherwise users meet a new upload-dialog option with no help coverage.
@@ -14353,7 +14353,7 @@ COMMENT ON COLUMN tp_requirement.source_anchor IS
     'Evidence anchor captured at adoption time: {"documentId":long,"chunkIds":[long],"evidence":"verbatim excerpt"}; NULL for unanchored requirements';
 
 -- ################ V418__api_access_catalog_index_tool_wording.sql ################
--- Catalog tool wording for the layered domain index.
+-- Catalog tool wording for the layered domain index .
 --
 -- Context: an empty-keyword catalog browse that exceeds ai.api-access.catalog-max-rows now
 -- delivers a per-domain index (prefix + count + drill hint) instead of a truncated segment of
@@ -14670,7 +14670,7 @@ ALTER TABLE tp_report DROP CONSTRAINT ck_report_scope_type;
 ALTER TABLE tp_report ADD CONSTRAINT ck_report_scope_type CHECK (scope_type IN (1, 2, 3));
 
 -- ################ V433__gen_adoption_ledger_source.sql ################
--- Migration: adoption form ledger wiring for the shared outcome table (piece 1,
+-- Migration: adoption form ledger wiring for the shared outcome table ( piece 1,
 -- domain consumes the ledger instead of building tp_ai_gen_outcome).
 -- Changes:
 --   1. ck_behavior_outcome_source gains the 'adoption' tag: rows written by the
@@ -14699,7 +14699,7 @@ COMMENT ON CONSTRAINT ck_behavior_outcome_source ON tp_ai_behavior_outcome IS
     'Decision channel that produced the row: review, verification chip, draft confirmation, or the derived adoption form (T543).';
 
 -- ################ V434__ai_fewshot_revision.sql ################
--- Migration: project-level few-shot revision sample pool.
+-- Migration: project-level few-shot revision sample pool .
 -- Semantic: when a human corrects or discards an AI-generated case, the
 -- before/after pair of the producing AI text and the human result lands here
 -- so the generation few-shot segment can show "this is what humans fixed"
@@ -14752,7 +14752,7 @@ VALUES
 ON CONFLICT (endpoint_key) DO NOTHING;
 
 -- ################ V436__golden_replay_comparison_axes.sql ################
--- Migration: golden-replay comparison axes. Until now the
+-- Migration: golden-replay comparison axes . Until now the
 -- verdict ledger could only record the template axis (two prompt-template
 -- versions of the same model). A model-route switch (same template, two model
 -- rows) or an assembler-head switch (same template + model, old vs new
@@ -14802,7 +14802,7 @@ COMMENT ON COLUMN tp_ai_golden_drift_verdict.candidate_ref IS '非模板轴的�
 
 -- ################ V437__golden_route_replay_ledger_governance.sql ################
 -- Migration: governance ledger row for the route-axis replay verdict paging read
---. The endpoint feeds the admin quality-dashboard
+-- . The endpoint feeds the admin quality-dashboard
 -- bridge that lists golden route-replay verdicts newest-first. The read is not
 -- yet aligned with a per-project page surface, so it follows the V411 precedent
 -- for the sibling /latest read and stays blocked to the dialog channel until
@@ -14912,7 +14912,7 @@ COMMENT ON COLUMN tp_ai_chat_draft.status IS '1=pending 2=applied 3=voided 4=sta
 COMMENT ON COLUMN tp_ai_chat_draft.status_note IS 'Plain-word reason recorded when a renewal turn moves the card to stale (4) or voided (3); NULL for pending/applied rows and for anchors that merely re-anchored';
 
 -- ################ V442__ai_chat_draft_frame_grained_minting.sql ################
--- Migration: grouped draft minting at frame granularity.
+-- Migration: grouped draft minting at frame granularity .
 --
 -- Why: tp_ai_chat_draft welded idempotency to message_id (V302 UNIQUE), so an
 --   assistant answer proposing several changes could surface only ONE confirmable
@@ -15298,7 +15298,7 @@ UPDATE tp_help_doc SET body_md = replace(body_md,
 
 
 -- ################ V451__doc_extract_idempotent_inflight_key.sql ################
--- Migration: hot-updatable in-flight window for document-extraction consumption.
+-- Migration: hot-updatable in-flight window for document-extraction consumption .
 --
 -- Why this file exists:
 --   When an extraction process died mid-run it left the in-flight idempotent
@@ -15314,7 +15314,7 @@ INSERT INTO tp_sys_config (config_key, config_value, group_name, value_type, enc
 ON CONFLICT (config_key) DO NOTHING;
 
 -- ################ V452__doc_extract_stream_key.sql ################
--- Migration: streaming transport switch for the document-extraction LLM plane.
+-- Migration: streaming transport switch for the document-extraction LLM plane .
 --
 -- Why this file exists:
 --   The three extraction-plane model calls (final extraction round, F5 per-group
@@ -15332,7 +15332,7 @@ INSERT INTO tp_sys_config (config_key, config_value, group_name, value_type, enc
 ON CONFLICT (config_key) DO NOTHING;
 
 -- ################ V453__doc_group_overlap_ratio_key.sql ################
--- Migration: grouping overlap window ratio for the document-extraction planner.
+-- Migration: grouping overlap window ratio for the document-extraction planner .
 --
 -- Why this file exists:
 --   Greedy grouping sealed a group exactly at the budget edge, so a requirement
@@ -15350,7 +15350,7 @@ INSERT INTO tp_sys_config (config_key, config_value, group_name, value_type, enc
 ON CONFLICT (config_key) DO NOTHING;
 
 -- ################ V454__doc_final_bucket_max_tokens_key.sql ################
--- Migration: token ceiling for ONE final-extraction call.
+-- Migration: token ceiling for ONE final-extraction call .
 --
 -- Why this file exists:
 --   Document 8491 (642 chunks) burned the 300s provider window inside a single
@@ -15389,7 +15389,7 @@ ON CONFLICT (config_key) DO NOTHING;
 DELETE FROM tp_sys_config WHERE config_key = 'ai.ctx.doc-summaries-cache';
 
 -- ################ V456__doc_extract_plane_timeout_ceiling_key.sql ################
--- Migration: extraction-plane LLM per-call timeout ceiling.
+-- Migration: extraction-plane LLM per-call timeout ceiling .
 --
 -- Why this file exists:
 --   Document 8491 burned the 300s global provider window inside final-extract
@@ -15625,7 +15625,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_doc_extract_fidelity_generation
 
 -- ################ V463__doc_group_granularity_keys.sql ################
 -- Migration: node-granularity caps for the document-extraction grouping plane
---.
+-- .
 --
 -- Why this file exists:
 --   The group budget used to be the full effective model window, so a larger
@@ -15671,7 +15671,7 @@ UPDATE tp_sys_config
 
 -- ################ V464__doc_chapter_aligned_grouping_key.sql ################
 -- Migration: chapter-aligned grouping switch for the document-extraction
--- summarize plane.
+-- summarize plane .
 --
 -- Why this file exists:
 --   F5 grouping was a pure budget greedy, so one sealed group could weld
@@ -15690,7 +15690,7 @@ ON CONFLICT (config_key) DO NOTHING;
 
 -- ################ V465__doc_fidelity_retention_floor_key.sql ################
 -- Migration: fidelity retention floor for the requirement-point extraction
--- plane.
+-- plane .
 --
 -- Why this file exists:
 --   The legacy Map-Reduce shape fed the extract stage GROUP SUMMARIES, so a
@@ -15708,7 +15708,7 @@ ON CONFLICT (config_key) DO NOTHING;
 
 -- ################ V466__doc_anchor_required_gate_key.sql ################
 -- Migration: evidence-anchor landing gate switch for the requirement-point
--- extraction plane.
+-- extraction plane .
 --
 -- Why this file exists:
 --   Live incident: document 8639 landed 50 requirement points whose evidence
@@ -15745,7 +15745,7 @@ ON CONFLICT (config_key) DO NOTHING;
 
 -- ################ V468__doc_recall_floor_key.sql ################
 -- Migration: recall floor for the golden-set recall regression check
---.
+-- .
 --
 -- Why this file exists:
 --   The live incident (document 8639) showed the extraction plane can reach
@@ -15780,7 +15780,7 @@ ON CONFLICT (config_key) DO NOTHING;
 
 -- ################ V470__doc_group_max_chapters_key.sql ################
 -- Migration: chapter-span cap for the document-extraction grouping plane
---.
+-- .
 --
 -- Why this file exists:
 --   Chapter-aligned grouping seals a group where the chapter changes, but a
@@ -15859,7 +15859,7 @@ COMMENT ON COLUMN tp_doc_extract_fidelity.run_id IS 'Generation token minted by 
 COMMENT ON COLUMN tp_doc_extract_fidelity.task_type IS 'Plane that booked the run: doc-extract (factory default, document requirement extraction), spec-extract, qa-gen';
 
 -- ################ V474__judge_qa_gen_plane_timeout_ceiling_key.sql ################
--- Migration: question-generation plane LLM per-call timeout ceiling.
+-- Migration: question-generation plane LLM per-call timeout ceiling .
 --
 -- Why this file exists:
 --   Document 9016's grouped qa-gen run rode the global 300s provider window;
@@ -15945,7 +15945,7 @@ VALUES
 ON CONFLICT (config_key) DO NOTHING;
 
 -- ################ V478__qa_gen_job_plane_ledger_and_sync_cap_key.sql ################
--- Migration: question-generation job plane ledger + sync answer cap.
+-- Migration: question-generation job plane ledger + sync answer cap .
 -- Why this file exists:
 --   Whole-document grouped question generation over long documents exceeds the
 --   provider call window when answered inline (measured: document 8491 ran three
@@ -16264,7 +16264,7 @@ UPDATE tp_sys_config SET description = '文档提取缓存开关（默认开启�
 WHERE config_key = 'ai.doc.summary-cache.enabled';
 
 -- ################ V489__script_segment_keys.sql ################
--- V489__script_segment_keys.sql — seed the three ai.script.* segment keys.
+-- V489__script_segment_keys.sql — seed the three ai.script.* segment keys .
 -- Purpose: step-group slicing of stage-2 script generation needs hot-updatable
 -- knobs (width / per-slice model-request timeout / per-slice retry). Values are
 -- read fresh per generation task (K8 semantics: a change takes effect on the
@@ -16283,7 +16283,7 @@ ON CONFLICT (config_key) DO NOTHING;
 
 -- ################ V490__resource_pool_segment_cap_key.sql ################
 -- Migration: hot cap key for the named project resource-pool entries that
--- ride one stage-2 script prompt.
+-- ride one stage-2 script prompt .
 --
 -- Why this file exists:
 --   The cap value itself (30) is unchanged — only its form moves from a
@@ -16323,7 +16323,7 @@ UPDATE tp_sys_config SET description =
 
 -- ################ V492__doc_recall_directive_enabled.sql ################
 -- Migration: hot switch for the exhaustive-recall clause block on the
--- requirement-extraction prompt face.
+-- requirement-extraction prompt face .
 --
 -- Why this file exists:
 --   Enumeration tasks without a recall instruction settle at the provider's
@@ -16377,7 +16377,7 @@ UPDATE tp_sys_config
 
 -- ################ V494__doc_recall_density_floor_key.sql ################
 -- Migration: hot budget key for the recall-density output floor on the
--- requirement-extraction reconcile plane.
+-- requirement-extraction reconcile plane .
 --
 -- Why this file exists:
 --   Coverage books settle per cited block, so a dense source that every
@@ -16617,7 +16617,7 @@ ON CONFLICT (domain_code, sort_no) DO UPDATE SET
 
 -- ################ V500__per_domain_recall_density_floor_keys.sql ################
 -- Migration: calibrated recall-density floor for the spec-contract domain
---. The calibration window booked one proportional
+-- . The calibration window booked one proportional
 -- sample per enumeration-recall domain through the real chain; the
 -- spec-contract domain reached a terminal item count (200 items over an
 -- estimated 10162 tokens = 19.68 items per k-token) and its floor ships as
@@ -16642,7 +16642,7 @@ ON CONFLICT (config_key) DO NOTHING;
 
 -- ################ V501__per_domain_recall_density_measured.sql ################
 -- Migration: ship the measured recall-density floors from the second calibration
--- window. Terminal evidence, all through the
+-- window . Terminal evidence, all through the
 -- real chain: mock-draft booked 540 items over an estimated 15975 tokens
 -- (33.8 per k-token, finished inside its segment) -> floor 20.3; judge
 -- question-gen reached a terminal server-side job (12/12 groups, 2254 items
@@ -16662,7 +16662,7 @@ ON CONFLICT (config_key) DO UPDATE SET config_value = EXCLUDED.config_value,
     description = EXCLUDED.description;
 
 -- ################ V502__session_login_state_ledger.sql ################
--- Migration: session login-state ledger foundation.
+-- Migration: session login-state ledger foundation .
 -- Gives the credential vault honest lifecycle columns and creates the
 -- login-state ledger table that references it.
 -- tp_credential gains three nullable columns (source_kind / expires_at /
@@ -16755,7 +16755,7 @@ ON CONFLICT (config_key) DO UPDATE SET config_value = EXCLUDED.config_value,
 
 -- ################ V504__session_k8_governance_keys.sql ################
 -- Migration: AV batch K8 governance keys for the login-state capture chain
---. Five hot-update knobs seeded as configuration rows so no
+-- . Five hot-update knobs seeded as configuration rows so no
 -- consumer hardcodes a window; the reader side (SessionGovernanceKeys) falls
 -- back to the factory defaults mirrored there when a value is blank or
 -- illegal, and a non-positive retention window refuses the cleanup sweep
@@ -16916,7 +16916,7 @@ INSERT INTO tp_sys_config (config_key, config_value, group_name, value_type, enc
 ON CONFLICT (config_key) DO NOTHING;
 
 -- ################ V513__change_linkage_registry.sql ################
--- Migration: change-linkage edge registry.
+-- Migration: change-linkage edge registry .
 -- Why this table exists: every mutable object (case, requirement, api contract,
 -- mock stub, plan, template, skill, ...) can be edited and saved repeatedly, and
 -- each save may invalidate downstream rows. Before this change that fan-out lived
@@ -16989,7 +16989,7 @@ CREATE INDEX IF NOT EXISTS idx_change_linkage_upstream
     ON tp_change_linkage (upstream_object_type) WHERE enabled = 1;
 
 -- ################ V514__case_requirement_edge_ledger.sql ################
--- Migration: case and requirement downstream edge ledger.
+-- Migration: case and requirement downstream edge ledger .
 -- Why these rows exist: the linkage bus reads tp_change_linkage to know what a
 -- save must re-check downstream. Until now the ledger was empty, so the case
 -- and requirement members were never armed and their fan-out stayed invisible.
@@ -17119,7 +17119,7 @@ ON CONFLICT (edge_key) DO NOTHING;
 
 -- ################ V515__linkage_impact_ledger.sql ################
 -- Migration: downstream impact ledger + started/unstarted detection predicates
---.
+-- .
 -- Why this table exists: when an upstream object is saved, the linkage bus
 -- finds the invalidated downstream rows (registered edges in
 -- tp_change_linkage). Those findings need one display surface — the stale
@@ -17186,7 +17186,7 @@ UPDATE tp_change_linkage
        || ' JOIN tp_exec_batch b ON b.id = bc.batch_id WHERE bc.case_id = :objectId AND b.status >= 4';
 
 -- ################ V516__linkage_proposal_snapshot.sql ################
--- Migration: linkage proposal snapshot table.
+-- Migration: linkage proposal snapshot table .
 -- Why this table exists: when an armed content edge (disposition grouped_draft)
 -- requests a downstream AI draft — today the script repair proposal reusing the
 -- single-source repair proposal generator — the produced draft must land in a
@@ -17305,7 +17305,7 @@ INSERT INTO tp_sys_config (config_key, config_value, group_name, value_type, enc
 ON CONFLICT (config_key) DO NOTHING;
 
 -- ################ V521__linkage_contract_mock_perf_edges.sql ################
--- Migration: contract, mock and performance downstream edge ledger.
+-- Migration: contract, mock and performance downstream edge ledger .
 -- Why these rows exist: api_spec, mock and perf_scenario saves now announce
 -- {objectType}.changed on the linkage bus, and the dispatcher arms whatever
 -- this ledger registers — an edge is data, not code. The five fans and their
@@ -17350,7 +17350,7 @@ VALUES
 ON CONFLICT (edge_key) DO NOTHING;
 
 -- ################ V522__doc_linkage_edges.sql ################
--- Migration: document downstream edge ledger.
+-- Migration: document downstream edge ledger .
 -- Why these rows exist: parse-successful uploads now announce doc.changed on
 -- the linkage bus, and the dispatcher arms whatever this ledger registers —
 -- an edge is data, not code (design section 3.2). The two rows encode the
@@ -17412,7 +17412,7 @@ INSERT INTO tp_sys_config (config_key, config_value, group_name, value_type, enc
 ON CONFLICT (config_key) DO NOTHING;
 
 -- ################ V524__plan_edges_skill_exempt.sql ################
--- Migration: plan downstream fan + skill-family design-exempt rows.
+-- Migration: plan downstream fan + skill-family design-exempt rows .
 -- Why these rows exist: saving a test plan repeatedly (scope, schedule, status)
 -- moves the ground under every record that cites the plan, and an edited skill
 -- asset must NOT rewrite the project bindings that reference it. Both facts
@@ -17486,7 +17486,7 @@ VALUES
 ON CONFLICT (edge_key) DO NOTHING;
 
 -- ################ V525__tag_edge_ledger_exemptions.sql ################
--- Migration: tag downstream fan registered as written exemptions.
+-- Migration: tag downstream fan registered as written exemptions .
 -- Why these rows exist: every table citing tp_tag_dict must be named by an edge
 -- ledger row (design section 3.2: the relation is data, not code), and the tag
 -- fan propagates inside the merge/delete transactions themselves — merge
@@ -17522,7 +17522,7 @@ VALUES
 ON CONFLICT (edge_key) DO NOTHING;
 
 -- ################ V526__linkage_urge_thresholds.sql ################
--- Migration: urge/escalation thresholds for the downstream-impact ledger.
+-- Migration: urge/escalation thresholds for the downstream-impact ledger .
 -- Two sys_config keys drive LinkageUrgeScheduler: pending impacts older than
 -- linkage.urge-hours remind the upstream object's creator (LINKAGE_URGE, the person
 -- who owns the grouped card); older than linkage.escalate-hours ALSO notify the
@@ -17540,7 +17540,7 @@ ON CONFLICT (config_key) DO NOTHING;
 
 -- ################ V527__derived_edge_exemptions.sql ################
 -- Migration: derived-rebuild foreign keys registered as written exemptions
---.
+-- .
 -- Why these rows exist: the live orphan-edge scan (pg_constraint against the
 --   edge ledger) found six foreign keys onto armed members that no edge row
 --   named. Every one of them points at a table whose rows are rebuilt by the
@@ -17593,7 +17593,7 @@ VALUES
 ON CONFLICT (edge_key) DO NOTHING;
 
 -- ################ V528__prompt_template_pin_exemptions.sql ################
--- Migration: prompt-template downstream pairs as written exemptions.
+-- Migration: prompt-template downstream pairs as written exemptions .
 -- Why these rows exist: the batch design adjudication sketched one stale-marker
 -- edge from a prompt-template edit to the execution batch. A live probe of this
 -- schema disproves that pair: tp_exec_batch.template_id references
@@ -17649,7 +17649,7 @@ VALUES
 ON CONFLICT (edge_key) DO NOTHING;
 
 -- ################ V529__pipeline_group_parallel_key.sql ################
--- Migration: seed row for the group-level parallel fan-out key.
+-- Migration: seed row for the group-level parallel fan-out key .
 --
 -- Why this file exists:
 --   The three extraction call-sites (main-judgement group loop, spec-contract
@@ -17817,7 +17817,7 @@ VALUES
 ON CONFLICT (config_key) DO NOTHING;
 
 -- ################ V536__doc_extract_bucket_cache.sql ################
--- V536: cross-run bucket-result reuse for the document extraction chain.
+-- V536: cross-run bucket-result reuse for the document extraction chain .
 --
 -- Why: every re-run of the same document re-burned ALL final-extract buckets
 -- (the gold-sample windows paid ~2h of provider calls again even when most
@@ -18159,7 +18159,7 @@ DELETE FROM tp_qa_gen_job j
  WHERE NOT EXISTS (SELECT 1 FROM tp_document d WHERE d.id = j.document_id);
 
 -- ################ V544__web_element_ledger_base.sql ################
--- V544__web_element_ledger_base.sql — Web element ledger base table (WE batch S0,).
+-- V544__web_element_ledger_base.sql — Web element ledger base table (WE batch S0, ).
 -- Elevates a DOM locator from a string hard-coded inside case scripts to a
 -- first-class per-project asset: one row = one page element with an ORDERED set
 -- of locator anchors (anchors JSONB, each {type,value,strength,note}) plus its
@@ -18220,7 +18220,7 @@ ON CONFLICT (config_key) DO NOTHING;
 
 -- ################ V545__help_web_element_ledger_chapter.sql ################
 -- Migration V545: R61 six-part help chapter for the Web element ledger page
--- (WE batch S0,. The F-domain leaf helpDomain='F' previously had
+-- (WE batch S0, . The F-domain leaf helpDomain='F' previously had
 -- no matching chapter row; this seeds the beginner-grade chapter (purpose /
 -- overall flow with arrow chain / step-by-step guide in on-screen literals /
 -- behind-the-scenes / FAQ) so the "?" entry and the help center both resolve.
@@ -18329,7 +18329,7 @@ ON CONFLICT (config_key) DO NOTHING;
 
 -- ################ V550__web_element_anchor_stat.sql ################
 -- V550__web_element_anchor_stat.sql — per-(viewport, anchor-type) anchor hit
--- ledger statistics (WE batch S1. The executor reports one outcome
+-- ledger statistics (WE batch S1 . The executor reports one outcome
 -- row per ordered anchor try (03 2.4 result trailing key elementAnchorHits);
 -- core keeps counts columnar per bucket+type so a desktop hit can never
 -- inflate a broken mobile anchor (design §8 columnar rule, two-weights
@@ -18361,7 +18361,7 @@ ON CONFLICT (config_key) DO NOTHING;
 
 -- ################ V551__web_element_repair_suggestion.sql ################
 -- V551__web_element_repair_suggestion.sql — Web-shape element repair suggestions
--- (WE batch S2. The A9 suggestion board gains an object dimension:
+-- (WE batch S2 . The A9 suggestion board gains an object dimension:
 --   * APP rows keep proposing a step-target patch inside one case script;
 --   * WEB rows propose a replacement locator anchor for one tp_web_element
 --     entry, so one approved anchor fix serves every referencing case
@@ -18404,7 +18404,7 @@ CREATE INDEX IF NOT EXISTS ix_appauto_step_suggestion_object_board
 
 -- auto-apply when strong anchor equivalence AND the visual similarity of the
 -- hit screenshot against the ledger evidence crop both pass; this key is the
--- similarity floor. Consumed by the dispatch envelope (WE.
+-- similarity floor. Consumed by the dispatch envelope (WE .
 INSERT INTO tp_sys_config (config_key, config_value, group_name, value_type, encrypt_flag, description) VALUES
 ('element.re-anchor.similarity-floor', '0.85', '系统', 'string', 0, '自动直更新锚所需的视觉相似度下限（默认 0.85，取值范围 0~1，填 1 表示禁止一切自动直更、全部走元素修复建议单）。重锚命中元素截图与基线裁剪区相似度达到该值且锚身份等价两项同时满足才免批直更，任一项不足一律出建议单等人工批准；值超出 0~1 或不是数字时保存会被拒绝，配置缺失或非法时按默认 0.85 执行；保存即生效，无需重启')
 ON CONFLICT (config_key) DO NOTHING;
@@ -18533,7 +18533,7 @@ ON CONFLICT (config_key) DO NOTHING;
 
 -- ################ V557__ai_review_auto_approve_keys.sql ################
 -- V557__ai_review_auto_approve_keys.sql — factory seeds for the optional quick-review
--- auto-approve channel. Two keys:
+-- auto-approve channel . Two keys:
 --   * ai.review.auto-approve.enabled — ships OFF on purpose. Relaxing the human
 --     review quality gate is a red-line exception surface: silence is not consent,
 --     any flip must be an explicit user order. While off, every pending-review case
@@ -18651,7 +18651,7 @@ COMMENT ON COLUMN tp_api_token.project_scope IS
 
 -- ################ V563__help_web_element_census_doors.sql ################
 -- Migration V563: R61 help-chapter amendment for the two census doors on the
--- Page Element Library page (WE batch S6 piece B,). The page gained two
+-- Page Element Library page (WE batch S6 piece B, ). The page gained two
 -- user-visible actions (bulk filing of migration cards and bulk reference
 -- replacement), so the chapter describing this page must state what each door
 -- does, what it changes and what stays untouched, in the same batch.
@@ -18794,7 +18794,7 @@ COMMENT ON COLUMN tp_ai_task_event.detail_full IS 'Unclipped trail text stored o
 
 -- ################ V571__help_exchange_trail_reading.sql ################
 -- Migration V571: R61 help-chapter amendment for the exchange-trail reading
--- doors on the two test-now entries. The process
+-- doors on the two test-now entries . The process
 -- drawer now shows the full request/response exchange per step, masked secret
 -- values with a gated reveal door and paged full-text reading, so the two
 -- chapters describing those entries must state in the same batch how to read
@@ -18881,7 +18881,7 @@ COMMENT ON COLUMN tp_explore_session.login_state_name IS
 
 -- ################ V574__help_explore_login_state_doors.sql ################
 -- Migration V574: R61 help-chapter amendment for the identity doors of the
--- web exploration create dialog. The dialog now offers
+-- web exploration create dialog . The dialog now offers
 -- credential vault — two namespaces, so the chapter must state in the same
 -- batch which identity each door carries and where to fix an expired state.
 -- Idempotent: the append is guarded by NOT LIKE on its marker heading, a
@@ -18917,7 +18917,7 @@ ON CONFLICT (config_key) DO NOTHING;
 
 -- ################ V576__help_batch_exec_tail_window.sql ################
 -- Migration V576: R61 help-chapter amendment for the batch execution page
---. Batch start no longer relies on
+-- . Batch start no longer relies on
 -- manual page refresh: the header badge, the fixed-height live event window with
 -- follow/pause/back-to-bottom, heartbeat frames while quiet, and the automatic
 -- terminal sealing with silent list re-read are new on-screen behaviour, so the
@@ -18936,7 +18936,7 @@ UPDATE tp_help_doc
 
 -- ################ V577__help_spec_import_tail_window.sql ################
 -- Migration V577: R61 help-chapter amendment for the interface-document
--- import wizard. Channel-B AI
+-- import wizard . Channel-B AI
 -- extraction no longer polls with a reopen-later hint: the dispatched run
 -- streams live frames into a fixed-height window, seals itself on the
 -- terminal frame and opens the endpoint preview automatically, so the
@@ -18985,7 +18985,7 @@ UPDATE tp_help_doc
 
 -- ################ V579__help_login_state_combined_headers.sql ################
 -- Migration V576: R61 help-chapter amendment for the login-state ledger
---. The create door now carries a combined-session
+-- . The create door now carries a combined-session
 -- header list; the chapter must state in the same batch how to register one,
 -- why values never appear on the row, and which cap applies. Idempotent:
 -- the append is guarded by NOT LIKE on its marker heading — a replay writes
@@ -19027,7 +19027,7 @@ ON CONFLICT (config_key) DO NOTHING;
 
 -- ################ V581__help_credential_test_door_grades.sql ################
 -- Migration V581: R61 help-chapter amendment for the credential vault test
--- door. The dialog gained repeatable request-header rows, a
+-- door . The dialog gained repeatable request-header rows, a
 -- one-click prefill and a four-state evidence grade that rides on the list
 -- column; the chapter must state in the same batch how to read the four
 -- verdicts and where the fix-it pointer for the grey/yellow states leads.
@@ -23218,7 +23218,7 @@ WHERE domain_code = 'A' AND title = '从需求一键生成结构化用例'
 $md$;
 
 -- ################ V624__case_step_anchor.sql ################
--- V624: step-level locator anchor column on tp_case_step.
+-- V624: step-level locator anchor column on tp_case_step .
 -- Purpose: each case step may carry the page-element anchor it was produced from
 -- (dialect single source {{ELEM:name}} / folded contract keys), so the review and
 -- repair UIs can jump from a step to the concrete element evidence.
@@ -23230,7 +23230,7 @@ COMMENT ON COLUMN tp_case_step.anchor IS 'Step-level element anchor evidence (js
 
 -- ################ V625__gen_chapter_aligned_window_key.sql ################
 -- Migration: chapter-aligned original-text injection window switch
---.
+-- .
 --
 -- Why this file exists:
 --   The generation chain injects the anchor's hit chunk plus its ±1
@@ -23248,7 +23248,7 @@ INSERT INTO tp_sys_config (config_key, config_value, group_name, value_type, enc
 ON CONFLICT (config_key) DO NOTHING;
 
 -- ################ V626__gen_rule_ledger_key.sql ################
--- Migration: rule-ledger reconciliation hot switch.
+-- Migration: rule-ledger reconciliation hot switch .
 --
 -- Why this file exists:
 --   The stage-1 faithfulness gate only guards against written WRONG (claims
@@ -24270,7 +24270,7 @@ COMMENT ON COLUMN tp_site_survey_run.page_writes IS
 
 -- ################ V647__help_site_survey_profile_chapter.sql ################
 -- Migration V647: R61 beginner-grade help chapter for the whole-site survey and
--- site profile surface. The new capabilities that first became
+-- site profile surface . The new capabilities that first became
 -- visible in this batch (site-profile drawer with scoped crawl rules, one-click
 -- whole-site dispatch, per-run process replay, page-grouped candidate review)
 -- had no chapter explaining them; this seeds the six-part chapter so the help
@@ -25258,7 +25258,7 @@ UPDATE tp_help_doc
 
 -- ################ V674__ocr_dialog_tool_desc_mutex.sql ################
 -- Dialog OCR tool descriptions: name the sibling post and forbid calling both
--- for the same image.
+-- for the same image .
 --
 -- Context: the model routes between the character post (ocr.text_extract) and
 -- the grid post (ocr.grid_read) purely by these catalog descriptions. A live
@@ -25642,7 +25642,7 @@ VALUES
 ON CONFLICT (edge_key) DO NOTHING;
 
 -- ################ V692__chat_doc_attachment_keys.sql ################
--- Factory keys for the chat document-attachment channel.
+-- Factory keys for the chat document-attachment channel .
 -- Attaching a text-format document to a dialog question folds its extracted
 -- text into the question as an isolated <doc_upload> context card. These two
 -- keys decide the master switch and the inline character bound; both are
@@ -26161,7 +26161,7 @@ INSERT INTO tp_sys_config (config_key, config_value, group_name, value_type, enc
 ON CONFLICT (config_key) DO NOTHING;
 
 -- ################ V712__help_roam_close_list_section.sql ################
--- Roam close-list section for the smart-exploration help chapter.
+-- Roam close-list section for the smart-exploration help chapter .
 -- The session detail page gained a visible anomaly close list with two write
 -- doors (raise defect drafts / convert one anomaly to a regression case), so
 -- the chapter moves in the same batch (R61: behaviour and chapter together).
@@ -26898,7 +26898,7 @@ INSERT INTO tp_sys_config (config_key, config_value, group_name, value_type, enc
 ON CONFLICT (config_key) DO NOTHING;
 
 -- ################ V737__help_llm_config_probe_section.sql ################
--- Help chapter update for the model-config dialog trial run.
+-- Help chapter update for the model-config dialog trial run .
 -- The dialog gained a "test" button that probes draft parameters without
 -- saving, plus a live result area (request summary, stage timings, sample
 -- response, failure reasons with fixes). The behaviour and its help text
@@ -26906,7 +26906,7 @@ ON CONFLICT (config_key) DO NOTHING;
 -- Replay-safe: the WHERE guard matches a phrase that only exists before the
 -- first application, so a second run changes nothing.
 -- CJK lines below are help-chapter business content (zh-first; the en side is
--- produced once the language column lands with), not code copy.
+-- produced once the language column lands with ), not code copy.
 --
 -- Flyway is not wired in this project: apply manually to the target
 -- database, then regenerate db/schema-init.sql with tools/ops/gen_schema_init.sh.
@@ -30480,6 +30480,15 @@ SET body_md = replace(body_md, 'tick the request methods and add headers', 'pick
 WHERE domain_code = 'F' AND lang = 'en'
   AND title = 'Page Element Library: centrally record web locator anchors'
   AND body_md LIKE '%tick the request methods and add headers%';
+
+-- ################ V835__element_locate_hot_key.sql ################
+-- Migration: hot knob of the element editor locate test.
+-- The read side (WebElementAnchorLocateProbe) falls back to the factory
+-- default when the row is absent or out of range, so an unapplied migration
+-- narrows capability instead of breaking the door.
+INSERT INTO tp_sys_config (config_key, config_value, group_name, value_type, encrypt_flag, description) VALUES
+    ('element.locate.max-anchors', '50', '系统', 'int', 0, '「测试定位」一次最多尝试的定位锚条数（默认 50；可设 1~200，保存即生效；超出部分本次不尝试，结果里会说明未尝试条数）')
+ON CONFLICT (config_key) DO NOTHING;
 
 -- ################ patch section: objects first executed by hand (DDL verified against the dev database, never captured as migrations) ################
 CREATE SEQUENCE IF NOT EXISTS tp_plan_deviation_id_seq;
