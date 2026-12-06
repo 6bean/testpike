@@ -111,6 +111,25 @@ def _env_int(name: str):
 # so families import this single source instead of restating the literal.
 MOUNT_BUDGET_MS = _env_int("TP_E2E_MOUNT_BUDGET_MS") or 20000
 
+# P16 lazy-route warm: vite compiles chat-route chunks on first hit and
+# re-optimizes deps whenever a parallel chain edits the frontend. The r1388
+# family-2 storm round failed the first chat-panel expect in four specs
+# while a warm probe mounted in 0.6-0.7s, so the cold window can cross the
+# measured budget. Chat-family specs visit the route once under this longer
+# hot-configurable budget before the assertion round.
+CHAT_WARM_BUDGET_MS = _env_int("TP_E2E_CHAT_WARM_BUDGET_MS") or 60000
+
+
+def warm_chat_route(page, url: str):
+    """First-visit the chat route so lazily compiled chunks land in cache.
+
+    Absorbs the cold-compile window only: a panel that never mounts still
+    fails loudly here instead of silently inflating every downstream wait.
+    """
+    page.goto(url, wait_until="domcontentloaded")
+    expect(page.locator('[data-test="chat-panel"]')).to_be_visible(
+        timeout=CHAT_WARM_BUDGET_MS)
+
 
 def pytest_configure(config):
     """Apply environment-declared timeout budget before any test runs."""

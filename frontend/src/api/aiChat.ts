@@ -489,6 +489,27 @@ export function updateDraftCheckedSubset(draftId: number, names: string[]): Prom
 }
 
 /**
+ * Undo auto-completed references or confirm ambiguous tokens on a pending
+ * case draft, BEFORE the confirm ticket is asked (PATCH
+ * /ai/chat/drafts/{id}/reference-edits). Only ids and (token, chosen form)
+ * pairs ride the wire — the snapshot itself is server-side, so a stale or
+ * crafted card cannot invent a reference and the door refuses the whole edit
+ * with the server sentence. An unchanged edit writes nothing. The answer is
+ * the number of steps the server actually changed.
+ */
+export function updateDraftReferenceEdits(
+  draftId: number,
+  revokedRefIds: string[],
+  confirmations: Array<{ token: string; canonical: string }>,
+): Promise<number> {
+  return request<number>({
+    url: `/ai/chat/drafts/${draftId}/reference-edits`,
+    method: 'patch',
+    data: { revokedRefIds, confirmations },
+  })
+}
+
+/**
  * Second click: applies the confirmed draft with its one-shot ticket. The
  * ticket is the ONLY field sent — the case anchor and action JSON never
  * round-trip through the browser, so a forged request cannot aim the script

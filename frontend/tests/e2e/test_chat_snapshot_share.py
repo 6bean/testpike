@@ -21,6 +21,7 @@ zero-tolerance check (the public context carries its own collectors).
 import httpx
 import pytest
 from conftest import (
+    warm_chat_route,
     MOUNT_BUDGET_MS,
     API_BASE,
     BASE_URL,
@@ -74,7 +75,7 @@ def test_share_create_public_read_revoke_expire(page, collectors, api_client, un
     try:
         # ---- 1. owner side: one sealed turn, then create the link ----
         inject_token(page)
-        page.goto(f"{BASE_URL}/#/ai/chat?projectId={pid}", wait_until="domcontentloaded")
+        warm_chat_route(page, f"{BASE_URL}/#/ai/chat?projectId={pid}")
         expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         _stream_one_turn(page, phrase)
 

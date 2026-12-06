@@ -365,6 +365,17 @@ public class RestCoreAiChatClient implements CoreAiChatClient {
     }
 
     @Override
+    public int updateReferenceEdits(long draftId, long userId, List<String> revokedRefIds,
+                                    List<com.sixbean.testpike.admin.aichat.api.dto.ReferenceConfirmationForm> confirmations) {
+        Integer changed = RestClientInvoker.call(rest, HttpMethod.PATCH,
+                "/internal/ai-chat/drafts/" + draftId + "/reference-edits",
+                new ReferenceEditsPayload(revokedRefIds, confirmations),
+                new ParameterizedTypeReference<Response<Integer>>() {
+                }, userId);
+        return changed == null ? 0 : changed;
+    }
+
+    @Override
     public int draftPendingCount(long projectId, String objectType, long targetId) {
         Integer count = RestClientInvoker.call(rest, HttpMethod.GET,
                 "/internal/ai-chat/drafts/pending-count?projectId=" + projectId

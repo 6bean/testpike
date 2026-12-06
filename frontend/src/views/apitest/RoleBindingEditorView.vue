@@ -14,7 +14,7 @@ import { listStepAliases, type StepAliasItem } from '@/api/apiTest'
 const { t } = useI18n()
 
 
-const RESERVED_NAMES = ['ENV', 'DATA', 'PACK', 'VAR', 'SESSION', 'RUN', 'global']
+const RESERVED_NAMES = ['ENV', 'DATA', 'VAR', 'SESSION', 'RUN', 'global']
 
 const ROLE_NAME_RE = /^[A-Za-z0-9_\u4e00-\u9fa5][A-Za-z0-9_\u4e00-\u9fa5-]*$/
 

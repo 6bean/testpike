@@ -61,20 +61,11 @@ class LoginStateCheckedSubsetTest {
 
     @BeforeEach
     void setUp() {
-        jdbcTemplate = mock(JdbcTemplate.class);
-        named = mock(NamedParameterJdbcTemplate.class);
-        sessionService = mock(ChatSessionService.class);
-        service = new DraftConfirmationServiceImpl(jdbcTemplate, named, sessionService,
-                mock(ProjectAccessService.class), mock(RoleService.class),
-                mock(DraftConfirmTokenStore.class), mock(AuditLogService.class),
-                mock(BehaviorOutcomeIntake.class), mock(DraftQueueRenewalPolicy.class),
-                mock(com.sixbean.testpike.core.linkage.domain.service
-                        .LinkageImpactConsumptionService.class),
-                new com.sixbean.testpike.core.aichat.domain.component
-                        .DraftProjectAnchor(sessionService),
-                List.of());
-        when(sessionService.requireOwned(anyLong(), anyLong()))
-                .thenReturn(new ChatSessionInfo(5L, 77L, 9L, "t", 0, null, 1, 0L, 0L));
+        DraftConfirmationServiceFixture fixture = new DraftConfirmationServiceFixture();
+        jdbcTemplate = fixture.jdbcTemplate;
+        named = fixture.named;
+        sessionService = fixture.sessionService;
+        service = fixture.service;
     }
 
     private void givenDraft(String payloadJson, int status) {

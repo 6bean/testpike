@@ -28,7 +28,7 @@ import time
 import pytest
 from conftest import (BASE_URL, _set_sys_config_value, assert_no_errors,
                       hard_goto, inject_token, land_draft_frame, sql_query,
-                      whitelist_expected_reject)
+                      warm_chat_route, whitelist_expected_reject)
 from conftest import purge_project as _purge_project, MOUNT_BUDGET_MS
 from conftest import seed_project as _seed_project
 from playwright.sync_api import expect
@@ -69,7 +69,7 @@ def test_chat_one_key_undo_spectrum(page, collectors, api_client, uniq):
         v0 = int(sql_query(f"SELECT version FROM tp_test_case WHERE id={case_id}"))
 
         inject_token(page)
-        page.goto(f"{BASE_URL}/#/ai/chat?projectId={pid}", wait_until="domcontentloaded")
+        warm_chat_route(page, f"{BASE_URL}/#/ai/chat?projectId={pid}")
         expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         undo_btn = page.locator('[data-test="chat-undo-btn"]')
 
@@ -89,8 +89,12 @@ def test_chat_one_key_undo_spectrum(page, collectors, api_client, uniq):
                 lambda r: r.url.endswith(f"/ai/chat/sessions/{sid}/undo") and r.status == 400,
                 timeout=15000):
             undo_btn.click()
+        # Stable substring of the three-element refusal copy (zh-CN locale key
+        # sessionHasNoAccepted): the guidance rewrite superseded the old
+        # sentence with "no revocable content" plus the entry path, so assert
+        # on the invariant fragment instead of the full sentence.
         expect(page.locator(".el-message--error").first).to_contain_text(
-            "当前会话还没有已接受的用例写入", timeout=15000)
+            "没有可撤销的内容", timeout=15000)  # no-cjk-keep: rendered zh locale label is the assertion subject
         # This refusal is the leg's designed outcome: core answers HTTP 400
         # with its own sentence because nothing was accepted yet. It is
         # exempted through the shared narrow per-endpoint helper (one source,
@@ -162,11 +166,16 @@ def test_chat_one_key_undo_spectrum(page, collectors, api_client, uniq):
         with page.expect_request(
                 lambda r: f"/ai/chat/sessions/{sid}/messages" in r.url, timeout=20000):
             hard_goto(page, f"{BASE_URL}/#/ai/chat?projectId={pid}")
+        # Card copy moved with the draft-content English migration: core now
+        # files the rollback summary as "Rollback case to version N" and the
+        # card chrome renders the zh locale title (titleCaseRollback). The
+        # filter anchors on the rendered locale title (assertion subject),
+        # the summary leg asserts the current English sentence verbatim.
         card = page.locator('[data-test="chat-draft-card"]').filter(
-            has_text="撤销上一次已接受的写入")
+            has_text="用例回滚确认卡")  # no-cjk-keep: rendered zh locale label is the assertion subject
         expect(card).to_have_count(1, timeout=30000)
         expect(card.locator('[data-test="chat-draft-summary"]')).to_contain_text(
-            f"回滚用例到版本 {v0}")
+            f"Rollback case to version {v0}")
         gate = card.locator('[data-test="chat-draft-confirm"]')
         expect(gate).to_be_visible(timeout=15000)
         expect(gate).to_be_enabled(timeout=15000)

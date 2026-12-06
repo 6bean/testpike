@@ -20,6 +20,7 @@ import time
 import httpx
 import pytest
 from conftest import (
+    MOUNT_BUDGET_MS,
     ADMIN_PASSWORD,
     ADMIN_USERNAME,
     API_BASE,
@@ -111,7 +112,7 @@ def _enter_batch_rows(page, rows):
         page.locator('[data-test="ai-gen-batch-add"]').click()
         page.locator(f'[data-test="ai-gen-batch-input-{idx}"]').fill(rows[idx])
     expect(page.locator('[data-test="ai-gen-batch-count"]')).to_contain_text(
-        f"已输入 {len(rows)}/", timeout=10000
+        f"已输入 {len(rows)}/", timeout=MOUNT_BUDGET_MS  # no-cjk-keep: rendered Chinese UI text is the assertion target
     )
 
 
@@ -132,8 +133,8 @@ def test_scenario_matrix_readback_clear_repick_submit_expansion(logged_in, api_c
     page.goto(f"{BASE_URL}/#/ai/generate?projectId={pid}", wait_until="domcontentloaded")
     page.reload(wait_until="domcontentloaded")
     ctx = page.locator('[data-test="project-ctx-select"]').first
-    expect(ctx).to_be_visible(timeout=10000)
-    expect(ctx).to_contain_text(pname, timeout=10000)
+    expect(ctx).to_be_visible(timeout=MOUNT_BUDGET_MS)
+    expect(ctx).to_contain_text(pname, timeout=MOUNT_BUDGET_MS)
 
     page.locator('[data-test="ai-gen-mode"]').get_by_text("批量生成").click()
     rows = [f"场景圈选需求行{i}：验证登录功能在密码错误、账号锁定、网络中断三种情况下的提示与恢复" for i in range(ROW_COUNT)]

@@ -74,7 +74,7 @@ jobs:
           --health-retries 20
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "21"
@@ -167,8 +167,12 @@ jobs:
           # Maven Central intermittently rate-limits the shared runner IPs (429).
           # If resolution dies BEFORE a single test ran, that is an infra flake,
           # not a suite signal: retry the whole invocation (max 3 attempts) ONLY
-          # on that combined fingerprint - a real test failure never retries, so
-          # this cannot mask genuine reds.
+          # on the combined transient fingerprint - a real test failure never
+          # retries, so this cannot mask genuine reds. The fingerprint list and
+          # the "already ran tests" guard live in one place,
+          # tools/ops/mvn_transient_failure.sh (bidirectional --selftest fixture
+          # runs in the static suite), because the previous inline form missed
+          # the "Non-resolvable import POM ... could not be resolved" shape.
           RC=1
           for attempt in 1 2 3; do
             mvn -B -pl common,${{ matrix.module }} -am \
@@ -177,10 +181,8 @@ jobs:
                 test > /tmp/mvn-${{ matrix.module }}.log 2>&1
             RC=$?
             if [ $RC -eq 0 ]; then break; fi
-            if { grep -q "DependencyResolutionException" "/tmp/mvn-${{ matrix.module }}.log" \
-                 || grep -q "The build could not read" "/tmp/mvn-${{ matrix.module }}.log"; } \
-               && ! grep -q "Tests run:" "/tmp/mvn-${{ matrix.module }}.log"; then
-              echo "RESOLVER-FLAKE attempt=$attempt: central 429 before any test ran, retrying"
+            if bash tools/ops/mvn_transient_failure.sh "/tmp/mvn-${{ matrix.module }}.log"; then
+              echo "RESOLVER-FLAKE attempt=$attempt: resolver failure before any test ran, retrying"
               sleep $((60 * attempt))
               continue
             fi

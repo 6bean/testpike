@@ -1,6 +1,7 @@
 
 import pytest
 from conftest import (
+    warm_chat_route,
     BASE_URL,
     assert_no_errors,
     inject_token,
@@ -17,7 +18,7 @@ def test_mention_palette_lists_skill_and_tool_assembly_rows(page, collectors, ap
     pid = seed_project(api_client, uniq, "MTN")
     try:
         inject_token(page)
-        page.goto(f"{BASE_URL}/#/ai/chat?projectId={pid}", wait_until="domcontentloaded")
+        warm_chat_route(page, f"{BASE_URL}/#/ai/chat?projectId={pid}")
         expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=15000)
 
         inp = page.locator('[data-test="chat-dock-input"]')

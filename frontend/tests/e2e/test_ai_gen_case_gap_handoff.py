@@ -14,6 +14,7 @@ import pytest
 from playwright.sync_api import expect
 
 from conftest import (
+    MOUNT_BUDGET_MS,
     BASE_URL,
     assert_no_errors,
     assert_no_browser_issues,
@@ -90,7 +91,7 @@ def test_gap_chip_reports_count_and_one_click_fills_batch(logged_in, api_client,
         # empty textContent of a <textarea> — measured twice this window).
         first = page.locator('[data-test="ai-gen-batch-input-0"]')
         expect(first).to_have_value(
-            re.compile(rf"^缺口需求点-{REQ_COUNT - 1}-{uniq}\n验收标准："), timeout=10000)
+            re.compile(rf"^缺口需求点-{REQ_COUNT - 1}-{uniq}\n验收标准："), timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         last = page.locator(f'[data-test="ai-gen-batch-input-{REQ_COUNT - 1}"]')
         expect(last).to_have_value(f"缺口需求点-0-{uniq}\n验收标准：给定前置条件时系统按验收标准响应")
         # count footer reflects the filled rows (hard assertion, not toast-only)
@@ -177,7 +178,7 @@ def test_link_tag_and_requirement_id_survive_browser_submit(logged_in, api_clien
         expect(page.locator('[data-test="ai-gen-batch-form"]')).to_be_visible()
         for idx, rid in enumerate(ids_desc):
             tag = page.locator(f'[data-test="ai-gen-batch-link-{idx}"]')
-            expect(tag).to_be_visible(timeout=10000)
+            expect(tag).to_be_visible(timeout=MOUNT_BUDGET_MS)
             expect(tag).to_have_text(f"已关联需求点 #{rid}")
 
         # 2. submit through the browser (estimate confirm dialog -> create)

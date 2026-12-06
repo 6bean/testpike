@@ -2,6 +2,7 @@ package com.sixbean.testpike.common.util;
 
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -322,12 +323,28 @@ class ActionJsonValidatorTest {
         String json = """
                 {"version":"v2","caseId":"TC-RTL-001","endType":"web",
                  "steps":[{"action":"goto","target":{"url":"{{ENV:URL}}/login"}},
-                          {"action":"input","target":{"css":"#user","chain":["css"]},"value":"{{DATA:testUser}}"},
-                          {"action":"click","target":{"locator":"{{PACK:promo.apply}}","chain":["css"]}}],
+                          {"action":"input","target":{"css":"#user","chain":["css"]},"value":"{{DATA:testUser}}"}],
                  "env":{"ENV":"x"}}
                 """;
         assertTrue(validator.validate(json).passed(),
                 "合法冒号占位符不得误杀: " + validator.validate(json).errors());
+    }
+
+    @Test
+    void packReferenceIsRefusedWithDedicatedRetirementSentence() {
+        String json = """
+                {"version":"v2","caseId":"TC-RTL-001","endType":"web",
+                 "steps":[{"action":"click","target":{"locator":"{{PACK:promo.apply}}","chain":["css"]}}],
+                 "env":{"ENV":"x"}}
+                """;
+        var zh = validator.validate(json);
+        assertFalse(zh.passed(), "retired PACK references must not be saved");
+        assertEquals(1, zh.errors().size(), "PACK refusal replaces the generic whitelist error: " + zh.errors());
+        String zhMsg = zh.errors().get(0);
+        assertTrue(zhMsg.contains("{{PACK:promo.apply}}"), "refusal must name the offending token: " + zhMsg);
+        assertTrue(zhMsg.contains("行业包"), "zh track names the capability: " + zhMsg); // no-cjk-keep: golden refusal wording
+        var en = validator.validate(json, java.util.Set.of(), null, "en-US");
+        assertTrue(en.errors().get(0).contains("industry-pack"), "en track follows the request locale: " + en.errors());
     }
 
 

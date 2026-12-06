@@ -45,7 +45,11 @@ class CaseWriteLandingAnchorTest {
     private final JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
     private final RevisionMergeGate mergeGate = mock(RevisionMergeGate.class);
     private final CaseWriteDraftStrategy strategy = new CaseWriteDraftStrategy(
-            caseService, sessionService, jdbcTemplate, mergeGate, new DraftProjectAnchor(sessionService));
+            caseService, sessionService, jdbcTemplate, mergeGate, new DraftProjectAnchor(sessionService),
+            new com.sixbean.testpike.core.aichat.domain.component.DraftReferenceAssembly(null,
+                    new com.sixbean.testpike.core.cases.domain.component.PlainReferenceAutoAssembler(),
+                    new com.sixbean.testpike.core.config.domain.component.ConfigCacheHolder(),
+                    new com.fasterxml.jackson.databind.ObjectMapper()));
 
     private static Map<String, Object> row(Long sessionId, Long projectId, String payloadJson) {
         Map<String, Object> row = new HashMap<>();

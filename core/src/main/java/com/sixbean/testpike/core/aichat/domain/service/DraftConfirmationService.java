@@ -32,6 +32,22 @@ public interface DraftConfirmationService {
     int updateCheckedSubset(Long operatorId, long draftId, List<String> selectedNames);
 
     /**
+     * Card-side edits of the auto-assembled references on a pending case draft.
+     * A revocation names stored autoRefs entry ids: the flag flips to revoked
+     * and the plain token is restored through the same single-source rule the
+     * landing read-back uses (applied only while the canonical form still
+     * occurs exactly once). A confirmation picks one canonical form from the
+     * draft's refCandidates snapshot: every occurrence of that raw token in
+     * the step descriptions becomes the chosen form, each touched step files
+     * a revocable autoRefs entry and the candidate is consumed. Ids outside
+     * the snapshot and forms outside the offered proposals refuse the whole
+     * edit without writing. Guard order mirrors the subset door (exists →
+     * owned → pending). Returns the number of steps the write changed.
+     */
+    int updateReferenceEdits(Long operatorId, long draftId, List<String> revokedRefIds,
+            List<com.sixbean.testpike.core.aichat.api.dto.ReferenceConfirmationForm> confirmations);
+
+    /**
      * Issue the one-shot confirmation ticket for a pending draft.
      * Guard order (refusal spectrum of the bare door): draft exists (40401) →
      * session owned by the caller (40301) → draft still pending (40904) →

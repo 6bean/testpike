@@ -74,20 +74,24 @@ public class CaseWriteDraftStrategy implements DraftWriteStrategy {
     private final RevisionMergeGate revisionMergeGate;
     private final DraftProjectAnchor draftProjectAnchor;
     private final ObjectMapper objectMapper = new ObjectMapper();
-    /** Step-anchor dialect single source . */
+    /** Step-anchor dialect single source. */
     private final com.sixbean.testpike.core.cases.domain.component.CaseStepAnchorNormalizer anchorNormalizer =
             new com.sixbean.testpike.core.cases.domain.component.CaseStepAnchorNormalizer(objectMapper);
+    /** Reference auto-assembly revocation read-back. */
+    private final com.sixbean.testpike.core.aichat.domain.component.DraftReferenceAssembly draftReferenceAssembly;
 
     public CaseWriteDraftStrategy(CaseService caseService,
                                   ChatSessionService sessionService,
                                   JdbcTemplate jdbcTemplate,
                                   RevisionMergeGate revisionMergeGate,
-                                  DraftProjectAnchor draftProjectAnchor) {
+                                  DraftProjectAnchor draftProjectAnchor,
+                                  com.sixbean.testpike.core.aichat.domain.component.DraftReferenceAssembly draftReferenceAssembly) {
         this.caseService = caseService;
         this.sessionService = sessionService;
         this.jdbcTemplate = jdbcTemplate;
         this.revisionMergeGate = revisionMergeGate;
         this.draftProjectAnchor = draftProjectAnchor;
+        this.draftReferenceAssembly = draftReferenceAssembly;
     }
 
     @Override
@@ -259,7 +263,10 @@ public class CaseWriteDraftStrategy implements DraftWriteStrategy {
         List<CaseStepInput> list = new ArrayList<>();
         int no = 1;
         for (JsonNode step : steps) {
-            String desc = step.path("description").asText(null);
+            // Revocation read-back: references the human revoked on the card
+            // are undone here; entries left active stay as canonical dialect.
+            String desc = draftReferenceAssembly.applyRevocations(
+                    step.path("description").asText(null), step.get("autoRefs"));
             list.add(new CaseStepInput(step.hasNonNull("stepNo")
                             ? step.get("stepNo").asInt(no) : no,
                     desc,

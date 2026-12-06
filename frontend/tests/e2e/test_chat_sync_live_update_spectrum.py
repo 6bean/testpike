@@ -27,7 +27,8 @@ import os
 
 import httpx
 import pytest
-from conftest import (API_BASE, BASE_URL, TESTER_PASSWORD,
+from conftest import (
+    warm_chat_route,API_BASE, BASE_URL, TESTER_PASSWORD,
                       _set_sys_config_value, assert_no_errors, api_login,
                       inject_token, land_draft_frame, mk_tester,
                       pick_project_in_header, sql_query)
@@ -284,7 +285,7 @@ def test_requirement_list_other_tab_converges_without_reload(page, collectors, a
         _mark(page)
 
         tab2 = page.context.new_page()
-        tab2.goto(f"{BASE_URL}/#/ai/chat?projectId={pid}", wait_until="domcontentloaded")
+        warm_chat_route(tab2, f"{BASE_URL}/#/ai/chat?projectId={pid}")
         expect(tab2.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         sid, msg_id = _stream_turn(tab2, pid, f"跨标签{uniq}", chat_page=True)

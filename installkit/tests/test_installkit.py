@@ -22,6 +22,8 @@ DOCTOR_PY = ROOT / "doctor.py"
 LEDGER_PY = ROOT / "ledger.py"
 sys.path.insert(0, str(ROOT))
 
+import ik_hermetic as hb  # noqa: E402
+
 SECRET = "tk-unit-0001"
 
 MW_RECIPE = {
@@ -130,12 +132,16 @@ def sandbox(tmp_path, monkeypatch):
     monkeypatch.setenv("INSTALLKIT_STATE_DIR", str(state))
     monkeypatch.setenv("INSTALLKIT_LOG_DIR", str(logs))
     monkeypatch.setenv("INSTALLKIT_SEED_BASE_URL", "http://127.0.0.1:59911")
+    bin_dir = hb.stub_bin_dir(tmp_path)
+    monkeypatch.setenv("PATH", str(bin_dir) + os.pathsep + os.environ.get("PATH", ""))
+    monkeypatch.setenv("ADMIN_INIT_PASSWORD", hb.SEED_PASSWORD)
+    monkeypatch.setenv("TP_PKG_SELF_REPAIR", "0")
     return state, logs
 
 
 def run_sh(args, env=None):
     return subprocess.run(["bash", str(INSTALL_SH)] + args,
-                          capture_output=True, text=True, timeout=60,
+                          capture_output=True, text=True, timeout=hb.budget_s(),
                           env=env if env is not None else os.environ.copy())
 
 

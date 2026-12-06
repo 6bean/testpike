@@ -55,7 +55,7 @@ STEP_T3 = "步骤丙{u}"
 # keeps every existing call site on the single shared implementation.
 from chat_spectrum_support import wait_streaming_message as _wait_streaming_message
 
-from conftest import MOUNT_BUDGET_MS
+from conftest import MOUNT_BUDGET_MS, warm_chat_route
 
 
 def test_chat_plan_card_render_edit_confirm_reload(page, collectors, api_client, uniq):
@@ -66,7 +66,7 @@ def test_chat_plan_card_render_edit_confirm_reload(page, collectors, api_client,
     pid = seed_project(api_client, uniq, "PLANCARD")
     try:
         inject_token(page)
-        page.goto(f"{BASE_URL}/#/ai/chat?projectId={pid}", wait_until="domcontentloaded")
+        warm_chat_route(page, f"{BASE_URL}/#/ai/chat?projectId={pid}")
         expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # Turn 1: one harmless question so a real SSE run streams.

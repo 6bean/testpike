@@ -9,6 +9,7 @@ import com.sixbean.testpike.admin.aichat.api.dto.GroupDraftApplyRequest;
 import com.sixbean.testpike.admin.aichat.api.dto.GroupScopeApplyRequest;
 import com.sixbean.testpike.admin.aichat.api.dto.GroupScopeConfirmRequest;
 import com.sixbean.testpike.admin.aichat.api.dto.PendingGroupCardView;
+import com.sixbean.testpike.admin.aichat.api.dto.ReferenceEditsRequest;
 import com.sixbean.testpike.admin.aichat.infrastructure.remote.client.CoreAiChatClient;
 import com.sixbean.testpike.admin.auth.app.component.UserContext;
 import com.sixbean.testpike.admin.project.app.component.ProjectAccessGuard;
@@ -22,6 +23,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
 
 /**
  * User-facing confirmation door for dialog AI drafts of every kind (AO batch
@@ -97,6 +100,26 @@ public class AiChatDraftController {
         long userId = UserContext.currentUserId();
         return Response.builderSuccess(coreClient.updateCheckedSubset(
                 draftId, userId, request == null ? null : request.names()));
+    }
+
+    /**
+ * Undo an auto-assembled reference or confirm an ambiguous token on a pending
+ * case draft, before the confirm ticket is issued (card-side edits; PATCH
+ * /api/v1/ai/chat/drafts/{id}/reference-edits). Identity is pinned here like
+ * the other doors; every guard — existence, session ownership, pending state,
+ * ids and forms inside the server-side snapshot — runs single-sourced in core.
+ * An empty edit writes nothing (R28); the answer is the changed step count.
+ */
+    @PatchMapping("/{draftId}/reference-edits")
+    @RequirePermission("perm:aichat:use")
+    public Response<Integer> referenceEdits(@PathVariable long draftId,
+                                            @RequestBody(required = false)
+                                            ReferenceEditsRequest request) {
+        long userId = UserContext.currentUserId();
+        return Response.builderSuccess(coreClient.updateReferenceEdits(
+                draftId, userId,
+                request == null ? List.of() : request.revokedRefIds(),
+                request == null ? List.of() : request.confirmations()));
     }
 
     /**

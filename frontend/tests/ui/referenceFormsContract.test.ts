@@ -15,7 +15,6 @@ import {
 const BACKEND_WHITELIST_MIRROR = new RegExp(
   '^(?:' +
     '(?:ENV|DATA|CRED):[A-Za-z_][A-Za-z0-9_]*' +
-    '|PACK:[A-Za-z_][A-Za-z0-9_]*(?:\\.[A-Za-z0-9_]+)*' +
     '|VAR:[A-Za-z0-9_][A-Za-z0-9_.\\-]*' +
     '|ELEM:\\S.*' +
     '|(?:GLOBAL|RUN):[A-Za-z0-9_\\u4e00-\\u9fa5][A-Za-z0-9_\\u4e00-\\u9fa5._\\-]*' +
@@ -61,8 +60,8 @@ describe('referenceForms canonical token shapes', () => {
     expect(referenceToken('VAR', '1st')).toBe('{{VAR:1st}}')
   })
 
-  it('PACK remains an accepted legacy shape but the picker never offers it', () => {
-    expect(isAllowedReferenceToken('{{PACK:orders.detail}}')).toBe(true)
+  it('PACK is refused after the namespace retirement and the picker never offered it', () => {
+    expect(isAllowedReferenceToken('{{PACK:orders.detail}}')).toBe(false)
     const offered: ReferenceSource[] = ['ENV', 'DATA', 'CRED', 'VAR', 'SESSION', 'ELEM']
     expect(offered).not.toContain('PACK' as ReferenceSource)
   })

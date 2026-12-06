@@ -4,6 +4,7 @@ from __future__ import annotations
 import time
 
 from conftest import (
+    MOUNT_BUDGET_MS,
     assert_no_errors,
     open_journey_leaf,
     pick_enum_option,
@@ -50,7 +51,7 @@ def _pick_credential_option(page: Page, idx: int, cred_key: str):
 
 def _open_create_dialog(page: Page, state_name: str, main_cred_key: str, main_secret: str):
     page.locator('[data-test="login-state-create-btn"]').click()
-    expect(page.locator('[data-test="login-state-create-dialog"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="login-state-create-dialog"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     page.fill('[data-test="login-state-create-name"]', state_name)
     pick_enum_option(page, "login-state-create-kind", "token")
     _dialog_field(page, CRED_KEY_LABEL).fill(main_cred_key)
@@ -92,11 +93,11 @@ def test_combined_headers_register_probe_reveal_audit(logged_in, api_client, col
 
         row = _ledger_row(page, state_name)
         expect(row.locator('[data-test^="login-state-extra-count-"]')).to_contain_text(
-            "关联 2 个凭据", timeout=10000)
+            "关联 2 个凭据", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
         # Probe through the real dispatch assembly.
         row.locator('[data-test="login-state-probe-btn"]').click()
-        expect(page.locator('[data-test="login-state-probe-dialog"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="login-state-probe-dialog"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.locator('[data-test="login-state-probe-url"]').fill(TARGET_BASE)
         page.locator('[data-test="login-state-probe-run"]').click()
 
@@ -119,16 +120,16 @@ def test_combined_headers_register_probe_reveal_audit(logged_in, api_client, col
 
         # The two gated reveal doors on the extra rows open with vault material.
         door_a = detail.locator('[data-test="trail-reveal-request:x-session-combo"]')
-        expect(door_a).to_have_count(1, timeout=10000)
+        expect(door_a).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         door_a.click()
         shown_a = detail.locator('[data-test="trail-revealed-request:x-session-combo"]')
-        expect(shown_a.first).to_contain_text(secret_a, timeout=10000)
+        expect(shown_a.first).to_contain_text(secret_a, timeout=MOUNT_BUDGET_MS)
 
         door_b = detail.locator('[data-test="trail-reveal-request:x-api-key"]')
-        expect(door_b).to_have_count(1, timeout=10000)
+        expect(door_b).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         door_b.click()
         shown_b = detail.locator('[data-test="trail-revealed-request:x-api-key"]')
-        expect(shown_b.first).to_contain_text(f"Bearer {secret_b}", timeout=10000)
+        expect(shown_b.first).to_contain_text(f"Bearer {secret_b}", timeout=MOUNT_BUDGET_MS)
 
         # Every reveal stamps one probe-trail/reveal audit row on the event.
         stamped = "0"
@@ -164,7 +165,7 @@ def test_half_filled_extra_row_refused_with_remedy(logged_in, api_client, collec
         page.locator('[data-test="login-state-create-submit"]').click()
 
         refusal = page.locator(".el-message--error:visible, .el-message--warning:visible")
-        expect(refusal.filter(has_text="必须选择引用凭据").first).to_be_visible(timeout=10000)
+        expect(refusal.filter(has_text="必须选择引用凭据").first).to_be_visible(timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         expect(page.locator('[data-test="login-state-create-dialog"]')).to_be_visible()
         landed = sql_query("SELECT count(*) FROM tp_login_state WHERE state_name = '"
                            + state_name + "'")

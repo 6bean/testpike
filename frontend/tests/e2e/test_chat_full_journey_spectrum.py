@@ -20,7 +20,7 @@ from chat_spectrum_support import (
 )
 from playwright.sync_api import expect
 
-from conftest import MOUNT_BUDGET_MS
+from conftest import MOUNT_BUDGET_MS, warm_chat_route
 
 # Shares the single-worker group of the ai-chat family: this spectrum drives
 # three live streamed turns on the shared LLM loop inside one session.
@@ -71,7 +71,7 @@ def test_chat_full_journey_clarify_resume_and_extend(page, collectors, api_clien
     pid = seed_project(api_client, uniq, "JOURNEY")
     try:
         inject_token(page)
-        page.goto(f"{BASE_URL}/#/ai/chat?projectId={pid}", wait_until="domcontentloaded")
+        warm_chat_route(page, f"{BASE_URL}/#/ai/chat?projectId={pid}")
         expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # Segment 1 — the request is missing a slot. The prompt that opens the

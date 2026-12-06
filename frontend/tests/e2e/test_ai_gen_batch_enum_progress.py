@@ -18,6 +18,7 @@ import pytest
 from playwright.sync_api import expect
 
 from conftest import (
+    MOUNT_BUDGET_MS,
     assert_no_errors,
     API_BASE,
     BASE_URL,
@@ -79,11 +80,11 @@ def test_batch_enum_progress_visible_and_monotonic(logged_in, api_client, collec
     pid, pname = _mk_project(api_client, uniq)
     page.goto(f"{BASE_URL}/#/ai/generate?projectId={pid}", wait_until="domcontentloaded")
     page.reload(wait_until="domcontentloaded")
-    expect(page.locator('[data-test="ai-gen-form"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="ai-gen-form"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
     # Batch mode + ten filled requirement lines.
     page.locator('[data-test="ai-gen-mode"]').get_by_text("批量").first.click()
-    expect(page.locator('[data-test="ai-gen-batch-form"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="ai-gen-batch-form"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     for _ in range(ENUM_ROWS - 1):
         page.locator('[data-test="ai-gen-batch-add"]').click()
     expect(page.locator('[data-test="ai-gen-batch-add"]')).to_be_visible()
@@ -160,6 +161,6 @@ def test_batch_enum_progress_visible_and_monotonic(logged_in, api_client, collec
     # not submission, and must not launch paid generation tasks. The cancel
     # button renders as the zh-CN "think again" label, not a generic cancel word.
     page.locator('.el-message-box__btns button:has-text("再想想")').first.click()
-    expect(dialog).to_be_hidden(timeout=10000)
+    expect(dialog).to_be_hidden(timeout=MOUNT_BUDGET_MS)
 
     assert_no_errors(collectors, "XD 批量枚举进度可见性")

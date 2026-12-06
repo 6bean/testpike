@@ -8,6 +8,7 @@ import pytest
 
 from conftest import (
     BASE_URL,
+    MOUNT_BUDGET_MS,
     assert_no_errors,
     pick_enum_option,
     pick_project_in_header,
@@ -44,13 +45,13 @@ def dialog_field(page, label_text: str):
 
 def row_of(page, name: str):
     row = page.locator('[data-test="login-state-table"] .el-table__row').filter(has_text=name)
-    expect(row).to_have_count(1, timeout=15000)
+    expect(row).to_have_count(1, timeout=MOUNT_BUDGET_MS)
     return row.first
 
 
 def register(page, name: str, cred_key: str, secret: str):
     page.locator('[data-test="login-state-create-btn"]').click()
-    expect(page.locator('[data-test="login-state-create-dialog"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="login-state-create-dialog"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     page.fill('[data-test="login-state-create-name"]', name)
     pick_enum_option(page, "login-state-create-kind", "token")
     dialog_field(page, CRED_KEY_LABEL).fill(cred_key)
@@ -68,13 +69,13 @@ def expect_success_toast(page, text: str):
     while row light + API read-back remain the authoritative state checks.
     """
     toasts = page.locator(".el-message--success:visible").filter(has_text=text)
-    expect(toasts.last).to_be_visible(timeout=15000)
+    expect(toasts.last).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
 
 def confirm_box(page, expected_fragment: str):
     box = page.locator(".el-message-box")
-    expect(box).to_be_visible(timeout=10000)
-    expect(box).to_contain_text(expected_fragment, timeout=10000)
+    expect(box).to_be_visible(timeout=MOUNT_BUDGET_MS)
+    expect(box).to_contain_text(expected_fragment, timeout=MOUNT_BUDGET_MS)
     box.locator(".el-message-box__btns button.el-button--primary").click()
 
 
@@ -97,23 +98,23 @@ def test_login_state_ledger_crud_renewal(logged_in, collectors, api_client, uniq
         pick_project_in_header(page, project_name)
         menu_clicks = 0
         group = page.locator(".el-sub-menu__title").filter(has_text="造数与资产").first
-        expect(group).to_be_visible(timeout=15000)
+        expect(group).to_be_visible(timeout=MOUNT_BUDGET_MS)
         group.click()
         menu_clicks += 1
         leaf = page.locator('[data-test="menu-login-states"]').first
-        expect(leaf).to_be_visible(timeout=10000)
+        expect(leaf).to_be_visible(timeout=MOUNT_BUDGET_MS)
         leaf.click()
         menu_clicks += 1
         assert menu_clicks <= 5, f"menu-to-ledger took {menu_clicks} clicks"
-        expect(page.locator('[data-test="login-state-page"]')).to_be_visible(timeout=15000)
+        expect(page.locator('[data-test="login-state-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         # R30: the header context is written back into the query, so the URL
         # carries ?projectId=<pid> after landing — assert the route, not an
         # exact string.
-        expect(page).to_have_url(re.compile(r"/#/login-states(\?|$)"), timeout=10000)
+        expect(page).to_have_url(re.compile(r"/#/login-states(\?|$)"), timeout=MOUNT_BUDGET_MS)
 
         register(page, name, cred_key, past_token)
         row = row_of(page, name)
-        expect(row.locator('[data-test="login-state-light"]')).to_have_text("已过期", timeout=10000)
+        expect(row.locator('[data-test="login-state-light"]')).to_have_text("已过期", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         rows, raw = ledger_rows(api_client, pid)
         mine = [x for x in rows if x["stateName"] == name]
         assert len(mine) == 1, f"ledger should hold exactly one row for {name}: {raw[:200]}"
@@ -124,7 +125,7 @@ def test_login_state_ledger_crud_renewal(logged_in, collectors, api_client, uniq
         # --- 3. renewal lane: same name through the same dialog upserts in place
         register(page, name, cred_key, fresh_token)
         row = row_of(page, name)
-        expect(row.locator('[data-test="login-state-light"]')).to_have_text("有效", timeout=10000)
+        expect(row.locator('[data-test="login-state-light"]')).to_have_text("有效", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         rows, raw = ledger_rows(api_client, pid)
         mine = [x for x in rows if x["stateName"] == name]
         assert len(mine) == 1, "renewal must update the row, never duplicate it"
@@ -136,7 +137,7 @@ def test_login_state_ledger_crud_renewal(logged_in, collectors, api_client, uniq
         confirm_box(page, name)
         expect_success_toast(page, "已停用")
         row = row_of(page, name)
-        expect(row.locator('[data-test="login-state-light"]')).to_have_text("已停用", timeout=10000)
+        expect(row.locator('[data-test="login-state-light"]')).to_have_text("已停用", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         rows, _ = ledger_rows(api_client, pid)
         assert [x for x in rows if x["stateName"] == name][0]["status"] == 0
         row.locator('[data-test="login-state-toggle-btn"]').click()
@@ -152,7 +153,7 @@ def test_login_state_ledger_crud_renewal(logged_in, collectors, api_client, uniq
         expect_success_toast(page, "已删除")
         page.locator('[data-test="login-state-table"] .el-table__row').filter(
             has_text=name
-        ).wait_for(state="detached", timeout=15000)
+        ).wait_for(state="detached", timeout=MOUNT_BUDGET_MS)
         rows, _ = ledger_rows(api_client, pid)
         assert not [x for x in rows if x["stateName"] == name], "row survived on the server"
 
@@ -202,27 +203,27 @@ def test_login_state_ledger_paging_worst_size(logged_in, collectors, api_client,
             assert r.status_code == 200, r.text[:200]
 
         page.goto(f"{BASE_URL}/#/login-states?projectId={pid}", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="login-state-page"]')).to_be_visible(timeout=15000)
+        expect(page.locator('[data-test="login-state-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # --- 1. pageful + pager next + URL page=2
-        expect(page.locator(rows_sel)).to_have_count(20, timeout=15000)
+        expect(page.locator(rows_sel)).to_have_count(20, timeout=MOUNT_BUDGET_MS)
         expect(page.locator(".el-pagination__total")).to_contain_text("共 36")
         page.locator('[data-test="login-state-pager"] button.btn-next').click()
-        expect(page.locator(rows_sel)).to_have_count(16, timeout=15000)
-        expect(page).to_have_url(re.compile(r"[?&]page=2(&|$)"), timeout=10000)
+        expect(page.locator(rows_sel)).to_have_count(16, timeout=MOUNT_BUDGET_MS)
+        expect(page).to_have_url(re.compile(r"[?&]page=2(&|$)"), timeout=MOUNT_BUDGET_MS)
 
         # --- 2. reload restores the same segment straight from the URL
         page.reload(wait_until="domcontentloaded")
-        expect(page.locator('[data-test="login-state-page"]')).to_be_visible(timeout=15000)
-        expect(page.locator(rows_sel)).to_have_count(16, timeout=15000)
+        expect(page.locator('[data-test="login-state-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
+        expect(page.locator(rows_sel)).to_have_count(16, timeout=MOUNT_BUDGET_MS)
 
         # --- 3a. keyword hits the account label (ILIKE, server-side)
         page.goto(f"{BASE_URL}/#/login-states?projectId={pid}", wait_until="domcontentloaded")
         page.fill('[data-test="login-state-keyword-input"]', f"acct-zeta-{uniq}")
         page.locator('[data-test="login-state-query-btn"]').click()
-        expect(page.locator(rows_sel)).to_have_count(6, timeout=15000)
+        expect(page.locator(rows_sel)).to_have_count(6, timeout=MOUNT_BUDGET_MS)
         expect(page.locator(".el-pagination__total")).to_contain_text("共 6")
-        expect(page).to_have_url(re.compile(r"[?&]keyword=acct-zeta"), timeout=10000)
+        expect(page).to_have_url(re.compile(r"[?&]keyword=acct-zeta"), timeout=MOUNT_BUDGET_MS)
 
         # --- 3b. enabled-state filter isolates the disabled rows
         page.goto(f"{BASE_URL}/#/login-states?projectId={pid}", wait_until="domcontentloaded")
@@ -231,19 +232,19 @@ def test_login_state_ledger_paging_worst_size(logged_in, collectors, api_client,
         page.locator('[data-test="login-state-status-select"] .el-select__wrapper').click()
         page.locator(".el-select-dropdown__item").filter(has_text="停用").first.click()
         page.locator('[data-test="login-state-query-btn"]').click()
-        expect(page.locator(rows_sel)).to_have_count(3, timeout=15000)
-        expect(page).to_have_url(re.compile(r"[?&]status=0(&|$)"), timeout=10000)
+        expect(page.locator(rows_sel)).to_have_count(3, timeout=MOUNT_BUDGET_MS)
+        expect(page).to_have_url(re.compile(r"[?&]status=0(&|$)"), timeout=MOUNT_BUDGET_MS)
 
         # --- 4. server whitelisted sort orders the WHOLE ledger
         page.goto(f"{BASE_URL}/#/login-states?projectId={pid}", wait_until="domcontentloaded")
         name_th = page.locator("th.el-table__cell.is-sortable").filter(has_text="登录态名称")
-        expect(name_th).to_have_count(1, timeout=10000)
+        expect(name_th).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         name_th.click()
-        expect(page.locator(rows_sel).first).to_contain_text("paged-00-", timeout=15000)
-        expect(page).to_have_url(re.compile(r"[?&]sortBy=stateName"), timeout=10000)
+        expect(page.locator(rows_sel).first).to_contain_text("paged-00-", timeout=MOUNT_BUDGET_MS)
+        expect(page).to_have_url(re.compile(r"[?&]sortBy=stateName"), timeout=MOUNT_BUDGET_MS)
         name_th.click()
-        expect(page.locator(rows_sel).first).to_contain_text("paged-35-", timeout=15000)
-        expect(page).to_have_url(re.compile(r"[?&]sortDir=descending"), timeout=10000)
+        expect(page.locator(rows_sel).first).to_contain_text("paged-35-", timeout=MOUNT_BUDGET_MS)
+        expect(page).to_have_url(re.compile(r"[?&]sortDir=descending"), timeout=MOUNT_BUDGET_MS)
 
         # --- 5. honest absence: derived columns refuse the affordance (R25)
         for label in ("状态灯", "引用键", "站点范围"):

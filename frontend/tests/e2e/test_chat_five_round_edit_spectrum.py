@@ -3,7 +3,8 @@ import json
 import os
 
 import pytest
-from conftest import (BASE_URL, _set_sys_config_value, assert_no_errors,
+from conftest import (
+    warm_chat_route,BASE_URL, _set_sys_config_value, assert_no_errors,
                       inject_token, land_draft_frame, pick_project_in_header,
                       sql_query)
 from conftest import purge_project as _purge_project, MOUNT_BUDGET_MS
@@ -43,7 +44,7 @@ def test_chat_five_round_edit_one_accept_per_round(page, collectors, api_client,
             f"SELECT version FROM tp_test_case WHERE id={case_id}")) == 1, "the target starts at v1"
 
         inject_token(page)
-        page.goto(f"{BASE_URL}/#/ai/chat?projectId={pid}", wait_until="domcontentloaded")
+        warm_chat_route(page, f"{BASE_URL}/#/ai/chat?projectId={pid}")
         expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         inp = page.locator('[data-test="chat-dock-input"]')
 

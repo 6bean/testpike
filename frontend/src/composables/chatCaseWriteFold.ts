@@ -124,6 +124,77 @@ export function readableStepLines(
   return lines.length > 0 ? lines : null
 }
 
+/**
+ * Reference-edit snapshot of a case draft payload: every auto-completed
+ * reference the server filed on a step (undoable while not yet undone) plus
+ * every ambiguous token awaiting a human pick. Lives here (pure module) so
+ * the card and any later fold read ONE parse of the same shapes
+ * (steps[].autoRefs = {id, family, key, token, canonical, revoked}, root
+ * refCandidates = {token, proposals[]}) — the card never parses them inline.
+ */
+export interface DraftRefEntry {
+  stepNo: number
+  id: string
+  family: string
+  token: string
+  canonical: string
+  revoked: boolean
+}
+
+export interface DraftRefCandidate {
+  token: string
+  proposals: string[]
+}
+
+export function readReferenceSnapshot(
+  actionJson: string | null | undefined,
+): { refs: DraftRefEntry[]; candidates: DraftRefCandidate[] } {
+  const empty = { refs: [] as DraftRefEntry[], candidates: [] as DraftRefCandidate[] }
+  const body = parseObject(actionJson)
+  if (body == null) return empty
+  const refs: DraftRefEntry[] = []
+  const steps = body['steps']
+  if (Array.isArray(steps)) {
+    steps.forEach((step, i) => {
+      if (!step || typeof step !== 'object') return
+      const raw = step as Record<string, unknown>
+      const autoRefs = raw['autoRefs']
+      if (!Array.isArray(autoRefs)) return
+      const stepNo = typeof raw['stepNo'] === 'number' ? (raw['stepNo'] as number) : i + 1
+      for (const node of autoRefs) {
+        if (!node || typeof node !== 'object') continue
+        const ref = node as Record<string, unknown>
+        const id = typeof ref['id'] === 'string' ? (ref['id'] as string).trim() : ''
+        if (!id) continue
+        refs.push({
+          stepNo,
+          id,
+          family: typeof ref['family'] === 'string' ? (ref['family'] as string) : '',
+          token: typeof ref['token'] === 'string' ? (ref['token'] as string) : '',
+          canonical: typeof ref['canonical'] === 'string' ? (ref['canonical'] as string) : '',
+          revoked: ref['revoked'] === true,
+        })
+      }
+    })
+  }
+  const candidates: DraftRefCandidate[] = []
+  const rawCandidates = body['refCandidates']
+  if (Array.isArray(rawCandidates)) {
+    for (const node of rawCandidates) {
+      if (!node || typeof node !== 'object') continue
+      const cand = node as Record<string, unknown>
+      const token = typeof cand['token'] === 'string' ? (cand['token'] as string).trim() : ''
+      if (!token) continue
+      const proposals = Array.isArray(cand['proposals'])
+        ? (cand['proposals'] as unknown[]).filter((p): p is string => typeof p === 'string')
+        : []
+      if (proposals.length === 0) continue
+      candidates.push({ token, proposals })
+    }
+  }
+  return { refs, candidates }
+}
+
 /** Steps identity = (trimmed description, isAssert flag) per entry. */
 function normalizeSteps(steps: unknown[]): unknown[] {
   return steps.map((s) => {

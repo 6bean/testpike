@@ -25,7 +25,7 @@ import time
 import pytest
 from playwright.sync_api import expect
 
-from conftest import assert_no_errors, BASE_URL
+from conftest import assert_no_errors, BASE_URL, MOUNT_BUDGET_MS
 
 ROUTE = "/#/ai/generate"
 
@@ -108,7 +108,7 @@ def _open_batch_mode(page, pid, name, rows):
         if idx > 0:
             page.locator("[data-test=ai-gen-batch-add]").click()
         page.locator(f"[data-test=ai-gen-batch-input-{idx}]").fill(f"run control requirement {idx}")
-    expect(page.locator("[data-test=ai-gen-batch-count]")).to_contain_text(f"已输入 {rows}/", timeout=10000)
+    expect(page.locator("[data-test=ai-gen-batch-count]")).to_contain_text(f"已输入 {rows}/", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
 
 def test_preview_stop_freezes_enumeration(logged_in, api_client, collectors, uniq):
@@ -288,12 +288,12 @@ def test_retry_failed_items_only_touches_ticked_rows(logged_in, api_client, coll
             state["retried"] = True
         pending_routes[idx].fulfill(**_ok(None))
         if idx < 2:
-            expect(progress).to_have_text(f"{idx + 1}/3", timeout=10000)
+            expect(progress).to_have_text(f"{idx + 1}/3", timeout=MOUNT_BUDGET_MS)
 
     # The last receipt and the pass end land together: the bar leaves the screen.
-    expect(progress).to_be_hidden(timeout=10000)
+    expect(progress).to_be_hidden(timeout=MOUNT_BUDGET_MS)
     rows = page.locator("[data-test=ai-gen-batch-item-0]")
-    expect(rows).to_contain_text("排队中", timeout=10000)
+    expect(rows).to_contain_text("排队中", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
     for idx in (3, 4, 5):
         expect(page.locator(f"[data-test=ai-gen-batch-item-{idx}]")).to_contain_text("完成")
 

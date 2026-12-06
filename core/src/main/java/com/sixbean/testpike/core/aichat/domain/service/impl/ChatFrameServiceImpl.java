@@ -104,6 +104,8 @@ public class ChatFrameServiceImpl implements ChatFrameService {
     private final DataFactoryService dataFactoryService;
     private final SkillService skillService;
     private final DraftSeqAllocator draftSeqAllocator;
+    /** Reference auto-assembly consumer wiring. */
+    private final com.sixbean.testpike.core.aichat.domain.component.DraftReferenceAssembly draftReferenceAssembly;
 
     public ChatFrameServiceImpl(NamedParameterJdbcTemplate named, ChatSessionService sessionService,
                                 RequirementService requirementService, CaseService caseService,
@@ -111,7 +113,8 @@ public class ChatFrameServiceImpl implements ChatFrameService {
                                 DefectLibraryService defectLibraryService,
                                 TagService tagService, DataFactoryService dataFactoryService,
                                 SkillService skillService,
-                                DraftSeqAllocator draftSeqAllocator) {
+                                DraftSeqAllocator draftSeqAllocator,
+                                com.sixbean.testpike.core.aichat.domain.component.DraftReferenceAssembly draftReferenceAssembly) {
         this.named = named;
         this.sessionService = sessionService;
         this.requirementService = requirementService;
@@ -123,6 +126,7 @@ public class ChatFrameServiceImpl implements ChatFrameService {
         this.dataFactoryService = dataFactoryService;
         this.skillService = skillService;
         this.draftSeqAllocator = draftSeqAllocator;
+        this.draftReferenceAssembly = draftReferenceAssembly;
     }
 
     /**
@@ -551,6 +555,18 @@ public class ChatFrameServiceImpl implements ChatFrameService {
                     wovenAction = woven[0];
                     summary = (summary == null ? "" : summary) + woven[1];
                 }
+            }
+            // Reference auto-assembly at the mint point: case-write step
+            // descriptions are decorated against the project key catalog BEFORE
+            // the fingerprint, so the journaled payload and its dedup key always
+            // describe the same card the human sees. Unique catalog hits arrive
+            // as per-step revocable autoRefs entries; ambiguous tokens are
+            // listed once as refCandidates for the card's one-click choice.
+            // The write itself still waits behind the confirm token — nothing
+            // auto-applies, and a missing reference is never filled silently.
+            if (objectType == DraftObjectType.CASE_WRITE && !actionJson.isBlank()) {
+                long draftProject = sessionService.findById(sessionId).projectId();
+                actionJson = draftReferenceAssembly.weaveCaseDraftPayload(actionJson, draftProject);
             }
             // Proposal-granularity idempotency anchor :
             // fingerprint of the content as landed, computed AFTER the card-time

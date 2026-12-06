@@ -30604,6 +30604,32 @@ COMMENT ON COLUMN public.tp_knowledge_doc.content_hash IS 'SHA-256 of content at
 COMMENT ON COLUMN public.tp_knowledge_doc.embedding_signature IS 'Digest of the embedding model, dimension and chunking parameters in force at the last successful vectorization';
 COMMENT ON COLUMN public.tp_knowledge_doc.vectorized_at IS 'Time of the last successful vectorization of this row';
 
+-- ################ V838__ref_suggest_candidates_key.sql ################
+-- Migration: hot cap of the closest-key hint on missing reference refusals.
+-- Both server save/dispatch gates and the executor layer read this cap
+-- (the executor receives it through the dispatch carrier), so one row tunes
+-- both layers. The read side falls back to the factory default when the row
+-- is absent or out of range, so an unapplied migration narrows the hint
+-- instead of breaking the refusal.
+INSERT INTO tp_sys_config (config_key, config_value, group_name, value_type, encrypt_flag, description) VALUES
+    ('ref.suggest.max-candidates', '3', '系统', 'int', 0, '引用缺键提示中最接近的已有键条数（默认 3；可设 0~50，0=只提示配置入口路径，保存即生效）')
+ON CONFLICT (config_key) DO NOTHING;
+
+-- ################ V839__help_doc_role_ref_canonical_shape.sql ################
+-- Role-reference help chapter teaches the canonical colon grammar (shape
+-- switch, frontend surface): GLOBAL:key / RUN:key are the forms new artifacts
+-- produce. The legacy dot grammar (global./RUN.) stays parseable forever by
+-- design; only the teaching text switches to the canonical shape.
+-- Idempotent: replace() is a no-op once applied, the WHERE guard skips rows
+-- that never carried the legacy wording (same-version replay safety).
+UPDATE tp_help_doc
+   SET body_md = replace(
+         replace(body_md, '{{global.键}}', '{{GLOBAL:键}}'), -- no-cjk-keep: help chapter grammar literals (user-facing business content)
+         '{{RUN.键}}', '{{RUN:键}}'),                        -- no-cjk-keep: help chapter grammar literals (user-facing business content)
+       updated_at = now()
+ WHERE domain_code = 'B'
+   AND (body_md LIKE '%{{global.键}}%' OR body_md LIKE '%{{RUN.键}}%'); -- no-cjk-keep: idempotency anchor literals
+
 -- ################ patch section: objects first executed by hand (DDL verified against the dev database, never captured as migrations) ################
 CREATE SEQUENCE IF NOT EXISTS tp_plan_deviation_id_seq;
 CREATE TABLE IF NOT EXISTS tp_plan_deviation (

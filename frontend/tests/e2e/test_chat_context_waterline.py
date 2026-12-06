@@ -35,6 +35,7 @@ from conftest import (
     purge_project,
     seed_project,
     sql_query,
+    warm_chat_route,
 )
 from playwright.sync_api import expect
 
@@ -77,9 +78,9 @@ def test_waterline_numbers_match_sealed_ledger_and_fold_page(page, collectors, a
         # 1==1, never a vacuous 0==0. Deep-link pointers are not validated for
         # existence server-side by design (navigation identifier only).
         pinned_object = f"e2e-{uniq[:8]}"
-        page.goto(
-            f"{BASE_URL}/#/ai/chat?projectId={pid}&objectId={pinned_object}",
-            wait_until="domcontentloaded")
+        warm_chat_route(
+            page,
+            f"{BASE_URL}/#/ai/chat?projectId={pid}&objectId={pinned_object}")
         expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         tokens = [uniq.lower()[:4] + str(i) for i in range(1, 5)]
@@ -100,7 +101,10 @@ def test_waterline_numbers_match_sealed_ledger_and_fold_page(page, collectors, a
         # refreshes can momentarily show the pre-seal 0; the contract is
         # "eventually follows the seals", and a latest-wins regression
         # that freezes the bar still fails after the timeout.
-        expect(budget_line).to_have_text(re.compile(r"[1-9]\d*\s*/"), timeout=30000)
+        # The bar abbreviates figures at or above 10000 tokens as "16.9k"
+        # (ChatWaterlineBar formatter), so the used side may carry decimals
+        # and a k-suffix; the contract stays "used eventually leaves zero".
+        expect(budget_line).to_have_text(re.compile(r"[1-9][\d.]*k?\s*/"), timeout=30000)
         live_text = budget_line.inner_text()
         page.screenshot(path=f"{SHOT_DIR}/face1_budget_meter.png", full_page=True)
 

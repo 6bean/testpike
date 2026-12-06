@@ -17,7 +17,7 @@ from chat_spectrum_support import (
 )
 from playwright.sync_api import expect
 
-from conftest import MOUNT_BUDGET_MS
+from conftest import MOUNT_BUDGET_MS, warm_chat_route
 
 # Shares the single-worker group of the ai-chat family (live streamed turns
 # on the shared LLM loop).
@@ -33,7 +33,7 @@ EXPECTED_TEXT = datetime.fromisoformat(MOMENT_ISO).astimezone().strftime("%Y-%m-
 def _open_dock(page, api_client, uniq, tag):
     pid = seed_project(api_client, uniq, tag)
     inject_token(page)
-    page.goto(f"{BASE_URL}/#/ai/chat?projectId={pid}", wait_until="domcontentloaded")
+    warm_chat_route(page, f"{BASE_URL}/#/ai/chat?projectId={pid}")
     expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     return pid
 

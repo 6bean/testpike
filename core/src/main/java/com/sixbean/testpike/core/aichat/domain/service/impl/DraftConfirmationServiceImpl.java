@@ -273,6 +273,200 @@ public class DraftConfirmationServiceImpl implements DraftConfirmationService {
     }
 
     @Override
+    @Transactional
+    public int updateReferenceEdits(Long operatorId, long draftId, List<String> revokedRefIds,
+            List<com.sixbean.testpike.core.aichat.api.dto.ReferenceConfirmationForm> confirmations) {
+        Map<String, Object> row = requireDraft(draftId);
+        resolveProject(row, operatorId);
+        requirePending(row);
+        List<String> revokeIds = new java.util.ArrayList<>();
+        if (revokedRefIds != null) {
+            for (String id : revokedRefIds) {
+                if (id != null && !id.isBlank()) {
+                    revokeIds.add(id.trim());
+                }
+            }
+        }
+        List<com.sixbean.testpike.core.aichat.api.dto.ReferenceConfirmationForm> confirms =
+                new java.util.ArrayList<>();
+        if (confirmations != null) {
+            for (com.sixbean.testpike.core.aichat.api.dto.ReferenceConfirmationForm form
+                    : confirmations) {
+                if (form != null && form.token() != null && !form.token().isBlank()) {
+                    confirms.add(form);
+                }
+            }
+        }
+        if (revokeIds.isEmpty() && confirms.isEmpty()) {
+            // R28: an empty edit is a no-op, not a timestamp churn.
+            return 0;
+        }
+        JsonNode payload;
+        try {
+            payload = payloadReader.readTree(String.valueOf(row.get("payload_json")));
+        } catch (Exception unreadable) {
+            payload = null;
+        }
+        if (payload == null || !payload.isObject() || !payload.path("steps").isArray()) {
+            throw new ServiceException(
+                    "This card carries no auto-completed references, so there is nothing to undo"
+                    + " or confirm here; have the AI regenerate the case draft, then edit the"
+                    + " references on the new card.",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.gate.reference.cardCarriesNoReferences");
+        }
+        int changedSteps = 0;
+
+        // Revocation pass: flip the flag on named entries, then restore the
+        // plain token through the SAME read-back the landing point runs, so
+        // the card preview and the eventual write follow one undo rule.
+        Set<String> wanted = new LinkedHashSet<>(revokeIds);
+        boolean touched = false;
+        for (JsonNode stepNode : payload.path("steps")) {
+            if (!stepNode.isObject()) {
+                continue;
+            }
+            JsonNode refs = stepNode.path("autoRefs");
+            if (!refs.isArray()) {
+                continue;
+            }
+            boolean stepChanged = false;
+            for (JsonNode ref : refs) {
+                if (ref.isObject() && wanted.remove(ref.path("id").asText(""))) {
+                    if (!ref.path("revoked").asBoolean(false)) {
+                        ((ObjectNode) ref).put("revoked", true);
+                        stepChanged = true;
+                    }
+                }
+            }
+            if (stepChanged) {
+                String before = stepNode.path("description").asText("");
+                String after = com.sixbean.testpike.core.aichat.domain.component
+                        .DraftReferenceAssembly.applyRevocations(before, refs);
+                if (!after.equals(before)) {
+                    ((ObjectNode) stepNode).put("description", after);
+                }
+                changedSteps++;
+                touched = true;
+            }
+        }
+        if (!wanted.isEmpty()) {
+            // Fail-closed whole-edit refusal, mirroring the subset door: the
+            // edit may only ever name what the server-side snapshot carries.
+            throw new ServiceException(
+                    "The undo names a reference that is no longer on this card: "
+                            + wanted.iterator().next()
+                            + ". Reload the conversation to see the current card — a reference"
+                            + " that is already undone does not need a second undo.",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey(
+                            "aichat.gate.reference.undoNamesAn", wanted.iterator().next());
+        }
+
+        // Confirmation pass: the chosen form must come from the stored
+        // snapshot's proposal set, so a stale or crafted card cannot invent a
+        // reference. Each hit files a revocable entry with the same shape the
+        // auto-assembly uses.
+        JsonNode candidatesNode = payload.path("refCandidates");
+        for (com.sixbean.testpike.core.aichat.api.dto.ReferenceConfirmationForm form
+                : confirms) {
+            String token = form.token().trim();
+            String canonical = form.canonical() == null ? "" : form.canonical().trim();
+            int candidateIndex = -1;
+            if (candidatesNode.isArray()) {
+                for (int i = 0; i < candidatesNode.size(); i++) {
+                    if (candidatesNode.get(i).path("token").asText("").equalsIgnoreCase(token)) {
+                        candidateIndex = i;
+                        break;
+                    }
+                }
+            }
+            if (candidateIndex < 0) {
+                // The candidate is no longer on the card: either the choice
+                // was already applied or the card is stale — keep the write
+                // set untouched for this one form (idempotent replay).
+                continue;
+            }
+            JsonNode candidate = candidatesNode.get(candidateIndex);
+            boolean offered = false;
+            for (JsonNode proposal : candidate.path("proposals")) {
+                if (proposal.asText("").equals(canonical)) {
+                    offered = true;
+                    break;
+                }
+            }
+            if (!offered) {
+                throw new ServiceException(
+                        "The chosen reference form is not one of the suggestions offered for \""
+                                + token + "\": " + canonical
+                                + ". Pick a suggestion shown on the card; if the card looks"
+                                + " stale, reload the conversation first.",
+                        BizErrorCode.VALIDATION_ERROR).withMessageKey(
+                                "aichat.gate.reference.chosenFormNotOffered", canonical);
+            }
+            String rawToken = candidate.path("token").asText(token);
+            String inner = canonical.startsWith("{{") && canonical.endsWith("}}")
+                    ? canonical.substring(2, canonical.length() - 2) : canonical;
+            int colon = inner.indexOf(':');
+            String family = colon > 0 ? inner.substring(0, colon) : inner;
+            String key = colon > 0 ? inner.substring(colon + 1) : "";
+            for (JsonNode stepNode : payload.path("steps")) {
+                if (!stepNode.isObject()) {
+                    continue;
+                }
+                String description = stepNode.path("description").asText("");
+                if (!description.contains(rawToken)) {
+                    continue;
+                }
+                ((ObjectNode) stepNode).put("description",
+                        description.replace(rawToken, canonical));
+                JsonNode refs = stepNode.get("autoRefs");
+                com.fasterxml.jackson.databind.node.ArrayNode autoRefs =
+                        refs != null && refs.isArray()
+                                ? (com.fasterxml.jackson.databind.node.ArrayNode) refs
+                                : ((ObjectNode) stepNode).putArray("autoRefs");
+                ObjectNode entry = autoRefs.addObject();
+                entry.put("id", "confirm-" + rawToken.toLowerCase());
+                entry.put("family", family);
+                entry.put("key", key);
+                entry.put("token", rawToken);
+                entry.put("canonical", canonical);
+                entry.put("revoked", false);
+                changedSteps++;
+                touched = true;
+            }
+            ((com.fasterxml.jackson.databind.node.ArrayNode) candidatesNode)
+                    .remove(candidateIndex);
+            touched = true;
+        }
+        if (!touched) {
+            return 0;
+        }
+        String updated;
+        try {
+            updated = payloadReader.writeValueAsString(payload);
+        } catch (JsonProcessingException impossibleForATreeBuiltHere) {
+            throw new ServiceException(
+                    "The reference edits could not be saved; undo or confirm again on the card,"
+                    + " and if it still fails have the AI regenerate the proposal.",
+                    BizErrorCode.VALIDATION_ERROR).withMessageKey("aichat.gate.confirm.checkListCouldNot");
+        }
+        int flipped = named.update("""
+                UPDATE tp_ai_chat_draft SET payload_json = :payload, updated_at = now()
+                WHERE id = :id AND status = :pending
+                """, new MapSqlParameterSource()
+                .addValue("payload", updated)
+                .addValue("id", draftId)
+                .addValue("pending", STATUS_PENDING));
+        if (flipped == 0) {
+            throw new ServiceException(
+                    "The draft status changed underneath this edit, so the reference edits were"
+                    + " not saved; reload the conversation to read the latest status, and while"
+                    + " the card still shows it as pending you can edit it again.",
+                    BizErrorCode.RESOURCE_CONFLICT).withMessageKey("aichat.gate.confirm.draftStatusChangedUnderneath");
+        }
+        return changedSteps;
+    }
+
+    @Override
     public DraftTicket issueConfirmToken(Long operatorId, long draftId) {
         Map<String, Object> row = requireDraft(draftId);
         // Ownership re-check on the draft itself: the caller must be the human

@@ -55,9 +55,28 @@
           <span class="draft-field">{{ t('layout.chatDock.draft.stepNo', { n: s.stepNo }) }}</span>
           <span class="draft-after">{{ s.description }}</span>
           <span v-if="s.isAssert" class="draft-assert-tag">{{ t('layout.chatDock.draft.stepAssert') }}</span>
+          <span v-for="ref in refsForStep(s.stepNo)" :key="ref.id" class="draft-ref"
+            :class="{ 'is-undone': refUndone.has(ref.id) }" data-test="chat-draft-ref">
+            <span class="draft-ref-form">{{ ref.canonical }}</span>
+            <span v-if="ref.serverUndone" class="draft-ref-tag" data-test="chat-draft-ref-undone">{{
+              t('layout.chatDock.draft.refUndoneTag') }}</span>
+            <el-button v-else size="small" text data-test="chat-draft-ref-undo" @click="toggleRefUndo(ref.id)">{{
+              refUndone.has(ref.id) ? t('layout.chatDock.draft.refRestore') : t('layout.chatDock.draft.refUndo') }}</el-button>
+          </span>
         </li>
       </ul>
       <p v-else-if="stepCountLine" class="draft-none" data-test="chat-draft-stepcount">{{ stepCountLine }}</p>
+      <div v-if="refCandidateLines.length" class="draft-ref-candidates" data-test="chat-draft-ref-candidates">
+        <p class="draft-ref-hint">{{ t('layout.chatDock.draft.refZoneTitle') }} — {{
+          t('layout.chatDock.draft.refCandidatesHint') }}</p>
+        <div v-for="cand in refCandidateLines" :key="cand.token" class="draft-ref-cand-row">
+          <span class="draft-ref-token">{{ cand.token }}</span>
+          <el-button v-for="proposal in cand.proposals" :key="proposal" size="small" data-test="chat-draft-ref-pick"
+            :type="refChoices[cand.token] === proposal ? 'primary' : 'default'"
+            @click="chooseRefForm(cand.token, proposal)">{{
+              refChoices[cand.token] === proposal ? t('layout.chatDock.draft.refPicked') : t('layout.chatDock.draft.refPick') }} {{ proposal }}</el-button>
+        </div>
+      </div>
     </template>
     <template v-else-if="card.objectType === 'REQUIREMENT_WRITE'">
       <!-- Requirement cards fold the proposal into the requirement fields it
@@ -216,9 +235,9 @@ import { computed, onBeforeUnmount, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { BizError } from '@/api/request'
 import { getCase, getCaseScript } from '@/api/case'
-import { applyRepairDraft, requestDraftConfirmTicket, rollbackEvolutionProposal, updateDraftCheckedSubset } from '@/api/aiChat'
+import { applyRepairDraft, requestDraftConfirmTicket, rollbackEvolutionProposal, updateDraftCheckedSubset, updateDraftReferenceEdits } from '@/api/aiChat'
 import { compactValue, diffActionJson, type RepairFieldChange } from '@/composables/chatRepairDiff'
-import { caseWriteFieldLines, diffCaseFields, readableStepLines, stepSummary } from '@/composables/chatCaseWriteFold'
+import { caseWriteFieldLines, diffCaseFields, readableStepLines, readReferenceSnapshot, stepSummary, type DraftRefEntry } from '@/composables/chatCaseWriteFold'
 import type { RepairDraftCard } from '@/composables/chatDockReducer'
 
 const props = defineProps<{ card: RepairDraftCard }>()
@@ -601,6 +620,87 @@ const loginSubsetDirty = computed(() => {
 const zeroTickBlocked = computed(() =>
   props.card.objectType === 'LOGIN_STATE_WRITE' && loginChecked.value.size === 0)
 
+/**
+ * Reference-edit zone (case-write cards). The server files every
+ * auto-completed reference on its step (steps[].autoRefs) and lists every
+ * ambiguous token once (root refCandidates); the card reads both through the
+ * shared fold and lets the human undo an auto addition or pick a canonical
+ * form before the ticket. Undo is one-way server-side, so a stored undone
+ * entry shows a plain tag — no dead second button. Human picks fold into
+ * revocable entries locally after an accepted write-back, mirroring what the
+ * server persisted, so the card face re-syncs silently (no spinner, no
+ * history reload; the next full read carries the same shapes).
+ */
+const refSnapshot = computed(() =>
+  props.card.objectType === 'CASE_WRITE'
+    ? readReferenceSnapshot(props.card.actionJson)
+    : { refs: [] as DraftRefEntry[], candidates: [] })
+const refBaselineUndone = ref<Set<string>>(
+  new Set(refSnapshot.value.refs.filter((r) => r.revoked).map((r) => r.id)))
+const refUndone = ref<Set<string>>(new Set(refBaselineUndone.value))
+const refChoices = ref<Record<string, string>>({})
+/** Entries the human confirmed this session (mirrors the filed shape). */
+const humanRefs = ref<DraftRefEntry[]>([])
+
+/** Live entries shown on one step: server-filed plus locally confirmed picks. */
+function refsForStep(stepNo: number): Array<DraftRefEntry & { serverUndone: boolean }> {
+  return [...refSnapshot.value.refs, ...humanRefs.value]
+    .filter((r) => r.stepNo === stepNo)
+    .map((r) => ({ ...r, serverUndone: refBaselineUndone.value.has(r.id) }))
+}
+
+function toggleRefUndo(id: string) {
+  if (refBaselineUndone.value.has(id)) return
+  const next = new Set(refUndone.value)
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  refUndone.value = next
+}
+
+function chooseRefForm(token: string, proposal: string) {
+  const next = { ...refChoices.value }
+  if (next[token] === proposal) delete next[token]
+  else next[token] = proposal
+  refChoices.value = next
+}
+
+/** Candidates still awaiting a pick (confirmed ones left the snapshot). */
+const refCandidateLines = computed(() =>
+  refSnapshot.value.candidates.filter((c) => !humanRefs.value.some((r) => r.token === c.token)),
+)
+
+const refEditsDirty = computed(() => {
+  if (props.card.objectType !== 'CASE_WRITE') return false
+  if (Object.keys(refChoices.value).length > 0) return true
+  if (refUndone.value.size !== refBaselineUndone.value.size) return true
+  for (const id of refUndone.value) {
+    if (!refBaselineUndone.value.has(id)) return true
+  }
+  return false
+})
+
+/** Move the local edits onto the persisted baseline after an accepted PATCH. */
+function commitReferenceEditsLocal() {
+  refBaselineUndone.value = new Set(refUndone.value)
+  const moved: DraftRefEntry[] = []
+  for (const [token, canonical] of Object.entries(refChoices.value)) {
+    const inner = canonical.startsWith('{{') && canonical.endsWith('}}')
+      ? canonical.slice(2, -2) : canonical
+    const colon = inner.indexOf(':')
+    const holder = (stepLines.value ?? []).find((s) => s.description.includes(token))
+    moved.push({
+      stepNo: holder?.stepNo ?? 1,
+      id: `human:${token}`,
+      family: colon > 0 ? inner.slice(0, colon) : inner,
+      token,
+      canonical,
+      revoked: false,
+    })
+  }
+  humanRefs.value = [...humanRefs.value, ...moved]
+  refChoices.value = {}
+}
+
 /** Confirmation stage of THIS card (component-local, see the header comment).
  * A reloaded card seeds its stage straight from the ledger state (
  * stage 5 fix : an applied proposal re-renders its receipt instead
@@ -719,6 +819,15 @@ async function openTicket() {
     // ticket .
     if (props.card.objectType === 'LOGIN_STATE_WRITE' && loginSubsetDirty.value) {
       await updateDraftCheckedSubset(props.card.draftId, [...loginChecked.value])
+    }
+    // Case-write cards authorise reference edits the same way: the undo/pick
+    // write-back runs BEFORE the ticket, a refused edit costs no ticket and
+    // surfaces the server sentence; the card face then re-syncs silently.
+    if (props.card.objectType === 'CASE_WRITE' && refEditsDirty.value) {
+      const revokedIds = [...refUndone.value].filter((id) => !refBaselineUndone.value.has(id))
+      const confirmations = Object.entries(refChoices.value).map(([token, canonical]) => ({ token, canonical }))
+      await updateDraftReferenceEdits(props.card.draftId, revokedIds, confirmations)
+      commitReferenceEditsLocal()
     }
     const granted = await requestDraftConfirmTicket(props.card.draftId)
     ticket = granted.token

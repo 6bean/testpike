@@ -39,7 +39,7 @@ from chat_spectrum_support import (
 )
 from playwright.sync_api import expect
 
-from conftest import MOUNT_BUDGET_MS
+from conftest import MOUNT_BUDGET_MS, warm_chat_route
 
 # Shares the single-worker group of the ai-chat family: this spectrum drives
 # two live streamed turns on the shared LLM loop.
@@ -57,7 +57,7 @@ def test_chat_clarify_card_one_click_answer(page, collectors, api_client, uniq):
     pid = seed_project(api_client, uniq, "CLARIFY")
     try:
         inject_token(page)
-        page.goto(f"{BASE_URL}/#/ai/chat?projectId={pid}", wait_until="domcontentloaded")
+        warm_chat_route(page, f"{BASE_URL}/#/ai/chat?projectId={pid}")
         expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # Turn 1 streams a real SSE run, but its prompt must be unambiguous

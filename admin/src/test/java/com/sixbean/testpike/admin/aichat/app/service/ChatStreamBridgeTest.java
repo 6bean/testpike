@@ -257,6 +257,12 @@ class ChatStreamBridgeTest {
         }
 
         @Override
+        public int updateReferenceEdits(long draftId, long userId, java.util.List<String> revokedRefIds,
+                java.util.List<com.sixbean.testpike.admin.aichat.api.dto.ReferenceConfirmationForm> confirmations) {
+            throw new UnsupportedOperationException("reference re-editing is not exercised by the pump spectra");
+        }
+
+        @Override
         public int draftPendingCount(long projectId, String objectType, long targetId) {
             throw new UnsupportedOperationException("pending counting is not exercised by the pump spectra");
         }

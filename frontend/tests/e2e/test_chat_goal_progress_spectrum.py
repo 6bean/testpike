@@ -17,7 +17,7 @@ from chat_spectrum_support import (
 )
 from playwright.sync_api import expect
 
-from conftest import MOUNT_BUDGET_MS
+from conftest import MOUNT_BUDGET_MS, warm_chat_route
 
 # Shares the single-worker group of the ai-chat family: this spectrum drives
 # one live streamed turn on the shared LLM loop before touching the ledger.
@@ -36,7 +36,7 @@ def test_chat_goal_card_survives_reload_and_closes_honestly(
     pid = seed_project(api_client, uniq, "GOALCARD")
     try:
         inject_token(page)
-        page.goto(f"{BASE_URL}/#/ai/chat?projectId={pid}", wait_until="domcontentloaded")
+        warm_chat_route(page, f"{BASE_URL}/#/ai/chat?projectId={pid}")
         expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # Turn 1: one harmless question so a real SSE run streams and seals.
@@ -122,7 +122,7 @@ def test_chat_goal_auto_continuation_is_visible_without_typing(
     try:
         _set_sys_config_value(CAP_KEY, "1")
         inject_token(page)
-        page.goto(f"{BASE_URL}/#/ai/chat?projectId={pid}", wait_until="domcontentloaded")
+        warm_chat_route(page, f"{BASE_URL}/#/ai/chat?projectId={pid}")
         expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # Ask through the UI first (the page opens its own session — raw

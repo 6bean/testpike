@@ -28,11 +28,17 @@ class StepAliasContractTest {
 
     @Test
     void 保留命名空间撞名拒() {
-        for (String reserved : new String[]{"ENV", "DATA", "PACK", "VAR", "SESSION", "RUN", "global", "CRED"}) {
+        for (String reserved : new String[]{"ENV", "DATA", "VAR", "SESSION", "RUN", "global", "CRED"}) {
             String violation = StepAliasContract.violation(reserved);
             assertNotNull(violation, "保留字别名须拒: " + reserved);
             assertEquals(true, violation.contains("保留"), "须人话点名保留命名空间: " + violation);
         }
+    }
+
+    @Test
+    void packHeadIsNoLongerReservedAfterNamespaceRetirement() {
+        assertNull(StepAliasContract.violation("PACK"),
+                "retired namespace heads must not block new alias names");
     }
 
     @Test

@@ -15,6 +15,7 @@ INSTALL_PS1 = ROOT / "install.ps1"
 sys.path.insert(0, str(ROOT))
 
 import doctor as dc  # noqa: E402
+import ik_hermetic as hb  # noqa: E402
 import runtime_bootstrap as rb  # noqa: E402
 
 
@@ -31,7 +32,7 @@ def _recipe(state, code, extra=None, probe=("true",)):
 
 
 def _env(tmp_path, **extra):
-    env = os.environ.copy()
+    env = hb.apply_to(os.environ.copy(), tmp_path)
     env["INSTALLKIT_STATE_DIR"] = str(tmp_path / "state")
     env["INSTALLKIT_LOG_DIR"] = str(tmp_path / "logs")
     env["INSTALLKIT_SEED_BASE_URL"] = "http://127.0.0.1:59911"
@@ -39,9 +40,10 @@ def _env(tmp_path, **extra):
     return env
 
 
-def _run_sh(args, env):
+def _run_sh(args, env, **kwargs):
     return subprocess.run(["bash", str(INSTALL_SH)] + args,
-                          capture_output=True, text=True, timeout=120, env=env)
+                          capture_output=True, text=True, timeout=hb.budget_s(),
+                          env=env, **kwargs)
 
 
 
@@ -169,8 +171,7 @@ def test_engines_runtime_gate_runs_between_fetch_and_apply(tmp_path):
 def test_s1_runtime_position_books_with_mobilewright(tmp_path):
     env = _env(tmp_path, INSTALLKIT_CMD_BIN="true",
                INSTALLKIT_RUNTIME_CMD_BIN="true", INSTALLKIT_COMPOSE_BIN="true")
-    proc = subprocess.run(["bash", str(INSTALL_SH), "--scenario=first"],
-                          input="", capture_output=True, text=True, timeout=120, env=env)
+    proc = _run_sh(["--scenario=first"], env, input="")
     assert proc.returncode == 0, proc.stdout + proc.stderr
     booked = (tmp_path / "state" / "state-first.txt").read_text(encoding="utf-8")
     assert "step:runtime-bootstrap" in booked, "默认引擎含 node 需求引擎必须走前置补齐位点"

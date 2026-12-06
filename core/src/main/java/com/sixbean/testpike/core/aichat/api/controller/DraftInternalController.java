@@ -10,6 +10,7 @@ import com.sixbean.testpike.core.aichat.api.dto.DraftGroupApplyResult;
 import com.sixbean.testpike.core.aichat.api.dto.DraftTicket;
 import com.sixbean.testpike.core.aichat.api.dto.GroupScopeTicketRequest;
 import com.sixbean.testpike.core.aichat.api.dto.PendingGroupCardView;
+import com.sixbean.testpike.core.aichat.api.dto.ReferenceEditsRequest;
 import com.sixbean.testpike.core.aichat.api.dto.SystemDraftInput;
 import com.sixbean.testpike.core.aichat.domain.service.DraftConfirmationService;
 import com.sixbean.testpike.core.aichat.domain.service.DraftPendingCountService;
@@ -73,6 +74,24 @@ public class DraftInternalController {
         return Response.builderSuccess(confirmationService.updateCheckedSubset(
                 OperatorContext.currentOperatorId(), id,
                 request == null ? null : request.names()));
+    }
+
+    /**
+ * Re-edit the auto-assembled references of a pending case draft (card-side
+ * undo and suggestion-pick; PATCH /internal/ai-chat/drafts/{id}/reference-edits).
+ * Ids and chosen forms are validated against the server-side snapshot
+ * single-sourced in DraftConfirmationService — the guard order mirrors the
+ * subset door (exists → owned → pending) and an empty edit writes nothing.
+ * The answer is the number of steps the write changed.
+ */
+    @PatchMapping("/{id}/reference-edits")
+    public Response<Integer> referenceEdits(@PathVariable long id,
+                                            @RequestBody(required = false)
+                                            ReferenceEditsRequest request) {
+        return Response.builderSuccess(confirmationService.updateReferenceEdits(
+                OperatorContext.currentOperatorId(), id,
+                request == null ? null : request.revokedRefIds(),
+                request == null ? null : request.confirmations()));
     }
 
     /** Walk through the door: consume the ticket, re-check the anchor, land the proposal. */

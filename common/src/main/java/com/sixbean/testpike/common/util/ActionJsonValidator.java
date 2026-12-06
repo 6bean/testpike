@@ -50,8 +50,8 @@ public class ActionJsonValidator {
 
     private static final java.util.regex.Pattern PLACEHOLDER_ALLOWED =
             java.util.regex.Pattern.compile(
-                    "(ENV|DATA|CRED):[A-Za-z_][A-Za-z0-9_]*|PACK:[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)*"
-                            + "|VAR:[A-Za-z0-9_][A-Za-z0-9_.\\-]*"
+                    "(ENV|DATA|CRED):[A-Za-z_][A-Za-z0-9_]*"
+                            + "|VAR:[A-Za-z_][A-Za-z0-9_.\\-]*"
                             + "|ELEM:\\S.*"
                             + "|(GLOBAL|RUN):" + SCOPED_KEY_REGEX);
 
@@ -66,7 +66,7 @@ public class ActionJsonValidator {
             java.util.regex.Pattern.compile("per-vu|shared|none|pool\\([1-9][0-9]{0,3}\\)");
     
     static final java.util.Set<String> RESERVED_ROLE_NAMES =
-            java.util.Set.of("ENV", "DATA", "PACK", "VAR", "SESSION", "RUN", "global", "CRED");
+            java.util.Set.of("ENV", "DATA", "VAR", "SESSION", "RUN", "global", "CRED");
 
     private final ObjectMapper objectMapper = new ObjectMapper();
 
@@ -114,7 +114,7 @@ public class ActionJsonValidator {
                     validateNode(setup, 1, errors);
                 }
             }
-            validatePlaceholders(root, errors, aliasNames);
+            validatePlaceholders(root, errors, aliasNames, locale);
             validateRoles(root, errors);
             // sessionState structural gate (04 contract AV extension)
             validateSessionState(root, errors);
@@ -191,15 +191,15 @@ public class ActionJsonValidator {
 
     
     private void validatePlaceholders(JsonNode root, List<String> errors,
-                                      java.util.Set<String> aliasNames) {
+                                      java.util.Set<String> aliasNames, String locale) {
         java.util.Set<String> roleNames = declaredRoleNames(root);
         java.util.Set<String> legalAliases = legalAliasNames(aliasNames);
         root.fields().forEachRemaining(entry -> {
             String key = entry.getKey();
             if ("setup".equals(key) || "steps".equals(key)) {
-                walkStepPlaceholders(entry.getValue(), java.util.Set.of(), roleNames, legalAliases, errors);
+                walkStepPlaceholders(entry.getValue(), java.util.Set.of(), roleNames, legalAliases, errors, locale);
             } else {
-                scanPlaceholders(entry.getValue(), java.util.Set.of(), roleNames, legalAliases, errors);
+                scanPlaceholders(entry.getValue(), java.util.Set.of(), roleNames, legalAliases, errors, locale);
             }
         });
     }
@@ -233,23 +233,23 @@ public class ActionJsonValidator {
     
     private void walkStepPlaceholders(JsonNode steps, java.util.Set<String> scope,
                                       java.util.Set<String> roleNames, java.util.Set<String> aliasNames,
-                                      List<String> errors) {
+                                      List<String> errors, String locale) {
         if (!steps.isArray()) {
             return;
         }
         for (JsonNode step : steps) {
             if (!step.isObject()) {
-                scanPlaceholders(step, scope, roleNames, aliasNames, errors);
+                scanPlaceholders(step, scope, roleNames, aliasNames, errors, locale);
                 continue;
             }
             for (java.util.Iterator<java.util.Map.Entry<String, JsonNode>> it = step.fields(); it.hasNext(); ) {
                 java.util.Map.Entry<String, JsonNode> field = it.next();
                 if (!field.getKey().equals("steps") && !field.getKey().equals("elseSteps")) {
-                    scanPlaceholders(field.getValue(), scope, roleNames, aliasNames, errors);
+                    scanPlaceholders(field.getValue(), scope, roleNames, aliasNames, errors, locale);
                 }
             }
-            walkStepPlaceholders(step.path("steps"), childScopeOf(step, scope), roleNames, aliasNames, errors);
-            walkStepPlaceholders(step.path("elseSteps"), childScopeOf(step, scope), roleNames, aliasNames, errors);
+            walkStepPlaceholders(step.path("steps"), childScopeOf(step, scope), roleNames, aliasNames, errors, locale);
+            walkStepPlaceholders(step.path("elseSteps"), childScopeOf(step, scope), roleNames, aliasNames, errors, locale);
         }
     }
 
@@ -275,9 +275,9 @@ public class ActionJsonValidator {
     
     private void scanPlaceholders(JsonNode node, java.util.Set<String> scope,
                                   java.util.Set<String> roleNames, java.util.Set<String> aliasNames,
-                                  List<String> errors) {
+                                  List<String> errors, String locale) {
         if (node.isObject() || node.isArray()) {
-            node.forEach(child -> scanPlaceholders(child, scope, roleNames, aliasNames, errors));
+            node.forEach(child -> scanPlaceholders(child, scope, roleNames, aliasNames, errors, locale));
         } else if (node.isTextual()) {
             var matcher = PLACEHOLDER_TOKEN.matcher(node.asText());
             while (matcher.find()) {
@@ -288,14 +288,38 @@ public class ActionJsonValidator {
                 if (isScopedRefAllowed(token, roleNames, aliasNames)) {
                     continue;
                 }
+                // PACK is a retired namespace head: legacy tokens get their own
+                // refusal instead of the generic whitelist error, mirroring the
+                // executor envelope tail gate merged for the same batch.
+                if (token.startsWith("PACK:") || token.startsWith("PACK.")) {
+                    errors.add(packRetiredRefusal(token, locale));
+                    continue;
+                }
                 if (!PLACEHOLDER_ALLOWED.matcher(token).matches()) {
                     errors.add("非法占位符 {{" + token + "}}（04 契约规则 6：{{ENV:键}}/"
-                            + "{{DATA:键}}/{{CRED:键}}（键=字母下划线）、{{PACK:分层.name}}、{{VAR:名}} 冒号语法，"
+                            + "{{DATA:键}}/{{CRED:键}}（键=字母下划线）、{{VAR:名}} 冒号语法，" // no-cjk-keep: user-facing grammar sentence kept in locale, canonical colon shape taught first
                             + "{{GLOBAL:键}}/{{RUN:键}}（旧 {{global.键}}/{{RUN.键}} 仍可解析）、roles 声明过的 {{角色.字段}}，" // no-cjk-keep: user-facing grammar sentence kept in locale, canonical colon shape taught first
                             + "或所在 loop 迭代变量 {{名}}）");
                 }
             }
         }
+    }
+
+    /**
+     * Dedicated refusal for surviving industry-pack references. The namespace
+     * never shipped a resolver, so the sentence names the offending token, the
+     * cause (capability not open) and the concrete replacement path inside the
+     * case script editor, per the request locale track.
+     */
+    private static String packRetiredRefusal(String token, String locale) {
+        if ("en".equals(MissingKeyCandidates.localeFrom(locale))) {
+            return "Placeholder {{" + token + "}} uses the retired industry-pack namespace: "
+                    + "industry packages were never opened, so no executor resolves this reference. "
+                    + "Open the case script editor, delete this placeholder and re-insert the value "
+                    + "as an ENV, DATA or VAR reference from the reference picker.";
+        }
+        return "占位符 {{" + token + "}} 使用了已停用的行业包（PACK）命名空间：行业包能力未开放，执行端无法解析该引用。" // no-cjk-keep: user-facing refusal sentence, locale zh track
+                + "请在用例脚本编辑器中删除此占位符，并通过引用选择器改为插入 ENV、DATA 或 VAR 引用。"; // no-cjk-keep: user-facing refusal sentence, locale zh track
     }
 
     

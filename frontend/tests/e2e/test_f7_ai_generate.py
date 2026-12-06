@@ -6,6 +6,7 @@ import pytest
 from playwright.sync_api import expect
 
 from conftest import (
+    MOUNT_BUDGET_MS,
     nav_to,
     assert_no_errors,
     assert_detail_opened,
@@ -62,8 +63,8 @@ def _select_project(page, pid, project_name):
     # Header project segment is the only context channel; the page-level
     # ownership echo is gone (R30/R86), so read the landed context off it.
     ctx = page.locator('[data-test="project-ctx-select"]').first
-    expect(ctx).to_be_visible(timeout=10000)
-    expect(ctx).to_contain_text(project_name, timeout=10000)
+    expect(ctx).to_be_visible(timeout=MOUNT_BUDGET_MS)
+    expect(ctx).to_contain_text(project_name, timeout=MOUNT_BUDGET_MS)
 
 
 def test_f7_ai_generate_validation(logged_in, api_client, collectors, uniq):
@@ -113,14 +114,14 @@ def test_f7_ai_generate_full_flow(logged_in, api_client, collectors, uniq):
     )
     page.locator('[data-test="ai-gen-submit"]').click()
 
-    expect(page.locator(".el-message").filter(has_text="生成任务已提交")).to_be_visible(timeout=10000)
+    expect(page.locator(".el-message").filter(has_text="生成任务已提交")).to_be_visible(timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
-    expect(page.locator('[data-test="ai-gen-task-status"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="ai-gen-task-status"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     expect(page.locator('[data-test="ai-gen-task-status"]')).to_contain_text("已完成", timeout=1440000)
-    expect(page.locator('[data-test="ai-gen-open-case"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="ai-gen-open-case"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
     page.locator('[data-test="ai-gen-open-case"]').click()
-    expect(page.locator('[data-test="case-detail-root"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="case-detail-root"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     assert_detail_opened(page)
 
     assert_no_errors(collectors, "F-7 生成完整链路")
@@ -142,12 +143,12 @@ def test_f7_case_script_view(logged_in, api_client, collectors, uniq):
     assert script["schemaVersion"] == "v2", f"schema 版本异常: {script['schemaVersion']}"
 
     page.goto(f"{BASE_URL}/#/cases/{case_id}", wait_until="domcontentloaded")
-    expect(page.locator('[data-test="detail-script"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="detail-script"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     expect(page.locator('[data-test="detail-script"]')).to_contain_text("schema v2")
     expect(page.locator('[data-test="detail-script"]')).to_contain_text("已生成")
 
     json_pre = page.locator('[data-test="detail-script-json"]')
-    expect(json_pre).to_be_visible(timeout=10000)
+    expect(json_pre).to_be_visible(timeout=MOUNT_BUDGET_MS)
     text = json_pre.inner_text()
     assert '"version"' in text, f"actionJson 缺少 version 字段: {text[:300]}"
     assert '"steps"' in text, f"actionJson 缺少 steps 字段: {text[:300]}"
@@ -172,17 +173,17 @@ def test_f7_notifications_badge(logged_in, api_client, collectors, uniq):
 
     page.reload(wait_until="domcontentloaded")
     page.locator('[data-test="notif-bell"]').click()
-    expect(page.locator('[data-test="notif-panel"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="notif-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
     panel = page.locator('[data-test="notif-panel"]')
-    expect(panel).to_contain_text("AI 生成完成", timeout=10000)
+    expect(panel).to_contain_text("AI 生成完成", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
     expect(panel).to_contain_text("AI 用例生成完成")
 
     own = target[0]
     own_item = panel.locator(".notif-item", has_text=own["content"]).first
-    expect(own_item).to_be_visible(timeout=10000)
+    expect(own_item).to_be_visible(timeout=MOUNT_BUDGET_MS)
     own_item.locator('[data-test="notif-detail"]').click()
-    expect(page.locator(".el-message-box")).to_be_visible(timeout=10000)
+    expect(page.locator(".el-message-box")).to_be_visible(timeout=MOUNT_BUDGET_MS)
     expect(page.locator(".el-message-box")).to_contain_text("AI 用例生成完成")
     page.locator(".el-message-box__btns button:has-text('知道了')").click()
     expect(page.locator(".el-message-box")).to_be_hidden(timeout=5000)

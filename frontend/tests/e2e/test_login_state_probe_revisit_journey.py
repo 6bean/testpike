@@ -34,6 +34,7 @@ from run_replay_tail_support import (
 from conftest import (
     API_BASE,
     BASE_URL,
+    MOUNT_BUDGET_MS,
     assert_no_errors,
     seed_project,
 )
@@ -124,17 +125,17 @@ def test_login_state_probe_revisit_journey(logged_in, collectors, api_client, un
 
         ledger_url = f"{BASE_URL}/#/login-states?projectId={pid}"
         page.goto(ledger_url, wait_until="domcontentloaded")
-        expect(page.locator('[data-test="login-state-page"]')).to_be_visible(timeout=15000)
+        expect(page.locator('[data-test="login-state-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         rows_sel = '[data-test="login-state-table"] .el-table__row'
-        expect(page.locator(rows_sel).first).to_be_visible(timeout=15000)
+        expect(page.locator(rows_sel).first).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # Leave the page entirely, then re-enter through the deep link.
         page.goto(f"{BASE_URL}/#/projects", wait_until="domcontentloaded")
-        expect(page.locator(rows_sel)).to_have_count(0, timeout=10000)
+        expect(page.locator(rows_sel)).to_have_count(0, timeout=MOUNT_BUDGET_MS)
         page.goto(ledger_url, wait_until="domcontentloaded")
-        expect(page.locator('[data-test="login-state-page"]')).to_be_visible(timeout=15000)
+        expect(page.locator('[data-test="login-state-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         history_btn = page.locator('[data-test="login-state-history-btn"]')
-        expect(history_btn.first).to_be_visible(timeout=15000)
+        expect(history_btn.first).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # Capture every cursor read on the events door for the replay.
         cursor_reads = []
@@ -147,7 +148,7 @@ def test_login_state_probe_revisit_journey(logged_in, collectors, api_client, un
         page.on("request", on_request)
         history_btn.first.click()
         dialog = page.locator('[data-test="run-history-table"]')
-        expect(dialog).to_be_visible(timeout=15000)
+        expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
         # Time columns carry two different business meanings: start = the run's
         # first frame, last activity = its newest frame. Both must render the
         # absolute instant to the second; relative wording collapsed them into

@@ -24,6 +24,7 @@ import time
 
 import pytest
 from conftest import (
+    warm_chat_route,
     MOUNT_BUDGET_MS,
     BASE_URL,
     _set_sys_config_value,
@@ -84,7 +85,7 @@ def test_chat_aggregate_card_matches_sql_and_answer_text(page, collectors, api_c
             f"fixture drift: DB says {truth}, plan {STATUS_PLAN}"
 
         inject_token(page)
-        page.goto(f"{BASE_URL}/#/ai/chat?projectId={pid}", wait_until="domcontentloaded")
+        warm_chat_route(page, f"{BASE_URL}/#/ai/chat?projectId={pid}")
         expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         page.locator('[data-test="chat-dock-input"]').fill("每个状态的用例有多少条")

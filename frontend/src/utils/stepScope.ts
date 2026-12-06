@@ -13,7 +13,7 @@ export interface ScopePathEntry {
 }
 
 
-export const REF_NAMESPACES = ['ENV', 'DATA', 'PACK', 'VAR'] as const
+export const REF_NAMESPACES = ['ENV', 'DATA', 'VAR'] as const
 
 
 export function loopVarOf(node: ScopeStep): string | null {

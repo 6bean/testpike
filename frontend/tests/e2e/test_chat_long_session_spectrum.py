@@ -22,6 +22,7 @@ the scratch project is purged in the tail so the demo projects stay untouched.
 """
 import pytest
 from conftest import (
+    warm_chat_route,
     BASE_URL,
     assert_no_errors,
     inject_token,
@@ -61,7 +62,7 @@ def _open_thread(page, admin_id: int, pid: int, sid: int):
     inject_token(page)
     page.goto(f"{BASE_URL}/#/login", wait_until="domcontentloaded")
     page.evaluate(f"() => localStorage.setItem('tp_chat_ctx_{admin_id}_{pid}', '{sid}')")
-    page.goto(f"{BASE_URL}/#/ai/chat?projectId={pid}", wait_until="domcontentloaded")
+    warm_chat_route(page, f"{BASE_URL}/#/ai/chat?projectId={pid}")
 
 
 def test_chat_2000_message_session_honours_window_and_scroll_ledger(page, collectors, api_client, uniq):

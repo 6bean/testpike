@@ -25,7 +25,7 @@ const SCOPED_KEY = /^[A-Za-z0-9_\u4e00-\u9fa5][A-Za-z0-9_\u4e00-\u9fa5._\-]*$/
 // its namespace head. Mirrors the Java gate so pre-save checks and the real
 // gate never disagree.
 const ALLOWED_TOKEN =
-  /^(?:(?:ENV|DATA|CRED):[A-Za-z_][A-Za-z0-9_]*|PACK:[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)*|VAR:[A-Za-z0-9_][A-Za-z0-9_.\-]*|ELEM:\S.*|(?:GLOBAL|RUN):[A-Za-z0-9_\u4e00-\u9fa5][A-Za-z0-9_\u4e00-\u9fa5._\-]*|(?:global|RUN)\.[A-Za-z0-9_\u4e00-\u9fa5][A-Za-z0-9_\u4e00-\u9fa5._\-]*)$/
+  /^(?:(?:ENV|DATA|CRED):[A-Za-z_][A-Za-z0-9_]*|VAR:[A-Za-z0-9_][A-Za-z0-9_.\-]*|ELEM:\S.*|(?:GLOBAL|RUN):[A-Za-z0-9_\u4e00-\u9fa5][A-Za-z0-9_\u4e00-\u9fa5._\-]*|(?:global|RUN)\.[A-Za-z0-9_\u4e00-\u9fa5][A-Za-z0-9_\u4e00-\u9fa5._\-]*)$/
 
 function requireKey(source: ReferenceSource, key: string, shape: RegExp): string {
   const trimmed = key.trim()

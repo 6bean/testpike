@@ -22,6 +22,7 @@ import re
 
 import pytest
 from conftest import (
+    warm_chat_route,
     MOUNT_BUDGET_MS,
     BASE_URL,
     _set_sys_config_value,
@@ -37,7 +38,7 @@ pytestmark = [pytest.mark.timeout(420), pytest.mark.xdist_group("ai-chat-exec-sw
 
 def _stream_one_turn(page, pid: int, token: str) -> None:
     """Open the standalone chat page on the scratch project and finish one turn."""
-    page.goto(f"{BASE_URL}/#/ai/chat?projectId={pid}", wait_until="domcontentloaded")
+    warm_chat_route(page, f"{BASE_URL}/#/ai/chat?projectId={pid}")
     expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     inp = page.locator('[data-test="chat-dock-input"]')
     inp.fill(f"只回答两个字：{token}")

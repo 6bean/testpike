@@ -54,6 +54,7 @@ import pytest
 
 import conftest as e2e_conftest
 from conftest import (
+    warm_chat_route,
     MOUNT_BUDGET_MS,
     _set_sys_config_value,
     assert_no_errors,
@@ -234,7 +235,7 @@ def test_mid_answer_reload_restores_resume_door_and_finishes_without_duplicates(
     e2e_conftest.BASE_URL = base
     try:
         inject_token(page)
-        page.goto(f"{base}/#/ai/chat?projectId={pid}", wait_until="domcontentloaded")
+        warm_chat_route(page, f"{base}/#/ai/chat?projectId={pid}")
         expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         events = {"stream": 0}
@@ -383,7 +384,7 @@ def test_stream_break_then_cursor_resume_replays_without_duplicates(
     e2e_conftest.BASE_URL = base
     try:
         inject_token(page)
-        page.goto(f"{base}/#/ai/chat?projectId={pid}", wait_until="domcontentloaded")
+        warm_chat_route(page, f"{base}/#/ai/chat?projectId={pid}")
         expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         events = {"stream": 0}

@@ -5,6 +5,7 @@ import time
 import httpx
 import pytest
 from conftest import (
+    warm_chat_route,
     MOUNT_BUDGET_MS,
     BASE_URL,
     _set_sys_config_value,
@@ -56,7 +57,7 @@ def test_chat_flow_guide_buttons_open_target_page_anchored_by_case(
         assert "edit_begin" in legal_events
 
         inject_token(page)
-        page.goto(f"{BASE_URL}/#/ai/chat?projectId={pid}", wait_until="domcontentloaded")
+        warm_chat_route(page, f"{BASE_URL}/#/ai/chat?projectId={pid}")
         expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         page.locator('[data-test="chat-dock-input"]').fill(f"流转指引按钮旅程探针{uniq}")

@@ -57,9 +57,9 @@ class AppautoFactoryComponentPackTest {
     /** Step-bearing kinds only; login_recipe / gen_function are not component-pack kinds. */
     static final Set<String> ALLOWED_KINDS = Set.of("case_fragment", "action_component");
 
-    /** Interpolation namespaces: the CRED/VAR/ENV/DATA/PACK set the editor completion offers. */
+    /** Interpolation namespaces: the CRED/VAR/ENV/DATA set the editor completion offers. */
     private static final Pattern NAMESPACE_REF =
-            Pattern.compile("^\\{\\{(CRED|VAR|ENV|DATA|PACK):[^{}]+}}$");
+            Pattern.compile("^\\{\\{(CRED|VAR|ENV|DATA):[^{}]+}}$");
 
     private Map<String, Object> factoryProjectRow() {
         return jdbcTemplate.queryForMap(

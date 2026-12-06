@@ -27,6 +27,7 @@ import re
 
 import pytest
 from conftest import (
+    warm_chat_route,
     MOUNT_BUDGET_MS,
     API_BASE,
     BASE_URL,
@@ -69,7 +70,7 @@ def test_photo_attach_door_refuses_without_a_slice(page, collectors, tmp_path_fa
     """No header segment: the door is disabled and names where to set the segment
  (the same pointer wording as the send placeholder — single source)."""
     inject_token(page)
-    page.goto(f"{BASE_URL}/#/ai/chat", wait_until="domcontentloaded")
+    warm_chat_route(page, f"{BASE_URL}/#/ai/chat")
     expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     door = page.locator('[data-test="chat-image-attach"]')
     expect(door).to_be_visible(timeout=5000)
@@ -96,7 +97,7 @@ def test_photo_attach_uploads_rides_stream_and_gate_names_keys(
     png = _write_png(tmp_path_factory)
     try:
         inject_token(page)
-        page.goto(f"{BASE_URL}/#/ai/chat?projectId={pid}", wait_until="domcontentloaded")
+        warm_chat_route(page, f"{BASE_URL}/#/ai/chat?projectId={pid}")
         expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # -- upload door: pick a real file, capture the multipart POST -------

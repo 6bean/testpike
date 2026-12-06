@@ -240,6 +240,17 @@ public interface CoreAiChatClient {
     int updateCheckedSubset(long draftId, long userId, List<String> names);
 
     /**
+ * Apply the human's card-side edits to the auto-assembled references of a
+ * pending case draft (core PATCH /internal/ai-chat/drafts/{id}/reference-edits):
+ * stored autoRefs ids to revoke plus token → canonical choices from the draft's
+ * candidate snapshot. The snapshot owns validity — core refuses an id or form
+ * it never offered and no-ops an empty edit (R28). The answer is the number of
+ * steps the write changed.
+ */
+    int updateReferenceEdits(long draftId, long userId, List<String> revokedRefIds,
+                             List<com.sixbean.testpike.admin.aichat.api.dto.ReferenceConfirmationForm> confirmations);
+
+    /**
  * Count undecided drafts (pending + stale) aimed at one object inside
  * the project segment (AM batch ; core GET
  * /internal/ai-chat/drafts/pending-count). Pure read for the pinned-

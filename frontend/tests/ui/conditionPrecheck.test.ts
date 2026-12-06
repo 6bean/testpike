@@ -157,7 +157,7 @@ describe('stepScope：迭代变量作用域候选（TC-B12-02 半区）', () => 
   it('路径越界=防御式回退到可解析前缀（拖拽竞态下禁抛异常）', () => {
     expect(collectVisibleVars(steps, [{ branch: 'steps', index: 99 }])).toEqual([])
   })
-  it('引用候选保留命名空间=ENV/DATA/PACK/VAR 四员', () => {
-    expect(REF_NAMESPACES).toEqual(['ENV', 'DATA', 'PACK', 'VAR'])
+  it('reference candidate namespace heads = ENV/DATA/VAR after pack retirement', () => {
+    expect(REF_NAMESPACES).toEqual(['ENV', 'DATA', 'VAR'])
   })
 })

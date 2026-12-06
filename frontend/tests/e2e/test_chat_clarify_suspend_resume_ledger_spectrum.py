@@ -16,7 +16,7 @@ from chat_spectrum_support import (
 )
 from playwright.sync_api import expect
 
-from conftest import MOUNT_BUDGET_MS
+from conftest import MOUNT_BUDGET_MS, warm_chat_route
 
 # Two live streamed turns (suspend + resume) on the shared LLM loop.
 pytestmark = [pytest.mark.timeout(420), pytest.mark.xdist_group("ai-chat-exec-switch")]
@@ -40,7 +40,7 @@ def test_clarify_suspension_journals_ledger_and_resumes(page, collectors, api_cl
     pid = seed_project(api_client, uniq, "CLARIFYRESUME")
     try:
         inject_token(page)
-        page.goto(f"{BASE_URL}/#/ai/chat?projectId={pid}", wait_until="domcontentloaded")
+        warm_chat_route(page, f"{BASE_URL}/#/ai/chat?projectId={pid}")
         expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # Layer 1 — the run must genuinely suspend: the ask both names a

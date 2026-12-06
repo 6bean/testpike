@@ -38,7 +38,7 @@ from chat_spectrum_support import (
 )
 from playwright.sync_api import expect
 
-from conftest import MOUNT_BUDGET_MS
+from conftest import MOUNT_BUDGET_MS, warm_chat_route
 
 # Shares the single-worker group of the ai-chat family: this spectrum drives a
 # live stream while toggling the global exec switch with its siblings.
@@ -156,7 +156,7 @@ def test_chat_dialog_faces_rehearsal_risk_report(page, collectors, api_client, u
 
         question = f"批次 {bid} 已经跑完了，用 rehearsalRiskReport 给我这个演练批次的风险报告"
         inject_token(page)
-        page.goto(f"{BASE_URL}/#/ai/chat?projectId={pid}", wait_until="domcontentloaded")
+        warm_chat_route(page, f"{BASE_URL}/#/ai/chat?projectId={pid}")
         expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         page.locator('[data-test="chat-dock-input"]').fill(question)

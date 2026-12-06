@@ -50,7 +50,7 @@ from chat_spectrum_support import (
 )
 from playwright.sync_api import expect
 
-from conftest import MOUNT_BUDGET_MS
+from conftest import MOUNT_BUDGET_MS, warm_chat_route
 
 # Shares the single-worker group of the ai-chat family: this spectrum drives
 # live streamed turns on the shared LLM loop.
@@ -68,7 +68,7 @@ def test_chat_suggest_chips_one_click_send(page, collectors, api_client, uniq):
     pid = seed_project(api_client, uniq, "SUGGEST")
     try:
         inject_token(page)
-        page.goto(f"{BASE_URL}/#/ai/chat?projectId={pid}", wait_until="domcontentloaded")
+        warm_chat_route(page, f"{BASE_URL}/#/ai/chat?projectId={pid}")
         expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # Turn 1 streams a real SSE run with a self-contained prompt; the
@@ -135,7 +135,7 @@ def test_chat_suggest_chips_malformed_shape_is_honest_empty(page, collectors, ap
     pid = seed_project(api_client, uniq, "SUGGESTBAD")
     try:
         inject_token(page)
-        page.goto(f"{BASE_URL}/#/ai/chat?projectId={pid}", wait_until="domcontentloaded")
+        warm_chat_route(page, f"{BASE_URL}/#/ai/chat?projectId={pid}")
         expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         send_unambiguous(page, f"探针自检（编号{uniq}）：请用一两句话说明测试协助范围，"
                                "不要向我提问，也不要调用任何工具")

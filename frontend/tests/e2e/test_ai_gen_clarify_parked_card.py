@@ -33,7 +33,7 @@ import json
 import uuid
 
 import pytest
-from conftest import BASE_URL, assert_no_errors, pick_project_in_header, sql_query
+from conftest import BASE_URL, assert_no_errors, pick_project_in_header, sql_query, MOUNT_BUDGET_MS
 from issues_monitor import assert_no_browser_issues
 from playwright.sync_api import expect
 
@@ -134,7 +134,7 @@ def test_ai_gen_parked_card_answer_resumes(logged_in, collectors, api_client, un
         assert answered.strip() == "1", f"the answer frame must land through the real door: {answered!r}"
 
         # silent re-read: the awaiting block is gone without any user reload
-        expect(page.locator(".task-awaiting")).to_have_count(0, timeout=10000)
+        expect(page.locator(".task-awaiting")).to_have_count(0, timeout=MOUNT_BUDGET_MS)
 
         assert_no_errors(collectors, "ai gen parked card answer")
         assert_no_browser_issues(collectors["browser_issues"], "ai gen parked card answer")

@@ -20,6 +20,7 @@ import pytest
 import project_memory_fixture as pmfx
 from conftest import (
     ADMIN_PASSWORD,
+    MOUNT_BUDGET_MS,
     assert_no_errors,
     inject_user_token,
     pick_project_in_header,
@@ -90,21 +91,21 @@ def test_project_memory_tab(page, collectors, api_client, uniq):
         inject_user_token(page, "admin", ADMIN_PASSWORD)
         base = page.url.split("#")[0]
         page.goto(f"{base}{SKILLS_MEMORY_URL}", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="skill-tab-memory"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="skill-tab-memory"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         pick_project_in_header(page, proj_name)
         panel = page.locator('[data-test="project-memory-panel"]')
-        expect(panel).to_be_visible(timeout=10000)
+        expect(panel).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.reload(wait_until="domcontentloaded")
-        expect(panel).to_be_visible(timeout=10000)
+        expect(panel).to_be_visible(timeout=MOUNT_BUDGET_MS)
         assert "tab=memory" in page.url, f"deep link lost after reload: {page.url}"
 
         # ---- worst-scale window: server paged, total counts the segment ----
         expect(page.locator('[data-test="memory-pagination"] .el-pagination__total')).to_contain_text("32")
-        expect(_table(page).locator("tbody tr")).to_have_count(20, timeout=10000)
+        expect(_table(page).locator("tbody tr")).to_have_count(20, timeout=MOUNT_BUDGET_MS)
 
         # ---- keyword filter narrows to exactly the pinned entry ----
         rows = _search(page, pin)
-        expect(rows).to_have_count(1, timeout=10000)
+        expect(rows).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         expect(rows.first.locator('[data-test="memory-content-cell"]')).to_contain_text(pin)
 
         # ---- create dialog: read-only ownership echo = header project ----
@@ -118,15 +119,15 @@ def test_project_memory_tab(page, collectors, api_client, uniq):
         # toast assertions match by message text: ElMessage stacks, so a bare
         # ".el-message" locator is strict-mode ambiguous while a previous
         # notice is still fading out.
-        expect(_toast(page, "记忆已保存并开始生效")).to_be_visible(timeout=10000)
+        expect(_toast(page, "记忆已保存并开始生效")).to_be_visible(timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
         # ---- new entry lands effective and survives a hard reload ----
         rows = _search(page, new_tok)
-        expect(rows).to_have_count(1, timeout=10000)
+        expect(rows).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         expect(rows.first.locator('[data-test="memory-state-tag"]')).to_have_text("生效中")
         page.reload(wait_until="domcontentloaded")
         rows = _search(page, new_tok)
-        expect(rows).to_have_count(1, timeout=10000)
+        expect(rows).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         # the pager total is the filtered aggregate (server-side count), so the
         # scoped segment reads 1 here; the unfiltered 33 is pinned in the
         # state-filter leg below.
@@ -134,34 +135,34 @@ def test_project_memory_tab(page, collectors, api_client, uniq):
 
         # ---- disable -> evidence on the state tag, then a status-only filter ----
         rows = _search(page, pin)
-        expect(rows).to_have_count(1, timeout=10000)
+        expect(rows).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         rows.first.get_by_role("button", name="停用", exact=True).click()
         _confirm_box(page)
-        expect(_toast(page, "已停用，该条记忆不再参与下一次装配")).to_be_visible(timeout=10000)
+        expect(_toast(page, "已停用，该条记忆不再参与下一次装配")).to_be_visible(timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         _clear_keyword(page)
         _pick_status(page, "已停用")
         dis_rows = _table(page).locator("tbody tr")
-        expect(dis_rows).to_have_count(1, timeout=10000)
+        expect(dis_rows).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         expect(dis_rows.first.locator('[data-test="memory-content-cell"]')).to_contain_text(pin)
         expect(dis_rows.first.locator('[data-test="memory-state-tag"]')).to_have_text("已停用")
 
         # ---- enable back: the row exits the disabled segment, flips into the active one ----
         dis_rows.first.get_by_role("button", name="启用", exact=True).click()
         _confirm_box(page)
-        expect(_toast(page, "已启用，该条记忆恢复参与装配")).to_be_visible(timeout=10000)
-        expect(_table(page).locator("tbody tr")).to_have_count(0, timeout=10000)
+        expect(_toast(page, "已启用，该条记忆恢复参与装配")).to_be_visible(timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
+        expect(_table(page).locator("tbody tr")).to_have_count(0, timeout=MOUNT_BUDGET_MS)
         _pick_status(page, "生效中")
-        expect(_table(page).locator("tbody tr")).to_have_count(20, timeout=10000)
+        expect(_table(page).locator("tbody tr")).to_have_count(20, timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="memory-pagination"] .el-pagination__total')).to_contain_text("33")
         rows = _search(page, pin)
-        expect(rows).to_have_count(1, timeout=10000)
-        expect(rows.first.locator('[data-test="memory-state-tag"]')).to_have_text("生效中", timeout=10000)
+        expect(rows).to_have_count(1, timeout=MOUNT_BUDGET_MS)
+        expect(rows.first.locator('[data-test="memory-state-tag"]')).to_have_text("生效中", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
         # ---- delete -> absent from the ledger -> recycle bin lists it ----
         rows.first.get_by_role("button", name="删除", exact=True).click()
         _confirm_box(page)
-        expect(_toast(page, "已删除，可在回收站还原")).to_be_visible(timeout=10000)
-        expect(_search(page, pin)).to_have_count(0, timeout=10000)
+        expect(_toast(page, "已删除，可在回收站还原")).to_be_visible(timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
+        expect(_search(page, pin)).to_have_count(0, timeout=MOUNT_BUDGET_MS)
         page.locator('[data-test="memory-recycle-open"]').click()
         drawer = page.locator('[data-test="memory-recycle-drawer"]')
         expect(drawer).to_be_visible()
@@ -174,11 +175,11 @@ def test_project_memory_tab(page, collectors, api_client, uniq):
         assert len(target) == 1, f"recycle bin should hold exactly one pinned row: {bin_rows}"
         drawer.locator(f'[data-test="memory-recycle-restore-{target[0]["id"]}"]').click()
         _confirm_box(page)
-        expect(_toast(page, "已还原")).to_be_visible(timeout=10000)
-        expect(drawer.locator('[data-test="memory-recycle-table"]')).not_to_contain_text(pin, timeout=10000)
+        expect(_toast(page, "已还原")).to_be_visible(timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
+        expect(drawer.locator('[data-test="memory-recycle-table"]')).not_to_contain_text(pin, timeout=MOUNT_BUDGET_MS)
         page.keyboard.press("Escape")
         rows = _search(page, pin)
-        expect(rows).to_have_count(1, timeout=10000)
+        expect(rows).to_have_count(1, timeout=MOUNT_BUDGET_MS)
 
         assert_no_errors(collectors, "project-memory ledger tab")
     finally:
@@ -221,25 +222,25 @@ def test_project_memory_four_state_confirmation_gate(page, collectors, api_clien
         inject_user_token(page, "admin", ADMIN_PASSWORD)
         base = page.url.split("#")[0]
         page.goto(f"{base}{SKILLS_MEMORY_URL}", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="skill-tab-memory"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="skill-tab-memory"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         pick_project_in_header(page, proj_name)
         panel = page.locator('[data-test="project-memory-panel"]')
-        expect(panel).to_be_visible(timeout=10000)
+        expect(panel).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # ---- worst-scale: server paged, 34 rows across the pager ----
         expect(page.locator('[data-test="memory-pagination"] .el-pagination__total')).to_contain_text("34")
-        expect(_table(page).locator("tbody tr")).to_have_count(20, timeout=10000)
+        expect(_table(page).locator("tbody tr")).to_have_count(20, timeout=MOUNT_BUDGET_MS)
 
         # ---- the state filter reaches all four states ----
         _pick_status(page, "已停用")
         dis_rows = _table(page).locator("tbody tr")
-        expect(dis_rows).to_have_count(1, timeout=10000)
+        expect(dis_rows).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         expect(dis_rows.first.locator('[data-test="memory-content-cell"]')).to_contain_text(f"MEM4DIS{uniq}")
         _pick_status(page, "待确认")
-        expect(_table(page).locator("tbody tr")).to_have_count(2, timeout=10000)
+        expect(_table(page).locator("tbody tr")).to_have_count(2, timeout=MOUNT_BUDGET_MS)
         _pick_status(page, "已驳回")
         rej_rows = _table(page).locator("tbody tr")
-        expect(rej_rows).to_have_count(1, timeout=10000)
+        expect(rej_rows).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         expect(rej_rows.first.locator('[data-test="memory-content-cell"]')).to_contain_text(tok_rejected)
         # a rejected entry has no adopt/reject semantic — delete is its only exit
         expect(rej_rows.first.locator('[data-test="ra-adopt"]')).to_have_count(0)
@@ -248,11 +249,11 @@ def test_project_memory_four_state_confirmation_gate(page, collectors, api_clien
         _pick_status(page, "生效中")
         expect(page.locator('[data-test="memory-pagination"] .el-pagination__total')).to_contain_text("30")
         page.reload(wait_until="domcontentloaded")
-        expect(panel).to_be_visible(timeout=10000)
+        expect(panel).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # ---- pending without a card: disabled adopt + tag guidance ----
         rows = _search(page, tok_nocard)
-        expect(rows).to_have_count(1, timeout=10000)
+        expect(rows).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         expect(rows.first.locator('[data-test="memory-state-tag"]')).to_have_text("待确认")
         expect(rows.first.locator('[data-test="ra-adopt"]')).to_be_disabled()
         rows.first.locator('[data-test="memory-state-tag"]').hover()
@@ -262,24 +263,28 @@ def test_project_memory_four_state_confirmation_gate(page, collectors, api_clien
 
         # ---- pending with an open card: adopt rides ticket-then-apply ----
         rows = _search(page, tok_card)
-        expect(rows).to_have_count(1, timeout=10000)
+        expect(rows).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         adopt = rows.first.locator('[data-test="ra-adopt"]')
         expect(adopt).to_be_enabled()
         adopt.click()
         _confirm_box(page)
-        expect(_toast(page, "已采纳，该条记忆开始参与 AI 装配")).to_be_visible(timeout=10000)
-        expect(rows.first.locator('[data-test="memory-state-tag"]')).to_have_text("生效中", timeout=10000)
+        expect(_toast(page, "已采纳，该条记忆开始参与 AI 装配")).to_be_visible(timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
+        expect(rows.first.locator('[data-test="memory-state-tag"]')).to_have_text("生效中", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
         # ---- reject: lands the row on rejected, delete-only exit remains ----
+        # (row actions clip at max=2 since the op-column fold fix: adopt stays
+        # inline, reject is reached through the "more" dropdown popper)
         rows = _search(page, tok_nocard)
-        rows.first.locator('[data-test="ra-reject"]').click()
+        expect(rows).to_have_count(1, timeout=MOUNT_BUDGET_MS)
+        rows.first.locator('[data-test="ra-more"]').click()
+        page.locator('[data-test="ra-reject"]').click()
         _confirm_box(page)
-        expect(_toast(page, "已驳回，该条记忆不会被注入，仍可在列表中查看")).to_be_visible(timeout=10000)
-        expect(rows.first.locator('[data-test="memory-state-tag"]')).to_have_text("已驳回", timeout=10000)
+        expect(_toast(page, "已驳回，该条记忆不会被注入，仍可在列表中查看")).to_be_visible(timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
+        expect(rows.first.locator('[data-test="memory-state-tag"]')).to_have_text("已驳回", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         expect(rows.first.locator('[data-test="ra-adopt"]')).to_have_count(0)
         _clear_keyword(page)
         _pick_status(page, "已驳回")
-        expect(_table(page).locator("tbody tr")).to_have_count(2, timeout=10000)
+        expect(_table(page).locator("tbody tr")).to_have_count(2, timeout=MOUNT_BUDGET_MS)
 
         # ---- DB ground truth: the shared door did the write ----
         assert sql_query(

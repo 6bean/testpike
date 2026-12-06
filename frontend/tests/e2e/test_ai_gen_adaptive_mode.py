@@ -18,6 +18,7 @@ import pytest
 from playwright.sync_api import expect
 
 from conftest import (
+    MOUNT_BUDGET_MS,
     assert_no_errors,
     BASE_URL,
 )
@@ -70,7 +71,7 @@ def test_adaptive_mode_progress_and_terminal_card(logged_in, api_client, collect
     # Mode switch renders the adaptive form; the round cap is read-only server state.
     page.locator('[data-test="ai-gen-mode"]').get_by_text("自适应多轮生成").first.click()
     form = page.locator('[data-test="ai-gen-adaptive-form"]')
-    expect(form).to_be_visible(timeout=10000)
+    expect(form).to_be_visible(timeout=MOUNT_BUDGET_MS)
     expect(page.locator('[data-test="ai-gen-adaptive-max-rounds"]')).to_be_visible()
     cap_text = page.locator('[data-test="ai-gen-adaptive-max-rounds"]').inner_text()
     assert any(ch.isdigit() for ch in cap_text), f"round cap not shown: {cap_text!r}"
@@ -78,7 +79,7 @@ def test_adaptive_mode_progress_and_terminal_card(logged_in, api_client, collect
     # Element Plus puts the data-test attribute on the inner field, so scope by
     # the adaptive form and address its two textareas in order (seed, criteria).
     boxes = page.locator('[data-test="ai-gen-adaptive-form"] textarea')
-    expect(boxes).to_have_count(2, timeout=10000)
+    expect(boxes).to_have_count(2, timeout=MOUNT_BUDGET_MS)
     boxes.nth(0).fill(SEED_SCENARIO)
     boxes.nth(1).fill(ACCEPTANCE_CRITERIA)
     submit = page.locator('[data-test="ai-gen-adaptive-submit"]')

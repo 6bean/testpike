@@ -29,6 +29,7 @@ import pytest
 import re
 
 from conftest import (
+    warm_chat_route,
     MOUNT_BUDGET_MS,
     BASE_URL,
     _set_sys_config_value,
@@ -77,7 +78,7 @@ def test_mid_turn_steering_injects_into_the_running_answer(page, collectors, api
         # path into the windowed history, not a private test backdoor.
         page.evaluate(
             f"() => localStorage.setItem('tp_chat_ctx_{admin_id}_{pid}', '{sid}')")
-        page.goto(f"{BASE_URL}/#/ai/chat?projectId={pid}", wait_until="domcontentloaded")
+        warm_chat_route(page, f"{BASE_URL}/#/ai/chat?projectId={pid}")
         expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         rows = page.locator('[data-test="chat-msg"]')

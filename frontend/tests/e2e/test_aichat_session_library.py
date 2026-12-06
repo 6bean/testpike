@@ -27,6 +27,7 @@ same posture as test_ai_chat_page.py).
 """
 import pytest
 from conftest import (
+    warm_chat_route,
     MOUNT_BUDGET_MS,
     BASE_URL,
     _set_sys_config_value,
@@ -48,7 +49,7 @@ GROUP_EARLIER = "更早"
 def _open_side_library(page, pid):
     """Land on /ai/chat with the library column mounted."""
     inject_token(page)
-    page.goto(f"{BASE_URL}/#/ai/chat?projectId={pid}", wait_until="domcontentloaded")
+    warm_chat_route(page, f"{BASE_URL}/#/ai/chat?projectId={pid}")
     expect(page.locator('[data-test="chat-page-side"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     expect(page.locator('[data-test="chat-session-list"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 

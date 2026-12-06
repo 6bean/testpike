@@ -28,6 +28,7 @@ import re
 
 import pytest
 from conftest import (
+    warm_chat_route,
     MOUNT_BUDGET_MS,
     API_BASE,
     BASE_URL,
@@ -107,14 +108,12 @@ def _open_chat(page, pid, wait_switch_read=False):
         with page.expect_response(
                 lambda r: "/configs" in r.url and "groupName" in r.url,
                 timeout=15000):
-            page.goto(f"{BASE_URL}/#/ai/chat?projectId={pid}",
-                      wait_until="domcontentloaded")
+            warm_chat_route(page, f"{BASE_URL}/#/ai/chat?projectId={pid}")
         # Drain the page task queue so the config promise callback (which
         # writes the switch ref) has run before the first paste dispatch.
         page.evaluate("() => new Promise(r => setTimeout(r, 300))")
     else:
-        page.goto(f"{BASE_URL}/#/ai/chat?projectId={pid}",
-                  wait_until="domcontentloaded")
+        warm_chat_route(page, f"{BASE_URL}/#/ai/chat?projectId={pid}")
     expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     expect(page.locator('[data-test="chat-dock-input"]')).to_be_visible(timeout=5000)
 

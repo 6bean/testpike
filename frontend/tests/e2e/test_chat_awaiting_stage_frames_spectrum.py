@@ -31,6 +31,7 @@ import time
 
 import pytest
 from conftest import (
+    warm_chat_route,
     BASE_URL,
     _set_sys_config_value,
     assert_no_errors,
@@ -88,7 +89,7 @@ def _drop_llm_rows(project_id: int):
 
 def _open_dock_on_project(page, project_id: int):
     inject_token(page)
-    page.goto(f"{BASE_URL}/#/ai/chat?projectId={project_id}", wait_until="domcontentloaded")
+    warm_chat_route(page, f"{BASE_URL}/#/ai/chat?projectId={project_id}")
     expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=15000)
 
 
