@@ -109,7 +109,8 @@ class MockStubEditDeleteTest {
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> stubService.update(stubId, echo(v, "writer B")));
         assertEquals(BizErrorCode.VERSION_CONFLICT, ex.getCode().intValue());
-        assertTrue(ex.getMessage().contains("「编辑」") && ex.getMessage().contains("仿真文档"),
+        // provenance: MockRuleRefusals stale-version conflict message (names the Mock Docs row Edit entry)
+        assertTrue(ex.getMessage().contains("Mock Docs") && ex.getMessage().contains("click \"Edit\""),
                 "stale-version refusal must name the re-open entry (R63), got: " + ex.getMessage());
         assertEquals("writer A", stubService.get(stubId).name(),
                 "the racing loser must never overwrite the winner");
@@ -138,14 +139,25 @@ class MockStubEditDeleteTest {
         assertThrows(ServiceException.class, () -> stubService.update(stubId,
                 new MockStubInput("n", 1, "BREW", "exact", "/x", "[]", "{}",
                         null, null, null, null, null, true, v)));
-        // path must start with /
-        assertThrows(ServiceException.class, () -> stubService.update(stubId,
+        // An unrooted path is no longer a refusal: MockStubInput's canonical
+        // constructor derives the leading slash (refusing it made the operator
+        // rewrite a value the save chain could fix itself), so the same-single-
+        // point gate accepts the edit and persists the derived pattern. The
+        // derivation behaviour itself is pinned by MockStubInputPathNormalizationTest.
+        stubService.update(stubId,
                 new MockStubInput("n", 1, "GET", "exact", "x/y", "[]", "{}",
-                        null, null, null, null, null, true, v)));
+                        null, null, null, null, null, true, v));
+        MockStubInfo rooted = stubService.get(stubId);
+        assertEquals("/x/y", rooted.pathPattern(),
+                "the gate derives the slash, it never demands a retyped one");
+        // Re-echo the version: the accepted edit moved the row, and a stale
+        // echo below would refuse for the lock conflict, not for this leg's
+        // own violation (fake green with wrong attribution).
+        int vAfter = rooted.version();
         // orphan state columns without a scenario
         assertThrows(ServiceException.class, () -> stubService.update(stubId,
                 new MockStubInput("n", 1, "GET", "exact", "/x", "[]", "{}",
-                        null, "PAID", null, null, null, true, v)));
+                        null, "PAID", null, null, null, true, vAfter)));
     }
 
     @Test

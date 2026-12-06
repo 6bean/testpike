@@ -24,7 +24,7 @@ import re
 
 from playwright.sync_api import expect
 
-from conftest import BASE_URL, assert_no_errors
+from conftest import BASE_URL, MOUNT_BUDGET_MS, assert_no_errors
 from issues_monitor import assert_no_browser_issues
 from test_f2_extraction import sql  # shared lane-aware psql single source
 
@@ -103,7 +103,7 @@ def test_batch_exec_tail_drawer(logged_in, api_client, collectors, uniq):
         expect(drawer).to_be_visible(timeout=15000)
         badge = page.locator('[data-test="batch-detail-tail-badge"]')
         expect(badge).to_contain_text("过程进行中", timeout=15000)
-        expect(page.locator('[data-test="task-tail-row-0"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="task-tail-row-0"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="task-tail-row-0"]')).to_contain_text(
             "批次执行已发起", timeout=5000)
 
@@ -129,7 +129,7 @@ def test_batch_exec_tail_drawer(logged_in, api_client, collectors, uniq):
         # --- live growth: the last replayed row reaches the tail window ---
         last = page.locator(f'[data-test="task-tail-row-{TAIL_ROWS_WORST}"]')
         expect(last).to_be_visible(timeout=20000)
-        expect(badge).to_contain_text(f"· {TAIL_ROWS_WORST + 1}", timeout=10000)
+        expect(badge).to_contain_text(f"· {TAIL_ROWS_WORST + 1}", timeout=MOUNT_BUDGET_MS)
 
         # height unchanged after 120 more frames; DOM rows stay windowed
         # (virtualised: never the full 121-row render)
@@ -170,7 +170,7 @@ def test_batch_exec_tail_drawer(logged_in, api_client, collectors, uniq):
         body = r.json()
         assert body.get("code") == "0", f"取消失败: {r.text[:300]}"
         expect(drawer).to_be_hidden(timeout=20000)
-        expect(badge).to_be_hidden(timeout=10000)
+        expect(badge).to_be_hidden(timeout=MOUNT_BUDGET_MS)
 
         # --- R62④: no refresh-command wording anywhere on the face ---
         body_text = page.inner_text("body")

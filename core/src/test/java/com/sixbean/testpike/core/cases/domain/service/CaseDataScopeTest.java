@@ -110,7 +110,7 @@ class CaseDataScopeTest {
     }
 
     @Test
-    void list_本人范围_只查本人创建或分配用例() {
+    void list_personalScope_returnsOnlyOwnCreatedOrAssignedCases() {
         long pid = createProject("scope");
         long owner = createUser("owner_u", "tester");
         long other = createUser("other_u", "tester");
@@ -128,7 +128,7 @@ class CaseDataScopeTest {
     }
 
     @Test
-    void list_项目内范围_本项目全量() {
+    void list_projectScope_returnsWholeProjectCases() {
         long pid = createProject("scope");
         long lead = createUser("lead_u", "test_lead");
         long other = createUser("other_u2", "tester");
@@ -141,7 +141,7 @@ class CaseDataScopeTest {
     }
 
     @Test
-    void list_全部范围_跨项目可见() {
+    void list_allScope_visibleAcrossProjects() {
         long pidA = createProject("scopeA");
         long pidB = createProject("scopeB");
         long admin = createUser("admin_u", "admin");
@@ -159,7 +159,7 @@ class CaseDataScopeTest {
     }
 
     @Test
-    void list_非全部范围跨项目_403人话() {
+    void list_nonAllScopeCrossProject_rejectedWith403ReadableMessage() {
         long pid = createProject("scope");
         long tester = createUser("scope_t", "tester");
         caseService.create(tester, input(pid, "用例", tester));
@@ -167,11 +167,12 @@ class CaseDataScopeTest {
         ServiceException e = assertThrows(ServiceException.class,
                 () -> caseService.list(query(0L), tester));
         assertEquals(BizErrorCode.FORBIDDEN, e.getCode());
-        assertTrue(e.getMessage().contains("跨项目"), "人话提示: " + e.getMessage());
+        // provenance: CaseFilterRefusals cross-project 403 refusal (English three-element)
+        assertTrue(e.getMessage().contains("across projects"), "refusal must name the scope entry: " + e.getMessage());
     }
 
     @Test
-    void list_无操作人_服务间调用不应用本人过滤() {
+    void list_withoutOperator_serviceCallSkipsPersonalFilter() {
         long pid = createProject("scope");
         long owner = createUser("svc_u", "tester");
         long other = createUser("svc_o", "tester");

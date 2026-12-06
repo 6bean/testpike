@@ -1,7 +1,7 @@
 
 from playwright.sync_api import expect
 
-from conftest import nav_to, row_cmd, assert_no_errors, whitelist_expected_reject
+from conftest import MOUNT_BUDGET_MS, nav_to, row_cmd, assert_no_errors, whitelist_expected_reject
 
 
 def _mk_project(api, uniq):
@@ -38,7 +38,7 @@ def _open_req_page(page):
     # Requirement ledger re-anchored: standalone /requirements page,
     # the menu leaf navigates straight to it.
     nav_to(page, "需求点管理", "/requirements", '[data-test="req-page"]', submenu="设计用例")
-    expect(page.locator('[data-test="project-ctx-select"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="project-ctx-select"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
 
 def test_stale_edit_names_versions_and_reloads(logged_in, api_client, collectors, uniq):

@@ -5,6 +5,7 @@ import time
 import pytest
 from conftest import (
     BASE_URL,
+    MOUNT_BUDGET_MS,
     assert_no_errors,
     inject_token,
     nav_to,
@@ -73,7 +74,7 @@ def _open_task_detail(page, proj_name, tid):
     expect(row).to_contain_text("失败", timeout=20000)
     row.locator('[data-test="exec-task-detail"]').click()
     dlg = page.locator('[data-test="exec-detail-dialog"]')
-    expect(dlg).to_be_visible(timeout=10000)
+    expect(dlg).to_be_visible(timeout=MOUNT_BUDGET_MS)
     return dlg
 
 
@@ -93,10 +94,10 @@ def test_v1_snapshot_tabs_render(logged_in, api_client, collectors, uniq):
 
         dlg = _open_task_detail(page, f"V1快照{uniq}", tid)
         snap = dlg.locator('[data-test="exec-snapshots"]')
-        expect(snap).to_be_visible(timeout=10000)
+        expect(snap).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         tab_heads = snap.locator(".el-tabs__item")
-        expect(tab_heads).to_have_count(2, timeout=10000)
+        expect(tab_heads).to_have_count(2, timeout=MOUNT_BUDGET_MS)
         expect(tab_heads.filter(has_text="步骤 2")).to_contain_text("http.request")
 
         page.context.grant_permissions(["clipboard-write"], origin=BASE_URL)
@@ -145,7 +146,7 @@ def test_v1_snapshot_block_hidden_for_legacy_task(logged_in, api_client, collect
         task = _trial_run_and_wait(api_client, pid, case_id)
         assert task["status"] == 4, f"断言失败步应收口 4: {task['status']}"
         dlg = _open_task_detail(page, f"V1存量{uniq}", task["id"])
-        expect(dlg.locator('[data-test="exec-task-status"]')).to_contain_text("失败", timeout=10000)
+        expect(dlg.locator('[data-test="exec-task-status"]')).to_contain_text("失败", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         expect(dlg.locator('[data-test="exec-snapshots"]')).to_have_count(0)
         assert_no_errors(collectors, "T230 快照区隐藏")
     finally:

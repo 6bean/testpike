@@ -713,7 +713,12 @@ def runner_settle_window_s():
 # spectrum driving one is only observable while a chain runner is serving the
 # slot's api port. Single source for the pattern (R40) — window recipes ask
 # this module instead of each carrying its own guess about its spectrum shape.
-EXECUTOR_QUEUE_DOOR_RE = re.compile(r"web-elements/survey|explore/sessions")
+# Door family: spec sources that dispatch work into the executor claim queue.
+# Survey/explore acts feed it directly; apitest run and run-set launches are
+# refused with 40001 "no online executor" while no station is registered, so a
+# window over those specs is not queue-free either (r21 evidence: six reds
+# burned on the missing station behind a blanket runner waiver).
+EXECUTOR_QUEUE_DOOR_RE = re.compile(r"web-elements/survey|explore/sessions|apitest/run(-set|s|-sets)?\b")
 
 
 def resolve_spec_source(specs_root, rel):

@@ -42,7 +42,7 @@ class JudgeSampleSnapshotTest {
     }
 
     @Test
-    void 首发评测集_版本1_全行同快照锚_字段往返() {
+    void firstPublish_evalSetVersion1_allRowsShareSnapshotAnchor_fieldsRoundTrip() {
         EvalSetVersionView pub = judgeSampleService.publish("t278j1s.basic", List.of(
                 sample("需求A", "用例A", List.of("参考1", "参考2"), "manual", 0),
                 sample("需求B", "用例B", List.of(), "ai-generated", 1)), 9101L);
@@ -66,7 +66,7 @@ class JudgeSampleSnapshotTest {
     }
 
     @Test
-    void 增样本即新版本_旧版本钉住不动() {
+    void addingSamples_createsNewVersion_pinnedOldVersionUnchanged() {
         EvalSetVersionView v1 = judgeSampleService.publish("t278j1s.bump", List.of(
                 sample("需求A", "用例A", List.of(), "manual", 0)), 9101L);
         EvalSetVersionView v2 = judgeSampleService.publish("t278j1s.bump", List.of(
@@ -82,7 +82,7 @@ class JudgeSampleSnapshotTest {
     }
 
     @Test
-    void 同内容乱序发布_锚相同() {
+    void sameContentOutOfOrderPublish_producesSameAnchor() {
         EvalSetVersionView a = judgeSampleService.publish("t278j1s.order1", List.of(
                 sample("需求A", "用例A", List.of("r1"), "manual", 0),
                 sample("需求B", "用例B", List.of("r2"), "batch-export", 1)), 9101L);
@@ -95,14 +95,15 @@ class JudgeSampleSnapshotTest {
     }
 
     @Test
-    void 空集与非法来源与未知集_人话点名() {
+    void emptySet_illegalSource_unknownSet_rejectedWithReadableNames() {
         assertThrows(ValidationException.class,
                 () -> judgeSampleService.publish("t278j1s.bad", List.of(), 9101L));
 
         ValidationException e2 = assertThrows(ValidationException.class,
                 () -> judgeSampleService.publish("t278j1s.bad", List.of(
                         sample("x", "y", List.of(), "teleport", 0)), 9101L));
-        assertTrue(e2.getMessage().contains("来源"), e2.getMessage());
+        // provenance: JudgeSampleServiceImpl unknown-origin publish refusal (lists supported origins)
+        assertTrue(e2.getMessage().contains("sample origin"), e2.getMessage());
 
         assertThrows(ValidationException.class,
                 () -> judgeSampleService.listSamples("t278j1s.不存在", 1));

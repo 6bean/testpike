@@ -264,7 +264,7 @@ class PlanExitJudgeGateTest {
 
 
     @Test
-    void 门禁开_族内无已完成运行_拦且人话点名先跑评测() {
+    void gateEnabled_noFinishedRunInFamily_blockedWithReadableEvalHint() {
         setBootstrapQuiet("1");
         long pid = createProject("J7A");
         long env1 = createEnv(pid, "门禁环境A");
@@ -284,7 +284,7 @@ class PlanExitJudgeGateTest {
     }
 
     @Test
-    void 达线率低于门禁阈值_拦且阈值回显人话() {
+    void hitRateBelowGateThreshold_blockedWithReadableThresholdEcho() {
         setBootstrapQuiet("1");
         long pid = createProject("J7B");
         long env1 = createEnv(pid, "门禁环境B");
@@ -301,7 +301,7 @@ class PlanExitJudgeGateTest {
     }
 
     @Test
-    void 达线率达标_但一致率无配对_参考分禁入准出_Jb() {
+    void hitRateMet_agreementHasNoPairing_referenceScoreExcludedFromExit() {
         setBootstrapQuiet("1");
         long pid = createProject("J7C");
         long env1 = createEnv(pid, "门禁环境C");
@@ -318,7 +318,7 @@ class PlanExitJudgeGateTest {
     }
 
     @Test
-    void 改判配对达标_门禁放行_准出达标自动完成() {
+    void rejudgedPairingMet_gatePasses_exitCriteriaAutoCompletes() {
         setBootstrapQuiet("1");
         long pid = createProject("J7D");
         long env1 = createEnv(pid, "门禁环境D");
@@ -336,7 +336,7 @@ class PlanExitJudgeGateTest {
     }
 
     @Test
-    void 老准出JSON缺门禁字段_默认关不炸既有判定() {
+    void legacyExitJsonWithoutGateFields_defaultsOff_existingJudgementIntact() {
         long pid = createProject("J7E");
         long env1 = createEnv(pid, "门禁环境E");
         PlanInfo plan = readyPlan(pid, env1, ExitCriteria.of(0.95, true));
@@ -350,20 +350,23 @@ class PlanExitJudgeGateTest {
     }
 
     @Test
-    void 门禁写侧参数闸_族名空与阈值空或越界_人话拒() {
+    void gateWriteParamGuard_blankFamily_blankOrOutOfRangeThreshold_readableRejection() {
         RubricView rubric = fixtureRubric("gateF");
 
         ServiceException ex1 = assertThrows(ServiceException.class,
                 () -> ExitCriteria.withEvalGate(0.95, true, " ", "用例生成", 0.6));
-        assertTrue(ex1.getMessage().contains("评分标准"), "缺标准人话：实际=" + ex1.getMessage());
+        // provenance: PlansExitCriteriaRefusals missing-rubric-family gate refusal
+        assertTrue(ex1.getMessage().contains("rubric family name"), "missing rubric refusal: " + ex1.getMessage());
 
         ServiceException ex2 = assertThrows(ServiceException.class,
                 () -> ExitCriteria.withEvalGate(0.95, true, rubric.name(), "用例生成", 1.5));
-        assertTrue(ex2.getMessage().contains("0~1"), "阈值区间人话：实际=" + ex2.getMessage());
+        // provenance: PlansExitCriteriaRefusals pass-rate range wording (0,1]
+        assertTrue(ex2.getMessage().contains("above 0 and at most 1"), "range refusal wording: " + ex2.getMessage());
 
         ServiceException ex3 = assertThrows(ServiceException.class,
                 () -> ExitCriteria.withEvalGate(0.95, true, rubric.name(), "用例生成", null));
-        assertTrue(ex3.getMessage().contains("达线率"), "阈值必填人话（禁静默虚绿）：实际="
+        // provenance: PlansExitCriteriaRefusals missing pass-line refusal (naming the field, never silent-green)
+        assertTrue(ex3.getMessage().contains("pass rate"), "required-threshold refusal: "
                 + ex3.getMessage());
     }
 }

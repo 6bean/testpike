@@ -103,7 +103,7 @@ class ExecutorSelfCheckTest {
     }
 
     @Test
-    void 能力面齐全_一屏人话全字段_设备数按自动标签口径_台账支撑态随行() {
+    void fullCapabilityReport_readableFields_deviceCountByAutoLabel_ledgerStatePerRow() {
         long executorId = registerWith(fullCapabilities());
 
         String ownSerial = MARKER + "-own-" + uniq;
@@ -150,7 +150,7 @@ class ExecutorSelfCheckTest {
     }
 
     @Test
-    void 能力面未上报_诚实缺席空视图_禁谎报禁猜设备数() {
+    void missingCapabilityReport_honestEmptyView_noFabricatedDeviceCount() {
         String name = MARKER + "-bare-" + uniq;
         long executorId = executorService.register(new ExecutorRegisterInput(
                 name, null, null, "web", "chromium", 2, "1.0.0", 0));
@@ -170,9 +170,10 @@ class ExecutorSelfCheckTest {
     }
 
     @Test
-    void 执行器不存在_人话拒答不误报空壳() {
+    void unknownExecutor_rejectedWithReadableMessage_notEmptyShell() {
         ServiceException e = assertThrows(ServiceException.class,
                 () -> executorService.selfCheck(999_999_999L));
-        assertTrue(e.getMessage().contains("不存在"), "人话须点名不存在：" + e.getMessage());
+        // provenance: ExecutorRefusals missing-executor self-check refusal
+        assertTrue(e.getMessage().contains("does not exist"), "refusal must name the missing executor: " + e.getMessage());
     }
 }

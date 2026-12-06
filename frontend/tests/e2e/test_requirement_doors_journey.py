@@ -21,7 +21,7 @@ genuine (no mocked channels). The four journeys pin:
 Fixture discipline: rows created here are deleted by their own anchors in
 the finally block (R57); cases go through the API, ledger rows by id.
 """
-from conftest import assert_no_errors, nav_to, pick_project_in_header
+from conftest import MOUNT_BUDGET_MS, assert_no_errors, nav_to, pick_project_in_header
 from dialog_geom import gauge_dialog
 from issues_monitor import assert_no_browser_issues
 from test_f2_extraction import sql
@@ -141,9 +141,9 @@ def test_chunk_door_centered_geometry(logged_in, api_client, collectors, uniq):
         expect(_row_for(page, title)).to_be_visible(timeout=15000)
         _row_for(page, title).locator('[data-test="req-view-source"]').click()
         door = page.locator('[data-test="extract-source-dialog"]')
-        expect(door).to_be_visible(timeout=10000)
+        expect(door).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(door.locator('[data-test="extract-source-content"]')).to_have_text(
-            a_text, timeout=10000)
+            a_text, timeout=MOUNT_BUDGET_MS)
         box = door.bounding_box()
         assert box, "door has no geometry"
         vh = page.evaluate("window.innerHeight")
@@ -180,24 +180,24 @@ def test_context_neighbour_walk_rebinds_chunk(logged_in, api_client, collectors,
         expect(_row_for(page, title)).to_be_visible(timeout=15000)
         _row_for(page, title).locator('[data-test="req-view-source"]').click()
         door = page.locator('[data-test="extract-source-dialog"]')
-        expect(door).to_be_visible(timeout=10000)
+        expect(door).to_be_visible(timeout=MOUNT_BUDGET_MS)
         context = door.locator('[data-test="extract-source-context"]')
-        expect(context).to_be_visible(timeout=10000)
+        expect(context).to_be_visible(timeout=MOUNT_BUDGET_MS)
         neighbour = door.locator(f'[data-test="extract-source-neighbor-{chunk_b}"]')
-        expect(neighbour).to_be_visible(timeout=10000)
+        expect(neighbour).to_be_visible(timeout=MOUNT_BUDGET_MS)
         assert neighbour.inner_text() == "查看该块上下文", (
             "the neighbour command lost its shipped caption")
         # The current-block mark lives inside the context area of the block
         # being shown: while A (seq 2) is open, its own mark is on screen.
         expect(door.locator('[data-test="extract-source-current-mark"]')
-               ).to_be_visible(timeout=10000)
+               ).to_be_visible(timeout=MOUNT_BUDGET_MS)
         neighbour.click()
         expect(door.locator('[data-test="extract-source-content"]')).to_have_text(
-            b_text, timeout=10000)
+            b_text, timeout=MOUNT_BUDGET_MS)
         # B is the document's first block: no preceding neighbours, so the
         # context area (mark included) correctly retires with the walk.
         expect(door.locator('[data-test="extract-source-context"]')
-               ).to_have_count(0, timeout=10000)
+               ).to_have_count(0, timeout=MOUNT_BUDGET_MS)
         door.locator('[data-test="extract-source-close-btn"]').click()
         assert_no_errors(collectors, "doors context walk")
         assert_no_browser_issues(collectors["browser_issues"], "doors context walk")
@@ -229,14 +229,14 @@ def test_link_case_no_opens_detail_door(logged_in, api_client, collectors, uniq)
         expect(_row_for(page, title)).to_be_visible(timeout=15000)
         _row_for(page, title).locator('[data-test="ra-link"]').click()
         dialog = page.locator('[data-test="req-link-dialog"]')
-        expect(dialog).to_be_visible(timeout=10000)
+        expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
         linked_no = dialog.locator('[data-test="req-linked-case-detail"]')
-        expect(linked_no).to_be_visible(timeout=10000)
+        expect(linked_no).to_be_visible(timeout=MOUNT_BUDGET_MS)
         case_no_text = linked_no.inner_text()
         assert case_no_text, "linked case number renders empty"
         linked_no.click()
         door = page.locator('[data-test="case-detail-door"]')
-        expect(door).to_be_visible(timeout=10000)
+        expect(door).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(door).to_contain_text(case_title, timeout=15000)
         expect(door).to_contain_text(case_no_text, timeout=15000)
         gauge_dialog(page, '[data-test="case-detail-door"]', "case-detail-door")
@@ -247,9 +247,9 @@ def test_link_case_no_opens_detail_door(logged_in, api_client, collectors, uniq)
             close = page.locator('.el-overlay-dialog .el-dialog__headerbtn')
         close.first.click()
         expect(page.locator('[data-test="case-detail-door"]')).to_be_hidden(
-            timeout=10000)
+            timeout=MOUNT_BUDGET_MS)
         dialog.locator('button:has-text("关闭")').last.click()
-        expect(dialog).to_be_hidden(timeout=10000)
+        expect(dialog).to_be_hidden(timeout=MOUNT_BUDGET_MS)
         assert_no_errors(collectors, "doors case detail")
         assert_no_browser_issues(collectors["browser_issues"], "doors case detail")
     finally:
@@ -275,18 +275,18 @@ def test_favorite_folded_into_more_menu(logged_in, api_client, collectors, uniq)
             "the favourite control is still a direct button in the band")
         row.locator('[data-test="ra-more"]').click()
         fav_item = page.locator('[data-test="ra-fav"]:visible')
-        expect(fav_item).to_have_count(1, timeout=10000)
+        expect(fav_item).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         assert fav_item.inner_text() == "收藏", (
             f"dropdown entry lost its shipped caption: {fav_item.inner_text()!r}")
         fav_item.click()
         expect(page.locator(".el-message").filter(has_text="已收藏")).to_be_visible(
-            timeout=10000)
+            timeout=MOUNT_BUDGET_MS)
         row.locator('[data-test="ra-more"]').click()
         again = page.locator('[data-test="ra-fav"]:visible')
-        expect(again).to_have_text("取消收藏", timeout=10000)
+        expect(again).to_have_text("取消收藏", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered zh locale label is the assertion subject
         again.click()
         expect(page.locator(".el-message").filter(has_text="已取消收藏")).to_be_visible(
-            timeout=10000)
+            timeout=MOUNT_BUDGET_MS)
         assert_no_errors(collectors, "doors favourite fold")
         assert_no_browser_issues(collectors["browser_issues"], "doors favourite fold")
     finally:

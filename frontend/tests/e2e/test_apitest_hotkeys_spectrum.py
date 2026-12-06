@@ -22,6 +22,7 @@ import time
 import pytest
 from conftest import (
     BASE_URL,
+    MOUNT_BUDGET_MS,
     assert_no_errors,
     inject_token,
     pick_apitest_collection,
@@ -184,7 +185,7 @@ def test_apitest_hotkeys_guard_spectrum(page, collectors, api_client, uniq):
         page.keyboard.press("s")
         _wait_for_call(seen, "PUT", f"/apitest/requests/{req_id}", save_calls)
         expect(page.locator(".el-message").filter(has_text=SAVED_TOAST).first).to_be_visible(
-            timeout=10000)
+            timeout=MOUNT_BUDGET_MS)
 
         # ── Act 5: R dispatches a draft run (definition never rewritten) ────
         draft_before = _count(seen, "POST", "/apitest/runs/draft")

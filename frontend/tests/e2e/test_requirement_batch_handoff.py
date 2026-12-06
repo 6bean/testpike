@@ -18,7 +18,7 @@ import json
 import re
 import time
 
-from conftest import ADMIN_PASSWORD, ADMIN_USERNAME, BASE_URL, api_login, assert_no_errors, inject_user_token
+from conftest import MOUNT_BUDGET_MS, ADMIN_PASSWORD, ADMIN_USERNAME, BASE_URL, api_login, assert_no_errors, inject_user_token
 from issues_monitor import assert_no_browser_issues
 from playwright.sync_api import expect
 from test_f2_extraction import doc_page, make_project, open_extract_dialog, sql, upload_doc
@@ -167,7 +167,7 @@ def test_extract_confirm_one_click_into_batch(page, collectors, api_client, uniq
         dialog = open_extract_dialog(page, name)
         expect(dialog.locator('[data-test="extract-table"]')).to_be_visible(timeout=15000)
         rows = dialog.locator('[data-test="extract-table"] tbody tr.el-table__row')
-        expect(rows).to_have_count(4, timeout=10000)
+        expect(rows).to_have_count(4, timeout=MOUNT_BUDGET_MS)
         for i in range(1, 4):
             rows.nth(i - 1).locator(".el-checkbox").click()
         confirm = dialog.locator('[data-test="extract-confirm-btn"]')

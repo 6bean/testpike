@@ -26,7 +26,7 @@ precedent (projects are cheap namespaces, data rows are not left behind).
 import hashlib
 import json
 
-from conftest import (assert_no_errors, nav_to, pick_project_in_header,
+from conftest import (MOUNT_BUDGET_MS, assert_no_errors, nav_to, pick_project_in_header,
                       whitelist_expected_reject)
 from issues_monitor import assert_no_browser_issues
 from test_f2_extraction import sql
@@ -154,7 +154,7 @@ def test_view_original_chunk_and_fallback_faces(logged_in, api_client, collector
         # ── face 1: chunk verbatim equals the stored source text ──
         _row_for(page, title_ok).locator('[data-test="req-view-source"]').click()
         dialog = page.locator('[data-test="extract-source-dialog"]')
-        expect(dialog).to_be_visible(timeout=10000)
+        expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
         shown = dialog.locator('[data-test="extract-source-content"]').inner_text()
         assert shown.strip() == verbatim, (
             f"viewer text diverges from the stored chunk: {shown!r}")
@@ -163,7 +163,7 @@ def test_view_original_chunk_and_fallback_faces(logged_in, api_client, collector
         # ── face 2: evidence-only point answers through the fallback face ──
         evid_text = f"仅证据摘录 evidence-only {uniq[:8]}"
         _row_for(page, title_evid).locator('[data-test="req-view-source"]').click()
-        expect(dialog).to_be_visible(timeout=10000)
+        expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
         note = dialog.locator('[data-test="extract-source-fallback-note"]')
         expect(note).to_be_visible()
         fallback = dialog.locator('[data-test="extract-source-fallback-evidence"]')
@@ -176,10 +176,10 @@ def test_view_original_chunk_and_fallback_faces(logged_in, api_client, collector
         # ── face 3: stale chunk id -> read failure stays open on the fallback ──
         stale_text = f"失效块兜底句 stale-chunk-fallback {uniq[:8]}"
         _row_for(page, title_stale).locator('[data-test="req-view-source"]').click()
-        expect(dialog).to_be_visible(timeout=10000)
+        expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(dialog.locator(
             '[data-test="extract-source-fallback-evidence"]')).to_contain_text(
-            stale_text, timeout=10000)
+            stale_text, timeout=MOUNT_BUDGET_MS)
         dialog.locator('[data-test="extract-source-close-btn"]').click()
 
         # ── face 4: recordless point -> disabled door with guidance sentence ──
@@ -224,7 +224,7 @@ def test_view_original_reanchor_repairs_a_dangling_anchor(logged_in, api_client,
         expect(_row_for(page, title)).to_be_visible(timeout=15000)
         _row_for(page, title).locator('[data-test="req-view-source"]').click()
         dialog = page.locator('[data-test="extract-source-dialog"]')
-        expect(dialog).to_be_visible(timeout=10000)
+        expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(dialog.locator('[data-test="extract-source-fallback-note"]')).to_be_visible()
         # The dangling anchor's chunk read is the expected 404 that opens the
         # fallback face (the defect state itself), not an unexpected failure.
@@ -253,7 +253,7 @@ def test_view_original_reanchor_repairs_a_dangling_anchor(logged_in, api_client,
         first_updated = sql(f"SELECT updated_at FROM tp_requirement WHERE id={point_id}")
         dialog.locator('[data-test="extract-source-close-btn"]').click()
         _row_for(page, title).locator('[data-test="req-view-source"]').click()
-        expect(dialog).to_be_visible(timeout=10000)
+        expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(dialog.locator('[data-test="extract-source-content"]')).to_have_text(
             verbatim, timeout=15000)
         assert dialog.locator('[data-test="extract-source-reanchor-btn"]').count() == 0, (
@@ -298,7 +298,7 @@ def test_view_original_mixed_source_anchor_relinks_to_owning_document(logged_in,
         expect(_row_for(page, title)).to_be_visible(timeout=15000)
         _row_for(page, title).locator('[data-test="req-view-source"]').click()
         dialog = page.locator('[data-test="extract-source-dialog"]')
-        expect(dialog).to_be_visible(timeout=10000)
+        expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
         # The cited chunk lives in another document, so the door may not claim
         # the text reads back: the fallback face answers with the evidence.
         expect(dialog.locator('[data-test="extract-source-fallback-note"]')).to_be_visible()

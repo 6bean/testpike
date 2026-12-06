@@ -129,7 +129,7 @@ class ProjectTemplateApplyTest {
 
     
     @Test
-    void 带模板创建_四件套落位() {
+    void createWithTemplate_placesAllFourAssetGroups() {
         long skillId = createPublishedSystemSkill("用例规范SKILL");
         long templateId = createTemplate("电商行业模板", "ecommerce", fullContent(skillId));
 
@@ -163,7 +163,7 @@ class ProjectTemplateApplyTest {
 
     
     @Test
-    void 不选模板_行为零漂移() {
+    void createWithoutTemplate_behaviorUnchanged() {
         long projectId = createProject("裸项目", "H7B", "zh-CN", "P1", null);
 
         assertEquals(0, (int) jdbcTemplate.queryForObject(
@@ -179,7 +179,7 @@ class ProjectTemplateApplyTest {
 
     
     @Test
-    void 引用未发布SKILL_40001点名_整单零写入() {
+    void referenceUnpublishedSkill_rejected40001_noRowsWritten() {
         long draftId = createDraftSystemSkill("草稿SKILL");
         long templateId = createTemplate("带草稿模板", null, fullContent(draftId));
 
@@ -194,7 +194,7 @@ class ProjectTemplateApplyTest {
 
     
     @Test
-    void 引用非系统级SKILL_40001点名() {
+    void referenceNonSystemSkill_rejected40001() {
         long otherProject = createProject("SKILL所属项目", "H7D", null, null, null);
         long skillId = createPublishedProjectSkill(otherProject, "项目级SKILL");
         long templateId = createTemplate("跨项目模板", null, fullContent(skillId));
@@ -207,13 +207,14 @@ class ProjectTemplateApplyTest {
 
     
     @Test
-    void 模板保存_预置生产环境被拒() {
+    void templateSave_preconfiguredProductionEnvRejected() {
         ServiceException ex = assertThrows(ServiceException.class, () -> templateService.create(1L,
                 new ProjectTemplateCreateInput("含生产模板", null, new ProjectTemplateContent(
                         List.of(), List.of(),
                         List.of(new TemplateEnvItem("生产环境", 4, "http://prod.example.com", null, null)),
                         List.of()))));
         assertEquals(BizErrorCode.VALIDATION_ERROR, ex.getCode());
-        assertTrue(ex.getMessage().contains("生产"), "人话点名：禁止预置生产环境：" + ex.getMessage());
+        // provenance: ProjectTemplateRefusals production-env preset ban
+        assertTrue(ex.getMessage().contains("production"), "refusal must name the production ban: " + ex.getMessage());
     }
 }

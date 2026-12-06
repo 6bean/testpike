@@ -20,6 +20,7 @@ from playwright.sync_api import expect
 import dialog_geom
 
 from conftest import (
+    MOUNT_BUDGET_MS,
     assert_no_errors,
     open_journey_leaf,
     pick_project_in_header,
@@ -75,7 +76,7 @@ def test_wizard_existing_pool_filter_issue_and_revoke(
         page.locator('[data-test="pool-wizard-pool-select"]').click()
         page.keyboard.type(f"WizPool-{uniq}-07")
         items = page.locator(".el-select-dropdown__item:visible")
-        expect(items).to_have_count(1, timeout=10000)
+        expect(items).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         items.first.click()
         page.locator('[data-test="pool-wizard-next"]').click()
 
@@ -90,7 +91,7 @@ def test_wizard_existing_pool_filter_issue_and_revoke(
         assert plaintext.strip(), "one-time token plaintext must render once"
 
         ledger_rows = page.locator('[data-test="pool-wizard-ledger"] tbody tr')
-        expect(ledger_rows.first).to_be_visible(timeout=10000)
+        expect(ledger_rows.first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         before = ledger_rows.count()
         assert before >= 1
         # The enroll pane is the tallest step (ledger table + token block):
@@ -102,7 +103,7 @@ def test_wizard_existing_pool_filter_issue_and_revoke(
         # Revoke -> the ledger silently re-reads and this run's row is gone.
         page.locator('[data-test^="pool-wizard-revoke-"]').first.click()
         expect(page.locator('[data-test="pool-wizard-ledger"] tbody tr')).to_have_count(
-            before - 1, timeout=10000
+            before - 1, timeout=MOUNT_BUDGET_MS
         )
 
         page.locator('[data-test="pool-wizard-next"]').click()
@@ -206,7 +207,7 @@ def test_wizard_access_command_block_forms_and_plaintext(
         page.locator('[data-test="pool-wizard-pool-select"]').click()
         page.keyboard.type(pool_name)
         items = page.locator(".el-select-dropdown__item:visible")
-        expect(items).to_have_count(1, timeout=10000)
+        expect(items).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         items.first.click()
         page.locator('[data-test="pool-wizard-next"]').click()
 

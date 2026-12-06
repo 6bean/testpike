@@ -16,7 +16,7 @@ removed by id in finally (no shipped-table writes).
 """
 
 from conftest import (
-    ADMIN_PASSWORD,
+    MOUNT_BUDGET_MS, ADMIN_PASSWORD,
     ADMIN_USERNAME,
     BASE_URL,
     assert_no_errors,
@@ -83,19 +83,19 @@ def test_requirement_selection_survives_page_change_and_clears_on_cancel(
         page.locator('[data-test="req-pagination"] li.number:has-text("2")').first.click()
         expect(_rows(page)).to_have_count(ROWS - PAGE_SIZE, timeout=20000)
         _goto_page(page, 1, PAGE_SIZE)
-        expect(_checked(page)).to_have_count(1, timeout=10000)
+        expect(_checked(page)).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         expect(bar).to_be_visible()
         expect(bar).to_contain_text("1")
 
         # Leg 2: the bar's cancel clears the table's own checked set too.
         page.locator('[data-test="req-clear-selection-btn"]').click()
         expect(bar).to_have_count(0, timeout=5000)
-        expect(_checked(page)).to_have_count(0, timeout=10000)
+        expect(_checked(page)).to_have_count(0, timeout=MOUNT_BUDGET_MS)
 
         # Leg 3: a cancelled pick must not resurrect through reserved selection.
         _goto_page(page, 2, ROWS - PAGE_SIZE)
         _goto_page(page, 1, PAGE_SIZE)
-        expect(_checked(page)).to_have_count(0, timeout=10000)
+        expect(_checked(page)).to_have_count(0, timeout=MOUNT_BUDGET_MS)
         expect(bar).to_have_count(0)
 
         # Ground truth: nothing was written by any of the above.

@@ -123,14 +123,15 @@ class PerfLaunchDurationGateTest {
     /** A CONSTANT_RPS run declared above the ceiling is rejected with a human reason
      *  naming the declared duration and the ceiling, and nothing is left behind. */
     @Test
-    void 声明时长超上限_发起被拒且零残留() {
+    void declaredDurationOverLimit_launchRejectedWithoutResidue() {
         long scenarioId = newScenario("CONSTANT_RPS",
                 Map.of("targetRps", 20, "durationSeconds", 5 * 3600));
 
         ServiceException rejected = assertThrows(ServiceException.class,
                 () -> perfRunService.launch(projectId, scenarioId, null));
 
-        assertTrue(rejected.getMessage().contains("时长"),
+        // provenance: PerfRunRefusals duration-ceiling rejection (key perf.max-duration-hours, hot-updatable)
+        assertTrue(rejected.getMessage().contains("duration ceiling"),
                 "rejection must name the duration ceiling: " + rejected.getMessage());
         assertTrue(rejected.getMessage().contains("5") && rejected.getMessage().contains("4"),
                 "rejection must carry current value and ceiling: " + rejected.getMessage());
@@ -140,7 +141,7 @@ class PerfLaunchDurationGateTest {
 
     /** RAMP sums ramp+hold for the ceiling check (same duration source as A-14/GA-2). */
     @Test
-    void 爬坡形态按时长加保持段合计判上限() {
+    void rampShape_limitJudgedByDurationPlusHoldTotal() {
         long scenarioId = newScenario("RAMP",
                 Map.of("startRps", 10, "peakRps", 50,
                         "rampSeconds", 4 * 3600, "holdSeconds", 3600));
@@ -148,14 +149,14 @@ class PerfLaunchDurationGateTest {
         ServiceException rejected = assertThrows(ServiceException.class,
                 () -> perfRunService.launch(projectId, scenarioId, null));
 
-        assertTrue(rejected.getMessage().contains("时长"),
+        assertTrue(rejected.getMessage().contains("duration ceiling"),
                 "RAMP must be judged by ramp+hold total: " + rejected.getMessage());
         assertEquals(0, count("tp_perf_run"));
     }
 
     /** Within-ceiling launches are untouched (zero-drift for the normal shape). */
     @Test
-    void 上限内发起不受时长闸影响() {
+    void withinLimit_launchUnaffectedByDurationGate() {
         long scenarioId = newScenario("CONSTANT_RPS",
                 Map.of("targetRps", 20, "durationSeconds", 3600));
 
@@ -167,7 +168,7 @@ class PerfLaunchDurationGateTest {
 
     /** The ceiling is hot-updatable: key=1h rejects a 2h declaration. */
     @Test
-    void 上限键热更_一小时闸拒两小时声明() {
+    void limitKeyHotUpdate_oneHourGateRejectsTwoHourDeclaration() {
         restoreSeed("1");
         long scenarioId = newScenario("CONSTANT_RPS",
                 Map.of("targetRps", 20, "durationSeconds", 2 * 3600));
@@ -180,7 +181,7 @@ class PerfLaunchDurationGateTest {
     /** Dirty ceiling values (0 / negative / non-numeric) fall back to 4h — the gate
      *  can never be switched off by a mistyped config row. */
     @Test
-    void 非法上限值回退四小时不关闸() {
+    void illegalLimitValue_fallsBackToFourHours_gateStaysOn() {
         for (String dirty : List.of("0", "-1", "abc")) {
             restoreSeed(dirty);
             long scenarioId = newScenario("CONSTANT_RPS",

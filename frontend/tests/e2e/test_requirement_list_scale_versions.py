@@ -15,7 +15,7 @@ Real browser + real admin->core chain only; every assertion is unconditional
 """
 from playwright.sync_api import expect
 
-from conftest import assert_no_errors, nav_to, pick_project_in_header, row_cmd
+from conftest import MOUNT_BUDGET_MS, assert_no_errors, nav_to, pick_project_in_header, row_cmd
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 _PAGE_SIZE = 10  # RequirementListView default `size = ref(10)`
@@ -41,7 +41,7 @@ def _mk_requirement(api, pid, title):
 
 def _open_req_page(page):
     nav_to(page, "需求点管理", "/requirements", '[data-test="req-page"]', submenu="设计用例")
-    expect(page.locator('[data-test="project-ctx-select"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="project-ctx-select"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
 
 def _data_rows(page):
@@ -65,7 +65,7 @@ def test_requirement_list_worst_case_scale(logged_in, api_client, collectors, un
 
     # The ledger segment for a brand-new project shows exactly the fixture rows:
     # first page is bounded to the configured page size, total says 32.
-    expect(_data_rows(page)).to_have_count(_PAGE_SIZE, timeout=10000)
+    expect(_data_rows(page)).to_have_count(_PAGE_SIZE, timeout=MOUNT_BUDGET_MS)
     total_cell = page.locator('[data-test="req-pagination"] .el-pagination__total')
     expect(total_cell).to_contain_text("32")
 
@@ -74,7 +74,7 @@ def test_requirement_list_worst_case_scale(logged_in, api_client, collectors, un
     # Page 2 must render a different segment, still bounded.
     page.locator('[data-test="req-pagination"] .number').filter(
         has_text="2").first.click()
-    expect(_data_rows(page)).to_have_count(_PAGE_SIZE, timeout=10000)
+    expect(_data_rows(page)).to_have_count(_PAGE_SIZE, timeout=MOUNT_BUDGET_MS)
     second_page_titles = [t.inner_text() for t in _data_rows(page).locator(".req-title").all()]
     assert set(first_page_titles).isdisjoint(second_page_titles), \
         "page 2 repeated page-1 rows -> pagination not switching the slice"
@@ -82,19 +82,19 @@ def test_requirement_list_worst_case_scale(logged_in, api_client, collectors, un
     # Keyword filter narrows to exactly the marker row (S-group instant search).
     page.locator('[data-test="req-filter-keyword"]').fill(marker)
     page.locator('[data-test="req-search"]').click()
-    expect(_data_rows(page)).to_have_count(1, timeout=10000)
+    expect(_data_rows(page)).to_have_count(1, timeout=MOUNT_BUDGET_MS)
     expect(page.locator(".req-title")).to_contain_text(marker)
 
     # Clearing restores the bounded first page (32 total, 10 visible).
     page.locator('[data-test="req-filter-keyword"]').fill("")
     page.locator('[data-test="req-search"]').click()
-    expect(_data_rows(page)).to_have_count(_PAGE_SIZE, timeout=10000)
+    expect(_data_rows(page)).to_have_count(_PAGE_SIZE, timeout=MOUNT_BUDGET_MS)
     expect(total_cell).to_contain_text("32")
 
     # Reload persistence: the segment survives a real document re-entry.
     page.reload(wait_until="domcontentloaded")
     _open_req_page(page)
-    expect(_data_rows(page)).to_have_count(_PAGE_SIZE, timeout=10000)
+    expect(_data_rows(page)).to_have_count(_PAGE_SIZE, timeout=MOUNT_BUDGET_MS)
     expect(total_cell).to_contain_text("32")
 
     assert_no_errors(collectors, "requirement list worst-case scale")
@@ -126,7 +126,7 @@ def test_requirement_version_history_dialog(logged_in, api_client, collectors, u
 
     row = _data_rows(page).filter(
         has=page.locator(f'[data-test="req-title-{req["id"]}"]')).first
-    expect(row).to_be_visible(timeout=10000)
+    expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
     with page.expect_response(
             lambda resp: f"/requirements/{req['id']}/versions" in resp.url, timeout=15000) as got:
@@ -136,13 +136,13 @@ def test_requirement_version_history_dialog(logged_in, api_client, collectors, u
         f"versions endpoint answered {versions_response.status}: {versions_response.text()[:300]}"
 
     dialog = page.locator('[data-test="req-version-dialog"]')
-    expect(dialog).to_be_visible(timeout=10000)
+    expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
     print("[GAUGE] req-version-dialog "
           f"{assert_dialog_zero_phantom_scrollbar(page, '[data-test=\"req-version-dialog\"]')}")
     expect(dialog.locator('[data-test="req-version-target"]')).to_contain_text(f"{uniq}-chain-edit2")
 
     version_rows = dialog.locator('[data-test="req-version-table"] tbody tr.el-table__row')
-    expect(version_rows).to_have_count(expected_snapshots, timeout=10000)
+    expect(version_rows).to_have_count(expected_snapshots, timeout=MOUNT_BUDGET_MS)
     shown = [int(version_rows.nth(i).locator("td").nth(0).inner_text().strip())
              for i in range(expected_snapshots)]
     assert shown == sorted(shown, reverse=True), \
@@ -151,6 +151,6 @@ def test_requirement_version_history_dialog(logged_in, api_client, collectors, u
 
     # Close the dialog and leave no traffic error behind (monitors below cover it).
     dialog.get_by_role("button", name="关闭", exact=True).click()
-    expect(dialog).to_be_hidden(timeout=10000)
+    expect(dialog).to_be_hidden(timeout=MOUNT_BUDGET_MS)
 
     assert_no_errors(collectors, "requirement version history dialog")

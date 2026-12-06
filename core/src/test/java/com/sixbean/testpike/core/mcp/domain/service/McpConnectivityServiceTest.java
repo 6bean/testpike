@@ -99,7 +99,7 @@ class McpConnectivityServiceTest {
 
 
     @Test
-    void 握手成功_落快照默认全拒_健康列与探测时间落库() throws Exception {
+    void handshakeSuccess_snapshotsDefaultsAllDenied_persistsHealthAndProbeTime() throws Exception {
         MockMcpServerFixture fx = startFixture("normal");
         Long id = register(fx.endpoint(), null);
         assertNull(toolsJsonOf(id), "未测试态 tools_json 必 NULL（裁定③）");
@@ -130,7 +130,7 @@ class McpConnectivityServiceTest {
      * client + persistence path — not a hand-assembled snapshot fixture.
      */
     @Test
-    void 握手成功_快照透传工具注解只读标记() throws Exception {
+    void handshakeSuccess_snapshotCarriesToolAnnotationReadOnlyFlag() throws Exception {
         MockMcpServerFixture fx = startFixture("normal");
         Long id = register(fx.endpoint(), null);
 
@@ -160,7 +160,7 @@ class McpConnectivityServiceTest {
      * Regression pin: removing the merge fails this test.
      */
     @Test
-    void 重新探测成功_保留已勾选工具开放态() throws Exception {
+    void reprobeSuccess_keepsCheckedToolsOpen() throws Exception {
         MockMcpServerFixture fx = startFixture("normal");
         Long id = register(fx.endpoint(), null);
         McpProbeResult first = mcpConnectivityService.test(1L, id);
@@ -188,7 +188,7 @@ class McpConnectivityServiceTest {
 
 
     @Test
-    void 端点不可达_network_分类人话落列() throws Exception {
+    void unreachableEndpoint_classifiedNetwork_readableColumn() throws Exception {
         Long id = register("http://127.0.0.1:" + closedPort() + "/mcp", null);
 
         McpProbeResult result = mcpConnectivityService.test(1L, id);
@@ -203,7 +203,7 @@ class McpConnectivityServiceTest {
     }
 
     @Test
-    void 握手超时5s_protocol_分类预算生效() throws Exception {
+    void handshakeTimeout5s_classifiedProtocol_budgetApplied() throws Exception {
         MockMcpServerFixture fx = startFixture("slow");
         Long id = register(fx.endpoint(), null);
 
@@ -218,7 +218,7 @@ class McpConnectivityServiceTest {
     }
 
     @Test
-    void 返回非法JSONRPC_protocol_分类() throws Exception {
+    void illegalJsonRpcResponse_classifiedProtocol() throws Exception {
         MockMcpServerFixture fx = startFixture("garbage");
         Long id = register(fx.endpoint(), null);
 
@@ -231,7 +231,7 @@ class McpConnectivityServiceTest {
     }
 
     @Test
-    void JSONRPC_error响应_protocol_分类含服务端消息() throws Exception {
+    void jsonRpcErrorFrame_classifiedProtocol_includesServerMessage() throws Exception {
         MockMcpServerFixture fx = startFixture("error");
         Long id = register(fx.endpoint(), null);
 
@@ -243,7 +243,7 @@ class McpConnectivityServiceTest {
 
 
     @Test
-    void 鉴权凭证解密后_Bearer_透传至端点() throws Exception {
+    void authCredential_decryptedThenBearerForwarded() throws Exception {
         MockMcpServerFixture fx = startFixture("normal");
         Long id = register(fx.endpoint(), "Bearer secret-" + "abc123");
 
@@ -256,7 +256,7 @@ class McpConnectivityServiceTest {
 
 
     @Test
-    void 注册后endpoint被篡改_metadata_IP_第二道闸拒且不发起连接() throws Exception {
+    void tamperedEndpointAfterRegister_metadataIp_secondGateRejectsWithoutConnecting() throws Exception {
         MockMcpServerFixture fx = startFixture("normal");
         Long id = register(fx.endpoint(), null);
         jdbcTemplate.update("UPDATE tp_mcp_server SET endpoint = 'http://169.254.169.254/mcp' "
@@ -265,14 +265,15 @@ class McpConnectivityServiceTest {
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> mcpConnectivityService.test(1L, id));
         assertEquals(BizErrorCode.VALIDATION_ERROR, ex.getCode());
-        assertTrue(ex.getMessage().contains("元数据"), "人话含元数据拦截: " + ex.getMessage());
+        // provenance: McpEndpointPolicy metadata-endpoint refusal (SSRF second gate)
+        assertTrue(ex.getMessage().contains("metadata endpoint"), "refusal must name the metadata block: " + ex.getMessage());
 
         Map<String, Object> h = healthOf(id);
         assertEquals(0, ((Number) h.get("health_status")).intValue(), "第二道闸=拒在连接前，health 不被写");
     }
 
     @Test
-    void 不存在的服务_40401() {
+    void unknownService_rejected40401() {
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> mcpConnectivityService.test(1L, 999_999L));
         assertEquals(BizErrorCode.NOT_FOUND, ex.getCode());

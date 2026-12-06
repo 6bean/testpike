@@ -115,7 +115,7 @@ class ExecTaskPerfRunTest {
 
     
     @Test
-    void createPerfRunTask_落任务行_哨兵与类型与版本正确() {
+    void createPerfRunTask_persistsTaskRow_withSentinelTypeAndVersion() {
         long runId = newScenarioRun();
         String envelope = "{\"kind\":\"perf-run\",\"runId\":" + runId
                 + ",\"engine\":\"K6\",\"artifact\":\"/tmp/perf-" + runId + ".js\"}";
@@ -136,7 +136,7 @@ class ExecTaskPerfRunTest {
 
     
     @Test
-    void createPerfRunTask_非法信封拒40001_不落库() {
+    void createPerfRunTask_illegalEnvelope_rejected40001_notPersisted() {
         assertThrows(ServiceException.class,
                 () -> execTaskService.createPerfRunTask(0L, "{\"kind\":\"perf-run\"}"));
         assertThrows(ServiceException.class,
@@ -156,7 +156,8 @@ class ExecTaskPerfRunTest {
                 () -> execTaskService.createPerfRunTask(projectId,
                         "{\"kind\":\"perf-run\",\"runId\":" + newScenarioRun()
                                 + ",\"engine\":\"JMeter\"}"));
-        assertTrue(badEngine.getMessage().contains("引擎"), "人话点名: " + badEngine.getMessage());
+        // provenance: PerfRunRefusals unsupported-engine envelope refusal
+        assertTrue(badEngine.getMessage().contains("engine is not a supported value"), "refusal must name the engine value: " + badEngine.getMessage());
 
         Long rows = jdbcTemplate.queryForObject(
                 "SELECT count(*) FROM tp_exec_task WHERE schema_version = 'perf-v1'"
@@ -166,7 +167,7 @@ class ExecTaskPerfRunTest {
 
     
     @Test
-    void createPerfRunTask_跨项目运行拒_不泄漏存在性() {
+    void createPerfRunTask_crossProjectRun_rejected_withoutExistenceLeak() {
         long runId = newScenarioRun();
         // Foreign-project forgery: a second project pointing at the same run,
         // id captured through RETURNING (no global max(id) lookup).
@@ -183,7 +184,7 @@ class ExecTaskPerfRunTest {
 
     
     @Test
-    void claim_压测任务可领取_尾追perf上下文携钉版快照() {
+    void claim_perfRunTask_claimable_tailContextCarriesPinnedSnapshot() {
         long runId = newScenarioRun();
         long taskId = execTaskService.createPerfRunTask(projectId,
                 "{\"kind\":\"perf-run\",\"runId\":" + runId
@@ -213,7 +214,7 @@ class ExecTaskPerfRunTest {
 
     
     @Test
-    void claim_非压测任务_perf字段空_尾追零漂移() {
+    void claim_nonPerfTask_perfFieldsEmpty_tailUnchanged() {
         long taskId = execTaskService.createExploreAct(projectId,
                 "{\"kind\":\"explore-act\",\"action\":\"page-snapshot\","
                         + "\"url\":\"http://localhost:8899/login\"}");
@@ -235,7 +236,7 @@ class ExecTaskPerfRunTest {
      * the row still lists (fail-safe read, the list never breaks).
      */
     @Test
-    void 读面贯通_压测行携taskType与perfRunId_非压测行恒空() {
+    void readPath_perfRowsExposeTaskTypeAndRunId_nonPerfRowsAlwaysEmpty() {
         long runId = newScenarioRun();
         String envelope = "{\"kind\":\"perf-run\",\"runId\":" + runId
                 + ",\"engine\":\"K6\",\"artifact\":\"/tmp/perf-" + runId + ".js\"}";

@@ -8,6 +8,7 @@ from conftest import (
     ADMIN_USERNAME,
     API_BASE,
     BASE_URL,
+    MOUNT_BUDGET_MS,
     assert_no_errors,
     inject_token,
     nav_to,
@@ -101,11 +102,11 @@ def test_o9_rerun_flow(logged_in, api_client, collectors, uniq):
         table = page.locator('[data-test="exec-task-table"]')
         expect(table).to_be_visible(timeout=15000)
         row = table.locator("tbody tr").filter(has_text=f"#{tid}").first
-        expect(row).to_contain_text("失败", timeout=10000)
+        expect(row).to_contain_text("失败", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
         row.locator('[data-test="exec-task-detail"]').click()
         dlg = page.locator('[data-test="exec-detail-dialog"]')
-        expect(dlg).to_be_visible(timeout=10000)
+        expect(dlg).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(dlg.locator('[data-test="exec-task-status"]')).to_contain_text("失败")
         expect(dlg.locator('[data-test="exec-timeline"] tbody tr')).to_have_count(4)
         shot_btn = dlg.locator('[data-test^="step-shot-link-"]').first
@@ -127,7 +128,7 @@ def test_o9_rerun_flow(logged_in, api_client, collectors, uniq):
         box = page.locator(".el-message-box")
         expect(box).to_be_visible(timeout=5000)
         box.locator(".el-message-box__btns button:has-text('确定')").click()
-        expect(page.locator(".el-message").filter(has_text="已发起重跑").first).to_be_visible(timeout=10000)
+        expect(page.locator(".el-message").filter(has_text="已发起重跑").first).to_be_visible(timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
         rows = sql_query(f"SELECT id FROM tp_exec_task WHERE case_id = {case_id} ORDER BY id DESC LIMIT 1")
         t2 = int(rows.splitlines()[0])
@@ -150,7 +151,7 @@ def test_o9_rerun_flow(logged_in, api_client, collectors, uniq):
             time.sleep(3)
         assert st >= 3, f"重跑任务 {t2} 未到终态（status={st}）"
         page.locator('[data-test="exec-task-refresh"]').click()
-        expect(table.locator("tbody tr").filter(has_text=f"#{t2}").first).to_be_visible(timeout=10000)
+        expect(table.locator("tbody tr").filter(has_text=f"#{t2}").first).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         assert_no_errors(collectors, "O9 单条重跑 + 步骤直达")
     finally:
@@ -181,7 +182,7 @@ def test_o9_history_compare(logged_in, api_client, collectors, uniq):
         hist = page.locator('[data-test="case-history-table"]')
         expect(hist).to_be_visible(timeout=15000)
         rows = hist.locator("tbody tr")
-        expect(rows).to_have_count(2, timeout=10000)
+        expect(rows).to_have_count(2, timeout=MOUNT_BUDGET_MS)
 
         rows.locator(".el-checkbox").nth(0).click()
         rows.locator(".el-checkbox").nth(1).click()

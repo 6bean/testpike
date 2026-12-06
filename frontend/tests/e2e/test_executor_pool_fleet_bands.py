@@ -23,6 +23,7 @@ import pytest
 from playwright.sync_api import expect
 
 from conftest import (
+    MOUNT_BUDGET_MS,
     assert_no_errors,
     open_journey_leaf,
     purge_project,
@@ -252,7 +253,7 @@ def test_fleet_bands_render_ledger_truth_and_reload_atomic(
         # Band presence: all five fleet slices render on first mount.
         for band in ("fleet-scale-band", "fleet-matrix-band", "fleet-timeline-band",
                      "fleet-watermark-band", "fleet-commands-band"):
-            expect(page.locator(f'[data-test="{band}"]')).to_be_visible(timeout=10000)
+            expect(page.locator(f'[data-test="{band}"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # Elasticity band honest shape: either per-type cards (online executors)
         # or the honest empty note — both are valid states, silence is not.
@@ -260,11 +261,11 @@ def test_fleet_bands_render_ledger_truth_and_reload_atomic(
             page.locator(
                 '[data-test^="fleet-scale-card-"], [data-test="fleet-scale-empty"]'
             ).first
-        ).to_be_visible(timeout=10000)
+        ).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # Timeline: 32 seeded rows, newest sentinel first, reason verbatim.
-        expect(page.locator('[data-test="fleet-timeline-table"]')).to_be_visible(timeout=10000)
-        expect(page.locator(TIMELINE_ANCHOR)).to_have_count(expected_rows, timeout=10000)
+        expect(page.locator('[data-test="fleet-timeline-table"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
+        expect(page.locator(TIMELINE_ANCHOR)).to_have_count(expected_rows, timeout=MOUNT_BUDGET_MS)
         first_row = page.locator(TIMELINE_ANCHOR).first
         expect(first_row).to_contain_text(f"fleet-e2e-{uniq}-latest")
         expect(page.locator(f'[data-test="fleet-timeline-table"]:has-text("{pool_a}")')).to_be_visible()
@@ -311,17 +312,17 @@ def test_fleet_bands_render_ledger_truth_and_reload_atomic(
         # FAILED row. The band stays a bounded viewport under the
         # worst-case fixture (34 rows) like the timeline band.
         commands_total = int(sql_query("SELECT count(*) FROM tp_cluster_command"))
-        expect(page.locator('[data-test="fleet-commands-table"]')).to_be_visible(timeout=10000)
-        expect(page.locator(COMMANDS_ANCHOR)).to_have_count(commands_total, timeout=10000)
+        expect(page.locator('[data-test="fleet-commands-table"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
+        expect(page.locator(COMMANDS_ANCHOR)).to_have_count(commands_total, timeout=MOUNT_BUDGET_MS)
         first_cmd_row = page.locator(COMMANDS_ANCHOR).first
         expect(first_cmd_row).to_contain_text(f"fleet-e2e-{uniq}-progress")
         expect(first_cmd_row).to_contain_text("执行中")
         expect(
             page.locator(f'[data-test="fleet-command-status-{command_ids[-1]}"]')
-        ).to_have_text("执行中", timeout=10000)
+        ).to_have_text("执行中", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         expect(
             page.locator('[data-test="fleet-commands-table"]')
-        ).to_contain_text(f"fleet-e2e-{uniq}-receipt", timeout=10000)
+        ).to_contain_text(f"fleet-e2e-{uniq}-receipt", timeout=MOUNT_BUDGET_MS)
         band_height = page.locator(
             '[data-test="fleet-commands-table"]'
         ).bounding_box()["height"]
@@ -347,34 +348,34 @@ def test_fleet_bands_render_ledger_truth_and_reload_atomic(
             f"of the ledger, got {filtered_truth}/{commands_total}"
         )
         commands_filter = page.locator('[data-test="fleet-commands-filter"]')
-        expect(commands_filter).to_be_visible(timeout=10000)
+        expect(commands_filter).to_be_visible(timeout=MOUNT_BUDGET_MS)
         commands_filter.fill(f"fleet-e2e-{uniq}-progress")
         expect(page.locator(COMMANDS_ANCHOR)).to_have_count(
-            filtered_truth, timeout=10000)
+            filtered_truth, timeout=MOUNT_BUDGET_MS)
         expect(page.locator(COMMANDS_ANCHOR).first).to_contain_text(
             f"fleet-e2e-{uniq}-progress")
         commands_filter.fill("")
         expect(page.locator(COMMANDS_ANCHOR)).to_have_count(
-            commands_total, timeout=10000)
+            commands_total, timeout=MOUNT_BUDGET_MS)
 
         # Node matrix: the band renders the ledger truth for this slot (the
         # factory baseline may carry components of its own), through the shared
         # badge single source; the write trio stays disabled with the honest
         # operation note.
         matrix_total = int(sql_query("SELECT count(*) FROM tp_cluster_component"))
-        expect(page.locator('[data-test="fleet-matrix-table"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="fleet-matrix-table"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator(
             '[data-test="fleet-matrix-table"] .el-table__body tbody tr'
-        )).to_have_count(matrix_total, timeout=10000)
+        )).to_have_count(matrix_total, timeout=MOUNT_BUDGET_MS)
         for action in ("fleet-action-scale-out", "fleet-action-drain", "fleet-action-pause"):
             expect(page.locator(f'[data-test="{action}"]')).to_be_disabled()
 
         # Refresh reloads every band under one command: the pool card seeded
         # after mount appears while the timeline keeps its full row count.
         page.locator('[data-test="pool-refresh"]').first.click()
-        expect(page.locator(f'[data-test="pool-card-{pool_id}"]')).to_be_visible(timeout=10000)
-        expect(page.locator(TIMELINE_ANCHOR)).to_have_count(expected_rows, timeout=10000)
-        expect(page.locator(COMMANDS_ANCHOR)).to_have_count(commands_total, timeout=10000)
+        expect(page.locator(f'[data-test="pool-card-{pool_id}"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
+        expect(page.locator(TIMELINE_ANCHOR)).to_have_count(expected_rows, timeout=MOUNT_BUDGET_MS)
+        expect(page.locator(COMMANDS_ANCHOR)).to_have_count(commands_total, timeout=MOUNT_BUDGET_MS)
 
         # Route re-entry re-reads DB truth (no front-end-only state).
         page.goto(page.url.split("#")[0] + "#/dashboard", wait_until="domcontentloaded")
@@ -394,20 +395,20 @@ def test_fleet_bands_render_ledger_truth_and_reload_atomic(
         sql_query(f"DELETE FROM tp_cluster_command WHERE id IN ({','.join(map(str, command_ids))})")
         purge_project(api_client, pid)
         page.locator('[data-test="pool-refresh"]').first.click()
-        expect(page.locator('[data-test="fleet-timeline-empty"]')).to_be_visible(timeout=10000)
-        expect(page.locator(f'[data-test="pool-card-{pool_id}"]')).to_have_count(0, timeout=10000)
+        expect(page.locator('[data-test="fleet-timeline-empty"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
+        expect(page.locator(f'[data-test="pool-card-{pool_id}"]')).to_have_count(0, timeout=MOUNT_BUDGET_MS)
         # The sentinel row leaves the ledger on reload (DB drives the band;
         # no front-end-only state). With the seeded rows gone the render
         # must equal whatever the slot DB still holds — zero means the
         # honest empty note, non-zero keeps the table truth.
         remaining = int(sql_query("SELECT count(*) FROM tp_cluster_command"))
         if remaining == 0:
-            expect(page.locator('[data-test="fleet-commands-empty"]')).to_be_visible(timeout=10000)
+            expect(page.locator('[data-test="fleet-commands-empty"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         else:
-            expect(page.locator(COMMANDS_ANCHOR)).to_have_count(remaining, timeout=10000)
+            expect(page.locator(COMMANDS_ANCHOR)).to_have_count(remaining, timeout=MOUNT_BUDGET_MS)
             expect(
                 page.locator('[data-test="fleet-commands-table"]')
-            ).not_to_contain_text(f"fleet-e2e-{uniq}-latest", timeout=10000)
+            ).not_to_contain_text(f"fleet-e2e-{uniq}-latest", timeout=MOUNT_BUDGET_MS)
 
         assert_no_errors(collectors, "fleet-bands")
     finally:

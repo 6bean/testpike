@@ -126,7 +126,7 @@ MCP 双向打通 · 内置 mock LLM，零外网 API 也能全链路跑通。
 - 集群管理：执行器池与队列水位、升级中心（灰度发布）、机群弹性伸缩决策核
   （裸金属节点 agent 入池已就绪；K8s/Helm 形态在验证轨道）
 - 行业插件框架（POS/ERP 描述符样例）与 CI/CD 集成端点（批次触发 API + 状态徽章、
-  `cli/` 触发命令行）
+  [`cli/`](cli/README.md) 触发命令行）
 - OpenAI 兼容 LLM Provider 适配层、密钥集中管理（AES）；内置 mock LLM 零外网即可全功能运行
 - 国际化（简中/英文）、深色（默认）/浅色主题、`Ctrl/⌘+K` 全局搜索（含菜单同义词）、
   逐页「？」帮助章
@@ -161,7 +161,7 @@ MCP 双向打通 · 内置 mock LLM，零外网 API 也能全链路跑通。
 | `executor` | Python 执行器集群：浏览器/App/接口/性能四类任务（注册/心跳/领取/回传） | — |
 | `frontend` | Vue 3 + TypeScript + Element Plus 控制台 | 5173（dev） |
 | `installkit` | 装机向导、资源档位、引擎描述符、机群入池 | — |
-| `cli` | CI 触发命令行（runs API + 状态徽章） | — |
+| [`cli`](cli/README.md) | CI 触发命令行（runs API + 状态徽章） | — |
 
 基础设施：PostgreSQL 16 + pgvector（宿主 15432）、Redis 7（6380）、RabbitMQ 3（5672）、
 SeaweedFS S3 网关（8333；元数据落 PG 独立库），全部由 `docker compose` 提供；`full` 档再加

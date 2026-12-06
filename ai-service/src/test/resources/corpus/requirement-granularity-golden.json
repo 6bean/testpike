@@ -1,0 +1,21 @@
+{
+  "note": "Two-way judgement corpus for the requirement-granularity gate. Each case carries the expected layer so the detector can never go silent and can never over-flag a control sentence that still names an action plus an outcome (R43 two-way fixture discipline).",
+  "layers": ["behavior", "element", "data_item", "meta"],
+  "cases": [
+    {"id": "element-exists-login-button", "title": "验证登录页提供登录按钮btnLogin", "acceptance": "", "expect": "element"},
+    {"id": "element-exists-username-input", "title": "登录页展示用户名输入框", "acceptance": "页面上存在用户名输入框", "expect": "element"},
+    {"id": "data-item-field-length", "title": "校验经营品牌编码字段长度为20", "acceptance": "", "expect": "data_item"},
+    {"id": "data-item-field-dictionary", "title": "经营品牌状态字段取值范围来自品牌状态字典", "acceptance": "字段取值在字典范围内", "expect": "data_item"},
+    {"id": "meta-document-purpose", "title": "文档须可作为 testPike 平台上传联测的输入件", "acceptance": "", "expect": "meta"},
+    {"id": "meta-feature-list-chapter", "title": "本册功能清单收录经营品牌列表页章节", "acceptance": "", "expect": "meta"},
+    {"id": "meta-revision-history", "title": "修订记录列出文档版本变更历史", "acceptance": "", "expect": "meta"},
+    {"id": "behavior-control-with-action", "title": "用户在经营品牌列表页点击新增按钮，系统打开新增品牌表单并展示必填项", "acceptance": "新增品牌表单弹窗打开，必填项标红", "expect": "behavior"},
+    {"id": "behavior-login-flow", "title": "用户在登录页输入正确的账号密码后点击登录，系统跳转到工作台首页", "acceptance": "页面跳转到工作台首页并展示项目列表", "expect": "behavior"},
+    {"id": "behavior-listing-filter", "title": "系统展示经营品牌列表并支持按品牌名称筛选", "acceptance": "", "expect": "behavior"},
+    {"id": "behavior-feature-statement", "title": "系统提供经营品牌数据导出功能", "acceptance": "", "expect": "behavior"},
+    {"id": "behavior-duplicate-reject", "title": "经营品牌编码重复时系统拒绝保存并提示重复编码", "acceptance": "", "expect": "behavior"},
+    {"id": "data-item-type-word-field", "title": "校验经营品牌预留字段3为文本60", "acceptance": "", "expect": "data_item"},
+    {"id": "meta-section-purpose-chapter", "title": "文档须作为产品、开发、测试三方共用的需求基线与用例设计依据", "acceptance": "", "chapter": "编写目的", "expect": "meta"},
+    {"id": "behavior-under-ordinary-chapter", "title": "用户在经营品牌列表点击新增按钮，系统打开新增表单", "acceptance": "", "chapter": "经营品牌管理", "expect": "behavior"}
+  ]
+}

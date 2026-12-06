@@ -10,6 +10,7 @@ from conftest import (
     API_BASE,
     BASE_URL,
     FIXTURE_LOGIN_REQ,
+    MOUNT_BUDGET_MS,
     ai_generate_api,
     assert_no_errors,
     ensure_screenshot_mode_every_step,
@@ -188,7 +189,7 @@ def test_f8_execution_center_tasks(logged_in, api_client, collectors, uniq):
     expect(row).to_contain_text("成功")
 
     page.locator('[data-test="exec-task-detail"]').first.click()
-    expect(page.locator('[data-test="exec-detail-dialog"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="exec-detail-dialog"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     expect(page.locator('[data-test="exec-detail-dialog"] [data-test="exec-task-status"]')).to_contain_text("成功")
     expect(page.locator('[data-test="exec-detail-dialog"] [data-test="exec-timeline"] tbody tr')).to_have_count(
         script_step_count(api_client, case_id))

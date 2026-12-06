@@ -20,7 +20,7 @@ class ArtifactStorageProjectRouteTest {
 
     
     @Test
-    void mode2项目_grant落本地路由_前缀叠加且view经反解走本地() throws Exception {
+    void mode2Project_grantRoutesToLocal_prefixApplied_viewResolvesLocally() throws Exception {
         String tag = harness.uniq();
         long taskId = 0;
         try {
@@ -45,7 +45,7 @@ class ArtifactStorageProjectRouteTest {
 
     
     @Test
-    void mode3项目_系统s3_落云前缀正确路径() {
+    void mode3Project_systemS3_writesCloudPrefixPath() {
         String tag = harness.uniq();
         try {
             long taskId = harness.seedTask(3, "/rec-" + tag, tag);
@@ -61,7 +61,7 @@ class ArtifactStorageProjectRouteTest {
 
     
     @Test
-    void mode1默认项目_行为与存量一致_无路径零变化() {
+    void mode1DefaultProject_behaviorMatchesLegacy_pathUnchanged() {
         String tag = harness.uniq();
         try {
             long taskId = harness.seedTask(1, null, tag);
@@ -77,13 +77,14 @@ class ArtifactStorageProjectRouteTest {
 
     
     @Test
-    void 项目路径穿越_grant拒绝人话点名() {
+    void projectPathTraversal_grantRejectedWithReadableName() {
         String tag = harness.uniq();
         try {
             long taskId = harness.seedTask(2, "/bad/../escape", tag);
             ServiceException ex = assertThrows(ServiceException.class,
                     () -> harness.artifactStorage().grantUpload(taskId, "screenshot", "x.png"));
-            assertTrue(ex.getMessage().contains("项目存储路径非法"), "人话点名: " + ex.getMessage());
+            // provenance: StorageBackendRefusals invalid-storage-path grant refusal
+            assertTrue(ex.getMessage().contains("storage path is invalid"), "refusal must name the invalid path: " + ex.getMessage());
         } finally {
             harness.cleanupAll();
         }
@@ -91,7 +92,7 @@ class ArtifactStorageProjectRouteTest {
 
     
     @Test
-    void 任务不存在_回退系统默认_零破坏() {
+    void missingTask_fallsBackToSystemDefault_withoutBreakage() {
         ArtifactGrantView grant = harness.artifactStorage().grantUpload(999999901L, "screenshot", "legacy.png");
         assertTrue(grant.objectKey().matches("testpike/999999901/exec-artifact/\\d{6}/[0-9a-f]{8}-screenshot_legacy\\.png"),
                 "悬空任务 key 规范不变: " + grant.objectKey());
@@ -101,7 +102,7 @@ class ArtifactStorageProjectRouteTest {
 
     
     @Test
-    void 存量非规范key_反解未命中直通系统Provider() {
+    void legacyNonCanonicalKey_unresolved_routesToSystemProviderDirectly() {
         assertTrue(!harness.artifactStorage().exists("exec/777/screenshot/gone.png"),
                 "旧前缀 key 反解未命中仍走系统 Provider（s3 上不存在=false 可判）");
         String view = harness.artifactStorage().grantViewUrl("exec/777/screenshot/a.png");

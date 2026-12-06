@@ -152,11 +152,20 @@ class DocumentLinkageBusAnnouncementTest {
                         + "disposition_strategy, risk_level, exempt "
                         + "FROM tp_change_linkage WHERE upstream_object_type = 'doc' "
                         + "ORDER BY edge_key");
-        // The shipped registry grew past the original pair: the extraction
-        // ledger internals (chunk / preview / ledger / stage / fidelity)
-        // joined as extractor-owned rows, so the doc fan counts 7 edges.
-        assertEquals(7, rows.size(),
-                "doc fan = analysis-queue exempt row + requirement SQL edge row + extraction-ledger internals, no more");
+        // The shipped registry grew past the original pair twice: the extraction
+        // ledger internals (chunk / preview / ledger / stage / fidelity) joined
+        // as extractor-owned rows, then the document-image family (image
+        // exemption row + image-link lineage edge) joined alongside them, so
+        // the doc fan counts 9 edges. The ledger set is pinned exactly: a new
+        // row must arrive with this registry line, never past a bare count.
+        assertEquals(List.of(
+                        "doc->api_spec_preview", "doc->doc_change_analysis",
+                        "doc->doc_extract_fidelity", "doc->doc_extract_ledger",
+                        "doc->doc_extract_stage", "doc->document_chunk",
+                        "doc->document_image", "doc->document_image_link",
+                        "doc->requirement"),
+                rows.stream().map(r -> String.valueOf(r.get("edge_key"))).toList(),
+                "doc fan = analysis-queue exempt row + requirement SQL edge row + extraction-ledger internals + document-image family, no more");
 
         Map<String, Object> exemptRow = rows.stream()
                 .filter(r -> "doc->doc_change_analysis".equals(r.get("edge_key")))

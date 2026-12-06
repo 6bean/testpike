@@ -61,3 +61,6 @@ frontend/.vitest/
 frontend/tests/e2e/tmp_probe_*.py
 frontend/tests/e2e/tmp_dbg_*.py
 frontend/tmp_*.py
+
+# Python packaging byproducts from an editable install
+*.egg-info/

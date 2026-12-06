@@ -84,7 +84,7 @@ class HelpServiceTest {
     }
 
     @Test
-    void 章节列表域内sort升序_列表态不带正文() {
+    void chapterList_sortedBySortAscWithinDomain_withoutBody() {
         seed("TEST", 2, "第二章", "正文二");
         seed("TEST", 1, "第一章", "正文一");
         seed("TEST", 3, "第三章", "正文三");
@@ -102,7 +102,7 @@ class HelpServiceTest {
     }
 
     @Test
-    void 域详情含正文_不存在域空列表() {
+    void domainDetail_includesBody_missingDomainReturnsEmptyList() {
         seed("TEST", 2, "第二章", "正文二\n含换行");
         seed("TEST", 1, "第一章", "正文一");
         List<HelpDocInfo> docs = helpService.detail("TEST", null);
@@ -112,14 +112,15 @@ class HelpServiceTest {
         assertTrue(helpService.detail("NO_SUCH_DOMAIN", null).isEmpty(), "missing domain = empty list, not an error");
         ServiceException emptyCode = assertThrows(ServiceException.class,
                 () -> helpService.detail("  ", null));
-        assertTrue(emptyCode.getMessage().contains("顶栏"),
-                "拒件须给字面入口路径：" + emptyCode.getMessage());
-        assertTrue(emptyCode.getMessage().contains("帮助入口"),
-                "拒件须点名入口名称：" + emptyCode.getMessage());
+        // provenance: HelpDocRefusals empty-domain refusal (names the literal top-bar entry)
+        assertTrue(emptyCode.getMessage().contains("top bar"),
+                "refusal must give the literal entry path: " + emptyCode.getMessage());
+        assertTrue(emptyCode.getMessage().contains("help entry"),
+                "refusal must name the entry widget: " + emptyCode.getMessage());
     }
 
     @Test
-    void 版本热更即时生效_空版本拒() {
+    void versionHotUpdate_takesEffectImmediately_blankVersionRejected() {
         String original = configService.getValue("help.doc-version", null);
         assertNotNull(original, "V88 种子键 help.doc-version 必须在位（坑1 落库实证）");
         try {
@@ -129,8 +130,9 @@ class HelpServiceTest {
                     "K8 写路径同步缓存=读侧零重启见新值（TC-K8-02 基径）");
             ServiceException blank = assertThrows(ServiceException.class,
                     () -> helpService.refreshVersion("   "));
-            assertTrue(blank.getMessage().contains("示例"),
-                    "必填句须给正确写法示例：" + blank.getMessage());
+            // provenance: HelpDocRefusals empty-version refusal (correct-format example inline)
+            assertTrue(blank.getMessage().contains("for example"),
+                    "required-field refusal must show a correct-format example: " + blank.getMessage());
             assertThrows(ServiceException.class, () -> helpService.refreshVersion(null));
             assertEquals("2.41-test", configService.getValue("help.doc-version", null),
                     "400 拒绝不得半写");

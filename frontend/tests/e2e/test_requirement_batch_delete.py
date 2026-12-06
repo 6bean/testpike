@@ -17,7 +17,7 @@ Fixtures live in a dedicated scratch project and are cleaned by id in finally
 (R37: no shipped-table writes, no TRUNCATE).
 """
 
-from conftest import BASE_URL, ADMIN_PASSWORD, ADMIN_USERNAME, assert_no_errors, inject_user_token
+from conftest import MOUNT_BUDGET_MS, BASE_URL, ADMIN_PASSWORD, ADMIN_USERNAME, assert_no_errors, inject_user_token
 from issues_monitor import assert_no_browser_issues
 from playwright.sync_api import expect
 from test_f2_extraction import make_project, sql
@@ -77,7 +77,7 @@ def test_batch_delete_moves_checked_rows_to_recycle_bin(page, collectors, api_cl
         bar.locator('[data-test="req-batch-delete"]').click()
 
         box = page.locator(".el-message-box")
-        expect(box).to_be_visible(timeout=10000)
+        expect(box).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(box).to_contain_text("3")  # the gate counts the selection
         box.locator(".el-message-box__btns .el-button--primary").click()
         expect(page.locator(".el-message--success").last).to_be_visible(timeout=15000)
@@ -111,7 +111,7 @@ def test_batch_delete_cancel_writes_nothing(page, collectors, api_client, uniq):
         page.locator('[data-test="req-batch-bar"] [data-test="req-batch-delete"]').click()
 
         box = page.locator(".el-message-box")
-        expect(box).to_be_visible(timeout=10000)
+        expect(box).to_be_visible(timeout=MOUNT_BUDGET_MS)
         box.locator(".el-message-box__btns button:has-text(\"取消\")").click()
         expect(box).to_be_hidden(timeout=5000)
         # Nothing moved: the selection is still counted and the DB flag is 0.
@@ -145,7 +145,7 @@ def test_batch_delete_partial_stale_selection_lists_failures(page, collectors, a
 
         page.locator('[data-test="req-batch-bar"] [data-test="req-batch-delete"]').click()
         box = page.locator(".el-message-box")
-        expect(box).to_be_visible(timeout=10000)
+        expect(box).to_be_visible(timeout=MOUNT_BUDGET_MS)
         box.locator(".el-message-box__btns .el-button--primary").click()
 
         dialog = page.locator('[data-test="req-batch-delete-result"]')

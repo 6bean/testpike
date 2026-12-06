@@ -313,10 +313,8 @@ public class ActionJsonValidator {
      */
     private static String packRetiredRefusal(String token, String locale) {
         if ("en".equals(MissingKeyCandidates.localeFrom(locale))) {
-            return "Placeholder {{" + token + "}} uses the retired industry-pack namespace: "
-                    + "industry packages were never opened, so no executor resolves this reference. "
-                    + "Open the case script editor, delete this placeholder and re-insert the value "
-                    + "as an ENV, DATA or VAR reference from the reference picker.";
+            return LocaleBundleText.text(java.util.Locale.forLanguageTag("en"),
+                    "locales.action-json", "pack.retired.refusal", "{{" + token + "}}");
         }
         return "占位符 {{" + token + "}} 使用了已停用的行业包（PACK）命名空间：行业包能力未开放，执行端无法解析该引用。" // no-cjk-keep: user-facing refusal sentence, locale zh track
                 + "请在用例脚本编辑器中删除此占位符，并通过引用选择器改为插入 ENV、DATA 或 VAR 引用。"; // no-cjk-keep: user-facing refusal sentence, locale zh track

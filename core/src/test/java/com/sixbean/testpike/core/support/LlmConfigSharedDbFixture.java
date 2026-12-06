@@ -95,14 +95,33 @@ public final class LlmConfigSharedDbFixture {
     /**
      * Delete all non-factory tp_llm_config rows, restore the factory default
      * flag (only when it drifted to 0 and no other type-2 default survived),
-     * and delete the given fixture projects plus their membership rows.
-     * Safe to call in @BeforeEach and @AfterEach; self-heals residue from
-     * previously aborted runs.
+     * and delete the given fixture projects (exact codes) plus their
+     * membership rows. Safe to call in @BeforeEach and @AfterEach.
      */
     public static void cleanPreservingFactory(JdbcTemplate jdbcTemplate, List<String> projectCodes) {
-        String factory = LlmConfigEmbeddingSeedInitializer.SEED_ROW_NAME;
         String quotedCodes = String.join(", ",
                 projectCodes.stream().map(c -> "'" + c.replace("'", "''") + "'").toList());
+        cleanPreservingFactoryImpl(jdbcTemplate, "code IN (" + quotedCodes + ")");
+    }
+
+    /**
+     * Same sweep as {@link #cleanPreservingFactory} but projects are matched
+     * by code PREFIX (LIKE marker%). Use this when a test class creates codes
+     * as marker + per-run unique suffix (§10c fixture hygiene): the prefix is
+     * the class-owned namespace, so the sweep self-heals residue from aborted
+     * runs without ever touching another class's rows.
+     */
+    public static void cleanPreservingFactoryByCodePrefix(JdbcTemplate jdbcTemplate,
+                                                          List<String> codePrefixes) {
+        String predicate = codePrefixes.stream()
+                .map(p -> "code LIKE '" + p.replace("'", "''") + "%'")
+                .reduce((a, b) -> a + " OR " + b)
+                .orElse("1 = 0");
+        cleanPreservingFactoryImpl(jdbcTemplate, predicate);
+    }
+
+    private static void cleanPreservingFactoryImpl(JdbcTemplate jdbcTemplate, String projectPredicate) {
+        String factory = LlmConfigEmbeddingSeedInitializer.SEED_ROW_NAME;
         SharedDbTruncate.executeAll(jdbcTemplate,
                 // The generation install default (seed_slot_llm_default.py
                 // name shape) is shared-install baseline, not test residue:
@@ -126,7 +145,7 @@ public final class LlmConfigSharedDbFixture {
                         + "AND NOT EXISTS (SELECT 1 FROM tp_llm_config t2 "
                         + "WHERE t2.model_type = 1 AND t2.is_default = 1 AND t2.status = 1)",
                 "DELETE FROM tp_user_project WHERE project_id IN "
-                        + "(SELECT id FROM tp_project WHERE code IN (" + quotedCodes + "))",
-                "DELETE FROM tp_project WHERE code IN (" + quotedCodes + ")");
+                        + "(SELECT id FROM tp_project WHERE " + projectPredicate + ")",
+                "DELETE FROM tp_project WHERE " + projectPredicate);
     }
 }

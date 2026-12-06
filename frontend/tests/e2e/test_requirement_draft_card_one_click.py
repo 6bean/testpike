@@ -1,19 +1,23 @@
 
 import json
-import os
 import time
 
 import httpx
 import pytest
-from conftest import (BASE_URL, assert_no_errors, inject_token,
-                      land_draft_frame, pick_project_in_header, sql_query)
+from conftest import (MOUNT_BUDGET_MS, BASE_URL, assert_no_errors, core_base_url,
+                      inject_token, land_draft_frame, pick_project_in_header, sql_query)
 from playwright.sync_api import expect
 from test_ai_chat_page import (_purge_project, _seed_project,
                       _wait_streaming_message, wire_chatstream_stub)
 
 pytestmark = [pytest.mark.timeout(300), pytest.mark.xdist_group("ai-chat-exec-switch")]
 
-CORE_BASE = os.environ.get("TP_E2E_CORE_BASE", "http://localhost:8083")
+# Resolve the core address through the conftest single source so the value comes
+# from this chain's slot overlay. A local read of a key the slot environment
+# never exports silently falls back to the main-slot port, which sends frame
+# writes to another chain's service while the read-back queries this slot's
+# database — the journey then fails with an empty draft id.
+CORE_BASE = core_base_url()
 DEDUP_SWITCH = "ai.dedup.enabled"
 # Stubs started per spectrum; a survivor would hold the slot stub port and
 # poison the next spectrum, so each test reaps them in its finally.
@@ -75,7 +79,7 @@ def _open_dual_card(page, api_client, collectors, uniq, branch_tag):
     inject_token(page)
     page.goto(f"{BASE_URL}/#/ai/chat", wait_until="domcontentloaded")
     pick_project_in_header(page, pname)
-    expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     inp = page.locator('[data-test="chat-dock-input"]')
     inp.fill(f"需求二选卡探针{branch_tag}{uniq}")
     inp.press("Enter")
@@ -99,12 +103,12 @@ def _open_dual_card(page, api_client, collectors, uniq, branch_tag):
     expect(card).to_be_visible(timeout=30000)
     update_btn = card.locator('[data-test="chat-draft-branch-update"]')
     create_btn = card.locator('[data-test="chat-draft-branch-create"]')
-    expect(update_btn).to_be_visible(timeout=10000)
-    expect(create_btn).to_be_visible(timeout=10000)
+    expect(update_btn).to_be_visible(timeout=MOUNT_BUDGET_MS)
+    expect(create_btn).to_be_visible(timeout=MOUNT_BUDGET_MS)
     assert str(hit_id) in update_btn.inner_text(), \
         f"update branch does not name the hit #{hit_id}: {update_btn.inner_text()}"
-    expect(card.locator('[data-test="chat-draft-dual-diff"]')).to_be_visible(timeout=10000)
-    expect(card.locator('[data-test="chat-draft-dual-hint"]')).to_be_visible(timeout=10000)
+    expect(card.locator('[data-test="chat-draft-dual-diff"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
+    expect(card.locator('[data-test="chat-draft-dual-hint"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     # exactly two branch doors, no plain single confirm competing with them
     assert card.locator('[data-test="chat-draft-branch-switch"]').count() == 0, \
         "branch switch belongs to the ticketed stage, not the idle two-choice door"

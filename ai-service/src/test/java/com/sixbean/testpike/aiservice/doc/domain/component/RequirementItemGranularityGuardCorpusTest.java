@@ -4,8 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -13,21 +12,29 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Pins the product-side sieve to the same golden corpus the audit gate uses
  * ({@code tools/requirement_granularity_gate.py}): one corpus, two consumers,
  * so the judgement can neither drift apart nor go silent in one direction.
+ * The corpus lives on the test classpath because internal bookkeeping docs
+ * are excluded from the public snapshot; a working-tree-relative path made
+ * this suite unresolvable there.
  */
 class RequirementItemGranularityGuardCorpusTest {
 
-    private static final Path CORPUS = Path.of("..", "docs", "change-eval",
-            "金样_需求点粒度判据_YP批_T841_20261201.json");
+    private static final String CORPUS_RESOURCE = "/corpus/requirement-granularity-golden.json";
 
     @Test
     void everyGoldenCaseLandsOnItsExpectedLayer() throws Exception {
-        JsonNode root = new ObjectMapper().readTree(Files.readString(CORPUS));
+        JsonNode root;
+        try (InputStream in = RequirementItemGranularityGuardCorpusTest.class
+                .getResourceAsStream(CORPUS_RESOURCE)) {
+            assertNotNull(in, "golden corpus missing from test classpath: " + CORPUS_RESOURCE);
+            root = new ObjectMapper().readTree(in);
+        }
         JsonNode cases = root.path("cases");
         assertTrue(cases.size() >= 12, "golden corpus must carry the four-layer cases, got " + cases.size());
 

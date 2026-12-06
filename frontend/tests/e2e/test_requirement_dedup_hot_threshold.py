@@ -16,7 +16,7 @@ the assertion.
 from playwright.sync_api import expect
 
 from conftest import (
-    nav_to, sql_query, assert_no_errors, pick_project_in_header,
+    MOUNT_BUDGET_MS, nav_to, sql_query, assert_no_errors, pick_project_in_header,
     whitelist_expected_reject, BASE_URL, _set_sys_config_value, hard_goto,
 )
 
@@ -71,11 +71,11 @@ def _pick_probe(uniq):
 
 def _open_req_page(page, project_name):
     nav_to(page, "需求点管理", "/requirements", '[data-test="req-page"]', submenu="设计用例")
-    expect(page.locator('[data-test="project-ctx-select"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="project-ctx-select"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     # R40 single source: the header switch helper owns the reload-retry for
     # projects created after the login /users/me snapshot (T372c3/W1C precedent).
     pick_project_in_header(page, project_name)
-    expect(page.locator('[data-test="req-page"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="req-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
 
 def _create_via_dialog(page, title):
@@ -136,17 +136,17 @@ def test_hot_threshold_release_blocks_then_releases_with_audit(
         # 2) Raise ai.dedup.l2-high-score to 0.98 on the system-config page.
         nav_to(page, "系统配置", "/configs", '[data-test="config-page"]', submenu="系统管理")
         row = page.locator(f'tr:has(code:text-is("{HIGH_KEY}"))')
-        expect(row).to_be_visible(timeout=10000)
+        expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)
         row.locator('[data-test="config-edit"]').click()
         expect(page.locator('[data-test="config-dialog"]')).to_be_visible()
         page.locator('[data-test="config-value-input"]').fill("0.98")
         page.locator('[data-test="config-submit"]').click()
         expect(page.locator(f'tr:has(code:text-is("{HIGH_KEY}")) [data-test="config-plain"]')) \
-            .to_contain_text("0.98", timeout=10000)
+            .to_contain_text("0.98", timeout=MOUNT_BUDGET_MS)
         page.goto(f"{BASE_URL}/#/configs", wait_until="domcontentloaded")
         expect(page.locator('[data-test="config-page"]')).to_be_visible()
         expect(page.locator(f'tr:has(code:text-is("{HIGH_KEY}")) [data-test="config-plain"]')) \
-            .to_contain_text("0.98", timeout=10000)
+            .to_contain_text("0.98", timeout=MOUNT_BUDGET_MS)
 
         # 3) Same probe now lands in the mid tier: create passes, audit grows.
         audit_before = _count_near_miss_audit()
@@ -162,7 +162,7 @@ def test_hot_threshold_release_blocks_then_releases_with_audit(
         # would resolve to a duplicate navigation with no navigation event.
         hard_goto(page, f"{BASE_URL}/#/extraction")
         _open_req_page(page, pname)
-        expect(page.locator(f'[data-test="req-title-{base_id}"]')).to_be_visible(timeout=10000)
+        expect(page.locator(f'[data-test="req-title-{base_id}"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     finally:
         _set_sys_config_value(HIGH_KEY, orig_high)
 
@@ -172,7 +172,7 @@ def test_hot_threshold_release_blocks_then_releases_with_audit(
     hard_goto(page, f"{BASE_URL}/#/configs")
     expect(page.locator('[data-test="config-page"]')).to_be_visible()
     expect(page.locator(f'tr:has(code:text-is("{HIGH_KEY}")) [data-test="config-plain"]')) \
-        .to_contain_text(orig_high, timeout=10000)
+        .to_contain_text(orig_high, timeout=MOUNT_BUDGET_MS)
 
     # The only designed browser-side reject is the step-1 refusal POST
     # (HTTP 400 / code 40001); drop exactly that one entry, nothing else.

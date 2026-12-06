@@ -560,10 +560,9 @@ public class ExploreServiceImpl implements ExploreService {
                     && answer.equals(latestAnswerText(sessionId))) {
                 return new ExploreAnswerAck(current, false);
             }
-            throw new ServiceException("This session is not waiting for an answer (status="
+            throw new ServiceException("该会话当前不在等待回答（状态：" // no-cjk-keep: on-screen refusal sentence kept in zh; the en track renders from the attached key
                     + statusLabel(current.getStatus())
-                    + "): answers are accepted only while the session is paused for a question, "
-                    + "check the latest question on the exploration detail page.",
+                    + "）——只有会话被问题暂停时才接受答案，请在「探索详情」页查看最新问题", // no-cjk-keep: on-screen refusal sentence kept in zh; the en track renders from the attached key
                     BizErrorCode.STATE_MACHINE_REJECT)
                     .withMessageKey("explore.answer.no_pending_question", statusLabel(current.getStatus()));
         }
@@ -580,9 +579,9 @@ public class ExploreServiceImpl implements ExploreService {
                     && answer.equals(latestAnswerText(sessionId))) {
                 return new ExploreAnswerAck(raced, false);
             }
-            throw new ServiceException("The session state changed while this answer was submitted (now="
+            throw new ServiceException("提交答案时会话状态已变化（当前：" // no-cjk-keep: on-screen refusal sentence kept in zh; the en track renders from the attached key
                     + statusLabel(raced.getStatus())
-                    + "): please reopen the exploration detail page to see the latest step.",
+                    + "）——「探索详情」页会随返回加载最新步骤，请按最新步骤重新提交", // no-cjk-keep: on-screen refusal sentence kept in zh; the en track renders from the attached key
                     BizErrorCode.STATE_MACHINE_REJECT)
                     .withMessageKey("explore.answer.state_race", statusLabel(raced.getStatus()));
         }

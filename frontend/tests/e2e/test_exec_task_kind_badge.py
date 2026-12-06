@@ -23,7 +23,8 @@ import re
 import time
 
 import pytest
-from conftest import (assert_no_errors, inject_token, nav_to,
+from conftest import (
+    MOUNT_BUDGET_MS, assert_no_errors, inject_token, nav_to,
                       pick_project_in_header, sql_query)
 from playwright.sync_api import expect
 
@@ -107,7 +108,7 @@ def test_exec_task_kind_badge_and_perf_deep_link(logged_in, api_client, collecto
         # Row anchor = the id cell's plain text (substring; ids are unique per row —
         # a regex \b boundary is unreliable against concatenated DOM text).
         row = table.locator("tbody tr").filter(has_text=f"#{t_link}").first
-        expect(row).to_be_visible(timeout=10000)
+        expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)
         link = row.locator('[data-test="exec-task-type-perf-link"]')
         expect(link).to_be_visible(timeout=5000)
         expect(link).to_contain_text("压测")
@@ -121,7 +122,7 @@ def test_exec_task_kind_badge_and_perf_deep_link(logged_in, api_client, collecto
         expect(table).to_be_visible(timeout=15000)
         expect(table.locator("tbody tr")).to_have_count(3, timeout=15000)
         row_dirty = table.locator("tbody tr").filter(has_text=f"#{t_dirty}").first
-        expect(row_dirty).to_be_visible(timeout=10000)
+        expect(row_dirty).to_be_visible(timeout=MOUNT_BUDGET_MS)
         badge = row_dirty.locator('[data-test="exec-task-type-badge"]')
         expect(badge).to_be_visible(timeout=5000)
         expect(badge).to_contain_text("压测")
@@ -130,7 +131,7 @@ def test_exec_task_kind_badge_and_perf_deep_link(logged_in, api_client, collecto
 
         # ---- Spectrum 3: non-pressure kind from the same dictionary, never linked ----
         row_api = table.locator("tbody tr").filter(has_text=f"#{t_api}").first
-        expect(row_api).to_be_visible(timeout=10000)
+        expect(row_api).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(row_api.locator('[data-test="exec-task-type-badge"]')).to_contain_text("API 运行")
         assert row_api.locator('[data-test="exec-task-type-perf-link"]').count() == 0
 
@@ -139,7 +140,7 @@ def test_exec_task_kind_badge_and_perf_deep_link(logged_in, api_client, collecto
         expect(table).to_be_visible(timeout=15000)
         expect(table.locator("tbody tr")).to_have_count(3, timeout=15000)
         expect(table.locator("tbody tr").filter(has_text=f"#{t_link}").first
-               .locator('[data-test="exec-task-type-perf-link"]')).to_be_visible(timeout=10000)
+               .locator('[data-test="exec-task-type-perf-link"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         assert_no_errors(collectors, "任务类型徽标与压测深链")
     finally:

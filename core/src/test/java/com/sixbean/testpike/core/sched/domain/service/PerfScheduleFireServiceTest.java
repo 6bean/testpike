@@ -119,7 +119,7 @@ class PerfScheduleFireServiceTest {
 
     /** Enabled scenario fires through the shared launch gate: run row + success ledger naming the run. */
     @Test
-    void 定时启用场景到点发起_运行行落库且留痕success人话点名运行号() {
+    void enabledSchedule_firesOnTime_runPersisted_successTraceNamesRunId() {
         whitelist(envId, 1000);
         long scenarioId = scenario("定时容量回归_到点触发", envId, DAILY_02, 1, null);
 
@@ -139,7 +139,7 @@ class PerfScheduleFireServiceTest {
 
     /** Same trigger point scanned twice (multi-instance/next minute) fires exactly one run. */
     @Test
-    void 同一触发点重复扫描_幂等不双发起() {
+    void sameFirePointRescanned_idempotentNoDoubleLaunch() {
         whitelist(envId, 1000);
         long scenarioId = scenario("定时容量回归_幂等", envId, DAILY_02, 1, null);
 
@@ -154,7 +154,7 @@ class PerfScheduleFireServiceTest {
 
     /** Disabled or blank-cron scenarios never fire and never touch the ledger. */
     @Test
-    void 停用或空cron场景_不触发零留痕() {
+    void disabledOrBlankCron_notFired_noTrace() {
         whitelist(envId, 1000);
         long off = scenario("定时停用样例", envId, DAILY_02, 0, null);
         long blank = scenario("空cron样例", envId, null, 1, null);
@@ -169,7 +169,7 @@ class PerfScheduleFireServiceTest {
 
     /** Safety-gate rejection lands as a failed ledger with the human reason and zero run residue. */
     @Test
-    void 安全闸拒绝_留痕failed人话原因且零运行残留() {
+    void safetyGateRejection_failedTraceReadable_noRunResidue() {
         whitelist(envId, 1); // ceiling below the scenario's 40 RPS — the gate must refuse
         long scenarioId = scenario("定时越限样例", envId, DAILY_02, 1, null);
 
@@ -178,13 +178,14 @@ class PerfScheduleFireServiceTest {
         assertEquals(0, runCount(scenarioId).intValue(), "闸内回滚=不得留下运行行");
         assertEquals("failed", ledgerStatus(scenarioId));
         String message = ledgerMessage(scenarioId);
-        assertTrue(message != null && message.contains("安全闸"),
-                "失败留痕必须带安全闸人话原因: " + message);
+        // provenance: ScheduleFireServiceImpl safety-gate blocked reason written into the ledger row
+        assertTrue(message != null && message.contains("safety gate"),
+                "failed ledger must carry the gate reason: " + message);
     }
 
     /** Pinned schedule environment overrides the scenario default inside the launch snapshot (GB-1). */
     @Test
-    void 定时钉住环境覆盖场景默认_快照envId为钉住环境() {
+    void schedulePinsEnvOverSceneDefault_snapshotEnvIdIsPinnedEnv() {
         whitelist(envId, 1000);
         whitelist(envBId, 1000);
         long scenarioId = scenario("定时环境覆盖样例", envId, DAILY_02, 1, envBId);

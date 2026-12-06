@@ -28,6 +28,7 @@ import com.sixbean.testpike.common.clientobject.ExploreRunStatsUpdate;
 import com.sixbean.testpike.common.exception.BizErrorCode;
 import com.sixbean.testpike.common.exception.ServiceException;
 import com.sixbean.testpike.common.util.ExploreEnvelopeContract;
+import com.sixbean.testpike.common.util.LocaleBundleText;
 import com.sixbean.testpike.common.util.UiActionContract;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -37,6 +38,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -954,14 +956,14 @@ public class ExploreLoopKernel {
                 ? BehaviorKernelAssembly.assembleHeadFromGateway(coreGateway,
                         KEY_MOBILE_DIRECTIVES_ENABLED, TEMPLATE_NAME_MOBILE,
                         TEMPLATE_DOMAIN_MOBILE, BUILTIN_MOBILE_CONTRACT,
-                        "behavior-directive template read path unavailable; this mobile "
-                                + "exploration round falls back to the built-in contract",
+                        LocaleBundleText.text(Locale.forLanguageTag(localeTag),
+                                "locales.explore-kernel", "directives.degrade.mobile"),
                         localeTag)
                 : BehaviorKernelAssembly.assembleHeadFromGateway(coreGateway,
                         KEY_WEB_DIRECTIVES_ENABLED, TEMPLATE_NAME_WEB,
                         TEMPLATE_DOMAIN_WEB, BUILTIN_WEB_CONTRACT,
-                        "behavior-directive template read path unavailable; this web "
-                                + "exploration round falls back to the built-in contract",
+                        LocaleBundleText.text(Locale.forLanguageTag(localeTag),
+                                "locales.explore-kernel", "directives.degrade.web"),
                         localeTag);
     }
 

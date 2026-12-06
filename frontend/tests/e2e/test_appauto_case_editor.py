@@ -4,12 +4,12 @@ import subprocess
 
 import httpx
 import pytest
-from conftest import ADMIN_PASSWORD, BASE_URL, api_login, assert_no_errors
+from conftest import ADMIN_PASSWORD, BASE_URL, MOUNT_BUDGET_MS, api_login, assert_no_errors, core_base_url
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(300)
 
-CORE = "http://localhost:8083"
+CORE = core_base_url()
 
 
 def sql(q):
@@ -101,7 +101,7 @@ def test_appauto_case_editor_target_and_vocab(page, api_client, collectors, uniq
         _open_detail(page, app_case["id"])
         page.locator('[data-test="detail-edit"]').first.click()
         grp = page.locator('[data-test="detail-edit-automation-target"]')
-        expect(grp).to_be_visible(timeout=10000)
+        expect(grp).to_be_visible(timeout=MOUNT_BUDGET_MS)
         grp.locator('label:has-text("移动 App")').first.click()
         picker = page.locator('[data-test="appauto-engine-picker"]')
         expect(picker).to_be_visible(timeout=15000)
@@ -109,7 +109,7 @@ def test_appauto_case_editor_target_and_vocab(page, api_client, collectors, uniq
         expect(mw_card).to_be_visible(timeout=15000)
         expect(page.locator('[data-test="picker-card-MINIPROGRAM_AUTOMATOR"]')).to_have_count(0)
         expect(page.locator('[data-test="picker-avail-green"], [data-test="picker-avail-gray"]').first)\
-            .to_be_visible(timeout=10000)
+            .to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         mw_card.click()
         page.locator('[data-test="detail-save-draft"]').click()
@@ -117,7 +117,7 @@ def test_appauto_case_editor_target_and_vocab(page, api_client, collectors, uniq
         expect(toast.first).to_be_visible(timeout=15000)
         _open_detail(page, app_case["id"])
         echo = page.locator('[data-test="detail-automation-target"]')
-        expect(echo).to_contain_text("移动 App", timeout=10000)
+        expect(echo).to_contain_text("移动 App", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         expect(echo).to_contain_text("MOBILEWRIGHT")
 
         row = sql(f"SELECT automation_target, appauto_engine FROM tp_test_case WHERE id={app_case['id']}")
@@ -125,42 +125,42 @@ def test_appauto_case_editor_target_and_vocab(page, api_client, collectors, uniq
 
         page.locator('[data-test="detail-script-tree-edit"]').click()
         dialog = page.locator('[data-test="step-tree-dialog"]')
-        expect(dialog).to_be_visible(timeout=10000)
+        expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
         _open_tree_dropdown(page)
         launch_item = page.locator('[data-test="step-tree-add-app.launch"]')
-        expect(launch_item.first).to_be_visible(timeout=10000)
+        expect(launch_item.first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test^="step-tree-add-app."]')).to_have_count(29)
         for v in ("deepLink", "openUrl", "rotation", "home", "background",
                   "foreground", "clearData", "grantPermission", "wakeUnlock", "networkProfile"):
-            expect(page.locator(f'[data-test="step-tree-add-app.{v}"]').first).to_be_visible(timeout=10000)
+            expect(page.locator(f'[data-test="step-tree-add-app.{v}"]').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.locator('[data-test="step-tree-add-app.deepLink"]').first.click()
         page.get_by_text("深链唤起页面").last.click()
         form = page.locator('[data-test="step-tree-form"]')
-        expect(form).to_be_visible(timeout=10000)
+        expect(form).to_be_visible(timeout=MOUNT_BUDGET_MS)
         # On-screen copy ban for internal document pointers: the contract
         # annotation row was removed (provenance lives in code only), so pin
         # its absence hard instead of asserting its text.
         expect(page.locator('[data-test="step-tree-contract"]')).to_have_count(0)
         assert "\u00a7" not in form.inner_text(), "document section code leaked on-screen"
         url_field = page.locator('[data-test="step-tree-field-url"]')
-        expect(url_field).to_be_visible(timeout=10000)
-        expect(url_field.locator("input").first).to_be_visible(timeout=10000)
+        expect(url_field).to_be_visible(timeout=MOUNT_BUDGET_MS)
+        expect(url_field.locator("input").first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.locator('[data-test="step-tree-cancel"]').click()
         page.locator('button:has-text("丢弃草稿")').click()
-        expect(dialog).not_to_be_visible(timeout=10000)
+        expect(dialog).not_to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         page.goto(f"{BASE_URL}/#/cases/{web_case['id']}", wait_until="domcontentloaded")
         page.reload(wait_until="domcontentloaded")
         expect(page.locator('[data-test="case-detail-root"]')).to_be_visible(timeout=15000)
         page.locator('[data-test="detail-script-tree-edit"]').click()
-        expect(dialog).to_be_visible(timeout=10000)
+        expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
         _open_tree_dropdown(page)
-        expect(page.locator('[data-test="step-tree-add-goto"]').first).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="step-tree-add-goto"]').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         app_items = page.locator('[data-test^="step-tree-add-app."]')
         expect(app_items).to_have_count(0)
         page.keyboard.press("Escape")
         page.keyboard.press("Escape")
-        expect(dialog).not_to_be_visible(timeout=10000)
+        expect(dialog).not_to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         assert_no_errors(collectors, "T303 用例编辑 App 目标区")
     finally:
@@ -186,15 +186,15 @@ def test_t342_create_harmony_target_auto_engine(page, api_client, collectors, un
         et.locator(".el-select").click()
         page.locator('.el-select-dropdown:visible .el-select-dropdown__item:visible:has-text("移动端")').first.click()
         grp = page.locator('[data-test="case-create-automation-target"]')
-        expect(grp).to_be_visible(timeout=10000)
-        expect(grp.locator('label:has-text("鸿蒙")').first).to_be_visible(timeout=10000)
+        expect(grp).to_be_visible(timeout=MOUNT_BUDGET_MS)
+        expect(grp.locator('label:has-text("鸿蒙")').first).to_be_visible(timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         expect(grp.locator('label:has-text("移动 App")').first).to_be_visible()
         expect(grp.locator('label:has-text("小程序")').first).to_be_visible()
 
         picker = page.locator('[data-test="appauto-engine-picker"]').first
         expect(picker).to_be_visible(timeout=15000)
         auto_opt = page.locator('[data-test="picker-auto-option"]').first
-        expect(auto_opt).to_be_visible(timeout=10000)
+        expect(auto_opt).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(auto_opt).to_have_attribute("aria-pressed", "true")
 
         grp.locator('label:has-text("鸿蒙")').first.click()
@@ -212,7 +212,7 @@ def test_t342_create_harmony_target_auto_engine(page, api_client, collectors, un
         assert cid.isdigit(), f"创建后 DB 未查到用例行: {cid}"
         _open_detail(page, int(cid))
         echo = page.locator('[data-test="detail-automation-target"]')
-        expect(echo).to_contain_text("鸿蒙", timeout=10000)
+        expect(echo).to_contain_text("鸿蒙", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         expect(echo).to_contain_text("执行引擎：自动")
 
         row = sql(f"""SELECT c.automation_target, coalesce(c.appauto_engine,'~NULL~')

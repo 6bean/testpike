@@ -103,7 +103,7 @@ class ScriptPreviewTest {
 
 
     @Test
-    void previewFlowchart_合法草稿_出图带步数_零落库零版本行() {
+    void previewFlowchart_validDraft_returnsChartWithStepCount_noWritesNoVersionRows() {
         long caseId = createCase(createScriptPreviewProject("PV1"));
         long scriptRowsBefore = rows("tp_script");
         long versionRowsBefore = rows("tp_script_version");
@@ -119,7 +119,7 @@ class ScriptPreviewTest {
 
 
     @Test
-    void previewFlowchart_非法草稿_40001逐项点名_零落库() {
+    void previewFlowchart_invalidDraft_rejected40001_perItem_noWrites() {
         long caseId = createCase(createScriptPreviewProject("PV2"));
 
         ServiceException ex = assertThrows(ServiceException.class,
@@ -139,14 +139,15 @@ class ScriptPreviewTest {
     }
 
     @Test
-    void previewFlowchart_三键超限_40905人话() {
+    void previewFlowchart_threeKeysOverLimit_rejected40905Readable() {
         long caseId = createCase(createScriptPreviewProject("PV3"));
 
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> scriptService.previewFlowchart(caseId, overLimitJson()));
 
         assertEquals(BizErrorCode.SCRIPT_LIMIT_EXCEEDED, ex.getCode());
-        assertTrue(ex.getMessage().contains("超限"), "人话应含超限字样: " + ex.getMessage());
+        // provenance: ScriptLimitRefusals step-limit refusal (names the hot-updatable config key)
+        assertTrue(ex.getMessage().contains("ai.script.max-steps"), "refusal must name the limit key: " + ex.getMessage());
         // fixture discipline (same posture as the 40001 case above): "zero
         // persistence" is judged on this fixture's own rows — the shipped slot
         // database legitimately carries other projects' scripts, so a
@@ -158,7 +159,7 @@ class ScriptPreviewTest {
     }
 
     @Test
-    void previewFlowchart_草稿空白_400人话() {
+    void previewFlowchart_blankDraft_rejected400Readable() {
         long caseId = createCase(createScriptPreviewProject("PV4"));
 
         ServiceException ex = assertThrows(ServiceException.class,
@@ -168,7 +169,7 @@ class ScriptPreviewTest {
 
 
     @Test
-    void previewFlowchart_用例不存在_404人话() {
+    void previewFlowchart_missingCase_rejected404Readable() {
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> scriptService.previewFlowchart(999_999_999L, VALID_JSON));
         assertEquals(BizErrorCode.NOT_FOUND, ex.getCode());

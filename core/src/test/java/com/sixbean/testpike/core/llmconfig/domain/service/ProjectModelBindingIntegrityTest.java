@@ -34,8 +34,18 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @SpringBootTest(classes = CoreApplication.class)
 class ProjectModelBindingIntegrityTest {
 
-    /** Fixture marker for project codes owned by this test class. */
+    /** Fixture marker for project codes owned by this test class (prefix). */
     private static final String MARKER = "BINDGAP";
+
+    /**
+     * Per-run unique tag: fixture codes are MARKER + tag + 2-char scenario
+     * token (kept under the 20-char project-code cap), so residue from an
+     * aborted run can never collide with this run's rows, while the
+     * class-owned prefix still lets every sweep clean only this class's own
+     * namespace (§10c).
+     */
+    private static final String RUN_TAG =
+            java.util.UUID.randomUUID().toString().replace("-", "").substring(0, 6);
 
     /** Config id guaranteed absent from tp_llm_config (well above max id). */
     private static final long GHOST_CONFIG_ID = 999_999_901L;
@@ -52,18 +62,20 @@ class ProjectModelBindingIntegrityTest {
     @BeforeEach
     @AfterEach
     void cleanFixtureRows() {
-        // R37: never TRUNCATE factory tables — remove only this class's rows.
-        LlmConfigSharedDbFixture.cleanPreservingFactory(jdbcTemplate, List.of(MARKER));
+        // R37: never TRUNCATE factory tables — sweep only this class's code
+        // prefix (BINDGAP%), which also self-heals residue from aborted runs.
+        LlmConfigSharedDbFixture.cleanPreservingFactoryByCodePrefix(jdbcTemplate, List.of(MARKER));
     }
 
-    private long createProject(String suffix) {
+    private long createProject(String scenario, String codeTag) {
         return projectService.create(5L, new ProjectCreateInput(
-                "binding-integrity-" + suffix, MARKER + suffix, "zh-CN", "P1", null));
+                "binding-integrity-" + scenario,
+                MARKER + RUN_TAG + codeTag, "zh-CN", "P1", null));
     }
 
     @Test
     void danglingBindingReadsBackWithMissingRowFlag() {
-        long projectId = createProject("dangling");
+        long projectId = createProject("dangling", "dg");
         // Simulate the bypass write path the incident came from: raw SQL sets
         // a binding that no longer (or never) matches a tp_llm_config row.
         jdbcTemplate.update("UPDATE tp_project SET llm_config_id = ? WHERE id = ?",
@@ -79,7 +91,7 @@ class ProjectModelBindingIntegrityTest {
 
     @Test
     void cleanBindingReadsWithoutMissingRowFlag() {
-        long projectId = createProject("clean");
+        long projectId = createProject("clean", "cl");
         long configId = LlmConfigSharedDbFixture.factoryRowCount(jdbcTemplate) > 0
                 ? firstFactoryConfigId()
                 : -1L;
@@ -98,7 +110,7 @@ class ProjectModelBindingIntegrityTest {
 
     @Test
     void bindWriteStillRejectsUnknownConfigIdNamingIt() {
-        long projectId = createProject("writewall");
+        long projectId = createProject("writewall", "ww");
 
         ServiceException refusal = assertThrows(ServiceException.class,
                 () -> llmConfigService.updateProjectConfig(5L, projectId, GHOST_CONFIG_ID));
@@ -114,7 +126,7 @@ class ProjectModelBindingIntegrityTest {
 
     @Test
     void unboundBindingReadsCleanWithoutFlag() {
-        long projectId = createProject("unbound");
+        long projectId = createProject("unbound", "ub");
 
         ProjectLlmConfigInfo view = llmConfigService.getProjectConfig(projectId);
 

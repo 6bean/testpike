@@ -484,7 +484,11 @@ derive_runner_posture() { # $1 = log tag; stdin = the spectrum's node list (R40 
     | sed -n 's/^PREFLIGHT-QUEUE-NEED=//p')
   say "$tag: stage=runner-posture queue-need=${need:-unknown}"
   if [ "${need:-}" = "yes" ]; then
-    ensure_executor_runner || return 1
+    # Settled variant, not the bare launch: preflight fails a window whose
+    # runner unit changed state within the stability window (claim-queue rows
+    # would be unsettled), so a posture that just launched the station must
+    # age it here or the same window aborts one step later (r22b evidence).
+    ensure_executor_runner_settled || return 1
   elif [ "${need:-}" = "no" ]; then
     export TP_PREFLIGHT_RUNNER_REQUIRED=0
   else

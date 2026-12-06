@@ -152,7 +152,7 @@ factory demo project that ships with the first-install seed.*
   rollout, fleet autoscaling decision core (bare-metal agent enrollment today; K8s/Helm shape
   on the verification track)
 - Industry plugin framework (POS/ERP descriptor samples) and CI/CD integration endpoints
-  (runs API + status badges, `cli/` trigger tool)
+  (runs API + status badges, [`cli/`](cli/README.md) trigger tool)
 - OpenAI-compatible LLM provider adapter with centralized key management (AES); a built-in mock
   LLM keeps the whole product runnable with zero external API
 - i18n (simplified Chinese / English), dark (default) and light themes, `Ctrl/⌘+K` global search
@@ -190,7 +190,7 @@ Planned / on track
 | `executor` | Python cluster: browser, app, API and perf task types (register/heartbeat/claim/result) | — |
 | `frontend` | Vue 3 + TypeScript + Element Plus console | 5173 (dev) |
 | `installkit` | guided installer, resource tiers, engine descriptors, fleet enrollment | — |
-| `cli` | CI trigger client (runs API + status badges) | — |
+| [`cli`](cli/README.md) | CI trigger client (runs API + status badges) | — |
 
 Infrastructure: PostgreSQL 16 + pgvector (host 15432), Redis 7 (6380), RabbitMQ 3 (5672),
 SeaweedFS S3 gateway (8333; metadata in a dedicated PostgreSQL database) — all provided by

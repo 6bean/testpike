@@ -30,6 +30,7 @@ from playwright.sync_api import expect
 from conftest import (  # noqa: F401 - shared chain helpers
     API_ORIGIN,
     BASE_URL,
+    MOUNT_BUDGET_MS,
     assert_no_errors,
     inject_token,
     pick_apitest_collection,
@@ -179,9 +180,9 @@ def test_apitest_draft_preview_journey(page, collectors, api_client, uniq):
         expect(drawer.locator('[data-test="apitest-exchange-request"]')).to_be_visible(
             timeout=20000)
         expect(drawer.locator('[data-test="apitest-exchange-request-method"]')).to_have_text(
-            "GET", timeout=10000)
+            "GET", timeout=MOUNT_BUDGET_MS)
         expect(drawer.locator('[data-test="apitest-exchange-request-url"]')).to_have_text(
-            preview_url, timeout=10000)
+            preview_url, timeout=MOUNT_BUDGET_MS)
         # Nothing has been sent: the response section is absent, not empty.
         assert drawer.locator('[data-test="apitest-exchange-response"]').count() == 0, \
             "preview drawer must not render a response section"
@@ -191,7 +192,7 @@ def test_apitest_draft_preview_journey(page, collectors, api_client, uniq):
               assert_dialog_zero_phantom_scrollbar(
                   page, '[data-test="apitest-preview-drawer"]'))
         page.keyboard.press("Escape")
-        expect(drawer).to_be_hidden(timeout=10000)
+        expect(drawer).to_be_hidden(timeout=MOUNT_BUDGET_MS)
 
         # -- Act 2: draft run of the same unsaved form
         page.locator('[data-test="apitest-draft-run-btn"]').click()

@@ -4,7 +4,7 @@ import pytest
 import subprocess
 from playwright.sync_api import expect
 
-from conftest import API_BASE, BASE_URL, assert_no_errors, attach_monitors, mk_tester, add_member, nav_to, row_cmd
+from conftest import API_BASE, BASE_URL, MOUNT_BUDGET_MS, assert_no_errors, attach_monitors, mk_tester, add_member, nav_to, row_cmd
 
 CORE_BASE = "http://localhost:8083"
 
@@ -133,9 +133,9 @@ def test_l1_plan_wizard_create_reload(page, collectors, api_client, uniq):
         # reload persistence: return to the list via the deep link (?projectId) →
         # plan still present → re-enter the detail page.
         page.goto(f"{BASE_URL}/#/plans?projectId={pid}", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="plan-table"] tbody tr')).to_have_count(1, timeout=10000)
+        expect(page.locator('[data-test="plan-table"] tbody tr')).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         page.locator('[data-test="plan-name-link"]').first.click()
-        expect(page.locator('[data-test="plan-detail-page"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="plan-detail-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="plan-case-table"] tbody tr')).to_have_count(3)
 
         assert_no_errors(collectors, "L1 计划向导创建 + reload 持久化")
@@ -161,10 +161,10 @@ def test_l1_plan_assign_publish_genbatch_progress(page, collectors, api_client, 
         inject_token(page)
         # Header global context : deep-link ?projectId lands the list here.
         page.goto(f"{BASE_URL}/#/plans?projectId={pid}", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="plan-table"] tbody tr')).to_have_count(1, timeout=10000)
+        expect(page.locator('[data-test="plan-table"] tbody tr')).to_have_count(1, timeout=MOUNT_BUDGET_MS)
 
         page.locator('[data-test="plan-name-link"]').first.click()
-        expect(page.locator('[data-test="plan-detail-page"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="plan-detail-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="plan-case-table"] tbody tr')).to_have_count(3)
 
         page.locator('[data-test="plan-detail-assign"]').click()
@@ -186,7 +186,7 @@ def test_l1_plan_assign_publish_genbatch_progress(page, collectors, api_client, 
         page.locator('[data-test="plan-detail-genbatch"]').click()
         expect(page.get_by_text("确认按环境为计划")).to_be_visible(timeout=5000)
         page.locator(".el-message-box__btns button:has-text('确定')").click()
-        expect(page.get_by_text("已按 2 个环境生成 2 个批次，共 3 个执行任务")).to_be_visible(timeout=10000)
+        expect(page.get_by_text("已按 2 个环境生成 2 个批次，共 3 个执行任务")).to_be_visible(timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         expect(page.locator('[data-test="plan-detail-status"]')).to_contain_text("执行中", timeout=8000)
 
         expect(page.locator('[data-test="plan-progress-card"]')).to_be_visible(timeout=8000)
@@ -196,7 +196,7 @@ def test_l1_plan_assign_publish_genbatch_progress(page, collectors, api_client, 
         expect(first_row.locator("td").nth(5)).not_to_have_text("-")
 
         page.goto(f"{BASE_URL}/#/plans/{plan_id}", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="plan-detail-status"]')).to_contain_text("执行中", timeout=10000)
+        expect(page.locator('[data-test="plan-detail-status"]')).to_contain_text("执行中", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
         assert_no_errors(collectors, "L1 分配/发布/生成批次/进度")
     finally:
@@ -233,7 +233,7 @@ def test_l1_plan_delete_draft_and_cancel(page, collectors, api_client, uniq):
         inject_token(page)
         # Header global context : deep-link ?projectId lands the list here.
         page.goto(f"{BASE_URL}/#/plans?projectId={pid}", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="plan-table"] tbody tr')).to_have_count(2, timeout=10000)
+        expect(page.locator('[data-test="plan-table"] tbody tr')).to_have_count(2, timeout=MOUNT_BUDGET_MS)
 
         draft_row = page.locator(f'[data-test="plan-table"] tbody tr:has-text("待删草稿{uniq}")')
         row_cmd(page, draft_row.first, "delete")
@@ -247,14 +247,14 @@ def test_l1_plan_delete_draft_and_cancel(page, collectors, api_client, uniq):
         expect(cancel_row.locator('[data-test="plan-status-tag"]')).to_contain_text("已发布", timeout=8000)
 
         cancel_row.locator('[data-test="plan-name-link"]').click()
-        expect(page.locator('[data-test="plan-detail-page"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="plan-detail-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.locator('[data-test="plan-detail-cancel"]').click()
         expect(page.get_by_text("确认取消计划")).to_be_visible(timeout=5000)
         page.locator(".el-message-box__btns button:has-text('确定')").click()
         expect(page.locator('[data-test="plan-detail-status"]')).to_contain_text("已取消", timeout=8000)
 
         page.goto(f"{BASE_URL}/#/plans/{plan_id}", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="plan-detail-status"]')).to_contain_text("已取消", timeout=10000)
+        expect(page.locator('[data-test="plan-detail-status"]')).to_contain_text("已取消", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
         assert_no_errors(collectors, "L1 草稿删除 + 发布后取消")
     finally:

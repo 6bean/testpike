@@ -123,7 +123,8 @@ class PerfReportNotifyTest {
             String title = (String) card.get("title");
             String content = (String) card.get("content");
             assertThat(title).contains("压测运行 #" + runId).contains("未通过");
-            assertThat(content).contains("压测响应时间 P95").contains("超阈值 150ms");
+            // provenance: PerfSlaJudge breached-gate sentence (metric label is business data, threshold clause is English)
+        assertThat(content).contains("P95").contains("exceeds threshold 150ms");
             assertThat(content).contains("峰值秒 P95").contains("平均 RPS").contains("错误率");
             assertThat(content).contains("认证");
             assertThat(content).doesNotContain("{").doesNotContain("}");

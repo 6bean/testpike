@@ -7,7 +7,7 @@ import time
 from playwright.sync_api import expect
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
-from conftest import BASE_URL, assert_no_errors, nav_to, pick_project_in_header
+from conftest import BASE_URL, MOUNT_BUDGET_MS, assert_no_errors, nav_to, pick_project_in_header
 
 
 def sql(q):
@@ -100,7 +100,7 @@ def test_i5_quick_execute_flow(page, collectors, api_client, uniq):
 
         quick_btn.click()
         env_dlg = page.locator('[data-test="env-select-dialog"]')
-        expect(env_dlg).to_be_visible(timeout=10000)
+        expect(env_dlg).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(env_dlg).to_contain_text("选择快速执行环境")
         page.locator('[data-test="env-select"]').click()
         opt = page.locator(f'.el-select-dropdown:visible .el-select-dropdown__item:has-text("{env_name}"):visible').first
@@ -111,12 +111,12 @@ def test_i5_quick_execute_flow(page, collectors, api_client, uniq):
         confirm.click()
 
         dlg = page.locator('[data-test="quick-result-dialog"]')
-        expect(dlg).to_be_visible(timeout=10000)
+        expect(dlg).to_be_visible(timeout=MOUNT_BUDGET_MS)
         print("[GAUGE]", assert_dialog_zero_phantom_scrollbar(page, '[data-test="quick-result-dialog"]'))
         msg = dlg.locator('[data-test="quick-result-message"]')
         expect(msg).to_contain_text("1 个执行任务", timeout=5000)
         expect(dlg).to_contain_text(re.compile(r"第 \d+ 位"))
-        expect(page.locator('.el-message--success:has-text("快速执行已提交")').first).to_be_visible(timeout=10000)
+        expect(page.locator('.el-message--success:has-text("快速执行已提交")').first).to_be_visible(timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
         dlg.locator('[data-test="quick-result-goto"]').click()
         expect(page.locator('[data-test="batch-detail-page"]')).to_be_visible(timeout=15000)
@@ -139,13 +139,13 @@ def test_i5_quick_execute_flow(page, collectors, api_client, uniq):
         pick_project_in_header(page, f"I5快执项目{uniq}")
         expect(page.locator('[data-test="batch-search-btn"]')).to_be_visible()
         page.locator('[data-test="batch-search-btn"]').click()
-        expect(page.locator('[data-test="batch-table"] tbody tr')).to_have_count(0, timeout=10000)
+        expect(page.locator('[data-test="batch-table"] tbody tr')).to_have_count(0, timeout=MOUNT_BUDGET_MS)
 
         page.goto(f"{BASE_URL}/#/batches/{bid}", wait_until="domcontentloaded")
         expect(page.locator('[data-test="batch-detail-page"]')).to_be_visible(timeout=15000)
         expect(page.locator('[data-test="batch-detail-title"]')).to_contain_text(f"快速执行-{title}")
         expect(page.locator('[data-test="batch-case-list"] tbody tr')
-               .filter(has_text=title).first).to_be_visible(timeout=10000)
+               .filter(has_text=title).first).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         st = wait_batch_terminal(api_client, bid)
         assert st is not None, \

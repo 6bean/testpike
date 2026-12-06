@@ -137,8 +137,9 @@ class WebElementAnchorLocateProbeTest {
         ServiceException refused = assertThrows(ServiceException.class,
                 () -> probe.start(74L, Map.of("pageUrl", PAGE)));
 
-        assertTrue(refused.getMessage().contains("还没有登记定位锚"), refused.getMessage());
-        assertNotNull(refused.getMessageKey());
+        // provenance: keyed refusal webelement.locate.anchors_missing (locale channel owns the wording)
+        assertEquals("webelement.locate.anchors_missing", refused.getMessageKey());
+        assertTrue(refused.getMessage().contains("#74"), refused.getMessage());
         verify(execTasks, never()).createExploreAct(anyLong(), anyString());
     }
 

@@ -98,7 +98,7 @@ class CommentServiceTest {
     }
 
     @Test
-    void 四态宿主创建列表往返_作者名join() {
+    void createAndList_roundTripsAcrossAllHostTypes_withAuthorNameJoin() {
         for (String host : List.of("review", "case", "batch", "defect")) {
             long id = create(100L, host, host + " 宿主评论", List.of());
             List<CommentInfo> listed = commentService.list(host, 100L);
@@ -114,17 +114,18 @@ class CommentServiceTest {
     }
 
     @Test
-    void 非法宿主400_正文校验() {
+    void invalidHost_rejected400_withBodyValidation() {
         ServiceException host = assertThrows(ServiceException.class,
                 () -> create(1L, "foo", "越界宿主", List.of()));
-        assertTrue(host.getMessage().contains("宿主"), "人话提示: " + host.getMessage());
+        // provenance: CommentRefusals unknown-host-type refusal
+        assertTrue(host.getMessage().contains("host type"), "refusal must name the host parameter: " + host.getMessage());
         assertThrows(ServiceException.class, () -> create(1L, "case", "  ", List.of()));
         assertThrows(ServiceException.class, () -> create(1L, "case", "x".repeat(2001), List.of()));
         assertEquals(0, commentService.list("case", 1L).size(), "全部 400 不得半落库");
     }
 
     @Test
-    void 提及站内信_自提及跳过_幽灵剔除() {
+    void mention_inAppNotice_skipsSelfMentionAndDropsGhostUsers() {
         long id = create(7L, "defect", "请看这个问题 @v14_mentionee @v14_author",
                 List.of(mentionTarget, author, 999999L));
         Long targetGot = jdbcTemplate.queryForObject(
@@ -141,7 +142,7 @@ class CommentServiceTest {
     }
 
     @Test
-    void 未读角标_单SQL多宿主_已读清零_新评论再计() {
+    void unreadBadge_singleSqlMultiHost_resetsOnRead_andRecountsOnNewComment() {
         create(11L, "case", "a1", List.of());
         create(11L, "case", "a2", List.of());
         create(12L, "case", "b1", List.of());
@@ -164,7 +165,7 @@ class CommentServiceTest {
     }
 
     @Test
-    void 无评论宿主markRead_读位落0_角标仍零() {
+    void markRead_onEmptyHost_keepsCursorZeroAndBadgeZero() {
         commentService.markRead(mentionTarget, "batch", 555L);
         assertTrue(commentService.unreadCounts(mentionTarget, "batch", List.of(555L)).isEmpty());
         create(555L, "batch", "新批次评论", List.of());
@@ -172,7 +173,7 @@ class CommentServiceTest {
     }
 
     @Test
-    void 系统评论source2可写_T232追评链路同表() {
+    void systemComment_source2Writable_appendedOnSameTable() {
         jdbcTemplate.update("INSERT INTO tp_comment (host_type, host_id, source, content, ref_key)"
                 + " VALUES ('defect', 66, 2, '系统追评', 'task:9001')");
         List<CommentInfo> listed = commentService.list("defect", 66L);

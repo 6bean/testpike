@@ -21,6 +21,7 @@ import time
 import pytest
 from conftest import (
     BASE_URL,
+    MOUNT_BUDGET_MS,
     assert_no_errors,
     inject_token,
     pick_apitest_collection,
@@ -204,13 +205,13 @@ def test_apitest_draft_restore_and_history_compare(page, collectors, api_client,
         banner = page.locator('[data-test="apitest-draft-restore"]')
         expect(banner).to_be_visible(timeout=30000)
         expect(banner.locator('[data-test="apitest-draft-restore-text"]')).to_contain_text(
-            "恢复", timeout=10000)
+            "恢复", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         assert page.locator('[data-test="apitest-url-path"]').input_value() == "/actuator/info", \
             "the stored draft must never overwrite the form before the click"
         banner.locator('[data-test="apitest-draft-restore-apply"]').click()
         expect(page.locator('[data-test="apitest-url-path"]')).to_have_value(
-            "/actuator/info?draft=keep", timeout=10000)
-        expect(banner).to_be_hidden(timeout=10000)
+            "/actuator/info?draft=keep", timeout=MOUNT_BUDGET_MS)
+        expect(banner).to_be_hidden(timeout=MOUNT_BUDGET_MS)
 
         # ── Act 4: discard wipes the draft for good ──────────────────────────
         page.locator('[data-test="apitest-url-path"]').fill("/actuator/info?draft=gone")
@@ -218,7 +219,7 @@ def test_apitest_draft_restore_and_history_compare(page, collectors, api_client,
         _open_request(page, pid, f"compare collection {suffix}", f"compare hop {suffix}")
         expect(banner).to_be_visible(timeout=30000)
         banner.locator('[data-test="apitest-draft-restore-discard"]').click()
-        expect(banner).to_be_hidden(timeout=10000)
+        expect(banner).to_be_hidden(timeout=MOUNT_BUDGET_MS)
         _open_request(page, pid, f"compare collection {suffix}", f"compare hop {suffix}")
         expect(banner).to_be_hidden(timeout=20000)
         expect(page.locator('[data-test="apitest-url-path"]')).to_have_value(

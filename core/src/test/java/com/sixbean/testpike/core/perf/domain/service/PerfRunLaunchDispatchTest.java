@@ -126,7 +126,7 @@ class PerfRunLaunchDispatchTest {    /** Suite-exclusive executor seat prefix (f
 
     
     @Test
-    void launch_默认引擎k6_自动建派发任务_信封与产物落盘齐() {
+    void launch_defaultEngineK6_autocreatesDispatchTask_envelopeAndArtifactsPersisted() {
         setDefaultEngine("K6");
         long scenarioId = newScenario();
 
@@ -155,7 +155,7 @@ class PerfRunLaunchDispatchTest {    /** Suite-exclusive executor seat prefix (f
 
     
     @Test
-    void launch_键缺位_默认引擎gatling_D1裁决字面() {
+    void launch_keyAbsent_defaultsToGatling() {
         long scenarioId = newScenario();
 
         long runId = perfRunService.launch(projectId, scenarioId, null);
@@ -172,7 +172,7 @@ class PerfRunLaunchDispatchTest {    /** Suite-exclusive executor seat prefix (f
 
     
     @Test
-    void launch_默认引擎键非法值_回退GATLING() {
+    void launch_illegalDefaultEngineKey_fallsBackToGatling() {
         setDefaultEngine("BOOM");
         long scenarioId = newScenario();
 
@@ -184,7 +184,7 @@ class PerfRunLaunchDispatchTest {    /** Suite-exclusive executor seat prefix (f
 
     
     @Test
-    void launch_编译失败_运行行零残留_人话点名() {
+    void launch_compileFailure_noRunRowResidue_readableMessage() {
         setDefaultEngine("K6");
         long scenarioId = newScenario();
         jdbcTemplate.update("UPDATE tp_perf_scenario SET steps_json = "
@@ -192,8 +192,9 @@ class PerfRunLaunchDispatchTest {    /** Suite-exclusive executor seat prefix (f
 
         ServiceException e = assertThrows(ServiceException.class,
                 () -> perfRunService.launch(projectId, scenarioId, null));
-        assertTrue(e.getMessage().contains("压测") && e.getMessage().contains("启动失败"),
-                "人话点名含启动失败语义: " + e.getMessage());
+        // provenance: PerfRunRefusals compile-failure launch refusal
+        assertTrue(e.getMessage().contains("perf run did not start"),
+                "refusal must name the failed start step: " + e.getMessage());
 
         Integer runs = jdbcTemplate.queryForObject(
                 "SELECT count(*) FROM tp_perf_run WHERE project_id = ?", Integer.class, projectId);
@@ -208,7 +209,7 @@ class PerfRunLaunchDispatchTest {    /** Suite-exclusive executor seat prefix (f
  * environment, so run A is moved to a terminal state before the second launch
  * — the per-launch "exactly one dispatch task" intent of this test is kept. */
     @Test
-    void launch_两次发起_各自任务行信封指向各自运行() {
+    void launch_twice_eachTaskEnvelopePointsToOwnRun() {
         setDefaultEngine("K6");
         long scenarioId = newScenario();
 
@@ -229,7 +230,7 @@ class PerfRunLaunchDispatchTest {    /** Suite-exclusive executor seat prefix (f
 
     
     @Test
-    void launch_派发信封可被claim装配_同源键闭环() {
+    void launch_dispatchEnvelope_claimAssembles_sameSourceKeysClosedLoop() {
         setDefaultEngine("K6");
         long scenarioId = newScenario();
         long runId = perfRunService.launch(projectId, scenarioId, null);
@@ -252,7 +253,7 @@ class PerfRunLaunchDispatchTest {    /** Suite-exclusive executor seat prefix (f
 
     
     @Test
-    void launch_场景显式绑定引擎_信封钉场景值优先于默认引擎() {
+    void launch_sceneBoundEngine_envelopePinsSceneValueOverDefault() {
         setDefaultEngine("GATLING");
         long scenarioId = perfScenarioService.create(projectId, new PerfScenarioInput(
                 "钉版JMETER派发场景_" + System.nanoTime(), envId, "CONSTANT_RPS",
@@ -271,7 +272,7 @@ class PerfRunLaunchDispatchTest {    /** Suite-exclusive executor seat prefix (f
 
     
     @Test
-    void launch_场景留空引擎_派发沿默认引擎零漂移() {
+    void launch_sceneEngineBlank_dispatchUsesDefaultUnchanged() {
         setDefaultEngine("K6");
         long scenarioId = newScenario();
         long runId = perfRunService.launch(projectId, scenarioId, null);

@@ -2,7 +2,7 @@
 import pytest
 from playwright.sync_api import expect
 
-from conftest import assert_no_errors, inject_token, nav_to, row_cmd
+from conftest import MOUNT_BUDGET_MS, assert_no_errors, inject_token, nav_to, row_cmd
 
 
 
@@ -32,17 +32,17 @@ def _go_cases(page, tag):
     page.locator("[data-test=project-ctx-select]").click()
     page.locator(".el-select-dropdown:visible .el-select-dropdown__item:visible").filter(has_text=f"N7E2E_{tag}").first.click()
     rows_or_empty = page.locator('[data-test="case-table"] tbody tr, [data-test="case-empty"]').first
-    expect(rows_or_empty).to_be_visible(timeout=10000)
+    expect(rows_or_empty).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
 
 def _open_create(page):
     page.locator('[data-test="case-create"]').click()
-    expect(page.locator('[data-test="case-create-dialog"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="case-create-dialog"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
 
 def _submit_create(page):
     page.locator('[data-test="case-create-submit"]').click()
-    expect(page.locator(".el-message--success").last).to_be_visible(timeout=10000)
+    expect(page.locator(".el-message--success").last).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
 
 def _row_by_title(page, title):
@@ -77,9 +77,9 @@ def test_n7_create_form(page, collectors, api_client, uniq):
         expect(page.locator('[data-test="case-create-dialog"]:visible')).to_have_count(0, timeout=5000)
 
         page.reload(wait_until="domcontentloaded")
-        expect(page.locator('[data-test="case-table"] tbody tr').first).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="case-table"] tbody tr').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         row = _row_by_title(page, title)
-        expect(row).to_be_visible(timeout=10000)
+        expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)
         row_text = row.inner_text()
         assert f"N7冒烟_{tag}" in row_text, f"reload 后标签缺失: {row_text}"
         assert f"N7回归_{tag}" in row_text, f"reload 后标签缺失: {row_text}"
@@ -113,9 +113,9 @@ def test_n7_edit_prefill(page, collectors, api_client, uniq):
         _go_cases(page, tag)
 
         row = _row_by_title(page, title)
-        expect(row).to_be_visible(timeout=10000)
+        expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)
         row_cmd(page, row, "edit")
-        expect(page.locator('[data-test="case-create-dialog"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="case-create-dialog"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="case-create-dialog"] .el-dialog__title')).to_contain_text("编辑", timeout=5000)
         selected_tags = page.locator('[data-test="case-create-tags"] .el-tag')
         assert selected_tags.count() == 2, f"编辑预填标签数应为 2: {selected_tags.count()}"
@@ -130,11 +130,11 @@ def test_n7_edit_prefill(page, collectors, api_client, uniq):
         page.locator('[data-test="case-create-assignee"] .el-select__clear').click()
         page.keyboard.press("Escape")
         page.locator('[data-test="case-create-submit"]').click()
-        expect(page.locator(".el-message--success").last).to_be_visible(timeout=10000)
+        expect(page.locator(".el-message--success").last).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="case-create-dialog"]:visible')).to_have_count(0, timeout=5000)
 
         page.reload(wait_until="domcontentloaded")
-        expect(page.locator('[data-test="case-table"] tbody tr').first).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="case-table"] tbody tr').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         row_text = _row_by_title(page, title).inner_text()
         assert f"N7E回归_{tag}" in row_text, f"reload 后应保留回归标签: {row_text}"
         assert f"N7E冒烟_{tag}" not in row_text, f"reload 后冒烟标签应已移除: {row_text}"
@@ -171,7 +171,7 @@ def test_n7_quick_create_tag(page, collectors, api_client, uniq):
         expect(page.locator('[data-test="case-create-dialog"]:visible')).to_have_count(0, timeout=5000)
 
         page.reload(wait_until="domcontentloaded")
-        expect(page.locator('[data-test="case-table"] tbody tr').first).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="case-table"] tbody tr').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         row_text = _row_by_title(page, title).inner_text()
         assert new_tag in row_text, f"reload 后快速新建标签缺失: {row_text}"
 

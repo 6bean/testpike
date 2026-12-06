@@ -14,7 +14,7 @@ ledger rows are removed by id in the finally block (R37: factory tables are
 never truncated).
 """
 
-from conftest import (ADMIN_PASSWORD, ADMIN_USERNAME, BASE_URL,
+from conftest import (MOUNT_BUDGET_MS, ADMIN_PASSWORD, ADMIN_USERNAME, BASE_URL,
                       assert_no_errors, inject_user_token)
 from issues_monitor import assert_no_browser_issues
 from playwright.sync_api import expect
@@ -85,7 +85,7 @@ def test_batch_reanchor_run_progress_window(page, collectors, api_client, uniq):
 
         expect(_tail_rows(page).first).to_be_visible(timeout=15000)
         tail_list = page.locator('[data-test="req-reanchor-run-tail"] [data-test="task-tail-list"]')
-        expect(tail_list).to_be_visible(timeout=10000)
+        expect(tail_list).to_be_visible(timeout=MOUNT_BUDGET_MS)
         first_box = tail_list.bounding_box()
         assert first_box is not None, "tail list has no box on screen"
 

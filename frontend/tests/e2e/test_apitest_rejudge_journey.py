@@ -26,6 +26,7 @@ from playwright.sync_api import expect
 
 from conftest import (  # noqa: F401 - shared chain helpers
     BASE_URL,
+    MOUNT_BUDGET_MS,
     assert_no_errors,
     inject_token,
     pick_apitest_collection,
@@ -150,7 +151,7 @@ def test_apitest_rejudge_journey(page, collectors, api_client, uniq):
         for index, passed in enumerate(online_verdicts, start=1):
             verdict = drawer.locator(
                 f'[data-test="apitest-exchange-assertion-verdict-{index}"]')
-            expect(verdict).to_be_visible(timeout=10000)
+            expect(verdict).to_be_visible(timeout=MOUNT_BUDGET_MS)
             assert verdict.get_attribute("class").find("is-pass" if passed else "is-fail") >= 0, \
                 f"row {index} verdict does not mirror the ledger (passed={passed})"
 
@@ -158,7 +159,7 @@ def test_apitest_rejudge_journey(page, collectors, api_client, uniq):
         # -- Act 2: re-judge with the unchanged rows -> identical verdicts
         drawer.locator('[data-test="apitest-exchange-rejudge-open"]').click()
         editor = drawer.locator('[data-test="apitest-exchange-rejudge-editor"]')
-        expect(editor).to_be_visible(timeout=10000)
+        expect(editor).to_be_visible(timeout=MOUNT_BUDGET_MS)
         prefilled = json.loads(editor.input_value())
         assert isinstance(prefilled, list) and len(prefilled) == 2, \
             f"editor was not prefilled with the recorded rows: {editor.input_value()[:200]}"
