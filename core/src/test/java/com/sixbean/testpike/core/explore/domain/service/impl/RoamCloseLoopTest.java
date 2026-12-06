@@ -102,8 +102,8 @@ class RoamCloseLoopTest {
                 () -> roamCloseLoopService.convertAnomalyToCase(1L, runId, foreignAnomaly));
         assertTrue(refusal.getMessage().contains(String.valueOf(foreignAnomaly)),
                 "the refusal must point at the id it was given: " + refusal.getMessage());
-        assertTrue(refusal.getMessage().contains("自主探索")
-                        || refusal.getMessage().contains("进程详情"),
+        assertTrue(refusal.getMessage().contains("autonomous exploration")
+                        || refusal.getMessage().contains("Process details"),
                 "the refusal must say where to recover the right row: " + refusal.getMessage());
         assertEquals(0, count("SELECT COUNT(*) FROM tp_test_case WHERE source_ref = ?",
                 "roam:" + runId + ":" + foreignAnomaly));

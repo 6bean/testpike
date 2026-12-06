@@ -164,6 +164,14 @@ defineExpose({ rows })
 .a-strength {
   grid-area: strength;
 }
+/* The stock spinner pair renders as two 32x15 hit areas stacked 15px apart,
+   under the 24px pointer minimum and too close for the spacing exception
+   (WCAG 2.5.8). The field keeps typing and keyboard stepping; only the
+   undersized arrows are dropped. */
+.a-strength :deep(.el-input-number__increase),
+.a-strength :deep(.el-input-number__decrease) {
+  display: none;
+}
 .a-note {
   grid-area: note;
 }

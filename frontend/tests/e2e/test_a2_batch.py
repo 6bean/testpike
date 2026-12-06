@@ -45,9 +45,12 @@ def _select_project(page, pid, project_name):
     (in-page selector retired); reload refreshes the visible-domain snapshot."""
     page.goto(f"{BASE_URL}/#/ai/generate?projectId={pid}", wait_until="domcontentloaded")
     page.reload(wait_until="domcontentloaded")
-    echo = page.locator('[data-test="owner-echo"]').first
-    expect(echo).to_be_visible(timeout=10000)
-    expect(echo.locator('[data-test="owner-echo-value"]')).to_have_text(project_name, timeout=10000)
+    # The header project segment is the single context channel (R30); the
+    # page-level ownership echo retired, so the landed context is read off
+    # the header switcher itself.
+    ctx = page.locator('[data-test="project-ctx-select"]').first
+    expect(ctx).to_be_visible(timeout=10000)
+    expect(ctx).to_contain_text(project_name, timeout=10000)
 
 
 def _switch_batch_mode(page):
@@ -154,6 +157,9 @@ def test_a2_batch_validation(logged_in, api_client, collectors, uniq):
     expect(submit).to_be_enabled()
     page.locator('[data-test="ai-gen-batch-add"]').click()
     expect(page.locator('[data-test="ai-gen-batch-count"]')).to_contain_text("1/500")
+    # With two rows on screen both rows expose their own remove door — a row that
+    # was on screen before the add must not keep a stale single-row rendering.
+    expect(page.locator('[data-test="ai-gen-batch-remove"]')).to_have_count(2)
 
     page.locator('[data-test="ai-gen-batch-remove"]').first.click()
     expect(submit).to_be_disabled()

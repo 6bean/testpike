@@ -39,6 +39,8 @@ from chat_spectrum_support import (
 )
 from playwright.sync_api import expect
 
+from conftest import MOUNT_BUDGET_MS
+
 # Shares the single-worker group of the ai-chat family: this spectrum drives
 # two live streamed turns on the shared LLM loop.
 pytestmark = [pytest.mark.timeout(420), pytest.mark.xdist_group("ai-chat-exec-switch")]
@@ -56,7 +58,7 @@ def test_chat_clarify_card_one_click_answer(page, collectors, api_client, uniq):
     try:
         inject_token(page)
         page.goto(f"{BASE_URL}/#/ai/chat?projectId={pid}", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # Turn 1 streams a real SSE run, but its prompt must be unambiguous
         # and self-contained: the live run owns the real clarify channel, so
@@ -118,7 +120,7 @@ def test_chat_clarify_card_one_click_answer(page, collectors, api_client, uniq):
         # chosen option, every option disabled — a second click is physically
         # impossible (disabled buttons carry a stated reason, never a silent
         # greying out).
-        expect(page.locator('[data-test="chat-clarify-receipt"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="chat-clarify-receipt"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="chat-clarify-receipt"]')).to_contain_text(OPT_B)
         expect(card.locator("button.chat-clarify-option")).to_have_count(3)
         for i in range(3):

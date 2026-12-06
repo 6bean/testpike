@@ -6,6 +6,8 @@ import re
 import signal
 import socket
 import subprocess
+import sys
+import threading
 import time
 import uuid
 from datetime import datetime
@@ -86,6 +88,10 @@ SAFE_STATIC = ["favicon", ".woff", ".ttf", ".eot", "apple-touch-icon", "site.web
 #                                (unset = marks honored as written)
 #   TP_E2E_DEFAULT_TIMEOUT_MS    Playwright action/navigation default (unset = 15000)
 #   TP_E2E_AI_TERMINAL_TIMEOUT_S shared AI-terminal waiter deadline (unset = 1200)
+#   TP_E2E_MOUNT_BUDGET_MS       shared expect() budget for SPA mount/navigate
+#                                visibility waits (unset = 20000; r1374 triage:
+#                                under storm load a 4-6s mount can cross the old
+#                                hard 10s budget, so families now share one key)
 # The cap is opt-in per window on purpose: lowering a wait below real provider
 # latency would turn slow-green into false-red, so fast triage windows use the cap
 # and the final verification round runs without it.
@@ -100,6 +106,12 @@ def _env_int(name: str):
         return None
 
 
+# Shared expect() budget for SPA mount/navigate visibility waits: measured mount
+# is 4-6s idle and can cross a hardcoded 10s under window load (r1374 triage),
+# so families import this single source instead of restating the literal.
+MOUNT_BUDGET_MS = _env_int("TP_E2E_MOUNT_BUDGET_MS") or 20000
+
+
 def pytest_configure(config):
     """Apply environment-declared timeout budget before any test runs."""
     cap = _env_int("TP_E2E_TIMEOUT_S")
@@ -108,6 +120,7 @@ def pytest_configure(config):
     method = os.environ.get("TP_E2E_TIMEOUT_METHOD")
     if method in ("signal", "thread"):
         config.option.timeout_method = method
+    _arm_wall_watchdog(config)
 
 
 def pytest_collection_modifyitems(items):
@@ -125,6 +138,125 @@ def pytest_collection_modifyitems(items):
     if clamped:
         print(f"[e2e-budget] clamped {clamped} raised per-test timeout(s) to "
               f"{ceiling}s for this window")
+
+
+# ---------- Per-test wall-clock watchdog (process-level hard ceiling) ----------
+# Why: pytest-timeout (signal or thread) can be physically bypassed when the
+# alarm channel is neutralised or the main thread blocks in a native wait.
+# Measured in the milestone window r1298: one xdist worker full-core spun for
+# 37+ minutes with zero result lines and no timeout ever fired; only an
+# owner-checked process kill ended the window.
+# The watchdog is the last resort inside each worker: a daemon thread times
+# each test item against its own timeout budget plus a grace margin; when the
+# wall deadline passes it appends the nodeid to the stall record file and hard
+# exits the worker (os._exit), so xdist reports a crash and the window
+# continues its closeout instead of hanging forever.
+# Hot-configurable per window (thresholds never hardcoded):
+#   TP_E2E_WALL_GRACE_S   grace seconds on top of the item timeout (default 45)
+#   TP_E2E_WALL_OFF       1 = disarmed (two-way selftest red leg only)
+#   TP_E2E_STALL_DIR      stall record directory
+#                         (default <rootdir>/.pytest_cache/e2e-stall)
+_WALL_EXIT_CODE = 70
+_wall_state = {"nodeid": None, "deadline": float("inf"), "budget": 0.0,
+               "started": 0.0, "path": None, "armed": False}
+
+
+def _wall_enabled():
+    return os.environ.get("TP_E2E_WALL_OFF", "").strip() not in (
+        "1", "true", "yes", "on")
+
+
+def _wall_grace_s():
+    grace = _env_int("TP_E2E_WALL_GRACE_S")
+    return float(grace) if grace is not None else 45.0
+
+
+def _stall_dir_for(config):
+    declared = os.environ.get("TP_E2E_STALL_DIR", "").strip()
+    if declared:
+        return declared
+    return os.path.join(str(config.rootpath), ".pytest_cache", "e2e-stall")
+
+
+def _record_stall(path, nodeid, budget, elapsed):
+    line = (f"STALL-KILL worker={os.environ.get('PYTEST_XDIST_WORKER', 'main')} "
+            f"pid={os.getpid()} nodeid={nodeid} wall_budget={budget:.1f}s "
+            f"elapsed={elapsed:.1f}s at="
+            f"{time.strftime('%Y-%m-%dT%H:%M:%S')}\n")
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "a", encoding="utf-8") as fh:
+            fh.write(line)
+            fh.flush()
+            os.fsync(fh.fileno())
+    except OSError as exc:  # bookkeeping must never block the kill
+        print(f"[e2e-wall] stall record write failed: {exc}")
+
+
+def _wall_loop():
+    while True:
+        time.sleep(1.0)
+        state = _wall_state
+        nodeid = state["nodeid"]
+        if nodeid is None:
+            continue
+        now = time.monotonic()
+        if now >= state["deadline"]:
+            _record_stall(state["path"], nodeid, state["budget"],
+                          now - state["started"])
+            sys.stderr.write(
+                f"[e2e-wall] STALL-KILL {nodeid} exceeded its wall budget "
+                f"({state['budget']:.0f}s); killing worker\n")
+            sys.stderr.flush()
+            os._exit(_WALL_EXIT_CODE)
+
+
+def _arm_wall_watchdog(config):
+    # Arm only where tests actually execute: inside xdist workers or in
+    # plain in-process runs. On the xdist controller the per-item protocol
+    # blocks waiting for the worker result, so the same wall deadline would
+    # race against the worker's own kill and could hard-exit the session
+    # manager instead.
+    is_worker = hasattr(config, "workerinput")
+    is_controller = (not is_worker
+                     and config.pluginmanager.hasplugin("xdist")
+                     and getattr(config.option, "numprocesses", None))
+    if is_controller or not _wall_enabled():
+        return
+    _wall_state["path"] = os.path.join(_stall_dir_for(config),
+                                       "e2e-stall.log")
+    _wall_state["armed"] = True
+    threading.Thread(target=_wall_loop, daemon=True,
+                     name="e2e-wall-watchdog").start()
+
+
+def _item_wall_budget(item, grace):
+    base = None
+    marker = item.get_closest_marker("timeout")
+    if marker and marker.args:
+        base = marker.args[0]
+    if not isinstance(base, (int, float)) or base <= 0:
+        declared = getattr(item.session.config.option, "timeout", None)
+        base = declared if isinstance(declared, (int, float)) and declared > 0 \
+            else 180
+    return float(base) + grace
+
+
+@pytest.hookimpl(hookwrapper=True, tryfirst=True)
+def pytest_runtest_protocol(item, nextitem):
+    # The budget spans setup+call+teardown of one item, which is exactly the
+    # stall shape measured in the field (native blocking inside a call or a
+    # finalizer). Session-level teardown after the last item stays under the
+    # scripts/e2e_stall_guard.py window layer instead.
+    state = _wall_state
+    if state["armed"]:
+        budget = _item_wall_budget(item, _wall_grace_s())
+        state["started"] = time.monotonic()
+        state["budget"] = budget
+        state["deadline"] = state["started"] + budget
+        state["nodeid"] = item.nodeid
+    yield
+    state["nodeid"] = None
 
 
 # ---------- Teardown guard (single source, reused by the session reclaim) ----------
@@ -211,7 +343,6 @@ def _bounded_close(action, label: str, budget_s: int | None = None,
 
 
 def _dump_artifacts(page, item, longrepr, collectors):
-    pass
     ts = datetime.now().strftime("%Y%m%d-%H%M%S")
     # Parametrize ids carry "/" and other path characters (e.g. "[/#/cluster/upgrade]");
     # using them raw turns the artifact name into a nonexistent nested directory and the
@@ -220,10 +351,16 @@ def _dump_artifacts(page, item, longrepr, collectors):
     name = f"{safe_name}-{ts}"
     png_path = os.path.join(ARTIFACT_DIR, f"{name}.png")
     txt_path = os.path.join(ARTIFACT_DIR, f"{name}.txt")
-    try:
-        page.screenshot(path=png_path, full_page=True)
-    except Exception as e:  # noqa: BLE001
-        png_path = f"截图失败: {e}"
+    # A failed journey is often failed because the driver link is unhealthy, and
+    # an unbounded screenshot then blocks the whole session (measured: the window
+    # sat on `page.screenshot` for 24 minutes after the rebuild journey's own
+    # deadline fired, so the failure was never read out). Every capture below is
+    # deadline-guarded; a capture that cannot finish is skipped, never waited on.
+    def _capture():
+        page.screenshot(path=png_path, full_page=True, timeout=15000)
+
+    if not _bounded_close(_capture, "failure screenshot", 20000):
+        png_path = "screenshot not written (capture timed out)"
 
     lines = [
         f"测试: {item.name}",
@@ -276,7 +413,16 @@ def pytest_runtest_makereport(item, call):
         page = item.funcargs.get("page")
         collectors = item.funcargs.get("collectors")
         if page is not None and collectors is not None:
-            png, txt = _dump_artifacts(page, item, rep.longreprtext, collectors)
+            # The dump itself is deadline-guarded: a broken driver link must not
+            # keep the session alive after the journey already failed.
+            produced: dict = {}
+            _bounded_close(
+                lambda: produced.update(zip(("png", "txt"), _dump_artifacts(
+                    page, item, rep.longreprtext, collectors))),
+                "failure artifacts dump", 60)
+            skipped = "artifacts not written (capture timed out)"
+            png = produced.get("png") or skipped
+            txt = produced.get("txt") or skipped
             rep.sections.append(("E2E 失败现场", f"截图: {png}\n说明: {txt}"))
 
 

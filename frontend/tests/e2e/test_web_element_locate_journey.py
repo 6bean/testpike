@@ -12,16 +12,19 @@ station with a live browser. The page under test is a throwaway local HTTP
 fixture so the executor really opens it; anchors are ordered miss-then-hit,
 which also proves the fallback order (the second anchor still resolves).
 """
+import re
 import threading
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 import pytest
 from conftest import BASE_URL, assert_no_errors
 from issues_monitor import assert_no_browser_issues
 from playwright.sync_api import expect
 from web_element_ledger_kit import (DEMO_PAGE_KEY, expand_group, group_row,
-                                    purge_ledger_fixture, seed_page_element)
+                                    inner_rows, purge_ledger_fixture,
+                                    seed_page_element)
 
 pytestmark = pytest.mark.timeout(420)
 
@@ -86,14 +89,33 @@ def locate_element():
     purge_ledger_fixture(project_id, [element_id])
 
 
+LOCALE_DIR = Path(__file__).resolve().parents[2] / "src" / "utils" / "locales"
+
+
+def _locale_values(key):
+    """Every declared value of one locale key across both language tracks.
+
+    Reading the locale files keeps this journey language-agnostic: the drawer
+    wording is asserted against the shipped strings instead of a literal.
+    """
+    values = set()
+    for name in ("zh-CN", "en-US"):
+        text = (LOCALE_DIR / f"{name}.ts").read_text(encoding="utf-8")
+        found = re.search(rf"{key}:\s*'([^']*)'", text)
+        if found:
+            values.add(found.group(1).strip())
+    return values
+
+
 def _open_dialog(page, project_id):
     page.goto(f"{BASE_URL}/#/web-elements?projectId={project_id}",
               wait_until="domcontentloaded")
     expect(page.locator(LEDGER)).to_be_visible(timeout=15000)
     expect(group_row(page, DEMO_PAGE_KEY)).to_be_visible(timeout=15000)
     expand_group(page, DEMO_PAGE_KEY)
-    row = group_row(page, DEMO_PAGE_KEY).locator(
-        "[data-test='ledger-edit-anchors']").first
+    rows = inner_rows(page, DEMO_PAGE_KEY)
+    expect(rows).to_have_count(1, timeout=15000)
+    row = rows.first.locator("[data-test='ledger-edit-anchors']").first
     expect(row).to_be_visible(timeout=15000)
     row.click()
     dialog = page.locator(DIALOG)
@@ -101,15 +123,11 @@ def _open_dialog(page, project_id):
     return dialog
 
 
-def test_locate_test_reports_every_anchor_and_seals_the_window(
-    page, collectors, locate_element, fixture_page
-):
-    page.set_viewport_size({"width": 1440, "height": 900})
-    dialog = _open_dialog(page, locate_element["project_id"])
-
+def _dispatch(page, dialog, fixture_url):
+    """Dispatch one locate test and return once its follow window is up."""
     url = dialog.locator(URL_INPUT)
     expect(url).to_have_count(1)
-    url.fill(fixture_page)
+    url.fill(fixture_url)
     expect(page.locator(TEST_BUTTON)).to_be_enabled(timeout=10000)
     page.locator(TEST_BUTTON).click()
 
@@ -117,11 +135,49 @@ def test_locate_test_reports_every_anchor_and_seals_the_window(
     # screen while the run is still in flight.
     expect(page.locator(TAIL)).to_be_visible(timeout=20000)
 
+
+def _settle(page):
+    """Wait until the settled run's per-anchor report is on screen."""
     # The executor opens the fixture page and tries both anchors; the card is
     # filled from the settled run record.
     card = page.locator(CARD)
     expect(card).to_be_visible(timeout=180000)
     expect(page.locator(NO_REPORT)).to_have_count(0)
+    return card
+
+
+def _dispatch_and_settle(page, dialog, fixture_url):
+    """Dispatch one locate test and wait until its per-anchor report is on
+    screen; both journeys start from the same settled run."""
+    _dispatch(page, dialog, fixture_url)
+    return _settle(page)
+
+
+def _replay_latest(page):
+    """Replay the newest sealed locate run in the drawer and return its title.
+
+    The history list is a server-backed select; the keyboard path is the one
+    a keyboard user takes and the one the driver reliably reaches through the
+    dialog overlay (Enter opens the list, arrows move, Enter commits).
+    """
+    history = page.locator("[data-test='ledger-locate-history']")
+    expect(history).to_be_visible(timeout=20000)
+    history.locator("input").first.press("Enter")
+    options = page.locator(".el-select-dropdown__item:visible")
+    expect(options.first).to_be_visible(timeout=5000)
+    option_label = options.first.inner_text()
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("Enter")
+    return option_label
+
+
+def test_locate_test_reports_every_anchor_and_seals_the_window(
+    logged_in, collectors, locate_element, fixture_page
+):
+    page = logged_in
+    page.set_viewport_size({"width": 1440, "height": 900})
+    dialog = _open_dialog(page, locate_element["project_id"])
+    _dispatch_and_settle(page, dialog, fixture_page)
 
     rows = page.locator(ROW)
     expect(rows).to_have_count(2)
@@ -143,3 +199,69 @@ def test_locate_test_reports_every_anchor_and_seals_the_window(
 
     assert_no_errors(collectors, "locate test real chain")
     assert_no_browser_issues(collectors["browser_issues"], "locate test real chain")
+
+
+def test_locate_history_replays_the_sealed_run(
+    logged_in, collectors, locate_element, fixture_page
+):
+    """R67 second look: the editor's run list replays a sealed locate run.
+
+    Evidence comes from the drawer itself - the replay is labelled as a
+    history replay rather than a live follow, it renders the frame count the
+    run list reports, the per-anchor card of the dispatched run is cleared,
+    no poller stays armed after the snapshot, and the list survives a page
+    reload because it is read from the server.
+    """
+    page = logged_in
+    page.set_viewport_size({"width": 1440, "height": 900})
+    dialog = _open_dialog(page, locate_element["project_id"])
+    _dispatch_and_settle(page, dialog, fixture_page)
+
+    history = page.locator("[data-test='ledger-locate-history']")
+    expect(history).to_be_visible(timeout=20000)
+
+    # Count snapshot reads so a residual poller is caught, never assumed.
+    snapshot_reads = []
+    page.on("request", lambda r: snapshot_reads.append(r.url)
+            if "locate-process-events" in r.url else None)
+
+    option_label = _replay_latest(page)
+
+    # Replay mode wording: a sealed run is never presented as streaming.
+    title = page.locator("[data-test='task-tail-title']")
+    expect(title).to_be_visible(timeout=10000)
+    title_text = title.inner_text().strip()
+    replay_titles = _locale_values("tailTitleReplay")
+    live_titles = _locale_values("tailTitle")
+    assert replay_titles, "locale files declare no replay title"
+    assert title_text in replay_titles, f"drawer not in replay mode: {title_text!r}"
+    assert title_text not in live_titles, f"sealed run shown as live: {title_text!r}"
+
+    # Frames come back: the visible rows are positive and bounded by the frame
+    # count the run list reports (long runs stay windowed).
+    frames = int(re.findall(r"\d+", option_label)[-1])
+    assert frames > 0, f"run list reports no frames: {option_label}"
+    rows = page.locator("[data-windowed-row]")
+    expect(rows.first).to_be_visible(timeout=15000)
+    shown = rows.count()
+    assert 0 < shown <= frames, f"replayed {shown} rows for {frames} frames"
+
+    # The run is sealed: no retention pointer, and the per-anchor card of the
+    # dispatched run is cleared so another run's rows never stand in.
+    expect(page.locator("[data-test='task-tail-expired']")).to_have_count(0)
+    expect(page.locator(CARD)).to_have_count(0)
+
+    # The snapshot is one-shot: the read count stops growing afterwards.
+    first_reads = len(snapshot_reads)
+    assert first_reads > 0, "replay never read the process window from the server"
+    page.wait_for_timeout(3000)  # observe the poller window without a UI action
+    assert len(snapshot_reads) == first_reads, (
+        f"replay kept polling: {len(snapshot_reads) - first_reads} extra reads")
+
+    # Server-backed list: a full reload and a fresh open still offer the run.
+    page.reload(wait_until="domcontentloaded")
+    dialog = _open_dialog(page, locate_element["project_id"])
+    expect(page.locator("[data-test='ledger-locate-history']")).to_be_visible(timeout=20000)
+
+    assert_no_errors(collectors, "locate history replay")
+    assert_no_browser_issues(collectors["browser_issues"], "locate history replay")

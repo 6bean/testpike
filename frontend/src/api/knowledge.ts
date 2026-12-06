@@ -50,7 +50,32 @@ export interface KnowledgeRebuildResult {
   orphanDeletedDocIds: number[]
   ledgerActiveRows: number
   vectorRowsAfter: number
+  /** Documents whose content, vectors and embedding signature all matched, so
+   *  the run reused their vectors instead of embedding them again. */
+  skippedUnchanged: number
+  /** Documents whose owning project no longer exists: they were left out of
+   *  this run and reported as one count instead of one warning per document. */
+  orphanSkipped: number
   skippedOversized: KnowledgeOversizedSkip[]
+}
+
+/** Snapshot of one background rebuild run: RUNNING / DONE / FAILED, with the
+ *  summary present only once the run reached DONE. */
+export interface KnowledgeRebuildRun {
+  runToken: string
+  status: string
+  message: string | null
+  result: KnowledgeRebuildResult | null
+}
+
+/** One progress frame of a rebuild run (mirrors the shared process-event row;
+ *  the row id is the replay cursor and level is the viewer's filter value). */
+export interface KnowledgeRebuildEvent {
+  cursor: number
+  level: string
+  summary: string
+  detail: string | null
+  landedAt: string
 }
 
 export interface KnowledgeDocQuery {
@@ -82,8 +107,36 @@ export function listKnowledgeDocs(q: KnowledgeDocQuery): Promise<PageResult<Know
 }
 
 
-export function rebuildKnowledge(): Promise<KnowledgeRebuildResult> {
-  return request<KnowledgeRebuildResult>({ url: '/knowledge/rebuild', method: 'post', timeout: 600000 })
+/** Starts a full vector rebuild as a background run. The answer arrives at
+ *  once with the run token; a second start answers the run already in flight
+ *  instead of doubling the embedding work. `forceAll` re-embeds every document
+ *  even when its content and embedding signature are unchanged. */
+export function startKnowledgeRebuild(forceAll = false): Promise<KnowledgeRebuildRun> {
+  return request<KnowledgeRebuildRun>({
+    url: '/knowledge/rebuild',
+    method: 'post',
+    params: { forceAll },
+  })
+}
+
+/** Snapshot of one rebuild run (null when the token is unknown or superseded). */
+export function getKnowledgeRebuildRun(runToken: string): Promise<KnowledgeRebuildRun | null> {
+  return request<KnowledgeRebuildRun | null>({
+    url: `/knowledge/rebuild/runs/${runToken}`,
+    method: 'get',
+  })
+}
+
+/** One cursor window of a rebuild run's progress frames, ascending. */
+export function fetchKnowledgeRebuildEvents(
+  runToken: string,
+  cursor: number,
+): Promise<KnowledgeRebuildEvent[]> {
+  return request<KnowledgeRebuildEvent[]>({
+    url: '/knowledge/rebuild/events',
+    method: 'get',
+    params: { runToken, cursor },
+  })
 }
 
 

@@ -42,6 +42,9 @@ class LlmConfigEmbeddingSeedInitializerTest {
     @Autowired
     private ConfigCipher configCipher;
 
+    @Autowired
+    private com.sixbean.testpike.core.audit.domain.service.AuditLogService auditLogService;
+
     private int activeEmbeddingRows() {
         Integer n = jdbcTemplate.queryForObject(
                 "SELECT count(*) FROM tp_llm_config "
@@ -97,11 +100,60 @@ class LlmConfigEmbeddingSeedInitializerTest {
                 "decrypt round-trip must return the LiteLLM master key");
     }
 
+    /**
+     * Baseline self-heal channel must survive the "factory row parked with
+     * status=0" world: a re-create hits the duplicate-name guard and deadlocks
+     * ensure_baseline (milestone-window evidence, seed row id=3570). The seeder
+     * has to revive the existing row in place instead. Restore is guaranteed in
+     * finally (R37: factory rows are never left parked by a test).
+     */
+    @Test
+    void seedIfMissing_disabledSameNameRow_revivesInPlaceWithoutCreate() {
+        assertTrue(initializer.seedIfMissing() >= 0,
+                "factory row must exist before the revive scenario is planted");
+        Long factoryId = jdbcTemplate.queryForObject(
+                "SELECT min(id) FROM tp_llm_config WHERE name = ?",
+                Long.class, LlmConfigEmbeddingSeedInitializer.SEED_ROW_NAME);
+        assertNotNull(factoryId, "the frozen factory row must be addressable by name");
+        List<Long> activeBefore = jdbcTemplate.queryForList(
+                "SELECT id FROM tp_llm_config WHERE model_type = 2"
+                        + " AND embedding_dimension = 1536 AND status = 1",
+                Long.class);
+        try {
+            // Plant the observed window symptom: no active 1536-dim anchor left.
+            jdbcTemplate.update("UPDATE tp_llm_config SET status = 0"
+                    + " WHERE model_type = 2 AND embedding_dimension = 1536");
+            assertEquals(0, activeEmbeddingRows(), "anchor must be lost for the revive scenario");
+
+            int revived = initializer.seedIfMissing();
+
+            assertEquals(1, revived, "a disabled same-name factory row must be revived, not re-created");
+            assertEquals(1, activeEmbeddingRows(), "anchor must be restored after reviving");
+            assertEquals(1, jdbcTemplate.queryForObject(
+                            "SELECT count(*) FROM tp_llm_config WHERE id = ? AND status = 1",
+                            Integer.class, factoryId).intValue(),
+                    "revival must flip the existing row back in place (same id)");
+            assertEquals(1, jdbcTemplate.queryForObject(
+                            "SELECT count(*) FROM tp_llm_config WHERE name = ?",
+                            Integer.class, LlmConfigEmbeddingSeedInitializer.SEED_ROW_NAME).intValue(),
+                    "revival must never duplicate the factory row");
+            assertEquals(1, jdbcTemplate.queryForObject(
+                            "SELECT count(*) FROM tp_llm_config WHERE id = ? AND is_default = 1",
+                            Integer.class, factoryId).intValue(),
+                    "the revived factory row keeps its per-type default semantics");
+            assertEquals(0, initializer.seedIfMissing(), "rerun after revival is a no-op");
+        } finally {
+            for (Long id : activeBefore) {
+                jdbcTemplate.update("UPDATE tp_llm_config SET status = 1 WHERE id = ?", id);
+            }
+        }
+    }
+
     @Test
     void gatewayUnset_skipsHonestly_withoutWriting() {
         int before = activeEmbeddingRows();
         LlmConfigEmbeddingSeedInitializer offline =
-                new LlmConfigEmbeddingSeedInitializer(null, jdbcTemplate, " ", "  ");
+                new LlmConfigEmbeddingSeedInitializer(null, jdbcTemplate, auditLogService, " ", "  ");
         assertEquals(0, offline.seedIfMissing(),
                 "without a gateway base_url the seeder must skip (no fake row, no crash)");
         assertEquals(before, activeEmbeddingRows(), "skip path writes nothing");

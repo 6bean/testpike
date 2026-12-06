@@ -19,6 +19,7 @@ import org.springframework.stereotype.Component;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import com.sixbean.testpike.common.util.ExploreEnvelopeContract;
 
 /**
  * Door behind the element editor "test locate" action: hands one element's
@@ -109,7 +110,7 @@ public class WebElementAnchorLocateProbe {
 
         String token = events.newRunToken();
         ObjectNode envelope = objectMapper.createObjectNode();
-        envelope.put("kind", "explore-act");
+        envelope.put("kind", ExploreEnvelopeContract.EXPLORE_ACT_KIND);
         envelope.put("target", "web");
         envelope.put("action", ACTION);
         envelope.put("url", pageUrl);

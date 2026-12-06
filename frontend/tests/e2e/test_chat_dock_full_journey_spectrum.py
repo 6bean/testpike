@@ -38,6 +38,7 @@ import re
 
 import pytest
 from conftest import (
+    MOUNT_BUDGET_MS,
     BASE_URL,
     assert_no_errors,
     inject_token,
@@ -80,13 +81,13 @@ def _wait_sealed(page, count):
     """One turn sealed: the run door closed and exactly ``count`` assistant
     rows stand in the thread (hard count, never an if-wrap)."""
     expect(page.locator(STOP)).to_have_count(0, timeout=180000)
-    expect(page.locator(MSG_ASSISTANT)).to_have_count(count, timeout=10000)
+    expect(page.locator(MSG_ASSISTANT)).to_have_count(count, timeout=MOUNT_BUDGET_MS)
 
 
 def _assert_hint_names(page, project_name):
     """The waterline line above the composer names the header project AND
     the page the user is standing on, taken from the live tab title."""
-    expect(page.locator(HINT)).to_contain_text(project_name, timeout=10000)
+    expect(page.locator(HINT)).to_contain_text(project_name, timeout=MOUNT_BUDGET_MS)
     hint = page.locator(HINT).inner_text()
     label = _tab_page_label(page)
     assert re.search(rf"页面\s*{re.escape(label)}", hint), (
@@ -110,7 +111,7 @@ def test_dock_full_journey_pin_pages_boundary_paste_badge(
 
         # 1) pin the dock: one press parks the resident form.
         page.locator(FAB).click()
-        expect(page.locator(DOCK)).to_be_visible(timeout=10000)
+        expect(page.locator(DOCK)).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator(PIN)).to_have_attribute("aria-pressed", "false", timeout=5000)
         page.locator(PIN).click()
         expect(page.locator(PIN)).to_have_attribute("aria-pressed", "true", timeout=5000)
@@ -129,7 +130,7 @@ def test_dock_full_journey_pin_pages_boundary_paste_badge(
         # navigation repaints the tab title in the router afterEach) before
         # reading the waterline, or both reads catch the stale cases page.
         page.goto(f"{BASE_URL}/#/tags", wait_until="domcontentloaded")
-        expect(page.locator(DOCK)).to_be_visible(timeout=10000)
+        expect(page.locator(DOCK)).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="tag-list-page"]')).to_be_visible(timeout=15000)
         hint_second = _assert_hint_names(page, name_a)
         assert hint_second != hint_first, (
@@ -143,14 +144,14 @@ def test_dock_full_journey_pin_pages_boundary_paste_badge(
         # thread still owns A — nothing is cleared silently, the band names
         # both sides, one click starts clean on B.
         pick_project_in_header(page, name_b)
-        expect(page.locator(BOUNDARY)).to_be_visible(timeout=10000)
+        expect(page.locator(BOUNDARY)).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator(MSG_ASSISTANT)).to_have_count(2, timeout=5000)
         band = page.locator(BOUNDARY).inner_text()
         assert name_a in band and name_b in band, (
             f"boundary band must name owner and current slice, reads: {band!r}")
         page.locator(BOUNDARY_NEW).click()
-        expect(page.locator(BOUNDARY)).to_have_count(0, timeout=10000)
-        expect(page.locator(MSG_ASSISTANT)).to_have_count(0, timeout=10000)
+        expect(page.locator(BOUNDARY)).to_have_count(0, timeout=MOUNT_BUDGET_MS)
+        expect(page.locator(MSG_ASSISTANT)).to_have_count(0, timeout=MOUNT_BUDGET_MS)
         _assert_hint_names(page, name_b)
 
         # 4) pasted picture in the fresh segment: shared upload door, server
@@ -174,17 +175,17 @@ def test_dock_full_journey_pin_pages_boundary_paste_badge(
         # only this way); the seal lands one count on the bubble behind the
         # closed dock, and re-entering the session closes the count at zero.
         page.locator(CLOSE).click()
-        expect(page.locator(DOCK)).not_to_be_visible(timeout=10000)
+        expect(page.locator(DOCK)).not_to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator(BADGE)).to_have_text("1", timeout=180000)
         page.locator(FAB).click()
-        expect(page.locator(DOCK)).to_be_visible(timeout=10000)
+        expect(page.locator(DOCK)).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator(MSG_ASSISTANT)).to_have_count(1, timeout=15000)
         page.locator(CLOSE).click()
-        expect(page.locator(DOCK)).not_to_be_visible(timeout=10000)
-        expect(page.locator(BADGE)).to_have_count(0, timeout=10000)
+        expect(page.locator(DOCK)).not_to_be_visible(timeout=MOUNT_BUDGET_MS)
+        expect(page.locator(BADGE)).to_have_count(0, timeout=MOUNT_BUDGET_MS)
         page.reload(wait_until="domcontentloaded")
         expect(page.locator(FAB)).to_be_visible(timeout=15000)
-        expect(page.locator(BADGE)).to_have_count(0, timeout=10000)
+        expect(page.locator(BADGE)).to_have_count(0, timeout=MOUNT_BUDGET_MS)
         # The pinned form rode the reload too: the resident shape is back.
         page.locator(FAB).click()
         expect(page.locator(PIN)).to_have_attribute("aria-pressed", "true", timeout=5000)

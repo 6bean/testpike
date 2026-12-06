@@ -369,6 +369,15 @@ export async function fetchSurveyTryProcessEvents(
   return Array.isArray(page?.events) ? page.events : []
 }
 
+/** Recent locate runs of one element, newest first (card revisit list). */
+export function listLocateRuns(elementId: number, limit?: number): Promise<AiTaskRunRow[]> {
+  return request({
+    url: `/web-elements/${elementId}/locate-runs`,
+    method: 'get',
+    params: limit === undefined ? {} : { limit },
+  })
+}
+
 /** Recent test runs of one project, newest first (console revisit list). */
 export function listSurveyTryRuns(projectId: number, limit?: number): Promise<AiTaskRunRow[]> {
   return request({

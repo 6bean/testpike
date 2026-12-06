@@ -3,6 +3,7 @@ package com.sixbean.testpike.admin.cases.api.controller;
 import com.sixbean.testpike.admin.cases.api.dto.AssignCaseRequest;
 import com.sixbean.testpike.admin.cases.api.dto.AutoAssignRequest;
 import com.sixbean.testpike.admin.cases.api.dto.BatchAssignRequest;
+import com.sixbean.testpike.admin.cases.api.dto.BatchDeleteCasesRequest;
 import com.sixbean.testpike.admin.cases.api.dto.BatchEditRequest;
 import com.sixbean.testpike.admin.cases.api.dto.BatchReviewRequest;
 import com.sixbean.testpike.admin.cases.api.dto.CloneCaseRequest;
@@ -103,7 +104,8 @@ class CaseDomainPermissionWiringTest {
     void 挂键会收窄合法用户或角色闸端点保持成员级并登记豁免() {
         assertNull(permOf(CaseController.class, "list", long.class, Integer.class, String.class, Integer.class,
                 Integer.class, Long.class, Integer.class, List.class, String.class, String.class,
-                int.class, int.class, Boolean.class, long.class, String.class, Integer.class), "列表=H1 成员级");
+                int.class, int.class, Boolean.class, long.class, String.class, Integer.class,
+                String.class), "列表=H1 成员级");
         assertNull(permOf(CaseController.class, "get", long.class), "详情=H1 成员级");
         assertNull(permOf(CaseController.class, "checkReferences", long.class),
                 "M2 引用提示（plan-lock 键=MANAGE 族收窄成员=漂移）");
@@ -180,6 +182,22 @@ class CaseDomainPermissionWiringTest {
             assertFalse(PublicEndpointRegistry.isPublic(ep[0], ep[1]),
                     "功能键端点不得登记豁免面：" + ep[0] + " " + ep[1]);
         }
+    }
+
+    @Test
+    void batchDeleteRidesTheSingleDeleteGateAndStaysRegisteredAsExempt() {
+        // Batch delete moves rows to the recycle bin through the single delete
+        // door, so it keeps the same owner / project-admin / system-admin gate.
+        // A borrowed key would narrow that set (the case owner may hold no EDIT
+        // family point), so the data gate stays the only authority.
+        assertNull(permOf(CaseController.class, "batchDelete", BatchDeleteCasesRequest.class),
+                "batch delete = case owner / project admin role gate (guard.assertCanDeleteCase)");
+        assertTrue(PublicEndpointRegistry.isPublic("POST", "/api/v1/cases/batch-delete"),
+                "batch delete not registered as exempt = bare gap in the annotation contract");
+        assertFalse(PublicEndpointRegistry.isPublic("GET", "/api/v1/cases/batch-delete"),
+                "method sensitive: the literal segment only exists as a write path");
+        assertFalse(PublicEndpointRegistry.isPublic("POST", "/api/v1/cases/7/batch-delete"),
+                "the literal segment must not be swallowed by an id template");
     }
 
     @Test

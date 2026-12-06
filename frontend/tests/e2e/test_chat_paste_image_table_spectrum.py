@@ -28,6 +28,7 @@ import re
 
 import pytest
 from conftest import (
+    MOUNT_BUDGET_MS,
     API_BASE,
     BASE_URL,
     _set_sys_config_value,
@@ -114,7 +115,7 @@ def _open_chat(page, pid, wait_switch_read=False):
     else:
         page.goto(f"{BASE_URL}/#/ai/chat?projectId={pid}",
                   wait_until="domcontentloaded")
-    expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     expect(page.locator('[data-test="chat-dock-input"]')).to_be_visible(timeout=5000)
 
 
@@ -161,7 +162,7 @@ def test_pasted_image_rides_shared_upload_door_and_stream_payload(
 
         expect(page.locator('[data-test="chat-dock-stop"]')).to_have_count(0, timeout=180000)
         turn = page.locator('[data-test="chat-msg"][data-role="assistant"]').last
-        expect(turn).to_contain_text(re.compile(r"\S"), timeout=10000)
+        expect(turn).to_contain_text(re.compile(r"\S"), timeout=MOUNT_BUDGET_MS)
 
         # Booking evidence for the replay ledger : the read
         # channel really opened the pasted picture -- a tp_ai_call_log row of
@@ -269,7 +270,7 @@ def test_multiline_paste_never_sends_and_one_enter_sends_once(
         body = _send_and_capture_stream(page)
         assert "| --- | --- |" in body.get("prompt", ""), "one Enter sent exactly the composed table"
         expect(page.locator('[data-test="chat-msg"][data-role="user"]')).to_have_count(
-            sent_before + 1, timeout=10000)
+            sent_before + 1, timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="chat-dock-stop"]')).to_have_count(0, timeout=180000)
         assert_no_errors(collectors, "multiline paste + Enter semantics stay orthogonal")
     finally:

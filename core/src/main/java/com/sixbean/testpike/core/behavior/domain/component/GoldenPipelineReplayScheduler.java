@@ -5,6 +5,7 @@ import com.sixbean.testpike.core.config.domain.service.ConfigService;
 import com.sixbean.testpike.core.llmconfig.domain.component.GoldenReplayTargets;
 import com.sixbean.testpike.core.llmconfig.domain.component.RouteReplayTarget;
 import com.sixbean.testpike.core.llmconfig.infrastructure.remote.client.GoldenReplayRouteClient;
+import com.sixbean.testpike.core.sched.domain.component.JobRunner;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -64,17 +65,20 @@ public class GoldenPipelineReplayScheduler {
     private final GoldenReplayTargets replayTargets;
     private final GoldenPipelineChangeWatch changeWatch;
     private final GoldenReplayRouteClient routeClient;
+    private final JobRunner jobRunner;
 
     /** target key → "fingerprint|epochMillis" of the last dispatch attempt. */
     private final Map<String, String> suppression = new ConcurrentHashMap<>();
 
     public GoldenPipelineReplayScheduler(ConfigService configService, GoldenReplayTargets replayTargets,
                                          GoldenPipelineChangeWatch changeWatch,
-                                         GoldenReplayRouteClient routeClient) {
+                                         GoldenReplayRouteClient routeClient,
+                                         JobRunner jobRunner) {
         this.configService = configService;
         this.replayTargets = replayTargets;
         this.changeWatch = changeWatch;
         this.routeClient = routeClient;
+        this.jobRunner = jobRunner;
     }
 
     @SchedulerLock(name = "goldenPipelineReplayDispatch", lockAtMostFor = "PT2H")
@@ -95,6 +99,7 @@ public class GoldenPipelineReplayScheduler {
         } catch (Exception registryFailure) {
             log.warn("golden pipeline replay targets unavailable ({}), skipping this scan",
                     registryFailure.getMessage());
+            jobRunner.alert("goldenPipelineReplayDispatch", registryFailure);
             return;
         }
         for (RouteReplayTarget target : targets) {

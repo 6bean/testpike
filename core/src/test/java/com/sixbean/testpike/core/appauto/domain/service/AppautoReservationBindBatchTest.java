@@ -123,7 +123,7 @@ class AppautoReservationBindBatchTest {
                 () -> reservationService.bindBatch(999999999L, batchId));
         assertEquals(BizErrorCode.NOT_FOUND, ex.getCode().intValue(),
                 "幽灵预约号应回 404 码，实际=" + ex.getCode());
-        assertTrue(ex.getMessage().contains("预约"),
+        assertTrue(ex.getMessage().contains("Reservation 999999999"),
                 "幽灵预约应人话点名预约，实际=" + ex.getMessage());
     }
 
@@ -137,7 +137,7 @@ class AppautoReservationBindBatchTest {
                 () -> reservationService.bindBatch(created.id(), batchId));
         assertEquals(BizErrorCode.STATE_MACHINE_REJECT, ex.getCode().intValue(),
                 "终态行绑定应回 409 状态机码，实际=" + ex.getCode());
-        assertTrue(ex.getMessage().contains("已是「已归还」"),
+        assertTrue(ex.getMessage().contains("is in state RELEASED"),
                 "终态拒应点名当前状态，实际=" + ex.getMessage());
     }
 
@@ -150,14 +150,14 @@ class AppautoReservationBindBatchTest {
                 () -> reservationService.bindBatch(created.id(), foreignBatchId));
         assertEquals(BizErrorCode.RESOURCE_CONFLICT, conflict.getCode().intValue(),
                 "批次归属项目≠预约归属项目应回 409 冲突码，实际=" + conflict.getCode());
-        assertTrue(conflict.getMessage().contains("项目"),
+        assertTrue(conflict.getMessage().contains("different projects"),
                 "冲突拒应点名两侧项目归属，实际=" + conflict.getMessage());
 
         ServiceException ghostBatch = assertThrows(ServiceException.class,
                 () -> reservationService.bindBatch(created.id(), 999999999L));
         assertEquals(BizErrorCode.NOT_FOUND, ghostBatch.getCode().intValue(),
                 "幽灵批次应回 404 码，实际=" + ghostBatch.getCode());
-        assertTrue(ghostBatch.getMessage().contains("批次不存在"),
+        assertTrue(ghostBatch.getMessage().contains("Batch 999999999 does not exist"),
                 "幽灵批次应人话点名批次，实际=" + ghostBatch.getMessage());
 
         AppautoReservationView shared = createReservation(null, base.plusHours(6));

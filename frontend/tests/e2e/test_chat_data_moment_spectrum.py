@@ -17,6 +17,8 @@ from chat_spectrum_support import (
 )
 from playwright.sync_api import expect
 
+from conftest import MOUNT_BUDGET_MS
+
 # Shares the single-worker group of the ai-chat family (live streamed turns
 # on the shared LLM loop).
 pytestmark = [pytest.mark.timeout(420), pytest.mark.xdist_group("ai-chat-exec-switch")]
@@ -32,7 +34,7 @@ def _open_dock(page, api_client, uniq, tag):
     pid = seed_project(api_client, uniq, tag)
     inject_token(page)
     page.goto(f"{BASE_URL}/#/ai/chat?projectId={pid}", wait_until="domcontentloaded")
-    expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     return pid
 
 
@@ -84,7 +86,7 @@ def test_chat_data_moment_meta_absent_never_renders(page, collectors, api_client
         assert landed >= 1, "the meta-less state frame never journalized"
         page.wait_for_timeout(1500)
         expect(_last_assistant(page).locator('[data-test="chat-data-moment"]')) \
-            .to_have_count(0, timeout=10000)
+            .to_have_count(0, timeout=MOUNT_BUDGET_MS)
         assert_no_errors(collectors, "meta-less state frame keeps the honest no-clock shape")
 
         wait_assistant_sealed(240, sid)

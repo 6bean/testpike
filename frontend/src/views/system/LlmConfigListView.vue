@@ -473,6 +473,8 @@ async function onSave() {
     }
     dialogVisible.value = false
     await load()
+  } catch (err: any) {
+    ElMessage.error(err?.msg || err?.message || t('llmConfig.saveFailed'))
   } finally {
     saving.value = false
   }

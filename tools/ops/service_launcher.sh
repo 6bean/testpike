@@ -44,11 +44,36 @@ tp_svc_log_path() { # role -> per-role service log path (slot overlay honored)
     fi
 }
 
+tp_module_version() { # module -> reactor version declared for it ("" when unreadable)
+    local pom="$REPO_ROOT/$1/pom.xml" version=""
+    [ -f "$pom" ] && version="$(sed -n 's:.*<version>\([^<]*\)</version>.*:\1:p' "$pom" | head -1)"
+    if [ -z "$version" ] && [ -f "$REPO_ROOT/pom.xml" ]; then
+        version="$(sed -n 's:.*<version>\([^<]*\)</version>.*:\1:p' "$REPO_ROOT/pom.xml" | head -1)"
+    fi
+    printf '%s' "$version"
+}
+
 tp_jar() { # module -> jar path ("" when absent); absolute so every launch
     # channel resolves the jar regardless of the caller's working directory
     # (2026-11-04 evidence: relative paths broke "Unable to access jarfile"
     # when the mock-server unit was re-launched from a different cwd).
-    ls "$REPO_ROOT/$1"/target/testpike-"$1"-*.jar 2>/dev/null | grep -v '\.original$' | head -1
+    #
+    # Resolution rule: the reactor version owns the artifact, never the filename
+    # order. A leftover jar from a previous version used to shadow the current
+    # build ("ls | head -1" picked 0.1.0 over 0.2.0), so services booted code
+    # from before the version bump and the freshness gate rebuilt the current
+    # jar and then resolved the stale one again. Version first, newest artifact
+    # as fallback when no version can be read.
+    local module="$1" version jar candidates
+    candidates="$(ls "$REPO_ROOT/$module"/target/testpike-"$module"-*.jar 2>/dev/null | grep -v '\.original$')"
+    [ -n "$candidates" ] || return 0
+    version="$(tp_module_version "$module")"
+    if [ -n "$version" ]; then
+        jar="$(printf '%s\n' "$candidates" | grep -F -- "-$version.jar" | head -1)"
+        if [ -n "$jar" ]; then printf '%s\n' "$jar"; return 0; fi
+        echo "JAR_VERSION_ABSENT $module: no artifact for version $version, falling back to the newest jar" >&2
+    fi
+    printf '%s\n' "$candidates" | xargs -r ls -t 2>/dev/null | head -1
 }
 
 tp_ensure_jar() { # module -> prints jar path on stdout ONLY (status notes go to stderr so callers can capture the path cleanly)

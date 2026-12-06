@@ -109,7 +109,7 @@ class ProjectSkillBridgeTest {
         ProjectSkillBindingRequest req = new ProjectSkillBindingRequest(List.of(), null);
         ServiceException ex = assertThrows(ServiceException.class, () -> controller.save(7L, req));
         assertEquals(40301, ex.getCode());
-        assertTrue(ex.getMessage().contains("负责人"), () -> "人话: " + ex.getMessage());
+        assertTrue(ex.getMessage().contains("project owner"), () -> "人话: " + ex.getMessage());
         verifyNoInteractions(client);
     }
 

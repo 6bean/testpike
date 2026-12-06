@@ -144,7 +144,7 @@ class SkillMarketBridgeTest {
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> controller.importSkill(md, null));
         assertEquals(40301, ex.getCode());
-        assertTrue(ex.getMessage().contains("系统管理员"), () -> "人话: " + ex.getMessage());
+        assertTrue(ex.getMessage().contains("system administrator"), () -> "人话: " + ex.getMessage());
         verifyNoInteractions(client);
     }
 

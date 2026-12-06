@@ -2,10 +2,14 @@ package com.sixbean.testpike.core.apitest.domain.component;
 
 import com.sixbean.testpike.common.exception.BizErrorCode;
 import com.sixbean.testpike.common.exception.ServiceException;
+import com.sixbean.testpike.common.util.MissingKeyCandidates;
 import com.sixbean.testpike.common.util.StepVariableContract;
+import com.sixbean.testpike.core.config.domain.component.ConfigCacheHolder;
+import com.sixbean.testpike.core.config.domain.component.IntegerConfigReader;
 import com.sixbean.testpike.core.executor.domain.component.EnvVarsDecryptSupport;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Component;
@@ -44,13 +48,16 @@ public class ApiTemplateVariableGate {
     private final NamedParameterJdbcTemplate namedJdbc;
     private final EnvVarsDecryptSupport envVarsDecryptSupport;
     private final ApiDataPoolReads dataPoolReads;
+    private final ConfigCacheHolder configCacheHolder;
 
     public ApiTemplateVariableGate(NamedParameterJdbcTemplate namedJdbc,
                                    EnvVarsDecryptSupport envVarsDecryptSupport,
-                                   ApiDataPoolReads dataPoolReads) {
+                                   ApiDataPoolReads dataPoolReads,
+                                   ConfigCacheHolder configCacheHolder) {
         this.namedJdbc = namedJdbc;
         this.envVarsDecryptSupport = envVarsDecryptSupport;
         this.dataPoolReads = dataPoolReads;
+        this.configCacheHolder = configCacheHolder;
     }
 
     /**
@@ -123,6 +130,26 @@ public class ApiTemplateVariableGate {
             }
             detail.append(violations.get(i).guidance());
         }
+        // Candidate hint (same ranking and wording as the executor layer):
+        // closest defined keys first, then the configuration entry path. The
+        // refusal sentence in front of it stays byte-identical; cap 0 via the
+        // hot key only silences the candidate list, never the refusal itself.
+        int cap = Math.min(IntegerConfigReader.read(configCacheHolder, log,
+                        MissingKeyCandidates.CONFIG_KEY_LIMIT,
+                        MissingKeyCandidates.DEFAULT_LIMIT),
+                MissingKeyCandidates.MAX_LIMIT_CEILING);
+        String locale = MissingKeyCandidates.localeFrom(LocaleContextHolder.getLocale().toString());
+        List<String> envMissing = new ArrayList<>();
+        List<String> dataMissing = new ArrayList<>();
+        for (StepVariableContract.Violation violation : violations) {
+            if (violation.kind() == StepVariableContract.Kind.ENV) {
+                envMissing.add(violation.key());
+            } else if (violation.kind() == StepVariableContract.Kind.DATA) {
+                dataMissing.add(violation.key());
+            }
+        }
+        detail.append(MissingKeyCandidates.clause("env", envMissing, envKeys, cap, locale));
+        detail.append(MissingKeyCandidates.clause("data", dataMissing, dataKeys, cap, locale));
         throw new ServiceException(ApiRunRefusals.templateVariableUnresolved(location,
                 detail.toString()), BizErrorCode.VALIDATION_ERROR);
     }

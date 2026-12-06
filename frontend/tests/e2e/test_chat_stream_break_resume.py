@@ -54,6 +54,7 @@ import pytest
 
 import conftest as e2e_conftest
 from conftest import (
+    MOUNT_BUDGET_MS,
     _set_sys_config_value,
     assert_no_errors,
     inject_token,
@@ -234,7 +235,7 @@ def test_mid_answer_reload_restores_resume_door_and_finishes_without_duplicates(
     try:
         inject_token(page)
         page.goto(f"{base}/#/ai/chat?projectId={pid}", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         events = {"stream": 0}
         stream_bodies: list[str] = []
@@ -283,17 +284,17 @@ def test_mid_answer_reload_restores_resume_door_and_finishes_without_duplicates(
         # re-read history and the tear-time failure card masqueraded as the
         # reload view — the reload seam was silently untested).
         page.reload(wait_until="domcontentloaded")
-        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         resume = page.locator('[data-test="chat-dock-resume"]')
         expect(resume).to_have_count(1, timeout=30000)
-        expect(resume).to_be_visible(timeout=10000)
+        expect(resume).to_be_visible(timeout=MOUNT_BUDGET_MS)
         assert events["stream"] == 1, \
             (f"the reload may only RAISE the door, never auto-open a stream "
              f"(running must stay false after reload), got {events['stream']}")
         # The door books the live row the stream path writes into — exactly
         # one running-state message, no fake body before replay lands.
         expect(page.locator('[data-test="chat-msg"][data-state="running"]')
-               ).to_have_count(1, timeout=10000)
+               ).to_have_count(1, timeout=MOUNT_BUDGET_MS)
 
         # Audit the deliberate-tear window narrowly, then clean the baseline.
         for msg in collectors["console_errors"][nc:]:
@@ -334,7 +335,7 @@ def test_mid_answer_reload_restores_resume_door_and_finishes_without_duplicates(
         # True reload (same lesson as above: goto would be a same-document
         # no-op and the ledger fold would never actually be re-read).
         page.reload(wait_until="domcontentloaded")
-        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         reloaded_text = _normalize(_md_body(page).inner_text())
         assert reloaded_text == final_text, \
             (f"reload from the ledger must fold the SAME answer "
@@ -383,7 +384,7 @@ def test_stream_break_then_cursor_resume_replays_without_duplicates(
     try:
         inject_token(page)
         page.goto(f"{base}/#/ai/chat?projectId={pid}", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         events = {"stream": 0}
         stream_bodies: list[str] = []
@@ -430,7 +431,7 @@ def test_stream_break_then_cursor_resume_replays_without_duplicates(
         # and NO silent second stream opened meanwhile.
         resume = page.locator('[data-test="chat-dock-resume"]')
         expect(resume).to_have_count(1, timeout=60000)
-        expect(resume).to_be_visible(timeout=10000)
+        expect(resume).to_be_visible(timeout=MOUNT_BUDGET_MS)
         assert events["stream"] == 1, \
             f"a torn stream must never auto-open a second stream, got {events['stream']}"
 
@@ -478,7 +479,7 @@ def test_stream_break_then_cursor_resume_replays_without_duplicates(
         # True reload: a same-URL goto stays inside the same document, which
         # would let this fold assertion pass against the untouched live DOM.
         page.reload(wait_until="domcontentloaded")
-        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         reloaded_text = _normalize(_md_body(page).inner_text())
         assert reloaded_text == final_text, \
             ("reload from the ledger must fold the SAME answer "

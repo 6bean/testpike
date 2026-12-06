@@ -89,8 +89,8 @@ class ToolExecutionAnalysisRefusalTest {
         List<String> refusals = refusalSentences();
 
         for (String sentence : refusals) {
-            assertTrue(sentence.contains("分析"), sentence);
-            assertTrue(sentence.contains("对话"), sentence);
+            assertTrue(sentence.contains("analysis"), sentence);
+            assertTrue(sentence.contains("conversation"), sentence);
         }
     }
 

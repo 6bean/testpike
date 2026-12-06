@@ -237,6 +237,19 @@ public class RestCoreWebElementClient implements CoreWebElementClient {
     }
 
     @Override
+    public List<com.sixbean.testpike.admin.ai.api.dto.AiTaskRunView> locateRuns(long elementId,
+                                                                               Integer limit) {
+        UriComponentsBuilder uri = UriComponentsBuilder
+                .fromPath("/internal/web-elements/locate/" + elementId + "/runs");
+        if (limit != null) {
+            uri.queryParam("limit", limit);
+        }
+        return call(HttpMethod.GET, uri.build().encode().toUriString(), null,
+                new ParameterizedTypeReference<>() {
+                });
+    }
+
+    @Override
     public com.sixbean.testpike.admin.project.api.dto.TrailRevealView surveyTryRevealField(
             long projectId, long eventId, String field) {
         String uri = UriComponentsBuilder

@@ -1,5 +1,6 @@
 package com.sixbean.testpike.core.behavior.domain.component;
 
+import com.sixbean.testpike.common.util.MissingKeyCandidates;
 import com.sixbean.testpike.core.behavior.domain.service.impl.BehaviorOutcomeServiceImpl;
 import com.sixbean.testpike.core.config.domain.service.ConfigService;
 import org.slf4j.Logger;
@@ -98,24 +99,15 @@ public class AdoptionFormDeriver {
         return 1.0 - (double) distance / longest;
     }
 
-    /** Two-row dynamic programming Levenshtein distance (case sensitive, no normalisation tricks). */
+    /**
+     * Two-row dynamic programming Levenshtein distance (case sensitive, no
+     * normalisation tricks). Delegates to the shared {@link
+     * MissingKeyCandidates#distance} so the ranking used by missing-key
+     * candidate hints and the adoption form classification never drift
+     * apart (one grammar, one implementation).
+     */
     static int editDistance(String a, String b) {
-        int[] prev = new int[b.length() + 1];
-        int[] curr = new int[b.length() + 1];
-        for (int j = 0; j <= b.length(); j++) {
-            prev[j] = j;
-        }
-        for (int i = 1; i <= a.length(); i++) {
-            curr[0] = i;
-            for (int j = 1; j <= b.length(); j++) {
-                int cost = a.charAt(i - 1) == b.charAt(j - 1) ? 0 : 1;
-                curr[j] = Math.min(Math.min(curr[j - 1] + 1, prev[j] + 1), prev[j - 1] + cost);
-            }
-            int[] swap = prev;
-            prev = curr;
-            curr = swap;
-        }
-        return prev[b.length()];
+        return MissingKeyCandidates.distance(a, b);
     }
 
     /** Re-reads the K8 key on every call (hot reload); bad values fall back to the shipped default. */

@@ -173,7 +173,23 @@ public class WebElementController {
     }
 
     /**
- * Try-one-request door of one survey session: sends the request the session
+     * Recent locate runs of one element, newest run first (revisit list of the
+     * locate card). The element row carries the owning project, so membership
+     * is checked against it — the client never claims a project here. An
+     * unknown element fails the row read first, which keeps the door
+     * fail-closed instead of answering an empty list for a foreign id.
+     */
+    @GetMapping("/{id}/locate-runs")
+    public Response<List<com.sixbean.testpike.admin.ai.api.dto.AiTaskRunView>> locateRuns(
+            @PathVariable long id,
+            @RequestParam(required = false) Integer limit) {
+        WebElementLedgerView row = client.get(id);
+        guard.assertCanView(UserContext.current(), row.projectId());
+        return Response.builderSuccess(client.locateRuns(id, limit));
+    }
+
+    /**
+     * Try-one-request door of one survey session: sends the request the session
  * froze at dispatch time (method, stored headers and body, real credential
  * header of the bound login state) once. The write-side gates already ran at
  * dispatch time; this door only reads a session's own frozen picture, so the

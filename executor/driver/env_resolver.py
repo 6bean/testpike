@@ -71,6 +71,64 @@ def resolve_placeholders(node, vars: Dict[str, str],
     return resolved
 
 
+# Public alias: the ENV string kernel is reused by the single-pass resolver
+# (one implementation, two drivers).
+substitute_env = _substitute_string
+
+_CRED_KEY_EMBEDDED = re.compile(r"\{\{CRED:([A-Za-z_][A-Za-z0-9_]*)\}\}")
+_CRED_KEY_WHOLE = re.compile(r"^@cred/([A-Za-z_][A-Za-z0-9_]*)$")
+_CRED_KEY_FRAGMENT = re.compile(r"@cred/([A-Za-z_][A-Za-z0-9_]*)")
+
+
+def leftover_cred_refs(node) -> list:
+    """Collect credential-reference literals still present in the auth tree.
+
+    Mirror of the server-side CredPlaceholderInjector leftover-gate semantics
+    (single dialect, red line: the executor never reverse-queries the vault).
+    Catches both dialects the save gate accepts: whole/embedded @cred/ and {{CRED:.
+    """
+    found: list = []
+    if isinstance(node, dict):
+        for value in node.values():
+            found.extend(leftover_cred_refs(value))
+    elif isinstance(node, list):
+        for item in node:
+            found.extend(leftover_cred_refs(item))
+    elif isinstance(node, str):
+        if "@cred/" in node:
+            found.append("@cred/…" + node.split("@cred/")[-1][:24])
+        if "{{CRED:" in node:
+            found.append("{{CRED:…" + node.split("{{CRED:")[-1][:24])
+    return found
+
+
+def leftover_cred_ref_keys(node) -> list:
+    """Collect credential-reference KEY NAMES left in a dispatched variable pool.
+
+    Same dialect as the auth leftover gate above and the server-side
+    CredPlaceholderInjector (single dialect rule). Only key names are returned,
+    never surrounding values, so the error message stays zero-secret by
+    construction: whole-string @cred/key plus embedded {{CRED:key}} forms (the
+    identifier family mirrors the injector; non-matching text is not a vault
+    reference at all).
+    """
+    found: list = []
+    if isinstance(node, dict):
+        for value in node.values():
+            found.extend(leftover_cred_ref_keys(value))
+    elif isinstance(node, list):
+        for item in node:
+            found.extend(leftover_cred_ref_keys(item))
+    elif isinstance(node, str):
+        whole = _CRED_KEY_WHOLE.match(node.strip())
+        if whole:
+            found.append(whole.group(1))
+        else:
+            found.extend(_CRED_KEY_EMBEDDED.findall(node))
+            found.extend(_CRED_KEY_FRAGMENT.findall(node))
+    return found
+
+
 def resolve_url_template(url: str, vars: Dict[str, str],
                          env_base_url: Optional[str]) -> str:
     pass
@@ -78,6 +136,11 @@ def resolve_url_template(url: str, vars: Dict[str, str],
     resolved = _substitute_string(url, vars or {}, env_base_url, missing)
     if missing:
         raise EnvPlaceholderError(list(missing))
+    return join_base_url(resolved, env_base_url)
+
+
+def join_base_url(resolved: str, env_base_url: Optional[str]) -> str:
+    """Join a relative template result onto the environment base URL once."""
     if env_base_url and resolved.startswith("/"):
         return urljoin(env_base_url.rstrip("/") + "/", resolved.lstrip("/"))
     return resolved
@@ -87,9 +150,12 @@ _VAR_PATTERN = re.compile(r"\{\{VAR:([A-Za-z0-9_][A-Za-z0-9_.\-]*)\}\}")
 
 _SCOPED_KEY = r"[A-Za-z0-9_\u4e00-\u9fa5][A-Za-z0-9_\u4e00-\u9fa5.\-]*"
 
-_RUN_PATTERN = re.compile(r"\{\{RUN\.(" + _SCOPED_KEY + r")\}\}")
+# Canonical shape is the colon uppercase grammar (RUN:key / GLOBAL:key); the
+# legacy dot grammar stays accepted forever on this resolve side only.
+_RUN_PATTERN = re.compile(r"\{\{RUN[.:](" + _SCOPED_KEY + r")\}\}")
 
-_GLOBAL_PATTERN = re.compile(r"\{\{global\.(" + _SCOPED_KEY + r")\}\}")
+_GLOBAL_PATTERN = re.compile(
+    r"\{\{(?:global\.|GLOBAL:)(" + _SCOPED_KEY + r")\}\}")
 
 
 class VarUndefinedError(ValueError):
@@ -129,10 +195,8 @@ class VarStore:
         return name in self._values
 
 
-def resolve_vars(node, store: "VarStore") -> Any:
-    pass
-    missing: dict = {}
-
+def substitute_vars(text: str, store: "VarStore", missing: dict) -> str:
+    """VAR+RUN namespace string kernel: alias-preferred store lookup."""
     def repl_for(pattern):
         def repl(m: re.Match) -> str:
             name = store.lookup_alias(m.group(1)) or m.group(1)
@@ -142,11 +206,14 @@ def resolve_vars(node, store: "VarStore") -> Any:
             return m.group(0)
         return repl
 
-    def subst(text: str) -> str:
-        text = _VAR_PATTERN.sub(repl_for(_VAR_PATTERN), text)
-        return _RUN_PATTERN.sub(repl_for(_RUN_PATTERN), text)
+    text = _VAR_PATTERN.sub(repl_for(_VAR_PATTERN), text)
+    return _RUN_PATTERN.sub(repl_for(_RUN_PATTERN), text)
 
-    resolved = _walk(node, subst)
+
+def resolve_vars(node, store: "VarStore") -> Any:
+    pass
+    missing: dict = {}
+    resolved = _walk(node, lambda t: substitute_vars(t, store, missing))
     if missing:
         raise VarUndefinedError(list(missing))
     return resolved
@@ -162,23 +229,24 @@ class GlobalVarUndefinedError(ValueError):
                          "请先在前序集合执行「保存为全局变量」步骤产出该键")
 
 
+def substitute_global(text: str, store: "VarStore", missing: dict) -> str:
+    """global.* namespace string kernel: prefixed key first, bare key second."""
+    def repl(m: re.Match) -> str:
+        key = m.group(1)
+        prefixed = "global." + key
+        if prefixed in store:
+            return str(store.get(prefixed))
+        if key in store:
+            return str(store.get(key))
+        missing[key] = None
+        return m.group(0)
+    return _GLOBAL_PATTERN.sub(repl, text)
+
+
 def resolve_global(node, store: "VarStore") -> Any:
     pass
     missing: dict = {}
-
-    def subst(text: str) -> str:
-        def repl(m: re.Match) -> str:
-            key = m.group(1)
-            prefixed = "global." + key
-            if prefixed in store:
-                return str(store.get(prefixed))
-            if key in store:
-                return str(store.get(key))
-            missing[key] = None
-            return m.group(0)
-        return _GLOBAL_PATTERN.sub(repl, text)
-
-    resolved = _walk(node, subst)
+    resolved = _walk(node, lambda t: substitute_global(t, store, missing))
     if missing:
         raise GlobalVarUndefinedError(list(missing))
     return resolved
@@ -189,32 +257,62 @@ _ALIAS_BARE_PATTERN = re.compile(
     r"\{\{(" + _ALIAS_HEAD + r")\.(" + _SCOPED_KEY + r")\}\}")
 
 _ALIAS_RESERVED_HEADS = frozenset(
-    {"ENV", "DATA", "PACK", "VAR", "SESSION", "RUN", "global", "CRED"})
+    {"ENV", "DATA", "VAR", "SESSION", "RUN", "global", "CRED"})
+
+
+# Industry-pack references were never opened as a product capability, so the
+# PACK namespace is retired: no kernel resolves it and the envelope tail gate
+# below refuses every surviving token. The single refusal lives here so both
+# resolution pipelines raise byte-identical errors (one source, no drift).
+_PACK_SURVIVOR = re.compile(r"\{\{PACK[:.][^{}]*\}\}")
+
+
+class PackReferenceRetiredError(ValueError):
+    """Raised when a retired {{PACK:...}} reference survives resolution."""
+
+
+def assert_pack_namespace_retired(node):
+    tokens: set = set()
+
+    def _collect(text: str) -> str:
+        tokens.update(_PACK_SURVIVOR.findall(text))
+        return text
+
+    _walk(node, _collect)
+    if tokens:
+        raise PackReferenceRetiredError(
+            "retired industry-pack references cannot be executed: "
+            + ", ".join(sorted(tokens))
+            + "; the industry-package capability was never opened -- replace "
+              "them with ENV/DATA/VAR references in the script editor")
+
+
+def substitute_alias(text: str, store: "VarStore") -> str:
+    """Alias-dot namespace string kernel. Reserved heads stay literal, so the
+    ordering defense lives in the head table instead of in the call sequence."""
+    def repl(m: re.Match) -> str:
+        head, field = m.group(1), m.group(2)
+        if head in _ALIAS_RESERVED_HEADS:
+            return m.group(0)
+        canonical = store.lookup_alias(head)
+        candidates: list = []
+        if canonical is not None:
+            candidates.append(canonical)
+            field_canon = store.lookup_alias(field)
+            if field_canon is not None:
+                candidates.append(canonical + "." + field_canon)
+            candidates.append(canonical + "." + field)
+        candidates.append(head + "." + field)
+        for key in candidates:
+            if key in store:
+                return str(store.get(key))
+        return m.group(0)
+    return _ALIAS_BARE_PATTERN.sub(repl, text)
 
 
 def resolve_alias(node, store: "VarStore") -> Any:
     pass
-    def subst(text: str) -> str:
-        def repl(m: re.Match) -> str:
-            head, field = m.group(1), m.group(2)
-            if head in _ALIAS_RESERVED_HEADS:
-                return m.group(0)
-            canonical = store.lookup_alias(head)
-            candidates: list = []
-            if canonical is not None:
-                candidates.append(canonical)
-                field_canon = store.lookup_alias(field)
-                if field_canon is not None:
-                    candidates.append(canonical + "." + field_canon)
-                candidates.append(canonical + "." + field)
-            candidates.append(head + "." + field)
-            for key in candidates:
-                if key in store:
-                    return str(store.get(key))
-            return m.group(0)
-        return _ALIAS_BARE_PATTERN.sub(repl, text)
-
-    return _walk(node, subst)
+    return _walk(node, lambda t: substitute_alias(t, store))
 
 
 _GEN_PATTERN = re.compile(r"\$\{gen\.([A-Za-z][A-Za-z0-9]*)(?:\((.*?)\))?\}")
@@ -237,20 +335,22 @@ def _parse_gen_args(text: str) -> dict:
     return args
 
 
+def substitute_gen(text: str, seed_events: list) -> str:
+    """${gen.*} namespace string kernel; random family journals {fn, seed}."""
+    def repl(m: re.Match) -> str:
+        name = m.group(1)
+        args = _parse_gen_args(m.group(2) or "")
+        if name in RANDOM_FUNCTIONS:
+            if "seed" not in args:
+                args["seed"] = new_random_seed()
+            seed_events.append({"fn": name, "seed": int(args["seed"])})
+        return genkit_invoke(name, args)
+    return _GEN_PATTERN.sub(repl, text)
+
+
 def resolve_gen(node, seed_events: list) -> Any:
     pass
-    def subst(text: str) -> str:
-        def repl(m: re.Match) -> str:
-            name = m.group(1)
-            args = _parse_gen_args(m.group(2) or "")
-            if name in RANDOM_FUNCTIONS:
-                if "seed" not in args:
-                    args["seed"] = new_random_seed()
-                seed_events.append({"fn": name, "seed": int(args["seed"])})
-            return genkit_invoke(name, args)
-        return _GEN_PATTERN.sub(repl, text)
-
-    return _walk(node, subst)
+    return _walk(node, lambda t: substitute_gen(t, seed_events))
 
 
 _DATA_PATTERN = re.compile(r"\{\{DATA:([A-Za-z_][A-Za-z0-9_]*)\}\}")
@@ -265,21 +365,22 @@ class DataKeyMissingError(ValueError):
         super().__init__(f"数据池中不存在键 {joined}，请在数据池补录该键名或修改用例引用")
 
 
+def substitute_data(text: str, vars: Dict[str, Any], missing: dict) -> str:
+    """DATA namespace string kernel: pool lookup, first-seen miss journal."""
+    def repl(m: re.Match) -> str:
+        key = m.group(1)
+        if key in vars:
+            return str(vars[key])
+        missing[key] = None
+        return m.group(0)
+    return _DATA_PATTERN.sub(repl, text)
+
+
 def resolve_data(node, data_vars: Optional[Dict[str, str]] = None) -> Any:
     pass
     vars = data_vars or {}
     missing: dict = {}
-
-    def subst(text: str) -> str:
-        def repl(m: re.Match) -> str:
-            key = m.group(1)
-            if key in vars:
-                return str(vars[key])
-            missing[key] = None
-            return m.group(0)
-        return _DATA_PATTERN.sub(repl, text)
-
-    resolved = _walk(node, subst)
+    resolved = _walk(node, lambda t: substitute_data(t, vars, missing))
     if missing:
         raise DataKeyMissingError(list(missing))
     return resolved
@@ -298,21 +399,22 @@ class SessionArtifactMissingError(ValueError):
                          "请先执行登录步骤产出该工件（或确认异机搬运的工件仍在有效期内）")
 
 
+def substitute_session(text: str, vars: Dict[str, str], missing: dict) -> str:
+    """SESSION namespace string kernel: session artifact lookup."""
+    def repl(m: re.Match) -> str:
+        key = m.group(1)
+        if key in vars:
+            return str(vars[key])
+        missing[key] = None
+        return m.group(0)
+    return _SESSION_PATTERN.sub(repl, text)
+
+
 def resolve_session(node, session_artifacts: Optional[Dict[str, str]] = None) -> Any:
     pass
     vars = session_artifacts or {}
     missing: dict = {}
-
-    def subst(text: str) -> str:
-        def repl(m: re.Match) -> str:
-            key = m.group(1)
-            if key in vars:
-                return str(vars[key])
-            missing[key] = None
-            return m.group(0)
-        return _SESSION_PATTERN.sub(repl, text)
-
-    resolved = _walk(node, subst)
+    resolved = _walk(node, lambda t: substitute_session(t, vars, missing))
     if missing:
         raise SessionArtifactMissingError(list(missing))
     return resolved
@@ -591,6 +693,24 @@ class _MockRenderEnv:
         self.cursors = {}
 
 
+MockRenderEnv = _MockRenderEnv
+
+
+def substitute_mock(text: str, env: "_MockRenderEnv") -> str:
+    """{{mock.*}} token kernel against one render env (shared cycle cursors)."""
+    def repl(m: re.Match) -> str:
+        name = m.group(1)
+        if name not in MOCK_FUNCTIONS:
+            raise MockTemplateError(
+                # no-cjk-keep: user-facing message relocated verbatim from
+                # resolve_mock during single-pass kernel extraction (R79
+                # exemption ledger: relocation, not a new screen string)
+                "mock 模板未注册的函数「" + name + "」，当前可用函数："  # no-cjk-keep: relocated verbatim
+                + "、".join(MOCK_FUNCTIONS))  # no-cjk-keep: relocated verbatim
+        return _MOCK_BRANCHES[name](m.group(2), m.group(0), env)
+    return _MOCK_PATTERN.sub(repl, text)
+
+
 def resolve_mock(node, request, seed_events: list) -> Any:
     """Recursively render {{mock.*}} placeholders against one served request.
 
@@ -604,16 +724,5 @@ def resolve_mock(node, request, seed_events: list) -> Any:
     shape fails closed with a human-readable message naming what is available.
     """
     env = _MockRenderEnv(request, seed_events)
-
-    def subst(text: str) -> str:
-        def repl(m: re.Match) -> str:
-            name = m.group(1)
-            if name not in MOCK_FUNCTIONS:
-                raise MockTemplateError(
-                    "mock 模板未注册的函数「" + name + "」，当前可用函数："
-                    + "、".join(MOCK_FUNCTIONS))
-            return _MOCK_BRANCHES[name](m.group(2), m.group(0), env)
-        rendered = _MOCK_PATTERN.sub(repl, text)
-        return resolve_gen(rendered, seed_events)
-
-    return _walk(node, subst)
+    return _walk(node,
+                 lambda t: substitute_gen(substitute_mock(t, env), seed_events))

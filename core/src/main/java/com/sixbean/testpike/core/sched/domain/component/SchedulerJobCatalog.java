@@ -59,6 +59,8 @@ public class SchedulerJobCatalog {
         descriptions.put("siteSurveyAttributionSweep", "整站测绘失败归因周期汇总（网络失败原因与页面风险自动归类统计，供列表筛选与报告引用）");
         descriptions.put("credentialScreenshotSweep", "凭证截图原图补扫（解析完成后按记录定位删除原图对象，宽限期外不留存）");
         descriptions.put("honestRefusalRegression", "诚实拒绝回归轮（按基线拒绝语境样本定时复跑对话应答，违例自动入缺陷账，复检通过自动销账）"); // no-cjk-keep: schedule-center display value (locale track pending, all catalog rows are display data)
+        descriptions.put("apiRunSetHeartbeatRound", "集合运行心跳补发轮（为等待中的集合运行补发心跳帧，间隔可热更）");
+        descriptions.put("apiRunSetResumeRound", "集合运行中断续跑轮（把可清除的停滞集合运行续跑，间隔可热更）");
     }
 
     

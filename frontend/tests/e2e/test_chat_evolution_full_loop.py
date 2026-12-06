@@ -31,6 +31,7 @@ from datetime import date
 
 import pytest
 from conftest import (
+    MOUNT_BUDGET_MS,
     BASE_URL,
     _set_sys_config_value,
     assert_no_errors,
@@ -81,7 +82,7 @@ def _reveal_first_card(page, marker: str) -> None:
     the window recomputes.
     """
     body = page.locator('[data-test="chat-dock-body"]')
-    expect(body).to_be_visible(timeout=10000)
+    expect(body).to_be_visible(timeout=MOUNT_BUDGET_MS)
     card = page.locator('[data-test="chat-draft-card"]').filter(has_text=marker)
     for _ in range(30):
         body.evaluate("el => el.scrollTop = 0")
@@ -119,7 +120,7 @@ def test_evolution_propose_confirm_apply_rollback_reload(page, collectors, api_c
         # 1) A real streamed turn + 👎 with a sentence: the observation intake.
         inject_token(page)
         page.goto(f"{BASE_URL}/#/ai/chat?projectId={pid}", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         inp = page.locator('[data-test="chat-dock-input"]')
         inp.fill(f"只回答两个字：评价{token}")
         inp.press("Enter")
@@ -153,7 +154,7 @@ def test_evolution_propose_confirm_apply_rollback_reload(page, collectors, api_c
         #    back from the ledger (pending doors, not a stream echo).
         page.goto(f"{BASE_URL}/#/dashboard", wait_until="domcontentloaded")
         page.goto(f"{BASE_URL}/#/ai/chat?projectId={pid}", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="chat-page-side"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="chat-page-side"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         title_row = page.locator('[data-test="session-row"]').filter(has_text=f"自进化提案 {month}")
         expect(title_row).to_have_count(1, timeout=15000)
         title_row.click()
@@ -169,7 +170,7 @@ def test_evolution_propose_confirm_apply_rollback_reload(page, collectors, api_c
         #    proposal as a NEWER template version (ledger + receipt agree).
         prompt_card.locator('[data-test="chat-draft-confirm"]').click()
         apply_btn = prompt_card.locator('[data-test="chat-draft-apply"]')
-        expect(apply_btn).to_be_visible(timeout=10000)
+        expect(apply_btn).to_be_visible(timeout=MOUNT_BUDGET_MS)
         apply_btn.click()
         receipt = prompt_card.locator('[data-test="chat-draft-receipt"]')
         expect(receipt).to_contain_text(APPLIED_PHRASE, timeout=15000)
@@ -221,7 +222,7 @@ def test_evolution_propose_confirm_apply_rollback_reload(page, collectors, api_c
         # 6) Reload truth: the card still renders, states the undo, and offers
         #    no second rollback door (the once-only rule is the screen's too).
         page.goto(f"{BASE_URL}/#/ai/chat?projectId={pid}", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="chat-page-side"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="chat-page-side"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         reopened = page.locator('[data-test="session-row"]').filter(has_text=f"自进化提案 {month}")
         expect(reopened).to_have_count(1, timeout=15000)
         reopened.click()

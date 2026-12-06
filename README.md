@@ -16,6 +16,9 @@ on real browsers, real devices and real load engines, and learns from every revi
 failure. One closed loop: **requirements → AI generation → human review → real execution →
 operations & governance → feedback back into prompts, skills and samples.**
 
+![testPike closed-loop walkthrough: requirement ledger, AI generation with cost estimate, review
+workbench, execution center and reports](assets/img/readme/demo-closed-loop.gif)
+
 Java 21 microservices · Vue 3 console · Python 3.11 + Playwright executor cluster ·
 pgvector knowledge · MCP in both directions · runs fully offline on a built-in mock LLM.
 

@@ -122,7 +122,7 @@ class WebElementRepairSuggestionTest {
                 () -> healingService.record(webProposal(null, null,
                         "{\"type\":\"testid\",\"value\":\"login-btn\",\"strength\":0.9}",
                         2, "dom")));
-        assertTrue(ex.getMessage().contains("账本条目"), ex.getMessage());
+        assertTrue(ex.getMessage().contains("no ledger entry id"), ex.getMessage());
     }
 
     @Test
@@ -147,7 +147,7 @@ class WebElementRepairSuggestionTest {
             ServiceException ex = assertThrows(ServiceException.class,
                     () -> healingService.record(webProposal(foreignElement, null,
                             "{\"type\":\"testid\",\"value\":\"y\",\"strength\":0.9}", 2, "dom")));
-            assertTrue(ex.getMessage().contains("项目"), ex.getMessage());
+            assertTrue(ex.getMessage().contains("different projects"), ex.getMessage());
         } finally {
             jdbcTemplate.update("DELETE FROM tp_ai_task_event WHERE job_kind = 'element-ledger'"
                     + " AND job_ref = ?", String.valueOf(foreignElement));
@@ -161,7 +161,7 @@ class WebElementRepairSuggestionTest {
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> healingService.record(webProposal(elementId, null,
                         "{\"type\":\"selector\",\"value\":\"x\"}", 2, "dom")));
-        assertTrue(ex.getMessage().contains("锚类型"), ex.getMessage());
+        assertTrue(ex.getMessage().contains("anchor type"), ex.getMessage());
     }
 
     @Test
@@ -169,7 +169,7 @@ class WebElementRepairSuggestionTest {
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> healingService.record(webProposal(elementId, null,
                         "{\"type\":\"testid\",\"value\":\"  \"}", 2, "dom")));
-        assertTrue(ex.getMessage().contains("不能为空"), ex.getMessage());
+        assertTrue(ex.getMessage().contains("anchor value is empty"), ex.getMessage());
     }
 
     @Test
@@ -179,7 +179,7 @@ class WebElementRepairSuggestionTest {
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> healingService.record(webProposal(elementId, "inputText",
                         "{\"type\":\"testid\",\"value\":\"x\",\"strength\":0.9}", 2, "dom")));
-        assertTrue(ex.getMessage().contains("动作"), ex.getMessage());
+        assertTrue(ex.getMessage().contains("must not change the step action"), ex.getMessage());
     }
 
     @Test
@@ -189,7 +189,7 @@ class WebElementRepairSuggestionTest {
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> healingService.record(webProposal(elementId, null,
                         "{\"type\":\"testid\",\"value\":\"x\",\"strength\":0.9}", 1, "dom")));
-        assertTrue(ex.getMessage().contains("产品缺陷"), ex.getMessage());
+        assertTrue(ex.getMessage().contains("product defect"), ex.getMessage());
     }
 
     @Test
@@ -265,7 +265,7 @@ class WebElementRepairSuggestionTest {
         healingService.adopt(1L, id, webElementService.findById(elementId).revision());
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> healingService.adopt(1L, id, webElementService.findById(elementId).revision()));
-        assertTrue(ex.getMessage().contains("已采纳"), ex.getMessage());
+        assertTrue(ex.getMessage().contains("already handled"), ex.getMessage());
     }
 
     @Test

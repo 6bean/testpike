@@ -34,7 +34,7 @@ class McpAccessGuardTest {
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> guard.assertCanManage(user(31L, "TEST_LEAD")));
         assertEquals(40301, ex.getCode());
-        assertTrue(ex.getMessage().contains("系统管理员"),
+        assertTrue(ex.getMessage().contains("system administrator"),
                 () -> "人话须点出角色要求: " + ex.getMessage());
     }
 

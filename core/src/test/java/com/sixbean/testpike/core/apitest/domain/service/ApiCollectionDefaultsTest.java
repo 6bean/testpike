@@ -108,7 +108,7 @@ class ApiCollectionDefaultsTest {
         ServiceException err = assertThrows(ServiceException.class, () ->
                 apiCollectionService.create(1L, new CollectionSaveInput(pid, 0L,
                         "坏头域", null, "{\"name\":\"X\"}", null)));
-        assertTrue(err.getMessage().contains("数组"), err.getMessage());
+        assertTrue(err.getMessage().contains("array of rows"), err.getMessage());
     }
 
     @Test

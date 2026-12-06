@@ -21,12 +21,12 @@ class ExploreEnvelopeLiteralSingleSourceTest {
         while (p != null && !Files.exists(p.resolve("common/src/main/java/com/sixbean/testpike/common/util/ExploreEnvelopeContract.java"))) {
             p = p.getParent();
         }
-        assertTrue(p != null, "仓库根定位失败（common 契约件不可达=对账锚丢失）");
+        assertTrue(p != null, "cannot locate repository root (common contract source unreachable)");
         return p;
     }
 
     @Test
-    void 跨模块主源码零第二处信封字面量() throws Exception {
+    void mainSourcesOfAllModulesKeepSingleEnvelopeLiteralSource() throws Exception {
         List<String> violations = new ArrayList<>();
         for (String module : List.of("core", "ai-service", "admin")) {
             Path mainSrc = repoRoot().resolve(module + "/src/main/java");
@@ -39,7 +39,7 @@ class ExploreEnvelopeLiteralSingleSourceTest {
                 }
             }
         }
-        assertTrue(violations.isEmpty(), () -> "发现契约字面量第二处定义/内联（改用 ExploreEnvelopeContract 常量或判定面）:\n"
+        assertTrue(violations.isEmpty(), () -> "second definition or inline copy of contract literals found (use ExploreEnvelopeContract constants or predicates):\n"
                 + String.join("\n", violations));
     }
 
@@ -62,7 +62,7 @@ class ExploreEnvelopeLiteralSingleSourceTest {
 
     private static void check(Path file, int lineNo, String line, String token, List<String> violations) {
         if (line.contains(token)) {
-            violations.add(file.getFileName() + ":L" + lineNo + " 内联 " + token + " → " + line);
+            violations.add(file.getFileName() + ":L" + lineNo + " inline copy of " + token + " -> " + line);
         }
     }
 }

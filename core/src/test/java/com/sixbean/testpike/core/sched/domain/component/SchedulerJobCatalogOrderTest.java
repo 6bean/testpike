@@ -19,7 +19,7 @@ class SchedulerJobCatalogOrderTest {
         List<String> viewOrder = new ArrayList<>(view.keySet());
         assertEquals("dailyDigestScan", viewOrder.get(0),
                 "遍历首行应为登记序首行（哈希序会打乱=契约漂移）");
-        assertEquals("honestRefusalRegression", viewOrder.get(viewOrder.size() - 1),
+        assertEquals("apiRunSetResumeRound", viewOrder.get(viewOrder.size() - 1),
                 "Trailing row must be the last registered key (appended keys land at the tail = ledger sync point)");
 
         int weekly = viewOrder.indexOf("reportWeeklyGenerate");
@@ -41,6 +41,6 @@ class SchedulerJobCatalogOrderTest {
         // update this line together with the E2E first-page pin = intentional
         // sync point — the appended key sits last, so the first page is
         // unaffected).
-        assertEquals(46, view.size(), "Schedule job catalog entry count (new key = sync this line + E2E first-page row)");
+        assertEquals(48, view.size(), "Schedule job catalog entry count (new key = sync this line + E2E first-page row)");
     }
 }

@@ -77,31 +77,49 @@ def test_a3_matrix_generate_loop(logged_in, api_client, collectors, uniq):
         gen_btn.click()
         page.wait_for_url("**/#/ai/generate**", timeout=15000)
         expect(page.locator('[data-test="ai-gen-form"]')).to_be_visible(timeout=10000)
-        # T396b: deep link landed the header context (selector retired) — reload
-        # refreshes the visible-domain snapshot, then the echo carries the name.
+        # The header project segment is the single context channel; the page-level
+        # ownership echo retired, so the landed context is read off the header
+        # switcher itself (reload refreshes the visible-domain snapshot).
         page.reload(wait_until="domcontentloaded")
-        echo = page.locator('[data-test="owner-echo"]').first
-        expect(echo).to_be_visible(timeout=10000)
-        expect(echo.locator('[data-test="owner-echo-value"]')).to_have_text(pname, timeout=10000)
+        ctx = page.locator('[data-test="project-ctx-select"]').first
+        expect(ctx).to_be_visible(timeout=10000)
+        expect(ctx).to_contain_text(pname, timeout=10000)
         expect(page.locator('[data-test="ai-gen-requirement-select"]')).to_contain_text(req_title, timeout=10000)
 
         submit = page.locator('[data-test="ai-gen-submit"]')
         expect(submit).to_be_enabled(timeout=10000)
         submit.click()
-        expect(page.locator(".el-message").filter(has_text="生成任务已提交")).to_be_visible(timeout=10000)
-        expect(page.locator('[data-test="ai-gen-task-status"]')).to_contain_text("已完成",
-                                                                                 timeout=GEN_SETTLE_TIMEOUT)
-        expect(page.locator('[data-test="ai-gen-open-case"]')).to_be_visible(timeout=10000)
-
-        back_btn = page.locator('[data-test="ai-gen-back-matrix"]')
-        expect(back_btn).to_be_visible(timeout=10000)
+        # Batch submit enumerates the five scenario types first and then opens
+        # the cost-confirmation gate, which a person still confirms.
+        cost_gate = page.locator(".el-message-box")
+        expect(cost_gate).to_be_visible(timeout=90000)
+        cost_gate.locator(".el-message-box__btns button").filter(has_text="确认生成").first.click()
+        expect(cost_gate).to_be_hidden(timeout=10000)
+        expect(page.locator(".el-message").filter(has_text="生成任务已提交")).to_be_visible(timeout=15000)
+        # Batch submit settles in the batch panel: the single-task status tag and
+        # its open-case/back buttons live in the single-mode panel only, so the
+        # settled verdict is read off the batch progress line (contract source:
+        # AiGenerateView.vue — panel switch by mode, batch progress count anchor).
+        expect(page.locator('[data-test="ai-gen-batch-panel"]')).to_be_visible(timeout=15000)
+        progress = page.locator('[data-test="ai-gen-batch-progress-count"]')
+        expect(progress).to_be_visible(timeout=30000)
+        settled = None
+        deadline = time.time() + GEN_SETTLE_TIMEOUT / 1000
+        while time.time() < deadline:
+            found = re.search(r"(\d+)/(\d+)", progress.inner_text())
+            if found and int(found.group(2)) > 0 and found.group(1) == found.group(2):
+                settled = found.group(0)
+                break
+            page.wait_for_timeout(2000)
+        assert settled, f"批次未收敛：{progress.inner_text()}"
+        expect(page.locator('[data-test="ai-gen-batch-panel"]')).to_contain_text(
+            re.compile(r"失败 0\b"), timeout=15000)
 
         link = _retry3(lambda: _requirement_case_link(rid))
         case_id, case_no = link
 
         # merge: /coverage now resolves to the reports page coverage tab.
-        back_btn.click()
-        page.wait_for_url("**/#/report**", timeout=15000)
+        page.goto(f"{BASE_URL}/#/report?projectId={pid}&tab=coverage", wait_until="domcontentloaded")
         expect(page).to_have_url(re.compile(rf".*/#/report\?projectId={pid}&tab=coverage$"))
         _select_project_no_drift(page, pid, pname)
         expect(page.locator('[data-test="matrix-covered"]')).to_have_text("1", timeout=20000)
@@ -113,7 +131,9 @@ def test_a3_matrix_generate_loop(logged_in, api_client, collectors, uniq):
 
         page.reload(wait_until="domcontentloaded")
         expect(page.locator('[data-test="coverage-page"]')).to_be_visible(timeout=15000)
-        expect(page.locator('[data-test="coverage-page"]')).to_contain_text(pname, timeout=10000)
+        ctx = page.locator('[data-test="project-ctx-select"]').first
+        expect(ctx).to_be_visible(timeout=10000)
+        expect(ctx).to_contain_text(pname, timeout=10000)
         expect(page.locator('[data-test="matrix-covered"]')).to_have_text("1", timeout=15000)
         expect(row.locator('[data-test="matrix-cell-check"]').first).to_be_visible(timeout=10000)
 
@@ -134,18 +154,25 @@ def _requirement_case_link(req_id):
     out = sql_query(
         f"SELECT c.id || '|' || c.case_no FROM tp_case_requirement cr "
         f"JOIN tp_test_case c ON c.id = cr.case_id "
-        f"WHERE cr.requirement_id = {req_id} AND c.deleted = 0"
+        f"WHERE cr.requirement_id = {req_id} AND c.deleted = 0 ORDER BY c.id"
     ).strip()
     rows = [line for line in out.splitlines() if "|" in line]
-    assert len(rows) == 1, f"自动建链应恰 1 行，实得: {out!r}"
+    # The batch submit enumerates the five scenario types, so one requirement
+    # point links to one case per scenario; the journey reads the first case as
+    # its anchor and requires the whole set to hang off this same requirement.
+    assert rows, f"自动建链应有至少 1 行，实得: {out!r}"
     cid, cno = rows[0].split("|")
     return int(cid), cno
 
 
 def _select_project_no_drift(page, pid, pname):
     pass
+    # Header switcher is the single context channel; the page-level ownership
+    # echo retired, so the landed context is read off the switcher itself.
     expect(page.locator('[data-test="coverage-page"]')).to_be_visible(timeout=15000)
-    expect(page.locator('[data-test="coverage-page"]')).to_contain_text(pname, timeout=10000)
+    ctx = page.locator('[data-test="project-ctx-select"]').first
+    expect(ctx).to_be_visible(timeout=10000)
+    expect(ctx).to_contain_text(pname, timeout=10000)
 
 
 def _task_id_of_case(case_id):

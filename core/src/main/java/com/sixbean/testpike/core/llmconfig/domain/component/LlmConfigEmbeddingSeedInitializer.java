@@ -1,7 +1,11 @@
 package com.sixbean.testpike.core.llmconfig.domain.component;
 
+import com.sixbean.testpike.core.audit.api.dto.AuditLogInput;
+import com.sixbean.testpike.core.audit.domain.service.AuditLogService;
 import com.sixbean.testpike.core.llmconfig.api.dto.LlmConfigInput;
 import com.sixbean.testpike.core.llmconfig.domain.service.LlmConfigService;
+import java.util.List;
+import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -49,16 +53,19 @@ public class LlmConfigEmbeddingSeedInitializer implements ApplicationRunner {
 
     private final LlmConfigService llmConfigService;
     private final JdbcTemplate jdbcTemplate;
+    private final AuditLogService auditLogService;
     private final String gatewayBaseUrl;
     private final String gatewayApiKey;
 
     public LlmConfigEmbeddingSeedInitializer(
             LlmConfigService llmConfigService,
             JdbcTemplate jdbcTemplate,
+            AuditLogService auditLogService,
             @Value("${LLM_BASE_URL:}") String gatewayBaseUrl,
             @Value("${LLM_API_KEY:}") String gatewayApiKey) {
         this.llmConfigService = llmConfigService;
         this.jdbcTemplate = jdbcTemplate;
+        this.auditLogService = auditLogService;
         this.gatewayBaseUrl = gatewayBaseUrl;
         this.gatewayApiKey = gatewayApiKey;
     }
@@ -80,13 +87,24 @@ public class LlmConfigEmbeddingSeedInitializer implements ApplicationRunner {
     /**
      * Re-creates the default embedding row when the baseline anchor is missing.
      *
-     * @return 1 when the row was seeded, 0 when it already exists or no gateway
-     *         endpoint is configured (idempotent, safe to call repeatedly)
+     * <p>Revive-first rule: when only a disabled same-name row is left (a test
+     * or a manual toggle parked it with status=0), a re-create would hit the
+     * duplicate-name guard and deadlock the whole baseline replay channel — the
+     * milestone window proved the row stays drifted across restarts. Reviving
+     * the existing row in place keeps credentials, history and the frozen shape
+     * intact, so the replay channel stays self-healing.
+     *
+     * @return 1 when the row was seeded or revived, 0 when an active anchor
+     *         already exists or no gateway endpoint is configured (idempotent,
+     *         safe to call repeatedly)
      */
     public int seedIfMissing() {
         Integer present = jdbcTemplate.queryForObject(PRESENCE_SQL, Integer.class);
         if (present != null && present > 0) {
             return 0;
+        }
+        if (reviveDisabledFactoryRow()) {
+            return 1;
         }
         if (gatewayBaseUrl == null || gatewayBaseUrl.isBlank()) {
             log.warn("未配置 LLM_BASE_URL（OpenAI 兼容网关基址），跳过默认向量模型清单行注册；"
@@ -102,5 +120,33 @@ public class LlmConfigEmbeddingSeedInitializer implements ApplicationRunner {
                         + "更换向量模型需按页面提示重建向量表，否则检索会因维度不一致被拒绝",
                 null, null, LlmConfigInput.TYPE_EMBEDDING, EMBEDDING_DIMENSION));
         return 1;
+    }
+
+    /**
+     * Flip a disabled same-name factory row back to active. The default flag is
+     * only re-armed when the embedding domain lost it entirely (same guarded
+     * shape as the L2 fixture restore), so the per-type unique default index
+     * can never be violated here. Each revival writes one audit row through the
+     * shared ledger channel (append-only, operator = seed operator).
+     *
+     * @return true when a parked row was found and revived
+     */
+    private boolean reviveDisabledFactoryRow() {
+        List<Long> parked = jdbcTemplate.queryForList(
+                "SELECT id FROM tp_llm_config WHERE name = ? AND status = 0 ORDER BY id LIMIT 1",
+                Long.class, SEED_ROW_NAME);
+        if (parked.isEmpty()) {
+            return false;
+        }
+        Long rowId = parked.get(0);
+        jdbcTemplate.update("UPDATE tp_llm_config SET status = 1 WHERE id = ?", rowId);
+        jdbcTemplate.update("UPDATE tp_llm_config SET is_default = 1 WHERE id = ? AND NOT EXISTS ("
+                + "SELECT 1 FROM tp_llm_config t2 "
+                + "WHERE t2.model_type = 2 AND t2.is_default = 1 AND t2.status = 1)", rowId);
+        auditLogService.record(new AuditLogInput(SEED_OPERATOR_ID, null, "llm_config",
+                String.valueOf(rowId), "update", Map.of("status", 0),
+                Map.of("status", 1, "mode", "factory-seed-revive")));
+        log.info("Revived the parked default embedding row id={} (baseline self-heal channel)", rowId);
+        return true;
     }
 }

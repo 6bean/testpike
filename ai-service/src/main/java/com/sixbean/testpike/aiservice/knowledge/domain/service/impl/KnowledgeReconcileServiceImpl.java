@@ -8,9 +8,11 @@ import com.sixbean.testpike.aiservice.knowledge.domain.component.KnowledgeChunkD
 import com.sixbean.testpike.aiservice.knowledge.domain.component.KnowledgeContentChunker;
 import com.sixbean.testpike.aiservice.knowledge.domain.component.KnowledgeLangResolver;
 import com.sixbean.testpike.aiservice.knowledge.domain.component.KnowledgeMetadataFields;
+import com.sixbean.testpike.aiservice.knowledge.domain.component.KnowledgeRebuildListener;
 import com.sixbean.testpike.aiservice.knowledge.domain.component.KnowledgeRebuildSplitSettings;
 import com.sixbean.testpike.aiservice.knowledge.domain.service.KnowledgeReconcileService;
 import com.sixbean.testpike.aiservice.llm.api.dto.LlmAuditRequest;
+import com.sixbean.testpike.aiservice.llm.domain.component.EmbeddingProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.document.Document;
@@ -21,6 +23,9 @@ import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Service;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -52,61 +57,105 @@ public class KnowledgeReconcileServiceImpl implements KnowledgeReconcileService 
     private final KnowledgeLangResolver langResolver;
     private final KnowledgeContentChunker chunker;
     private final KnowledgeRebuildSplitSettings splitSettings;
+    private final EmbeddingProperties embeddingProperties;
 
     public KnowledgeReconcileServiceImpl(VectorStore vectorStore,
                                          NamedParameterJdbcTemplate jdbcTemplate,
                                          CoreGateway coreGateway,
-                                         KnowledgeLangResolver langResolver) {
+                                         KnowledgeLangResolver langResolver,
+                                         EmbeddingProperties embeddingProperties) {
         this.vectorStore = vectorStore;
         this.jdbcTemplate = jdbcTemplate;
         this.coreGateway = coreGateway;
         this.langResolver = langResolver;
         this.chunker = new KnowledgeContentChunker();
         this.splitSettings = new KnowledgeRebuildSplitSettings(coreGateway);
+        this.embeddingProperties = embeddingProperties;
     }
 
     @Override
     public KnowledgeReconcileResult reconcile() {
-        return repair(false);
+        return repair(false, KnowledgeRebuildListener.NONE, false);
     }
 
     @Override
     public KnowledgeReconcileResult rebuildAll() {
-        return repair(true);
+        return repair(true, KnowledgeRebuildListener.NONE, false);
+    }
+
+    @Override
+    public KnowledgeReconcileResult rebuildAll(KnowledgeRebuildListener listener) {
+        return repair(true, listener == null ? KnowledgeRebuildListener.NONE : listener, false);
+    }
+
+    @Override
+    public KnowledgeReconcileResult rebuildAll(boolean forceAll, KnowledgeRebuildListener listener) {
+        return repair(true, listener == null ? KnowledgeRebuildListener.NONE : listener, forceAll);
     }
 
     
-    private KnowledgeReconcileResult repair(boolean fullRebuild) {
+    private KnowledgeReconcileResult repair(boolean fullRebuild, KnowledgeRebuildListener listener,
+                                            boolean forceAll) {
         List<Map<String, Object>> ledgerRows = jdbcTemplate.queryForList(
-                "SELECT id, project_id, source_type, source_ref, title, content"
+                "SELECT id, project_id, source_type, source_ref, title, content,"
+                        + " content_hash, embedding_signature"
                         + " FROM tp_knowledge_doc WHERE status = '" + KnowledgeMetadataFields.ACTIVE + "' ORDER BY id",
                 new MapSqlParameterSource());
         Set<Long> vectorDocIds = listVectorDocIds();
+        Set<Long> existingProjectIds = listProjectIds();
+        String currentSignature = currentEmbeddingSignature();
 
-        List<Long> missingDocIds = ledgerRows.stream()
+        // Documents whose owning project was purged are permanent orphans: they
+        // can never resolve a language, can never be reached through a project
+        // scope, and every rebuild would re-embed them forever. Skip them as one
+        // aggregate count; the project purge itself removes the rows from now on.
+        List<Map<String, Object>> liveRows = new ArrayList<>(ledgerRows.size());
+        int orphanSkipped = 0;
+        for (Map<String, Object> row : ledgerRows) {
+            long projectId = ((Number) row.get("project_id")).longValue();
+            if (existingProjectIds.contains(projectId)) {
+                liveRows.add(row);
+            } else {
+                orphanSkipped++;
+            }
+        }
+
+        List<Long> missingDocIds = liveRows.stream()
                 .map(row -> ((Number) row.get("id")).longValue())
                 .filter(id -> !vectorDocIds.contains(id))
                 .collect(Collectors.toList());
 
-        Set<Long> ledgerActiveIds = ledgerRows.stream()
+        Set<Long> ledgerActiveIds = liveRows.stream()
                 .map(row -> ((Number) row.get("id")).longValue())
                 .collect(Collectors.toSet());
         List<Long> orphanDocIds = vectorDocIds.stream()
                 .filter(id -> !ledgerActiveIds.contains(id))
                 .collect(Collectors.toList());
 
-        List<Long> targets = fullRebuild
-                ? ledgerRows.stream().map(row -> ((Number) row.get("id")).longValue()).toList()
-                : missingDocIds;
+        List<Long> targets;
+        if (!fullRebuild) {
+            targets = missingDocIds;
+        } else if (forceAll) {
+            targets = liveRows.stream().map(row -> ((Number) row.get("id")).longValue()).toList();
+        } else {
+            targets = liveRows.stream()
+                    .filter(row -> needsReembed(row, vectorDocIds, currentSignature))
+                    .map(row -> ((Number) row.get("id")).longValue())
+                    .collect(Collectors.toList());
+        }
+        int skippedUnchanged = fullRebuild ? liveRows.size() - targets.size() : 0;
         List<Long> repairedDocIds = new ArrayList<>();
         List<KnowledgeOversizedSkip> skippedOversized = new ArrayList<>();
         List<KnowledgeSplitDoc> splitDocs = new ArrayList<>();
+        int walked = 0;
 
         for (Long docId : targets) {
             Map<String, Object> row = ledgerRows.stream()
                     .filter(r -> ((Number) r.get("id")).longValue() == docId)
                     .findFirst().orElseThrow();
-            repairOne(row, repairedDocIds, splitDocs, skippedOversized);
+            repairOne(row, repairedDocIds, splitDocs, skippedOversized, currentSignature);
+            walked++;
+            listener.onDocumentProcessed(walked, targets.size());
         }
         for (Long docId : orphanDocIds) {
             vectorStore.delete(KnowledgeMetadataFields.DOC_ID + " == " + docId);
@@ -114,15 +163,73 @@ public class KnowledgeReconcileServiceImpl implements KnowledgeReconcileService 
 
         KnowledgeReconcileResult result = new KnowledgeReconcileResult(
                 repairedDocIds, orphanDocIds, ledgerRows.size(), countVectorRows(),
-                skippedOversized, splitDocs);
+                skippedOversized, splitDocs, skippedUnchanged, orphanSkipped);
         if (!result.clean() || (fullRebuild && !skippedOversized.isEmpty())) {
             audit(fullRebuild, result);
         }
-        log.info("G1 knowledge {} finished: ledgerActive={} missingReembed={} orphanDeleted={} splitDocs={} skippedOversized={} vectorRows={}",
+        log.info("G1 knowledge {} finished: ledgerActive={} missingReembed={} orphanDeleted={} splitDocs={}"
+                        + " skippedOversized={} skippedUnchanged={} orphanSkipped={} vectorRows={}",
                 fullRebuild ? "full rebuild" : "reconcile", ledgerRows.size(),
                 missingDocIds.size(), orphanDocIds.size(), splitDocs.size(),
-                skippedOversized.size(), result.vectorRowsAfter());
+                skippedOversized.size(), skippedUnchanged, orphanSkipped, result.vectorRowsAfter());
         return result;
+    }
+
+    /**
+     * A row is re-embedded unless the vector row exists, its stored content
+     * hash matches the current content, and its stored embedding signature
+     * matches the model/dimension/chunking parameters in force right now.
+     * Rows stamped before this column existed carry no hash and rebuild once.
+     */
+    private boolean needsReembed(Map<String, Object> row, Set<Long> vectorDocIds, String signature) {
+        long docId = ((Number) row.get("id")).longValue();
+        if (!vectorDocIds.contains(docId)) {
+            return true;
+        }
+        Object storedHash = row.get("content_hash");
+        Object storedSignature = row.get("embedding_signature");
+        if (storedHash == null || storedSignature == null) {
+            return true;
+        }
+        return !String.valueOf(storedHash).equals(contentHash(String.valueOf(row.get("content"))))
+                || !String.valueOf(storedSignature).equals(signature);
+    }
+
+    /** Digest of the embedding model, dimension and chunking knobs in force. */
+    private String currentEmbeddingSignature() {
+        String raw = embeddingProperties == null ? "unknown"
+                : embeddingProperties.getModel() + "|" + embeddingProperties.getDimension()
+                + "|" + splitSettings.chunkMaxTokens() + "|" + splitSettings.chunkOverlapTokens();
+        return sha256Hex(raw);
+    }
+
+    private static String contentHash(String content) {
+        return sha256Hex(content == null ? "" : content);
+    }
+
+    private static String sha256Hex(String value) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest(value.getBytes(StandardCharsets.UTF_8));
+            StringBuilder hex = new StringBuilder(digest.length * 2);
+            for (byte b : digest) {
+                hex.append(Character.forDigit((b >> 4) & 0xF, 16));
+                hex.append(Character.forDigit(b & 0xF, 16));
+            }
+            return hex.toString();
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException("SHA-256 is unavailable", impossible);
+        }
+    }
+
+    private void stampVectorized(long docId, String content, String signature) {
+        jdbcTemplate.update(
+                "UPDATE tp_knowledge_doc SET content_hash = :contentHash,"
+                        + " embedding_signature = :signature, vectorized_at = now() WHERE id = :docId",
+                new MapSqlParameterSource()
+                        .addValue("contentHash", contentHash(content))
+                        .addValue("signature", signature)
+                        .addValue("docId", docId));
     }
 
     
@@ -138,7 +245,8 @@ public class KnowledgeReconcileServiceImpl implements KnowledgeReconcileService 
      */
     private void repairOne(Map<String, Object> ledgerRow, List<Long> repairedDocIds,
                            List<KnowledgeSplitDoc> splitDocs,
-                           List<KnowledgeOversizedSkip> skippedOversized) {
+                           List<KnowledgeOversizedSkip> skippedOversized,
+                           String embeddingSignature) {
         long docId = ((Number) ledgerRow.get("id")).longValue();
         long projectId = ((Number) ledgerRow.get("project_id")).longValue();
         String sourceType = String.valueOf(ledgerRow.get("source_type"));
@@ -163,6 +271,7 @@ public class KnowledgeReconcileServiceImpl implements KnowledgeReconcileService 
         if (!oversized) {
             vectorStore.delete(KnowledgeMetadataFields.DOC_ID + " == " + docId);
             vectorStore.add(List.of(whole));
+            stampVectorized(docId, content, embeddingSignature);
             repairedDocIds.add(docId);
             return;
         }
@@ -197,6 +306,7 @@ public class KnowledgeReconcileServiceImpl implements KnowledgeReconcileService 
         }
         vectorStore.delete(KnowledgeMetadataFields.DOC_ID + " == " + docId);
         vectorStore.add(chunks);
+        stampVectorized(docId, content, embeddingSignature);
         repairedDocIds.add(docId);
         splitDocs.add(new KnowledgeSplitDoc(docId, title, content.length(), chunks.size()));
         log.info("knowledge oversized row auto-split and re-embedded id={} title={} chars={} chunks={}",
@@ -211,6 +321,16 @@ public class KnowledgeReconcileServiceImpl implements KnowledgeReconcileService 
         return new HashSet<>(jdbcTemplate.queryForList(
                 "SELECT DISTINCT (metadata->>'doc_id')::bigint FROM knowledge.tp_knowledge_chunk",
                 new MapSqlParameterSource(), Long.class));
+    }
+
+    /**
+     * Ids of every project that still exists. Ledger rows anchor their project
+     * through a plain column, so existence is checked in one set here instead
+     * of one remote call per row.
+     */
+    private Set<Long> listProjectIds() {
+        return new HashSet<>(jdbcTemplate.queryForList(
+                "SELECT id FROM tp_project", new MapSqlParameterSource(), Long.class));
     }
 
     private int countVectorRows() {
@@ -243,6 +363,8 @@ public class KnowledgeReconcileServiceImpl implements KnowledgeReconcileService 
         after.put("split_docs", result.splitDocs().size());
         after.put("split_chunks_total", result.splitDocs().stream()
                 .mapToInt(KnowledgeSplitDoc::chunks).sum());
+        after.put("skipped_unchanged", result.skippedUnchanged());
+        after.put("orphan_skipped", result.orphanSkipped());
         after.put("vector_rows_after", result.vectorRowsAfter());
         coreGateway.writeAudit(new LlmAuditRequest(null, 0L, AUDIT_OBJECT_TYPE,
                 "knowledge-reconcile", "KB_RECONCILE", before, after));

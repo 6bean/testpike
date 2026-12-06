@@ -22,7 +22,10 @@ Purpose (single place, honest ledger):
   refuse-at-assembly assertion lands with the evolution stage — this gate owns
   the pattern set so both phases read one source.
 
-Exit codes: 0 = ledger reconciled, 1 = unpointed gaps or negative hits.
+Exit codes: 0 = ledger reconciled, 1 = unpointed gaps or negative hits,
+             2 = REFUSED (the gate could not prove the population it would judge:
+             a declared source, the disposition ledger or the live DB row set was
+             unreadable, or the parsed population fell below its floor).
 Modes:
   --check      (default) reconcile against dispositions, print named gaps
   --emit       print the live ledger JSON (no disposition logic)
@@ -37,8 +40,11 @@ import json
 import os
 import re
 import sys
+import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+from gate_support import PopulationUnproven, parse_positive_int, read_json_object  # noqa: E402
 MENU_TS = os.path.join(ROOT, "frontend", "src", "config", "menuStructure.ts")
 ROUTES_TS = os.path.join(ROOT, "frontend", "src", "router", "routes.ts")
 GENKIT_SEED = os.path.join(
@@ -245,6 +251,121 @@ def mcp_shape_findings(catalog_text, gateway_text, handler_text):
             findings.append(f"{declared}: shape element 5 declared confirm-gated tool is "
                             f"absent from the catalog (stale gate declaration)")
     return findings
+
+
+SEED_SOURCES = [
+    GENKIT_SEED, CASEWRITE_SEED, TAGWRITE_SEED, PPTWRITE_SEED, SKILLWRITE_SEED,
+    REVIEWWRITE_SEED, PLANWRITE_SEED, BATCHWRITE_SEED, REPORTWRITE_SEED,
+    APITESTWRITE_SEED, APISPECWRITE_SEED, PERFLAUNCH_SEED, RESERVATION_SEED,
+    POPUP_RULE_SEED, MOCK_SPACE_SEED, MOCK_STUB_SEED, AIGEN_BATCH_SEED,
+    DEFECT_SEED, DATA_FACTORY_SEED, EXPLORE_SEED,
+]
+SOURCE_FILES = ([MENU_TS, ROUTES_TS] + SEED_SOURCES
+                + [os.path.join(ROOT, rel) for rel in META_TOOL_SOURCES]
+                + [MCP_CATALOG, MCP_GATEWAY, MCP_HANDLER] + [DISPOSITIONS])
+MIN_LEAVES_ENV = "TOOL_COVERAGE_MIN_LEAVES"
+MIN_LEAVES_DEFAULT = 60
+MIN_VIEW_RATIO_ENV = "TOOL_COVERAGE_MIN_VIEW_RATIO"
+MIN_VIEW_RATIO_DEFAULT = 0.9
+
+
+def source_population():
+    """Which declared sources this round could actually read.
+
+    The verdict is only as wide as this population: a source that vanished must
+    be named instead of quietly shrinking the ledger it feeds (P18).
+    """
+    readable, unreadable = 0, []
+    for path in SOURCE_FILES:
+        try:
+            with open(path, encoding="utf-8") as handle:
+                handle.read(1)
+            readable += 1
+        except OSError:
+            unreadable.append(os.path.relpath(path, ROOT))
+    return readable, unreadable
+
+
+def guarded_build_ledger():
+    """Build the ledger, refusing by name when a declared source is unreadable."""
+    try:
+        return build_ledger()
+    except OSError as exc:
+        name = os.path.relpath(exc.filename, ROOT) if exc.filename else "unknown source"
+        raise PopulationUnproven(f"SOURCE_UNREADABLE {name}: {exc}") from None
+
+
+def load_dispositions():
+    """Read the disposition ledger; a missing file means empty (repair path),
+    a corrupt one is a refusal, never an empty ledger."""
+    state, data, reason = read_json_object(DISPOSITIONS)
+    if state == "missing":
+        return {}
+    if state == "corrupt":
+        raise PopulationUnproven(f"DISPOSITIONS_CORRUPT {os.path.relpath(DISPOSITIONS, ROOT)}: {reason}")
+    entries = data.get("entries")
+    if not isinstance(entries, list):
+        raise PopulationUnproven("DISPOSITIONS_CORRUPT entries is not a list")
+    return {e["leaf"]: e for e in entries if isinstance(e, dict) and e.get("leaf")}
+
+
+def require_dispositions(dispositions):
+    """An empty ledger cannot adjudicate anything — refuse instead of passing."""
+    if not dispositions:
+        raise PopulationUnproven(
+            "DISPOSITIONS_MISSING " + os.path.relpath(DISPOSITIONS, ROOT)
+            + " — run --bootstrap then adjudicate every row")
+    return dispositions
+
+
+def db_payload_from(payload):
+    """A DB read error is an unproven population, not a clean ledger line."""
+    if payload.get("error"):
+        raise PopulationUnproven(f"DB_UNREADABLE {payload['error']}")
+    return payload
+
+
+def population_floors(ledger):
+    """Parse the two population floors from env; any unreadable value refuses."""
+    min_leaves = parse_positive_int(os.environ.get(MIN_LEAVES_ENV, MIN_LEAVES_DEFAULT), MIN_LEAVES_ENV)
+    raw_ratio = os.environ.get(MIN_VIEW_RATIO_ENV, MIN_VIEW_RATIO_DEFAULT)
+    try:
+        min_ratio = float(raw_ratio)
+    except (TypeError, ValueError):
+        raise PopulationUnproven(f"{MIN_VIEW_RATIO_ENV} is not a number: {raw_ratio!r}") from None
+    if not 0.0 < min_ratio <= 1.0:
+        raise PopulationUnproven(f"{MIN_VIEW_RATIO_ENV} is outside (0, 1]: {raw_ratio!r}")
+    leaves = ledger["leaves"]
+    if len(leaves) < min_leaves:
+        raise PopulationUnproven(
+            f"BELOW_FLOOR menu_leaves={len(leaves)} < floor={min_leaves} ({MIN_LEAVES_ENV})")
+    with_view = sum(1 for lf in leaves if lf.get("view"))
+    ratio = with_view / len(leaves) if leaves else 0.0
+    if ratio < min_ratio:
+        raise PopulationUnproven(
+            f"BELOW_FLOOR leaves_with_view={with_view}/{len(leaves)} ratio={ratio:.3f}"
+            f" < floor={min_ratio} ({MIN_VIEW_RATIO_ENV}) — routes.ts did not resolve the menu leaves")
+    return min_leaves, min_ratio
+
+
+def population_line(ledger, dispositions, floors, db_state):
+    """One line, printed every round before the verdict: what was read, and the
+    floors it is judged against."""
+    readable, unreadable = source_population()
+    leaves = ledger["leaves"]
+    return "tool-coverage population: " + json.dumps({
+        "sources": readable,
+        "sources_declared": len(SOURCE_FILES),
+        "sources_unreadable": unreadable,
+        "menu_leaves": len(leaves),
+        "leaves_with_view": sum(1 for lf in leaves if lf.get("view")),
+        "leaves_with_actions": sum(1 for lf in leaves if lf.get("actions")),
+        "builtin_tools": len(ledger["builtinTools"]),
+        "dispositions": len(dispositions),
+        "floor_min_leaves": floors[0],
+        "floor_min_view_ratio": floors[1],
+        "db": db_state,
+    })
 
 
 def leaves_from_menu():
@@ -475,13 +596,6 @@ def db_reconcile():
         conn.close()
 
 
-def load_dispositions():
-    if not os.path.isfile(DISPOSITIONS):
-        return {}
-    data = json.load(open(DISPOSITIONS, encoding="utf-8"))
-    return {e["leaf"]: e for e in data.get("entries", [])}
-
-
 def check(ledger, dispositions):
     gaps, unaccounted = [], []
     leaves = ledger["leaves"]
@@ -619,8 +733,122 @@ def selftest():
     if not clean_ok:
         print("SELFTEST FAIL: clean ledger not reconciled (fix dispositions first)")
         return 1
-    print("SELFTEST PASS: dirty pointed + clean quiet")
+    refusal_cases, refusal_failures = refusal_selftest()
+    if refusal_failures:
+        print(f"SELFTEST FAIL: {len(refusal_failures)}/{refusal_cases} refusal fixtures not proven")
+        return 1
+    print(f"SELFTEST PASS: dirty pointed + clean quiet + {refusal_cases} refusal fixtures")
     return 0
+
+
+def refusal_selftest():
+    """Fixtures for the three-state refusals and the population floors.
+
+    Every unproven read must refuse by name (not traceback, not a clean line),
+    the floors must trip on a collapsed population, and the live tree must clear
+    them — an inert refusal or an over-tight floor is itself a defect (R43).
+    """
+    cases, failures = 0, []
+
+    def expect_refusal(label, fn, needle):
+        nonlocal cases
+        cases += 1
+        try:
+            fn()
+        except PopulationUnproven as exc:
+            if needle not in str(exc):
+                failures.append(f"{label}: refusal text lacks {needle!r}: {exc}")
+            return
+        except Exception as exc:  # noqa: BLE001 - any other exception type is the finding
+            failures.append(f"{label}: raised {type(exc).__name__} instead of a refusal: {exc}")
+            return
+        failures.append(f"{label}: no refusal raised")
+
+    global MENU_TS, ROUTES_TS, GENKIT_SEED, DISPOSITIONS
+    saved = (MENU_TS, ROUTES_TS, GENKIT_SEED, DISPOSITIONS)
+    tmp = tempfile.mkdtemp(prefix="tool-coverage-selftest-")
+    live = build_ledger()
+    try:
+        MENU_TS = os.path.join(tmp, "absent-menu.ts")
+        expect_refusal("menu-unreadable", guarded_build_ledger, "absent-menu.ts")
+        MENU_TS = saved[0]
+        ROUTES_TS = os.path.join(tmp, "absent-routes.ts")
+        expect_refusal("routes-unreadable", guarded_build_ledger, "SOURCE_UNREADABLE")
+        ROUTES_TS = saved[1]
+        GENKIT_SEED = os.path.join(tmp, "absent-seed.java")
+        expect_refusal("seed-unreadable", guarded_build_ledger, "SOURCE_UNREADABLE")
+        GENKIT_SEED = saved[2]
+
+        corrupt = os.path.join(tmp, "corrupt.json")
+        with open(corrupt, "w", encoding="utf-8") as fh:
+            fh.write("{not json")
+        DISPOSITIONS = corrupt
+        expect_refusal("dispositions-corrupt", load_dispositions, "DISPOSITIONS_CORRUPT")
+        DISPOSITIONS = os.path.join(tmp, "absent.json")
+        expect_refusal("dispositions-missing",
+                       lambda: require_dispositions(load_dispositions()), "DISPOSITIONS_MISSING")
+        DISPOSITIONS = saved[3]
+
+        expect_refusal("db-unreadable",
+                       lambda: db_payload_from({"error": "psycopg2 unavailable"}), "DB_UNREADABLE")
+        expect_refusal("leaves-below-floor",
+                       lambda: population_floors({"leaves": [{"path": "/only", "view": "v"}],
+                                                  "builtinTools": []}),
+                       "BELOW_FLOOR menu_leaves")
+        no_view = [{"path": f"/leaf-{i}", "view": None} for i in range(66)]
+        expect_refusal("view-ratio-below-floor",
+                       lambda: population_floors({"leaves": no_view, "builtinTools": []}),
+                       "BELOW_FLOOR leaves_with_view")
+
+        saved_env = {key: os.environ.get(key) for key in (MIN_LEAVES_ENV, MIN_VIEW_RATIO_ENV)}
+        os.environ[MIN_LEAVES_ENV] = "many"
+        expect_refusal("floor-not-integer",
+                       lambda: population_floors({"leaves": [{"path": "/x", "view": "v"}],
+                                                  "builtinTools": []}),
+                       "not an integer")
+        os.environ[MIN_LEAVES_ENV] = "1"
+        os.environ[MIN_VIEW_RATIO_ENV] = "1.5"
+        expect_refusal("ratio-out-of-range",
+                       lambda: population_floors({"leaves": [{"path": "/x", "view": "v"}],
+                                                  "builtinTools": []}),
+                       "outside (0, 1]")
+        for key, value in saved_env.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+        cases += 1
+        try:
+            floors = population_floors(live)
+        except Exception as exc:  # noqa: BLE001 - the live tree must clear the floors
+            failures.append(f"live-floors: {type(exc).__name__}: {exc}")
+            floors = (0, 0.0)
+
+        cases += 1
+        line = population_line(live, load_dispositions(), floors, "not-requested")
+        for key in ("sources", "sources_unreadable", "menu_leaves", "leaves_with_view",
+                    "floor_min_leaves", "db"):
+            if key not in line:
+                failures.append(f"population-line: missing key {key}")
+
+        cases += 1
+        saved_argv = sys.argv
+        sys.argv = ["tool_coverage_gate.py"]
+        try:
+            MENU_TS = os.path.join(tmp, "absent-menu.ts")
+            rc = main()
+            if rc != 2:
+                failures.append(f"refusal-exit-code: main returned {rc}, expected 2")
+        finally:
+            sys.argv = saved_argv
+            MENU_TS = saved[0]
+    finally:
+        MENU_TS, ROUTES_TS, GENKIT_SEED, DISPOSITIONS = saved
+    print(f"selftest refusal-cases={cases} failures={len(failures)}")
+    for failure in failures:
+        print("  refusal-failure:", failure)
+    return cases, failures
 
 
 def bootstrap(ledger):
@@ -661,24 +889,38 @@ def main():
     ap.add_argument("--db", action="store_true")
     args = ap.parse_args()
 
-    ledger = build_ledger()
+    try:
+        return judge(args)
+    except PopulationUnproven as exc:
+        print(f"REFUSED tool-coverage: {exc}")
+        return 2
+
+
+def judge(args):
+    """The judgement path proper; any unproven population escapes as a refusal."""
+    ledger = guarded_build_ledger()
     if args.emit:
         out = dict(ledger)
         if args.db:
             out["db"] = db_reconcile()
         print(json.dumps(out, ensure_ascii=False, indent=2))
         return 0
-    if args.bootstrap:
-        return bootstrap(ledger)
     if args.selftest:
         return selftest()
     if args.shape_selftest:
         return shape_selftest()
 
-    dispositions = load_dispositions()
-    if not dispositions:
-        print("FAIL: no disposition ledger — run --bootstrap then adjudicate every row")
-        return 1
+    floors = population_floors(ledger)
+    db_payload, db_state = None, "not-requested"
+    if args.db:
+        db_payload = db_payload_from(db_reconcile())
+        db_state = (f"published={db_payload['publishedTools']}"
+                    f" bindings={db_payload['enabledProjectBindings']}")
+    if args.bootstrap:
+        return bootstrap(ledger)
+
+    dispositions = require_dispositions(load_dispositions())
+    print(population_line(ledger, dispositions, floors, db_state))
     gaps, unaccounted = check(ledger, dispositions)
     meta_problems = reconcile_meta_tools(ledger)
     shape = []
@@ -705,8 +947,8 @@ def main():
         "mcpShapeFindings": len(shape),
     }
     print("tool-coverage-gate " + json.dumps(stats))
-    if args.db:
-        print("db-ledger " + json.dumps(db_reconcile()))
+    if db_payload is not None:
+        print("db-ledger " + json.dumps(db_payload))
     rc = 0
     if meta_problems:
         rc = 1

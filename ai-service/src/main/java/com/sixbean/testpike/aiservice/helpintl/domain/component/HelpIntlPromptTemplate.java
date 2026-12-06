@@ -2,11 +2,13 @@ package com.sixbean.testpike.aiservice.helpintl.domain.component;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sixbean.testpike.aiservice.aichat.domain.component.ChatBehaviorDirectives;
 import com.sixbean.testpike.aiservice.helpintl.api.dto.HelpIntlTranslateRequest;
 import com.sixbean.testpike.aiservice.llm.api.dto.ChatMessage;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Prompt contract for the help-content language completion channel (R82). The
@@ -121,7 +123,9 @@ public class HelpIntlPromptTemplate {
                 + "\ndomainMaterial=\n" + material
                 + "\nAuthor the whole help chapter set for this domain in " + request.targetLang()
                 + " following the output contract above.";
-        return List.of(new ChatMessage("system", AUTHORING_SYSTEM), new ChatMessage("user", user));
+        return List.of(new ChatMessage("system",
+                        withLanguageClause(AUTHORING_SYSTEM, request.targetLang())),
+                new ChatMessage("user", user));
     }
 
     private List<ChatMessage> translationMessages(HelpIntlTranslateRequest request) {
@@ -136,7 +140,31 @@ public class HelpIntlPromptTemplate {
             throw new IllegalStateException(
                     "help chapters are not serializable for the translation prompt", e);
         }
-        return List.of(new ChatMessage("system", SYSTEM), new ChatMessage("user", user));
+        return List.of(new ChatMessage("system",
+                        withLanguageClause(SYSTEM, request.targetLang())),
+                new ChatMessage("user", user));
+    }
+
+    /**
+     * Output-language clause intake from the shared single source. The shared
+     * clause carries the product's two display tracks, so it is appended only
+     * when the requested target is the English track; for any other target
+     * language the clause would name the wrong tongue and the prompt's own
+     * "translate into &lt;target&gt;" line stays authoritative. The
+     * failure-transparency kernel invariant is deliberately not applied on this
+     * leg: a mechanical corpus conversion has no tool steps and no self-counted
+     * figures to be honest about, and the JSON shape above is the leg's format
+     * clause.
+     */
+    static String withLanguageClause(String head, String targetLang) {
+        if (blankish(targetLang)) {
+            return head;
+        }
+        boolean englishTrack = "en".equalsIgnoreCase(
+                Locale.forLanguageTag(targetLang.trim()).getLanguage());
+        return englishTrack
+                ? head + ChatBehaviorDirectives.outputLanguageClause(targetLang)
+                : head;
     }
 
     private static boolean blankish(String value) {

@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url'
 import { dirname, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { isLocateEndRow } from '@/api/webElements'
-import { parseLocateReport } from '@/utils/locateResult'
+import { locateSettleState, parseLocateReport } from '@/utils/locateResult'
 import type { ExecTask } from '@/api/executor'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -66,6 +66,18 @@ describe('isLocateEndRow seals on the terminal and the error frame', () => {
   })
 })
 
+describe('locateSettleState reads the settled tail', () => {
+  it('an error frame ends without a report, a terminal frame seals the run', () => {
+    expect(locateSettleState([{ level: 'step' }, { level: 'error' }])).toBe('error')
+    expect(locateSettleState([{ level: 'step' }, { level: 'terminal' }])).toBe('sealed')
+  })
+
+  it('a follow that stopped without either frame leaves the run open', () => {
+    expect(locateSettleState([])).toBe('open')
+    expect(locateSettleState([{ level: 'step' }, { level: 'step' }])).toBe('open')
+  })
+})
+
 describe('page wiring: button, result card, tail window, read doors', () => {
   const view = readFileSync(viewPath, 'utf-8')
   const api = readFileSync(apiPath, 'utf-8')
@@ -89,6 +101,15 @@ describe('page wiring: button, result card, tail window, read doors', () => {
     expect(view).toContain('openLocateTail({ runToken: ack.runToken })')
     expect(view).toContain('fetchLocateProcessEvents(locateElementId.value')
     expect(view).toContain('data-test="ledger-locate-tail"')
+  })
+
+  it('the card is read once the follow settles, not by watching the tail buffer', () => {
+    // The shared base appends frames to its buffer in place, so a watcher on
+    // the buffer never fires; the page must await the follow and then read the
+    // run record (the sealed frame alone is the trigger).
+    expect(view).toContain('readLocateReport(')
+    expect(view).toContain('.then(() => readLocateReport(ack')
+    expect(view).not.toContain('watch(locateTailEvents')
   })
 
   it('the API layer mirrors both doors (dispatch post plus windowed read)', () => {

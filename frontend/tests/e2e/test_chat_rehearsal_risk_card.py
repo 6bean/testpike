@@ -38,6 +38,8 @@ from chat_spectrum_support import (
 )
 from playwright.sync_api import expect
 
+from conftest import MOUNT_BUDGET_MS
+
 # Shares the single-worker group of the ai-chat family: this spectrum drives a
 # live stream while toggling the global exec switch with its siblings.
 pytestmark = [pytest.mark.timeout(420), pytest.mark.xdist_group("ai-chat-exec-switch")]
@@ -155,7 +157,7 @@ def test_chat_dialog_faces_rehearsal_risk_report(page, collectors, api_client, u
         question = f"批次 {bid} 已经跑完了，用 rehearsalRiskReport 给我这个演练批次的风险报告"
         inject_token(page)
         page.goto(f"{BASE_URL}/#/ai/chat?projectId={pid}", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         page.locator('[data-test="chat-dock-input"]').fill(question)
         page.locator('[data-test="chat-dock-input"]').press("Enter")
@@ -171,7 +173,7 @@ def test_chat_dialog_faces_rehearsal_risk_report(page, collectors, api_client, u
         # Face 2: the sealed answer restates the ledger numbers (same digits
         # the L4 reconciliation proved diff=0 server-side).
         answer = page.locator('[data-test="chat-msg"][data-role="assistant"]').last
-        text = answer.inner_text(timeout=10000)
+        text = answer.inner_text(timeout=MOUNT_BUDGET_MS)
         for number in (total, passed, failed):
             assert _number_quoted(text, number), \
                 f"answer does not restate {number}: {text[:400]}"

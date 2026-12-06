@@ -154,9 +154,9 @@ class ImportServiceTest {
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> importService.importCases(1L, projectId, new byte[0], "empty.xlsx", 1));
         assertEquals(BizErrorCode.VALIDATION_ERROR, ex.getCode(), "空文件须 40001 人话");
-        assertTrue(ex.getMessage().contains("文件"), "错误信息须人话，实际: " + ex.getMessage());
+        assertTrue(ex.getMessage().contains("uploaded file"), "the refusal must read plainly, actual: " + ex.getMessage());
         assertTrue(ex.getMessage().contains("empty.xlsx"), "must echo the submitted file name. actual: " + ex.getMessage());
-        assertTrue(ex.getMessage().contains("存量导入") && ex.getMessage().contains("下载模板"),
+        assertTrue(ex.getMessage().contains("Existing Data Import") && ex.getMessage().contains("Download template"),
                 "refusal must point to the import dialog and template download entry. actual: " + ex.getMessage());
         assertEquals(0, caseService.list(new CaseQuery(projectId, null, null, null, null, null, null, null, null, null, 1, 20)).total(),
                 "无部分入库");
@@ -170,7 +170,7 @@ class ImportServiceTest {
                 () -> importService.importCases(1L, projectId, bad, "bad.xlsx", 1));
         assertEquals(BizErrorCode.VALIDATION_ERROR, ex.getCode());
         assertTrue(ex.getMessage().contains("bad.xlsx"), "must echo the submitted file name. actual: " + ex.getMessage());
-        assertTrue(ex.getMessage().contains("下载模板"), "refusal must point to the template download entry. actual: " + ex.getMessage());
+        assertTrue(ex.getMessage().contains("Download template"), "refusal must point to the template download entry. actual: " + ex.getMessage());
         assertEquals(0, caseService.list(new CaseQuery(projectId, null, null, null, null, null, null, null, null, null, 1, 20)).total(),
                 "坏格式无部分入库");
     }

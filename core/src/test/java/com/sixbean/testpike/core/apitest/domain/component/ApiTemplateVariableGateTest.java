@@ -65,6 +65,8 @@ class ApiTemplateVariableGateTest {
                     "the refusal must name the token, got: " + ex.getMessage());
             assertTrue(ex.getMessage().contains("环境配置"),
                     "the refusal must point at the environment entry, got: " + ex.getMessage());
+            assertTrue(ex.getMessage().contains("HOST"),
+                    "the refusal must name the closest defined key as a candidate, got: " + ex.getMessage());
             assertEquals(0, countExecTasks(f.projectId()),
                     "no envelope may reach the executor queue when the key is undefined");
             assertEquals(0, countRunRows(f.collectionId()),

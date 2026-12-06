@@ -386,49 +386,6 @@
         data-test="ledger-survey-tail"
       />
 
-      <!-- Locate test result card + its own process tail (R62/R63): dispatch
-           opens the window before the round trip; the card replays the
-           per-anchor report once the run seals. One row per anchor, with the
-           fix sentence of every miss shown in place. -->
-      <div v-if="locateCard" class="locate-card" data-test="ledger-locate-card">
-        <div class="locate-card-head">
-          <span class="locate-card-url">{{ t('webElement.locate.cardTitle', { url: locateCard.pageUrl }) }}</span>
-          <el-tag size="small" :type="locateCard.hits > 0 ? 'success' : 'info'" data-test="ledger-locate-summary">
-            {{ t('webElement.locate.cardSummary', { tried: locateCard.tried, hits: locateCard.hits }) }}
-          </el-tag>
-        </div>
-        <div v-if="locateCard.dropped > 0" class="locate-card-hint" data-test="ledger-locate-dropped">
-          {{ t('webElement.locate.dropped', { n: locateCard.dropped }) }}
-        </div>
-        <div class="locate-rows">
-          <div v-for="(row, idx) in locateCard.rows" :key="idx" class="locate-row" data-test="ledger-locate-row">
-            <span class="locate-row-index">{{ idx + 1 }}</span>
-            <span class="locate-row-anchor" data-test="ledger-locate-anchor">
-              {{ t('webElement.locate.anchorLabel', { type: row.type, value: row.value }) }}
-            </span>
-            <el-tag size="small" :type="row.hit ? 'success' : 'info'">
-              {{ row.hit ? t('webElement.locate.hit') : t('webElement.locate.miss') }}
-            </el-tag>
-            <span class="locate-row-elapsed">{{ t('webElement.locate.elapsed', { ms: row.elapsedMs }) }}</span>
-            <span class="locate-row-guidance">{{ locateGuidance(row) }}</span>
-          </div>
-        </div>
-      </div>
-      <div v-else-if="locateNoReport" class="locate-card locate-card-warn" data-test="ledger-locate-no-report">
-        {{ t('webElement.locate.noReport') }}
-      </div>
-      <TaskTailDrawer
-        v-if="locateTailOpen"
-        :events="locateTailEvents"
-        :live="locateTailRunning"
-        :stalled="locateTailStalled"
-        :interrupted="locateTailInterrupted"
-        :heartbeat-seconds="tailHeartbeatSeconds"
-        :first-frame-ms="tailFirstFrameMs"
-        class="ledger-locate-tail"
-        data-test="ledger-locate-tail"
-      />
-
       <el-dialog
         v-model="createVisible"
         :title="t('webElement.createTitle')"
@@ -794,7 +751,74 @@
           />
           <div class="locate-panel-hint">{{ t('webElement.locate.urlHint') }}</div>
         </div>
-        
+
+        <!-- Locate test result card + its own process tail (R62/R63): dispatch
+             opens the window before the round trip; the card replays the
+             per-anchor report once the run seals. One row per anchor, with the
+             fix sentence of every miss shown in place. The block lives inside
+             the editor dialog on purpose: while the modal is open the page
+             behind it is dimmed and takes no pointer events, so a page-level
+             card would be visible but unreachable. -->
+        <div v-if="locateCard" class="locate-card" data-test="ledger-locate-card">
+          <div class="locate-card-head">
+            <span class="locate-card-url">{{ t('webElement.locate.cardTitle', { url: locateCard.pageUrl }) }}</span>
+            <el-tag size="small" :type="locateCard.hits > 0 ? 'success' : 'info'" data-test="ledger-locate-summary">
+              {{ t('webElement.locate.cardSummary', { tried: locateCard.tried, hits: locateCard.hits }) }}
+            </el-tag>
+          </div>
+          <div v-if="locateCard.dropped > 0" class="locate-card-hint" data-test="ledger-locate-dropped">
+            {{ t('webElement.locate.dropped', { n: locateCard.dropped }) }}
+          </div>
+          <div class="locate-rows">
+            <div v-for="(row, idx) in locateCard.rows" :key="idx" class="locate-row" data-test="ledger-locate-row">
+              <span class="locate-row-index">{{ idx + 1 }}</span>
+              <span class="locate-row-anchor" data-test="ledger-locate-anchor">
+                {{ t('webElement.locate.anchorLabel', { type: row.type, value: row.value }) }}
+              </span>
+              <el-tag size="small" :type="row.hit ? 'success' : 'info'">
+                {{ row.hit ? t('webElement.locate.hit') : t('webElement.locate.miss') }}
+              </el-tag>
+              <span class="locate-row-elapsed">{{ t('webElement.locate.elapsed', { ms: row.elapsedMs }) }}</span>
+              <span class="locate-row-guidance">{{ locateGuidance(row) }}</span>
+            </div>
+          </div>
+        </div>
+        <div v-else-if="locateNoReport" class="locate-card locate-card-warn" data-test="ledger-locate-no-report">
+          {{ t('webElement.locate.noReport') }}
+        </div>
+        <div v-if="locateRuns.length > 0" class="locate-history" data-test="ledger-locate-history-row">
+          <el-select
+            v-model="locateRunPick"
+            size="small"
+            clearable
+            filterable
+            class="locate-history-pick"
+            :placeholder="t('webElement.locate.history')"
+            data-test="ledger-locate-history"
+            @change="replayLocateRun"
+          >
+            <el-option
+              v-for="run in locateRuns"
+              :key="run.runToken"
+              :value="run.runToken"
+              :label="locateRunLabel(run)"
+            />
+          </el-select>
+        </div>
+        <TaskTailDrawer
+          v-if="locateTailOpen"
+          :events="locateTailEvents"
+          :live="locateTailRunning"
+          :stalled="locateTailStalled"
+          :interrupted="locateTailInterrupted"
+          :heartbeat-seconds="tailHeartbeatSeconds"
+          :first-frame-ms="tailFirstFrameMs"
+          :expired="locateTailExpired"
+          :retention-param="LOCATE_RETENTION_PARAM"
+          class="ledger-locate-tail"
+          data-test="ledger-locate-tail"
+        />
+
         <div class="heal-recent" data-test="ledger-heal-recent">
           <div class="heal-recent-title">{{ t('webElement.heal.recentTitle') }}</div>
           <el-table
@@ -878,7 +902,7 @@ import {
   testWebElementLocate,
   type WebElementLocateRun,
 } from '@/api/webElements'
-import { parseLocateReport, type LocateAnchorRow, type LocateReport } from '@/utils/locateResult'
+import { locateSettleState, parseLocateReport, type LocateAnchorRow, type LocateReport } from '@/utils/locateResult'
 import { loadTailWindowConfig, surveyTailCap, tailFirstFrameMs, tailHeartbeatSeconds, tailTerminalDwellMs } from '@/composables/tailWindowConfig'
 import { bizErrorMsg } from '@/utils/bizError'
 import {
@@ -897,6 +921,7 @@ import {
   tryWebElementSurvey,
   fetchSurveyTryProcessEvents,
   listSurveyTryRuns,
+  listLocateRuns,
   surveyTryTrailDoors,
   isSurveyTerminalRow,
   SURVEY_METHODS,
@@ -1183,6 +1208,10 @@ function openAnchors(el: WebElementLedgerRow) {
   // Page-folded keys may already be a full address; prefill then, otherwise
   // leave the field for the operator to fill (the door names the fix either way).
   locatePageUrl.value = /^https?:\/\//i.test(el.pageKey ?? '') ? el.pageKey : ''
+  locateElementId.value = el.id
+  locateRuns.value = []
+  locateRunPick.value = null
+  void loadLocateRuns(el.id)
   renameDraft.value = el.name
   anchorsVisible.value = true
   void loadHealRecent(1)
@@ -1591,12 +1620,19 @@ function surveyFormSignature(): string {
   })
 }
 
-/** One test run label: clock time plus the frame count of that run. */
-function tryRunLabel(run: AiTaskRunRow): string {
+/** One run-list label: clock time plus the frame count of that run. Single
+ *  source for every revisit list on this page (test console and locate card). */
+function runRowLabel(run: AiTaskRunRow, framesKey: string): string {
   const stamp = run.lastAt ?? ''
   const cut = stamp.indexOf('T')
   const clock = cut >= 0 ? stamp.slice(cut + 1, cut + 9) : stamp
-  return `${clock} · ${t('webElement.survey.tryRunFrames', { n: run.eventCount })}`
+  return `${clock} · ${t(framesKey, { n: run.eventCount })}`
+}
+function tryRunLabel(run: AiTaskRunRow): string {
+  return runRowLabel(run, 'webElement.survey.tryRunFrames')
+}
+function locateRunLabel(run: AiTaskRunRow): string {
+  return runRowLabel(run, 'webElement.locate.runFrames')
 }
 
 async function loadTryRuns() {
@@ -1607,6 +1643,31 @@ async function loadTryRuns() {
   } catch {
     tryRuns.value = []
   }
+}
+
+/** Past locate runs of the element being edited (revisit list, newest first). */
+async function loadLocateRuns(elementId: number) {
+  try {
+    locateRuns.value = await listLocateRuns(elementId, 20)
+  } catch {
+    locateRuns.value = []
+  }
+}
+
+/** Replay a sealed locate run into the same window (R67 revisit entry): a
+ *  replay is not a live follow, so the buffer is filled once and no poller
+ *  stays armed. The per-anchor card belongs to the run just dispatched, so a
+ *  replay clears it rather than showing another run's rows. */
+async function replayLocateRun(runToken: string | null) {
+  if (!runToken || locateTailRunning.value) return
+  const run = locateRuns.value.find((row) => row.runToken === runToken)
+  locateRunPick.value = runToken
+  locateRun.value = null
+  locateReport.value = null
+  locateNoReport.value = false
+  locateTailOpen.value = true
+  await readLocateSnapshot(runToken)
+  noteLocateReplayExpiry(run?.eventCount)
 }
 
 async function testSurvey() {
@@ -1655,11 +1716,16 @@ function openTryHistory() {
 
 // Locate tail bindings: the merge with the pre-dispatch console kept both tail
 // bases and this block lost its opening header, which broke the whole module.
+const LOCATE_RETENTION_PARAM = 'ai.stream.event-retention-days'
 const {
   events: locateTailEvents, running: locateTailRunning, drawerOpen: locateTailOpen,
-  stalled: locateTailStalled, interrupted: locateTailInterrupted,
+  stalled: locateTailStalled, interrupted: locateTailInterrupted, expired: locateTailExpired,
   openRun: openLocateTail, beginPending: beginLocatePending, cancelPending: cancelLocatePending,
+  readSnapshot: readLocateSnapshot, noteReplayExpiry: noteLocateReplayExpiry,
 } = locateTailBase
+/** Past locate runs of the element being edited (revisit list, newest first). */
+const locateRuns = ref<AiTaskRunRow[]>([])
+const locateRunPick = ref<string | null>(null)
 const locating = ref(false)
 const locateElementId = ref<number | null>(null)
 const locatePageUrl = ref('')
@@ -1712,14 +1778,17 @@ async function runLocateTest() {
   locateReport.value = null
   locateNoReport.value = false
   // Same posture as the survey door: the window opens before the POST, so the
-  // kickoff is on screen from the first millisecond.
+  // kickoff is on screen from the first millisecond. The dialog stays open: the
+  // per-anchor card is rendered inside it and closing would hide the result.
   beginLocatePending()
-  anchorsVisible.value = false
   try {
     const ack = await testWebElementLocate({ elementId: target.id, pageUrl, anchors })
     locateRun.value = ack
     ElMessage.success(t('webElement.locate.dispatched', { n: ack.anchorsTried }))
     void openLocateTail({ runToken: ack.runToken })
+      .then(() => readLocateReport(ack, locateTailEvents.value))
+      .then(() => loadLocateRuns(target.id))
+      .catch(() => { locateNoReport.value = true })
   } catch (err) {
     cancelLocatePending()
     ElMessage.error(bizErrorMsg(err, t('webElement.locate.failed')))
@@ -1728,25 +1797,39 @@ async function runLocateTest() {
   }
 }
 // Replay the per-anchor report once the stream seals: the run record carries
-// the executor's ordered rows (hit / candidates / elapsed / reason code).
-watch(locateTailEvents, (list) => {
-  const run = locateRun.value
-  const last = list[list.length - 1]
-  if (!run || locateReport.value || !last || !isLocateEndRow(last)) return
-  if (last.level === 'error') {
+// the executor's ordered rows (hit / candidates / elapsed / reason code). The
+// read is awaited after the follow settles because the shared tail base appends
+// frames to its buffer in place (a watcher over that buffer never fires), and
+// the record can land a beat after the sealed frame, so the read is bounded
+// rather than single-shot.
+const LOCATE_READ_ATTEMPTS = 3
+const LOCATE_READ_RETRY_MS = 800
+function sleepLocate(ms: number): Promise<void> {
+  return new Promise((done) => setTimeout(done, ms))
+}
+async function readLocateReport(run: WebElementLocateRun, frames: Array<{ level: string }>): Promise<void> {
+  if (locateSettleState(frames) !== 'sealed') {
+    // An error frame carries its own reason on the stream; a follow that never
+    // sealed leaves the honest pointer instead of a fabricated card.
     locateNoReport.value = true
     return
   }
-  void getExecTask(run.execTaskId)
-    .then((task) => {
+  for (let attempt = 0; attempt < LOCATE_READ_ATTEMPTS; attempt++) {
+    try {
+      const task = await getExecTask(run.execTaskId)
       const report = parseLocateReport(task)
-      locateReport.value = report.rows.length > 0 ? report : null
-      locateNoReport.value = report.rows.length === 0
-    })
-    .catch(() => {
-      locateNoReport.value = true
-    })
-})
+      if (report.rows.length > 0) {
+        locateReport.value = report
+        locateNoReport.value = false
+        return
+      }
+    } catch {
+      // Unreadable record: the pointer below names the retry, never a blank.
+    }
+    if (attempt < LOCATE_READ_ATTEMPTS - 1) await sleepLocate(LOCATE_READ_RETRY_MS)
+  }
+  locateNoReport.value = true
+}
 
 // Try-one door: sends the request this survey session froze at dispatch time
 // once. The frames land on the same survey tail the collection writes, so the
@@ -2196,6 +2279,10 @@ void WEB_ELEMENT_STATES
   color: var(--el-text-color-secondary);
   cursor: help;
 }
+.locate-history {
+  margin: 8px 0;
+}
+
 .ledger-locate-tail {
   margin-top: 16px;
 }

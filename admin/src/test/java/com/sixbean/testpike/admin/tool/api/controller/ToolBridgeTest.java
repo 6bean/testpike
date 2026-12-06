@@ -107,7 +107,7 @@ class ToolBridgeTest {
                 "正文", null, null, null, null, null, null, false);
         ServiceException ex = assertThrows(ServiceException.class, () -> controller.create(request));
         assertEquals(40301, ex.getCode());
-        assertTrue(ex.getMessage().contains("系统管理员"), () -> "人话须点出角色要求: " + ex.getMessage());
+        assertTrue(ex.getMessage().contains("system administrator"), () -> "人话须点出角色要求: " + ex.getMessage());
         verify(client, never()).create(any());
     }
 
@@ -278,7 +278,7 @@ class ToolBridgeTest {
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> controller.invocations(9L, null, null, 1, 20));
         assertEquals(40301, ex.getCode());
-        assertTrue(ex.getMessage().contains("系统管理员"), () -> "人话须点出角色要求: " + ex.getMessage());
+        assertTrue(ex.getMessage().contains("system administrator"), () -> "人话须点出角色要求: " + ex.getMessage());
         verify(client, never()).invocations(anyLong(), any(), any(), anyInt(), anyInt());
     }
 
@@ -345,7 +345,7 @@ class ToolBridgeTest {
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> controller.testRun(9L, new ToolTestRunInput("{}")));
         assertEquals(40301, ex.getCode());
-        assertTrue(ex.getMessage().contains("系统管理员"), () -> "人话须点出角色要求: " + ex.getMessage());
+        assertTrue(ex.getMessage().contains("system administrator"), () -> "人话须点出角色要求: " + ex.getMessage());
         verify(client, never()).testRun(anyLong(), any());
     }
 
@@ -398,7 +398,7 @@ class ToolBridgeTest {
         login(42L, "TEST_LEAD");
         ServiceException ex = assertThrows(ServiceException.class, () -> controller.confirmToken(9L));
         assertEquals(40301, ex.getCode());
-        assertTrue(ex.getMessage().contains("系统管理员"), () -> "人话须点出角色要求: " + ex.getMessage());
+        assertTrue(ex.getMessage().contains("system administrator"), () -> "人话须点出角色要求: " + ex.getMessage());
         verify(client, never()).confirmTicket(anyLong());
     }
 

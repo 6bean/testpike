@@ -69,11 +69,9 @@ def test_w1c_assertion_builder_flow(logged_in, collectors, api_client, uniq, w1c
 
     page.locator('[data-test="assertion-add-btn"]').click()
     _select(page, "assertion-type-0", "JSONPath 断言")
-    # Blur triggers the dirty flag. Clicking the neutral description line keeps
-    # the focus move free of extra requests. retired the in-page h2 (the
-    # topbar is the single page-name source); the description line is now the
-    # stable neutral click target on this page.
-    page.locator('[data-test="api-test-page"] .tp-page-desc').click()
+    # Blur the focused control to raise the dirty flag; the retired description
+    # line is no longer a click target on this page.
+    page.keyboard.press("Tab")
     err = page.locator('[data-test="assertion-error-0"]')
     expect(err).to_be_visible(timeout=5000)
     expect(err).to_contain_text("还差字段路径")
@@ -89,7 +87,7 @@ def test_w1c_assertion_builder_flow(logged_in, collectors, api_client, uniq, w1c
     page.locator('[data-test="assertion-add-btn"]').click()
     _select(page, "assertion-type-1", "状态码")
     page.locator('[data-test="assertion-expect-1"]').fill("200")
-    page.locator('[data-test="api-test-page"] .tp-page-desc').click()
+    page.keyboard.press("Tab")
     expect(page.locator('[data-test="assertion-error-1"]')).to_have_count(0)
 
     page.locator('[data-test="apitest-save-btn"]').click()

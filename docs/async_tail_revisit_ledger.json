@@ -1,876 +1,923 @@
 {
- "version": 1,
- "ruling": "R67",
- "ledger_of": "XB batch T701 (16 section 114), deadline 2026-11-29",
- "adjudicated_at": "2026-12-04",
- "semantics": {
-  "three_items": [
-   "persistence_gate: process frames go through the platform write door (single source), live tail cap key + ledger history cap keys separate (hot keys), full retention has a period key with a registered expiry exit (R57 pair)",
-   "revisit_entry: a door that outlives the current page = row-level replay drawer / history list / URL deep-link, any one; cursor stays continuous, no dropped frames, no full refresh",
-   "expiry_guidance: past the retention period the screen shows the three-element sentence (reason + key name + settings path, R63), never a blank, never a bare error"
+  "version": 1,
+  "ruling": "R67",
+  "ledger_of": "XB batch T701 (16 section 114), deadline 2026-11-29",
+  "adjudicated_at": "2026-12-04",
+  "semantics": {
+    "three_items": [
+      "persistence_gate: process frames go through the platform write door (single source), live tail cap key + ledger history cap keys separate (hot keys), full retention has a period key with a registered expiry exit (R57 pair)",
+      "revisit_entry: a door that outlives the current page = row-level replay drawer / history list / URL deep-link, any one; cursor stays continuous, no dropped frames, no full refresh",
+      "expiry_guidance: past the retention period the screen shows the three-element sentence (reason + key name + settings path, R63), never a blank, never a bare error"
+    ],
+    "statuses": "compliant = all three verified live; pending = a named construction slice with a due date, red once the date passes; exempt-not-applicable = requires a written reason (and the gate counts exemption hits)",
+    "anti_missing_face": "every job kind discovered from the Java main sources must be declared by at least one face, otherwise the gate fails"
+  },
+  "faces": [
+    {
+      "id": "site-survey",
+      "title": "whole-site survey run records (site profile)",
+      "job_kinds": [
+        "site-survey"
+      ],
+      "status": "compliant",
+      "persistence_gate": {
+        "ok": true,
+        "writer": "core events TaskEventWriter (single door)",
+        "tail_cap_key": "element.survey-site.tail-cap",
+        "retention_key": "element.survey-site.event-retention-days",
+        "expiry_exit": "AiTaskEventTrimSweeper",
+        "anchors": [
+          "core/src/main/java/com/sixbean/testpike/core/events/domain/component/AiTaskEventTrimSweeper.java",
+          "db/migration/V643__site_profile_and_survey_run.sql"
+        ]
+      },
+      "revisit_entry": {
+        "form": "url-deeplink",
+        "detail": "row-level replay drawer in the survey record list plus ?surveyRun=<id> deep link; running rows keep following, finished rows lazy-page the full tail",
+        "anchors": [
+          "frontend/src/views/webelement/WebElementLedgerView.vue",
+          "frontend/src/views/webelement/SiteProfileDrawer.vue"
+        ]
+      },
+      "expiry_guidance": {
+        "ok": true,
+        "key": "element.survey-site.event-retention-days",
+        "anchors": [
+          "core/src/main/java/com/sixbean/testpike/core/webelement/api/controller/SiteSurveyRunInternalController.java"
+        ]
+      }
+    },
+    {
+      "id": "element-survey-single-page",
+      "title": "single-page element survey (page element library)",
+      "job_kinds": [
+        "element-ledger"
+      ],
+      "status": "compliant",
+      "anchors": [
+        "frontend/src/views/webelement/WebElementLedgerView.vue",
+        "core/src/main/java/com/sixbean/testpike/core/webelement/domain/service/impl/WebElementServiceImpl.java",
+        "db/migration/V565__tail_window_hot_keys.sql"
+      ],
+      "persistence_gate": {
+        "ok": true,
+        "writer": "survey window frames ride kind element-ledger through the core TaskEventWriter single door",
+        "tail_cap_key": "element.survey.tail-cap",
+        "retention_key": "ai.stream.event-retention-days",
+        "expiry_exit": "AiTaskEventTrimSweeper",
+        "anchors": [
+          "core/src/main/java/com/sixbean/testpike/core/webelement/domain/service/impl/WebElementServiceImpl.java",
+          "core/src/main/java/com/sixbean/testpike/core/events/domain/component/AiTaskEventTrimSweeper.java",
+          "db/migration/V565__tail_window_hot_keys.sql"
+        ]
+      },
+      "revisit_entry": {
+        "form": "row-drawer",
+        "detail": "row-level replay door on the ledger page (RunHistoryDialog over the shared useTestRunTail base, no second replay chain)",
+        "anchors": [
+          "frontend/src/views/webelement/WebElementLedgerView.vue",
+          "frontend/src/components/RunHistoryDialog.vue"
+        ]
+      },
+      "expiry_guidance": {
+        "ok": true,
+        "key": "ai.stream.event-retention-days",
+        "detail": "expiry three-element sentence now rides the shared foundation: RunHistoryDialog consumes useTestRunTail.noteReplayExpiry and TaskTailDrawer renders the pointer with retention-param, closing the slice-d named gap",
+        "anchors": [
+          "frontend/src/components/RunHistoryDialog.vue",
+          "frontend/src/components/TaskTailDrawer.vue",
+          "frontend/src/composables/useTestRunTail.ts"
+        ]
+      }
+    },
+    {
+      "id": "explore-session",
+      "title": "project explore sessions",
+      "job_kinds": [
+        "explore"
+      ],
+      "status": "compliant",
+      "anchors": [
+        "frontend/src/views/explore/ExploreDetailView.vue",
+        "frontend/src/views/explore/ExploreListView.vue",
+        "ai-service/src/main/java/com/sixbean/testpike/aiservice/explore/domain/component/ExploreLoopKernel.java"
+      ],
+      "persistence_gate": {
+        "ok": true,
+        "writer": "explore loop frames land through core TaskEventWriter single door; trim via AiTaskEventTrimSweeper kind family",
+        "tail_cap_key": "element.survey.tail-cap",
+        "retention_key": "ai.stream.event-retention-days",
+        "expiry_exit": "AiTaskEventTrimSweeper",
+        "anchors": [
+          "core/src/main/java/com/sixbean/testpike/core/events/domain/component/AiTaskEventTrimSweeper.java",
+          "core/src/main/java/com/sixbean/testpike/core/explore/api/controller/ExploreInternalController.java"
+        ]
+      },
+      "revisit_entry": {
+        "form": "row-drawer",
+        "detail": "detail tail drawer replays via sessions/{id}/process-runs + process-events; ExploreListView session list is the history list entry",
+        "anchors": [
+          "frontend/src/views/explore/ExploreDetailView.vue",
+          "frontend/src/views/explore/ExploreListView.vue"
+        ]
+      },
+      "expiry_guidance": {
+        "ok": true,
+        "key": "ai.stream.event-retention-days",
+        "anchors": [
+          "frontend/src/components/TaskTailDrawer.vue"
+        ]
+      },
+      "closed_slice": "T701d-expiry-4a 2026-11-23"
+    },
+    {
+      "id": "batch-run-tail",
+      "title": "batch test runs (execution tail)",
+      "job_kinds": [],
+      "status": "compliant",
+      "anchors": [
+        "frontend/src/views/batch/BatchDetailView.vue",
+        "core/src/main/java/com/sixbean/testpike/core/batch/domain/component/BatchFinalizeSupport.java"
+      ],
+      "persistence_gate": {
+        "ok": true,
+        "writer": "batch finalize support records kickoff/dispatch/case-terminal/sealed frames through the core TaskEventWriter single door (kind batch-exec, job_ref = run_token = batch id)",
+        "tail_cap_key": "element.survey.tail-cap",
+        "retention_key": "ai.stream.event-retention-days",
+        "expiry_exit": "AiTaskEventTrimSweeper",
+        "anchors": [
+          "core/src/main/java/com/sixbean/testpike/core/batch/domain/component/BatchFinalizeSupport.java",
+          "core/src/main/java/com/sixbean/testpike/core/events/domain/component/AiTaskEventTrimSweeper.java"
+        ]
+      },
+      "revisit_entry": {
+        "form": "row-drawer",
+        "detail": "detail tail drawer replays via batches/{id}/process-runs + process-events (run-token aggregation verified against the writer anchor pair); the batch list stays the door after leaving the page",
+        "anchors": [
+          "frontend/src/views/batch/BatchDetailView.vue"
+        ]
+      },
+      "expiry_guidance": {
+        "ok": true,
+        "key": "ai.stream.event-retention-days",
+        "detail": "empty window with runs behind it switches the shared drawer to the three-element expiry sentence (noteReplayExpiry single source, retention-param points at the hot key)",
+        "anchors": [
+          "frontend/src/views/batch/BatchDetailView.vue",
+          "frontend/src/components/TaskTailDrawer.vue"
+        ]
+      }
+    },
+    {
+      "id": "login-state-probe",
+      "title": "login-state probe runs",
+      "job_kinds": [
+        "login-state-probe"
+      ],
+      "status": "compliant",
+      "persistence_gate": {
+        "ok": true,
+        "writer": "core events TaskEventWriter (single door)",
+        "tail_cap_key": "ai.stream.max-events-per-task",
+        "retention_key": "ai.stream.event-retention-days",
+        "expiry_exit": "AiTaskEventTrimSweeper",
+        "anchors": [
+          "core/src/main/java/com/sixbean/testpike/core/events/domain/component/AiTaskEventTrimSweeper.java",
+          "core/src/main/java/com/sixbean/testpike/core/session/domain/service/impl/LoginStateProbeServiceImpl.java"
+        ]
+      },
+      "revisit_entry": {
+        "form": "row-drawer",
+        "detail": "row-level history door (RunHistoryDialog over the shared useTestRunTail + TaskTailDrawer base); replay continues for live rows, cursor-forward for sealed rows; multi-run list aggregated on core TaskEventWindowReader.runs (RED/GREEN anchors T701C-{RED,GREEN}:EXIT 2026-11-23, 7/7)",
+        "anchors": [
+          "frontend/src/components/RunHistoryDialog.vue",
+          "frontend/src/views/session/LoginStateListView.vue"
+        ]
+      },
+      "expiry_guidance": {
+        "ok": true,
+        "key": "ai.stream.event-retention-days",
+        "anchors": [
+          "frontend/src/components/RunHistoryDialog.vue"
+        ]
+      },
+      "verified_at": "2026-11-23"
+    },
+    {
+      "id": "credential-test",
+      "title": "credential vault test runs",
+      "job_kinds": [
+        "credential-test"
+      ],
+      "status": "compliant",
+      "persistence_gate": {
+        "ok": true,
+        "writer": "core events TaskEventWriter (single door)",
+        "tail_cap_key": "ai.stream.max-events-per-task",
+        "retention_key": "ai.stream.event-retention-days",
+        "expiry_exit": "AiTaskEventTrimSweeper",
+        "anchors": [
+          "core/src/main/java/com/sixbean/testpike/core/events/domain/component/AiTaskEventTrimSweeper.java",
+          "core/src/main/java/com/sixbean/testpike/core/credential/domain/service/impl/CredentialTestServiceImpl.java"
+        ]
+      },
+      "revisit_entry": {
+        "form": "row-drawer",
+        "detail": "row-level history door (RunHistoryDialog over the shared useTestRunTail + TaskTailDrawer base), same assembly as the login-state probe face (no second replay chain); replay continues for live rows, cursor-forward for sealed rows (GREEN 7/7, anchor T701C-GREEN:EXIT 2026-11-23)",
+        "anchors": [
+          "frontend/src/components/RunHistoryDialog.vue",
+          "frontend/src/views/appauto/CredentialVaultView.vue"
+        ]
+      },
+      "expiry_guidance": {
+        "ok": true,
+        "key": "ai.stream.event-retention-days",
+        "anchors": [
+          "frontend/src/components/RunHistoryDialog.vue"
+        ]
+      },
+      "verified_at": "2026-11-23"
+    },
+    {
+      "id": "qa-gen",
+      "title": "evaluation-set question generation",
+      "job_kinds": [
+        "qa-gen"
+      ],
+      "status": "compliant",
+      "persistence_gate": {
+        "ok": true,
+        "writer": "core events TaskEventWriter (single door, ai-service processEvents.record)",
+        "tail_cap_key": "ai.stream.max-events-per-task",
+        "retention_key": "ai.stream.event-retention-days",
+        "expiry_exit": "AiTaskEventTrimSweeper",
+        "anchors": [
+          "core/src/main/java/com/sixbean/testpike/core/events/domain/component/AiTaskEventTrimSweeper.java",
+          "ai-service/src/main/java/com/sixbean/testpike/aiservice/judge/domain/service/impl/EvalQuestionGenServiceImpl.java"
+        ]
+      },
+      "revisit_entry": {
+        "form": "history-list",
+        "detail": "standing question-run door on the evaluation-set page (T701 slice b): document picker + run history table (time / terminal badge / frame count) + row-level replay drawer over the shared cursor base; a running row keeps following, a sealed row replays the stored tail frame-forward without drops",
+        "anchors": [
+          "frontend/src/views/judge/QaGenRunsDialog.vue",
+          "frontend/src/views/judge/EvalSetListView.vue",
+          "frontend/src/api/evalSet.ts"
+        ]
+      },
+      "expiry_guidance": {
+        "ok": true,
+        "key": "ai.stream.event-retention-days",
+        "anchors": [
+          "frontend/src/views/judge/QaGenRunsDialog.vue"
+        ]
+      }
+    },
+    {
+      "id": "spec-import-extract",
+      "title": "contract import extraction wizard",
+      "job_kinds": [
+        "spec-extract"
+      ],
+      "status": "compliant",
+      "anchors": [
+        "frontend/src/views/apitest/SpecImportWizard.vue",
+        "ai-service/src/main/java/com/sixbean/testpike/aiservice/spec/domain/service/impl/SpecDraftExtractServiceImpl.java",
+        "admin/src/main/java/com/sixbean/testpike/admin/ai/api/controller/DocumentController.java"
+      ],
+      "persistence_gate": {
+        "ok": true,
+        "writer": "core events TaskEventWriter (single door)",
+        "tail_cap_key": "ai.stream.max-events-per-task",
+        "retention_key": "ai.stream.event-retention-days",
+        "expiry_exit": "AiTaskEventTrimSweeper",
+        "anchors": [
+          "core/src/main/java/com/sixbean/testpike/core/events/domain/component/AiTaskEventTrimSweeper.java"
+        ]
+      },
+      "revisit_entry": {
+        "form": "history-list",
+        "detail": "row-level process-detail button on the contract import list: run list via /ai/documents/{id}/spec-extraction-runs, per-run tail replay through the shared cursor window with the run token (no second replay chain); rows without a document source honestly show no entry",
+        "anchors": [
+          "frontend/src/views/apitest/SpecImportWizard.vue",
+          "frontend/src/components/RunHistoryDialog.vue"
+        ]
+      },
+      "expiry_guidance": {
+        "ok": true,
+        "key": "ai.stream.event-retention-days",
+        "anchors": [
+          "frontend/src/composables/useTestRunTail.ts"
+        ]
+      }
+    },
+    {
+      "id": "ai-generate-steps",
+      "title": "case steps generation (AI generate view)",
+      "job_kinds": [
+        "steps-gen"
+      ],
+      "status": "compliant",
+      "anchors": [
+        "frontend/src/views/ai/AiGenerateView.vue",
+        "ai-service/src/main/java/com/sixbean/testpike/aiservice/gen/domain/service/impl/AiGenServiceImpl.java"
+      ],
+      "persistence_gate": {
+        "ok": true,
+        "writer": "core events TaskEventWriter (single door)",
+        "tail_cap_key": "ai.stream.max-events-per-task",
+        "retention_key": "ai.stream.event-retention-days",
+        "expiry_exit": "AiTaskEventTrimSweeper",
+        "anchors": [
+          "core/src/main/java/com/sixbean/testpike/core/events/domain/component/AiTaskEventTrimSweeper.java"
+        ]
+      },
+      "revisit_entry": {
+        "form": "url-deeplink",
+        "detail": "the generate view keeps the aggregated TaskTailDrawer for the batch and survives leaving via ?batchId=<id> / ?task=<id>; once the batch settles an empty window with runs behind it swaps to the retention pointer (fetchBatchProcessRuns totals through the shared verdict)",
+        "anchors": [
+          "frontend/src/views/ai/AiGenerateView.vue",
+          "frontend/src/composables/useGenBatchEventTail.ts"
+        ]
+      },
+      "expiry_guidance": {
+        "ok": true,
+        "key": "ai.stream.event-retention-days",
+        "anchors": [
+          "frontend/src/composables/useGenBatchEventTail.ts",
+          "frontend/src/composables/useTestRunTail.ts"
+        ]
+      }
+    },
+    {
+      "id": "doc-extract-preview",
+      "title": "document extraction preview",
+      "job_kinds": [
+        "doc-extract"
+      ],
+      "status": "compliant",
+      "anchors": [
+        "frontend/src/views/ai/ExtractPreviewDialog.vue",
+        "ai-service/src/main/java/com/sixbean/testpike/aiservice/doc/domain/service/impl/DocExtractServiceImpl.java"
+      ],
+      "persistence_gate": {
+        "ok": true,
+        "writer": "core events TaskEventWriter (single door)",
+        "tail_cap_key": "ai.stream.max-events-per-task",
+        "retention_key": "ai.stream.event-retention-days",
+        "expiry_exit": "AiTaskEventTrimSweeper",
+        "anchors": [
+          "core/src/main/java/com/sixbean/testpike/core/events/domain/component/AiTaskEventTrimSweeper.java"
+        ]
+      },
+      "revisit_entry": {
+        "form": "history-list",
+        "detail": "footer process-detail button in the extraction preview dialog: run list via /ai/documents/{id}/extraction-runs, per-run tail replay through the shared cursor window with the run token (no second replay chain)",
+        "anchors": [
+          "frontend/src/views/ai/ExtractPreviewDialog.vue",
+          "frontend/src/components/RunHistoryDialog.vue"
+        ]
+      },
+      "expiry_guidance": {
+        "ok": true,
+        "key": "ai.stream.event-retention-days",
+        "anchors": [
+          "frontend/src/composables/useTestRunTail.ts"
+        ]
+      }
+    },
+    {
+      "id": "perfinsight",
+      "title": "performance insight backend stream",
+      "job_kinds": [
+        "perfinsight"
+      ],
+      "status": "exempt-not-applicable",
+      "reason": "Slice-d live verdict 2026-11-23: the perf insight leg is a user-triggered synchronous read on the report page (PerfReportView one-click = one model hop, result rendered inline, R22 double-click guard on the door). It is not a fire-and-forget background job: no terminal-sealed revisit demand exists while the report page itself is the standing read face, and the process frames recorded under kind perfinsight are a server-side observability sidecar (zero frontend consumers confirmed by source scan 2026-11-23). If the insight leg is ever moved to an async batch (for example inside report building), this row must be re-opened as a construction slice before that change lands.",
+      "anchors": [
+        "ai-service/src/main/java/com/sixbean/testpike/aiservice/perfinsight/domain/service/impl/PerfInsightServiceImpl.java",
+        "frontend/src/views/perf/PerfReportView.vue"
+      ]
+    },
+    {
+      "id": "closed-five-t669",
+      "title": "five faces closed under T669 (mock AI / data factory / journey run / report build / cluster upgrade)",
+      "job_kinds": [],
+      "status": "exempt-not-applicable",
+      "anchors": [
+        "docs/change-eval/存量账_异步发起面尾窗接线与刷新指令句式_T661g_20261118.md"
+      ],
+      "reason": "live per-face verdict 2026-11-23 (R43, no blank verdicts): (1) mock AI / frontend/src/views/mock/MockDocsView.vue = synchronous CRUD face, no process-stream consumer and no persisted tail frames on the mock-docs seam -> not an async-initiation revisit face; (2) cluster upgrade / frontend/src/views/cluster/UpgradeCenterView.vue = local stepper progress block (data-test=upgrade-plan-progress), no event stream subscription -> tail-window guidance not applicable; (3) data factory stays closed as a synchronous return (T669 verdict, no event stream); (4) journey run (commit 4b3d5b18a) and report build (commit 11d7e3b79) closed under the shared list-follow beat as the synchronous-completion class, help chapters landed with the wiring contracts. If any of these grows a persisted process stream later, the gate turns red on an unregistered new face."
+    },
+    {
+      "id": "perf-run-events",
+      "title": "perf run events tail (stress test run detail drawer)",
+      "job_kinds": [],
+      "status": "compliant",
+      "persistence_gate": {
+        "ok": true,
+        "writer": "core ingest PerfMetricServiceImpl.trimEventTail (single write gate, stored tail bounded after each batch)",
+        "tail_cap_key": "perf.run.events-tail-cap",
+        "retention_key": "perf.run.retention-days",
+        "expiry_exit": "RetentionServiceImpl daily sweep deletes expired non-golden runs with their event rows",
+        "anchors": [
+          "core/src/main/java/com/sixbean/testpike/core/perf/domain/service/impl/PerfMetricServiceImpl.java",
+          "core/src/main/java/com/sixbean/testpike/core/retention/domain/service/impl/RetentionServiceImpl.java",
+          "db/migration/V651__perf_run_events_tail_cap_key.sql"
+        ]
+      },
+      "revisit_entry": {
+        "form": "row-drawer",
+        "detail": "the run-detail events button opens the shared TaskTailDrawer replay window (live=false, same foundation as every live tail); leaving the page and re-entering via the deep link re-reads the stored tail in stable row order - no lost or repeated frames",
+        "anchors": [
+          "frontend/src/views/perf/PerfRunDetailView.vue",
+          "frontend/src/components/TaskTailDrawer.vue"
+        ]
+      },
+      "expiry_guidance": {
+        "ok": true,
+        "key": "perf.run.retention-days",
+        "anchors": [
+          "core/src/main/java/com/sixbean/testpike/core/perf/domain/service/impl/PerfRunServiceImpl.java",
+          "core/src/test/java/com/sixbean/testpike/core/perf/domain/service/PerfRunExpiredRetentionGuidanceTest.java"
+        ]
+      }
+    },
+    {
+      "id": "login-state-keepalive",
+      "title": "login-state keep-alive rounds (per-row scheduler)",
+      "job_kinds": [
+        "login-state-keepalive"
+      ],
+      "status": "compliant",
+      "persistence_gate": {
+        "ok": true,
+        "writer": "core session ProbeTrailRecorder(jobKind=login-state-keepalive) over the shared event door",
+        "tail_cap_key": "ai.stream.max-events-per-task (ledger cap) with transition-only frames (session.keepalive.max-per-tick caps rounds per sweep)",
+        "retention_key": "ai.stream.event-retention-days",
+        "expiry_exit": "AiTaskEventTrimSweeper",
+        "anchors": [
+          "core/src/main/java/com/sixbean/testpike/core/session/domain/component/LoginStateKeepAliveRunner.java",
+          "db/migration/V655__login_state_keepalive_columns_and_keys.sql"
+        ]
+      },
+      "revisit_entry": {
+        "form": "row-drawer",
+        "detail": "row-level keep-alive door on the login-state ledger page, open for every row regardless of verification status (a row that the keep-alive marked expired can still read its own trail; write side inside the door is narrowed per row state with an explicit guidance line, 2026-11-24); the newest transition run replays inline in the shared tail drawer, and the process-detail button lists every past run with cursor-forward replay",
+        "anchors": [
+          "frontend/src/views/session/LoginStateListView.vue",
+          "frontend/src/components/RunHistoryDialog.vue"
+        ]
+      },
+      "expiry_guidance": {
+        "ok": true,
+        "key": "ai.stream.event-retention-days",
+        "detail": "expired trails answer with cause + parameter key + System settings path through the shared tail drawer pointer",
+        "anchors": [
+          "core/src/main/java/com/sixbean/testpike/core/session/domain/component/LoginStateKeepAliveRunner.java",
+          "admin/src/main/java/com/sixbean/testpike/admin/session/api/controller/LoginStateController.java"
+        ]
+      },
+      "verified_at": "2026-11-24"
+    },
+    {
+      "id": "mock-spec-enrich-bulk",
+      "title": "bulk contract enrichment run (AI data enrichment point)",
+      "job_kinds": [
+        "mock-spec-enrich"
+      ],
+      "status": "compliant",
+      "persistence_gate": {
+        "ok": true,
+        "writer": "ai-service TaskProcessEventStore append door (platform process ledger, spec-extract precedent), frames carry (jobKind, jobRef, runToken)",
+        "tail_cap_key": "mock.spec-import.history-frame-cap",
+        "retention_key": "ai.stream.event-retention-days",
+        "expiry_exit": "AiTaskEventTrimSweeper (enrichment family ceiling added in V666 wiring)",
+        "anchors": [
+          "ai-service/src/main/java/com/sixbean/testpike/aiservice/mock/domain/service/impl/MockDraftGenServiceImpl.java",
+          "core/src/main/java/com/sixbean/testpike/core/events/domain/component/AiTaskEventTrimSweeper.java",
+          "db/migration/V666__mock_spec_enrich_frame_and_batch_keys.sql"
+        ]
+      },
+      "revisit_entry": {
+        "form": "row-drawer",
+        "detail": "row-level process-detail replay drawer on the space docs job list plus ?job= deep link; running runs keep following, settled runs replay the full cursor window",
+        "anchors": [
+          "frontend/src/views/mock/MockDocsView.vue",
+          "frontend/src/components/TaskTailDrawer.vue"
+        ]
+      },
+      "expiry_guidance": {
+        "ok": true,
+        "key": "ai.stream.event-retention-days",
+        "anchors": [
+          "frontend/src/views/mock/MockDocsView.vue"
+        ]
+      }
+    },
+    {
+      "id": "ai-gen-enum-tail",
+      "title": "AI batch pre-submit enumeration tail window (XD slice-1/2)",
+      "job_kinds": [],
+      "status": "exempt-not-applicable",
+      "anchors": [
+        "frontend/src/views/ai/AiGenerateView.vue",
+        "frontend/src/utils/aiScenarioSelection.ts"
+      ],
+      "reason": "live verdict 2026-11-26 (XD chain slice-2): the enumeration loop runs browser-inline (AiGenerateView startScenarioPreview -> enumeratePreviewPlan per-step callback), so no backend task frames exist and the TaskEventWriter persistence door does not apply by construction. Revisit door is on-page: the terminal badge keeps the settled counts, the stage chip narrates the handoff (selection/estimate then submitted) and the row detail stays for review; leaving the page drops the run by design (registered boundary, upgrade to backend frames only if a field report demands cross-page recall)."
+    },
+    {
+      "id": "doc-image-parse",
+      "title": "image document async transcription (re-parse door on the documents list)",
+      "job_kinds": [
+        "doc-image-parse"
+      ],
+      "status": "compliant",
+      "persistence_gate": {
+        "ok": true,
+        "writer": "ai-service TaskProcessEventStore append door wired by DocumentImageTranscriberImpl (job_kind doc-image-parse, run token = parse generation token)",
+        "tail_cap_key": "ai.stream.max-events-per-task",
+        "retention_key": "ai.stream.event-retention-days",
+        "expiry_exit": "AiTaskEventTrimSweeper",
+        "anchors": [
+          "ai-service/src/main/java/com/sixbean/testpike/aiservice/doc/domain/service/impl/DocumentImageTranscriberImpl.java",
+          "core/src/main/java/com/sixbean/testpike/core/document/domain/service/impl/DocumentExtractionServiceImpl.java",
+          "core/src/main/java/com/sixbean/testpike/core/events/domain/component/AiTaskEventTrimSweeper.java"
+        ]
+      },
+      "revisit_entry": {
+        "form": "row-drawer",
+        "detail": "row-level parse-detail button on every image-family row of the documents list (beside the r187 re-parse door, read posture without write permission); opens the shared RunHistoryDialog — newest-first run rows, per-run cursor replay over useTestRunTail, still-running rows keep following, sealed rows drain without dropping frames",
+        "anchors": [
+          "frontend/src/views/ai/DocumentListView.vue",
+          "frontend/src/components/RunHistoryDialog.vue",
+          "frontend/src/api/taskEvents.ts"
+        ]
+      },
+      "expiry_guidance": {
+        "ok": true,
+        "key": "ai.stream.event-retention-days",
+        "anchors": [
+          "frontend/src/components/RunHistoryDialog.vue"
+        ]
+      }
+    },
+    {
+      "id": "roam-run-tail",
+      "title": "roam-testing walk process stream (five-channel anomaly tail)",
+      "job_kinds": [
+        "roam-run"
+      ],
+      "status": "compliant",
+      "verified": "2026-11-28",
+      "persistence_gate": {
+        "ok": true,
+        "writer": "core events TaskEventWriter (single door); kind roam-run rides the global family ceilings",
+        "tail_cap_key": "ai.stream.max-events-per-task",
+        "retention_key": "ai.stream.event-retention-days",
+        "expiry_exit": "AiTaskEventTrimSweeper trimExpired+trimOverflow daily round, paired with purgeJobEvents on owning session delete",
+        "anchors": [
+          "core/src/main/java/com/sixbean/testpike/core/events/domain/component/AiTaskEventTrimSweeper.java"
+        ]
+      },
+      "revisit_entry": {
+        "form": "url-deeplink",
+        "detail": "session detail route keeps the replay drawer: running sessions follow live, finished sessions lazy-page the stored tail, stale sessions get the expiry pointer; no second replay chain",
+        "anchors": [
+          "frontend/src/views/explore/ExploreDetailView.vue"
+        ]
+      },
+      "expiry_guidance": {
+        "ok": true,
+        "key": "ai.stream.event-retention-days",
+        "anchors": [
+          "frontend/src/composables/useTestRunTail.ts"
+        ]
+      }
+    },
+    {
+      "id": "help-language-completion",
+      "title": "on-demand AI language completion of help chapters",
+      "job_kinds": [
+        "help-complete"
+      ],
+      "status": "exempt-not-applicable",
+      "reason": "Adjudicated 2026-11-30: HelpServiceImpl.detail serves a missing-language read synchronously inside the same request (completeAndReRead persists chapters and re-reads before the response returns), so there is no fire-and-forget run a user could leave and need to revisit - the drawer's own loading state is the standing visibility, matching the perfinsight precedent. Bookkeeping still rides the single door TaskEventWriter (persistence gate satisfied) and the AiTaskEventTrimSweeper generic per-kind tail sweep applies because help-complete is not a named kind of the survey-specific retention key, so frames cannot accumulate (R57 pairing honored). The in-flight guard completionInFlight makes a concurrent second read serve stored content instead of queueing a second run, keeping the frame stream per (kind, ref, run-token) bounded."
+    },
+    {
+      "id": "variant-expand",
+      "title": "judge variant expansion batches (registered-strategy sample expansion)",
+      "job_kinds": [
+        "variant-expand"
+      ],
+      "status": "compliant",
+      "construction_slice": "T780 slice r-C ships the server door (submit + shared tail-window events + lineage union publish with exact-batch rollback); slice r-D wires the evaluation-set page entry and the row-level replay drawer",
+      "persistence_gate": {
+        "ok": true,
+        "writer": "ai-service TaskProcessEventStore.record single door (same event base as qa-gen)",
+        "tail_cap_key": "ai.stream.max-events-per-task",
+        "retention_key": "ai.stream.event-retention-days",
+        "expiry_exit": "AiTaskEventTrimSweeper",
+        "anchors": [
+          "ai-service/src/main/java/com/sixbean/testpike/aiservice/judge/domain/service/impl/VariantExpansionServiceImpl.java",
+          "core/src/main/java/com/sixbean/testpike/core/events/domain/component/AiTaskEventTrimSweeper.java"
+        ]
+      },
+      "revisit_entry": {
+        "form": "history-list",
+        "detail": "the evaluation-set page carries the door: the variant-expansion wizard streams the accepted batch with the shared tail window, the Expansion-batches ledger lists every batch with row-level Process-details replay (cursor-forward, no dropped frames) and exact-batch rollback; all slices (r-C server door, r-D page entries) are in the tree",
+        "anchors": [
+          "admin/src/main/java/com/sixbean/testpike/admin/judge/api/controller/EvalSetController.java",
+          "ai-service/src/main/java/com/sixbean/testpike/aiservice/judge/api/controller/VariantExpansionInternalController.java",
+          "frontend/src/views/judge/VariantExpandWizardDialog.vue",
+          "frontend/src/views/judge/VariantBatchesDialog.vue",
+          "frontend/src/composables/useTestRunTail.ts"
+        ]
+      },
+      "expiry_guidance": {
+        "ok": true,
+        "key": "ai.stream.event-retention-days",
+        "anchors": [
+          "frontend/src/composables/useTestRunTail.ts"
+        ],
+        "detail": "retired frames surface the three-element sentence naming ai.stream.event-retention-days and the configuration page, rendered by the shared replay door when the ledger proves a sealed batch but the cursor window returns empty"
+      }
+    },
+    {
+      "id": "apitest-run-tail",
+      "title": "API-test interface runs (per-hop process tail on the collection-run drawer)",
+      "job_kinds": [
+        "apitest-run"
+      ],
+      "status": "compliant",
+      "construction_slice": "the run tail writes dispatch / terminal / failure frames through the shared process-event door; the collection-run drawer opens one cursor window per hop row through the shared replay base and the shared windowed drawer",
+      "persistence_gate": {
+        "ok": true,
+        "writer": "core TaskEventWriter single door via ApiRunEventTrail (job kind apitest-run, anchor = run id)",
+        "tail_cap_key": "apitest.run.history-frame-cap",
+        "retention_key": "ai.stream.event-retention-days",
+        "expiry_exit": "AiTaskEventTrimSweeper",
+        "anchors": [
+          "core/src/main/java/com/sixbean/testpike/core/apitest/domain/component/ApiRunEventTrail.java",
+          "core/src/main/java/com/sixbean/testpike/core/events/domain/component/TaskEventWriter.java",
+          "core/src/main/java/com/sixbean/testpike/core/events/domain/component/AiTaskEventTrimSweeper.java"
+        ]
+      },
+      "revisit_entry": {
+        "form": "history-list",
+        "detail": "the collection-run drawer is the door: every hop row carries a Process-details button that opens the same cursor window (a hop still queued/running follows the stream, a settled hop replays what landed) over the shared replay base and windowed drawer",
+        "anchors": [
+          "frontend/src/views/apitest/RunSetDetailDrawer.vue",
+          "frontend/src/api/apiTest.ts",
+          "frontend/src/composables/useTestRunTail.ts",
+          "frontend/src/components/TaskTailDrawer.vue"
+        ]
+      },
+      "expiry_guidance": {
+        "ok": true,
+        "key": "ai.stream.event-retention-days",
+        "anchors": [
+          "frontend/src/composables/useTestRunTail.ts"
+        ],
+        "detail": "retired frames swap the drawer to the three-element retention pointer naming the retention key and the configuration page, rendered by the shared replay door"
+      }
+    },
+    {
+      "id": "script-repair-steps",
+      "title": "script repair rounds (case detail answer panel)",
+      "job_kinds": [
+        "steps-repair"
+      ],
+      "status": "compliant",
+      "anchors": [
+        "frontend/src/views/case/CaseDetailView.vue",
+        "frontend/src/api/scriptRepair.ts",
+        "core/src/main/java/com/sixbean/testpike/core/repair/api/controller/ScriptRepairInternalController.java",
+        "core/src/main/java/com/sixbean/testpike/core/events/domain/component/AiTaskEventTrimSweeper.java"
+      ],
+      "construction_slice": "the repair panel replays the persisted cursor window through the case-level process-events door; the R67 retention exit landed with it: the repair record list is the run history of this face and the panel consumes the shared replayExpiryVerdict formula, so an empty window over a non-empty history surfaces the retention sentence",
+      "persistence_gate": {
+        "ok": true,
+        "writer": "core TaskEventWriter single door via RepairAnswerDoor (job kind steps-repair, anchor = case id)",
+        "tail_cap_key": "ai.stream.max-events-per-task",
+        "retention_key": "ai.stream.event-retention-days",
+        "expiry_exit": "AiTaskEventTrimSweeper",
+        "anchors": [
+          "frontend/src/views/case/CaseDetailView.vue",
+          "frontend/src/api/scriptRepair.ts",
+          "core/src/main/java/com/sixbean/testpike/core/repair/api/controller/ScriptRepairInternalController.java",
+          "core/src/main/java/com/sixbean/testpike/core/events/domain/component/AiTaskEventTrimSweeper.java"
+        ]
+      },
+      "revisit_entry": {
+        "form": "history-list",
+        "detail": "the repair block of the case detail lists every repair round and replays the newest run's cursor window inline (question card + frames) through the shared event door; rows retired by the sweeper are replaced by the retention pointer instead of an unexplained blank",
+        "anchors": [
+          "frontend/src/views/case/CaseDetailView.vue",
+          "frontend/src/api/scriptRepair.ts",
+          "frontend/src/composables/useTestRunTail.ts"
+        ]
+      },
+      "expiry_guidance": {
+        "ok": true,
+        "key": "ai.stream.event-retention-days",
+        "anchors": [
+          "frontend/src/views/case/CaseDetailView.vue",
+          "frontend/src/composables/useTestRunTail.ts"
+        ],
+        "detail": "assessRepairTailExpiry feeds the repair record count into the shared replayExpiryVerdict; the pointer renders the shared runHistory.tailExpired sentence naming the retention key and the settings entry (data-test case-repair-tail-expired)"
+      }
+    },
+    {
+      "id": "adaptive-round-trail",
+      "title": "adaptive multi-round generation trail (AI generate page)",
+      "job_kinds": [
+        "steps-gen"
+      ],
+      "status": "compliant",
+      "anchors": [
+        "frontend/src/views/ai/AiGenerateView.vue",
+        "frontend/src/api/ai.ts",
+        "frontend/src/composables/useTestRunTail.ts",
+        "ai-service/src/main/java/com/sixbean/testpike/aiservice/gen/domain/component/AdaptiveRoundTrail.java",
+        "core/src/main/java/com/sixbean/testpike/core/events/domain/component/AiTaskEventTrimSweeper.java"
+      ],
+      "persistence_gate": {
+        "ok": true,
+        "writer": "core events TaskEventWriter (single door)",
+        "tail_cap_key": "ai.stream.max-events-per-task",
+        "retention_key": "ai.stream.event-retention-days",
+        "expiry_exit": "AiTaskEventTrimSweeper",
+        "anchors": [
+          "core/src/main/java/com/sixbean/testpike/core/events/domain/component/AiTaskEventTrimSweeper.java",
+          "ai-service/src/main/java/com/sixbean/testpike/aiservice/gen/domain/component/AdaptiveRoundTrail.java"
+        ]
+      },
+      "revisit_entry": {
+        "form": "url-deeplink",
+        "detail": "the anchored run occupies a real task row before the round starts, so the generate view opens the shared TaskTailDrawer on it (?task=<id> deep link); the drawer keeps following while rounds are in flight and replays the same frames after the run settles, a failed run closes the row as failed instead of staying running",
+        "anchors": [
+          "frontend/src/views/ai/AiGenerateView.vue",
+          "frontend/src/composables/useTestRunTail.ts",
+          "frontend/src/api/ai.ts"
+        ]
+      },
+      "expiry_guidance": {
+        "ok": true,
+        "key": "ai.stream.event-retention-days",
+        "anchors": [
+          "frontend/src/composables/useTestRunTail.ts"
+        ]
+      }
+    },
+    {
+      "id": "requirement-reanchor-run",
+      "title": "project-wide anchor-reattachment sweeps (requirement list)",
+      "job_kinds": [],
+      "status": "compliant",
+      "anchors": [
+        "core/src/main/java/com/sixbean/testpike/core/requirement/domain/service/impl/RequirementAnchorServiceImpl.java",
+        "frontend/src/views/requirement/RequirementListView.vue",
+        "frontend/src/components/RequirementReanchorRunDialog.vue"
+      ],
+      "construction_slice": "the sweep runs off the request thread and returns a run id at dispatch; one step frame per batch, a terminal frame and an error frame go through the shared TaskEventWriter. The run identity is a service-level constant (requirement-reanchor) rather than a job-kind declaration, so the read-face map is what keeps this seam in scope for the gate.",
+      "persistence_gate": {
+        "ok": true,
+        "writer": "core TaskEventWriter single door via RequirementAnchorServiceImpl (run anchor = run id)",
+        "tail_cap_key": "ai.stream.max-events-per-task",
+        "retention_key": "ai.stream.event-retention-days",
+        "expiry_exit": "AiTaskEventTrimSweeper",
+        "anchors": [
+          "core/src/main/java/com/sixbean/testpike/core/requirement/domain/service/impl/RequirementAnchorServiceImpl.java",
+          "core/src/main/java/com/sixbean/testpike/core/events/domain/component/TaskEventWriter.java",
+          "core/src/main/java/com/sixbean/testpike/core/events/domain/component/AiTaskEventTrimSweeper.java"
+        ]
+      },
+      "revisit_entry": {
+        "form": "history-list",
+        "detail": "the requirement list keeps a per-project last-run history entry in its toolbar; selecting it reopens the sweep's cursor window in the shared tail drawer, so a live run keeps following and a settled run replays every stored frame without a full refresh",
+        "anchors": [
+          "frontend/src/views/requirement/RequirementListView.vue",
+          "frontend/src/components/RequirementReanchorRunDialog.vue",
+          "frontend/src/composables/useTestRunTail.ts"
+        ]
+      },
+      "expiry_guidance": {
+        "ok": true,
+        "key": "ai.stream.event-retention-days",
+        "anchors": [
+          "frontend/src/components/RequirementReanchorRunDialog.vue",
+          "frontend/src/composables/useTestRunTail.ts"
+        ],
+        "detail": "an empty window over a non-empty run answers with the retention sentence naming the parameter key and the settings entry (shared replayExpiryVerdict), never a blank line"
+      }
+    },
+    {
+      "id": "element-survey-try",
+      "title": "single-page survey pre-dispatch test exchange (survey dialog console)",
+      "job_kinds": [
+        "web-element-survey-try"
+      ],
+      "status": "compliant",
+      "anchors": [
+        "frontend/src/views/webelement/WebElementLedgerView.vue",
+        "frontend/src/components/TaskTailDrawer.vue",
+        "frontend/src/composables/useTestRunTail.ts",
+        "core/src/main/java/com/sixbean/testpike/core/webelement/domain/component/SurveyTryRun.java"
+      ],
+      "persistence_gate": {
+        "ok": true,
+        "writer": "core events TaskEventWriter (single door, kind web-element-survey-try)",
+        "tail_cap_key": "element.survey.tail-cap",
+        "retention_key": "ai.stream.event-retention-days",
+        "expiry_exit": "AiTaskEventTrimSweeper",
+        "anchors": [
+          "core/src/main/java/com/sixbean/testpike/core/webelement/domain/component/SurveyTryRun.java",
+          "core/src/main/java/com/sixbean/testpike/core/events/domain/component/AiTaskEventTrimSweeper.java"
+        ]
+      },
+      "revisit_entry": {
+        "form": "history-list",
+        "detail": "the survey dialog console lists this project's recent test runs and replays any of them through the shared useTestRunTail readSnapshot + TaskTailDrawer (cursor continuous, sealed rows stay open, expiry pointer on demand)",
+        "anchors": [
+          "frontend/src/views/webelement/WebElementLedgerView.vue",
+          "frontend/src/components/TaskTailDrawer.vue",
+          "frontend/src/composables/useTestRunTail.ts"
+        ]
+      },
+      "expiry_guidance": {
+        "ok": true,
+        "key": "ai.stream.event-retention-days",
+        "detail": "history rows keep their eventCount, so an emptied replay window turns into the shared three-element pointer (reason + key + settings path) instead of a blank box",
+        "anchors": [
+          "frontend/src/views/webelement/WebElementLedgerView.vue",
+          "frontend/src/components/TaskTailDrawer.vue"
+        ]
+      }
+    },
+    {
+      "id": "element-anchor-locate",
+      "title": "single element anchor locate test (element editor test-locate)",
+      "job_kinds": [
+        "web-element-locate"
+      ],
+      "status": "compliant",
+      "anchors": [
+        "core/src/main/java/com/sixbean/testpike/core/webelement/domain/component/WebElementAnchorLocateProbe.java",
+        "core/src/main/java/com/sixbean/testpike/core/webelement/domain/component/WebElementAnchorLocateWriteback.java",
+        "core/src/main/java/com/sixbean/testpike/core/webelement/api/controller/WebElementInternalController.java",
+        "core/src/main/java/com/sixbean/testpike/core/events/domain/component/AiTaskEventTrimSweeper.java",
+        "admin/src/main/java/com/sixbean/testpike/admin/webelement/api/controller/WebElementController.java",
+        "frontend/src/views/webelement/WebElementLedgerView.vue"
+      ],
+      "persistence_gate": {
+        "ok": true,
+        "writer": "core events TaskEventWriter (single door, kind web-element-locate)",
+        "tail_cap_key": "element.survey.tail-cap",
+        "retention_key": "ai.stream.event-retention-days",
+        "expiry_exit": "AiTaskEventTrimSweeper",
+        "anchors": [
+          "core/src/main/java/com/sixbean/testpike/core/webelement/domain/component/WebElementAnchorLocateProbe.java",
+          "core/src/main/java/com/sixbean/testpike/core/webelement/domain/component/WebElementAnchorLocateWriteback.java",
+          "frontend/src/composables/tailWindowConfig.ts"
+        ]
+      },
+      "revisit_entry": {
+        "form": "row-drawer",
+        "detail": "per-element run list (newest first) inside the editor dialog plus in-place replay of a sealed run; a replay clears the previous run's per-anchor card, re-reads the window in one snapshot and arms no poller; the result card, the run list and the drawer all live inside the editor dialog because the modal overlay dims and blocks the page behind it",
+        "anchors": [
+          "frontend/src/views/webelement/WebElementLedgerView.vue",
+          "frontend/src/api/webElements.ts",
+          "admin/src/main/java/com/sixbean/testpike/admin/webelement/api/controller/WebElementController.java",
+          "core/src/main/java/com/sixbean/testpike/core/webelement/api/controller/WebElementInternalController.java"
+        ]
+      },
+      "expiry_guidance": {
+        "ok": true,
+        "key": "ai.stream.event-retention-days",
+        "detail": "locate drawer binds expired and retention-param; replay records the expiry verdict from the run's event count",
+        "anchors": [
+          "frontend/src/views/webelement/WebElementLedgerView.vue",
+          "frontend/src/components/TaskTailDrawer.vue"
+        ]
+      }
+    }
   ],
-  "statuses": "compliant = all three verified live; pending = a named construction slice with a due date, red once the date passes; exempt-not-applicable = requires a written reason (and the gate counts exemption hits)",
-  "anti_missing_face": "every job kind discovered from the Java main sources must be declared by at least one face, otherwise the gate fails"
- },
- "faces": [
-  {
-   "id": "site-survey",
-   "title": "whole-site survey run records (site profile)",
-   "job_kinds": [
-    "site-survey"
-   ],
-   "status": "compliant",
-   "persistence_gate": {
-    "ok": true,
-    "writer": "core events TaskEventWriter (single door)",
-    "tail_cap_key": "element.survey-site.tail-cap",
-    "retention_key": "element.survey-site.event-retention-days",
-    "expiry_exit": "AiTaskEventTrimSweeper",
-    "anchors": [
-     "core/src/main/java/com/sixbean/testpike/core/events/domain/component/AiTaskEventTrimSweeper.java",
-     "db/migration/V643__site_profile_and_survey_run.sql"
-    ]
-   },
-   "revisit_entry": {
-    "form": "url-deeplink",
-    "detail": "row-level replay drawer in the survey record list plus ?surveyRun=<id> deep link; running rows keep following, finished rows lazy-page the full tail",
-    "anchors": [
-     "frontend/src/views/webelement/WebElementLedgerView.vue",
-     "frontend/src/views/webelement/SiteProfileDrawer.vue"
-    ]
-   },
-   "expiry_guidance": {
-    "ok": true,
-    "key": "element.survey-site.event-retention-days",
-    "anchors": [
-     "core/src/main/java/com/sixbean/testpike/core/webelement/api/controller/SiteSurveyRunInternalController.java"
-    ]
-   }
-  },
-  {
-   "id": "element-survey-single-page",
-   "title": "single-page element survey (page element library)",
-   "job_kinds": [
-    "element-ledger"
-   ],
-   "status": "compliant",
-   "anchors": [
-    "frontend/src/views/webelement/WebElementLedgerView.vue",
-    "core/src/main/java/com/sixbean/testpike/core/webelement/domain/service/impl/WebElementServiceImpl.java",
-    "db/migration/V565__tail_window_hot_keys.sql"
-   ],
-   "persistence_gate": {
-    "ok": true,
-    "writer": "survey window frames ride kind element-ledger through the core TaskEventWriter single door",
-    "tail_cap_key": "element.survey.tail-cap",
-    "retention_key": "ai.stream.event-retention-days",
-    "expiry_exit": "AiTaskEventTrimSweeper",
-    "anchors": [
-     "core/src/main/java/com/sixbean/testpike/core/webelement/domain/service/impl/WebElementServiceImpl.java",
-     "core/src/main/java/com/sixbean/testpike/core/events/domain/component/AiTaskEventTrimSweeper.java",
-     "db/migration/V565__tail_window_hot_keys.sql"
-    ]
-   },
-   "revisit_entry": {
-    "form": "row-drawer",
-    "detail": "row-level replay door on the ledger page (RunHistoryDialog over the shared useTestRunTail base, no second replay chain)",
-    "anchors": [
-     "frontend/src/views/webelement/WebElementLedgerView.vue",
-     "frontend/src/components/RunHistoryDialog.vue"
-    ]
-   },
-   "expiry_guidance": {
-    "ok": true,
-    "key": "ai.stream.event-retention-days",
-    "detail": "expiry three-element sentence now rides the shared foundation: RunHistoryDialog consumes useTestRunTail.noteReplayExpiry and TaskTailDrawer renders the pointer with retention-param, closing the slice-d named gap",
-    "anchors": [
-     "frontend/src/components/RunHistoryDialog.vue",
-     "frontend/src/components/TaskTailDrawer.vue",
-     "frontend/src/composables/useTestRunTail.ts"
-    ]
-   }
-  },
-  {
-   "id": "explore-session",
-   "title": "project explore sessions",
-   "job_kinds": [
-    "explore"
-   ],
-   "status": "compliant",
-   "anchors": [
-    "frontend/src/views/explore/ExploreDetailView.vue",
-    "frontend/src/views/explore/ExploreListView.vue",
-    "ai-service/src/main/java/com/sixbean/testpike/aiservice/explore/domain/component/ExploreLoopKernel.java"
-   ],
-   "persistence_gate": {
-    "ok": true,
-    "writer": "explore loop frames land through core TaskEventWriter single door; trim via AiTaskEventTrimSweeper kind family",
-    "tail_cap_key": "element.survey.tail-cap",
-    "retention_key": "ai.stream.event-retention-days",
-    "expiry_exit": "AiTaskEventTrimSweeper",
-    "anchors": [
-     "core/src/main/java/com/sixbean/testpike/core/events/domain/component/AiTaskEventTrimSweeper.java",
-     "core/src/main/java/com/sixbean/testpike/core/explore/api/controller/ExploreInternalController.java"
-    ]
-   },
-   "revisit_entry": {
-    "form": "row-drawer",
-    "detail": "detail tail drawer replays via sessions/{id}/process-runs + process-events; ExploreListView session list is the history list entry",
-    "anchors": [
-     "frontend/src/views/explore/ExploreDetailView.vue",
-     "frontend/src/views/explore/ExploreListView.vue"
-    ]
-   },
-   "expiry_guidance": {
-    "ok": true,
-    "key": "ai.stream.event-retention-days",
-    "anchors": [
-     "frontend/src/components/TaskTailDrawer.vue"
-    ]
-   },
-   "closed_slice": "T701d-expiry-4a 2026-11-23"
-  },
-  {
-   "id": "batch-run-tail",
-   "title": "batch test runs (execution tail)",
-   "job_kinds": [],
-   "status": "compliant",
-   "anchors": [
-    "frontend/src/views/batch/BatchDetailView.vue",
-    "core/src/main/java/com/sixbean/testpike/core/batch/domain/component/BatchFinalizeSupport.java"
-   ],
-   "persistence_gate": {
-    "ok": true,
-    "writer": "batch finalize support records kickoff/dispatch/case-terminal/sealed frames through the core TaskEventWriter single door (kind batch-exec, job_ref = run_token = batch id)",
-    "tail_cap_key": "element.survey.tail-cap",
-    "retention_key": "ai.stream.event-retention-days",
-    "expiry_exit": "AiTaskEventTrimSweeper",
-    "anchors": [
-     "core/src/main/java/com/sixbean/testpike/core/batch/domain/component/BatchFinalizeSupport.java",
-     "core/src/main/java/com/sixbean/testpike/core/events/domain/component/AiTaskEventTrimSweeper.java"
-    ]
-   },
-   "revisit_entry": {
-    "form": "row-drawer",
-    "detail": "detail tail drawer replays via batches/{id}/process-runs + process-events (run-token aggregation verified against the writer anchor pair); the batch list stays the door after leaving the page",
-    "anchors": [
-     "frontend/src/views/batch/BatchDetailView.vue"
-    ]
-   },
-   "expiry_guidance": {
-    "ok": true,
-    "key": "ai.stream.event-retention-days",
-    "detail": "empty window with runs behind it switches the shared drawer to the three-element expiry sentence (noteReplayExpiry single source, retention-param points at the hot key)",
-    "anchors": [
-     "frontend/src/views/batch/BatchDetailView.vue",
-     "frontend/src/components/TaskTailDrawer.vue"
-    ]
-   }
-  },
-  {
-   "id": "login-state-probe",
-   "title": "login-state probe runs",
-   "job_kinds": [
-    "login-state-probe"
-   ],
-   "status": "compliant",
-   "persistence_gate": {
-    "ok": true,
-    "writer": "core events TaskEventWriter (single door)",
-    "tail_cap_key": "ai.stream.max-events-per-task",
-    "retention_key": "ai.stream.event-retention-days",
-    "expiry_exit": "AiTaskEventTrimSweeper",
-    "anchors": [
-     "core/src/main/java/com/sixbean/testpike/core/events/domain/component/AiTaskEventTrimSweeper.java",
-     "core/src/main/java/com/sixbean/testpike/core/session/domain/service/impl/LoginStateProbeServiceImpl.java"
-    ]
-   },
-   "revisit_entry": {
-    "form": "row-drawer",
-    "detail": "row-level history door (RunHistoryDialog over the shared useTestRunTail + TaskTailDrawer base); replay continues for live rows, cursor-forward for sealed rows; multi-run list aggregated on core TaskEventWindowReader.runs (RED/GREEN anchors T701C-{RED,GREEN}:EXIT 2026-11-23, 7/7)",
-    "anchors": [
-     "frontend/src/components/RunHistoryDialog.vue",
-     "frontend/src/views/session/LoginStateListView.vue"
-    ]
-   },
-   "expiry_guidance": {
-    "ok": true,
-    "key": "ai.stream.event-retention-days",
-    "anchors": [
-     "frontend/src/components/RunHistoryDialog.vue"
-    ]
-   },
-   "verified_at": "2026-11-23"
-  },
-  {
-   "id": "credential-test",
-   "title": "credential vault test runs",
-   "job_kinds": [
-    "credential-test"
-   ],
-   "status": "compliant",
-   "persistence_gate": {
-    "ok": true,
-    "writer": "core events TaskEventWriter (single door)",
-    "tail_cap_key": "ai.stream.max-events-per-task",
-    "retention_key": "ai.stream.event-retention-days",
-    "expiry_exit": "AiTaskEventTrimSweeper",
-    "anchors": [
-     "core/src/main/java/com/sixbean/testpike/core/events/domain/component/AiTaskEventTrimSweeper.java",
-     "core/src/main/java/com/sixbean/testpike/core/credential/domain/service/impl/CredentialTestServiceImpl.java"
-    ]
-   },
-   "revisit_entry": {
-    "form": "row-drawer",
-    "detail": "row-level history door (RunHistoryDialog over the shared useTestRunTail + TaskTailDrawer base), same assembly as the login-state probe face (no second replay chain); replay continues for live rows, cursor-forward for sealed rows (GREEN 7/7, anchor T701C-GREEN:EXIT 2026-11-23)",
-    "anchors": [
-     "frontend/src/components/RunHistoryDialog.vue",
-     "frontend/src/views/appauto/CredentialVaultView.vue"
-    ]
-   },
-   "expiry_guidance": {
-    "ok": true,
-    "key": "ai.stream.event-retention-days",
-    "anchors": [
-     "frontend/src/components/RunHistoryDialog.vue"
-    ]
-   },
-   "verified_at": "2026-11-23"
-  },
-  {
-   "id": "qa-gen",
-   "title": "evaluation-set question generation",
-   "job_kinds": [
-    "qa-gen"
-   ],
-   "status": "compliant",
-   "persistence_gate": {
-    "ok": true,
-    "writer": "core events TaskEventWriter (single door, ai-service processEvents.record)",
-    "tail_cap_key": "ai.stream.max-events-per-task",
-    "retention_key": "ai.stream.event-retention-days",
-    "expiry_exit": "AiTaskEventTrimSweeper",
-    "anchors": [
-     "core/src/main/java/com/sixbean/testpike/core/events/domain/component/AiTaskEventTrimSweeper.java",
-     "ai-service/src/main/java/com/sixbean/testpike/aiservice/judge/domain/service/impl/EvalQuestionGenServiceImpl.java"
-    ]
-   },
-   "revisit_entry": {
-    "form": "history-list",
-    "detail": "standing question-run door on the evaluation-set page (T701 slice b): document picker + run history table (time / terminal badge / frame count) + row-level replay drawer over the shared cursor base; a running row keeps following, a sealed row replays the stored tail frame-forward without drops",
-    "anchors": [
-     "frontend/src/views/judge/QaGenRunsDialog.vue",
-     "frontend/src/views/judge/EvalSetListView.vue",
-     "frontend/src/api/evalSet.ts"
-    ]
-   },
-   "expiry_guidance": {
-    "ok": true,
-    "key": "ai.stream.event-retention-days",
-    "anchors": [
-     "frontend/src/views/judge/QaGenRunsDialog.vue"
-    ]
-   }
-  },
-  {
-   "id": "spec-import-extract",
-   "title": "contract import extraction wizard",
-   "job_kinds": [
-    "spec-extract"
-   ],
-   "status": "compliant",
-   "anchors": [
-    "frontend/src/views/apitest/SpecImportWizard.vue",
-    "ai-service/src/main/java/com/sixbean/testpike/aiservice/spec/domain/service/impl/SpecDraftExtractServiceImpl.java",
-    "admin/src/main/java/com/sixbean/testpike/admin/ai/api/controller/DocumentController.java"
-   ],
-   "persistence_gate": {
-    "ok": true,
-    "writer": "core events TaskEventWriter (single door)",
-    "tail_cap_key": "ai.stream.max-events-per-task",
-    "retention_key": "ai.stream.event-retention-days",
-    "expiry_exit": "AiTaskEventTrimSweeper",
-    "anchors": [
-     "core/src/main/java/com/sixbean/testpike/core/events/domain/component/AiTaskEventTrimSweeper.java"
-    ]
-   },
-   "revisit_entry": {
-    "form": "history-list",
-    "detail": "row-level process-detail button on the contract import list: run list via /ai/documents/{id}/spec-extraction-runs, per-run tail replay through the shared cursor window with the run token (no second replay chain); rows without a document source honestly show no entry",
-    "anchors": [
-     "frontend/src/views/apitest/SpecImportWizard.vue",
-     "frontend/src/components/RunHistoryDialog.vue"
-    ]
-   },
-   "expiry_guidance": {
-    "ok": true,
-    "key": "ai.stream.event-retention-days",
-    "anchors": [
-     "frontend/src/composables/useTestRunTail.ts"
-    ]
-   }
-  },
-  {
-   "id": "ai-generate-steps",
-   "title": "case steps generation (AI generate view)",
-   "job_kinds": [
-    "steps-gen"
-   ],
-   "status": "compliant",
-   "anchors": [
-    "frontend/src/views/ai/AiGenerateView.vue",
-    "ai-service/src/main/java/com/sixbean/testpike/aiservice/gen/domain/service/impl/AiGenServiceImpl.java"
-   ],
-   "persistence_gate": {
-    "ok": true,
-    "writer": "core events TaskEventWriter (single door)",
-    "tail_cap_key": "ai.stream.max-events-per-task",
-    "retention_key": "ai.stream.event-retention-days",
-    "expiry_exit": "AiTaskEventTrimSweeper",
-    "anchors": [
-     "core/src/main/java/com/sixbean/testpike/core/events/domain/component/AiTaskEventTrimSweeper.java"
-    ]
-   },
-   "revisit_entry": {
-    "form": "url-deeplink",
-    "detail": "the generate view keeps the aggregated TaskTailDrawer for the batch and survives leaving via ?batchId=<id> / ?task=<id>; once the batch settles an empty window with runs behind it swaps to the retention pointer (fetchBatchProcessRuns totals through the shared verdict)",
-    "anchors": [
-     "frontend/src/views/ai/AiGenerateView.vue",
-     "frontend/src/composables/useGenBatchEventTail.ts"
-    ]
-   },
-   "expiry_guidance": {
-    "ok": true,
-    "key": "ai.stream.event-retention-days",
-    "anchors": [
-     "frontend/src/composables/useGenBatchEventTail.ts",
-     "frontend/src/composables/useTestRunTail.ts"
-    ]
-   }
-  },
-  {
-   "id": "doc-extract-preview",
-   "title": "document extraction preview",
-   "job_kinds": [
-    "doc-extract"
-   ],
-   "status": "compliant",
-   "anchors": [
-    "frontend/src/views/ai/ExtractPreviewDialog.vue",
-    "ai-service/src/main/java/com/sixbean/testpike/aiservice/doc/domain/service/impl/DocExtractServiceImpl.java"
-   ],
-   "persistence_gate": {
-    "ok": true,
-    "writer": "core events TaskEventWriter (single door)",
-    "tail_cap_key": "ai.stream.max-events-per-task",
-    "retention_key": "ai.stream.event-retention-days",
-    "expiry_exit": "AiTaskEventTrimSweeper",
-    "anchors": [
-     "core/src/main/java/com/sixbean/testpike/core/events/domain/component/AiTaskEventTrimSweeper.java"
-    ]
-   },
-   "revisit_entry": {
-    "form": "history-list",
-    "detail": "footer process-detail button in the extraction preview dialog: run list via /ai/documents/{id}/extraction-runs, per-run tail replay through the shared cursor window with the run token (no second replay chain)",
-    "anchors": [
-     "frontend/src/views/ai/ExtractPreviewDialog.vue",
-     "frontend/src/components/RunHistoryDialog.vue"
-    ]
-   },
-   "expiry_guidance": {
-    "ok": true,
-    "key": "ai.stream.event-retention-days",
-    "anchors": [
-     "frontend/src/composables/useTestRunTail.ts"
-    ]
-   }
-  },
-  {
-   "id": "perfinsight",
-   "title": "performance insight backend stream",
-   "job_kinds": [
-    "perfinsight"
-   ],
-   "status": "exempt-not-applicable",
-   "reason": "Slice-d live verdict 2026-11-23: the perf insight leg is a user-triggered synchronous read on the report page (PerfReportView one-click = one model hop, result rendered inline, R22 double-click guard on the door). It is not a fire-and-forget background job: no terminal-sealed revisit demand exists while the report page itself is the standing read face, and the process frames recorded under kind perfinsight are a server-side observability sidecar (zero frontend consumers confirmed by source scan 2026-11-23). If the insight leg is ever moved to an async batch (for example inside report building), this row must be re-opened as a construction slice before that change lands.",
-   "anchors": [
-    "ai-service/src/main/java/com/sixbean/testpike/aiservice/perfinsight/domain/service/impl/PerfInsightServiceImpl.java",
-    "frontend/src/views/perf/PerfReportView.vue"
-   ]
-  },
-  {
-   "id": "closed-five-t669",
-   "title": "five faces closed under T669 (mock AI / data factory / journey run / report build / cluster upgrade)",
-   "job_kinds": [],
-   "status": "exempt-not-applicable",
-   "anchors": [
-    "docs/change-eval/存量账_异步发起面尾窗接线与刷新指令句式_T661g_20261118.md"
-   ],
-   "reason": "live per-face verdict 2026-11-23 (R43, no blank verdicts): (1) mock AI / frontend/src/views/mock/MockDocsView.vue = synchronous CRUD face, no process-stream consumer and no persisted tail frames on the mock-docs seam -> not an async-initiation revisit face; (2) cluster upgrade / frontend/src/views/cluster/UpgradeCenterView.vue = local stepper progress block (data-test=upgrade-plan-progress), no event stream subscription -> tail-window guidance not applicable; (3) data factory stays closed as a synchronous return (T669 verdict, no event stream); (4) journey run (commit 4b3d5b18a) and report build (commit 11d7e3b79) closed under the shared list-follow beat as the synchronous-completion class, help chapters landed with the wiring contracts. If any of these grows a persisted process stream later, the gate turns red on an unregistered new face."
-  },
-  {
-   "id": "perf-run-events",
-   "title": "perf run events tail (stress test run detail drawer)",
-   "job_kinds": [],
-   "status": "compliant",
-   "persistence_gate": {
-    "ok": true,
-    "writer": "core ingest PerfMetricServiceImpl.trimEventTail (single write gate, stored tail bounded after each batch)",
-    "tail_cap_key": "perf.run.events-tail-cap",
-    "retention_key": "perf.run.retention-days",
-    "expiry_exit": "RetentionServiceImpl daily sweep deletes expired non-golden runs with their event rows",
-    "anchors": [
-     "core/src/main/java/com/sixbean/testpike/core/perf/domain/service/impl/PerfMetricServiceImpl.java",
-     "core/src/main/java/com/sixbean/testpike/core/retention/domain/service/impl/RetentionServiceImpl.java",
-     "db/migration/V651__perf_run_events_tail_cap_key.sql"
-    ]
-   },
-   "revisit_entry": {
-    "form": "row-drawer",
-    "detail": "the run-detail events button opens the shared TaskTailDrawer replay window (live=false, same foundation as every live tail); leaving the page and re-entering via the deep link re-reads the stored tail in stable row order - no lost or repeated frames",
-    "anchors": [
-     "frontend/src/views/perf/PerfRunDetailView.vue",
-     "frontend/src/components/TaskTailDrawer.vue"
-    ]
-   },
-   "expiry_guidance": {
-    "ok": true,
-    "key": "perf.run.retention-days",
-    "anchors": [
-     "core/src/main/java/com/sixbean/testpike/core/perf/domain/service/impl/PerfRunServiceImpl.java",
-     "core/src/test/java/com/sixbean/testpike/core/perf/domain/service/PerfRunExpiredRetentionGuidanceTest.java"
-    ]
-   }
-  },
-  {
-   "id": "login-state-keepalive",
-   "title": "login-state keep-alive rounds (per-row scheduler)",
-   "job_kinds": [
-    "login-state-keepalive"
-   ],
-   "status": "compliant",
-   "persistence_gate": {
-    "ok": true,
-    "writer": "core session ProbeTrailRecorder(jobKind=login-state-keepalive) over the shared event door",
-    "tail_cap_key": "ai.stream.max-events-per-task (ledger cap) with transition-only frames (session.keepalive.max-per-tick caps rounds per sweep)",
-    "retention_key": "ai.stream.event-retention-days",
-    "expiry_exit": "AiTaskEventTrimSweeper",
-    "anchors": [
-     "core/src/main/java/com/sixbean/testpike/core/session/domain/component/LoginStateKeepAliveRunner.java",
-     "db/migration/V655__login_state_keepalive_columns_and_keys.sql"
-    ]
-   },
-   "revisit_entry": {
-    "form": "row-drawer",
-    "detail": "row-level keep-alive door on the login-state ledger page, open for every row regardless of verification status (a row that the keep-alive marked expired can still read its own trail; write side inside the door is narrowed per row state with an explicit guidance line, 2026-11-24); the newest transition run replays inline in the shared tail drawer, and the process-detail button lists every past run with cursor-forward replay",
-    "anchors": [
-     "frontend/src/views/session/LoginStateListView.vue",
-     "frontend/src/components/RunHistoryDialog.vue"
-    ]
-   },
-   "expiry_guidance": {
-    "ok": true,
-    "key": "ai.stream.event-retention-days",
-    "detail": "expired trails answer with cause + parameter key + System settings path through the shared tail drawer pointer",
-    "anchors": [
-     "core/src/main/java/com/sixbean/testpike/core/session/domain/component/LoginStateKeepAliveRunner.java",
-     "admin/src/main/java/com/sixbean/testpike/admin/session/api/controller/LoginStateController.java"
-    ]
-   },
-   "verified_at": "2026-11-24"
-  },
-  {
-   "id": "mock-spec-enrich-bulk",
-   "title": "bulk contract enrichment run (AI data enrichment point)",
-   "job_kinds": [
-    "mock-spec-enrich"
-   ],
-   "status": "compliant",
-   "persistence_gate": {
-    "ok": true,
-    "writer": "ai-service TaskProcessEventStore append door (platform process ledger, spec-extract precedent), frames carry (jobKind, jobRef, runToken)",
-    "tail_cap_key": "mock.spec-import.history-frame-cap",
-    "retention_key": "ai.stream.event-retention-days",
-    "expiry_exit": "AiTaskEventTrimSweeper (enrichment family ceiling added in V666 wiring)",
-    "anchors": [
-     "ai-service/src/main/java/com/sixbean/testpike/aiservice/mock/domain/service/impl/MockDraftGenServiceImpl.java",
-     "core/src/main/java/com/sixbean/testpike/core/events/domain/component/AiTaskEventTrimSweeper.java",
-     "db/migration/V666__mock_spec_enrich_frame_and_batch_keys.sql"
-    ]
-   },
-   "revisit_entry": {
-    "form": "row-drawer",
-    "detail": "row-level process-detail replay drawer on the space docs job list plus ?job= deep link; running runs keep following, settled runs replay the full cursor window",
-    "anchors": [
-     "frontend/src/views/mock/MockDocsView.vue",
-     "frontend/src/components/TaskTailDrawer.vue"
-    ]
-   },
-   "expiry_guidance": {
-    "ok": true,
-    "key": "ai.stream.event-retention-days",
-    "anchors": [
-     "frontend/src/views/mock/MockDocsView.vue"
-    ]
-   }
-  },
-  {
-   "id": "ai-gen-enum-tail",
-   "title": "AI batch pre-submit enumeration tail window (XD slice-1/2)",
-   "job_kinds": [],
-   "status": "exempt-not-applicable",
-   "anchors": [
-    "frontend/src/views/ai/AiGenerateView.vue",
-    "frontend/src/utils/aiScenarioSelection.ts"
-   ],
-   "reason": "live verdict 2026-11-26 (XD chain slice-2): the enumeration loop runs browser-inline (AiGenerateView startScenarioPreview -> enumeratePreviewPlan per-step callback), so no backend task frames exist and the TaskEventWriter persistence door does not apply by construction. Revisit door is on-page: the terminal badge keeps the settled counts, the stage chip narrates the handoff (selection/estimate then submitted) and the row detail stays for review; leaving the page drops the run by design (registered boundary, upgrade to backend frames only if a field report demands cross-page recall)."
-  },
-  {
-   "id": "doc-image-parse",
-   "title": "image document async transcription (re-parse door on the documents list)",
-   "job_kinds": [
-    "doc-image-parse"
-   ],
-   "status": "compliant",
-   "persistence_gate": {
-    "ok": true,
-    "writer": "ai-service TaskProcessEventStore append door wired by DocumentImageTranscriberImpl (job_kind doc-image-parse, run token = parse generation token)",
-    "tail_cap_key": "ai.stream.max-events-per-task",
-    "retention_key": "ai.stream.event-retention-days",
-    "expiry_exit": "AiTaskEventTrimSweeper",
-    "anchors": [
-     "ai-service/src/main/java/com/sixbean/testpike/aiservice/doc/domain/service/impl/DocumentImageTranscriberImpl.java",
-     "core/src/main/java/com/sixbean/testpike/core/document/domain/service/impl/DocumentExtractionServiceImpl.java",
-     "core/src/main/java/com/sixbean/testpike/core/events/domain/component/AiTaskEventTrimSweeper.java"
-    ]
-   },
-   "revisit_entry": {
-    "form": "row-drawer",
-    "detail": "row-level parse-detail button on every image-family row of the documents list (beside the r187 re-parse door, read posture without write permission); opens the shared RunHistoryDialog — newest-first run rows, per-run cursor replay over useTestRunTail, still-running rows keep following, sealed rows drain without dropping frames",
-    "anchors": [
-     "frontend/src/views/ai/DocumentListView.vue",
-     "frontend/src/components/RunHistoryDialog.vue",
-     "frontend/src/api/taskEvents.ts"
-    ]
-   },
-   "expiry_guidance": {
-    "ok": true,
-    "key": "ai.stream.event-retention-days",
-    "anchors": [
-     "frontend/src/components/RunHistoryDialog.vue"
-    ]
-   }
-  },
-  {
-   "id": "roam-run-tail",
-   "title": "roam-testing walk process stream (five-channel anomaly tail)",
-   "job_kinds": [
-    "roam-run"
-   ],
-   "status": "compliant",
-   "verified": "2026-11-28",
-   "persistence_gate": {
-    "ok": true,
-    "writer": "core events TaskEventWriter (single door); kind roam-run rides the global family ceilings",
-    "tail_cap_key": "ai.stream.max-events-per-task",
-    "retention_key": "ai.stream.event-retention-days",
-    "expiry_exit": "AiTaskEventTrimSweeper trimExpired+trimOverflow daily round, paired with purgeJobEvents on owning session delete",
-    "anchors": [
-     "core/src/main/java/com/sixbean/testpike/core/events/domain/component/AiTaskEventTrimSweeper.java"
-    ]
-   },
-   "revisit_entry": {
-    "form": "url-deeplink",
-    "detail": "session detail route keeps the replay drawer: running sessions follow live, finished sessions lazy-page the stored tail, stale sessions get the expiry pointer; no second replay chain",
-    "anchors": [
-     "frontend/src/views/explore/ExploreDetailView.vue"
-    ]
-   },
-   "expiry_guidance": {
-    "ok": true,
-    "key": "ai.stream.event-retention-days",
-    "anchors": [
-     "frontend/src/composables/useTestRunTail.ts"
-    ]
-   }
-  },
-  {
-   "id": "help-language-completion",
-   "title": "on-demand AI language completion of help chapters",
-   "job_kinds": [
-    "help-complete"
-   ],
-   "status": "exempt-not-applicable",
-   "reason": "Adjudicated 2026-11-30: HelpServiceImpl.detail serves a missing-language read synchronously inside the same request (completeAndReRead persists chapters and re-reads before the response returns), so there is no fire-and-forget run a user could leave and need to revisit - the drawer's own loading state is the standing visibility, matching the perfinsight precedent. Bookkeeping still rides the single door TaskEventWriter (persistence gate satisfied) and the AiTaskEventTrimSweeper generic per-kind tail sweep applies because help-complete is not a named kind of the survey-specific retention key, so frames cannot accumulate (R57 pairing honored). The in-flight guard completionInFlight makes a concurrent second read serve stored content instead of queueing a second run, keeping the frame stream per (kind, ref, run-token) bounded."
-  },
-  {
-   "id": "variant-expand",
-   "title": "judge variant expansion batches (registered-strategy sample expansion)",
-   "job_kinds": [
-    "variant-expand"
-   ],
-   "status": "compliant",
-   "construction_slice": "T780 slice r-C ships the server door (submit + shared tail-window events + lineage union publish with exact-batch rollback); slice r-D wires the evaluation-set page entry and the row-level replay drawer",
-   "persistence_gate": {
-    "ok": true,
-    "writer": "ai-service TaskProcessEventStore.record single door (same event base as qa-gen)",
-    "tail_cap_key": "ai.stream.max-events-per-task",
-    "retention_key": "ai.stream.event-retention-days",
-    "expiry_exit": "AiTaskEventTrimSweeper",
-    "anchors": [
-     "ai-service/src/main/java/com/sixbean/testpike/aiservice/judge/domain/service/impl/VariantExpansionServiceImpl.java",
-     "core/src/main/java/com/sixbean/testpike/core/events/domain/component/AiTaskEventTrimSweeper.java"
-    ]
-   },
-   "revisit_entry": {
-    "form": "history-list",
-    "detail": "the evaluation-set page carries the door: the variant-expansion wizard streams the accepted batch with the shared tail window, the Expansion-batches ledger lists every batch with row-level Process-details replay (cursor-forward, no dropped frames) and exact-batch rollback; all slices (r-C server door, r-D page entries) are in the tree",
-    "anchors": [
-     "admin/src/main/java/com/sixbean/testpike/admin/judge/api/controller/EvalSetController.java",
-     "ai-service/src/main/java/com/sixbean/testpike/aiservice/judge/api/controller/VariantExpansionInternalController.java",
-     "frontend/src/views/judge/VariantExpandWizardDialog.vue",
-     "frontend/src/views/judge/VariantBatchesDialog.vue",
-     "frontend/src/composables/useTestRunTail.ts"
-    ]
-   },
-   "expiry_guidance": {
-    "ok": true,
-    "key": "ai.stream.event-retention-days",
-    "anchors": [
-     "frontend/src/composables/useTestRunTail.ts"
-    ],
-    "detail": "retired frames surface the three-element sentence naming ai.stream.event-retention-days and the configuration page, rendered by the shared replay door when the ledger proves a sealed batch but the cursor window returns empty"
-   }
-  },
-  {
-   "id": "apitest-run-tail",
-   "title": "API-test interface runs (per-hop process tail on the collection-run drawer)",
-   "job_kinds": [
-    "apitest-run"
-   ],
-   "status": "compliant",
-   "construction_slice": "the run tail writes dispatch / terminal / failure frames through the shared process-event door; the collection-run drawer opens one cursor window per hop row through the shared replay base and the shared windowed drawer",
-   "persistence_gate": {
-    "ok": true,
-    "writer": "core TaskEventWriter single door via ApiRunEventTrail (job kind apitest-run, anchor = run id)",
-    "tail_cap_key": "apitest.run.history-frame-cap",
-    "retention_key": "ai.stream.event-retention-days",
-    "expiry_exit": "AiTaskEventTrimSweeper",
-    "anchors": [
-     "core/src/main/java/com/sixbean/testpike/core/apitest/domain/component/ApiRunEventTrail.java",
-     "core/src/main/java/com/sixbean/testpike/core/events/domain/component/TaskEventWriter.java",
-     "core/src/main/java/com/sixbean/testpike/core/events/domain/component/AiTaskEventTrimSweeper.java"
-    ]
-   },
-   "revisit_entry": {
-    "form": "history-list",
-    "detail": "the collection-run drawer is the door: every hop row carries a Process-details button that opens the same cursor window (a hop still queued/running follows the stream, a settled hop replays what landed) over the shared replay base and windowed drawer",
-    "anchors": [
-     "frontend/src/views/apitest/RunSetDetailDrawer.vue",
-     "frontend/src/api/apiTest.ts",
-     "frontend/src/composables/useTestRunTail.ts",
-     "frontend/src/components/TaskTailDrawer.vue"
-    ]
-   },
-   "expiry_guidance": {
-    "ok": true,
-    "key": "ai.stream.event-retention-days",
-    "anchors": [
-     "frontend/src/composables/useTestRunTail.ts"
-    ],
-    "detail": "retired frames swap the drawer to the three-element retention pointer naming the retention key and the configuration page, rendered by the shared replay door"
-   }
-  },
-  {
-   "id": "script-repair-steps",
-   "title": "script repair rounds (case detail answer panel)",
-   "job_kinds": [
-    "steps-repair"
-   ],
-   "status": "compliant",
-   "anchors": [
-    "frontend/src/views/case/CaseDetailView.vue",
-    "frontend/src/api/scriptRepair.ts",
-    "core/src/main/java/com/sixbean/testpike/core/repair/api/controller/ScriptRepairInternalController.java",
-    "core/src/main/java/com/sixbean/testpike/core/events/domain/component/AiTaskEventTrimSweeper.java"
-   ],
-   "construction_slice": "the repair panel replays the persisted cursor window through the case-level process-events door; the R67 retention exit landed with it: the repair record list is the run history of this face and the panel consumes the shared replayExpiryVerdict formula, so an empty window over a non-empty history surfaces the retention sentence",
-   "persistence_gate": {
-    "ok": true,
-    "writer": "core TaskEventWriter single door via RepairAnswerDoor (job kind steps-repair, anchor = case id)",
-    "tail_cap_key": "ai.stream.max-events-per-task",
-    "retention_key": "ai.stream.event-retention-days",
-    "expiry_exit": "AiTaskEventTrimSweeper",
-    "anchors": [
-     "frontend/src/views/case/CaseDetailView.vue",
-     "frontend/src/api/scriptRepair.ts",
-     "core/src/main/java/com/sixbean/testpike/core/repair/api/controller/ScriptRepairInternalController.java",
-     "core/src/main/java/com/sixbean/testpike/core/events/domain/component/AiTaskEventTrimSweeper.java"
-    ]
-   },
-   "revisit_entry": {
-    "form": "history-list",
-    "detail": "the repair block of the case detail lists every repair round and replays the newest run's cursor window inline (question card + frames) through the shared event door; rows retired by the sweeper are replaced by the retention pointer instead of an unexplained blank",
-    "anchors": [
-     "frontend/src/views/case/CaseDetailView.vue",
-     "frontend/src/api/scriptRepair.ts",
-     "frontend/src/composables/useTestRunTail.ts"
-    ]
-   },
-   "expiry_guidance": {
-    "ok": true,
-    "key": "ai.stream.event-retention-days",
-    "anchors": [
-     "frontend/src/views/case/CaseDetailView.vue",
-     "frontend/src/composables/useTestRunTail.ts"
-    ],
-    "detail": "assessRepairTailExpiry feeds the repair record count into the shared replayExpiryVerdict; the pointer renders the shared runHistory.tailExpired sentence naming the retention key and the settings entry (data-test case-repair-tail-expired)"
-   }
-  },
-  {
-   "id": "adaptive-round-trail",
-   "title": "adaptive multi-round generation trail (AI generate page)",
-   "job_kinds": [
-    "steps-gen"
-   ],
-   "status": "compliant",
-   "anchors": [
-    "frontend/src/views/ai/AiGenerateView.vue",
-    "frontend/src/api/ai.ts",
-    "frontend/src/composables/useTestRunTail.ts",
-    "ai-service/src/main/java/com/sixbean/testpike/aiservice/gen/domain/component/AdaptiveRoundTrail.java",
-    "core/src/main/java/com/sixbean/testpike/core/events/domain/component/AiTaskEventTrimSweeper.java"
-   ],
-   "persistence_gate": {
-    "ok": true,
-    "writer": "core events TaskEventWriter (single door)",
-    "tail_cap_key": "ai.stream.max-events-per-task",
-    "retention_key": "ai.stream.event-retention-days",
-    "expiry_exit": "AiTaskEventTrimSweeper",
-    "anchors": [
-     "core/src/main/java/com/sixbean/testpike/core/events/domain/component/AiTaskEventTrimSweeper.java",
-     "ai-service/src/main/java/com/sixbean/testpike/aiservice/gen/domain/component/AdaptiveRoundTrail.java"
-    ]
-   },
-   "revisit_entry": {
-    "form": "url-deeplink",
-    "detail": "the anchored run occupies a real task row before the round starts, so the generate view opens the shared TaskTailDrawer on it (?task=<id> deep link); the drawer keeps following while rounds are in flight and replays the same frames after the run settles, a failed run closes the row as failed instead of staying running",
-    "anchors": [
-     "frontend/src/views/ai/AiGenerateView.vue",
-     "frontend/src/composables/useTestRunTail.ts",
-     "frontend/src/api/ai.ts"
-    ]
-   },
-   "expiry_guidance": {
-    "ok": true,
-    "key": "ai.stream.event-retention-days",
-    "anchors": [
-     "frontend/src/composables/useTestRunTail.ts"
-    ]
-   }
-  },
-  {
-   "id": "requirement-reanchor-run",
-   "title": "project-wide anchor-reattachment sweeps (requirement list)",
-   "job_kinds": [],
-   "status": "compliant",
-   "anchors": [
-    "core/src/main/java/com/sixbean/testpike/core/requirement/domain/service/impl/RequirementAnchorServiceImpl.java",
-    "frontend/src/views/requirement/RequirementListView.vue",
-    "frontend/src/components/RequirementReanchorRunDialog.vue"
-   ],
-   "construction_slice": "the sweep runs off the request thread and returns a run id at dispatch; one step frame per batch, a terminal frame and an error frame go through the shared TaskEventWriter. The run identity is a service-level constant (requirement-reanchor) rather than a job-kind declaration, so the read-face map is what keeps this seam in scope for the gate.",
-   "persistence_gate": {
-    "ok": true,
-    "writer": "core TaskEventWriter single door via RequirementAnchorServiceImpl (run anchor = run id)",
-    "tail_cap_key": "ai.stream.max-events-per-task",
-    "retention_key": "ai.stream.event-retention-days",
-    "expiry_exit": "AiTaskEventTrimSweeper",
-    "anchors": [
-     "core/src/main/java/com/sixbean/testpike/core/requirement/domain/service/impl/RequirementAnchorServiceImpl.java",
-     "core/src/main/java/com/sixbean/testpike/core/events/domain/component/TaskEventWriter.java",
-     "core/src/main/java/com/sixbean/testpike/core/events/domain/component/AiTaskEventTrimSweeper.java"
-    ]
-   },
-   "revisit_entry": {
-    "form": "history-list",
-    "detail": "the requirement list keeps a per-project last-run history entry in its toolbar; selecting it reopens the sweep's cursor window in the shared tail drawer, so a live run keeps following and a settled run replays every stored frame without a full refresh",
-    "anchors": [
-     "frontend/src/views/requirement/RequirementListView.vue",
-     "frontend/src/components/RequirementReanchorRunDialog.vue",
-     "frontend/src/composables/useTestRunTail.ts"
-    ]
-   },
-   "expiry_guidance": {
-    "ok": true,
-    "key": "ai.stream.event-retention-days",
-    "anchors": [
-     "frontend/src/components/RequirementReanchorRunDialog.vue",
-     "frontend/src/composables/useTestRunTail.ts"
-    ],
-    "detail": "an empty window over a non-empty run answers with the retention sentence naming the parameter key and the settings entry (shared replayExpiryVerdict), never a blank line"
-   }
-  },
-  {
-   "id": "element-survey-try",
-   "title": "single-page survey pre-dispatch test exchange (survey dialog console)",
-   "job_kinds": [
-    "web-element-survey-try"
-   ],
-   "status": "compliant",
-   "anchors": [
-    "frontend/src/views/webelement/WebElementLedgerView.vue",
-    "frontend/src/components/TaskTailDrawer.vue",
-    "frontend/src/composables/useTestRunTail.ts",
-    "core/src/main/java/com/sixbean/testpike/core/webelement/domain/component/SurveyTryRun.java"
-   ],
-   "persistence_gate": {
-    "ok": true,
-    "writer": "core events TaskEventWriter (single door, kind web-element-survey-try)",
-    "tail_cap_key": "element.survey.tail-cap",
-    "retention_key": "ai.stream.event-retention-days",
-    "expiry_exit": "AiTaskEventTrimSweeper",
-    "anchors": [
-     "core/src/main/java/com/sixbean/testpike/core/webelement/domain/component/SurveyTryRun.java",
-     "core/src/main/java/com/sixbean/testpike/core/events/domain/component/AiTaskEventTrimSweeper.java"
-    ]
-   },
-   "revisit_entry": {
-    "form": "history-list",
-    "detail": "the survey dialog console lists this project's recent test runs and replays any of them through the shared useTestRunTail readSnapshot + TaskTailDrawer (cursor continuous, sealed rows stay open, expiry pointer on demand)",
-    "anchors": [
-     "frontend/src/views/webelement/WebElementLedgerView.vue",
-     "frontend/src/components/TaskTailDrawer.vue",
-     "frontend/src/composables/useTestRunTail.ts"
-    ]
-   },
-   "expiry_guidance": {
-    "ok": true,
-    "key": "ai.stream.event-retention-days",
-    "detail": "history rows keep their eventCount, so an emptied replay window turns into the shared three-element pointer (reason + key + settings path) instead of a blank box",
-    "anchors": [
-     "frontend/src/views/webelement/WebElementLedgerView.vue",
-     "frontend/src/components/TaskTailDrawer.vue"
-    ]
-   }
+  "read_face_domains": {
+    "ai": "covered-by ai-generate-steps; the admin AiController /tasks/{id}/process-events seam and its stream sibling replay the same persisted task tail",
+    "aichat": "not-applicable; conversational reply streaming belongs to the chat history door (the conversation-panel ruling keeps session history recall), not a fired-task tail window; admin AiChatStreamController confirmed by source scan 2026-11-23",
+    "batch": "covered-by batch-run-tail",
+    "cluster": "not-applicable; the upgrade stepper verdict is recorded on the closed-five-t669 face reason (local stepper progress, no event subscription) and the pool scale-events mirror in ExecutorPoolFleetController has zero frontend consumers by source scan 2026-11-23",
+    "credential": "covered-by credential-test",
+    "document": "covered-by spec-import-extract, doc-extract-preview, doc-image-parse",
+    "executor": "not-applicable; /tasks/{id}/monitor-frames is the live device view only: the executor drains a bounded in-memory queue and requeue keeps the newest frames (executor/protocol.py), so frames are a transient transport buffer with no terminal-sealed replay demand; the terminal replay door for the same task rides the batch-run-tail face",
+    "explore": "covered-by explore-session",
+    "judge": "covered-by qa-gen",
+    "mock": "pending mock-spec-enrich-bulk: the core internal door and the admin mirror door are live (cursor window, refuse-before-ledger and honest-empty pinned by MockEnrichTailReadDoorTest plus MockJobProcessEventsBridgeTest); the workbench replay drawer and URL deep link arrive with the frontend leg of the same slice, which flips the face to compliant",
+    "perf": "pending perf-run-events: tail cap + expiry guidance shipped; revisit entry owes the consume-shared-foundation flip (gate marker rule blocks the compliant row while the drawer is a second implementation)",
+    "session": "covered-by login-state-probe",
+    "webelement": "covered-by site-survey, element-survey-single-page, element-survey-try",
+    "apitest": "covered-by apitest-run-tail; the admin ApiRunController /{id}/process-events seam replays the persisted run tail",
+    "repair": "covered-by script-repair-steps; the admin GET /api/v1/script-repairs/cases/{caseId}/process-events door replays the persisted repair round tail through the shared TaskEventWindowReader",
+    "requirement": "covered-by requirement-reanchor-run; the admin RequirementController /requirements/reanchor-runs/{runId}/events door and its core internal sibling replay the persisted sweep tail through the shared window reader"
   }
- ],
- "read_face_domains": {
-  "ai": "covered-by ai-generate-steps; the admin AiController /tasks/{id}/process-events seam and its stream sibling replay the same persisted task tail",
-  "aichat": "not-applicable; conversational reply streaming belongs to the chat history door (the conversation-panel ruling keeps session history recall), not a fired-task tail window; admin AiChatStreamController confirmed by source scan 2026-11-23",
-  "batch": "covered-by batch-run-tail",
-  "cluster": "not-applicable; the upgrade stepper verdict is recorded on the closed-five-t669 face reason (local stepper progress, no event subscription) and the pool scale-events mirror in ExecutorPoolFleetController has zero frontend consumers by source scan 2026-11-23",
-  "credential": "covered-by credential-test",
-  "document": "covered-by spec-import-extract, doc-extract-preview, doc-image-parse",
-  "executor": "not-applicable; /tasks/{id}/monitor-frames is the live device view only: the executor drains a bounded in-memory queue and requeue keeps the newest frames (executor/protocol.py), so frames are a transient transport buffer with no terminal-sealed replay demand; the terminal replay door for the same task rides the batch-run-tail face",
-  "explore": "covered-by explore-session",
-  "judge": "covered-by qa-gen",
-  "mock": "pending mock-spec-enrich-bulk: the core internal door and the admin mirror door are live (cursor window, refuse-before-ledger and honest-empty pinned by MockEnrichTailReadDoorTest plus MockJobProcessEventsBridgeTest); the workbench replay drawer and URL deep link arrive with the frontend leg of the same slice, which flips the face to compliant",
-  "perf": "pending perf-run-events: tail cap + expiry guidance shipped; revisit entry owes the consume-shared-foundation flip (gate marker rule blocks the compliant row while the drawer is a second implementation)",
-  "session": "covered-by login-state-probe",
-  "webelement": "covered-by site-survey, element-survey-single-page, element-survey-try",
-  "apitest": "covered-by apitest-run-tail; the admin ApiRunController /{id}/process-events seam replays the persisted run tail",
-  "repair": "covered-by script-repair-steps; the admin GET /api/v1/script-repairs/cases/{caseId}/process-events door replays the persisted repair round tail through the shared TaskEventWindowReader",
-  "requirement": "covered-by requirement-reanchor-run; the admin RequirementController /requirements/reanchor-runs/{runId}/events door and its core internal sibling replay the persisted sweep tail through the shared window reader"
- }
 }

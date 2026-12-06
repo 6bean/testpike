@@ -138,7 +138,7 @@ class AppautoLeaseRenewSweepTest {
     void renew_unknownDevice_failsFastWithPlainMessage() {
         ServiceException e = assertThrows(ServiceException.class,
                 () -> deviceService.renewLease(999999999L, "execA"));
-        assertTrue(e.getMessage().contains("设备"), "人话文案: " + e.getMessage());
+        assertTrue(e.getMessage().contains("Device does not exist"), "plain device refusal: " + e.getMessage());
     }
 
 

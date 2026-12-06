@@ -5,6 +5,7 @@ import time
 import httpx
 import pytest
 from conftest import (
+    MOUNT_BUDGET_MS,
     BASE_URL,
     _set_sys_config_value,
     assert_no_errors,
@@ -56,7 +57,7 @@ def test_chat_flow_guide_buttons_open_target_page_anchored_by_case(
 
         inject_token(page)
         page.goto(f"{BASE_URL}/#/ai/chat?projectId={pid}", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         page.locator('[data-test="chat-dock-input"]').fill(f"流转指引按钮旅程探针{uniq}")
         page.locator('[data-test="chat-dock-input"]').press("Enter")
@@ -76,12 +77,12 @@ def test_chat_flow_guide_buttons_open_target_page_anchored_by_case(
         row = page.locator('[data-test="chat-guide-actions"]')
         expect(row).to_be_visible(timeout=30000)
         # The label names both anchors a human needs: the case and its status.
-        expect(row).to_contain_text(case_title, timeout=10000)
-        expect(row).to_contain_text("待评审", timeout=10000)
+        expect(row).to_contain_text(case_title, timeout=MOUNT_BUDGET_MS)
+        expect(row).to_contain_text("待评审", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered zh locale label is the assertion subject
         # One button per legal transition of the CURRENT status, whitelisted
         # routes only (the reducer drops any page missing from menuStructure).
         buttons = row.locator('[data-test^="chat-guide-action-"]')
-        expect(buttons).to_have_count(len(legal_events), timeout=10000)
+        expect(buttons).to_have_count(len(legal_events), timeout=MOUNT_BUDGET_MS)
         expect(row.locator('[data-test="chat-guide-action-edit_begin"]')).to_be_visible()
 
         row.locator('[data-test="chat-guide-action-edit_begin"]').click()

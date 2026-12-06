@@ -35,6 +35,20 @@ function safeJson(raw: string): unknown {
   }
 }
 
+/** What the settled tail proves about one locate run: an error frame ends the
+ *  run without a report, a terminal frame means the run record carries the
+ *  rows, anything else left the run unfinished as far as this window saw. */
+export type LocateSettleState = 'error' | 'sealed' | 'open'
+
+/** Reads the settle state of a followed run from its frames. */
+export function locateSettleState(events: Array<{ level: string }>): LocateSettleState {
+  for (let i = events.length - 1; i >= 0; i--) {
+    if (events[i].level === 'error') return 'error'
+    if (events[i].level === 'terminal') return 'sealed'
+  }
+  return 'open'
+}
+
 /** Reads the anchor report out of an execution record's step timeline. */
 export function parseLocateReport(task: ExecTask | null): LocateReport {
   for (const step of parseStepsTimeline(task)) {

@@ -1,0 +1,48 @@
+{
+ "labels": {
+  "zh": {
+   "candidates": "最接近的已有键",
+   "entry": "配置入口",
+   "colon": "："
+  },
+  "en": {
+   "candidates": "closest existing keys",
+   "entry": "configure at",
+   "colon": ": "
+  }
+ },
+ "joiner": {
+  "zh": "、",
+  "en": ", "
+ },
+ "conj": {
+  "zh": "；",
+  "en": "; "
+ },
+ "domains": {
+  "env": {
+   "zh": "项目管理 → 项目详情 → 环境配置",
+   "en": "Projects -> Project detail -> Environment"
+  },
+  "data": {
+   "zh": "自动造数 → 数据池",
+   "en": "Data Factory -> Data pool"
+  },
+  "var": {
+   "zh": "用例管理 → 步骤 → 保存为变量",
+   "en": "Test Cases -> step -> Save as variable"
+  },
+  "global": {
+   "zh": "用例管理 → 步骤 → 保存为全局变量",
+   "en": "Test Cases -> step -> Save as global variable"
+  },
+  "session": {
+   "zh": "用例管理 → 步骤 → 登录动作产出的会话工件",
+   "en": "Test Cases -> step -> session artifact produced by a login step"
+  },
+  "cred": {
+   "zh": "应用自动化 → 凭据保险箱",
+   "en": "App Automation -> Credential vault"
+  }
+ }
+}

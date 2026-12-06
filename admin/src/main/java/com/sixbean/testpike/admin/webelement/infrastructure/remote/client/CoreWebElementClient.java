@@ -93,6 +93,13 @@ public interface CoreWebElementClient {
     /** Bounded page of cases referencing one ledger element (anchor ledger read). */
     ReferencingCasePage referencingCases(long id, int page, int pageSize);
 
+    /**
+     * Recent locate runs of one element, newest run first (revisit list of the
+     * locate card). Aggregation lives in the shared core window reader; this
+     * bridge only carries the element anchor.
+     */
+    List<com.sixbean.testpike.admin.ai.api.dto.AiTaskRunView> locateRuns(long elementId, Integer limit);
+
     /** Survey tail window of one explore session (R62 segment c read door). */
     SurveyEventsPage surveyProcessEvents(long sessionId, long cursor, Integer limit);
 

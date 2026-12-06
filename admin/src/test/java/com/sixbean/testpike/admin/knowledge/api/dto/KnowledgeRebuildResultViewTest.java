@@ -18,6 +18,7 @@ class KnowledgeRebuildResultViewTest {
              "orphanDeletedDocIds":[21],
              "ledgerActiveRows":30,
              "vectorRowsAfter":44,
+             "skippedUnchanged":41,
              "skippedOversized":[
                {"docId":8639,"title":"TEST_SPEC","contentChars":139125},
                {"docId":8700,"title":"long design doc","contentChars":70000}]}
@@ -34,6 +35,7 @@ class KnowledgeRebuildResultViewTest {
         assertEquals(8639L, first.docId());
         assertEquals("TEST_SPEC", first.title());
         assertEquals(139125, first.contentChars());
+        assertEquals(41, view.skippedUnchanged());
     }
 
     @Test
@@ -45,5 +47,6 @@ class KnowledgeRebuildResultViewTest {
         KnowledgeRebuildResultView view =
                 new ObjectMapper().readValue(legacy, KnowledgeRebuildResultView.class);
         assertEquals(0, view.skippedOversized().size());
+        assertEquals(0, view.skippedUnchanged());
     }
 }

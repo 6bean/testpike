@@ -149,7 +149,7 @@
                   <div
                     v-for="item in windowedBatchRows"
                     :key="item.index"
-                    v-memo="[item.row.text, item.row.requirementId, item.index]"
+                    v-memo="[item.row.text, item.row.requirementId, item.index, batchRows.length]"
                     class="batch-row"
                     data-windowed-row
                   >

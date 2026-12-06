@@ -102,7 +102,7 @@ class AppautoDeviceProbeTest {
     void adbAddressWithoutPortRejected() {
         ServiceException err = assertThrows(ServiceException.class, () -> registerAdb(
                 "PROBE-BAD-" + System.nanoTime(), "192.0.2.50"));
-        assertTrue(err.getMessage().contains("主机") && err.getMessage().contains("端口"),
+        assertTrue(err.getMessage().contains("host:port"),
                 "缺端口=人话点名主机:端口形态: " + err.getMessage());
     }
 
@@ -110,7 +110,7 @@ class AppautoDeviceProbeTest {
     void adbAddressPortOutOfRangeRejected() {
         ServiceException err = assertThrows(ServiceException.class, () -> registerAdb(
                 "PROBE-BAD2-" + System.nanoTime(), "192.0.2.50:99999"));
-        assertTrue(err.getMessage().contains("主机") || err.getMessage().contains("端口"),
+        assertTrue(err.getMessage().contains("host:port"),
                 "端口越界同闸人话: " + err.getMessage());
     }
 

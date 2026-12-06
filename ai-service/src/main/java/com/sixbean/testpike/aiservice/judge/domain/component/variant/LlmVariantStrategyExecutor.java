@@ -7,6 +7,7 @@ import com.sixbean.testpike.aiservice.llm.domain.LlmChatResult;
 import com.sixbean.testpike.aiservice.llm.domain.component.LlmFallbackChain;
 import com.sixbean.testpike.aiservice.llm.domain.component.LlmFallbackNotice;
 import com.sixbean.testpike.aiservice.llm.domain.component.SysConfigBooleans;
+import com.sixbean.testpike.aiservice.llm.pipeline.BehaviorKernelAssembly;
 import com.sixbean.testpike.common.exception.ServiceException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -42,6 +43,14 @@ public class LlmVariantStrategyExecutor {
 
     /** Literal repair entry shown to the operator in the refusal. */
     static final String SETTINGS_PATH = "System settings - Parameter configuration";
+
+    /**
+     * Conservative contract body of this leg (used when no per-strategy
+     * instruction is registered): the rewrite must keep meaning, entities and
+     * numbers. The shared kernel clause leads the assembled head.
+     */
+    static final String EXPANSION_CONTRACT = "Rewrite the evaluation question below with "
+            + "different wording while keeping its exact meaning, entities and numbers.";
 
     private static final String OUTPUT_RULES = "\n\nOutput rules: reply with the rewritten "
             + "question only - no explanation, no quotes, no markdown fences.";
@@ -96,7 +105,8 @@ public class LlmVariantStrategyExecutor {
         }
         requireOpen(strategy);
         ChatCompletionRequest request = ChatCompletionRequest.of(null,
-                List.of(new ChatMessage("user", buildPrompt(strategy, input))));
+                List.of(new ChatMessage("system", buildHead(strategy)),
+                        new ChatMessage("user", "Original question:\n" + input)));
         LlmChatResult reply = chain.chat(request, projectId,
                 new LlmFallbackNotice(userId, projectId, "variant-expansion:" + strategy.code()),
                 false);
@@ -123,14 +133,25 @@ public class LlmVariantStrategyExecutor {
         }
     }
 
-    /** Registered instruction (catalog param) plus the verbatim source question. */
-    private static String buildPrompt(VariantStrategy strategy, String input) {
+    /**
+     * System head of one expansion: the shared behaviour-kernel clause leads,
+     * then the registered per-strategy instruction (when it differs from the
+     * conservative contract), and this leg's output rules stay appended as the
+     * domain suffix so the single-line answer shape is unchanged. Content
+     * fidelity governs this leg — the rewrite keeps the question's own
+     * language — so the head carries no output-language clause (the
+     * six-argument clause door).
+     */
+    private static String buildHead(VariantStrategy strategy) {
         Object instruction = strategy.params() == null ? null : strategy.params().get("instruction");
         String directive = instruction == null || instruction.toString().isBlank()
-                ? "Rewrite the evaluation question below with different wording while keeping "
-                        + "its exact meaning, entities and numbers."
+                ? EXPANSION_CONTRACT
                 : instruction.toString();
-        return directive + "\n\nOriginal question:\n" + input + OUTPUT_RULES;
+        String head = BehaviorKernelAssembly.prefixKernelClause(EXPANSION_CONTRACT);
+        if (!directive.equals(EXPANSION_CONTRACT)) {
+            head = head + "\n\nStrategy instruction: " + directive;
+        }
+        return head + OUTPUT_RULES;
     }
 
     private List<String> modelDrivenCodes() {

@@ -15,6 +15,8 @@ testPike 将需求文档转化为结构化测试用例与可执行脚本，在�
 并从每一次评审与每一次失败中学习。一条完整闭环：**需求 → AI 生成 → 人工评审 → 真实执行 →
 运营与治理 → 反馈回流到提示词、技能与样本。**
 
+![testPike 闭环演示：需求账本、AI 生成与成本预估、评审工作台、执行中心与结果报告](assets/img/readme/demo-closed-loop.gif)
+
 Java 21 微服务 · Vue 3 控制台 · Python 3.11 + Playwright 执行器集群 · pgvector 知识库 ·
 MCP 双向打通 · 内置 mock LLM，零外网 API 也能全链路跑通。
 

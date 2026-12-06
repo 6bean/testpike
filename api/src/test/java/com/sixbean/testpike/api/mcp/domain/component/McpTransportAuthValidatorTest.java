@@ -156,6 +156,7 @@ class McpTransportAuthValidatorTest {
         ServerTransportSecurityException ex = assertThrows(ServerTransportSecurityException.class,
                 () -> newValidator().validateHeaders(headersWith(OK_HEADER)));
         assertEquals(401, ex.getStatusCode(), "认证单点不可用=拒绝不放行（fail-closed）");
-        assertTrue(ex.getMessage().contains("不可用"), "人话指路稍后重试: " + ex.getMessage());
+        assertTrue(ex.getMessage().contains("unavailable") && ex.getMessage().contains("retry"),
+                "the refusal names the outage and a retry path: " + ex.getMessage());
     }
 }

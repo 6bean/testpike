@@ -360,6 +360,22 @@ public class WebElementInternalController {
     }
 
     /**
+     * Locate run history of one element, newest run first (revisit list). This
+     * is the door that outlives the page: the token the dispatch answered is
+     * the only handle the live follow has, so a sealed run needs its own list
+     * entry to be reopened. Aggregation stays in the shared window reader —
+     * one implementation for every run-history face, no per-domain copy.
+     */
+    @GetMapping("/locate/{elementId}/runs")
+    public Response<List<com.sixbean.testpike.core.events.api.dto.TaskEventRunRow>> locateRuns(
+            @PathVariable long elementId,
+            @RequestParam(required = false) Integer limit) {
+        return Response.builderSuccess(taskEventWindowReader.runs(
+                com.sixbean.testpike.core.webelement.domain.component.WebElementAnchorLocateProbe.JOB_KIND,
+                String.valueOf(elementId), limit));
+    }
+
+    /**
  * Evidence-plane baseline grant for the executor compare port
  * (design 8.1 scale B, piece 2b). One ledger row, live revision;
  * unknown ids and blank keys answer found=false — a missing baseline

@@ -329,13 +329,13 @@ class JudgeReadReportTest {
                 () -> scorecardService.diffRuns(a.id(), b.id(), 1, 50,
                         "input; DROP TABLE tp_judge_run", "asc"),
                 "注入形态键必须先于读库被闸拒");
-        assertTrue(inj.getMessage().contains("白名单"),
+        assertTrue(inj.getMessage().contains("allowlist"),
                 "人话拒点名白名单，实际=" + inj.getMessage());
         // off-list column of the same table stays out (verdict is derived)
         ServiceException off = assertThrows(ServiceException.class,
                 () -> scorecardService.diffRuns(a.id(), b.id(), 1, 50, "verdict", "asc"),
                 "越列键 verdict 拒收");
-        assertTrue(off.getMessage().contains("白名单"));
+        assertTrue(off.getMessage().contains("allowlist"), off.getMessage());
         // rejection leaves the window intact: default order still readable
         assertEquals(4, scorecardService.diffRuns(a.id(), b.id(), 1, 50).totalRows(),
                 "拒后四参缺省序仍可读");

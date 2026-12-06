@@ -173,6 +173,10 @@ export function useTestRunTail(
     let lastFrameAt = Date.now()
     let cursor = 0
     let terminalHit = false
+    // Consecutive empty polls, not the total poll count: live streams land
+    // frames in bursts, so a single quiet poll mid-run is normal. Only a run
+    // of empty polls past the grace budget means the stream is gone.
+    let emptyStreak = 0
     // Replay vs live-follow, one distinction: when the FIRST batch already
     // carries the terminal frame the run sealed before this window opened,
     // so the viewer is revisiting a finished run — the window is the revisit
@@ -189,14 +193,17 @@ export function useTestRunTail(
           if (heartbeat && heartbeat > 0 && Date.now() - lastFrameAt >= heartbeat) {
             stalled.value = true
           }
-          // the run finished server-side; a few empty polls are enough
-          if (guard > emptyGrace) {
+          // the run finished server-side; a few CONSECUTIVE empty polls are
+          // enough (an interleaved frame resets the streak)
+          emptyStreak += 1
+          if (emptyStreak > emptyGrace) {
             interrupted.value = true
             break
           }
           await sleep(interval)
           continue
         }
+        emptyStreak = 0
         events.value.push(...batch)
         trimToCap(numberOption(options.cap))
         cursor = batch[batch.length - 1].cursor

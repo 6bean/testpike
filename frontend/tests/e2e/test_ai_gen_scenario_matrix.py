@@ -128,12 +128,12 @@ def test_scenario_matrix_readback_clear_repick_submit_expansion(logged_in, api_c
     pid, pname = _mk_project(api_client, uniq)
 
     # Deep link lands the project id (header segment is the only context channel),
-    # reload refreshes the visible-domain snapshot so the owner echo resolves.
+    # reload refreshes the visible-domain snapshot the header switcher reads.
     page.goto(f"{BASE_URL}/#/ai/generate?projectId={pid}", wait_until="domcontentloaded")
     page.reload(wait_until="domcontentloaded")
-    echo = page.locator('[data-test="owner-echo"]').first
-    expect(echo).to_be_visible(timeout=10000)
-    expect(echo.locator('[data-test="owner-echo-value"]')).to_have_text(pname, timeout=10000)
+    ctx = page.locator('[data-test="project-ctx-select"]').first
+    expect(ctx).to_be_visible(timeout=10000)
+    expect(ctx).to_contain_text(pname, timeout=10000)
 
     page.locator('[data-test="ai-gen-mode"]').get_by_text("批量生成").click()
     rows = [f"场景圈选需求行{i}：验证登录功能在密码错误、账号锁定、网络中断三种情况下的提示与恢复" for i in range(ROW_COUNT)]

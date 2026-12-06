@@ -112,9 +112,11 @@ def _open_ai_gen_page(page):
 def _select_project(page, pid, project_name):
     page.goto(f"{BASE_URL}/#/ai/generate?projectId={pid}", wait_until="domcontentloaded")
     page.reload(wait_until="domcontentloaded")
-    echo = page.locator('[data-test="owner-echo"]').first
-    expect(echo).to_be_visible(timeout=10_000)
-    expect(echo.locator('[data-test="owner-echo-value"]')).to_have_text(project_name, timeout=10_000)
+    # The header project segment is the single context channel; the page-level
+    # ownership echo retired, so the landed context is read off the header switcher.
+    ctx = page.locator('[data-test="project-ctx-select"]').first
+    expect(ctx).to_be_visible(timeout=10_000)
+    expect(ctx).to_contain_text(project_name, timeout=10_000)
 
 
 def _switch_batch_mode(page):

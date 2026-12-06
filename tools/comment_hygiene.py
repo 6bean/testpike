@@ -73,8 +73,9 @@ SKIP_GLOBS = ("*.md", "*.json", "*.svg", "*.png", "*.jpg", "*.ttf", "*.woff*")
 EXT_C = {".java", ".ts", ".js", ".tsx", ".jsx", ".mjs", ".cjs",
          ".scss", ".sass", ".less"}  # /* */ and //
 EXT_PY = {".py"}
-EXT_HASH = {".sh", ".bash", ".yml", ".yaml", ".properties", ".conf", ".cfg",
+EXT_HASH = {".sh", ".bash", ".yml", ".yaml", ".conf", ".cfg",
             ".gitignore", ".dockerignore"}
+EXT_PROPS = {".properties"}
 EXT_SQL = {".sql"}
 EXT_VUE = {".vue"}
 
@@ -95,6 +96,8 @@ def is_tracked_and_eligible(path):
         return rel, "vue"
     if ext in EXT_SQL:
         return rel, "sql"
+    if ext in EXT_PROPS:
+        return rel, "props"
     if ext in EXT_HASH or not ext or ext in (".example", ".template"):
         return rel, "hash"
     return None
@@ -223,6 +226,22 @@ def hash_family(src, quotes=True, here_doc=False):
             i = e
         else:
             i += 1
+    return spans
+
+
+def props_family(src):
+    """Yield comment spans for a Java .properties file.
+
+    In a properties file only a line whose first non-space character is '#' or
+    '!' is a comment; a '#' inside a value is data (placeholders such as `#{0}`
+    and selectors such as `#id` are common). Treating every '#' as a comment
+    marker truncated such values down to the text before it - a whole error
+    sentence lost its placeholders that way.
+    """
+    spans = []
+    for m in re.finditer(r"^[ \t]*([#!]).*$", src, re.M):
+        start = m.start(1)
+        spans.append((start, m.end(), "line"))
     return spans
 
 
@@ -468,6 +487,9 @@ def edits_for(rel, lang, src, do_tokens):
         for s, e, kind in c_family(src, extra_block="<!--"):
             covered.append((s, e, kind))
         for s, e, kind in covered:
+            handle(s, e, kind)
+    elif lang == "props":
+        for s, e, kind in props_family(src):
             handle(s, e, kind)
     elif lang == "hash":
         for s, e, kind in hash_family(src, quotes=(lang == "hash"),

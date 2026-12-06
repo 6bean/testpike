@@ -399,7 +399,7 @@ class AppautoDeviceServiceTest {
     void register_illegalPlatform_humanReject_namesEnabledOptions() {
         ServiceException err = assertThrows(ServiceException.class, () -> deviceService.register(
                 projectId, platformInput("怪平台", "PLAT-C-" + System.nanoTime(), "SYMBIAN")));
-        assertTrue(err.getMessage().contains("平台目录启用面"),
+        assertTrue(err.getMessage().contains("enabled platform catalog"),
                 "非法平台码人话拒含可选值（应用档案白名单同源）: " + err.getMessage());
         assertTrue(err.getMessage().contains("ANDROID"), "可选值点名启用面: " + err.getMessage());
     }

@@ -94,8 +94,10 @@ def test_t375c_wizard_dataset_pool_roundtrip(logged_in, collectors, api_client, 
     # column chips: both uploaded headers join the double-brace variable domain
     chips = page.locator('[data-test="pw-dataset-columns"]')
     expect(chips).to_be_visible(timeout=10000)
-    expect(chips).to_contain_text("{{username}}", timeout=10000)
-    expect(chips).to_contain_text("{{password}}", timeout=10000)
+    # Both engine templates (k6 tpVarResolve, Gatling tpVar) read only the
+    # namespaced form, so the chip text carries the namespace head.
+    expect(chips).to_contain_text("{{VAR:username}}", timeout=10000)
+    expect(chips).to_contain_text("{{VAR:password}}", timeout=10000)
 
     # ledger page (display-scale iron law) proves the upload landed server-side
     rows = _ok(api_client.get(f"/perf/datasets/page?projectId={pid}&page=1&pageSize=20"),

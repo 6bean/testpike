@@ -23,6 +23,7 @@ sweep ride the shared conftest collectors.
 """
 import pytest
 from conftest import (
+    MOUNT_BUDGET_MS,
     BASE_URL,
     assert_no_errors,
     inject_token,
@@ -73,7 +74,7 @@ def test_closed_dock_seal_counts_reload_persists_reopen_clears(
         expect(page.locator(BADGE)).to_have_count(0)
 
         page.locator(FAB).click()
-        expect(page.locator(DOCK)).to_be_visible(timeout=10000)
+        expect(page.locator(DOCK)).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         page.locator(INPUT).fill("只回答两个字：收到")
         page.locator(INPUT).press("Enter")
@@ -83,7 +84,7 @@ def test_closed_dock_seal_counts_reload_persists_reopen_clears(
         # only happen while chatDockState.visible is false, which is the whole
         # point of this spectrum.
         page.mouse.click(300, 500)
-        expect(page.locator(DOCK)).not_to_be_visible(timeout=10000)
+        expect(page.locator(DOCK)).not_to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # Seal point: exactly one sealed completion lands on the bubble.
         # Hard upper bound 1 — draft cards are not expected for this prompt,
@@ -95,7 +96,7 @@ def test_closed_dock_seal_counts_reload_persists_reopen_clears(
         # comes back from the user's local ledger, not from memory.
         page.reload(wait_until="domcontentloaded")
         expect(page.locator(FAB)).to_be_visible(timeout=15000)
-        expect(page.locator(BADGE)).to_have_text("1", timeout=10000)
+        expect(page.locator(BADGE)).to_have_text("1", timeout=MOUNT_BUDGET_MS)
         probe_unread_ledger(page, "after-reload-closed")
 
         # Entering the session zeroes that session's anchor. The bubble is
@@ -104,7 +105,7 @@ def test_closed_dock_seal_counts_reload_persists_reopen_clears(
         # session anchor in memory, and once the bubble renders again it must
         # show nothing.
         page.locator(FAB).click()
-        expect(page.locator(DOCK)).to_be_visible(timeout=10000)
+        expect(page.locator(DOCK)).to_be_visible(timeout=MOUNT_BUDGET_MS)
         # Evidence while the dock is OPENED and the thread restored: an entry
         # still on disk here proves the restore branch never ran the clear
         # (the exact stage the first run turned red at). The assistant row
@@ -114,15 +115,15 @@ def test_closed_dock_seal_counts_reload_persists_reopen_clears(
                 1, timeout=15000)
         probe_unread_ledger(page, "while-dock-opened")
         page.mouse.click(300, 500)
-        expect(page.locator(DOCK)).not_to_be_visible(timeout=10000)
-        expect(page.locator(BADGE)).to_have_count(0, timeout=10000)
+        expect(page.locator(DOCK)).not_to_be_visible(timeout=MOUNT_BUDGET_MS)
+        expect(page.locator(BADGE)).to_have_count(0, timeout=MOUNT_BUDGET_MS)
         probe_unread_ledger(page, "after-reopen-collapse")
 
         # Reload half: the cleared anchor rode localStorage (no ghost count
         # resurrected from a stale ledger).
         page.reload(wait_until="domcontentloaded")
         expect(page.locator(FAB)).to_be_visible(timeout=15000)
-        expect(page.locator(BADGE)).to_have_count(0, timeout=10000)
+        expect(page.locator(BADGE)).to_have_count(0, timeout=MOUNT_BUDGET_MS)
 
         assert_no_errors(collectors, "unread badge seal-count spectrum")
     finally:

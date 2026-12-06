@@ -28,7 +28,7 @@ class FlowTemplateInstantiateTest {
         assertEquals(40001, ex.getCode());
         assertTrue(ex.getMessage().contains("targetCollectionId"),
                 () -> "须点名缺失的请求字段: " + ex.getMessage());
-        assertTrue(ex.getMessage().contains("API 测试"),
+        assertTrue(ex.getMessage().contains("API Testing"),
                 () -> "须点名选择目标集合的页面入口: " + ex.getMessage());
     }
 

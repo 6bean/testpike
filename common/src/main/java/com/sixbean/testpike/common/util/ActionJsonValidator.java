@@ -43,15 +43,21 @@ public class ActionJsonValidator {
     // joins the existing {{CRED:key}} reference family. The steps-gen artefact
     // carries this textual form; WebElementDispatchSnapshot owns the single
     // normalisation point, the whitelist here only admits the lexical shape.
+    // Canonical scoped key grammar shared by the whitelist and the dot-ref
+    // checks: keys may contain dots and CJK because legacy scoped names do.
+    private static final String SCOPED_KEY_REGEX =
+            "[A-Za-z0-9_\\u4e00-\\u9fa5][A-Za-z0-9_\\u4e00-\\u9fa5._\\\\-]*";
+
     private static final java.util.regex.Pattern PLACEHOLDER_ALLOWED =
             java.util.regex.Pattern.compile(
                     "(ENV|DATA|CRED):[A-Za-z_][A-Za-z0-9_]*|PACK:[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)*"
                             + "|VAR:[A-Za-z0-9_][A-Za-z0-9_.\\-]*"
-                            + "|ELEM:\\S.*");
+                            + "|ELEM:\\S.*"
+                            + "|(GLOBAL|RUN):" + SCOPED_KEY_REGEX);
 
     
     static final java.util.regex.Pattern SCOPED_REF_KEY =
-            java.util.regex.Pattern.compile("[A-Za-z0-9_\u4e00-\u9fa5][A-Za-z0-9_\u4e00-\u9fa5._\\-]*");
+            java.util.regex.Pattern.compile(SCOPED_KEY_REGEX);
     
     static final java.util.regex.Pattern ROLE_NAME =
             java.util.regex.Pattern.compile("[A-Za-z0-9_\u4e00-\u9fa5][A-Za-z0-9_\u4e00-\u9fa5\\-]*");
@@ -70,6 +76,17 @@ public class ActionJsonValidator {
 
     
     public ActionCheckResult validate(String actionJson, java.util.Set<String> aliasNames) {
+        return validate(actionJson, aliasNames, null, null);
+    }
+
+    /**
+     * Save-gate variant that threads the hot candidate cap and the request
+     * locale into the variable-chain hint (same judgement source as the
+     * executor layer, red line 6: no second rule). A null cap falls back to
+     * the shipped default; a null locale falls back to the Chinese track.
+     */
+    public ActionCheckResult validate(String actionJson, java.util.Set<String> aliasNames,
+                                      Integer candidateCap, String locale) {
         List<String> errors = new ArrayList<>();
         try {
             JsonNode root = objectMapper.readTree(JsonOutputExtractor.extractJson(actionJson));
@@ -101,7 +118,7 @@ public class ActionJsonValidator {
             validateRoles(root, errors);
             // sessionState structural gate (04 contract AV extension)
             validateSessionState(root, errors);
-            validateVarChain(root, errors);
+            validateVarChain(root, errors, candidateCap, locale);
         } catch (Exception e) {
             log.warn("action JSON parse failed (still invalid after tolerant extraction): {}", e.getMessage());
             errors.add("动作 JSON 不是合法 JSON: " + e.getMessage());
@@ -274,7 +291,7 @@ public class ActionJsonValidator {
                 if (!PLACEHOLDER_ALLOWED.matcher(token).matches()) {
                     errors.add("非法占位符 {{" + token + "}}（04 契约规则 6：{{ENV:键}}/"
                             + "{{DATA:键}}/{{CRED:键}}（键=字母下划线）、{{PACK:分层.name}}、{{VAR:名}} 冒号语法，"
-                            + "{{global.键}}/{{RUN.键}}、roles 声明过的 {{角色.字段}}，"
+                            + "{{GLOBAL:键}}/{{RUN:键}}（旧 {{global.键}}/{{RUN.键}} 仍可解析）、roles 声明过的 {{角色.字段}}，" // no-cjk-keep: user-facing grammar sentence kept in locale, canonical colon shape taught first
                             + "或所在 loop 迭代变量 {{名}}）");
                 }
             }
@@ -436,16 +453,35 @@ public class ActionJsonValidator {
     }
 
     
-    private void validateVarChain(JsonNode root, List<String> errors) {
+    private void validateVarChain(JsonNode root, List<String> errors,
+                                  Integer candidateCap, String locale) {
         java.util.Set<String> declared = new java.util.HashSet<>();
         List<String> missing = new ArrayList<>();
         collectVarChain(root.path("setup"), declared, missing);
         collectVarChain(root.path("steps"), declared, missing);
         if (!missing.isEmpty()) {
+            int cap = candidateCap == null
+                    ? MissingKeyCandidates.DEFAULT_LIMIT
+                    : Math.min(candidateCap, MissingKeyCandidates.MAX_LIMIT_CEILING);
             errors.add("未定义变量引用 "
                     + String.join("、", missing.stream().map(m -> "{{" + m + "}}").toList())
-                    + "（v2.22 变量链：仅前序步 saveAs/capture 声明可引用——检查造数步是否遗漏）");
+                    + "（v2.22 变量链：仅前序步 saveAs/capture 声明可引用——检查造数步是否遗漏）" // no-cjk-keep: legacy refusal sentence kept verbatim ahead of the appended hint
+                    + MissingKeyCandidates.clause("var", bareVarNames(missing), declared, cap, locale));
         }
+    }
+
+    /**
+     * Namespace prefixes are gate grammar, not names the user can declare;
+     * hint lists strip them so candidates read like executor-layer suggestions.
+     */
+    private static List<String> bareVarNames(List<String> tokens) {
+        List<String> bare = new ArrayList<>();
+        for (String token : tokens) {
+            bare.add(token.startsWith("VAR:") || token.startsWith("RUN.")
+                            || token.startsWith("RUN:")
+                    ? token.substring(4) : token);
+        }
+        return bare;
     }
 
     private void collectVarChain(JsonNode steps, java.util.Set<String> declared, List<String> missing) {
@@ -487,7 +523,9 @@ public class ActionJsonValidator {
                 if (token.startsWith("VAR:")) {
                     name = token.substring(4);
                     runForm = false;
-                } else if (token.startsWith("RUN.")) {
+                } else if (token.startsWith("RUN.") || token.startsWith("RUN:")) {
+                    // Dot and colon RUN share one chain semantic; the colon
+                    // uppercase form is the canonical production shape.
                     name = token.substring(4);
                     runForm = true;
                 } else {

@@ -27,6 +27,7 @@ import re
 
 import pytest
 from conftest import (
+    MOUNT_BUDGET_MS,
     BASE_URL,
     _set_sys_config_value,
     assert_no_errors,
@@ -79,18 +80,18 @@ def test_waterline_numbers_match_sealed_ledger_and_fold_page(page, collectors, a
         page.goto(
             f"{BASE_URL}/#/ai/chat?projectId={pid}&objectId={pinned_object}",
             wait_until="domcontentloaded")
-        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         tokens = [uniq.lower()[:4] + str(i) for i in range(1, 5)]
         for i, tk in enumerate(tokens, start=1):
             _turn(page, f"只回答两个字：{tk}")
-            expect(page.locator('[data-test="chat-msg"]')).to_have_count(2 * i, timeout=10000)
+            expect(page.locator('[data-test="chat-msg"]')).to_have_count(2 * i, timeout=MOUNT_BUDGET_MS)
 
         # The bar arrives with the session id (fetched on the first binding).
         bar = page.locator('[data-test="chat-waterline"]')
         expect(bar).to_be_visible(timeout=15000)
         budget_line = page.locator('[data-test="chat-waterline-budget"]')
-        expect(budget_line).to_be_visible(timeout=10000)
+        expect(budget_line).to_be_visible(timeout=MOUNT_BUDGET_MS)
         # Live refresh : the bar must follow every
         # sealed turn WITHOUT any navigation — a snapshot frozen at the
         # first binding (pre-seal, therefore 0) is the defect this proves
@@ -108,7 +109,7 @@ def test_waterline_numbers_match_sealed_ledger_and_fold_page(page, collectors, a
         # wording. NOTE: page.goto() to the SAME hash URL is a same-document
         # no-op (no remount, no refetch) — a real reload is page.reload().
         page.reload(wait_until="domcontentloaded")
-        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         fold = page.locator('[data-test="chat-waterline-fold"]')
         expect(fold).to_be_visible(timeout=15000)
         expect(fold).to_contain_text("已压缩 2 轮")
@@ -118,7 +119,7 @@ def test_waterline_numbers_match_sealed_ledger_and_fold_page(page, collectors, a
         # Disclosure lists the folded originals from the loaded thread only.
         page.locator('[data-test="chat-waterline-toggle"]').click()
         preview = page.locator('[data-test="chat-waterline-preview"]')
-        expect(preview).to_be_visible(timeout=10000)
+        expect(preview).to_be_visible(timeout=MOUNT_BUDGET_MS)
         items = preview.locator("li")
         expect(items).to_have_count(2)
         expect(items.nth(0)).to_contain_text(tokens[0])
@@ -126,7 +127,7 @@ def test_waterline_numbers_match_sealed_ledger_and_fold_page(page, collectors, a
         # Vision review closure: the list carries an honest "total N" caption
         # (hard assertion, no conditional wrapper).
         count_line = page.locator('[data-test="chat-waterline-preview-count"]')
-        expect(count_line).to_be_visible(timeout=10000)
+        expect(count_line).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(count_line).to_contain_text("2")
         page.screenshot(path=f"{SHOT_DIR}/face2_folded_disclosure.png", full_page=True)
 

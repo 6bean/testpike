@@ -135,9 +135,11 @@ def test_gap_prefill_shows_loading_progress_and_remainder(logged_in, api_client,
 
     page.goto(f"{BASE_URL}/#/ai/generate?projectId={pid}", wait_until="domcontentloaded")
     page.reload(wait_until="domcontentloaded")
-    echo = page.locator('[data-test="owner-echo"]').first
-    expect(echo).to_be_visible(timeout=15_000)
-    expect(echo.locator('[data-test="owner-echo-value"]')).to_have_text(pname, timeout=15_000)
+    # The header project segment is the single context channel; the page-level
+    # ownership echo retired, so the landed context is read off the header switcher.
+    ctx = page.locator('[data-test="project-ctx-select"]').first
+    expect(ctx).to_be_visible(timeout=15_000)
+    expect(ctx).to_contain_text(pname, timeout=15_000)
 
     chip = page.locator('[data-test="ai-gen-gap-chip"]')
     expect(chip).to_be_visible(timeout=15_000)

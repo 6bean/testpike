@@ -55,6 +55,8 @@ STEP_T3 = "步骤丙{u}"
 # keeps every existing call site on the single shared implementation.
 from chat_spectrum_support import wait_streaming_message as _wait_streaming_message
 
+from conftest import MOUNT_BUDGET_MS
+
 
 def test_chat_plan_card_render_edit_confirm_reload(page, collectors, api_client, uniq):
     """Park a 3-step plan -> tick/reorder -> confirm composes the question -> reload is honest."""
@@ -65,7 +67,7 @@ def test_chat_plan_card_render_edit_confirm_reload(page, collectors, api_client,
     try:
         inject_token(page)
         page.goto(f"{BASE_URL}/#/ai/chat?projectId={pid}", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # Turn 1: one harmless question so a real SSE run streams.
         page.locator('[data-test="chat-dock-input"]').fill(f"请用一句话解释回归测试（探针{uniq}）")
@@ -105,7 +107,7 @@ def test_chat_plan_card_render_edit_confirm_reload(page, collectors, api_client,
 
         # The receipt posture seals the card: hint gone, checkbox disabled,
         # a second confirm is physically impossible.
-        expect(page.locator('[data-test="chat-plan-receipt"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="chat-plan-receipt"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(card.locator("#chat-plan-ck-1")).to_be_disabled()
 
         # 3. The ledger is the source: the newest user message carries the
@@ -144,9 +146,9 @@ def test_chat_plan_card_render_edit_confirm_reload(page, collectors, api_client,
         # reload is required: goto to the same hash URL is a same-document
         # navigation that would leave the live in-memory turns painted.
         page.reload(wait_until="domcontentloaded")
-        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="chat-plan-card"]')).to_have_count(0)
-        expect(page.get_by_text(t3, exact=False).first).to_be_visible(timeout=10000)
+        expect(page.get_by_text(t3, exact=False).first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         assert_no_errors(collectors, "plan card reload replay keeps an honest empty plan zone")
     finally:
         purge_project(api_client, pid)

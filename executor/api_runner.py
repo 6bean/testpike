@@ -8,16 +8,8 @@ import time
 
 import httpx
 
-from driver.env_resolver import (
-    VarStore,
-    resolve_alias,
-    resolve_data,
-    resolve_gen,
-    resolve_global,
-    resolve_placeholders,
-    resolve_session,
-    resolve_vars,
-)
+from driver.env_resolver import VarStore
+from driver.reference_resolver import resolve_reference_envelope
 from driver.expect_match import MATCH_TYPES, ExpectMatchError, in_range, match_regex
 from driver.agent_trajectory import (
     KINDS as TRAJECTORY_KINDS, TrajectoryAssertionError, judge_trajectory_payload)
@@ -86,70 +78,17 @@ def _parse_envelope(action_json: str) -> dict:
     return envelope
 
 
-def _leftover_cred_refs(node) -> list:
-    """Collect credential-reference literals still present in the auth tree.
-
-    Mirror of the server-side CredPlaceholderInjector leftover-gate semantics
-    (single dialect, red line: the executor never reverse-queries the vault).
-    Catches both dialects the save gate accepts: whole/embedded @cred/ and {{CRED:.
-    """
-    found: list = []
-    if isinstance(node, dict):
-        for value in node.values():
-            found.extend(_leftover_cred_refs(value))
-    elif isinstance(node, list):
-        for item in node:
-            found.extend(_leftover_cred_refs(item))
-    elif isinstance(node, str):
-        if "@cred/" in node:
-            found.append("@cred/…" + node.split("@cred/")[-1][:24])
-        if "{{CRED:" in node:
-            found.append("{{CRED:…" + node.split("{{CRED:")[-1][:24])
-    return found
-
-
-_CRED_KEY_EMBEDDED = re.compile(r"\{\{CRED:([A-Za-z_][A-Za-z0-9_]*)\}\}")
-_CRED_KEY_WHOLE = re.compile(r"^@cred/([A-Za-z_][A-Za-z0-9_]*)$")
-_CRED_KEY_FRAGMENT = re.compile(r"@cred/([A-Za-z_][A-Za-z0-9_]*)")
-
-
-def _leftover_cred_ref_keys(node) -> list:
-    """Collect credential-reference KEY NAMES left in a dispatched variable pool.
-
-    Same dialect as the auth leftover gate above and the server-side
-    CredPlaceholderInjector (single dialect rule). Only key names are returned,
-    never surrounding values, so the error message stays zero-secret by
-    construction: whole-string @cred/key plus embedded {{CRED:key}} forms (the
-    identifier family mirrors the injector; non-matching text is not a vault
-    reference at all).
-    """
-    found: list = []
-    if isinstance(node, dict):
-        for value in node.values():
-            found.extend(_leftover_cred_ref_keys(value))
-    elif isinstance(node, list):
-        for item in node:
-            found.extend(_leftover_cred_ref_keys(item))
-    elif isinstance(node, str):
-        whole = _CRED_KEY_WHOLE.match(node.strip())
-        if whole:
-            found.append(whole.group(1))
-        else:
-            found.extend(_CRED_KEY_EMBEDDED.findall(node))
-            found.extend(_CRED_KEY_FRAGMENT.findall(node))
-    return found
-
-
 def _auth_headers(auth: dict, headers: dict) -> tuple[dict, dict]:
     """Merge auth into request headers (plus query pairs) for five types.
 
     Returns (headers, query_pairs). Unsupported types fail with an honest
     human-readable name instead of pretending success. Signature assembly rows
-    carry templates already resolved fresh upstream by resolve_gen (single parser
-    rule) — this function only injects resolved values.
-    Credential references are gated upstream (_leftover_cred_refs before the gen
-    parser), so every value reaching here is already resolved by the core
-    assembly point.
+    carry templates already resolved fresh upstream by the single-pass
+    resolver's gen stage (single parser rule) — this function only injects
+    resolved values.
+    Credential references are gated upstream (the resolver's auth credential
+    gate runs before the gen stage), so every value reaching here is already
+    resolved by the core assembly point.
     """
     if not auth:
         return headers, {}
@@ -806,6 +745,17 @@ def _run_ws_task(envelope: dict, env_base: str, var_store: VarStore,
                       protocol_snapshots=[snapshot], extracted_vars=extracted)
 
 
+def _raise_cred_gate(kind: str, keys: list) -> None:
+    """User-facing wording for a credential literal that survived a resolver
+    gate (the gate only names section + keys, zero secret value). Wording is
+    verbatim from the pre-collapse pipeline — the collapse must not move the
+    sentence, only the traversal that checks it."""
+    named = "、".join(keys)  # no-cjk-keep: legacy enumeration comma kept verbatim in the gate sentence (R79 batch owns locale migration)
+    if kind == "pool":
+        raise HttpExecError("变量池存在未解析的凭据引用（键：" + named + "）——凭据实值应由服务端装配点注入，请检查这些键在凭据保险箱的建档/启用状态后重跑，执行器禁反查保险箱")  # no-cjk-keep: verbatim legacy user-facing gate sentence (locale migration owned by the R79 cleanup batch)
+    raise HttpExecError("认证配置存在未解析的凭据引用（" + named + "）——凭据实值应由服务端装配点注入，请检查该键在凭据保险箱的建档/启用状态后重跑，执行器禁反查保险箱")  # no-cjk-keep: verbatim legacy user-facing gate sentence (locale migration owned by the R79 cleanup batch)
+
+
 def run_api_task(action_json: str, session_artifacts: dict | None = None,
                  step_aliases: dict | None = None,
                  task_env_base_url: str | None = None) -> RunOutcome:
@@ -845,52 +795,29 @@ def run_api_task(action_json: str, session_artifacts: dict | None = None,
                     "禁静默回退真实环境（会谎报测试范围），请在「仿真空间」核对 mock 版本配置后重试")
             env_base = mock_base.rstrip("/")
         env_vars = dict(envelope.get("envVars") or {})
-        envelope = resolve_placeholders(envelope, env_vars, env_base or None)
-        # Data-pool interpolation ({{DATA:key}}): the core dispatch point ships the
-        # run's bound pool values under dataVars (decrypted at that single point);
-        # absent/empty dataVars keeps legacy envelopes byte-identical because the
-        # walk leaves a document without references untouched. A reference whose key
-        # is not in the pool fails closed naming the keys instead of sending the
-        # literal to the target. Placed before the transport branch so HTTP and WS
-        # share one resolution point.
-        data_vars = dict(envelope.pop("dataVars", None) or {})
-        envelope = resolve_data(envelope, data_vars)
-        # Variable-pool credential leftover gate (mirror of the auth gate below):
-        # the core assembly point injects vault references inside the dispatched
-        # pool with the same single injector; a leftover @cred/ or {{CRED:}}
-        # literal here means that chain broke. The pool is flattened into the
-        # variable store and consumed into the request, so the scan must run
-        # BEFORE consumption. Names the referenced keys only (zero secret value),
-        # and the executor never reverse-queries the vault.
-        pool_leftover = _leftover_cred_ref_keys(envelope.get("vars") or {})
-        if pool_leftover:
-            raise HttpExecError(
-                "变量池存在未解析的凭据引用（键：" + "、".join(sorted(set(pool_leftover)))
-                + "）——凭据实值应由服务端装配点注入，请检查这些键在凭据保险箱的"
-                  "建档/启用状态后重跑，执行器禁反查保险箱")
-        var_store = VarStore(dict(envelope.get("vars") or {}),
-                             alias_map=dict(step_aliases or {}))
-        envelope.pop("vars", None)
-        envelope = resolve_vars(envelope, var_store)
-        envelope = resolve_global(envelope, var_store)
-        envelope = resolve_alias(envelope, var_store)
-        # Credential leftover gate: @cred/ and {{CRED:} references inside the auth
-        # section are resolved by the core assembly point before dispatch; seeing a
-        # literal here means the dispatch chain broke (server skipped injection or
-        # the envelope bypassed the single assembler). Scanned BEFORE resolve_gen —
-        # a {{CRED:sk}} nested in a gen template would otherwise be swallowed as a
-        # literal key into the digest, checking after that point would be fake-green.
-        # The executor never reverse-queries the vault: fail closed naming the
-        # reference with zero secret value (mirror of the mobile-chain leftover gate).
-        leftover = _leftover_cred_refs(envelope.get("auth"))
-        if leftover:
-            raise HttpExecError(
-                "认证配置存在未解析的凭据引用（" + "、".join(sorted(set(leftover)))
-                + "）——凭据实值应由服务端装配点注入，请检查该键在凭据保险箱的"
-                  "建档/启用状态后重跑，执行器禁反查保险箱")
-        envelope = resolve_gen(envelope, gen_events)
-        if session_consumed:
-            envelope = resolve_session(envelope, session_artifacts or {})
+        # Single-pass resolution: the historical nine-call pipeline (ENV ->
+        # DATA -> pool credential gate -> VAR -> global -> ALIAS -> auth
+        # credential gate -> GEN -> SESSION) collapses into one indexed walk
+        # in reference_resolver; stage semantics and priority are pinned
+        # byte-identical by the golden equivalence spectrum. Inputs that the
+        # dispatched envelope keeps outside the tree — the computed env base
+        # (incl. the mock-space rewrite above), the claim payload alias table
+        # and the session artifacts — flow in as named parameters. The
+        # credential gates raise their user-facing wording here; the resolver
+        # only names the section and the surviving keys.
+        store_holder: list = []
+        envelope, seed_events = resolve_reference_envelope(
+            envelope,
+            session_consumed=session_consumed,
+            base_url=env_base or None,
+            alias_map=dict(step_aliases or {}),
+            session_map=dict(session_artifacts or {}),
+            cred_gate=_raise_cred_gate,
+            store_out=store_holder,
+            suggest=True,
+        )
+        var_store = store_holder[0]
+        gen_events.extend(seed_events)
         # step 3 (03 trailing keys precondition/loop): the
         # precondition gates the whole request — an unsatisfied row skips this
         # hop honestly (manual_skip, zero request sent), and the loop row sets

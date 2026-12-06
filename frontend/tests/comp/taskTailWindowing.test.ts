@@ -82,6 +82,34 @@ describe('useTestRunTail window options (T661 d)', () => {
     expect(tail.interrupted.value).toBe(true)
   })
 
+  it('a single quiet poll mid-stream does not end the follow window', async () => {
+    // Live streams land frames in bursts: a poll can come back empty while the
+    // run is still working. Only CONSECUTIVE empty polls beyond the grace
+    // budget mean the stream is gone; one gap after frames already landed must
+    // not flip the window to interrupted and strand the caller without the
+    // closing frame (measured: the rebuild window folded at poll 101 of 101
+    // and the summary never opened while the run reached its terminal frame).
+    let calls = 0
+    const fetch = async () => {
+      calls += 1
+      if (calls === 1) return [row(1)]
+      if (calls === 2) return []
+      if (calls === 3) return [row(2)]
+      if (calls === 4) return []
+      if (calls === 5) return [row(3, 'run finished')]
+      return []
+    }
+    const tail = useTestRunTail(fetch, {
+      terminal: (r) => r.summary === 'run finished',
+      emptyGracePolls: 2,
+      pollIntervalMs: 5,
+    })
+    await tail.openRun({ runToken: 't' })
+    expect(tail.events.value.map((r) => r.cursor)).toEqual([1, 2, 3])
+    expect(tail.interrupted.value).toBe(false)
+    expect(tail.running.value).toBe(false)
+  })
+
   it('终态驻留（T661 e）：终态帧先上屏，停留 terminalDwellMs 后才自动收档', async () => {
     vi.useFakeTimers()
     let calls = 0

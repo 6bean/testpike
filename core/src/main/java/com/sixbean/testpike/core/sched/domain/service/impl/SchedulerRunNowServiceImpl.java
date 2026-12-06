@@ -80,6 +80,8 @@ public class SchedulerRunNowServiceImpl implements SchedulerRunNowService {
                                       com.sixbean.testpike.core.document.domain.component.DocumentImageMatchScheduler documentImageMatch,
                                       com.sixbean.testpike.core.behavior.domain.component.GoldenPipelineReplayScheduler goldenPipelineReplay,
                                       com.sixbean.testpike.core.judge.domain.component.HonestRefusalRegressionScheduler honestRefusalRegression,
+                                      com.sixbean.testpike.core.apitest.domain.component.ApiRunSetHeartbeatScheduler apiRunSetHeartbeat,
+                                      com.sixbean.testpike.core.apitest.domain.component.ApiRunSetResumeScheduler apiRunSetResume,
                                       AuditLogService auditLogService) {
         this.auditLogService = auditLogService;
         this.registry = new LinkedHashMap<>();
@@ -127,6 +129,8 @@ public class SchedulerRunNowServiceImpl implements SchedulerRunNowService {
         registry.put("clusterPoolWatermarkSample", executorPoolWatermarkSampler::samplePools);
         registry.put("loginStateKeepAlive", loginStateKeepAlive::tick);
         registry.put("aiTaskRunningStallSweep", aiTaskRunningStallSweeper::sweep);
+        registry.put("apiRunSetHeartbeatRound", apiRunSetHeartbeat::heartbeatRound);
+        registry.put("apiRunSetResumeRound", apiRunSetResume::resumeRound);
         registry.put("siteSurveyAttributionSweep", siteSurveyAttributionSweep::sweep);
         registry.put("credentialScreenshotSweep", credentialScreenshotSweep::sweep);
         registry.put("mockSpecImportVerdictTrim", specImportVerdictTrim::sweep);

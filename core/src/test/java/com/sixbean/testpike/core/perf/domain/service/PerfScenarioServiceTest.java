@@ -733,7 +733,7 @@ class PerfScenarioServiceTest {    /** Suite-exclusive executor seat prefix (fre
         for (String bad : List.of("steps_json", "pressure_config", "id DESC; DROP TABLE tp_perf_scenario")) {
             assertThatThrownBy(() -> perfScenarioService.listPaged(projectId, 1, 10, bad, "asc"))
                     .isInstanceOf(ServiceException.class)
-                    .hasMessageContaining("白名单");
+                    .hasMessageContaining("allowlist");
         }
         assertThat(perfScenarioService.list(projectId)).as("refusals touch no rows").hasSize(1);
     }

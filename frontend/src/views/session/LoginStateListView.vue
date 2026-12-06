@@ -450,8 +450,12 @@
                   :data-test="`login-state-extra-ref-name-${idx}`"
                   :placeholder="t('sessionState.extraRefsNamePlaceholder')" />
                 <el-input v-model="ref.valueTemplate" class="extra-ref-template" maxlength="128"
-                  :data-test="`login-state-extra-ref-template-${idx}`"
+                  :data-test="`login-state-extra-ref-template-${idx}`" @focus="extraRefRow = idx"
                   :placeholder="t('sessionState.extraRefsTemplatePlaceholder')" />
+                <el-button size="small" text class="extra-ref-pick"
+                  :data-test="`login-state-extra-ref-pick-${idx}`" @click="openExtraRefPicker(idx)">
+                  {{ t('referencePicker.trigger') }}
+                </el-button>
                 <el-button text :icon="Delete" class="extra-ref-remove"
                   :aria-label="t('sessionState.extraRefsRemove')"
                   :data-test="`login-state-extra-ref-remove-${idx}`" @click="removeExtraRef(idx)" />
@@ -461,6 +465,13 @@
               </el-button>
             </div>
           </el-form-item>
+          <ReferencePicker
+            v-model="extraRefPickerOpen"
+            :project-id="projectId ?? 0"
+            :sources="EXTRA_REF_SOURCES"
+            :target-ready="extraRefRow !== null"
+            @insert="onExtraRefInsert"
+          />
           <el-form-item :label="t('sessionState.roleScope')">
             <el-input v-model="createForm.roleScope" :placeholder="t('sessionState.roleScopePlaceholder')" maxlength="64" show-word-limit />
           </el-form-item>
@@ -510,6 +521,8 @@ import { useI18n } from 'vue-i18n'
 import { Delete, Plus } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import ProjectOwnerEcho from '@/components/ProjectOwnerEcho.vue'
+import ReferencePicker from '@/components/ReferencePicker.vue'
+import type { ReferenceSource } from '@/utils/referenceForms'
 import ColumnSettings from '@/components/ColumnSettings.vue'
 import { useTabScopedSettings } from '@/composables/tabScopedColumnSettings'
 import type { ColumnDef } from '@/composables/useColumnConfig'
@@ -890,6 +903,26 @@ function addExtraRef() {
 
 function removeExtraRef(idx: number) {
   createForm.extraAuthRefs.splice(idx, 1)
+}
+
+/**
+ * Shared insert-reference door (single source, never a copy): the header
+ * template slot only takes the credential reference grammar, so the door is
+ * narrowed to that tab and inserts into the row whose trigger or input focus
+ * last targeted it.
+ */
+const EXTRA_REF_SOURCES: ReferenceSource[] = ['CRED']
+const extraRefRow = ref<number | null>(null)
+const extraRefPickerOpen = ref(false)
+
+function openExtraRefPicker(idx: number) {
+  extraRefRow.value = idx
+  extraRefPickerOpen.value = true
+}
+
+function onExtraRefInsert(value: string) {
+  const row = createForm.extraAuthRefs[extraRefRow.value ?? -1]
+  if (row) row.valueTemplate = `${row.valueTemplate}${value}`
 }
 
 /** Ledger column cell: how many combined headers the row rides. */

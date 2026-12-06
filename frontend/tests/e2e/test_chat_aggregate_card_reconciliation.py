@@ -24,6 +24,7 @@ import time
 
 import pytest
 from conftest import (
+    MOUNT_BUDGET_MS,
     BASE_URL,
     _set_sys_config_value,
     assert_no_errors,
@@ -84,7 +85,7 @@ def test_chat_aggregate_card_matches_sql_and_answer_text(page, collectors, api_c
 
         inject_token(page)
         page.goto(f"{BASE_URL}/#/ai/chat?projectId={pid}", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         page.locator('[data-test="chat-dock-input"]').fill("每个状态的用例有多少条")
         page.locator('[data-test="chat-dock-input"]').press("Enter")
@@ -94,7 +95,7 @@ def test_chat_aggregate_card_matches_sql_and_answer_text(page, collectors, api_c
 
         # Source 1 vs source 2: the disclosure table cells against psql truth.
         card = page.locator('[data-test="chat-live-card"]')
-        expect(card).to_be_visible(timeout=10000)
+        expect(card).to_be_visible(timeout=MOUNT_BUDGET_MS)
         # Fold the disclosure table open (details collapsed by default at
         # scale — opening it is part of the journey, not a test hack).
         details = card.locator("details.live-table")
@@ -103,7 +104,7 @@ def test_chat_aggregate_card_matches_sql_and_answer_text(page, collectors, api_c
             details.locator("summary").click()
         dims = card.locator('[data-test="chat-live-dim"]')
         vals = card.locator('[data-test="chat-live-value"]')
-        expect(dims).to_have_count(len(STATUS_PLAN), timeout=10000)
+        expect(dims).to_have_count(len(STATUS_PLAN), timeout=MOUNT_BUDGET_MS)
         on_card = {dims.nth(i).inner_text().strip(): vals.nth(i).inner_text().strip()
                    for i in range(len(STATUS_PLAN))}
         for status, count in STATUS_PLAN.items():
@@ -119,7 +120,7 @@ def test_chat_aggregate_card_matches_sql_and_answer_text(page, collectors, api_c
         # Source 3: the sealed answer text quotes the counts (R22 honesty —
         # the tool result is journaled, the model restates it).
         answer = page.locator('[data-test="chat-msg"][data-role="assistant"]').last
-        text = answer.inner_text(timeout=10000)
+        text = answer.inner_text(timeout=MOUNT_BUDGET_MS)
         for count in STATUS_PLAN.values():
             assert re.search(rf"\b{count}\b", text), \
                 f"answer text does not restate count {count}: {text[:400]}"

@@ -10,6 +10,7 @@ import httpx
 import pytest
 from conftest import (
     BASE_URL,
+    MOUNT_BUDGET_MS,
     _set_sys_config_value,
     assert_no_errors,
     inject_token,
@@ -47,12 +48,12 @@ E2E_REPAIRED_SCRIPT = ('{"version":"v2","steps":[{"action":"goto","target":{"url
 def test_chat_page_reachable_from_menu_and_mounts_kernel(logged_in, collectors):
     """Menu leaf reaches the page; the shared kernel mounts with its empty state."""
     open_journey_leaf(logged_in, "menu-ai-chat", "aiCapabilities")
-    logged_in.wait_for_url("**#/ai/chat", timeout=10000)
-    expect(logged_in.locator('[data-test="ai-chat-page"]')).to_be_visible(timeout=10000)
-    expect(logged_in.locator('[data-test="chat-panel"]')).to_be_visible(timeout=10000)
+    logged_in.wait_for_url("**#/ai/chat", timeout=MOUNT_BUDGET_MS)
+    expect(logged_in.locator('[data-test="ai-chat-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
+    expect(logged_in.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     # Empty state names the journey (start asking, process first) — not a blank box.
     body = logged_in.locator('[data-test="chat-dock-body"]')
-    expect(body).to_contain_text(re.compile("开始提问"), timeout=10000)
+    expect(body).to_contain_text(re.compile("开始提问"), timeout=MOUNT_BUDGET_MS)
     assert_no_errors(collectors, "chat page menu journey mounts kernel")
 
 
@@ -130,7 +131,7 @@ def test_chat_page_deep_link_streams_real_answer_with_usage(page, collectors, ap
 
         inject_token(page)
         page.goto(f"{BASE_URL}/#/ai/chat?projectId={pid}", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         page.locator('[data-test="chat-dock-input"]').fill("只回答两个字：收到")
         page.locator('[data-test="chat-dock-input"]').press("Enter")
@@ -139,23 +140,23 @@ def test_chat_page_deep_link_streams_real_answer_with_usage(page, collectors, ap
         # Sealed turn: send door back, answer non-empty, usage line present.
         expect(page.locator('[data-test="chat-dock-stop"]')).to_have_count(0, timeout=120000)
         turn = page.locator('[data-test="chat-msg"][data-role="assistant"]').last
-        expect(turn).to_contain_text(re.compile(r"\S"), timeout=10000)
-        expect(turn.locator(".chat-msg-usage")).to_contain_text("tokens", timeout=10000)
+        expect(turn).to_contain_text(re.compile(r"\S"), timeout=MOUNT_BUDGET_MS)
+        expect(turn.locator(".chat-msg-usage")).to_contain_text("tokens", timeout=MOUNT_BUDGET_MS)
 
         # ── hard assertions (iron rule 5d, no conditional wrapper) ──
         # Sealed turn: the process area auto-collapses to its summary row
         # (S-group default-collapsed at scale; the live unfold served the stream).
         toggle = turn.locator('[data-test="chat-process-toggle"]')
-        expect(toggle).to_have_count(1, timeout=10000)
-        expect(toggle).to_have_attribute("aria-expanded", "false", timeout=10000)
+        expect(toggle).to_have_count(1, timeout=MOUNT_BUDGET_MS)
+        expect(toggle).to_have_attribute("aria-expanded", "false", timeout=MOUNT_BUDGET_MS)
         # Expanded: the folded paragraphs are exactly the stub's model
         # paragraphs (7 reason entries) — the fragment waterfall (24+ tiny
         # thinking pieces as one item each) must never come back.
         toggle.click()
-        expect(toggle).to_have_attribute("aria-expanded", "true", timeout=10000)
+        expect(toggle).to_have_attribute("aria-expanded", "true", timeout=MOUNT_BUDGET_MS)
         reason_items = turn.locator('[data-test="chat-dock-process"] '
                                     'li.chat-process-item[data-kind="reason"]')
-        expect(reason_items).to_have_count(STUB_REASON_ITEMS, timeout=10000)
+        expect(reason_items).to_have_count(STUB_REASON_ITEMS, timeout=MOUNT_BUDGET_MS)
         for i in range(STUB_REASON_ITEMS):
             expect(reason_items.nth(i)).to_contain_text(re.compile(r"\S"), timeout=5000)
         # Total process lines = 7 folded paragraphs + the run's discrete
@@ -207,7 +208,7 @@ def test_chat_page_stop_door_aborts_live_turn(page, collectors, api_client, uniq
     try:
         inject_token(page)
         page.goto(f"{BASE_URL}/#/ai/chat?projectId={pid}", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         page.locator('[data-test="chat-dock-input"]').fill("请逐字复述从1数到500，每个数字占一行，不要停。")
         page.locator('[data-test="chat-dock-input"]').press("Enter")
@@ -220,7 +221,7 @@ def test_chat_page_stop_door_aborts_live_turn(page, collectors, api_client, uniq
         expect(page.locator('[data-test="chat-dock-stop"]')).to_have_count(0, timeout=15000)
         expect(page.locator('[data-test="chat-msg"][data-role="assistant"][data-state="running"]')).to_have_count(0)
         # The partial answer stays on screen (honesty: nothing is erased).
-        expect(turn).to_contain_text(re.compile(r"\d"), timeout=10000)
+        expect(turn).to_contain_text(re.compile(r"\d"), timeout=MOUNT_BUDGET_MS)
         assert_no_errors(collectors, "chat page stop door aborts turn")
     finally:
         _set_sys_config_value("ai.chat.exec-enabled", "true")
@@ -234,7 +235,7 @@ def test_chat_composer_send_button_display_preference_round_trip(page, collector
     try:
         inject_token(page)
         page.goto(f"{BASE_URL}/#/ai/chat?projectId={pid}", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # Factory default: no send button on the page surface, placeholder names
         # the Enter contract, and Enter sends the question for real.
@@ -255,7 +256,7 @@ def test_chat_composer_send_button_display_preference_round_trip(page, collector
         expect(send).to_be_visible(timeout=5000)
         expect(send).to_have_text("发送")
         page.reload(wait_until="domcontentloaded")
-        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="chat-dock-send"]')).to_be_visible(timeout=5000)
         assert_no_errors(collectors, "chat composer send-button preference")
     finally:
@@ -269,12 +270,12 @@ def test_chat_page_dead_deeplink_stays_honestly_absent(page, collectors):
     optional send button shown, the door is visibly disabled)."""
     inject_token(page)
     page.goto(f"{BASE_URL}/#/ai/chat?projectId={DEAD_PROJECT_ID}", wait_until="domcontentloaded")
-    expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
     # Honest absence = the input names the missing header segment; the default
     # composer hides the send button, and Enter must not fire a send either.
     inp = page.locator('[data-test="chat-dock-input"]')
-    expect(inp).to_have_attribute("placeholder", NO_PROJECT_HINT, timeout=10000)
+    expect(inp).to_have_attribute("placeholder", NO_PROJECT_HINT, timeout=MOUNT_BUDGET_MS)
     expect(page.locator('[data-test="chat-dock-send"]')).to_have_count(0)
     inp.fill("越权探针：这个项目并不存在")
     inp.press("Enter")
@@ -306,7 +307,7 @@ def test_chat_dock_from_any_page_carries_whitelist_context(page, collectors, api
                   wait_until="domcontentloaded")
         expect(page.locator('[data-test="ai-chat-fab"]')).to_be_visible(timeout=15000)
         page.locator('[data-test="ai-chat-fab"]').click()
-        expect(page.locator('[data-test="ai-chat-dock"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="ai-chat-dock"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.locator('[data-test="chat-dock-input"]').fill("只回答两个字：位置")
         page.locator('[data-test="chat-dock-input"]').press("Enter")
         expect(page.locator('[data-test="chat-dock-stop"]')).to_have_count(0, timeout=120000)
@@ -333,14 +334,14 @@ def test_chat_page_history_survives_reload(page, collectors, api_client, uniq):
     try:
         inject_token(page)
         page.goto(f"{BASE_URL}/#/ai/chat?projectId={pid}", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         question = "只回答两个字：历史"
         page.locator('[data-test="chat-dock-input"]').fill(question)
         page.locator('[data-test="chat-dock-input"]').press("Enter")
         expect(page.locator('[data-test="chat-dock-stop"]')).to_have_count(0, timeout=120000)
         turn = page.locator('[data-test="chat-msg"][data-role="assistant"]').last
-        expect(turn).to_contain_text(re.compile(r"\S"), timeout=10000)
+        expect(turn).to_contain_text(re.compile(r"\S"), timeout=MOUNT_BUDGET_MS)
         # Seal before reloading: the ledger door lists sealed rows only (core
         # listSealedMessages filters streaming out — documented replay honesty,
         # see ChatFrameServiceImpl and chatHistoryMapper). Reloading mid-stream
@@ -354,8 +355,8 @@ def test_chat_page_history_survives_reload(page, collectors, api_client, uniq):
         page.reload(wait_until="domcontentloaded")
         expect(page.locator('[data-test="chat-dock-body"]')).to_contain_text(question, timeout=15000)
         reloaded = page.locator('[data-test="chat-msg"]')
-        expect(reloaded).to_have_count(2, timeout=10000)
-        expect(reloaded.nth(1).locator(".chat-msg-usage")).to_contain_text("tokens", timeout=10000)
+        expect(reloaded).to_have_count(2, timeout=MOUNT_BUDGET_MS)
+        expect(reloaded.nth(1).locator(".chat-msg-usage")).to_contain_text("tokens", timeout=MOUNT_BUDGET_MS)
         # The reload read history — it never opened a second session behind the user's back.
         assert int(sql_query(f"SELECT count(*) FROM tp_ai_chat_session WHERE project_id={pid}")) \
             == sessions_after_first, "reload must reuse the persisted session"
@@ -378,7 +379,7 @@ def test_chat_page_help_cite_card_opens_help_drawer(page, collectors, api_client
     try:
         inject_token(page)
         page.goto(f"{BASE_URL}/#/ai/chat?projectId={pid}", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # Same help-domain question the L3 spectrum grounds on (live-verified
         # to produce cite frames with a help domainCode anchor).
@@ -388,20 +389,20 @@ def test_chat_page_help_cite_card_opens_help_drawer(page, collectors, api_client
         expect(page.locator('[data-test="chat-dock-stop"]')).to_have_count(0, timeout=180000)
 
         turn = page.locator('[data-test="chat-msg"][data-role="assistant"]').last
-        expect(turn.locator('[data-test="chat-dock-citations"]')).to_be_visible(timeout=10000)
+        expect(turn.locator('[data-test="chat-dock-citations"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         card = turn.locator('[data-test^="chat-cite-"]').first
-        expect(card).to_be_visible(timeout=10000)
+        expect(card).to_be_visible(timeout=MOUNT_BUDGET_MS)
         card_title = card.locator(".chat-cite-title").inner_text().strip()
         assert card_title, "cite card must name the source chapter"
 
         card.click()
         drawer = page.locator('[data-test="help-drawer"]')
-        expect(drawer).to_be_visible(timeout=10000)
+        expect(drawer).to_be_visible(timeout=MOUNT_BUDGET_MS)
         # The drawer lands on a chapter (anchor hit or the honest domain-first
         # fallback) — body title is the visible proof the jump served its goal.
         body_title = drawer.locator(".help-doc-title")
-        expect(body_title).to_be_visible(timeout=10000)
-        expect(drawer).to_contain_text(re.compile(r"\S"), timeout=10000)
+        expect(body_title).to_be_visible(timeout=MOUNT_BUDGET_MS)
+        expect(drawer).to_contain_text(re.compile(r"\S"), timeout=MOUNT_BUDGET_MS)
         assert_no_errors(collectors, "chat page help cite card opens drawer")
     finally:
         _set_sys_config_value("ai.chat.exec-enabled", "true")
@@ -416,7 +417,7 @@ def test_chat_composer_slash_popup_is_honest(page, collectors, api_client, uniq)
     try:
         inject_token(page)
         page.goto(f"{BASE_URL}/#/ai/chat?projectId={pid}", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         inp = page.locator('[data-test="chat-dock-input"]')
         popup = page.locator('[data-test="chat-popup"]')
 
@@ -460,7 +461,7 @@ def test_chat_composer_mention_chip_rides_the_stream(page, collectors, api_clien
     try:
         inject_token(page)
         page.goto(f"{BASE_URL}/#/ai/chat?projectId={pid}", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         inp = page.locator('[data-test="chat-dock-input"]')
 
         inp.click()
@@ -536,8 +537,8 @@ def test_chat_page_500_message_session_windows_the_thread(page, collectors, api_
 
         # Scroll to the head: the oldest turn loads into the window, the tail leaves it.
         page.evaluate("() => { const el = document.querySelector('[data-test=\"chat-dock-body\"]'); el.scrollTop = 0 }")
-        expect(page.locator('[data-test="chat-dock-body"]')).to_contain_text("消息体 001", timeout=10000)
-        expect(page.locator('[data-test="chat-msg"]').first).to_contain_text("消息体 00", timeout=10000)
+        expect(page.locator('[data-test="chat-dock-body"]')).to_contain_text("消息体 001", timeout=MOUNT_BUDGET_MS)
+        expect(page.locator('[data-test="chat-msg"]').first).to_contain_text("消息体 00", timeout=MOUNT_BUDGET_MS)
         assert "消息体 500" not in page.locator('[data-test="chat-msg"]').all_inner_texts(), \
             "off-window tail rows must not stay mounted"
         assert_no_errors(collectors, "chat page 500-message windowed thread")
@@ -581,7 +582,7 @@ def test_chat_repair_draft_card_two_click_journey(page, collectors, api_client, 
     try:
         inject_token(page)
         page.goto(f"{BASE_URL}/#/ai/chat?projectId={pid}", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         question = f"草案卡旅程探针{uniq}"
         page.locator('[data-test="chat-dock-input"]').fill(question)
@@ -614,14 +615,14 @@ def test_chat_repair_draft_card_two_click_journey(page, collectors, api_client, 
         card = page.locator('[data-test="chat-draft-card"]')
         expect(card).to_be_visible(timeout=30000)
         # The human line of the draft frame rides the card summary verbatim.
-        expect(card.locator('[data-test="chat-draft-summary"]')).to_contain_text(uniq, timeout=10000)
+        expect(card.locator('[data-test="chat-draft-summary"]')).to_contain_text(uniq, timeout=MOUNT_BUDGET_MS)
         # Field diff at the ADJUDICATED granularity (chatRepairDiff.ts header:
         # top-level action-JSON keys only — a nested step-by-step fold would be
         # a second copy of the version-line step-key contract). The changed
         # steps field renders as its own row, never a raw JSON dump.
         diff_row = card.locator('[data-test="chat-draft-diff"] .draft-diff-row[data-state="changed"]')
-        expect(diff_row).to_have_count(1, timeout=10000)
-        expect(diff_row).to_contain_text("steps", timeout=10000)
+        expect(diff_row).to_have_count(1, timeout=MOUNT_BUDGET_MS)
+        expect(diff_row).to_contain_text("steps", timeout=MOUNT_BUDGET_MS)
 
         # Click one: the one-shot ticket opens with its countdown echo.
         card.locator('[data-test="chat-draft-confirm"]').click()
@@ -633,7 +634,7 @@ def test_chat_repair_draft_card_two_click_journey(page, collectors, api_client, 
         card.locator('[data-test="chat-draft-apply"]').click()
         receipt = card.locator('[data-test="chat-draft-receipt"]')
         expect(receipt).to_contain_text(str(case_id), timeout=15000)
-        expect(receipt).to_contain_text("第 2 版", timeout=10000)
+        expect(receipt).to_contain_text("第 2 版", timeout=MOUNT_BUDGET_MS)
 
         # Three-way agreement: the ledger says the same as the screen.
         assert sql_query(f"SELECT version FROM tp_script WHERE case_id={case_id}") == "2"
@@ -663,7 +664,7 @@ def test_chat_mention_chip_send_completes_the_frame_chain(page, collectors, api_
     try:
         inject_token(page)
         page.goto(f"{BASE_URL}/#/ai/chat?projectId={pid}", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         inp = page.locator('[data-test="chat-dock-input"]')
 
         inp.click()
@@ -678,12 +679,12 @@ def test_chat_mention_chip_send_completes_the_frame_chain(page, collectors, api_
         # Sealed turn (send door back = done frame landed server-side).
         expect(page.locator('[data-test="chat-dock-stop"]')).to_have_count(0, timeout=180000)
         turn = page.locator('[data-test="chat-msg"][data-role="assistant"]').last
-        expect(turn).to_contain_text(re.compile(r"\S"), timeout=10000)
+        expect(turn).to_contain_text(re.compile(r"\S"), timeout=MOUNT_BUDGET_MS)
         # Knife-4d frame-chain asserts: the pinned chip verified, so NO named
         # refusal rode the turn, and the answer sealed with a usage line.
         assert turn.locator('[data-test="chat-msg-error"]').count() == 0, \
             "a same-project chip must never surface a refusal line"
-        expect(turn.locator(".chat-msg-usage")).to_contain_text("tokens", timeout=10000)
+        expect(turn.locator(".chat-msg-usage")).to_contain_text("tokens", timeout=MOUNT_BUDGET_MS)
         assert_no_errors(collectors, "chat mention chip full-chain frame seal")
     finally:
         _set_sys_config_value("ai.chat.exec-enabled", "true")
@@ -728,7 +729,7 @@ def test_chat_dock_width_drag_memory_reset(page, collectors, api_client, uniq):
         expect(fab).to_be_visible(timeout=15000)
         fab.click()
         dock = page.locator('[data-test="ai-chat-dock"]')
-        expect(dock).to_be_visible(timeout=10000)
+        expect(dock).to_be_visible(timeout=MOUNT_BUDGET_MS)
         strip = page.locator('[data-test="chat-dock-resize"]')
         expect(strip).to_be_visible(timeout=5000)
 
@@ -743,7 +744,7 @@ def test_chat_dock_width_drag_memory_reset(page, collectors, api_client, uniq):
                         const d = document.querySelector('[data-test="ai-chat-dock"]');
                         return !!d && Math.abs(d.getBoundingClientRect().width - exp) <= tol;
                     }""",
-                    arg=[expected, 2.0], timeout=10000)
+                    arg=[expected, 2.0], timeout=MOUNT_BUDGET_MS)
             except Exception:
                 box = dock.bounding_box()
                 raise AssertionError(
@@ -784,7 +785,7 @@ def test_chat_dock_width_drag_memory_reset(page, collectors, api_client, uniq):
         page.reload(wait_until="domcontentloaded")
         expect(fab).to_be_visible(timeout=15000)
         fab.click()
-        expect(dock).to_be_visible(timeout=10000)
+        expect(dock).to_be_visible(timeout=MOUNT_BUDGET_MS)
         assert abs(drawer_width(640) - 640) <= 2, \
             f"reload must restore the persisted width (localStorage={page.evaluate('() => localStorage.getItem(arguments[0])', key)}), got {drawer_width(640)}"
 
@@ -823,7 +824,7 @@ def test_chat_dock_click_outside_keeps_the_stream_alive(page, collectors, api_cl
         expect(fab).to_be_visible(timeout=15000)
         fab.click()
         dock = page.locator('[data-test="ai-chat-dock"]')
-        expect(dock).to_be_visible(timeout=10000)
+        expect(dock).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         inp = page.locator('[data-test="chat-dock-input"]')
         inp.fill("请逐字复述从1数到500，每个数字占一行，不要停。")
@@ -843,9 +844,9 @@ def test_chat_dock_click_outside_keeps_the_stream_alive(page, collectors, api_cl
 
         # Reopen through the bubble: the same thread, further along than before.
         fab.click()
-        expect(dock).to_be_visible(timeout=10000)
+        expect(dock).to_be_visible(timeout=MOUNT_BUDGET_MS)
         body = page.locator('[data-test="chat-dock-body"]')
-        expect(body).to_contain_text("数到500", timeout=10000)
+        expect(body).to_contain_text("数到500", timeout=MOUNT_BUDGET_MS)
         reopened = len(turn.text_content() or "")
         assert reopened >= partial, \
             f"collapse must not rewind or rebuild the thread ({partial} -> {reopened})"
@@ -854,11 +855,11 @@ def test_chat_dock_click_outside_keeps_the_stream_alive(page, collectors, api_cl
         expect(page.locator('[data-test="chat-dock-stop"]')).to_have_count(0, timeout=180000)
         assert turn.locator('[data-test="chat-msg-error"]').count() == 0, \
             "a collapsed-then-reopened turn must never surface an error frame"
-        expect(turn.locator(".chat-msg-usage")).to_contain_text("tokens", timeout=10000)
+        expect(turn.locator(".chat-msg-usage")).to_contain_text("tokens", timeout=MOUNT_BUDGET_MS)
         # Sealed: the running halo leaves the bubble again (mirror, not latch).
         page.mouse.click(8, 500)
         expect(dock).to_be_hidden(timeout=5000)
-        expect(page.locator('[data-test="chat-fab-running"]')).to_have_count(0, timeout=10000)
+        expect(page.locator('[data-test="chat-fab-running"]')).to_have_count(0, timeout=MOUNT_BUDGET_MS)
         assert_no_errors(collectors, "chat dock click outside keeps stream")
     finally:
         _set_sys_config_value("ai.chat.exec-enabled", "true")
@@ -886,7 +887,7 @@ def test_chat_case_write_draft_card_lands_a_real_case(page, collectors, api_clie
     try:
         inject_token(page)
         page.goto(f"{BASE_URL}/#/ai/chat?projectId={pid}", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         question = f"用例草案旅程探针{uniq}"
         page.locator('[data-test="chat-dock-input"]').fill(question)
@@ -910,11 +911,11 @@ def test_chat_case_write_draft_card_lands_a_real_case(page, collectors, api_clie
         expect(card.locator('[data-test="chat-draft-summary"]')).to_contain_text("登录成功后进入首页冒烟验证")
         # Create shape = field lines + readable steps, never a raw JSON dump.
         fields = card.locator('[data-test="chat-draft-fields"]')
-        expect(fields).to_be_visible(timeout=10000)
+        expect(fields).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(fields).to_contain_text("登录成功后进入首页冒烟验证")
         steps = card.locator('[data-test="chat-draft-steps"]')
-        expect(steps).to_have_count(1, timeout=10000)
-        expect(steps.locator('.draft-diff-row')).to_have_count(3, timeout=10000)
+        expect(steps).to_have_count(1, timeout=MOUNT_BUDGET_MS)
+        expect(steps.locator('.draft-diff-row')).to_have_count(3, timeout=MOUNT_BUDGET_MS)
 
         # Click one: ticket + countdown; click two: apply lands the case.
         card.locator('[data-test="chat-draft-confirm"]').click()
@@ -922,7 +923,7 @@ def test_chat_case_write_draft_card_lands_a_real_case(page, collectors, api_clie
         card.locator('[data-test="chat-draft-apply"]').click()
         receipt = card.locator('[data-test="chat-draft-receipt"]')
         expect(receipt).to_contain_text("已创建用例", timeout=15000)
-        expect(receipt).to_contain_text("第 1 版", timeout=10000)
+        expect(receipt).to_contain_text("第 1 版", timeout=MOUNT_BUDGET_MS)
 
         # The DB is the arbiter: the case really exists through the shared
         # save chain, three steps renumbered, ledger pinned target_id back.

@@ -27,6 +27,7 @@ import re
 
 import pytest
 from conftest import (
+    MOUNT_BUDGET_MS,
     API_BASE,
     BASE_URL,
     _set_sys_config_value,
@@ -69,7 +70,7 @@ def test_photo_attach_door_refuses_without_a_slice(page, collectors, tmp_path_fa
  (the same pointer wording as the send placeholder — single source)."""
     inject_token(page)
     page.goto(f"{BASE_URL}/#/ai/chat", wait_until="domcontentloaded")
-    expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     door = page.locator('[data-test="chat-image-attach"]')
     expect(door).to_be_visible(timeout=5000)
     expect(door).to_be_disabled(timeout=5000)
@@ -96,7 +97,7 @@ def test_photo_attach_uploads_rides_stream_and_gate_names_keys(
     try:
         inject_token(page)
         page.goto(f"{BASE_URL}/#/ai/chat?projectId={pid}", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # -- upload door: pick a real file, capture the multipart POST -------
         # set_input_files is the pick itself (works on the hidden file input —
@@ -136,7 +137,7 @@ def test_photo_attach_uploads_rides_stream_and_gate_names_keys(
         # -- run seals; the degraded vision gate booked its honest frame -----
         expect(page.locator('[data-test="chat-dock-stop"]')).to_have_count(0, timeout=120000)
         turn = page.locator('[data-test="chat-msg"][data-role="assistant"]').last
-        expect(turn).to_contain_text(re.compile(r"\S"), timeout=10000)
+        expect(turn).to_contain_text(re.compile(r"\S"), timeout=MOUNT_BUDGET_MS)
 
         frames = sql_query(
             "select count(*) from tp_ai_chat_frame f "

@@ -135,9 +135,19 @@ class PageInspectWiringTest {
         when(coreGateway.listProjectEnvs(PROJECT_ID)).thenReturn(List.of(
                 new CoreGateway.EnvBrief(9L, 4, "https://prod.example.com/login", "env"),
                 new CoreGateway.EnvBrief(5L, 2, "https://shop.example.com/login", "env")));
+        stubEnvPickThroughRealSelector();
         when(coreGateway.submitExploreActStandalone(eq(PROJECT_ID), any())).thenReturn(EXEC_TASK_ID);
         when(coreGateway.pollExecTaskResult(EXEC_TASK_ID))
                 .thenReturn(inspectResult(3, candidateDetail()));
+    }
+
+    /**
+     * The bridge reads its environment through the shared single-source
+     * selector since 3653d9843; calling the real method against the stubbed
+     * LIST read keeps the production-skip filter under test behind the mock.
+     */
+    private void stubEnvPickThroughRealSelector() {
+        when(coreGateway.pickProjectEnv(PROJECT_ID)).thenCallRealMethod();
     }
 
     private void runGenerate() {
@@ -202,6 +212,7 @@ class PageInspectWiringTest {
         stubBase(1);
         stubLlm();
         when(coreGateway.listProjectEnvs(PROJECT_ID)).thenReturn(List.of());
+        stubEnvPickThroughRealSelector();
 
         runGenerate();
 
@@ -215,6 +226,7 @@ class PageInspectWiringTest {
         stubLlm();
         when(coreGateway.listProjectEnvs(PROJECT_ID)).thenReturn(List.of(
                 new CoreGateway.EnvBrief(5L, 2, "https://shop.example.com/login", "env")));
+        stubEnvPickThroughRealSelector();
         when(coreGateway.submitExploreActStandalone(eq(PROJECT_ID), any())).thenThrow(
                 new ServiceException("core 探查提交端点缺失", BizErrorCode.AI_PROVIDER_ERROR));
 
@@ -230,6 +242,7 @@ class PageInspectWiringTest {
         stubLlm();
         when(coreGateway.listProjectEnvs(PROJECT_ID)).thenReturn(List.of(
                 new CoreGateway.EnvBrief(5L, 2, "https://shop.example.com/login", "env")));
+        stubEnvPickThroughRealSelector();
         when(coreGateway.submitExploreActStandalone(eq(PROJECT_ID), any())).thenReturn(EXEC_TASK_ID);
         org.mockito.Mockito.doThrow(new ServiceException("读路径不可达", BizErrorCode.AI_PROVIDER_ERROR))
                 .doReturn(inspectResult(4, candidateDetail()))

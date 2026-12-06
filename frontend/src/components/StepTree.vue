@@ -238,14 +238,12 @@
  
                 <div v-if="field.type === 'text' || field.type === 'condition'" class="ste-refs">
                   <button
-                    v-for="cand in refChips"
-                    :key="`${cand.kind}-${cand.name}`"
                     type="button"
-                    class="ste-ref-chip"
-                    :data-test="`step-tree-ref-${field.key}-${cand.name}`"
-                    @click="insertRef(field, cand)"
+                    class="ste-ref-open"
+                    data-test="step-tree-insert-ref"
+                    @click="openRefPicker(field)"
                   >
-                    {{ refChipLabel(cand) }}
+                    {{ t('referencePicker.trigger') }}
                   </button>
  
                   
@@ -655,6 +653,15 @@
       </div>
     </template>
   </el-dialog>
+
+  <ReferencePicker
+    v-model="refPickerVisible"
+    :project-id="projectId"
+    :visible-vars="refPickerVars"
+    :sources="REF_PICKER_SOURCES"
+    :target-ready="refPickField !== null"
+    @insert="onReferenceInsert"
+  />
 </template>
 
 <script setup lang="ts">
@@ -683,7 +690,9 @@ import { previewCaseFlowchart, saveCaseScript, type CaseScript, type CaseVersion
 import { checkCondition } from '@/utils/conditionPrecheck'
 import { renderMermaidSvg } from '@/utils/mermaidRender'
 import { confirmStaleReload } from '@/utils/staleConflict'
-import { collectVisibleVars, loopVarOf, referenceCandidates, type ScopePathEntry, type ScopeStep } from '@/utils/stepScope'
+import ReferencePicker from '@/components/ReferencePicker.vue'
+import type { ReferenceSource } from '@/utils/referenceForms'
+import { collectVisibleVars, loopVarOf, type ScopePathEntry, type ScopeStep } from '@/utils/stepScope'
 import { buildPoolRefOptions, dataRefToken, type PoolRefItem } from '@/utils/dataRef'
 import { buildGenGroups, type GenOptionGroup } from '@/utils/genRef'
 import { getGenkitCatalog, listPoolItems, type GenFunctionGroup } from '@/api/dataFactory'
@@ -776,6 +785,7 @@ function onScriptDraftRestore(rec: AutoDraftRecord): void {
         rebuild()
       }
     } catch {
+      // stored restore snapshot is unparsable; fall back to the loaded script
     }
   }
   if (rec.data.activeTab === 'source' && typeof rec.data.sourceView === 'string' && rec.data.sourceView) {
@@ -868,6 +878,7 @@ async function loadUsageCaps() {
     const d = pick('ai.script.max-nest-depth')
     if (s != null && l != null && d != null) caps.value = { steps: s, loop: l, depth: d }
   } catch {
+    // config probe failed; keep the shipped defaults
   }
 }
 
@@ -1133,14 +1144,21 @@ function interpText(name: string, suffix = ''): string {
   return '{'.repeat(2) + name + suffix + '}'.repeat(2)
 }
 
-const refChips = computed(() => (selectedId.value ? referenceCandidates(visibleVarsOf(selectedId.value)) : []))
+/** Shared insert-reference door state: one target field per opening. */
+const REF_PICKER_SOURCES: ReferenceSource[] = ['ENV', 'DATA', 'CRED', 'VAR', 'ELEM', 'GLOBAL', 'RUN']
+const refPickerVisible = ref(false)
+const refPickField = ref<VocabField | null>(null)
+const refPickerVars = computed(() => (selectedId.value ? visibleVarsOf(selectedId.value) : []))
 
-function refChipLabel(cand: { kind: 'var' | 'namespace'; name: string }): string {
-  return cand.kind === 'var' ? interpText(cand.name) : interpText(cand.name + ':', '…')
+function openRefPicker(field: VocabField) {
+  refPickField.value = field
+  refPickerVisible.value = true
 }
-function insertRef(field: VocabField, cand: { kind: 'var' | 'namespace'; name: string }) {
-  const cur = String(formModel.value[field.key] ?? '')
-  formModel.value[field.key] = cur + (cand.kind === 'var' ? `{{${cand.name}}}` : `{{${cand.name}:`)
+
+function onReferenceInsert(token: string) {
+  const field = refPickField.value
+  if (!field) return
+  formModel.value[field.key] = String(formModel.value[field.key] ?? '') + token
   commitField(field)
 }
 
@@ -2055,13 +2073,13 @@ function onCancel() {
   width: 100%;
   margin-top: 4px;
 }
-.ste-ref-chip {
+.ste-ref-open {
   border: 1px solid var(--el-border-color);
   border-radius: 4px;
   background: var(--el-fill-color-blank);
   color: var(--el-text-color-regular);
   font-size: 12px;
-  padding: 0 4px;
+  padding: 2px 8px;
   cursor: pointer;
 }
 .ste-pool-ref-cascader {

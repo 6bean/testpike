@@ -99,7 +99,7 @@ class ExchangeTrailQueryTest {
                 "request:cookie\t（加密服务未配置，密文未留存）");
         ServiceException refused = assertThrows(ServiceException.class,
                 () -> query.reveal("login-state-probe", "1", 9L, "request:cookie"));
-        assertTrue(refused.getMessage().contains("加密服务未配置"),
+        assertTrue(refused.getMessage().contains("encryption service was not configured"),
                 "says why the value never got sealed: " + refused.getMessage());
     }
 
@@ -108,7 +108,7 @@ class ExchangeTrailQueryTest {
         row(9L, "login-state-probe", "7", "detail", null, "request:cookie\tENC:x");
         ServiceException refused = assertThrows(ServiceException.class,
                 () -> query.reveal("login-state-probe", "1", 9L, "request:cookie"));
-        assertTrue(refused.getMessage().contains("id=9"),
+        assertTrue(refused.getMessage().contains("Step id 9"),
                 "points at the row that does not belong: " + refused.getMessage());
     }
 
@@ -143,7 +143,7 @@ class ExchangeTrailQueryTest {
                 new org.springframework.dao.EmptyResultDataAccessException(0));
         ServiceException refused = assertThrows(ServiceException.class,
                 () -> query.reveal("login-state-probe", "1", 404L, "request:cookie"));
-        assertTrue(refused.getMessage().contains("id=404"), refused.getMessage());
+        assertTrue(refused.getMessage().contains("id 404"), refused.getMessage());
     }
 
     // ---------- writer: full trail lands beside the clipped preview ----------

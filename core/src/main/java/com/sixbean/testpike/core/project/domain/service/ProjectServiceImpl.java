@@ -23,6 +23,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 
@@ -42,6 +43,8 @@ public class ProjectServiceImpl implements ProjectService {
             """;
 
  
+    private static final int KNOWLEDGE_PURGE_BATCH = 500;
+
     private static final java.util.regex.Pattern JIRA_KEY_PATTERN =
             java.util.regex.Pattern.compile("[A-Z][A-Z0-9]{1,9}");
 
@@ -501,8 +504,35 @@ public class ProjectServiceImpl implements ProjectService {
         //     every card (project anchor or own session), then the sessions.
         //     Statement list is single-sourced in ChatLedgerPurgeSupport.
         chatLedgerPurge.purgeByProject(projectId);
+        // 6g. Knowledge ledger family (reported 2026-12-05): tp_knowledge_doc.project_id is a
+        //     plain NOT NULL column with no FK onto tp_project, and the vector rows in
+        //     knowledge.tp_knowledge_chunk carry the document only through
+        //     metadata.doc_id, so a purge used to leave both behind forever (live slot:
+        //     1122 orphan documents / 1222 orphan chunk rows, and every full rebuild
+        //     re-embedding them). Chunk rows go first in bounded id batches, then the
+        //     hit ledger rows that cite these documents, then the documents themselves.
+        purgeKnowledgeLedger(projectId);
         jdbcTemplate.update("DELETE FROM tp_user_project WHERE project_id = ?", projectId);
         jdbcTemplate.update("DELETE FROM tp_project WHERE id = ?", projectId);
+    }
+
+    /**
+     * Removes this project's knowledge documents, their vector rows and the hit
+     * ledger rows citing them. Batched so a project owning thousands of documents
+     * never builds an unbounded IN list.
+     */
+    private void purgeKnowledgeLedger(long projectId) {
+        List<Long> docIds = jdbcTemplate.queryForList(
+                "SELECT id FROM tp_knowledge_doc WHERE project_id = ? ORDER BY id", Long.class, projectId);
+        for (int from = 0; from < docIds.size(); from += KNOWLEDGE_PURGE_BATCH) {
+            List<Long> batch = docIds.subList(from, Math.min(from + KNOWLEDGE_PURGE_BATCH, docIds.size()));
+            String placeholders = String.join(",", Collections.nCopies(batch.size(), "?"));
+            Object[] args = batch.toArray();
+            jdbcTemplate.update("DELETE FROM knowledge.tp_knowledge_chunk"
+                    + " WHERE (metadata->>'doc_id')::bigint IN (" + placeholders + ")", args);
+            jdbcTemplate.update("DELETE FROM tp_knowledge_hit WHERE doc_id IN (" + placeholders + ")", args);
+        }
+        jdbcTemplate.update("DELETE FROM tp_knowledge_doc WHERE project_id = ?", projectId);
     }
 
     

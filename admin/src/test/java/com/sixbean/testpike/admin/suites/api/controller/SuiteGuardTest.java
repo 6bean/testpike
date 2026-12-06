@@ -36,7 +36,7 @@ class SuiteGuardTest {
                 () -> guard.assertCanManage(user(2L, "TESTER"), 1L),
                 "普通成员执行负责人动作 → 403");
         assertEquals(40301, ex.getCode());
-        assert (ex.getMessage().contains("项目负责人"));
+        assert (ex.getMessage().contains("project owner"));
     }
 
     @Test

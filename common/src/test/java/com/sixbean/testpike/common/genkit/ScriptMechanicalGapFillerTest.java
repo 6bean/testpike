@@ -147,4 +147,63 @@ class ScriptMechanicalGapFillerTest {
         assertEquals(draft, result.script());
         assertEquals(List.of(), result.notes());
     }
+
+    /** Synonym match types fold onto the canonical vocabulary; meaning unchanged. */
+    @Test
+    void expectSynonymMatchType_foldedToCanonical() throws Exception {
+        String draft = script("[{\"action\":\"expect\",\"target\":{\"text\":\"登录成功\"},"
+                + "\"matchType\":\"equals\",\"description\":\"断言登录成功\"}]");
+        var result = filler.fill(draft, List.of());
+        JsonNode step = steps(result.script()).get(0);
+        assertEquals("exact", step.path("matchType").asText());
+        assertEquals(1, result.notes().size());
+        assertTrue(result.notes().get(0).contains("equals"), result.notes().get(0));
+    }
+
+    /** "must not be present" becomes the contract's state=detached assertion. */
+    @Test
+    void expectAbsenceMatchType_rewrittenToDetachedState() throws Exception {
+        String draft = script("[{\"action\":\"expect\",\"target\":{\"text\":\"登录失败\"},"
+                + "\"matchType\":\"absent\",\"description\":\"断言不再出现失败提示\"}]");
+        var result = filler.fill(draft, List.of());
+        JsonNode step = steps(result.script()).get(0);
+        assertFalse(step.has("matchType"), "non-contract type dropped");
+        assertEquals("detached", step.path("state").asText());
+        assertEquals("登录失败", step.path("target").path("text").asText(), "assertion anchor kept");
+        assertEquals(1, result.notes().size());
+    }
+
+    /** Without any anchor the absence rewrite is impossible: validator keeps its verdict. */
+    @Test
+    void expectAbsenceWithoutAnchor_leftForValidator() throws Exception {
+        String draft = script("[{\"action\":\"expect\",\"matchType\":\"absent\","
+                + "\"description\":\"断言不存在\"}]");
+        var result = filler.fill(draft, List.of());
+        JsonNode step = steps(result.script()).get(0);
+        assertEquals("absent", step.path("matchType").asText());
+        assertFalse(step.has("state"));
+        assertTrue(result.notes().isEmpty());
+    }
+
+    /** Illustration echoes name nothing: dropped from payload and description alike. */
+    @Test
+    void illustrationPlaceholder_strippedFromPayloadAndDescription() throws Exception {
+        String draft = script("[{\"action\":\"input\",\"target\":{\"css\":\"#u\",\"chain\":[\"css\"]},"
+                + "\"value\":\"{{DATA:...}}\",\"description\":\"按 {{DATA:键名}} 填入\"}]");
+        var result = filler.fill(draft, List.of());
+        JsonNode step = steps(result.script()).get(0);
+        assertEquals("", step.path("value").asText());
+        assertEquals("按  填入", step.path("description").asText());
+    }
+
+    /** Nested expect rows inside if/loop containers get the same normalization. */
+    @Test
+    void nestedExpectInsideCondition_normalized() throws Exception {
+        String draft = script("[{\"action\":\"if\",\"condition\":\"{{VAR:1.flag}}\",\"steps\":["
+                + "{\"action\":\"expect\",\"target\":{\"css\":\"#tip\",\"chain\":[\"css\"]},"
+                + "\"matchType\":\"equals\",\"description\":\"断言提示文案\"}]}]");
+        var result = filler.fill(draft, List.of());
+        JsonNode nested = steps(result.script()).get(0).path("steps").get(0);
+        assertEquals("exact", nested.path("matchType").asText());
+    }
 }

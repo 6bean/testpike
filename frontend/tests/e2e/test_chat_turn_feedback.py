@@ -20,6 +20,7 @@ rest of the AI-chat family.
 """
 import pytest
 from conftest import (
+    MOUNT_BUDGET_MS,
     BASE_URL,
     _set_sys_config_value,
     assert_no_errors,
@@ -49,7 +50,7 @@ def test_thumbs_feedback_round_trip_survives_reload(page, collectors, api_client
     try:
         inject_token(page)
         page.goto(f"{BASE_URL}/#/ai/chat?projectId={pid}", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         inp = page.locator('[data-test="chat-dock-input"]')
         inp.fill(f"只回答两个字：评价{token}")
@@ -58,12 +59,12 @@ def test_thumbs_feedback_round_trip_survives_reload(page, collectors, api_client
         expect(page.locator('[data-test="chat-dock-stop"]')).to_have_count(0, timeout=180000)
 
         rows = page.locator('[data-test="chat-msg"]')
-        expect(rows).to_have_count(2, timeout=10000)
+        expect(rows).to_have_count(2, timeout=MOUNT_BUDGET_MS)
         asked, answered = rows.nth(0), rows.nth(1)
 
         # 1) Doors render under the sealed answer only (running rows had none;
         #    a user capsule never carries a rating surface).
-        expect(answered.locator('[data-test="chat-feedback"]')).to_have_count(1, timeout=10000)
+        expect(answered.locator('[data-test="chat-feedback"]')).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         expect(asked.locator('[data-test="chat-feedback"]')).to_have_count(0)
         assert_no_errors(collectors, "feedback doors render")
 
@@ -76,9 +77,9 @@ def test_thumbs_feedback_round_trip_survives_reload(page, collectors, api_client
         # (established E2E fact), so fill the handle directly.
         page.locator('[data-test="chat-feedback-reason-input"]').fill(reason)
         page.locator('[data-test="chat-feedback-reason-send"]').click()
-        expect(page.locator('[data-test="chat-feedback-reason"]')).to_have_count(0, timeout=10000)
+        expect(page.locator('[data-test="chat-feedback-reason"]')).to_have_count(0, timeout=MOUNT_BUDGET_MS)
         expect(answered.locator('[data-test="chat-feedback-reason-text"]')).to_contain_text(
-            reason, timeout=10000)
+            reason, timeout=MOUNT_BUDGET_MS)
 
         mid = _assistant_message_id(pid)
         ledger = sql_query(f"SELECT feedback || '|' || coalesce(feedback_reason,'~') "
@@ -92,13 +93,13 @@ def test_thumbs_feedback_round_trip_survives_reload(page, collectors, api_client
         expect(page.locator('[data-test="chat-msg"]')).to_have_count(2, timeout=15000)
         answered = page.locator('[data-test="chat-msg"]').nth(1)
         down = answered.locator('[data-test="chat-feedback-down"]')
-        expect(down).to_have_attribute("aria-pressed", "true", timeout=10000)
+        expect(down).to_have_attribute("aria-pressed", "true", timeout=MOUNT_BUDGET_MS)
         expect(answered.locator('[data-test="chat-feedback-reason-text"]')).to_contain_text(reason)
         assert_no_errors(collectors, "reload folds the rating")
 
         # 4) Switching to 👍 clears the complaint — on the screen AND the ledger.
         answered.locator('[data-test="chat-feedback-up"]').click()
-        expect(answered.locator('[data-test="chat-feedback-reason-text"]')).to_have_count(0, timeout=10000)
+        expect(answered.locator('[data-test="chat-feedback-reason-text"]')).to_have_count(0, timeout=MOUNT_BUDGET_MS)
         ledger = sql_query(f"SELECT feedback || '|' || coalesce(feedback_reason,'~') "
                            f"FROM tp_ai_chat_message WHERE id={mid}")
         assert ledger == "1|~", f"stale complaint must clear with the switch, got {ledger!r}"
@@ -107,7 +108,7 @@ def test_thumbs_feedback_round_trip_survives_reload(page, collectors, api_client
         # 5) The clear-rating link writes 0 back to the ledger.
         answered.locator('[data-test="chat-feedback-clear"]').click()
         expect(answered.locator('[data-test="chat-feedback-up"]')).to_have_attribute(
-            "aria-pressed", "false", timeout=10000)
+            "aria-pressed", "false", timeout=MOUNT_BUDGET_MS)
         ledger = sql_query(f"SELECT feedback FROM tp_ai_chat_message WHERE id={mid}")
         assert ledger == "0", f"clear link must write 0, got {ledger!r}"
         assert_no_errors(collectors, "clear rating")

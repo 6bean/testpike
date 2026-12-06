@@ -22,6 +22,7 @@ import re
 
 import pytest
 from conftest import (
+    MOUNT_BUDGET_MS,
     BASE_URL,
     _set_sys_config_value,
     assert_no_errors,
@@ -37,13 +38,13 @@ pytestmark = [pytest.mark.timeout(420), pytest.mark.xdist_group("ai-chat-exec-sw
 def _stream_one_turn(page, pid: int, token: str) -> None:
     """Open the standalone chat page on the scratch project and finish one turn."""
     page.goto(f"{BASE_URL}/#/ai/chat?projectId={pid}", wait_until="domcontentloaded")
-    expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     inp = page.locator('[data-test="chat-dock-input"]')
     inp.fill(f"只回答两个字：{token}")
     inp.press("Enter")
     expect(page.locator('[data-test="chat-dock-stop"]')).to_be_visible(timeout=15000)
     expect(page.locator('[data-test="chat-dock-stop"]')).to_have_count(0, timeout=180000)
-    expect(page.locator('[data-test="chat-msg"]')).to_have_count(2, timeout=10000)
+    expect(page.locator('[data-test="chat-msg"]')).to_have_count(2, timeout=MOUNT_BUDGET_MS)
 
 
 
@@ -58,7 +59,7 @@ def test_export_button_downloads_markdown_and_toast_names_turns(page, collectors
         _stream_one_turn(page, pid, token)
 
         btn = page.locator('[data-test="chat-export-btn"]')
-        expect(btn).to_be_visible(timeout=10000)
+        expect(btn).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(btn).to_be_enabled()
 
         with page.expect_download(timeout=15000) as dl_info:
@@ -91,7 +92,7 @@ def test_sediment_button_lands_doc_and_one_click_door_reaches_it(page, collector
         _stream_one_turn(page, pid, token)
 
         btn = page.locator('[data-test="chat-sediment-btn"]')
-        expect(btn).to_be_visible(timeout=10000)
+        expect(btn).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(btn).to_be_enabled()
         btn.click()
 
@@ -101,7 +102,7 @@ def test_sediment_button_lands_doc_and_one_click_door_reaches_it(page, collector
         expect(toast.first).to_contain_text("去文档管理查看")
 
         toast.get_by_text("去文档管理查看").first.click()
-        expect(page).to_have_url(re.compile(r"/#/extraction\?.*tab=documents|/#/extraction"), timeout=10000)
+        expect(page).to_have_url(re.compile(r"/#/extraction\?.*tab=documents|/#/extraction"), timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="doc-table"]')).to_be_visible(timeout=15000)
 
         # The row lives in THIS project's segment — filter by the thread token.

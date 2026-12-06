@@ -22,6 +22,7 @@ import re
 
 import pytest
 from conftest import (
+    MOUNT_BUDGET_MS,
     BASE_URL,
     _set_sys_config_value,
     assert_no_errors,
@@ -49,7 +50,7 @@ def test_chat_thread_dividers_role_tags_and_sides_survive_the_ledger(page, colle
     try:
         inject_token(page)
         page.goto(f"{BASE_URL}/#/ai/chat?projectId={pid}", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         inp = page.locator('[data-test="chat-dock-input"]')
         inp.fill(f"只回答两个字：结构{token}")
@@ -58,13 +59,13 @@ def test_chat_thread_dividers_role_tags_and_sides_survive_the_ledger(page, colle
         expect(page.locator('[data-test="chat-dock-stop"]')).to_have_count(0, timeout=180000)
 
         rows = page.locator('[data-test="chat-msg"]')
-        expect(rows).to_have_count(2, timeout=10000)
+        expect(rows).to_have_count(2, timeout=MOUNT_BUDGET_MS)
         asked = rows.nth(0)
         answered = rows.nth(1)
 
         # 1a) Day divider: exactly one, on the FIRST turn of the day only.
         dividers = page.locator('[data-test="chat-day-divider"]')
-        expect(dividers).to_have_count(1, timeout=10000)
+        expect(dividers).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         # Fresh live turn: the call-site stamp is "now", so today's bucket word.
         expect(dividers.first).to_contain_text("今天", timeout=5000)
 
@@ -106,10 +107,10 @@ def test_chat_thread_dividers_role_tags_and_sides_survive_the_ledger(page, colle
         page.reload(wait_until="domcontentloaded")
         expect(page.locator('[data-test="chat-dock-body"]')).to_be_visible(timeout=15000)
         rows = page.locator('[data-test="chat-msg"]')
-        expect(rows).to_have_count(2, timeout=10000)
+        expect(rows).to_have_count(2, timeout=MOUNT_BUDGET_MS)
 
         dividers = page.locator('[data-test="chat-day-divider"]')
-        expect(dividers).to_have_count(1, timeout=10000)
+        expect(dividers).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         # The divider must show a calendar date built from the pinned instant
         # (zh renders month/day followed by the weekday, en "Tue, 10/20" — any
         # locale's numeric date form matches). A broken createdAt chain falls
@@ -147,12 +148,12 @@ def test_chat_thread_dividers_role_tags_and_sides_survive_the_ledger(page, colle
         page.reload(wait_until="domcontentloaded")
         expect(page.locator('[data-test="chat-dock-body"]')).to_be_visible(timeout=15000)
         rows = page.locator('[data-test="chat-msg"]')
-        expect(rows).to_have_count(2, timeout=10000)
+        expect(rows).to_have_count(2, timeout=MOUNT_BUDGET_MS)
         # Two calendar days on the ledger -> two dividers, first one yesterday's
         # bucket word, the second one the spaced "date weekday" wording (never
         # glued digits-to-weekday without a gap).
         dividers = page.locator('[data-test="chat-day-divider"]')
-        expect(dividers).to_have_count(2, timeout=10000)
+        expect(dividers).to_have_count(2, timeout=MOUNT_BUDGET_MS)
         expect(dividers.nth(0)).to_contain_text("昨天", timeout=5000)
         past_text = (dividers.nth(1).inner_text() or "").strip()
         assert re.search(r"\d{1,2}([/月.-])\d{1,2}\s+\S", past_text), (

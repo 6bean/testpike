@@ -132,8 +132,10 @@ def test_r81_knowledge_rebuild_result_dialog_door(page, collectors, api_client):
     expect(box).to_be_visible(timeout=10000)
     box.locator(".el-message-box__btns button.el-button--primary").click()
     expect(box).to_be_hidden(timeout=5000)
-    # The reconcile runs synchronously across the whole ACTIVE ledger; the
-    # frontend ride-along timeout is 600s, so the door waits on the same wall.
+    # The launch answers at once with a run token: the progress window follows
+    # the run's frames, and the summary dialog opens when the run reaches its
+    # closing frame (no request held open for the whole rebuild).
+    expect(page.locator('[data-test="kb-rebuild-run-dialog"]')).to_be_visible(timeout=15000)
     result = page.locator('[data-test="kb-rebuild-result-dialog"]')
     expect(result).to_be_visible(timeout=620000)
     expect(page.locator('[data-test="kb-rebuild-close"]')).to_be_visible(timeout=5000)

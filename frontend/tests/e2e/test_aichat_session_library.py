@@ -27,6 +27,7 @@ same posture as test_ai_chat_page.py).
 """
 import pytest
 from conftest import (
+    MOUNT_BUDGET_MS,
     BASE_URL,
     _set_sys_config_value,
     assert_no_errors,
@@ -48,8 +49,8 @@ def _open_side_library(page, pid):
     """Land on /ai/chat with the library column mounted."""
     inject_token(page)
     page.goto(f"{BASE_URL}/#/ai/chat?projectId={pid}", wait_until="domcontentloaded")
-    expect(page.locator('[data-test="chat-page-side"]')).to_be_visible(timeout=10000)
-    expect(page.locator('[data-test="chat-session-list"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="chat-page-side"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
+    expect(page.locator('[data-test="chat-session-list"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
 
 def test_session_library_journey(page, collectors, api_client, uniq):
@@ -61,7 +62,7 @@ def test_session_library_journey(page, collectors, api_client, uniq):
         _open_side_library(page, pid)
 
         # Empty library answers honestly (nothing booked for this fresh segment).
-        expect(page.locator('[data-test="session-empty"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="session-empty"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # New conversation + one real streamed question: the sealed turn opens
         # the session door and the server auto-titles it from the question.
@@ -77,14 +78,14 @@ def test_session_library_journey(page, collectors, api_client, uniq):
         # in the today bucket whose badge counts exactly one session.
         row = page.locator('[data-test="session-row"]')
         expect(row).to_have_count(1, timeout=15000)
-        expect(row.first).to_contain_text(token, timeout=10000)
+        expect(row.first).to_contain_text(token, timeout=MOUNT_BUDGET_MS)
         today = page.locator('[data-test="session-group-head"]').first
         expect(today).to_contain_text(GROUP_TODAY)
         expect(today.locator(".session-group-count")).to_have_text("1")
 
         # Keyword search is a server query: the shared fragment narrows to it.
         page.locator('[data-test="session-search"]').fill(token)
-        expect(row).to_have_count(1, timeout=10000)
+        expect(row).to_have_count(1, timeout=MOUNT_BUDGET_MS)
 
         # Rename through the row door; the new title rides the reload.
         new_title = f"改名目标{token}"
@@ -94,9 +95,9 @@ def test_session_library_journey(page, collectors, api_client, uniq):
         expect(rename).to_be_visible(timeout=5000)
         rename.fill(new_title)
         rename.press("Enter")
-        expect(row.first).to_contain_text(new_title, timeout=10000)
+        expect(row.first).to_contain_text(new_title, timeout=MOUNT_BUDGET_MS)
         page.reload(wait_until="domcontentloaded")
-        expect(page.locator('[data-test="chat-session-list"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="chat-session-list"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.locator('[data-test="session-search"]').fill(token)
         expect(row.first).to_contain_text(new_title, timeout=15000)
 
@@ -108,7 +109,7 @@ def test_session_library_journey(page, collectors, api_client, uniq):
         expect(box).to_contain_text(new_title, timeout=5000)
         expect(box).to_contain_text("查看已归档", timeout=5000)
         box.locator(".el-message-box__btns button.el-button--primary").click()
-        expect(page.locator('[data-test="session-empty"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="session-empty"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.locator('[data-test="session-view-toggle"]').click()
         expect(page.locator('[data-test="session-view-toggle"]')).to_contain_text(ARCHIVED_VIEW)
         expect(page.locator('[data-test="session-row"]')).to_contain_text(new_title, timeout=15000)
@@ -121,7 +122,7 @@ def test_session_library_journey(page, collectors, api_client, uniq):
         page.goto(f"{BASE_URL}/#/cases?projectId={pid}", wait_until="domcontentloaded")
         expect(page.locator('[data-test="ai-chat-fab"]')).to_be_visible(timeout=15000)
         page.locator('[data-test="ai-chat-fab"]').click()
-        expect(page.locator('[data-test="ai-chat-dock"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="ai-chat-dock"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.locator('[data-test="chat-dock-history"]').click()
         dock = page.locator('[data-test="ai-chat-dock"]')
         # The dock's list view swaps the body: the conversation reader leaves,
@@ -129,8 +130,8 @@ def test_session_library_journey(page, collectors, api_client, uniq):
         # data-test="chat-history-view" (attribute fallthrough replaces the
         # component's own root data-test there — the page column keeps
         # chat-session-list, the dock surface reads chat-history-view).
-        expect(dock.locator('[data-test="chat-dock-body"]')).to_have_count(0, timeout=10000)
-        expect(dock.locator('[data-test="chat-history-view"]')).to_be_visible(timeout=10000)
+        expect(dock.locator('[data-test="chat-dock-body"]')).to_have_count(0, timeout=MOUNT_BUDGET_MS)
+        expect(dock.locator('[data-test="chat-history-view"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         dock.locator('[data-test="session-view-toggle"]').click()
         dock_row = dock.locator('[data-test="session-row"]')
         expect(dock_row).to_contain_text(new_title, timeout=15000)
@@ -182,7 +183,7 @@ def test_session_library_worst_scale_paging(page, collectors, api_client, uniq):
 
         # The accumulate door names the server total minus the loaded page:
         more = page.locator('[data-test="session-load-more"]')
-        expect(more).to_be_visible(timeout=10000)
+        expect(more).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(more).to_contain_text("还有 10 条")
         more.click()
         # Accumulated: every booked row is in the component's ledger (server

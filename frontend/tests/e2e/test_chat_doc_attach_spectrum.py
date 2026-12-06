@@ -11,6 +11,7 @@ import zipfile
 
 import pytest
 from conftest import (
+    MOUNT_BUDGET_MS,
     BASE_URL,
     assert_no_errors,
     inject_token,
@@ -82,7 +83,7 @@ def _open_dock_on_project(page, pid):
     page.goto(f"{BASE_URL}/#/cases?projectId={pid}", wait_until="domcontentloaded")
     expect(page.locator('[data-test="ai-chat-fab"]')).to_be_visible(timeout=15000)
     page.locator('[data-test="ai-chat-fab"]').click()
-    expect(page.locator(DOCK)).to_be_visible(timeout=10000)
+    expect(page.locator(DOCK)).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
 
 def _attach(page, docx_path):

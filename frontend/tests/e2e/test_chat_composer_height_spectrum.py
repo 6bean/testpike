@@ -30,6 +30,8 @@ from chat_spectrum_support import (
 )
 from playwright.sync_api import expect
 
+from conftest import MOUNT_BUDGET_MS
+
 pytestmark = [pytest.mark.timeout(300)]
 
 FAB = '[data-test="ai-chat-fab"]'
@@ -52,7 +54,7 @@ def _open_dock(page, url):
     page.goto(url, wait_until="domcontentloaded")
     expect(page.locator(FAB)).to_be_visible(timeout=15000)
     page.locator(FAB).click()
-    expect(page.locator(DOCK)).to_be_visible(timeout=10000)
+    expect(page.locator(DOCK)).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
 
 def _rows(page):
@@ -90,17 +92,17 @@ def test_composer_drag_height_memory_reload_bidirectional(page, collectors, api_
         # Factory shape on a clean profile: rows start at 3 (was a hard 2).
         # $attrs fall-through puts data-test on the textarea itself.
         ta = page.locator(INPUT)
-        expect(ta).to_have_attribute("rows", "3", timeout=10000)
+        expect(ta).to_have_attribute("rows", "3", timeout=MOUNT_BUDGET_MS)
 
         # Drag 84px up: 84/21 = 4 rows grown → 7. The rows attribute is the
         # live state (it also drives the rendered height) — hard assertion,
         # no conditional wrapper (iron rule 5d).
         _drag_strip_up(page, 84)
-        expect(ta).to_have_attribute("rows", "7", timeout=10000)
+        expect(ta).to_have_attribute("rows", "7", timeout=MOUNT_BUDGET_MS)
 
         # Clamp honesty: an oversized drag stops at the 10 ceiling, never past.
         _drag_strip_up(page, 600)
-        expect(ta).to_have_attribute("rows", "10", timeout=10000)
+        expect(ta).to_have_attribute("rows", "10", timeout=MOUNT_BUDGET_MS)
         assert _rows_bucket_value(page) == "10", \
             "the grown rows must ride the per-user localStorage bucket"
 
@@ -108,14 +110,14 @@ def test_composer_drag_height_memory_reload_bidirectional(page, collectors, api_
         page.reload(wait_until="domcontentloaded")
         expect(page.locator(FAB)).to_be_visible(timeout=15000)
         page.locator(FAB).click()
-        expect(page.locator(DOCK)).to_be_visible(timeout=10000)
+        expect(page.locator(DOCK)).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator(INPUT)).to_have_attribute(
-            "rows", "10", timeout=10000)
+            "rows", "10", timeout=MOUNT_BUDGET_MS)
 
         # Double-click the strip: bucket dropped, factory rows show again.
         page.locator(STRIP).dblclick()
         expect(page.locator(INPUT)).to_have_attribute(
-            "rows", "3", timeout=10000)
+            "rows", "3", timeout=MOUNT_BUDGET_MS)
         assert _rows_bucket_value(page) is None, \
             "double-click must clear the bucket (reset, not a written 3)"
 
@@ -123,10 +125,10 @@ def test_composer_drag_height_memory_reload_bidirectional(page, collectors, api_
         page.locator(STRIP).focus()
         page.keyboard.press("ArrowUp")
         expect(page.locator(INPUT)).to_have_attribute(
-            "rows", "4", timeout=10000)
+            "rows", "4", timeout=MOUNT_BUDGET_MS)
         page.keyboard.press("ArrowDown")
         expect(page.locator(INPUT)).to_have_attribute(
-            "rows", "3", timeout=10000)
+            "rows", "3", timeout=MOUNT_BUDGET_MS)
 
         assert_no_errors(collectors, "composer drag-height memory")
     finally:
@@ -138,7 +140,7 @@ def test_composer_wechat_shape_fullwidth_with_queue_hint(page, collectors, api_c
     pid = seed_project(api_client, uniq, "COMSHAPE")
     try:
         _open_dock(page, f"{BASE_URL}/#/cases?projectId={pid}")
-        expect(page.locator(INPUT)).to_be_visible(timeout=10000)
+        expect(page.locator(INPUT)).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # Full-width row, one column: grab strip, textarea and action row
         # share the same width (S-17/D9 — the input owns a full-width row,

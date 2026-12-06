@@ -29,6 +29,7 @@ import pytest
 import re
 
 from conftest import (
+    MOUNT_BUDGET_MS,
     BASE_URL,
     _set_sys_config_value,
     assert_no_errors,
@@ -77,7 +78,7 @@ def test_mid_turn_steering_injects_into_the_running_answer(page, collectors, api
         page.evaluate(
             f"() => localStorage.setItem('tp_chat_ctx_{admin_id}_{pid}', '{sid}')")
         page.goto(f"{BASE_URL}/#/ai/chat?projectId={pid}", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         rows = page.locator('[data-test="chat-msg"]')
         expect(rows.first).to_be_visible(timeout=15000)
@@ -137,7 +138,7 @@ def test_mid_turn_steering_injects_into_the_running_answer(page, collectors, api
         expect(steer).to_be_enabled()
         inp.press("Enter")
 
-        expect(page.locator('[data-test="chat-dock-stop"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="chat-dock-stop"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         assert events["stream"] == 1, \
             f"Enter mid-run must steer, never open a second stream (streams={events['stream']})"
         assert events["inject"] == 1, \
@@ -147,22 +148,22 @@ def test_mid_turn_steering_injects_into_the_running_answer(page, collectors, api
         # The journal echo rides the SAME open stream into the process column.
         inject_row = page.locator('[data-kind="user-inject"]')
         expect(inject_row).to_have_count(1, timeout=60000)
-        expect(inject_row.first).to_contain_text(supplement, timeout=10000)
+        expect(inject_row.first).to_contain_text(supplement, timeout=MOUNT_BUDGET_MS)
         expect(page.locator('.chat-inject-chip')).to_have_count(1)
         assert_no_errors(collectors, "user-inject echo on the live stream")
 
         # Settle: the answer seals, the steer door retires with running=false.
         expect(page.locator('[data-test="chat-dock-stop"]')).to_have_count(0, timeout=300000)
-        expect(steer).to_have_count(0, timeout=10000)
+        expect(steer).to_have_count(0, timeout=MOUNT_BUDGET_MS)
         assert_no_errors(collectors, "door retires after settle")
 
         # Reload: the thread comes from the ledger, the inject row comes back
         # exactly once (no optimistic duplicate, no lost journal).
         page.goto(f"{BASE_URL}/#/ai/chat?projectId={pid}", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         reloaded = page.locator('[data-kind="user-inject"]')
         expect(reloaded).to_have_count(1, timeout=20000)
-        expect(reloaded.first).to_contain_text(supplement, timeout=10000)
+        expect(reloaded.first).to_contain_text(supplement, timeout=MOUNT_BUDGET_MS)
         ledger_frames = int(sql_query(
             f"SELECT count(*) FROM tp_ai_chat_frame WHERE session_id={sid} "
             "AND event_type='user-inject'"))

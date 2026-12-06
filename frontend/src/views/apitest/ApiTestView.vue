@@ -17,6 +17,8 @@ import RunSetDetailDrawer from '@/views/apitest/RunSetDetailDrawer.vue'
 import ApiExchangePanel from '@/views/apitest/ApiExchangePanel.vue'
 import ApiResultPane from '@/views/apitest/ApiResultPane.vue'
 import RequestReorderPanel from '@/views/apitest/RequestReorderPanel.vue'
+import ReferencePicker from '@/components/ReferencePicker.vue'
+import type { ReferenceSource } from '@/utils/referenceForms'
 import { bizErrorMsg } from '@/utils/bizError'
 import { applyApiTestDeepLink, parseApiTestDeepLink, type ApiTestQuery, type ApiTestTab } from '@/utils/apiTestDeepLink'
 import { loopSummary, preconditionSummary } from '@/utils/orchestrationSummary'
@@ -1284,6 +1286,38 @@ async function renameCollectionRow(target?: ApiCollectionItem): Promise<void> {
  */
 const defaultsDialogOpen = ref(false)
 const defaultsHeaderRows = ref<{ name: string; value: string }[]>([])
+
+/** Shared insert-reference door (single source). The dispatch gate in common
+ * StepVariableContract only resolves ENV/DATA/CRED for plain HTTP requests,
+ * so this host offers exactly those tabs — an unresolvable tab would be a
+ * dead path. Step variables have no scope outside a flow step here. */
+const AP_CONSOLE_SOURCES: ReferenceSource[] = ['ENV', 'DATA', 'CRED']
+type RefTarget =
+  | { kind: 'url' }
+  | { kind: 'body' }
+  | { kind: 'header'; index: number; part: 'name' | 'value' }
+const refTarget = ref<RefTarget | null>(null)
+const refPickerVisible = ref(false)
+function openReferencePicker(): void {
+  refPickerVisible.value = true
+}
+/** Append the canonical token to the last focused field (focus slot). */
+function onReferenceInsert(token: string): void {
+  const target = refTarget.value
+  if (!target) {
+    return
+  }
+  if (target.kind === 'url') {
+    formUrlPath.value = `${formUrlPath.value}${token}`
+  } else if (target.kind === 'body') {
+    formBody.value = `${formBody.value}${token}`
+  } else {
+    const row = defaultsHeaderRows.value[target.index]
+    if (row) {
+      row[target.part] = `${row[target.part]}${token}`
+    }
+  }
+}
 const defaultsAuth = ref('{}')
 // iron rule 3 baseline: the server values at the moment the defaults
 // dialog opened — a landed draft swaps untouched fields to the new value and
@@ -2776,7 +2810,7 @@ async function syncLandedCollectionDefaults(): Promise<void> {
           </div>
           <div class="ap-field-row">
             <label for="apitest-url-path-input">{{ t('apitest.urlPath') }}</label>
-            <el-input v-model="formUrlPath" id="apitest-url-path-input" data-test="apitest-url-path" :placeholder="formProtocol === 'ws' ? t('apitest.urlPathPhWs') : t('apitest.urlPathPh')" />
+            <el-input v-model="formUrlPath" id="apitest-url-path-input" data-test="apitest-url-path" :placeholder="formProtocol === 'ws' ? t('apitest.urlPathPhWs') : t('apitest.urlPathPh')" @focus="refTarget = { kind: 'url' }" />
           </div>
           <div class="ap-field-col">
             <div class="ap-body-head">
@@ -2792,8 +2826,16 @@ async function syncLandedCollectionDefaults(): Promise<void> {
               >
                 {{ t('apitest.formatBody') }}
               </el-button>
+              <el-button
+                size="small"
+                text
+                data-test="apitest-insert-ref-btn"
+                @click="openReferencePicker"
+              >
+                {{ t('referencePicker.trigger') }}
+              </el-button>
             </div>
-            <el-input v-model="formBody" id="apitest-body-input" data-test="apitest-request-body" type="textarea" :rows="4" />
+            <el-input v-model="formBody" id="apitest-body-input" data-test="apitest-request-body" type="textarea" :rows="4" @focus="refTarget = { kind: 'body' }" />
           </div>
           <div class="ap-field-col">
             <!-- assertions = multi-control composite (rows of selectors), no single labelable
@@ -3209,6 +3251,16 @@ async function syncLandedCollectionDefaults(): Promise<void> {
       </aside>
     </div>
 
+    <!-- Shared insert-reference door: the emitted token appends to the last
+     focused request field (url, body or an inherited header cell). -->
+    <ReferencePicker
+      v-model="refPickerVisible"
+      :project-id="projectId ?? 0"
+      :sources="AP_CONSOLE_SOURCES"
+      :target-ready="refTarget !== null"
+      @insert="onReferenceInsert"
+    />
+
     <!-- collection defaults (inherited headers + auth block); merge maths
  stay single-sourced in core, this dialog only edits stored rows. -->
     <el-dialog
@@ -3220,6 +3272,14 @@ async function syncLandedCollectionDefaults(): Promise<void> {
       <div class="ap-defaults-body">
         <div class="ap-defaults-group" data-test="apitest-defaults-headers">
           <span class="ap-caption">{{ t('apitest.collectionDefaultHeaders') }}</span>
+          <el-button
+            size="small"
+            text
+            data-test="apitest-defaults-insert-ref-btn"
+            @click="openReferencePicker"
+          >
+            {{ t('referencePicker.trigger') }}
+          </el-button>
           <p class="ap-defaults-hint">{{ t('apitest.collectionDefaultHeadersHint') }}</p>
           <div class="ap-defaults-rows">
             <div
@@ -3233,12 +3293,14 @@ async function syncLandedCollectionDefaults(): Promise<void> {
                 size="small"
                 :placeholder="t('apitest.headerNamePlaceholder')"
                 :aria-label="t('apitest.headerNamePlaceholder')"
+                @focus="refTarget = { kind: 'header', index: idx, part: 'name' }"
               />
               <el-input
                 v-model="row.value"
                 size="small"
                 :placeholder="t('apitest.headerValuePlaceholder')"
                 :aria-label="t('apitest.headerValuePlaceholder')"
+                @focus="refTarget = { kind: 'header', index: idx, part: 'value' }"
               />
               <el-button
                 size="small"

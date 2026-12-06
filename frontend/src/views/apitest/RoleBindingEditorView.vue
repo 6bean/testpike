@@ -172,8 +172,8 @@ watch(projectId, () => { void loadAliases() })
 
 const REF_EXAMPLES = [
   { test: 'role-card-ref-role', nameKey: 'refRoleGroup', code: '{{\u4e70\u5bb6.token}}', descKey: 'refRoleDesc' },
-  { test: 'role-card-ref-global', nameKey: 'refGlobalGroup', code: '{{global.\u5e93\u5b58}}', descKey: 'refGlobalDesc' },
-  { test: 'role-card-ref-run', nameKey: 'refRunGroup', code: '{{RUN.\u8ba2\u5355\u53f7}}', descKey: 'refRunDesc' },
+  { test: 'role-card-ref-global', nameKey: 'refGlobalGroup', code: '{{GLOBAL:\u5e93\u5b58}}', descKey: 'refGlobalDesc' },
+  { test: 'role-card-ref-run', nameKey: 'refRunGroup', code: '{{RUN:\u8ba2\u5355\u53f7}}', descKey: 'refRunDesc' },
 ]
 
 function removeRole(index: number): void {

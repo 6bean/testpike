@@ -154,7 +154,7 @@ class DocumentExtractionCancelTest {
         ServiceException e = assertThrows(ServiceException.class,
                 () -> extractionService.writeExtractionResult(docId, List.of(), oldToken));
         // Rejection wording of record = DocumentExtractionServiceImpl.rejectionMessage
-        assertTrue(e.getMessage().contains("已忽略"),
+        assertTrue(e.getMessage().contains("ignored"),
                 "旧轮次回写应被守卫拒绝，实际=" + e.getMessage());
         assertEquals(1, dbStatus(docId), "被拒回写零改状态");
     }

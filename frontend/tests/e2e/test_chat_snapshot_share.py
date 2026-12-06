@@ -21,6 +21,7 @@ zero-tolerance check (the public context carries its own collectors).
 import httpx
 import pytest
 from conftest import (
+    MOUNT_BUDGET_MS,
     API_BASE,
     BASE_URL,
     _set_sys_config_value,
@@ -74,7 +75,7 @@ def test_share_create_public_read_revoke_expire(page, collectors, api_client, un
         # ---- 1. owner side: one sealed turn, then create the link ----
         inject_token(page)
         page.goto(f"{BASE_URL}/#/ai/chat?projectId={pid}", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         _stream_one_turn(page, phrase)
 
         page.locator('[data-test="chat-page-ops"] [data-test="chat-share-btn"]').click()
@@ -82,7 +83,7 @@ def test_share_create_public_read_revoke_expire(page, collectors, api_client, un
         expect(panel).to_be_visible(timeout=5000)
         page.locator('[data-test="chat-share-create-btn"]').click()
         row = page.locator('[data-test="chat-share-row-meta"]').first
-        expect(row).to_be_visible(timeout=10000)
+        expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)
         assert_no_errors(collectors, "T438-P2 owner share panel")
 
         # The token: read it back from the ledger (the panel copies it to the
@@ -101,7 +102,7 @@ def test_share_create_public_read_revoke_expire(page, collectors, api_client, un
         pub = ctx.new_page()
         pub_col = attach_monitors(pub)
         pub.goto(f"{BASE_URL}/#/share/chat/{share_token}", wait_until="domcontentloaded")
-        expect(pub.locator('[data-test="share-chat-page"]')).to_be_visible(timeout=10000)
+        expect(pub.locator('[data-test="share-chat-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         body = pub.locator('[data-test="share-chat-body"]')
         expect(body).to_be_visible(timeout=15000)
         assert phrase in body.inner_text(), "the frozen copy must carry the streamed answer"
@@ -111,7 +112,7 @@ def test_share_create_public_read_revoke_expire(page, collectors, api_client, un
 
         # ---- 3. owner revokes; the SAME stranger tab dies on next touch ----
         page.locator('[data-test="chat-share-revoke-btn"]').first.click()
-        expect(page.locator('[data-test="chat-share-revoked-tag"]').first).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="chat-share-revoked-tag"]').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         assert_no_errors(collectors, "T438-P2 owner revoke")
 
         # goto to the SAME hash URL is a same-document navigation (no app
@@ -119,7 +120,7 @@ def test_share_create_public_read_revoke_expire(page, collectors, api_client, un
         # reload to make the next touch actually hit the door.
         pub.reload(wait_until="domcontentloaded")
         dead = pub.locator('[data-test="share-chat-dead"]')
-        expect(dead).to_be_visible(timeout=10000)
+        expect(dead).to_be_visible(timeout=MOUNT_BUDGET_MS)
         _drop_expected_dead_link_404(pub_col)
         assert_no_errors(pub_col, "T438-P2 public read after revoke")
         ctx.close()
@@ -136,7 +137,7 @@ def test_share_create_public_read_revoke_expire(page, collectors, api_client, un
         pub2 = ctx2.new_page()
         pub2_col = attach_monitors(pub2)
         pub2.goto(f"{BASE_URL}/#/share/chat/{t2}", wait_until="domcontentloaded")
-        expect(pub2.locator('[data-test="share-chat-dead"]')).to_be_visible(timeout=10000)
+        expect(pub2.locator('[data-test="share-chat-dead"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         # the dead-link 404 is the contract answer for THIS door only
         # (unknown/expired/revoked share one core sentence) — dropped after
         # the notice is asserted; all other non-2xx stays zero-tolerance.

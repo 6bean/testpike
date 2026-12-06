@@ -52,7 +52,7 @@ class DataFactoryDomainPermissionWiringTest {
                 "池状态回收=负责人/ADMIN 角色闸");
         assertNull(permOf("deletePoolItem", long.class, long.class),
                 "池项删除=负责人/ADMIN 角色闸");
-        assertNull(permOf("genkitCatalog"),
+        assertNull(permOf("genkitCatalog", String.class),
                 "genkit 只读目录=全局静态注册表投影，零项目维度零权限语义（豁免面）");
 
         String[][] exempt = {

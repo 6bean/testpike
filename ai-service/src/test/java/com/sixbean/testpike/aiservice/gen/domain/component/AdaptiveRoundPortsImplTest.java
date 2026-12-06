@@ -7,6 +7,7 @@ import com.sixbean.testpike.aiservice.llm.domain.component.LlmEndpointConfig;
 import com.sixbean.testpike.aiservice.llm.domain.component.LlmFallbackChain;
 import com.sixbean.testpike.aiservice.llm.domain.component.LlmFallbackNotice;
 import com.sixbean.testpike.aiservice.llm.domain.component.ProjectLlmRouter;
+import com.sixbean.testpike.aiservice.llm.pipeline.BehaviorKernelAssembly;
 import com.sixbean.testpike.common.exception.ServiceException;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -121,6 +122,26 @@ class AdaptiveRoundPortsImplTest {
                 "earlier answer must be replayed");
         assertTrue(userTurn.contains("invalid_code_is_refused"),
                 "still-uncovered criteria must be replayed");
+    }
+
+    @Test
+    void supervisorHeadLeadsWithTheSharedKernelClause() {
+        LlmFallbackChain chain = chainReturning("next");
+        AdaptiveRoundPortsImpl doors = ports(routerReturning(ROUTED_MODEL), chain,
+                mock(AdaptiveRoundBudgetDoor.class), (projectId, proposal) -> null);
+
+        doors.propose(PROJECT_ID, 1, AdaptiveRoundPorts.TARGET_API, SEED, CRITERIA, List.of());
+
+        ArgumentCaptor<ChatCompletionRequest> captured = ArgumentCaptor.forClass(ChatCompletionRequest.class);
+        verify(chain).chat(captured.capture(), eq(PROJECT_ID), any(LlmFallbackNotice.class), anyBoolean());
+        String head = captured.getValue().messages().get(0).content();
+        assertTrue(head.startsWith(BehaviorKernelAssembly.KERNEL_CLAUSE),
+                "the shared kernel clause must lead the supervisor head");
+        assertEquals(1, BehaviorKernelAssembly.kernelClauseCount(head),
+                "the kernel clause must ride exactly once");
+        assertTrue(head.contains("supervisor"),
+                "the domain contract must follow the kernel clause");
+        assertTrue(head.contains("JSON"), "the proposal contract body stays in the head");
     }
 
     @Test

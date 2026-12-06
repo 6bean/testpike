@@ -146,7 +146,7 @@ class AppautoTakeoverInputQueueTest {
         takeoverService.agree(id, occupierId);
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> takeoverService.pollInputCommands(id, 111_222_333L, 5));
-        assertTrue(ex.getMessage().contains("设备当前持有"),
+        assertTrue(ex.getMessage().contains("currently holds the device"),
                 "非持有执行器领取=人话拒 fail-closed: " + ex.getMessage());
     }
 
@@ -181,7 +181,7 @@ class AppautoTakeoverInputQueueTest {
         takeoverService.agree(id, occupierId);
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> takeoverService.enqueueInput(id, occupierId, List.of(tapCmd(1, 2))));
-        assertTrue(ex.getMessage().contains("仅接管申请人"), "越权入队=人话拒: " + ex.getMessage());
+        assertTrue(ex.getMessage().contains("Only the requester of this takeover"), "over-reach enqueue must read plainly: " + ex.getMessage());
     }
 
 
@@ -194,7 +194,7 @@ class AppautoTakeoverInputQueueTest {
         takeoverService.enqueueInput(id, requesterId, List.of(tapCmd(1, 1), tapCmd(2, 2), tapCmd(3, 3)));
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> takeoverService.enqueueInput(id, requesterId, List.of(tapCmd(4, 4), tapCmd(5, 5))));
-        assertTrue(ex.getMessage().contains("排队"), "超容量=人话拒: " + ex.getMessage());
+        assertTrue(ex.getMessage().contains("queued input commands"), "over-cap must read plainly: " + ex.getMessage());
         assertEquals(3, takeoverService.pollInputCommands(id, HOLDER_EXECUTOR_ID, 10).size(),
                 "超限批零入账=已入 3 笔原样可领（禁部分入账失真）");
     }

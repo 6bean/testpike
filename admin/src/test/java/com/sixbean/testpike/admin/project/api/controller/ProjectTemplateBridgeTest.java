@@ -43,7 +43,7 @@ class ProjectTemplateBridgeTest {
     }
 
     private void loginAdmin() {
-        UserContext.set(new CurrentUser(1L, "admin", "A", "系统管理员", List.of("ADMIN"),
+        UserContext.set(new CurrentUser(1L, "admin", "A", "system administrator", List.of("ADMIN"),
                 System.currentTimeMillis() + 3600_000, null));
     }
 
@@ -80,7 +80,7 @@ class ProjectTemplateBridgeTest {
         SaveProjectTemplateRequest req = new SaveProjectTemplateRequest("电商模板", "ecommerce",
                 new ProjectTemplateContentRequest(List.of(), List.of(), List.of(), List.of()));
         ServiceException ex = assertThrows(ServiceException.class, () -> controller.create(req));
-        assertTrue(ex.getMessage().contains("系统管理员"), "写路径拒绝文案必须人话点名角色：" + ex.getMessage());
+        assertTrue(ex.getMessage().contains("system administrator"), "写路径拒绝文案必须人话点名角色：" + ex.getMessage());
         assertThrows(ServiceException.class, () -> controller.delete(9L));
     }
 

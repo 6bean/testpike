@@ -50,6 +50,8 @@ from chat_spectrum_support import (
 )
 from playwright.sync_api import expect
 
+from conftest import MOUNT_BUDGET_MS
+
 # Shares the single-worker group of the ai-chat family: this spectrum drives
 # live streamed turns on the shared LLM loop.
 pytestmark = [pytest.mark.timeout(420), pytest.mark.xdist_group("ai-chat-exec-switch")]
@@ -67,7 +69,7 @@ def test_chat_suggest_chips_one_click_send(page, collectors, api_client, uniq):
     try:
         inject_token(page)
         page.goto(f"{BASE_URL}/#/ai/chat?projectId={pid}", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # Turn 1 streams a real SSE run with a self-contained prompt; the
         # parked done ends the browser's stream while the run seals in the
@@ -134,7 +136,7 @@ def test_chat_suggest_chips_malformed_shape_is_honest_empty(page, collectors, ap
     try:
         inject_token(page)
         page.goto(f"{BASE_URL}/#/ai/chat?projectId={pid}", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         send_unambiguous(page, f"探针自检（编号{uniq}）：请用一两句话说明测试协助范围，"
                                "不要向我提问，也不要调用任何工具")
         sid, msg_id = wait_streaming_message(90, pid)

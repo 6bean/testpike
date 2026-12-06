@@ -7,6 +7,7 @@ import com.sixbean.testpike.aiservice.llm.domain.component.LlmEndpointConfig;
 import com.sixbean.testpike.aiservice.llm.domain.component.LlmFallbackChain;
 import com.sixbean.testpike.aiservice.llm.domain.component.LlmFallbackNotice;
 import com.sixbean.testpike.aiservice.llm.domain.component.ProjectLlmRouter;
+import com.sixbean.testpike.aiservice.llm.pipeline.BehaviorKernelAssembly;
 import com.sixbean.testpike.common.exception.BizErrorCode;
 import com.sixbean.testpike.common.exception.ServiceException;
 import org.slf4j.Logger;
@@ -88,6 +89,18 @@ public class AdaptiveRoundPortsImpl implements AdaptiveRoundPorts {
     /** Answer excerpt bound in the replay; the full answer stays in the evidence rows. */
     static final int ANSWER_EXCERPT_MAX_CHARS = 400;
 
+    /**
+     * System head for one supervisor round: the shared behaviour-kernel clause
+     * assembly leads (failure transparency and evidence-first floor), then this
+     * leg's own JSON proposal contract. No per-domain directive switch or
+     * template family is introduced here — an OFF position would only degrade
+     * the proposal shape (the class R87 retires), and the contract body is the
+     * conservative form the supervisor always needs.
+     */
+    static String supervisorHead() {
+        return BehaviorKernelAssembly.prefixKernelClause(SUPERVISOR_DIRECTIVE).strip();
+    }
+
     private final ProjectLlmRouter router;
 
     private final LlmFallbackChain chain;
@@ -112,7 +125,7 @@ public class AdaptiveRoundPortsImpl implements AdaptiveRoundPorts {
         }
         LlmEndpointConfig endpoint = router.route(projectId);
         List<ChatMessage> messages = List.of(
-                new ChatMessage("system", SUPERVISOR_DIRECTIVE),
+                new ChatMessage("system", supervisorHead()),
                 new ChatMessage("user", buildUserTurn(roundNo, seedScenario, acceptanceCriteria,
                         priorRounds)));
         ChatCompletionRequest request = new ChatCompletionRequest(endpoint.modelName(), messages,

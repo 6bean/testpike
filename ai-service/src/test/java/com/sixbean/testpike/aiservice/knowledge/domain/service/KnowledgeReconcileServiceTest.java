@@ -2,9 +2,11 @@ package com.sixbean.testpike.aiservice.knowledge.domain.service;
 
 import com.sixbean.testpike.aiservice.gen.infrastructure.remote.CoreGateway;
 import com.sixbean.testpike.aiservice.knowledge.api.dto.KnowledgeReconcileResult;
+import com.sixbean.testpike.aiservice.knowledge.domain.component.KnowledgeRebuildListener;
 import com.sixbean.testpike.aiservice.knowledge.domain.component.KnowledgeVectorStoreTestConfig;
 import com.sixbean.testpike.aiservice.llm.api.dto.LlmAuditRequest;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.ai.document.Document;
@@ -35,6 +37,8 @@ class KnowledgeReconcileServiceTest {
 
     
     private static final long PROJECT_ID = 987_654_320L;
+    /** A project id that intentionally has no tp_project row: the orphan case. */
+    private static final long ORPHAN_PROJECT_ID = 987_654_321L;
 
     @Autowired
     private KnowledgeReconcileService reconcileService;
@@ -48,12 +52,36 @@ class KnowledgeReconcileServiceTest {
     @MockitoBean
     private CoreGateway coreGateway;
 
+    @BeforeEach
+    void seedOwningProject() {
+        jdbcTemplate.update("INSERT INTO tp_project (id, name, code) OVERRIDING SYSTEM VALUE"
+                        + " VALUES (?, 'recon-test-project', 'RECON_TEST_PROJECT') ON CONFLICT (id) DO NOTHING",
+                PROJECT_ID);
+    }
+
     @AfterEach
     void cleanup() {
         jdbcTemplate.update("DELETE FROM knowledge.tp_knowledge_chunk WHERE metadata->>'project_id' = ?",
                 String.valueOf(PROJECT_ID));
         jdbcTemplate.update("DELETE FROM knowledge.tp_knowledge_chunk WHERE metadata->>'doc_id' = '888888'");
         jdbcTemplate.update("DELETE FROM public.tp_knowledge_doc WHERE project_id = ?", PROJECT_ID);
+        jdbcTemplate.update("DELETE FROM public.tp_knowledge_doc WHERE project_id = ?", ORPHAN_PROJECT_ID);
+        jdbcTemplate.update("DELETE FROM tp_project WHERE id = ?", PROJECT_ID);
+    }
+
+    @Test
+    void orphan_ledger_rows_of_purged_project_are_skipped_as_one_count() {
+        jdbcTemplate.update("INSERT INTO tp_knowledge_doc (project_id, pack_id, source_type, source_ref,"
+                        + " title, content, status) VALUES (?, 0, 'TEST_CASE', 4242, 'orphan doc', 'orphan body', 'ACTIVE')",
+                ORPHAN_PROJECT_ID);
+        long orphanDocId = jdbcTemplate.queryForObject(
+                "SELECT id FROM tp_knowledge_doc WHERE project_id = ?", Long.class, ORPHAN_PROJECT_ID);
+
+        KnowledgeReconcileResult result = reconcileService.reconcile();
+
+        assertTrue(result.orphanSkipped() >= 1, "purged-project ledger rows must be reported as one aggregate count");
+        assertFalse(result.repairedDocIds().contains(orphanDocId), "orphan document must never be re-embedded");
+        assertEquals(0, vectorRowsOf(orphanDocId), "orphan document must gain no vector row");
     }
 
     private long insertLedger(String sourceType, long sourceRef, String title,
@@ -193,5 +221,42 @@ class KnowledgeReconcileServiceTest {
 
         assertTrue(reconcileService.reconcile().clean(), "重建↔台账对账 0 差异");
         assertFalse(result.repairedDocIds().isEmpty());
+    }
+
+    @Test
+    void fullRebuildSkipsUnchangedDocsAndHonorsForceSwitch() {
+        long docId = insertLedger("TEST_SPEC", 903L, "Incremental skip A", "incremental body A", "ACTIVE");
+
+        KnowledgeReconcileResult first = reconcileService.rebuildAll();
+        assertTrue(first.repairedDocIds().contains(docId), "first rebuild (no fingerprint yet) must re-embed");
+
+        KnowledgeReconcileResult second = reconcileService.rebuildAll();
+        assertFalse(second.repairedDocIds().contains(docId), "unchanged content and signature must be skipped");
+        assertTrue(second.skippedUnchanged() >= 1, "skip count reports the unchanged documents");
+
+        jdbcTemplate.update("UPDATE public.tp_knowledge_doc SET content = ? WHERE id = ?",
+                "incremental body B", docId);
+        KnowledgeReconcileResult changed = reconcileService.rebuildAll();
+        assertTrue(changed.repairedDocIds().contains(docId), "changed content must be re-embedded");
+
+        jdbcTemplate.update(
+                "UPDATE public.tp_knowledge_doc SET embedding_signature = ? WHERE id = ?",
+                "legacy-embedding-signature", docId);
+        KnowledgeReconcileResult resigned = reconcileService.rebuildAll();
+        assertTrue(resigned.repairedDocIds().contains(docId),
+                "a stale embedding signature must re-embed the document");
+        assertEquals(changed.skippedUnchanged(), resigned.skippedUnchanged(),
+                "signature drift re-embeds the drifted document only, the rest stay skipped");
+
+        KnowledgeReconcileResult forced = reconcileService.rebuildAll(true, KnowledgeRebuildListener.NONE);
+        assertTrue(forced.repairedDocIds().contains(docId), "force-all ignores the fingerprint");
+        assertEquals(0, forced.skippedUnchanged());
+
+        Map<String, Object> stamped = jdbcTemplate.queryForMap(
+                "SELECT content_hash, embedding_signature, vectorized_at FROM public.tp_knowledge_doc"
+                        + " WHERE id = ?", docId);
+        assertTrue(stamped.get("content_hash") != null, "successful rebuild stamps the content hash");
+        assertTrue(stamped.get("embedding_signature") != null, "successful rebuild stamps the embedding signature");
+        assertTrue(stamped.get("vectorized_at") != null, "successful rebuild stamps the time");
     }
 }

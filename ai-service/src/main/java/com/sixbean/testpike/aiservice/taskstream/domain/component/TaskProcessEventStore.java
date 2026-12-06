@@ -32,9 +32,11 @@ public final class TaskProcessEventStore {
             org.slf4j.LoggerFactory.getLogger(TaskProcessEventStore.class);
 
     /** Closed set backing the viewer's level filter; anything else is rejected.
-     *  {@code ask} is the clarification card an exploration run pauses on. */
+     *  {@code ask} is the clarification card an exploration run pauses on;
+     *  {@code terminal} is the closing frame a background run writes so a tail
+     *  window stops on it by contract instead of matching summary text. */
     private static final java.util.Set<String> LEVELS =
-            java.util.Set.of("thinking", "step", "ask", "error");
+            java.util.Set.of("thinking", "step", "ask", "terminal", "error");
 
     private static final int SUMMARY_WIDTH = 512;
 

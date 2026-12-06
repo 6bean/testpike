@@ -926,7 +926,7 @@ def se1_hits(content):
 
 
 # ---- S-18 (dialog dragging single source, user order 2026-11-23): the
-# dragging default lives once in src/utils/dialogDragDefault.ts (Element Plus
+# dragging default lives once in src/utils/elementPlusGlobalConfig.ts (Element Plus
 # global config, wired in main.ts). A hand-rolled pointer listener on a dialog
 # title bar, or an EP-internal useDraggable import beside an el-dialog host,
 # is a second drag implementation (R40 duplication) = direct red. Site
@@ -956,7 +956,7 @@ def s18_judge(src_):
             hits.append({'line': src_[:m.start()].count('\n') + 1,
                          'detail': 'hand-rolled dialog header drag listener '
                                    '(dragging is the global default installed '
-                                   'from src/utils/dialogDragDefault.ts): '
+                                   'from src/utils/elementPlusGlobalConfig.ts): '
                                    + m.group(0).strip()[:120]})
     mm = S18_EP_HOOK_RE.search(src_)
     if mm and re.search(r'<el-dialog(?![\w-])', src_):
@@ -971,7 +971,7 @@ def s18_judge(src_):
                          'detail': 'redundant per-page draggable declaration '
                                    'on an el-dialog (dragging is the global '
                                    'default from '
-                                   'src/utils/dialogDragDefault.ts; only '
+                                   'src/utils/elementPlusGlobalConfig.ts; only '
                                    'draggable="false"/:draggable overrides '
                                    'are meaningful)'})
     return hits

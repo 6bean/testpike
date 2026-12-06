@@ -85,7 +85,9 @@ def test_trajectory_assertion_face_journey(logged_in, collectors, api_client, un
     page.locator('[data-test="assertion-add-btn"]').click()
     _select(page, "assertion-type-2", "工具调用次数上限")  # no-cjk-keep: rendered zh locale labels are the assertion subject
     page.locator('[data-test="assertion-expect-2"]').fill("abc")
-    page.locator('[data-test="api-test-page"] .tp-page-desc').click()
+    # Blur the focused control so the row validation runs; the neutral click
+    # target that used to stand here (page description line) is gone.
+    page.keyboard.press("Tab")
     err = page.locator('[data-test="assertion-error-2"]')
     expect(err).to_be_visible(timeout=5000)
     expect(err).to_contain_text("必须是不小于 0 的整数")  # no-cjk-keep: rendered zh locale sentence is the assertion subject (R83 UI language track)
@@ -98,7 +100,9 @@ def test_trajectory_assertion_face_journey(logged_in, collectors, api_client, un
     page.locator('[data-test="assertion-expect-2"]').fill("5")
     page.locator('[data-test="assertion-add-btn"]').click()
     _select(page, "assertion-type-3", "终态无未闭合调用")  # no-cjk-keep: rendered zh locale labels are the assertion subject
-    page.locator('[data-test="api-test-page"] .tp-page-desc').click()
+    # Dismiss the select popper and leave the last control, as the retired
+    # description-line click did.
+    page.keyboard.press("Escape")
     for i in range(4):
         expect(page.locator(f'[data-test="assertion-error-{i}"]')).to_have_count(0)
 

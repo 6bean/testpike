@@ -2,6 +2,7 @@ package com.sixbean.testpike.core.script.domain.component;
 
 import com.sixbean.testpike.common.exception.ServiceException;
 import com.sixbean.testpike.common.util.ActionJsonValidator;
+import com.sixbean.testpike.core.config.domain.component.ConfigCacheHolder;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -19,7 +20,8 @@ class ManualEditValidatorRefusalKeysTest {
     @Test
     void manualEditFailureCarriesStableKeyAndReasons() {
         ManualEditValidator validator =
-                new ManualEditValidator(new ActionJsonValidator(), new StepAliasLookupStub());
+                new ManualEditValidator(new ActionJsonValidator(), new StepAliasLookupStub(),
+                        new ConfigCacheHolder());
 
         ServiceException refusal = assertThrows(ServiceException.class,
                 () -> validator.check(7L, 4, INVALID));

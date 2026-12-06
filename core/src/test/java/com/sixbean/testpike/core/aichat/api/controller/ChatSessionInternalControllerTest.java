@@ -126,7 +126,7 @@ class ChatSessionInternalControllerTest {
         try {
             ServiceException refusal = assertThrows(ServiceException.class,
                     () -> controller.sessionContext(info.id(), newUserId(tag + "x")));
-            assertTrue(refusal.getMessage().contains("不属于当前用户"), refusal.getMessage());
+            assertTrue(refusal.getMessage().contains("belongs to another user"), refusal.getMessage());
         } finally {
             jdbcTemplate.update("DELETE FROM tp_ai_chat_session WHERE id = ?", info.id());
         }
@@ -245,7 +245,7 @@ class ChatSessionInternalControllerTest {
 
         ServiceException ex = assertThrows(ServiceException.class, () -> controller.startRun(
                 session.id(), new StartRunRequest(stranger, "越权提问", null, null)));
-        assertTrue(ex.getMessage().contains("不属于当前用户"), ex.getMessage());
+        assertTrue(ex.getMessage().contains("belongs to another user"), ex.getMessage());
 
         List<String> roles = jdbcTemplate.queryForList(
                 "SELECT role FROM tp_ai_chat_message WHERE session_id = ?", String.class, session.id());
@@ -258,7 +258,7 @@ class ChatSessionInternalControllerTest {
 
         ServiceException ex = assertThrows(ServiceException.class, () -> controller.startRun(
                 session.id(), new StartRunRequest(session.userId(), "   ", null, null)));
-        assertTrue(ex.getMessage().contains("问题"), ex.getMessage());
+        assertTrue(ex.getMessage().contains("question is empty"), ex.getMessage());
     }
 
     /**
@@ -363,7 +363,7 @@ class ChatSessionInternalControllerTest {
         try {
             ServiceException refusal = assertThrows(ServiceException.class,
                     () -> controller.undoSession(session.id(), stranger));
-            assertTrue(refusal.getMessage().contains("不属于当前用户"), refusal.getMessage());
+            assertTrue(refusal.getMessage().contains("belongs to another user"), refusal.getMessage());
 
             Integer cards = jdbcTemplate.queryForObject(
                     "SELECT count(*) FROM tp_ai_chat_draft WHERE session_id = ?", Integer.class,

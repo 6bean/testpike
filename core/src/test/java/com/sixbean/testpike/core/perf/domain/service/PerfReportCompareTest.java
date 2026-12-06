@@ -178,7 +178,7 @@ class PerfReportCompareTest {
 
         assertThatThrownBy(() -> perfReportService.compare(projectId, runA, runB))
                 .isInstanceOf(ServiceException.class)
-                .hasMessageContaining("非同一场景")
+                .hasMessageContaining("belong to different scenarios")
                 .satisfies(e -> assertThat(((ServiceException) e).getCode())
                         .isEqualTo(BizErrorCode.VALIDATION_ERROR));
     }

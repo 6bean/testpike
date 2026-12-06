@@ -49,9 +49,12 @@ public class GlobalExceptionHandler {
         if (code == BizErrorCode.INTERNAL_ERROR) {
             log.warn("ServiceException without an explicit business error code, falling back to 50000: message={}", message);
         }
+        Object[] keyedParams = ex.getParams();
+        // A key declared without params carries an empty list; the contract still
+        // wants the args that rendered the legacy sentence, so fall back on those.
+        Object[] params = keyedParams != null && keyedParams.length > 0 ? keyedParams : ex.getArgs();
         return build(code, message, ex.getMessageKey(),
-                ex.getMessageKey() == null ? null
-                        : (ex.getParams() != null ? ex.getParams() : ex.getArgs()));
+                ex.getMessageKey() == null ? null : params);
     }
 
     

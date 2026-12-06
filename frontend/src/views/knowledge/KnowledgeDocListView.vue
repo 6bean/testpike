@@ -4,6 +4,15 @@
       <div class="toolbar">
         <div class="toolbar-right">
           <el-button
+            v-if="runActive"
+            text
+            type="primary"
+            data-test="kb-rebuild-run-reopen"
+            @click="runVisible = true"
+          >
+            {{ t('knowledge.rebuildRunReopen') }}
+          </el-button>
+          <el-button
             type="warning"
             :loading="rebuilding"
             data-test="kb-rebuild-open"
@@ -209,7 +218,42 @@
       </div>
     </el-drawer>
 
+    <KnowledgeRebuildRunDialog
+      v-model="runVisible"
+      :run-token="runToken"
+      @settled="onRebuildSettled"
+    />
+
     
+    <el-dialog
+      v-model="confirmVisible"
+      :title="t('knowledge.rebuildConfirmTitle')"
+      class="tp-dialog--sm"
+      append-to-body
+      data-test="kb-rebuild-confirm-dialog"
+    >
+      <p class="kb-rebuild-confirm-text" data-test="kb-rebuild-confirm-text">
+        {{ t('knowledge.rebuildConfirmText') }}
+      </p>
+      <el-checkbox v-model="forceAll" data-test="kb-rebuild-force-all">
+        {{ t('knowledge.rebuildForceAllLabel') }}
+      </el-checkbox>
+      <p class="kb-rebuild-force-all-hint" data-test="kb-rebuild-force-all-hint">
+        {{ t('knowledge.rebuildForceAllHint') }}
+      </p>
+      <template #footer>
+        <el-button data-test="kb-rebuild-cancel" @click="confirmVisible = false">{{ t('common.cancel') }}</el-button>
+        <el-button
+          type="primary"
+          :loading="rebuilding"
+          data-test="kb-rebuild-confirm-ok"
+          @click="onRebuildConfirmed"
+        >
+          {{ t('knowledge.rebuildBtn') }}
+        </el-button>
+      </template>
+    </el-dialog>
+
     <el-dialog
       v-model="resultVisible"
       :title="t('knowledge.rebuildResultTitle')"
@@ -222,6 +266,15 @@
         <el-descriptions-item :label="t('knowledge.rebuildOrphan')">{{ result.orphanDeletedDocIds.length }}</el-descriptions-item>
         <el-descriptions-item :label="t('knowledge.rebuildLedgerRows')">{{ result.ledgerActiveRows }}</el-descriptions-item>
         <el-descriptions-item :label="t('knowledge.rebuildVectorRows')">{{ result.vectorRowsAfter }}</el-descriptions-item>
+        <el-descriptions-item :label="t('knowledge.rebuildSkippedUnchanged')">
+          <span data-test="kb-rebuild-skipped-unchanged">{{ result.skippedUnchanged ?? 0 }}</span>
+        </el-descriptions-item>
+        <el-descriptions-item
+          v-if="(result.orphanSkipped ?? 0) > 0"
+          :label="t('knowledge.rebuildOrphanSkipped')"
+        >
+          <span data-test="kb-rebuild-orphan-skipped">{{ result.orphanSkipped }}</span>
+        </el-descriptions-item>
         <el-descriptions-item
           v-if="result.skippedOversized?.length"
           :label="t('knowledge.rebuildSkipped')"
@@ -256,20 +309,22 @@ import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { useProjectPageContext } from '@/composables/useProjectPageContext'
 import { flashRevealElement } from '@/composables/sourceAnchorJump'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus'
 import { Refresh, Search } from '@element-plus/icons-vue'
 import EmptyState from '@/components/EmptyState.vue'
 import TableSkeleton from '@/components/TableSkeleton.vue'
 import ColumnSettings from '@/components/ColumnSettings.vue'
 import DataTablePage from '@/components/DataTablePage.vue'
+import KnowledgeRebuildRunDialog from '@/components/KnowledgeRebuildRunDialog.vue'
 import { useColumnConfig, type ColumnDef } from '@/composables/useColumnConfig'
 import {
   KNOWLEDGE_SOURCE_KEYS,
   KNOWLEDGE_STATUS_KEYS,
   getKnowledgeDoc,
+  getKnowledgeRebuildRun,
   listKnowledgeDocHits,
   listKnowledgeDocs,
-  rebuildKnowledge,
+  startKnowledgeRebuild,
   type KnowledgeChunkItemDetail,
   type KnowledgeDocDetail,
   type KnowledgeDocItem,
@@ -305,8 +360,16 @@ const query = reactive<{
 })
 
 const rebuilding = ref(false)
+/** The launch confirm dialog; the force switch lives on it and starts off. */
+const confirmVisible = ref(false)
+const forceAll = ref(false)
 const resultVisible = ref(false)
 const result = ref<KnowledgeRebuildResult | null>(null)
+/** Run token of the newest rebuild; the follow window polls its frames. */
+const runToken = ref<string | null>(null)
+const runVisible = ref(false)
+/** true while a launched run still has not reported its closing frame. */
+const runActive = ref(false)
 
 // Column prop -> core knowledge SORT_COLUMNS whitelist key (single source for
 // the sortable decision and the request payload; . Sorting
@@ -461,24 +524,45 @@ function reload(): void {
 
 
 async function onRebuild(): Promise<void> {
-  try {
-    await ElMessageBox.confirm(
-      t('knowledge.rebuildConfirmText'),
-      t('knowledge.rebuildConfirmTitle'),
-      { type: 'warning', confirmButtonText: t('knowledge.rebuildBtn'), cancelButtonText: t('common.cancel') },
-    )
-  } catch {
-    return
-  }
+  forceAll.value = false
+  confirmVisible.value = true
+}
+
+async function onRebuildConfirmed(): Promise<void> {
+  confirmVisible.value = false
   rebuilding.value = true
   try {
-    result.value = await rebuildKnowledge()
-    resultVisible.value = true
-    load()
+    const run = await startKnowledgeRebuild(forceAll.value)
+    runToken.value = run?.runToken ?? null
+    if (!runToken.value) throw new Error(t('knowledge.rebuildFailed'))
+    runActive.value = true
+    runVisible.value = true
   } catch (e) {
     ElMessage.error((e as Error).message || t('knowledge.rebuildFailed'))
   } finally {
     rebuilding.value = false
+  }
+}
+
+/**
+ * The follow window reached the run's closing frame: show the summary the run
+ * snapshot keeps, then re-read the ledger silently (the user never has to
+ * click refresh — R62).
+ */
+async function onRebuildSettled(): Promise<void> {
+  runActive.value = false
+  try {
+    const run = runToken.value ? await getKnowledgeRebuildRun(runToken.value) : null
+    if (run?.status === 'DONE' && run.result) {
+      result.value = run.result
+      resultVisible.value = true
+    } else if (run?.status === 'FAILED') {
+      ElMessage.error(run.message || t('knowledge.rebuildFailed'))
+    }
+  } catch (e) {
+    ElMessage.error((e as Error).message || t('knowledge.rebuildFailed'))
+  } finally {
+    void load()
   }
 }
 
@@ -538,6 +622,16 @@ watch(detailVisible, (visible) => {
 }
 .kb-title {
   font-weight: 600;
+}
+.kb-rebuild-confirm-text {
+  margin: 0 0 16px;
+  line-height: 1.7;
+}
+.kb-rebuild-force-all-hint {
+  margin: 8px 0 0;
+  color: var(--tp-text-secondary);
+  font-size: 12px;
+  line-height: 1.7;
 }
 .kb-content {
   color: var(--tp-text-secondary);

@@ -1,8 +1,10 @@
 package com.sixbean.testpike.admin.knowledge.api.controller;
 
+import com.sixbean.testpike.admin.ai.api.dto.AiTaskEventView;
 import com.sixbean.testpike.admin.knowledge.api.dto.KnowledgeDocView;
 import com.sixbean.testpike.admin.knowledge.api.dto.KnowledgeOversizedSkipView;
 import com.sixbean.testpike.admin.knowledge.api.dto.KnowledgeRebuildResultView;
+import com.sixbean.testpike.admin.knowledge.api.dto.KnowledgeRebuildRunView;
 import com.sixbean.testpike.admin.knowledge.infrastructure.remote.client.KnowledgeAiClient;
 import com.sixbean.testpike.admin.knowledge.infrastructure.remote.client.KnowledgeCoreClient;
 import com.sixbean.testpike.admin.project.api.dto.PageView;
@@ -62,24 +64,76 @@ class KnowledgeBridgeTest {
         verify(coreClient).listDocs(isNull(), isNull(), isNull(), eq(1), eq(20), isNull(), isNull());
     }
 
-    
+    /** Launch door: the bridge answers the run snapshot (token + status) and
+     *  never holds the request for the rebuild itself. */
     @Test
-    void rebuildDelegatesToAiService() {
-        when(aiClient.rebuild()).thenReturn(
-                new KnowledgeRebuildResultView(List.of(7L), List.of(9L), 12, 13,
-                        List.of(new KnowledgeOversizedSkipView(8639L, "TEST_SPEC", 139125))));
+    void rebuildLaunchesRunAndAnswersToken() {
+        KnowledgeRebuildResultView summary = new KnowledgeRebuildResultView(List.of(7L), List.of(9L), 12, 13,
+                List.of(new KnowledgeOversizedSkipView(8639L, "TEST_SPEC", 139125)), 41);
+        when(aiClient.startRebuild(false)).thenReturn(
+                new KnowledgeRebuildRunView("run-1", "DONE", null, summary));
 
-        Response<KnowledgeRebuildResultView> resp = controller.rebuild();
+        Response<KnowledgeRebuildRunView> resp = controller.rebuild(false);
 
         assertEquals("0", resp.getCode());
         assertNotNull(resp.getData());
-        assertEquals(List.of(7L), resp.getData().repairedDocIds());
-        assertEquals(List.of(9L), resp.getData().orphanDeletedDocIds());
-        assertEquals(1, resp.getData().skippedOversized().size());
-        assertEquals(8639L, resp.getData().skippedOversized().get(0).docId());
-        assertEquals(12, resp.getData().ledgerActiveRows());
-        assertEquals(13, resp.getData().vectorRowsAfter());
-        verify(aiClient).rebuild();
+        assertEquals("run-1", resp.getData().runToken());
+        assertEquals("DONE", resp.getData().status());
+        assertEquals(List.of(7L), resp.getData().result().repairedDocIds());
+        assertEquals(1, resp.getData().result().skippedOversized().size());
+        assertEquals(8639L, resp.getData().result().skippedOversized().get(0).docId());
+        assertEquals(12, resp.getData().result().ledgerActiveRows());
+        assertEquals(13, resp.getData().result().vectorRowsAfter());
+        assertEquals(41, resp.getData().result().skippedUnchanged());
+        verify(aiClient).startRebuild(false);
+    }
+
+    /** The operator's force switch must travel to ai-service as handed in, and
+     *  the answer keeps the count of documents the run skipped as unchanged. */
+    @Test
+    void rebuildForwardsTheForceSwitchToTheAiService() {
+        KnowledgeRebuildResultView summary = new KnowledgeRebuildResultView(List.of(), List.of(), 1144, 1368,
+                List.of(), 0);
+        when(aiClient.startRebuild(true)).thenReturn(
+                new KnowledgeRebuildRunView("run-9", "RUNNING", null, null));
+        when(aiClient.startRebuild(false)).thenReturn(
+                new KnowledgeRebuildRunView("run-10", "DONE", null, summary));
+
+        Response<KnowledgeRebuildRunView> forced = controller.rebuild(true);
+        assertEquals("run-9", forced.getData().runToken());
+        verify(aiClient).startRebuild(true);
+
+        Response<KnowledgeRebuildRunView> plain = controller.rebuild(false);
+        assertEquals(0, plain.getData().result().skippedUnchanged());
+        verify(aiClient).startRebuild(false);
+    }
+
+    /** Status door: the snapshot is passed through untouched. */
+    @Test
+    void rebuildRunPassesSnapshotThrough() {
+        when(aiClient.rebuildRun("run-2")).thenReturn(
+                new KnowledgeRebuildRunView("run-2", "RUNNING", null, null));
+
+        Response<KnowledgeRebuildRunView> resp = controller.rebuildRun("run-2");
+
+        assertEquals("RUNNING", resp.getData().status());
+        assertEquals(null, resp.getData().result());
+        verify(aiClient).rebuildRun("run-2");
+    }
+
+    /** Events door: the cursor window and limit are forwarded as handed in. */
+    @Test
+    void rebuildEventsForwardsCursorWindow() {
+        List<AiTaskEventView> rows = List.of(
+                new AiTaskEventView(31L, "step", "Re-embedded 1/2 documents", null, "2026-12-05T02:00:00"));
+        when(aiClient.rebuildEvents("run-3", 30L, 200)).thenReturn(rows);
+
+        Response<List<AiTaskEventView>> resp = controller.rebuildEvents("run-3", 30L, 200);
+
+        assertEquals("0", resp.getCode());
+        assertEquals(31L, resp.getData().get(0).cursor());
+        assertEquals("step", resp.getData().get(0).level());
+        verify(aiClient).rebuildEvents("run-3", 30L, 200);
     }
 
     
@@ -88,11 +142,18 @@ class KnowledgeBridgeTest {
         Method list = KnowledgeController.class.getMethod("list",
                 Long.class, String.class, String.class, int.class, int.class,
                 String.class, String.class);
-        Method rebuild = KnowledgeController.class.getMethod("rebuild");
+        Method rebuild = KnowledgeController.class.getMethod("rebuild", boolean.class);
+        Method rebuildRun = KnowledgeController.class.getMethod("rebuildRun", String.class);
+        Method rebuildEvents = KnowledgeController.class.getMethod("rebuildEvents",
+                String.class, long.class, int.class);
         assertEquals("perm:knowledge:mcp-manage",
                 list.getAnnotation(RequirePermission.class).value());
         assertEquals("perm:knowledge:mcp-manage",
                 rebuild.getAnnotation(RequirePermission.class).value());
+        assertEquals("perm:knowledge:mcp-manage",
+                rebuildRun.getAnnotation(RequirePermission.class).value());
+        assertEquals("perm:knowledge:mcp-manage",
+                rebuildEvents.getAnnotation(RequirePermission.class).value());
     }
 
     

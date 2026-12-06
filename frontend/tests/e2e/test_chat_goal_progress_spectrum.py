@@ -17,6 +17,8 @@ from chat_spectrum_support import (
 )
 from playwright.sync_api import expect
 
+from conftest import MOUNT_BUDGET_MS
+
 # Shares the single-worker group of the ai-chat family: this spectrum drives
 # one live streamed turn on the shared LLM loop before touching the ledger.
 pytestmark = [pytest.mark.timeout(420), pytest.mark.xdist_group("ai-chat-exec-switch")]
@@ -35,7 +37,7 @@ def test_chat_goal_card_survives_reload_and_closes_honestly(
     try:
         inject_token(page)
         page.goto(f"{BASE_URL}/#/ai/chat?projectId={pid}", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # Turn 1: one harmless question so a real SSE run streams and seals.
         send_unambiguous(page, f"请用一句话解释回归测试（探针{uniq}）")
@@ -101,7 +103,7 @@ def test_chat_goal_card_survives_reload_and_closes_honestly(
                                                  CLOSED_DONE, all_done=True))
         assert db_open_count(sid) == 0
         page.reload(wait_until="domcontentloaded")
-        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="chat-goal-card"]')).to_have_count(0)
         assert_no_errors(collectors, "a fully closed ledger keeps an honest card-free reload")
     finally:
@@ -121,7 +123,7 @@ def test_chat_goal_auto_continuation_is_visible_without_typing(
         _set_sys_config_value(CAP_KEY, "1")
         inject_token(page)
         page.goto(f"{BASE_URL}/#/ai/chat?projectId={pid}", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # Ask through the UI first (the page opens its own session — raw
         # inserts land on a session the browser never reads), then journal
@@ -154,7 +156,7 @@ def test_chat_goal_auto_continuation_is_visible_without_typing(
         # reload posture asserted here is: the answer survives, and the
         # retired typing footer never appears from any door.
         page.reload(wait_until="domcontentloaded")
-        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="chat-msg-md"]').first).to_be_visible()
         expect(page.locator("text=回复「继续」即可接着执行")).to_have_count(0)
         assert_no_errors(collectors, "the sealed answer survives the reload")

@@ -1042,7 +1042,7 @@ class ToolExecutionServiceTest {
         ServiceException err = assertThrows(ServiceException.class,
                 () -> toolExecutionService.invoke(
                         7L, 4242L, tool.id(), INPUT_JSON, ticket.token()));
-        assertTrue(err.getMessage().contains("确认"), err.getMessage());
+        assertTrue(err.getMessage().contains("manual confirmation"), err.getMessage());
         assertNull(lastBody, "an expired token must not reach the target");
         assertEquals(1, jdbcTemplate.queryForObject(
                 "SELECT count(*) FROM tp_tool_invocation WHERE tool_id = ?",
@@ -1056,7 +1056,7 @@ class ToolExecutionServiceTest {
         ServiceException err = assertThrows(ServiceException.class,
                 () -> toolExecutionService.invoke(
                         7L, 1L, tool.id(), INPUT_JSON, "deadbeef".repeat(8)));
-        assertTrue(err.getMessage().contains("确认"), err.getMessage());
+        assertTrue(err.getMessage().contains("manual confirmation"), err.getMessage());
         assertEquals(0L, runTraceCount());
     }
 

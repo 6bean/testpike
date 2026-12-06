@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sixbean.testpike.aiservice.gen.infrastructure.remote.CoreGateway;
 import com.sixbean.testpike.aiservice.llm.domain.component.AiCallLogWriter;
 import com.sixbean.testpike.aiservice.llm.domain.component.LlmFallbackChain;
+import com.sixbean.testpike.aiservice.llm.pipeline.BehaviorKernelAssembly;
 import com.sixbean.testpike.aiservice.taskstream.domain.component.TaskProcessEventStore;
 import com.sixbean.testpike.common.config.LocaleThreadScope;
 import org.junit.jupiter.api.Test;
@@ -54,8 +55,12 @@ class WebElementNamingLocaleClauseTest {
         String head = headBoundTo("en-US");
         assertEquals(1, clauseCount(head), "clause exactly once: " + head);
         assertTrue(head.contains("in English (en-US)"), "English track: " + head);
-        assertTrue(head.startsWith(WebElementNamingServiceImpl.BUILT_IN_HEAD),
+        assertTrue(head.startsWith(BehaviorKernelAssembly.KERNEL_CLAUSE),
+                "kernel clause leads as the stable cached prefix: " + head);
+        assertTrue(head.contains(WebElementNamingServiceImpl.BUILT_IN_HEAD),
                 "built-in contract bytes untouched: " + head);
+        assertEquals(1, BehaviorKernelAssembly.kernelClauseCount(head),
+                "kernel invariant exactly once: " + head);
     }
 
     @Test
@@ -79,8 +84,12 @@ class WebElementNamingLocaleClauseTest {
                         "web-element", 3, "PUBLISHED_TEMPLATE_BYTES", 2));
         try (LocaleThreadScope ignored = LocaleThreadScope.bind("en-US")) {
             String head = service.templateHead();
-            assertTrue(head.startsWith("PUBLISHED_TEMPLATE_BYTES"),
-                    "published template bytes ride first: " + head);
+            assertTrue(head.contains("PUBLISHED_TEMPLATE_BYTES"),
+                    "published template bytes ride as the domain content: " + head);
+            assertTrue(head.startsWith(BehaviorKernelAssembly.KERNEL_CLAUSE),
+                    "kernel clause leads the published row too: " + head);
+            assertEquals(1, BehaviorKernelAssembly.kernelClauseCount(head),
+                    "kernel invariant exactly once: " + head);
             assertEquals(1, clauseCount(head), "clause exactly once: " + head);
             assertTrue(head.contains("in English (en-US)"), "English track: " + head);
         }

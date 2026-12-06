@@ -8,6 +8,8 @@ import {
 } from '@/utils/authForm'
 import { listAuthPresets, type AuthPresetItem } from '@/api/apiTest'
 import { listSessionStates } from '@/api/sessionState'
+import ReferencePicker from '@/components/ReferencePicker.vue'
+import type { ReferenceSource } from '@/utils/referenceForms'
 
 /**
  * slice-C2b form mirror: per-request auth editor (bearer / basic / header /
@@ -201,6 +203,30 @@ function validateAll(): string | null {
   return validateAuth(buildAuth())
 }
 
+/**
+ * Shared reference door, narrowed to the credential namespace: the auth
+ * contract refuses every other source in a secret slot, so the picker only
+ * offers what this form can actually store (never a second chip copy).
+ */
+const AUTH_REF_SOURCES: ReferenceSource[] = ['CRED']
+type SecretSlot = 'token' | 'password' | 'headerValue' | 'keyValue'
+const SECRET_REFS = { token, password, headerValue, keyValue } as const
+const refSlot = ref<SecretSlot | null>(null)
+const refPickerOpen = ref(false)
+
+function openRefPicker(slot: SecretSlot): void {
+  refSlot.value = slot
+  refPickerOpen.value = true
+}
+
+/** Insert the canonical token at the targeted slot (empty slot = whole value). */
+function onRefInsert(value: string): void {
+  const slot = refSlot.value
+  if (!slot) return
+  const field = SECRET_REFS[slot]
+  field.value = `${field.value}${value}`
+}
+
 /** Ledger row behind the current selector value, for the read-only preview. */
 const statePreview = computed(() => {
   const row = sessionStates.value.find((s) => s.stateName === stateRef.value)
@@ -250,8 +276,11 @@ defineExpose({ validateAll })
 
       <div v-if="authType === 'bearer'" class="afe-line">
         <label for="af-token">{{ t('apitest.authToken') }}</label>
-        <el-input id="af-token" v-model="token" data-test="auth-token"
+        <el-input id="af-token" v-model="token" data-test="auth-token" @focus="refSlot = 'token'"
           :placeholder="t('apitest.authCredPh')" />
+        <el-button size="small" text data-test="auth-token-ref-btn" @click="openRefPicker('token')">
+          {{ t('referencePicker.trigger') }}
+        </el-button>
       </div>
 
       <template v-if="authType === 'basic'">
@@ -262,8 +291,11 @@ defineExpose({ validateAll })
         </div>
         <div class="afe-line">
           <label for="af-password">{{ t('apitest.authPassword') }}</label>
-          <el-input id="af-password" v-model="password" data-test="auth-password" type="password"
+          <el-input id="af-password" v-model="password" data-test="auth-password" @focus="refSlot = 'password'" type="password"
             autocomplete="new-password" :placeholder="t('apitest.authCredPh')" />
+          <el-button size="small" text data-test="auth-password-ref-btn" @click="openRefPicker('password')">
+            {{ t('referencePicker.trigger') }}
+          </el-button>
         </div>
       </template>
 
@@ -275,8 +307,11 @@ defineExpose({ validateAll })
         </div>
         <div class="afe-line">
           <label for="af-header-value">{{ t('apitest.authHeaderValue') }}</label>
-          <el-input id="af-header-value" v-model="headerValue" data-test="auth-header-value"
+          <el-input id="af-header-value" v-model="headerValue" data-test="auth-header-value" @focus="refSlot = 'headerValue'"
             :placeholder="t('apitest.authCredPh')" />
+          <el-button size="small" text data-test="auth-header-value-ref-btn" @click="openRefPicker('headerValue')">
+            {{ t('referencePicker.trigger') }}
+          </el-button>
         </div>
       </template>
 
@@ -288,8 +323,11 @@ defineExpose({ validateAll })
         </div>
         <div class="afe-line">
           <label for="af-key-value">{{ t('apitest.authKeyValue') }}</label>
-          <el-input id="af-key-value" v-model="keyValue" data-test="auth-key-value"
+          <el-input id="af-key-value" v-model="keyValue" data-test="auth-key-value" @focus="refSlot = 'keyValue'"
             :placeholder="t('apitest.authCredPh')" />
+          <el-button size="small" text data-test="auth-key-value-ref-btn" @click="openRefPicker('keyValue')">
+            {{ t('referencePicker.trigger') }}
+          </el-button>
         </div>
         <div class="afe-line">
           <label for="af-placement">{{ t('apitest.authPlacement') }}</label>
@@ -331,6 +369,16 @@ defineExpose({ validateAll })
       </template>
     </div>
     <div v-else class="afe-hint">{{ t('apitest.authNoneHint') }}</div>
+
+    <!-- Shared insert-reference door (single source, never a second chip):
+         emits the canonical token only while a secret slot is targeted. -->
+    <ReferencePicker
+      v-model="refPickerOpen"
+      :project-id="props.projectId ?? 0"
+      :sources="AUTH_REF_SOURCES"
+      :target-ready="refSlot !== null"
+      @insert="onRefInsert"
+    />
   </div>
 </template>
 

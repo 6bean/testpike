@@ -252,20 +252,20 @@ class ApiRunSetServiceTest {
         // any value outside the three form enums → 400 in plain words (no free expressions)
         ServiceException badMode = assertThrows(ServiceException.class, () ->
                 apiRunSetService.create(1L, new RunSetCreateInput(col.id(), null, "", "ALWAYS_STOP")));
-        assertTrue(badMode.getMessage().contains("中断模式"));
+        assertTrue(badMode.getMessage().contains("interruption mode"));
 
         // foreign-project environment → 400 (same guard as single-request runs, one source)
         long otherPid = createRunSetProject("RS3B");
         long otherEnv = createEnv(otherPid, "https://other.test");
         ServiceException foreign = assertThrows(ServiceException.class, () ->
                 apiRunSetService.create(1L, new RunSetCreateInput(col.id(), otherEnv, "", null)));
-        assertTrue(foreign.getMessage().contains("项目"));
+        assertTrue(foreign.getMessage().contains("project"));
 
         // empty collection → 400 (a zero-hop ledger is not a run)
         ApiCollectionInfo empty = createCollection(pid, "空集合");
         ServiceException noReq = assertThrows(ServiceException.class, () ->
                 apiRunSetService.create(1L, new RunSetCreateInput(empty.id(), null, "", null)));
-        assertTrue(noReq.getMessage().contains("没有请求"));
+        assertTrue(noReq.getMessage().contains("no requests"), noReq.getMessage());
 
         // missing collection → 404
         assertThrows(ServiceException.class, () ->

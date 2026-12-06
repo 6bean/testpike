@@ -1,0 +1,136 @@
+{
+ "generatedBy": "executor/driver/ref_suggest.py clause()/rank_candidates()",
+ "fixtures": [
+  {
+   "name": "env_single_zh",
+   "ranked_per_key": {
+    "user_tokn": [
+     "user_token",
+     "session_token",
+     "db_url"
+    ]
+   },
+   "clause": "；最接近的已有键：user_token、session_token、db_url；配置入口：项目管理 → 项目详情 → 环境配置",
+   "domain": "env",
+   "missing": [
+    "user_tokn"
+   ],
+   "existing": [
+    "user_token",
+    "session_token",
+    "db_url",
+    "host"
+   ],
+   "limit": 3,
+   "locale": "zh"
+  },
+  {
+   "name": "env_multi_zh",
+   "ranked_per_key": {
+    "user_tokn": [
+     "user_token",
+     "session_token",
+     "db_url"
+    ],
+    "db_hos": [
+     "db_url",
+     "host",
+     "user_token"
+    ]
+   },
+   "clause": "；最接近的已有键：user_tokn->user_token、session_token、db_url；db_hos->db_url、host、user_token；配置入口：项目管理 → 项目详情 → 环境配置",
+   "domain": "env",
+   "missing": [
+    "user_tokn",
+    "db_hos"
+   ],
+   "existing": [
+    "user_token",
+    "session_token",
+    "db_url",
+    "host"
+   ],
+   "limit": 3,
+   "locale": "zh"
+  },
+  {
+   "name": "env_single_en",
+   "ranked_per_key": {
+    "user_tokn": [
+     "user_token",
+     "session_token",
+     "db_url"
+    ]
+   },
+   "clause": "; closest existing keys: user_token, session_token, db_url; configure at: Projects -> Project detail -> Environment",
+   "domain": "env",
+   "missing": [
+    "user_tokn"
+   ],
+   "existing": [
+    "user_token",
+    "session_token",
+    "db_url",
+    "host"
+   ],
+   "limit": 3,
+   "locale": "en"
+  },
+  {
+   "name": "var_no_candidate_zh",
+   "ranked_per_key": {
+    "zzz": []
+   },
+   "clause": "；配置入口：用例管理 → 步骤 → 保存为变量",
+   "domain": "var",
+   "missing": [
+    "zzz"
+   ],
+   "existing": [],
+   "limit": 3,
+   "locale": "zh"
+  },
+  {
+   "name": "env_limit_zero",
+   "ranked_per_key": {
+    "user_tokn": []
+   },
+   "clause": "；配置入口：项目管理 → 项目详情 → 环境配置",
+   "domain": "env",
+   "missing": [
+    "user_tokn"
+   ],
+   "existing": [
+    "user_token"
+   ],
+   "limit": 0,
+   "locale": "zh"
+  },
+  {
+   "name": "data_two_zh",
+   "ranked_per_key": {
+    "order_id": [
+     "order_id2",
+     "prod_id"
+    ],
+    "user_nme": [
+     "user_name",
+     "order_id2"
+    ]
+   },
+   "clause": "；最接近的已有键：order_id->order_id2、prod_id；user_nme->user_name、order_id2；配置入口：自动造数 → 数据池",
+   "domain": "data",
+   "missing": [
+    "order_id",
+    "user_nme"
+   ],
+   "existing": [
+    "order_id2",
+    "user_name",
+    "prod_id"
+   ],
+   "limit": 2,
+   "locale": "zh"
+  }
+ ]
+}

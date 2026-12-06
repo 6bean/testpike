@@ -120,8 +120,11 @@ describe('useTestRunTail 异步尾窗模式（option 驱动，游标回放单通
     })
     const tail = useTestRunTail(fetchEvents, { pollIntervalMs: 1 })
     await tail.openRun({ runToken: '5', verdict: 'ok', verdictHuman: '通过' })
-    // default emptyGracePolls = 4 → polls at guard 0..5, six fetches total
-    expect(fetchEvents.mock.calls.length).toBe(6)
+    // Default gate shape: the grace budget counts CONSECUTIVE empty polls
+    // (any frame resets the streak, so a quiet poll mid-run keeps the window
+    // alive). With grace 4 and an all-empty stream the loop fetches five
+    // times, then breaks with interrupted=true.
+    expect(fetchEvents.mock.calls.length).toBe(5)
     expect(tail.running.value).toBe(false)
   })
 })

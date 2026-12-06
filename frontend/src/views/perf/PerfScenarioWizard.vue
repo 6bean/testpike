@@ -9,6 +9,9 @@ import { bizErrorMsg } from '@/utils/bizError'
 // : the parameter editor mirrors the shared 04-contract vocabulary single
 // source (assertionForm) — no second copy of the saveAs/status domains here.
 import { SAVE_AS_NAME, STATUS_MAX, STATUS_MIN } from '@/utils/assertionForm'
+import ReferencePicker from '@/components/ReferencePicker.vue'
+import type { ReferenceSource } from '@/utils/referencePickerModel'
+import { insertableToken, varRows } from '@/utils/referencePickerModel'
 import PerfGateLadder from '@/components/PerfGateLadder.vue'
 import { derivePressurePreview, previewPath } from './pressurePreview'
 import {
@@ -255,10 +258,16 @@ function parseColumns(raw: string): string[] {
   }
 }
 
-/** {{VAR}} reference chip text for one column (built in script: literal braces inside the template would break the mustache parser). */
+/** Chip text for one dataset column: the canonical token from the single
+ * source (both pressure templates resolve only the namespaced VAR form, so a
+ * bare column name would reach the target system verbatim). */
 function varToken(col: string): string {
-  return '{{' + col + '}}'
+  return insertableToken('VAR', col) ?? ''
 }
+
+/** Columns whose name survives the token grammar (only those get a chip). */
+const datasetVarRows = computed(() => varRows(datasetColumns.value))
+const datasetVarNames = computed(() => datasetVarRows.value.map((row) => row.key))
 
 function pickDatasetFile() {
   datasetFileInput.value?.click()
@@ -1435,6 +1444,16 @@ const headerDraft = reactive<Record<number, { k: string; v: string }>>({})
 /** Where a dataset {{VAR}} chip lands: the last focused slot (honest nudge when none). */
 const tokenTarget = ref<{ i: number; slot: 'url' | 'body' | 'hvalue' | 'saveAs' } | null>(null)
 
+/** Shared insert-reference door (single source). A pressure step compiles
+ * url / headers / body through the same placeholder grammar, where only
+ * ENV, DATA, CRED and dataset-backed VAR resolve, so the door offers
+ * exactly those tabs — a tab the engines drop would be a dead path. */
+const PERF_REF_SOURCES: ReferenceSource[] = ['ENV', 'DATA', 'CRED', 'VAR']
+const refPickerVisible = ref(false)
+function openReferencePicker(): void {
+  refPickerVisible.value = true
+}
+
 const OPEN_PARAMS_CAP = 5
 
 function isOpen(i: number): boolean {
@@ -1525,9 +1544,10 @@ function saveAsInvalid(row: StepRow): boolean {
   return typeof v === 'string' && v.trim() !== '' && !SAVE_AS_NAME.test(v.trim())
 }
 
-/** Dataset column chip click → append the {{VAR}} token into the focused slot. */
-function insertVarToken(col: string) {
-  const token = varToken(col)
+/** Append a reference token to the last focused parameter field (focus slot).
+ * Single dispatch body: dataset chips and the shared door both land here. */
+function appendRefToken(token: string) {
+  if (!token) return
   const target = tokenTarget.value
   if (!target) {
     ElMessage.info(t('perf.wizard.varChipNoTarget'))
@@ -1539,6 +1559,11 @@ function insertVarToken(col: string) {
   else if (target.slot === 'saveAs') row.saveAs = `${row.saveAs ?? ''}${token}`
   else if (target.slot === 'body') row.body = `${typeof row.body === 'string' ? row.body : ''}${token}`
   else draftFor(target.i).v = `${draftFor(target.i).v}${token}`
+}
+
+/** Dataset column chip click → the canonical token into the focused slot. */
+function insertVarToken(col: string) {
+  appendRefToken(varToken(col))
 }
 
 /** Legacy JSON bodies round-trip as editable text (the templates read the raw body value). */
@@ -2243,6 +2268,14 @@ async function submit() {
             :data-test="`pw-step-params-${entry.index}`"
             class="pw__step-params"
           >
+            <div class="pw__param-refbar">
+              <el-button
+                size="small"
+                text
+                data-test="pw-insert-ref-btn"
+                @click="openReferencePicker"
+              >{{ t('referencePicker.trigger') }}</el-button>
+            </div>
             <div class="pw__param-group">
               <span :id="`pw-param-headers-label-${entry.index}`" class="pw__caption">{{ t('perf.wizard.paramHeaders') }}</span>
               <div v-for="([hk, hv]) in headerEntries(entry.row)" :key="hk" class="pw__kv-row">
@@ -2355,19 +2388,19 @@ async function submit() {
           <input ref="datasetFileInput" type="file" accept=".csv,.xlsx,text/csv" class="pw__file-hidden" data-test="pw-dataset-file" @change="onDatasetFilePicked" />
         </div>
         <p class="pw__hint">{{ t('perf.wizard.datasetHint') }}</p>
-        <div v-if="datasetColumns.length" class="pw__var-chips" data-test="pw-dataset-columns">
+        <div v-if="datasetVarRows.length" class="pw__var-chips" data-test="pw-dataset-columns">
           <span class="pw__var-chips-label">{{ t('perf.wizard.datasetVars') }}</span>
           <!-- : chips are click-to-insert token helpers (they land in the
  last focused parameter slot; the save gate keeps judging). -->
           <el-tag
-            v-for="c in datasetColumns"
-            :key="c"
+            v-for="row in datasetVarRows"
+            :key="row.key"
             size="small"
             type="info"
             class="pw__var-chip"
             data-test="pw-var-chip"
-            @click="insertVarToken(c)"
-          >{{ varToken(c) }}</el-tag>
+            @click="insertVarToken(row.key)"
+          >{{ varToken(row.key) }}</el-tag>
         </div>
       </div>
       <div v-if="form.datasetId" class="pw__field">
@@ -2797,6 +2830,17 @@ async function submit() {
     </el-dialog>
 
     
+    <!-- Shared insert-reference door: the emitted token appends to the last
+         focused step field (url, header value, body or capture name). -->
+    <ReferencePicker
+      v-model="refPickerVisible"
+      :project-id="form.projectId ?? 0"
+      :sources="PERF_REF_SOURCES"
+      :visible-vars="datasetVarNames"
+      :target-ready="tokenTarget !== null"
+      @insert="(token: string) => appendRefToken(token)"
+    />
+
     <el-dialog v-model="apDialog" :title="t('perf.applied.title')" width="720px" append-to-body data-test="pw-ap-dialog">
       <div class="pw__field">
         <label for="pw-ap-concurrency-input">
@@ -3056,6 +3100,7 @@ async function submit() {
 .pw__fire-list { margin: 6px 0 0; padding: 0 0 0 18px; font-size: 12px; color: var(--el-text-color-secondary); }
 .pw__fire-row { font-variant-numeric: tabular-nums; }
 .pw__file-hidden { display: none; }
+.pw__param-refbar { display: flex; justify-content: flex-end; margin-bottom: 4px; }
 .pw__var-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; }
 /* Option meta suffix (row count) is de-emphasized so the dataset name leads. */
 .pw__opt-name { font-size: 14px; }

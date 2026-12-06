@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.sixbean.testpike.common.util.JsonOutputExtractor;
+import com.sixbean.testpike.common.util.ExpectMatchContract;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -38,6 +39,9 @@ public class ScriptMechanicalGapFiller {
     private static final List<String> SQL_ACTIONS = List.of("sql.assert", "sql.query");
     /** Narrative fields that are display text, never execution payloads. */
     private static final String FIELD_DESCRIPTION = "description";
+    /** Any {{PREFIX:key}} token; the key shape decides usability. */
+    private static final Pattern ANY_TEMPLATE_TOKEN =
+            Pattern.compile("\\{\\{\\s*([A-Za-z_]+)\\s*:([^}]*)\\}\\}");
 
     /**
      * @param actionJson     stage-2 script draft (may be prose-wrapped; extraction
@@ -84,6 +88,12 @@ public class ScriptMechanicalGapFiller {
             }
             String action = step.path("action").asText("");
             normalizePlaceholders(step);
+            if ("expect".equals(action)) {
+                normalizeExpectMatchType(step, "第 " + stepNo + " 步 ", notes);
+            }
+            if ("if".equals(action) || "loop".equals(action)) {
+                normalizeNestedSteps(step, notes);
+            }
             switch (action) {
                 case "console.assert" -> {
                     if (step.has("target")) {
@@ -179,15 +189,22 @@ public class ScriptMechanicalGapFiller {
         List<String> fields = new ArrayList<>();
         step.fieldNames().forEachRemaining(fields::add);
         for (String field : fields) {
-            if (FIELD_DESCRIPTION.equals(field)) {
+            JsonNode value = step.get(field);
+            if (value == null || !value.isTextual()) {
                 continue;
             }
-            JsonNode value = step.get(field);
-            if (value != null && value.isTextual()) {
-                String normalized = normalizeText(value.asText());
-                if (!normalized.equals(value.asText())) {
-                    step.put(field, normalized);
+            if (FIELD_DESCRIPTION.equals(field)) {
+                // Narrative text keeps its wording; only an illustration echo
+                // ({...:...}) is dropped, since it names nothing at all.
+                String stripped = stripIllustrationEchoes(value.asText());
+                if (!stripped.equals(value.asText())) {
+                    step.put(field, stripped);
                 }
+                continue;
+            }
+            String normalized = normalizeText(value.asText());
+            if (!normalized.equals(value.asText())) {
+                step.put(field, normalized);
             }
         }
     }
@@ -208,7 +225,99 @@ public class ScriptMechanicalGapFiller {
         dotted.appendTail(out);
         // Keys that do not even match the repairable lexical shape (e.g.
         // {{DATA:.bad}}) are deliberately left untouched: the validator keeps
-        // its own verdict instead of a silent machine rewrite.
+        // its own verdict instead of a silent machine rewrite. Illustration
+        // echoes (an ellipsis key, or a Han metavariable) carry no key at all
+        // and can never pass any verdict, so they are read as plain text here.
+        return stripIllustrationEchoes(out.toString());
+    }
+
+    private String stripIllustrationEchoes(String text) {
+        Matcher token = ANY_TEMPLATE_TOKEN.matcher(text);
+        StringBuilder out = new StringBuilder();
+        while (token.find()) {
+            String replacement = isIllustrationKey(token.group(2)) ? "" : token.group();
+            token.appendReplacement(out, Matcher.quoteReplacement(replacement));
+        }
+        token.appendTail(out);
         return out.toString();
+    }
+
+    /** Ellipsis-only, empty or Han-character keys are metavariables, not names. */
+    private boolean isIllustrationKey(String key) {
+        String trimmed = key == null ? "" : key.trim();
+        if (trimmed.isEmpty()) {
+            return true;
+        }
+        if (trimmed.chars().allMatch(c -> c == '.' || c == '\u2026' || c == '\u3002')) {
+            return true;
+        }
+        return trimmed.codePoints().anyMatch(
+                cp -> Character.UnicodeScript.of(cp) == Character.UnicodeScript.HAN);
+    }
+
+    /**
+     * Writes the contract-canonical match type for an expect step: synonyms are
+     * folded onto the canonical value, and the "must not be present" family is
+     * expressed as the contract's expect state=detached. Both rewrites keep the
+     * assertion meaning; anything without an equivalent stays for the validator.
+     */
+    private void normalizeExpectMatchType(ObjectNode step, String label, List<String> notes) {
+        JsonNode typeNode = step.get("matchType");
+        if (typeNode == null || typeNode.isNull()) {
+            return;
+        }
+        String raw = typeNode.asText("");
+        String canonical = ExpectMatchContract.canonicalMatchType(raw);
+        if (canonical != null) {
+            if (!canonical.equals(raw.trim())) {
+                step.put("matchType", canonical);
+                notes.add(label + "matchType「" + raw.trim() + "」按契约同义归一为「"
+                        + canonical + "」（断言语义不变）");
+            }
+            return;
+        }
+        if (ExpectMatchContract.isAbsenceType(raw) && hasAssertionAnchor(step)) {
+            step.remove("matchType");
+            step.put("state", "detached");
+            notes.add(label + "matchType「" + raw.trim() + "」表示「不应出现」，"
+                    + "已按契约等价改写为 state=detached（页面断言「元素不存在」）");
+        }
+    }
+
+    private boolean hasAssertionAnchor(ObjectNode step) {
+        JsonNode target = step.get("target");
+        if (target != null && target.isObject() && !target.isEmpty()) {
+            return true;
+        }
+        JsonNode text = step.get("text");
+        return text != null && text.isTextual() && !text.asText().isBlank();
+    }
+
+    /** Same two normalizations inside if/loop containers, which nest steps. */
+    private void normalizeNestedSteps(ObjectNode container, List<String> notes) {
+        normalizeNestedArray(container.path("steps"), notes);
+        normalizeNestedArray(container.path("elseSteps"), notes);
+    }
+
+    private void normalizeNestedArray(JsonNode array, List<String> notes) {
+        if (!array.isArray()) {
+            return;
+        }
+        int stepNo = 0;
+        for (JsonNode child : array) {
+            if (!(child instanceof ObjectNode step)) {
+                continue;
+            }
+            stepNo++;
+            String label = "嵌套步 " + stepNo + " ";
+            normalizePlaceholders(step);
+            if ("expect".equals(step.path("action").asText(""))) {
+                normalizeExpectMatchType(step, label, notes);
+            }
+            if ("if".equals(step.path("action").asText(""))
+                    || "loop".equals(step.path("action").asText(""))) {
+                normalizeNestedSteps(step, notes);
+            }
+        }
     }
 }

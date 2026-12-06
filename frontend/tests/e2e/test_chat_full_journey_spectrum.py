@@ -20,6 +20,8 @@ from chat_spectrum_support import (
 )
 from playwright.sync_api import expect
 
+from conftest import MOUNT_BUDGET_MS
+
 # Shares the single-worker group of the ai-chat family: this spectrum drives
 # three live streamed turns on the shared LLM loop inside one session.
 pytestmark = [pytest.mark.timeout(600), pytest.mark.xdist_group("ai-chat-exec-switch")]
@@ -70,7 +72,7 @@ def test_chat_full_journey_clarify_resume_and_extend(page, collectors, api_clien
     try:
         inject_token(page)
         page.goto(f"{BASE_URL}/#/ai/chat?projectId={pid}", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # Segment 1 — the request is missing a slot. The prompt that opens the
         # run stays self-contained on purpose: the live run owns the real
@@ -94,7 +96,7 @@ def test_chat_full_journey_clarify_resume_and_extend(page, collectors, api_clien
         assert OPT_B in _await_user_message(sid, OPT_B)
         assert _user_row_count(sid) == rows_before + 1, \
             "the one-click answer composed more than one user message"
-        expect(page.locator('[data-test="chat-clarify-receipt"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="chat-clarify-receipt"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="chat-clarify-receipt"]')).to_contain_text(OPT_B)
         for i in range(3):
             expect(card.locator(f'[data-test="chat-clarify-option-{i}"]')).to_be_disabled()
@@ -161,7 +163,7 @@ def test_chat_full_journey_clarify_resume_and_extend(page, collectors, api_clien
         assert db_open_count(sid) == 0
         wait_assistant_sealed(240, sid)
         page.reload(wait_until="domcontentloaded")
-        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="chat-goal-card"]')).to_have_count(0)
         assert_no_errors(collectors, "journey tail: a closed ledger keeps an honest card-free reload")
     finally:

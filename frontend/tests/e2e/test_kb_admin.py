@@ -1,4 +1,5 @@
 
+import re
 import uuid
 
 import pytest
@@ -13,7 +14,6 @@ KB_PAGE = "#/knowledge"
 
 
 def _seed(project_id: int, uniq: str) -> list[int]:
-    pass
     ids = []
     case_ref = int(uniq[:6], 16)
     for source, proj, title, ref in (
@@ -48,7 +48,6 @@ def _table_rows(page):
 
 
 def test_kb_list_filters_reload(logged_in, api_client, collectors):
-    pass
     page = logged_in
     uniq = uuid.uuid4().hex[:8]
     prj = api_client.post("/projects", json={"name": f"KB台账_{uniq}", "code": f"KB{uniq[:6].upper()}"})
@@ -84,8 +83,16 @@ def test_kb_list_filters_reload(logged_in, api_client, collectors):
         api_client.delete(f"/projects/{pid}")
 
 
+@pytest.mark.timeout(1500)
 def test_kb_rebuild_entry(logged_in, api_client, collectors):
-    pass
+    # The rebuild entry opens its own confirm dialog (the force switch lives
+    # there), so this journey checks both the cancel path and one launch that
+    # leaves the switch off (incremental: unchanged docs reuse their vectors).
+    # Landed docs are still embedded one by one, so the module default
+    # (--timeout=180) structurally cannot reach the closing frame; this journey
+    # declares its own budget, sized on the measured full-embedding run for
+    # 1144 docs (~915 s) with ~300 s of slack for seeding, navigation and
+    # teardown.
     page = logged_in
     uniq = uuid.uuid4().hex[:8]
     _seed(0, uniq)
@@ -93,22 +100,41 @@ def test_kb_rebuild_entry(logged_in, api_client, collectors):
         _goto_kb(page)
         expect(_table_rows(page).filter(has_text=f"KBSEED用例_{uniq}")).to_have_count(1, timeout=15000)
 
+        confirm = page.locator('[data-test="kb-rebuild-confirm-dialog"]')
         page.locator('[data-test="kb-rebuild-open"]').click()
-        expect(page.locator(".el-message-box")).to_be_visible(timeout=5000)
-        page.locator(".el-message-box__btns button:has-text('取消')").click()
-        expect(page.locator(".el-message-box")).to_have_count(0, timeout=5000)
+        expect(confirm).to_be_visible(timeout=5000)
+        # The force switch starts unticked on every open: the default run only
+        # re-embeds documents whose content or embedding parameters changed.
+        expect(page.locator('[data-test="kb-rebuild-force-all"] input')).not_to_be_checked()
+        page.locator('[data-test="kb-rebuild-cancel"]').click()
+        # el-dialog keeps its subtree in the DOM after the first open (only the
+        # overlay is hidden again), so "closed" is asserted on visibility, not
+        # on the element count.
+        expect(confirm).not_to_be_visible(timeout=5000)
+        expect(page.locator('[data-test="kb-rebuild-run-dialog"]')).to_have_count(0)
         expect(page.locator('[data-test="kb-rebuild-result-dialog"]')).to_have_count(0)
 
         page.locator('[data-test="kb-rebuild-open"]').click()
-        expect(page.locator(".el-message-box")).to_be_visible(timeout=5000)
-        page.locator(".el-message-box__btns button:has-text('重建')").click()
+        expect(confirm).to_be_visible(timeout=5000)
+        page.locator('[data-test="kb-rebuild-confirm-ok"]').click()
+        # The launch answers at once: the progress window shows the run being
+        # followed (no request is held open for the whole rebuild), and the
+        # summary dialog opens by itself once the run reaches its closing frame.
+        run_dialog = page.locator('[data-test="kb-rebuild-run-dialog"]')
+        expect(run_dialog).to_be_visible(timeout=15000)
+        expect(run_dialog.locator('[data-test="kb-rebuild-run-tail"]')).to_be_visible()
         dialog = page.locator('[data-test="kb-rebuild-result-dialog"]')
-        expect(dialog).to_be_visible(timeout=120000)
+        expect(dialog).to_be_visible(timeout=1200000)
         body = dialog.locator(".el-dialog__body")
         expect(body).to_contain_text("重嵌入补齐的台账数")
         expect(body).to_contain_text("剔除的孤儿向量文档数")
         expect(body).to_contain_text("扫描台账 ACTIVE 行数")
         expect(body).to_contain_text("重建后向量总行数")
+        # The skipped-unchanged count stays on screen even when it is zero.
+        expect(body).to_contain_text("跳过未变更的文档数")  # no-cjk-keep: rendered zh locale label is the assertion subject
+        expect(dialog.locator('[data-test="kb-rebuild-skipped-unchanged"]')).to_contain_text(
+            re.compile(r"\d+")
+        )
         page.locator('[data-test="kb-rebuild-close"]').click()
         expect(dialog).to_have_count(0, timeout=5000)
 

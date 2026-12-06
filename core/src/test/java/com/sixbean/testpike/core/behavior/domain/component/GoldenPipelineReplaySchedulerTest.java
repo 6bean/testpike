@@ -63,7 +63,8 @@ class GoldenPipelineReplaySchedulerTest {
         when(targets.registeredTargets()).thenReturn(List.of(
                 new RouteReplayTarget("doc", "extract-system"),
                 new RouteReplayTarget("case", "gen-plan")));
-        scheduler = new GoldenPipelineReplayScheduler(configService, targets, watch, routeClient);
+        scheduler = new GoldenPipelineReplayScheduler(configService, targets, watch, routeClient,
+                org.mockito.Mockito.mock(com.sixbean.testpike.core.sched.domain.component.JobRunner.class));
     }
 
     private void stubConfig(String enabled, String cooldownMinutes, String projectId) {

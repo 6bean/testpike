@@ -167,14 +167,14 @@ class LinkageProposalRelayTest {
                         "{}", "v1", "test-model", 1, null)));
         assertTrue(noImpact.getMessage().contains("impactId"),
                 "the refusal must name the missing field");
-        assertTrue(noImpact.getMessage().contains("待处置的未提交改动"),
+        assertTrue(noImpact.getMessage().contains("Pending Uncommitted Changes"),
                 "guidance must point at the panel where impact ids are visible");
 
         ServiceException bothBlank = assertThrows(ServiceException.class,
                 () -> proposalService.record(new LinkageProposalInput(1L, "script", 1L,
                         " ", "v1", "test-model", 1, " ")));
-        assertTrue(bothBlank.getMessage().contains("提案内容"));
-        assertTrue(bothBlank.getMessage().contains("不可用原因"));
+        assertTrue(bothBlank.getMessage().contains("proposal content"));
+        assertTrue(bothBlank.getMessage().contains("unavailability reason"));
 
         long absentImpact = 979_000_007L;
         ServiceException ghostImpact = assertThrows(ServiceException.class,
@@ -182,7 +182,7 @@ class LinkageProposalRelayTest {
                         "{}", "v1", "test-model", 1, null)));
         assertTrue(ghostImpact.getMessage().contains(String.valueOf(absentImpact)),
                 "the refusal must name the impact id the caller passed");
-        assertTrue(ghostImpact.getMessage().contains("待处置的未提交改动"));
+        assertTrue(ghostImpact.getMessage().contains("Pending Uncommitted Changes"));
     }
 
     @Test

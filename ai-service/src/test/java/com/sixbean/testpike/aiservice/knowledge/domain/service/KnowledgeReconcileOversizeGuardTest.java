@@ -5,6 +5,7 @@ import com.sixbean.testpike.aiservice.knowledge.api.dto.KnowledgeReconcileResult
 import com.sixbean.testpike.aiservice.knowledge.domain.component.FakeEmbeddingModel;
 import com.sixbean.testpike.aiservice.knowledge.domain.component.KnowledgeVectorStoreTestConfig;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.document.Document;
 import org.springframework.ai.embedding.EmbeddingModel;
@@ -57,11 +58,19 @@ class KnowledgeReconcileOversizeGuardTest {
     @MockitoBean
     private CoreGateway coreGateway;
 
+    @BeforeEach
+    void seedOwningProject() {
+        jdbcTemplate.update("INSERT INTO tp_project (id, name, code) OVERRIDING SYSTEM VALUE"
+                        + " VALUES (?, 'recon-oversize-project', 'RECON_OVERSIZE_P') ON CONFLICT (id) DO NOTHING",
+                PROJECT_ID);
+    }
+
     @AfterEach
     void cleanup() {
         jdbcTemplate.update("DELETE FROM knowledge.tp_knowledge_chunk WHERE metadata->>'project_id' = ?",
                 String.valueOf(PROJECT_ID));
         jdbcTemplate.update("DELETE FROM public.tp_knowledge_doc WHERE project_id = ?", PROJECT_ID);
+        jdbcTemplate.update("DELETE FROM tp_project WHERE id = ?", PROJECT_ID);
     }
 
     private long insertLedger(String sourceType, long sourceRef, String title, String content) {
@@ -120,7 +129,7 @@ class KnowledgeReconcileOversizeGuardTest {
         String content = FILLER_UNIT.repeat(4000) + "\nTAIL-MARKER-deep-section";
         long oversized = insertLedger("TEST_SPEC", 915L, "Deep tail document", content);
 
-        assertDoesNotThrow(reconcileService::rebuildAll);
+        assertDoesNotThrow((org.junit.jupiter.api.function.Executable) () -> reconcileService.rebuildAll());
 
         List<Map<String, Object>> rows = jdbcTemplate.queryForList(
                 "SELECT (metadata->>'chunk_index')::int as chunk_index, content"
@@ -150,7 +159,9 @@ class KnowledgeReconcileOversizeGuardTest {
                     FILLER_UNIT.repeat(4000));
             insertVectorRow(oversized, "previous good vector content");
 
-            KnowledgeReconcileResult result = assertDoesNotThrow(reconcileService::rebuildAll,
+            KnowledgeReconcileResult result = assertDoesNotThrow(
+                    (org.junit.jupiter.api.function.ThrowingSupplier<KnowledgeReconcileResult>)
+                            () -> reconcileService.rebuildAll(),
                     "full rebuild must not die on one oversized row");
             assertEquals(1, vectorRowsOf(oversized),
                     "skip happens before delete: the previously embedded row stays searchable");

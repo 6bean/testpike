@@ -77,6 +77,10 @@ public enum PublicEndpointRegistry {
     CASES_ASSIGN("POST", "/api/v1/cases/{id}/assign", "single assign (perm:case:case-assign capability / project owner / admin gate)"),
     
     CASES_BATCH_ASSIGN("POST", "/api/v1/cases/batch-assign", "batch assign (perm:case:case-assign capability / project owner / admin gate)"),
+
+    // Batch delete walks every ticked row through the same single-delete door, so
+    // one row the caller cannot delete voids the whole batch before any write.
+    CASES_BATCH_DELETE("POST", "/api/v1/cases/batch-delete", "batch soft delete (K6 case owner / project admin / system-admin gate, same as the single delete)"),
  
     CASES_SCRIPT_GET("GET", "/api/v1/cases/{id}/script", "script view (K6 project-member gate)"),
  
@@ -520,6 +524,11 @@ public enum PublicEndpointRegistry {
 
     REQUIREMENTS_PROJECT_REANCHOR("POST", "/api/v1/projects/{id}/requirements/reanchor",
             "relink every open anchor loss of one project in one pass (K6 lead / ADMIN and non-development gate)"),
+
+    // Same write law as the synchronous project reanchor, only launched as a
+    // background run so the page polls a cursor instead of waiting on the sweep.
+    REQUIREMENTS_PROJECT_REANCHOR_RUN("POST", "/api/v1/projects/{id}/requirements/reanchor-runs",
+            "launch the project reanchor as a background run (K6 lead / ADMIN and non-development gate)"),
 
     // Batch delete of requirement points: rows commit on their own, per-item
     // refusals come back in the answer. Same write law as edit/delete.

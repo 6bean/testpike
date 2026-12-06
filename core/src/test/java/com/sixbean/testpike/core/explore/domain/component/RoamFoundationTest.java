@@ -173,7 +173,7 @@ class RoamFoundationTest {
         String message = refusal.getMessage();
         assertTrue(message.contains("telepathy"), "the invalid value is named");
         assertTrue(message.contains("not-in-ledger"), "the five channels are listed");
-        assertTrue(message.contains("进程详情"), "a revisit entry is named");
+        assertTrue(message.contains("Process details"), "a revisit entry is named: " + message);
     }
 
     @Test

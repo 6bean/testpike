@@ -72,7 +72,7 @@ class AppautoPlatformUpdateTest {
         ServiceException ex = assertThrows(ServiceException.class, () -> platformService.update(
                 "ANDROID", new AppautoPlatformUpdateInput("x", 2)));
         assertEquals(BizErrorCode.VALIDATION_ERROR, ex.getCode());
-        assertTrue(ex.getMessage().contains("1=启用"), ex.getMessage());
+        assertTrue(ex.getMessage().contains("1=enabled"), ex.getMessage());
     }
 
     @Test

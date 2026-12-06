@@ -93,7 +93,9 @@ class LlmConfigRouteReplayBridgeTest {
                         "controlVersionId", "packName", "packVersion", "snapshotDigest",
                         "sampleTotal", "driftedCount", "driftPercentPp", "thresholdPp",
                         "passed", "note", "createdAt", "comparisonKind", "controlRef",
-                        "candidateRef"),
+                        "candidateRef", "recallPercent", "precisionPercent",
+                        "hallucinationPercent", "semanticRecallPercent",
+                        "semanticPrecisionPercent", "semanticHallucinationPercent"),
                 row.keySet().stream().toList(),
                 "admin mirror must carry every core GoldenDriftVerdict component — "
                         + "the ledger page renders drift/threshold columns straight from these");

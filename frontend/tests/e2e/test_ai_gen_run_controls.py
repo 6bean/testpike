@@ -97,12 +97,11 @@ def _open_batch_mode(page, pid, name, rows):
     page.wait_for_selector("[data-test=ai-gen-form]", timeout=60000)
     # The project context resolves from the header segment; one more landing
     # covers the case where the visible-domain snapshot was still warming up.
-    if page.locator("[data-test=owner-echo-value]").count() == 0:
+    ctx = page.locator("[data-test=project-ctx-select]").first
+    if name not in (ctx.text_content() or ""):
         page.reload(wait_until="domcontentloaded", timeout=60000)
         page.wait_for_selector("[data-test=ai-gen-form]", timeout=60000)
-    expect(page.locator("[data-test=owner-echo-value]").first).to_contain_text(
-        name, timeout=20000
-    )
+    expect(ctx).to_contain_text(name, timeout=20000)
     page.locator("[data-test=ai-gen-mode]").get_by_text("批量生成").click()
     page.wait_for_selector("[data-test=ai-gen-batch-form]", timeout=15000)
     for idx in range(rows):

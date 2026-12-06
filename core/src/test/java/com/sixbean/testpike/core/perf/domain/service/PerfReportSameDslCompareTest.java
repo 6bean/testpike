@@ -182,7 +182,7 @@ class PerfReportSameDslCompareTest {
 
         assertThatThrownBy(() -> perfReportService.compare(projectId, runA, runB))
                 .isInstanceOf(ServiceException.class)
-                .hasMessageContaining("非同一场景")
+                .hasMessageContaining("belong to different scenarios")
                 .satisfies(e -> assertThat(((ServiceException) e).getCode())
                         .isEqualTo(BizErrorCode.VALIDATION_ERROR));
     }
@@ -198,7 +198,7 @@ class PerfReportSameDslCompareTest {
 
         assertThatThrownBy(() -> perfReportService.compare(projectId, legacyA, legacyB))
                 .isInstanceOf(ServiceException.class)
-                .hasMessageContaining("非同一场景");
+                .hasMessageContaining("belong to different scenarios");
 
         // Same scenario with legacy snapshots stays comparable (historical gate semantics).
         long legacySameScenario = insertLegacyRun(scenarioA);

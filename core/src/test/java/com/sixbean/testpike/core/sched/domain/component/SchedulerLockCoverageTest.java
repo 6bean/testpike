@@ -31,7 +31,7 @@ class SchedulerLockCoverageTest {
      *  (linkage-impact-sweep forensics, registration returned to that batch's writer)
      *  -> 54; the honest-refusal regression tick joins this batch -> 55.
      *  Changing this constant = intentional scheduler change. */
-    private static final int EXPECTED_SCHEDULED_TOTAL = 55;
+    private static final int EXPECTED_SCHEDULED_TOTAL = 57;
 
     @Test
     void everyScheduledMethodCarriesSchedulerLock() throws IOException {

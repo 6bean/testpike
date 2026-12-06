@@ -27,9 +27,9 @@ class SpecDomainPermissionWiringTest {
         assertNull(permOf(ApiSpecController.class, "upload", long.class, String.class,
                 org.springframework.web.multipart.MultipartFile.class),
                 "契约上传=需求输入写路径（assertCanWriteRequirement 角色闸）");
-        assertNull(permOf(ApiSpecController.class, "list", long.class, int.class, int.class),
+        assertNull(permOf(ApiSpecController.class, "list", long.class, int.class, int.class, String.class),
                 "契约列表=成员只读路径");
-        assertNull(permOf(ApiSpecController.class, "history", long.class, String.class),
+        assertNull(permOf(ApiSpecController.class, "history", long.class, String.class, String.class, int.class),
                 "版本链=成员只读路径");
         assertNull(permOf(ApiSpecController.class, "get", long.class),
                 "契约详情=行归属反查成员链路");

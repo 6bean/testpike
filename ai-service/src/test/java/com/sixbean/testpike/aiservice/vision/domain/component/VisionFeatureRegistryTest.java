@@ -79,9 +79,11 @@ class VisionFeatureRegistryTest {
         assertEquals(1, dispatch,
                 "the picture re-transcription door is one face; a second dispatch token means"
                         + " either the door landed (update this count) or a fake path was offered");
-        assertEquals(2, faceRerun,
-                "the ledger re-runs the two faces whose picture and input context it archives;"
-                        + " flipping another face here means its archive slice landed first");
+        assertEquals(4, faceRerun,
+                "the ledger re-runs the four faces whose picture and input context it archived"
+                        + " (locate/popup with the context-archive slice, chat picture and failure"
+                        + " screenshot with the material-archive slice); flipping another face here"
+                        + " means its archive slice landed first");
     }
 
     @Test

@@ -52,7 +52,7 @@ class UserCsvImportParserTest {
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> parser.parse(csv.getBytes(StandardCharsets.UTF_8), "空表.csv"));
         assertTrue(ex.getMessage().contains("空表.csv"), "names the file: " + ex.getMessage());
-        assertTrue(ex.getMessage().contains("表头"), "explains the row layout: " + ex.getMessage());
+        assertTrue(ex.getMessage().contains("Row 1 is the header"), "explains the row layout: " + ex.getMessage());
     }
 
     @Test

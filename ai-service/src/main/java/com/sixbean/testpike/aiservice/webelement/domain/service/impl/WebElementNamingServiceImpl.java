@@ -9,6 +9,7 @@ import com.sixbean.testpike.aiservice.llm.domain.component.AiCallLogWriter;
 import com.sixbean.testpike.aiservice.llm.domain.component.LlmChatHandle;
 import com.sixbean.testpike.aiservice.llm.domain.component.LlmFallbackChain;
 import com.sixbean.testpike.aiservice.llm.domain.component.SysConfigBooleans;
+import com.sixbean.testpike.aiservice.llm.pipeline.BehaviorKernelAssembly;
 import com.sixbean.testpike.aiservice.taskstream.domain.component.TaskProcessEventStore;
 import com.sixbean.testpike.aiservice.webelement.api.dto.SurveyCandidateDescriptor;
 import com.sixbean.testpike.aiservice.webelement.api.dto.SurveyNamingRequest;
@@ -50,7 +51,6 @@ public class WebElementNamingServiceImpl implements WebElementNamingService {
     static final String KEY_MODEL = "ai.element.naming.model";
     static final String TEMPLATE_NAME = "web-element-survey-naming";
     static final String TEMPLATE_DOMAIN = "web-element";
-    static final int PUBLISHED_STATUS = 2;
     /** tp_ai_call_log function tag (human-readable domain name). */
     static final String FUNCTION = "页面元素测绘命名";
     /** Upper bound adopted from the request shape: a business name never needs more. */
@@ -162,33 +162,23 @@ public class WebElementNamingServiceImpl implements WebElementNamingService {
         return row;
     }
 
-    String templateHead() {
-        try {
-            CoreGateway.PromptTemplateBrief brief = coreGateway.promptTemplateLatestByStatus(
-                    TEMPLATE_NAME, TEMPLATE_DOMAIN, PUBLISHED_STATUS);
-            if (brief != null && brief.content() != null && !brief.content().isBlank()) {
-                return withOutputLanguageClause(brief.content());
-            }
-        } catch (Exception templateReadFailure) {
-            log.warn("测绘命名模板读取失败，改用内置命名指令继续: {}",
-                    templateReadFailure.getMessage());
-        }
-        return withOutputLanguageClause(BUILT_IN_HEAD);
-    }
-
     /**
-     * One output-language clause per head assembly from the shared directive
-     * piece — the naming leg is a synchronous internal HTTP call, so the UI
-     * locale of the originating request is already bound to this thread by
-     * the shared X-Locale resolver (same mechanism the neighbouring repay
-     * rows pinned); an unbound thread keeps the Chinese default track. The
-     * head bytes (published template or built-in contract) stay untouched.
+     * System head for one naming round through the shared L0 assembly: the
+     * capability's own master switch is the gate value (the round only reaches
+     * this method while it is on, so a published family row is read; an off
+     * switch never starts a round at all), the published naming family row or
+     * the built-in contract supplies the domain content, and the kernel
+     * invariant plus exactly one output-language clause ride along — so this
+     * leg shares the gate/read/degrade sequence and the clause rule with the
+     * other reasoning legs instead of keeping a second copy of that logic.
      */
-    private static String withOutputLanguageClause(String head) {
-        return head + com.sixbean.testpike.aiservice.aichat.domain.component
-                .ChatBehaviorDirectives.outputLanguageClause(
-                        org.springframework.context.i18n.LocaleContextHolder
-                                .getLocale().toLanguageTag());
+    String templateHead() {
+        return BehaviorKernelAssembly.assembleHeadFromGateway(coreGateway,
+                KEY_ENABLED, TEMPLATE_NAME, TEMPLATE_DOMAIN,
+                BUILT_IN_HEAD,
+                "naming head template read failed, falling back to the built-in contract",
+                org.springframework.context.i18n.LocaleContextHolder
+                        .getLocale().toLanguageTag());
     }
 
     private SurveyNamingResult parseNames(SurveyNamingRequest request, String content) {

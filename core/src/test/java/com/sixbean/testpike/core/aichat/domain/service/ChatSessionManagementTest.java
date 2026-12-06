@@ -97,11 +97,11 @@ class ChatSessionManagementTest {
 
         ServiceException read = assertThrows(ServiceException.class,
                 () -> sessionService.findById(unknownSession));
-        assertTrue(read.getMessage().contains("不存在"), read.getMessage());
+        assertTrue(read.getMessage().contains("does not exist or was already deleted"), read.getMessage());
 
         ServiceException door = assertThrows(ServiceException.class,
                 () -> frameService.findChatImageMetas(userId, unknownSession, 5));
-        assertTrue(door.getMessage().contains("不存在"), door.getMessage());
+        assertTrue(door.getMessage().contains("does not exist or was already deleted"), door.getMessage());
     }
 
     @Test

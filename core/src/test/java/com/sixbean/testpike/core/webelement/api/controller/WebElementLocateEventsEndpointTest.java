@@ -120,4 +120,25 @@ class WebElementLocateEventsEndpointTest {
                 () -> controller.locateProcessEvents(9999L, "tok-1", 0L, null));
         verify(windowReader, never()).since(any(), any(), any(), any(Long.class), any());
     }
+
+    /**
+     * Revisit list of one element: the ledger page offers its own locate runs
+     * after the fact, keyed by the same element anchor the tail reader uses.
+     * The aggregation lives in the shared reader (one implementation for every
+     * run-history face), so this door only forwards the anchor.
+     */
+    @Test
+    void listsTheElementsLocateRunsThroughTheSharedReader() {
+        List<com.sixbean.testpike.core.events.api.dto.TaskEventRunRow> runs = List.of(
+                new com.sixbean.testpike.core.events.api.dto.TaskEventRunRow(
+                        "tok-2", 6L, false, "2026-12-04T17:00:00", "2026-12-04T17:00:09"));
+        when(windowReader.runs(eq(WebElementAnchorLocateProbe.JOB_KIND), eq("42"), eq(20)))
+                .thenReturn(runs);
+
+        Response<List<com.sixbean.testpike.core.events.api.dto.TaskEventRunRow>> response =
+                controller.locateRuns(42L, 20);
+
+        assertEquals(runs, response.getData());
+        verify(windowReader).runs(eq(WebElementAnchorLocateProbe.JOB_KIND), eq("42"), eq(20));
+    }
 }

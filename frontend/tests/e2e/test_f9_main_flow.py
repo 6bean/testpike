@@ -55,9 +55,11 @@ def _land_ai_gen_context(page, pid, project_name):
     snapshot, then assert the read-only ownership echo carries the name."""
     page.goto(f"{BASE_URL}/#/ai/generate?projectId={pid}", wait_until="domcontentloaded")
     page.reload(wait_until="domcontentloaded")
-    echo = page.locator('[data-test="owner-echo"]').first
-    expect(echo).to_be_visible(timeout=10000)
-    expect(echo.locator('[data-test="owner-echo-value"]')).to_have_text(project_name, timeout=10000)
+    # Header project segment is the only context channel; the page-level
+    # ownership echo is gone (R30/R86), so read the landed context off it.
+    ctx = page.locator('[data-test="project-ctx-select"]').first
+    expect(ctx).to_be_visible(timeout=10000)
+    expect(ctx).to_contain_text(project_name, timeout=10000)
 
 
 def test_f9_main_flow_full(page, api_client, collectors, uniq):

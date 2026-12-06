@@ -6,6 +6,7 @@ import com.sixbean.testpike.aiservice.llm.api.dto.ChatMessage;
 import com.sixbean.testpike.aiservice.llm.domain.LlmChatResult;
 import com.sixbean.testpike.aiservice.llm.domain.component.LlmFallbackChain;
 import com.sixbean.testpike.aiservice.llm.domain.component.LlmFallbackNotice;
+import com.sixbean.testpike.aiservice.llm.pipeline.BehaviorKernelAssembly;
 import com.sixbean.testpike.common.exception.ServiceException;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -81,6 +82,31 @@ class LlmVariantStrategyExecutorTest {
         assertTrue(prompt.toLowerCase().contains("paraphrase")
                         || prompt.toLowerCase().contains("rewrit"),
                 "prompt must carry the registered instruction for this strategy");
+    }
+
+    @Test
+    void expansionHeadLeadsWithKernelClauseAndKeepsOutputRulesAsSuffix() {
+        stubSwitch("ai.judge.variant.synonym-rewrite.enabled", "true");
+        stubReply("What is the failed-login threshold before the account locks?");
+
+        executor.expand("synonym-rewrite", SOURCE_QUESTION, null, 7L, 42L);
+
+        ArgumentCaptor<ChatCompletionRequest> captor = ArgumentCaptor.forClass(ChatCompletionRequest.class);
+        verify(chain).chat(captor.capture(), anyLong(), any(LlmFallbackNotice.class), anyBoolean());
+        List<ChatMessage> messages = captor.getValue().messages();
+        assertEquals(2, messages.size(), "one system head plus one user question turn");
+        ChatMessage system = messages.get(0);
+        assertEquals("system", system.role());
+        assertTrue(system.content().startsWith(BehaviorKernelAssembly.KERNEL_CLAUSE),
+                "the shared kernel clause leads the expansion head");
+        assertEquals(1, BehaviorKernelAssembly.kernelClauseCount(system.content()),
+                "the kernel clause rides exactly once");
+        assertTrue(system.content().strip().endsWith("no markdown fences."),
+                "the leg's output rules stay appended as the domain suffix");
+        assertFalse(system.content().contains("Output language:"),
+                "content fidelity governs this leg, so no output-language clause rides along");
+        assertEquals("Original question:\n" + SOURCE_QUESTION, messages.get(1).content(),
+                "the user turn carries the verbatim source question only");
     }
 
     @Test

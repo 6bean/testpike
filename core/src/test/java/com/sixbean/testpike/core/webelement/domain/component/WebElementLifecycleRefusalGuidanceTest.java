@@ -24,13 +24,13 @@ class WebElementLifecycleRefusalGuidanceTest {
         ServiceException refused = assertThrows(ServiceException.class,
                 () -> lifecycle.requireAllowed(WebElementLifecycle.CONFIRMED, 9));
         assertEquals(BizErrorCode.VALIDATION_ERROR, refused.getCode());
-        assertTrue(refused.getMessage().contains("当前 9"),
+        assertTrue(refused.getMessage().contains("element status 9"),
                 "refusal must echo the submitted value: " + refused.getMessage());
-        assertTrue(refused.getMessage().contains("0=候选"),
+        assertTrue(refused.getMessage().contains("0 candidate"),
                 "refusal must list allowed values: " + refused.getMessage());
-        assertTrue(refused.getMessage().contains("请"),
+        assertTrue(refused.getMessage().contains("set one of those values"),
                 "refusal must carry a next-action sentence: " + refused.getMessage());
-        assertTrue(refused.getMessage().contains("页面元素库"),
+        assertTrue(refused.getMessage().contains("Page element library"),
                 "refusal must name the reachable panel: " + refused.getMessage());
     }
 
@@ -40,11 +40,11 @@ class WebElementLifecycleRefusalGuidanceTest {
                 () -> lifecycle.requireAllowed(WebElementLifecycle.RETIRED,
                         WebElementLifecycle.CONFIRMED));
         assertEquals(BizErrorCode.STATE_MACHINE_REJECT, refused.getCode());
-        assertTrue(refused.getMessage().contains("退役"),
+        assertTrue(refused.getMessage().contains("retired"),
                 "refusal must name the current state: " + refused.getMessage());
-        assertTrue(refused.getMessage().contains("请改成"),
+        assertTrue(refused.getMessage().contains("pick an allowed move"),
                 "refusal must suggest the fix verb: " + refused.getMessage());
-        assertTrue(refused.getMessage().contains("页面元素库"),
+        assertTrue(refused.getMessage().contains("Page element library"),
                 "refusal must name the reachable panel: " + refused.getMessage());
     }
 }

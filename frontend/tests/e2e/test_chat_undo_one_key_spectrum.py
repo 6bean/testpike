@@ -29,7 +29,7 @@ import pytest
 from conftest import (BASE_URL, _set_sys_config_value, assert_no_errors,
                       hard_goto, inject_token, land_draft_frame, sql_query,
                       whitelist_expected_reject)
-from conftest import purge_project as _purge_project
+from conftest import purge_project as _purge_project, MOUNT_BUDGET_MS
 from conftest import seed_project as _seed_project
 from playwright.sync_api import expect
 from test_ai_chat_page import _wait_streaming_message
@@ -70,7 +70,7 @@ def test_chat_one_key_undo_spectrum(page, collectors, api_client, uniq):
 
         inject_token(page)
         page.goto(f"{BASE_URL}/#/ai/chat?projectId={pid}", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         undo_btn = page.locator('[data-test="chat-undo-btn"]')
 
         # Leg 1: one live streamed turn (real orchestrator) opens the session;

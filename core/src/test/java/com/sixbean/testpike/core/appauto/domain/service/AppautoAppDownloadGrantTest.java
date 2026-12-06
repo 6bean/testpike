@@ -115,7 +115,7 @@ class AppautoAppDownloadGrantTest {
     void unknownArtifactRefRejectedInPlainWords() {
         ServiceException e = assertThrows(ServiceException.class,
                 () -> appService.grantPackageDownload(taskId, "com.not.exists"));
-        assertTrue(e.getMessage().contains("包档案"), "实际=" + e.getMessage());
+        assertTrue(e.getMessage().contains("app archive"), "actual=" + e.getMessage());
     }
 
     @Test
@@ -131,11 +131,11 @@ class AppautoAppDownloadGrantTest {
             appService.uploadPackage(foreign, "X".getBytes(StandardCharsets.UTF_8), "x.apk");
             ServiceException e = assertThrows(ServiceException.class,
                     () -> appService.grantPackageDownload(taskId, "com.shop.demo"));
-            assertTrue(e.getMessage().contains("包档案"), "跨项目=人话拒（H1 隔离，禁静默借档）: "
+            assertTrue(e.getMessage().contains("app archive"), "cross-project refusal must read plainly: "
                     + e.getMessage());
             ServiceException byId = assertThrows(ServiceException.class,
                     () -> appService.grantPackageDownload(taskId, foreign));
-            assertTrue(byId.getMessage().contains("项目"), "编号引用跨项目同样人话拒: "
+            assertTrue(byId.getMessage().contains("project"), "numeric reference cross-project refusal must read plainly: "
                     + byId.getMessage());
         } finally {
             jdbcTemplate.update("DELETE FROM tp_appauto_app WHERE project_id = ?", otherProjectId);
@@ -150,7 +150,7 @@ class AppautoAppDownloadGrantTest {
                 "空档", "com.shop.empty", "1.0.0", "android", null));
         ServiceException e = assertThrows(ServiceException.class,
                 () -> appService.grantPackageDownload(taskId, id));
-        assertTrue(e.getMessage().contains("包工件") || e.getMessage().contains("未上传"),
+        assertTrue(e.getMessage().contains("no uploaded package artifact"),
                 "实际=" + e.getMessage());
     }
 

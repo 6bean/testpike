@@ -136,6 +136,12 @@ class RequirementDomainPermissionWiringTest {
                 "单点重挂未登记豁免=裸缺口（权限闸会先于域内判定拒掉）");
         assertTrue(PublicEndpointRegistry.isPublic("POST", "/api/v1/projects/7/requirements/reanchor"),
                 "按项目批量重挂未登记豁免=裸缺口");
+        assertNull(permOf("startReanchorRun", long.class, Long.class),
+                "批量重挂异步发起=同域写入闸（不得靠挂键放大或收窄）");
+        assertTrue(PublicEndpointRegistry.isPublic("POST", "/api/v1/projects/7/requirements/reanchor-runs"),
+                "批量重挂异步发起未登记豁免=裸缺口");
+        assertFalse(PublicEndpointRegistry.isPublic("GET", "/api/v1/projects/7/requirements/reanchor-runs"),
+                "method sensitive: the launch face only exists as a write path");
         assertFalse(PublicEndpointRegistry.isPublic("POST", "/api/v1/projects/7/requirements/8/reanchor"),
                 "{id} 模板禁外溢吞多段路径（批量口只有字面 reanchor 一段）");
     }

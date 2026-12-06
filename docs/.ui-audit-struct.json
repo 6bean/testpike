@@ -14,10 +14,20 @@
  "pending_count": 0,
  "fb3_merge_candidates": {},
  "fb4_touch_reconcile": {
-  "armed": false,
-  "touched": [],
+  "armed": true,
+  "touched": [
+   ".env.example",
+   "docs/.ui-audit-struct.json",
+   "docs/change-eval/裁决_自适应多轮目标探针接线口径_T789_20261203.md",
+   "docs/parallel_chain_state_ledger.json",
+   "docs/parallel_readiness_registry.json",
+   "frontend/tests/e2e/test_kb_admin.py",
+   "src/views/knowledge/KnowledgeDocListView.vue",
+   "tools/verification/l3-knowledge-rebuild-skip.py"
+  ],
   "violations": [],
-  "deferred": []
+  "deferred": [],
+  "touch_source": "git-diff-auto"
  },
  "s9_detail": {
   "src/views/batch/BatchListView.vue": {
@@ -99,5 +109,14 @@
  },
  "s12_detail": {},
  "s13_detail": {},
- "se1_detail": {}
+ "se1_detail": {},
+ "population": {
+  "views_files": 135,
+  "views_scanned": 135,
+  "route_pages": 82,
+  "dialog_hosts": 109,
+  "floor": 1,
+  "problems": [],
+  "arm_failures": []
+ }
 }

@@ -31,7 +31,7 @@ from conftest import (API_BASE, BASE_URL, TESTER_PASSWORD,
                       _set_sys_config_value, assert_no_errors, api_login,
                       inject_token, land_draft_frame, mk_tester,
                       pick_project_in_header, sql_query)
-from conftest import purge_project as _purge_project
+from conftest import purge_project as _purge_project, MOUNT_BUDGET_MS
 from conftest import seed_project as _seed_project
 from playwright.sync_api import expect
 from test_ai_chat_page import _wait_streaming_message
@@ -77,7 +77,7 @@ def _open_dock(page):
     expect(page.locator('[data-test="ai-chat-fab"]')).to_be_visible(timeout=15000)
     page.locator('[data-test="ai-chat-fab"]').click()
     inp = page.locator('[data-test="chat-dock-input"]')
-    expect(inp).to_be_visible(timeout=10000)
+    expect(inp).to_be_visible(timeout=MOUNT_BUDGET_MS)
     return inp
 
 
@@ -88,14 +88,14 @@ def _close_dock(page):
  first real mouse click that lands on the page behind it (native listener tally
  0, no console output, DB row unchanged)."""
     page.keyboard.press("Escape")
-    expect(page.locator('[data-test="ai-chat-dock"]')).not_to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="ai-chat-dock"]')).not_to_be_visible(timeout=MOUNT_BUDGET_MS)
 
 
 def _stream_turn(page, pid, tag, chat_page=False):
     """One real streamed turn; returns (sid, msg_id) of the sealed answer."""
     if chat_page:
         inp = page.locator('[data-test="chat-dock-input"]')
-        expect(inp).to_be_visible(timeout=10000)
+        expect(inp).to_be_visible(timeout=MOUNT_BUDGET_MS)
     else:
         inp = _open_dock(page)
     inp.fill(f"落地即时同步探针{tag}")
@@ -223,7 +223,7 @@ def test_detail_edit_state_keeps_dirty_and_saves_without_conflict(page, collecto
         _mark(page)
         page.locator('[data-test="detail-edit"]').click()
         title_inp = page.locator('[data-test="detail-edit-title"]')
-        expect(title_inp).to_be_visible(timeout=10000)
+        expect(title_inp).to_be_visible(timeout=MOUNT_BUDGET_MS)
         title_inp.fill(dirty_title)  # the one field the human is mid-edit on
 
         sid, msg_id = _stream_turn(page, pid, f"脏态{uniq}")
@@ -285,7 +285,7 @@ def test_requirement_list_other_tab_converges_without_reload(page, collectors, a
 
         tab2 = page.context.new_page()
         tab2.goto(f"{BASE_URL}/#/ai/chat?projectId={pid}", wait_until="domcontentloaded")
-        expect(tab2.locator('[data-test="chat-panel"]')).to_be_visible(timeout=10000)
+        expect(tab2.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         sid, msg_id = _stream_turn(tab2, pid, f"跨标签{uniq}", chat_page=True)
         _park({"executionId": 0, "objectType": "REQUIREMENT_WRITE",

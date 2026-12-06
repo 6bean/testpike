@@ -151,7 +151,7 @@ class ChatFrameInternalControllerTest {
 
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> controller.replay(session.id(), 0L, stranger));
-        assertTrue(ex.getMessage().contains("不属于当前用户"), ex.getMessage());
+        assertTrue(ex.getMessage().contains("belongs to another user"), ex.getMessage());
     }
 
     @Test
@@ -207,7 +207,7 @@ class ChatFrameInternalControllerTest {
 
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> controller.listMessages(session.id(), stranger));
-        assertTrue(ex.getMessage().contains("不属于当前用户"), ex.getMessage());
+        assertTrue(ex.getMessage().contains("belongs to another user"), ex.getMessage());
     }
 
     @Test
