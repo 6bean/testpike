@@ -42,6 +42,7 @@ Doors exercised:
 Three zero-tolerance checks ride every journey: 4xx/5xx, console
 error/warning, browser Issues (assert_no_errors bundles all three).
 """
+from conftest import MOUNT_BUDGET_MS  # shared mount visibility budget defined in conftest
 from r81_doors_shared import (  # noqa: F401  (single-source preamble)
     assert_dialog_zero_phantom_scrollbar,
     assert_no_errors,
@@ -102,7 +103,7 @@ def test_r81_package_credential_doors(logged_in, collectors, api_client, uniq):
         expect(btn).to_be_enabled(timeout=20000)
         btn.click()
         dlg = "[data-test='package-create-dialog']"
-        expect(page.locator(dlg)).to_be_visible(timeout=10000)
+        expect(page.locator(dlg)).to_be_visible(timeout=MOUNT_BUDGET_MS)
         assert_dialog_zero_phantom_scrollbar(page, dlg)
         _dismiss(page, dlg)
 
@@ -113,7 +114,7 @@ def test_r81_package_credential_doors(logged_in, collectors, api_client, uniq):
         expect(btn).to_be_enabled(timeout=20000)
         btn.click()
         dlg = "[data-test='credential-dialog']"
-        expect(page.locator(dlg)).to_be_visible(timeout=10000)
+        expect(page.locator(dlg)).to_be_visible(timeout=MOUNT_BUDGET_MS)
         assert_dialog_zero_phantom_scrollbar(page, dlg)
         _dismiss(page, dlg)
 
@@ -134,7 +135,7 @@ def test_r81_device_wall_doors(logged_in, collectors, api_client, uniq):
         expect(btn).to_be_enabled(timeout=20000)
         btn.click()
         dlg = "[data-test='device-wall-dialog']"
-        expect(page.locator(dlg)).to_be_visible(timeout=10000)
+        expect(page.locator(dlg)).to_be_visible(timeout=MOUNT_BUDGET_MS)
         assert_dialog_zero_phantom_scrollbar(page, dlg)
         _dismiss(page, dlg)
 
@@ -143,7 +144,7 @@ def test_r81_device_wall_doors(logged_in, collectors, api_client, uniq):
         expect(btn).to_be_enabled(timeout=20000)
         btn.click()
         wiz = "[data-test='onboard-wizard']"
-        expect(page.locator(wiz)).to_be_visible(timeout=10000)
+        expect(page.locator(wiz)).to_be_visible(timeout=MOUNT_BUDGET_MS)
         assert_dialog_zero_phantom_scrollbar(page, wiz)
         _dismiss(page, wiz)
 
@@ -164,7 +165,7 @@ def test_r81_element_engine_doors(logged_in, collectors, api_client, uniq):
         expect(btn).to_be_enabled(timeout=20000)
         btn.click()
         dlg = "[data-test='element-form-dialog']"
-        expect(page.locator(dlg)).to_be_visible(timeout=10000)
+        expect(page.locator(dlg)).to_be_visible(timeout=MOUNT_BUDGET_MS)
         assert_dialog_zero_phantom_scrollbar(page, dlg)
         _dismiss(page, dlg)
 
@@ -173,25 +174,25 @@ def test_r81_element_engine_doors(logged_in, collectors, api_client, uniq):
         # door 6: engine support drawer (720px; empty branch still no gutter)
         page.locator("[data-test='engine-support-btn']").click()
         drawer = "[data-test='engine-support-drawer']"
-        expect(page.locator(drawer)).to_be_visible(timeout=10000)
+        expect(page.locator(drawer)).to_be_visible(timeout=MOUNT_BUDGET_MS)
         assert_dialog_zero_phantom_scrollbar(page, drawer)
         _dismiss(page, drawer)
 
         # door 7: engine manage drawer over a baseline engine card
         manage = page.locator("[data-test='engine-manage-btn']").first
-        expect(manage).to_be_visible(timeout=15000)
+        expect(manage).to_be_visible(timeout=MOUNT_BUDGET_MS)
         manage.click()
         drawer = "[data-test='engine-manage-drawer']"
-        expect(page.locator(drawer)).to_be_visible(timeout=10000)
+        expect(page.locator(drawer)).to_be_visible(timeout=MOUNT_BUDGET_MS)
         assert_dialog_zero_phantom_scrollbar(page, drawer)
         _dismiss(page, drawer)
 
         # door 8: platform manage drawer over a baseline platform row
         prow = page.locator("[data-test='platform-manage-btn']").first
-        expect(prow).to_be_visible(timeout=15000)
+        expect(prow).to_be_visible(timeout=MOUNT_BUDGET_MS)
         prow.click()
         drawer = "[data-test='platform-manage-drawer']"
-        expect(page.locator(drawer)).to_be_visible(timeout=10000)
+        expect(page.locator(drawer)).to_be_visible(timeout=MOUNT_BUDGET_MS)
         assert_dialog_zero_phantom_scrollbar(page, drawer)
         _dismiss(page, drawer)
 
@@ -212,7 +213,7 @@ def test_r81_popup_reservation_doors(logged_in, collectors, api_client, uniq):
         expect(btn).to_be_enabled(timeout=20000)
         btn.click()
         dlg = "[data-test='popup-rule-learn-dialog']"
-        expect(page.locator(dlg)).to_be_visible(timeout=10000)
+        expect(page.locator(dlg)).to_be_visible(timeout=MOUNT_BUDGET_MS)
         assert_dialog_zero_phantom_scrollbar(page, dlg)
         _dismiss(page, dlg)
 
@@ -224,7 +225,7 @@ def test_r81_popup_reservation_doors(logged_in, collectors, api_client, uniq):
         expect(btn).to_be_enabled(timeout=20000)
         btn.click()
         dlg = "[data-test='reservation-create-dialog']"
-        expect(page.locator(dlg)).to_be_visible(timeout=10000)
+        expect(page.locator(dlg)).to_be_visible(timeout=MOUNT_BUDGET_MS)
         assert_dialog_zero_phantom_scrollbar(page, dlg)
         _dismiss(page, dlg)
 
@@ -244,17 +245,17 @@ def test_r81_package_upload_door(logged_in, collectors, api_client, uniq):
         # door 11 (row form): the upload door is only reachable over a real
         # package row; the seeded row must be listed before the dialog opens.
         row = page.locator("[data-test='package-package-name']").first
-        expect(row).to_be_visible(timeout=15000)
+        expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.locator("[data-test='package-upload-btn']").first.click()
         dlg = "[data-test='package-upload-dialog']"
-        expect(page.locator(dlg)).to_be_visible(timeout=10000)
+        expect(page.locator(dlg)).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator("[data-test='package-upload-target']")).to_contain_text(
             uniq[:6])
         assert_dialog_zero_phantom_scrollbar(page, dlg)
         # cancel button, not Escape: the file is never picked and no upload
         # request is issued.
         page.locator("[data-test='package-upload-cancel']").click()
-        expect(page.locator(dlg)).not_to_be_visible(timeout=10000)
+        expect(page.locator(dlg)).not_to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         assert_no_errors(collectors)
     finally:
@@ -280,7 +281,7 @@ def test_r81_reservation_booking_door(logged_in, collectors, api_client, uniq):
         expect(btn).to_be_enabled(timeout=20000)
         btn.click()
         dlg = "[data-test='reservation-create-dialog']"
-        expect(page.locator(dlg)).to_be_visible(timeout=10000)
+        expect(page.locator(dlg)).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.locator("[data-test='reservation-form-device']").click()
         # Keyboard path instead of popper mouse picking: the EP popper copy
         # resolved hidden in the live run (stale detached node), while the
@@ -289,12 +290,12 @@ def test_r81_reservation_booking_door(logged_in, collectors, api_client, uniq):
         page.keyboard.press("ArrowDown")
         page.keyboard.press("Enter")
         expect(page.locator("[data-test='reservation-form-device']")).to_contain_text(
-            uniq[:6], timeout=10000)
+            uniq[:6], timeout=MOUNT_BUDGET_MS)
         assert_dialog_zero_phantom_scrollbar(page, dlg)
         # Cancel button, not Escape: with focus held on the device select,
         # the first Escape is consumed by the dropdown layer (verified live).
         page.locator("[data-test='reservation-create-cancel']").click()
-        expect(page.locator(dlg)).not_to_be_visible(timeout=10000)
+        expect(page.locator(dlg)).not_to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         assert_no_errors(collectors)
     finally:

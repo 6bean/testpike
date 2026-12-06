@@ -24,6 +24,7 @@ import pytest
 from conftest import (
     ADMIN_PASSWORD,
     BASE_URL,
+    MOUNT_BUDGET_MS,
     api_login,
     assert_no_errors,
     inject_user_token,
@@ -83,53 +84,53 @@ def test_r81_extraction_doors_spectrum(page, collectors, api_client, uniq):
         )
         page.reload(wait_until="domcontentloaded")
         expect(page.locator('[data-test="doc-list-page"]')).to_be_visible(
-            timeout=15000
+            timeout=MOUNT_BUDGET_MS
         )
         expect(
             page.locator('[data-test="doc-table"] tbody tr').first
-        ).to_be_visible(timeout=15000)
+        ).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # --- door 1: extract-preview dialog (open, measure, Esc; the
         # start-extraction button inside is never clicked)
         _open_row_action(page, 0, "extract")
         extract_dialog = '[data-test="extract-dialog"]'
-        expect(page.locator(extract_dialog)).to_be_visible(timeout=10000)
+        expect(page.locator(extract_dialog)).to_be_visible(timeout=MOUNT_BUDGET_MS)
         extract_gauge = assert_dialog_zero_phantom_scrollbar(
             page, extract_dialog
         )
         print(f"[GAUGE] extract-dialog {extract_gauge}", flush=True)
         page.keyboard.press("Escape")
-        expect(page.locator(extract_dialog)).not_to_be_visible(timeout=10000)
+        expect(page.locator(extract_dialog)).not_to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # --- door 2 + 3: document-set drawer and its create dialog
         page.locator('[data-test="doc-set-manage-btn"]').click()
         drawer = '[data-test="doc-set-manage-drawer"]'
-        expect(page.locator(drawer)).to_be_visible(timeout=10000)
+        expect(page.locator(drawer)).to_be_visible(timeout=MOUNT_BUDGET_MS)
         drawer_gauge = assert_dialog_zero_phantom_scrollbar(page, drawer)
         print(f"[GAUGE] doc-set-manage-drawer {drawer_gauge}", flush=True)
         page.locator('[data-test="doc-set-create-btn"]').click()
         create_dialog = '[data-test="doc-set-create-dialog"]'
-        expect(page.locator(create_dialog)).to_be_visible(timeout=10000)
+        expect(page.locator(create_dialog)).to_be_visible(timeout=MOUNT_BUDGET_MS)
         create_gauge = assert_dialog_zero_phantom_scrollbar(
             page, create_dialog
         )
         print(f"[GAUGE] doc-set-create-dialog {create_gauge}", flush=True)
         page.locator('[data-test="doc-set-create-cancel"]').click()
-        expect(page.locator(create_dialog)).not_to_be_visible(timeout=10000)
+        expect(page.locator(create_dialog)).not_to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.keyboard.press("Escape")
-        expect(page.locator(drawer)).not_to_be_visible(timeout=10000)
+        expect(page.locator(drawer)).not_to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # --- door 4: bundle-assign dialog from the batch bar
         select_all_rows(page)
         page.locator('[data-test="doc-set-assign-btn"]').click()
         assign_dialog = '[data-test="doc-assign-dialog"]'
-        expect(page.locator(assign_dialog)).to_be_visible(timeout=10000)
+        expect(page.locator(assign_dialog)).to_be_visible(timeout=MOUNT_BUDGET_MS)
         assign_gauge = assert_dialog_zero_phantom_scrollbar(
             page, assign_dialog
         )
         print(f"[GAUGE] doc-assign-dialog {assign_gauge}", flush=True)
         page.locator('[data-test="doc-assign-cancel"]').click()
-        expect(page.locator(assign_dialog)).not_to_be_visible(timeout=10000)
+        expect(page.locator(assign_dialog)).not_to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         assert_no_errors(collectors)
     finally:

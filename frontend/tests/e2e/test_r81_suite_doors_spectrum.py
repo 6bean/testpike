@@ -19,7 +19,7 @@ deliberately not repeated here — R40 single source):
 Three zero-tolerance checks ride every journey: 4xx/5xx, console
 error/warning, browser Issues (assert_no_errors bundles all three).
 """
-from conftest import hard_goto, row_cmd
+from conftest import hard_goto, row_cmd, MOUNT_BUDGET_MS
 from r81_doors_shared import (  # noqa: F401  (single-source preamble)
     ADMIN_PASSWORD,
     BASE_URL,
@@ -34,7 +34,7 @@ from r81_doors_shared import (  # noqa: F401  (single-source preamble)
 
 def _goto_suites(page, pid):
     hard_goto(page, f"{BASE_URL}/#/cases?projectId={pid}&tab=suites")
-    expect(page.locator('[data-test="suite-create-btn"]')).to_be_enabled(timeout=15000)
+    expect(page.locator('[data-test="suite-create-btn"]')).to_be_enabled(timeout=MOUNT_BUDGET_MS)
 
 
 def _seed_project_suite(api_client, uniq):
@@ -73,9 +73,9 @@ def test_r81_suite_edit_dialog_door(page, collectors, api_client, uniq):
         door = page.locator('[data-test="suite-dialog"]')
         row = page.locator('[data-test="suite-table"] tbody tr').filter(
             has_text=f"R81SU suite {suffix}").first
-        expect(row).to_be_visible(timeout=10000)
+        expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)
         row.locator('[data-test="suite-edit-btn"]').click()
-        expect(door).to_be_visible(timeout=10000)
+        expect(door).to_be_visible(timeout=MOUNT_BUDGET_MS)
         gauge = assert_dialog_zero_phantom_scrollbar(page, '[data-test="suite-dialog"]')
         assert gauge["kind"] == "dialog", f"unexpected door kind: {gauge}"
         page.keyboard.press("Escape")
@@ -97,11 +97,11 @@ def test_r81_suite_detail_drawer_door(page, collectors, api_client, uniq):
 
         row = page.locator('[data-test="suite-table"] tbody tr').filter(
             has_text=f"R81SU suite {suffix}").first
-        expect(row).to_be_visible(timeout=10000)
+        expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)
         row.locator('[data-test="suite-name-link"]').click()
         drawer = page.locator('[data-test="suite-detail-drawer"]')
-        expect(drawer).to_be_visible(timeout=10000)
-        expect(drawer).to_contain_text(f"R81SU suite {suffix}", timeout=10000)
+        expect(drawer).to_be_visible(timeout=MOUNT_BUDGET_MS)
+        expect(drawer).to_contain_text(f"R81SU suite {suffix}", timeout=MOUNT_BUDGET_MS)
         gauge = assert_dialog_zero_phantom_scrollbar(page, '[data-test="suite-detail-drawer"]')
         assert gauge["kind"] == "drawer", f"unexpected door kind: {gauge}"
         page.keyboard.press("Escape")

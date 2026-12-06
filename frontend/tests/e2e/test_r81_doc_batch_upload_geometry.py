@@ -21,7 +21,7 @@ import os
 from dialog_geometry_probe import footer_stays_pinned, measure_dialog
 from playwright.sync_api import expect
 
-from conftest import BASE_URL
+from conftest import BASE_URL, MOUNT_BUDGET_MS
 
 SHOT_DIR = os.environ.get(
     "TP_R81_SHOT_DIR",
@@ -58,10 +58,10 @@ def _open_upload(page, pid):
     page.goto(f"{BASE_URL}/#/documents?projectId={pid}", wait_until="domcontentloaded")
     btn = page.locator(TRIGGER).first
     try:
-        expect(btn).to_be_visible(timeout=10000)
+        expect(btn).to_be_visible(timeout=MOUNT_BUDGET_MS)
     except AssertionError:
         page.reload(wait_until="domcontentloaded")
-        expect(btn).to_be_visible(timeout=15000)
+        expect(btn).to_be_visible(timeout=MOUNT_BUDGET_MS)
     btn.click()
     expect(page.locator(DIALOG)).to_be_visible(timeout=5000)
 

@@ -37,7 +37,7 @@ from r81_doors_shared import (  # noqa: F401  (single-source preamble)
     pytest,
     pytestmark,
 )
-from conftest import slot_psql
+from conftest import slot_psql, MOUNT_BUDGET_MS
 
 
 def test_r81_monitor_report_doors_spectrum(page, collectors, api_client, uniq):
@@ -80,13 +80,13 @@ def test_r81_monitor_report_doors_spectrum(page, collectors, api_client, uniq):
         # ── Doors 1-2 on the monitor page ──
         page.goto(f"{BASE_URL}/#/monitor?projectId={pid}", wait_until="domcontentloaded")
         page.reload(wait_until="domcontentloaded")
-        expect(page.locator('[data-test="monitor-page"]')).to_be_visible(timeout=15000)
+        expect(page.locator('[data-test="monitor-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         create_btn = page.locator('[data-test="monitor-create-btn"]')
         expect(create_btn).to_be_enabled(timeout=20000)
         create_btn.click()
         wizard = page.locator('[data-test="monitor-wizard"]')
-        expect(wizard).to_be_visible(timeout=10000)
+        expect(wizard).to_be_visible(timeout=MOUNT_BUDGET_MS)
         gauge1 = assert_dialog_zero_phantom_scrollbar(page, '[data-test="monitor-wizard"]')
         assert gauge1["kind"] == "dialog", f"unexpected door kind: {gauge1}"
         page.keyboard.press("Escape")
@@ -96,7 +96,7 @@ def test_r81_monitor_report_doors_spectrum(page, collectors, api_client, uniq):
         expect(tile).to_be_visible(timeout=20000)
         tile.click()
         mon_drw = page.locator('[data-test="monitor-drawer"]')
-        expect(mon_drw).to_be_visible(timeout=10000)
+        expect(mon_drw).to_be_visible(timeout=MOUNT_BUDGET_MS)
         gauge2 = assert_dialog_zero_phantom_scrollbar(page, '[data-test="monitor-drawer"]')
         assert gauge2["kind"] == "drawer", f"unexpected door kind: {gauge2}"
         page.keyboard.press("Escape")
@@ -105,13 +105,13 @@ def test_r81_monitor_report_doors_spectrum(page, collectors, api_client, uniq):
         # ── Doors 3-4 on the test report page ──
         page.goto(f"{BASE_URL}/#/test-report?projectId={pid}", wait_until="domcontentloaded")
         page.reload(wait_until="domcontentloaded")
-        expect(page.locator('[data-test="test-report-page"]')).to_be_visible(timeout=15000)
+        expect(page.locator('[data-test="test-report-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         gen_btn = page.locator('[data-test="report-generate-btn"]')
         expect(gen_btn).to_be_enabled(timeout=20000)
         gen_btn.click()
         gen_dlg = page.locator('[data-test="report-gen-dialog"]')
-        expect(gen_dlg).to_be_visible(timeout=10000)
+        expect(gen_dlg).to_be_visible(timeout=MOUNT_BUDGET_MS)
         gauge3 = assert_dialog_zero_phantom_scrollbar(page, '[data-test="report-gen-dialog"]')
         assert gauge3["kind"] == "dialog", f"unexpected door kind: {gauge3}"
         page.keyboard.press("Escape")
@@ -122,7 +122,7 @@ def test_r81_monitor_report_doors_spectrum(page, collectors, api_client, uniq):
         expect(row).to_be_visible(timeout=20000)
         row.locator('[data-test="report-detail-btn"]').click()
         rep_drw = page.locator('[data-test="report-detail-drawer"]')
-        expect(rep_drw).to_be_visible(timeout=10000)
+        expect(rep_drw).to_be_visible(timeout=MOUNT_BUDGET_MS)
         gauge4 = assert_dialog_zero_phantom_scrollbar(page, '[data-test="report-detail-drawer"]')
         assert gauge4["kind"] == "drawer", f"unexpected door kind: {gauge4}"
         page.keyboard.press("Escape")

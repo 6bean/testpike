@@ -24,6 +24,7 @@ import pytest
 from conftest import (
     ADMIN_PASSWORD,
     BASE_URL,
+    MOUNT_BUDGET_MS,
     assert_no_errors,
     inject_user_token,
 )
@@ -62,7 +63,7 @@ def test_r81_defect_doors_spectrum(page, collectors, api_client, uniq):
         expect(create_btn).to_be_enabled(timeout=20000)
         create_btn.click()
         create_dlg = page.locator('[data-test="defect-create-dialog"]')
-        expect(create_dlg).to_be_visible(timeout=10000)
+        expect(create_dlg).to_be_visible(timeout=MOUNT_BUDGET_MS)
         gauge1 = assert_dialog_zero_phantom_scrollbar(
             page, '[data-test="defect-create-dialog"]')
         assert gauge1["kind"] == "dialog", f"unexpected door kind: {gauge1}"
@@ -74,7 +75,7 @@ def test_r81_defect_doors_spectrum(page, collectors, api_client, uniq):
         expect(row).to_be_visible(timeout=20000)
         row.locator('[data-test="defect-edit-btn"]').click()
         edit_dlg = page.locator('[data-test="defect-edit-dialog"]')
-        expect(edit_dlg).to_be_visible(timeout=10000)
+        expect(edit_dlg).to_be_visible(timeout=MOUNT_BUDGET_MS)
         # Element Plus el-input forwards attrs onto the native input, so the
         # data-test anchor IS the input here (no inner layer to descend).
         expect(page.locator('[data-test="defect-edit-title"]')).to_have_value(title)
@@ -87,9 +88,9 @@ def test_r81_defect_doors_spectrum(page, collectors, api_client, uniq):
         # ── Door 3: detail drawer ──
         row.locator('[data-test="defect-detail-btn"]').click()
         drawer = page.locator('[data-test="defect-detail-drawer"]')
-        expect(drawer).to_be_visible(timeout=10000)
+        expect(drawer).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="defect-detail-title"]')).to_contain_text(
-            title, timeout=10000)
+            title, timeout=MOUNT_BUDGET_MS)
         gauge3 = assert_dialog_zero_phantom_scrollbar(
             page, '[data-test="defect-detail-drawer"]')
         assert gauge3["kind"] == "drawer", f"unexpected door kind: {gauge3}"

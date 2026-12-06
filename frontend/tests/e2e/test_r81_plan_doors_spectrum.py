@@ -23,6 +23,7 @@ throwaway project, its env and one draft plan row seeded through the API
 Three zero-tolerance checks ride the journey: 4xx/5xx, console
 error/warning, browser Issues (assert_no_errors bundles all three).
 """
+from conftest import MOUNT_BUDGET_MS  # shared mount visibility budget defined in conftest
 from r81_doors_shared import (  # noqa: F401  (single-source preamble)
     ADMIN_PASSWORD,
     BASE_URL,
@@ -66,12 +67,12 @@ def test_r81_plan_doors_spectrum(page, collectors, api_client, uniq):
         page.goto(f"{BASE_URL}/#/plans?projectId={pid}",
                   wait_until="domcontentloaded")
         page.reload(wait_until="domcontentloaded")
-        expect(page.locator('[data-test="plan-list-page"]')).to_be_visible(timeout=15000)
+        expect(page.locator('[data-test="plan-list-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         create_btn = page.locator('[data-test="plan-create-btn"]')
         expect(create_btn).to_be_enabled(timeout=20000)
         create_btn.click()
         wizard = page.locator('[data-test="plan-wizard-dialog"]')
-        expect(wizard).to_be_visible(timeout=10000)
+        expect(wizard).to_be_visible(timeout=MOUNT_BUDGET_MS)
         gauge1 = assert_dialog_zero_phantom_scrollbar(
             page, '[data-test="plan-wizard-dialog"]')
         assert gauge1["kind"] == "dialog", f"unexpected door kind: {gauge1}"
@@ -80,15 +81,15 @@ def test_r81_plan_doors_spectrum(page, collectors, api_client, uniq):
 
         # ── Plan detail page ──
         page.goto(f"{BASE_URL}/#/plans/{plan_id}", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="plan-detail-page"]')).to_be_visible(timeout=15000)
+        expect(page.locator('[data-test="plan-detail-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # ── Door 2: register-deviation dialog (no root anchor: door is the
         #    radio group inside the form) ──
         dev_btn = page.locator('[data-test="plan-deviation-add"]')
-        expect(dev_btn).to_be_visible(timeout=15000)
+        expect(dev_btn).to_be_visible(timeout=MOUNT_BUDGET_MS)
         dev_btn.click()
         dev_door = page.locator('[data-test="deviation-type"]')
-        expect(dev_door).to_be_visible(timeout=10000)
+        expect(dev_door).to_be_visible(timeout=MOUNT_BUDGET_MS)
         gauge2 = assert_dialog_zero_phantom_scrollbar(
             page, '[data-test="deviation-type"]')
         assert gauge2["kind"] == "dialog", f"unexpected door kind: {gauge2}"
@@ -97,10 +98,10 @@ def test_r81_plan_doors_spectrum(page, collectors, api_client, uniq):
 
         # ── Door 3: assign dialog (closed via the cancel footer button) ──
         assign_btn = page.locator('[data-test="plan-detail-assign"]')
-        expect(assign_btn).to_be_visible(timeout=15000)
+        expect(assign_btn).to_be_visible(timeout=MOUNT_BUDGET_MS)
         assign_btn.click()
         asg_door = page.locator('[data-test="plan-assign-select"]')
-        expect(asg_door).to_be_visible(timeout=10000)
+        expect(asg_door).to_be_visible(timeout=MOUNT_BUDGET_MS)
         gauge3 = assert_dialog_zero_phantom_scrollbar(
             page, '[data-test="plan-assign-select"]')
         assert gauge3["kind"] == "dialog", f"unexpected door kind: {gauge3}"

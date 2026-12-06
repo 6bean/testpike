@@ -17,7 +17,7 @@ for the tool command door family).
 Three zero-tolerance checks ride every journey: 4xx/5xx, console
 error/warning, browser Issues (assert_no_errors bundles all three).
 """
-from conftest import hard_goto, row_cmd
+from conftest import hard_goto, row_cmd, MOUNT_BUDGET_MS
 from r81_doors_shared import (  # noqa: F401  (single-source preamble)
     ADMIN_PASSWORD,
     BASE_URL,
@@ -32,7 +32,7 @@ from r81_doors_shared import (  # noqa: F401  (single-source preamble)
 
 def _goto_tools(page):
     hard_goto(page, f"{BASE_URL}/#/tools")
-    expect(page.locator('[data-test="tool-list-page"]')).to_be_visible(timeout=15000)
+    expect(page.locator('[data-test="tool-list-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
 
 def _search_row(page, name):
@@ -77,10 +77,10 @@ def test_r81_tool_detail_drawer_door(page, collectors, api_client, uniq):
         _goto_tools(page)
 
         row = _search_row(page, draft_name)
-        expect(row).to_be_visible(timeout=10000)
+        expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)
         row_cmd(page, row, "detail")
         drawer = page.locator('[data-test="tool-detail-drawer"]')
-        expect(drawer).to_be_visible(timeout=10000)
+        expect(drawer).to_be_visible(timeout=MOUNT_BUDGET_MS)
         gauge = assert_dialog_zero_phantom_scrollbar(page, '[data-test="tool-detail-drawer"]')
         assert gauge["kind"] == "drawer", f"unexpected door kind: {gauge}"
         _close_door(page, '[data-test="tool-detail-drawer"]')

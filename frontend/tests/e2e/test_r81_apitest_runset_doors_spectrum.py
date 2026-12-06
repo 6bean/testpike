@@ -24,6 +24,7 @@ import pytest
 from conftest import (
     ADMIN_PASSWORD,
     BASE_URL,
+    MOUNT_BUDGET_MS,
     assert_no_errors,
     inject_user_token,
 )
@@ -73,7 +74,7 @@ def test_r81_apitest_runset_doors_spectrum(page, collectors, api_client, uniq):
         expect(run_btn).to_be_enabled(timeout=20000)
         run_btn.click()
         dlg = page.locator('[data-test="apitest-runset-dialog"]')
-        expect(dlg).to_be_visible(timeout=10000)
+        expect(dlg).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="apitest-runset-preview-row"]')).to_have_count(6)
         gauge = assert_dialog_zero_phantom_scrollbar(
             page, '[data-test="apitest-runset-dialog"]')
@@ -84,8 +85,8 @@ def test_r81_apitest_runset_doors_spectrum(page, collectors, api_client, uniq):
         # ── Door 2: run-history drawer (empty ledger is a real body) ──
         page.locator('[data-test="apitest-runset-history-btn"]').click()
         drawer = page.locator('[data-test="apitest-runset-drawer"]')
-        expect(drawer).to_be_visible(timeout=10000)
-        expect(page.locator('[data-test="apitest-runset-history-empty"]')).to_be_visible(timeout=10000)
+        expect(drawer).to_be_visible(timeout=MOUNT_BUDGET_MS)
+        expect(page.locator('[data-test="apitest-runset-history-empty"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         gauge2 = assert_dialog_zero_phantom_scrollbar(
             page, '[data-test="apitest-runset-drawer"]')
         assert gauge2["kind"] == "drawer", f"unexpected door kind: {gauge2}"
@@ -95,12 +96,12 @@ def test_r81_apitest_runset_doors_spectrum(page, collectors, api_client, uniq):
         # ── Door 3: spec-subscription drawer (datasource dropdown entry) ──
         page.locator('[data-test="apitest-datasource-menu"]').first.click()
         sub_btn = page.locator('[data-test="apitest-subscription-btn"]')
-        expect(sub_btn).to_be_enabled(timeout=10000)
+        expect(sub_btn).to_be_enabled(timeout=MOUNT_BUDGET_MS)
         sub_btn.click()
         sub_drawer = page.locator('[data-test="apitest-subscription-drawer"]')
-        expect(sub_drawer).to_be_visible(timeout=10000)
+        expect(sub_drawer).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="spec-subscription-panel"]')).to_be_visible(
-            timeout=15000)
+            timeout=MOUNT_BUDGET_MS)
         gauge3 = assert_dialog_zero_phantom_scrollbar(
             page, '[data-test="apitest-subscription-drawer"]')
         assert gauge3["kind"] == "drawer", f"unexpected door kind: {gauge3}"

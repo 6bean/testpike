@@ -8,7 +8,7 @@ EXECUTOR_API_URL still wins.
 """
 import os
 
-from executor.config import ExecutorConfig
+from config import ExecutorConfig
 
 
 def _clean_env(monkeypatch):

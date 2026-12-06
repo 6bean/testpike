@@ -26,7 +26,7 @@ import uuid
 
 import psycopg2
 import pytest
-from conftest import BASE_URL, assert_no_errors
+from conftest import BASE_URL, assert_no_errors, MOUNT_BUDGET_MS
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 from playwright.sync_api import expect
 from web_element_ledger_kit import dsn, purge_ledger_fixture
@@ -54,37 +54,37 @@ def bare_project():
 
 def _close_and_await(page, door_sel):
     page.keyboard.press("Escape")
-    expect(page.locator(door_sel)).not_to_be_visible(timeout=10000)
+    expect(page.locator(door_sel)).not_to_be_visible(timeout=MOUNT_BUDGET_MS)
 
 
 def test_r81_prompt_template_doors_spectrum(logged_in, collectors):
     page = logged_in
     page.goto(f"{BASE_URL}/#/prompt-templates", wait_until="domcontentloaded")
     expect(page.locator("[data-test='prompt-tpl-page']")).to_be_visible(
-        timeout=15000
+        timeout=MOUNT_BUDGET_MS
     )
     expect(page.locator("[data-test='prompt-tpl-family-table']")).to_be_visible(
-        timeout=15000
+        timeout=MOUNT_BUDGET_MS
     )
 
     # --- door 1: save dialog (open + measure + cancel, zero writes)
     page.locator("[data-test='prompt-tpl-new']").click()
     save_dialog = "[data-test='prompt-tpl-save-dialog']"
-    expect(page.locator(save_dialog)).to_be_visible(timeout=10000)
+    expect(page.locator(save_dialog)).to_be_visible(timeout=MOUNT_BUDGET_MS)
     assert_dialog_zero_phantom_scrollbar(page, save_dialog)
     page.locator("[data-test='prompt-tpl-save-cancel']").click()
-    expect(page.locator(save_dialog)).not_to_be_visible(timeout=10000)
+    expect(page.locator(save_dialog)).not_to_be_visible(timeout=MOUNT_BUDGET_MS)
 
     # --- door 2: detail drawer over a real factory template
     page.locator("[data-test='prompt-tpl-open-family']").first.click()
     expect(page.locator("[data-test='prompt-tpl-table']")).to_be_visible(
-        timeout=15000
+        timeout=MOUNT_BUDGET_MS
     )
     page.locator("[data-test='prompt-tpl-view']").first.click()
     detail_drawer = "[data-test='prompt-tpl-detail-drawer']"
-    expect(page.locator(detail_drawer)).to_be_visible(timeout=10000)
+    expect(page.locator(detail_drawer)).to_be_visible(timeout=MOUNT_BUDGET_MS)
     expect(page.locator("[data-test='prompt-tpl-detail-content']")).to_be_visible(
-        timeout=10000
+        timeout=MOUNT_BUDGET_MS
     )
     assert_dialog_zero_phantom_scrollbar(page, detail_drawer)
     _close_and_await(page, detail_drawer)
@@ -99,7 +99,7 @@ def test_r81_site_profile_doors_spectrum(logged_in, collectors, bare_project):
         wait_until="domcontentloaded",
     )
     expect(page.locator("[data-test='web-element-ledger-page']")).to_be_visible(
-        timeout=15000
+        timeout=MOUNT_BUDGET_MS
     )
 
     # --- door 3: the site-profile drawer body itself.
@@ -108,19 +108,19 @@ def test_r81_site_profile_doors_spectrum(logged_in, collectors, bare_project):
     # (the AI chat dock and the tail drawer host different roots).
     page.locator("[data-test='ledger-profile-btn']").click()
     drawer = ".el-drawer:has([data-test='profile-toolbar'])"
-    expect(page.locator(drawer)).to_be_visible(timeout=10000)
+    expect(page.locator(drawer)).to_be_visible(timeout=MOUNT_BUDGET_MS)
     expect(page.locator("[data-test='profile-toolbar']")).to_be_visible(
-        timeout=10000
+        timeout=MOUNT_BUDGET_MS
     )
     assert_dialog_zero_phantom_scrollbar(page, drawer)
 
     # --- door 4: create-profile dialog inside the drawer (cancel only)
     page.locator("[data-test='profile-create-btn']").click()
     form = "[data-test='profile-form']"
-    expect(page.locator(form)).to_be_visible(timeout=10000)
+    expect(page.locator(form)).to_be_visible(timeout=MOUNT_BUDGET_MS)
     assert_dialog_zero_phantom_scrollbar(page, form)
     page.locator("[data-test='profile-form-cancel']").click()
-    expect(page.locator(form)).not_to_be_visible(timeout=10000)
+    expect(page.locator(form)).not_to_be_visible(timeout=MOUNT_BUDGET_MS)
 
     _close_and_await(page, drawer)
     assert_no_errors(collectors)

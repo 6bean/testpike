@@ -119,6 +119,9 @@ class CaseWriteDraftFlowTest {
         for (long sideProject : sideProjectIds) {
             jdbcTemplate.update("DELETE FROM tp_project WHERE id = ?", sideProject);
         }
+        // Catalog fixtures ride this ephemeral project; drop them first so
+        // the project delete never trips its foreign key (cleanup by own anchor).
+        jdbcTemplate.update("DELETE FROM tp_project_env WHERE project_id = ?", projectId);
         jdbcTemplate.update("DELETE FROM tp_project WHERE id = ?", projectId);
         jdbcTemplate.update("DELETE FROM tp_user WHERE id = ?", userId);
     }
@@ -272,6 +275,40 @@ class CaseWriteDraftFlowTest {
                 Integer.class, message);
         assertNotNull(rows);
         assertEquals(0, rows.intValue(), "a snapshot with no body is not confirmable");
+    }
+
+    @Test
+    void caseWriteFramePinsTheWovenReferencesOntoTheLiveFrameMeta() {
+        // The live card renders from the frame meta side channel, so the
+        // reference weave that lands in the ledger row must ride the very
+        // same frame the human chooses on — otherwise the stream shows the
+        // plain text and only a reload reveals the decorated payload.
+        String refKey = "envref" + tag.substring(5);
+        jdbcTemplate.update("INSERT INTO tp_project_env "
+                        + "(project_id, name, env_type, base_url, config_json) VALUES (?, ?, 2, ?, ?::jsonb)",
+                projectId, tag, "http://catalog.local", "{\"" + refKey + "\": \"1\"}");
+        String body = "{\"title\":\"woven anchor\",\"steps\":[{\"stepNo\":1,"
+                + "\"description\":\"open the page and record " + refKey + "\",\"isAssert\":0}]}";
+        long message = frameService.openMessage(sessionId, "assistant", null);
+        long seq;
+        try {
+            seq = frameService.appendFrame(sessionId, message, ChatFrameType.DRAFT,
+                    "woven draft", objectMapper.writeValueAsString(Map.of(
+                            "objectType", "CASE_WRITE", "caseId", 0, "baseVersion", 0,
+                            "actionJson", body)));
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+        String stored = jdbcTemplate.queryForObject(
+                "SELECT payload_json::text FROM tp_ai_chat_draft WHERE message_id = ?",
+                String.class, message);
+        assertTrue(stored.contains("{{ENV:" + refKey + "}}"),
+                "the ledger payload carries the woven reference form");
+        String meta = jdbcTemplate.queryForObject(
+                "SELECT meta_json::text FROM tp_ai_chat_frame WHERE session_id = ? AND seq = ?",
+                String.class, sessionId, seq);
+        assertTrue(meta.contains("{{ENV:" + refKey + "}}") && meta.contains("autoRefs"),
+                "the live frame meta pins the woven payload the card renders from");
     }
 
     @Test

@@ -38,7 +38,7 @@ from r81_doors_shared import (  # noqa: F401  (single-source preamble)
     pytest,
     pytestmark,
 )
-from conftest import API_BASE
+from conftest import API_BASE, MOUNT_BUDGET_MS
 
 _V1 = {
     "openapi": "3.0.1",
@@ -93,14 +93,14 @@ def test_r81_apinventory_doors_spectrum(page, collectors, api_client, uniq):
         page.goto(f"{BASE_URL}/#/api-inventory?projectId={pid}",
                   wait_until="domcontentloaded")
         page.reload(wait_until="domcontentloaded")
-        expect(page.locator('[data-test="api-inventory-page"]')).to_be_visible(timeout=15000)
+        expect(page.locator('[data-test="api-inventory-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # ── Door 1: URL-pull dialog (never submitted, closed by its cancel) ──
         url_btn = page.locator('[data-test="api-inventory-url-btn"]')
         expect(url_btn).to_be_enabled(timeout=20000)
         url_btn.click()
         url_dlg = page.locator('[data-test="api-inventory-url-dialog"]')
-        expect(url_dlg).to_be_visible(timeout=10000)
+        expect(url_dlg).to_be_visible(timeout=MOUNT_BUDGET_MS)
         gauge1 = assert_dialog_zero_phantom_scrollbar(
             page, '[data-test="api-inventory-url-dialog"]')
         assert gauge1["kind"] == "dialog", f"unexpected door kind: {gauge1}"
@@ -110,19 +110,19 @@ def test_r81_apinventory_doors_spectrum(page, collectors, api_client, uniq):
         # ── Door 2: version-compare drawer on the seeded two-version chain ──
         page.locator('[data-test="api-inventory-filter-spec"]').click()
         option = page.locator(".el-select-dropdown__item", has_text=name).first
-        expect(option).to_be_visible(timeout=10000)
+        expect(option).to_be_visible(timeout=MOUNT_BUDGET_MS)
         option.click()
         compare_btn = page.locator('[data-test="api-inventory-compare-btn"]')
-        expect(compare_btn).to_be_enabled(timeout=10000)
+        expect(compare_btn).to_be_enabled(timeout=MOUNT_BUDGET_MS)
         compare_btn.click()
         cmp_drw = page.locator('[data-test="api-inventory-compare-drawer"]')
-        expect(cmp_drw).to_be_visible(timeout=10000)
+        expect(cmp_drw).to_be_visible(timeout=MOUNT_BUDGET_MS)
         # Real diff content must be on screen before measuring (the drawer
         # branch of the gauge judges the body as rendered, not as planned).
         expect(page.locator('[data-test="api-inventory-compare-counts"]')
-               ).to_be_visible(timeout=10000)
+               ).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="api-inventory-compare-added-row"]')
-               ).to_have_count(1, timeout=10000)
+               ).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         gauge2 = assert_dialog_zero_phantom_scrollbar(
             page, '[data-test="api-inventory-compare-drawer"]')
         assert gauge2["kind"] == "drawer", f"unexpected door kind: {gauge2}"

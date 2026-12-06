@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tricky fixture: nested iframe (parent)</title>
+</head>
+<body>
+  <h2>Nested frame fixture</h2>
+  <p>The form lives inside a same-origin iframe. Top-level locators never
+     pierce frame boundaries, so the child is addressed either through the
+     frame context or through its own URL. The child page also echoes its
+     submitted value back here via postMessage.</p>
+  <iframe data-testid="frame-host" name="tricky-child"
+          src="tricky-frame-child.html" width="360" height="200"
+          title="tricky child form"></iframe>
+  <p>Parent echo: <span id="frame-echo" data-testid="frame-echo"></span></p>
+<script>
+window.addEventListener('message', function (ev) {
+  var value = String((ev.data && ev.data.value) || '');
+  if (value) document.getElementById('frame-echo').textContent = 'frame-echo:' + value;
+});
+</script>
+</body>
+</html>

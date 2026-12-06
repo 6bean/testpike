@@ -1,0 +1,16 @@
+{
+  "version": "v2",
+  "caseId": "TC-FIXTURE-FRAME-001",
+  "title": "Nested iframe: assert the frame hook on the parent, then drive the child page URL directly",
+  "endType": "web",
+  "setup": [
+    { "action": "goto", "target": { "url": "{{ENV:BASE_URL}}tricky-nested-frame.html" } }
+  ],
+  "steps": [
+    { "action": "expect", "target": { "css": "[data-testid=\"frame-host\"]" }, "state": "visible" },
+    { "action": "goto", "target": { "url": "{{ENV:BASE_URL}}tricky-frame-child.html" } },
+    { "action": "input", "target": { "css": "[data-testid=\"child-input\"]" }, "value": "frame-ok" },
+    { "action": "click", "target": { "css": "[data-testid=\"child-submit\"]" } },
+    { "action": "expect", "text": "child-echo:frame-ok" }
+  ]
+}

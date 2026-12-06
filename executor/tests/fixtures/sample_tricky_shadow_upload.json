@@ -1,0 +1,18 @@
+{
+  "version": "v2",
+  "caseId": "TC-FIXTURE-SHADOW-UPLOAD-001",
+  "title": "Shadow DOM form + scripted file pick: one loop, both tricky widgets",
+  "endType": "web",
+  "setup": [
+    { "action": "goto", "target": { "url": "{{ENV:BASE_URL}}tricky-shadow-upload.html" } }
+  ],
+  "steps": [
+    { "action": "input", "target": { "css": "[data-testid=\"note-input\"]" }, "value": "hello-shadow" },
+    { "action": "click", "target": { "css": "[data-testid=\"note-submit\"]" } },
+    { "action": "expect", "text": "note saved: hello-shadow" },
+    { "action": "click", "target": { "css": "[data-testid=\"upload-demo-pick\"]" } },
+    { "action": "expect", "text": "sample.csv" },
+    { "action": "click", "target": { "css": "[data-testid=\"upload-submit\"]" } },
+    { "action": "expect", "text": "uploaded: sample.csv" }
+  ]
+}

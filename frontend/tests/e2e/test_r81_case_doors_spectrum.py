@@ -27,6 +27,7 @@ import pytest
 from conftest import (
     ADMIN_PASSWORD,
     BASE_URL,
+    MOUNT_BUDGET_MS,
     add_member,
     assert_no_errors,
     inject_user_token,
@@ -75,7 +76,7 @@ def test_r81_case_doors_spectrum(page, collectors, api_client, uniq):
         expect(assign_btn).to_be_visible(timeout=20000)
         assign_btn.click()
         assign_dlg = page.locator('[data-test="auto-assign-dialog"]')
-        expect(assign_dlg).to_be_visible(timeout=10000)
+        expect(assign_dlg).to_be_visible(timeout=MOUNT_BUDGET_MS)
         gauge1 = assert_dialog_zero_phantom_scrollbar(
             page, '[data-test="auto-assign-dialog"]')
         assert gauge1["kind"] == "dialog", f"unexpected door kind: {gauge1}"
@@ -87,7 +88,7 @@ def test_r81_case_doors_spectrum(page, collectors, api_client, uniq):
         expect(recycle_btn).to_be_enabled(timeout=20000)
         recycle_btn.click()
         drawer = page.locator('[data-test="case-recycle-drawer"]')
-        expect(drawer).to_be_visible(timeout=10000)
+        expect(drawer).to_be_visible(timeout=MOUNT_BUDGET_MS)
         gauge2 = assert_dialog_zero_phantom_scrollbar(
             page, '[data-test="case-recycle-drawer"]')
         assert gauge2["kind"] == "drawer", f"unexpected door kind: {gauge2}"
@@ -100,7 +101,7 @@ def test_r81_case_doors_spectrum(page, collectors, api_client, uniq):
         expect(clone_btn).to_be_visible(timeout=20000)
         clone_btn.click()
         clone_dlg = page.locator('[data-test="clone-dialog"]')
-        expect(clone_dlg).to_be_visible(timeout=10000)
+        expect(clone_dlg).to_be_visible(timeout=MOUNT_BUDGET_MS)
         gauge3 = assert_dialog_zero_phantom_scrollbar(
             page, '[data-test="clone-dialog"]')
         assert gauge3["kind"] == "dialog", f"unexpected door kind: {gauge3}"

@@ -29657,28 +29657,6 @@ WHERE domain_code = 'F' AND lang = 'en'
   AND title LIKE 'Prototype images don%match chapters%'
   AND body_md NOT LIKE '%the summary side by side%';
 
--- ################ V811__document_image_summary_supplement.sql ################
--- Human supplement of one harvested prototype picture.
---
--- The vision model's summary card is deliberately structural (page name /
--- navigation / fields / actions / validation hints / verbatim numbered
--- annotations), and it is capped in length, so fine print, states and
--- non-numbered notes of a dense mockup are lost. A reviewer who sees the
--- original can add that missing evidence here; the column keeps the model
--- summary immutable (the re-parse upsert only refreshes transcript_summary)
--- so the record always shows what the model said and what the human added.
-ALTER TABLE tp_document_image
-    ADD COLUMN IF NOT EXISTS summary_supplement TEXT,
-    ADD COLUMN IF NOT EXISTS supplement_by     BIGINT,
-    ADD COLUMN IF NOT EXISTS supplement_at     TIMESTAMP;
-
-COMMENT ON COLUMN tp_document_image.summary_supplement IS
-    'Reviewer-written supplement merged into the digest injected into requirement extraction and case generation; NULL when the reviewer added nothing. The model summary stays untouched.';
-COMMENT ON COLUMN tp_document_image.supplement_by IS
-    'User id of the reviewer who last wrote the supplement (audit trail); NULL when no supplement exists.';
-COMMENT ON COLUMN tp_document_image.supplement_at IS
-    'Time the supplement was last written by a reviewer; cleared together with the supplement text.';
-
 -- ################ V811__help_login_state_keepalive_history_sync.sql ################
 -- Keep-alive run history chapter (domain X, chapter 93): the English track still
 -- said "only rounds whose status changes leave a record", which contradicts the
@@ -29843,19 +29821,6 @@ INSERT INTO tp_sys_config (config_key, config_value, group_name, value_type, enc
     ('ai.doc.image.summary.missing-min-len', '2', '系统', 'int', 0,
      '摘要缺漏关键词的最短长度（默认 2 个字符）：短于此的片段不列为关键词，调大清单更少，保存即生效')
 ON CONFLICT (config_key) DO NOTHING;
-
--- ################ V818__document_image_transcribe_token.sql ################
--- Generation token of the embedded-picture transcription channel.
--- Until this column the asset write-back could only be pinned by "the row is
--- not done yet", so a single-picture rerun had no way to stop a slow older
--- run from landing on top of the fresh one. The token is stamped when the
--- channel dispatches a run and the write-back door accepts only the run that
--- still owns the row — the same grammar as the document branch, one spelling
--- for both legs of the queue.
-ALTER TABLE tp_document_image
-    ADD COLUMN IF NOT EXISTS transcribe_token VARCHAR(64);
-
-COMMENT ON COLUMN tp_document_image.transcribe_token IS 'Generation token of the run that most recently took this asset row over (set by a single-picture rerun). The write-back door accepts a receipt only while the row carries no token or carries the receipt token, so an older run answering after a rerun can never overwrite the fresh summary; NULL means the row has not been rerun and its first run stays guarded by the status field alone.';
 
 -- ################ V818__schedule_fire_message_key.sql ################
 -- Keyed refusal contract for the trigger ledger. The list screen renders the
@@ -30375,20 +30340,6 @@ INSERT INTO tp_sys_config (config_key, config_value, group_name, value_type, enc
  '是否允许对生产域名发起写型测绘请求（POST/PUT/PATCH/DELETE，默认关闭）：关闭时命中生产域名名单的写型测绘会被拦下并提示命中的域名与开关名称；开启后仍需在每次提交时勾选逐次确认，只读（GET）测绘与非生产域名不受影响。')
 ON CONFLICT (config_key) DO NOTHING;
 
--- ################ V832__case_batch_delete_max_key.sql ################
--- Ceiling for one batch delete call on the test case list. The admin batch
--- delete endpoint reads this key hot on every request; a blank, non-numeric or
--- non-positive stored value falls back to the shipped default so a typo can
--- never wedge deletion shut. Seeded here so the key is visible and editable in
--- System Settings -> Config Center instead of living as a code-only default.
--- Flyway is not wired in this project: apply manually to the target database,
--- then regenerate db/schema-init.sql with tools/ops/gen_schema_init.sh.
-
-INSERT INTO tp_sys_config (config_key, config_value, group_name, value_type, encrypt_flag, description) VALUES
-    ('case.batch-delete.max-ids', '200', '用例', 'int', 0, -- no-cjk-keep: config seed data (group label shown on the settings page, zh-first)
-     '用例批量删除单次上限（默认 200；一次勾选超过该数会被整批拒绝并提示当前数与上限，调大即放宽，调小即收紧）') -- no-cjk-keep: config centre seed description is user-facing text
-ON CONFLICT (config_key) DO NOTHING;
-
 -- ################ V832__requirement_batch_delete_limit.sql ################
 -- Migration: batch delete ceiling for requirement points.
 -- One batch delete of requirement points may carry at most this many ids; a
@@ -30629,6 +30580,110 @@ UPDATE tp_help_doc
        updated_at = now()
  WHERE domain_code = 'B'
    AND (body_md LIKE '%{{global.键}}%' OR body_md LIKE '%{{RUN.键}}%'); -- no-cjk-keep: idempotency anchor literals
+
+-- ################ V840__retire_pack_reference_namespace.sql ################
+-- Data-side retirement of the reserved reference head {{PACK:...}} (industry pack).
+-- The head never had a resolver or a server-side assembly consumer; the feature
+-- was never opened. Every statement below is conditional: replay on an
+-- already-clean database rewrites zero rows (same-version upgrade idempotence).
+-- Executable script rows are preserved; only the dead placeholder key is dropped.
+
+-- 1) Stored action scripts: drop the dead env.PACK placeholder key.
+UPDATE tp_script
+   SET action_json = jsonb_set(action_json, '{env}', (action_json -> 'env') - 'PACK')
+ WHERE action_json IS NOT NULL
+   AND jsonb_typeof(action_json -> 'env') = 'object'
+   AND (action_json -> 'env') ? 'PACK';
+
+-- 2) Generation prompt templates: the env example teaches ENV/DATA only.
+UPDATE tp_prompt_template
+   SET content = replace(replace(content,
+         '"PACK":"<行业包>",', ''),           -- no-cjk-keep: seeded business literal (retired teaching placeholder)
+         ',"PACK":"<行业包>"', '')            -- no-cjk-keep: seeded business literal (key-order variant)
+ WHERE content LIKE '%"PACK":"<行业包>"%';    -- no-cjk-keep: idempotency anchor literal
+
+-- 3) Official skill templates: the structure rule teaches two env keys now.
+UPDATE tp_skill
+   SET body = replace(body,
+         'env（ENV/PACK 三键缺一不可）',       -- no-cjk-keep: seeded business literal (retired teaching phrase)
+         'env（ENV/DATA 两键缺一不可）')       -- no-cjk-keep: replacement business literal (user-facing chapter body)
+ WHERE body LIKE '%env（ENV/PACK 三键缺一不可）%'; -- no-cjk-keep: idempotency anchor literal
+
+-- 4) Help chapters: the reserved-word sentence drops to six namespace words and
+--    the B11 wording drops the retired namespace. Covers every seed generation.
+UPDATE tp_help_doc
+   SET body_md = replace(replace(replace(replace(body_md,
+         'ENV、DATA、PACK、VAR、SESSION、RUN、global',      -- no-cjk-keep: seeded reserved-word sentence anchor
+         'ENV、DATA、VAR、SESSION、RUN、global'),           -- no-cjk-keep: replacement business literal (six-word set)
+         '这七个词是引用语法的关键字', '这六个词是引用语法的关键字'), -- no-cjk-keep: idempotency anchor / replacement literals
+         '这七个是引用语法的关键字', '这六个是引用语法的关键字'),     -- no-cjk-keep: idempotency anchor / replacement literals
+         '（ENV/DATA/PACK 命名空间）', '（ENV/DATA 命名空间）'),      -- no-cjk-keep: idempotency anchor / replacement literals
+       updated_at = now()
+ WHERE body_md LIKE '%PACK%';
+
+-- 5) Audit anchor: the knowledge-corpus weighting key kb.reweight-spec keeps its
+--    PACK_KNOWLEDGE enum on purpose (corpus family of a different domain, not a
+--    reference-namespace token). No statement here touches tp_sys_config.
+
+-- ################ V841__reference_assembly_min_token_length.sql ################
+-- Migration: hot threshold of plain-token reference auto-assembly.
+-- The assembly door reads this row through the cached configuration table;
+-- when the row is absent or out of range the read side falls back to the
+-- factory constant, so an unapplied migration only narrows the decoration
+-- window instead of breaking the draft or save flow. The first-install
+-- artifact lands with the next schema-init regeneration (single regenerator).
+INSERT INTO tp_sys_config (config_key, config_value, group_name, value_type, encrypt_flag, description) VALUES
+    ('reference.assembly.min-token-length', '3', '系统', 'int', 0, '正文中的词被自动补全为规范引用的最小长度（默认 3；可设 0~64，0=不设长度门槛；保存即生效）')  -- no-cjk-keep: user-facing factory seed text rendered on the settings page (Chinese-first business data)
+ON CONFLICT (config_key) DO NOTHING;
+
+-- ################ V842__document_image_summary_supplement.sql ################
+-- Human supplement of one harvested prototype picture.
+--
+-- The vision model's summary card is deliberately structural (page name /
+-- navigation / fields / actions / validation hints / verbatim numbered
+-- annotations), and it is capped in length, so fine print, states and
+-- non-numbered notes of a dense mockup are lost. A reviewer who sees the
+-- original can add that missing evidence here; the column keeps the model
+-- summary immutable (the re-parse upsert only refreshes transcript_summary)
+-- so the record always shows what the model said and what the human added.
+ALTER TABLE tp_document_image
+    ADD COLUMN IF NOT EXISTS summary_supplement TEXT,
+    ADD COLUMN IF NOT EXISTS supplement_by     BIGINT,
+    ADD COLUMN IF NOT EXISTS supplement_at     TIMESTAMP;
+
+COMMENT ON COLUMN tp_document_image.summary_supplement IS
+    'Reviewer-written supplement merged into the digest injected into requirement extraction and case generation; NULL when the reviewer added nothing. The model summary stays untouched.';
+COMMENT ON COLUMN tp_document_image.supplement_by IS
+    'User id of the reviewer who last wrote the supplement (audit trail); NULL when no supplement exists.';
+COMMENT ON COLUMN tp_document_image.supplement_at IS
+    'Time the supplement was last written by a reviewer; cleared together with the supplement text.';
+
+-- ################ V843__document_image_transcribe_token.sql ################
+-- Generation token of the embedded-picture transcription channel.
+-- Until this column the asset write-back could only be pinned by "the row is
+-- not done yet", so a single-picture rerun had no way to stop a slow older
+-- run from landing on top of the fresh one. The token is stamped when the
+-- channel dispatches a run and the write-back door accepts only the run that
+-- still owns the row — the same grammar as the document branch, one spelling
+-- for both legs of the queue.
+ALTER TABLE tp_document_image
+    ADD COLUMN IF NOT EXISTS transcribe_token VARCHAR(64);
+
+COMMENT ON COLUMN tp_document_image.transcribe_token IS 'Generation token of the run that most recently took this asset row over (set by a single-picture rerun). The write-back door accepts a receipt only while the row carries no token or carries the receipt token, so an older run answering after a rerun can never overwrite the fresh summary; NULL means the row has not been rerun and its first run stays guarded by the status field alone.';
+
+-- ################ V844__case_batch_delete_max_key.sql ################
+-- Ceiling for one batch delete call on the test case list. The admin batch
+-- delete endpoint reads this key hot on every request; a blank, non-numeric or
+-- non-positive stored value falls back to the shipped default so a typo can
+-- never wedge deletion shut. Seeded here so the key is visible and editable in
+-- System Settings -> Config Center instead of living as a code-only default.
+-- Flyway is not wired in this project: apply manually to the target database,
+-- then regenerate db/schema-init.sql with tools/ops/gen_schema_init.sh.
+
+INSERT INTO tp_sys_config (config_key, config_value, group_name, value_type, encrypt_flag, description) VALUES
+    ('case.batch-delete.max-ids', '200', '用例', 'int', 0, -- no-cjk-keep: config seed data (group label shown on the settings page, zh-first)
+     '用例批量删除单次上限（默认 200；一次勾选超过该数会被整批拒绝并提示当前数与上限，调大即放宽，调小即收紧）') -- no-cjk-keep: config centre seed description is user-facing text
+ON CONFLICT (config_key) DO NOTHING;
 
 -- ################ patch section: objects first executed by hand (DDL verified against the dev database, never captured as migrations) ################
 CREATE SEQUENCE IF NOT EXISTS tp_plan_deviation_id_seq;

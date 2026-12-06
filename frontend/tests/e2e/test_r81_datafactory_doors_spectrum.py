@@ -32,7 +32,7 @@ from r81_doors_shared import (  # noqa: F401  (single-source preamble)
     pytest,
     pytestmark,
 )
-from conftest import row_cmd
+from conftest import row_cmd, MOUNT_BUDGET_MS
 
 
 def test_r81_datafactory_doors_spectrum(page, collectors, api_client, uniq):
@@ -66,14 +66,14 @@ def test_r81_datafactory_doors_spectrum(page, collectors, api_client, uniq):
         page.goto(f"{BASE_URL}/#/data-factories?projectId={pid}",
                   wait_until="domcontentloaded")
         page.reload(wait_until="domcontentloaded")
-        expect(page.locator('[data-test="datafactory-list-page"]')).to_be_visible(timeout=15000)
+        expect(page.locator('[data-test="datafactory-list-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # ── Door 1: create dialog (never submitted) ──
         create_btn = page.locator('[data-test="datafactory-create-btn"]')
         expect(create_btn).to_be_enabled(timeout=20000)
         create_btn.click()
         create_dlg = page.locator('[data-test="datafactory-dialog"]')
-        expect(create_dlg).to_be_visible(timeout=10000)
+        expect(create_dlg).to_be_visible(timeout=MOUNT_BUDGET_MS)
         gauge1 = assert_dialog_zero_phantom_scrollbar(page, '[data-test="datafactory-dialog"]')
         assert gauge1["kind"] == "dialog", f"unexpected door kind: {gauge1}"
         page.keyboard.press("Escape")
@@ -84,9 +84,9 @@ def test_r81_datafactory_doors_spectrum(page, collectors, api_client, uniq):
         expect(row).to_be_visible(timeout=20000)
         row.locator('[data-test="datafactory-name-link"]').click()
         detail_drw = page.locator('[data-test="datafactory-detail-drawer"]')
-        expect(detail_drw).to_be_visible(timeout=10000)
+        expect(detail_drw).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="datafactory-content-preview"]')).to_contain_text(
-            "poolType", timeout=10000)
+            "poolType", timeout=MOUNT_BUDGET_MS)
         gauge2 = assert_dialog_zero_phantom_scrollbar(page, '[data-test="datafactory-detail-drawer"]')
         assert gauge2["kind"] == "drawer", f"unexpected door kind: {gauge2}"
         page.keyboard.press("Escape")
@@ -95,7 +95,7 @@ def test_r81_datafactory_doors_spectrum(page, collectors, api_client, uniq):
         # ── Door 3: history drawer (zero runs — empty branch) ──
         row_cmd(page, row, "history")
         hist_drw = page.locator('[data-test="datafactory-history-drawer"]')
-        expect(hist_drw).to_be_visible(timeout=10000)
+        expect(hist_drw).to_be_visible(timeout=MOUNT_BUDGET_MS)
         gauge3 = assert_dialog_zero_phantom_scrollbar(page, '[data-test="datafactory-history-drawer"]')
         assert gauge3["kind"] == "drawer", f"unexpected door kind: {gauge3}"
         page.keyboard.press("Escape")

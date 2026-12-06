@@ -16,7 +16,7 @@ This gate measures the real render (D-group: geometry, not declarations):
     body MUST scroll (a cap branch with no hit case = silent no-op gate, R43).
 """
 
-from conftest import BASE_URL
+from conftest import BASE_URL, MOUNT_BUDGET_MS
 from dialog_geometry_probe import footer_stays_pinned, measure_dialog
 from playwright.sync_api import expect
 
@@ -54,14 +54,14 @@ def _open(page, route, trigger, pid):
     page.goto(url, wait_until="domcontentloaded")
     btn = page.locator(trigger).first
     try:
-        expect(btn).to_be_visible(timeout=10000)
+        expect(btn).to_be_visible(timeout=MOUNT_BUDGET_MS)
     except AssertionError:
         # Same transient shape as the pick_project_in_header reload retry (R30
         # precedent): on a loaded machine /me/permissions can still be in
         # flight when the view mounts, so the write-gated button has no door
         # yet. A reload re-reads the now-settled auth store.
         page.reload(wait_until="domcontentloaded")
-        expect(btn).to_be_visible(timeout=15000)
+        expect(btn).to_be_visible(timeout=MOUNT_BUDGET_MS)
     btn.click()
     dialog = page.locator('[data-test="file-upload-dialog"]')
     expect(dialog).to_be_visible(timeout=5000)

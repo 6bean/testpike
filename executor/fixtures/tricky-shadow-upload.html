@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tricky fixture: shadow DOM form + file upload</title>
+</head>
+<body>
+  <h2>Shadow DOM form</h2>
+  <p>The input and the button live inside an open shadow root. Playwright CSS
+     locators pierce open shadow trees, so the stable testid hooks below are
+     reachable directly; the submitted note is mirrored into the light DOM so
+     text assertions have a top-level target.</p>
+  <tp-note-widget id="note-widget" data-testid="shadow-host"></tp-note-widget>
+  <p>Saved note (light mirror): <span id="note-status" data-testid="note-status"></span></p>
+
+  <h2>File upload</h2>
+  <p>Real file choosers cannot be driven headlessly, which is exactly where
+     first upload scripts stall. This fixture keeps the file input reachable
+     through a stable hook and adds a scripted demo pick that fills it with a
+     deterministic in-memory CSV, so the whole loop stays runnable.</p>
+  <input type="file" id="upload-file" data-testid="upload-file" accept=".csv">
+  <button type="button" id="upload-demo-pick" data-testid="upload-demo-pick">Pick demo file</button>
+  <button type="button" id="upload-submit" data-testid="upload-submit">Upload</button>
+  <p>Selected: <span id="upload-echo" data-testid="upload-echo"></span></p>
+  <p>Upload result: <span id="upload-result" data-testid="upload-result"></span></p>
+<script>
+class TpNoteWidget extends HTMLElement {
+  constructor() {
+    super();
+    const root = this.attachShadow({ mode: 'open' });
+    root.innerHTML =
+      '<input data-testid="note-input" placeholder="write a note">' +
+      '<button type="button" data-testid="note-submit">Save</button>';
+    root.querySelector('[data-testid="note-submit"]').addEventListener('click', () => {
+      const note = root.querySelector('[data-testid="note-input"]').value;
+      this.dispatchEvent(new CustomEvent('note-saved', { detail: { note: note }, bubbles: true }));
+    });
+  }
+}
+customElements.define('tp-note-widget', TpNoteWidget);
+document.getElementById('note-widget').addEventListener('note-saved', (ev) => {
+  document.getElementById('note-status').textContent = 'note saved: ' + ev.detail.note;
+});
+
+const fileInput = document.getElementById('upload-file');
+document.getElementById('upload-demo-pick').addEventListener('click', () => {
+  const dt = new DataTransfer();
+  dt.items.add(new File(['id,name\n1,ada\n'], 'sample.csv', { type: 'text/csv' }));
+  fileInput.files = dt.files;
+  fileInput.dispatchEvent(new Event('change'));
+});
+fileInput.addEventListener('change', () => {
+  const f = fileInput.files[0];
+  document.getElementById('upload-echo').textContent = f ? f.name : '';
+});
+document.getElementById('upload-submit').addEventListener('click', () => {
+  const f = fileInput.files[0];
+  document.getElementById('upload-result').textContent = f
+    ? 'uploaded: ' + f.name + ' (' + f.size + ' bytes)'
+    : 'no file selected';
+});
+</script>
+</body>
+</html>

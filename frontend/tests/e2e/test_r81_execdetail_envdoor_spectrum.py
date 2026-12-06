@@ -22,6 +22,7 @@ R37 baseline untouched):
 Three zero-tolerance checks ride the journey: 4xx/5xx, console
 error/warning, browser Issues (assert_no_errors bundles all three).
 """
+from conftest import MOUNT_BUDGET_MS  # shared mount visibility budget defined in conftest
 from r81_doors_shared import (
     ADMIN_PASSWORD,
     BASE_URL,
@@ -58,7 +59,7 @@ def test_r81_exec_detail_and_env_create_doors(page, collectors, api_client, uniq
         expect(detail_btn).to_be_visible(timeout=20000)
         detail_btn.click()
         detail_dlg = page.locator('[data-test="exec-detail-dialog"]')
-        expect(detail_dlg).to_be_visible(timeout=10000)
+        expect(detail_dlg).to_be_visible(timeout=MOUNT_BUDGET_MS)
         gauge1 = assert_dialog_zero_phantom_scrollbar(
             page, '[data-test="exec-detail-dialog"]')
         assert gauge1["kind"] == "dialog", f"unexpected door kind: {gauge1}"
@@ -78,7 +79,7 @@ def test_r81_exec_detail_and_env_create_doors(page, collectors, api_client, uniq
         expect(env_add).to_be_visible(timeout=20000)
         env_add.click()
         env_dlg = page.locator('[data-test="env-dialog"]')
-        expect(env_dlg).to_be_visible(timeout=10000)
+        expect(env_dlg).to_be_visible(timeout=MOUNT_BUDGET_MS)
         gauge2 = assert_dialog_zero_phantom_scrollbar(
             page, '[data-test="env-dialog"]')
         assert gauge2["kind"] == "dialog", f"unexpected door kind: {gauge2}"

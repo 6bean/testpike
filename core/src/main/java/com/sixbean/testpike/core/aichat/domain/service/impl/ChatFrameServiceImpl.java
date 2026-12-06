@@ -566,7 +566,14 @@ public class ChatFrameServiceImpl implements ChatFrameService {
             // auto-applies, and a missing reference is never filled silently.
             if (objectType == DraftObjectType.CASE_WRITE && !actionJson.isBlank()) {
                 long draftProject = sessionService.findById(sessionId).projectId();
-                actionJson = draftReferenceAssembly.weaveCaseDraftPayload(actionJson, draftProject);
+                String woven = draftReferenceAssembly.weaveCaseDraftPayload(actionJson, draftProject);
+                if (!woven.equals(actionJson)) {
+                    // The pin write below projects this value onto the frame
+                    // meta, so the live card renders the very payload the
+                    // ledger row stores — stream and reload stay one shape.
+                    wovenAction = woven;
+                }
+                actionJson = woven;
             }
             // Proposal-granularity idempotency anchor :
             // fingerprint of the content as landed, computed AFTER the card-time

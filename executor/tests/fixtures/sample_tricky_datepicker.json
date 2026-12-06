@@ -1,0 +1,16 @@
+{
+  "version": "v2",
+  "caseId": "TC-FIXTURE-DATE-001",
+  "title": "Custom date picker: open panel, pick a stable day hook, confirm",
+  "endType": "web",
+  "setup": [
+    { "action": "goto", "target": { "url": "{{ENV:BASE_URL}}tricky-datepicker.html" } }
+  ],
+  "steps": [
+    { "action": "click", "target": { "css": "[data-testid=\"date-input\"]" } },
+    { "action": "expect", "target": { "css": "[data-testid=\"date-panel\"]" }, "state": "visible" },
+    { "action": "click", "target": { "css": "[data-testid=\"date-day\"][data-date=\"2026-05-20\"]" } },
+    { "action": "click", "target": { "css": "[data-testid=\"date-confirm\"]" } },
+    { "action": "expect", "text": "2026-05-20" }
+  ]
+}

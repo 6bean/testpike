@@ -51,7 +51,7 @@ from r81_doors_shared import (  # noqa: F401  (single-source preamble)
     pytestmark,
     warm_boot,
 )
-from conftest import row_cmd, slot_psql
+from conftest import row_cmd, slot_psql, MOUNT_BUDGET_MS
 from test_t169_confirm_dialog import (  # noqa: F401  (shared seed helpers, R40)
     _cleanup_tool,
     _create_exec_tool,
@@ -89,20 +89,20 @@ def test_r81_suite_mock_tool_doors_spectrum(page, collectors, api_client, uniq):
         # ── Door 1: suite create ──
         page.goto(f"{BASE_URL}/#/suites?projectId={pid}", wait_until="domcontentloaded")
         create_btn = page.locator('[data-test="suite-create-btn"]')
-        expect(create_btn).to_be_enabled(timeout=15000)
+        expect(create_btn).to_be_enabled(timeout=MOUNT_BUDGET_MS)
         create_btn.click()
         suite_door = page.locator('[data-test="suite-dialog"]')
-        expect(suite_door).to_be_visible(timeout=10000)
+        expect(suite_door).to_be_visible(timeout=MOUNT_BUDGET_MS)
         assert_dialog_zero_phantom_scrollbar(page, '[data-test="suite-dialog"]')
         _close_by_escape(page)
 
         # ── Door 2: mock space create ──
         page.goto(f"{BASE_URL}/#/mock/spaces?projectId={pid}", wait_until="domcontentloaded")
         spaces_new = page.locator('[data-test="mock-spaces-new"]')
-        expect(spaces_new).to_be_enabled(timeout=15000)
+        expect(spaces_new).to_be_enabled(timeout=MOUNT_BUDGET_MS)
         spaces_new.click()
         spaces_door = page.locator('[data-test="mock-spaces-create-dialog"]')
-        expect(spaces_door).to_be_visible(timeout=10000)
+        expect(spaces_door).to_be_visible(timeout=MOUNT_BUDGET_MS)
         assert_dialog_zero_phantom_scrollbar(page, '[data-test="mock-spaces-create-dialog"]')
         _close_by_escape(page)
 
@@ -112,10 +112,10 @@ def test_r81_suite_mock_tool_doors_spectrum(page, collectors, api_client, uniq):
         page.goto(f"{BASE_URL}/#/mock/spaces/{space_id}?projectId={pid}&tab=recording",
                   wait_until="domcontentloaded")
         recording_open = page.locator('[data-test="mock-recording-open"]')
-        expect(recording_open).to_be_enabled(timeout=15000)
+        expect(recording_open).to_be_enabled(timeout=MOUNT_BUDGET_MS)
         recording_open.click()
         recording_door = page.locator('[data-test="mock-recording-start-dialog"]')
-        expect(recording_door).to_be_visible(timeout=10000)
+        expect(recording_door).to_be_visible(timeout=MOUNT_BUDGET_MS)
         assert_dialog_zero_phantom_scrollbar(page, '[data-test="mock-recording-start-dialog"]')
         _close_by_escape(page)
 
@@ -123,28 +123,28 @@ def test_r81_suite_mock_tool_doors_spectrum(page, collectors, api_client, uniq):
         page.goto(f"{BASE_URL}/#/mock/spaces/{space_id}?projectId={pid}&tab=docs",
                   wait_until="domcontentloaded")
         draft_btn = page.locator('[data-test="mock-docs-ai-draft"]')
-        expect(draft_btn).to_be_visible(timeout=15000)
+        expect(draft_btn).to_be_visible(timeout=MOUNT_BUDGET_MS)
         draft_btn.click()
         ai_door = page.locator('[data-test="mock-ai-dialog"]')
-        expect(ai_door).to_be_visible(timeout=10000)
+        expect(ai_door).to_be_visible(timeout=MOUNT_BUDGET_MS)
         assert_dialog_zero_phantom_scrollbar(page, '[data-test="mock-ai-dialog"]')
         _close_by_escape(page)
 
         bulk_btn = page.locator('[data-test="mock-docs-ai-bulk"]')
-        expect(bulk_btn).to_be_visible(timeout=10000)
+        expect(bulk_btn).to_be_visible(timeout=MOUNT_BUDGET_MS)
         bulk_btn.click()
         bulk_door = page.locator('[data-test="mock-ai-bulk-dialog"]')
-        expect(bulk_door).to_be_visible(timeout=10000)
+        expect(bulk_door).to_be_visible(timeout=MOUNT_BUDGET_MS)
         assert_dialog_zero_phantom_scrollbar(page, '[data-test="mock-ai-bulk-dialog"]')
         _close_by_escape(page)
 
         # ── Door 6: tool create form ──
         page.goto(f"{BASE_URL}/#/tools", wait_until="domcontentloaded")
         tool_btn = page.locator('[data-test="tool-create-btn"]')
-        expect(tool_btn).to_be_visible(timeout=15000)
+        expect(tool_btn).to_be_visible(timeout=MOUNT_BUDGET_MS)
         tool_btn.click()
         tool_door = page.locator('[data-test="tool-form-dialog"]')
-        expect(tool_door).to_be_visible(timeout=10000)
+        expect(tool_door).to_be_visible(timeout=MOUNT_BUDGET_MS)
         assert_dialog_zero_phantom_scrollbar(page, '[data-test="tool-form-dialog"]')
         _close_by_escape(page)
 
@@ -163,20 +163,20 @@ def test_r81_suite_mock_tool_doors_spectrum(page, collectors, api_client, uniq):
         # ── Door 7: invocation history viewer ──
         plain_row = _search_row(page, plain_name)
         row_cmd(page, plain_row, "invocations")
-        expect(page.locator('[data-test="tool-inv-dialog"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="tool-inv-dialog"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         assert_dialog_zero_phantom_scrollbar(page, '[data-test="tool-inv-dialog"]')
         _close_by_escape(page)
 
         # ── Door 8: scripted test-run dialog ──
         row_cmd(page, plain_row, "testRun")
-        expect(page.locator('[data-test="tool-run-dialog"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="tool-run-dialog"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         assert_dialog_zero_phantom_scrollbar(page, '[data-test="tool-run-dialog"]')
         _close_by_escape(page)
 
         # ── Doors 9-10: invoke dialog + write-confirm gate ──
         write_row = _search_row(page, write_name)
         row_cmd(page, write_row, "invoke")
-        expect(page.locator('[data-test="tool-invoke-dialog"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="tool-invoke-dialog"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         assert_dialog_zero_phantom_scrollbar(page, '[data-test="tool-invoke-dialog"]')
         page.locator('[data-test="tool-invoke-input"]').fill('{"q":"r81"}')
         with page.expect_response(
@@ -184,7 +184,7 @@ def test_r81_suite_mock_tool_doors_spectrum(page, collectors, api_client, uniq):
                 timeout=30000):
             page.click('[data-test="tool-invoke-exec"]')
         confirm_door = page.locator('[data-test="tool-confirm-dialog"]')
-        expect(confirm_door).to_be_visible(timeout=10000)
+        expect(confirm_door).to_be_visible(timeout=MOUNT_BUDGET_MS)
         assert_dialog_zero_phantom_scrollbar(page, '[data-test="tool-confirm-dialog"]')
         page.click('[data-test="tool-confirm-cancel"]')
         expect(confirm_door).to_be_hidden(timeout=5000)
@@ -217,10 +217,10 @@ def test_r81_suite_mock_tool_doors_spectrum(page, collectors, api_client, uniq):
                   wait_until="domcontentloaded")
         stub_row = page.locator('[data-test="mock-endpoints-table"] tbody tr').filter(
             has_text=f"/r81/{suffix}").first
-        expect(stub_row).to_be_visible(timeout=15000)
+        expect(stub_row).to_be_visible(timeout=MOUNT_BUDGET_MS)
         stub_row.locator('[data-test="mock-endpoints-act-edit"]').click()
         stub_door = page.locator('[data-test="mock-docs-create-drawer"]')
-        expect(stub_door).to_be_visible(timeout=10000)
+        expect(stub_door).to_be_visible(timeout=MOUNT_BUDGET_MS)
         assert_dialog_zero_phantom_scrollbar(page, '[data-test="mock-docs-create-drawer"]')
         _close_by_escape(page)
 
@@ -228,10 +228,10 @@ def test_r81_suite_mock_tool_doors_spectrum(page, collectors, api_client, uniq):
         page.goto(f"{BASE_URL}/#/mock/spaces/{space_id}?projectId={pid}&tab=scenarios",
                   wait_until="domcontentloaded")
         scenarios_new = page.locator('[data-test="mock-scenarios-new"]')
-        expect(scenarios_new).to_be_enabled(timeout=15000)
+        expect(scenarios_new).to_be_enabled(timeout=MOUNT_BUDGET_MS)
         scenarios_new.click()
         expect(page.locator('[data-test="mock-scenarios-create-drawer"]')).to_be_visible(
-            timeout=10000)
+            timeout=MOUNT_BUDGET_MS)
         assert_dialog_zero_phantom_scrollbar(page, '[data-test="mock-scenarios-create-drawer"]')
         _close_by_escape(page)
 

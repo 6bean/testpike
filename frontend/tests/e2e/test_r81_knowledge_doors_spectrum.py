@@ -25,7 +25,7 @@ error/warning, browser Issues (assert_no_errors bundles all three).
 """
 import os
 
-from conftest import hard_goto, sql_query
+from conftest import hard_goto, sql_query, MOUNT_BUDGET_MS
 from r81_doors_shared import (  # noqa: F401  (single-source preamble)
     ADMIN_PASSWORD,
     BASE_URL,
@@ -69,7 +69,7 @@ def _purge(doc_id: int, uniq: str) -> None:
 
 def _goto_kb(page):
     hard_goto(page, f"{page.url.split('#')[0]}#/knowledge")
-    expect(page.locator('[data-test="knowledge-page"]')).to_be_visible(timeout=15000)
+    expect(page.locator('[data-test="knowledge-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
 
 def test_r81_knowledge_detail_drawer_door(page, collectors, api_client, uniq):
@@ -97,14 +97,14 @@ def test_r81_knowledge_detail_drawer_door(page, collectors, api_client, uniq):
         row = page.locator(
             '[data-test="kb-table"] .el-table__body tbody tr.el-table__row'
         ).filter(has_text=f"R81KBdoc_{seed_uniq}")
-        expect(row).to_have_count(1, timeout=15000)
+        expect(row).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         row.locator(f'[data-test="kb-detail-open-{doc_id}"]').click()
         drawer = page.locator('[data-test="kb-detail-drawer"]')
-        expect(drawer).to_be_visible(timeout=10000)
+        expect(drawer).to_be_visible(timeout=MOUNT_BUDGET_MS)
         # Body must be rendered (content + chunk collapse + hit rows seeded)
         # before the gauge judges it.
-        expect(page.locator('[data-test="kb-detail-content"]')).to_be_visible(timeout=10000)
-        expect(page.locator('[data-test="kb-hits-table"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="kb-detail-content"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
+        expect(page.locator('[data-test="kb-hits-table"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         gauge = assert_dialog_zero_phantom_scrollbar(
             page, '[data-test="kb-detail-drawer"]')
         assert gauge["kind"] == "drawer", f"unexpected door kind: {gauge}"
@@ -129,13 +129,13 @@ def test_r81_knowledge_rebuild_result_dialog_door(page, collectors, api_client):
     _goto_kb(page)
     page.locator('[data-test="kb-rebuild-open"]').click()
     box = page.locator(".el-message-box")
-    expect(box).to_be_visible(timeout=10000)
+    expect(box).to_be_visible(timeout=MOUNT_BUDGET_MS)
     box.locator(".el-message-box__btns button.el-button--primary").click()
     expect(box).to_be_hidden(timeout=5000)
     # The launch answers at once with a run token: the progress window follows
     # the run's frames, and the summary dialog opens when the run reaches its
     # closing frame (no request held open for the whole rebuild).
-    expect(page.locator('[data-test="kb-rebuild-run-dialog"]')).to_be_visible(timeout=15000)
+    expect(page.locator('[data-test="kb-rebuild-run-dialog"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     result = page.locator('[data-test="kb-rebuild-result-dialog"]')
     expect(result).to_be_visible(timeout=620000)
     expect(page.locator('[data-test="kb-rebuild-close"]')).to_be_visible(timeout=5000)

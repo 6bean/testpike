@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tricky fixture: nested iframe (child)</title>
+</head>
+<body>
+  <h3>Child form</h3>
+  <input id="child-input" data-testid="child-input" placeholder="type something">
+  <button type="button" id="child-submit" data-testid="child-submit">Send</button>
+  <p>Result: <span id="child-result" data-testid="child-result"></span></p>
+<script>
+document.getElementById('child-submit').addEventListener('click', function () {
+  var value = document.getElementById('child-input').value;
+  document.getElementById('child-result').textContent = 'child-echo:' + value;
+  if (window.parent !== window) {
+    try { window.parent.postMessage({ value: value }, '*'); } catch (e) { /* noop */ }
+  }
+});
+</script>
+</body>
+</html>

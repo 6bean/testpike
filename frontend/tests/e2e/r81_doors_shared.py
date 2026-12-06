@@ -6,6 +6,7 @@ per-file pytest defaults, which tripped the duplication gate as a third
 identical copy. This module owns that preamble; every door spectrum
 imports what it needs from here and keeps only its own journey body.
 """
+from conftest import MOUNT_BUDGET_MS  # shared mount visibility budget defined in conftest
 import pytest
 from conftest import (  # noqa: F401  (re-exported for consumers)
     ADMIN_PASSWORD,
@@ -33,13 +34,13 @@ def open_page(page, route, anchor):
         expect(door).to_be_visible(timeout=8000)
     except AssertionError:
         page.goto(f"{BASE_URL}/#{route}", wait_until="domcontentloaded")
-        expect(door).to_be_visible(timeout=15000)
+        expect(door).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
 
 def dismiss_door(page, door_sel):
     """Escape closes an untouched door silently (R28 idempotent close)."""
     page.keyboard.press("Escape")
-    expect(page.locator(door_sel)).not_to_be_visible(timeout=10000)
+    expect(page.locator(door_sel)).not_to_be_visible(timeout=MOUNT_BUDGET_MS)
 
 
 def warm_boot(page):

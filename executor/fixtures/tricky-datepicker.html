@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tricky fixture: custom date picker</title>
+<style>
+  body { font-family: sans-serif; margin: 24px; }
+  .panel { display: none; border: 1px solid #999; padding: 8px; width: 260px; }
+  .panel.open { display: block; }
+  .grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+  .grid button { min-height: 28px; }
+</style>
+</head>
+<body>
+  <h2>Date picker fixture</h2>
+  <p>The day grid below is built by script at runtime, so naive strategies
+     (stable ids per day, text-only matching) break first; every interactive
+     node carries a stable <code>data-testid</code> hook instead.</p>
+  <input id="date-input" data-testid="date-input" readonly placeholder="Pick a date (YYYY-MM-DD)">
+  <div class="panel" id="date-panel" data-testid="date-panel">
+    <div>
+      <button type="button" data-testid="date-prev-month">&lt;</button>
+      <span data-testid="date-month-label">2026-05</span>
+      <button type="button" data-testid="date-next-month">&gt;</button>
+    </div>
+    <div class="grid" data-testid="date-grid"></div>
+    <button type="button" data-testid="date-confirm">Confirm</button>
+  </div>
+  <p>Selected: <span id="date-value" data-testid="date-value"></span></p>
+<script>
+(function () {
+  var state = { year: 2026, month: 5, picked: null };
+  var input = document.getElementById('date-input');
+  var panel = document.getElementById('date-panel');
+  var grid = panel.querySelector('[data-testid="date-grid"]');
+  var label = panel.querySelector('[data-testid="date-month-label"]');
+
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function render() {
+    label.textContent = state.year + '-' + pad(state.month);
+    grid.innerHTML = '';
+    var days = new Date(state.year, state.month, 0).getDate();
+    for (var d = 1; d <= days; d++) {
+      var iso = state.year + '-' + pad(state.month) + '-' + pad(d);
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.setAttribute('data-testid', 'date-day');
+      b.setAttribute('data-date', iso);
+      b.textContent = String(d);
+      b.addEventListener('click', function (ev) {
+        state.picked = ev.currentTarget.getAttribute('data-date');
+        var cells = grid.querySelectorAll('[data-testid="date-day"]');
+        for (var i = 0; i < cells.length; i++) cells[i].classList.remove('picked');
+        ev.currentTarget.classList.add('picked');
+      });
+      grid.appendChild(b);
+    }
+  }
+  input.addEventListener('click', function () { panel.classList.add('open'); });
+  panel.querySelector('[data-testid="date-prev-month"]').addEventListener('click', function () {
+    state.month -= 1; if (state.month < 1) { state.month = 12; state.year -= 1; } render();
+  });
+  panel.querySelector('[data-testid="date-next-month"]').addEventListener('click', function () {
+    state.month += 1; if (state.month > 12) { state.month = 1; state.year += 1; } render();
+  });
+  panel.querySelector('[data-testid="date-confirm"]').addEventListener('click', function () {
+    if (!state.picked) return;
+    input.value = state.picked;
+    document.getElementById('date-value').textContent = state.picked;
+    panel.classList.remove('open');
+  });
+  render();
+})();
+</script>
+</body>
+</html>

@@ -23,7 +23,7 @@ import uuid
 
 import psycopg2
 import pytest
-from conftest import BASE_URL, assert_no_errors
+from conftest import BASE_URL, assert_no_errors, MOUNT_BUDGET_MS
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 from playwright.sync_api import expect
 from web_element_ledger_kit import (dsn, expand_group, group_row, inner_rows,
@@ -79,7 +79,7 @@ def _open_page(page, project_id):
         wait_until="domcontentloaded",
     )
     expect(page.locator("[data-test='web-element-ledger-page']")).to_be_visible(
-        timeout=15000
+        timeout=MOUNT_BUDGET_MS
     )
 
 
@@ -89,7 +89,7 @@ def _measure_and_close(page, dialog_sel, close_sel=None):
         page.locator(close_sel).click()
     else:
         page.keyboard.press("Escape")
-    expect(page.locator(dialog_sel)).not_to_be_visible(timeout=10000)
+    expect(page.locator(dialog_sel)).not_to_be_visible(timeout=MOUNT_BUDGET_MS)
 
 
 def test_r81_ledger_page_dialog_spectrum(logged_in, collectors, small_ledger):
@@ -99,7 +99,7 @@ def test_r81_ledger_page_dialog_spectrum(logged_in, collectors, small_ledger):
     # --- door 1: create dialog (ProjectOwnerEcho + 3-field form)
     page.locator("[data-test='ledger-create-btn']").click()
     expect(page.locator("[data-test='ledger-create-dialog']")).to_be_visible(
-        timeout=10000
+        timeout=MOUNT_BUDGET_MS
     )
     _measure_and_close(
         page,
@@ -111,7 +111,7 @@ def test_r81_ledger_page_dialog_spectrum(logged_in, collectors, small_ledger):
     # async run owned by other specs, this door proves its own geometry)
     page.locator("[data-test='ledger-survey-btn']").click()
     expect(page.locator("[data-test='ledger-survey-dialog']")).to_be_visible(
-        timeout=10000
+        timeout=MOUNT_BUDGET_MS
     )
     _measure_and_close(
         page,
@@ -122,10 +122,10 @@ def test_r81_ledger_page_dialog_spectrum(logged_in, collectors, small_ledger):
     # --- door 3: census dialog (read-only count result on the md tier)
     page.locator("[data-test='ledger-census-ledger-btn']").click()
     expect(page.locator("[data-test='ledger-census-dialog']")).to_be_visible(
-        timeout=15000
+        timeout=MOUNT_BUDGET_MS
     )
     expect(page.locator("[data-test='ledger-census-counts']")).to_be_visible(
-        timeout=15000
+        timeout=MOUNT_BUDGET_MS
     )
     _measure_and_close(
         page,
@@ -134,14 +134,14 @@ def test_r81_ledger_page_dialog_spectrum(logged_in, collectors, small_ledger):
     )
 
     # --- door 4: anchors dialog over a real row inside an expanded group
-    expect(group_row(page, PAGE_KEY)).to_be_visible(timeout=15000)
+    expect(group_row(page, PAGE_KEY)).to_be_visible(timeout=MOUNT_BUDGET_MS)
     expand_group(page, PAGE_KEY)
-    expect(inner_rows(page, PAGE_KEY)).to_have_count(ROW_COUNT, timeout=15000)
+    expect(inner_rows(page, PAGE_KEY)).to_have_count(ROW_COUNT, timeout=MOUNT_BUDGET_MS)
     inner_rows(page, PAGE_KEY).first.locator(
         "[data-test='ledger-edit-anchors']"
     ).click()
     expect(page.locator("[data-test='ledger-anchors-dialog']")).to_be_visible(
-        timeout=10000
+        timeout=MOUNT_BUDGET_MS
     )
     # The anchors door swaps md/lg by density; both shapes must keep the
     # R81 invariant (below-cap: no scroll no gutter; at-cap: footer shown).

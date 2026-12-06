@@ -29,6 +29,16 @@ SESSION_COOKIE = "tp_fixture_session"
 _BINDING_LOCK = threading.Lock()
 _DEVICE_BOUND = False
 
+# Tricky-widget demo pages (issue #21): clean aliases so a sample script can
+# link "tricky-datepicker" the same way it links "login". Static files live in
+# fixtures/ and are served by the plain handler; this map only adds aliases.
+_TRICKY_PAGE_ALIASES = {
+    "/tricky-datepicker": "/tricky-datepicker.html",
+    "/tricky-frame": "/tricky-nested-frame.html",
+    "/tricky-frame-child": "/tricky-frame-child.html",
+    "/tricky-shadow-upload": "/tricky-shadow-upload.html",
+}
+
 
 def _b64url(raw: bytes) -> str:
     return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
@@ -275,6 +285,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.path = "/captcha-login.html"
         if self.path in ("/login", "/"):
             self.path = "/login.html"
+        alias = _TRICKY_PAGE_ALIASES.get(self.path)
+        if alias:
+            self.path = alias
         return super().do_GET()
 
     def _get_order(self, order_no):
