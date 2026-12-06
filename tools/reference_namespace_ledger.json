@@ -1,0 +1,65 @@
+{
+  "version": 1,
+  "purpose": "Single source of truth for the placeholder/reference namespace mirrored in Java save gate, Java mock resolver, Python kernel, Python dispatch table and TS reference picker. tools/reference_mirror_gate.py keeps the five faces equal to this ledger; new members must land here and in every applicable face in the same change.",
+  "surfaces": {
+    "java-save-gate": "common/src/main/java/com/sixbean/testpike/common/util/ActionJsonValidator.java",
+    "python-kernel": "executor/driver/env_resolver.py",
+    "python-dispatch": "executor/driver/reference_resolver.py",
+    "ts-picker": "frontend/src/utils/referenceForms.ts"
+  },
+  "families": {
+    "ENV": {
+      "heads": ["ENV:"],
+      "keyGrammar": "[A-Za-z_][A-Za-z0-9_]*",
+      "surfaces": ["java-save-gate", "python-kernel", "ts-picker"]
+    },
+    "DATA": {
+      "heads": ["DATA:"],
+      "keyGrammar": "[A-Za-z_][A-Za-z0-9_]*",
+      "surfaces": ["java-save-gate", "python-kernel", "ts-picker"]
+    },
+    "CRED": {
+      "heads": ["CRED:"],
+      "keyGrammar": "[A-Za-z_][A-Za-z0-9_]*",
+      "surfaces": ["java-save-gate", "python-kernel", "ts-picker"],
+      "note": "Kernel also accepts the whole-string and embedded @cred/<key> fragment forms."
+    },
+    "VAR": {
+      "heads": ["VAR:"],
+      "keyGrammar": "[A-Za-z0-9_][A-Za-z0-9_.-]*",
+      "surfaces": ["java-save-gate", "python-kernel", "ts-picker"]
+    },
+    "ELEM": {
+      "heads": ["ELEM:"],
+      "keyGrammar": "\\S.*",
+      "surfaces": ["java-save-gate", "ts-picker"],
+      "note": "Executor consumption lives in the mobile adapter surface only; kernel env_resolver has no ELEM pattern."
+    },
+    "GLOBAL": {
+      "heads": ["GLOBAL:", "global."],
+      "keyGrammar": "[A-Za-z0-9_\\u4e00-\\u9fa5][A-Za-z0-9_\\u4e00-\\u9fa5._-]*",
+      "surfaces": ["java-save-gate", "python-kernel", "ts-picker"],
+      "note": "Colon uppercase form is canonical; the legacy dot form stays parseable on the resolve side only."
+    },
+    "RUN": {
+      "heads": ["RUN:", "RUN."],
+      "keyGrammar": "[A-Za-z0-9_\\u4e00-\\u9fa5][A-Za-z0-9_\\u4e00-\\u9fa5._-]*",
+      "surfaces": ["java-save-gate", "python-kernel", "ts-picker"],
+      "note": "Dot and colon RUN share one chain semantic in the kernel."
+    },
+    "SESSION": {
+      "heads": ["SESSION:"],
+      "keyGrammar": "[A-Za-z_][A-Za-z0-9_]*",
+      "surfaces": ["python-kernel", "ts-picker"],
+      "textual": false,
+      "note": "Executor kernel only: the Java save gate does not accept SESSION; the picker lists it without a textual placeholder (login state artifact)."
+    }
+  },
+  "reserved_role_names": ["ENV", "DATA", "VAR", "SESSION", "RUN", "global", "CRED"],
+  "mock_functions": ["pathVar", "query", "header", "body", "now", "randomInt", "cycle", "session"],
+  "stage_stop_keys": ["DATA", "VAR", "GLOBAL", "ALIAS", "GEN", "SESSION"],
+  "retired_families": ["PACK"],
+  "retirement_notes": {
+    "PACK": "Industry-pack references were never opened as a product capability. No mirror resolves PACK; the kernel keeps a single survivor-refusal pattern (PackReferenceRetiredError) so both resolution pipelines raise byte-identical errors."
+  }
+}

@@ -176,12 +176,14 @@ describe('scanStaleRefs 失效引用扫描（TC-B12-02 拖出红标判定基础�
     expect(scanStaleRefs(steps)).toHaveLength(0)
   })
 
-  it('保留命名空间 ENV/DATA/PACK/VAR 不计失效', () => {
+  it('reserved namespaces ENV/DATA/VAR stay invisible to the stale scan while the retired PACK namespace is reported', () => {
     const steps: ScopeStep[] = [
       { action: 'goto', url: '{{ENV:URL}}/x' },
       { action: 'input', value: '{{DATA:u}} {{PACK:p.k}} {{VAR:3.data.id}}' },
     ]
-    expect(scanStaleRefs(steps)).toHaveLength(0)
+    const hits = scanStaleRefs(steps)
+    expect(hits).toHaveLength(1)
+    expect(hits[0].ref).toBe('PACK')
   })
 
   it('locator 对象内字符串值一并扫描（target.url 场景）', () => {
