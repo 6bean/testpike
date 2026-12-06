@@ -5,7 +5,7 @@ import re
 import time
 
 import pytest
-from conftest import BASE_URL, assert_no_errors, sql_query
+from conftest import BASE_URL, MOUNT_BUDGET_MS, assert_no_errors, sql_query
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(280)
@@ -100,7 +100,7 @@ def test_t442_step_params_fill_echo_and_compiled_slots(
     # U-9 shipped the three-step guide card (perf-empty-guide) as the honest
     # empty state — assertion follows the current contract.
     expect(page.locator('[data-test="perf-scenario-table"], [data-test="perf-empty-guide"]')
-           ).to_be_visible(timeout=10000)
+           ).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
     # ---- wizard step 1: env / name / POST step 0 + the four parameter slots ----
     page.locator('[data-test="perf-create-btn"]').click()
@@ -169,14 +169,14 @@ def test_t442_step_params_fill_echo_and_compiled_slots(
     page.locator('.el-select-dropdown:visible .el-select-dropdown__item',
                  has_text="压测标记头隔离").first.click()
     page.locator('[data-test="pw-precheck"]').click()
-    expect(page.locator('[data-test="pw-gate-result"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="pw-gate-result"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     page.locator('[data-test="pw-next"]').click()
     expect(page.locator('[data-test="pw-step-confirm"]')).to_be_visible()
     page.locator('[data-test="pw-submit"]').click()
-    expect(page.locator('.el-message--success')).to_be_visible(timeout=10000)
+    expect(page.locator('.el-message--success')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
     row = page.locator('[data-test="perf-scenario-table"] tr', has_text=scenario_name)
-    expect(row.first).to_be_visible(timeout=10000)
+    expect(row.first).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
     # ---- DB: steps_json carries the four real slots ----
     stored_raw = sql_query("SELECT steps_json::text FROM tp_perf_scenario "
@@ -193,10 +193,10 @@ def test_t442_step_params_fill_echo_and_compiled_slots(
     # ---- reload persistence (iron law 4): re-enter page + edit echoes the four slots ----
     _pick_project(page, pid)
     expect(page.locator('[data-test="perf-scenario-table"] tr',
-                        has_text=scenario_name).first).to_be_visible(timeout=10000)
+                        has_text=scenario_name).first).to_be_visible(timeout=MOUNT_BUDGET_MS)
     page.locator('[data-test="perf-row-edit"]').first.click()
     expect(page.locator('[data-test="perf-wizard"]')).to_be_visible()
-    expect(page.locator('[data-test="pw-name"]')).to_have_value(scenario_name, timeout=10000)
+    expect(page.locator('[data-test="pw-name"]')).to_have_value(scenario_name, timeout=MOUNT_BUDGET_MS)
     # hydration resets the fold to collapsed (scale contract) - expand via expand-all
     page.locator('[data-test="pw-params-expand-all"]').click()
     expect(page.locator('[data-test="pw-step-params-0"]')).to_be_visible()
@@ -206,7 +206,7 @@ def test_t442_step_params_fill_echo_and_compiled_slots(
     expect(page.locator('[data-test="pw-param-status"] input').first).to_have_value("201")
     expect(page.locator('[data-test="pw-param-saveas"]').first).to_have_value(SAVE_AS)
     page.keyboard.press("Escape")
-    expect(page.locator('[data-test="perf-wizard"]')).to_be_hidden(timeout=10000)
+    expect(page.locator('[data-test="perf-wizard"]')).to_be_hidden(timeout=MOUNT_BUDGET_MS)
 
     # ---- run dispatch: the compiled artifact carries the real slots (L4 anchor) ----
     sid = json.loads(sql_query("SELECT json_build_object('id', id) FROM tp_perf_scenario "

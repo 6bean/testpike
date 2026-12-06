@@ -1,10 +1,10 @@
 
 import json
-import subprocess
 
 import httpx
 import pytest
-from conftest import ADMIN_PASSWORD, BASE_URL, MOUNT_BUDGET_MS, api_login, assert_no_errors, core_base_url
+from conftest import (ADMIN_PASSWORD, BASE_URL, MOUNT_BUDGET_MS, api_login,
+                      assert_no_errors, core_base_url, sql_query)
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(300)
@@ -13,10 +13,11 @@ CORE = core_base_url()
 
 
 def sql(q):
-    r = subprocess.run(
-        ["docker", "exec", "testpike-postgres", "psql", "-U", "testpike", "-d", "testpike", "-tAc", q],
-        check=True, capture_output=True, text=True)
-    return r.stdout.strip()
+    # Read back through the conftest single source so the query targets this
+    # chain's slot database. The local copy below pinned the main-slot name:
+    # API writes landed in the slot while the check read main rows, so every
+    # create-then-verify step was honestly empty.
+    return sql_query(q)
 
 
 def _mk_project(api, uniq, tag, code_prefix):
@@ -129,7 +130,11 @@ def test_appauto_case_editor_target_and_vocab(page, api_client, collectors, uniq
         _open_tree_dropdown(page)
         launch_item = page.locator('[data-test="step-tree-add-app.launch"]')
         expect(launch_item.first).to_be_visible(timeout=MOUNT_BUDGET_MS)
-        expect(page.locator('[data-test^="step-tree-add-app."]')).to_have_count(29)
+        # 31 = the app IR vocab after the performance launch actions joined
+        # the mobile action set (the earlier 29 predated that sync; this
+        # spectrum only reaches this line once the slot database read-back
+        # works, which is why the lag surfaced late).
+        expect(page.locator('[data-test^="step-tree-add-app."]')).to_have_count(31)
         for v in ("deepLink", "openUrl", "rotation", "home", "background",
                   "foreground", "clearData", "grantPermission", "wakeUnlock", "networkProfile"):
             expect(page.locator(f'[data-test="step-tree-add-app.{v}"]').first).to_be_visible(timeout=MOUNT_BUDGET_MS)

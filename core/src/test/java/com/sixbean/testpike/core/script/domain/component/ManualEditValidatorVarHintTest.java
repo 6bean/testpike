@@ -22,6 +22,10 @@ class ManualEditValidatorVarHintTest {
 
     @AfterEach
     void restoreLocale() {
+        // Clear the BINDING as well as the default: a residual bound locale
+        // (left by an earlier class on the shared surefire thread) outranks
+        // any default and was the CI-only hint-language defect.
+        org.springframework.context.i18n.LocaleContextHolder.resetLocaleContext();
         org.springframework.context.i18n.LocaleContextHolder.setDefaultLocale(null);
     }
 
@@ -42,6 +46,10 @@ class ManualEditValidatorVarHintTest {
 
     @Test
     void saveGateAppendsCandidateHintUnderDefaultCap() {
+        // Bind the track on THIS thread (not only the default): a leaked
+        // binding from another class would otherwise beat setDefaultLocale.
+        org.springframework.context.i18n.LocaleContextHolder
+                .setLocale(Locale.SIMPLIFIED_CHINESE);
         org.springframework.context.i18n.LocaleContextHolder
                 .setDefaultLocale(Locale.SIMPLIFIED_CHINESE);
         String reasons = refusalReason(new ConfigCacheHolder());
@@ -51,6 +59,8 @@ class ManualEditValidatorVarHintTest {
 
     @Test
     void hotKeyZeroSilencesCandidatesButKeepsEntryPath() {
+        org.springframework.context.i18n.LocaleContextHolder
+                .setLocale(Locale.SIMPLIFIED_CHINESE);
         org.springframework.context.i18n.LocaleContextHolder
                 .setDefaultLocale(Locale.SIMPLIFIED_CHINESE);
         ConfigCacheHolder holder = new ConfigCacheHolder();

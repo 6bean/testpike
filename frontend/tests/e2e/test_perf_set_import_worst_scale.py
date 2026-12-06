@@ -26,7 +26,7 @@ import json
 import time
 
 import pytest
-from conftest import BASE_URL, assert_no_errors, sql_query
+from conftest import BASE_URL, MOUNT_BUDGET_MS, assert_no_errors, sql_query
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 from playwright.sync_api import expect
 
@@ -201,7 +201,7 @@ def test_t443_set_import_worst_scale(logged_in, collectors, api_client, t443_env
     assert pdom > 0 and pdom <= 2 * 40, f"preview not windowed: DOM={pdom}"
     page.locator('[data-test="pw-import-confirm"]').click()
     expect(page.locator('[data-test="pw-import-preview"]')).to_be_hidden(timeout=60000)
-    expect(page.locator('[data-test="pw-import-panel"]')).to_be_hidden(timeout=10000)
+    expect(page.locator('[data-test="pw-import-panel"]')).to_be_hidden(timeout=MOUNT_BUDGET_MS)
 
     # ---- step table now holds 500 imported rows below the wizard's default
     # empty first step (501 total); drop the empty row through the per-row
@@ -221,7 +221,7 @@ def test_t443_set_import_worst_scale(logged_in, collectors, api_client, t443_env
     step_box.evaluate("el => { el.scrollTop = 0; el.dispatchEvent(new Event('scroll')) }")
     expect(page.locator('[data-test="pw-step-row-0"]')).to_be_visible(timeout=5000)
     page.locator('[data-test="pw-step-row-0"] [aria-label="删除本步"]').click()
-    expect(steps_count).to_contain_text("500", timeout=10000)
+    expect(steps_count).to_contain_text("500", timeout=MOUNT_BUDGET_MS)
 
     # ---- submit through the real wizard chain (pressure -> sla -> gate -> confirm) ----
     page.locator('[data-test="pw-next"]').click()
@@ -261,10 +261,10 @@ def test_t443_set_import_worst_scale(logged_in, collectors, api_client, t443_env
                          has_text=scenario_name).first).to_be_visible(timeout=15000)
     page.locator('[data-test="perf-row-edit"]').first.click()
     expect(page.locator('[data-test="perf-wizard"]')).to_be_visible()
-    expect(page.locator('[data-test="pw-name"]')).to_have_value(scenario_name, timeout=10000)
+    expect(page.locator('[data-test="pw-name"]')).to_have_value(scenario_name, timeout=MOUNT_BUDGET_MS)
     expect(page.locator('[data-test="pw-steps-count"]')).to_contain_text(str(N), timeout=15000)
     page.keyboard.press("Escape")
-    expect(page.locator('[data-test="perf-wizard"]')).to_be_hidden(timeout=10000)
+    expect(page.locator('[data-test="perf-wizard"]')).to_be_hidden(timeout=MOUNT_BUDGET_MS)
 
     assert_no_errors(collectors, "T443 worst-scale set import")
 
@@ -289,7 +289,7 @@ def test_t443_cross_set_preview_badges_dup_and_undo(logged_in, collectors, api_c
     # double-click one row = direct single import (<=1 action path); the wizard
     # still carries its default empty step, so the honest count lands on 2.
     first.dblclick()
-    expect(page.locator('[data-test="pw-steps-count"]')).to_contain_text("2", timeout=10000)
+    expect(page.locator('[data-test="pw-steps-count"]')).to_contain_text("2", timeout=MOUNT_BUDGET_MS)
 
     # filter to the duplicate pair (set B /scale/101 + set A /scale/101) and tick
     # both — the windowed list would not render row #402 without the filter.
@@ -301,7 +301,7 @@ def test_t443_cross_set_preview_badges_dup_and_undo(logged_in, collectors, api_c
     expect(page.locator('[data-test="pw-import-count"]')).to_contain_text("2")
     page.locator('[data-test="pw-import-run"]').click()
     preview = page.locator('[data-test="pw-import-preview"]')
-    expect(preview).to_be_visible(timeout=10000)
+    expect(preview).to_be_visible(timeout=MOUNT_BUDGET_MS)
     # duplicate method+path is FLAGGED, never silently dropped
     expect(page.locator('[data-test="pw-import-dup-hint"]')).to_be_visible()
     dup_tag = page.locator('[data-test="pw-import-preview-rows"] [data-windowed-row]').first
@@ -316,7 +316,7 @@ def test_t443_cross_set_preview_badges_dup_and_undo(logged_in, collectors, api_c
 
     # no submit here — this spec verifies the preview/undo surface only.
     page.keyboard.press("Escape")
-    expect(page.locator('[data-test="perf-wizard"]')).to_be_hidden(timeout=10000)
+    expect(page.locator('[data-test="perf-wizard"]')).to_be_hidden(timeout=MOUNT_BUDGET_MS)
 
     assert_no_errors(collectors, "T443 cross-set preview badges")
 

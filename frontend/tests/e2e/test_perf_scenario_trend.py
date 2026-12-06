@@ -3,7 +3,7 @@ import dialog_geom
 import json
 
 import pytest
-from conftest import BASE_URL, assert_no_errors, sql_query
+from conftest import BASE_URL, MOUNT_BUDGET_MS, assert_no_errors, sql_query
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(180)
@@ -104,7 +104,7 @@ def test_perf_trend_deep_link_worst_scale_and_caliber_wording(logged_in, collect
     # curve + foot count: the window carries all 40 terminal runs (ascending)
     expect(page.locator('[data-test="perf-trend-chart"]')).to_be_visible()
     foot = page.locator('[data-test="perf-trend-foot"]')
-    expect(foot).to_contain_text("40", timeout=10000)
+    expect(foot).to_contain_text("40", timeout=MOUNT_BUDGET_MS)
 
     # display-scale iron law: 40-row source, windowed DOM (never the full ledger)
     dom_rows = page.locator('[data-test="perf-trend-row"]').count()

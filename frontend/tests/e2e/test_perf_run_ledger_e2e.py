@@ -1,10 +1,10 @@
 
 import json
-import subprocess
 import uuid
 
 import pytest
-from conftest import BASE_URL, assert_no_errors, pick_project_in_header
+from conftest import (BASE_URL, MOUNT_BUDGET_MS, assert_no_errors, pick_project_in_header,
+                      sql_query)
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(300)
@@ -20,20 +20,12 @@ def _ok(resp, what):
     return body["data"]
 
 
-def _psql(q):
-    r = subprocess.run(["docker", "exec", "testpike-postgres", "psql", "-U", "testpike",
-                        "-d", "testpike", "-tAc", q],
-                       capture_output=True, text=True, check=False)
-    assert r.returncode == 0, f"sql failed: {r.stderr[:200]}"
-    return r.stdout.strip()
-
-
 def _pick(page, data_test, keyword):
     """Open an el-select by data-test and click the visible option containing keyword."""
     page.locator(f'[data-test="{data_test}"]').click()
     opt = page.locator('.el-select-dropdown:visible .el-select-dropdown__item',
                        has_text=keyword)
-    expect(opt.first).to_be_visible(timeout=10000)
+    expect(opt.first).to_be_visible(timeout=MOUNT_BUDGET_MS)
     opt.first.click()
 
 
@@ -92,9 +84,9 @@ def ledger_env(api_client):
         finished = "NULL" if st == 1 else f"now() - interval '{10 + k} minutes'"
         values.append(f"({scen_sql}, {pid}, {st}, '{snap_txt}'::jsonb, {mark_sql}, "
                       f"now() - interval '{30 + k} minutes', {finished})")
-    _psql("INSERT INTO tp_perf_run (scenario_id, project_id, status, "
-          "pressure_snapshot, mark, started_at, finished_at) VALUES "
-          + ",".join(values))
+    sql_query("INSERT INTO tp_perf_run (scenario_id, project_id, status, "
+              "pressure_snapshot, mark, started_at, finished_at) VALUES "
+              + ",".join(values))
 
     yield pid, sid, uniq
     api_client.delete(f"/projects/{pid}/purge?force=true")
@@ -104,11 +96,11 @@ def test_perf_run_ledger_worst_scale_and_doors(logged_in, ledger_env, collectors
     """Ledger: paging window, server filters, decoupled names, F15 restore, detail door."""
     page = logged_in
     pid, _sid, uniq = ledger_env
-    total_sql = int(_psql(f"SELECT COUNT(*) FROM tp_perf_run WHERE project_id={pid}"))
+    total_sql = int(sql_query(f"SELECT COUNT(*) FROM tp_perf_run WHERE project_id={pid}"))
     assert total_sql == N_LINKED + N_DECOUPLED, "fixture seeding lost rows"
-    st4_sql = int(_psql(f"SELECT COUNT(*) FROM tp_perf_run WHERE project_id={pid} AND status=4"))
-    gold_sql = int(_psql(f"SELECT COUNT(*) FROM tp_perf_run WHERE project_id={pid} AND mark='GOLDEN'"))
-    both_sql = int(_psql(f"SELECT COUNT(*) FROM tp_perf_run WHERE project_id={pid} "
+    st4_sql = int(sql_query(f"SELECT COUNT(*) FROM tp_perf_run WHERE project_id={pid} AND status=4"))
+    gold_sql = int(sql_query(f"SELECT COUNT(*) FROM tp_perf_run WHERE project_id={pid} AND mark='GOLDEN'"))
+    both_sql = int(sql_query(f"SELECT COUNT(*) FROM tp_perf_run WHERE project_id={pid} "
                          "AND status=4 AND mark='GOLDEN'"))
 
     pick_project_in_header(page, f"台账页E2E项目{uniq}")
@@ -124,11 +116,11 @@ def test_perf_run_ledger_worst_scale_and_doors(logged_in, ledger_env, collectors
     expect(page.locator('[data-test="perf-ledger-table"] .el-table__body-wrapper tbody tr'))\
         .to_have_count(20)
     expect(page.locator('[data-test="perf-ledger-pager"]')).to_contain_text(
-        f"共 {total_sql} 条", timeout=10000)
+        f"共 {total_sql} 条", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
     # A-13 face: default id-DESC puts the freshly seeded decoupled rows on
     # page 1; the ledger must name them by the snapshot-frozen scenario name.
-    expect(page.get_by_text(f"脱钩场景0号{uniq}").first).to_be_visible(timeout=10000)
+    expect(page.get_by_text(f"脱钩场景0号{uniq}").first).to_be_visible(timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
     # page 2 really comes from the server (remaining 18 rows).
     page.locator('[data-test="perf-ledger-pager"] button.btn-next').click()
@@ -138,7 +130,7 @@ def test_perf_run_ledger_worst_scale_and_doors(logged_in, ledger_env, collectors
     # server-side status filter: narrowed total straight from SQL.
     _pick(page, "perf-ledger-filter-status", "人工停压")
     expect(page.locator('[data-test="perf-ledger-pager"]')).to_contain_text(
-        f"共 {st4_sql} 条", timeout=10000)
+        f"共 {st4_sql} 条", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
     rows4 = page.locator('[data-test="perf-ledger-table"] tbody tr')
     expect(rows4).to_have_count(min(st4_sql, 20))
     # every visible status tag agrees with the filter
@@ -149,7 +141,7 @@ def test_perf_run_ledger_worst_scale_and_doors(logged_in, ledger_env, collectors
     # intersection: + GOLDEN -> exactly the both_sql window, tags agree.
     _pick(page, "perf-ledger-filter-mark", "金跑")
     expect(page.locator('[data-test="perf-ledger-pager"]')).to_contain_text(
-        f"共 {both_sql} 条", timeout=10000)
+        f"共 {both_sql} 条", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
     expect(page.locator('[data-test="perf-ledger-table"] tbody tr')).to_have_count(both_sql)
     mtags = page.locator('[data-test="perf-ledger-table"] [data-test="perf-ledger-mark-tag"]')
     assert mtags.count() == both_sql
@@ -163,14 +155,14 @@ def test_perf_run_ledger_worst_scale_and_doors(logged_in, ledger_env, collectors
     table2 = page.locator('[data-test="perf-ledger-table"]')
     expect(table2).to_be_visible(timeout=15000)
     expect(page.locator('[data-test="perf-ledger-pager"]')).to_contain_text(
-        f"共 {both_sql} 条", timeout=10000)
+        f"共 {both_sql} 条", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
     # EP 2.14 renders the chosen label in the wrapper's selected-item slot
     # (the inner input stays empty — to_have_value would assert a stale 1.x
     # contract), so the restore check reads the visible select text instead.
     expect(page.locator('[data-test="perf-ledger-filter-status"]'))\
-        .to_contain_text("人工停压", timeout=10000)
+        .to_contain_text("人工停压", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
     expect(page.locator('[data-test="perf-ledger-filter-mark"]'))\
-        .to_contain_text("金跑", timeout=10000)
+        .to_contain_text("金跑", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
     # clear filters -> full window back (unfiltered total).
     # EP 2.14: the clear icon only materializes when the wrapper is hovered
@@ -182,15 +174,15 @@ def test_perf_run_ledger_worst_scale_and_doors(logged_in, ledger_env, collectors
     # only the mark door clears — status=4 still narrows the window, so the
     # honest expectation is the status-only total (not the unfiltered one).
     expect(page.locator('[data-test="perf-ledger-pager"]')).to_contain_text(
-        f"共 {st4_sql} 条", timeout=10000)
+        f"共 {st4_sql} 条", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
     # detail door: the top row of the CURRENT window (status=4, id-DESC, page 1)
     # is predictable from SQL — el-table-column attrs don't reach the rendered
     # cells, so the row id is taken from the server ordering, not scraped.
-    expected_first = int(_psql(f"SELECT id FROM tp_perf_run WHERE project_id={pid} "
+    expected_first = int(sql_query(f"SELECT id FROM tp_perf_run WHERE project_id={pid} "
                                "AND status=4 ORDER BY id DESC LIMIT 1"))
     first_row = page.locator('[data-test="perf-ledger-table"] tbody tr').first
-    expect(first_row).to_be_visible(timeout=10000)
+    expect(first_row).to_be_visible(timeout=MOUNT_BUDGET_MS)
     page.locator('[data-test="perf-ledger-open-detail"]').first.click()
     expect(page).to_have_url(
         f"{BASE_URL}/#/perf/run/{expected_first}?projectId={pid}", timeout=15000)

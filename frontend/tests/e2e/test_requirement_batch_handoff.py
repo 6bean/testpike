@@ -22,7 +22,7 @@ from conftest import MOUNT_BUDGET_MS, ADMIN_PASSWORD, ADMIN_USERNAME, BASE_URL, 
 from issues_monitor import assert_no_browser_issues
 from playwright.sync_api import expect
 from test_f2_extraction import doc_page, make_project, open_extract_dialog, sql, upload_doc
-from test_extraction_preview_review_gap import _wait_parsed
+from test_extraction_preview_review_gap import _ensure_chunks, _wait_parsed
 
 BATCH_ROWS = '[data-test="ai-gen-batch-rows"] .batch-row'
 
@@ -154,10 +154,16 @@ def test_extract_confirm_one_click_into_batch(page, collectors, api_client, uniq
         doc_id, name, _sha = upload_doc(api_client, pid, uniq, "hb", content=content)
         _wait_parsed(doc_id)
 
+        # The shipped anchor gate (ai.doc.anchor-required.enabled, factory on)
+        # refuses anchor-less preview rows by design: every row the live
+        # extraction chain books carries a server-stamped chunkId. Seed the same
+        # shape, otherwise the confirm lands nothing and the hand-off never opens.
+        chunk_ids = _ensure_chunks(doc_id, uniq, 4)
         items = [{
             "id": i, "title": f"确认需求{i}_{uniq}",
             "acceptanceCriteria": f"验收准则{i}_{uniq}", "chapter": "交接验证节",
             "confidence": 0.95, "selected": i <= 3, "requirementId": None,
+            "chunkId": chunk_ids[i - 1], "evidence": f"交接验证节{i} 关键词{uniq} 用于一键交接核验。",  # no-cjk-keep: zh business-content fixture (verbatim excerpt mirroring the seeded document sections)
         } for i in range(1, 5)]
         sql("UPDATE tp_document SET status=4, extract_token="
             f"'HB{uniq[:40]}', extraction_json='{json.dumps(items, ensure_ascii=False)}'::jsonb"

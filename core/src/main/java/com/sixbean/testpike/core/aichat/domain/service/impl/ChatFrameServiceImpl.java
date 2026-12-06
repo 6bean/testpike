@@ -308,7 +308,18 @@ public class ChatFrameServiceImpl implements ChatFrameService {
         // named refusal (single source) — the quiet skip only covers a live
         // session whose message row is gone. Checking before allocateSeq keeps
         // the skip from burning a seq, so surviving numbering stays gapless.
-        if (!messageRowExists(messageId)) {
+        // Lock-order repair (server log captured six deadlocks between this
+        // insert and a concurrent project purge): the purge deletes messages
+        // before sessions, while this transaction used to take the session
+        // row in allocateSeq and reach the message row only through the
+        // frame insert's foreign-key check — the two directions form the
+        // cycle. Taking the exclusive message lock first puts every frame
+        // writer on the same order as the purge (message, then session, then
+        // frame), so either this transaction finishes before the purge
+        // reaches the row or the purge finishes first and the door below
+        // reports the message gone. The conditional insert stays: a purge
+        // that started before the lock is still closed honestly.
+        if (!lockMessageRow(messageId)) {
             sessionService.findById(sessionId);
             return SKIP_SENTINEL;
         }
@@ -1068,11 +1079,12 @@ public class ChatFrameServiceImpl implements ChatFrameService {
         return rows.isEmpty() ? null : rows.get(0);
     }
 
-    /** Row-existence read for the frame door: true while the message lives. */
-    private boolean messageRowExists(long messageId) {
-        Integer rows = named.queryForObject("SELECT count(*) FROM tp_ai_chat_message WHERE id = :id",
+    /** Exclusive row lock at the frame door: true while the message lives. */
+    private boolean lockMessageRow(long messageId) {
+        List<Integer> rows = named.queryForList(
+                "SELECT 1 FROM tp_ai_chat_message WHERE id = :id FOR UPDATE",
                 new MapSqlParameterSource("id", messageId), Integer.class);
-        return rows != null && rows > 0;
+        return !rows.isEmpty();
     }
 
     private ChatMessageRow requireMessage(long messageId) {

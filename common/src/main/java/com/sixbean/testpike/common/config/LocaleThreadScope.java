@@ -1,8 +1,7 @@
 package com.sixbean.testpike.common.config;
 
+import org.springframework.context.i18n.LocaleContext;
 import org.springframework.context.i18n.LocaleContextHolder;
-
-import java.util.Locale;
 
 /**
  * Binds a message-carried UI locale to the current thread for the duration
@@ -16,9 +15,9 @@ import java.util.Locale;
  */
 public final class LocaleThreadScope implements AutoCloseable {
 
-    private final Locale previous;
+    private final LocaleContext previous;
 
-    private LocaleThreadScope(Locale previous) {
+    private LocaleThreadScope(LocaleContext previous) {
         this.previous = previous;
     }
 
@@ -27,7 +26,7 @@ public final class LocaleThreadScope implements AutoCloseable {
      * blank or unsupported tags bind the Chinese default).
      */
     public static LocaleThreadScope bind(String localeTag) {
-        Locale previous = LocaleContextHolder.getLocale();
+        LocaleContext previous = LocaleContextHolder.getLocaleContext();
         LocaleContextHolder.setLocale(XLocaleResolver.parse(localeTag));
         return new LocaleThreadScope(previous);
     }
@@ -51,6 +50,16 @@ public final class LocaleThreadScope implements AutoCloseable {
 
     @Override
     public void close() {
-        LocaleContextHolder.setLocale(previous);
+        // Restore the BINDING, not the resolved locale: a resolved-value
+        // restore always leaves a bound context on the thread, and a bound
+        // context outranks LocaleContextHolder.setDefaultLocale forever
+        // after — that cross-class override was the CI-only hint-language
+        // defect (bound en-US residue from a locale-carry test beat the
+        // next class's Chinese default on runner JVMs).
+        if (previous == null) {
+            LocaleContextHolder.resetLocaleContext();
+        } else {
+            LocaleContextHolder.setLocaleContext(previous);
+        }
     }
 }

@@ -92,20 +92,37 @@ class ProjectModelBindingIntegrityTest {
     @Test
     void cleanBindingReadsWithoutMissingRowFlag() {
         long projectId = createProject("clean", "cl");
-        long configId = LlmConfigSharedDbFixture.factoryRowCount(jdbcTemplate) > 0
-                ? firstFactoryConfigId()
-                : -1L;
-        assertTrue(configId > 0, "factory generation row must stay resident (R37 baseline)");
-        jdbcTemplate.update("UPDATE tp_project SET llm_config_id = ? WHERE id = ?",
-                configId, projectId);
+        // §10c-2 fixture self-supply: bind against a row THIS test owns. The
+        // previous guard counted factory embedding rows (model_type=2 anchor
+        // in LlmConfigSharedDbFixture) but then picked an id from
+        // model_type=1, which only exists after the install seeding channel
+        // runs (slot-default-* names, absent from schema-init) — on a clean
+        // CI database queryForObject threw EmptyResult before any assert.
+        String cfgName = MARKER + RUN_TAG + "cf";
+        jdbcTemplate.update("INSERT INTO tp_llm_config (name, provider, model_name, "
+                        + "base_url, model_type, status, is_default, description) "
+                        + "VALUES (?, 'openai', 'bindgap-clean', "
+                        + "'http://127.0.0.1:1/unused', 1, 1, 0, 'binding integrity fixture')",
+                cfgName);
+        Long configId = jdbcTemplate.queryForObject(
+                "SELECT id FROM tp_llm_config WHERE name = ?", Long.class, cfgName);
+        assertNotNull(configId);
+        try {
+            jdbcTemplate.update("UPDATE tp_project SET llm_config_id = ? WHERE id = ?",
+                    configId, projectId);
 
-        ProjectLlmConfigInfo view = llmConfigService.getProjectConfig(projectId);
+            ProjectLlmConfigInfo view = llmConfigService.getProjectConfig(projectId);
 
-        assertNotNull(view);
-        assertEquals(configId, view.llmConfigId());
-        assertFalse(view.configRowMissing(),
-                "a binding that resolves must not carry the missing-row flag");
-        assertNotNull(view.llmConfigName());
+            assertNotNull(view);
+            assertEquals(configId, view.llmConfigId());
+            assertFalse(view.configRowMissing(),
+                    "a binding that resolves must not carry the missing-row flag");
+            assertNotNull(view.llmConfigName());
+        } finally {
+            // Own-id delete only (R37: factory rows untouched); the prefix
+            // sweep in @BeforeEach/@AfterEach is the aborted-run backstop.
+            jdbcTemplate.update("DELETE FROM tp_llm_config WHERE id = ?", configId);
+        }
     }
 
     @Test
@@ -134,12 +151,5 @@ class ProjectModelBindingIntegrityTest {
         assertEquals(null, view.llmConfigId());
         assertFalse(view.configRowMissing(),
                 "no binding at all is not a dangling reference");
-    }
-
-    private long firstFactoryConfigId() {
-        Long id = jdbcTemplate.queryForObject(
-                "SELECT id FROM tp_llm_config WHERE model_type = 1 AND status = 1 ORDER BY id LIMIT 1",
-                Long.class);
-        return id == null ? -1L : id;
     }
 }

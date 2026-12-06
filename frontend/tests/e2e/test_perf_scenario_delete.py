@@ -19,7 +19,7 @@ and race the UI assertions). teardown = project purge (perf table family cascade
 import json
 
 import pytest
-from conftest import BASE_URL, assert_no_errors, sql_query, api_ok
+from conftest import BASE_URL, MOUNT_BUDGET_MS, api_ok, assert_no_errors, sql_query
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 from playwright.sync_api import expect
 
@@ -117,11 +117,11 @@ def test_perf_scenario_delete_card_and_decoupled_history(logged_in, collectors, 
 
     row.locator('[data-test="perf-row-delete"]').click()
     dialog = page.locator('[data-test="perf-delete-dialog"]')
-    expect(dialog).to_be_visible(timeout=10000)
+    expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
     # the card waits for the real ledger and shows core's counts verbatim
     impact = page.locator('[data-test="perf-delete-impact"]')
-    expect(impact).to_be_visible(timeout=10000)
+    expect(impact).to_be_visible(timeout=MOUNT_BUDGET_MS)
     expect(impact).to_contain_text("2")   # two finished runs kept
     expect(impact).to_contain_text("1")   # one approval ticket unlinked
     # no blocked banner on a quiet scenario, confirm stays enabled
@@ -134,14 +134,14 @@ def test_perf_scenario_delete_card_and_decoupled_history(logged_in, collectors, 
     print(f"[GAUGE] perf-delete-dialog {gauge}")
 
     page.locator('[data-test="perf-delete-confirm"]').click()
-    expect(dialog).to_be_hidden(timeout=10000)
-    expect(page.locator('[data-test="perf-scenario-table"] tbody tr')).to_have_count(0, timeout=10000)
+    expect(dialog).to_be_hidden(timeout=MOUNT_BUDGET_MS)
+    expect(page.locator('[data-test="perf-scenario-table"] tbody tr')).to_have_count(0, timeout=MOUNT_BUDGET_MS)
 
     # reload: the deletion persisted — the segment now renders the empty guide
     # (the table only exists while rows do, so assert its absence + the guide)
     page.goto(f"{BASE_URL}/#/perf?projectId={pid}", wait_until="domcontentloaded")
     expect(page.locator('[data-test="perf-page"]')).to_be_visible(timeout=15000)
-    expect(page.locator('[data-test="perf-scenario-table"]')).to_have_count(0, timeout=10000)
+    expect(page.locator('[data-test="perf-scenario-table"]')).to_have_count(0, timeout=MOUNT_BUDGET_MS)
 
     # DB truth (D2): finished runs survive decoupled, approval keeps its trail
     rows = sql_query(
@@ -172,10 +172,10 @@ def test_perf_scenario_delete_refused_while_run_in_flight(logged_in, collectors,
     row = page.locator('[data-test="perf-scenario-table"] tbody tr').first
     row.locator('[data-test="perf-row-delete"]').click()
     dialog = page.locator('[data-test="perf-delete-dialog"]')
-    expect(dialog).to_be_visible(timeout=10000)
+    expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
     blocked = page.locator('[data-test="perf-delete-blocked"]')
-    expect(blocked).to_be_visible(timeout=10000)
+    expect(blocked).to_be_visible(timeout=MOUNT_BUDGET_MS)
     expect(blocked).to_contain_text("1")
     expect(page.locator('[data-test="perf-delete-confirm"]')).to_be_disabled()
 
@@ -201,6 +201,6 @@ def test_perf_scenario_delete_refused_while_run_in_flight(logged_in, collectors,
     assert alive.strip() == "1", "refused delete must leave the row untouched"
 
     page.locator('[data-test="perf-delete-dialog"] button:has-text("取消")').first.click()
-    expect(dialog).to_be_hidden(timeout=10000)
+    expect(dialog).to_be_hidden(timeout=MOUNT_BUDGET_MS)
 
     assert_no_errors(collectors, "perf scenario delete refusal")
