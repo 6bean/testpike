@@ -260,6 +260,46 @@ jobs:
           except Exception as e:
               print("issue publish failed:", e)
           PYEOF
+      # Green for this module closes its rolling tail issue by the same token:
+      # the publish step only opens/updates on failure, so a resolved red would
+      # otherwise stay open forever with no external write path required.
+      - name: Close resolved log tail issue
+        if: success()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 - <<'PYEOF'
+          import json, os, urllib.request
+          api = os.environ["GITHUB_API_URL"] + "/repos/" + os.environ["GITHUB_REPOSITORY"]
+          hdr = {"Authorization": "Bearer " + os.environ["GH_TOKEN"],
+                 "Accept": "application/vnd.github+json",
+                 "Content-Type": "application/json"}
+          title = "CI log tail: ${{ matrix.module }}"
+          sha = os.environ.get("GITHUB_SHA", "")[:9]
+          found = None
+          try:
+              with urllib.request.urlopen(urllib.request.Request(
+                      api + "/issues?state=open&per_page=100", headers=hdr)) as r:
+                  for it in json.load(r):
+                      if it["title"] == title:
+                          found = it["number"]
+                          break
+          except Exception as e:
+              print("issue lookup failed:", e)
+          if found:
+              req = urllib.request.Request(
+                  api + "/issues/" + str(found),
+                  data=json.dumps({"state": "closed",
+                                   "state_reason": "completed"}).encode(),
+                  headers=hdr, method="PATCH")
+              try:
+                  with urllib.request.urlopen(req) as r:
+                      print("closed:", json.load(r)["html_url"], "on", sha)
+              except Exception as e:
+                  print("issue close failed:", e)
+          else:
+              print("no open tail issue for", title)
+          PYEOF
 
   frontend:
     name: Web console
