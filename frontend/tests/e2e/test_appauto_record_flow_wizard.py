@@ -8,6 +8,7 @@ import uuid
 import httpx
 import pytest
 from conftest import (ADMIN_PASSWORD, BASE_URL, api_login, assert_no_errors,
+    MOUNT_BUDGET_MS,
                       core_base_url, launch_provider_stub, sql_query)
 from dialog_geom import gauge_dialog
 from playwright.sync_api import expect
@@ -77,7 +78,6 @@ def _insert_task(pid, cid, result_ext):
 
 
 def test_record_flow_wizard_draft_confirm_persist(page, collectors):
-    pass
     page, token = _inject_token(page)
     h = {"Authorization": f"Bearer {token}"}
     api = httpx.Client(base_url=API, timeout=30, headers=h)
@@ -132,8 +132,8 @@ def test_record_flow_wizard_draft_confirm_persist(page, collectors):
         task_empty = _insert_task(pid, cid, None)
         task_ids.append(task_empty)
 
+        flipped = True  # arm the finally-restore before mutating the shared factory key
         _set_switch(api, "0")
-        flipped = False
 
         try:
             stub = launch_provider_stub("mock-llm-nlstep.py", STUB_PORT,
@@ -145,14 +145,14 @@ def test_record_flow_wizard_draft_confirm_persist(page, collectors):
         expect(page.locator('[data-test="case-detail-root"]')).to_be_visible(timeout=15000)
         page.locator('[data-test="detail-script-tree-edit"]').click()
         dialog = page.locator('[data-test="step-tree-dialog"]')
-        expect(dialog).to_be_visible(timeout=10000)
+        expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
         rec_btn = page.locator('[data-test="step-tree-record-open"]')
-        expect(rec_btn).to_be_visible(timeout=10000)
+        expect(rec_btn).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(rec_btn).to_be_enabled(timeout=5000)
 
         rec_btn.click()
         rec_dialog = page.locator('[data-test="step-tree-record-dialog"]')
-        expect(rec_dialog).to_be_visible(timeout=10000)
+        expect(rec_dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
         gauge_dialog(page, '[data-test="step-tree-record-dialog"]', "step-tree-record-dialog")
         page.locator('[data-test="step-tree-record-task"] input').fill(task_empty)
         page.locator('[data-test="step-tree-record-load"]').click()
@@ -175,7 +175,6 @@ def test_record_flow_wizard_draft_confirm_persist(page, collectors):
         expect(page.locator('[data-test="step-tree-record-gate-off-settings-btn"]')).to_be_visible(timeout=5000)
 
         _set_switch(api, "1")
-        flipped = True
         page.locator('[data-test="step-tree-record-load"]').click()
         expect(events_row).to_be_visible(timeout=15000)
         page.locator('[data-test="step-tree-record-generate"]').click()
@@ -192,9 +191,9 @@ def test_record_flow_wizard_draft_confirm_persist(page, collectors):
         page.reload(wait_until="domcontentloaded")
         expect(page.locator('[data-test="case-detail-root"]')).to_be_visible(timeout=15000)
         page.locator('[data-test="detail-script-tree-edit"]').click()
-        expect(dialog).to_be_visible(timeout=10000)
+        expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
         tree_rows = page.locator('[data-test^="step-tree-row-"]')
-        expect(tree_rows).to_have_count(2, timeout=10000)
+        expect(tree_rows).to_have_count(2, timeout=MOUNT_BUDGET_MS)
         page.keyboard.press("Escape")
         page.keyboard.press("Escape")
         aj = sql(f"SELECT action_json FROM tp_script WHERE case_id={cid}")

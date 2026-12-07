@@ -264,8 +264,11 @@ class HonestRefusalRegressionRunnerL2Test {
 
     /** Seed one minimal ledger row under the honest prefix for the reconcile fixtures. */
     private void seedLedgerRow(String externalKey) {
+        // Anchor on the factory owner project by code, never by a numeric id
+        // the identity sequence does not guarantee (same rule as the runner).
         jdbc.update("INSERT INTO tp_defect (project_id, title, severity, status, reporter_id, external_key)"
-                + " SELECT 1, 'bi-reconcile-fixture', 2, 1, id, ? FROM tp_user WHERE username = 'admin' LIMIT 1",
+                + " SELECT (SELECT id FROM tp_project WHERE code = 'SYS'), 'bi-reconcile-fixture', 2, 1, id, ?"
+                + " FROM tp_user WHERE username = 'admin' LIMIT 1",
                 externalKey);
     }
 

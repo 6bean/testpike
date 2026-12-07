@@ -6,6 +6,7 @@ import com.sixbean.testpike.aiservice.aichat.domain.component.FailureScreenshotB
 import com.sixbean.testpike.aiservice.gen.infrastructure.remote.CoreGateway;
 import com.sixbean.testpike.aiservice.llm.domain.component.AiCallLogWriter;
 import com.sixbean.testpike.aiservice.llm.domain.component.LlmFallbackChain;
+import com.sixbean.testpike.aiservice.llm.domain.component.ProjectLlmRouter;
 import com.sixbean.testpike.aiservice.llm.pipeline.BehaviorKernelHeadProbe;
 import com.sixbean.testpike.aiservice.vision.domain.component.VisionRunRecorder;
 import org.junit.jupiter.api.Test;
@@ -29,16 +30,17 @@ class AichatVisionDirectivesHeadTest {
     private static final String FAILURE_SCENE_PREFIX = "你是测试失败现场读图助手";
 
     private final CoreGateway coreGateway = mock(CoreGateway.class);
+    private final ProjectLlmRouter llmRouter = mock(ProjectLlmRouter.class);
 
     private final ChatUserImageResolver userImageResolver = new ChatUserImageResolver(
             coreGateway, mock(LlmFallbackChain.class), mock(AiCallLogWriter.class),
             new ChatUserImagePromptTemplate(), mock(FailureScreenshotBytesFetcher.class),
-            mock(VisionRunRecorder.class));
+            mock(VisionRunRecorder.class), llmRouter);
 
     private final FailureScreenshotResolver failureSceneResolver = new FailureScreenshotResolver(
             coreGateway, mock(LlmFallbackChain.class), mock(AiCallLogWriter.class),
             new FailureScenePromptTemplate(), mock(FailureScreenshotBytesFetcher.class),
-            mock(VisionRunRecorder.class));
+            mock(VisionRunRecorder.class), llmRouter);
 
     @Test
     void userImagePublishedRowBecomesHeadAndClauseAppearsOnce() {

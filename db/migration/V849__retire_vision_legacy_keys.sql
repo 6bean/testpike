@@ -1,0 +1,14 @@
+-- Retires the free-form vision keys after the data-source switch landed: visual
+-- locate, visual read, chat attachments, failure screenshots, document images,
+-- failure attribution and popup rule learning all resolve their model now from
+-- the model catalogue (type-3 rows managed on the LLM Configs page), so the
+-- legacy system-config keys ai.vision.model / ai.classify.model have no reader
+-- left in the runtime and their rows must disappear on every deployed database.
+--
+-- Idempotency contract (the upgrade command may be replayed on the same database):
+--   * DELETE by key is naturally idempotent: a replay removes zero rows because
+--     the keys are already absent
+--   * only the two retired keys are touched; no other system-config row changes
+--   * fresh installs reach the same end state because this migration replays as
+--     part of the shipped migration set
+DELETE FROM tp_sys_config WHERE config_key IN ('ai.vision.model', 'ai.classify.model');

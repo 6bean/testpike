@@ -25,8 +25,7 @@ from conftest import (
     BASE_URL,
     assert_no_errors,
     nav_to,
-    sql_query,
-)
+    sql_query, MOUNT_BUDGET_MS)
 from issues_monitor import assert_no_browser_issues
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
@@ -110,14 +109,14 @@ def test_dead_letter_ops_page(logged_in, collectors, probe_rows, backlog_halo):
     #    (wait first: while loading the el-table is swapped out by TableSkeleton,
     #    so an immediate count() would read 0 - measured race on the rerun)
     queue_rows = page.locator('[data-test="dead-letter-queue-table"] .el-table__body tr')
-    queue_rows.first.wait_for(state="visible", timeout=10000)
+    queue_rows.first.wait_for(state="visible", timeout=MOUNT_BUDGET_MS)
     assert queue_rows.count() >= 1, f"队列面板行数 {queue_rows.count()} < 1"
-    page.wait_for_selector(f'.el-table__row:has-text("{PROBE_QUEUE}")', timeout=10000)
+    page.wait_for_selector(f'.el-table__row:has-text("{PROBE_QUEUE}")', timeout=MOUNT_BUDGET_MS)
 
     # 3) class distribution: ENTITY_GONE row carries the replay-forbidden tag + honest basis note
     ban_note = page.locator('[data-test="dead-letter-class-row"]:has-text("实体已删除") '
                             '[data-test="dead-letter-replay-ban-note"]')
-    ban_note.wait_for(state="visible", timeout=10000)
+    ban_note.wait_for(state="visible", timeout=MOUNT_BUDGET_MS)
     assert "禁重放" in ban_note.inner_text(), f"禁重放标注文案异常: {ban_note.inner_text()}"
     basis = page.locator('[data-test="dead-letter-basis-note"]')
     assert "死信记录" in basis.inner_text() and "实时" in basis.inner_text(), \
@@ -125,24 +124,24 @@ def test_dead_letter_ops_page(logged_in, collectors, probe_rows, backlog_halo):
 
     # 4) backlog halo: pending total exceeds the 500 threshold, copy names the threshold
     halo = page.locator('[data-test="dead-letter-backlog-halo"]')
-    halo.wait_for(state="visible", timeout=10000)
+    halo.wait_for(state="visible", timeout=MOUNT_BUDGET_MS)
     assert "超过重放阈值" in halo.inner_text(), f"晕染行文案异常: {halo.inner_text()}"
 
     # 5) ledger first page: server-paged, full 20 rows + pagination bar present
     ledger = page.locator(LEDGER_ROWS)
-    page.wait_for_selector(LEDGER_ROWS, timeout=10000)
+    page.wait_for_selector(LEDGER_ROWS, timeout=MOUNT_BUDGET_MS)
     assert ledger.count() == 20, f"账本首页行数 {ledger.count()} != 20（默认页大小）"
     page.locator('[data-test="dead-letter-pagination"]').wait_for(state="visible", timeout=5000)
 
     # 6) paging: click page 2 -> first row content changes (real server round-trip)
     first_page1 = ledger.first.inner_text()
     page.locator('[data-test="dead-letter-pagination"] .el-pager li:has-text("2")').first.click()
-    page.wait_for_selector(LEDGER_ROWS, timeout=10000)
+    page.wait_for_selector(LEDGER_ROWS, timeout=MOUNT_BUDGET_MS)
     assert ledger.first.inner_text() != first_page1, "翻页后首行未变化"
 
     # 7) row-click narrowing: pick the probe queue -> filter echoes + ledger shows the 2 probes
     page.locator(f'[data-test="dead-letter-queue-table"] .el-table__row:has-text("{PROBE_QUEUE}")').click()
-    page.locator(f'[data-test="dead-letter-table"] tr:has-text("{PROBE_QUEUE}")').first.wait_for(state="visible", timeout=10000)
+    page.locator(f'[data-test="dead-letter-table"] tr:has-text("{PROBE_QUEUE}")').first.wait_for(state="visible", timeout=MOUNT_BUDGET_MS)
     assert PROBE_QUEUE in page.locator('[data-test="dead-letter-queue-filter"]').inner_text(), \
         "点行后队列筛选未回显收窄"
     assert ledger.count() == 2, f"收窄后账本行数 {ledger.count()} != 2"
@@ -168,14 +167,14 @@ def test_dead_letter_ops_page(logged_in, collectors, probe_rows, backlog_halo):
     page.locator('[data-test="dead-letter-query"]').click()
     page.wait_for_function(
         "() => document.querySelectorAll('[data-test=\"dead-letter-table\"] .el-table__body tr.el-table__row').length === 1",
-        timeout=10000)
+        timeout=MOUNT_BUDGET_MS)
     assert ledger.count() == 1, f"三连筛选后行数 {ledger.count()} != 1（ENTITY_GONE 探针行）"
 
     # 10) cleanup reconciliation: delete probes, refresh -> probe queue gone + empty state asserted
     _delete_probe_rows(fps)
     page.locator('[data-test="dead-letter-refresh"]').click()
     page.locator('[data-test="dead-letter-table"] .el-table__empty-block:has-text("暂无死信记录")') \
-        .wait_for(state="visible", timeout=10000)
+        .wait_for(state="visible", timeout=MOUNT_BUDGET_MS)
     assert ledger.count() == 0, "清账后账本仍有行"
     assert page.locator(f'[data-test="dead-letter-queue-table"] tr:has-text("{PROBE_QUEUE}")').count() == 0, \
         "探针行清账后仍出现在队列面板"
@@ -202,19 +201,19 @@ def test_dead_letter_replay_gating_display(logged_in, collectors, probe_rows):
     the authoritative rejection stays on the core gate."""
     page = logged_in
     nav_to(page, "死信队列", "/mq-dead-letter", PAGE_ROOT, submenu="系统管理")
-    page.wait_for_selector(LEDGER_ROWS, timeout=10000)
+    page.wait_for_selector(LEDGER_ROWS, timeout=MOUNT_BUDGET_MS)
 
     # ENTITY_GONE probe -> replay disabled + tooltip names the reason
     _filter_probe_queue_class(page, "实体已删除")
     gone_replay = page.locator('[data-test="dead-letter-row-replay"]').first
-    gone_replay.wait_for(state="visible", timeout=10000)
+    gone_replay.wait_for(state="visible", timeout=MOUNT_BUDGET_MS)
     assert gone_replay.is_disabled(), "ENTITY_GONE 行的重放按钮应置灰（禁重放分型）"
     assert page.locator('[data-test="dead-letter-col-actions"]').count() == 1, "动作列应存在"
 
     # PROVIDER_TRANSIENT probe -> replay enabled
     _filter_probe_queue_class(page, "上游瞬断")
     ok_replay = page.locator('[data-test="dead-letter-row-replay"]').first
-    ok_replay.wait_for(state="visible", timeout=10000)
+    ok_replay.wait_for(state="visible", timeout=MOUNT_BUDGET_MS)
     assert not ok_replay.is_disabled(), "待处理非禁重放分型的行应可点重放"
 
     assert_no_errors(collectors, "dead letter replay gating")
@@ -228,11 +227,11 @@ def test_dead_letter_row_void_flow(logged_in, collectors, probe_rows):
     suffix, fps = probe_rows
     page = logged_in
     nav_to(page, "死信队列", "/mq-dead-letter", PAGE_ROOT, submenu="系统管理")
-    page.wait_for_selector(LEDGER_ROWS, timeout=10000)
+    page.wait_for_selector(LEDGER_ROWS, timeout=MOUNT_BUDGET_MS)
 
     _filter_probe_queue_class(page, "上游瞬断")
     row = page.locator('[data-test="dead-letter-table"] .el-table__row').first
-    row.wait_for(state="visible", timeout=10000)
+    row.wait_for(state="visible", timeout=MOUNT_BUDGET_MS)
 
     # grab the fingerprint so we can assert that exact ledger row afterwards
     fp = f"e2e-dlq-{suffix}-PROVIDER_TRANSIENT"
@@ -259,7 +258,7 @@ def test_dead_letter_row_void_flow(logged_in, collectors, probe_rows):
     page.locator('.el-select-dropdown__item:has-text("已作废")').last.click()
     page.locator('[data-test="dead-letter-query"]').click()
     voided_row = page.locator(f'[data-test="dead-letter-table"] .el-table__row:has-text("{fp[:20]}")')
-    voided_row.first.wait_for(state="visible", timeout=10000)
+    voided_row.first.wait_for(state="visible", timeout=MOUNT_BUDGET_MS)
 
     # sql_query returns a tuples-only CSV string; a single-column SELECT yields the bare value
     status = sql_query(
@@ -315,7 +314,7 @@ def test_r81_dead_letter_doors_spectrum(logged_in, collectors):
         # Door 1: bulk replay confirm dialog, queue scope.
         queue_row.locator('[data-test="dead-letter-queue-replay-open"]').click()
         batch_dialog = page.locator('[data-test="dead-letter-batch-dialog"]')
-        batch_dialog.wait_for(state="visible", timeout=10000)
+        batch_dialog.wait_for(state="visible", timeout=MOUNT_BUDGET_MS)
         gauge1 = assert_dialog_zero_phantom_scrollbar(
             page, '[data-test="dead-letter-batch-dialog"]')
         print(f"[GAUGE] dead-letter-batch-dialog {gauge1}", flush=True)
@@ -330,7 +329,7 @@ def test_r81_dead_letter_doors_spectrum(logged_in, collectors):
         stale_row.wait_for(state="visible", timeout=15000)
         stale_row.locator('[data-test="dead-letter-row-replay"]').click()
         stale_dialog = page.locator('[data-test="dead-letter-stale-dialog"]')
-        stale_dialog.wait_for(state="visible", timeout=10000)
+        stale_dialog.wait_for(state="visible", timeout=MOUNT_BUDGET_MS)
         gauge2 = assert_dialog_zero_phantom_scrollbar(
             page, '[data-test="dead-letter-stale-dialog"]')
         print(f"[GAUGE] dead-letter-stale-dialog {gauge2}", flush=True)

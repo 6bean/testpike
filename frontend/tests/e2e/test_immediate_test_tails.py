@@ -19,8 +19,7 @@ from conftest import (
     seed_project,
     s3_bucket,
     s3_client,
-    sql_query,
-)
+    sql_query, MOUNT_BUDGET_MS)
 from playwright.sync_api import expect, Page
 
 BODY_BUDGET_KEY = "session.probe.body-max-bytes"
@@ -53,7 +52,7 @@ def _wait_tail_settled(page: Page, timeout_s: int = 25):
     """The drawer runs sync server-side; wait until the closing line lands."""
     deadline = time.time() + timeout_s
     tail = page.locator('[data-test="task-tail-drawer"]')
-    expect(tail).to_be_visible(timeout=10000)
+    expect(tail).to_be_visible(timeout=MOUNT_BUDGET_MS)
     while time.time() < deadline:
         if "结束：" in tail.inner_text():
             return tail
@@ -72,7 +71,7 @@ def test_login_state_probe_tail(logged_in, api_client, uniq):
     open_journey_leaf(page, "menu-login-states", "dataAssets")
     pick_project_in_header(page, project_name)
     page.locator('[data-test="login-state-create-btn"]').click()
-    expect(page.locator('[data-test="login-state-create-dialog"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="login-state-create-dialog"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     page.fill('[data-test="login-state-create-name"]', state_name)
     pick_enum_option(page, "login-state-create-kind", "token")
     _dialog_field(page, CRED_KEY_LABEL).fill(cred_key)
@@ -91,7 +90,7 @@ def test_login_state_probe_tail(logged_in, api_client, uniq):
     row = _ledger_row(page, state_name)
     row.locator('[data-test="login-state-probe-btn"]').click()
     dialog = page.locator('[data-test="login-state-probe-dialog"]')
-    expect(dialog).to_be_visible(timeout=10000)
+    expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
     page.locator('[data-test="login-state-probe-run"]').click()
 
     tail = _wait_tail_settled(page)
@@ -127,7 +126,7 @@ def test_credential_vault_test_now_tail(logged_in, api_client, uniq):
     pick_project_in_header(page, project_name)
     page.locator('[data-test="credential-create-btn"]').click()
     dialog = page.locator('[data-test="credential-dialog"]')
-    expect(dialog).to_be_visible(timeout=10000)
+    expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
     dialog.locator('[data-test="credential-form-name"]').fill(name)
     dialog.locator('[data-test="credential-form-key"]').fill(cred_key)
     dialog.locator('[data-test="credential-form-secret"]').fill(secret)
@@ -138,7 +137,7 @@ def test_credential_vault_test_now_tail(logged_in, api_client, uniq):
     expect(row).to_have_count(1, timeout=15000)
     row.first.locator('[data-test="credential-test-btn"]').click()
     form = page.locator('[data-test="credential-test-dialog"]')
-    expect(form).to_be_visible(timeout=10000)
+    expect(form).to_be_visible(timeout=MOUNT_BUDGET_MS)
     page.locator('[data-test="credential-test-url"]').fill(TARGET_BASE)
     page.locator('[data-test="credential-test-method"]').click()
     page.locator(".el-select-dropdown__item").filter(has_text="GET").last.click()
@@ -184,12 +183,12 @@ def _assert_read_doors(page: Page, uniq: str, stub_body_pad: str):
     detail_text = detail.inner_text()
 
     cookie_lines = detail.locator('[data-test="trail-reveal-response:set-cookie"]')
-    expect(cookie_lines).to_have_count(2, timeout=10000)
+    expect(cookie_lines).to_have_count(2, timeout=MOUNT_BUDGET_MS)
     assert "（总长度" in detail_text, "敏感头必须成行打码而非整块隐去"
 
     cookie_lines.first.click()
     revealed = detail.locator('[data-test="trail-revealed-response:set-cookie"]')
-    expect(revealed).to_have_count(2, timeout=10000)
+    expect(revealed).to_have_count(2, timeout=MOUNT_BUDGET_MS)
     first_value = revealed.nth(0).inner_text()
     second_value = revealed.nth(1).inner_text()
     assert STUB_COOKIE_PREFIX in first_value and uniq in first_value, \
@@ -198,12 +197,12 @@ def _assert_read_doors(page: Page, uniq: str, stub_body_pad: str):
         f"第 2 行应为会话车道头真值，实得 {second_value!r}"
 
     full_btn = page.locator(f'[data-test="trail-full-{cursor}"]')
-    expect(full_btn).to_be_visible(timeout=10000)
+    expect(full_btn).to_be_visible(timeout=MOUNT_BUDGET_MS)
     full_btn.click()
     body_block = page.locator(f'[data-test="trail-full-text-{cursor}"]')
-    expect(body_block).to_be_visible(timeout=10000)
+    expect(body_block).to_be_visible(timeout=MOUNT_BUDGET_MS)
     more_btn = page.locator(f'[data-test="trail-full-more-{cursor}"]')
-    expect(more_btn).to_have_count(1, timeout=10000)
+    expect(more_btn).to_have_count(1, timeout=MOUNT_BUDGET_MS)
     clicks = 0
     body_sel = f'[data-test="trail-full-text-{cursor}"]'
     while more_btn.count() > 0 and more_btn.first.is_visible():
@@ -217,9 +216,9 @@ def _assert_read_doors(page: Page, uniq: str, stub_body_pad: str):
         page.wait_for_function(
             "([sel, before]) => { const el = document.querySelector(sel);"
             " return el !== null && el.textContent.length > before; }",
-            arg=[body_sel, before_len], timeout=10000)
+            arg=[body_sel, before_len], timeout=MOUNT_BUDGET_MS)
     expect(page.locator(f'[data-test="trail-full-text-{cursor}"]')).to_contain_text(
-        stub_body_pad[:200], timeout=10000)
+        stub_body_pad[:200], timeout=MOUNT_BUDGET_MS)
     expect(body_block).to_contain_text("已读取全部")
     assert body_block.inner_text().count(stub_body_pad[:50]) >= 3, \
         "分页拼接后的完整正文必须远超打码预览预算（续页真实拼齐）"
@@ -259,7 +258,7 @@ def test_trail_read_doors_both_gates(logged_in, api_client, collectors, uniq):
     r = api_client.post(f"/mock/spaces/{space_id}/transition",
                         json={"targetStatus": 1, "expectedVersion": 0})
     assert r.status_code == 200 and r.json().get("code") == "0", r.text[:300]
-    target = f"http://localhost:18086/mocks/{space_key}/trail/echo"
+    target = f"http://localhost:{mock_traffic_port()}/mocks/{space_key}/trail/echo"
 
     mock_plane_kill()
     plane = mock_plane_start(space_key)
@@ -286,7 +285,7 @@ def test_trail_read_doors_both_gates(logged_in, api_client, collectors, uniq):
         open_journey_leaf(page, "menu-login-states", "dataAssets")
         pick_project_in_header(page, project_name)
         page.locator('[data-test="login-state-create-btn"]').click()
-        expect(page.locator('[data-test="login-state-create-dialog"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="login-state-create-dialog"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.fill('[data-test="login-state-create-name"]', state_name)
         pick_enum_option(page, "login-state-create-kind", "token")
         _dialog_field(page, CRED_KEY_LABEL).fill(cred_key)
@@ -300,7 +299,7 @@ def test_trail_read_doors_both_gates(logged_in, api_client, collectors, uniq):
                     " WHERE state_name = '" + state_name + "'")
         row = _ledger_row(page, state_name)
         row.locator('[data-test="login-state-probe-btn"]').click()
-        expect(page.locator('[data-test="login-state-probe-dialog"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="login-state-probe-dialog"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.locator('[data-test="login-state-probe-run"]').click()
         _wait_tail_settled(page)
         _assert_read_doors(page, uniq, pad)
@@ -313,7 +312,7 @@ def test_trail_read_doors_both_gates(logged_in, api_client, collectors, uniq):
         pick_project_in_header(page, project_name)
         page.locator('[data-test="credential-create-btn"]').click()
         dialog = page.locator('[data-test="credential-dialog"]')
-        expect(dialog).to_be_visible(timeout=10000)
+        expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
         dialog.locator('[data-test="credential-form-name"]').fill(name)
         dialog.locator('[data-test="credential-form-key"]').fill(vault_key)
         dialog.locator('[data-test="credential-form-secret"]').fill(secret)
@@ -322,7 +321,7 @@ def test_trail_read_doors_both_gates(logged_in, api_client, collectors, uniq):
         crow = page.locator('[data-test="credential-table"] .el-table__row').filter(has_text=name)
         expect(crow).to_have_count(1, timeout=15000)
         crow.first.locator('[data-test="credential-test-btn"]').click()
-        expect(page.locator('[data-test="credential-test-dialog"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="credential-test-dialog"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.locator('[data-test="credential-test-url"]').fill(target)
         page.locator('[data-test="credential-test-method"]').click()
         page.locator(".el-select-dropdown__item").filter(has_text="GET").last.click()

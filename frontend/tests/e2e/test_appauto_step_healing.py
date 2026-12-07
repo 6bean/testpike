@@ -5,7 +5,7 @@ import uuid
 
 import httpx
 import pytest
-from conftest import ADMIN_PASSWORD, BASE_URL, api_login, assert_no_errors, open_journey_leaf
+from conftest import ADMIN_PASSWORD, BASE_URL, api_login, assert_no_errors, open_journey_leaf, MOUNT_BUDGET_MS
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(300)
@@ -127,7 +127,7 @@ def test_appauto_step_healing_page(page, collectors):
         _set_healing_switch(api, "0")
 
         open_journey_leaf(page, "menu-step-healing", "appauto")
-        expect(page.locator('[data-test="step-healing-page"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="step-healing-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # ── 2. deep-link the project + pick the case → two rows (all fields present:
         # step no / source / status tag) ──
@@ -136,7 +136,7 @@ def test_appauto_step_healing_page(page, collectors):
         _pick_project(page, pid)
         _pick_combo(page, "step-healing-case-select", f"首屏登录入口_{uniq}")
         table = page.locator('[data-test="step-healing-table"]')
-        expect(table.locator("tbody tr")).to_have_count(2, timeout=10000)
+        expect(table.locator("tbody tr")).to_have_count(2, timeout=MOUNT_BUDGET_MS)
         expect(table.locator('[data-test="step-healing-source-label"]').first).to_contain_text("视觉定位")
         expect(table.locator('[data-test="step-healing-status-tag"]').first).to_contain_text("待批")
 
@@ -151,7 +151,7 @@ def test_appauto_step_healing_page(page, collectors):
         _pick_project(page, pid)
         _pick_combo(page, "step-healing-case-select", f"首屏登录入口_{uniq}")
         rejected_row = page.locator('tbody tr').filter(has_text="已驳回")
-        expect(rejected_row).to_have_count(1, timeout=10000)
+        expect(rejected_row).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         assert rejected_row.locator('[data-test="step-healing-adopt-btn"]').count() == 0
 
         page.locator('[data-test="step-healing-adopt-btn"]').first.click()
@@ -159,7 +159,7 @@ def test_appauto_step_healing_page(page, collectors):
         expect(confirm2).to_be_visible(timeout=5000)
         confirm2.locator('button', has_text="确定").click()
         alert = page.locator('[data-test="step-healing-gate-off-alert"]')
-        expect(alert).to_be_visible(timeout=10000)
+        expect(alert).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(alert).to_contain_text("系统设置")
         expect(alert).to_contain_text(HEALING_KEY)
         assert sql(f"SELECT status FROM tp_appauto_step_suggestion WHERE id={s1}") == "1", \

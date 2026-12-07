@@ -15,6 +15,7 @@ import com.sixbean.testpike.aiservice.llm.api.dto.ChatMessage;
 import com.sixbean.testpike.aiservice.llm.domain.component.AiCallLogWriter;
 import com.sixbean.testpike.aiservice.llm.domain.component.LlmChatHandle;
 import com.sixbean.testpike.aiservice.llm.domain.component.LlmFallbackChain;
+import com.sixbean.testpike.aiservice.llm.domain.component.ProjectLlmRouter;
 import com.sixbean.testpike.aiservice.llm.domain.component.SysConfigBooleans;
 import com.sixbean.testpike.aiservice.ocr.api.dto.OcrArchiveResult;
 import com.sixbean.testpike.aiservice.ocr.api.dto.OcrFallbackOutcome;
@@ -130,6 +131,7 @@ public class DocumentImageTranscriberImpl implements DocumentImageTranscriber {
     private final VisionRunRecorder visionRunRecorder;
     private final VisionMaterialArchive visionMaterialArchive;
     private final VisionPromptFamilyReader promptFamilyReader;
+    private final ProjectLlmRouter llmRouter;
 
     /** Job kind on the shared process-event door for image transcription runs. */
     static final String EVENT_JOB_KIND = "doc-image-parse";
@@ -141,9 +143,10 @@ public class DocumentImageTranscriberImpl implements DocumentImageTranscriber {
                                         AiCallLogWriter aiCallLogWriter,
                                         OcrTextFallbackReader ocrFallbackReader,
                                         TaskProcessEventStore eventStore,
-                                        VisionRunRecorder visionRunRecorder) {
+                                        VisionRunRecorder visionRunRecorder,
+                                        ProjectLlmRouter llmRouter) {
         this(coreGateway, bytesFetcher, llmFallbackChain, aiCallLogWriter, ocrFallbackReader,
-                eventStore, visionRunRecorder, null, null);
+                eventStore, visionRunRecorder, null, null, llmRouter);
     }
 
     /** Seam without the prompt-family reader: both faces answer their built-in contract. */
@@ -154,9 +157,10 @@ public class DocumentImageTranscriberImpl implements DocumentImageTranscriber {
                                         OcrTextFallbackReader ocrFallbackReader,
                                         TaskProcessEventStore eventStore,
                                         VisionRunRecorder visionRunRecorder,
-                                        VisionMaterialArchive visionMaterialArchive) {
+                                        VisionMaterialArchive visionMaterialArchive,
+                                        ProjectLlmRouter llmRouter) {
         this(coreGateway, bytesFetcher, llmFallbackChain, aiCallLogWriter, ocrFallbackReader,
-                eventStore, visionRunRecorder, visionMaterialArchive, null);
+                eventStore, visionRunRecorder, visionMaterialArchive, null, llmRouter);
     }
 
     @Autowired
@@ -168,7 +172,8 @@ public class DocumentImageTranscriberImpl implements DocumentImageTranscriber {
                                         TaskProcessEventStore eventStore,
                                         VisionRunRecorder visionRunRecorder,
                                         VisionMaterialArchive visionMaterialArchive,
-                                        VisionPromptFamilyReader promptFamilyReader) {
+                                        VisionPromptFamilyReader promptFamilyReader,
+                                        ProjectLlmRouter llmRouter) {
         this.coreGateway = coreGateway;
         this.bytesFetcher = bytesFetcher;
         this.llmFallbackChain = llmFallbackChain;
@@ -178,6 +183,7 @@ public class DocumentImageTranscriberImpl implements DocumentImageTranscriber {
         this.visionRunRecorder = visionRunRecorder;
         this.visionMaterialArchive = visionMaterialArchive;
         this.promptFamilyReader = promptFamilyReader;
+        this.llmRouter = llmRouter;
     }
 
     /**
@@ -316,8 +322,9 @@ public class DocumentImageTranscriberImpl implements DocumentImageTranscriber {
                                 + "（末页原因：" + lastPageError + "）", null);
                 return ImageTranscribeOutcome.fail("全部 " + pageCount
                         + " 页均未转录成功（末页原因：" + lastPageError
-                        + "）。可在 系统设置-大模型 配置 ai.vision.model，"
-                        + "或在「需求提取」页删除该行后换更清晰的 PDF 重新上传");
+                        + "）。" // no-cjk-keep: user-facing refusal path sentence (R63), backend locale migration is a separate registered batch
+                        + ProjectLlmRouter.MISSING_VISUAL_ROW_MESSAGE
+                        + "；或在「需求提取」页删除该行后换更清晰的 PDF 重新上传"); // no-cjk-keep: user-facing refusal path sentence (R63), backend locale migration is a separate registered batch
             }
             int donePages = pageCount - failedPages;
             eventStore.record(EVENT_JOB_KIND, jobRef, parseToken, "step",
@@ -370,7 +377,7 @@ public class DocumentImageTranscriberImpl implements DocumentImageTranscriber {
 
         String visionError = null;
         boolean visionRouted = SysConfigBooleans.on(coreGateway.getSysConfig("ai.vision.enabled"));
-        String model = trimToNull(coreGateway.getSysConfig("ai.vision.model"));
+        String model = trimToNull(llmRouter.visualModelName(projectId));
         if (visionRouted && model != null) {
             VisionPromptFamilyReader.ResolvedFamily head = resolveTranscribeFamily();
             long runId = visionRunRecorder.begin(
@@ -433,7 +440,7 @@ public class DocumentImageTranscriberImpl implements DocumentImageTranscriber {
                         phase + "视觉路失败：" + visionError + "，转入 OCR 路", null);
             }
         } else if (visionRouted) {
-            visionError = "视觉总开关已开但 ai.vision.model 未配置";
+            visionError = "视觉总开关已开但模型目录没有启用的视觉类型行"; // no-cjk-keep: user-facing refusal path sentence (R63), backend locale migration is a separate registered batch
             eventStore.record(EVENT_JOB_KIND, jobRef, parseToken, "step",
                     phase + "视觉路不可用（" + visionError + "），转入 OCR 路", null);
         } else {
@@ -462,8 +469,9 @@ public class DocumentImageTranscriberImpl implements DocumentImageTranscriber {
         }
         return ImageTranscribeOutcome.fail("两条转录路均未成功——视觉路：" + visionError
                 + "；OCR 路：" + ocrPart
-                + "。可在 系统设置-大模型 配置 ai.vision.model "
-                + "后在「需求提取」页重新提交该图片");
+                + "。" // no-cjk-keep: user-facing refusal path sentence (R63), backend locale migration is a separate registered batch
+                + ProjectLlmRouter.MISSING_VISUAL_ROW_MESSAGE
+                + "，再在「需求提取」页重新提交该图片"); // no-cjk-keep: user-facing refusal path sentence (R63), backend locale migration is a separate registered batch
     }
 
     /**
@@ -493,16 +501,17 @@ public class DocumentImageTranscriberImpl implements DocumentImageTranscriber {
         bytes = downscaleIfOversized(bytes, intConfig("ai.doc.image.downscale-max-px", 4096));
 
         boolean visionRouted = SysConfigBooleans.on(coreGateway.getSysConfig("ai.vision.enabled"));
-        String model = trimToNull(coreGateway.getSysConfig("ai.vision.model"));
+        String model = trimToNull(llmRouter.visualModelName(projectId));
         if (!visionRouted || model == null) {
             String why = visionRouted
-                    ? "视觉总开关已开但 ai.vision.model 未配置"
+                    ? "视觉总开关已开但模型目录没有启用的视觉类型行" // no-cjk-keep: user-facing refusal path sentence (R63), backend locale migration is a separate registered batch
                     : "视觉通道未启用（系统设置 ai.vision.enabled=0）";
             eventStore.record(EVENT_JOB_KIND, jobRef, parseToken, "error",
                     "原型图摘要结束：失败——" + why, null);
             return ImageTranscribeOutcome.fail(why
                     + "；原型图摘要卡仅由视觉模型产出（OCR 行文本表达不了页面结构，不做冒充）。"
-                    + "可在 系统设置-大模型 配置 ai.vision.model 后重新上传源文档触发该图转录");
+                    + ProjectLlmRouter.MISSING_VISUAL_ROW_MESSAGE // no-cjk-keep: user-facing refusal path sentence (R63), backend locale migration is a separate registered batch
+                    + "，再重新上传源文档触发该图转录"); // no-cjk-keep: user-facing refusal path sentence (R63), backend locale migration is a separate registered batch
         }
         VisionPromptFamilyReader.ResolvedFamily head = resolveSummaryFamily();
         long runId = visionRunRecorder.begin(
@@ -534,8 +543,9 @@ public class DocumentImageTranscriberImpl implements DocumentImageTranscriber {
                 eventStore.record(EVENT_JOB_KIND, jobRef, parseToken, "error",
                         "原型图摘要结束：失败——视觉模型未返回任何摘要内容", null);
                 return ImageTranscribeOutcome.fail("视觉模型未返回任何摘要内容"
-                        + "（模型 " + model + "）；可在 系统设置-大模型 核对视觉模型后"
-                        + "重新上传源文档触发该图转录");
+                        + "（模型 " + model + "）；" // no-cjk-keep: user-facing refusal path sentence (R63), backend locale migration is a separate registered batch
+                        + ProjectLlmRouter.MISSING_VISUAL_ROW_MESSAGE
+                        + "，再重新上传源文档触发该图转录"); // no-cjk-keep: user-facing refusal path sentence (R63), backend locale migration is a separate registered batch
             }
             VisionParseResult parsedCard = VisionOutputParser.parse(content,
                     VisionOutputSchema.Feature.PROTOTYPE_SUMMARY);
@@ -563,8 +573,9 @@ public class DocumentImageTranscriberImpl implements DocumentImageTranscriber {
             eventStore.record(EVENT_JOB_KIND, jobRef, parseToken, "error",
                     "原型图摘要结束：失败——视觉调用异常：" + reason, null);
             return ImageTranscribeOutcome.fail("视觉模型调用失败：" + reason
-                    + "；可在 系统设置-大模型 核对 ai.vision.model 连通性后"
-                    + "重新上传源文档触发该图转录");
+                    + "；" // no-cjk-keep: user-facing refusal path sentence (R63), backend locale migration is a separate registered batch
+                    + ProjectLlmRouter.MISSING_VISUAL_ROW_MESSAGE
+                    + "，再重新上传源文档触发该图转录"); // no-cjk-keep: user-facing refusal path sentence (R63), backend locale migration is a separate registered batch
         }
     }
 

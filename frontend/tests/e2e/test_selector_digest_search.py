@@ -27,6 +27,7 @@ import re
 from playwright.sync_api import expect
 
 from conftest import (
+    MOUNT_BUDGET_MS,
     BASE_URL,
     assert_no_errors,
     inject_token,
@@ -115,7 +116,7 @@ def _filter_to_needle(page, anchor, total_count, needle_text, type_text):
     """
     page.locator(f'[data-test="{anchor}"]').click()
     opts = page.locator(OPTS)
-    expect(opts).to_have_count(total_count, timeout=10000)
+    expect(opts).to_have_count(total_count, timeout=MOUNT_BUDGET_MS)
     page.keyboard.type(type_text)
     expect(opts).to_have_count(1, timeout=5000)
     expect(opts.first).to_contain_text(needle_text)
@@ -129,7 +130,7 @@ def test_case_tag_filter_searchable_under_worst_scale(page, collectors, api_clie
         inject_token(page)
         nav_to(page, "用例管理", "/cases", '[data-test="case-page"]', submenu="设计用例")
         pick_project_in_header(page, pname)
-        expect(page.locator('[data-test="case-page"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="case-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         total_tags = TAG_FILLERS + POOL_FILLERS + 2  # 42 options in one dropdown
         _filter_to_needle(page, "case-filter-tag", total_tags, needles["tag"], "针标")
         assert_no_errors(collectors, "case tag filter searchability")
@@ -149,7 +150,7 @@ def test_batch_env_and_pool_selectors_searchable_under_worst_scale(page, collect
         # Create dialog: env + pool selectors.
         page.locator('[data-test="batch-create-btn"]').click()
         dlg = page.locator('[data-test="batch-create-dialog"]')
-        expect(dlg).to_be_visible(timeout=10000)
+        expect(dlg).to_be_visible(timeout=MOUNT_BUDGET_MS)
         _filter_to_needle(page, "batch-form-env", total_envs, needles["env"], "环针")
         _filter_to_needle(page, "batch-form-pool", POOL_FILLERS + 1, needles["pool"], "池针")
         dlg.locator("button", has_text=CANCEL_RE).first.click()
@@ -159,12 +160,12 @@ def test_batch_env_and_pool_selectors_searchable_under_worst_scale(page, collect
         # a fresh template at enabled=0).
         page.locator('[data-test="batch-template-btn"]').click()
         tpl_dlg = page.locator('[data-test="batch-template-dialog"]')
-        expect(tpl_dlg).to_be_visible(timeout=10000)
+        expect(tpl_dlg).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(tpl_dlg.locator('[data-test="batch-template-table"]')).to_contain_text(
-            f"摘要模板{uniq[:6]}", timeout=10000)
+            f"摘要模板{uniq[:6]}", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         tpl_dlg.locator('[data-test="batch-tpl-schedule-btn"]').first.click()
         sch_dlg = page.locator('[data-test="batch-schedule-dialog"]')
-        expect(sch_dlg).to_be_visible(timeout=10000)
+        expect(sch_dlg).to_be_visible(timeout=MOUNT_BUDGET_MS)
         sch_dlg.locator('[data-test="batch-schedule-enable"]').click()
         _filter_to_needle(page, "batch-schedule-env", total_envs, needles["env"], "环针")
         sch_dlg.locator("button", has_text=CANCEL_RE).first.click()
@@ -172,7 +173,7 @@ def test_batch_env_and_pool_selectors_searchable_under_worst_scale(page, collect
         # Template dialog -> reuse dialog: env selector.
         tpl_dlg.locator('[data-test="batch-tpl-reuse-btn"]').first.click()
         reu_dlg = page.locator('[data-test="batch-reuse-dialog"]')
-        expect(reu_dlg).to_be_visible(timeout=10000)
+        expect(reu_dlg).to_be_visible(timeout=MOUNT_BUDGET_MS)
         _filter_to_needle(page, "batch-reuse-env", total_envs, needles["env"], "环针")
         reu_dlg.locator("button", has_text=CANCEL_RE).first.click()
 
@@ -260,7 +261,7 @@ def test_project_dialog_selectors_searchable_under_worst_scale(
         # Create dialog -> template picker (system-wide H7 catalogue).
         page.locator('[data-test="project-create"]').click()
         dlg = page.locator('[data-test="project-dialog"]')
-        expect(dlg).to_be_visible(timeout=10000)
+        expect(dlg).to_be_visible(timeout=MOUNT_BUDGET_MS)
         _collapse_to_needle(page, "project-template-select", TEMPLATE_TOTAL,
                             "模针", f"模针{s6}")
         dlg.locator("button", has_text=CANCEL_RE).first.click()
@@ -270,9 +271,9 @@ def test_project_dialog_selectors_searchable_under_worst_scale(
         page.locator('[data-test="project-search"]').press("Enter")
         row = page.locator('[data-test="project-table"] tbody tr',
                            has_text=f"选择二{uniq}").first
-        expect(row).to_be_visible(timeout=10000)
+        expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)
         row_cmd(page, row, "edit")
-        expect(dlg).to_be_visible(timeout=10000)
+        expect(dlg).to_be_visible(timeout=MOUNT_BUDGET_MS)
         _collapse_to_needle(page, "project-test-owner-select", OWNER_TOTAL,
                             needle_disp, f"owneedle{s6}")
         _collapse_to_needle(page, "project-dev-owner-select", OWNER_TOTAL,
@@ -305,16 +306,16 @@ def test_perf_wizard_env_selector_searchable_under_domain_ceiling(
         page.goto(f"{BASE_URL}/#/perf?projectId={pid}", wait_until="domcontentloaded")
         expect(page.locator('[data-test="perf-page"]')).to_be_visible(timeout=15000)
         page.locator('[data-test="perf-create-btn"]').click()
-        expect(page.locator('[data-test="perf-wizard"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="perf-wizard"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.locator('[data-test="pw-env"]').click()
         opts = page.locator(OPTS)
-        expect(opts).to_have_count(4, timeout=10000)
+        expect(opts).to_have_count(4, timeout=MOUNT_BUDGET_MS)
         page.keyboard.type("环针")
         expect(opts).to_have_count(1, timeout=5000)
         expect(opts.first).to_contain_text(env_needle)
         opts.first.click()
         page.locator('[data-test="perf-wizard"] .el-dialog__headerbtn').click()
-        expect(page.locator('[data-test="perf-wizard"]')).to_be_hidden(timeout=10000)
+        expect(page.locator('[data-test="perf-wizard"]')).to_be_hidden(timeout=MOUNT_BUDGET_MS)
         assert_no_errors(collectors, "perf wizard env searchability")
     finally:
         purge_project(api_client, pid)
@@ -351,21 +352,21 @@ def _open_wizard_on_pressure_step(page, pid, s6):
     page.goto(f"{BASE_URL}/#/perf?projectId={pid}", wait_until="domcontentloaded")
     expect(page.locator('[data-test="perf-page"]')).to_be_visible(timeout=15000)
     page.locator('[data-test="perf-create-btn"]').click()
-    expect(page.locator('[data-test="perf-wizard"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="perf-wizard"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     page.locator('[data-test="pw-name"]').fill(f"向导尾{s6}")
     page.locator('[data-test="pw-env"]').click()
-    expect(page.locator(PW_ENV_OPTS).first).to_be_visible(timeout=10000)
+    expect(page.locator(PW_ENV_OPTS).first).to_be_visible(timeout=MOUNT_BUDGET_MS)
     page.locator(PW_ENV_OPTS).first.click()
     url = page.locator('[data-test="pw-step-url"]').first
-    expect(url).to_be_visible(timeout=10000)
+    expect(url).to_be_visible(timeout=MOUNT_BUDGET_MS)
     url.fill("https://pwtail.tp-local.test/api/ping")
     page.locator('[data-test="pw-next"]').click()
-    expect(page.locator('[data-test="pw-step-pressure"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="pw-step-pressure"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     # The env popper is teleported to body; the pressure step must see it
     # fully collapsed so a later page-level readout cannot bind its residue.
     # EP stamps the class on the popper wrapper and the inner dropdown (two
     # nodes), so count the visible ones instead of a strict single locator.
-    expect(page.locator(".tp-pw-env-popper:visible")).to_have_count(0, timeout=10000)
+    expect(page.locator(".tp-pw-env-popper:visible")).to_have_count(0, timeout=MOUNT_BUDGET_MS)
 
 
 def test_perf_wizard_engine_selector_searchable_after_lazy_first_frame(
@@ -384,7 +385,7 @@ def test_perf_wizard_engine_selector_searchable_after_lazy_first_frame(
         _open_wizard_on_pressure_step(page, pid, s6)
         page.locator('[data-test="pw-engine"]').click()
         opts = page.locator(PW_ENGINE_OPTS)
-        expect(opts.first).to_be_visible(timeout=10000)  # lazy first frame
+        expect(opts.first).to_be_visible(timeout=MOUNT_BUDGET_MS)  # lazy first frame
         labels = [opts.nth(i).inner_text().strip() for i in range(opts.count())]
         assert len(labels) >= 2, f"catalogue door looks degenerate: {labels}"
         needle = labels[0]
@@ -396,7 +397,7 @@ def test_perf_wizard_engine_selector_searchable_after_lazy_first_frame(
         expect(page.locator('[data-test="pw-engine"]')).to_contain_text(needle,
                                                                         timeout=5000)
         page.locator('[data-test="perf-wizard"] .el-dialog__headerbtn').click()
-        expect(page.locator('[data-test="perf-wizard"]')).to_be_hidden(timeout=10000)
+        expect(page.locator('[data-test="perf-wizard"]')).to_be_hidden(timeout=MOUNT_BUDGET_MS)
         assert_no_errors(collectors, "perf wizard engine lazy catalogue search")
     finally:
         purge_project(api_client, pid)
@@ -419,16 +420,16 @@ def test_perf_wizard_schedule_env_selector_searchable_on_sla_step(
     try:
         _open_wizard_on_pressure_step(page, pid, s6)
         page.locator('[data-test="pw-next"]').click()
-        expect(page.locator('[data-test="pw-step-sla"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="pw-step-sla"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.locator('[data-test="pw-schedule-env"]').click()
         opts = page.locator(OPTS)
-        expect(opts).to_have_count(4, timeout=10000)
+        expect(opts).to_have_count(4, timeout=MOUNT_BUDGET_MS)
         page.keyboard.type("环针")
         expect(opts).to_have_count(1, timeout=5000)
         expect(opts.first).to_contain_text(env_needle)
         opts.first.click()
         page.locator('[data-test="perf-wizard"] .el-dialog__headerbtn').click()
-        expect(page.locator('[data-test="perf-wizard"]')).to_be_hidden(timeout=10000)
+        expect(page.locator('[data-test="perf-wizard"]')).to_be_hidden(timeout=MOUNT_BUDGET_MS)
         assert_no_errors(collectors, "perf wizard schedule env searchability")
     finally:
         purge_project(api_client, pid)

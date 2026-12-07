@@ -4,7 +4,7 @@ import subprocess
 
 import httpx
 import pytest
-from conftest import ADMIN_PASSWORD, BASE_URL, api_login, assert_no_errors
+from conftest import ADMIN_PASSWORD, BASE_URL, api_login, assert_no_errors, MOUNT_BUDGET_MS
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(300)
@@ -80,9 +80,9 @@ def _open_tree_on_tap_step(page, case_id):
     expect(page.locator('[data-test="case-detail-root"]')).to_be_visible(timeout=15000)
     page.locator('[data-test="detail-script-tree-edit"]').click()
     dialog = page.locator('[data-test="step-tree-dialog"]')
-    expect(dialog).to_be_visible(timeout=10000)
+    expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
     page.locator('[data-test^="step-tree-row-"]').first.click()
-    expect(page.locator('.ste-form-action')).to_have_text("app.tap", timeout=10000)
+    expect(page.locator('.ste-form-action')).to_have_text("app.tap", timeout=MOUNT_BUDGET_MS)
     return dialog
 
 
@@ -92,7 +92,7 @@ def _webview_switch(page):
 
 def _save_via_diff(page):
     page.locator('[data-test="step-tree-save"]').click()
-    expect(page.locator('[data-test="step-tree-diff-table"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="step-tree-diff-table"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     page.locator('[data-test="step-tree-diff-confirm"]').click()
     expect(page.locator('.el-message').first).to_be_visible(timeout=15000)
 
@@ -105,11 +105,11 @@ def test_appauto_webview_step_flag_roundtrip(page, api_client, collectors, uniq)
     try:
         _open_tree_on_tap_step(page, case["id"])
         sw = _webview_switch(page)
-        expect(sw).to_be_visible(timeout=10000)
+        expect(sw).to_be_visible(timeout=MOUNT_BUDGET_MS)
         assert "is-checked" not in (sw.get_attribute("class") or ""), "初值应为关"
 
         sw.click()
-        expect(page.locator('[data-test="step-tree-dirty"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="step-tree-dirty"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         _save_via_diff(page)
         steps = _script_json(case["id"])["steps"]
         tap = next((s for s in steps if s.get("action") == "app.tap"), None)
@@ -118,11 +118,11 @@ def test_appauto_webview_step_flag_roundtrip(page, api_client, collectors, uniq)
 
         _open_tree_on_tap_step(page, case["id"])
         sw = _webview_switch(page)
-        expect(sw).to_be_visible(timeout=10000)
+        expect(sw).to_be_visible(timeout=MOUNT_BUDGET_MS)
         assert "is-checked" in (sw.get_attribute("class") or ""), "reload 后开关应回显为开"
 
         sw.click()
-        expect(page.locator('[data-test="step-tree-dirty"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="step-tree-dirty"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         _save_via_diff(page)
         steps = _script_json(case["id"])["steps"]
         tap = next((s for s in steps if s.get("action") == "app.tap"), None)

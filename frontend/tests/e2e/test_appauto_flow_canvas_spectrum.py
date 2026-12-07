@@ -24,7 +24,7 @@ import json
 import httpx
 import pytest
 from conftest import (ADMIN_PASSWORD, API_BASE, BASE_URL, _site_url, api_login,
-                      assert_no_errors, open_journey_leaf)
+                      assert_no_errors, open_journey_leaf, MOUNT_BUDGET_MS)
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(420)
@@ -134,7 +134,7 @@ def test_flow_canvas_full_spectrum(page, collectors, api_client, uniq):
         nid = hit["id"]
         page.locator(f'{SVG} g.node[id*="flowchart-{nid}-"]').first.click()
         card = page.locator(STEP_CARD)
-        expect(card).to_be_visible(timeout=10000)
+        expect(card).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator("[data-test='flow-canvas-jump-btn']")).to_be_visible()
         expect(page.locator("[data-canvas-active]")).to_have_count(1)
 
@@ -155,7 +155,7 @@ def test_flow_canvas_menu_entry_and_empty_state(page, collectors, uniq):
     _inject_token(page, token)
     open_journey_leaf(page, "menu-flow-canvas", "appauto")
     expect(page.locator(PAGE)).to_be_visible(timeout=15000)
-    expect(page.locator("[data-test='flow-canvas-empty']")).to_be_visible(timeout=10000)
+    expect(page.locator("[data-test='flow-canvas-empty']")).to_be_visible(timeout=MOUNT_BUDGET_MS)
     expect(page.locator("[data-test='flow-canvas-query-btn']")).to_be_visible()
     assert "caseId" not in page.url
     assert_no_errors(collectors, "flow canvas menu entry")

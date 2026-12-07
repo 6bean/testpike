@@ -4,6 +4,7 @@ import uuid
 import httpx
 import pytest
 from conftest import (
+    MOUNT_BUDGET_MS,
     ADMIN_PASSWORD,
     API_ORIGIN,
     BASE_URL,
@@ -60,10 +61,10 @@ def test_appauto_device_wall_page(page, collectors):
                        json={"name": proj_name, "code": f"DWE{suffix}"}).json()["data"]
 
         open_journey_leaf(page, "menu-device-wall", "appauto")
-        expect(page.locator('[data-test="device-wall-page"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="device-wall-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         _pick_project(page, pid)
-        expect(page.locator('[data-test="device-wall-table"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="device-wall-table"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.locator('[data-test="device-wall-create-btn"]').click()
         dlg = page.locator('[data-test="device-wall-dialog"]')
         expect(dlg).to_be_visible()
@@ -82,7 +83,7 @@ def test_appauto_device_wall_page(page, collectors):
 
         page.goto(f"{BASE_URL}/#/appauto/devices", wait_until="domcontentloaded")
         _pick_project(page, pid)
-        expect(page.locator('[data-test="device-wall-table"] tbody tr').filter(has_text=dev_name)).to_have_count(1, timeout=10000)
+        expect(page.locator('[data-test="device-wall-table"] tbody tr').filter(has_text=dev_name)).to_have_count(1, timeout=MOUNT_BUDGET_MS)
 
         executor_id = f"dw-e2e-exec-{suffix}"
         sql_query("INSERT INTO tp_appauto_lease_run (device_id, project_id, batch_id, holder_executor_id,"
@@ -91,14 +92,14 @@ def test_appauto_device_wall_page(page, collectors):
             " RETURNING id")
         page.locator('[data-test="device-wall-refresh"]').click()
         occ = page.locator('[data-test="device-wall-occupancy"]')
-        expect(occ.first).to_be_visible(timeout=10000)
+        expect(occ.first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(occ.first).to_contain_text(executor_id)
         serial2 = f"{serial}-b"
         api.post("/api/v1/appauto/devices", headers=h, json={
             "projectId": pid, "name": f"{dev_name}B", "serial": serial2,
             "deviceType": "USB", "labels": []})
         page.locator('[data-test="device-wall-refresh"]').click()
-        expect(page.locator('[data-test="device-wall-occupancy-free"]').first).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="device-wall-occupancy-free"]').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         sql_query(f"UPDATE tp_appauto_lease_run SET state='RELEASED', released_at=now(),"
             f" release_reason='正常完成，App 会话收口归还设备' WHERE holder_executor_id='{executor_id}'")
@@ -129,7 +130,7 @@ def test_appauto_device_wall_page(page, collectors):
         assert sql_query(f"SELECT name FROM tp_appauto_device WHERE id={dev_id}") == new_name
         page.goto(f"{BASE_URL}/#/appauto/devices", wait_until="domcontentloaded")
         _pick_project(page, pid)
-        expect(page.locator('tbody tr').filter(has_text=new_name)).to_have_count(1, timeout=10000)
+        expect(page.locator('tbody tr').filter(has_text=new_name)).to_have_count(1, timeout=MOUNT_BUDGET_MS)
 
         del_row = page.locator('tbody tr').filter(has_text=new_name).first
         del_row.locator('[data-test="device-wall-delete-btn"]').click()

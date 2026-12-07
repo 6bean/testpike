@@ -425,8 +425,69 @@ def selftest() -> int:
     return 0
 
 
+def run_psql(argv) -> int:
+    """Execute SQL against the database this chain resolves to and return the real code.
+
+    The helper used to ignore unknown subcommands: a probe typed
+    ``db_target.py psql -c "SELECT ..."`` printed the connection line, ran nothing
+    and exited 0 — three triage probes read that silent no-op as data (r1447
+    finding, same shape as an empty exclusion branch). SQL now goes through the
+    same psycopg2 path as every other tool here, so the target always comes from
+    this chain's env and credentials never ride the command line.
+    """
+    import argparse
+    parser = argparse.ArgumentParser(
+        prog="db_target.py psql",
+        description="Run SQL against the database this chain resolves to (no fallback).")
+    parser.add_argument("-c", "--command", action="append", default=[],
+                        help="statement to execute; repeatable. Without -c the SQL is read from stdin.")
+    parser.add_argument("-t", "--tuples-only", action="store_true",
+                        help="omit the header row (psql -t behaviour)")
+    args = parser.parse_args(argv)
+    statements = list(args.command)
+    if not statements:
+        statements = [sys.stdin.read()]
+    try:
+        conn = db_connect()
+    except Exception as exc:
+        print(f"psql: cannot connect: {exc}", file=sys.stderr)
+        return 1
+    conn.autocommit = True
+    failures = 0
+    try:
+        with conn.cursor() as cur:
+            for stmt in statements:
+                if not stmt.strip():
+                    continue
+                try:
+                    cur.execute(stmt)
+                except Exception as exc:
+                    print(f"psql: error: {exc}", file=sys.stderr)
+                    failures += 1
+                    continue
+                if cur.description:
+                    if not args.tuples_only:
+                        print("\t".join(d.name for d in cur.description))
+                    for row in cur.fetchall():
+                        print("\t".join("" if v is None else str(v) for v in row))
+                elif cur.rowcount >= 0:
+                    print(f"{cur.rowcount} row(s) affected")
+    finally:
+        conn.close()
+    return 1 if failures else 0
+
+
 if __name__ == "__main__":
-    if "--selftest" in sys.argv:
+    argv = sys.argv[1:]
+    if "--selftest" in argv:
         sys.exit(selftest())
+    if argv and argv[0] == "psql":
+        sys.exit(run_psql(argv[1:]))
+    if argv:
+        # An unknown word must not look like success: a silent rc=0 here is what
+        # turned several database probes into no-ops (r1447 finding).
+        print(f"unknown subcommand: {argv[0]} (supported: --selftest | psql [-c SQL] | no args for the target line)",
+              file=sys.stderr)
+        sys.exit(2)
     host, port, dbname = db_spec()
     print(f"{host}:{port}/{dbname} (slot {slot_of(dbname)})")

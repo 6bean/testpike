@@ -3,6 +3,7 @@ import re
 
 import httpx
 from conftest import (
+    MOUNT_BUDGET_MS,
     API_BASE,
     TESTER_PASSWORD,
     assert_no_errors,
@@ -53,7 +54,7 @@ def test_r4_login_locked_notification(page, collectors, api_client, uniq):
 
         row = page.locator('[data-test="notif-table"] tbody tr').filter(
             has_text="账号锁定告警").first
-        expect(row).to_be_visible(timeout=10000)
+        expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(row).to_contain_text("连续 5 次")
         expect(row).to_contain_text("15 分钟")
         expect(row).to_contain_text("修改密码")
@@ -63,7 +64,7 @@ def test_r4_login_locked_notification(page, collectors, api_client, uniq):
         page.locator('.el-select-dropdown:visible .el-select-dropdown__item:has-text("账号锁定告警"):visible').first.click()
         page.locator('[data-test="notif-search"]').click()
         rows = page.locator('[data-test="notif-table"] tbody tr')
-        expect(rows).to_have_count(1, timeout=10000)
+        expect(rows).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         expect(rows.first).to_contain_text("账号锁定告警")
 
         page.reload(wait_until="domcontentloaded")
@@ -71,9 +72,9 @@ def test_r4_login_locked_notification(page, collectors, api_client, uniq):
         expect(page.locator('[data-test="notif-table"] tbody tr').first).to_contain_text("账号锁定告警")
 
         page.get_by_role("tab", name="订阅设置").click()
-        expect(page.locator('[data-test="pref-panel"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="pref-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         lock_switch = page.locator('[data-test="pref-switch-LOGIN_LOCKED"]')
-        expect(lock_switch).to_be_visible(timeout=10000)
+        expect(lock_switch).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(lock_switch).to_have_class(re.compile(r"is-disabled"), timeout=5000)
         expect(page.locator('[data-test="pref-label-LOGIN_LOCKED"] .el-tag')).to_contain_text("强制")
 

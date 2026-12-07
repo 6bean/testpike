@@ -7,7 +7,7 @@ import httpx
 from playwright.sync_api import expect
 
 from conftest import (API_BASE, BASE_URL, ADMIN_PASSWORD, ADMIN_USERNAME,
-                      api_login, assert_no_errors)
+                      api_login, assert_no_errors, MOUNT_BUDGET_MS)
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 QUEUE_URL = f"{BASE_URL}/#/api-spec-change-analysis"
@@ -100,9 +100,9 @@ def test_t371s4b_queue_page_journey(logged_in, collectors, api_client, uniq):
     table = page.locator('[data-test="spec-change-table"]')
     expect(table).to_be_visible(timeout=15000)
     # 33 pending pairs total; page 1 shows at most the 20-window
-    expect(page.locator('[data-test="spec-change-pagination"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="spec-change-pagination"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     expect(table.locator("tbody tr")).to_have_count(20, timeout=15000)
-    expect(page.locator(".el-pagination__total")).to_contain_text(str(PENDING_ROWS), timeout=10000)
+    expect(page.locator(".el-pagination__total")).to_contain_text(str(PENDING_ROWS), timeout=MOUNT_BUDGET_MS)
     # page 2 carries the remainder (server-side segment, not a client re-count)
     page.locator('[data-test="spec-change-pagination"] button.btn-next').click()
     expect(table.locator("tbody tr")).to_have_count(PENDING_ROWS - 20, timeout=15000)
@@ -113,34 +113,34 @@ def test_t371s4b_queue_page_journey(logged_in, collectors, api_client, uniq):
     # newest pair first (ORDER BY id DESC): the health-dropping upload is the
     # top row and its removed impact is honest (1 case promoted via real door)
     top_row = table.locator("tbody tr").first
-    expect(top_row.locator('[data-test="spec-change-count"]')).to_have_text("1", timeout=10000)
+    expect(top_row.locator('[data-test="spec-change-count"]')).to_have_text("1", timeout=MOUNT_BUDGET_MS)
 
     # ── door 2: expand top row → removed hint + manual-batch jump ──
     top_row.locator("td .el-table__expand-icon").click()
     detail = page.locator('[data-test="spec-change-items"]')
-    expect(detail).to_be_visible(timeout=10000)
+    expect(detail).to_be_visible(timeout=MOUNT_BUDGET_MS)
     removed_row = detail.locator("tbody tr").filter(has_text="/e2e-sq/health").first
-    expect(removed_row).to_be_visible(timeout=10000)
-    expect(removed_row.locator('[data-test="spec-change-casecount"]')).to_have_text("1", timeout=10000)
+    expect(removed_row).to_be_visible(timeout=MOUNT_BUDGET_MS)
+    expect(removed_row.locator('[data-test="spec-change-casecount"]')).to_have_text("1", timeout=MOUNT_BUDGET_MS)
     hint = removed_row.locator('[data-test="spec-change-removed-hint"]')
-    expect(hint).to_contain_text("不自动建批", timeout=10000)
+    expect(hint).to_contain_text("不自动建批", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
     removed_row.locator('[data-test="spec-change-goto-cases"]').click()
     expect(page).to_have_url(
-        re.compile(r"/#/cases\?projectId=" + str(pid) + r"&keyword="), timeout=10000)
+        re.compile(r"/#/cases\?projectId=" + str(pid) + r"&keyword="), timeout=MOUNT_BUDGET_MS)
     kw_box = page.locator('[data-test="case-filter-keyword"]')
-    expect(kw_box).to_have_value("/e2e-sq/health", timeout=10000)
+    expect(kw_box).to_have_value("/e2e-sq/health", timeout=MOUNT_BUDGET_MS)
     case_table = page.locator('[data-test="case-table"]')
     expect(case_table.locator("tbody tr")).to_have_count(1, timeout=15000)
     # the row title is the seeded request name (with the endpoint path inside);
     # assert on the seeded literal, not a shortened paraphrase of it
-    expect(case_table).to_contain_text(f"健康探测 {HEALTH_PATH} 回归请求", timeout=10000)
+    expect(case_table).to_contain_text(f"健康探测 {HEALTH_PATH} 回归请求", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
     # ── door 3: inventory hint chip counts the WHOLE queue (33), not the window ──
     page.goto(f"{INVENTORY_URL}?projectId={pid}", wait_until="domcontentloaded")
     chip = page.locator('[data-test="api-inventory-review-chip"]')
     expect(chip).to_be_visible(timeout=15000)
-    expect(chip).to_contain_text(str(PENDING_ROWS), timeout=10000)
+    expect(chip).to_contain_text(str(PENDING_ROWS), timeout=MOUNT_BUDGET_MS)
 
     # ── door 4: disposition — blank note gates the button, note lands a trace ──
     page.goto(f"{QUEUE_URL}?projectId={pid}", wait_until="domcontentloaded")
@@ -148,7 +148,7 @@ def test_t371s4b_queue_page_journey(logged_in, collectors, api_client, uniq):
         has_text="待复核").first
     first_pending.locator('[data-test="spec-change-handle-btn"]').click()
     dialog = page.locator('[data-test="spec-change-dialog"]')
-    expect(dialog).to_be_visible(timeout=10000)
+    expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
     # R81 door gauge: the disposition dialog (impact list + note box) must
     # not reserve a scrollbar gutter while its body stays below the cap.
     _gauge = assert_dialog_zero_phantom_scrollbar(page, '[data-test="spec-change-dialog"]')
@@ -158,14 +158,14 @@ def test_t371s4b_queue_page_journey(logged_in, collectors, api_client, uniq):
     dialog.locator('[data-test="spec-change-note-input"]').fill("E2E 复核：端点差异已知悉")
     expect(confirm).to_be_enabled()
     confirm.click()
-    expect(page.locator(".el-message--success")).to_be_visible(timeout=10000)
+    expect(page.locator(".el-message--success")).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
     # reload persistence: the disposition is a stored trace, not page state
     page.goto(f"{QUEUE_URL}?projectId={pid}", wait_until="domcontentloaded")
     handled_row = page.locator('[data-test="spec-change-table"] tbody tr').filter(
         has_text="E2E 复核：端点差异已知悉").first
     expect(handled_row).to_be_visible(timeout=15000)
-    expect(handled_row.locator('[data-test="spec-change-handled"]')).to_be_visible(timeout=10000)
+    expect(handled_row.locator('[data-test="spec-change-handled"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
     # ── door 5: clear the queue → the inventory hint chip hides itself ──
     token = api_login(ADMIN_USERNAME, ADMIN_PASSWORD)

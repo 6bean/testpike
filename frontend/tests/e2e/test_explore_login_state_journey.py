@@ -5,6 +5,7 @@ import time
 from playwright.sync_api import expect
 
 from conftest import (
+    MOUNT_BUDGET_MS,
     BASE_URL,
     api_login,  # noqa: F401  (kept for parity with explore specs)
     assert_no_errors,
@@ -92,7 +93,7 @@ def test_explore_login_state_journey(logged_in, api_client, collectors, uniq):
         assert sid_row.isdigit(), f"session row missing after confirm (got {sid_row!r})"
         sid = int(sid_row)
         echo = page.locator('[data-test="explore-detail-login-state"]')
-        expect(echo).to_be_visible(timeout=10000)
+        expect(echo).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(echo).to_contain_text(state_name)
 
         # 4. claim-side assembly over the real chain: envelope carries sessionState{name}
@@ -125,7 +126,7 @@ def test_explore_login_state_journey(logged_in, api_client, collectors, uniq):
         box = page.locator('.el-message-box')
         expect(box).to_be_visible(timeout=5000)
         box.locator('.el-button--primary').click()
-        expect(page.locator('[data-test="explore-detail-status"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="explore-detail-status"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         assert_no_errors(collectors, "explore login-state journey")
     finally:

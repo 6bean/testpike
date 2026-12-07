@@ -24,6 +24,7 @@ import uuid
 import httpx
 import pytest
 from conftest import (
+    MOUNT_BUDGET_MS,
     ADMIN_PASSWORD,
     ADMIN_USERNAME,
     API_BASE,
@@ -74,7 +75,7 @@ def test_device_ledger_shows_auto_discovered_emulator(page, collectors):
         # 1. Sidebar entry is reachable on this chain's lane.
         open_journey_leaf(page, "menu-device-wall", "appauto")
         expect(page.locator('[data-test="device-wall-page"]')).to_be_visible(
-            timeout=10000
+            timeout=MOUNT_BUDGET_MS
         )
 
         # 2. Deep-link the project segment (dashboard bounce forces remount,
@@ -85,7 +86,7 @@ def test_device_ledger_shows_auto_discovered_emulator(page, collectors):
             wait_until="domcontentloaded",
         )
         expect(page.locator('[data-test="device-wall-table"]')).to_be_visible(
-            timeout=10000
+            timeout=MOUNT_BUDGET_MS
         )
 
         # The auto-discovered row exists in the ledger before asserting the UI
@@ -100,7 +101,7 @@ def test_device_ledger_shows_auto_discovered_emulator(page, collectors):
         )
 
         row = _row_for_serial(page, AUTO_SERIAL)
-        expect(row.first).to_be_visible(timeout=10000)
+        expect(row.first).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # Health badge rendered as the GREEN (success) tag on that very row.
         badge = row.first.locator('[data-test="device-wall-health-tag"]')
@@ -116,9 +117,9 @@ def test_device_ledger_shows_auto_discovered_emulator(page, collectors):
         # 3. RELOAD persistence — the deep-linked segment re-lands on the row.
         page.reload(wait_until="domcontentloaded")
         expect(page.locator('[data-test="device-wall-table"]')).to_be_visible(
-            timeout=10000
+            timeout=MOUNT_BUDGET_MS
         )
-        expect(_row_for_serial(page, AUTO_SERIAL).first).to_be_visible(timeout=10000)
+        expect(_row_for_serial(page, AUTO_SERIAL).first).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         assert_no_errors(collectors, "device-ledger-visibility")
     finally:

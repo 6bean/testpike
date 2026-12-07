@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.time.DayOfWeek;
 import java.time.LocalDate;
@@ -41,6 +42,9 @@ class ReportListProgramLensTest {
 
     @Autowired
     private ReportCenterService reportCenterService;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
 
     /** Last complete calendar week [previous Monday 00:00, this Monday 00:00). */
     private static String[] lastWeek() {
@@ -129,21 +133,25 @@ class ReportListProgramLensTest {
         List<Long> seeded = List.of(seedProjectWeekly(s[0]), seedProjectWeekly(s[1]),
                 seedProjectWeekly(s[2]), seedGlobalMonthly());
 
-        // the legacy window orders by reporting period, so a freshly seeded
-        // fixture row (especially the old global-monthly one) can legitimately
-        // sit behind live-period rows on page one; the untouched-view contract
-        // is that the whole ledger stays reachable — verified by walking pages
+        // The legacy window orders by reporting period (period_start DESC with
+        // the id DESC tie-break), so a freshly seeded fixture row (especially
+        // the old global-monthly one) can legitimately sit deep in the ledger.
+        // The untouched-view contract is that the WHOLE ledger stays reachable.
+        // The old bounded 20x50 walk silently assumed the shared table stays
+        // under 1000 rows; the permanent dev baseline (R37) grows past that, so
+        // the walk now uses the legal maximum page size and a page bound derived
+        // from the reported total instead of a fixed constant.
         java.util.Set<Long> seen = new java.util.HashSet<>();
         long total = -1;
-        for (int page = 1; page <= 20; page++) {
+        for (int page = 1; ; page++) {
             PageResult<ReportListItem> got = reportCenterService.list(
-                    new ReportQuery(page, 50, null, null, null, null, null, null, null, 0L),
+                    new ReportQuery(page, 200, null, null, null, null, null, null, null, 0L),
                     ProgramLensFixture.OPERATOR);
             if (total < 0) {
                 total = got.total();
             }
             got.list().forEach(r -> seen.add(r.id()));
-            if (got.list().isEmpty() || seen.size() >= total) {
+            if (got.list().isEmpty() || seen.size() >= total || page > total / 200 + 2) {
                 break;
             }
         }

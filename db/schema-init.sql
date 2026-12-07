@@ -30701,6 +30701,102 @@ VALUES
     ('PATCH /internal/ai-chat/drafts/{id}/reference-edits', 0, 0, NULL, '变更类操作暂未开放到对话，请在对应功能页面执行') -- no-cjk-keep: reader-facing refusal copy stored as ledger data (same family as V836 rows)
 ON CONFLICT (endpoint_key) DO NOTHING;
 
+-- ################ V846__llm_config_visual_type.sql ################
+-- Adds a vision slot to the model catalogue enumeration so visual models are managed
+-- on the model access page like generation and embedding models, instead of living in
+-- the free-form system keys ai.vision.model / ai.classify.model.
+--
+-- Idempotency contract (the upgrade command may be replayed on the same database):
+--   * constraint and index statements are DROP IF EXISTS / CREATE IF NOT EXISTS, so a
+--     replay leaves the same single definition in place
+--   * the transplant only runs when the legacy key holds a non-blank value AND no
+--     type=3 row exists yet, so a replay adds no second visual row
+--   * the legacy keys stay readable here: their retirement ships together with the
+--     data-source switch, so no replayed version ever leaves a reader without a key
+--   * no user-edited row is ever overwritten: an existing visual row wins over the
+--     import (the operator's own catalogue entry is the authority)
+
+ALTER TABLE tp_llm_config DROP CONSTRAINT IF EXISTS ck_llm_config_model_type;
+ALTER TABLE tp_llm_config ADD CONSTRAINT ck_llm_config_model_type CHECK (model_type IN (1, 2, 3));
+
+-- The default flag is unique per model type, so a visual default cannot displace the
+-- generation default and vice versa.
+CREATE UNIQUE INDEX IF NOT EXISTS uk_llm_default_vis
+    ON tp_llm_config (model_type) WHERE is_default = 1 AND model_type = 3;
+
+-- Import the previously configured visual model name as a type=3 default row. The
+-- endpoint and credential are inherited from the generation default row because that
+-- is the pair visual traffic already used at runtime (the visual calls borrowed the
+-- generation route); when no generation default exists base_url stays NULL and the row
+-- falls back to the installation bootstrap endpoint channel, which is the same
+-- behaviour a freshly created catalogue row has.
+INSERT INTO tp_llm_config (name, provider, model_name, api_key, base_url, status,
+                           is_default, description, prompt_limit_tokens, tokenizer_family,
+                           model_type, embedding_dimension)
+SELECT 'Visual model import',
+       COALESCE(src.provider, 'openai-compatible'),
+       src.model_name,
+       src.api_key,
+       src.base_url,
+       1,
+       1,
+       'Created by upgrade from the retired setting ai.vision.model; set the endpoint, credential and token profile here.',
+       1048576,
+       'auto',
+       3,
+       NULL
+FROM (
+    SELECT TRIM(k.config_value) AS model_name,
+           g.provider AS provider,
+           g.api_key AS api_key,
+           g.base_url AS base_url
+    FROM tp_sys_config k
+    LEFT JOIN tp_llm_config g ON g.model_type = 1 AND g.is_default = 1
+    WHERE k.config_key = 'ai.vision.model'
+      AND k.config_value IS NOT NULL
+      AND TRIM(k.config_value) <> ''
+) src
+WHERE NOT EXISTS (SELECT 1 FROM tp_llm_config v WHERE v.model_type = 3)
+  AND NOT EXISTS (SELECT 1 FROM tp_llm_config n WHERE n.name = 'Visual model import');
+
+COMMENT ON COLUMN tp_llm_config.model_type IS
+    'Model family: 1 = generation, 2 = embedding, 3 = vision (is_default is unique per family)';
+
+-- ################ V848__mock_ai_switch_legacy_default_replay.sql ################
+-- Carries the 2026-11-02 factory default flip of the mock AI master switches to
+-- databases that were created before that batch. The batch raised the seed
+-- literals in place, so existing databases kept the pre-flip value together
+-- with the pre-flip description while fresh installs got the new defaults: the
+-- upgrade channel for the flip was never released, which this migration closes.
+--
+-- Idempotency contract (the upgrade command may be replayed on the same database):
+--   * the value flip only touches rows still holding BOTH the legacy value and
+--     the legacy description. Operator decisions are written through the config
+--     console, which updates values but never descriptions, so a row whose
+--     description was already realigned is never overwritten
+--   * the description alignment uses the IS DISTINCT FROM guard, so a replay
+--     after convergence writes zero rows
+--   * no other key is touched: the same drift may exist for further keys and is
+--     handled by a dedicated sweep batch, not implicitly here
+
+UPDATE tp_sys_config SET config_value = '1'
+ WHERE config_key = 'ai.mock.enabled'
+   AND config_value = '0'
+   AND description = 'Mock 模块 AI 总闸：默认关；与各应用点分开关做与运算，任一关则该应用点不生效'; -- no-cjk-keep: legacy reader-facing zh-CN config copy used as the untouched-default fingerprint
+
+UPDATE tp_sys_config SET description = 'Mock 模块 AI 总闸：默认开；与各应用点分开关做与运算，任一关则该应用点不生效' -- no-cjk-keep: reader-facing zh-CN config copy stored as ledger data
+ WHERE config_key = 'ai.mock.enabled'
+   AND description IS DISTINCT FROM 'Mock 模块 AI 总闸：默认开；与各应用点分开关做与运算，任一关则该应用点不生效'; -- no-cjk-keep: reader-facing zh-CN config copy stored as ledger data
+
+UPDATE tp_sys_config SET config_value = '1'
+ WHERE config_key = 'ai.mock.nl-stub'
+   AND config_value = '0'
+   AND description = 'A-1 自然语言建 Mock 分开关：默认关；与总闸 ai.mock.enabled 做与运算，任一关则拒绝创建草稿任务（报错说明原因+审计留痕）'; -- no-cjk-keep: legacy reader-facing zh-CN config copy used as the untouched-default fingerprint
+
+UPDATE tp_sys_config SET description = 'A-1 自然语言建 Mock 分开关：默认开；与总闸 ai.mock.enabled 做与运算，任一关则拒绝创建草稿任务（报错说明原因+审计留痕）' -- no-cjk-keep: reader-facing zh-CN config copy stored as ledger data
+ WHERE config_key = 'ai.mock.nl-stub'
+   AND description IS DISTINCT FROM 'A-1 自然语言建 Mock 分开关：默认开；与总闸 ai.mock.enabled 做与运算，任一关则拒绝创建草稿任务（报错说明原因+审计留痕）'; -- no-cjk-keep: reader-facing zh-CN config copy stored as ledger data
+
 -- ################ patch section: objects first executed by hand (DDL verified against the dev database, never captured as migrations) ################
 CREATE SEQUENCE IF NOT EXISTS tp_plan_deviation_id_seq;
 CREATE TABLE IF NOT EXISTS tp_plan_deviation (

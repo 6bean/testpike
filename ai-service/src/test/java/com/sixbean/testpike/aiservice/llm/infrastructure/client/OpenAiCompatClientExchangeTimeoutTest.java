@@ -113,7 +113,7 @@ class OpenAiCompatClientExchangeTimeoutTest {
     }
 
     @Test
-    void 响应头永不到达时对话调用在交换预算内中断而非挂死() throws Exception {
+    void chatCallAbortsWithinExchangeBudgetWhenHeadersNeverArrive() throws Exception {
         try (ServerSocket stall = startHeaderStallStub()) {
             Duration timeout = Duration.ofSeconds(2);
             OpenAiCompatClient client = new OpenAiCompatClient(
@@ -137,7 +137,7 @@ class OpenAiCompatClientExchangeTimeoutTest {
     }
 
     @Test
-    void 响应头永不到达时向量调用同样受交换预算保护() throws Exception {
+    void embedCallIsAlsoBoundedWhenHeadersNeverArrive() throws Exception {
         try (ServerSocket stall = startHeaderStallStub()) {
             Duration timeout = Duration.ofSeconds(2);
             OpenAiCompatClient client = new OpenAiCompatClient(
@@ -153,7 +153,7 @@ class OpenAiCompatClientExchangeTimeoutTest {
     }
 
     @Test
-    void 空交换预算回退装机单源而非无界等待() {
+    void nullExchangeBudgetFallsBackToInstalledSourceNotUnboundedWait() {
         // A null budget must never reach setReadTimeout — setReadTimeout(null) leaves
         // the pre-header exchange park unbounded (the 762 field failure shape). The
         // constructor falls back to the installed single source LLM_TIMEOUT_SECONDS,
@@ -176,7 +176,7 @@ class OpenAiCompatClientExchangeTimeoutTest {
     }
 
     @Test
-    void 正常快速响应不受交换闸影响() throws Exception {
+    void healthyFastResponsePassesUnaffectedByExchangeGuard() throws Exception {
         if (healthyServer == null) {
             healthyServer = HttpServer.create(new InetSocketAddress(0), 0);
             healthyServer.createContext("/v1/chat/completions", exchange -> {

@@ -23,6 +23,7 @@ import os
 from playwright.sync_api import expect
 
 from conftest import (
+    MOUNT_BUDGET_MS,
     assert_no_errors,
     inject_token,
     nav_to,
@@ -109,10 +110,10 @@ def test_target_wizard_selectors_searchable_under_worst_scale(
         inject_token(page)
         nav_to(page, "监控中心", "/monitor", '[data-test="monitor-page"]', submenu="执行测试")
         pick_project_in_header(page, pname)
-        expect(page.locator('[data-test="monitor-create-btn"]')).to_be_enabled(timeout=10000)
+        expect(page.locator('[data-test="monitor-create-btn"]')).to_be_enabled(timeout=MOUNT_BUDGET_MS)
 
         page.locator('[data-test="monitor-create-btn"]').click()
-        expect(page.locator('[data-test="monitor-wizard"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="monitor-wizard"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # Step 1 (ownership): the env select at its honest domain ceiling —
         # one env per type, types 1..4, no way to inflate past 4 options.

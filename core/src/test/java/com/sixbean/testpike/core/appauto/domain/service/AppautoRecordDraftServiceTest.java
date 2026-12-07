@@ -124,11 +124,16 @@ class AppautoRecordDraftServiceTest {
                 ('ai.appauto.record-to-flow','ai.appauto.gen-steps','ai.appauto.wx-mock')
                 """, String.class);
         assertEquals(3, keys.size(), "V168 三开关键不齐");
-        assertEquals(0, jdbcTemplate.queryForObject(
-                "SELECT count(*) FROM tp_sys_config WHERE config_key IN "
-                        + "('ai.appauto.record-to-flow','ai.appauto.gen-steps','ai.appauto.wx-mock')"
-                        + " AND config_value <> '1'", Integer.class).intValue(),
-                "三键默认必须开（AI 功能出厂默认=开，2026-10-26 裁决翻值批）");
+        String seed = com.sixbean.testpike.core.support.RepoRootLocator
+                .migrationText("V168__appauto_record_gen_wx_keys.sql");
+        for (String key : List.of(RECORD_KEY, "ai.appauto.gen-steps", "ai.appauto.wx-mock")) {
+            assertTrue(seed.contains("'" + key + "', '1'"),
+                    "V168 must ship every switch factory-on; the live config_value is a "
+                            + "user-editable runtime state so the factory default is asserted "
+                            + "from the migration text, not the table: " + key);
+        }
+        assertTrue(seed.contains("ON CONFLICT (config_key) DO NOTHING"),
+                "the replay channel must never overwrite a value the operator changed later");
     }
 
 

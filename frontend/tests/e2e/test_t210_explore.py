@@ -4,6 +4,9 @@ from playwright.sync_api import expect
 
 from conftest import (
     ADMIN_PASSWORD,
+    API_BASE,
+    BASE_URL,
+    MOUNT_BUDGET_MS,
     api_login,
     assert_no_errors,
     inject_user_token,
@@ -52,8 +55,8 @@ def test_explore_list_create_dialog(logged_in, collectors, api_client, uniq):
     page = logged_in
     pid, name = _make_project(api_client, uniq)
     try:
-        page.goto("http://localhost:5173/#/explore", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="explore-list-page"]')).to_be_visible(timeout=10000)
+        page.goto(f"{BASE_URL}/#/explore", wait_until="domcontentloaded")
+        expect(page.locator('[data-test="explore-list-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         pick_project_in_header(page, name)
         expect(page.locator('[data-test="explore-table"]')).to_be_visible()
@@ -65,7 +68,7 @@ def test_explore_list_create_dialog(logged_in, collectors, api_client, uniq):
         expect(confirm_btn).to_be_disabled()
 
         dialog.locator('[data-test="explore-goal"]').fill(f"E2E 探索目标 {uniq}")
-        dialog.locator('[data-test="explore-start-url"]').fill("http://localhost:5173/e2e-login")
+        dialog.locator('[data-test="explore-start-url"]').fill(f"{BASE_URL}/e2e-login")
         dialog.locator('[data-test="explore-estimate-btn"]').click()
         expect(dialog.locator('[data-test="explore-estimate"]')).to_be_visible(timeout=15000)
         text = dialog.locator('[data-test="explore-estimate"]').inner_text()
@@ -90,7 +93,7 @@ def test_explore_detail_to_cases_and_cancel(logged_in, collectors, api_client, u
         r = api_client.post("/explore/sessions", json={
             "projectId": pid,
             "goalText": f"E2E 转用例 {uniq[:10]}",
-            "startUrl": "http://localhost:5173/e2e-cart",
+            "startUrl": f"{BASE_URL}/e2e-cart",
             "confirm": True,
         })
         assert r.status_code == 200, f"创建探索失败: {r.text[:200]}"
@@ -100,15 +103,15 @@ def test_explore_detail_to_cases_and_cancel(logged_in, collectors, api_client, u
 
         sql_query(
             "INSERT INTO tp_explore_step (session_id, seq, step_action, step_result, llm_think_md)"
-            f" VALUES ({sid}, 1, '{{\"name\":\"goto\",\"args\":{{\"url\":\"http://localhost:5173/e2e-cart\"}}}}',"
+            f" VALUES ({sid}, 1, '{{\"name\":\"goto\",\"args\":{{\"url\":\"{BASE_URL}/e2e-cart\"}}}}',"
             " '{\"ok\":true,\"observation\":\"e2e obs\"}', 'e2e think')"
         )
 
-        page.goto(f"http://localhost:5173/#/explore/{sid}", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="explore-detail-page"]')).to_be_visible(timeout=10000)
+        page.goto(f"{BASE_URL}/#/explore/{sid}", wait_until="domcontentloaded")
+        expect(page.locator('[data-test="explore-detail-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="explore-meta"]')).to_be_visible()
 
-        expect(page.locator('[data-test="explore-step-ok-1"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="explore-step-ok-1"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="explore-step-ok-1"]')).to_contain_text("跑通")
 
         page.locator('[data-test="explore-steps-table"] .el-table__header .el-checkbox').first.click()
@@ -117,17 +120,17 @@ def test_explore_detail_to_cases_and_cancel(logged_in, collectors, api_client, u
         to_cases.click()
         box = page.locator(".el-message-box")
         expect(box).to_be_visible()
-        box.locator("button:has-text('确定')").click()
+        box.locator(".el-message-box__btns .el-button--primary").click()
 
-        expect(page.locator(".el-message--success").first).to_be_visible(timeout=10000)
+        expect(page.locator(".el-message--success").first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         cols = _sql_one(
             "SELECT COUNT(*) FROM tp_test_case WHERE source_ref = "
             f"'explore:{sid}' AND source = 5 AND status = 1 AND deleted = 0"
         )
         assert cols == "1", f"转用例落库待评审应 1 行，实查 {cols}"
 
-        page.goto(f"http://localhost:5173/#/explore/{sid}", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="explore-meta"]')).to_be_visible(timeout=10000)
+        page.goto(f"{BASE_URL}/#/explore/{sid}", wait_until="domcontentloaded")
+        expect(page.locator('[data-test="explore-meta"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         cnt2 = _sql_one(f"SELECT COUNT(*) FROM tp_test_case WHERE source_ref = 'explore:{sid}'")
         assert cnt2 == "1", f"reload 后用例应持久，实查 {cnt2}"
 
@@ -137,18 +140,18 @@ def test_explore_detail_to_cases_and_cancel(logged_in, collectors, api_client, u
         box = page.locator(".el-message-box")
         expect(box).to_be_visible()
         assert "终止" in box.inner_text(), f"running 会话应提示软终止: {box.inner_text()}"
-        box.locator("button:has-text('确定')").click()
-        expect(page.locator(".el-message--success").first).to_be_visible(timeout=10000)
+        box.locator(".el-message-box__btns .el-button--primary").click()
+        expect(page.locator(".el-message--success").first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         st = _sql_one(f"SELECT status FROM tp_explore_session WHERE id = {sid}")
         assert st == "5", f"running 首删应软终止=5 cancelled，实查 {st}"
 
-        page.goto(f"http://localhost:5173/#/explore/{sid}", wait_until="domcontentloaded")
+        page.goto(f"{BASE_URL}/#/explore/{sid}", wait_until="domcontentloaded")
         del2 = page.locator('[data-test="explore-detail-cancel"]')
-        expect(del2).to_contain_text("删除", timeout=10000)
+        expect(del2).to_contain_text("删除", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         del2.click()
         box = page.locator(".el-message-box")
         expect(box).to_be_visible()
-        box.locator("button:has-text('确定')").click()
+        box.locator(".el-message-box__btns .el-button--primary").click()
         remain = _sql_one(f"SELECT COUNT(*) FROM tp_explore_step WHERE session_id = {sid}")
         sess = _sql_one(f"SELECT COUNT(*) FROM tp_explore_session WHERE id = {sid}")
         assert remain == "0" and sess == "0", f"终态删除应清行: step={remain} session={sess}"
@@ -179,37 +182,37 @@ def test_explore_cancel_by_non_creator_deny(page, collectors, api_client, uniq):
 
         r = api_client.post("/explore/sessions", json={
             "projectId": pid, "goalText": f"E2E 拒删 {uniq[:10]}",
-            "startUrl": "http://localhost:5173/e2e-x", "confirm": True,
+            "startUrl": f"{BASE_URL}/e2e-x", "confirm": True,
         })
         sid = r.json()["data"]["session"]["id"]
 
         inject_user_token(page, uname, pwd)
         token = api_login(uname, pwd)
-        page.goto("http://localhost:5173/#/explore", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="explore-list-page"]')).to_be_visible(timeout=10000)
-        page.goto(f"http://localhost:5173/#/explore/{sid}", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="explore-detail-page"]')).to_be_visible(timeout=10000)
+        page.goto(f"{BASE_URL}/#/explore", wait_until="domcontentloaded")
+        expect(page.locator('[data-test="explore-list-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
+        page.goto(f"{BASE_URL}/#/explore/{sid}", wait_until="domcontentloaded")
+        expect(page.locator('[data-test="explore-detail-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="explore-detail-cancel"]')).to_have_count(0)
 
         rh = httpx.delete(
-            "http://localhost:8081/api/v1/explore/sessions/" + str(sid),
+            f"{API_BASE}/explore/sessions/" + str(sid),
             headers={"Authorization": f"Bearer {token}"}, timeout=10,
         )
         assert rh.status_code == 403, f"非创建人 DELETE 应 403，实查 {rh.status_code}"
         assert "创建人" in rh.json().get("msg", ""), f"403 应人话点名创建人: {rh.text[:200]}"
 
         admin_token = api_login("admin", ADMIN_PASSWORD)
-        page.goto("http://localhost:5173/#/login", wait_until="domcontentloaded")
+        page.goto(f"{BASE_URL}/#/login", wait_until="domcontentloaded")
         page.evaluate(f"() => {{ localStorage.setItem('tp_access_token', '{admin_token}'); localStorage.setItem('tp_onboarding_dismissed', '1') }}")
-        page.goto(f"http://localhost:5173/#/explore/{sid}", wait_until="domcontentloaded")
+        page.goto(f"{BASE_URL}/#/explore/{sid}", wait_until="domcontentloaded")
         page.reload(wait_until="domcontentloaded")
         cancel_btn = page.locator('[data-test="explore-detail-cancel"]')
-        expect(cancel_btn).to_be_visible(timeout=10000)
+        expect(cancel_btn).to_be_visible(timeout=MOUNT_BUDGET_MS)
         cancel_btn.click()
         box = page.locator(".el-message-box")
         expect(box).to_be_visible()
-        box.locator("button:has-text('确定')").click()
-        expect(page.locator(".el-message--success").first).to_be_visible(timeout=10000)
+        box.locator(".el-message-box__btns .el-button--primary").click()
+        expect(page.locator(".el-message--success").first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         st = _sql_one(f"SELECT status FROM tp_explore_session WHERE id = {sid}")
         assert st == "5", f"创建人/ADMIN 终止应软终止=5，实查 {st}"
 

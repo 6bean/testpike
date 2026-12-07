@@ -60,10 +60,20 @@ class CaseEvidenceGradeColumnTest {
     }
 
     @Test
-    void preExistingRowsWereNeverBackfilledRetroactively() {
-        Integer drifted = jdbcTemplate.queryForObject(
-                "select count(*) from tp_test_case where evidence_grade <> 0", Integer.class);
-        assertEquals(0, drifted, "historical rows keep grade 0; no backfill UPDATE allowed");
+    void migrationV552ShipsNoBackfillUpdateStatement() {
+        String sql = com.sixbean.testpike.core.support.RepoRootLocator
+                .migrationText("V552__test_case_evidence_grade.sql");
+        assertTrue(sql.contains("evidence_grade"),
+                "the scan must actually read the grade-column contract file (anti no-op guard)");
+        List<String> updateStatements = sql.lines()
+                .map(String::trim)
+                .filter(line -> !line.isEmpty() && !line.startsWith("--"))
+                .filter(line -> line.regionMatches(true, 0, "UPDATE", 0, "UPDATE".length()))
+                .toList();
+        assertEquals(List.of(), updateStatements,
+                "historical rows keep grade 0 through the column default only; live rows may "
+                        + "carry higher grades written back by the script pipeline, so the "
+                        + "no-backfill contract is asserted from the shipped migration text");
     }
 
     @Test

@@ -68,6 +68,15 @@ class ReportCenterJobTest {
         // fixture users would otherwise suppress this run via dedup keys.
         jdbcTemplate.update("DELETE FROM tp_notification WHERE event_type = 'REPORT_DIGEST'"
                 + " AND user_id IN (SELECT id FROM tp_user WHERE username LIKE 'k4job_%')");
+        // Crash-leak guard: current-period rows left behind by a killed earlier
+        // run can belong to projects that were since deleted or archived; a
+        // legitimate sweep never writes those, and their presence would break
+        // the sweep-identity assertions.
+        jdbcTemplate.update("DELETE FROM tp_report WHERE scope_type = 1 AND (("
+                + "report_type = 1 AND period_start = date_trunc('week', now() - interval '7 days')"
+                + ") OR ("
+                + "report_type = 2 AND period_start = date_trunc('month', now() - interval '1 month')"
+                + ")) AND scope_id NOT IN (SELECT id FROM tp_project WHERE status = 1)");
         // Reset hot-reload switches (tests stay independent, no cross-state).
         configCacheHolder.put("report.weekly-enabled", "true");
         configCacheHolder.put("report.monthly-enabled", "true");
@@ -137,12 +146,19 @@ class ReportCenterJobTest {
         long archived = createProject("K4C");
         projectService.archive(archived);
 
-        int activeTotal = activeProjectCount();
-        int generated = reportGenerateService.runWeekly();
-
-        assertEquals(activeTotal + 1, generated, "逐活跃项目行+1 全局维行（共享库=在库活跃项目数）");
+        int activeAtStart = activeProjectCount();
         LocalDateTime weekStart = dbTs("date_trunc('week', now() - interval '7 days')");
         LocalDateTime weekEnd = dbTs("date_trunc('week', now())");
+        int generated = reportGenerateService.runWeekly();
+
+        // Sweep identity (§10c): the returned count must equal the rows written
+        // for this exact week period. The live active-project count is a lower
+        // bound only — on the long-lived shared database other suites can add
+        // fixture projects between the pre-count and the sweep, so a bare
+        // equality against it is a race, not a contract.
+        assertEquals(reportCount(" AND report_type = 1 AND period_start = TIMESTAMP '" + weekStart + "'"),
+                generated, "sweep return count equals the row set written for this period");
+        assertTrue(generated >= activeAtStart + 1, "every pre-existing active project plus the global row");
         assertEquals(1, reportCount(" AND scope_type = 1 AND scope_id = " + p1
                 + " AND report_type = 1 AND period_start = TIMESTAMP '" + weekStart + "'"));
         assertEquals(1, reportCount(" AND scope_type = 1 AND scope_id = " + p2));
@@ -155,18 +171,16 @@ class ReportCenterJobTest {
     @Test
     void monthlyLegUsesPreviousNaturalMonth() {
         createProject("K4M");
-        int activeTotal = activeProjectCount();
-        int generated = reportGenerateService.runMonthly();
-
-        assertEquals(activeTotal + 1, generated, "逐活跃项目行+1 全局行（共享库=在库活跃项目数）");
         LocalDateTime monthStart = dbTs("date_trunc('month', now() - interval '1 month')");
         LocalDateTime monthEnd = dbTs("date_trunc('month', now())");
-        // Previous natural month = one row per active project plus the global
-        // row (shared-db anchor = live active count); the window bounds are
-        // the assertion surface.
-        assertEquals(activeTotal + 1, reportCount(" AND report_type = 2"
+        int generated = reportGenerateService.runMonthly();
+        // Same sweep identity as the weekly leg: previous natural month rows =
+        // one per active project plus the global row (long-lived shared db
+        // makes a bare live-count equality a race).
+        assertEquals(reportCount(" AND report_type = 2"
                 + " AND period_start = TIMESTAMP '" + monthStart + "'"
-                + " AND period_end = TIMESTAMP '" + monthEnd + "'"));
+                + " AND period_end = TIMESTAMP '" + monthEnd + "'"),
+                generated, "monthly sweep return count equals the row set written for this period");
     }
 
     @Test
@@ -176,7 +190,11 @@ class ReportCenterJobTest {
         assertEquals(0, reportGenerateService.runWeekly(), "开关 false=热更即停发（K8）");
         assertEquals(0, reportCount(" AND id > " + reportIdFloor), "停发期间本 run 零新行（水位口径）");
         configCacheHolder.put("report.weekly-enabled", "true");
-        assertEquals(activeProjectCount() + 1, reportGenerateService.runWeekly(), "热更回 true 即恢复");
+        int resumed = reportGenerateService.runWeekly();
+        assertTrue(resumed >= 1, "switch back to true resumes the weekly sweep");
+        assertEquals(reportCount(" AND report_type = 1 AND period_start ="
+                        + " date_trunc('week', now() - interval '7 days')"),
+                resumed, "resumed sweep writes exactly this period's row set");
         configCacheHolder.put("report.monthly-enabled", "0");
         assertEquals(0, reportGenerateService.runMonthly(), "值兼容 0/1 解析（SystemConfigReader.getBoolean）");
     }
@@ -206,11 +224,15 @@ class ReportCenterJobTest {
     void regeneratedReportDigestDedupedNoDoubleSend() {
         createProject("K4R");
         subscribeDigest(CREATOR, 1);
-        int expectedRows = activeProjectCount() + 1;
+        LocalDateTime weekStart = dbTs("date_trunc('week', now() - interval '7 days')");
         int first = reportGenerateService.runWeekly();
         int second = reportGenerateService.runWeekly();
-        assertEquals(expectedRows, first);
-        assertEquals(expectedRows, second);
+        // Identity over live-count equality: both sweeps target one period, so
+        // the row set and both return values must agree; a re-sweep of the same
+        // period updates in place (ON CONFLICT) and never grows the set.
+        assertEquals(reportCount(" AND report_type = 1 AND period_start = TIMESTAMP '" + weekStart + "'"),
+                first, "sweep return count equals the row set written for this period");
+        assertEquals(first, second, "re-sweep of the same period stays idempotent in row count");
         assertEquals(1, digestCount(" AND user_id = " + CREATOR), "重生成=dedup 不重发");
     }
 

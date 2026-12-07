@@ -13,6 +13,7 @@ import com.sixbean.testpike.aiservice.testsupport.AiCallLogTestCleanup;
 import com.sixbean.testpike.aiservice.llm.domain.component.LlmChatHandle;
 import com.sixbean.testpike.aiservice.llm.domain.component.LlmEndpointConfig;
 import com.sixbean.testpike.aiservice.llm.domain.component.LlmFallbackChain;
+import com.sixbean.testpike.aiservice.llm.domain.component.ProjectLlmRouter;
 import com.sixbean.testpike.aiservice.ocr.api.dto.OcrFallbackOutcome;
 import com.sixbean.testpike.aiservice.ocr.domain.service.OcrTextFallbackReader;
 import com.sixbean.testpike.aiservice.repair.infrastructure.remote.RepairTaskView;
@@ -62,7 +63,7 @@ import static org.mockito.Mockito.when;
  * no half-baked side effects);
  * ② sub-switch on + master gate off = degraded with the rejection naming the
  * literal key path (R32 honest guidance: where to turn it on, by name);
- * ③ both on + visual model key blank = degraded naming ai.vision.model —
+ * ③ both on + no enabled visual catalogue row = degraded naming the guidance —
  * never fall back to the text router pretending vision;
  * ④ both on + model set + no screenshot artifact = degraded, no artifact was
  * there to describe (named honestly, object list read through the door);
@@ -80,6 +81,8 @@ class FailureScreenshotResolverTest {
 
     @Autowired
     private FailureScreenshotResolver resolver;
+    @MockitoBean
+    private ProjectLlmRouter llmRouter;
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
@@ -126,7 +129,7 @@ class FailureScreenshotResolverTest {
     @Test
     void failureScreenshotFaceBooksOneLedgerRowAndSealsItWithTheBilledNumbers() {
         switches("1", "1");
-        when(coreGateway.getSysConfig("ai.vision.model")).thenReturn("glm-vision-test");
+        when(llmRouter.visualModelName(anyLong())).thenReturn("glm-vision-test");
         when(coreGateway.taskScreenshots(55L)).thenReturn(List.of(new TaskScreenshotView(
                 55L, "proj/7/screenshot/fail-3.png", "http://s3.local/presigned?X-Sig=abc")));
         when(bytesFetcher.fetch(eq("http://s3.local/presigned?X-Sig=abc"), anyInt()))
@@ -180,7 +183,7 @@ class FailureScreenshotResolverTest {
     @Test
     void failureScreenshotFaceSealsTheRowAsFailedNamingTheReasonKey() {
         switches("1", "1");
-        when(coreGateway.getSysConfig("ai.vision.model")).thenReturn("glm-vision-test");
+        when(llmRouter.visualModelName(anyLong())).thenReturn("glm-vision-test");
         when(coreGateway.taskScreenshots(55L)).thenReturn(List.of(new TaskScreenshotView(
                 55L, "proj/7/screenshot/fail-3.png", "http://s3.local/presigned?X-Sig=abc")));
         when(bytesFetcher.fetch(eq("http://s3.local/presigned?X-Sig=abc"), anyInt()))
@@ -204,7 +207,7 @@ class FailureScreenshotResolverTest {
     @Test
     void refusedBookingLeavesTheFailureScreenshotLegUntouched() {
         switches("1", "1");
-        when(coreGateway.getSysConfig("ai.vision.model")).thenReturn("glm-vision-test");
+        when(llmRouter.visualModelName(anyLong())).thenReturn("glm-vision-test");
         when(coreGateway.taskScreenshots(55L)).thenReturn(List.of(new TaskScreenshotView(
                 55L, "proj/7/screenshot/fail-3.png", "http://s3.local/presigned?X-Sig=abc")));
         when(bytesFetcher.fetch(eq("http://s3.local/presigned?X-Sig=abc"), anyInt()))
@@ -255,19 +258,19 @@ class FailureScreenshotResolverTest {
     @Test
     void blankVisionModelDegradesNamingModelKeyInsteadOfPretendingWithTextModel() {
         switches("1", "1");
-        when(coreGateway.getSysConfig("ai.vision.model")).thenReturn(" ");
+        when(llmRouter.visualModelName(anyLong())).thenReturn(" ");
 
         FailureScreenshotEvidence evidence = resolver.resolve(PROJECT, resolvedDiagnosis());
 
         assertTrue(evidence.absent());
-        assertTrue(evidence.absentReason().contains("ai.vision.model"), evidence.absentReason());
+        assertTrue(evidence.absentReason().contains(ProjectLlmRouter.MISSING_VISUAL_ROW_GUIDANCE), evidence.absentReason());
         verifyNoInteractions(llmFallbackChain);
     }
 
     @Test
     void taskWithoutScreenshotArtifactDegradesWithoutAnyModelCall() {
         switches("1", "1");
-        when(coreGateway.getSysConfig("ai.vision.model")).thenReturn("glm-vision-test");
+        when(llmRouter.visualModelName(anyLong())).thenReturn("glm-vision-test");
         when(coreGateway.taskScreenshots(55L)).thenReturn(List.of());
 
         FailureScreenshotEvidence evidence = resolver.resolve(PROJECT, resolvedDiagnosis());
@@ -280,7 +283,7 @@ class FailureScreenshotResolverTest {
     @Test
     void happyPathSendsPresignedUrlAsVisionPartAndLandsSceneBlockPlusRealCallLogRow() {
         switches("1", "1");
-        when(coreGateway.getSysConfig("ai.vision.model")).thenReturn("glm-vision-test");
+        when(llmRouter.visualModelName(anyLong())).thenReturn("glm-vision-test");
         when(coreGateway.taskScreenshots(55L)).thenReturn(List.of(new TaskScreenshotView(
                 55L, "proj/7/screenshot/fail-3.png",
                 "http://s3.local/presigned?X-Sig=abc")));
@@ -321,7 +324,7 @@ class FailureScreenshotResolverTest {
     @Test
     void screenshotDownloadFailureDegradesWithoutModelCallAndWithoutBreakingTheTurn() {
         switches("1", "1");
-        when(coreGateway.getSysConfig("ai.vision.model")).thenReturn("glm-vision-test");
+        when(llmRouter.visualModelName(anyLong())).thenReturn("glm-vision-test");
         when(coreGateway.taskScreenshots(55L)).thenReturn(List.of(new TaskScreenshotView(
                 55L, "proj/7/screenshot/fail-3.png", "http://s3.local/presigned")));
         when(bytesFetcher.fetch(anyString(), anyInt()))
@@ -346,7 +349,7 @@ class FailureScreenshotResolverTest {
     @Test
     void providerFailureDegradesInsteadOfBreakingTheTextOnlyAnswer() {
         switches("1", "1");
-        when(coreGateway.getSysConfig("ai.vision.model")).thenReturn("glm-vision-test");
+        when(llmRouter.visualModelName(anyLong())).thenReturn("glm-vision-test");
         when(coreGateway.taskScreenshots(55L)).thenReturn(List.of(new TaskScreenshotView(
                 55L, "proj/7/screenshot/fail-3.png", "http://s3.local/presigned")));
         when(llmFallbackChain.chatHandle(any(), eq(PROJECT), isNull()))
@@ -372,7 +375,7 @@ class FailureScreenshotResolverTest {
     @Test
     void blankVisionModelWithOcrFallbackDenseTranscribesTheSceneWithMarkersAndGuidance() {
         switches("1", "1");
-        when(coreGateway.getSysConfig("ai.vision.model")).thenReturn("");
+        when(llmRouter.visualModelName(anyLong())).thenReturn("");
         when(coreGateway.getSysConfig("ai.ocr.fallback.enabled")).thenReturn("true");
         when(coreGateway.getSysConfig("ai.ocr.fallback-line-min")).thenReturn("4");
         when(coreGateway.taskScreenshots(55L)).thenReturn(List.of(new TaskScreenshotView(
@@ -393,7 +396,7 @@ class FailureScreenshotResolverTest {
                 "scene transcription must ride the outbound prompt inside the pair markers");
         assertTrue(block.indexOf(OcrTextFallbackReader.MARKER_CLOSE)
                         > block.indexOf(OcrTextFallbackReader.MARKER_OPEN), block);
-        assertTrue(block.contains("系统设置") && block.contains("ai.vision.model"), block);
+        assertTrue(block.contains(ProjectLlmRouter.MISSING_VISUAL_ROW_GUIDANCE), block);
         assertTrue(block.contains("非图像理解"), block);
         assertEquals("proj/7/screenshot/fail-3.png", evidence.objectKey());
         verify(llmFallbackChain, never()).chatHandle(any(), anyLong(), any());
@@ -406,7 +409,7 @@ class FailureScreenshotResolverTest {
     @Test
     void blankVisionModelWithOcrFallbackEngineFailureNamesTheReasonAndNeverPretends() {
         switches("1", "1");
-        when(coreGateway.getSysConfig("ai.vision.model")).thenReturn("");
+        when(llmRouter.visualModelName(anyLong())).thenReturn("");
         when(coreGateway.getSysConfig("ai.ocr.fallback.enabled")).thenReturn("true");
         when(coreGateway.taskScreenshots(55L)).thenReturn(List.of(new TaskScreenshotView(
                 55L, "proj/7/screenshot/fail-3.png", "http://s3.local/presigned-ocr")));
@@ -427,7 +430,7 @@ class FailureScreenshotResolverTest {
     @Test
     void blankVisionModelWithOcrFallbackOffKeepsTheLegacyRefusalAndReadsNoBytes() {
         switches("1", "1");
-        when(coreGateway.getSysConfig("ai.vision.model")).thenReturn(" ");
+        when(llmRouter.visualModelName(anyLong())).thenReturn(" ");
         when(coreGateway.getSysConfig("ai.ocr.fallback.enabled")).thenReturn("false");
 
         FailureScreenshotEvidence evidence = resolver.resolve(PROJECT, resolvedDiagnosis());
@@ -442,7 +445,7 @@ class FailureScreenshotResolverTest {
     @Test
     void visionPathSceneCarriesNoOcrProvenanceMarkers() {
         switches("1", "1");
-        when(coreGateway.getSysConfig("ai.vision.model")).thenReturn("glm-vision-test");
+        when(llmRouter.visualModelName(anyLong())).thenReturn("glm-vision-test");
         when(coreGateway.taskScreenshots(55L)).thenReturn(List.of(new TaskScreenshotView(
                 55L, "proj/7/screenshot/fail-3.png", "http://s3.local/presigned")));
         when(bytesFetcher.fetch(eq("http://s3.local/presigned"), anyInt()))

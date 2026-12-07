@@ -40,7 +40,6 @@ public class FailureClassifyServiceImpl implements FailureClassifyService {
     
     static final String KEY_ENABLED = "ai.classify.enabled";
     
-    static final String KEY_MODEL = "ai.classify.model";
     
     private static final int CLASS_MIN = 1;
     private static final int CLASS_MAX = 3;
@@ -141,9 +140,10 @@ public class FailureClassifyServiceImpl implements FailureClassifyService {
             return;
         }
 
-        String model = coreGateway.getSysConfig(KEY_MODEL);
+        String model = projectLlmRouter.visualModelName(projectId);
         if (model == null || model.isBlank()) {
-            model = projectLlmRouter.route(projectId).modelName();
+            var generated = projectLlmRouter.route(projectId);
+            model = generated == null ? null : generated.modelName();
         }
         String visionImageUrl = resolveVisionImageUrl(message);
         VisionPromptFamilyReader.ResolvedFamily head = resolvePromptFamily();

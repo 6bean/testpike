@@ -474,4 +474,53 @@ class LlmConfigServiceTest {
                         .anyMatch(b -> "qwen".equals(b.tokenizerFamily())),
                 "降级链条目须带族（chatHandle 降级候选端点按新端点族复估）");
     }
+
+    /**
+     * Visual catalogue face: model type 3 joins the legal enumeration — a visual
+     * row saves with its own default domain (a new visual default supersedes only
+     * the previous visual row), and the out-of-set rejection names the new member
+     * so the operator discovers the visual type from the error itself.
+     */
+    @Test
+    void visualModelTypeIsAcceptedWithIsolatedDefaultDomain() {
+        LlmConfigInfo vis = llmConfigService.create(1L, new LlmConfigInput(
+                "vis-a", "openai", "gpt-4o-mini", "sk-vis-1",
+                "https://api.openai.com/v1", 1, 1, "visual fixture",
+                null, null, 3, null));
+        assertEquals(3, vis.modelType());
+        assertEquals(1, isDefaultOf(vis.id()));
+
+        LlmConfigInfo vis2 = llmConfigService.create(1L, new LlmConfigInput(
+                "vis-b", "openai", "gpt-4v-mini", "sk-vis-2",
+                "https://api.openai.com/v1", 1, 1, "visual fixture 2",
+                null, null, 3, null));
+        assertEquals(0, isDefaultOf(vis.id()), "new visual default supersedes the previous visual row");
+        assertEquals(1, isDefaultOf(vis2.id()));
+
+        ServiceException outOfSet = assertThrows(ServiceException.class,
+                () -> llmConfigService.create(1L, new LlmConfigInput(
+                        "vis-bad", "openai", "m", "k",
+                        "https://api.openai.com/v1", 1, 0, "type out of set",
+                        null, null, 4, null)));
+        assertEquals(BizErrorCode.VALIDATION_ERROR, outOfSet.getCode());
+        assertTrue(outOfSet.getMessage().contains("3="),
+                "rejection must enumerate the visual member: " + outOfSet.getMessage());
+    }
+
+    /**
+     * The project-generation binding stays generation-only: introducing type 3
+     * must never silently allow a vision row as the project chat model — the
+     * same gate that already rejects embedding rows must reject visual rows.
+     */
+    @Test
+    void visualRowIsRejectedAsProjectGenerationModel() {
+        LlmConfigInfo vis = llmConfigService.create(1L, new LlmConfigInput(
+                "vis-bind", "openai", "gpt-4o-mini", "sk-vis-3",
+                "https://api.openai.com/v1", 1, 0, "visual bind fixture",
+                null, null, 3, null));
+        long projectId = createProject();
+        ServiceException refusal = assertThrows(ServiceException.class,
+                () -> llmConfigService.updateProjectConfig(5L, projectId, vis.id()));
+        assertEquals(BizErrorCode.VALIDATION_ERROR, refusal.getCode());
+    }
 }

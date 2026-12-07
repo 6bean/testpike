@@ -4,6 +4,7 @@ import time
 import pytest
 
 from conftest import (
+    MOUNT_BUDGET_MS,
     assert_no_errors,
     pick_project_in_header,
     purge_project,
@@ -123,11 +124,11 @@ def test_login_state_edit_journey(logged_in, collectors, api_client, uniq):
         page.locator('[data-test="login-state-keyword-input"]').fill(name_a)
         page.locator('[data-test="login-state-query-btn"]').click()
         row = row_of(page, name_a)
-        expect(row).to_contain_text("关联 2 个凭据", timeout=10000)
+        expect(row).to_contain_text("关联 2 个凭据", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
         # --- 1/2. edit door opens prefilled; unchanged save stays disabled
         row.locator('[data-test="login-state-edit-btn"]').click()
-        expect(page.locator(EDIT_DIALOG)).to_be_visible(timeout=10000)
+        expect(page.locator(EDIT_DIALOG)).to_be_visible(timeout=MOUNT_BUDGET_MS)
         # page repayment (R81): edit dialog must not show a phantom scrollbar
         assert_dialog_zero_phantom_scrollbar(page, EDIT_DIALOG)
         expect(dialog_field(page, "登录态名称")).to_have_value(name_a)
@@ -140,7 +141,7 @@ def test_login_state_edit_journey(logged_in, collectors, api_client, uniq):
         expect(page.locator(SUBMIT)).to_be_enabled()
         page.locator(SUBMIT).click()
         err = page.locator(".el-message--error:visible").filter(has_text=name_b)
-        expect(err.last).to_be_visible(timeout=10000)
+        expect(err.last).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.locator('[data-test="login-state-create-cancel"]').click()
         after_failed_rename = read_state(api_client, id_a)
         assert after_failed_rename["stateName"] == name_a, "refused rename changes nothing"
@@ -148,7 +149,7 @@ def test_login_state_edit_journey(logged_in, collectors, api_client, uniq):
         # --- 3. metadata + header-row edit lands on the same row
         row = row_of(page, name_a)
         row.locator('[data-test="login-state-edit-btn"]').click()
-        expect(page.locator(EDIT_DIALOG)).to_be_visible(timeout=10000)
+        expect(page.locator(EDIT_DIALOG)).to_be_visible(timeout=MOUNT_BUDGET_MS)
         dialog_field(page, "账号说明").fill(f"改后账号-{uniq}")
         page.locator('[data-test="login-state-extra-ref-add"]').click()
         pick_cred_option(page, 2, key_a)
@@ -156,7 +157,7 @@ def test_login_state_edit_journey(logged_in, collectors, api_client, uniq):
         expect(page.locator(SUBMIT)).to_be_enabled()
         page.locator(SUBMIT).click()
         ok = page.locator(".el-message--success:visible").filter(has_text="已更新")
-        expect(ok.last).to_be_visible(timeout=10000)
+        expect(ok.last).to_be_visible(timeout=MOUNT_BUDGET_MS)
         data = read_state(api_client, id_a)
         assert data["accountLabel"] == f"改后账号-{uniq}"
         assert data["id"] == id_a
@@ -165,12 +166,12 @@ def test_login_state_edit_journey(logged_in, collectors, api_client, uniq):
         # --- half-filled row is refused naming the missing part
         row = row_of(page, name_a)
         row.locator('[data-test="login-state-edit-btn"]').click()
-        expect(page.locator(EDIT_DIALOG)).to_be_visible(timeout=10000)
+        expect(page.locator(EDIT_DIALOG)).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.locator('[data-test="login-state-extra-ref-add"]').click()
         page.locator('[data-test="login-state-extra-ref-name-3"]').fill("X-HalfFilled")
         page.locator(SUBMIT).click()
         err2 = page.locator(".el-message--error:visible").filter(has_text="必须选择引用凭据")
-        expect(err2.last).to_be_visible(timeout=10000)
+        expect(err2.last).to_be_visible(timeout=MOUNT_BUDGET_MS)
         assert len(read_state(api_client, id_a)["extraAuthRefs"]) == 3
 
         # --- clearing every header row is a real intent (edit door replaces):
@@ -183,7 +184,7 @@ def test_login_state_edit_journey(logged_in, collectors, api_client, uniq):
         expect(page.locator(SUBMIT)).to_be_enabled()
         page.locator(SUBMIT).click()
         ok2 = page.locator(".el-message--success:visible").filter(has_text="已更新")
-        expect(ok2.last).to_be_visible(timeout=10000)
+        expect(ok2.last).to_be_visible(timeout=MOUNT_BUDGET_MS)
         assert wait_refs(api_client, id_a, 0) == [], "explicit empty list clears"
 
         # --- the vault value survived every edit that sent a blank secret
@@ -232,7 +233,7 @@ def test_login_state_probe_post_body_direct(logged_in, collectors, api_client, u
         page.locator('[data-test="login-state-query-btn"]').click()
         row = row_of(page, name)
         row.locator('[data-test="login-state-probe-btn"]').click()
-        expect(page.locator('[data-test="login-state-probe-dialog"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="login-state-probe-dialog"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         # page repayment (R81): probe dialog must not show a phantom scrollbar
         assert_dialog_zero_phantom_scrollbar(page, '[data-test="login-state-probe-dialog"]')
         expect(page.locator('[data-test="login-state-probe-body-wrap"]')).to_have_count(0)

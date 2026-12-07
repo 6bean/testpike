@@ -7,8 +7,7 @@ from conftest import (
     inject_user_token,
     nav_to,
     reload_boot_snapshot,
-    sql_query,
-)
+    sql_query, MOUNT_BUDGET_MS)
 from playwright.sync_api import expect
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
@@ -48,7 +47,7 @@ def _cleanup_project(pid: int) -> None:
 def _select_project(page, name: str) -> None:
     page.locator('[data-test="project-ctx-select"]').click()
     option = page.locator(f'.el-select-dropdown:visible .el-select-dropdown__item:has-text("{name}")').first
-    expect(option).to_be_visible(timeout=10000)
+    expect(option).to_be_visible(timeout=MOUNT_BUDGET_MS)
     option.click()
 
 
@@ -72,25 +71,25 @@ def test_rc_page_smoke_detail_export(logged_in, collectors, api_client, uniq):
         table = page.locator('[data-test="rc-table"]')
         expect(table).to_be_visible()
         row = page.locator('[data-test="rc-row-scope"]').filter(has_text=name).first
-        expect(row).to_be_visible(timeout=10000)
+        expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)
         assert page.locator('[data-test="rc-generate-open"]').count() == 1
 
         # ── Door: generate dialog (R81 phantom-scrollbar gauge, cancel only) ──
         page.locator('[data-test="rc-generate-open"]').click()
         gen_dlg = page.locator('[data-test="rc-generate-dialog"]')
-        expect(gen_dlg).to_be_visible(timeout=10000)
+        expect(gen_dlg).to_be_visible(timeout=MOUNT_BUDGET_MS)
         print("[GAUGE] rc-generate-dialog",
               assert_dialog_zero_phantom_scrollbar(page, '[data-test="rc-generate-dialog"]'))
         page.keyboard.press("Escape")
-        expect(gen_dlg).not_to_be_visible(timeout=10000)
+        expect(gen_dlg).not_to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         page.locator('[data-test="rc-detail-btn"]').first.click()
         drawer = page.locator('[data-test="rc-detail-drawer"]')
-        expect(drawer).to_be_visible(timeout=10000)
+        expect(drawer).to_be_visible(timeout=MOUNT_BUDGET_MS)
         print("[GAUGE] rc-detail-drawer",
               assert_dialog_zero_phantom_scrollbar(page, '[data-test="rc-detail-drawer"]'))
         versions = drawer.locator('[data-test="rc-caliber-version"]')
-        expect(versions.first).to_have_text("v1.0", timeout=10000)
+        expect(versions.first).to_have_text("v1.0", timeout=MOUNT_BUDGET_MS)
         expect(drawer.locator('[data-test="rc-ai-quality"]')).to_be_visible()
 
         # Registered distribution calibers must reach the drawer, not just the
@@ -98,10 +97,10 @@ def test_rc_page_smoke_detail_export(logged_in, collectors, api_client, uniq):
         # reader cannot see. The compliance framework block keeps its untagged
         # bucket in its own row even when no case carries a framework tag.
         dist_table = drawer.locator('[data-test="rc-dist-table"]')
-        expect(dist_table).to_be_visible(timeout=10000)
+        expect(dist_table).to_be_visible(timeout=MOUNT_BUDGET_MS)
         framework_row = dist_table.locator("tr").filter(
             has_text="合规框架标签分布").first  # no-cjk-keep: matches the rendered zh locale label
-        expect(framework_row).to_be_visible(timeout=10000)
+        expect(framework_row).to_be_visible(timeout=MOUNT_BUDGET_MS)
         untagged_label = "未打标"  # no-cjk-keep: rendered zh locale label of the untagged bucket
         expect(framework_row.locator('[data-test="rc-dist-bucket"]')).to_have_text(untagged_label)
 
@@ -109,16 +108,16 @@ def test_rc_page_smoke_detail_export(logged_in, collectors, api_client, uniq):
             "UPDATE tp_report SET payload = jsonb_set(payload, '{calibers,pass-rate,version}',"
             " '\"v9.9\"') WHERE id = " + str(rid))
         page.keyboard.press("Escape")
-        expect(drawer).to_be_hidden(timeout=10000)
+        expect(drawer).to_be_hidden(timeout=MOUNT_BUDGET_MS)
         page.locator('[data-test="rc-detail-btn"]').first.click()
-        expect(drawer).to_be_visible(timeout=10000)
+        expect(drawer).to_be_visible(timeout=MOUNT_BUDGET_MS)
         pass_rate_cell = drawer.locator('[data-test="rc-caliber-table"] tr').filter(
             has_text="通过率").first
         pass_rate_cell.locator('[data-test="caliber-hover"]').hover()
         tip = page.locator('.el-popper').filter(has_text="通过率 v9.9=").first
         expect(tip).to_be_visible(timeout=5000)
         page.keyboard.press("Escape")
-        expect(drawer).to_be_hidden(timeout=10000)
+        expect(drawer).to_be_hidden(timeout=MOUNT_BUDGET_MS)
 
         with page.expect_download() as csv_info:
             page.locator('[data-test="rc-export-csv"]').first.click()
@@ -160,7 +159,7 @@ def test_rc_permission_legs(page, collectors, api_client, uniq):
         _to_report_center(page)
         _select_project(page, name)
         expect(page.locator('[data-test="rc-row-scope"]').filter(has_text=name).first)\
-            .to_be_visible(timeout=10000)
+            .to_be_visible(timeout=MOUNT_BUDGET_MS)
         assert_no_errors(collectors, "报表中心 权限链路")
     finally:
         _cleanup_project(pid)

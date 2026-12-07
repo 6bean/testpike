@@ -4,7 +4,7 @@ import uuid
 
 import httpx
 import pytest
-from conftest import ADMIN_PASSWORD, BASE_URL, api_login, assert_no_errors, open_journey_leaf
+from conftest import ADMIN_PASSWORD, BASE_URL, api_login, assert_no_errors, open_journey_leaf, MOUNT_BUDGET_MS
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(300)
@@ -95,7 +95,7 @@ def test_appauto_ai_samples_board(page, collectors):
         _mk_sample(pid, cid, 5, f"锚点E{uniq}", "vision", "confirmed", 80, 60)
 
         open_journey_leaf(page, "menu-ai-samples", "appauto")
-        expect(page.locator('[data-test="ai-sample-board-page"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="ai-sample-board-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # ── 2. deep-link the project + pick the case → five rows with plain-language
         # source/review labels and the coordinate column ──
@@ -104,7 +104,7 @@ def test_appauto_ai_samples_board(page, collectors):
         _pick_project(page, pid)
         _pick_combo(page, "ai-samples-case-select", f"看板目标用例_{uniq}")
         table = page.locator('[data-test="ai-samples-table"]')
-        expect(table.locator("tbody tr")).to_have_count(5, timeout=10000)
+        expect(table.locator("tbody tr")).to_have_count(5, timeout=MOUNT_BUDGET_MS)
         sources = table.locator('[data-test="ai-samples-hit-source"]')
         got = {sources.nth(i).inner_text() for i in range(5)}
         assert got == {"视觉定位", "无障碍树", "定位缓存", "人工标注"}, f"出处人话集合不符: {got}"
@@ -144,14 +144,14 @@ def test_appauto_ai_samples_board(page, collectors):
         page.keyboard.press("Escape")
         _pick_combo(page, "ai-samples-case-select", f"零样本用例_{uniq}")
         empty = page.locator('[data-test="ai-samples-table"]')
-        expect(empty.locator("tbody tr")).to_have_count(0, timeout=10000)
+        expect(empty.locator("tbody tr")).to_have_count(0, timeout=MOUNT_BUDGET_MS)
         expect(empty.locator('.el-table__empty-block')).to_be_visible(timeout=5000)
         expect(page.locator('[data-test="ai-samples-stat-total"]')).to_contain_text("0")
         expect(page.locator('[data-test="ai-samples-stat-rate"]')).to_contain_text("0%")
 
         _pick_project(page, pid)
         _pick_combo(page, "ai-samples-case-select", f"看板目标用例_{uniq}")
-        expect(page.locator('[data-test="ai-samples-table"] tbody tr')).to_have_count(5, timeout=10000)
+        expect(page.locator('[data-test="ai-samples-table"] tbody tr')).to_have_count(5, timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="ai-samples-stat-rate"]')).to_contain_text("60%")
         assert sql(f"SELECT count(*) FROM tp_appauto_ai_sample WHERE project_id={pid}") == "5"
 

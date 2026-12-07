@@ -16,8 +16,7 @@ from conftest import (
     executor_runner_control,
     inject_token,
     probe_executor_runner_unit,
-    sql_query as sql,
-)
+    sql_query as sql, MOUNT_BUDGET_MS)
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 pytestmark = pytest.mark.timeout(600)
@@ -181,11 +180,11 @@ def test_i3_batch_crash_recovery(page, collectors, api_client, uniq):
         # Reconciliation dialog: plain message + counts. V270 invariant: seeded count =
         # manual reclaim + auto-sweep reclaim, so wherever the tasks went the numbers audit.
         dlg = page.locator('[data-test="batch-recover-dialog"]')
-        expect(dlg).to_be_visible(timeout=10000)
+        expect(dlg).to_be_visible(timeout=MOUNT_BUDGET_MS)
         recover_geo = assert_dialog_zero_phantom_scrollbar(page, '[data-test="batch-recover-dialog"]')
         print(f"[GAUGE] batch-recover-dialog {recover_geo}")
         msg = page.locator('[data-test="batch-recover-message"]')
-        expect(dlg).to_be_visible(timeout=10000)
+        expect(dlg).to_be_visible(timeout=MOUNT_BUDGET_MS)
         manual_n = int(sql(f"SELECT count(*) FROM tp_exec_task WHERE batch_id = {bid} "
                            f"AND status = 1 AND last_reclaim_source = 2"))
         swept_n = int(sql(f"SELECT count(*) FROM tp_exec_task WHERE batch_id = {bid} "
@@ -193,10 +192,10 @@ def test_i3_batch_crash_recovery(page, collectors, api_client, uniq):
         assert manual_n + swept_n == recovered_expect, \
             f"回收对账不变式破坏：本次手动 {manual_n}+巡检已回收 {swept_n}≠造种 {recovered_expect}"
         if manual_n > 0:
-            expect(msg).to_contain_text(f"回收失联任务 {manual_n} 个已重新排队", timeout=10000)
+            expect(msg).to_contain_text(f"回收失联任务 {manual_n} 个已重新排队", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         else:
             # Sweep won the race: the report must name the auto-sweep reclaim, no silent "nothing to reclaim"
-            expect(msg).to_contain_text("已被自动巡检回收", timeout=10000)
+            expect(msg).to_contain_text("已被自动巡检回收", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         expect(msg).to_contain_text("已完成结果保留 0 个")
         expect(dlg).to_contain_text(re.compile(r"本次回收重排队\s*\n?\s*" + str(manual_n)))
         expect(dlg).to_contain_text(re.compile(r"自动巡检已回收（排队中）\s*\n?\s*" + str(swept_n)))
@@ -215,9 +214,9 @@ def test_i3_batch_crash_recovery(page, collectors, api_client, uniq):
         expect(box).to_be_visible(timeout=5000)
         box.locator('.el-message-box__btns button.el-button--primary').click()
         if swept_n > 0:
-            expect(msg).to_contain_text("已被自动巡检回收", timeout=10000)
+            expect(msg).to_contain_text("已被自动巡检回收", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         else:
-            expect(msg).to_contain_text("无需回收的失联任务", timeout=10000)
+            expect(msg).to_contain_text("无需回收的失联任务", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         page.locator('[data-test="batch-recover-close"]').click()
 
         detail_url = page.url
@@ -291,8 +290,8 @@ def test_i3_batch_console_flow(page, collectors, api_client, uniq):
         expect(box).to_contain_text("确认暂停批次")
         expect(box).to_contain_text("不强杀正在执行的用例")
         box.locator('.el-message-box__btns button.el-button--primary').click()
-        expect(page.locator('.el-message--success:has-text("批次已暂停")').first).to_be_visible(timeout=10000)
-        expect(page.locator('[data-test="batch-detail-status"]')).to_contain_text("已暂停", timeout=10000)
+        expect(page.locator('.el-message--success:has-text("批次已暂停")').first).to_be_visible(timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
+        expect(page.locator('[data-test="batch-detail-status"]')).to_contain_text("已暂停", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         expect(page.locator('[data-test="batch-resume-btn"]')).to_be_visible()
         expect(page.locator('[data-test="batch-pause-btn"]')).to_have_count(0)
 
@@ -311,8 +310,8 @@ def test_i3_batch_console_flow(page, collectors, api_client, uniq):
         expect(box).to_be_visible(timeout=5000)
         expect(box).to_contain_text("确认续跑")
         box.locator('.el-message-box__btns button.el-button--primary').click()
-        expect(page.locator('.el-message--success:has-text("批次已续跑")').first).to_be_visible(timeout=10000)
-        expect(page.locator('[data-test="batch-detail-status"]')).to_contain_text("执行中", timeout=10000)
+        expect(page.locator('.el-message--success:has-text("批次已续跑")').first).to_be_visible(timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
+        expect(page.locator('[data-test="batch-detail-status"]')).to_contain_text("执行中", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
         page.locator('[data-test="batch-skip-case-btn"]').click()
         box = page.locator('.el-message-box')
@@ -320,10 +319,10 @@ def test_i3_batch_console_flow(page, collectors, api_client, uniq):
         expect(box).to_contain_text("确认跳过当前正在执行的用例")
         box.locator('.el-message-box__btns button.el-button--primary').click()
         toast = page.locator('.el-message--success:has-text("已跳过用例")').first
-        expect(toast).to_be_visible(timeout=10000)
+        expect(toast).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(toast).to_contain_text(case_a_title)
         row = page.locator('[data-test="batch-case-list"] tbody tr').filter(has_text=case_a_title).first
-        expect(row.locator('[data-test="batch-case-result"]')).to_contain_text("跳过", timeout=10000)
+        expect(row.locator('[data-test="batch-case-result"]')).to_contain_text("跳过", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         expect(page.locator('[data-test="batch-progress"]')).to_have_text("1/2", timeout=15000)
         assert sql(f"SELECT manual_skip FROM tp_batch_case WHERE batch_id = {bid} "
                    f"AND case_id = {case_a_id}") == "1", \
@@ -342,7 +341,7 @@ def test_i3_batch_console_flow(page, collectors, api_client, uniq):
         page.goto(detail_url, wait_until="domcontentloaded")
         expect(page.locator('[data-test="batch-case-list"] tbody tr')
                .filter(has_text=case_a_title).first
-               .locator('[data-test="batch-case-result"]')).to_contain_text("跳过", timeout=10000)
+               .locator('[data-test="batch-case-result"]')).to_contain_text("跳过", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
         page.locator('[data-test="batch-cancel-btn"]').click()
         box = page.locator('.el-message-box')
@@ -350,9 +349,9 @@ def test_i3_batch_console_flow(page, collectors, api_client, uniq):
         expect(box).to_contain_text("不可逆")
         box.locator('.el-message-box__btns button.el-button--primary').click()
         t2 = page.locator('.el-message--success:has-text("批次已取消")').first
-        expect(t2).to_be_visible(timeout=10000)
+        expect(t2).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(t2).to_contain_text("已完成的执行结果保留")
-        expect(page.locator('[data-test="batch-detail-status"]')).to_contain_text("已取消", timeout=10000)
+        expect(page.locator('[data-test="batch-detail-status"]')).to_contain_text("已取消", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         for sel in ("batch-pause-btn", "batch-resume-btn", "batch-cancel-btn",
                     "batch-skip-case-btn", "batch-rerun-failed-btn"):
             expect(page.locator(f'[data-test="{sel}"]')).to_have_count(0)

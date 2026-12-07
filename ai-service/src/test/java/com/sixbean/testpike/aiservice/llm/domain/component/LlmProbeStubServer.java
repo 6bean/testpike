@@ -21,6 +21,7 @@ class LlmProbeStubServer implements AutoCloseable {
     private volatile int status = 200;
     private volatile String body = "";
     private volatile long delayMs = 0;
+    private volatile String lastRequestBody;
 
     LlmProbeStubServer() throws IOException {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -50,8 +51,14 @@ class LlmProbeStubServer implements AutoCloseable {
         return requestCount.get();
     }
 
+    /** Body of the most recent served call (wire evidence for shape asserts). */
+    String lastRequestBody() {
+        return lastRequestBody;
+    }
+
     private void handle(HttpExchange exchange) throws IOException {
-        exchange.getRequestBody().readAllBytes();
+        lastRequestBody = new String(exchange.getRequestBody().readAllBytes(),
+                StandardCharsets.UTF_8);
         requestCount.incrementAndGet();
         if (delayMs > 0) {
             try {

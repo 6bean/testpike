@@ -11,6 +11,7 @@ import com.sixbean.testpike.aiservice.gen.infrastructure.remote.CoreGateway;
 import com.sixbean.testpike.aiservice.llm.pipeline.BehaviorKernelAssembly;
 import com.sixbean.testpike.aiservice.llm.domain.component.AiCallLogWriter;
 import com.sixbean.testpike.aiservice.llm.domain.component.LlmFallbackChain;
+import com.sixbean.testpike.aiservice.llm.domain.component.ProjectLlmRouter;
 import com.sixbean.testpike.aiservice.llm.domain.component.SysConfigInts;
 import com.sixbean.testpike.aiservice.ocr.api.dto.OcrFallbackOutcome;
 import com.sixbean.testpike.aiservice.ocr.domain.service.OcrTextFallbackReader;
@@ -48,7 +49,7 @@ import com.sixbean.testpike.aiservice.llm.domain.component.SysConfigBooleans;
  * zero model calls;</li>
  * <li>sub-switch on but master gate {@code ai.vision.enabled} off = ONE
  * honest state frame naming both literal keys and where to open them;</li>
- * <li>model key {@code ai.vision.model} blank = refused with the key named —
+ * <li>no enabled visual catalogue row = refused with the single-source guidance —
  * the project text router is NEVER borrowed to pretend vision;</li>
  * <li>every image leg fails (door down / bytes unreadable / provider
  * error) = degraded with the reasons named; a mixed outcome stays attached
@@ -73,7 +74,6 @@ public class ChatUserImageResolver implements VisionChatFaceRerun {
     /** This application point's own switch (V334 seed, shipped on per R32). */
     static final String KEY_POINT_ENABLED = "ai.vision.chat-user-image";
     /** Vision model key (single-sourced with visual locate, V156 seed). */
-    static final String KEY_MODEL = "ai.vision.model";
     /** Hard cap of the inlined image bytes (V309 seed, shared with ). */
     static final String KEY_MAX_BYTES = "ai.vision.failure-screenshot-max-bytes";
     /** Vision-less OCR fallback gate . */
@@ -119,6 +119,7 @@ public class ChatUserImageResolver implements VisionChatFaceRerun {
 
     /** Published family reader; {@code null} in the test seams keeps the built-in path. */
     private final VisionPromptFamilyReader promptFamilyReader;
+    private final ProjectLlmRouter llmRouter;
 
     @Autowired
     public ChatUserImageResolver(CoreGateway coreGateway, ChatUserImagePromptTemplate promptTemplate,
@@ -127,7 +128,8 @@ public class ChatUserImageResolver implements VisionChatFaceRerun {
                                  OcrTextFallbackReader fallbackReader,
                                  VisionRunRecorder visionRunRecorder,
                                  VisionReadRound readRound,
-                                 VisionPromptFamilyReader promptFamilyReader) {
+                                 VisionPromptFamilyReader promptFamilyReader,
+                                 ProjectLlmRouter llmRouter) {
         this.coreGateway = coreGateway;
         this.promptTemplate = promptTemplate;
         this.bytesFetcher = bytesFetcher;
@@ -136,6 +138,7 @@ public class ChatUserImageResolver implements VisionChatFaceRerun {
         this.visionRunRecorder = visionRunRecorder;
         this.readRound = readRound;
         this.promptFamilyReader = promptFamilyReader;
+        this.llmRouter = llmRouter;
     }
 
     /** Seam without the panel stager / fallback reader (head-directive tests). */
@@ -144,9 +147,10 @@ public class ChatUserImageResolver implements VisionChatFaceRerun {
                                  ChatUserImagePromptTemplate promptTemplate,
                                  FailureScreenshotBytesFetcher bytesFetcher,
                                  ScreenshotLoginStateStager panelStager,
-                                 VisionRunRecorder visionRunRecorder) {
+                                 VisionRunRecorder visionRunRecorder,
+                                 ProjectLlmRouter llmRouter) {
         this(coreGateway, promptTemplate, bytesFetcher, panelStager, null, visionRunRecorder,
-                new VisionReadRound(llmFallbackChain, aiCallLogWriter, visionRunRecorder, null), null);
+                new VisionReadRound(llmFallbackChain, aiCallLogWriter, visionRunRecorder, null), null, llmRouter);
     }
 
     /** Seam without the panel stager (head-directive tests): pure vision leg. */
@@ -154,9 +158,10 @@ public class ChatUserImageResolver implements VisionChatFaceRerun {
                                  AiCallLogWriter aiCallLogWriter,
                                  ChatUserImagePromptTemplate promptTemplate,
                                  FailureScreenshotBytesFetcher bytesFetcher,
-                                 VisionRunRecorder visionRunRecorder) {
+                                 VisionRunRecorder visionRunRecorder,
+                                 ProjectLlmRouter llmRouter) {
         this(coreGateway, promptTemplate, bytesFetcher, null, null, visionRunRecorder,
-                new VisionReadRound(llmFallbackChain, aiCallLogWriter, visionRunRecorder, null), null);
+                new VisionReadRound(llmFallbackChain, aiCallLogWriter, visionRunRecorder, null), null, llmRouter);
     }
 
     /**
@@ -205,7 +210,7 @@ public class ChatUserImageResolver implements VisionChatFaceRerun {
                     "用户图片读图应用点", KEY_VISION_ENABLED, KEY_POINT_ENABLED)
                     + "；本次回答仅基于提问文字。");
         }
-        String model = coreGateway.getSysConfig(KEY_MODEL);
+        String model = llmRouter.visualModelName(projectId);
         if (model == null || model.isBlank()) {
             // B1b: vision-less OCR fallback — text-dense screenshots
             // get a provenance-marked transcription instead of a flat refusal;
@@ -213,8 +218,9 @@ public class ChatUserImageResolver implements VisionChatFaceRerun {
             // without the reader (the text router still NEVER pretends vision).
             if (fallbackReader == null || !SysConfigBooleans.on(
                     coreGateway.getSysConfig(KEY_OCR_FALLBACK_ENABLED))) {
-                return ChatUserImageEvidence.absent("用户图片读图应用点未执行：视觉模型未配置（系统设置-"
-                        + KEY_MODEL + "），不会改用文本模型假装视觉；本次回答仅基于提问文字。");
+                return ChatUserImageEvidence.absent("用户图片读图应用点未执行：" // no-cjk-keep: user-facing refusal path sentence (R63), backend locale migration is a separate registered batch
+                        + ProjectLlmRouter.MISSING_VISUAL_ROW_MESSAGE
+                        + "；不会改用文本模型假装视觉；本次回答仅基于提问文字。"); // no-cjk-keep: user-facing refusal path sentence (R63), backend locale migration is a separate registered batch
             }
             return resolveByVisionLessOcr(projectId, attachments);
         }
@@ -315,8 +321,8 @@ public class ChatUserImageResolver implements VisionChatFaceRerun {
      */
     @Override
     public void rerunFromArchivedMaterial(Map<String, Object> context, byte[] image, String mime) {
-        String model = VisionReadRound.requireModel(coreGateway);
         long projectId = VisionContextValues.longOf(context == null ? null : context.get("projectId"));
+        String model = VisionReadRound.requireModel(llmRouter, projectId);
         long chatSessionId = VisionContextValues.longOf(context == null ? null : context.get("chatSessionId"));
         String label = VisionContextValues.textOf(context == null ? null : context.get("label"));
         String effectiveLabel = label == null || label.isBlank() ? "image" : label;
@@ -388,12 +394,13 @@ public class ChatUserImageResolver implements VisionChatFaceRerun {
         if (read == 0) {
             return ChatUserImageEvidence.absent("用户图片 OCR 降级读取未完成（"
                     + ChatUserImageEvidence.joinFailures(failureLines)
-                    + "）；视觉模型未配置（系统设置-" + KEY_MODEL
-                    + "），配置后自动改走图像理解；本次回答仅基于提问文字。");
+                    + "）；" // no-cjk-keep: user-facing refusal path sentence (R63), backend locale migration is a separate registered batch
+                    + ProjectLlmRouter.MISSING_VISUAL_ROW_MESSAGE
+                    + "，配置后自动改走图像理解；本次回答仅基于提问文字。"); // no-cjk-keep: user-facing refusal path sentence (R63), backend locale migration is a separate registered batch
         }
         log.info("Chat user image OCR fallback reading done projectId={} success={} unextracted={}",
                 projectId, read, failureLines.size());
-        return ChatUserImageEvidence.attached(OcrTextFallbackReader.degradedNotice(KEY_MODEL)
+        return ChatUserImageEvidence.attached(OcrTextFallbackReader.degradedNotice()
                 + "\n" + block.toString().strip(), read, List.of());
     }
 

@@ -108,10 +108,20 @@ class DeleteRequestServiceTest {
         return flag == null ? -1 : flag;
     }
 
-    private List<Map<String, Object>> notifications(String eventType) {
+    /**
+     * Notification rows produced by ONE request only. The dedup key is the
+     * machine anchor "<EVENT>:<requestId>:<status>[:<userId>]" written by the
+     * notifier, so scoping by its second field keeps the assertions about a
+     * single approval flow deterministic on the shared dev database, where
+     * other suites' DELETE_* notifications legitimately coexist (an unscoped
+     * event-type query counted their rows too and the fan-out dedup check
+     * failed on foreign duplicates).
+     */
+    private List<Map<String, Object>> notifications(String eventType, long requestId) {
         return jdbcTemplate.queryForList(
                 "SELECT user_id, title, content, dedup_key FROM tp_notification"
-                        + " WHERE event_type = ? ORDER BY id", eventType);
+                        + " WHERE event_type = ? AND split_part(dedup_key, ':', 2) = ? ORDER BY id",
+                eventType, String.valueOf(requestId));
     }
 
     private List<Long> expectedAdminIds() {
@@ -147,7 +157,7 @@ class DeleteRequestServiceTest {
         assertNull(req.approverId());
         assertEquals(0, caseDeletedFlag(caseId), "提交即删除＝红线：审批前用例必须完好");
 
-        List<Map<String, Object>> req1 = notifications("DELETE_APPROVAL_REQUEST");
+        List<Map<String, Object>> req1 = notifications("DELETE_APPROVAL_REQUEST", req.id());
         List<Long> recipients = req1.stream()
                 .map(r -> ((Number) r.get("user_id")).longValue()).toList();
         assertTrue(recipients.containsAll(expectedAdminIds()), "全体管理员在收件人: " + recipients);
@@ -180,7 +190,7 @@ class DeleteRequestServiceTest {
         CaseRecycleInfo entry = bin.stream().filter(c -> c.id() == caseId).findFirst().orElseThrow();
         assertEquals(ownerId, entry.deletedBy(), "删除人=审批执行人（审计原点，回收站反查）");
 
-        List<Map<String, Object>> done = notifications("DELETE_APPROVED");
+        List<Map<String, Object>> done = notifications("DELETE_APPROVED", req.id());
         assertEquals(1, done.size(), "结果通知申请人恰 1");
         assertEquals(applicantId, ((Number) done.get(0).get("user_id")).longValue());
         assertTrue(done.get(0).get("content").toString().contains("回收站"),
@@ -200,7 +210,7 @@ class DeleteRequestServiceTest {
         assertEquals("与需求点 R-02 强关联，不允许删", rejected.rejectReason());
         assertEquals(0, caseDeletedFlag(caseId), "TC-MCP-05：rejected 用例不动");
 
-        List<Map<String, Object>> rej = notifications("DELETE_APPROVAL_REJECTED");
+        List<Map<String, Object>> rej = notifications("DELETE_APPROVAL_REJECTED", req.id());
         assertEquals(1, rej.size());
         assertEquals(applicantId, ((Number) rej.get(0).get("user_id")).longValue());
         assertTrue(rej.get(0).get("content").toString().contains("与需求点 R-02 强关联，不允许删"),
@@ -240,7 +250,8 @@ class DeleteRequestServiceTest {
         DeleteRequestInfo again = deleteRequestService.approve(ownerId, req.id());
         assertEquals(3, again.status(), "IT-SKL-03 幂等：重复 approve 200 返回当前态");
         assertEquals(1, auditCount("approve", req.id()), "幂等短路不重复落审计（显式 record 基径）");
-        assertEquals(1, notifications("DELETE_APPROVED").size(), "幂等短路不重复通知");
+        assertEquals(1, notifications("DELETE_APPROVED", req.id()).size(),
+                "idempotent short-circuit sends no duplicate notification");
         assertEquals(1, caseDeletedFlag(caseId));
     }
 

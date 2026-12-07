@@ -21,6 +21,7 @@ in finally.
 from playwright.sync_api import expect
 
 from conftest import (
+    MOUNT_BUDGET_MS,
     assert_no_errors,
     inject_token,
     nav_to,
@@ -71,11 +72,11 @@ def test_plan_wizard_env_and_tag_selectors_searchable_under_worst_scale(
         inject_token(page)
         nav_to(page, PLAN_MENU, "/plans", '[data-test="plan-list-page"]', submenu="执行测试")
         pick_project_in_header(page, pname)
-        expect(page.locator('[data-test="plan-list-page"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="plan-list-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         page.locator('[data-test="plan-create-btn"]').click()
         dlg = page.locator('[data-test="plan-wizard-dialog"]')
-        expect(dlg).to_be_visible(timeout=10000)
+        expect(dlg).to_be_visible(timeout=MOUNT_BUDGET_MS)
         # Step 1 only validates the required name; period/owner default fine.
         page.locator('[data-test="plan-wizard-name"]').fill(f"摘要计划{uniq[:6]}")
         page.locator('[data-test="plan-wizard-next"]').click()

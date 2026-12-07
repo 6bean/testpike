@@ -6,12 +6,12 @@ import httpx
 import pytest
 from playwright.sync_api import expect
 
-from conftest import BASE_URL, assert_no_errors, sql_query
+from conftest import BASE_URL, assert_no_errors, sql_query, MOUNT_BUDGET_MS, core_base_url, mock_traffic_port
 
 pytestmark = [pytest.mark.timeout(300), pytest.mark.xdist_group("mock-plane-live")]
 
-CORE = "http://localhost:8083"
-TRAF = "http://localhost:18086"
+CORE = core_base_url()
+TRAF = f"http://localhost:{mock_traffic_port()}"
 MASTER = "ai.mock.enabled"
 SUB = "ai.mock.llm-fallback"
 
@@ -69,7 +69,7 @@ def test_t366e3c_inspector_source_tag(logged_in, collectors, uniq):
                                has_text=f"{mark}/orders/777")
         expect(llm_row.first).to_be_visible(timeout=20000)
         tag = llm_row.locator('[data-test="mock-inspector-source-tag"]')
-        expect(tag.first).to_be_visible(timeout=10000)
+        expect(tag.first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(tag.first).to_contain_text("AI 兜底应答")
 
         # 4) the plain miss row carries NO provenance tag (honest absence)

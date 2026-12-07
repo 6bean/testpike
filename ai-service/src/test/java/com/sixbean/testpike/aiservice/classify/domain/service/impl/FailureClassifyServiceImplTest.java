@@ -1,6 +1,7 @@
 package com.sixbean.testpike.aiservice.classify.domain.service.impl;
 
 import com.sixbean.testpike.aiservice.classify.domain.service.FailureClassifyService;
+import com.sixbean.testpike.aiservice.llm.domain.component.ProjectLlmRouter;
 import com.sixbean.testpike.aiservice.gen.infrastructure.remote.CoreGateway;
 import com.sixbean.testpike.aiservice.llm.api.dto.ChatCompletionRequest;
 import com.sixbean.testpike.aiservice.llm.api.dto.LlmAuditRequest;
@@ -50,6 +51,9 @@ class FailureClassifyServiceImplTest {
 
     @MockitoBean
     private CoreGateway coreGateway;
+
+    @MockitoBean
+    private ProjectLlmRouter projectLlmRouter;
 
     @MockitoBean
     private LlmFallbackChain llmFallbackChain;
@@ -120,7 +124,7 @@ class FailureClassifyServiceImplTest {
     void 正常归因链_写回且调用留痕落库() {
         long projectId = PROJECT_BASE + 3;
         when(coreGateway.getSysConfig("ai.classify.enabled")).thenReturn("1");
-        when(coreGateway.getSysConfig("ai.classify.model")).thenReturn("glm-4-test");
+        when(projectLlmRouter.visualModelName(anyLong())).thenReturn("glm-4-test");
         when(coreGateway.listRecentClassify(anyLong())).thenReturn(List.of());
         when(llmFallbackChain.chatHandle(any(ChatCompletionRequest.class), eq(projectId), any()))
                 .thenReturn(handle("```json\n{\"classification\":1,\"note\":\"登录按钮定位器随页面改版失效\"}\n```"));
@@ -142,7 +146,7 @@ class FailureClassifyServiceImplTest {
     void 值域外输出_零写回() {
         long projectId = PROJECT_BASE + 4;
         when(coreGateway.getSysConfig("ai.classify.enabled")).thenReturn("1");
-        when(coreGateway.getSysConfig("ai.classify.model")).thenReturn("glm-4-test");
+        when(projectLlmRouter.visualModelName(anyLong())).thenReturn("glm-4-test");
         when(coreGateway.listRecentClassify(anyLong())).thenReturn(List.of());
         when(llmFallbackChain.chatHandle(any(ChatCompletionRequest.class), eq(projectId), any()))
                 .thenReturn(handle("我不知道该归为哪类"));
@@ -159,7 +163,7 @@ class FailureClassifyServiceImplTest {
     void 模型异常_上抛零写回零留痕() {
         long projectId = PROJECT_BASE + 5;
         when(coreGateway.getSysConfig("ai.classify.enabled")).thenReturn("1");
-        when(coreGateway.getSysConfig("ai.classify.model")).thenReturn("glm-4-test");
+        when(projectLlmRouter.visualModelName(anyLong())).thenReturn("glm-4-test");
         when(coreGateway.listRecentClassify(anyLong())).thenReturn(List.of());
         when(llmFallbackChain.chatHandle(any(ChatCompletionRequest.class), eq(projectId), any()))
                 .thenThrow(new ServiceException("LLM 供应商全链失败", BizErrorCode.AI_PROVIDER_ERROR));
@@ -174,7 +178,7 @@ class FailureClassifyServiceImplTest {
     void 视觉开关开_归因请求带图文段() {
         long projectId = PROJECT_BASE + 6;
         when(coreGateway.getSysConfig("ai.classify.enabled")).thenReturn("1");
-        when(coreGateway.getSysConfig("ai.classify.model")).thenReturn("glm-4-test");
+        when(projectLlmRouter.visualModelName(anyLong())).thenReturn("glm-4-test");
         when(coreGateway.listRecentClassify(anyLong())).thenReturn(List.of());
         when(coreGateway.getProject(projectId))
                 .thenReturn(new CoreGateway.ProjectBrief(projectId, "VIS", "zh-CN", 1, 1));
@@ -199,7 +203,7 @@ class FailureClassifyServiceImplTest {
     void 视觉开关关_纯文本且零签发() {
         long projectId = PROJECT_BASE + 7;
         when(coreGateway.getSysConfig("ai.classify.enabled")).thenReturn("1");
-        when(coreGateway.getSysConfig("ai.classify.model")).thenReturn("glm-4-test");
+        when(projectLlmRouter.visualModelName(anyLong())).thenReturn("glm-4-test");
         when(coreGateway.listRecentClassify(anyLong())).thenReturn(List.of());
         when(coreGateway.getProject(projectId))
                 .thenReturn(new CoreGateway.ProjectBrief(projectId, "VIS", "zh-CN", 1, 0));
@@ -219,7 +223,7 @@ class FailureClassifyServiceImplTest {
     void 签发异常_降级纯文本主链不炸() {
         long projectId = PROJECT_BASE + 8;
         when(coreGateway.getSysConfig("ai.classify.enabled")).thenReturn("1");
-        when(coreGateway.getSysConfig("ai.classify.model")).thenReturn("glm-4-test");
+        when(projectLlmRouter.visualModelName(anyLong())).thenReturn("glm-4-test");
         when(coreGateway.listRecentClassify(anyLong())).thenReturn(List.of());
         when(coreGateway.getProject(projectId))
                 .thenReturn(new CoreGateway.ProjectBrief(projectId, "VIS", "zh-CN", 1, 1));
@@ -241,7 +245,7 @@ class FailureClassifyServiceImplTest {
     void 内核接线_已发布模板行替换内置指令且不变量恰一次() {
         long projectId = PROJECT_BASE + 9;
         when(coreGateway.getSysConfig("ai.classify.enabled")).thenReturn("1");
-        when(coreGateway.getSysConfig("ai.classify.model")).thenReturn("glm-4-test");
+        when(projectLlmRouter.visualModelName(anyLong())).thenReturn("glm-4-test");
         when(coreGateway.listRecentClassify(anyLong())).thenReturn(List.of());
         String published = "你是归因助手（模板页定制口径）。按 1=产品缺陷 2=AI定位错误 3=环境问题 归类，"
                 + "只输出 JSON：{\"classification\":数字,\"note\":\"一句话中文说明\"}";
@@ -267,7 +271,7 @@ class FailureClassifyServiceImplTest {
     void 内核接线_治理键关_零模板读取回退内置契约() {
         long projectId = PROJECT_BASE + 10;
         when(coreGateway.getSysConfig("ai.classify.enabled")).thenReturn("1");
-        when(coreGateway.getSysConfig("ai.classify.model")).thenReturn("glm-4-test");
+        when(projectLlmRouter.visualModelName(anyLong())).thenReturn("glm-4-test");
         when(coreGateway.listRecentClassify(anyLong())).thenReturn(List.of());
         when(coreGateway.getSysConfig("ai.classify.directives.enabled")).thenReturn("0");
         when(llmFallbackChain.chatHandle(any(ChatCompletionRequest.class), eq(projectId), any()))
@@ -289,7 +293,7 @@ class FailureClassifyServiceImplTest {
     void 内核接线_模板读异常_降级内置契约主链不炸() {
         long projectId = PROJECT_BASE + 11;
         when(coreGateway.getSysConfig("ai.classify.enabled")).thenReturn("1");
-        when(coreGateway.getSysConfig("ai.classify.model")).thenReturn("glm-4-test");
+        when(projectLlmRouter.visualModelName(anyLong())).thenReturn("glm-4-test");
         when(coreGateway.listRecentClassify(anyLong())).thenReturn(List.of());
         when(coreGateway.promptTemplateLatestByStatus(any(), any(), anyInt()))
                 .thenThrow(new RuntimeException("core 模板端点不可达"));
@@ -310,7 +314,7 @@ class FailureClassifyServiceImplTest {
     void visionOn_attributionRunSealsSucceededLedgerRow() {
         long projectId = PROJECT_BASE + 12;
         when(coreGateway.getSysConfig("ai.classify.enabled")).thenReturn("1");
-        when(coreGateway.getSysConfig("ai.classify.model")).thenReturn("glm-4-test");
+        when(projectLlmRouter.visualModelName(anyLong())).thenReturn("glm-4-test");
         when(coreGateway.listRecentClassify(anyLong())).thenReturn(List.of());
         when(coreGateway.getProject(projectId))
                 .thenReturn(new CoreGateway.ProjectBrief(projectId, "VIS", "zh-CN", 1, 1));
@@ -333,7 +337,7 @@ class FailureClassifyServiceImplTest {
     void visionOff_leavesNoAttributionLedgerRow() {
         long projectId = PROJECT_BASE + 13;
         when(coreGateway.getSysConfig("ai.classify.enabled")).thenReturn("1");
-        when(coreGateway.getSysConfig("ai.classify.model")).thenReturn("glm-4-test");
+        when(projectLlmRouter.visualModelName(anyLong())).thenReturn("glm-4-test");
         when(coreGateway.listRecentClassify(anyLong())).thenReturn(List.of());
         when(coreGateway.getProject(projectId))
                 .thenReturn(new CoreGateway.ProjectBrief(projectId, "VIS", "zh-CN", 1, 0));
@@ -351,7 +355,7 @@ class FailureClassifyServiceImplTest {
     void visionOn_outOfRangeAnswerSealsFailedLedgerRow() {
         long projectId = PROJECT_BASE + 14;
         when(coreGateway.getSysConfig("ai.classify.enabled")).thenReturn("1");
-        when(coreGateway.getSysConfig("ai.classify.model")).thenReturn("glm-4-test");
+        when(projectLlmRouter.visualModelName(anyLong())).thenReturn("glm-4-test");
         when(coreGateway.listRecentClassify(anyLong())).thenReturn(List.of());
         when(coreGateway.getProject(projectId))
                 .thenReturn(new CoreGateway.ProjectBrief(projectId, "VIS", "zh-CN", 1, 1));
@@ -374,7 +378,7 @@ class FailureClassifyServiceImplTest {
     void visionOn_providerFaultSealsFailedLedgerRowThenRethrows() {
         long projectId = PROJECT_BASE + 15;
         when(coreGateway.getSysConfig("ai.classify.enabled")).thenReturn("1");
-        when(coreGateway.getSysConfig("ai.classify.model")).thenReturn("glm-4-test");
+        when(projectLlmRouter.visualModelName(anyLong())).thenReturn("glm-4-test");
         when(coreGateway.listRecentClassify(anyLong())).thenReturn(List.of());
         when(coreGateway.getProject(projectId))
                 .thenReturn(new CoreGateway.ProjectBrief(projectId, "VIS", "zh-CN", 1, 1));

@@ -7,7 +7,8 @@ import uuid
 
 import httpx
 import pytest
-from conftest import (  # noqa: F401
+from conftest import (  # noqa: F401,
+    MOUNT_BUDGET_MS,
     ADMIN_PASSWORD,
     API_ORIGIN,
     BASE_URL,
@@ -95,7 +96,7 @@ def _row(page, text):
 def _open_package_page(page):
     pass
     open_journey_leaf(page, "menu-app-package", "appauto")
-    expect(page.locator('[data-test="app-package-page"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="app-package-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     expect(page.locator('[data-test="package-usage-alert"]')).to_be_visible()
 
 
@@ -144,7 +145,7 @@ def test_appauto_app_package_page(page, collectors):
         page.reload(wait_until="domcontentloaded")
         expect(page.locator('[data-test="app-package-page"]')).to_be_visible(timeout=15000)
         _pick_project(page, pid)
-        expect(_rows(page, app_name)).to_have_count(1, timeout=10000)
+        expect(_rows(page, app_name)).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         expect(_row(page, app_name).locator('[data-test="package-artifact-missing"]')).to_be_visible()
 
         page.locator('[data-test="package-create-btn"]').click()
@@ -181,7 +182,7 @@ def test_appauto_app_package_page(page, collectors):
         expect(page.locator('[data-test="app-package-page"]')).to_be_visible(timeout=15000)
         _pick_project(page, pid)
         row_loc = _row(page, renamed)
-        expect(row_loc.locator('[data-test="package-artifact-uploaded"]')).to_be_visible(timeout=10000)
+        expect(row_loc.locator('[data-test="package-artifact-uploaded"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(row_loc.locator('[data-test="package-artifact-sha"]')).to_have_text(sha1[:12], timeout=8000)
         expect(row_loc.locator('[data-test="package-artifact-size"]')).to_contain_text("KB")
 

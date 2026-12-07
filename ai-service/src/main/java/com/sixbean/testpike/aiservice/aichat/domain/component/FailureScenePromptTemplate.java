@@ -10,7 +10,7 @@ import java.util.List;
  * vision model for a plain-text reading of the failure screenshot — the dialog
  * turn itself keeps running on the project text router, so only the model's
  * OBSERVATION crosses over as text, never the raw picture pretending a text
- * model can see it (the ai.vision.model gate lives in the resolver).
+ * model can see it (the visual catalogue gate lives in the resolver).
  * <p>Output contract = plain prose, visible-state only: the block rides the
  * system prompt next to the diagnosis, so speculation beyond what the picture
  * shows would be indistinguishable from evidence.

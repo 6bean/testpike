@@ -5,6 +5,7 @@ import uuid
 import httpx
 import pytest
 from conftest import (
+    MOUNT_BUDGET_MS,
     ADMIN_PASSWORD,
     API_ORIGIN,
     BASE_URL,
@@ -22,7 +23,6 @@ pytestmark = [pytest.mark.timeout(300), pytest.mark.xdist_group("popup-rules")]
 
 LEARN_KEY = "ai.appauto.popup-rule-learn"
 VISION_GATE_KEY = "ai.vision.enabled"
-MODEL_KEY = "ai.vision.model"
 
 
 def _push_frames(task_id):
@@ -130,7 +130,7 @@ def test_popup_rules_gate_off(page, collectors):
 
         _open_learn_and_submit(page, f"#{tid} ·")
         alert = page.locator('[data-test="popup-rule-gate-off-alert"]')
-        expect(alert).to_be_visible(timeout=10000)
+        expect(alert).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(alert).to_contain_text("系统设置")
         expect(alert).to_contain_text("APP 自动化")
         expect(alert).to_contain_text("弹窗规则自学")
@@ -169,14 +169,14 @@ def test_popup_rules_open_negative_faces_and_approval(page, collectors):
         _set_config(api, LEARN_KEY, "1")
         _set_config(api, VISION_GATE_KEY, "1")
         flipped = True
-        assert sql_query(f"SELECT config_value FROM tp_sys_config WHERE config_key='{MODEL_KEY}'") == "", \
-            "前置假设：ai.vision.model 本地未配置（成功链归 L3 桩面）"
+        assert sql_query("SELECT count(*) FROM tp_llm_config WHERE model_type=3 AND status=1") == "0", \
+            "前置假设：模型目录没有启用的视觉类型行（成功链归 L3 桩面）"  # no-cjk-keep: refusal journey precondition text
 
         _open_rules_page(page, pid)
 
         _open_learn_and_submit(page, f"#{tid_noframes} ·")
         toast = page.locator('.el-message')
-        expect(toast).to_be_visible(timeout=10000)
+        expect(toast).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(toast).to_contain_text("无可学习的监看帧")
         assert sql_query(f"SELECT count(*) FROM tp_appauto_popup_rule WHERE project_id={pid}") == "0"
         _close_learn_dialog(page)
@@ -199,14 +199,14 @@ def test_popup_rules_open_negative_faces_and_approval(page, collectors):
                      f"'{esc}'::jsonb, 1, 'AI') RETURNING id").splitlines()[0])
         page.locator('[data-test="popup-rule-refresh"]').click()
         table = page.locator('[data-test="popup-rule-table"]')
-        expect(table.locator("tbody tr")).to_have_count(2, timeout=10000)
+        expect(table.locator("tbody tr")).to_have_count(2, timeout=MOUNT_BUDGET_MS)
 
         approve_row = table.locator("tbody tr").filter(has_text=f"批准候选{uniq}")
         approve_row.locator('[data-test="popup-rule-confirm-btn"]').click()
         box = page.locator('.el-message-box')
         expect(box).to_be_visible(timeout=5000)
         box.locator('button', has_text="确定").click()
-        expect(page.locator('.el-message').filter(has_text="已批准入库")).to_be_visible(timeout=10000)
+        expect(page.locator('.el-message').filter(has_text="已批准入库")).to_be_visible(timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         assert sql_query(f"SELECT status FROM tp_appauto_popup_rule WHERE id={r1}") == "2"
 
         # RELOAD via deep link -> stored tag persists and handled rows hide

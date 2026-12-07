@@ -10,6 +10,7 @@ import com.sixbean.testpike.aiservice.testsupport.AiCallLogTestCleanup;
 import com.sixbean.testpike.aiservice.llm.domain.component.LlmChatHandle;
 import com.sixbean.testpike.aiservice.llm.domain.component.LlmEndpointConfig;
 import com.sixbean.testpike.aiservice.llm.domain.component.LlmFallbackChain;
+import com.sixbean.testpike.aiservice.llm.domain.component.ProjectLlmRouter;
 import com.sixbean.testpike.aiservice.llm.pipeline.RedactGate;
 import com.sixbean.testpike.aiservice.ocr.api.dto.OcrFallbackOutcome;
 import com.sixbean.testpike.aiservice.ocr.domain.service.OcrTextFallbackReader;
@@ -61,7 +62,7 @@ import static org.mockito.Mockito.when;
  * canonical list is never even walked through the door;
  * ③ sub on + master gate off = ONE honest absent reason naming both literal
  * keys and where to open them (R32 guidance contract);
- * ④ both on + vision model blank = absent naming ai.vision.model — the text
+ * ④ both on + no enabled visual row = absent naming the guidance — the text
  * router is never borrowed to pretend vision;
  * ⑤ happy path (2 images) = per-image vision call with an inlined base64
  * data url, both observations ride the block, one real tp_ai_call_log row
@@ -80,6 +81,8 @@ class ChatUserImageResolverTest {
 
     @Autowired
     private ChatUserImageResolver resolver;
+    @MockitoBean
+    private ProjectLlmRouter llmRouter;
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
@@ -123,7 +126,7 @@ class ChatUserImageResolverTest {
     }
 
     private void modelSet() {
-        when(coreGateway.getSysConfig("ai.vision.model")).thenReturn("glm-vision-test");
+        when(llmRouter.visualModelName(anyLong())).thenReturn("glm-vision-test");
     }
 
     private void stubHappyVision(String observation) {
@@ -304,12 +307,12 @@ class ChatUserImageResolverTest {
     @Test
     void blankVisionModelDegradesNamingModelKeyInsteadOfPretendingWithTextModel() {
         switches("1", "1");
-        when(coreGateway.getSysConfig("ai.vision.model")).thenReturn(" ");
+        when(llmRouter.visualModelName(anyLong())).thenReturn(" ");
 
         ChatUserImageEvidence evidence = resolver.resolve(PROJECT, SESSION, twoImages());
 
         assertTrue(evidence.absent(), evidence.absentReason());
-        assertTrue(evidence.absentReason().contains("ai.vision.model"), evidence.absentReason());
+        assertTrue(evidence.absentReason().contains(ProjectLlmRouter.MISSING_VISUAL_ROW_GUIDANCE), evidence.absentReason());
         verifyNoInteractions(bytesFetcher);
         // Zero-vision posture asserted at the call entry, not as a class-wide
         // "no interactions" on the provider chain: lazy Spring wiring touches
@@ -468,7 +471,7 @@ class ChatUserImageResolverTest {
     @Test
     void blankVisionModelWithOcrFallbackDenseTranscribesWithProvenanceMarkersAndGuidance() {
         switches("1", "1");
-        when(coreGateway.getSysConfig("ai.vision.model")).thenReturn(" ");
+        when(llmRouter.visualModelName(anyLong())).thenReturn(" ");
         visionLessFallbackOn();
         when(coreGateway.getSysConfig("ai.ocr.fallback-line-min")).thenReturn("5");
         when(coreGateway.chatImageUrl(eq(PROJECT), anyString()))
@@ -492,7 +495,7 @@ class ChatUserImageResolverTest {
                         > block.indexOf(OcrTextFallbackReader.MARKER_OPEN),
                 "markers must stay a well-formed pair after assembly");
         // R32 dual-factor guidance: settings path literal + the model key literal.
-        assertTrue(block.contains("系统设置") && block.contains("ai.vision.model"), block);
+        assertTrue(block.contains(ProjectLlmRouter.MISSING_VISUAL_ROW_GUIDANCE), block);
         assertTrue(block.contains("非图像理解"), block);
         // Zero vision round-trips: the fallback leg never burns a model call.
         verify(llmFallbackChain, never()).chatHandle(any(), anyLong(), any());
@@ -506,7 +509,7 @@ class ChatUserImageResolverTest {
     @Test
     void blankVisionModelWithOcrFallbackSparseRefusesHonestlyWithoutForceInterpreting() {
         switches("1", "1");
-        when(coreGateway.getSysConfig("ai.vision.model")).thenReturn("");
+        when(llmRouter.visualModelName(anyLong())).thenReturn("");
         visionLessFallbackOn();
         when(coreGateway.chatImageUrl(eq(PROJECT), anyString()))
                 .thenReturn("http://storage.local/presigned-ocr");
@@ -518,14 +521,14 @@ class ChatUserImageResolverTest {
 
         assertTrue(evidence.absent(), evidence.absentReason());
         assertTrue(evidence.absentReason().contains("1 行"), evidence.absentReason());
-        assertTrue(evidence.absentReason().contains("ai.vision.model"), evidence.absentReason());
+        assertTrue(evidence.absentReason().contains(ProjectLlmRouter.MISSING_VISUAL_ROW_GUIDANCE), evidence.absentReason());
         verify(llmFallbackChain, never()).chatHandle(any(), anyLong(), any());
     }
 
     @Test
     void blankVisionModelWithOcrFallbackOffKeepsTheLegacyRefusalAndReadsNoBytes() {
         switches("1", "1");
-        when(coreGateway.getSysConfig("ai.vision.model")).thenReturn(" ");
+        when(llmRouter.visualModelName(anyLong())).thenReturn(" ");
         when(coreGateway.getSysConfig("ai.ocr.fallback.enabled")).thenReturn("false");
 
         ChatUserImageEvidence evidence = resolver.resolve(PROJECT, SESSION, twoImages());

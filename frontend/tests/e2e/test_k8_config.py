@@ -5,7 +5,7 @@ import httpx
 import pytest
 from playwright.sync_api import expect
 
-from conftest import ADMIN_PASSWORD, ADMIN_USERNAME, API_BASE, BASE_URL, assert_no_errors, nav_to, sql_query
+from conftest import ADMIN_PASSWORD, ADMIN_USERNAME, API_BASE, BASE_URL, assert_no_errors, nav_to, sql_query, MOUNT_BUDGET_MS
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 
@@ -50,7 +50,7 @@ def test_k8_config_crud(logged_in, collectors, api_client, uniq):
         # Cold-start tolerance: the first list request hits a just-booted core, so
         # the initial paint can take longer than the 5s expect default.
         expect(rows.first).to_be_visible(timeout=20000)
-        expect(page.locator('code:text-is("retention.video-days")').first).to_be_visible(timeout=10000)
+        expect(page.locator('code:text-is("retention.video-days")').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         assert rows.count() >= 10, f"种子配置应 ≥10 条, got {rows.count()}"
 
         page.locator('[data-test="config-create"]').click()
@@ -59,26 +59,26 @@ def test_k8_config_crud(logged_in, collectors, api_client, uniq):
         page.locator('[data-test="config-key-input"]').fill(key)
         page.locator('[data-test="config-value-input"]').fill("42")
         page.locator('[data-test="config-submit"]').click()
-        expect(page.locator('[data-test="config-plain"]:has-text("42")').first).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="config-plain"]:has-text("42")').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         page.goto(f"{BASE_URL}/#/configs", wait_until="domcontentloaded")
         expect(page.locator('[data-test="config-page"]')).to_be_visible()
-        expect(page.locator(f'code:has-text("{key}")').first).to_be_visible(timeout=10000)
+        expect(page.locator(f'code:has-text("{key}")').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         row = page.locator(f'tr:has(code:text-is("{key}"))')
         row.locator('[data-test="config-edit"]').click()
         expect(page.locator('[data-test="config-dialog"]')).to_be_visible()
         page.locator('[data-test="config-value-input"]').fill("99")
         page.locator('[data-test="config-submit"]').click()
-        expect(page.locator('[data-test="config-plain"]:has-text("99")').first).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="config-plain"]:has-text("99")').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.goto(f"{BASE_URL}/#/configs", wait_until="domcontentloaded")
         expect(page.locator('[data-test="config-page"]')).to_be_visible()
-        expect(page.locator('[data-test="config-plain"]:has-text("99")').first).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="config-plain"]:has-text("99")').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         _mk_config(api_client, f"e2e.k8.sec.{uniq}", "1", group="安全", desc="E2E 安全分组")
         page.locator('[data-test="config-group-filter"]').get_by_text("安全", exact=True).click()
-        expect(page.locator('[data-test="config-table"] tbody tr').first).to_be_visible(timeout=10000)
-        expect(page.locator(f'code:has-text("e2e.k8.sec.{uniq}")').first).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="config-table"] tbody tr').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
+        expect(page.locator(f'code:has-text("e2e.k8.sec.{uniq}")').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         sec_count = page.locator('[data-test="config-table"] tbody tr').count()
         assert sec_count == 13, f"安全分组应 13 条（种子 12+新增 1）, got {sec_count}"
 
@@ -86,9 +86,9 @@ def test_k8_config_crud(logged_in, collectors, api_client, uniq):
         row = page.locator(f'tr:has(code:text-is("{key}"))')
         row.locator('[data-test="config-delete"]').click()
         page.locator('.el-message-box__btns button:has-text("删除")').click()
-        expect(page.locator(f'code:has-text("{key}")')).to_have_count(0, timeout=10000)
+        expect(page.locator(f'code:has-text("{key}")')).to_have_count(0, timeout=MOUNT_BUDGET_MS)
         page.goto(f"{BASE_URL}/#/configs", wait_until="domcontentloaded")
-        expect(page.locator(f'code:has-text("{key}")')).to_have_count(0, timeout=10000)
+        expect(page.locator(f'code:has-text("{key}")')).to_have_count(0, timeout=MOUNT_BUDGET_MS)
 
         assert_no_errors(collectors, "K8 配置 CRUD")
     finally:
@@ -105,11 +105,11 @@ def test_k8_config_appauto_group(logged_in, collectors, api_client, uniq):
         nav_to(page, "系统配置", "/configs", '[data-test="config-page"]', submenu="系统管理")
 
         filter_bar = page.locator('[data-test="config-group-filter"]')
-        expect(filter_bar.get_by_text("APP自动化", exact=True)).to_be_visible(timeout=10000)
+        expect(filter_bar.get_by_text("APP自动化", exact=True)).to_be_visible(timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         filter_bar.get_by_text("APP自动化", exact=True).click()
 
-        expect(page.locator('code:text-is("appauto.default-engine")').first).to_be_visible(timeout=10000)
-        expect(page.locator('code:text-is("appauto.device-quarantine-failures")').first).to_be_visible(timeout=10000)
+        expect(page.locator('code:text-is("appauto.default-engine")').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
+        expect(page.locator('code:text-is("appauto.device-quarantine-failures")').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         page.locator('[data-test="config-create"]').click()
         expect(page.locator('[data-test="config-dialog"]')).to_be_visible()
@@ -118,12 +118,12 @@ def test_k8_config_appauto_group(logged_in, collectors, api_client, uniq):
         page.locator('[data-test="config-group-input"]').click()
         page.locator('.el-select-dropdown:visible .el-select-dropdown__item:has-text("APP自动化")').first.click()
         page.locator('[data-test="config-submit"]').click()
-        expect(page.locator(f'code:has-text("{key}")').first).to_be_visible(timeout=10000)
+        expect(page.locator(f'code:has-text("{key}")').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         page.goto(f"{BASE_URL}/#/configs", wait_until="domcontentloaded")
         expect(page.locator('[data-test="config-page"]')).to_be_visible()
         page.locator('[data-test="config-group-filter"]').get_by_text("APP自动化", exact=True).click()
-        expect(page.locator(f'code:has-text("{key}")').first).to_be_visible(timeout=10000)
+        expect(page.locator(f'code:has-text("{key}")').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         assert_no_errors(collectors, "K8 APP自动化分组")
     finally:
@@ -148,7 +148,7 @@ def test_k8_config_sensitive(logged_in, collectors, api_client, uniq):
 
         nav_to(page, "系统配置", "/configs", '[data-test="config-page"]', submenu="系统管理")
         row = page.locator(f'tr:has(code:text-is("{key}"))')
-        expect(row.locator('[data-test="config-masked"]')).to_be_visible(timeout=10000)
+        expect(row.locator('[data-test="config-masked"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         assert "******" in row.locator('[data-test="config-masked"]').text_content()
 
         r = api_client.put(f"/configs/{created['id']}", json={

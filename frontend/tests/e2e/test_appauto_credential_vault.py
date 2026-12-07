@@ -5,6 +5,7 @@ import uuid
 import httpx
 import pytest
 from conftest import (
+    MOUNT_BUDGET_MS,
     ADMIN_PASSWORD,
     BASE_URL,
     api_login,
@@ -69,7 +70,7 @@ def test_appauto_credential_vault_page(page, collectors):
                        json={"name": proj_name, "code": f"CVE{suffix}"}).json()["data"]
 
         open_journey_leaf(page, "menu-credential-vault", "dataAssets")
-        expect(page.locator('[data-test="credential-vault-page"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="credential-vault-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="credential-usage-alert"]')).to_contain_text("CRED")
 
         create_btn = page.locator('[data-test="credential-create-btn"]')
@@ -96,7 +97,7 @@ def test_appauto_credential_vault_page(page, collectors):
         expect(page.locator('[data-test="credential-vault-page"]')).to_be_visible(timeout=15000)
         _pick_project(page, pid)
         table = page.locator('[data-test="credential-table"]')
-        expect(table.locator("tbody tr").filter(has_text=cred_name)).to_have_count(1, timeout=10000)
+        expect(table.locator("tbody tr").filter(has_text=cred_name)).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         mask_cell = table.locator("tbody tr").filter(has_text=cred_name).first \
             .locator('[data-test="credential-mask"]')
         expect(mask_cell).to_have_text("******", timeout=8000)
@@ -207,7 +208,7 @@ def test_appauto_credential_test_door_grade_comparison(page, collectors):
         _pick_project(page, pid)
         page.locator('[data-test="credential-create-btn"]').click()
         dlg = page.locator('[data-test="credential-dialog"]')
-        expect(dlg).to_be_visible(timeout=10000)
+        expect(dlg).to_be_visible(timeout=MOUNT_BUDGET_MS)
         dlg.locator('[data-test="credential-form-name"]').fill(cred_name)
         dlg.locator('[data-test="credential-form-key"]').fill(cred_key)
         dlg.locator('[data-test="credential-form-secret"]').fill(secret)
@@ -220,7 +221,7 @@ def test_appauto_credential_test_door_grade_comparison(page, collectors):
 
         row.locator('[data-test="credential-test-btn"]').click()
         door = page.locator('[data-test="credential-test-dialog"]')
-        expect(door).to_be_visible(timeout=10000)
+        expect(door).to_be_visible(timeout=MOUNT_BUDGET_MS)
         gauge_dialog(page, '[data-test="credential-test-dialog"]', "credential-test-dialog")
         page.locator('[data-test="credential-test-url"]').fill(target)
         page.locator('[data-test="credential-test-method"]').click()
@@ -249,15 +250,15 @@ def test_appauto_credential_test_door_grade_comparison(page, collectors):
         expect(door).to_be_hidden(timeout=8000)
 
         row = page.locator('[data-test="credential-table"] tbody tr').filter(has_text=cred_name).first
-        expect(row.locator('[data-test="credential-grade-badge"]')).to_contain_text("已验证", timeout=10000)
+        expect(row.locator('[data-test="credential-grade-badge"]')).to_contain_text("已验证", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         page.reload(wait_until="domcontentloaded")
         expect(page.locator('[data-test="credential-vault-page"]')).to_be_visible(timeout=15000)
         _pick_project(page, pid)
         row = page.locator('[data-test="credential-table"] tbody tr').filter(has_text=cred_name).first
-        expect(row.locator('[data-test="credential-grade-badge"]')).to_contain_text("已验证", timeout=10000)
+        expect(row.locator('[data-test="credential-grade-badge"]')).to_contain_text("已验证", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
         row.locator('[data-test="credential-test-btn"]').click()
-        expect(door).to_be_visible(timeout=10000)
+        expect(door).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.locator('[data-test="credential-test-url"]').fill(target)
         page.locator('[data-test="credential-test-method"]').click()
         page.locator(".el-select-dropdown__item").filter(has_text="GET").last.click()
@@ -276,13 +277,13 @@ def test_appauto_credential_test_door_grade_comparison(page, collectors):
         expect(door).to_be_hidden(timeout=8000)
 
         row = page.locator('[data-test="credential-table"] tbody tr').filter(has_text=cred_name).first
-        expect(row.locator('[data-test="credential-grade-badge"]')).to_contain_text("未被检验", timeout=10000)
+        expect(row.locator('[data-test="credential-grade-badge"]')).to_contain_text("未被检验", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         page.reload(wait_until="domcontentloaded")
         expect(page.locator('[data-test="credential-vault-page"]')).to_be_visible(timeout=15000)
         _pick_project(page, pid)
         expect(page.locator('[data-test="credential-table"] tbody tr')
                .filter(has_text=cred_name).first
-               .locator('[data-test="credential-grade-badge"]')).to_contain_text("未被检验", timeout=10000)
+               .locator('[data-test="credential-grade-badge"]')).to_contain_text("未被检验", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
         assert_no_errors(collectors, "credential test door grade comparison")
     finally:

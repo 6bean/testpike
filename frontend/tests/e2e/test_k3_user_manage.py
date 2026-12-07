@@ -4,7 +4,7 @@ import openpyxl
 import pytest
 from playwright.sync_api import expect
 
-from conftest import ADMIN_PASSWORD, ADMIN_USERNAME, API_BASE, BASE_URL, assert_no_errors, nav_to, row_cmd
+from conftest import ADMIN_PASSWORD, ADMIN_USERNAME, API_BASE, BASE_URL, assert_no_errors, nav_to, row_cmd, MOUNT_BUDGET_MS
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 
@@ -68,23 +68,23 @@ def test_k3_user_crud(logged_in, collectors, api_client, uniq, tmp_path):
     page.locator('[data-test="user-edit-email"]').fill(f"{username}@test.local")
     page.locator('[data-test="user-edit-password"]').fill("Test@12345")
     page.locator('[data-test="user-edit-submit"]').click()
-    expect(page.locator('[data-test="user-edit-dialog"]')).to_be_hidden(timeout=10000)
+    expect(page.locator('[data-test="user-edit-dialog"]')).to_be_hidden(timeout=MOUNT_BUDGET_MS)
     page.locator('input[data-test="user-search"]').fill(username)
     page.locator('input[data-test="user-search"]').press("Enter")
-    expect(page.locator('[data-test="user-table"]')).to_contain_text(username, timeout=10000)
+    expect(page.locator('[data-test="user-table"]')).to_contain_text(username, timeout=MOUNT_BUDGET_MS)
 
     page.reload(wait_until="domcontentloaded")
-    expect(page.locator('[data-test="user-page"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="user-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     page.locator('input[data-test="user-search"]').fill(username)
     page.locator('input[data-test="user-search"]').press("Enter")
-    expect(page.locator('[data-test="user-table"]')).to_contain_text(username, timeout=10000)
+    expect(page.locator('[data-test="user-table"]')).to_contain_text(username, timeout=MOUNT_BUDGET_MS)
 
-    expect(page.locator('[data-test="user-table"]')).to_contain_text(username, timeout=10000)
+    expect(page.locator('[data-test="user-table"]')).to_contain_text(username, timeout=MOUNT_BUDGET_MS)
     page.locator('[data-test="user-page"] .el-input__clear').first.click()
-    expect(page.locator('[data-test="user-table"] tbody tr').first).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="user-table"] tbody tr').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
     page.locator('input[data-test="user-search"]').fill(username)
     page.locator('input[data-test="user-search"]').press("Enter")
-    expect(page.locator('[data-test="user-table"]')).to_contain_text(username, timeout=10000)
+    expect(page.locator('[data-test="user-table"]')).to_contain_text(username, timeout=MOUNT_BUDGET_MS)
 
     row = page.locator(f'[data-test="user-table"] tr:has-text("{username}")')
     row_cmd(page, row, "edit")
@@ -94,12 +94,12 @@ def test_k3_user_crud(logged_in, collectors, api_client, uniq, tmp_path):
     page.locator('[data-test="user-edit-displayname"]').fill(f"CRUD改名{uniq}")
     page.locator('[data-test="user-edit-status"]').click()
     page.locator('[data-test="user-edit-submit"]').click()
-    expect(page.locator('[data-test="user-edit-dialog"]')).to_be_hidden(timeout=10000)
+    expect(page.locator('[data-test="user-edit-dialog"]')).to_be_hidden(timeout=MOUNT_BUDGET_MS)
     page.reload(wait_until="domcontentloaded")
     page.locator('input[data-test="user-search"]').fill(f"CRUD改名{uniq}")
     page.locator('input[data-test="user-search"]').press("Enter")
-    expect(page.locator('[data-test="user-table"]')).to_contain_text(f"CRUD改名{uniq}", timeout=10000)
-    expect(page.locator('[data-test="user-table"]')).to_contain_text("停用", timeout=10000)
+    expect(page.locator('[data-test="user-table"]')).to_contain_text(f"CRUD改名{uniq}", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
+    expect(page.locator('[data-test="user-table"]')).to_contain_text("停用", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
     assert _login(username, "Test@12345") is None, "停用用户登录必须被拒"
 
@@ -110,7 +110,7 @@ def test_k3_user_crud(logged_in, collectors, api_client, uniq, tmp_path):
     page.reload(wait_until="domcontentloaded")
     page.locator('input[data-test="user-search"]').fill(username)
     page.locator('input[data-test="user-search"]').press("Enter")
-    expect(page.locator('[data-test="user-table"]')).not_to_contain_text(username, timeout=10000)
+    expect(page.locator('[data-test="user-table"]')).not_to_contain_text(username, timeout=MOUNT_BUDGET_MS)
 
     assert_no_errors(collectors, "K3 用户 CRUD")
 
@@ -146,8 +146,8 @@ def test_k3_user_import_retry(logged_in, collectors, api_client, uniq, tmp_path)
     page.locator('[data-test="user-import-submit"]').click()
 
     expect(page.locator('[data-test="user-import-result"]')).to_be_visible(timeout=15000)
-    expect(page.locator('[data-test="import-success-count"]')).to_contain_text("成功 2 条", timeout=10000)
-    expect(page.locator('[data-test="import-fail-count"]')).to_contain_text("失败 3 条", timeout=10000)
+    expect(page.locator('[data-test="import-success-count"]')).to_contain_text("成功 2 条", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
+    expect(page.locator('[data-test="import-fail-count"]')).to_contain_text("失败 3 条", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
     fail_table = page.locator('[data-test="import-fail-table"]').inner_text()
     assert "已存在" in fail_table, f"重名原因缺失: {fail_table}"
     assert "邮箱" in fail_table, f"邮箱格式原因缺失: {fail_table}"
@@ -166,15 +166,15 @@ def test_k3_user_import_retry(logged_in, collectors, api_client, uniq, tmp_path)
     page.locator('[data-test="user-import-upload"] input[type="file"]').set_input_files(str(fixed))
     page.locator('[data-test="user-import-retry"]').click()
     expect(page.locator('[data-test="user-import-result"]')).to_contain_text("成功 2 条", timeout=15000)
-    expect(page.locator('[data-test="user-import-result"]')).to_contain_text("失败 0 条", timeout=10000)
+    expect(page.locator('[data-test="user-import-result"]')).to_contain_text("失败 0 条", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
     page.locator('[data-test="user-import-dialog"] .el-dialog__headerbtn').click()
     page.reload(wait_until="domcontentloaded")
     page.locator('input[data-test="user-search"]').fill(uname)
     page.locator('input[data-test="user-search"]').press("Enter")
-    expect(page.locator('[data-test="user-table"]')).to_contain_text(f"{uname}_a", timeout=10000)
-    expect(page.locator('[data-test="user-table"]')).to_contain_text(f"{uname}_f", timeout=10000)
-    expect(page.locator('[data-test="user-table"]')).to_contain_text(f"{uname}_c", timeout=10000)
+    expect(page.locator('[data-test="user-table"]')).to_contain_text(f"{uname}_a", timeout=MOUNT_BUDGET_MS)
+    expect(page.locator('[data-test="user-table"]')).to_contain_text(f"{uname}_f", timeout=MOUNT_BUDGET_MS)
+    expect(page.locator('[data-test="user-table"]')).to_contain_text(f"{uname}_c", timeout=MOUNT_BUDGET_MS)
 
     admin_token = _login(ADMIN_USERNAME, ADMIN_PASSWORD)
     with open(fixed, "rb") as f:
@@ -202,7 +202,7 @@ def test_k3_reset_password(logged_in, collectors, api_client, uniq):
     page.reload(wait_until="domcontentloaded")
     page.locator('input[data-test="user-search"]').fill(username)
     page.locator('input[data-test="user-search"]').press("Enter")
-    expect(page.locator('[data-test="user-table"]')).to_contain_text(username, timeout=10000)
+    expect(page.locator('[data-test="user-table"]')).to_contain_text(username, timeout=MOUNT_BUDGET_MS)
 
     row = page.locator(f'[data-test="user-table"] tr:has-text("{username}")')
     row_cmd(page, row, "reset-pwd")
@@ -211,7 +211,7 @@ def test_k3_reset_password(logged_in, collectors, api_client, uniq):
     print('[GAUGE] user-reset-dialog', geo)
     page.locator('[data-test="user-reset-input"]').fill(new_pwd)
     page.locator('[data-test="user-reset-submit"]').click()
-    expect(page.locator('[data-test="user-reset-dialog"]')).to_be_hidden(timeout=10000)
+    expect(page.locator('[data-test="user-reset-dialog"]')).to_be_hidden(timeout=MOUNT_BUDGET_MS)
 
     assert _login(username, new_pwd) is not None, "重置后新密码必须可登录"
     assert _login(username, "Test@12345") is None, "重置后旧密码必须失效"
@@ -219,7 +219,7 @@ def test_k3_reset_password(logged_in, collectors, api_client, uniq):
     page.reload(wait_until="domcontentloaded")
     page.locator('input[data-test="user-search"]').fill(username)
     page.locator('input[data-test="user-search"]').press("Enter")
-    expect(page.locator('[data-test="user-table"]')).to_contain_text(username, timeout=10000)
+    expect(page.locator('[data-test="user-table"]')).to_contain_text(username, timeout=MOUNT_BUDGET_MS)
 
     _cleanup(api_client, [username])
     assert_no_errors(collectors, "K3 密码重置")

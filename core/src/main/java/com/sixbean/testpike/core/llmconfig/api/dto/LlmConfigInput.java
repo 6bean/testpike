@@ -53,6 +53,13 @@ public record LlmConfigInput(String name, String provider, String modelName, Str
     public static final int TYPE_GENERATION = 1;
  
     public static final int TYPE_EMBEDDING = 2;
+
+    /** Vision rows ride the chat face with image parts; type set stays the
+     *  single source for validate and every type-membership check. */
+    public static final int TYPE_VISUAL = 3;
+
+    public static final java.util.List<Integer> MODEL_TYPES =
+            java.util.List.of(TYPE_GENERATION, TYPE_EMBEDDING, TYPE_VISUAL);
     
     public static final int EMBEDDING_DIM_MIN = 1;
  
@@ -66,5 +73,9 @@ public record LlmConfigInput(String name, String provider, String modelName, Str
     
     public boolean embeddingDomain() {
         return modelTypeOrDefault() == TYPE_EMBEDDING;
+    }
+
+    public boolean visualDomain() {
+        return modelTypeOrDefault() == TYPE_VISUAL;
     }
 }

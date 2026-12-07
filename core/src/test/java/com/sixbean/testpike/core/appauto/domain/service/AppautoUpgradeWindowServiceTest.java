@@ -101,9 +101,31 @@ class AppautoUpgradeWindowServiceTest {
     }
 
     @Test
-    void emptyClusterStillAnswersHonestCurve() {
+    void curveBusyMatchesLiveSevenDayWindowRecomputation() {
         List<AppautoUpgradeWindowView> windows = windowService.recommend();
-        assertEquals(24, windows.size(), "缺省 K8 键=24 槽曲线");
-        assertTrue(windows.stream().allMatch(w -> w.busyBatches() == 0));
+        assertEquals(24, windows.size(), "factory K8 window key keeps the curve at 24 hourly slots");
+
+        java.util.Map<Integer, Integer> expected = new java.util.HashMap<>();
+        jdbcTemplate.query(
+                "SELECT started_at, COALESCE(finished_at, CURRENT_TIMESTAMP) FROM tp_exec_batch "
+                        + "WHERE started_at IS NOT NULL "
+                        + "AND started_at >= CURRENT_TIMESTAMP - INTERVAL '7 days'",
+                rs -> {
+                    java.time.LocalDateTime end = rs.getTimestamp(2).toLocalDateTime();
+                    java.time.LocalDateTime cursor = rs.getTimestamp(1).toLocalDateTime()
+                            .truncatedTo(java.time.temporal.ChronoUnit.HOURS);
+                    while (cursor.isBefore(end)) {
+                        expected.merge(cursor.getHour(), 1, Integer::sum);
+                        cursor = cursor.plusHours(1);
+                    }
+                });
+
+        java.time.LocalDateTime now = java.time.LocalDateTime.now()
+                .truncatedTo(java.time.temporal.ChronoUnit.HOURS);
+        for (int h = 1; h <= windows.size(); h++) {
+            int hour = now.plusHours(h).getHour();
+            assertEquals(expected.getOrDefault(hour, 0), windows.get(h - 1).busyBatches(),
+                    "slot +" + h + "h must equal the live 7-day busy recomputation " + expected);
+        }
     }
 }

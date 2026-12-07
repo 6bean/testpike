@@ -441,6 +441,23 @@ public class CoreGateway {
         }
     }
 
+    /**
+     * Enabled visual-domain catalogue rows ({@code modelType=3}), default row
+     * first (the core orders by is_default DESC, id). Feeds every vision face
+     * so the vision model name lives only in the model catalogue instead of a
+     * free-standing system config key.
+     */
+    public List<LlmConfigBrief> listEnabledVisualConfigs() {
+        try {
+            List<LlmConfigBrief> data = call(HttpMethod.GET, "/internal/llm-configs/briefs?modelType=3", null,
+                    new ParameterizedTypeReference<com.sixbean.testpike.common.clientobject.Response<List<LlmConfigBrief>>>() {
+                    }, 0L);
+            return data == null ? List.of() : data;
+        } catch (Exception e) {
+            return List.of();
+        }
+    }
+
     
     public List<Map<String, Object>> listUsageCalibration(int days) {
         try {

@@ -11,6 +11,7 @@ from pathlib import Path
 import httpx
 import pytest
 from conftest import (
+    MOUNT_BUDGET_MS,
     ADMIN_PASSWORD,
     API_BASE,
     BASE_URL,
@@ -269,11 +270,11 @@ def test_appauto_matrix_fanout_wizard_and_report(page, collectors):
         expect(page.locator('[data-test="matrix-combo-list"] .checked')).to_have_count(0)
 
         combos = page.locator('[data-test="matrix-combo-list"]')
-        expect(combos).to_be_visible(timeout=10000)
+        expect(combos).to_be_visible(timeout=MOUNT_BUDGET_MS)
         mw_emu = page.locator('[data-test="matrix-combo-MOBILEWRIGHT-ANDROID-EMULATOR"]')
         mw_real = page.locator('[data-test="matrix-combo-MOBILEWRIGHT-ANDROID-REAL"]')
-        expect(mw_emu).to_be_visible(timeout=10000)
-        expect(mw_real).to_be_visible(timeout=10000)
+        expect(mw_emu).to_be_visible(timeout=MOUNT_BUDGET_MS)
+        expect(mw_real).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="matrix-combo-HYPIUM-HARMONY_NEXT-REAL"]')).to_have_count(0)
         mw_emu.click()
         mw_real.click()
@@ -289,7 +290,7 @@ def test_appauto_matrix_fanout_wizard_and_report(page, collectors):
         expect(page.locator('[data-test="matrix-precheck-tasks"]')).to_have_text("2")
 
         dispatch_btn = page.locator('[data-test="matrix-dispatch-btn"]')
-        expect(dispatch_btn).to_be_enabled(timeout=10000)
+        expect(dispatch_btn).to_be_enabled(timeout=MOUNT_BUDGET_MS)
         dispatch_btn.click()
         receipt = page.locator('[data-test="matrix-dispatch-result"]')
         expect(receipt).to_be_visible(timeout=15000)
@@ -356,7 +357,7 @@ def test_appauto_matrix_fanout_wizard_and_report(page, collectors):
 
         page.locator('[data-test="matrix-report-table"] .el-table__expand-icon').first.click()
         steps_table = page.locator('[data-test="matrix-report-steps-table"]')
-        expect(steps_table).to_be_visible(timeout=10000)
+        expect(steps_table).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(steps_table).to_contain_text("app.tap")
         expect(page.locator('[data-test="matrix-report-sample-2"]')).to_contain_text(
             f"找不到控件 com.demo:id/btn-{uid}")

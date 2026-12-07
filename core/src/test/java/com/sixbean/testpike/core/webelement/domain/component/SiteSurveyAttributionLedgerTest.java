@@ -81,6 +81,25 @@ class SiteSurveyAttributionLedgerTest {
         return ProjectFixtureRig.createTracked(jdbcTemplate, projectService, projects, "探查归因摘要");
     }
 
+    /**
+     * Open the insight door for the calling test and schedule the restore.
+     * The shared dev DB may hold an operator- or test-drifted value; every
+     * sweep assertion below needs a deterministically open gate (self-held
+     * precondition, not an ambient assumption).
+     */
+    private void ensureInsightOpen() {
+        String previous = jdbcTemplate.queryForObject(
+                "SELECT config_value FROM tp_sys_config WHERE config_key = 'ai.perf.insight'", String.class);
+        if (!"true".equals(previous)) {
+            configRestore.add("UPDATE tp_sys_config SET config_value = '" + previous
+                    + "' WHERE config_key = 'ai.perf.insight'");
+            jdbcTemplate.update("UPDATE tp_sys_config SET config_value = 'true' WHERE config_key = 'ai.perf.insight'");
+        }
+        // The gate reads the in-memory holder; drop any stale entry so the
+        // row value above lands before the sweep runs.
+        configCache.remove("ai.perf.insight");
+    }
+
     private long insertTerminalRun(long projectId) {
         jdbcTemplate.update("""
                 INSERT INTO tp_site_survey_run (profile_id, project_id, status,
@@ -104,6 +123,7 @@ class SiteSurveyAttributionLedgerTest {
     @Test
     void sweepWritesFactsBlockAndStoresSummaryOncePerRun() {
         reset(insightClient);
+        ensureInsightOpen();
         long projectId = newProject();
         long runId = insertTerminalRun(projectId);
         insertRiskPage(projectId, "http://fixture.local/form",
@@ -139,6 +159,7 @@ class SiteSurveyAttributionLedgerTest {
     @Test
     void cleanRunWithoutRiskFactsIsNeverHopped() {
         reset(insightClient);
+        ensureInsightOpen();
         long projectId = newProject();
         insertTerminalRun(projectId);
         assertEquals(0, ledger.sweepOnce());
@@ -148,6 +169,7 @@ class SiteSurveyAttributionLedgerTest {
     @Test
     void refusedDoorLeavesTheRowUntouchedForTheNextSweep() {
         reset(insightClient);
+        ensureInsightOpen();
         long projectId = newProject();
         long runId = insertTerminalRun(projectId);
         insertRiskPage(projectId, "http://fixture.local/save-on-input",

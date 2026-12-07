@@ -12,7 +12,8 @@ package com.sixbean.testpike.admin.llmconfig.api.dto;
  * @param modelName model id under test
  * @param apiKey    live draft key typed in the dialog; may be blank in edit mode
  * @param baseUrl   OpenAI-compatible endpoint including the /v1 path
- * @param modelType 1 = generation (chat face), 2 = embedding; null = 1
+ * @param modelType 1 = generation (chat face), 2 = embedding,
+ *                  3 = vision (chat face with an inline image part); null = 1
  */
 public record LlmProbeDraftRequest(Long configId, String provider, String modelName,
                                    String apiKey, String baseUrl, Integer modelType) {

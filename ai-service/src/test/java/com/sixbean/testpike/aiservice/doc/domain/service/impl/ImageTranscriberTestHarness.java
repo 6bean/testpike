@@ -4,6 +4,7 @@ import com.sixbean.testpike.aiservice.aichat.domain.component.FailureScreenshotB
 import com.sixbean.testpike.aiservice.gen.infrastructure.remote.CoreGateway;
 import com.sixbean.testpike.aiservice.llm.domain.component.AiCallLogWriter;
 import com.sixbean.testpike.aiservice.llm.domain.component.LlmFallbackChain;
+import com.sixbean.testpike.aiservice.llm.domain.component.ProjectLlmRouter;
 import com.sixbean.testpike.aiservice.ocr.domain.service.OcrTextFallbackReader;
 import com.sixbean.testpike.aiservice.taskstream.domain.component.TaskProcessEventStore;
 import com.sixbean.testpike.aiservice.vision.domain.component.VisionMaterialArchive;
@@ -18,6 +19,7 @@ import java.io.IOException;
 import java.util.HashMap;
 import java.util.Map;
 
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -43,6 +45,12 @@ class ImageTranscriberTestHarness {
     protected final VisionRunService visionRunService;
     protected final VisionRunRecorder visionRunRecorder;
     protected final VisionMaterialArchive visionMaterialArchive;
+    protected final ProjectLlmRouter llmRouter = mock(ProjectLlmRouter.class);
+
+    /** Catalogue-sourced model name stubbed for every vision leg. */
+    protected void llmRouterModel(String model) {
+        when(llmRouter.visualModelName(anyLong())).thenReturn(model);
+    }
     protected final DocumentImageTranscriberImpl transcriber;
 
     /** Live sys-config table consulted by every hot-key read in the impl. */
@@ -60,11 +68,11 @@ class ImageTranscriberTestHarness {
         visionMaterialArchive = mock(VisionMaterialArchive.class);
         transcriber = new DocumentImageTranscriberImpl(coreGateway, bytesFetcher,
                 llmFallbackChain, aiCallLogWriter, ocrFallbackReader, store, visionRunRecorder,
-                visionMaterialArchive, new VisionPromptFamilyReader(coreGateway));
+                visionMaterialArchive, new VisionPromptFamilyReader(coreGateway), llmRouter);
         when(coreGateway.getSysConfig(anyString()))
                 .thenAnswer(call -> config.get(call.getArgument(0)));
         config.put("ai.vision.enabled", "1");
-        config.put("ai.vision.model", "vision-x");
+        llmRouterModel("vision-x");
         config.put("ai.doc.image.max-mb", "10");
         config.put("ai.doc.image.downscale-max-px", "4096");
     }

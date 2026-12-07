@@ -15,7 +15,7 @@ browser box model, never from stylesheet text.
 import pytest
 from playwright.sync_api import expect
 
-from conftest import BASE_URL, assert_no_errors, seed_project
+from conftest import BASE_URL, assert_no_errors, seed_project, MOUNT_BUDGET_MS
 from issues_monitor import assert_no_browser_issues
 
 MIN_SPAN_RATIO = 0.9
@@ -92,7 +92,7 @@ def _drop_squeeze(page) -> None:
 def _pick_post(page, select_selector: str) -> None:
     page.locator(select_selector).click()
     option = page.locator('.el-select-dropdown__item:visible', has_text='POST').first
-    expect(option).to_be_visible(timeout=10000)
+    expect(option).to_be_visible(timeout=MOUNT_BUDGET_MS)
     option.click()
 
 
@@ -121,7 +121,7 @@ def test_request_body_hint_spans_full_width(logged_in, collectors, api_client, u
         probe_dialog = page.locator('[data-test="login-state-probe-dialog"]')
         expect(probe_dialog).to_be_visible(timeout=15000)
         _pick_post(page, '[data-test="login-state-probe-method"]')
-        expect(page.locator('[data-test="login-state-probe-body-wrap"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="login-state-probe-body-wrap"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         probe_geo = _measure(page, '[data-test="login-state-probe-body-hint"]')
         _assert_spans(probe_geo, "probe body hint")
         assert '占位符' in probe_geo["text"], f"probe hint wording drifted: {probe_geo['text'][:80]}"  # no-cjk-keep: user-visible hint asserted as rendered
@@ -136,14 +136,14 @@ def test_request_body_hint_spans_full_width(logged_in, collectors, api_client, u
         _drop_squeeze(page)
         expect(probe_dialog).to_be_visible(timeout=5000)
         probe_dialog.locator(".el-dialog__headerbtn").click()
-        expect(probe_dialog).to_be_hidden(timeout=10000)
+        expect(probe_dialog).to_be_hidden(timeout=MOUNT_BUDGET_MS)
 
         # --- keep-alive card: same shared block, long hint only on non-GET verbs.
         page.locator('[data-test="login-state-keepalive-btn"]').first.click()
         ka_dialog = page.locator('[data-test="login-state-keepalive-dialog"]')
         expect(ka_dialog).to_be_visible(timeout=15000)
         _pick_post(page, '[data-test="login-state-keepalive-method"]')
-        expect(page.locator('[data-test="login-state-keepalive-side-effect"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="login-state-keepalive-side-effect"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         ka_geo = _measure(page, '[data-test="login-state-keepalive-body-hint"]')
         _assert_spans(ka_geo, "keep-alive body hint")
         assert '占位符' in ka_geo["text"], f"keep-alive hint wording drifted: {ka_geo['text'][:80]}"  # no-cjk-keep: user-visible hint asserted as rendered

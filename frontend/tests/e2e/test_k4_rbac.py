@@ -3,7 +3,7 @@ import httpx
 import pytest
 from playwright.sync_api import expect
 
-from conftest import ADMIN_PASSWORD, ADMIN_USERNAME, API_BASE, BASE_URL, assert_no_errors, nav_to, row_cmd
+from conftest import ADMIN_PASSWORD, ADMIN_USERNAME, API_BASE, BASE_URL, assert_no_errors, nav_to, row_cmd, MOUNT_BUDGET_MS
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 
@@ -80,23 +80,23 @@ def test_k4_role_crud(logged_in, collectors, api_client, uniq):
     geo = assert_dialog_zero_phantom_scrollbar(page, '[data-test="role-dialog"]')
     print('[GAUGE] role-dialog create', geo)
     page.locator('[data-test="role-submit"]').click()
-    expect(page.locator('[data-test="role-dialog"]')).to_be_hidden(timeout=10000)
-    expect(page.locator('[data-test="role-table"]')).to_contain_text(code, timeout=10000)
+    expect(page.locator('[data-test="role-dialog"]')).to_be_hidden(timeout=MOUNT_BUDGET_MS)
+    expect(page.locator('[data-test="role-table"]')).to_contain_text(code, timeout=MOUNT_BUDGET_MS)
 
     row = page.locator(f'[data-test="role-table"] tr:has-text("{code}")')
     row.locator('[data-test="role-perms"]').click()
     expect(page.locator('[data-test="role-perms-dialog"]')).to_be_visible()
-    expect(page.locator('[data-test="perm-tree"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="perm-tree"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     geo = assert_dialog_zero_phantom_scrollbar(page, '[data-test="role-perms-dialog"]')
     print('[GAUGE] role-perms-dialog', geo)
     item = page.locator('[data-test="perm-effect-perm:case:case-generate"]')
     expect(item).to_be_visible()
     item.locator('.el-radio-button__inner', has_text="允许").click()
     page.locator('[data-test="role-perms-submit"]').click()
-    expect(page.locator('[data-test="role-perms-dialog"]')).to_be_hidden(timeout=10000)
+    expect(page.locator('[data-test="role-perms-dialog"]')).to_be_hidden(timeout=MOUNT_BUDGET_MS)
 
     page.goto(f"{BASE_URL}/#/roles", wait_until="domcontentloaded")
-    expect(page.locator('[data-test="role-table"]')).to_contain_text(code, timeout=10000)
+    expect(page.locator('[data-test="role-table"]')).to_contain_text(code, timeout=MOUNT_BUDGET_MS)
     row = page.locator(f'[data-test="role-table"] tr:has-text("{code}")')
     row.locator('[data-test="role-perms"]').click()
     expect(page.locator('[data-test="role-perms-dialog"]')).to_be_visible()
@@ -113,13 +113,13 @@ def test_k4_role_crud(logged_in, collectors, api_client, uniq):
     print('[GAUGE] role-dialog edit', edit_geo)
     page.locator('[data-test="role-name-input"]').fill(f"自动化角色改名_{uniq}")
     page.locator('[data-test="role-submit"]').click()
-    expect(page.locator('[data-test="role-dialog"]')).to_be_hidden(timeout=10000)
+    expect(page.locator('[data-test="role-dialog"]')).to_be_hidden(timeout=MOUNT_BUDGET_MS)
     page.goto(f"{BASE_URL}/#/roles", wait_until="domcontentloaded")
-    expect(page.locator('[data-test="role-table"]')).to_contain_text(f"自动化角色改名_{uniq}", timeout=10000)
+    expect(page.locator('[data-test="role-table"]')).to_contain_text(f"自动化角色改名_{uniq}", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
     row = page.locator(f'[data-test="role-table"] tr:has-text("{code}")')
     row.locator('[data-test="role-delete"]').click()
-    expect(page.locator('[data-test="role-table"]')).not_to_contain_text(code, timeout=10000)
+    expect(page.locator('[data-test="role-table"]')).not_to_contain_text(code, timeout=MOUNT_BUDGET_MS)
 
     assert_no_errors(collectors, "K4 角色管理 CRUD")
 
@@ -141,7 +141,7 @@ def test_k4_user_role_assign(logged_in, collectors, api_client, uniq):
 
         page.locator('[data-test="user-search"]').fill(username)
         page.locator('[data-test="user-search"]').press('Enter')
-        expect(page.locator('[data-test="user-table"]')).to_contain_text(username, timeout=10000)
+        expect(page.locator('[data-test="user-table"]')).to_contain_text(username, timeout=MOUNT_BUDGET_MS)
 
         row = page.locator(f'[data-test="user-table"] tr:has-text("{username}")')
         row_cmd(page, row, "roles")
@@ -155,10 +155,10 @@ def test_k4_user_role_assign(logged_in, collectors, api_client, uniq):
 
         _pick_role_option(page, str(lead_role["name"]))
         page.locator('[data-test="user-roles-submit"]').click()
-        expect(page.locator('[data-test="user-roles-dialog"]')).to_be_hidden(timeout=10000)
+        expect(page.locator('[data-test="user-roles-dialog"]')).to_be_hidden(timeout=MOUNT_BUDGET_MS)
 
         page.goto(f"{BASE_URL}/#/users", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="user-table"]')).to_contain_text(username, timeout=10000)
+        expect(page.locator('[data-test="user-table"]')).to_contain_text(username, timeout=MOUNT_BUDGET_MS)
         row = page.locator(f'[data-test="user-table"] tr:has-text("{username}")')
         row_cmd(page, row, "roles")
         expect(page.locator('[data-test="user-roles-dialog"]')).to_be_visible()
@@ -202,7 +202,7 @@ def test_k4_permission_denied(logged_in, collectors, api_client, uniq):
         page.wait_for_timeout(1500)
         assert "#/dashboard" in page.url or "#/roles" not in page.url, \
             f"无权限页面未被守卫拦截，停留 URL: {page.url}"
-        expect(page.locator('[data-test="my-project-table"]').first).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="my-project-table"]').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         r = httpx.get(f"{API_BASE}/roles", headers={"Authorization": f"Bearer {token}"}, timeout=10)
         assert r.status_code == 403, f"无权限 API 应 403，实际 {r.status_code}: {r.text[:300]}"

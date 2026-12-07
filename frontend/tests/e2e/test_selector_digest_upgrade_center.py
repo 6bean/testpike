@@ -28,6 +28,7 @@ import json
 from playwright.sync_api import expect
 
 from conftest import (
+    MOUNT_BUDGET_MS,
     VISIBLE_OPTS,
     assert_no_errors,
     filter_to_needle,
@@ -75,7 +76,7 @@ def _purge_manifest_family(uid):
 
 def _open_upgrade_center(page):
     open_journey_leaf(page, "menu-upgrade-center", "system")
-    expect(page.locator('[data-test="upgrade-center-page"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="upgrade-center-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
 
 def _go_tab(page, name):
@@ -137,7 +138,7 @@ def test_upgrade_plan_and_advisor_manifest_selectors_searchable_under_worst_scal
         expect(page.locator('[data-test="upgrade-plan-form"]')).to_be_visible(timeout=8000)
         # Single select: opening lists every ledger row, one exact search pins the needle.
         page.locator('[data-test="upgrade-plan-manifest"]').click()
-        expect(page.locator(VISIBLE_OPTS)).to_have_count(len(live), timeout=10000)
+        expect(page.locator(VISIBLE_OPTS)).to_have_count(len(live), timeout=MOUNT_BUDGET_MS)
         page.keyboard.type(needle)
         opts = page.locator(VISIBLE_OPTS)
         expect(opts).to_have_count(1, timeout=5000)
@@ -148,7 +149,7 @@ def test_upgrade_plan_and_advisor_manifest_selectors_searchable_under_worst_scal
         _go_tab(page, "升级洞察")
         page.locator('[data-test="upgrade-advisor-version"]').click()
         o2 = page.locator(VISIBLE_OPTS)
-        expect(o2).to_have_count(len(live), timeout=10000)
+        expect(o2).to_have_count(len(live), timeout=MOUNT_BUDGET_MS)
         page.keyboard.type(needle)
         expect(o2).to_have_count(1, timeout=5000)
         expect(o2.first).to_contain_text(needle)

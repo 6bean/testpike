@@ -4,6 +4,7 @@ import uuid
 import httpx
 import pytest
 from conftest import (
+    MOUNT_BUDGET_MS,
     ADMIN_PASSWORD,
     API_BASE,
     TESTER_PASSWORD,
@@ -92,7 +93,7 @@ def test_appauto_support_insight(page, collectors):
         expect(btn).to_be_enabled(timeout=8000)
         btn.click()
         drawer = page.locator('[data-test="engine-support-drawer"]')
-        expect(drawer).to_be_visible(timeout=10000)
+        expect(drawer).to_be_visible(timeout=MOUNT_BUDGET_MS)
         mw = page.locator('[data-test="engine-support-row-MOBILEWRIGHT"]')
         expect(mw).to_be_visible(timeout=15000)
         expect(mw.locator('[data-test="engine-support-version-tag"]')).to_be_visible(timeout=8000)
@@ -112,7 +113,7 @@ def test_appauto_support_insight(page, collectors):
         expect(page.locator('[data-test="engine-center-page"]')).to_be_visible(timeout=15000)
         expect(btn).to_be_enabled(timeout=8000)
         page.locator('[data-test="engine-support-btn"]').click()
-        expect(drawer).to_be_visible(timeout=10000)
+        expect(drawer).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="engine-support-row-MOBILEWRIGHT"]')).to_be_visible(timeout=15000)
 
         # Closed-state is self-provisioned here: after K8 the factory default is ON,
@@ -132,11 +133,11 @@ def test_appauto_support_insight(page, collectors):
         expect(page.locator('[data-test="upgrade-insight-flaky"]')).to_be_visible(timeout=8000)
 
         werr = page.locator('[data-test="upgrade-window-error"]')
-        expect(werr).to_be_visible(timeout=10000)
+        expect(werr).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(werr).to_contain_text("未开启")
 
         flaky_empty = page.locator('[data-test="upgrade-flaky-empty"]')
-        expect(flaky_empty).to_be_visible(timeout=10000)
+        expect(flaky_empty).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         run = page.locator('[data-test="upgrade-advisor-run"]')
         expect(run).to_be_visible(timeout=8000)

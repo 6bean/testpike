@@ -1,5 +1,6 @@
 package com.sixbean.testpike.aiservice.ocr.domain.service;
 
+import com.sixbean.testpike.aiservice.llm.domain.component.ProjectLlmRouter;
 import com.sixbean.testpike.aiservice.ocr.api.dto.OcrArchiveResult;
 import com.sixbean.testpike.aiservice.ocr.api.dto.OcrFallbackOutcome;
 import com.sixbean.testpike.aiservice.ocr.api.dto.OcrGridCell;
@@ -10,8 +11,8 @@ import java.util.List;
 
 /**
  * Shared vision-less image reader (BF batch half-slice B1, R40 single
- * source): every application point that used to refuse when
- * {@code ai.vision.model} was blank now routes through this one component —
+ * source): every application point that refuses when the model
+ * catalogue holds no enabled visual row routes through this one component —
  * OCR pass plus the shared {@link GridAssembler} geometry, never a private
  * second clustering implementation.
  * <p>Posture contract:
@@ -134,15 +135,16 @@ public class OcrTextFallbackReader {
 
     /**
      * The honest one-line notice that this round is machine transcription,
-     * not image understanding — the R32 dual-factor guidance (settings path
-     * literal + the model key literal) plus the character-level-error and
+     * not image understanding — the refusal reason plus the single-source
+     * catalogue guidance (ZG batch) plus the character-level-error and
      * cite-your-source declaration (supplement item 1). Single source so the
      * two application points cannot drift apart.
      */
-    public static String degradedNotice(String modelKeyLiteral) {
-        return "（本轮为截图文字提取（OCR）非图像理解：视觉模型未配置（系统设置-"
-                + modelKeyLiteral + "）。提取内容为机器转写非原文，字符级可错，"
-                + "引用须声明来源，与可锚定原文冲突时以原文为准。）";
+    public static String degradedNotice() {
+        return "（本轮为截图文字提取（OCR）非图像理解：" // no-cjk-keep: user-facing refusal path sentence (R63), backend locale migration is a separate registered batch
+                + ProjectLlmRouter.MISSING_VISUAL_ROW_MESSAGE
+                + "。提取内容为机器转写非原文，字符级可错，" // no-cjk-keep: user-facing refusal path sentence (R63), backend locale migration is a separate registered batch
+                + "引用须声明来源，与可锚定原文冲突时以原文为准。）"; // no-cjk-keep: user-facing refusal path sentence (R63), backend locale migration is a separate registered batch
     }
 
     /** Honest sparse verdict sentence naming the line count (never force-interpret). */

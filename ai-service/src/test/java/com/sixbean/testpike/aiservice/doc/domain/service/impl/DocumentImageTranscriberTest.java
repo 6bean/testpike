@@ -12,6 +12,7 @@ import com.sixbean.testpike.aiservice.ocr.api.dto.OcrFallbackOutcome;
 import com.sixbean.testpike.aiservice.ocr.domain.service.OcrTextFallbackReader;
 import com.sixbean.testpike.aiservice.llm.domain.component.AiCallLogWriter;
 import com.sixbean.testpike.aiservice.vision.domain.component.VisionFeatureRegistry;
+import com.sixbean.testpike.aiservice.llm.domain.component.ProjectLlmRouter;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -154,7 +155,7 @@ class DocumentImageTranscriberTest extends ImageTranscriberTestHarness {
         assertFalse(outcome.success());
         assertTrue(outcome.errorMsg().contains("1 行"),
                 "refusal must name the line count: " + outcome.errorMsg());
-        assertTrue(outcome.errorMsg().contains("ai.vision.model"),
+        assertTrue(outcome.errorMsg().contains(ProjectLlmRouter.MISSING_VISUAL_ROW_GUIDANCE),
                 "refusal must name the settings key that enables the vision leg");
     }
 

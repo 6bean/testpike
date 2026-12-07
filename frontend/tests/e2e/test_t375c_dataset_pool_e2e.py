@@ -7,7 +7,7 @@ Real admin→core chain, no mocks; uniq suffixes keep parallel runs and the shar
 demo projects clean.
 """
 import pytest
-from conftest import BASE_URL, assert_no_errors, nav_to
+from conftest import (BASE_URL, MOUNT_BUDGET_MS, assert_no_errors, nav_to)
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(180)
@@ -72,7 +72,7 @@ def test_t375c_wizard_dataset_pool_roundtrip(logged_in, collectors, api_client, 
     env_sel.click()
     env_opt = page.locator('.el-select-dropdown:visible .el-select-dropdown__item',
                            has_text="数据池E2E环境")
-    expect(env_opt.first).to_be_visible(timeout=10000)
+    expect(env_opt.first).to_be_visible(timeout=MOUNT_BUDGET_MS)
     env_opt.first.click()
     page.locator('[data-test="pw-name"]').fill(scenario_name)
     page.locator('[data-test="pw-step-url"]').fill("http://localhost:8899/index.html")
@@ -93,11 +93,11 @@ def test_t375c_wizard_dataset_pool_roundtrip(logged_in, collectors, api_client, 
 
     # column chips: both uploaded headers join the double-brace variable domain
     chips = page.locator('[data-test="pw-dataset-columns"]')
-    expect(chips).to_be_visible(timeout=10000)
+    expect(chips).to_be_visible(timeout=MOUNT_BUDGET_MS)
     # Both engine templates (k6 tpVarResolve, Gatling tpVar) read only the
     # namespaced form, so the chip text carries the namespace head.
-    expect(chips).to_contain_text("{{VAR:username}}", timeout=10000)
-    expect(chips).to_contain_text("{{VAR:password}}", timeout=10000)
+    expect(chips).to_contain_text("{{VAR:username}}", timeout=MOUNT_BUDGET_MS)
+    expect(chips).to_contain_text("{{VAR:password}}", timeout=MOUNT_BUDGET_MS)
 
     # ledger page (display-scale iron law) proves the upload landed server-side
     rows = _ok(api_client.get(f"/perf/datasets/page?projectId={pid}&page=1&pageSize=20"),
@@ -118,20 +118,20 @@ def test_t375c_wizard_dataset_pool_roundtrip(logged_in, collectors, api_client, 
     }
     default_opt = page.locator('[data-test="pw-alloc-group"] .el-radio',
                                has_text="跟随系统默认")
-    expect(default_opt.first).to_be_visible(timeout=10000)
+    expect(default_opt.first).to_be_visible(timeout=MOUNT_BUDGET_MS)
     for mode in sorted(all_modes):
         label = LABELS[mode]
         opt = page.locator(f'[data-test="pw-alloc-option"]:has-text("{label}")')
-        expect(opt.first).to_be_visible(timeout=10000)
+        expect(opt.first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         if mode in supported:
             expect(opt.first.locator("input")).to_be_enabled()
         else:
             expect(opt.first.locator("input")).to_be_disabled()
             # honest disable must name the engine in human words (zh-CN.ts:5846:
             # e.g. "current engine (Gatling) does not support ... switch perf.default-engine")
-            expect(opt.first).to_contain_text("不支持", timeout=10000)
+            expect(opt.first).to_contain_text("不支持", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
             expect(opt.first).to_contain_text(engine.capitalize().replace("K6", "k6"),
-                                              timeout=10000)
+                                              timeout=MOUNT_BUDGET_MS)
 
     # choose the supported default and carry it through the save round-trip
     chosen = policy["defaultMode"] if policy["defaultMode"] in supported else sorted(supported)[0]
@@ -166,13 +166,13 @@ def test_t375c_wizard_dataset_pool_roundtrip(logged_in, collectors, api_client, 
     expect(edit_row.first).to_be_visible(timeout=15000)
     edit_row.first.locator('[data-test="perf-row-edit"]').click()
     expect(page.locator('[data-test="perf-wizard"]')).to_be_visible()
-    expect(page.locator('[data-test="pw-name"]')).to_have_value(scenario_name, timeout=10000)
+    expect(page.locator('[data-test="pw-name"]')).to_have_value(scenario_name, timeout=MOUNT_BUDGET_MS)
     expect(page.locator('[data-test="pw-dataset-select"]')).to_contain_text(dataset_name,
                                                                             timeout=15000)
     picked = page.locator(f'[data-test="pw-alloc-option"]:has-text("{LABELS[chosen]}")')
-    expect(picked.first.locator("input")).to_be_checked(timeout=10000)
+    expect(picked.first.locator("input")).to_be_checked(timeout=MOUNT_BUDGET_MS)
     page.keyboard.press("Escape")
-    expect(page.locator('[data-test="perf-wizard"]')).to_be_hidden(timeout=10000)
+    expect(page.locator('[data-test="perf-wizard"]')).to_be_hidden(timeout=MOUNT_BUDGET_MS)
 
     # purge teardown owns the cascade; assert the rows exist before teardown
     cnt = _ok(api_client.get(f"/perf/scenarios?projectId={pid}"), "场景列表")

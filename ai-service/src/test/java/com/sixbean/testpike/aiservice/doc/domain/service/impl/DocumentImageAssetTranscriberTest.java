@@ -11,6 +11,7 @@ import com.sixbean.testpike.aiservice.llm.domain.component.LlmChatHandle;
 import com.sixbean.testpike.aiservice.llm.domain.component.LlmFallbackChain;
 import com.sixbean.testpike.aiservice.ocr.domain.service.OcrTextFallbackReader;
 import com.sixbean.testpike.aiservice.vision.domain.component.VisionFeatureRegistry;
+import com.sixbean.testpike.aiservice.llm.domain.component.ProjectLlmRouter;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -132,16 +133,14 @@ class DocumentImageAssetTranscriberTest extends ImageTranscriberTestHarness {
 
     @Test
     void visionModelMissingRefusesNamingTheKeyAndEntry() throws Exception {
-        config.remove("ai.vision.model");
+        llmRouterModel(null);
         stubAssetBytes(png(8, 8));
 
         ImageTranscribeOutcome outcome = transcriber.transcribeAsset(ASSET_ID, PROJECT_ID, "tok-a");
 
         assertFalse(outcome.success());
-        assertTrue(outcome.errorMsg().contains("ai.vision.model"),
-                "refusal must name the model key: " + outcome.errorMsg());
-        assertTrue(outcome.errorMsg().contains("系统设置"),
-                "refusal must name the settings entry point: " + outcome.errorMsg());
+        assertTrue(outcome.errorMsg().contains(ProjectLlmRouter.MISSING_VISUAL_ROW_GUIDANCE),
+                "refusal must name the model catalogue entry: " + outcome.errorMsg());
         verifyNoInteractions(ocrFallbackReader);
     }
 

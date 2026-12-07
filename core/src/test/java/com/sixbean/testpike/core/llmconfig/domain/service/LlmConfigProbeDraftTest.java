@@ -199,4 +199,17 @@ class LlmConfigProbeDraftTest {
         assertTrue(refusal.getMessage().toLowerCase().contains("minute"),
                 "rejection must state the per-minute guardrail, got: " + refusal.getMessage());
     }
+
+    /**
+     * Visual draft rides the tri-state token map: type 3 forwards "vision" to
+     * the probe leg (before the visual enum existed it folded into "chat" and
+     * the trial never exercised the multimodal path).
+     */
+    @Test
+    void visualDraftMapsVisionProbeToken() {
+        llmConfigService.probeDraft(freshOperatorId(), new LlmProbeDraftInput(
+                null, "openai", "gpt-4o-mini", "sk-vis-probe-003",
+                "https://api.openai.com/v1", 3));
+        assertEquals("vision", probeClient.lastModelType);
+    }
 }

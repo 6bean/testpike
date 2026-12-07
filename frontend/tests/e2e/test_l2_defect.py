@@ -3,7 +3,7 @@ import httpx
 import pytest
 from playwright.sync_api import expect
 
-from conftest import API_BASE, BASE_URL, assert_no_errors, attach_monitors, mk_tester, add_member, nav_to, pick_project_in_header
+from conftest import API_BASE, BASE_URL, assert_no_errors, attach_monitors, mk_tester, add_member, nav_to, pick_project_in_header, MOUNT_BUDGET_MS
 
 DEFECT_MENU = "缺陷库"
 
@@ -91,14 +91,14 @@ def test_l2_defect_full_flow(page, collectors, api_client, uniq):
         page.locator('[data-test="defect-form-external"]').fill("JIRA-888")
         page.locator('[data-test="defect-form-submit"]').click()
 
-        expect(page.locator('[data-test="defect-table"] tbody tr')).to_have_count(1, timeout=10000)
+        expect(page.locator('[data-test="defect-table"] tbody tr')).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="defect-status-tag"]').first).to_contain_text("新建")
         expect(page.locator('[data-test="defect-severity-tag"]').first).to_contain_text("P1")
 
         page.goto(f"{BASE_URL}/#/defects", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="defect-table"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="defect-table"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         pick_project_in_header(page, f"L2缺陷项目{uniq}")
-        expect(page.locator('[data-test="defect-table"] tbody tr')).to_have_count(1, timeout=10000)
+        expect(page.locator('[data-test="defect-table"] tbody tr')).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="defect-title-link"]').first).to_contain_text(f"登录后会话丢失{uniq[:6]}")
 
         page.locator('[data-test="defect-detail-btn"]').first.click()
@@ -113,7 +113,7 @@ def test_l2_defect_full_flow(page, collectors, api_client, uniq):
             page.locator('[data-test="defect-transition-select"]').click()
             select_visible_option(page, target).click()
             page.locator('[data-test="defect-transition-submit"]').click()
-            expect(page.locator('[data-test="defect-status-tag"]').first).to_contain_text(target, timeout=10000)
+            expect(page.locator('[data-test="defect-status-tag"]').first).to_contain_text(target, timeout=MOUNT_BUDGET_MS)
 
         page.locator('[data-test="defect-transition-btn"]').first.click()
         page.locator('[data-test="defect-transition-select"]').click()
@@ -122,7 +122,7 @@ def test_l2_defect_full_flow(page, collectors, api_client, uniq):
         expect(page.get_by_text("关闭/重新打开必须填写原因")).to_be_visible(timeout=5000)
         page.locator('[data-test="defect-transition-reason"]').fill("验证通过，会话已修复")
         page.locator('[data-test="defect-transition-submit"]').click()
-        expect(page.locator('[data-test="defect-status-tag"]').first).to_contain_text("已关闭", timeout=10000)
+        expect(page.locator('[data-test="defect-status-tag"]').first).to_contain_text("已关闭", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         expect(page.locator('[data-test="defect-edit-btn"]')).to_have_count(0)
         expect(page.locator('[data-test="defect-transition-btn"]')).to_have_count(0)
 
@@ -136,7 +136,7 @@ def test_l2_defect_full_flow(page, collectors, api_client, uniq):
         page.locator('[data-test="defect-form-case"]').click()
         select_visible_option(page, f"支付金额缺陷用例{uniq[:6]}").click()
         page.locator('[data-test="defect-form-submit"]').click()
-        expect(page.locator('[data-test="defect-table"] tbody tr')).to_have_count(2, timeout=10000)
+        expect(page.locator('[data-test="defect-table"] tbody tr')).to_have_count(2, timeout=MOUNT_BUDGET_MS)
 
         row = page.locator('[data-test="defect-table"] tbody tr').first
         expect(row.locator('[data-test="defect-title-link"]')).to_contain_text(f"支付金额算错{uniq[:6]}")
@@ -147,14 +147,14 @@ def test_l2_defect_full_flow(page, collectors, api_client, uniq):
             page.locator('[data-test="defect-transition-select"]').click()
             select_visible_option(page, target).click()
             page.locator('[data-test="defect-transition-submit"]').click()
-            expect(row.locator('[data-test="defect-status-tag"]')).to_contain_text(target, timeout=10000)
+            expect(row.locator('[data-test="defect-status-tag"]')).to_contain_text(target, timeout=MOUNT_BUDGET_MS)
 
         row.locator('[data-test="defect-transition-btn"]').click()
         page.locator('[data-test="defect-transition-select"]').click()
         select_visible_option(page, "重新打开").click()
         page.locator('[data-test="defect-transition-reason"]').fill("复现步骤 2 仍失败")
         page.locator('[data-test="defect-transition-submit"]').click()
-        expect(row.locator('[data-test="defect-status-tag"]')).to_contain_text("重新打开", timeout=10000)
+        expect(row.locator('[data-test="defect-status-tag"]')).to_contain_text("重新打开", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
         row.locator('[data-test="defect-edit-btn"]').click()
         expect(page.get_by_text("编辑缺陷")).to_be_visible(timeout=5000)
@@ -165,10 +165,10 @@ def test_l2_defect_full_flow(page, collectors, api_client, uniq):
         expect(page.get_by_text("缺陷已保存")).to_be_visible(timeout=5000)
 
         page.goto(f"{BASE_URL}/#/defects", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="defect-table"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="defect-table"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         pick_project_in_header(page, f"L2缺陷项目{uniq}")
         row2 = page.locator('[data-test="defect-table"] tbody tr').first
-        expect(row2.locator('[data-test="defect-title-link"]')).to_contain_text("降级", timeout=10000)
+        expect(row2.locator('[data-test="defect-title-link"]')).to_contain_text("降级", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         expect(row2.locator('[data-test="defect-severity-tag"]')).to_contain_text("P2")
 
         assert_no_errors(collectors, "L2 缺陷全闭环 + 编辑持久化")
@@ -197,36 +197,36 @@ def test_l2_defect_filter_and_case_summary(page, collectors, api_client, uniq):
         inject_token(page)
         goto_defects(page)
         pick_project_in_header(page, f"L2缺陷项目{uniq}")
-        expect(page.locator('[data-test="defect-table"] tbody tr')).to_have_count(2, timeout=10000)
+        expect(page.locator('[data-test="defect-table"] tbody tr')).to_have_count(2, timeout=MOUNT_BUDGET_MS)
 
         page.locator('[data-test="defect-filter-severity"]').click()
         select_visible_option(page, "P0（致命）").click()
-        expect(page.locator('[data-test="defect-table"] tbody tr')).to_have_count(1, timeout=10000)
+        expect(page.locator('[data-test="defect-table"] tbody tr')).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="defect-title-link"]').first).to_contain_text(f"支付金额算错{uniq[:6]}")
 
         page.locator('[data-test="defect-filter-keyword"]').fill(f"金额算错{uniq[:6]}")
         page.locator('[data-test="defect-filter-keyword"]').press("Enter")
-        expect(page.locator('[data-test="defect-table"] tbody tr')).to_have_count(1, timeout=10000)
+        expect(page.locator('[data-test="defect-table"] tbody tr')).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="defect-title-link"]').first).to_contain_text(f"支付金额算错{uniq[:6]}")
 
         page.locator('[data-test="defect-filter-keyword"]').fill("")
         page.locator('[data-test="defect-filter-keyword"]').press("Enter")
         page.locator('[data-test="defect-filter-severity"]').hover()
         page.locator('[data-test="defect-filter-severity"] .el-select__clear').click()
-        expect(page.locator('[data-test="defect-table"] tbody tr')).to_have_count(2, timeout=10000)
+        expect(page.locator('[data-test="defect-table"] tbody tr')).to_have_count(2, timeout=MOUNT_BUDGET_MS)
 
         page.locator('[data-test="defect-filter-status"]').click()
         select_visible_option(page, "新建").click()
-        expect(page.locator('[data-test="defect-table"] tbody tr')).to_have_count(1, timeout=10000)
+        expect(page.locator('[data-test="defect-table"] tbody tr')).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="defect-title-link"]').first).to_contain_text(f"登录会话丢失{uniq[:6]}")
 
         page.goto(f"{BASE_URL}/#/cases/{case_ids[1]}", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="builtin-defect-summary"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="builtin-defect-summary"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="builtin-defect-summary"]')).to_contain_text("内置缺陷库关联 1 条")
         expect(page.locator('[data-test="builtin-defect-open-tag"]')).to_contain_text("未关闭 1 条")
 
         page.goto(f"{BASE_URL}/#/cases/{case_ids[0]}", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="builtin-defect-summary"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="builtin-defect-summary"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="builtin-defect-open-tag"]')).to_contain_text("未关闭 1 条")
 
         assert_no_errors(collectors, "L2 缺陷筛选 + 用例摘要")

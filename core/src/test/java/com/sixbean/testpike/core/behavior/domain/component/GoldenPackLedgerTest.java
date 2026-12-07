@@ -71,8 +71,33 @@ class GoldenPackLedgerTest {
         jdbc.update("DELETE FROM tp_document WHERE id IN (" + placeholders(documentIds.size()) + ")",
                 orSentinel(documentIds));
         if (!projectIds.isEmpty()) {
-            jdbc.update("DELETE FROM tp_project WHERE id IN (" + placeholders(projectIds.size()) + ")",
-                    projectIds.toArray());
+            Object[] pp = projectIds.toArray();
+            String ids = placeholders(projectIds.size());
+            // A fixture project may own an environment row (the live product can seed a
+            // default env), and the env owns its own child tier. Without this layer the
+            // project delete hits a foreign key and poisons every later run (r1447 triage).
+            // The env ids are read out first so every statement binds exactly once.
+            List<Long> envIdList = jdbc.queryForList(
+                    "SELECT id FROM tp_project_env WHERE project_id IN (" + ids + ")", Long.class, pp);
+            if (!envIdList.isEmpty()) {
+                String ep = placeholders(envIdList.size());
+                Object[] ev = envIdList.toArray();
+                jdbc.update("DELETE FROM tp_perf_run WHERE scenario_id IN ("
+                        + "SELECT id FROM tp_perf_scenario WHERE env_id IN (" + ep + "))", ev);
+                jdbc.update("DELETE FROM tp_perf_run WHERE scenario_id IN ("
+                        + "SELECT id FROM tp_perf_scenario WHERE schedule_env_id IN (" + ep + "))", ev);
+                jdbc.update("DELETE FROM tp_perf_approval WHERE scenario_id IN ("
+                        + "SELECT id FROM tp_perf_scenario WHERE env_id IN (" + ep + "))", ev);
+                jdbc.update("DELETE FROM tp_perf_approval WHERE scenario_id IN ("
+                        + "SELECT id FROM tp_perf_scenario WHERE schedule_env_id IN (" + ep + "))", ev);
+                jdbc.update("DELETE FROM tp_perf_scenario WHERE env_id IN (" + ep + ")", ev);
+                jdbc.update("DELETE FROM tp_perf_scenario WHERE schedule_env_id IN (" + ep + ")", ev);
+                jdbc.update("DELETE FROM tp_monitor_target WHERE env_id IN (" + ep + ")", ev);
+                jdbc.update("DELETE FROM tp_perf_whitelist WHERE env_id IN (" + ep + ")", ev);
+                jdbc.update("DELETE FROM tp_perf_approval WHERE env_id IN (" + ep + ")", ev);
+            }
+            jdbc.update("DELETE FROM tp_project_env WHERE project_id IN (" + ids + ")", pp);
+            jdbc.update("DELETE FROM tp_project WHERE id IN (" + ids + ")", pp);
         }
     }
 
@@ -84,39 +109,40 @@ class GoldenPackLedgerTest {
         return ids.isEmpty() ? new Object[]{-1L} : ids.toArray();
     }
 
+    // Every fixture id comes from its own INSERT ... RETURNING. The former MAX(id)
+    // lookup grabbed whatever row sat highest in the table — an orphaned fixture
+    // from another family outranked these ids and the test then mutated and deleted
+    // rows it never owned (r1447 triage, 4 errors).
     private long newProject() {
         long stamp = System.nanoTime();
-        jdbc.update("INSERT INTO tp_project (name, code) VALUES (?, ?)",
-                TAG + "-proj-" + stamp, "ugp" + (stamp % 100000000000L));
-        Long id = jdbc.queryForObject("SELECT MAX(id) FROM tp_project", Long.class);
+        Long id = jdbc.queryForObject("INSERT INTO tp_project (name, code) VALUES (?, ?) RETURNING id",
+                Long.class, TAG + "-proj-" + stamp, "ugp" + (stamp % 100000000000L));
         assertNotNull(id);
         projectIds.add(id);
         return id;
     }
 
     private long addRequirement(long projectId, String title, int status, int deleted) {
-        jdbc.update("INSERT INTO tp_requirement (project_id, source, title, status, deleted) VALUES (?, 3, ?, ?, ?)",
-                projectId, title, status, deleted);
-        Long id = jdbc.queryForObject("SELECT MAX(id) FROM tp_requirement", Long.class);
+        Long id = jdbc.queryForObject("INSERT INTO tp_requirement (project_id, source, title, status, deleted)"
+                + " VALUES (?, 3, ?, ?, ?) RETURNING id", Long.class, projectId, title, status, deleted);
         assertNotNull(id);
         requirementIds.add(id);
         return id;
     }
 
     private long addCase(long projectId, String title, int status, int deleted) {
-        jdbc.update("INSERT INTO tp_test_case (case_no, project_id, title, status, deleted) VALUES (?, ?, ?, ?, ?)",
+        Long id = jdbc.queryForObject("INSERT INTO tp_test_case (case_no, project_id, title, status, deleted)"
+                + " VALUES (?, ?, ?, ?, ?) RETURNING id", Long.class,
                 TAG + "-c" + System.nanoTime(), projectId, title, status, deleted);
-        Long id = jdbc.queryForObject("SELECT MAX(id) FROM tp_test_case", Long.class);
         assertNotNull(id);
         caseIds.add(id);
         return id;
     }
 
     private void addDocument(long projectId) {
-        jdbc.update("INSERT INTO tp_document (project_id, name, file_hash) VALUES (?, ?, ?)",
-                projectId, TAG + "-doc", HexFormat.of().formatHex(
-                        sha256((TAG + "-doc-" + System.nanoTime()).getBytes(StandardCharsets.UTF_8))));
-        Long id = jdbc.queryForObject("SELECT MAX(id) FROM tp_document", Long.class);
+        Long id = jdbc.queryForObject("INSERT INTO tp_document (project_id, name, file_hash)"
+                + " VALUES (?, ?, ?) RETURNING id", Long.class, projectId, TAG + "-doc",
+                HexFormat.of().formatHex(sha256((TAG + "-doc-" + System.nanoTime()).getBytes(StandardCharsets.UTF_8))));
         assertNotNull(id);
         documentIds.add(id);
     }

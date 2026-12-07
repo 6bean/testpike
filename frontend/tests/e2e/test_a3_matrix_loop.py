@@ -5,7 +5,7 @@ import time
 from playwright.sync_api import expect
 import pytest
 
-from conftest import pick_project_in_header, BASE_URL, assert_no_errors, nav_to, sql_query
+from conftest import pick_project_in_header, BASE_URL, assert_no_errors, nav_to, sql_query, MOUNT_BUDGET_MS
 
 
 GEN_SETTLE_TIMEOUT = 300000
@@ -73,28 +73,28 @@ def test_a3_matrix_generate_loop(logged_in, api_client, collectors, uniq):
 
         uncovered_row = page.locator(f'[data-test="matrix-table"] tbody tr:has-text("{req_title}")')
         gen_btn = uncovered_row.locator('[data-test="matrix-generate-btn"]').first
-        expect(gen_btn).to_be_visible(timeout=10000)
+        expect(gen_btn).to_be_visible(timeout=MOUNT_BUDGET_MS)
         gen_btn.click()
         page.wait_for_url("**/#/ai/generate**", timeout=15000)
-        expect(page.locator('[data-test="ai-gen-form"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="ai-gen-form"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         # The header project segment is the single context channel; the page-level
         # ownership echo retired, so the landed context is read off the header
         # switcher itself (reload refreshes the visible-domain snapshot).
         page.reload(wait_until="domcontentloaded")
         ctx = page.locator('[data-test="project-ctx-select"]').first
-        expect(ctx).to_be_visible(timeout=10000)
-        expect(ctx).to_contain_text(pname, timeout=10000)
-        expect(page.locator('[data-test="ai-gen-requirement-select"]')).to_contain_text(req_title, timeout=10000)
+        expect(ctx).to_be_visible(timeout=MOUNT_BUDGET_MS)
+        expect(ctx).to_contain_text(pname, timeout=MOUNT_BUDGET_MS)
+        expect(page.locator('[data-test="ai-gen-requirement-select"]')).to_contain_text(req_title, timeout=MOUNT_BUDGET_MS)
 
         submit = page.locator('[data-test="ai-gen-submit"]')
-        expect(submit).to_be_enabled(timeout=10000)
+        expect(submit).to_be_enabled(timeout=MOUNT_BUDGET_MS)
         submit.click()
         # Batch submit enumerates the five scenario types first and then opens
         # the cost-confirmation gate, which a person still confirms.
         cost_gate = page.locator(".el-message-box")
         expect(cost_gate).to_be_visible(timeout=90000)
         cost_gate.locator(".el-message-box__btns button").filter(has_text="确认生成").first.click()
-        expect(cost_gate).to_be_hidden(timeout=10000)
+        expect(cost_gate).to_be_hidden(timeout=MOUNT_BUDGET_MS)
         expect(page.locator(".el-message").filter(has_text="生成任务已提交")).to_be_visible(timeout=15000)
         # Batch submit settles in the batch panel: the single-task status tag and
         # its open-case/back buttons live in the single-mode panel only, so the
@@ -127,21 +127,21 @@ def test_a3_matrix_generate_loop(logged_in, api_client, collectors, uniq):
         expect(page.locator('[data-test="matrix-table"]')).to_contain_text(case_no, timeout=15000)
         row = page.locator(f'[data-test="matrix-table"] tbody tr:has-text("{req_title}")')
         check = row.locator('[data-test="matrix-cell-check"]').first
-        expect(check).to_be_visible(timeout=10000)
+        expect(check).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         page.reload(wait_until="domcontentloaded")
         expect(page.locator('[data-test="coverage-page"]')).to_be_visible(timeout=15000)
         ctx = page.locator('[data-test="project-ctx-select"]').first
-        expect(ctx).to_be_visible(timeout=10000)
-        expect(ctx).to_contain_text(pname, timeout=10000)
+        expect(ctx).to_be_visible(timeout=MOUNT_BUDGET_MS)
+        expect(ctx).to_contain_text(pname, timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="matrix-covered"]')).to_have_text("1", timeout=15000)
-        expect(row.locator('[data-test="matrix-cell-check"]').first).to_be_visible(timeout=10000)
+        expect(row.locator('[data-test="matrix-cell-check"]').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         tid = _task_id_of_case(case_id)
         page.goto(f"{BASE_URL}/#/ai/generate?task={tid}", wait_until="domcontentloaded")
         page.reload(wait_until="domcontentloaded")
         expect(page.locator('[data-test="ai-gen-task-status"]')).to_contain_text("已完成", timeout=15000)
-        expect(page.locator('[data-test="ai-gen-open-case"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="ai-gen-open-case"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="ai-gen-back-matrix"]')).to_have_count(0)
 
         assert_no_errors(collectors, "A3 覆盖补齐回跳闭环")
@@ -171,8 +171,8 @@ def _select_project_no_drift(page, pid, pname):
     # echo retired, so the landed context is read off the switcher itself.
     expect(page.locator('[data-test="coverage-page"]')).to_be_visible(timeout=15000)
     ctx = page.locator('[data-test="project-ctx-select"]').first
-    expect(ctx).to_be_visible(timeout=10000)
-    expect(ctx).to_contain_text(pname, timeout=10000)
+    expect(ctx).to_be_visible(timeout=MOUNT_BUDGET_MS)
+    expect(ctx).to_contain_text(pname, timeout=MOUNT_BUDGET_MS)
 
 
 def _task_id_of_case(case_id):

@@ -28,6 +28,7 @@ import os
 import httpx
 import pytest
 from conftest import (ADMIN_PASSWORD, API_BASE, BASE_URL, api_login,
+    MOUNT_BUDGET_MS,
                       assert_no_errors, cleanup_monitor_frames,
                       create_running_exec_task, monitor_frame_payload,
                       open_exec_task_detail, push_monitor_frames, sql_query)
@@ -155,13 +156,13 @@ def test_live_frame_crop_capture_files_image_element(page, api_client, collector
 
         dlg = open_exec_task_detail(page, proj_name, tid)
         win = dlg.locator('[data-test="exec-monitor-window"]')
-        expect(win).to_be_visible(timeout=10000)
+        expect(win).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # No frame yet: crop is unavailable and says why (honest disabled state).
         crop_btn = win.locator('[data-test="crop-toggle-btn"]')
-        expect(crop_btn).to_be_disabled(timeout=10000)
+        expect(crop_btn).to_be_disabled(timeout=MOUNT_BUDGET_MS)
         expect(win.locator('[data-test="crop-unavailable-hint"]')).to_contain_text(
-            "等待设备出帧", timeout=10000)
+            "等待设备出帧", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
         # Book one live frame through the executor's own intake shape.
         push_monitor_frames(tid, [monitor_frame_payload(tid, 1, QUAD_JPEG_B64)])
@@ -197,7 +198,7 @@ def test_live_frame_crop_capture_files_image_element(page, api_client, collector
         expect(page.get_by_text("协同取图：存入元素库")).to_have_count(0)
         # The toast floats above the window: the next gesture waits until it is gone,
         # so the press is recorded against the stage and not against the transient.
-        expect(page.locator(".el-message")).to_have_count(0, timeout=10000)
+        expect(page.locator(".el-message")).to_have_count(0, timeout=MOUNT_BUDGET_MS)
 
         # Real selection: frame pixels (10,12) -> (100,72), mapped from fresh geometry.
         box = _img_box(page, win)
@@ -215,7 +216,7 @@ def test_live_frame_crop_capture_files_image_element(page, api_client, collector
         # the DOM, so the card is pinned by its title text and by the anchors that
         # do render (echo / name / scales / save button live on inner elements).
         try:
-            expect(page.get_by_text("协同取图：存入元素库")).to_be_visible(timeout=10000)
+            expect(page.get_by_text("协同取图：存入元素库")).to_be_visible(timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         except AssertionError as exc:
             raise AssertionError(
                 f"crop card never opened: press={start} release={end} box={box} "
@@ -244,7 +245,7 @@ def test_live_frame_crop_capture_files_image_element(page, api_client, collector
             f"capture rejected: status={landed.value.status} body={str(body)[:400]}"
         element_id = body["data"]
         assert isinstance(element_id, int) and element_id > 0, f"no element id: {body}"
-        expect(page.locator(".el-message")).to_contain_text(name, timeout=10000)
+        expect(page.locator(".el-message")).to_contain_text(name, timeout=MOUNT_BUDGET_MS)
 
         # Element library page shows the filed profile: IMAGE type, two variants.
         page.goto(f"{BASE_URL}/#/appauto/elements?projectId={pid}&keyword={name}",

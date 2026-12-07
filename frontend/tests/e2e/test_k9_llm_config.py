@@ -5,7 +5,7 @@ import httpx
 import pytest
 from playwright.sync_api import expect
 
-from conftest import ADMIN_PASSWORD, ADMIN_USERNAME, API_BASE, BASE_URL, assert_no_errors, nav_to, sql_query
+from conftest import ADMIN_PASSWORD, ADMIN_USERNAME, API_BASE, BASE_URL, assert_no_errors, nav_to, sql_query, MOUNT_BUDGET_MS
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 
@@ -67,7 +67,7 @@ def test_k9_llm_crud(logged_in, collectors, api_client, uniq):
         page.locator('[data-test="llm-model-input"]').fill("deepseek-chat")
         page.locator('[data-test="llm-key-input"]').fill(secret)
         page.locator('[data-test="llm-save"]').click()
-        expect(page.locator(f'tr:has-text("{name}")').first).to_be_visible(timeout=10000)
+        expect(page.locator(f'tr:has-text("{name}")').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         row = page.locator(f'tr:has-text("{name}")')
         expect(row.locator('[data-test="llm-key-masked"]')).to_be_visible()
@@ -82,24 +82,24 @@ def test_k9_llm_crud(logged_in, collectors, api_client, uniq):
 
         page.goto(f"{BASE_URL}/#/llm-configs", wait_until="domcontentloaded")
         expect(page.locator('[data-test="llm-config-page"]')).to_be_visible()
-        expect(page.locator(f'tr:has-text("{name}")').first).to_be_visible(timeout=10000)
+        expect(page.locator(f'tr:has-text("{name}")').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         row = page.locator(f'tr:has-text("{name}")')
         row.locator('[data-test="llm-edit"]').click()
         expect(page.locator('[data-test="llm-dialog"]')).to_be_visible()
         page.locator('[data-test="llm-model-input"]').fill("deepseek-chat-0324")
         page.locator('[data-test="llm-save"]').click()
-        expect(page.locator(f'tr:has-text("{name}")').first).to_be_visible(timeout=10000)
-        expect(page.locator('tr:has-text("deepseek-chat-0324")').first).to_be_visible(timeout=10000)
+        expect(page.locator(f'tr:has-text("{name}")').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
+        expect(page.locator('tr:has-text("deepseek-chat-0324")').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.goto(f"{BASE_URL}/#/llm-configs", wait_until="domcontentloaded")
-        expect(page.locator('tr:has-text("deepseek-chat-0324")').first).to_be_visible(timeout=10000)
+        expect(page.locator('tr:has-text("deepseek-chat-0324")').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         row = page.locator(f'tr:has-text("{name}")')
         row.locator('[data-test="llm-delete"]').click()
         page.locator('.el-message-box__btns button:has-text("删除")').click()
-        expect(page.locator(f'tr:has-text("{name}")')).to_have_count(0, timeout=10000)
+        expect(page.locator(f'tr:has-text("{name}")')).to_have_count(0, timeout=MOUNT_BUDGET_MS)
         page.goto(f"{BASE_URL}/#/llm-configs", wait_until="domcontentloaded")
-        expect(page.locator(f'tr:has-text("{name}")')).to_have_count(0, timeout=10000)
+        expect(page.locator(f'tr:has-text("{name}")')).to_have_count(0, timeout=MOUNT_BUDGET_MS)
 
         assert_no_errors(collectors, "K9 大模型配置 CRUD")
     finally:
@@ -126,29 +126,29 @@ def test_k9_project_llm_select(logged_in, collectors, api_client, uniq):
 
         nav_to(page, "项目管理", "/projects", '[data-test="project-table"]', submenu="系统管理")
         page.locator(f'tr:has-text("{proj_code}") .el-link').first.click()
-        expect(page.locator('.detail-tabs')).to_be_visible(timeout=10000)
+        expect(page.locator('.detail-tabs')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.locator('.el-tabs__item:has-text("大模型")').click()
-        expect(page.locator('[data-test="llm-config-select"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="llm-config-select"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         page.locator('[data-test="llm-config-select"]').click()
-        expect(page.locator('.el-select-dropdown:visible .el-select-dropdown__item:has-text("e2e-k9m-")').first).to_be_visible(timeout=10000)
+        expect(page.locator('.el-select-dropdown:visible .el-select-dropdown__item:has-text("e2e-k9m-")').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         page.locator('.el-select-dropdown:visible .el-select-dropdown__item:has-text("e2e-k9m2-")').first.click()
         page.locator('[data-test="llm-config-save"]').click()
-        expect(page.locator('[data-test="llm-config-name"]:has-text("e2e-k9m2-")').first).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="llm-config-name"]:has-text("e2e-k9m2-")').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         page.goto(f"{BASE_URL}/#/projects", wait_until="domcontentloaded")
         expect(page.locator('[data-test="project-table"]')).to_be_visible()
         page.locator(f'tr:has-text("{proj_code}") .el-link').first.click()
-        expect(page.locator('.detail-tabs')).to_be_visible(timeout=10000)
+        expect(page.locator('.detail-tabs')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.locator('.el-tabs__item:has-text("大模型")').click()
-        expect(page.locator('[data-test="llm-config-select"]')).to_be_visible(timeout=10000)
-        expect(page.locator('[data-test="llm-config-name"]:has-text("e2e-k9m2-")').first).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="llm-config-select"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
+        expect(page.locator('[data-test="llm-config-name"]:has-text("e2e-k9m2-")').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         page.locator('[data-test="llm-config-select"]').click()
         page.locator('.el-select-dropdown:visible .el-select-dropdown__item:has-text("e2e-k9m-")').first.click()
         page.locator('[data-test="llm-config-save"]').click()
-        expect(page.locator('[data-test="llm-config-name"]:has-text("e2e-k9m-")').first).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="llm-config-name"]:has-text("e2e-k9m-")').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         assert_no_errors(collectors, "K9 项目选用回显")
     finally:

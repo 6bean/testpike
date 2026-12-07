@@ -177,6 +177,29 @@ class LlmProbeServiceTest {
         }
     }
 
+    /**
+     * The vision draft rides the chat face with an inline tiny image: the
+     * serialized request must carry a multimodal content-part set (text plus a
+     * base64 data URL image) so the trial genuinely exercises the provider's
+     * vision path on the standard compatible endpoint.
+     */
+    @Test
+    void visionDraftProbesChatFaceWithInlineImageParts() throws IOException {
+        try (LlmProbeStubServer stub = new LlmProbeStubServer()) {
+            stub.respondWith(200, SSE_OK);
+            LlmProbeResult result = service.probe(new LlmProbeRequest(stub.baseUrl(), SECRET,
+                    "vision-model", "openai", "vision", 30));
+            assertTrue(result.ok(), "vision draft must ride the chat face: " + result.errorDetail());
+            String sent = stub.lastRequestBody();
+            assertNotNull(sent, "the stub must capture the served request body");
+            assertTrue(sent.contains("\"image_url\""),
+                    "vision draft must carry an inline image part, got: " + sent);
+            assertTrue(sent.contains("data:image/png;base64,"),
+                    "the probe image must be an inline data URL, got: " + sent);
+            assertKeyNeverSerialized(result);
+        }
+    }
+
     /** The verdict is a paid-trial receipt: the key must never ride back. */
     private void assertKeyNeverSerialized(LlmProbeResult result) throws IOException {
         String serialized = new ObjectMapper().writeValueAsString(result);

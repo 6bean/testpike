@@ -6,6 +6,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from conftest import (
+    MOUNT_BUDGET_MS,
     assert_no_errors,
     open_journey_leaf,
     pick_enum_option,
@@ -104,7 +105,7 @@ def test_capture_entry_replays_its_header_set_verbatim(logged_in, api_client, co
         # Register the captured entry array exactly as the capture commit would
         # store it: kind cookie_set, vault value = entry array.
         page.locator('[data-test="login-state-create-btn"]').click()
-        expect(page.locator('[data-test="login-state-create-dialog"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="login-state-create-dialog"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.fill('[data-test="login-state-create-name"]', state_name)
         pick_enum_option(page, "login-state-create-kind", "cookie_set")
         _dialog_value_field(page, CRED_KEY_LABEL).fill(cred_key)
@@ -118,7 +119,7 @@ def test_capture_entry_replays_its_header_set_verbatim(logged_in, api_client, co
 
         row = _ledger_row(page, state_name)
         row.locator('[data-test="login-state-probe-btn"]').click()
-        expect(page.locator('[data-test="login-state-probe-dialog"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="login-state-probe-dialog"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.locator('[data-test="login-state-probe-run"]').click()
 
         tail = _wait_tail_settled(page)

@@ -9,6 +9,7 @@ import com.sixbean.testpike.aiservice.llm.api.dto.ChatMessage;
 import com.sixbean.testpike.aiservice.llm.domain.component.AiCallLogWriter;
 import com.sixbean.testpike.aiservice.llm.domain.component.LlmChatHandle;
 import com.sixbean.testpike.aiservice.llm.domain.component.LlmFallbackChain;
+import com.sixbean.testpike.aiservice.llm.domain.component.ProjectLlmRouter;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -150,16 +151,14 @@ public class VisionReadRound {
     }
 
     /**
-     * Model key shared by the single-picture faces; a blank value refuses by
-     * naming the key instead of borrowing the text router to pretend vision.
+     * Vision model name of the enabled catalogue row for the project; a
+     * missing row refuses by appending the single-source guidance instead
+     * of borrowing the text router to pretend vision (ZG batch, R92).
      */
-    public static final String KEY_MODEL = "ai.vision.model";
-
-    /** Configured vision model, or a refusal naming the settings key. */
-    public static String requireModel(CoreGateway gateway) {
-        String model = gateway.getSysConfig(KEY_MODEL);
+    public static String requireModel(ProjectLlmRouter router, long projectId) {
+        String model = router.visualModelName(projectId);
         if (model == null || model.isBlank()) {
-            throw new IllegalStateException("vision model not configured: " + KEY_MODEL);
+            throw new IllegalStateException(ProjectLlmRouter.MISSING_VISUAL_ROW_MESSAGE);
         }
         return model;
     }

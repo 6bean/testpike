@@ -6,6 +6,7 @@ import pytest
 from playwright.sync_api import expect
 
 from conftest import (
+    MOUNT_BUDGET_MS,
     BASE_URL,
     _set_sys_config_value,
     assert_no_errors,
@@ -59,7 +60,7 @@ def _drag_create(page, lane_idx: int):
     assert start and end, "拖拽后 dialog 时间窗未预填（吸附链路断）"
     _dt_input(dlg, "reservation-form-reason", "textarea").fill(f"E2E日历拖拽建窗{lane_idx}")
     dlg.locator('[data-test="reservation-create-submit"]').click()
-    expect(dlg).to_be_hidden(timeout=10000)
+    expect(dlg).to_be_hidden(timeout=MOUNT_BUDGET_MS)
     return start, end
 
 
@@ -103,11 +104,11 @@ def test_appauto_reservation_calendar(page, api_client, collectors, uniq):
         # ① lane rendering (two devices, two lanes, live aggregate endpoint; the
         # deep-link bounce lands the segment)
         _pick_project(page, pid)
-        expect(page.locator('[data-test="reservation-lane"]')).to_have_count(2, timeout=10000)
-        expect(page.locator('[data-test="reservation-block"]')).to_have_count(1, timeout=10000)
+        expect(page.locator('[data-test="reservation-lane"]')).to_have_count(2, timeout=MOUNT_BUDGET_MS)
+        expect(page.locator('[data-test="reservation-block"]')).to_have_count(1, timeout=MOUNT_BUDGET_MS)
 
         _drag_create(page, 0)
-        expect(page.locator('[data-test="reservation-block"]')).to_have_count(2, timeout=10000)
+        expect(page.locator('[data-test="reservation-block"]')).to_have_count(2, timeout=MOUNT_BUDGET_MS)
         r1 = int(sql_query(
             "SELECT id FROM tp_appauto_reservation WHERE project_id = "
             f"{pid} AND id <> {res_ids[0]} ORDER BY id DESC LIMIT 1").splitlines()[0])
@@ -131,7 +132,7 @@ def test_appauto_reservation_calendar(page, api_client, collectors, uniq):
         _dt_input(dlg, "reservation-form-reason", "textarea").fill(f"E2E冲突{uniq}")
         dlg.locator('[data-test="reservation-create-submit"]').click()
         err = page.locator(".el-message--error")
-        expect(err.first).to_be_visible(timeout=10000)
+        expect(err.first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         msg = err.first.text_content() or ""
         assert "已被" in msg and "预约" in msg, f"冲突人话拒文案缺失（应点名占用者）: {msg}"
         expect(dlg).to_be_visible(timeout=3000)
@@ -149,20 +150,20 @@ def test_appauto_reservation_calendar(page, api_client, collectors, uniq):
         res_ids.append(r2)
         state = sql_query(f"SELECT state FROM tp_appauto_reservation WHERE id = {r2}")
         assert state == "PENDING_APPROVAL", f"审批开关开时创建应落待审批: {state}"
-        expect(page.locator('[data-test="reservation-pending-badge"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="reservation-pending-badge"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.locator('[data-test="reservation-block"]').filter(has_text="待审批").first.click()
         drawer = page.locator('[data-test="reservation-detail-drawer"]')
         expect(drawer).to_be_visible(timeout=8000)
         gauge_dialog(page, '[data-test="reservation-detail-drawer"]', "reservation-detail-drawer")
         drawer.locator('[data-test="reservation-approve-btn"]').click()
-        expect(drawer.locator('[data-test="reservation-approve-btn"]')).to_have_count(0, timeout=10000)
+        expect(drawer.locator('[data-test="reservation-approve-btn"]')).to_have_count(0, timeout=MOUNT_BUDGET_MS)
         state = sql_query(f"SELECT state FROM tp_appauto_reservation WHERE id = {r2}")
         assert state == "ACTIVE", f"批准后应转 ACTIVE: {state}"
         n_ok = sql_query(
             "SELECT count(*) FROM tp_notification WHERE dedup_key = "
             f"'RESERVATION_APPROVED:{r2}'")
         assert n_ok == "1", f"批准回执站内信缺失: {n_ok}"
-        expect(page.locator('[data-test="reservation-pending-badge"]')).to_have_count(0, timeout=10000)
+        expect(page.locator('[data-test="reservation-pending-badge"]')).to_have_count(0, timeout=MOUNT_BUDGET_MS)
         _set_sys_config_value(APPROVAL_KEY, "0")
         approval_on = False
 
@@ -180,7 +181,7 @@ def test_appauto_reservation_calendar(page, api_client, collectors, uniq):
         expect(bind_opt).to_be_visible(timeout=5000)
         bind_opt.click()
         card.locator('[data-test="batch-bind-submit"]').click()
-        expect(card.locator('[data-test="batch-bind-row"]')).to_have_count(1, timeout=10000)
+        expect(card.locator('[data-test="batch-bind-row"]')).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         bound_id = sql_query(
             "SELECT id FROM tp_appauto_reservation WHERE batch_id = "
             f"{batch_id} AND project_id = {pid}").splitlines()[0]
@@ -191,7 +192,7 @@ def test_appauto_reservation_calendar(page, api_client, collectors, uniq):
         page.goto(f"{BASE_URL}/#/batches/{batch_id}", wait_until="domcontentloaded")
         expect(card.locator('[data-test="batch-bind-row"]')).to_have_count(1, timeout=15000)
         card.locator('[data-test="batch-bind-unbind-btn"]').first.click()
-        expect(card.locator('[data-test="batch-bind-empty"]')).to_be_visible(timeout=10000)
+        expect(card.locator('[data-test="batch-bind-empty"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         assert sql_query(
             f"SELECT count(*) FROM tp_appauto_reservation WHERE batch_id = {batch_id}") == "0"
 

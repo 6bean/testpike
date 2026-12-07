@@ -14,6 +14,7 @@ import com.sixbean.testpike.aiservice.llm.pipeline.BehaviorKernelAssembly;
 import com.sixbean.testpike.aiservice.llm.domain.component.AiCallLogWriter;
 import com.sixbean.testpike.aiservice.llm.domain.component.LlmChatHandle;
 import com.sixbean.testpike.aiservice.llm.domain.component.LlmFallbackChain;
+import com.sixbean.testpike.aiservice.llm.domain.component.ProjectLlmRouter;
 import com.sixbean.testpike.aiservice.popuplearn.api.dto.PopupLearnRequest;
 import com.sixbean.testpike.aiservice.popuplearn.domain.component.PopupLearnPromptTemplate;
 import com.sixbean.testpike.aiservice.popuplearn.domain.service.PopupLearnService;
@@ -44,7 +45,6 @@ public class PopupLearnServiceImpl implements PopupLearnService {
  
     static final String KEY_LEARN_ENABLED = "ai.appauto.popup-rule-learn";
  
-    static final String KEY_MODEL = "ai.vision.model";
     
     private static final String FUNCTION_NAME = "弹窗规则学习";
 
@@ -109,14 +109,16 @@ public class PopupLearnServiceImpl implements PopupLearnService {
     private final VisionRunRecorder visionRunRecorder;
     private final VisionMaterialArchive visionMaterialArchive;
     private final VisionPromptFamilyReader promptFamilyReader;
+    private final ProjectLlmRouter projectLlmRouter;
 
     /** Seam without the material archive or the family reader (pure-chain tests). */
     public PopupLearnServiceImpl(CoreGateway coreGateway, LlmFallbackChain llmFallbackChain,
                                  AiCallLogWriter aiCallLogWriter, ObjectMapper objectMapper,
                                  PopupLearnPromptTemplate promptTemplate,
-                                 VisionRunRecorder visionRunRecorder) {
+                                 VisionRunRecorder visionRunRecorder,
+                                 ProjectLlmRouter projectLlmRouter) {
         this(coreGateway, llmFallbackChain, aiCallLogWriter, objectMapper, promptTemplate,
-                visionRunRecorder, null, null);
+                visionRunRecorder, projectLlmRouter, null, null);
     }
 
     @Autowired
@@ -124,6 +126,7 @@ public class PopupLearnServiceImpl implements PopupLearnService {
                                  AiCallLogWriter aiCallLogWriter, ObjectMapper objectMapper,
                                  PopupLearnPromptTemplate promptTemplate,
                                  VisionRunRecorder visionRunRecorder,
+                                 ProjectLlmRouter projectLlmRouter,
                                  VisionMaterialArchive visionMaterialArchive,
                                  VisionPromptFamilyReader promptFamilyReader) {
         this.coreGateway = coreGateway;
@@ -132,6 +135,7 @@ public class PopupLearnServiceImpl implements PopupLearnService {
         this.objectMapper = objectMapper;
         this.promptTemplate = promptTemplate;
         this.visionRunRecorder = visionRunRecorder;
+        this.projectLlmRouter = projectLlmRouter;
         this.visionMaterialArchive = visionMaterialArchive;
         this.promptFamilyReader = promptFamilyReader;
     }
@@ -149,10 +153,10 @@ public class PopupLearnServiceImpl implements PopupLearnService {
             throw new ServiceException("弹窗学习缺少监看帧素材，无图不烧模型，本次自学零落草稿",
                     BizErrorCode.VALIDATION_ERROR);
         }
-        String model = coreGateway.getSysConfig(KEY_MODEL);
+        String model = projectLlmRouter.visualModelName(request.projectId());
         if (model == null || model.isBlank()) {
-            throw new ServiceException("视觉模型未配置（系统设置-" + KEY_MODEL
-                    + "），弹窗规则自学不可用；不会改用文本模型假装看图，本次自学零落草稿",
+            throw new ServiceException(ProjectLlmRouter.MISSING_VISUAL_ROW_MESSAGE
+                    + "；弹窗规则自学不可用，本次自学零落草稿", // no-cjk-keep: user-facing refusal tail (R63)
                     BizErrorCode.SERVICE_UNAVAILABLE);
         }
 

@@ -2,7 +2,7 @@
 import httpx
 from playwright.sync_api import expect
 
-from conftest import API_BASE, BASE_URL, assert_no_errors, nav_to, row_cmd
+from conftest import API_BASE, BASE_URL, assert_no_errors, nav_to, row_cmd, MOUNT_BUDGET_MS
 
 
 
@@ -60,7 +60,7 @@ def _whitelist_409(collectors, url_part):
 def _click_row_button(page, table_test, row_text, btn_test):
     pass
     row = page.locator(f'[data-test="{table_test}"] tbody tr:has-text("{row_text}")').first
-    expect(row).to_be_visible(timeout=10000)
+    expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)
     row_cmd(page, row, btn_test)
 
 
@@ -87,18 +87,18 @@ def test_m4_project_purge_guard(logged_in, collectors, api_client, uniq):
         expect(page.locator('[data-test="project-table"]').first).to_be_visible(timeout=15000)
 
         _click_row_button(page, "project-table", f"M4删除项目{uniq}A", "purge")
-        expect(page.locator(".el-message").filter(has_text="项目已彻底删除").first).to_be_visible(timeout=10000)
+        expect(page.locator(".el-message").filter(has_text="项目已彻底删除").first).to_be_visible(timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         expect(page.locator(f'[data-test="project-table"] tr:has-text("M4删除项目{uniq}A")')).to_have_count(0)
 
         _click_row_button(page, "project-table", f"M4删除项目{uniq}B", "purge")
         box = page.locator(".el-message-box").filter(has_text="删除确认")
-        expect(box).to_be_visible(timeout=10000)
+        expect(box).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(box).to_contain_text("2 套环境")
         expect(box).to_contain_text("2 条用例")
         expect(box).to_contain_text("不可恢复")
         box.get_by_role("button", name="确认级联删除").click()
 
-        expect(page.locator(".el-message").filter(has_text="项目已彻底删除").first).to_be_visible(timeout=10000)
+        expect(page.locator(".el-message").filter(has_text="项目已彻底删除").first).to_be_visible(timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         expect(page.locator(f'[data-test="project-table"] tr:has-text("M4删除项目{uniq}B")')).to_have_count(0)
 
         page.reload(wait_until="domcontentloaded")
@@ -152,11 +152,11 @@ def test_m4_plan_delete_status(logged_in, collectors, api_client, uniq):
         expect(page.locator('[data-test="plan-table"]').first).to_be_visible(timeout=15000)
 
         _click_row_button(page, "plan-table", f"M4草稿计划{uniq[:6]}", "delete")
-        expect(page.locator(".el-message").filter(has_text="计划已删除").first).to_be_visible(timeout=10000)
+        expect(page.locator(".el-message").filter(has_text="计划已删除").first).to_be_visible(timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         expect(page.locator(f'[data-test="plan-table"] tr:has-text("M4草稿计划{uniq[:6]}")')).to_have_count(0)
 
         row_pub = page.locator(f'[data-test="plan-table"] tbody tr:has-text("M4发布计划{uniq[:6]}")').first
-        expect(row_pub).to_be_visible(timeout=10000)
+        expect(row_pub).to_be_visible(timeout=MOUNT_BUDGET_MS)
         row_pub.locator('[data-test="ra-more"]').click()
         pub_del = page.locator('[data-test="ra-delete"]:visible').first
         expect(pub_del).to_be_visible(timeout=5000)
@@ -169,7 +169,7 @@ def test_m4_plan_delete_status(logged_in, collectors, api_client, uniq):
         # ?projectId persists in the hash URL across reload (header context single source)
         expect(page.locator('[data-test="plan-table"]').first).to_be_visible(timeout=15000)
         _click_row_button(page, "plan-table", f"M4发布计划{uniq[:6]}", "delete")
-        expect(page.locator(".el-message").filter(has_text="计划已删除").first).to_be_visible(timeout=10000)
+        expect(page.locator(".el-message").filter(has_text="计划已删除").first).to_be_visible(timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         expect(page.locator(f'[data-test="plan-table"] tr:has-text("M4发布计划{uniq[:6]}")')).to_have_count(0)
 
         # ③ reload persistence: deleted draft absent from the list (?projectId persists in URL)
@@ -219,10 +219,10 @@ def test_m4_role_tag_blocked(logged_in, collectors, api_client, uniq):
         page.reload(wait_until="domcontentloaded")
         expect(page.locator('[data-test="role-table"]').first).to_be_visible(timeout=15000)
         row = page.locator(f'[data-test="role-table"] tbody tr:has-text("M4角色{uniq[:6]}")').first
-        expect(row).to_be_visible(timeout=10000)
+        expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)
         row.locator('button:has-text("删除")').first.click()
         box = page.locator(".el-message-box").filter(has_text="无法删除")
-        expect(box).to_be_visible(timeout=10000)
+        expect(box).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(box).to_contain_text("1 名用户")
         box.get_by_role("button", name="知道了").click()
         expect(page.locator(f'[data-test="role-table"] tbody tr:has-text("M4角色{uniq[:6]}")')).to_have_count(1)
@@ -233,10 +233,10 @@ def test_m4_role_tag_blocked(logged_in, collectors, api_client, uniq):
         page.reload(wait_until="domcontentloaded")
         expect(page.locator('[data-test="tag-table"]').first).to_be_visible(timeout=15000)
         row = page.locator(f'[data-test="tag-table"] tbody tr:has-text("M4标签{uniq[:6]}")').first
-        expect(row).to_be_visible(timeout=10000)
+        expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)
         row.locator('[data-test="tag-delete-btn"]').first.click()
         box = page.locator(".el-message-box").filter(has_text="无法删除")
-        expect(box).to_be_visible(timeout=10000)
+        expect(box).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(box).to_contain_text("1 条用例")
         box.get_by_role("button", name="知道了").click()
         expect(page.locator(f'[data-test="tag-table"] tbody tr:has-text("M4标签{uniq[:6]}")')).to_have_count(1)
@@ -250,7 +250,7 @@ def test_m4_role_tag_blocked(logged_in, collectors, api_client, uniq):
         row.locator('[data-test="tag-delete-btn"]').first.click()
         box = page.locator(".el-message-box").filter(has_text="无法删除")
         expect(box).to_have_count(0, timeout=3000)
-        expect(page.locator(".el-message").filter(has_text="标签已删除").first).to_be_visible(timeout=10000)
+        expect(page.locator(".el-message").filter(has_text="标签已删除").first).to_be_visible(timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
         assert_no_errors(collectors, "M4 角色/标签引用阻止")
     finally:

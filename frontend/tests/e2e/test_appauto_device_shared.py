@@ -4,7 +4,7 @@ import uuid
 
 import httpx
 import pytest
-from conftest import ADMIN_PASSWORD, TESTER_PASSWORD, api_login, assert_no_errors, mk_tester, add_member
+from conftest import ADMIN_PASSWORD, TESTER_PASSWORD, api_login, assert_no_errors, mk_tester, add_member, MOUNT_BUDGET_MS
 
 pytestmark = pytest.mark.timeout(300)
 
@@ -36,12 +36,12 @@ def pick_project(page, pid):
     page.goto(f"{BASE}/#/appauto/devices?projectId={pid}", wait_until="domcontentloaded")
     page.locator('[data-test="device-wall-page"]').wait_for(state="visible", timeout=15000)
     tbl = page.locator('[data-test="device-wall-table"]')
-    tbl.wait_for(state="visible", timeout=10000)
+    tbl.wait_for(state="visible", timeout=MOUNT_BUDGET_MS)
 
 
 def go_wall(page):
     page.goto(f"{BASE}/#/appauto/devices", wait_until="domcontentloaded")
-    page.locator('[data-test="device-wall-page"]').wait_for(state="visible", timeout=10000)
+    page.locator('[data-test="device-wall-page"]').wait_for(state="visible", timeout=MOUNT_BUDGET_MS)
 
 
 def test_appauto_device_shared_slot(page, collectors):
@@ -99,10 +99,10 @@ def test_appauto_device_shared_slot(page, collectors):
         page.locator('[data-test="device-wall-page"]').wait_for(state="visible", timeout=15000)
         pick_project(page, pid_b)
         brow = page.locator('tbody tr').filter(has_text=dev_name)
-        brow.first.wait_for(state="visible", timeout=10000)
+        brow.first.wait_for(state="visible", timeout=MOUNT_BUDGET_MS)
         brow.locator('[data-test="device-wall-shared-badge"]').first.wait_for(state="visible", timeout=5000)
         occ = brow.locator('[data-test="device-wall-occupancy"]')
-        occ.first.wait_for(state="visible", timeout=10000)
+        occ.first.wait_for(state="visible", timeout=MOUNT_BUDGET_MS)
         assert f"exec-A-{suffix}" in occ.first.inner_text(), "占用列应点名 exec-A"
         assert brow.locator('[data-test="device-wall-edit-btn"]').count() == 0, "共享行对非管理员不应有编辑钮"
         assert brow.locator('[data-test="device-wall-delete-btn"]').count() == 0, "共享行对非管理员不应有删除钮"
@@ -120,14 +120,14 @@ def test_appauto_device_shared_slot(page, collectors):
         assert r4.status_code == 200, f"归还后 B 应可占: st={r4.status_code} {r4.text[:120]}"
         page.locator('[data-test="device-wall-refresh"]').click()
         occ2 = page.locator('tbody tr').filter(has_text=dev_name).locator('[data-test="device-wall-occupancy"]')
-        occ2.first.wait_for(state="visible", timeout=10000)
+        occ2.first.wait_for(state="visible", timeout=MOUNT_BUDGET_MS)
         assert f"exec-B-{suffix}" in occ2.first.inner_text(), "刷新后占用列应换名 exec-B"
 
         page.goto(f"{BASE}/#/appauto/devices", wait_until="domcontentloaded")
-        page.locator('[data-test="device-wall-page"]').wait_for(state="visible", timeout=10000)
+        page.locator('[data-test="device-wall-page"]').wait_for(state="visible", timeout=MOUNT_BUDGET_MS)
         pick_project(page, pid_b)
         brow2 = page.locator('tbody tr').filter(has_text=dev_name)
-        brow2.first.wait_for(state="visible", timeout=10000)
+        brow2.first.wait_for(state="visible", timeout=MOUNT_BUDGET_MS)
         brow2.locator('[data-test="device-wall-shared-badge"]').first.wait_for(state="visible", timeout=5000)
 
         assert_no_errors(collectors, "T331 设备共享位徽章+双项目互斥")

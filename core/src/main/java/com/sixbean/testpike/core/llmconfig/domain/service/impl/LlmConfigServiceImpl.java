@@ -234,10 +234,10 @@ public class LlmConfigServiceImpl implements LlmConfigService {
                 throw new ServiceException("该模型已停用，请启用后再选用——可在「大模型配置」页对该行点「编辑」，"
                         + "在弹窗把「状态」切为「启用」并保存", BizErrorCode.VALIDATION_ERROR).withMessageKey("llmconfig.bind.model_disabled");
             }
-            if (model.modelType() == LlmConfigInput.TYPE_EMBEDDING) {
-                throw new ServiceException("embedding 模型不可作为项目生成模型选用，请选择生成类型模型——"
-                        + "「当前模型」下拉只选「模型类型」为「生成模型」的行"
-                        + "（列表筛选处可选「生成模型」）",
+            if (model.modelType() != LlmConfigInput.TYPE_GENERATION) {
+                throw new ServiceException("仅生成类型模型可作为项目生成模型，embedding 与视觉模型不可选用——" // no-cjk-keep: zh user-facing message pending locale-key migration
+                        + "「当前模型」下拉只选「模型类型」为「生成模型」的行" // no-cjk-keep: zh user-facing message pending locale-key migration
+                        + "（列表筛选处可选「生成模型」）", // no-cjk-keep: zh user-facing message pending locale-key migration
                         BizErrorCode.VALIDATION_ERROR).withMessageKey("llmconfig.bind.embedding_not_allowed");
             }
             jdbcTemplate.update("UPDATE tp_project SET llm_config_id = ?, updated_at = now() WHERE id = ?",
@@ -379,8 +379,7 @@ public class LlmConfigServiceImpl implements LlmConfigService {
                     + "save the row first and run the test from the row's edit dialog so the "
                     + "stored key is used", BizErrorCode.VALIDATION_ERROR).withMessageKey("llmconfig.probe.draft_key_empty");
         }
-        String modelTypeToken = draft.modelType() != null
-                && draft.modelType() == LlmConfigInput.TYPE_EMBEDDING ? "embedding" : "chat";
+        String modelTypeToken = probeModelTypeToken(draft.modelType());
         int timeoutSeconds = Math.max(PROBE_TIMEOUT_MIN, Math.min(PROBE_TIMEOUT_MAX,
                 configReader.getInt(PROBE_TIMEOUT_KEY, PROBE_TIMEOUT_DEFAULT)));
         return probeClient.runProbe(trimOrEmpty(draft.baseUrl()), apiKey,
@@ -390,6 +389,18 @@ public class LlmConfigServiceImpl implements LlmConfigService {
 
     private static String trimOrEmpty(String raw) {
         return raw == null ? "" : raw.trim();
+    }
+
+    /** Tri-state token map for the draft trial run leg: type 3 rides the
+     *  multimodal chat face, type 2 the embeddings face, anything else plain chat. */
+    private static String probeModelTypeToken(Integer modelType) {
+        if (modelType != null && modelType == LlmConfigInput.TYPE_VISUAL) {
+            return "vision";
+        }
+        if (modelType != null && modelType == LlmConfigInput.TYPE_EMBEDDING) {
+            return "embedding";
+        }
+        return "chat";
     }
 
     private LlmConfigBrief mapBrief(ResultSet rs, String source) throws SQLException {
@@ -434,9 +445,9 @@ public class LlmConfigServiceImpl implements LlmConfigService {
                     + "请改为两者之一（正确写法：0=停用、1=启用）", BizErrorCode.VALIDATION_ERROR).withMessageKey("llmconfig.validate.status", input.status());
         }
         int modelType = input.modelTypeOrDefault();
-        if (modelType != LlmConfigInput.TYPE_GENERATION && modelType != LlmConfigInput.TYPE_EMBEDDING) {
-            throw new ServiceException("模型类型仅支持 1=生成 2=embedding，当前 " + input.modelType()
-                    + "——请改为两者之一（正确写法：1=生成模型、2=Embedding 模型）",
+        if (!LlmConfigInput.MODEL_TYPES.contains(modelType)) {
+            throw new ServiceException("模型类型仅支持 1=生成模型、2=Embedding 模型、3=视觉模型，当前 " + input.modelType() // no-cjk-keep: zh user-facing message pending locale-key migration
+                    + "——请改为三者之一，可在「大模型配置」页（/llm-configs）「模型类型」下拉选择", // no-cjk-keep: zh user-facing message pending locale-key migration
                     BizErrorCode.VALIDATION_ERROR).withMessageKey("llmconfig.validate.model_type", input.modelType());
         }
         if (modelType == LlmConfigInput.TYPE_EMBEDDING) {

@@ -19,7 +19,7 @@ import re
 
 from playwright.sync_api import expect
 
-from conftest import BASE_URL, assert_no_errors, sql_query
+from conftest import BASE_URL, assert_no_errors, sql_query, MOUNT_BUDGET_MS, mock_traffic_port
 
 DOCS_URL = f"{BASE_URL}/#/mock/docs"
 SPACES_URL = f"{BASE_URL}/#/mock/spaces"
@@ -89,23 +89,23 @@ def test_t359b_docs_journey_paste_curl_and_card(logged_in, collectors, api_clien
         # The deep link lands in the global header context. Freshly
         # created project = id-fallback (#pid) until the snapshot refreshes.
         expect(page.locator('[data-test="project-ctx-trigger"]')).to_contain_text(
-            str(pid), timeout=10000)
+            str(pid), timeout=MOUNT_BUDGET_MS)
 
         # honest empty state before the paste runs
-        expect(page.locator('[data-test="mock-docs-empty"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="mock-docs-empty"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # paste-a-curl: query params and the path both land as matcher skeleton
         box = page.locator('[data-test="mock-docs-curl-box"]')
         expect(box).to_be_visible(timeout=5000)
         box.locator('[data-test="mock-docs-curl-input"]').fill(
-            f"curl -s 'http://localhost:18086/mocks/{space_key}/api/ping?page=2'"
+            f"curl -s 'http://localhost:{mock_traffic_port()}/mocks/{space_key}/api/ping?page=2'"
         )
         preview = page.locator('[data-test="mock-docs-curl-preview"]')
         expect(preview).to_contain_text("/api/ping", timeout=5000)
 
         page.locator('[data-test="mock-docs-curl-create"]').click()
         card = page.locator('[data-test="mock-docs-card"]')
-        expect(card).to_have_count(1, timeout=10000)
+        expect(card).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         expect(card).to_contain_text("GET", timeout=5000)
         expect(card).to_contain_text("/api/ping", timeout=5000)
         # matcher + response summaries render as plain words, not raw JSON dumps
@@ -119,7 +119,7 @@ def test_t359b_docs_journey_paste_curl_and_card(logged_in, collectors, api_clien
 
         # reload keeps truth: the stub row lives in the DB
         page.reload(wait_until="domcontentloaded")
-        expect(page.locator('[data-test="mock-docs-card"]')).to_have_count(1, timeout=10000)
+        expect(page.locator('[data-test="mock-docs-card"]')).to_have_count(1, timeout=MOUNT_BUDGET_MS)
 
         rows = sql_query(
             f"SELECT matchers_json::text, response_json::text FROM tp_mock_stub "
@@ -150,7 +150,7 @@ def test_t359b_docs_response_sample_block(logged_in, collectors, api_client, uni
         expect(box).to_be_visible(timeout=15000)
         box.locator('[data-test="mock-docs-curl-input"]').fill(
             "\n".join([
-                f"curl -X POST http://localhost:18086/mocks/{space_key}/api/order",
+                f"curl -X POST http://localhost:{mock_traffic_port()}/mocks/{space_key}/api/order",
                 "HTTP/1.1 201 Created",
                 "Content-Type: application/json",
                 "",
@@ -161,7 +161,7 @@ def test_t359b_docs_response_sample_block(logged_in, collectors, api_client, uni
         expect(preview).to_contain_text("POST", timeout=5000)
         page.locator('[data-test="mock-docs-curl-create"]').click()
         card = page.locator('[data-test="mock-docs-card"]')
-        expect(card).to_have_count(1, timeout=10000)
+        expect(card).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         expect(card.locator('[data-test="mock-docs-card-response"]')).to_contain_text(
             "201", timeout=5000)
         expect(card.locator('[data-test="mock-docs-card-response"]')).to_contain_text(
@@ -195,7 +195,7 @@ def test_t359b_docs_help_anchor_and_menu(logged_in, collectors):
         lambda to: expect(page).to_have_url(re.compile(r"/#/mock/spaces\?"), timeout=to),
     )
     expect(page).to_have_url(re.compile(r"/#/mock/spaces\?"), timeout=15000)
-    expect(page.locator('[data-test="header-help-btn"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="header-help-btn"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     page.locator('[data-test="header-help-btn"]').first.click()
     drawer = page.locator('[data-test="help-drawer"]')
     expect(drawer).to_be_visible(timeout=8000)
@@ -205,7 +205,7 @@ def test_t359b_docs_help_anchor_and_menu(logged_in, collectors):
     page.keyboard.press("Escape")
 
     group = page.locator('[data-test="group-mock"]')
-    expect(group).to_be_visible(timeout=10000)
+    expect(group).to_be_visible(timeout=MOUNT_BUDGET_MS)
     leaf = page.locator('[data-test="menu-mock-spaces"]')
     # the group opens on click but re-clicking toggles it closed — expand only
     # when the leaf is not already visible (landing on this route usually

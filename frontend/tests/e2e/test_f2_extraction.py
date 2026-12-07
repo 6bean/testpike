@@ -8,7 +8,7 @@ import httpx
 from playwright.sync_api import TimeoutError as PWTimeoutError, expect
 
 from conftest import (ADMIN_PASSWORD, API_BASE, BASE_URL, assert_no_errors,
-                      api_login, inject_user_token, sql_query, teardown_extraction_case)
+                      api_login, inject_user_token, sql_query, teardown_extraction_case, MOUNT_BUDGET_MS)
 
 BAD_MODEL = "__no_such_model_e2e__"
 
@@ -64,7 +64,7 @@ def open_extract_dialog(page, row_name):
     expect(row).to_be_visible(timeout=15000)
     row.locator('[data-test="ra-extract"]').click()
     dialog = page.locator('[data-test="extract-dialog"]')
-    expect(dialog).to_be_visible(timeout=10000)
+    expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
     return dialog
 
 
@@ -90,7 +90,7 @@ def test_f2_extraction_preview_confirm(page, collectors, api_client, uniq):
         doc_page(page, pid)
 
         dialog = open_extract_dialog(page, name)
-        expect(dialog.locator('[data-test="extract-initial-block"]')).to_be_visible(timeout=10000)
+        expect(dialog.locator('[data-test="extract-initial-block"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(dialog).to_contain_text("由 AI 从文档分块中提取需求点")
         expect(dialog.locator('[data-test="extract-submit-btn"]')).to_be_visible()
 
@@ -125,12 +125,12 @@ def test_f2_extraction_preview_confirm(page, collectors, api_client, uniq):
                 lambda r: "/chunks/" in r.url and r.status == 200, timeout=15000):
             src_btn.first.click()
         viewer = page.locator('[data-test="extract-source-dialog"]')
-        expect(viewer).to_be_visible(timeout=10000)
+        expect(viewer).to_be_visible(timeout=MOUNT_BUDGET_MS)
         chunk_text = viewer.locator('[data-test="extract-source-content"]').inner_text()
         assert ("提现" in chunk_text or "风控" in chunk_text), \
             f"原文分块应含源文档业务词: {chunk_text[:200]}"
         viewer.locator('[data-test="extract-source-close-btn"]').click()
-        expect(viewer).to_be_hidden(timeout=10000)
+        expect(viewer).to_be_hidden(timeout=MOUNT_BUDGET_MS)
 
         for i in (0, 1):
             rows.nth(i).locator(".el-checkbox").click()
@@ -141,21 +141,21 @@ def test_f2_extraction_preview_confirm(page, collectors, api_client, uniq):
             has_text=re.compile("已入库 2 条需求点（跳过 0 条，发出更新提案 \\d+ 条）")).first).to_be_visible(timeout=15000)
 
         stored = dialog.locator('[data-test="extract-stored-tag"]')
-        expect(stored).to_have_count(2, timeout=10000)
+        expect(stored).to_have_count(2, timeout=MOUNT_BUDGET_MS)
         disabled_cb = dialog.locator(
             '[data-test="extract-table"] tbody tr .el-checkbox.is-disabled')
         expect(disabled_cb.first).to_be_visible(timeout=5000)
 
         dialog.locator('[data-test="extract-close-btn"]').click()
-        page.wait_for_selector('[data-test="extract-dialog"]', state="hidden", timeout=10000)
+        page.wait_for_selector('[data-test="extract-dialog"]', state="hidden", timeout=MOUNT_BUDGET_MS)
         page.reload(wait_until="domcontentloaded")
         row = page.locator('[data-test="doc-table"] tbody tr').filter(has_text=name).first
         expect(row).to_be_visible(timeout=15000)
-        expect(row.locator('[data-test="doc-status-tag"]')).to_have_text("已提取", timeout=10000)
+        expect(row.locator('[data-test="doc-status-tag"]')).to_have_text("已提取", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         assert sql(f"SELECT status FROM tp_document WHERE id={doc_id}") == "4"
 
         open_extract_dialog(page, name)
-        expect(dialog.locator('[data-test="extract-stored-tag"]')).to_have_count(2, timeout=10000)
+        expect(dialog.locator('[data-test="extract-stored-tag"]')).to_have_count(2, timeout=MOUNT_BUDGET_MS)
         dialog.locator('[data-test="extract-close-btn"]').click()
 
         reqs = sql(f"SELECT count(*) FROM tp_requirement WHERE project_id={pid} "
@@ -198,16 +198,16 @@ def test_f2_extraction_failure_retry(page, collectors, api_client, uniq):
 
         err = dialog.locator('[data-test="extract-error-block"]')
         expect(err).to_be_visible(timeout=150000)
-        expect(dialog.locator('[data-test="extract-error-alert"]')).to_contain_text("提取", timeout=10000)
+        expect(dialog.locator('[data-test="extract-error-alert"]')).to_contain_text("提取", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         st = sql(f"SELECT status||'|'||coalesce(left(extract_error,20),'') FROM tp_document WHERE id={doc_id}")
         code, _sep, msg = st.partition("|")
         assert code == "1", f"失败后应回退 status=1，实际 {st}"
         assert "提取" in msg or "需求点" in msg, f"extract_error 应人话含提取关键词，实际 {st}"
 
         dialog.locator('[data-test="extract-close-btn"]').click()
-        page.wait_for_selector('[data-test="extract-dialog"]', state="hidden", timeout=10000)
+        page.wait_for_selector('[data-test="extract-dialog"]', state="hidden", timeout=MOUNT_BUDGET_MS)
         open_extract_dialog(page, name)
-        expect(dialog.locator('[data-test="extract-retry-btn"]')).to_be_visible(timeout=10000)
+        expect(dialog.locator('[data-test="extract-retry-btn"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         dialog.locator('[data-test="extract-retry-btn"]').click()
         expect(err).to_have_count(0, timeout=150000)
         wait_extraction_ready(dialog)
@@ -424,7 +424,7 @@ def test_f2_reextract_tri_state_disposition(page, collectors, api_client, uniq):
                    f" AND id={id_keep}") == "1", "KEEP_AS_IS must leave the existing row intact"
 
         dialog.locator('[data-test="extract-close-btn"]').click()
-        page.wait_for_selector('[data-test="extract-dialog"]', state="hidden", timeout=10000)
+        page.wait_for_selector('[data-test="extract-dialog"]', state="hidden", timeout=MOUNT_BUDGET_MS)
         assert_no_errors(collectors, "F2 重提取三态处置门 全链")
     finally:
         teardown_extraction_case(api_client, doc1_id, pid, token=token)

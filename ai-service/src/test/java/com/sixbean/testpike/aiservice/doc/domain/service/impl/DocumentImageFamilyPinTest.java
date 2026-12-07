@@ -1,5 +1,6 @@
 package com.sixbean.testpike.aiservice.doc.domain.service.impl;
 
+import com.sixbean.testpike.aiservice.llm.domain.component.ProjectLlmRouter;
 import com.sixbean.testpike.aiservice.doc.api.dto.ImageTranscribeOutcome;
 import com.sixbean.testpike.aiservice.doc.domain.component.VisionOutputSchema;
 import com.sixbean.testpike.aiservice.gen.infrastructure.remote.CoreGateway;
@@ -90,7 +91,7 @@ class DocumentImageFamilyPinTest extends ImageTranscriberTestHarness {
     void seamWithoutReaderKeepsTheBuiltinContractAndNamesNoVersion() {
         DocumentImageTranscriberImpl seam = new DocumentImageTranscriberImpl(coreGateway, bytesFetcher,
                 llmFallbackChain, aiCallLogWriter, ocrFallbackReader, store, visionRunRecorder,
-                visionMaterialArchive);
+                visionMaterialArchive, llmRouter);
 
         VisionPromptFamilyReader.ResolvedFamily transcript = seam.resolveTranscribeFamily();
         VisionPromptFamilyReader.ResolvedFamily summary = seam.resolveSummaryFamily();

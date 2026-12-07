@@ -19,7 +19,7 @@ from playwright.sync_api import expect
 
 import re
 
-from conftest import BASE_URL, assert_no_errors, sql_query
+from conftest import BASE_URL, assert_no_errors, sql_query, MOUNT_BUDGET_MS
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 SPACES_URL = f"{BASE_URL}/#/mock/spaces"
@@ -44,16 +44,23 @@ def test_t359a_spaces_journey_create_publish(logged_in, collectors, api_client, 
         # header context. The landing is proven through the live request:
         # with the project picked, the space list is fetched scoped to it
         # (an unlanded context renders the no-project block instead).
-        expect(page.locator('[data-test="mock-spaces-no-project"]')).to_have_count(0, timeout=10000)
+        expect(page.locator('[data-test="mock-spaces-no-project"]')).to_have_count(0, timeout=MOUNT_BUDGET_MS)
         # the screening controls render only while the context holds a project
-        expect(page.locator('[data-test="mock-spaces-search"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="mock-spaces-search"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # serving-root bar quotes the supply gate verbatim (no invented host);
         # the traffic base-path config value is '/mocks' (no trailing slash —
         # space routes append '/{spaceKey}' on top of it)
         bar = page.locator('[data-test="mock-spaces-serving"]')
         expect(bar).to_be_visible(timeout=8000)
-        expect(bar).to_contain_text("http://localhost:18086/mocks", timeout=5000)
+        # The address is deployment configuration (public base + traffic
+        # prefix), so the expected text is read from the same door the page
+        # calls instead of naming a port in the spec — a literal here only
+        # ever matched the slot that seeded the factory default.
+        serving = api_client.get("/mock/serving-url").json()["data"]
+        serving_root = f"{serving['publicBaseUrl']}{serving['trafficBasePath']}"
+        assert serving_root.endswith("/mocks"), f"unexpected traffic prefix: {serving_root}"
+        expect(bar).to_contain_text(serving_root, timeout=5000)
 
         # fresh project = honest empty state before the dialog runs
         expect(page.locator('[data-test="mock-spaces-table"]')).to_be_visible(timeout=8000)
@@ -73,7 +80,7 @@ def test_t359a_spaces_journey_create_publish(logged_in, collectors, api_client, 
 
         # the row lands as a draft with its routing key visible
         row = page.locator('[data-test="mock-spaces-table"] tbody tr')
-        expect(row).to_have_count(1, timeout=10000)
+        expect(row).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         expect(row).to_contain_text(space_key, timeout=5000)
         expect(row).to_contain_text("草稿", timeout=5000)
 
@@ -81,12 +88,12 @@ def test_t359a_spaces_journey_create_publish(logged_in, collectors, api_client, 
         row.locator('[data-test="mock-spaces-publish"]').click()
         page.locator('.el-message-box__btns button.el-button--primary').click()
         badge = page.locator('[data-test="mock-spaces-status"]').first
-        expect(badge).to_contain_text("已发布", timeout=10000)
+        expect(badge).to_contain_text("已发布", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
         # reload keeps truth: the row is still published (status lives in the DB)
         page.reload(wait_until="domcontentloaded")
         expect(page.locator('[data-test="mock-spaces-table"] tbody tr')).to_contain_text(
-            "已发布", timeout=10000)
+            "已发布", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
         assert_no_errors(collectors, "T359a spaces workbench journey")
     finally:
@@ -104,7 +111,7 @@ def test_t359a_help_anchor_mock_chapter(logged_in, collectors):
     # the dashboard leaf (domain O) and the chapter assertion misreads.
     expect(page).to_have_url(re.compile(r"/#/mock/spaces"), timeout=15000)
     expect(page.locator('[data-test="mock-spaces-page"]')).to_be_visible(timeout=15000)
-    expect(page.locator('[data-test="header-help-btn"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="header-help-btn"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     page.locator('[data-test="header-help-btn"]').first.click()
     drawer = page.locator('[data-test="help-drawer"]')
     expect(drawer).to_be_visible(timeout=8000)
@@ -120,7 +127,7 @@ def test_t359a_menu_leaf_visible(logged_in, collectors):
     """Sidebar renders the workbench leaf inside the API-Mocking group."""
     page = logged_in
     group = page.locator('[data-test="group-mock"]')
-    expect(group).to_be_visible(timeout=10000)
+    expect(group).to_be_visible(timeout=MOUNT_BUDGET_MS)
     group.locator("> .el-sub-menu__title").first.click()
     leaf = page.locator('[data-test="menu-mock-spaces"]')
     expect(leaf).to_be_visible(timeout=8000)

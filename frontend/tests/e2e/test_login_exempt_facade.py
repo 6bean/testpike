@@ -20,6 +20,7 @@ assertion, so a missing refusal could never pass silently and no other
 """
 import pytest
 from conftest import (
+    MOUNT_BUDGET_MS,
     BASE_URL,
     assert_no_errors,
     purge_project,
@@ -47,7 +48,7 @@ def open_exempt_dialog(page, env_name):
     # second open (vision leg walks several env rows) would resolve the menu
     # item twice and trip strict mode. Visible-only keeps the live instance.
     page.locator('[data-test="ra-exempt"]:visible').first.click()
-    expect(page.locator('[data-test="login-exempt-dialog"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="login-exempt-dialog"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
 
 def declare(page, pick_kind, fill_accounts=None, cred_key=None):
@@ -81,7 +82,7 @@ def test_login_exempt_facade_four_states(logged_in, collectors, api_client, uniq
 
         # State 1: honest undeclared — the light says nothing was registered.
         status_tag = page.locator('[data-test="exempt-status-tag"]')
-        expect(status_tag).to_have_text("未登记", timeout=10000)
+        expect(status_tag).to_have_text("未登记", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         gauge = assert_dialog_zero_phantom_scrollbar(
             page, '[data-test="login-exempt-dialog"]')
         print(f"[GAUGE] login-exempt-dialog(undeclared) {gauge}")
@@ -89,12 +90,12 @@ def test_login_exempt_facade_four_states(logged_in, collectors, api_client, uniq
 
         # State 2: whitelist declaration lands as pending re-check (server truth).
         declare(page, KIND_WHITELIST_LABEL, fill_accounts=[ACCOUNT])
-        expect(status_tag).to_have_text("待复核", timeout=10000)
+        expect(status_tag).to_have_text("待复核", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
         # State 3: the passing observation moves it to passed with server wording
         # and a timestamp; the page only echoes what the verdict table returned.
         review_with_signal(page, SIGNAL_OK_LABEL)
-        expect(status_tag).to_have_text("复核通过", timeout=10000)
+        expect(status_tag).to_have_text("复核通过", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         expect(page.locator('[data-test="exempt-review-detail"]')).to_be_visible()
         expect(page.locator('[data-test="exempt-reviewed-at"]')).to_be_visible()
         gauge = assert_dialog_zero_phantom_scrollbar(
@@ -105,8 +106,8 @@ def test_login_exempt_facade_four_states(logged_in, collectors, api_client, uniq
         # passed declaration is not overwritten.
         fake_key = f"AV_MISSING_{uniq}"
         declare(page, KIND_MASTER_LABEL, cred_key=fake_key)
-        expect(page.locator(".el-message--error")).to_contain_text("尚未建档", timeout=10000)
-        expect(status_tag).to_have_text("复核通过", timeout=10000)
+        expect(page.locator(".el-message--error")).to_contain_text("尚未建档", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
+        expect(status_tag).to_have_text("复核通过", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
         api_view = api_client.get(f"/login-exempt/{env_id}").json()["data"]
         assert api_view["declared"] is True

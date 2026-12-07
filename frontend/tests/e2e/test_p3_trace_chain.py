@@ -3,7 +3,7 @@ import uuid
 
 from playwright.sync_api import expect
 
-from conftest import BASE_URL, assert_no_errors, nav_to, row_cmd, sql_query
+from conftest import BASE_URL, MOUNT_BUDGET_MS, assert_no_errors, nav_to, row_cmd, sql_query
 
 
 
@@ -58,7 +58,7 @@ def _open_req_page(page):
     # redirect); navigate the host leaf then switch tabs (k7 spectrum).
     nav_to(page, "需求提取", "/extraction", '[data-test="extraction-tabs"]', submenu="设计用例")
     page.locator('[data-test="extraction-tab-requirements"]').click()
-    expect(page.locator('[data-test="project-ctx-select"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="project-ctx-select"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
 
 def _select_req_project(page, project_name):
@@ -84,7 +84,7 @@ def test_p3_trace_chain_forward_and_direct(logged_in, api_client, collectors, un
         page.reload(wait_until="domcontentloaded")
         _open_req_page(page)
         _select_req_project(page, pname)
-        expect(page.locator('[data-test="req-table"]')).to_contain_text(f"登录需求_{uniq}", timeout=10000)
+        expect(page.locator('[data-test="req-table"]')).to_contain_text(f"登录需求_{uniq}", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese fixture text is the assertion target
 
         orphan_row = page.locator('tbody tr.el-table__row').filter(has_text=f"孤儿需求_{uniq}").first
         row_cmd(page, orphan_row, "trace")
@@ -109,18 +109,18 @@ def test_p3_trace_chain_forward_and_direct(logged_in, api_client, collectors, un
         defect_node.locator(".el-link").first.click()
         page.wait_for_url("**/defects**", timeout=15000)
         expect(page.locator('[data-test="defect-filter-keyword"]')).to_have_value(
-            f"登录崩溃_{uniq}", timeout=10000)
+            f"登录崩溃_{uniq}", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese fixture text is the assertion target
         expect(page.locator('[data-test="defect-table"], .el-table').first).to_contain_text(
-            f"BUG-{uniq[:6].upper()}", timeout=10000)
+            f"BUG-{uniq[:6].upper()}", timeout=MOUNT_BUDGET_MS)
 
         page.go_back()
-        expect(panel).to_be_visible(timeout=10000)
-        expect(panel).to_contain_text(case_no, timeout=10000)
+        expect(panel).to_be_visible(timeout=MOUNT_BUDGET_MS)
+        expect(panel).to_contain_text(case_no, timeout=MOUNT_BUDGET_MS)
         page.locator('[data-test="trace-node-case"]').first.locator(".el-link").first.click()
         page.wait_for_url("**/cases/**", timeout=15000)
-        expect(page.locator('[data-test="case-detail-root"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="case-detail-root"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="case-trace-block"]')).to_contain_text(
-            f"登录需求_{uniq}", timeout=10000)
+            f"登录需求_{uniq}", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese fixture text is the assertion target
         expect(page.locator('[data-test="case-trace-block"]')).to_contain_text(
             f"BUG-{uniq[:6].upper()}")
         assert_no_errors(collectors, "P3 正向追溯链直达")
@@ -147,7 +147,7 @@ def test_p3_trace_chain_reverse_case_page(logged_in, api_client, collectors, uni
         expect(page.locator(".dashboard-root")).to_be_visible(timeout=15000)
         page.goto(f"{BASE_URL}/#/cases/{case['id']}", wait_until="domcontentloaded")
         block = page.locator('[data-test="case-trace-block"]')
-        expect(block).to_be_visible(timeout=10000)
+        expect(block).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="trace-root-case"]').first).to_contain_text(case["caseNo"])
         expect(page.locator('[data-test="trace-root-exec"]').first).to_contain_text("冒烟批次")
         req_node = page.locator('[data-test="trace-node-requirement"]').first
@@ -157,9 +157,9 @@ def test_p3_trace_chain_reverse_case_page(logged_in, api_client, collectors, uni
         req_node.locator(".el-link").first.click()
         page.wait_for_url("**/requirements**", timeout=15000)
         expect(page.locator('[data-test="req-filter-keyword"]')).to_have_value(
-            f"结算需求_{uniq}", timeout=10000)
+            f"结算需求_{uniq}", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese fixture text is the assertion target
         expect(page.locator('[data-test="req-table"]')).to_contain_text(
-            f"结算需求_{uniq}", timeout=10000)
+            f"结算需求_{uniq}", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese fixture text is the assertion target
         assert_no_errors(collectors, "P3 反向追溯链直达")
     finally:
         sql_query(f"DELETE FROM tp_exec_task WHERE project_id={pid}")

@@ -6,7 +6,8 @@ import re
 from playwright.sync_api import expect
 
 from conftest import (BASE_URL, assert_no_errors,
-                      open_apitest_datasource_item, sql_query)
+                      open_apitest_datasource_item, sql_query, MOUNT_BUDGET_MS,
+                      whitelist_expected_reject)
 
 SPACES_URL = f"{BASE_URL}/#/mock/spaces"
 
@@ -78,21 +79,21 @@ def test_t359c_case_list_jump_origin_back(logged_in, collectors, api_client, uni
         # has no space id, so the redirect drops the visitor on the spaces
         # list WITH the tab+source intent; opening the row forwards both.
         # (Query key order is insertion-driven — assert membership, not a prefix.)
-        expect(page).to_have_url(re.compile(r"/#/mock/spaces\?"), timeout=10000)
+        expect(page).to_have_url(re.compile(r"/#/mock/spaces\?"), timeout=MOUNT_BUDGET_MS)
         landed = page.evaluate("() => location.hash")
         assert f"projectId={pid}" in landed and "source=case-flip" in landed and "tab=docs" in landed, landed
         page.locator('[data-test="mock-spaces-open-workbench"]').first.click()
         expect(page).to_have_url(
-            re.compile(rf"/#/mock/spaces/{space_id}\?projectId={pid}"), timeout=10000)
-        expect(page.locator('[data-test="mock-docs-page"]')).to_be_visible(timeout=10000)
+            re.compile(rf"/#/mock/spaces/{space_id}\?projectId={pid}"), timeout=MOUNT_BUDGET_MS)
+        expect(page.locator('[data-test="mock-docs-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         bar = page.locator('[data-test="mock-docs-origin-bar"]')
-        expect(bar).to_be_visible(timeout=10000)
+        expect(bar).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(bar).to_contain_text("用例升格", timeout=5000)
 
         page.locator('[data-test="mock-docs-origin-back"]').click()
         # the ride key (source) is dropped on the way back; the project filter stays
         expect(page).to_have_url(
-            re.compile(rf"/#/cases\?projectId={pid}(&|$)"), timeout=10000)
+            re.compile(rf"/#/cases\?projectId={pid}(&|$)"), timeout=MOUNT_BUDGET_MS)
         assert "source=" not in page.url, f"ride key lingered on the way back: {page.url}"
 
         assert_no_errors(collectors, "T359c case-list jump + origin back")
@@ -117,18 +118,18 @@ def test_t359c_apitest_jump_openapi_badge(logged_in, collectors, api_client, uni
 
         # AN-4 two-stage landing (same spectra as the case-flip door):
         # list carries tab+source, opening the row forwards them.
-        expect(page).to_have_url(re.compile(r"/#/mock/spaces\?"), timeout=10000)
+        expect(page).to_have_url(re.compile(r"/#/mock/spaces\?"), timeout=MOUNT_BUDGET_MS)
         landed = page.evaluate("() => location.hash")
         assert f"projectId={pid}" in landed and "source=openapi" in landed and "tab=docs" in landed, landed
         page.locator('[data-test="mock-spaces-open-workbench"]').first.click()
         expect(page).to_have_url(
-            re.compile(rf"/#/mock/spaces/{space_id}\?projectId={pid}"), timeout=10000)
+            re.compile(rf"/#/mock/spaces/{space_id}\?projectId={pid}"), timeout=MOUNT_BUDGET_MS)
         bar = page.locator('[data-test="mock-docs-origin-bar"]')
-        expect(bar).to_be_visible(timeout=10000)
+        expect(bar).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(bar).to_contain_text("契约直出", timeout=5000)
 
         card = page.locator('[data-test="mock-docs-card"]')
-        expect(card).to_have_count(1, timeout=10000)
+        expect(card).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         expect(card.locator('[data-test="mock-docs-source-tag"]')).to_contain_text(
             "契约直出", timeout=5000)
         # an openapi rule knows its door: the return affordance is rendered
@@ -136,7 +137,7 @@ def test_t359c_apitest_jump_openapi_badge(logged_in, collectors, api_client, uni
 
         page.locator('[data-test="mock-docs-origin-back"]').click()
         expect(page).to_have_url(
-            re.compile(rf"/#/api-test\?projectId={pid}(&|$)"), timeout=10000)
+            re.compile(rf"/#/api-test\?projectId={pid}(&|$)"), timeout=MOUNT_BUDGET_MS)
 
         assert_no_errors(collectors, "T359c api-test jump + openapi badge")
     finally:
@@ -163,8 +164,8 @@ def test_t359c_case_flip_card_door_to_detail(logged_in, collectors, api_client, 
             "用例升格", timeout=5000)
         card.locator('[data-test="mock-docs-source-jump"]').click()
 
-        expect(page).to_have_url(f"{BASE_URL}/#/cases/{case_id}", timeout=10000)
-        expect(page.locator('[data-test="case-detail-root"]')).to_be_visible(timeout=10000)
+        expect(page).to_have_url(f"{BASE_URL}/#/cases/{case_id}", timeout=MOUNT_BUDGET_MS)
+        expect(page.locator('[data-test="case-detail-root"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="detail-title"]')).to_contain_text(
             f"升格来源用例 {uniq}", timeout=5000)
 
@@ -189,12 +190,23 @@ def test_t359c_fake_spaceid_falls_back_honestly(logged_in, collectors, api_clien
 
         # honest consumption: no guess-to-first-space, a named missing state
         missing = page.locator('[data-test="mock-workbench-space-missing"]')
-        expect(missing).to_be_visible(timeout=10000)
+        expect(missing).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(missing).to_contain_text("仿真空间")
         # and the door back to the list works — the real space waits there
         missing.get_by_role("button").click()
-        expect(page.locator('[data-test="mock-spaces-page"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="mock-spaces-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
+        # The fake spaceId probe makes exactly one business reject: the workbench
+        # still fetches its stub page for the URL-carried id and the server
+        # answers HTTP 400 (evidence: r43 window log, url
+        # /api/v1/mock/spaces/999999/stubs/page). Consume the shared
+        # per-endpoint exemption channel (same precedent as
+        # test_document_batch_upload) so the intentional probe does not trip
+        # the zero-tolerance net monitor. Count asserted: a missing reject can
+        # never turn into a silent pass.
+        assert whitelist_expected_reject(
+            collectors, "/stubs/page?page=1&pageSize=20", status=400) == 1, \
+            "fake spaceId must trigger exactly one named stubs-page reject"
         assert_no_errors(collectors, "T359c fake spaceId honest fallback")
     finally:
         sql_query(f"DELETE FROM tp_mock_stub WHERE space_id = {space_id}")

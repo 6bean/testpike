@@ -21,7 +21,7 @@ import uuid
 import httpx
 import pytest
 from conftest import (ADMIN_PASSWORD, API_BASE, BASE_URL, api_login,
-                      assert_no_errors)
+                      assert_no_errors, MOUNT_BUDGET_MS)
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(420)
@@ -89,35 +89,35 @@ def test_element_library_full_spectrum(page, collectors, uniq):
         expect(page.locator(PAGE)).to_be_visible(timeout=15000)
 
         # -- 1. worst-scale pagination: 20 rows on page 1, 10 on page 2 ------
-        expect(page.locator(ROWS_SEL)).to_have_count(20, timeout=10000)
+        expect(page.locator(ROWS_SEL)).to_have_count(20, timeout=MOUNT_BUDGET_MS)
         expect(page.locator("[data-test='element-pagination']")).to_be_visible()
         page.locator("[data-test='element-pagination'] .btn-next").first.click()
-        expect(page.locator(ROWS_SEL)).to_have_count(10, timeout=10000)
+        expect(page.locator(ROWS_SEL)).to_have_count(10, timeout=MOUNT_BUDGET_MS)
         assert "page=2" in page.url, f"page state missing from URL: {page.url}"
 
         # -- 2. reload lands the same segment straight from the URL ------------
         deep = page.url
         page.goto(f"{BASE_URL}/#/dashboard", wait_until="domcontentloaded")
         page.goto(deep, wait_until="domcontentloaded")
-        expect(page.locator(ROWS_SEL)).to_have_count(10, timeout=10000)
+        expect(page.locator(ROWS_SEL)).to_have_count(10, timeout=MOUNT_BUDGET_MS)
 
         # -- 3. type filter narrows to the real OCR set and survives reload --
         page.locator("[data-test='element-keyword']").fill(f"E{uniq}-")
         page.locator("[data-test='element-type-filter']").click()
         page.locator(".el-select-dropdown__item", has_text="OCR").last.click()
         page.locator("[data-test='element-query-btn']").click()
-        expect(page.locator(ROWS_SEL)).to_have_count(10, timeout=10000)
+        expect(page.locator(ROWS_SEL)).to_have_count(10, timeout=MOUNT_BUDGET_MS)
         assert "locatorType=OCR" in page.url, f"filter missing from URL: {page.url}"
         filt_url = page.url
         page.goto(f"{BASE_URL}/#/dashboard", wait_until="domcontentloaded")
         page.goto(filt_url, wait_until="domcontentloaded")
         expect(page.locator("[data-test='element-type-filter']"))\
-            .to_contain_text("OCR", timeout=10000)
-        expect(page.locator(ROWS_SEL)).to_have_count(10, timeout=10000)
+            .to_contain_text("OCR", timeout=MOUNT_BUDGET_MS)
+        expect(page.locator(ROWS_SEL)).to_have_count(10, timeout=MOUNT_BUDGET_MS)
 
         # -- 4. create through the dialog, then reload persistence -----------
         page.locator("[data-test='element-reset-btn']").click()
-        expect(page.locator(ROWS_SEL)).to_have_count(20, timeout=10000)
+        expect(page.locator(ROWS_SEL)).to_have_count(20, timeout=MOUNT_BUDGET_MS)
         new_name = f"Created{uniq}"
         page.locator("[data-test='element-create-btn']").click()
         expect(page.locator("[data-test='element-form-dialog']")).to_be_visible()
@@ -134,7 +134,7 @@ def test_element_library_full_spectrum(page, collectors, uniq):
 
         page.goto(f"{BASE_URL}/#/appauto/elements?projectId={pid}&keyword={new_name}",
                   wait_until="domcontentloaded")
-        expect(page.locator("[data-test='element-name']")).to_have_count(1, timeout=10000)
+        expect(page.locator("[data-test='element-name']")).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         listed = _list_count(pid, h, keyword=new_name)
         assert len(listed) == 1 and listed[0]["name"] == new_name, str(listed)[:300]
         new_id = listed[0]["id"]
@@ -148,7 +148,7 @@ def test_element_library_full_spectrum(page, collectors, uniq):
         expect(page.locator(".el-message--success").last).to_be_visible(timeout=8000)
         page.goto(f"{BASE_URL}/#/appauto/elements?projectId={pid}&keyword={renamed}",
                   wait_until="domcontentloaded")
-        expect(page.locator("[data-test='element-name']")).to_have_count(1, timeout=10000)
+        expect(page.locator("[data-test='element-name']")).to_have_count(1, timeout=MOUNT_BUDGET_MS)
 
         # -- 6. delete through the confirm box -> gone from DOM and API ------
         page.locator("[data-test='element-delete-btn']").first.click()
@@ -156,7 +156,7 @@ def test_element_library_full_spectrum(page, collectors, uniq):
         expect(page.locator(".el-message--success").last).to_be_visible(timeout=8000)
         page.goto(f"{BASE_URL}/#/appauto/elements?projectId={pid}&keyword={renamed}",
                   wait_until="domcontentloaded")
-        expect(page.locator("[data-test='element-name']")).to_have_count(0, timeout=10000)
+        expect(page.locator("[data-test='element-name']")).to_have_count(0, timeout=MOUNT_BUDGET_MS)
         assert _list_count(pid, h, keyword=renamed) == [], "deleted element still in API"
 
         assert_no_errors(collectors, "element-library full spectrum")

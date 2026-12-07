@@ -223,7 +223,10 @@ class McpAuthTemplateServiceTest {
                 templateInput("只读套装", List.of("kb_search"), 1, null)).id();
         mcpAuthTemplateService.putProjectAuth(1L, PROJ, new ProjectMcpAuthInput(tid, 1));
 
-        List<McpAssemblyServer> scoped = mcpConsumptionService.getAssemblyServers(PROJ);
+        // Token-scoped: the shared dev DB may carry servers filed by other
+        // suites; only this run's rows may change what the fixture asserts (R37).
+        List<McpAssemblyServer> scoped = mcpConsumptionService.getAssemblyServers(PROJ).stream()
+                .filter(s -> s.name().startsWith(token)).toList();
         assertEquals(1, scoped.size());
         assertEquals(List.of("kb_search"), scoped.get(0).toolNames(),
                 "交集=勾选集∩模板名集（保快照原序）");

@@ -4,7 +4,7 @@ import uuid
 
 import httpx
 import pytest
-from conftest import ADMIN_PASSWORD, BASE_URL, api_login, assert_no_errors, open_journey_leaf
+from conftest import ADMIN_PASSWORD, BASE_URL, api_login, assert_no_errors, open_journey_leaf, MOUNT_BUDGET_MS
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(300)
@@ -49,10 +49,10 @@ def test_appauto_engine_center_page(page, collectors):
 
     try:
         open_journey_leaf(page, "menu-engine-center", "appauto")
-        expect(page.locator('[data-test="engine-center-page"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="engine-center-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         grid = page.locator('[data-test="engine-center-grid"]')
-        expect(grid).to_be_visible(timeout=10000)
+        expect(grid).to_be_visible(timeout=MOUNT_BUDGET_MS)
         mw_card = page.locator('[data-test="engine-card-MOBILEWRIGHT"]')
         expect(mw_card).to_contain_text("Mobilewright")
         expect(mw_card).to_contain_text("Android")
@@ -78,10 +78,10 @@ def test_appauto_engine_center_page(page, collectors):
         expect(drawer).to_be_hidden(timeout=8000)
         assert sql("SELECT name FROM tp_appauto_engine WHERE code='HYPIUM'") == new_name
         page.goto(f"{BASE_URL}/#/appauto/engines", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="engine-center-page"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="engine-center-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="engine-center-skeleton"]')).to_be_hidden(timeout=15000)
         cb = page.locator('[data-test="engine-center-show-disabled"]')
-        expect(cb).to_be_visible(timeout=10000)
+        expect(cb).to_be_visible(timeout=MOUNT_BUDGET_MS)
         cb.locator("input").check()
         expect(cb.locator("input")).to_be_checked()
         expect(page.locator('[data-test="engine-card-HYPIUM"]')).to_contain_text(new_name, timeout=8000)

@@ -175,4 +175,83 @@ class ProjectLlmRouterTest {
                     "fallback text must name the settings pages and the config keys (R32): " + line);
         }
     }
+
+    private CoreGateway visualCatalogueGateway(java.util.List<LlmConfigBrief> rows) {
+        return new CoreGateway("http://localhost:8083") {
+            @Override
+            public java.util.List<LlmConfigBrief> listEnabledVisualConfigs() {
+                return rows;
+            }
+
+            @Override
+            public String getSysConfig(String key) {
+                return null;
+            }
+        };
+    }
+
+    // Vision faces read the model name from the type-3 catalogue rows
+    // (default row first), never from a free-standing system config key.
+    @Test
+    void visualRouteReturnsDefaultVisualCatalogueRow() {
+        LlmConfigBrief head = new LlmConfigBrief(9L, "vision-main", "openai",
+                "gpt-4o-mini-vision", "sk-v", "https://api.vision.test/v1", "default",
+                null, null, 3, null, null);
+        LlmConfigBrief tail = new LlmConfigBrief(10L, "vision-alt", "openai",
+                "other-vision", "sk-alt", "https://alt.test/v1", "default",
+                null, null, 3, null, null);
+        ProjectLlmRouter router = new ProjectLlmRouter(
+                visualCatalogueGateway(java.util.List.of(head, tail)), new LlmProperties());
+
+        LlmEndpointConfig cfg = router.visualRoute(10L);
+        assertEquals("gpt-4o-mini-vision", cfg.modelName(), "default row sits at the catalogue head");
+        assertEquals("https://api.vision.test/v1", cfg.baseUrl());
+        assertEquals(LlmEndpointConfig.SOURCE_DEFAULT, cfg.source());
+        assertEquals("sk-v", cfg.apiKey());
+    }
+
+    @Test
+    void visualRouteReturnsNullWhenCatalogueHasNoUsableRow() {
+        LlmConfigBrief blankName = new LlmConfigBrief(11L, "broken-row", "openai",
+                "   ", "sk-x", "https://x.test/v1", "default", null, null, 3, null, null);
+        ProjectLlmRouter empty = new ProjectLlmRouter(
+                visualCatalogueGateway(java.util.List.of()), new LlmProperties());
+        assertEquals(null, empty.visualRoute(10L), "no rows is a refusal signal, not a fabricated model");
+        ProjectLlmRouter unusable = new ProjectLlmRouter(
+                visualCatalogueGateway(java.util.List.of(blankName)), new LlmProperties());
+        assertEquals(null, unusable.visualRoute(10L), "blank model name row is skipped");
+        assertEquals(null, unusable.visualModelName(10L));
+    }
+
+    @Test
+    void visualRouteSkipsUnusableHeadRowAndPicksNextCatalogueRow() {
+        LlmConfigBrief blankName = new LlmConfigBrief(12L, "row-a", "openai",
+                null, "sk-a", "https://a.test/v1", "default", null, null, 3, null, null);
+        LlmConfigBrief usable = new LlmConfigBrief(13L, "row-b", "deepseek",
+                "deepseek-vision", "sk-b", "https://b.test/v1", "default", null, null, 3, null, null);
+        ProjectLlmRouter router = new ProjectLlmRouter(
+                visualCatalogueGateway(java.util.List.of(blankName, usable)), new LlmProperties());
+        assertEquals("deepseek-vision", router.visualModelName(10L));
+    }
+
+    @Test
+    void visualRouteDegradesToNullWhenCoreFails() {
+        CoreGateway broken = new CoreGateway("http://localhost:1") {
+            @Override
+            public java.util.List<LlmConfigBrief> listEnabledVisualConfigs() {
+                throw new RuntimeException("core unreachable");
+            }
+        };
+        ProjectLlmRouter router = new ProjectLlmRouter(broken, new LlmProperties());
+        assertEquals(null, router.visualRoute(10L), "a degraded read must not fabricate a model row");
+    }
+
+    @Test
+    void visualRowGuidanceNamesCatalogPageAndCreateAction() {
+        ProjectLlmRouter router = new ProjectLlmRouter(stubGateway(null), new LlmProperties());
+        String guidance = router.missingVisualRowGuidance();
+        assertTrue(guidance.contains("系统管理"), guidance); // no-cjk-keep: pins the user-facing refusal path literals (R63 three elements)
+        assertTrue(guidance.contains("大模型配置"), guidance); // no-cjk-keep: catalogue page name as shown in the menu
+        assertTrue(guidance.contains("新建"), guidance); // no-cjk-keep: the create action named in the refusal
+    }
 }

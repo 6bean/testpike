@@ -7,8 +7,7 @@ from conftest import (
     assert_no_errors,
     inject_token,
     nav_to,
-    sql_query,
-)
+    sql_query, MOUNT_BUDGET_MS)
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 FIRE_PAGE = '[data-test="schedule-fire-page"]'
@@ -72,9 +71,9 @@ def _goto_fire_page(page, uniq):
     # Project segment follows the header context .
     nav_to(page, "执行批次", "/batches", '[data-test="batch-table"]', submenu="执行测试")
     page.locator('[data-test="batch-tab-fires"]').first.click()
-    expect(page.locator(FIRE_PAGE)).to_be_visible(timeout=10000)
+    expect(page.locator(FIRE_PAGE)).to_be_visible(timeout=MOUNT_BUDGET_MS)
     _pick_header_project(page, f"S254项目{uniq}")
-    expect(page.locator(FIRE_TABLE)).to_be_visible(timeout=10000)
+    expect(page.locator(FIRE_TABLE)).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
 
 def _open_template_dialog(page, uniq):
@@ -85,8 +84,8 @@ def _open_template_dialog(page, uniq):
     expect(page.locator('[data-test="batch-table"]')).to_be_visible()
     page.locator('[data-test="batch-template-btn"]').click()
     dlg = page.locator('[data-test="batch-template-dialog"]')
-    expect(dlg).to_be_visible(timeout=10000)
-    expect(page.locator(TPL_TABLE)).to_contain_text(f"S254模板{uniq[:6]}", timeout=10000)
+    expect(dlg).to_be_visible(timeout=MOUNT_BUDGET_MS)
+    expect(page.locator(TPL_TABLE)).to_contain_text(f"S254模板{uniq[:6]}", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
 
 def test_t254_schedule_fire_page_and_template_config(page, collectors, api_client, uniq):
@@ -98,7 +97,7 @@ def test_t254_schedule_fire_page_and_template_config(page, collectors, api_clien
 
         _goto_fire_page(page, uniq)
         row = page.locator(f'{FIRE_TABLE} tbody tr').first
-        expect(row).to_be_visible(timeout=10000)
+        expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(row.locator('[data-test="schedule-kind-tag"]')).to_have_text("批次模板")
         expect(row.locator('[data-test="schedule-status-tag"]')).to_have_text("失败")
         expect(row.locator('[data-test="schedule-message-cell"]')).to_contain_text(
@@ -106,19 +105,19 @@ def test_t254_schedule_fire_page_and_template_config(page, collectors, api_clien
 
         page.locator('[data-test="schedule-filter-status"]').click()
         _select_option(page, "成功")
-        expect(page.locator(f'{FIRE_TABLE} .el-empty')).to_be_visible(timeout=10000)
+        expect(page.locator(f'{FIRE_TABLE} .el-empty')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.locator('[data-test="schedule-filter-status"]').click()
         _select_option(page, "失败")
-        expect(page.locator(f'{FIRE_TABLE} tbody tr')).to_have_count(1, timeout=10000)
+        expect(page.locator(f'{FIRE_TABLE} tbody tr')).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         page.locator('[data-test="schedule-filter-kind"]').click()
         _select_option(page, "回归计划")
-        expect(page.locator(f'{FIRE_TABLE} .el-empty')).to_be_visible(timeout=10000)
+        expect(page.locator(f'{FIRE_TABLE} .el-empty')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.locator('[data-test="schedule-filter-kind"]').click()
         _select_option(page, "批次模板")
 
         page.goto(f"{BASE_URL}/#/dashboard", wait_until="domcontentloaded")
         _goto_fire_page(page, uniq)
-        expect(page.locator(f'{FIRE_TABLE} tbody tr')).to_have_count(1, timeout=10000)
+        expect(page.locator(f'{FIRE_TABLE} tbody tr')).to_have_count(1, timeout=MOUNT_BUDGET_MS)
 
         page.goto(f"{BASE_URL}/#/dashboard", wait_until="domcontentloaded")
         _open_template_dialog(page, uniq)
@@ -139,8 +138,12 @@ def test_t254_schedule_fire_page_and_template_config(page, collectors, api_clien
         _select_option(page, f"S254环境{uniq}")
         page.locator('[data-test="batch-schedule-submit"]').click()
         err = page.locator(".el-message--error").last
-        expect(err).to_be_visible(timeout=10000)
-        expect(err).to_contain_text("cron 表达式不合法", timeout=5000)
+        expect(err).to_be_visible(timeout=MOUNT_BUDGET_MS)
+        # Provenance: the main-chain R63 error-guidance batch reworded this
+        # refusal so it interpolates the offending value via message key
+        # scheduler.cron.invalid. The old anchor lost the interpolation slot,
+        # so assert against the rendered sentence (zh-CN locale business text).
+        expect(err).to_contain_text("cron 表达式「bad cron 99」不合法", timeout=5000)  # no-cjk-keep: asserts zh-CN rendered refusal sentence
         expect(page.locator(SCHEDULE_DLG)).to_be_visible()
         schedule_error_geo = assert_dialog_zero_phantom_scrollbar(page, SCHEDULE_DLG)
         print(f"[GAUGE] batch-schedule-dialog error-state {schedule_error_geo}")
@@ -149,10 +152,10 @@ def test_t254_schedule_fire_page_and_template_config(page, collectors, api_clien
         page.locator('[data-test="batch-schedule-cron"]').fill("0 30 2 * * *")
         page.locator('[data-test="batch-schedule-submit"]').click()
         expect(page.locator(".el-message--success").first).to_contain_text(
-            "定时配置已保存", timeout=10000)
+            "定时配置已保存", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         expect(page.locator(SCHEDULE_DLG)).to_be_hidden(timeout=8000)
 
-        expect(page.locator('[data-test="batch-template-dialog"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="batch-template-dialog"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         tpl_row = page.locator(TPL_TABLE).locator("tr", has_text=f"S254模板{uniq[:6]}").first
         expect(tpl_row.locator('[data-test="batch-tpl-schedule-tag"]')).to_have_text("0 30 2 * * *")
         assert f"0 30 2 * * *\t1\t{env_id}" in sql_query(
@@ -182,9 +185,9 @@ def test_t254_fire_page_empty_state(page, collectors, api_client, uniq):
         # half-B: fires rides the batches page tab; header context slices.
         nav_to(page, "执行批次", "/batches", '[data-test="batch-table"]', submenu="执行测试")
         page.locator('[data-test="batch-tab-fires"]').first.click()
-        expect(page.locator(FIRE_PAGE)).to_be_visible(timeout=10000)
+        expect(page.locator(FIRE_PAGE)).to_be_visible(timeout=MOUNT_BUDGET_MS)
         _pick_header_project(page, f"S254空{uniq}")
-        expect(page.locator(f'{FIRE_TABLE} .el-empty')).to_be_visible(timeout=10000)
+        expect(page.locator(f'{FIRE_TABLE} .el-empty')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator(f'{FIRE_TABLE} .el-empty')).to_contain_text("暂无定时触发记录")
         assert_no_errors(collectors, "T254 留痕空态")
     finally:

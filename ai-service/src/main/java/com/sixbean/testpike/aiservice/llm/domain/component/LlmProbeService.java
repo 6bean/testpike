@@ -19,7 +19,9 @@ import java.util.List;
  * "test" button asks the provider directly, before anything is saved.
  * Chat drafts ride the streaming face so the receipt can show the
  * connect / first-delta / completion stage split; embedding drafts probe
- * /embeddings and report the vector shape. Failures come back as typed
+ * /embeddings and report the vector shape; vision drafts ride the same chat
+ * face carrying an inline tiny image content part (standard compatible
+ * endpoint, never a vendor-private route). Failures come back as typed
  * tokens produced inside the outbound client (never parsed from text),
  * each one carrying the provider hint the front-end pairs with a localized
  * fix path (R63). The draft key only ever enters the Authorization header:
@@ -34,6 +36,12 @@ public class LlmProbeService {
     static final int MAX_TIMEOUT_SECONDS = 600;
     /** Receipt cap: enough to eyeball the reply, never a whole page. */
     static final int SAMPLE_MAX_CHARS = 600;
+    /** Trial prompt: one short deterministic answer, cheap and easy to eyeball. */
+    static final String PROBE_TEXT = "Reply with exactly: pong";
+    /** Built-in 1x1 PNG as an inline data URL: the vision trial exercises the
+     *  provider's multimodal path without referencing any external asset. */
+    static final String TINY_PNG_DATA_URL =
+            "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 
     private final ObjectMapper objectMapper;
 
@@ -51,12 +59,15 @@ public class LlmProbeService {
                 draft.baseUrl().trim(), draft.apiKey().trim(),
                 Duration.ofSeconds(clampSeconds(draft.timeoutSeconds())), objectMapper);
         try {
+            List<ChatMessage> chatMessages = isVision(draft.modelType())
+                    ? List.of(ChatMessage.userVision(PROBE_TEXT, TINY_PNG_DATA_URL))
+                    : List.of(new ChatMessage("user", PROBE_TEXT));
             LlmProbeOutcome outcome = isEmbedding(draft.modelType())
                     ? client.probeEmbed(EmbeddingCompletionRequest.of(
                             draft.modelName().trim(), List.of("probe")), draft.provider())
                     : client.probeChat(new ChatCompletionRequest(draft.modelName().trim(),
-                            List.of(new ChatMessage("user", "Reply with exactly: pong")),
-                            0.0, 64, null, null, null, null, null, null), draft.provider());
+                            chatMessages, 0.0, 64, null, null, null, null, null, null),
+                            draft.provider());
             return new LlmProbeResult(true, null, null,
                     outcome.headersMs() >= 0 ? outcome.headersMs() : null,
                     outcome.firstByteMs() >= 0 ? outcome.firstByteMs() : null,
@@ -93,6 +104,10 @@ public class LlmProbeService {
 
     private static boolean isEmbedding(String modelType) {
         return "embedding".equalsIgnoreCase(modelType == null ? "" : modelType.trim());
+    }
+
+    private static boolean isVision(String modelType) {
+        return "vision".equalsIgnoreCase(modelType == null ? "" : modelType.trim());
     }
 
     private static int clampSeconds(Integer requested) {

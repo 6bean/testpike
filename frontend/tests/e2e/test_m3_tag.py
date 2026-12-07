@@ -3,7 +3,7 @@ import httpx
 from playwright.sync_api import expect
 
 from conftest import (API_BASE, BASE_URL, assert_no_errors, nav_to,
-                      open_case_advanced_filters, row_cmd)
+                      open_case_advanced_filters, row_cmd, MOUNT_BUDGET_MS)
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 
@@ -69,7 +69,7 @@ def _select_project(page, select_test, project_name, expect_sel):
     pass
     page.locator(f'[data-test="{select_test}"]').click()
     page.locator(f'.el-select-dropdown:visible .el-select-dropdown__item:has-text("{project_name}"):visible').first.click()
-    expect(page.locator(expect_sel).first).to_be_visible(timeout=10000)
+    expect(page.locator(expect_sel).first).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
 
 
@@ -90,8 +90,8 @@ def test_m3_tag_manage(logged_in, collectors, api_client, uniq):
         # (the page-level project selector was retired by the header IA ruling)
         page.goto(f"{BASE_URL}/#/tags?projectId={pid}", wait_until="domcontentloaded")
         page.reload(wait_until="domcontentloaded")
-        expect(page.locator('[data-test="tag-table"] tbody tr').first).to_be_visible(timeout=10000)
-        expect(page.locator(f'[data-test="tag-name-{t1["id"]}"]')).to_have_text("支付核心", timeout=10000)
+        expect(page.locator('[data-test="tag-table"] tbody tr').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
+        expect(page.locator(f'[data-test="tag-name-{t1["id"]}"]')).to_have_text("支付核心", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         expect(page.locator(f'[data-test="tag-name-{t2["id"]}"]')).to_have_text("回归范围")
 
         page.locator('[data-test="tag-create-btn"]').click()
@@ -100,7 +100,7 @@ def test_m3_tag_manage(logged_in, collectors, api_client, uniq):
         print("[GAUGE] tag-create-dialog", assert_dialog_zero_phantom_scrollbar(
             page, '[data-test="tag-create-dialog"]'))
         page.locator('[data-test="tag-create-submit"]').click()
-        expect(page.locator('[data-test="tag-table"]').get_by_text("冒烟标签")).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="tag-table"]').get_by_text("冒烟标签")).to_be_visible(timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
         row = page.locator('[data-test="tag-table"] tbody tr', has_text="冒烟标签")
         row.locator('[data-test="tag-rename-btn"]').click()
@@ -109,7 +109,7 @@ def test_m3_tag_manage(logged_in, collectors, api_client, uniq):
         print("[GAUGE] tag-rename-dialog", assert_dialog_zero_phantom_scrollbar(
             page, '[data-test="tag-rename-dialog"]'))
         page.locator('[data-test="tag-rename-submit"]').click()
-        expect(page.locator('[data-test="tag-table"]').get_by_text("冒烟标签V2")).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="tag-table"]').get_by_text("冒烟标签V2")).to_be_visible(timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
         row2 = page.locator('[data-test="tag-table"] tbody tr', has_text="回归范围")
         row2.locator('[data-test="tag-delete-btn"]').click()
@@ -126,19 +126,19 @@ def test_m3_tag_manage(logged_in, collectors, api_client, uniq):
         print("[GAUGE] tag-merge-dialog", assert_dialog_zero_phantom_scrollbar(
             page, '[data-test="tag-merge-dialog"]'))
         page.locator('[data-test="tag-merge-submit"]').click()
-        expect(page.locator('[data-test="tag-table"]').get_by_text("回归范围")).to_have_count(0, timeout=10000)
+        expect(page.locator('[data-test="tag-table"]').get_by_text("回归范围")).to_have_count(0, timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         t1row = page.locator('[data-test="tag-table"] tbody tr', has_text="支付核心")
         expect(t1row).to_contain_text("2")
 
         _whitelist_409(collectors)
 
         page.locator('[data-test="tag-tabs"] .el-tabs__item', has_text="覆盖率统计").click()
-        expect(page.locator('[data-test="tag-stats-table"] tbody tr').first).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="tag-stats-table"] tbody tr').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="tag-stats-table"]').get_by_text("支付核心")).to_be_visible()
 
         # Context persists per user (localStorage) — no re-pick needed after reload
         page.reload(wait_until="domcontentloaded")
-        expect(page.locator('[data-test="tag-table"]').get_by_text("支付核心")).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="tag-table"]').get_by_text("支付核心")).to_be_visible(timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         expect(page.locator('[data-test="tag-table"] tbody tr', has_text="支付核心")).to_contain_text("2")
 
         assert_no_errors(collectors, "M3 标签管理 CRUD")
@@ -167,20 +167,20 @@ def test_m3_case_tag_assign(logged_in, collectors, api_client, uniq):
         print('[GAUGE] case-tag-dialog', geo)
         page.locator('[data-test="case-tag-select"]').click()
         tag_opt = page.locator('.el-select-dropdown:visible .el-select-dropdown__item:has-text("支付核心"):visible').first
-        expect(tag_opt).to_be_visible(timeout=10000)
+        expect(tag_opt).to_be_visible(timeout=MOUNT_BUDGET_MS)
         tag_opt.click()
         reg_opt = page.locator('.el-select-dropdown:visible .el-select-dropdown__item:has-text("回归范围"):visible').first
         expect(reg_opt).to_be_visible(timeout=5000)
         reg_opt.click()
         page.locator('[data-test="case-tag-dialog"] .el-dialog__header').click()
         page.locator('[data-test="case-tag-submit"]').click()
-        expect(page.locator('.el-message').get_by_text("用例标签已更新")).to_be_visible(timeout=10000)
-        expect(page.locator('[data-test="case-table"] tbody tr').first).to_contain_text("支付核心", timeout=10000)
+        expect(page.locator('.el-message').get_by_text("用例标签已更新")).to_be_visible(timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
+        expect(page.locator('[data-test="case-table"] tbody tr').first).to_contain_text("支付核心", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
         row_cmd(page, page.locator('[data-test="case-table"] tbody tr').first, "tag")
         expect(page.locator('[data-test="case-tag-dialog"]')).to_be_visible(timeout=5000)
         page.locator('[data-test="case-tag-submit"]').click()
-        expect(page.locator('.el-message').get_by_text("用例标签已更新")).to_be_visible(timeout=10000)
+        expect(page.locator('.el-message').get_by_text("用例标签已更新")).to_be_visible(timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
         # The tag filter sits in the collapsed advanced layer (two-tier search);
         # expand it through the shared helper before touching the control.
@@ -188,13 +188,13 @@ def test_m3_case_tag_assign(logged_in, collectors, api_client, uniq):
         page.locator('[data-test="case-filter-tag"]').click()
         page.locator('.el-select-dropdown:visible .el-select-dropdown__item:has-text("支付核心"):visible').first.click()
         page.keyboard.press("Escape")
-        expect(page.locator('[data-test="case-table"] tbody tr').first).to_be_visible(timeout=10000)
-        expect(page.locator('[data-test="case-table"] tbody tr')).to_have_count(1, timeout=10000)
+        expect(page.locator('[data-test="case-table"] tbody tr').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
+        expect(page.locator('[data-test="case-table"] tbody tr')).to_have_count(1, timeout=MOUNT_BUDGET_MS)
 
         page.goto(f"{BASE_URL}/#/cases", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="case-page"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="case-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         _select_project(page, "project-ctx-select", proj_name, '[data-test="case-table"] tbody tr')
-        expect(page.locator('[data-test="case-table"] tbody tr').first).to_contain_text("支付核心", timeout=10000)
+        expect(page.locator('[data-test="case-table"] tbody tr').first).to_contain_text("支付核心", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
         assert_no_errors(collectors, "M3 用例打标签 + 筛选")
     finally:
@@ -231,10 +231,10 @@ def test_m3_plan_tag_scope(logged_in, collectors, api_client, uniq):
         # a ?projectId deep link lands the segment directly
         page.goto(f"{BASE_URL}/#/plans?projectId={pid}", wait_until="domcontentloaded")
         page.reload(wait_until="domcontentloaded")
-        expect(page.locator('[data-test="plan-name-link"]').first).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="plan-name-link"]').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.locator('[data-test="plan-name-link"]').first.click()
-        expect(page.locator('[data-test="plan-detail-page"]')).to_be_visible(timeout=10000)
-        expect(page.locator('[data-test="plan-detail-casecount"]')).to_have_text("1", timeout=10000)
+        expect(page.locator('[data-test="plan-detail-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
+        expect(page.locator('[data-test="plan-detail-casecount"]')).to_have_text("1", timeout=MOUNT_BUDGET_MS)
 
         assert_no_errors(collectors, "M3 计划 tag 范围规则")
     finally:

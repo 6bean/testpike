@@ -1,5 +1,6 @@
 package com.sixbean.testpike.aiservice.aichat.domain.service;
 
+import com.sixbean.testpike.aiservice.llm.domain.component.ProjectLlmRouter;
 import com.sixbean.testpike.aiservice.aichat.domain.component.ChatUserImagePromptTemplate;
 import com.sixbean.testpike.aiservice.aichat.domain.component.FailureScenePromptTemplate;
 import com.sixbean.testpike.aiservice.aichat.domain.component.FailureScreenshotBytesFetcher;
@@ -40,19 +41,20 @@ class VisionFaceFamilyPinTest {
             Path.of("..", "db", "migration", "V825__vision_prompt_family_dialog_faces.sql");
 
     private final CoreGateway coreGateway = mock(CoreGateway.class);
+    private final ProjectLlmRouter llmRouter = mock(ProjectLlmRouter.class);
 
     private final VisionPromptFamilyReader reader = new VisionPromptFamilyReader(coreGateway);
 
     private ChatUserImageResolver userImageResolver() {
         return new ChatUserImageResolver(coreGateway, new ChatUserImagePromptTemplate(),
                 mock(FailureScreenshotBytesFetcher.class), null, null,
-                mock(VisionRunRecorder.class), mock(VisionReadRound.class), reader);
+                mock(VisionRunRecorder.class), mock(VisionReadRound.class), reader, llmRouter);
     }
 
     private FailureScreenshotResolver failureSceneResolver() {
         return new FailureScreenshotResolver(coreGateway, new FailureScenePromptTemplate(),
                 mock(FailureScreenshotBytesFetcher.class), null, mock(VisionRunRecorder.class),
-                mock(VisionReadRound.class), reader);
+                mock(VisionReadRound.class), reader, llmRouter);
     }
 
     @Test
@@ -107,7 +109,7 @@ class VisionFaceFamilyPinTest {
                 mock(com.sixbean.testpike.aiservice.llm.domain.component.LlmFallbackChain.class),
                 mock(com.sixbean.testpike.aiservice.llm.domain.component.AiCallLogWriter.class),
                 new FailureScenePromptTemplate(), mock(FailureScreenshotBytesFetcher.class),
-                mock(VisionRunRecorder.class));
+                mock(VisionRunRecorder.class), llmRouter);
 
         VisionPromptFamilyReader.ResolvedFamily head = seam.resolvePromptFamily();
 

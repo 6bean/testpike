@@ -18,7 +18,7 @@ public final class ApiCollectionFixtureSupport {
     private ApiCollectionFixtureSupport() {
     }
 
-    /** Delete fixture requests, collections, memberships and projects — in FK order. */
+    /** Delete fixture requests, collections, memberships, environments and projects — in FK order. */
     public static void cleanFixtureRows(JdbcTemplate jdbc) {
         jdbc.update("DELETE FROM tp_apitest_request WHERE collection_id IN ("
                 + "SELECT id FROM tp_apitest_collection WHERE project_id IN ("
@@ -26,6 +26,22 @@ public final class ApiCollectionFixtureSupport {
         jdbc.update("DELETE FROM tp_apitest_collection WHERE project_id IN ("
                 + OWN_FIXTURE_PROJECTS + ")");
         jdbc.update("DELETE FROM tp_user_project WHERE project_id IN (" + OWN_FIXTURE_PROJECTS + ")");
+        // The environment tier was missing here: an env row left by a crashed run kept
+        // blocking the project delete in every later @BeforeEach, poisoning the whole
+        // suite before a single test executed (r1447 triage, w1a-env survivor).
+        String envIds = "SELECT id FROM tp_project_env WHERE project_id IN (" + OWN_FIXTURE_PROJECTS + ")";
+        jdbc.update("DELETE FROM tp_perf_run WHERE scenario_id IN ("
+                + "SELECT id FROM tp_perf_scenario WHERE env_id IN (" + envIds + ")"
+                + " OR schedule_env_id IN (" + envIds + "))");
+        jdbc.update("DELETE FROM tp_perf_approval WHERE scenario_id IN ("
+                + "SELECT id FROM tp_perf_scenario WHERE env_id IN (" + envIds + ")"
+                + " OR schedule_env_id IN (" + envIds + "))");
+        jdbc.update("DELETE FROM tp_perf_scenario WHERE env_id IN (" + envIds + ")"
+                + " OR schedule_env_id IN (" + envIds + ")");
+        jdbc.update("DELETE FROM tp_monitor_target WHERE env_id IN (" + envIds + ")");
+        jdbc.update("DELETE FROM tp_perf_whitelist WHERE env_id IN (" + envIds + ")");
+        jdbc.update("DELETE FROM tp_perf_approval WHERE env_id IN (" + envIds + ")");
+        jdbc.update("DELETE FROM tp_project_env WHERE project_id IN (" + OWN_FIXTURE_PROJECTS + ")");
         jdbc.update("DELETE FROM tp_project WHERE code LIKE 'W1%' OR code LIKE 'T412%'");
     }
 }

@@ -73,11 +73,22 @@ class DocSetSchemaTest {
     }
 
     @Test
-    void preExistingDocumentsStayOnTheSingleDocumentPath() {
-        Integer total = jdbcTemplate.queryForObject(
-                "SELECT count(*) FROM tp_document WHERE set_id IS NULL", Integer.class);
-        Integer rows = jdbcTemplate.queryForObject("SELECT count(*) FROM tp_document", Integer.class);
-        assertTrue(total != null && total.equals(rows),
-                "every pre-existing document keeps set_id NULL: the upgrade channel must not stamp rows into a set");
+    void stampedDocumentsRouteToSameProjectSetsAndDefaultStaysUnique() {
+        Integer foreignStamps = jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM tp_document d "
+                        + "JOIN tp_doc_set s ON s.id = d.set_id "
+                        + "WHERE s.project_id IS DISTINCT FROM d.project_id",
+                Integer.class);
+        assertEquals(0, foreignStamps,
+                "V734 folds set-less documents into the per-project default set, so a stamped "
+                        + "set_id is a legitimate shape but must always point to a set inside its own project");
+
+        Integer duplicatedDefaults = jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM (SELECT project_id FROM tp_doc_set WHERE is_default "
+                        + "GROUP BY project_id HAVING count(*) > 1) dups",
+                Integer.class);
+        assertEquals(0, duplicatedDefaults,
+                "the lazy resolve-or-create path and the migration backfill converge on a single "
+                        + "default set per project (partial unique index is the storage guard)");
     }
 }

@@ -23,7 +23,7 @@ import json
 import re
 
 import pytest
-from conftest import BASE_URL, assert_no_errors, pick_enum_option, sql_query
+from conftest import BASE_URL, assert_no_errors, pick_enum_option, sql_query, MOUNT_BUDGET_MS
 from playwright.sync_api import expect
 from script_seed import base_doc, mk_case, mk_project, open_detail, open_tree_dialog, save_doc
 from test_immediate_test_tails import _ledger_row, expect_success_toast
@@ -87,7 +87,7 @@ def refhub_seed(api_client, uniq):
 def _open_picker(page, trigger: str):
     page.locator(trigger).first.click()
     picker = page.locator(PICKER)
-    expect(picker).to_be_visible(timeout=10000)
+    expect(picker).to_be_visible(timeout=MOUNT_BUDGET_MS)
     return picker
 
 
@@ -130,7 +130,7 @@ def test_refhub_case_editor_tokens_pass_save_gate_per_type(logged_in, collectors
     dialog.locator('[data-test^="step-tree-row-"]').first.click()
 
     url_input = dialog.locator('[data-test="step-tree-field-url"] input.el-input__inner')
-    expect(url_input).to_be_visible(timeout=10000)
+    expect(url_input).to_be_visible(timeout=MOUNT_BUDGET_MS)
     trigger = dialog.locator('[data-test="step-tree-insert-ref"]').first
 
     inserted = []
@@ -139,7 +139,7 @@ def test_refhub_case_editor_tokens_pass_save_gate_per_type(logged_in, collectors
                      ("CRED", seed["cred_key"])):
         trigger.click()
         picker = page.locator(PICKER)
-        expect(picker).to_be_visible(timeout=10000)
+        expect(picker).to_be_visible(timeout=MOUNT_BUDGET_MS)
         if tab == "ENV":
             # acceptance item: the key list equals the live slot database;
             # rows stream in after the open probe, so pin presence first
@@ -157,9 +157,9 @@ def test_refhub_case_editor_tokens_pass_save_gate_per_type(logged_in, collectors
 
     dialog.locator('[data-test="step-tree-save"]').click()
     diff = page.locator('[data-test="step-tree-diff-dialog"]')
-    expect(diff).to_be_visible(timeout=10000)
+    expect(diff).to_be_visible(timeout=MOUNT_BUDGET_MS)
     page.locator('[data-test="step-tree-diff-confirm"]').click()
-    expect(diff).not_to_be_visible(timeout=10000)
+    expect(diff).not_to_be_visible(timeout=MOUNT_BUDGET_MS)
 
     # Round trip: reopen the editor; the script came back through the gate,
     # so every per-type token persisted verbatim.
@@ -215,12 +215,12 @@ def test_refhub_perf_wizard_door_shared_and_tab_honesty(logged_in, collectors, r
     page.goto(f"{BASE_URL}/#/perf?projectId={seed['pid']}", wait_until="domcontentloaded")
     expect(page.locator('[data-test="perf-page"]')).to_be_visible(timeout=15000)
     page.locator('[data-test="perf-create-btn"]').click()
-    expect(page.locator('[data-test="perf-wizard"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="perf-wizard"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
     # the door sits inside each step's collapsible params block; open the
     # first http.request step before reaching for the trigger
     toggle = page.locator('[data-test="pw-step-params-toggle-0"]')
-    expect(toggle).to_be_visible(timeout=10000)
+    expect(toggle).to_be_visible(timeout=MOUNT_BUDGET_MS)
     toggle.click()
     trigger = '[data-test="pw-insert-ref-btn"]'
     picker = _open_picker(page, trigger)
@@ -276,7 +276,7 @@ def test_refhub_auth_editor_cred_door(logged_in, collectors, api_client, uniq, r
     pick_enum_option(page, "auth-type-select", "bearer")
     token_input = page.locator(
         '[data-test="auth-token"] input, input[data-test="auth-token"]').first
-    expect(token_input).to_be_visible(timeout=10000)
+    expect(token_input).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
     picker = _open_picker(page, '[data-test="auth-token-ref-btn"]')
     expect(picker.locator(NO_TARGET)).not_to_be_visible()
@@ -302,10 +302,10 @@ def test_refhub_auth_editor_cred_door(logged_in, collectors, api_client, uniq, r
     page.goto(f"{BASE_URL}/#/api-test?projectId={seed['pid']}", wait_until="domcontentloaded")
     expect(row).to_be_visible(timeout=20000)
     row.click()
-    expect(page.locator('[data-test="auth-form-editor"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="auth-form-editor"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     expect(page.locator(
         '[data-test="auth-token"] input, input[data-test="auth-token"]').first
-    ).to_have_value(f"{{{{CRED:{seed['cred_key']}}}}}", timeout=10000)
+    ).to_have_value(f"{{{{CRED:{seed['cred_key']}}}}}", timeout=MOUNT_BUDGET_MS)
     assert_no_errors(collectors, "refhub auth editor cred door")
 
 
@@ -319,7 +319,7 @@ def test_refhub_login_state_extra_row_cred_door(logged_in, collectors, api_clien
     page.goto(f"{BASE_URL}/#/login-states?projectId={seed['pid']}",
               wait_until="domcontentloaded")
     page.locator('[data-test="login-state-create-btn"]').click()
-    expect(page.locator('[data-test="login-state-create-dialog"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="login-state-create-dialog"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     state_name = f"refhub-state-{_alnum(uniq)}"
     page.fill('[data-test="login-state-create-name"]', state_name)
     pick_enum_option(page, "login-state-create-kind", "token")
@@ -353,10 +353,10 @@ def test_refhub_login_state_extra_row_cred_door(logged_in, collectors, api_clien
     # round trip through the register door: reopen the edit dialog
     ledger_row = _ledger_row(page, state_name)
     ledger_row.locator('[data-test="login-state-edit-btn"]').click()
-    expect(page.locator('[data-test="login-state-edit-dialog"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="login-state-edit-dialog"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     expect(page.locator(
         '[data-test="login-state-extra-ref-template-0"] input, '
         'input[data-test="login-state-extra-ref-template-0"]').first
-    ).to_have_value(f"{{{{CRED:{seed['cred_key']}}}}}", timeout=10000)
+    ).to_have_value(f"{{{{CRED:{seed['cred_key']}}}}}", timeout=MOUNT_BUDGET_MS)
     page.keyboard.press("Escape")
     assert_no_errors(collectors, "refhub login-state extra-row cred door")

@@ -12,8 +12,7 @@ from conftest import (  # noqa: F401
     inject_token,
     nav_to,
     probe_executor_runner_unit,
-    sql_query,
-)
+    sql_query, MOUNT_BUDGET_MS)
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(300)
@@ -80,7 +79,7 @@ def _open_task_detail(page, proj_name, tid):
     expect(row).to_be_visible(timeout=20000)
     row.locator('[data-test="exec-task-detail"]').click()
     dlg = page.locator('[data-test="exec-detail-dialog"]')
-    expect(dlg).to_be_visible(timeout=10000)
+    expect(dlg).to_be_visible(timeout=MOUNT_BUDGET_MS)
     return dlg
 
 
@@ -128,20 +127,20 @@ def test_t310_triptych_and_queue_honesty(logged_in, api_client, collectors, uniq
 
         dlg = _open_task_detail(page, f"T310现场_{uniq}", tid_ev)
         tri = dlg.locator('[data-test="exec-triptych"]')
-        expect(tri).to_be_visible(timeout=10000)
+        expect(tri).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(tri).to_contain_text("失败现场三联图")
         step2 = tri.locator('[data-test="triptych-step-2"]')
         expect(step2).to_be_visible()
         shot_img = step2.locator('[data-test="triptych-pane-screenshot"] img')
-        expect(shot_img).to_be_visible(timeout=10000)
+        expect(shot_img).to_be_visible(timeout=MOUNT_BUDGET_MS)
         src = shot_img.get_attribute("src") or ""
         assert key_shot.split("/")[-1] in src, f"截图 src 未指向本对象: {src[:160]}"
         step2.locator('[data-test="triptych-text-toggle-viewTree"]').click()
         pane_txt = step2.locator('[data-test="triptych-pane-text"]').first
-        expect(pane_txt).to_contain_text(f"e2e-{uniq}", timeout=10000)
+        expect(pane_txt).to_contain_text(f"e2e-{uniq}", timeout=MOUNT_BUDGET_MS)
         step2.locator('[data-test="triptych-text-toggle-logTail"]').click()
         expect(step2.locator('[data-test="triptych-pane-text"]').last).to_contain_text(
-            f"FATAL E2E-{uniq}", timeout=10000)
+            f"FATAL E2E-{uniq}", timeout=MOUNT_BUDGET_MS)
         rec_pane = step2.locator('[data-test="triptych-pane-record"]')
         expect(rec_pane).to_be_visible()
         expect(rec_pane).to_contain_text("录屏切片缺位（执行器未上传该件，诚实占位）")
@@ -151,19 +150,19 @@ def test_t310_triptych_and_queue_honesty(logged_in, api_client, collectors, uniq
 
         dlgq = _open_task_detail(page, f"T310现场_{uniq}", tid_q)
         q = dlgq.locator('[data-test="queue-honesty"]')
-        expect(q).to_be_visible(timeout=10000)
+        expect(q).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(q).to_contain_text("排队与设备占用")
         reasons = dlgq.locator('[data-test="queue-reasons"]')
         okface = dlgq.locator('[data-test="queue-reason-ok"]')
-        expect(reasons.or_(okface)).to_have_count(1, timeout=10000)
+        expect(reasons.or_(okface)).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         if reasons.count():
             expect(reasons.locator("li").first).to_contain_text("执行器")
         leases = dlgq.locator('[data-test="queue-leases"]')
-        expect(leases).to_contain_text(f"T310设备_{uniq}", timeout=10000)
+        expect(leases).to_contain_text(f"T310设备_{uniq}", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         expect(leases).to_contain_text(holder)
         page.reload(wait_until="domcontentloaded")
         dlgq2 = _open_task_detail(page, f"T310现场_{uniq}", tid_q)
-        expect(dlgq2.locator('[data-test="queue-leases"]')).to_contain_text(holder, timeout=10000)
+        expect(dlgq2.locator('[data-test="queue-leases"]')).to_contain_text(holder, timeout=MOUNT_BUDGET_MS)
         dlgq2.locator('[data-test="exec-detail-close"]').click()
         expect(dlgq2).to_be_hidden(timeout=5000)
 
@@ -210,21 +209,21 @@ def test_t310_engine_rerun_and_compare_view(logged_in, api_client, collectors, u
         page.goto(f"{BASE_URL}/#/cases/{case_id}", wait_until="domcontentloaded")
         table = page.locator('[data-test="case-history-table"]')
         expect(table).to_be_visible(timeout=15000)
-        expect(table.locator("tbody tr")).to_have_count(2, timeout=10000)
+        expect(table.locator("tbody tr")).to_have_count(2, timeout=MOUNT_BUDGET_MS)
         eng_cells = table.locator('[data-test="history-engine"]')
-        expect(eng_cells).to_have_count(1, timeout=10000)
+        expect(eng_cells).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         expect(eng_cells.first).to_contain_text("MOBILEWRIGHT")
         expect(table.locator('[data-test^="engine-rerun-open-"]')).to_have_count(1)
 
         table.locator(f'[data-test="engine-rerun-open-{t_app}"]').click()
         dlg = page.locator('[data-test="engine-rerun-dialog"]')
-        expect(dlg).to_be_visible(timeout=10000)
+        expect(dlg).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(dlg.locator('[data-test="rerun-engine-opt-HYPIUM"]')).to_be_visible(timeout=5000)
         expect(dlg.locator('[data-test="rerun-engine-opt-MOBILEWRIGHT"]')).to_have_count(0)
         dlg.locator('[data-test="rerun-engine-opt-HYPIUM"]').click()
         dlg.locator('[data-test="rerun-precheck-btn"]').click()
         verdict = dlg.locator('[data-test="rerun-verdict"]')
-        expect(verdict).to_contain_text("需改写", timeout=10000)
+        expect(verdict).to_contain_text("需改写", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         expect(dlg.locator('[data-test="rerun-items"]')).to_contain_text("app.launch")
         expect(dlg.locator('[data-test="rerun-rewrite-hint"]')).to_be_visible()
         expect(dlg.locator('[data-test="rerun-dispatch-btn"]')).to_be_disabled()
@@ -232,7 +231,7 @@ def test_t310_engine_rerun_and_compare_view(logged_in, api_client, collectors, u
         dlg.locator('[data-test="rerun-engine-opt-APPIUM"]').click()
         expect(dlg.locator('[data-test="rerun-verdict"]')).to_have_count(0)
         dlg.locator('[data-test="rerun-precheck-btn"]').click()
-        expect(dlg.locator('[data-test="rerun-verdict"]')).to_contain_text("降级可跑", timeout=10000)
+        expect(dlg.locator('[data-test="rerun-verdict"]')).to_contain_text("降级可跑", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         expect(dlg.locator('[data-test="rerun-items"]')).to_contain_text("能力收窄提示")
         dispatch = dlg.locator('[data-test="rerun-dispatch-btn"]')
         expect(dispatch).to_be_enabled()
@@ -244,7 +243,7 @@ def test_t310_engine_rerun_and_compare_view(logged_in, api_client, collectors, u
         page.goto(f"{BASE_URL}/#/cases/{case_id}", wait_until="domcontentloaded")
         table = page.locator('[data-test="case-history-table"]')
         expect(table).to_be_visible(timeout=15000)
-        expect(table.locator('[data-test="history-engine"]')).to_have_count(2, timeout=10000)
+        expect(table.locator('[data-test="history-engine"]')).to_have_count(2, timeout=MOUNT_BUDGET_MS)
         texts = table.locator('[data-test="history-engine"]').all_text_contents()
         assert "APPIUM" in texts and "MOBILEWRIGHT" in texts, f"双引擎行不齐: {texts}"
 
@@ -255,7 +254,7 @@ def test_t310_engine_rerun_and_compare_view(logged_in, api_client, collectors, u
         expect(cmp_btn).to_be_enabled(timeout=5000)
         cmp_btn.click()
         cmp = page.locator('[data-test="history-compare-dialog"]')
-        expect(cmp).to_be_visible(timeout=10000)
+        expect(cmp).to_be_visible(timeout=MOUNT_BUDGET_MS)
         body = cmp.inner_text()
         assert "APPIUM" in body and "MOBILEWRIGHT" in body, \
             f"对照弹层缺引擎维度: {body[:200]}"

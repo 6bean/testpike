@@ -10,7 +10,8 @@ package com.sixbean.testpike.aiservice.llm.api.dto;
  * @param modelName      model id under test
  * @param provider       provider label for the receipt ("openai", ...)
  * @param modelType      "chat" (default) probes /chat/completions streaming;
- *                       "embedding" probes /embeddings
+ *                       "embedding" probes /embeddings; "vision" rides the chat
+ *                       face with an inline tiny image content part
  * @param timeoutSeconds whole-call budget for this probe; null = the guardrail
  *                       default (llm.probe.timeout-seconds, factory 60)
  */

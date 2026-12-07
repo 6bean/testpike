@@ -5,8 +5,7 @@ from conftest import (
     BASE_URL,
     TESTER_PASSWORD,
     assert_no_errors,
-    inject_user_token,
-)
+    inject_user_token, MOUNT_BUDGET_MS)
 from playwright.sync_api import expect
 
 TAGS_URL = f"{BASE_URL}/#/tags"
@@ -62,27 +61,27 @@ def test_t388_admin_visible_gate_and_tag_journey(logged_in, collectors, api_clie
 
         _open_tags_as(page, ADMIN_USERNAME, ADMIN_PASSWORD)
 
-        expect(page.locator('[data-test="tag-empty-no-project"]')).to_have_count(0, timeout=10000)
-        expect(page.locator('[data-test="tag-empty-select-project"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="tag-empty-no-project"]')).to_have_count(0, timeout=MOUNT_BUDGET_MS)
+        expect(page.locator('[data-test="tag-empty-select-project"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         _pick_project(page, pid)
-        expect(page.locator('[data-test="tag-tabs"]')).to_be_visible(timeout=10000)
-        expect(page.locator(f'[data-test="tag-name-{tag_id}"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="tag-tabs"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
+        expect(page.locator(f'[data-test="tag-name-{tag_id}"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         ui_tag_name = f"T388新建{uniq[:6]}"
         page.locator('[data-test="tag-create-btn"]').click()
         expect(page.locator('[data-test="tag-create-name"]')).to_be_visible(timeout=5000)
         page.locator('[data-test="tag-create-name"]').fill(ui_tag_name)
         page.locator('[data-test="tag-create-submit"]').click()
-        expect(page.locator('[data-test="tag-table"]').get_by_text(ui_tag_name)).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="tag-table"]').get_by_text(ui_tag_name)).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         page.reload(wait_until="domcontentloaded")
-        expect(page.locator('[data-test="tag-table"]').get_by_text(ui_tag_name)).to_be_visible(timeout=10000)
-        expect(page.locator('[data-test="tag-table"]').get_by_text(tag_name)).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="tag-table"]').get_by_text(ui_tag_name)).to_be_visible(timeout=MOUNT_BUDGET_MS)
+        expect(page.locator('[data-test="tag-table"]').get_by_text(tag_name)).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         row = page.locator('[data-test="tag-table"] tbody tr', has_text=ui_tag_name)
         row.locator('[data-test="tag-delete-btn"]').click()
-        expect(page.locator('[data-test="tag-table"]').get_by_text(ui_tag_name)).to_have_count(0, timeout=10000)
+        expect(page.locator('[data-test="tag-table"]').get_by_text(ui_tag_name)).to_have_count(0, timeout=MOUNT_BUDGET_MS)
         r = api_client.delete(f"/tags/{tag_id}")
         assert r.json().get("code") == "0", f"删标签失败: {r.text[:200]}"
 
@@ -102,7 +101,7 @@ def test_t388_empty_visible_domain_honest_state(page, collectors, api_client, un
         _open_tags_as(page, username, TESTER_PASSWORD)
 
         empty = page.locator('[data-test="tag-empty-no-project"]')
-        expect(empty).to_be_visible(timeout=10000)
+        expect(empty).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(empty).to_contain_text("暂无项目")
         expect(empty).to_contain_text("去项目页")
 
@@ -130,11 +129,11 @@ def test_t388_member_sees_own_project_tags(page, collectors, api_client, uniq):
 
         _open_tags_as(page, username, TESTER_PASSWORD)
 
-        expect(page.locator('[data-test="tag-empty-no-project"]')).to_have_count(0, timeout=10000)
-        expect(page.locator('[data-test="tag-empty-select-project"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="tag-empty-no-project"]')).to_have_count(0, timeout=MOUNT_BUDGET_MS)
+        expect(page.locator('[data-test="tag-empty-select-project"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         _pick_project(page, pid)
-        expect(page.locator(f'[data-test="tag-name-{tag_id}"]')).to_be_visible(timeout=10000)
+        expect(page.locator(f'[data-test="tag-name-{tag_id}"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         assert_no_errors(collectors, "T388 成员项目标签可见")
     finally:

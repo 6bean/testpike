@@ -2,7 +2,7 @@
 import pytest
 from playwright.sync_api import expect
 
-from conftest import BASE_URL, assert_no_errors, inject_token, nav_to, open_case_advanced_filters
+from conftest import BASE_URL, assert_no_errors, inject_token, nav_to, open_case_advanced_filters, MOUNT_BUDGET_MS
 
 
 
@@ -49,15 +49,15 @@ def test_n8_project_select_search(page, collectors, api_client, uniq):
         sel.locator('input').fill(f"N8搜索甲_{uniq}")
         expect(
             page.locator(".el-select-dropdown:visible .el-select-dropdown__item:visible").filter(has_text=f"N8搜索甲_{uniq}")
-        ).to_be_visible(timeout=10000)
+        ).to_be_visible(timeout=MOUNT_BUDGET_MS)
         _pick_dropdown(page, f"N8搜索甲_{uniq}")
 
         expect(page.locator('[data-test="case-table"]')).to_contain_text(
-            f"N8项目搜索用例_{uniq}", timeout=10000)
+            f"N8项目搜索用例_{uniq}", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
         sel.click()
         sel.locator('input').fill("不存在的项目zzz")
-        expect(page.locator(".el-select-dropdown__empty").filter(has_text="暂无数据")).to_be_visible(timeout=10000)
+        expect(page.locator(".el-select-dropdown__empty").filter(has_text="暂无数据")).to_be_visible(timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         page.keyboard.press("Escape")
 
         assert_no_errors(collectors, "N8 项目选择器搜索")
@@ -82,9 +82,9 @@ def test_n8_case_remote_search(page, collectors, api_client, uniq):
         # AN-5: /suites leaf retired → case workbench tab; header
         # context deep link (?projectId) replaces the retired in-page selector.
         page.goto(f"{BASE_URL}/#/cases?projectId={pid}&tab=suites", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="suite-create-btn"]')).to_be_enabled(timeout=10000)
+        expect(page.locator('[data-test="suite-create-btn"]')).to_be_enabled(timeout=MOUNT_BUDGET_MS)
         page.locator('[data-test="suite-create-btn"]').click()
-        expect(page.locator('[data-test="suite-dialog"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="suite-dialog"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.locator('[data-test="suite-form-name"]').fill(suite_name)
 
         case_sel = page.locator('[data-test="suite-form-cases"]')
@@ -93,15 +93,15 @@ def test_n8_case_remote_search(page, collectors, api_client, uniq):
         case_sel.locator('input').fill("N8唯一搜索目标")
         expect(
             page.locator(".el-select-dropdown:visible .el-select-dropdown__item:visible").filter(has_text=f"N8唯一搜索目标_{uniq}")
-        ).to_be_visible(timeout=10000)
+        ).to_be_visible(timeout=MOUNT_BUDGET_MS)
         _pick_dropdown(page, f"N8唯一搜索目标_{uniq}")
         page.keyboard.press("Escape")
 
         case_sel.click()
         case_sel.locator('input').fill("N8远程用例")
-        expect(page.locator('[data-test="case-select-loadmore"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="case-select-loadmore"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.locator('[data-test="case-select-loadmore"]').click()
-        expect(page.locator('[data-test="case-select-loadmore"]')).to_have_count(0, timeout=10000)
+        expect(page.locator('[data-test="case-select-loadmore"]')).to_have_count(0, timeout=MOUNT_BUDGET_MS)
         page.keyboard.press("Escape")
 
         env_sel = page.locator('[data-test="suite-form-envs"]')
@@ -111,9 +111,9 @@ def test_n8_case_remote_search(page, collectors, api_client, uniq):
 
  # Submit → reload persistence (?projectId and tab=suites ride the URL deep link)
         page.locator('[data-test="suite-form-submit"]').click()
-        expect(page.locator(".el-message--success").last).to_be_visible(timeout=10000)
+        expect(page.locator(".el-message--success").last).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.reload(wait_until="domcontentloaded")
-        expect(page.locator('[data-test="suite-table"] tbody tr').first).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="suite-table"] tbody tr').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         assert suite_name in page.locator('[data-test="suite-table"]').inner_text(), \
             "reload 后套件行缺失（用例选择未持久化）"
 
@@ -140,23 +140,23 @@ def test_n8_filterable(page, collectors, api_client, uniq):
         nav_to(page, "用例管理", "/cases", '[data-test="case-table"]', submenu="设计用例")
         page.locator('[data-test="project-ctx-select"]').click()
         _pick_dropdown(page, f"N8过滤_{uniq}")
-        expect(page.locator('[data-test="case-table"] tbody tr').first).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="case-table"] tbody tr').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         open_case_advanced_filters(page)
         f = page.locator('[data-test="case-filter-assignee"]')
         f.click()
         f.locator('input').fill(f"N8成员乙_{uniq}")
         visible_items = page.locator(".el-select-dropdown:visible .el-select-dropdown__item:visible")
-        expect(visible_items.filter(has_text=f"N8成员乙_{uniq}")).to_be_visible(timeout=10000)
+        expect(visible_items.filter(has_text=f"N8成员乙_{uniq}")).to_be_visible(timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         expect(visible_items.filter(has_text=f"N8成员甲_{uniq}")).to_have_count(0)
         _pick_dropdown(page, f"N8成员乙_{uniq}")
 
         expect(page.locator('[data-test="case-table"] tbody tr').filter(
-            has_text=f"N8过滤用例_{uniq}")).to_have_count(0, timeout=10000)
+            has_text=f"N8过滤用例_{uniq}")).to_have_count(0, timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
         f.click()
         page.locator('[data-test="case-filter-assignee"] .el-select__clear, [data-test="case-filter-assignee"] .el-input__clear').first.click()
-        expect(page.locator('[data-test="case-table"] tbody tr').filter(has_text=f"N8过滤用例_{uniq}")).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="case-table"] tbody tr').filter(has_text=f"N8过滤用例_{uniq}")).to_be_visible(timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
         assert_no_errors(collectors, "N8 成员过滤")
     finally:

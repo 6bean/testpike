@@ -9,6 +9,7 @@ import uuid
 import httpx
 import pytest
 from conftest import (ADMIN_PASSWORD, BASE_URL, API_ORIGIN, core_base_url,
+    MOUNT_BUDGET_MS,
                       sql_query, slot_port_offset, api_login, assert_no_errors,
                       launch_provider_stub)
 from playwright.sync_api import expect
@@ -121,16 +122,16 @@ def test_nl_step_wizard_generate_merge_persist(page, collectors):
         expect(page.locator('[data-test="case-detail-root"]')).to_be_visible(timeout=15000)
         page.locator('[data-test="detail-script-tree-edit"]').click()
         dialog = page.locator('[data-test="step-tree-dialog"]')
-        expect(dialog).to_be_visible(timeout=10000)
+        expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
         gauge_dialog(page, '[data-test="step-tree-dialog"]', "step-tree-dialog")
         nl_btn = page.locator('[data-test="step-tree-nl-open"]')
-        expect(nl_btn).to_be_visible(timeout=10000)
+        expect(nl_btn).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(nl_btn).to_be_enabled(timeout=5000)
 
         _set_switch(api, "0")  # pin the closed state explicitly; the factory seed flipped to ON with the AI default-on batch
         nl_btn.click()
         nl_dialog = page.locator('[data-test="step-tree-nl-dialog"]')
-        expect(nl_dialog).to_be_visible(timeout=10000)
+        expect(nl_dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
         gauge_dialog(page, '[data-test="step-tree-nl-dialog"]', "step-tree-nl-dialog")
         page.locator('[data-test="step-tree-nl-desc"]').fill("点击结算按钮")
         page.locator('[data-test="step-tree-nl-generate"]').click()
@@ -144,7 +145,7 @@ def test_nl_step_wizard_generate_merge_persist(page, collectors):
         _set_switch(api, "1")
         flipped = True
         nl_btn.click()
-        expect(nl_dialog).to_be_visible(timeout=10000)
+        expect(nl_dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.locator('[data-test="step-tree-nl-desc"]').fill("点击结算按钮，输入数量 2")
         page.locator('[data-test="step-tree-nl-generate"]').click()
         rows = page.locator('[data-test="step-tree-nl-step-row"]')
@@ -160,18 +161,18 @@ def test_nl_step_wizard_generate_merge_persist(page, collectors):
         expect(page.locator('[data-test="step-tree-dirty"]')).to_be_visible(timeout=5000)
         page.locator('[data-test="step-tree-save"]').click()
         diff_dialog = page.locator('[data-test="step-tree-diff-dialog"]')
-        expect(diff_dialog).to_be_visible(timeout=10000)
+        expect(diff_dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
         gauge_dialog(page, '[data-test="step-tree-diff-dialog"]', "step-tree-diff-dialog")
         page.locator('[data-test="step-tree-diff-confirm"]').click()
         expect(diff_dialog).not_to_be_visible(timeout=30000)
-        expect(dialog).not_to_be_visible(timeout=10000)
+        expect(dialog).not_to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         page.reload(wait_until="domcontentloaded")
         expect(page.locator('[data-test="case-detail-root"]')).to_be_visible(timeout=15000)
         page.locator('[data-test="detail-script-tree-edit"]').click()
-        expect(dialog).to_be_visible(timeout=10000)
+        expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
         step_rows = page.locator('[data-test^="step-tree-row-"]')
-        expect(step_rows).to_have_count(2, timeout=10000)
+        expect(step_rows).to_have_count(2, timeout=MOUNT_BUDGET_MS)
         page.keyboard.press("Escape")
         page.keyboard.press("Escape")
         aj = sql_query(f"SELECT action_json FROM tp_script WHERE case_id={cid}")

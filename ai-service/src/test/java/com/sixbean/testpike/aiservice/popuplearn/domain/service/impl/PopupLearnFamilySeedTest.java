@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sixbean.testpike.aiservice.gen.infrastructure.remote.CoreGateway;
 import com.sixbean.testpike.aiservice.llm.domain.component.AiCallLogWriter;
 import com.sixbean.testpike.aiservice.llm.domain.component.LlmFallbackChain;
+import com.sixbean.testpike.aiservice.llm.domain.component.ProjectLlmRouter;
 import com.sixbean.testpike.aiservice.popuplearn.domain.component.PopupLearnPromptTemplate;
 import com.sixbean.testpike.aiservice.vision.domain.component.VisionPromptFamilyReader;
 import com.sixbean.testpike.aiservice.vision.domain.component.VisionRunRecorder;
@@ -53,7 +54,7 @@ class PopupLearnFamilySeedTest {
     private PopupLearnServiceImpl service() {
         return new PopupLearnServiceImpl(coreGateway, mock(LlmFallbackChain.class),
                 mock(AiCallLogWriter.class), new ObjectMapper(), new PopupLearnPromptTemplate(),
-                mock(VisionRunRecorder.class), null, reader);
+                mock(VisionRunRecorder.class), mock(ProjectLlmRouter.class), null, reader);
     }
 
     private Locale previousLocale;

@@ -30,6 +30,7 @@ tables).
 from playwright.sync_api import expect
 
 from conftest import (
+    MOUNT_BUDGET_MS,
     BASE_URL,
     assert_no_errors,
     hard_goto,
@@ -95,7 +96,7 @@ def test_explore_create_dialog_env_and_cred_searchable(page, collectors, api_cli
         hard_goto(page, f"{BASE_URL}/#/explore?projectId={pid}")
         expect(page.locator('[data-test="explore-list-page"]')).to_be_visible(timeout=15000)
         page.locator('[data-test="explore-create"]').click()
-        expect(page.locator('[data-test="explore-create-dialog"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="explore-create-dialog"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         # The env/cred selectors mount under the app start kind only (the web
         # branch renders the start-url input); the second radio-button keeps
         # the switch locale-proof.
@@ -118,10 +119,10 @@ def test_datafactory_pool_and_form_env_searchable(page, collectors, api_client, 
         expect(page.locator('[data-test="datafactory-list-page"]')).to_be_visible(timeout=15000)
         # Pool pane is the second tab; fixed index keeps the contract locale-proof.
         page.locator(".el-tabs__item").nth(1).click()
-        expect(page.locator('[data-test="pool-filter-env"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="pool-filter-env"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         _filter_to_needle(page, "pool-filter-env", 4, needles["env"], "环针")
         page.locator('[data-test="datafactory-create-btn"]').click()
-        expect(page.locator('[data-test="datafactory-form-env"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="datafactory-form-env"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         _filter_to_needle(page, "datafactory-form-env", 4, needles["env"], "环针")
         assert_no_errors(collectors, "data factory env selectors searchability")
     finally:

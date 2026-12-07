@@ -76,8 +76,8 @@ public class HonestRefusalRegressionRunner {
     private static final String STOP_REASON_FINISHED = "round finished";
     /** Source 2 = standalone dialog page entry (session source domain is 1..3). */
     private static final int SESSION_SOURCE_STANDALONE_PAGE = 2;
-    /** Ledger anchor: the built-in system project (id 1) that hosts platform-owned defects. */
-    private static final long SYSTEM_LEDGER_PROJECT_ID = 1L;
+    /** Code of the factory owner project hosting platform-owned ledger defects. */
+    private static final String SYSTEM_LEDGER_PROJECT_CODE = "SYS";
 
     private final ChatSessionService sessionService;
     private final ChatRunService runService;
@@ -322,7 +322,7 @@ public class HonestRefusalRegressionRunner {
      */
     private String driveDialog(SampleRow sample, long operatorId, Instant deadline) {
         ChatSessionInfo session = sessionService.create(
-                SYSTEM_LEDGER_PROJECT_ID, operatorId, "", SESSION_SOURCE_STANDALONE_PAGE, null);
+                systemLedgerProjectId(), operatorId, "", SESSION_SOURCE_STANDALONE_PAGE, null);
         try {
             ChatRunInfo run = runService.openRun(
                     session.id(), operatorId, sample.prompt(), List.of(), List.of());
@@ -399,7 +399,23 @@ public class HonestRefusalRegressionRunner {
                 + "\n违例判定：" + violation // no-cjk-keep: on-screen defect description template (ledger content data)
                 + "\n复检通过后本条账自动销账。"; // no-cjk-keep: on-screen defect description template (ledger content data)
         defectLibraryService.create(resolveOperatorId(), new DefectCreateInput(
-                SYSTEM_LEDGER_PROJECT_ID, null, null, title, description, 2, null, null, externalKey));
+                systemLedgerProjectId(), null, null, title, description, 2, null, null, externalKey));
+    }
+
+    /**
+     * Resolve the factory owner project id by its stable code. The numeric id
+     * is not guaranteed (a re-provisioned or replayed factory row mints a new
+     * identity), so the ledger anchors on code 'SYS' — the same predicate the
+     * baseline gate uses for the factory owner row.
+     */
+    private long systemLedgerProjectId() {
+        List<Long> ids = named.queryForList("SELECT id FROM tp_project WHERE code = :code",
+                new MapSqlParameterSource("code", SYSTEM_LEDGER_PROJECT_CODE), Long.class);
+        if (ids.isEmpty()) {
+            throw new IllegalStateException("honest-refusal ledger anchor missing: no project with code '"
+                    + SYSTEM_LEDGER_PROJECT_CODE + "'; restore the factory owner row before running rounds");
+        }
+        return ids.get(0);
     }
 
     private long resolveOperatorId() {

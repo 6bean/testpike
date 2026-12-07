@@ -112,7 +112,7 @@ class CommentAttachmentServiceTest {
                 () -> attachmentService.upload(999999L, "a.png", "image/png", pngBytes()));
         assertTrue(e.getMessage().contains("Comment "), "names the comment: " + e.getMessage());
         assertEquals(0, jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM tp_comment_attachment", Long.class));
+                "SELECT COUNT(*) FROM tp_comment_attachment WHERE id > ?", Long.class, attachFloor));
     }
 
     @Test
@@ -124,7 +124,7 @@ class CommentAttachmentServiceTest {
         assertThrows(ServiceException.class,
                 () -> attachmentService.upload(commentId, "big.png", "image/png", oversize));
         assertEquals(0, jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM tp_comment_attachment", Long.class), "拒=零行");
+                "SELECT COUNT(*) FROM tp_comment_attachment WHERE id > ?", Long.class, attachFloor), "rejected uploads land zero rows");
     }
 
     @Test

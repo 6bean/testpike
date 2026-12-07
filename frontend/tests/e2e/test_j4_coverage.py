@@ -6,7 +6,7 @@ import httpx
 import pytest
 from playwright.sync_api import expect
 
-from conftest import pick_project_in_header, ADMIN_PASSWORD, ADMIN_USERNAME, API_BASE, BASE_URL, assert_no_errors
+from conftest import pick_project_in_header, ADMIN_PASSWORD, ADMIN_USERNAME, API_BASE, BASE_URL, assert_no_errors, MOUNT_BUDGET_MS
 
 
 
@@ -76,7 +76,7 @@ def test_coverage_matrix_page(logged_in, collectors, prep_matrix):
     assert page.locator('.matrix-case-header').count() == 1, "用例列应为 1 列"
 
     covered_row = page.locator('[data-test="matrix-table"] tbody tr:has-text("需求A-登录")')
-    expect(covered_row.locator(".matrix-cell-check")).to_have_count(1, timeout=10000)
+    expect(covered_row.locator(".matrix-cell-check")).to_have_count(1, timeout=MOUNT_BUDGET_MS)
     uncovered_row = page.locator('[data-test="matrix-table"] tbody tr:has-text("需求B-结算")')
     uncovered_cls = " ".join(uncovered_row.get_attribute("class").split())
     assert "matrix-row-uncovered" in uncovered_cls, f"未覆盖行缺黄色高亮 class: {uncovered_cls}"
@@ -84,44 +84,44 @@ def test_coverage_matrix_page(logged_in, collectors, prep_matrix):
 
     page.locator('[data-test="matrix-chapter-filter"]').click()
     page.locator('.el-select-dropdown:visible .el-select-dropdown__item:has-text("交易")').first.click()
-    expect(page.locator('[data-test="matrix-table"] .matrix-chapter-cell:has-text("认证")')).to_have_count(0, timeout=10000)
+    expect(page.locator('[data-test="matrix-table"] .matrix-chapter-cell:has-text("认证")')).to_have_count(0, timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
     expect(page.locator('[data-test="matrix-table"] .matrix-chapter-cell:has-text("交易")').first).to_be_visible()
     page.locator('[data-test="matrix-chapter-filter"]').hover()
     page.locator('[data-test="matrix-chapter-filter"] .el-select__clear').click()
-    expect(page.locator('[data-test="matrix-table"] .matrix-chapter-cell:has-text("认证")').first).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="matrix-table"] .matrix-chapter-cell:has-text("认证")').first).to_be_visible(timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
     expect(page.locator('[data-test="matrix-table"] .matrix-chapter-cell:has-text("交易")').first).to_be_visible()
 
     page.locator('[data-test="matrix-priority-filter"]').click()
     page.locator('.el-select-dropdown:visible .el-select-dropdown__item:has-text("P0")').first.click()
-    expect(page.locator('.matrix-case-header')).to_have_count(1, timeout=10000)
+    expect(page.locator('.matrix-case-header')).to_have_count(1, timeout=MOUNT_BUDGET_MS)
     page.locator('[data-test="matrix-priority-filter"]').hover()
     page.locator('[data-test="matrix-priority-filter"] .el-select__clear').click()
-    expect(page.locator('.matrix-case-header')).to_have_count(1, timeout=10000)
+    expect(page.locator('.matrix-case-header')).to_have_count(1, timeout=MOUNT_BUDGET_MS)
 
     page.locator('[data-test="matrix-endtype-filter"]').click()
     page.locator('.el-select-dropdown:visible .el-select-dropdown__item:has-text("Web")').first.click()
-    expect(page.locator('.matrix-case-header')).to_have_count(1, timeout=10000)
+    expect(page.locator('.matrix-case-header')).to_have_count(1, timeout=MOUNT_BUDGET_MS)
     page.locator('[data-test="matrix-endtype-filter"]').hover()
     page.locator('[data-test="matrix-endtype-filter"] .el-select__clear').click()
-    expect(page.locator('.matrix-case-header')).to_have_count(1, timeout=10000)
+    expect(page.locator('.matrix-case-header')).to_have_count(1, timeout=MOUNT_BUDGET_MS)
 
     auth_group = page.locator('[data-test="matrix-table"] tbody tr:has-text("认证")').first
     auth_group.locator('[data-test="matrix-group-toggle"]').click()
-    expect(page.locator('[data-test="matrix-table"] tbody tr:has-text("需求A-登录")')).to_have_count(0, timeout=10000)
+    expect(page.locator('[data-test="matrix-table"] tbody tr:has-text("需求A-登录")')).to_have_count(0, timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
     auth_group.locator('[data-test="matrix-group-toggle"]').click()
-    expect(page.locator('[data-test="matrix-table"] tbody tr:has-text("需求A-登录")')).to_have_count(1, timeout=10000)
+    expect(page.locator('[data-test="matrix-table"] tbody tr:has-text("需求A-登录")')).to_have_count(1, timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
     uncovered_row = page.locator('[data-test="matrix-table"] tbody tr:has-text("需求B-结算")')
     uncovered_row.locator('[data-test="matrix-generate-btn"]').click()
     page.wait_for_url(f"**/#/ai/generate**", timeout=15000)
-    expect(page.locator('[data-test="ai-gen-form"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="ai-gen-form"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     # T396b + 2026-12-01: project lands via the header context deep link (the
     # in-page selector and the echo row both retired) — reload refreshes the
     # visible-domain snapshot, so the header selector itself carries the name.
     page.reload(wait_until="domcontentloaded")
-    expect(page.locator('[data-test="project-ctx-select"]')).to_contain_text(name, timeout=10000)
+    expect(page.locator('[data-test="project-ctx-select"]')).to_contain_text(name, timeout=MOUNT_BUDGET_MS)
     expect(page.locator('[data-test="owner-echo"]')).to_have_count(0)
-    expect(page.locator('[data-test="ai-gen-requirement-select"]')).to_contain_text("需求B-结算", timeout=10000)
+    expect(page.locator('[data-test="ai-gen-requirement-select"]')).to_contain_text("需求B-结算", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
     page.goto(f"{BASE_URL}/#/coverage", wait_until="domcontentloaded")
     pick_project_in_header(page, name)
@@ -182,8 +182,8 @@ def test_coverage_matrix_grade_disclosure(logged_in, collectors, prep_matrix, ap
     # itself shrinks). Reading chip text before the reload completes reads
     # the pre-filter vector, which is a sync gap, not a product defect.
     expect(strip.locator('[data-test="matrix-grade-chip-0"]')).to_have_text(
-        re.compile(r"0$"), timeout=10000)
-    expect(page.locator('[data-test="matrix-grade-badge"]')).to_have_count(0, timeout=10000)
+        re.compile(r"0$"), timeout=MOUNT_BUDGET_MS)
+    expect(page.locator('[data-test="matrix-grade-badge"]')).to_have_count(0, timeout=MOUNT_BUDGET_MS)
     for d in dist2:
         chip = strip.locator(f'[data-test="matrix-grade-chip-{d["grade"]}"]')
         expect(chip).to_be_visible(timeout=5000)
@@ -191,6 +191,6 @@ def test_coverage_matrix_grade_disclosure(logged_in, collectors, prep_matrix, ap
             f"收缩后分级格 {d['grade']} 应归零: {chip.inner_text()!r}")
     page.locator('[data-test="matrix-endtype-filter"]').hover()
     page.locator('[data-test="matrix-endtype-filter"] .el-select__clear').click()
-    expect(page.locator('[data-test="matrix-grade-badge"]')).to_have_count(1, timeout=10000)
+    expect(page.locator('[data-test="matrix-grade-badge"]')).to_have_count(1, timeout=MOUNT_BUDGET_MS)
 
     assert_no_errors(collectors, test_name)

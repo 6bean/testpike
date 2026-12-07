@@ -4,6 +4,7 @@ import com.sixbean.testpike.common.pipeline.DenialGuidanceFrame;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.sixbean.testpike.aiservice.aichat.domain.component.ChatBehaviorDirectives;
+import com.sixbean.testpike.aiservice.llm.domain.component.ProjectLlmRouter;
 import com.sixbean.testpike.aiservice.doc.domain.component.VisionOutputParser;
 import com.sixbean.testpike.aiservice.doc.domain.component.VisionOutputSchema;
 import com.sixbean.testpike.aiservice.doc.domain.component.VisionParseResult;
@@ -42,7 +43,6 @@ public class VisualLocateServiceImpl implements VisualLocateService {
  
     static final String KEY_LOCATE_ENABLED = "ai.vision.appauto-locate";
  
-    static final String KEY_MODEL = "ai.vision.model";
     
     private static final String FUNCTION_NAME = "视觉定位兜底";
 
@@ -66,25 +66,8 @@ public class VisualLocateServiceImpl implements VisualLocateService {
     private final VisionRunRecorder visionRunRecorder;
     private final VisionMaterialArchive visionMaterialArchive;
     private final VisionPromptFamilyReader promptFamilyReader;
+    private final ProjectLlmRouter llmRouter;
 
-    /** Seam without the material archive (pure-chain tests). */
-    public VisualLocateServiceImpl(CoreGateway coreGateway, LlmFallbackChain llmFallbackChain,
-                                   AiCallLogWriter aiCallLogWriter,
-                                   VisualLocatePromptTemplate promptTemplate,
-                                   VisionRunRecorder visionRunRecorder) {
-        this(coreGateway, llmFallbackChain, aiCallLogWriter, promptTemplate, visionRunRecorder,
-                null, null);
-    }
-
-    /** Seam with the material archive but without the prompt-family reader. */
-    public VisualLocateServiceImpl(CoreGateway coreGateway, LlmFallbackChain llmFallbackChain,
-                                   AiCallLogWriter aiCallLogWriter,
-                                   VisualLocatePromptTemplate promptTemplate,
-                                   VisionRunRecorder visionRunRecorder,
-                                   VisionMaterialArchive visionMaterialArchive) {
-        this(coreGateway, llmFallbackChain, aiCallLogWriter, promptTemplate, visionRunRecorder,
-                visionMaterialArchive, null);
-    }
 
     @Autowired
     public VisualLocateServiceImpl(CoreGateway coreGateway, LlmFallbackChain llmFallbackChain,
@@ -92,7 +75,8 @@ public class VisualLocateServiceImpl implements VisualLocateService {
                                    VisualLocatePromptTemplate promptTemplate,
                                    VisionRunRecorder visionRunRecorder,
                                    VisionMaterialArchive visionMaterialArchive,
-                                   VisionPromptFamilyReader promptFamilyReader) {
+                                   VisionPromptFamilyReader promptFamilyReader,
+                                   ProjectLlmRouter llmRouter) {
         this.coreGateway = coreGateway;
         this.llmFallbackChain = llmFallbackChain;
         this.aiCallLogWriter = aiCallLogWriter;
@@ -100,6 +84,7 @@ public class VisualLocateServiceImpl implements VisualLocateService {
         this.visionRunRecorder = visionRunRecorder;
         this.visionMaterialArchive = visionMaterialArchive;
         this.promptFamilyReader = promptFamilyReader;
+        this.llmRouter = llmRouter;
     }
 
     @Override
@@ -113,10 +98,11 @@ public class VisualLocateServiceImpl implements VisualLocateService {
             throw new ServiceException("视觉定位缺少失败现场截图，无素材不烧模型，保持原样报错",
                     BizErrorCode.VALIDATION_ERROR);
         }
-        String model = coreGateway.getSysConfig(KEY_MODEL);
+        String model = llmRouter.visualModelName(request.projectId());
         if (model == null || model.isBlank()) {
-            throw new ServiceException("视觉模型未配置（系统设置-" + KEY_MODEL
-                    + "），视觉定位兜底不可用；不会改用文本模型假装视觉，保持原样报错",
+            throw new ServiceException("视觉模型未配置（模型目录没有启用的视觉类型行），" // no-cjk-keep: user-facing refusal text; the backend locale migration is a separate registered batch
+                    + llmRouter.missingVisualRowGuidance()
+                    + "；不会改用文本模型假装视觉，保持原样报错", // no-cjk-keep: user-facing refusal text; the backend locale migration is a separate registered batch
                     BizErrorCode.SERVICE_UNAVAILABLE);
         }
 

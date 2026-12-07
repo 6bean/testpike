@@ -512,11 +512,30 @@ public class OpenAiCompatClient {
         return new ServiceException("AI 供应商不可达: " + e.getMessage(), BizErrorCode.AI_PROVIDER_ERROR);
     }
 
-    /** Cause shapes the shared taxonomy reads as a timeout (probe tokenization too). */
+    /** Max links the classifier walks below the first cause (defence against long or cyclic chains). */
+    private static final int CAUSE_WALK_DEPTH = 8;
+
+    /**
+     * Cause shapes the shared taxonomy reads as a timeout (probe tokenization too).
+     * The walk covers the whole bounded chain, not just the first link: Spring/JDK
+     * wrapping depth differs by environment (CI run 88 surfaced the exchange-deadline
+     * TimeoutException two layers under an IOException, mis-reading it as 50201).
+     */
     static boolean timeoutSignal(Throwable cause) {
-        return cause instanceof SocketTimeoutException
-                || cause instanceof java.net.http.HttpTimeoutException
-                || cause instanceof java.util.concurrent.TimeoutException;
+        Throwable link = cause;
+        for (int walked = 0; link != null && walked < CAUSE_WALK_DEPTH; walked++) {
+            if (link instanceof SocketTimeoutException
+                    || link instanceof java.net.http.HttpTimeoutException
+                    || link instanceof java.util.concurrent.TimeoutException) {
+                return true;
+            }
+            Throwable next = link.getCause();
+            if (next == link) {
+                break; // self-referencing chain, stop rather than spin
+            }
+            link = next;
+        }
+        return false;
     }
 
     

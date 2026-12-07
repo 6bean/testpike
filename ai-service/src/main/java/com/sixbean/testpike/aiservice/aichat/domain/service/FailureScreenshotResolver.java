@@ -11,6 +11,7 @@ import com.sixbean.testpike.aiservice.gen.infrastructure.remote.CoreGateway;
 import com.sixbean.testpike.aiservice.llm.pipeline.BehaviorKernelAssembly;
 import com.sixbean.testpike.aiservice.llm.domain.component.AiCallLogWriter;
 import com.sixbean.testpike.aiservice.llm.domain.component.LlmFallbackChain;
+import com.sixbean.testpike.aiservice.llm.domain.component.ProjectLlmRouter;
 import com.sixbean.testpike.aiservice.llm.domain.component.SysConfigInts;
 import com.sixbean.testpike.aiservice.vision.domain.component.VisionChatFaceRerun;
 import com.sixbean.testpike.aiservice.vision.domain.component.VisionContextValues;
@@ -47,7 +48,7 @@ import com.sixbean.testpike.aiservice.ocr.domain.service.OcrTextFallbackReader;
  * ONE honest state frame naming both literal keys and where to open them
  * (system settings) — someone configured the sub-switch, so the refusal
  * must say which door blocked it, never silence;</li>
- * <li>model key {@code ai.vision.model} blank = refused with the key named
+ * <li>no enabled visual catalogue row = refused with the single-source guidance
  * — the project text router is NEVER borrowed to pretend vision (a text
  * model receiving no image would confidently invent a scene);</li>
  * <li>missing artifact / door down / provider failure = degraded with the
@@ -73,7 +74,6 @@ public class FailureScreenshotResolver implements VisionChatFaceRerun {
     /** This application point's own switch (V308 seed, shipped on per R32). */
     static final String KEY_POINT_ENABLED = "ai.vision.failure-screenshot";
     /** Vision model key (single-sourced with visual locate, V156 seed). */
-    static final String KEY_MODEL = "ai.vision.model";
     /** Hard cap of the inlined screenshot bytes (V309 seed, hot-tunable). */
     static final String KEY_MAX_BYTES = "ai.vision.failure-screenshot-max-bytes";
     /** Vision-less OCR fallback gate . */
@@ -112,6 +112,7 @@ public class FailureScreenshotResolver implements VisionChatFaceRerun {
 
     /** Published family reader; {@code null} in the test seams keeps the built-in path. */
     private final VisionPromptFamilyReader promptFamilyReader;
+    private final ProjectLlmRouter llmRouter;
 
     @Autowired
     public FailureScreenshotResolver(CoreGateway coreGateway, FailureScenePromptTemplate promptTemplate,
@@ -119,7 +120,8 @@ public class FailureScreenshotResolver implements VisionChatFaceRerun {
                                      OcrTextFallbackReader fallbackReader,
                                      VisionRunRecorder visionRunRecorder,
                                      VisionReadRound readRound,
-                                     VisionPromptFamilyReader promptFamilyReader) {
+                                     VisionPromptFamilyReader promptFamilyReader,
+                                     ProjectLlmRouter llmRouter) {
         this.coreGateway = coreGateway;
         this.promptTemplate = promptTemplate;
         this.bytesFetcher = bytesFetcher;
@@ -127,6 +129,7 @@ public class FailureScreenshotResolver implements VisionChatFaceRerun {
         this.visionRunRecorder = visionRunRecorder;
         this.readRound = readRound;
         this.promptFamilyReader = promptFamilyReader;
+        this.llmRouter = llmRouter;
     }
 
     /** Seam without the fallback reader (head-directive tests): legacy refusal on blank model. */
@@ -134,9 +137,10 @@ public class FailureScreenshotResolver implements VisionChatFaceRerun {
                                      AiCallLogWriter aiCallLogWriter,
                                      FailureScenePromptTemplate promptTemplate,
                                      FailureScreenshotBytesFetcher bytesFetcher,
-                                     VisionRunRecorder visionRunRecorder) {
+                                     VisionRunRecorder visionRunRecorder,
+                                     ProjectLlmRouter llmRouter) {
         this(coreGateway, promptTemplate, bytesFetcher, null, visionRunRecorder,
-                new VisionReadRound(llmFallbackChain, aiCallLogWriter, visionRunRecorder, null), null);
+                new VisionReadRound(llmFallbackChain, aiCallLogWriter, visionRunRecorder, null), null, llmRouter);
     }
 
     /**
@@ -184,14 +188,15 @@ public class FailureScreenshotResolver implements VisionChatFaceRerun {
                     "失败现场截图读图应用点", KEY_VISION_ENABLED, KEY_POINT_ENABLED)
                     + "；本次回答仅基于失败详情文本。");
         }
-        String model = coreGateway.getSysConfig(KEY_MODEL);
+        String model = llmRouter.visualModelName(projectId);
         if (model == null || model.isBlank()) {
             // B1b: vision-less OCR fallback for the failure scene
             // attachment point); fallback off keeps the legacy refusal.
             if (fallbackReader == null || !SysConfigBooleans.on(
                     coreGateway.getSysConfig(KEY_OCR_FALLBACK_ENABLED))) {
-                return FailureScreenshotEvidence.absent("截图读图应用点未执行：视觉模型未配置（系统设置-"
-                        + KEY_MODEL + "），不会改用文本模型假装视觉；本次回答仅基于失败详情文本。");
+                return FailureScreenshotEvidence.absent("截图读图应用点未执行：" // no-cjk-keep: user-facing refusal path sentence (R63), backend locale migration is a separate registered batch
+                        + ProjectLlmRouter.MISSING_VISUAL_ROW_MESSAGE
+                        + "；不会改用文本模型假装视觉；本次回答仅基于失败详情文本。"); // no-cjk-keep: user-facing refusal path sentence (R63), backend locale migration is a separate registered batch
             }
             return resolveByVisionLessOcr(projectId, diagnosis);
         }
@@ -255,13 +260,13 @@ public class FailureScreenshotResolver implements VisionChatFaceRerun {
     /**
      * Run this face again from the screenshot and diagnosis text kept with the
      * run, so the re-run asks the same question the first run asked. A missing
-     * vision model refuses by naming the key, and every refusal seals its new
+     * vision model refuses with the single-source guidance, and every refusal seals its new
      * row so a dead re-run never blocks the next one.
      */
     @Override
     public void rerunFromArchivedMaterial(Map<String, Object> context, byte[] image, String mime) {
-        String model = VisionReadRound.requireModel(coreGateway);
         long projectId = VisionContextValues.longOf(context == null ? null : context.get("projectId"));
+        String model = VisionReadRound.requireModel(llmRouter, projectId);
         long executionId = VisionContextValues.longOf(context == null ? null : context.get("executionId"));
         String detail = VisionContextValues.textOf(context == null ? null : context.get("errorDetail"));
         String mimeType = mime == null || mime.isBlank() ? "image/png" : mime;
@@ -306,10 +311,11 @@ public class FailureScreenshotResolver implements VisionChatFaceRerun {
                         ? outcome.failureReason()
                         : OcrTextFallbackReader.sparseReason(outcome.lineCount());
                 return FailureScreenshotEvidence.absent("失败现场截图 OCR 降级读取未完成（" + why
-                        + "）；视觉模型未配置（系统设置-" + KEY_MODEL
-                        + "），配置后自动改走图像理解；本次回答仅基于失败详情文本。");
+                        + "）；" // no-cjk-keep: user-facing refusal path sentence (R63), backend locale migration is a separate registered batch
+                        + ProjectLlmRouter.MISSING_VISUAL_ROW_MESSAGE
+                        + "，配置后自动改走图像理解；本次回答仅基于失败详情文本。"); // no-cjk-keep: user-facing refusal path sentence (R63), backend locale migration is a separate registered batch
             }
-            String scene = OcrTextFallbackReader.degradedNotice(KEY_MODEL) + "\n"
+            String scene = OcrTextFallbackReader.degradedNotice() + "\n"
                     + OcrTextFallbackReader.boundTranscription(outcome.derivedText());
             log.info("Failure screenshot OCR fallback reading done projectId={} executionId={} lines={}",
                     projectId, diagnosis.executionId(), outcome.lineCount());
@@ -318,8 +324,9 @@ public class FailureScreenshotResolver implements VisionChatFaceRerun {
             log.warn("Failure screenshot OCR fallback reading error executionId={} err={}",
                     diagnosis.executionId(), failure.getMessage());
             return FailureScreenshotEvidence.absent("失败现场截图 OCR 降级读取未完成（"
-                    + failure.getMessage() + "）；视觉模型未配置（系统设置-" + KEY_MODEL
-                    + "），本次回答仅基于失败详情文本。");
+                    + failure.getMessage() + "）；" // no-cjk-keep: user-facing refusal path sentence (R63), backend locale migration is a separate registered batch
+                    + ProjectLlmRouter.MISSING_VISUAL_ROW_MESSAGE
+                    + "，本次回答仅基于失败详情文本。"); // no-cjk-keep: user-facing refusal path sentence (R63), backend locale migration is a separate registered batch
         }
     }
 

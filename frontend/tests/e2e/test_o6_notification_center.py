@@ -11,8 +11,7 @@ from conftest import (
     inject_token,
     inject_user_token,
     mk_tester,
-    sql_query,
-)
+    sql_query, MOUNT_BUDGET_MS)
 
 
 pytestmark = pytest.mark.xdist_group("o6_notif_readall")
@@ -41,10 +40,10 @@ def _cleanup(prefix):
 def _open_notif_center(page):
     pass
     page.locator("[data-test=notif-bell]").click()
-    expect(page.locator("[data-test=notif-panel]")).to_be_visible(timeout=10000)
+    expect(page.locator("[data-test=notif-panel]")).to_be_visible(timeout=MOUNT_BUDGET_MS)
     page.locator("[data-test=notif-view-all]").click()
-    page.wait_for_url("**/notifications", timeout=10000)
-    expect(page.locator("[data-test=notif-center-page]")).to_be_visible(timeout=10000)
+    page.wait_for_url("**/notifications", timeout=MOUNT_BUDGET_MS)
+    expect(page.locator("[data-test=notif-center-page]")).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
 
 def _pick(page, test_id, label):
@@ -73,26 +72,26 @@ def test_o6_bell_jump_and_read_all(page, collectors, api_client, uniq):
         _open_notif_center(page)
 
         _pick(page, "notif-read-filter", "未读")
-        expect(_uniq_rows(page, uniq)).to_have_count(3, timeout=10000)
+        expect(_uniq_rows(page, uniq)).to_have_count(3, timeout=MOUNT_BUDGET_MS)
 
         _pick(page, "notif-type-filter", "AI 生成失败")
-        expect(_uniq_rows(page, uniq)).to_have_count(1, timeout=10000)
+        expect(_uniq_rows(page, uniq)).to_have_count(1, timeout=MOUNT_BUDGET_MS)
 
         read_all_btn = page.locator("[data-test=notif-read-all-btn]")
-        expect(read_all_btn).to_be_enabled(timeout=10000)
+        expect(read_all_btn).to_be_enabled(timeout=MOUNT_BUDGET_MS)
         read_all_btn.click()
         confirm_box = page.locator(".el-message-box")
         expect(confirm_box).to_be_visible(timeout=5000)
         confirm_box.locator('button:has-text("全部已读")').click()
-        expect(page.locator(".el-message--success")).to_contain_text("标记为已读", timeout=10000)
+        expect(page.locator(".el-message--success")).to_contain_text("标记为已读", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
-        expect(page.locator("[data-test=notif-bell] .el-badge__content")).to_be_hidden(timeout=10000)
-        expect(read_all_btn).to_be_disabled(timeout=10000)
+        expect(page.locator("[data-test=notif-bell] .el-badge__content")).to_be_hidden(timeout=MOUNT_BUDGET_MS)
+        expect(read_all_btn).to_be_disabled(timeout=MOUNT_BUDGET_MS)
 
         page.reload(wait_until="domcontentloaded")
-        expect(page.locator("[data-test=notif-center-page]")).to_be_visible(timeout=10000)
+        expect(page.locator("[data-test=notif-center-page]")).to_be_visible(timeout=MOUNT_BUDGET_MS)
         _pick(page, "notif-read-filter", "未读")
-        expect(_uniq_rows(page, uniq)).to_have_count(0, timeout=10000)
+        expect(_uniq_rows(page, uniq)).to_have_count(0, timeout=MOUNT_BUDGET_MS)
 
         t = api_login(username, TESTER_PASSWORD)
         r = httpx.put(
@@ -133,15 +132,15 @@ def test_o6_single_read_and_goto(page, collectors, api_client, uniq):
         _open_notif_center(page)
         _pick(page, "notif-read-filter", "未读")
         row = _uniq_rows(page, uniq).first
-        expect(row).to_be_visible(timeout=10000)
+        expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         row.locator("[data-test^=notif-mark-read-]").click()
-        expect(row.locator(".state-read")).to_be_visible(timeout=10000)
+        expect(row.locator(".state-read")).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(row.locator("[data-test^=notif-mark-read-]")).to_have_count(0)
 
         row.locator("[data-test^=notif-goto-]").click()
-        page.wait_for_url("**/ai/generate**", timeout=10000)
-        expect(page.locator("[data-test=notif-bell]")).to_be_visible(timeout=10000)
+        page.wait_for_url("**/ai/generate**", timeout=MOUNT_BUDGET_MS)
+        expect(page.locator("[data-test=notif-bell]")).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         assert_no_errors(collectors, "O6 单条已读+直达")
     finally:

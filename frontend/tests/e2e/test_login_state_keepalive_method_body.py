@@ -23,7 +23,7 @@ import time
 import httpx
 import psycopg2
 import pytest
-from conftest import API_BASE, BASE_URL, assert_no_errors, seed_project, slot_port_offset
+from conftest import API_BASE, BASE_URL, assert_no_errors, seed_project, slot_port_offset, MOUNT_BUDGET_MS
 from issues_monitor import assert_no_browser_issues
 from keepalive_support import sign_fixture_token
 from playwright.sync_api import expect
@@ -255,17 +255,17 @@ def test_keepalive_method_body_journey(logged_in, collectors, api_client, uniq):
         # GET is the default and the body input is honestly disabled until the
         # verb carries one; picking POST reveals both the input and the notice.
         method_select = page.locator('[data-test="login-state-keepalive-method"]')
-        expect(method_select).to_be_visible(timeout=10000)
+        expect(method_select).to_be_visible(timeout=MOUNT_BUDGET_MS)
         body_input = page.locator('[data-test="login-state-keepalive-body"] textarea,'
                                   ' textarea[data-test="login-state-keepalive-body"]').first
-        expect(body_input).to_be_disabled(timeout=10000)
+        expect(body_input).to_be_disabled(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="login-state-keepalive-side-effect"]')).to_have_count(0)
 
         method_select.click()
         page.locator('.el-select-dropdown__item').filter(has_text="POST").first.click()
-        expect(page.locator('[data-test="login-state-keepalive-side-effect"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="login-state-keepalive-side-effect"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         notice = page.locator('[data-test="login-state-keepalive-side-effect"]')
-        expect(notice).to_contain_text("POST", timeout=10000)
+        expect(notice).to_contain_text("POST", timeout=MOUNT_BUDGET_MS)
 
         page.locator('[data-test="login-state-keepalive-url"] input,'
                      ' input[data-test="login-state-keepalive-url"]').first.fill(protected)
@@ -290,9 +290,9 @@ def test_keepalive_method_body_journey(logged_in, collectors, api_client, uniq):
         # Reopen: both fields come back as stored.
         page.locator('[data-test="login-state-keepalive-btn"]').first.click()
         expect(dialog).to_be_visible(timeout=15000)
-        expect(page.locator('[data-test="login-state-keepalive-side-effect"]')).to_be_visible(timeout=10000)
-        expect(body_input).to_have_value(template, timeout=10000)
-        expect(method_select).to_contain_text("POST", timeout=10000)
+        expect(page.locator('[data-test="login-state-keepalive-side-effect"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
+        expect(body_input).to_have_value(template, timeout=MOUNT_BUDGET_MS)
+        expect(method_select).to_contain_text("POST", timeout=MOUNT_BUDGET_MS)
 
         # Turn it on: a POST row must meet the non-idempotent floor first, so the
         # interval is raised to it, then the pre-check runs against the door.

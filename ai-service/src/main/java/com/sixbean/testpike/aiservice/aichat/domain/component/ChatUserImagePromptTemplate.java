@@ -10,7 +10,7 @@ import java.util.List;
  * vision model for a plain-text reading of one photo the user attached to a
  * dialog question. The dialog turn itself keeps running on the project text
  * router — only the model's OBSERVATION crosses over as text, never the raw
- * picture pretending a text model can see it (the ai.vision.model gate lives
+ * picture pretending a text model can see it (the visual catalogue gate lives
  * in the resolver).
  * <p>Output contract = plain prose, visible-state only: the block rides the
  * system prompt next to the question, so speculation beyond what the picture

@@ -42,6 +42,7 @@ from run_replay_tail_support import (
     wait_for_rendered_rows,
 )
 from conftest import (
+    MOUNT_BUDGET_MS,
     API_BASE,
     BASE_URL,
     assert_no_errors,
@@ -324,7 +325,7 @@ def test_login_state_keepalive_journey(logged_in, collectors, api_client, uniq):
         # --- R67 revisit: leave the page entirely, re-enter, replay the stop
         # run through the shared process-history base with a monotonic cursor.
         page.goto(f"{BASE_URL}/#/projects", wait_until="domcontentloaded")
-        expect(page.locator(rows_sel)).to_have_count(0, timeout=10000)
+        expect(page.locator(rows_sel)).to_have_count(0, timeout=MOUNT_BUDGET_MS)
         page.goto(ledger_url, wait_until="domcontentloaded")
         expect(page.locator('[data-test="login-state-page"]')).to_be_visible(timeout=15000)
 
@@ -341,7 +342,7 @@ def test_login_state_keepalive_journey(logged_in, collectors, api_client, uniq):
         expect(dialog).to_be_visible(timeout=15000)
         # A stopped row keeps its read door and loses only the write door: the
         # notice names the remedy path while Save stays honestly disabled.
-        expect(page.locator('[data-test="login-state-keepalive-locked"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="login-state-keepalive-locked"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="login-state-keepalive-save"]')).to_be_disabled()
         page.locator('[data-test="login-state-keepalive-history"]').click()
         history = page.locator('[data-test="run-history-table"]')
@@ -565,7 +566,7 @@ def test_keepalive_rule_refusal_speaks_screen_language(logged_in, collectors, ap
                 page.wait_for_timeout(1500)
         page.locator('[data-test="login-state-keepalive-btn"]').first.click()
         expect(dialog).to_be_visible(timeout=15000)
-        expect(expect_input).to_have_value("login", timeout=10000)
+        expect(expect_input).to_have_value("login", timeout=MOUNT_BUDGET_MS)
 
     def save_bad_regex_and_read_toast():
         expect_input.fill("(")
@@ -581,9 +582,9 @@ def test_keepalive_rule_refusal_speaks_screen_language(logged_in, collectors, ap
         assert "正则表达式无效" in zh_text, f"zh refusal must name the cause: {zh_text}"  # no-cjk-keep: user-visible refusal label asserted as rendered
         assert "判活规则" in zh_text and "修正" in zh_text, (  # no-cjk-keep: user-visible refusal label asserted as rendered
             f"zh refusal must name the fix entry point: {zh_text}")
-        expect(page.locator(".el-message")).to_have_count(0, timeout=10000)
+        expect(page.locator(".el-message")).to_have_count(0, timeout=MOUNT_BUDGET_MS)
         page.locator('[data-test="login-state-keepalive-cancel"]').click()
-        expect(dialog).to_be_hidden(timeout=10000)
+        expect(dialog).to_be_hidden(timeout=MOUNT_BUDGET_MS)
 
         page.locator('[data-test="lang-switch"]').click()
         english = page.locator(".el-dropdown-menu__item:visible").filter(has_text="English").first

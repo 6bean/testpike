@@ -1,7 +1,7 @@
 
 from playwright.sync_api import expect
 
-from conftest import BASE_URL, assert_no_errors, nav_to, pick_project_in_header, sql_query
+from conftest import BASE_URL, assert_no_errors, nav_to, pick_project_in_header, sql_query, MOUNT_BUDGET_MS
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 BATCH_MENU = "执行批次"
@@ -93,20 +93,20 @@ def test_i1_batch_create_edit_reload(page, collectors, api_client, uniq):
         select_visible_option(page, f"Web测试环境{uniq}").click()
         page.keyboard.press("Escape")
         case_rows = page.locator('[data-test="batch-case-table"] .el-table__body tbody tr')
-        expect(case_rows).to_have_count(3, timeout=10000)
+        expect(case_rows).to_have_count(3, timeout=MOUNT_BUDGET_MS)
         case_rows.nth(0).locator('.el-checkbox').click()
         case_rows.nth(1).locator('.el-checkbox').click()
         expect(page.locator('[data-test="batch-picked-count"]')).to_contain_text("2")
         page.locator('[data-test="batch-form-submit"]').click()
-        expect(page.locator('.el-message--success').first).to_contain_text("草稿批次创建成功", timeout=10000)
+        expect(page.locator('.el-message--success').first).to_contain_text("草稿批次创建成功", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
-        expect(page.locator('[data-test="batch-table"] tbody tr')).to_have_count(1, timeout=10000)
+        expect(page.locator('[data-test="batch-table"] tbody tr')).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="batch-status-tag"]').first).to_contain_text("草稿")
         expect(page.locator('[data-test="batch-table"]')).to_contain_text(f"回归批次{uniq[:6]}")
 
         page.locator('[data-test="batch-name-link"]').first.click()
-        expect(page.locator('[data-test="batch-detail-page"]')).to_be_visible(timeout=10000)
-        expect(page.locator('[data-test="batch-case-list"] tbody tr')).to_have_count(2, timeout=10000)
+        expect(page.locator('[data-test="batch-detail-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
+        expect(page.locator('[data-test="batch-case-list"] tbody tr')).to_have_count(2, timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="batch-case-result"]').first).to_contain_text("未执行")
 
         page.locator('[data-test="batch-add-case-btn"]').click()
@@ -114,25 +114,25 @@ def test_i1_batch_create_edit_reload(page, collectors, api_client, uniq):
         add_geo = assert_dialog_zero_phantom_scrollbar(page, '[data-test="batch-add-dialog"]')
         print(f"[GAUGE] batch-add-dialog {add_geo}")
         add_rows = page.locator('[data-test="batch-add-table"] .el-table__body tbody tr')
-        expect(add_rows).to_have_count(3, timeout=10000)
+        expect(add_rows).to_have_count(3, timeout=MOUNT_BUDGET_MS)
         add_rows.nth(2).locator('.el-checkbox').click()
         page.locator('[data-test="batch-add-submit"]').click()
-        expect(page.locator('.el-message--success').first).to_contain_text("已添加", timeout=10000)
-        expect(page.locator('[data-test="batch-case-list"] tbody tr')).to_have_count(3, timeout=10000)
+        expect(page.locator('.el-message--success').first).to_contain_text("已添加", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
+        expect(page.locator('[data-test="batch-case-list"] tbody tr')).to_have_count(3, timeout=MOUNT_BUDGET_MS)
 
         page.locator('[data-test^="batch-remove-"]').first.click()
         page.locator('.el-message-box__btns button.el-button--primary').click()
-        expect(page.locator('[data-test="batch-case-list"] tbody tr')).to_have_count(2, timeout=10000)
+        expect(page.locator('[data-test="batch-case-list"] tbody tr')).to_have_count(2, timeout=MOUNT_BUDGET_MS)
 
         detail_url = page.url
         page.goto(detail_url, wait_until="domcontentloaded")
         expect(page.locator('[data-test="batch-detail-page"]')).to_be_visible(timeout=15000)
-        expect(page.locator('[data-test="batch-case-list"] tbody tr')).to_have_count(2, timeout=10000)
+        expect(page.locator('[data-test="batch-case-list"] tbody tr')).to_have_count(2, timeout=MOUNT_BUDGET_MS)
 
         page.goto(f"{BASE_URL}/#/batches", wait_until="domcontentloaded")
         expect(page.locator('[data-test="batch-list-page"]')).to_be_visible(timeout=15000)
         pick_project(page, uniq)
-        expect(page.locator('[data-test="batch-table"] tbody tr')).to_have_count(1, timeout=10000)
+        expect(page.locator('[data-test="batch-table"] tbody tr')).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="batch-table"]')).to_contain_text("回归批次")
 
         assert_no_errors(collectors, "I1 批次建批+编辑+reload 持久化")
@@ -152,14 +152,14 @@ def test_i1_batch_template_save_reuse(page, collectors, api_client, uniq):
         inject_token(page)
         goto_batches(page)
         pick_project(page, uniq)
-        expect(page.locator('[data-test="batch-table"] tbody tr')).to_have_count(1, timeout=10000)
+        expect(page.locator('[data-test="batch-table"] tbody tr')).to_have_count(1, timeout=MOUNT_BUDGET_MS)
 
         page.locator('[data-test="batch-save-template-btn"]').first.click()
         box = page.locator('.el-message-box')
         expect(box).to_be_visible(timeout=5000)
         box.locator("input").fill(f"标准模板{uniq[:6]}")
         box.locator("button.el-button--primary").click()
-        expect(page.locator('.el-message--success').first).to_contain_text("模板已保存", timeout=10000)
+        expect(page.locator('.el-message--success').first).to_contain_text("模板已保存", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
         page.locator('[data-test="batch-template-btn"]').click()
         expect(page.locator('[data-test="batch-template-dialog"]')).to_be_visible(timeout=5000)
@@ -175,17 +175,17 @@ def test_i1_batch_template_save_reuse(page, collectors, api_client, uniq):
         page.locator('[data-test="batch-reuse-env"]').click()
         select_visible_option(page, f"Web测试环境{uniq}").click()
         page.locator('[data-test="batch-reuse-submit"]').click()
-        expect(page.locator('.el-message--success').first).to_contain_text("已按模板建批", timeout=10000)
+        expect(page.locator('.el-message--success').first).to_contain_text("已按模板建批", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
         page.goto(f"{BASE_URL}/#/batches", wait_until="domcontentloaded")
         expect(page.locator('[data-test="batch-list-page"]')).to_be_visible(timeout=15000)
         pick_project(page, uniq)
-        expect(page.locator('[data-test="batch-table"] tbody tr')).to_have_count(2, timeout=10000)
+        expect(page.locator('[data-test="batch-table"] tbody tr')).to_have_count(2, timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="batch-table"]')).to_contain_text(f"标准模板{uniq[:6]}（复用）")
 
         page.locator('[data-test="batch-name-link"]', has_text="（复用）").first.click()
-        expect(page.locator('[data-test="batch-detail-page"]')).to_be_visible(timeout=10000)
-        expect(page.locator('[data-test="batch-case-list"] tbody tr')).to_have_count(2, timeout=10000)
+        expect(page.locator('[data-test="batch-detail-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
+        expect(page.locator('[data-test="batch-case-list"] tbody tr')).to_have_count(2, timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="batch-meta"]')).to_be_visible()
 
         assert_no_errors(collectors, "I1 模板保存+复用建批")

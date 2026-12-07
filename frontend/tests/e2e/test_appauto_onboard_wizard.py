@@ -3,7 +3,7 @@ import uuid
 
 import httpx
 import pytest
-from conftest import ADMIN_PASSWORD, BASE_URL, api_login, assert_no_errors, open_journey_leaf
+from conftest import ADMIN_PASSWORD, BASE_URL, api_login, assert_no_errors, open_journey_leaf, MOUNT_BUDGET_MS
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(300)
@@ -49,7 +49,7 @@ def test_appauto_onboard_wizard(page, collectors):
                        json={"name": proj_name, "code": f"OBW{suffix}"}).json()["data"]
 
         open_journey_leaf(page, "menu-device-wall", "appauto")
-        expect(page.locator('[data-test="device-wall-page"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="device-wall-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         # : page-level selector removed — deep link lands the project segment;
         # dashboard bounce forces a remount (query-only nav reuses the component).
         page.goto(f"{BASE_URL}/#/dashboard", wait_until="domcontentloaded")
@@ -64,7 +64,7 @@ def test_appauto_onboard_wizard(page, collectors):
         step1 = page.locator('[data-test="onboard-step-platform"]')
         expect(step1).to_be_visible()
         cards = page.locator('[data-test="onboard-platform-cards"] .obw__card')
-        expect(cards.first).to_be_visible(timeout=10000)
+        expect(cards.first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.locator('[data-test="onboard-next"]').click()
         expect(step1).to_be_visible(timeout=3000)
         expect(page.locator('.el-message')).to_contain_text("请先选择一个平台", timeout=5000)
@@ -101,7 +101,7 @@ def test_appauto_onboard_wizard(page, collectors):
         page.goto(f"{BASE_URL}/#/dashboard", wait_until="domcontentloaded")
         expect(page.locator('[data-test="my-project-table"]').first).to_be_visible(timeout=15000)
         page.goto(f"{BASE_URL}/#/appauto/devices?projectId={pid}", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="device-wall-table"] tbody tr').filter(has_text=dev_name)).to_have_count(1, timeout=10000)
+        expect(page.locator('[data-test="device-wall-table"] tbody tr').filter(has_text=dev_name)).to_have_count(1, timeout=MOUNT_BUDGET_MS)
 
         del_row = page.locator('tbody tr').filter(has_text=dev_name).first
         del_row.locator('[data-test="device-wall-delete-btn"]').click()

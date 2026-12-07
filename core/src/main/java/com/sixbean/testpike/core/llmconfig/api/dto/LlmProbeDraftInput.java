@@ -11,7 +11,8 @@ package com.sixbean.testpike.core.llmconfig.api.dto;
  * @param apiKey     live draft key; blank + configId fills from the stored
  *                   ciphertext, blank + no configId is refused (R63)
  * @param baseUrl    OpenAI-compatible endpoint including the /v1 path
- * @param modelType  1 = generation (chat face), 2 = embedding; null = 1
+ * @param modelType  1 = generation (chat face), 2 = embedding,
+ *                   3 = vision (chat face with an inline image part); null = 1
  */
 public record LlmProbeDraftInput(Long configId, String provider, String modelName,
                                  String apiKey, String baseUrl, Integer modelType) {

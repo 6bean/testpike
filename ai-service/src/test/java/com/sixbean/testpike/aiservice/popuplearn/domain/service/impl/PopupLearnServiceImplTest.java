@@ -7,6 +7,7 @@ import com.sixbean.testpike.aiservice.llm.domain.LlmChatResult;
 import com.sixbean.testpike.aiservice.llm.domain.component.LlmChatHandle;
 import com.sixbean.testpike.aiservice.llm.domain.component.LlmEndpointConfig;
 import com.sixbean.testpike.aiservice.llm.domain.component.LlmFallbackChain;
+import com.sixbean.testpike.aiservice.llm.domain.component.ProjectLlmRouter;
 import com.sixbean.testpike.aiservice.popuplearn.api.dto.PopupLearnRequest;
 import com.sixbean.testpike.aiservice.popuplearn.domain.service.PopupLearnService;
 import com.sixbean.testpike.common.exception.BizErrorCode;
@@ -63,6 +64,9 @@ class PopupLearnServiceImplTest {
     @MockitoBean
     private LlmFallbackChain llmFallbackChain;
 
+    @MockitoBean
+    private ProjectLlmRouter projectLlmRouter;
+
     @AfterEach
     void cleanup() {
         jdbcTemplate.update("DELETE FROM tp_ai_call_log WHERE project_id >= ? AND project_id < ?",
@@ -73,6 +77,7 @@ class PopupLearnServiceImplTest {
     private void switchesOn() {
         when(coreGateway.getSysConfig("ai.vision.enabled")).thenReturn("1");
         when(coreGateway.getSysConfig("ai.appauto.popup-rule-learn")).thenReturn("1");
+        when(projectLlmRouter.visualModelName(anyLong())).thenReturn("vision-test");
     }
 
     private PopupLearnRequest request(long projectId) {
@@ -113,7 +118,7 @@ class PopupLearnServiceImplTest {
     @Test
     void 模型键空_人话拒零外呼() {
         switchesOn();
-        when(coreGateway.getSysConfig("ai.vision.model")).thenReturn("");
+        when(projectLlmRouter.visualModelName(anyLong())).thenReturn("");
 
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> popupLearnService.learn(request(PROJECT_BASE + 3)));
@@ -125,7 +130,6 @@ class PopupLearnServiceImplTest {
     @Test
     void 帧清单空_参数人话拒() {
         switchesOn();
-        when(coreGateway.getSysConfig("ai.vision.model")).thenReturn("vision-test");
 
         PopupLearnRequest noFrames = new PopupLearnRequest(903L, PROJECT_BASE + 4, List.of());
         ServiceException ex = assertThrows(ServiceException.class,
@@ -138,7 +142,6 @@ class PopupLearnServiceImplTest {
     @Test
     void 项目号缺失_参数人话拒() {
         switchesOn();
-        when(coreGateway.getSysConfig("ai.vision.model")).thenReturn("vision-test");
 
         PopupLearnRequest noProject = new PopupLearnRequest(903L, null, List.of("aGk="));
         ServiceException ex = assertThrows(ServiceException.class,
@@ -157,7 +160,6 @@ class PopupLearnServiceImplTest {
     @Test
     void popupLearnFaceBooksOneLedgerRowAndSealsItWithTheBilledNumbers() {
         switchesOn();
-        when(coreGateway.getSysConfig("ai.vision.model")).thenReturn("vision-test");
         when(visionRunService.open(any(VisionRunOpenRequest.class))).thenReturn(runningRow(53L,
                 VisionOutputSchema.Feature.POPUP_LEARN.token(),
                 VisionFeatureRegistry.TARGET_POPUP_RULE, "task-903"));
@@ -185,7 +187,6 @@ class PopupLearnServiceImplTest {
     @Test
     void popupLearnFaceArchivesEveryWatchedFrameForALaterRerun() {
         switchesOn();
-        when(coreGateway.getSysConfig("ai.vision.model")).thenReturn("vision-test");
         when(visionRunService.open(any(VisionRunOpenRequest.class))).thenReturn(runningRow(57L,
                 VisionOutputSchema.Feature.POPUP_LEARN.token(),
                 VisionFeatureRegistry.TARGET_POPUP_RULE, "task-903"));
@@ -210,7 +211,6 @@ class PopupLearnServiceImplTest {
     @Test
     void popupLearnFaceSealsTheRowAsFailedWhenTheProviderFails() {
         switchesOn();
-        when(coreGateway.getSysConfig("ai.vision.model")).thenReturn("vision-test");
         when(visionRunService.open(any(VisionRunOpenRequest.class))).thenReturn(runningRow(54L,
                 VisionOutputSchema.Feature.POPUP_LEARN.token(),
                 VisionFeatureRegistry.TARGET_POPUP_RULE, "task-903"));
@@ -230,7 +230,6 @@ class PopupLearnServiceImplTest {
     @Test
     void refusedBookingLeavesThePopupLearningUntouched() {
         switchesOn();
-        when(coreGateway.getSysConfig("ai.vision.model")).thenReturn("vision-test");
         when(visionRunService.open(any(VisionRunOpenRequest.class)))
                 .thenReturn(VisionRunView.refused(VisionOutputSchema.Feature.POPUP_LEARN.token(),
                         VisionFeatureRegistry.TARGET_POPUP_RULE, "task-903",
@@ -249,7 +248,6 @@ class PopupLearnServiceImplTest {
     void 正常链_原样回传且留痕一行() {
         switchesOn();
         long projectId = PROJECT_BASE + 5;
-        when(coreGateway.getSysConfig("ai.vision.model")).thenReturn("vision-test");
         when(llmFallbackChain.chatHandle(any(ChatCompletionRequest.class), anyLong(), any()))
                 .thenReturn(handle("""
                         ```json
@@ -288,7 +286,6 @@ class PopupLearnServiceImplTest {
     @Test
     void 模型输出不可解析_格式错误拒() {
         switchesOn();
-        when(coreGateway.getSysConfig("ai.vision.model")).thenReturn("vision-test");
         when(llmFallbackChain.chatHandle(any(ChatCompletionRequest.class), anyLong(), any()))
                 .thenReturn(handle("这几张图里我没看到弹窗"));
 
@@ -301,7 +298,6 @@ class PopupLearnServiceImplTest {
     @Test
     void 输出非对象_格式错误拒() {
         switchesOn();
-        when(coreGateway.getSysConfig("ai.vision.model")).thenReturn("vision-test");
         when(llmFallbackChain.chatHandle(any(ChatCompletionRequest.class), anyLong(), any()))
                 .thenReturn(handle("[1,2,3]"));
 

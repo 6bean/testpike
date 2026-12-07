@@ -1,6 +1,7 @@
 package com.sixbean.testpike.aiservice.locate.domain.service.impl;
 
 import com.sixbean.testpike.aiservice.gen.infrastructure.remote.CoreGateway;
+import com.sixbean.testpike.aiservice.llm.domain.component.ProjectLlmRouter;
 import com.sixbean.testpike.aiservice.llm.api.dto.ChatCompletionRequest;
 import com.sixbean.testpike.aiservice.llm.api.dto.ChatMessage;
 import com.sixbean.testpike.aiservice.llm.domain.LlmChatResult;
@@ -63,6 +64,9 @@ class VisualLocateServiceImplTest {
     private CoreGateway coreGateway;
 
     @MockitoBean
+    private ProjectLlmRouter projectLlmRouter;
+
+    @MockitoBean
     private LlmFallbackChain llmFallbackChain;
 
     @AfterEach
@@ -118,11 +122,14 @@ class VisualLocateServiceImplTest {
     @Test
     void 模型键空_人话拒零外呼() {
         switchesOn();
-        when(coreGateway.getSysConfig("ai.vision.model")).thenReturn("");
+        when(projectLlmRouter.visualModelName(anyLong())).thenReturn("");
+        when(projectLlmRouter.missingVisualRowGuidance())
+                .thenReturn(ProjectLlmRouter.MISSING_VISUAL_ROW_GUIDANCE);
 
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> visualLocateService.locate(request(PROJECT_BASE + 3)));
         assertTrue(ex.getMessage().contains("视觉模型未配置"), ex.getMessage());
+        assertTrue(ex.getMessage().contains("大模型配置"), ex.getMessage()); // no-cjk-keep: pins the user-facing catalogue page path literal (R63 guidance)
         verifyNoInteractions(llmFallbackChain);
     }
 
@@ -130,7 +137,7 @@ class VisualLocateServiceImplTest {
     @Test
     void 截图缺失_参数人话拒() {
         switchesOn();
-        when(coreGateway.getSysConfig("ai.vision.model")).thenReturn("vision-test");
+        when(projectLlmRouter.visualModelName(anyLong())).thenReturn("vision-test");
 
         VisualLocateRequest noShot = new VisualLocateRequest(902L, PROJECT_BASE + 4, null,
                 "image/png", List.of(), Map.of("action", "app.tap"), "app.tap", "tap");
@@ -145,7 +152,7 @@ class VisualLocateServiceImplTest {
     void 正常链_解析回传且留痕一行() {
         switchesOn();
         long projectId = PROJECT_BASE + 5;
-        when(coreGateway.getSysConfig("ai.vision.model")).thenReturn("vision-test");
+        when(projectLlmRouter.visualModelName(anyLong())).thenReturn("vision-test");
         when(llmFallbackChain.chatHandle(any(ChatCompletionRequest.class), anyLong(), any()))
                 .thenReturn(handle("```json\n{\"x\":320,\"y\":540,\"label\":\"提交按钮\",\"confidence\":0.91}\n```"));
 
@@ -176,7 +183,7 @@ class VisualLocateServiceImplTest {
     @Test
     void 模型输出不可解析_格式错误拒() {
         switchesOn();
-        when(coreGateway.getSysConfig("ai.vision.model")).thenReturn("vision-test");
+        when(projectLlmRouter.visualModelName(anyLong())).thenReturn("vision-test");
         when(llmFallbackChain.chatHandle(any(ChatCompletionRequest.class), anyLong(), any()))
                 .thenReturn(handle("抱歉，我看不清这张截图"));
 
@@ -189,7 +196,7 @@ class VisualLocateServiceImplTest {
     @Test
     void 坐标非数字_格式错误拒() {
         switchesOn();
-        when(coreGateway.getSysConfig("ai.vision.model")).thenReturn("vision-test");
+        when(projectLlmRouter.visualModelName(anyLong())).thenReturn("vision-test");
         when(llmFallbackChain.chatHandle(any(ChatCompletionRequest.class), anyLong(), any()))
                 .thenReturn(handle("{\"x\":\"左上角\",\"y\":null,\"label\":\"按钮\",\"confidence\":0.8}"));
 
@@ -208,7 +215,7 @@ class VisualLocateServiceImplTest {
     @Test
     void locateFaceBooksOneLedgerRowAndSealsItWithTheBilledNumbers() {
         switchesOn();
-        when(coreGateway.getSysConfig("ai.vision.model")).thenReturn("vision-test");
+        when(projectLlmRouter.visualModelName(anyLong())).thenReturn("vision-test");
         when(visionRunService.open(any(VisionRunOpenRequest.class))).thenReturn(runningRow(51L,
                 VisionOutputSchema.Feature.VISUAL_LOCATE.token(),
                 VisionFeatureRegistry.TARGET_EXECUTION_FAILURE, "task-902"));
@@ -237,7 +244,7 @@ class VisualLocateServiceImplTest {
     @Test
     void locateFaceArchivesTheScreenshotTheModelSawForALaterRerun() {
         switchesOn();
-        when(coreGateway.getSysConfig("ai.vision.model")).thenReturn("vision-test");
+        when(projectLlmRouter.visualModelName(anyLong())).thenReturn("vision-test");
         when(visionRunService.open(any(VisionRunOpenRequest.class))).thenReturn(runningRow(56L,
                 VisionOutputSchema.Feature.VISUAL_LOCATE.token(),
                 VisionFeatureRegistry.TARGET_EXECUTION_FAILURE, "task-902"));
@@ -261,7 +268,7 @@ class VisualLocateServiceImplTest {
     @Test
     void locateFaceSealsTheRowAsFailedNamingTheReasonKeyWhenTheProviderFails() {
         switchesOn();
-        when(coreGateway.getSysConfig("ai.vision.model")).thenReturn("vision-test");
+        when(projectLlmRouter.visualModelName(anyLong())).thenReturn("vision-test");
         when(visionRunService.open(any(VisionRunOpenRequest.class))).thenReturn(runningRow(52L,
                 VisionOutputSchema.Feature.VISUAL_LOCATE.token(),
                 VisionFeatureRegistry.TARGET_EXECUTION_FAILURE, "task-902"));
@@ -282,7 +289,7 @@ class VisualLocateServiceImplTest {
     @Test
     void refusedBookingLeavesTheLocateAnalysisUntouched() {
         switchesOn();
-        when(coreGateway.getSysConfig("ai.vision.model")).thenReturn("vision-test");
+        when(projectLlmRouter.visualModelName(anyLong())).thenReturn("vision-test");
         when(visionRunService.open(any(VisionRunOpenRequest.class)))
                 .thenReturn(VisionRunView.refused(VisionOutputSchema.Feature.VISUAL_LOCATE.token(),
                         VisionFeatureRegistry.TARGET_EXECUTION_FAILURE, "task-902",
@@ -300,7 +307,7 @@ class VisualLocateServiceImplTest {
     @Test
     void publishedVisionFamilyHeadIsPinnedOnTheLedgerRow() {
         switchesOn();
-        when(coreGateway.getSysConfig("ai.vision.model")).thenReturn("vision-test");
+        when(projectLlmRouter.visualModelName(anyLong())).thenReturn("vision-test");
         String family = "vision family contract for locate";
         when(coreGateway.promptTemplateLatestByStatus("visual-locate-directives", "vision", 2))
                 .thenReturn(new CoreGateway.PromptTemplateBrief(77L, "visual-locate-directives",
@@ -332,7 +339,7 @@ class VisualLocateServiceImplTest {
     void 内核接线_已发布模板行替换内置契约且不变量恰一次() {
         switchesOn();
         long projectId = PROJECT_BASE + 8;
-        when(coreGateway.getSysConfig("ai.vision.model")).thenReturn("vision-test");
+        when(projectLlmRouter.visualModelName(anyLong())).thenReturn("vision-test");
         String published = "你是视觉定位助手（模板页定制口径）。按目标描述与截图给出点击点位，"
                 + "只输出 JSON：{\"x\":数字,\"y\":数字,\"label\":\"说明\",\"confidence\":0到1的小数}";
         when(coreGateway.promptTemplateLatestByStatus(
@@ -357,7 +364,7 @@ class VisualLocateServiceImplTest {
     @Test
     void 内核接线_治理键关_零模板读取回退内置契约() {
         switchesOn();
-        when(coreGateway.getSysConfig("ai.vision.model")).thenReturn("vision-test");
+        when(projectLlmRouter.visualModelName(anyLong())).thenReturn("vision-test");
         when(coreGateway.getSysConfig("ai.vision.locate-directives.enabled")).thenReturn("0");
         when(llmFallbackChain.chatHandle(any(ChatCompletionRequest.class), anyLong(), any()))
                 .thenReturn(handle("{\"x\":10,\"y\":20,\"label\":\"提交\",\"confidence\":0.5}"));
@@ -379,7 +386,7 @@ class VisualLocateServiceImplTest {
     void 内核接线_模板读异常_降级内置契约应答不炸() {
         switchesOn();
         long projectId = PROJECT_BASE + 10;
-        when(coreGateway.getSysConfig("ai.vision.model")).thenReturn("vision-test");
+        when(projectLlmRouter.visualModelName(anyLong())).thenReturn("vision-test");
         when(coreGateway.promptTemplateLatestByStatus(any(), any(), anyInt()))
                 .thenThrow(new RuntimeException("core 模板端点不可达"));
         when(llmFallbackChain.chatHandle(any(ChatCompletionRequest.class), anyLong(), any()))
