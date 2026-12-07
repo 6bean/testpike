@@ -23,8 +23,12 @@ public class LlmCatalogStartupCheck {
 
     private static final Logger log = LoggerFactory.getLogger(LlmCatalogStartupCheck.class);
 
-    /** Guidance target = the llm-configs menu leaf under system settings (routes.ts). */
-    private static final String GUIDE = "请到「系统设置 → 大模型配置」页核对该行";
+    /** Guidance target = the llm-configs menu leaf under system settings
+     * (routes.ts). Log-plane text stays English per the content-language
+     * split; the leaf is named in its shipped English locale form. Model
+     * names echoed into these lines are user-registered catalog rows (the
+     * product itself binds to no vendor model). */
+    private static final String GUIDE = "review this row on System settings -> LLM Configs";
 
     private final LlmCatalogConsistencyProbe probe;
 

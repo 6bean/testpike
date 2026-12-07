@@ -33,7 +33,19 @@ public record CaseQuery(long projectId, Integer status, String keyword, Integer 
                         Integer confidence, Long assigneeId, Integer phase, List<Long> tagIds,
                         String sortBy, String sortDir, int page, int size,
                         Boolean excellentOnly, long programId,
-                        String sourceFacet, Integer evidenceGrade, String automationTarget) {
+                        String sourceFacet, Integer evidenceGrade, String automationTarget,
+                        Boolean overdueOnly) {
+
+    /** Keeps the 17-parameter form compiling (overdueOnly null = no narrowing). */
+    public CaseQuery(long projectId, Integer status, String keyword, Integer priority,
+                     Integer confidence, Long assigneeId, Integer phase, List<Long> tagIds,
+                     String sortBy, String sortDir, int page, int size,
+                     Boolean excellentOnly, long programId,
+                     String sourceFacet, Integer evidenceGrade, String automationTarget) {
+        this(projectId, status, keyword, priority, confidence, assigneeId, phase, tagIds,
+                sortBy, sortDir, page, size, excellentOnly, programId, sourceFacet, evidenceGrade,
+                automationTarget, null);
+    }
 
     /** Keeps the 16-parameter form compiling (automation-target null = no narrowing). */
     public CaseQuery(long projectId, Integer status, String keyword, Integer priority,

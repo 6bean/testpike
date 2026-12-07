@@ -114,11 +114,12 @@ public class CaseInternalController {
                                                @RequestParam(defaultValue = "0") long programId,
                                                @RequestParam(required = false) String sourceFacet,
                                                @RequestParam(required = false) Integer evidenceGrade,
-                                               @RequestParam(required = false) String automationTarget) {
+                                               @RequestParam(required = false) String automationTarget,
+                                               @RequestParam(required = false) Boolean overdue) {
         return Response.builderSuccess(caseService.list(
                 new CaseQuery(projectId, status, keyword, priority, confidence,
                         assigneeId, phase, tagIds, sortBy, sortDir, page, size, excellentOnly,
-                        programId, sourceFacet, evidenceGrade, automationTarget),
+                        programId, sourceFacet, evidenceGrade, automationTarget, overdue),
                 OperatorContext.currentOperatorId()));
     }
 

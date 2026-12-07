@@ -1,5 +1,6 @@
 package com.sixbean.testpike.core.dashboard.domain.service.impl;
 
+import com.sixbean.testpike.core.cases.domain.component.CaseOverdueFilter;
 import com.sixbean.testpike.core.config.domain.service.ConfigService;
 import com.sixbean.testpike.core.dashboard.api.dto.ActivityItem;
 import com.sixbean.testpike.core.dashboard.api.dto.DashboardOverview;
@@ -45,28 +46,16 @@ public class DashboardServiceImpl implements DashboardService {
 
     
     private long countOverdueReview(long userId, boolean allVisible) {
-        int timeoutHours = readTimeoutHours();
+        int timeoutHours = CaseOverdueFilter.resolveHours(configService);
         if (timeoutHours <= 0) {
             return 0;
         }
         return countVisible(userId, allVisible,
                 "tc.project_id", "SELECT COUNT(*) FROM tp_test_case tc WHERE tc.deleted = 0"
-                        + " AND tc.status IN (1, 2) AND tc.assignee_id = ?"
-                        + " AND tc.assigned_at IS NOT NULL"
-                        + " AND tc.assigned_at <= now() - (? || ' hours')::interval",
+                        + " AND tc.assignee_id = ? AND " + CaseOverdueFilter.overdueClause("tc"),
                 userId, String.valueOf(timeoutHours));
     }
 
-    private int readTimeoutHours() {
-        try {
-            return Integer.parseInt(
-                    configService.getValue("review.timeout-hours", String.valueOf(DEFAULT_TIMEOUT_HOURS)).trim());
-        } catch (NumberFormatException e) {
-            return DEFAULT_TIMEOUT_HOURS;
-        }
-    }
-
-    
     private long countPendingReview(long userId, boolean allVisible) {
         String base = "SELECT COUNT(*) FROM tp_test_case tc WHERE tc.deleted = 0"
                 + " AND tc.status IN (1, 2) AND (tc.assignee_id = ? OR (" + unassignedPredicate(allVisible) + "))";

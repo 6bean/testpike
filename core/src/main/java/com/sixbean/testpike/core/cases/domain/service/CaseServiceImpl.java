@@ -35,6 +35,7 @@ import com.sixbean.testpike.core.cases.domain.component.CaseExportSupport;
 import com.sixbean.testpike.core.script.domain.component.ScriptInvalidationSupport;
 import com.sixbean.testpike.core.script.domain.component.ScriptVersionSupport;
 import com.sixbean.testpike.core.cases.domain.component.CaseFilters;
+import com.sixbean.testpike.core.cases.domain.component.CaseOverdueFilter;
 import com.sixbean.testpike.core.cases.domain.component.CaseFieldUpdate;
 import com.sixbean.testpike.core.cases.domain.component.CaseFilteredWhere;
 import com.sixbean.testpike.core.cases.domain.component.CaseSnapshotCodec;
@@ -163,6 +164,7 @@ public class CaseServiceImpl implements CaseService {
     /** Single-source step-anchor normalizer (V624 column contract; R40 no second shape check). */
     private final com.sixbean.testpike.core.cases.domain.component.CaseStepAnchorNormalizer anchorNormalizer;
     private final com.sixbean.testpike.core.judge.domain.component.CaseIntakePreReview caseIntakePreReview;
+    private final com.sixbean.testpike.core.config.domain.service.ConfigService configService;
 
     public CaseServiceImpl(JdbcTemplate jdbcTemplate, CaseEventPublisher caseEventPublisher,
                            com.sixbean.testpike.core.linkage.domain.service
@@ -183,7 +185,8 @@ public class CaseServiceImpl implements CaseService {
                            com.sixbean.testpike.core.program.domain.component.ProgramLensScope programLensScope,
                            com.sixbean.testpike.core.cases.domain.component.AiOutputAdoptionObserver aiOutputAdoptionObserver,
                            com.sixbean.testpike.core.cases.domain.component.CaseStepAnchorNormalizer anchorNormalizer,
-                           com.sixbean.testpike.core.judge.domain.component.CaseIntakePreReview caseIntakePreReview) {
+                           com.sixbean.testpike.core.judge.domain.component.CaseIntakePreReview caseIntakePreReview,
+                           com.sixbean.testpike.core.config.domain.service.ConfigService configService) {
         this.jdbcTemplate = jdbcTemplate;
         this.caseEventPublisher = caseEventPublisher;
         this.objectChangedEventPublisher = objectChangedEventPublisher;
@@ -204,6 +207,7 @@ public class CaseServiceImpl implements CaseService {
         this.aiOutputAdoptionObserver = aiOutputAdoptionObserver;
         this.anchorNormalizer = anchorNormalizer;
         this.caseIntakePreReview = caseIntakePreReview;
+        this.configService = configService;
     }
 
     
@@ -355,6 +359,9 @@ public class CaseServiceImpl implements CaseService {
                 query.status(), query.keyword(), query.priority(), query.confidence(),
                 query.assigneeId(), query.phase(), query.tagIds(), query.excellentOnly(),
                 query.sourceFacet(), query.evidenceGrade(), query.automationTarget(), operatorId, roleService);
+        // Overdue door: same predicate and config key as the dashboard badge
+        // (CaseOverdueFilter single source), so the list equals the counted set.
+        where = CaseOverdueFilter.apply(where, Boolean.TRUE.equals(query.overdueOnly()), configService);
 
         Long total = jdbcTemplate.queryForObject(
                 "SELECT count(*) FROM tp_test_case" + where.sql(), Long.class, where.args().toArray());
