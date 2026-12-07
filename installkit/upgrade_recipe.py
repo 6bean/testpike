@@ -10,8 +10,13 @@ Pipeline owned by install.sh --scenario=upgrade, one subcommand per step:
               migration ledger is empty while every V file is already
               embodied, so the file set of the OLD commit is marked applied
               WITHOUT executing anything (replay would crash the live schema);
-  migrate     apply the files added since (ledger-bound, resumable mid-way)
-              then verify the expected table set against information_schema;
+  migrate     convergence pass, never gated on the git fetch event (an
+              external `git pull` must not leave the database behind the
+              checked-out code): an empty ledger on a schema-built database
+              is booked without executing, then the files added since the
+              ledger mark are applied (ledger-bound, resumable mid-way), the
+              guarded DDL of every missing column/index/constraint is
+              replayed, and the result is verified against information_schema;
   images      deliver any newly referenced middleware images through the
               relay, then rebuild the application images for the installed
               resource tier's profiles;
@@ -341,14 +346,37 @@ def cmd_baseline(args):
             _git_stream("worktree", "remove", "--force", str(worktree))
 
 
+def _schema_tables_in_place(db: str) -> bool:
+    """True when every table the migration set folds to already exists."""
+    expected = set(migrate_apply.expected_tables([MIGRATIONS_DIR]))
+    return bool(expected) and expected.issubset(migrate_apply.actual_tables(db))
+
+
 @progress.tracked("migrate")
 def cmd_migrate(args):
-    heads = _read_heads(args.state_dir) if args.state_dir else None
-    if heads is not None and not heads.get("pulled"):
-        print("no code change this run: migrations skipped")
-        return 0
+    # Convergence is judged from the state on disk, never from a git
+    # fast-forward event. An operator may run `git pull` before the scenario
+    # (sh186ta01 incident: the fetch record then reads pulled=False while the
+    # schema lagged the checked-out code by several files, the skip printed a
+    # clean "no code change this run", and images + rollout shipped the new
+    # code onto the old schema — startup runners and schedulers crashed on
+    # the columns the skipped migrations add). apply/repair/verify are all
+    # idempotent and cheap on an aligned database (one ledger read plus the
+    # file fold), so the judgement itself is never skipped.
     try:
         db = _resolve_db()
+        migrate_apply._ensure_ledger(db)
+        if not migrate_apply._applied_names(db) and _schema_tables_in_place(db):
+            # Ledger-free schema-init built database: executing the whole
+            # file set against live data is unsafe (some seed INSERTs carry
+            # no conflict guard). Book the files as recorded WITHOUT running
+            # one statement, then let the object-level repair below heal the
+            # DDL gaps. A genuinely fresh database fails the table probe and
+            # bootstraps through apply instead.
+            n = migrate_apply.mark_baseline(db, MIGRATIONS_DIR, allow_main=True)
+            print("empty ledger on a schema-built database: %d files marked "
+                  "baseline without execution; object repair below fills drift"
+                  % n)
         result = migrate_apply.apply(db, MIGRATIONS_DIR, allow_main=True)
         for path in result["applied"]:
             print("applied: %s" % path.name)

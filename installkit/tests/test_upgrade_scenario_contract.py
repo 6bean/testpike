@@ -132,22 +132,99 @@ def test_baseline_skips_when_ledger_already_aligned(tmp_path, monkeypatch, capsy
 
 # --- migrate --------------------------------------------------------------
 
+def _clean_verify_report():
+    return {"checked": 10, "missing": [], "checked_columns": 20,
+            "missing_columns": [], "checked_indexes": 5, "missing_indexes": [],
+            "checked_constraints": 3, "missing_constraints": []}
+
+
 def test_migrate_reports_missing_tables_by_name(monkeypatch, capsys):
     monkeypatch.setattr(ur, "_resolve_db", lambda: "testpike")
+    monkeypatch.setattr(migrate_apply, "_ensure_ledger", lambda db: None)
+    monkeypatch.setattr(migrate_apply, "_applied_names", lambda db: {"V1__a.sql"})
     monkeypatch.setattr(migrate_apply, "apply",
                         lambda db, d, allow_main: {"applied": [Path("V999__boom.sql")], "skipped": []})
+    monkeypatch.setattr(migrate_apply, "repair_drift",
+                        lambda db, dirs, allow_main: {"replayed": [], "failed": []})
     monkeypatch.setattr(migrate_apply, "verify",
-                        lambda db, dirs, allow_main: {"checked": 3, "missing": ["tp_gone"]})
-    rc = ur.cmd_migrate(_NS(state_dir="", ))
+                        lambda db, dirs, allow_main: {**_clean_verify_report(),
+                                                      "missing": ["tp_gone"]})
+    rc = ur.cmd_migrate(_NS(state_dir=""))
     assert rc == 1
     err = capsys.readouterr().err
     assert "tp_gone" in err, "missing objects must be named one by one"
 
 
-def test_migrate_skips_without_code_change(monkeypatch, tmp_path, capsys):
+def test_migrate_runs_even_when_head_already_at_remote(monkeypatch, tmp_path, capsys):
+    """Regression (sh186ta01): `git pull` before the upgrade made fetch record
+    pulled=False; migrations must NOT be gated on that git event or images
+    ship onto a stale schema. Convergence is decided from ledger x objects."""
     (tmp_path / ur.HEADS_NAME).write_text(json.dumps({"old": "x", "new": "x", "pulled": False}))
-    assert ur.cmd_migrate(_NS(state_dir=str(tmp_path))) == 0
-    assert "migrations skipped" in capsys.readouterr().out
+    seen = []
+
+    def mark(tag, value):
+        seen.append(tag)
+        return value
+
+    monkeypatch.setattr(ur, "_resolve_db", lambda: "testpike")
+    monkeypatch.setattr(migrate_apply, "_ensure_ledger", lambda db: mark("ledger", None))
+    monkeypatch.setattr(migrate_apply, "_applied_names", lambda db: {"V1__a.sql"})
+    monkeypatch.setattr(migrate_apply, "apply",
+                        lambda db, d, allow_main: mark("applied", {"applied": [], "skipped": []}))
+    monkeypatch.setattr(migrate_apply, "repair_drift",
+                        lambda db, dirs, allow_main: mark("repair", {"replayed": [], "failed": []}))
+    monkeypatch.setattr(migrate_apply, "verify",
+                        lambda db, dirs, allow_main: mark("verify", _clean_verify_report()))
+    rc = ur.cmd_migrate(_NS(state_dir=str(tmp_path)))
+    assert rc == 0
+    assert ["ledger", "applied", "repair", "verify"] == seen, \
+        "pulled=False must still run the ledger convergence pass"
+    out = capsys.readouterr().out
+    assert "migrations skipped" not in out
+    assert "schema verified" in out
+
+
+def test_migrate_empty_ledger_on_schema_built_db_books_baseline_not_executes(monkeypatch, capsys):
+    """Empty ledger + tables already present = schema-init built database:
+    mark the files without executing one statement (unguarded seed INSERTs
+    must never re-run against live data), then repair fills DDL drift."""
+    calls = {}
+    monkeypatch.setattr(ur, "_resolve_db", lambda: "testpike")
+    monkeypatch.setattr(migrate_apply, "_ensure_ledger", lambda db: None)
+    monkeypatch.setattr(migrate_apply, "_applied_names", lambda db: set())
+    monkeypatch.setattr(ur, "_schema_tables_in_place", lambda db: True)
+    monkeypatch.setattr(migrate_apply, "mark_baseline",
+                        lambda db, d, allow_main=False: (calls.__setitem__("marked", True), 42)[1])
+    monkeypatch.setattr(migrate_apply, "apply",
+                        lambda db, d, allow_main: {"applied": [], "skipped": []})
+    monkeypatch.setattr(migrate_apply, "repair_drift",
+                        lambda db, dirs, allow_main: {"replayed": [], "failed": []})
+    monkeypatch.setattr(migrate_apply, "verify",
+                        lambda db, dirs, allow_main: _clean_verify_report())
+    rc = ur.cmd_migrate(_NS(state_dir=""))
+    assert rc == 0
+    assert calls.get("marked") is True
+    assert "marked baseline without execution" in capsys.readouterr().out
+
+
+def test_migrate_empty_ledger_on_fresh_db_bootstraps_through_apply(monkeypatch):
+    """Genuinely fresh database (expected tables absent): no booking — the
+    files themselves must run to build the schema."""
+    calls = {}
+    monkeypatch.setattr(ur, "_resolve_db", lambda: "testpike")
+    monkeypatch.setattr(migrate_apply, "_ensure_ledger", lambda db: None)
+    monkeypatch.setattr(migrate_apply, "_applied_names", lambda db: set())
+    monkeypatch.setattr(ur, "_schema_tables_in_place", lambda db: False)
+    monkeypatch.setattr(migrate_apply, "mark_baseline",
+                        lambda *a, **k: calls.__setitem__("marked", True) or 0)
+    monkeypatch.setattr(migrate_apply, "apply",
+                        lambda db, d, allow_main: calls.__setitem__("applied", True) or {"applied": [], "skipped": []})
+    monkeypatch.setattr(migrate_apply, "repair_drift",
+                        lambda db, dirs, allow_main: {"replayed": [], "failed": []})
+    monkeypatch.setattr(migrate_apply, "verify",
+                        lambda db, dirs, allow_main: _clean_verify_report())
+    assert ur.cmd_migrate(_NS(state_dir="")) == 0
+    assert calls.get("applied") is True and "marked" not in calls
 
 
 # --- images / rollout ------------------------------------------------------

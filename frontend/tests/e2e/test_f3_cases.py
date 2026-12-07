@@ -40,6 +40,11 @@ def _mk_case(api, pid, uniq, title, priority, confidence, status):
 
 def _select_project(page, project_name):
     pass
+    # A full reload makes the dev server re-transform the module graph, so the
+    # whole app shell can stay unmounted for a dozen seconds. Wait for the header
+    # control within the shared mount budget (same pattern as the k10/j3/v12/f6
+    # suites) instead of letting the bare click burn the default action timeout.
+    expect(page.locator('[data-test="project-ctx-select"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     page.locator('[data-test="project-ctx-select"]').click()
     option = page.locator(".el-select-dropdown:visible .el-select-dropdown__item:visible").filter(has_text=project_name).first
     expect(option).to_be_visible(timeout=5000)
