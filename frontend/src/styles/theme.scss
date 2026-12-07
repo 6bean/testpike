@@ -167,7 +167,11 @@ html:not(.dark) {
   --el-color-error: var(--tp-danger);
   --el-color-danger-dark-2: #991b1b;
   --el-color-info: var(--tp-text-secondary);             
-  
+  /* Non-text AA (light palette): the stock switch off-track (#a8abb2, about
+     2.3:1 against the white card surface) makes the stopped state read like a
+     missing control. Deepen the off track here once; pages must not patch
+     switch colors locally. */
+  --el-switch-off-color: #6b7688;
 }
 
 * {

@@ -46,8 +46,9 @@ describe('llm-config column-config wiring', () => {
 
   it('feeds density state and dynamic skeleton into the config table', () => {
     expect(page).toContain(':size="colCfg.state.density"')
-    // the locked action column always renders, so the skeleton adds one slot
-    expect(page).toContain(':cols="colCfg.visibleColumns.value.length + 1"')
+    // Skeleton covers data columns + the leading selection column + the locked
+    // action column (batch selection added on the list-face remediation).
+    expect(page).toContain(':cols="colCfg.visibleColumns.value.length + 2"')
   })
 
   it('renders data columns through the visibleColumns loop with stable anchors', () => {

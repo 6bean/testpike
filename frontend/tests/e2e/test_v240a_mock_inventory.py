@@ -19,7 +19,7 @@ error/warn and browser-issues zero-tolerance gates.
 """
 from playwright.sync_api import expect
 
-from conftest import BASE_URL, assert_no_errors, sql_query
+from conftest import BASE_URL, MOUNT_BUDGET_MS, assert_no_errors, sql_query
 
 ENDPOINTS_URL = f"{BASE_URL}/#/mock/endpoints"
 
@@ -71,9 +71,9 @@ def test_v240a_inventory_page_journey(logged_in, collectors, api_client, uniq):
         expect(page.locator('[data-test="mock-endpoints-page"]')).to_be_visible(timeout=15000)
 
         table = page.locator('[data-test="mock-endpoints-table"]')
-        expect(table).to_be_visible(timeout=10000)
+        expect(table).to_be_visible(timeout=MOUNT_BUDGET_MS)
         rows = page.locator('[data-test="mock-endpoints-page"] .el-table__row')
-        expect(rows).to_have_count(3, timeout=10000)
+        expect(rows).to_have_count(3, timeout=MOUNT_BUDGET_MS)
 
         # composed URLs carry the routing handle (never an invented host, never
         # a bare path — identity travels per row)
@@ -103,32 +103,40 @@ def test_v240a_inventory_page_journey(logged_in, collectors, api_client, uniq):
                 clear.first.click()
 
         _pick_method("POST")
-        expect(rows).to_have_count(1, timeout=10000)
+        expect(rows).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         expect(rows.first).to_contain_text("/orders")
 
         # keyword filter over the full inventory (clears method first)
         _clear_method()
-        expect(rows).to_have_count(3, timeout=10000)
+        expect(rows).to_have_count(3, timeout=MOUNT_BUDGET_MS)
         search = page.locator('[data-test="mock-endpoints-search"]')
         search.fill("beta health")
         page.locator('[data-test="mock-endpoints-search-go"]').click()
-        expect(rows).to_have_count(1, timeout=10000)
+        expect(rows).to_have_count(1, timeout=MOUNT_BUDGET_MS)
 
         # status filter: published-only drops the draft space row
         search.fill("")
         page.locator('[data-test="mock-endpoints-search-go"]').click()
-        expect(rows).to_have_count(3, timeout=10000)
+        expect(rows).to_have_count(3, timeout=MOUNT_BUDGET_MS)
         ssel = page.locator('[data-test="mock-endpoints-filter-status"]')
         ssel.click()
         page.locator('.el-select-dropdown:visible .el-select-dropdown__item:has-text("已发布")').first.click()
-        expect(rows).to_have_count(2, timeout=10000)
+        expect(rows).to_have_count(2, timeout=MOUNT_BUDGET_MS)
 
         # space column jumps into the docs page carrying the space context.
         # AN-4 contract: the jump lands on the per-space workbench route
         # /mock/spaces/{id}?tab=docs — the space id rides the PATH now (the
         # old ?spaceId= query era predates the workbench merge), so the
         # assertion follows the current addressing, not the retired query key.
-        page.locator('[data-test="mock-endpoints-space-jump"]').first.click()
+        # Scoped under rendered rows: the shared column-config piece also
+        # mounts one measurement clone of every cell template inside Element
+        # Plus's .hidden-columns container (zero-size, visibility:hidden). A
+        # page-wide .first would grab that clone and time out unclickable
+        # (DOM chain probe: hidden-columns > button with empty text).
+        row_jump = page.locator(
+            '[data-test="mock-endpoints-table"] .el-table__row [data-test="mock-endpoints-space-jump"]'
+        ).first
+        row_jump.click()
         expect(page.locator('[data-test="mock-docs-page"]')).to_be_visible(timeout=15000)
         assert f"/mock/spaces/{space_a}" in page.url or f"/mock/spaces/{space_b}" in page.url
 
@@ -139,7 +147,7 @@ def test_v240a_inventory_page_journey(logged_in, collectors, api_client, uniq):
         page.goto(f"{ENDPOINTS_URL}?projectId={pid}", wait_until="domcontentloaded")
         rows_all = page.locator('[data-test="mock-endpoints-page"] .el-table__row')
         expect(rows_all).to_have_count(3, timeout=15000)
-        page.locator('[data-test="mock-endpoints-act-edit"]').first.click()
+        page.locator('[data-test="mock-endpoints-table"] .el-table__row [data-test="mock-endpoints-act-edit"]').first.click()
         drawer = page.locator('[data-test="mock-docs-create-drawer"]')
         expect(drawer).to_be_visible(timeout=5000)
         name_input = drawer.locator('[data-test="mock-docs-f-name-input"]')

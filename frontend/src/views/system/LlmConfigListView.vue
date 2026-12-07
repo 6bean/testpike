@@ -49,12 +49,34 @@
         </div>
       </div>
 
-      <TableSkeleton v-if="loading" :cols="colCfg.visibleColumns.value.length + 1" data-test="llmconfiglistview-skeleton" />
+      <!-- Batch hand-off bar (appears while rows are checked): enable, disable and
+           delete ride the same per-row endpoints the in-cell controls use; the
+           count derives from the picked collection (no second counter), delete is
+           the trailing danger action behind one forced confirmation, and cancel
+           clears the table instance together with the picked array. -->
+      <div v-if="selection.length > 0" class="batch-bar" data-test="llm-batch-bar">
+        <span class="text-secondary">{{ t('case.selectedCount', { n: selection.length }) }}</span>
+        <el-button type="primary" size="small" :loading="batchBusy" data-test="llm-batch-start" @click="batchSetStatus(1)">
+          {{ t('llmConfig.batchStart') }}
+        </el-button>
+        <el-button size="small" :loading="batchBusy" data-test="llm-batch-stop" @click="batchSetStatus(0)">
+          {{ t('llmConfig.batchStop') }}
+        </el-button>
+        <el-button size="small" data-test="llm-clear-selection-btn" @click="clearLlmSelection">
+          {{ t('common.clearSelection') }}
+        </el-button>
+        <el-button type="danger" size="small" :loading="batchBusy" data-test="llm-batch-delete" @click="onBatchDelete">
+          {{ t('llmConfig.batchDelete') }}
+        </el-button>
+      </div>
+      <TableSkeleton v-if="loading" :cols="colCfg.visibleColumns.value.length + 2" data-test="llmconfiglistview-skeleton" />
       <!-- Config table: rows are hand-provisioned and served in full (tp-sort-exempt), so the
            loop never claims a sort header. Data columns render through the shared column-config
            loop so show/hide, order and pinning take effect; the action column stays locked
            outside. -->
-      <el-table border :data="pagedRows" :size="colCfg.state.density" data-test="llm-table" row-key="id" v-else>
+      <el-table border :data="pagedRows" :size="colCfg.state.density" data-test="llm-table" row-key="id" ref="llmTableRef" @selection-change="onLlmSelectionChange" v-else>
+        <!-- reserve-selection + row-key: checks survive page changes (selection-state rule). -->
+        <el-table-column type="selection" reserve-selection width="42" />
         <el-table-column
           v-for="col in colCfg.visibleColumns.value"
           :key="col.key"
@@ -383,7 +405,7 @@ const PROVIDERS = ['openai', 'deepseek', 'qwen', 'dashscope-compatible', 'custom
 
 /** Configurable data columns of the config table (the locked action column stays outside). */
 const LLM_COLUMNS: ColumnDef[] = [
-  { key: 'name', labelKey: 'llmConfig.colModel', width: null },
+  { key: 'name', labelKey: 'llmConfig.formName', width: null },
   { key: 'modelType', labelKey: 'llmConfig.colType', width: 110 },
   { key: 'provider', labelKey: 'llmConfig.colProvider', width: 110 },
   { key: 'modelName', labelKey: 'llmConfig.colModelName', width: null },
@@ -441,6 +463,94 @@ function onPageSize(v: number) {
 /** Rows with an in-flight status mutation (guards double toggles). */
 const mutating = ref(new Set<number>())
 
+/** Checked rows; the batch bar count derives from this collection only. */
+const selection = ref<LlmConfigView[]>([])
+const llmTableRef = ref<{ clearSelection: () => void }>()
+const batchBusy = ref(false)
+
+function onLlmSelectionChange(rows: LlmConfigView[]): void {
+  selection.value = rows
+}
+
+/** Cancel clears the table instance and the picked array in one step — one
+ *  side alone would resurrect stale checks on the next selection change. */
+function clearLlmSelection(): void {
+  selection.value = []
+  llmTableRef.value?.clearSelection()
+}
+
+/**
+ * The save payload replaying a row untouched apart from a new status. One
+ * builder serves the in-cell switch and the batch enable/disable, so the two
+ * write paths can never drift apart on field shape.
+ */
+function buildSavePayload(row: LlmConfigView, status: number): LlmConfigSavePayload {
+  return {
+    name: row.name,
+    provider: row.provider,
+    modelName: row.modelName,
+    apiKey: null,
+    baseUrl: row.baseUrl || null,
+    status,
+    isDefault: row.isDefault,
+    description: row.description || null,
+    promptLimitTokens: row.promptLimitTokens ?? 1_048_576,
+    modelType: row.modelType ?? 1,
+    embeddingDimension: row.embeddingDimension ?? null,
+  }
+}
+
+/**
+ * Batch enable/disable from the selection bar: every checked row rides the same
+ * per-row update the in-cell switch uses (configs are hand-provisioned, a
+ * handful of rows), and rows that did not land are named — a partial result
+ * never reads as a plain success.
+ */
+async function batchSetStatus(next: number): Promise<void> {
+  if (batchBusy.value || selection.value.length === 0) return
+  batchBusy.value = true
+  const rows = [...selection.value]
+  try {
+    const results = await Promise.allSettled(rows.map((r) => updateLlmConfig(r.id, buildSavePayload(r, next))))
+    const failed = rows.filter((_, i) => results[i].status === 'rejected')
+    const done = rows.length - failed.length
+    if (done > 0) ElMessage.success(t(next === 1 ? 'llmConfig.batchStarted' : 'llmConfig.batchStopped', { n: done }))
+    if (failed.length > 0) ElMessage.warning(t('llmConfig.batchPartial', { n: failed.length, names: failed.map((f) => f.name).join(', ') }))
+    clearLlmSelection()
+    await load()
+  } finally {
+    batchBusy.value = false
+  }
+}
+
+/** Batch delete behind one forced confirmation naming the count; refused rows
+ *  are listed by name with the count that did land reported separately. */
+async function onBatchDelete(): Promise<void> {
+  if (batchBusy.value || selection.value.length === 0) return
+  try {
+    await ElMessageBox.confirm(t('llmConfig.batchDeleteConfirm', { n: selection.value.length }), t('llmConfig.deleteTitle'), {
+      type: 'warning',
+      confirmButtonText: t('common.delete'),
+      cancelButtonText: t('common.cancel'),
+    })
+  } catch {
+    return
+  }
+  batchBusy.value = true
+  const rows = [...selection.value]
+  try {
+    const results = await Promise.allSettled(rows.map((r) => deleteLlmConfig(r.id)))
+    const failed = rows.filter((_, i) => results[i].status === 'rejected')
+    const done = rows.length - failed.length
+    if (done > 0) ElMessage.success(t('llmConfig.batchDeleted', { n: done }))
+    if (failed.length > 0) ElMessage.warning(t('llmConfig.batchPartial', { n: failed.length, names: failed.map((f) => f.name).join(', ') }))
+    clearLlmSelection()
+    await load()
+  } finally {
+    batchBusy.value = false
+  }
+}
+
 /**
  * Enable/disable straight from the status cell; the payload replays the row
  * untouched apart from status, and the result toast names the consequence.
@@ -451,19 +561,7 @@ async function toggleStatus(row: LlmConfigView, next: number) {
   if (row.id == null || mutating.value.has(row.id)) return
   mutating.value = new Set(mutating.value).add(row.id)
   try {
-    await updateLlmConfig(row.id, {
-      name: row.name,
-      provider: row.provider,
-      modelName: row.modelName,
-      apiKey: null,
-      baseUrl: row.baseUrl || null,
-      status: next,
-      isDefault: row.isDefault,
-      description: row.description || null,
-      promptLimitTokens: row.promptLimitTokens ?? 1_048_576,
-      modelType: row.modelType ?? 1,
-      embeddingDimension: row.embeddingDimension ?? null,
-    })
+    await updateLlmConfig(row.id, buildSavePayload(row, next))
     row.status = next
     ElMessage.success(next === 0 ? t('llmConfig.stoppedToast') : t('llmConfig.startedToast'))
   } catch (err: any) {

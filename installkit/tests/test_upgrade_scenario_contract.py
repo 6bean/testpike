@@ -232,6 +232,92 @@ def test_migrate_empty_ledger_on_fresh_db_bootstraps_through_apply(monkeypatch):
     assert calls.get("applied") is True and "marked" not in calls
 
 
+def test_collision_resync_books_superseded_file(monkeypatch):
+    """sh186ta01 signature: V134 (drop+re-add CHECK IN (1..4)) fails with
+    'violated by some row' because the live data carries the wider V335
+    domain. Evidence class -> book the file, resume apply, never replay."""
+    state = {"n": 0, "booked": []}
+
+    def fake_apply(db, mdir, allow_main):
+        state["n"] += 1
+        if state["n"] == 1:
+            raise RuntimeError(
+                "V134__tool_exec_kind_genkit.sql: migration file failed on "
+                "database 'testpike': psql:<stdin>:2: ERROR:  check constraint "
+                '\"ck_tool_exec_kind\" of relation \"tp_tool\" is violated '
+                "by some row")
+        return {"applied": [Path("V850__next.sql")], "skipped": []}
+
+    monkeypatch.setattr(migrate_apply, "apply", fake_apply)
+    monkeypatch.setattr(migrate_apply, "record_files",
+                        lambda db, names: state["booked"].extend(names) or len(names))
+    result = ur._apply_with_collision_resync("testpike")
+    assert state["booked"] == ["V134__tool_exec_kind_genkit.sql"]
+    assert [p.name for p in result["applied"]] == ["V850__next.sql"]
+
+
+def test_collision_resync_fails_closed_on_unknown_error(monkeypatch):
+    booked = []
+
+    def fake_apply(db, mdir, allow_main):
+        raise RuntimeError(
+            "V500__typo.sql: migration file failed on database 'testpike': "
+            'psql:<stdin>:1: ERROR:  type "no_such_type" does not exist')
+
+    monkeypatch.setattr(migrate_apply, "apply", fake_apply)
+    monkeypatch.setattr(migrate_apply, "record_files",
+                        lambda db, names: booked.extend(names))
+    with pytest.raises(RuntimeError) as exc:
+        ur._apply_with_collision_resync("testpike")
+    assert "no_such_type" in str(exc.value)
+    assert booked == [], "only embodiment/supersession classes may be booked"
+
+
+def test_collision_resync_bound_is_hot_updateable(monkeypatch):
+    monkeypatch.setenv("UPGRADE_COLLISION_RESYNC_MAX", "3")
+    calls = {"n": 0}
+
+    def fake_apply(db, mdir, allow_main):
+        calls["n"] += 1
+        raise RuntimeError(
+            "V%d__loop.sql: ERROR:  column \"x\" of relation \"t\" already "
+            "exists" % calls["n"])
+
+    monkeypatch.setattr(migrate_apply, "apply", fake_apply)
+    monkeypatch.setattr(migrate_apply, "record_files", lambda db, names: len(names))
+    with pytest.raises(RuntimeError) as exc:
+        ur._apply_with_collision_resync("testpike")
+    assert "bound reached" in str(exc.value)
+    assert calls["n"] == 3
+
+
+def test_migrate_cmd_resumes_pipeline_after_collision(monkeypatch, capsys):
+    monkeypatch.setattr(ur, "_resolve_db", lambda: "testpike")
+    monkeypatch.setattr(migrate_apply, "_ensure_ledger", lambda db: None)
+    monkeypatch.setattr(migrate_apply, "_applied_names", lambda db: {"V1__a.sql"})
+    monkeypatch.setattr(migrate_apply, "reconcile_ledger", lambda db, d, allow_main: [])
+    state = {"n": 0}
+
+    def fake_apply(db, mdir, allow_main):
+        state["n"] += 1
+        if state["n"] == 1:
+            raise RuntimeError(
+                "V336__seed.sql: ERROR:  duplicate key value violates unique "
+                'constraint "tp_sys_config_pkey"')
+        return {"applied": [], "skipped": []}
+
+    monkeypatch.setattr(migrate_apply, "apply", fake_apply)
+    monkeypatch.setattr(migrate_apply, "record_files", lambda db, names: len(names))
+    monkeypatch.setattr(migrate_apply, "repair_drift",
+                        lambda db, dirs, allow_main: {"replayed": [], "failed": []})
+    monkeypatch.setattr(migrate_apply, "verify",
+                        lambda db, dirs, allow_main: _clean_verify_report())
+    assert ur.cmd_migrate(_NS(state_dir="")) == 0
+    out = capsys.readouterr().out
+    assert "collision resync: V336__seed.sql" in out
+    assert "schema verified" in out
+
+
 # --- images / rollout ------------------------------------------------------
 
 def test_substitute_mode_skips_build_and_rollout(monkeypatch):

@@ -170,6 +170,23 @@ def apply(db: str, migrations_dir: Path, allow_main: bool = False) -> dict:
     return {"applied": applied, "skipped": skipped}
 
 
+def record_files(db: str, names) -> int:
+    """Book named files in the ledger WITHOUT executing anything.
+
+    Evidence-driven resync primitive: the caller proves each name's effects are
+    already embodied or superseded (see upgrade_recipe collision resync); this
+    only writes the bookkeeping row (version parsed from the file name)."""
+    _ensure_ledger(db)
+    count = 0
+    for name in names:
+        _run_sql(db, (
+            f"INSERT INTO {LEDGER_TABLE} (version, filename) "
+            f"VALUES ({vnum(name)}, '{name}') "
+            "ON CONFLICT (filename) DO NOTHING"))
+        count += 1
+    return count
+
+
 def reconcile_ledger(db: str, migrations_dir: Path,
                      allow_main: bool = False) -> list[str]:
     """Resync a stale (under-recorded) ledger from the object probe.

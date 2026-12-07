@@ -14,7 +14,9 @@ Pipeline owned by install.sh --scenario=upgrade, one subcommand per step:
               external `git pull` must not leave the database behind the
               checked-out code): an empty ledger on a schema-built database
               is booked without executing, then the files added since the
-              ledger mark are applied (ledger-bound, resumable mid-way), the
+              ledger mark are applied (ledger-bound, resumable mid-way; a
+              file whose replay collides with already-embodied or superseded
+              effects is booked from evidence instead of wedging the run), the
               guarded DDL of every missing column/index/constraint is
               replayed, and the result is verified against information_schema;
   images      deliver any newly referenced middleware images through the
@@ -38,6 +40,7 @@ step ever echoes a secret value.
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -386,7 +389,7 @@ def cmd_migrate(args):
                     db, MIGRATIONS_DIR, allow_main=True):
                 print("ledger resynced from object probe (recorded without "
                       "re-executing): %s" % name)
-        result = migrate_apply.apply(db, MIGRATIONS_DIR, allow_main=True)
+        result = _apply_with_collision_resync(db)
         for path in result["applied"]:
             print("applied: %s" % path.name)
         print("migrations done: applied=%d skipped=%d database=%s"
@@ -431,6 +434,58 @@ def cmd_migrate(args):
           % (report["checked"], report["checked_columns"],
              report["checked_indexes"], report["checked_constraints"], db))
     return 0
+
+
+_COLLISION_ERROR_RE = re.compile(
+    r"already exists|violated by some row|duplicate key value", re.IGNORECASE)
+_FAILING_FILE_RE = re.compile(r"^(V\d+__[^:]+?\.sql): ")
+
+
+def _collision_resync_max() -> int:
+    # Hot-updatable bound (thresholds never hard-coded): a ledger gap in an
+    # embodied database resyncs one colliding file per apply attempt.
+    return int(os.environ.get("UPGRADE_COLLISION_RESYNC_MAX", "400"))
+
+
+def _apply_with_collision_resync(db: str) -> dict:
+    """apply(), re-booked on evidence each time an unrecorded historical file
+    collides with the live schema.
+
+    A stale (under-recorded) ledger leaves middle-of-history files pending on
+    a database whose objects and data already sit on the FINAL folded state of
+    the migration set. Replaying such a file is wrong, not just noisy: the
+    sh186ta01 signature was V134 (drop constraint + re-add CHECK IN (1..4))
+    failing with "ck_tool_exec_kind ... violated by some row" because the
+    database carries the wider V335 value domain (kind 5 rows). The repo ships
+    ten such superseded drop/add constraint pairs and unguarded seed inserts —
+    every one would wedge the sequential replay in turn (whack-a-mole).
+
+    Evidence rule per collision: the error names the file and is an
+    embodiment/supersession class (already exists / violated by some row /
+    duplicate key), so the file's effects are present or superseded — book it
+    without re-executing and resume. Any other failure class (syntax, missing
+    type, unexpected constraint content) keeps failing closed by name. The
+    final judge stays object verification: if booking a file really lost an
+    object the final state needs, repair/verify below names it.
+    """
+    last: RuntimeError | None = None
+    for _ in range(_collision_resync_max()):
+        try:
+            return migrate_apply.apply(db, MIGRATIONS_DIR, allow_main=True)
+        except RuntimeError as exc:
+            text = str(exc)
+            name = _FAILING_FILE_RE.match(text)
+            if not name or not _COLLISION_ERROR_RE.search(text):
+                raise
+            booked = name.group(1)
+            migrate_apply.record_files(db, [booked])
+            print("collision resync: %s effects already embodied or superseded "
+                  "by later files — recorded without re-executing" % booked)
+            last = exc
+    raise RuntimeError(
+        "collision resync bound reached (%d files) without convergence — last "
+        "collision: %s; inspect the ledger gap, the pipeline refuses to loop "
+        "blind" % (_collision_resync_max(), last))
 
 
 def _profile_args(answers_file):
