@@ -65,12 +65,12 @@ public class RehearsalRunToolSeedInitializer implements ApplicationRunner {
         try {
             int created = seedMissing();
             if (created > 0) {
-                log.info("已注册内置演练启动工具（执行类，带人工确认票与三级门）");
+                log.info("registered the built-in drill-launch tool (execution-class, with a manual confirmation ticket and three approval gates)");
             }
         } catch (RuntimeException e) {
             // A seed failure must not block startup (the tool page can register
             // it by hand); the reason goes to the log in operational words.
-            log.warn("演练启动工具种子注册失败（不影响启动，可在工具页手工注册）: {}", e.getMessage());
+            log.warn("drill-launch tool seed registration failed(startup unaffected; register it on the Tools page): {}", e.getMessage());
         }
     }
 
@@ -83,7 +83,7 @@ public class RehearsalRunToolSeedInitializer implements ApplicationRunner {
             return 0;
         }
         if (nameSquatted()) {
-            log.warn("演练启动工具的展示名称已被人工工具占用，跳过种子注册（请人工核对）");
+            log.warn("the drill-launch tool's display name is occupied by a manual tool, seed skipped (manual review needed)");
             return 0;
         }
         registerPublished();

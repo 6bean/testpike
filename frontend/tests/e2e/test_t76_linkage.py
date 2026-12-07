@@ -2,7 +2,7 @@
 import httpx
 from playwright.sync_api import expect
 
-from conftest import API_BASE, BASE_URL, assert_no_errors, nav_to
+from conftest import API_BASE, BASE_URL, MOUNT_BUDGET_MS, assert_no_errors, nav_to
 
 
 
@@ -65,7 +65,7 @@ def _audit_search(page, object_type_label, object_id=None, action=None):
     if object_id:
         page.locator('[data-test="audit-object-id"]').fill(str(object_id))
     page.locator('[data-test="audit-search"]').click()
-    expect(page.locator('[data-test="audit-table"] tbody tr').first).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="audit-table"] tbody tr').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
     return page.locator('[data-test="audit-table"] tbody tr').count()
 
 
@@ -148,11 +148,11 @@ def test_t76_tag_plan_scope(logged_in, collectors, api_client, uniq):
         page.reload(wait_until="domcontentloaded")
         expect(page.locator('[data-test="plan-table"]').first).to_be_visible(timeout=15000)
         page.locator('[data-test="plan-create-btn"]').click()
-        expect(page.locator('[data-test="plan-wizard-name"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="plan-wizard-name"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.locator('[data-test="plan-wizard-name"]').fill(f"T76标签计划{uniq[:6]}")
         page.locator('[data-test="plan-wizard-version"]').fill("v1.1.0")
         page.locator('[data-test="plan-wizard-next"]').click()
-        expect(page.locator('[data-test="plan-wizard-envs"]').first).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="plan-wizard-envs"]').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.locator('[data-test="plan-wizard-envs"]').click()
         page.locator('.el-select-dropdown:visible .el-select-dropdown__item:visible').first.click()
         page.keyboard.press("Escape")
@@ -163,10 +163,10 @@ def test_t76_tag_plan_scope(logged_in, collectors, api_client, uniq):
         page.locator(f'.el-select-dropdown:visible .el-select-dropdown__item:visible:has-text("T76支付域{uniq[:4]}")').first.click()
         page.keyboard.press("Escape")
         page.locator('[data-test="plan-wizard-next"]').click()
-        expect(page.locator('[data-test="plan-wizard-submit"]')).to_be_visible(timeout=10000)
-        with page.expect_response(lambda r: "/plans" in r.url and r.request.method == "POST", timeout=10000):
+        expect(page.locator('[data-test="plan-wizard-submit"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
+        with page.expect_response(lambda r: "/plans" in r.url and r.request.method == "POST", timeout=MOUNT_BUDGET_MS):
             page.locator('[data-test="plan-wizard-submit"]').click()
-        expect(page.locator(".el-message").filter(has_text="拉入 1 条用例").first).to_be_visible(timeout=10000)
+        expect(page.locator(".el-message").filter(has_text="拉入 1 条用例").first).to_be_visible(timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
         expect(page.locator('[data-test="plan-detail-page"]').first).to_be_visible(timeout=15000)
         page.reload(wait_until="domcontentloaded")
         expect(page.locator('[data-test="plan-detail-page"]').first).to_be_visible(timeout=15000)
@@ -176,11 +176,11 @@ def test_t76_tag_plan_scope(logged_in, collectors, api_client, uniq):
         page.reload(wait_until="domcontentloaded")
         expect(page.locator('[data-test="tag-table"]').first).to_be_visible(timeout=15000)
         row = page.locator(f'[data-test="tag-table"] tbody tr:has-text("T76支付域{uniq[:4]}")').first
-        expect(row).to_be_visible(timeout=10000)
+        expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.locator('[data-test="tag-tabs"] .el-tabs__item', has_text="覆盖率统计").click()
-        expect(page.locator('[data-test="tag-stats-table"] tbody tr').first).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="tag-stats-table"] tbody tr').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         srow = page.locator(f'[data-test="tag-stats-table"] tbody tr:has-text("T76支付域{uniq[:4]}")').first
-        expect(srow).to_be_visible(timeout=10000)
+        expect(srow).to_be_visible(timeout=MOUNT_BUDGET_MS)
         assert srow.locator('td').nth(1).text_content().strip() == "1", \
             f"标签统计 caseCount 应为 1: {srow.text_content()}"
 
@@ -212,7 +212,7 @@ def test_t76_audit_llm_masked(logged_in, collectors, api_client, uniq):
         page.locator('[data-test="audit-object-type"]').click()
         page.locator('.el-select-dropdown:visible .el-select-dropdown__item:visible:has-text("大模型配置")').first.click()
         page.locator('[data-test="audit-search"]').click()
-        expect(page.locator('[data-test="audit-table"] tbody tr').first).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="audit-table"] tbody tr').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         row = page.locator('[data-test="audit-table"] tbody tr').first
         row.locator('[data-test="audit-detail"]').click()
         expect(page.locator('[data-test="audit-diff-table"]')).to_be_visible(timeout=5000)

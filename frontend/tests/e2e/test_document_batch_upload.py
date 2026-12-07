@@ -18,7 +18,7 @@ import time
 from playwright.sync_api import expect
 
 from conftest import BASE_URL, whitelist_expected_reject
-from doc_page_fixtures import DOC_PAGE, upload_doc
+from doc_page_fixtures import DOC_PAGE, ensure_upload_set, upload_doc
 
 UPLOAD_TRIGGER = '[data-test="doc-upload-btn"]'
 DIALOG = '[data-test="file-upload-dialog"]'
@@ -71,20 +71,6 @@ def _open_dialog(page, pid):
     return dialog
 
 
-def _ensure_upload_set(page, dialog, tag):
-    """Upload-set door: submit stays gated until a bundle is picked; on a
-    fresh project the inline create is the deterministic single-source path."""
-    create = dialog.locator('[data-test="doc-upload-set-create"]')
-    if create.count() == 0:
-        return
-    create.click()
-    box = page.locator('.el-message-box')
-    box.wait_for(state="visible", timeout=5000)
-    box.locator("input").fill(f"batch set {tag}")
-    box.locator(".el-message-box__btns .el-button--primary").click()
-    page.wait_for_timeout(600)
-
-
 def _write_md(path: Path, title: str):
     path.write_text(
         f"# {title}\n\n"
@@ -112,7 +98,7 @@ def test_batch_upload_five_with_one_bad_itemizes_and_retries(logged_in, api_clie
     pid = _mk_project(api_client, uniq)
     try:
         dialog = _open_dialog(page, pid)
-        _ensure_upload_set(page, dialog, uniq)
+        ensure_upload_set(page, dialog, uniq)
 
         goods = []
         for i in range(1, 5):
@@ -184,7 +170,7 @@ def test_batch_upload_worst_case_scale_stays_paginated(logged_in, api_client, tm
     pid = _mk_project(api_client, uniq)
     try:
         dialog = _open_dialog(page, pid)
-        _ensure_upload_set(page, dialog, uniq)
+        ensure_upload_set(page, dialog, uniq)
         files = []
         for i in range(1, 33):
             f = tmp_path / f"scale-{i:02d}.md"
@@ -297,7 +283,7 @@ def test_single_upload_pending_parse_is_never_a_failure(logged_in, api_client, t
     name = f"pending-parse-{uniq}"
     try:
         dialog = _open_dialog(page, pid)
-        _ensure_upload_set(page, dialog, uniq)
+        ensure_upload_set(page, dialog, uniq)
         f = tmp_path / f"{name}.md"
         _write_md(f, f"Pending parse rule {uniq}")
 

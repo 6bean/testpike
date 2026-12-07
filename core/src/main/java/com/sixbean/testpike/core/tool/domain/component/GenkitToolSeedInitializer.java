@@ -49,10 +49,10 @@ public class GenkitToolSeedInitializer implements ApplicationRunner {
         try {
             int created = seedMissing();
             if (created > 0) {
-                log.info("已注册内置造数工具 {} 件（genkit Top10，走审批链发布态）", created);
+        log.info("seeded built-in data factory tools: {} row(s)(genkit Top10; published through the approval chain)", created);
             }
         } catch (RuntimeException e) {
-            log.warn("内置造数工具种子注册失败（不影响启动，可在工具页手工注册）: {}", e.getMessage());
+            log.warn("built-in data-factory tool seed registration failed (startup unaffected; register it on the Tools page): {}", e.getMessage());
         }
     }
 
@@ -75,7 +75,7 @@ public class GenkitToolSeedInitializer implements ApplicationRunner {
     private void registerPublished(String functionName) {
         GenFunction gf = GenFunction.byName(functionName);
         if (gf == null) {
-            log.warn("内置造数函数 {} 不在 genkit 注册表，跳过种子注册", functionName);
+            log.warn("built-in data-factory function {} is not in the genkit registry, seed skipped", functionName);
             return;
         }
         String name = "造数·" + describe(gf);

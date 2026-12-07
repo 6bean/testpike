@@ -110,7 +110,7 @@ def renew_active_leases(client: ExecutorProtocolClient) -> None:
         try:
             client.renew_device_lease(int(lease["deviceId"]))
         except Exception as e:
-            log.warning("任务 %s 设备租约续租失败（TTL 兜底回收）: %s", task_id, e)
+            log.warning("task %s device lease renew failed (TTL fallback reclaims): %s", task_id, e)
 
 
 def release_lease_for_task(client: ExecutorProtocolClient, task_id: int,
@@ -123,7 +123,7 @@ def release_lease_for_task(client: ExecutorProtocolClient, task_id: int,
     try:
         client.release_device_lease(int(lease["deviceId"]), reason=reason)
     except Exception as e:
-        log.warning("任务 %s 设备租约兜底归还失败（TTL 兜底回收）: %s", task_id, e)
+        log.warning("task %s device lease release failed (TTL fallback reclaims): %s", task_id, e)
 
 
 
@@ -146,7 +146,7 @@ def collect_proxy_audits(interval_sec: float = 300.0,
         try:
             row = adb_runner.audit_net_proxy(serial)
         except Exception as e:
-            log.warning("设备 %s 弱网代理巡检失败（下轮重试）: %s", serial, e)
+            log.warning("device %s weak-network proxy audit failed (retried next round): %s", serial, e)
             continue
         if row:
             rows.append(row)
@@ -212,7 +212,7 @@ def collect_perf_reports() -> list[dict]:
             if summary is not None:
                 rows.append(summary)
         except Exception as e:
-            log.warning("任务 %s 性能采样摘要排空失败（下轮重试）: %s", task_id, e)
+            log.warning("task %s perf sample summary drain failed (retried next round): %s", task_id, e)
     return rows
 
 
@@ -282,7 +282,7 @@ def drain_monitor_frames() -> list[dict]:
             _MONITOR_SINKS[task_id] = pos
     if len(frames) > MONITOR_DRAIN_MAX_FRAMES:
         dropped = len(frames) - MONITOR_DRAIN_MAX_FRAMES
-        log.warning("监看帧单轮超限丢旧 %s 帧（体积防炸闸，core 环形双闸兜底）", dropped)
+        log.warning("monitor frames over the per-round cap: dropped %s oldest (size guard, core ring double-gate stays)", dropped)
         frames = frames[-MONITOR_DRAIN_MAX_FRAMES:]
     return frames
 
@@ -470,11 +470,11 @@ def _upload_screenshots(client: ExecutorProtocolClient, task_id: int,
                                     headers={"Content-Type": "image/png"}, timeout=60)
             if resp.status_code in (200, 201):
                 keys.append(grant["objectKey"])
-                log.info("截图已上传: %s", grant["objectKey"])
+                log.info("screenshot uploaded: %s", grant["objectKey"])
             else:
-                log.warning("截图上传失败 HTTP %s: %s", resp.status_code, resp.text[:200])
+                log.warning("screenshot upload failed HTTP %s: %s", resp.status_code, resp.text[:200])
         except Exception as e:
-            log.warning("截图上传异常: %s", e)
+            log.warning("screenshot upload raised: %s", e)
     return keys
 
 
@@ -504,10 +504,10 @@ def _upload_pending_artifacts(client: ExecutorProtocolClient, task_id: int,
                     if slot:
                         row.setdefault("evidence", {})[str(slot)] = grant["objectKey"]
             else:
-                log.warning("视觉产物上传失败 HTTP %s: %s",
+                log.warning("visual artifact upload failed HTTP %s: %s",
                             resp.status_code, resp.text[:200])
         except Exception as e:
-            log.warning("视觉产物上传异常: %s", e)
+            log.warning("visual artifact upload raised: %s", e)
 
 
 def _cleanup_task_drivers(worker_pid: int, proc_root: str = "/proc") -> list[int]:
@@ -569,7 +569,7 @@ def _kill_task_group(proc) -> None:
     except ProcessLookupError:
         pass
     except Exception as e:
-        log.warning("任务进程组 %s 定向清理失败（降级等待自然退出）: %s", pid, e)
+        log.warning("task process group %s targeted cleanup failed (degrades to natural exit): %s", pid, e)
 
 
 def _drain_after_timeout(popen) -> str:
@@ -609,7 +609,7 @@ def cancel_task_process(client: ExecutorProtocolClient, task_id: int,
         try:
             proc.terminate()
         except Exception as e:
-            log.warning("任务 %s terminate 异常（可能已自然退出）: %s", task_id, e)
+            log.warning("task %s terminate raised (may already have exited): %s", task_id, e)
         wait = getattr(proc, "wait", None)
         if callable(wait):
             try:
@@ -622,9 +622,9 @@ def cancel_task_process(client: ExecutorProtocolClient, task_id: int,
     try:
         client.submit_result(task_id, token, "cancelled",
                              error_detail=f"进程已按终止指令退出（exit code {exit_code}）")
-        log.info("任务 %s 已终止并回传 cancelled（exit=%s）", task_id, exit_code)
+        log.info("task %s terminated and reported cancelled (exit=%s)", task_id, exit_code)
     except ProtocolError as e:
-        log.error("任务 %s 终止回传失败: %s", task_id, e)
+        log.error("task %s cancellation report failed: %s", task_id, e)
     return True
 
 
@@ -650,9 +650,9 @@ def _report_session_artifacts(client: ExecutorProtocolClient, task_id: int,
         return
     try:
         client.submit_session_artifacts(task_id, claim_token, artifacts)
-        log.info("任务 %s 会话工件已回注（键数 %s）", task_id, len(artifacts))
+        log.info("task %s session artifacts re-injected (keys=%s)", task_id, len(artifacts))
     except Exception as e:
-        log.warning("任务 %s 会话工件回注失败（异机续跑将走重登兜底）: %s", task_id, e)
+        log.warning("task %s session artifact re-injection failed (a resumed run on another machine re-logs in): %s", task_id, e)
 
 
 def execute_task(client: ExecutorProtocolClient, task: dict, cfg: ExecutorConfig) -> None:
@@ -714,7 +714,7 @@ def execute_task(client: ExecutorProtocolClient, task: dict, cfg: ExecutorConfig
                     _stdout, stderr = popen.communicate(timeout=timeout_sec + 30)
                 except subprocess.TimeoutExpired:
                     stderr = _drain_after_timeout(popen)
-                    log.error("任务 %s 执行卡死（>%ss 未返回）——子进程已终止", task_id, timeout_sec)
+                    log.error("task %s wedged (no return in >%ss); child process terminated", task_id, timeout_sec)
                     # Terminate exactly this task: kill its session group first,
                     # then sweep only this task's derived driver survivors (the
                     # former machine-wide sweep killed sibling tasks' drivers).
@@ -762,7 +762,7 @@ def execute_task(client: ExecutorProtocolClient, task: dict, cfg: ExecutorConfig
                     retire_perf_session(task_id)
                     shutil.rmtree(perf_dir(task_id), ignore_errors=True)
             if cancelled_by_directive:
-                log.info("任务 %s 已按终止指令回传，本执行支让位（禁二次回传）", task_id)
+                log.info("task %s already reported via the cancel directive; this branch yields (no double report)", task_id)
                 return
     except Exception as e:
         outcome = RunOutcome(result="fail", error_type=3,
@@ -783,7 +783,7 @@ def execute_task(client: ExecutorProtocolClient, task: dict, cfg: ExecutorConfig
             try:
                 client.submit_step_suggestion(_sug)
             except ProtocolError as e:
-                log.warning("任务 %s 修复建议单回传失败: %s", task_id, e)
+                log.warning("task %s step-suggestion report failed: %s", task_id, e)
         resp = client.submit_result(
             task_id, claim_token, outcome.result,
             error_type=outcome.error_type, error_detail=outcome.error_detail,
@@ -814,9 +814,9 @@ def execute_task(client: ExecutorProtocolClient, task: dict, cfg: ExecutorConfig
  # empty = key omitted (trailing-key compatibility precedent)
             element_anchor_hits=outcome.element_anchor_hits or None,
             step_heal_evidence=outcome.heal_evidence or None)
-        log.info("任务 %s 回传成功（%s）: %s", task_id, outcome.result, resp)
+        log.info("task %s result reported (%s): %s", task_id, outcome.result, resp)
     except ProtocolError as e:
-        log.error("任务 %s 结果回传失败: %s", task_id, e)
+        log.error("task %s result report failed: %s", task_id, e)
 
 
 class _TimeoutGuard:
@@ -843,7 +843,7 @@ class _TimeoutGuard:
 
     def _fire(self) -> None:
         _TIMEOUT_FLAGS[self.task_id] = True
-        log.warning("任务 %s 触发超时标记（%ss）", self.task_id, self.timeout_sec)
+        log.warning("task %s hit the timeout marker (%ss)", self.task_id, self.timeout_sec)
 
 
 class _TaskTimeout(Exception):
@@ -862,23 +862,100 @@ def should_reregister(err: ProtocolError, last_attempt: Optional[float],
     return last_attempt is None or now - last_attempt >= min_interval
 
 
+# Business code the api answers when its forward to core fails at the
+# transport level (GlobalExceptionHandler.handleDownstreamFailure keeps the
+# 50000 contract on purpose so executor retry semantics cannot drift).
+_BACKEND_DOWN_CODES = frozenset({"50000"})
+
+# Rollup cadence for the suppressed repeats while the backend stays down.
+# Read from the environment on every check (hot-tunable, no restart needed).
+_BACKEND_LOG_WINDOW_ENV = "EXECUTOR_BACKEND_LOG_WINDOW_SEC"
+_BACKEND_LOG_WINDOW_DEFAULT = 60.0
+
+
+def _backend_log_window_sec() -> float:
+    try:
+        return max(10.0, float(os.environ.get(
+            _BACKEND_LOG_WINDOW_ENV, "") or _BACKEND_LOG_WINDOW_DEFAULT))
+    except ValueError:
+        return _BACKEND_LOG_WINDOW_DEFAULT
+
+
+class _BackendWatch:
+    """One line when the api<->core protocol path goes down, a periodic
+    rollup while it stays down, and a recovery line — instead of one WARNING
+    per poll (claim every 2s, heartbeat every 15s, 5s while a monitor runs)
+    during core restart windows.
+
+    Only transport-level failures and the api's 50000 downstream-forwarding
+    answer are classified as unavailable and collapsed. Any other business
+    code proves the relay is alive: it closes the outage with a recovery line
+    (and stays a per-event WARNING, e.g. a genuine 40902 that outlives
+    heartbeats is worth seeing every time)."""
+
+    def __init__(self, api_base_url: str) -> None:
+        self.api_base = api_base_url
+        self._lock = threading.Lock()
+        self._down_since: Optional[float] = None
+        self._suppressed = 0
+        self._last_note = 0.0
+
+    @staticmethod
+    def is_unavailable(err: ProtocolError) -> bool:
+        code = getattr(err, "code", None)
+        return code == "transport" or code in _BACKEND_DOWN_CODES
+
+    def note_down(self, channel: str, err: ProtocolError) -> None:
+        now = time.monotonic()
+        with self._lock:
+            if self._down_since is None:
+                self._down_since = now
+                self._last_note = now
+                log.warning("backend protocol path unavailable on %s (%s); api=%s - "
+                            "heartbeats/claims keep retrying; the executor turns offline "
+                            "on the server until the backend returns and self-heals from "
+                            "there. Repeats collapse every %ss; a recovery line follows.",
+                            channel, err, self.api_base, int(_backend_log_window_sec()))
+                return
+            self._suppressed += 1
+            if now - self._last_note >= _backend_log_window_sec():
+                log.warning("backend protocol path still unavailable (api=%s): %s "
+                            "repeat failure(s) collapsed since the last line",
+                            self.api_base, self._suppressed)
+                self._suppressed = 0
+                self._last_note = now
+
+    def note_ok(self) -> None:
+        with self._lock:
+            if self._down_since is None:
+                return
+            secs = round(time.monotonic() - self._down_since)
+            suppressed = self._suppressed
+            self._down_since = None
+            self._suppressed = 0
+            log.info("backend protocol path recovered (api=%s) after %ss "
+                     "(%s collapsed failure(s))", self.api_base, secs, suppressed)
+
+
 def run_forever(cfg: Optional[ExecutorConfig] = None) -> None:
     pass
     cfg = cfg or ExecutorConfig()
     logging.basicConfig(level=logging.INFO,
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     client = ExecutorProtocolClient(cfg.api_base_url, cfg.request_timeout)
+    backend_watch = _BackendWatch(cfg.api_base_url)
 
     for attempt in range(10):
         try:
             executor_id = client.register(cfg.register_payload)
-            log.info("注册成功 executorId=%s（attempt=%s）", executor_id, attempt)
+            log.info("registered executorId=%s (attempt=%s)", executor_id, attempt)
             break
         except ProtocolError as e:
-            log.warning("注册失败（第 %s 次）: %s", attempt + 1, e)
+            log.warning("register failed (attempt %s): %s", attempt + 1, e)
             time.sleep(5)
     else:
-        raise SystemExit("注册连续失败，退出")
+        raise SystemExit("register kept failing against %s; executor exiting"
+                         % cfg.api_base_url)
 
     heartbeat_lock = threading.Lock()
     running_tasks = [0]
@@ -887,7 +964,7 @@ def run_forever(cfg: Optional[ExecutorConfig] = None) -> None:
         from capabilities import collect_components
         components_reported = collect_components(executor_version=cfg.version)
     except Exception as e:  # noqa: BLE001
-        log.warning("部件版本探测失败（本轮心跳不带扩报键）: %s", e)
+        log.warning("component version probe failed (this heartbeat omits the components key): %s", e)
         components_reported = []
 
     def _maybe_reregister(err: ProtocolError) -> None:
@@ -897,9 +974,9 @@ def run_forever(cfg: Optional[ExecutorConfig] = None) -> None:
         try:
             with heartbeat_lock:
                 client.register(cfg.register_payload)
-            log.info("自愈重注册成功 executorId=%s", client.executor_id)
+            log.info("self-healed re-registration succeeded executorId=%s", client.executor_id)
         except ProtocolError as e2:
-            log.warning("自愈重注册失败: %s", e2)
+            log.warning("self-healed re-registration failed: %s", e2)
         reg_attempt[0] = time.time()
 
     def _components_refresh_seconds() -> float:
@@ -932,18 +1009,18 @@ def run_forever(cfg: Optional[ExecutorConfig] = None) -> None:
                 try:
                     audits = collect_proxy_audits(cfg.proxy_audit_interval)
                 except Exception as e:
-                    log.warning("弱网代理巡检异常（心跳主链零影响）: %s", e)
+                    log.warning("proxy audit collection raised (heartbeat mainline unaffected): %s", e)
                     audits = []
                 try:
                     perf = collect_perf_reports()
                 except Exception as e:  # noqa: BLE001
-                    log.warning("性能采样摘要排空异常（心跳主链零影响）: %s", e)
+                    log.warning("perf summary drain raised (heartbeat mainline unaffected): %s", e)
                     perf = []
                 try:
                     from device_discovery import collect_devices
                     devices = collect_devices(cfg.device_discovery_interval)
                 except Exception as e:  # noqa: BLE001
-                    log.warning("设备枚举异常（心跳主链零影响）: %s", e)
+                    log.warning("device enumeration raised (heartbeat mainline unaffected): %s", e)
                     devices = None
                 # The browser-kernel live state must not freeze at
                 # registration — re-collect on a hot-update cadence (the live
@@ -961,9 +1038,13 @@ def run_forever(cfg: Optional[ExecutorConfig] = None) -> None:
                                           project_scope=cfg.device_project_scope or None)
                 apply_cancel_directives(client, resp)
                 renew_active_leases(client)
-                log.debug("心跳: %s", resp)
+                backend_watch.note_ok()
+                log.debug("heartbeat: %s", resp)
             except ProtocolError as e:
-                log.warning("心跳失败: %s", e)
+                if backend_watch.is_unavailable(e):
+                    backend_watch.note_down("heartbeat", e)
+                else:
+                    log.warning("heartbeat failed: %s", e)
                 _maybe_reregister(e)
             interval = (cfg.monitor_heartbeat_interval
                         if monitor_session_active() else cfg.heartbeat_interval)
@@ -976,10 +1057,14 @@ def run_forever(cfg: Optional[ExecutorConfig] = None) -> None:
         try:
             task = client.claim()
         except ProtocolError as e:
-            log.warning("claim 失败: %s", e)
+            if backend_watch.is_unavailable(e):
+                backend_watch.note_down("claim", e)
+            else:
+                log.warning("claim failed: %s", e)
             _maybe_reregister(e)
             time.sleep(cfg.claim_interval)
             continue
+        backend_watch.note_ok()
         if not task:
             try:
                 if command_ctx is None:
@@ -989,31 +1074,40 @@ def run_forever(cfg: Optional[ExecutorConfig] = None) -> None:
                 if processed:
                     continue
             except ProtocolError as e:
-                log.warning("命令消费轮失败（下轮再试）: %s", e)
+                if backend_watch.is_unavailable(e):
+                    backend_watch.note_down("command poll", e)
+                else:
+                    log.warning("command poll round failed (retried next round): %s", e)
                 _maybe_reregister(e)
             except Exception as e:
-                log.warning("命令消费异常（下轮再试）: %s", e)
+                log.warning("command poll raised (retried next round): %s", e)
             try:
                 takeover_io = poll_and_inject_takeover_input(client)
                 if takeover_io.injected or takeover_io.dropped or takeover_io.failed:
                     continue
             except ProtocolError as e:
-                log.warning("接管输入消费轮失败（下轮再试）: %s", e)
+                if backend_watch.is_unavailable(e):
+                    backend_watch.note_down("takeover input poll", e)
+                else:
+                    log.warning("takeover input poll failed (retried next round): %s", e)
                 _maybe_reregister(e)
             except Exception as e:
-                log.warning("接管输入消费异常（下轮再试）: %s", e)
+                log.warning("takeover input poll raised (retried next round): %s", e)
             try:
                 capture_round = poll_and_run_capture_round(client)
                 if capture_round is not None:
                     continue
             except ProtocolError as e:
-                log.warning("采集会话消费轮失败（下轮再试）: %s", e)
+                if backend_watch.is_unavailable(e):
+                    backend_watch.note_down("capture session round", e)
+                else:
+                    log.warning("capture session round failed (retried next round): %s", e)
                 _maybe_reregister(e)
             except Exception as e:
-                log.warning("采集会话消费异常（下轮再试）: %s", e)
+                log.warning("capture session round raised (retried next round): %s", e)
             time.sleep(cfg.claim_interval)
             continue
-        log.info("领取任务 %s（caseId=%s）", task.get("taskId"), task.get("caseId"))
+        log.info("claimed task %s (caseId=%s)", task.get("taskId"), task.get("caseId"))
         with heartbeat_lock:
             running_tasks[0] += 1
         try:

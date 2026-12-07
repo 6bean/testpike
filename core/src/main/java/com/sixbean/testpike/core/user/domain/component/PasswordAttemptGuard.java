@@ -68,7 +68,7 @@ public class PasswordAttemptGuard {
         try {
             count = redis.opsForValue().get(KEY_PREFIX + userId);
         } catch (RuntimeException e) {
-            log.warn("改密限流计数读取失败，降级放行 userId={}: {}", userId, e.getMessage());
+            log.warn("password-change rate-limit counter read failed, degrading to allow userId={}: {}", userId, e.getMessage());
             return;
         }
         if (count != null && parseCount(count) >= MAX_FAILURES) {
@@ -83,7 +83,7 @@ public class PasswordAttemptGuard {
             redis.execute(RECORD_SCRIPT, Collections.singletonList(KEY_PREFIX + userId),
                     String.valueOf(windowMinutes() * 60_000L));
         } catch (RuntimeException e) {
-            log.warn("改密限流计数写入失败（本回合计数丢失，不阻断改密）userId={}: {}", userId, e.getMessage());
+            log.warn("password-change rate-limit counter write failed (this round's count is lost, the change is not blocked) userId={}: {}", userId, e.getMessage());
         }
     }
 
@@ -92,7 +92,7 @@ public class PasswordAttemptGuard {
         try {
             redis.delete(KEY_PREFIX + userId);
         } catch (RuntimeException e) {
-            log.warn("改密限流计数清零失败 userId={}: {}", userId, e.getMessage());
+            log.warn("password-change rate-limit counter reset failed userId={}: {}", userId, e.getMessage());
         }
     }
 

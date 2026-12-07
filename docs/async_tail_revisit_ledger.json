@@ -900,6 +900,43 @@
           "frontend/src/components/TaskTailDrawer.vue"
         ]
       }
+    },
+    {
+      "id": "knowledge-rebuild",
+      "title": "full vector rebuild runs (knowledge domain)",
+      "job_kinds": [
+        "knowledge-rebuild"
+      ],
+      "status": "compliant",
+      "persistence_gate": {
+        "ok": true,
+        "writer": "ai-service taskstream TaskProcessEventStore -> tp_ai_task_event (single door)",
+        "tail_cap_key": "ai.stream.max-events-per-task",
+        "retention_key": "ai.stream.event-retention-days",
+        "expiry_exit": "AiTaskEventTrimSweeper",
+        "anchors": [
+          "ai-service/src/main/java/com/sixbean/testpike/aiservice/knowledge/domain/component/KnowledgeRebuildRunner.java",
+          "ai-service/src/main/java/com/sixbean/testpike/aiservice/taskstream/domain/component/TaskProcessEventStore.java",
+          "core/src/main/java/com/sixbean/testpike/core/events/domain/component/AiTaskEventTrimSweeper.java"
+        ]
+      },
+      "revisit_entry": {
+        "form": "row-drawer",
+        "detail": "KnowledgeRebuildRunDialog replays the run's cursor-window frames through the ONE tail runner (useTestRunTail + TaskTailDrawer); while a run is active the list page keeps a reopen door (kb-rebuild-run-reopen) for the last-triggered run token",
+        "anchors": [
+          "frontend/src/components/KnowledgeRebuildRunDialog.vue",
+          "frontend/src/views/knowledge/KnowledgeDocListView.vue",
+          "admin/src/main/java/com/sixbean/testpike/admin/knowledge/api/controller/KnowledgeController.java"
+        ]
+      },
+      "expiry_guidance": {
+        "ok": true,
+        "key": "ai.stream.event-retention-days",
+        "anchors": [
+          "frontend/src/components/KnowledgeRebuildRunDialog.vue"
+        ]
+      },
+      "verified_at": "2026-12-07"
     }
   ],
   "read_face_domains": {
@@ -918,6 +955,7 @@
     "webelement": "covered-by site-survey, element-survey-single-page, element-survey-try",
     "apitest": "covered-by apitest-run-tail; the admin ApiRunController /{id}/process-events seam replays the persisted run tail",
     "repair": "covered-by script-repair-steps; the admin GET /api/v1/script-repairs/cases/{caseId}/process-events door replays the persisted repair round tail through the shared TaskEventWindowReader",
-    "requirement": "covered-by requirement-reanchor-run; the admin RequirementController /requirements/reanchor-runs/{runId}/events door and its core internal sibling replay the persisted sweep tail through the shared window reader"
+    "requirement": "covered-by requirement-reanchor-run; the admin RequirementController /requirements/reanchor-runs/{runId}/events door and its core internal sibling replay the persisted sweep tail through the shared window reader",
+    "knowledge": "covered-by knowledge-rebuild; the admin KnowledgeController /rebuild/events cursor-window seam replays the same persisted task tail"
   }
 }

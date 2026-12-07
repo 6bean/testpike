@@ -80,12 +80,12 @@ def run_capture_round(session: Mapping, *,
     except CaptureError as exc:
         result.failure_reason = (
             "无法连接本机浏览器调试端点，请确认浏览器已按指引开启远程调试后重新发起采集")
-        log.warning("采集回合连接调试端点失败（会话 %s）: %s", session_id, exc)
+        log.warning("capture round failed to reach the debug endpoint (session %s): %s", session_id, exc)
         return result
     rows = to_metadata_rows(entries)
     result.rows = rows
     # Endpoint and values are never logged; only the count is observable.
-    log.info("采集回合完成（会话 %s）候选条目=%d", session_id, len(rows))
+    log.info("capture round finished (session %s) candidates=%d", session_id, len(rows))
     return result
 
 
@@ -167,9 +167,9 @@ def run_commit_round(session: Mapping, *,
     except CaptureError as exc:
         result.failure_reason = ("无法连接本机浏览器调试端点，登录态可能已失效，"
                                  "请在打开调试端点后重新发起采集")
-        log.warning("提交回合无法连接调试端点（会话 %s）: %s", session_id, exc)
+        log.warning("commit round failed to reach the debug endpoint (session %s): %s", session_id, exc)
         return result
     result.rows = to_committed_entries(entries, selected)
     # Values never reach the log: only the committed count is observable here.
-    log.info("提交回合完成（会话 %s）入册条目=%d", session_id, len(result.rows))
+    log.info("commit round finished (session %s) registered=%d", session_id, len(result.rows))
     return result

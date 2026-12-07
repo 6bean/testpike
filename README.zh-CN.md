@@ -11,9 +11,26 @@
 [![欢迎贡献](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 [![新人友好任务](https://img.shields.io/badge/good%20first%20issues-open-green)](https://github.com/6bean/testpike/labels/good%20first%20issue)
 
-testPike 将需求文档转化为结构化测试用例与可执行脚本，在真实浏览器、真实设备与真实压测引擎上执行，
-并从每一次评审与每一次失败中学习。一条完整闭环：**需求 → AI 生成 → 人工评审 → 真实执行 →
-运营与治理 → 反馈回流到提示词、技能与样本。**
+testPike 是一体化、可自进化的 **AI 测试平台**——不止是用例生成器。它把整条测试生命周期收在一处：
+需求提取、AI 用例设计与评审、**接口测试与编排、接口 Mock、移动 App 自动化、性能压测、造数工厂**、
+真实的浏览器 / 设备 / 压测 **执行器集群**，并贯通需求追溯、报告、缺陷、成本治理与一个从每次评审和
+失败中学习的 AI 副驾。
+
+它的招牌闭环从文档起步，但每一步都真跑：
+
+> **需求 → AI 生成 → 人工评审 → 真实执行（Web · 接口 · App · Mock · 性能）→ 运营与治理 →
+> 反馈回流到提示词、技能与样本。**
+
+八大能力域，一个控制台：
+
+- **需求与 AI 用例** — 带证据锚点的需求提取、带成本预估的生成、评审工作台
+- **接口测试** — 用例集合、鉴权/签名预设、Schema 与 WebSocket 断言、响应比对、CI 准入判定
+- **接口 Mock** — 独立 mock-server、规则/场景匹配、流量录制、AI 兜底桩
+- **移动 App 自动化** — 设备墙、预约、Android 真机/模拟器执行、引擎可插拔
+- **性能测试** — Gatling / k6 / JMeter，装机可换引擎，SLA 卡点
+- **造数工厂** — 为用例与编排提供数据池批量造数
+- **执行与洞察** — 带自愈的执行器集群、测试计划、项目集看板、报告中心、缺陷
+- **自进化** — 每页 AI 副驾、MCP 双向打通、评审与失败反馈回流到提示词和技能
 
 ![testPike 闭环演示：需求账本、AI 生成与成本预估、评审工作台、执行中心与结果报告](assets/img/readme/demo-closed-loop.gif)
 
@@ -35,7 +52,8 @@ MCP 双向打通 · 内置 mock LLM，零外网 API 也能全链路跑通。
 | --- | --- |
 | ![testPike 工作台：快速旅程卡片、执行器与设备状态、待评与缺陷计数](assets/img/readme/dashboard-light.png) | ![testPike 用例列表：用例号、测试目的、优先级、置信度、评审状态、标签与行操作](assets/img/readme/case-library-light.png) |
 
-*截图取自真实在跑的完整栈：使用内置 mock LLM（无需外网 API Key），项目为首装出厂种子自带的演示项目。*
+*截图取自真实在跑的完整栈：使用内置 mock LLM（无需外网 API Key），项目为英文 Storefront QA 快速体验数据集，
+由首装「演示数据」选项自动种入（默认开启，可用 `installkit/demo_seed.py --purge` 一键清除干净）。*
 
 ## 功能特性
 

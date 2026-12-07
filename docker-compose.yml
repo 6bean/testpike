@@ -434,7 +434,10 @@ services:
       - "host.docker.internal:host-gateway"
     depends_on:
       tp-api:
-        condition: service_started
+        # service_started would let the executor boot while the api->core
+        # protocol path is still cold (core comes up ~25s after its container
+        # starts), and every heartbeat/claim answers 50000 in that window.
+        condition: service_healthy
     restart: unless-stopped
 
   tp-fixtures:

@@ -72,7 +72,7 @@ public class JudgeOrchestrationServiceImpl implements JudgeOrchestrationService 
     public void judge(JudgeSampleMessage message) {
         JudgeRunBrief run = judgeGateway.getRun(message.runId());
         if (run == null) {
-            log.info("裁判任务丢弃：Run 不存在（陈旧消息）runId={} sampleId={}",
+            log.info("judge task dropped: run absent (stale message) runId={} sampleId={}",
                     message.runId(), message.sampleId());
             return;
         }
@@ -177,8 +177,8 @@ public class JudgeOrchestrationServiceImpl implements JudgeOrchestrationService 
             byte[] payload = objectMapper.writeValueAsBytes(artifact);
             return artifactGateway.upload(runId, sampleId, payload);
         } catch (Exception e) {
-            log.warn("裁判原始响应工件存证失败（落分主链不受影响，人审回读降级为无原文）："
-                    + "runId={} sampleId={} 原因={}", runId, sampleId, e.getMessage());
+            log.warn("judge raw-response artifact evidence write failed (scoring mainline unaffected; human review reads without the original text): "
+                    + "runId={} sampleId={} reason={}", runId, sampleId, e.getMessage());
             return null;
         }
     }
@@ -228,7 +228,7 @@ public class JudgeOrchestrationServiceImpl implements JudgeOrchestrationService 
 
     private void auditReject(String action, JudgeRunBrief run, JudgeSampleMessage message,
                              String detail) {
-        log.warn("裁判任务拒评 action={} runId={} sampleId={} detail={}",
+        log.warn("judge task refused to grade action={} runId={} sampleId={} detail={}",
                 action, message.runId(), message.sampleId(), detail);
         String objectId = "run:" + run.id() + "/sample:" + message.sampleId();
         Map<String, Object> before = new LinkedHashMap<>();

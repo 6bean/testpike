@@ -20,7 +20,7 @@ import re
 
 import psycopg2
 import pytest
-from conftest import assert_no_errors, nav_to
+from conftest import assert_no_errors, llm_row_action, nav_to
 from issues_monitor import assert_no_browser_issues
 from playwright.sync_api import expect
 
@@ -208,7 +208,7 @@ def test_adopt_from_row_opens_ledger_and_empty_state_points_key(
         row = page.locator("[data-test='llm-table'] .el-table__body tr.el-table__row",
                            has_text=name).first
         expect(row).to_be_visible()
-        row.locator("[data-test='llm-adopt-ledger']").click()
+        llm_row_action(page, row, "llm-adopt-ledger")
         dialog = page.locator("[data-test='golden-ledger-dialog']")
         expect(dialog).to_be_visible()
         expect(dialog.locator("[data-test='golden-ledger-route-input']")).to_have_value(name)

@@ -144,14 +144,21 @@ public class ApiSpecChangeAnalysisServiceImpl implements ApiSpecChangeAnalysisSe
 
     @Override
     public ApiSpecChangeAnalysisInfo get(long newSpecId) {
-        List<ApiSpecChangeAnalysisInfo> rows = query(SELECT_COLUMNS + " WHERE new_spec_id = :id",
-                new MapSqlParameterSource("id", newSpecId));
-        if (rows.isEmpty()) {
+        ApiSpecChangeAnalysisInfo row = find(newSpecId);
+        if (row == null) {
+            // no-cjk-keep: localized wire refusal text with legacy message key
             throw new ServiceException("该契约版本没有变更分析记录（newSpecId=" + newSpecId + "），请在「变更分析」页按该契约版本查询或先发起分析",
                     BizErrorCode.NOT_FOUND)
                         .withMessageKey("spec.change.not_found", newSpecId);
         }
-        return rows.get(0);
+        return row;
+    }
+
+    @Override
+    public ApiSpecChangeAnalysisInfo find(long newSpecId) {
+        List<ApiSpecChangeAnalysisInfo> rows = query(SELECT_COLUMNS + " WHERE new_spec_id = :id",
+                new MapSqlParameterSource("id", newSpecId));
+        return rows.isEmpty() ? null : rows.get(0);
     }
 
     @Override

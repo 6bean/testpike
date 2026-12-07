@@ -243,7 +243,7 @@ public class RetentionServiceImpl implements RetentionService {
             }
             return keys;
         } catch (Exception e) {
-            log.warn("screenshots_json 解析失败（跳过对象删除）: {}", e.getMessage());
+            log.warn("screenshots_json failed to parse (object deletion skipped): {}", e.getMessage());
             return List.of();
         }
     }

@@ -47,7 +47,7 @@ public class ExploreRunServiceImpl implements ExploreRunService {
                 throw new IllegalStateException("探索会话回读为空 sessionId=" + message.sessionId());
             }
             if (session.isTerminal()) {
-                log.info("B9 探索会话已终态跳过 sessionId={} status={}",
+                log.info("B9 explore session already terminal, skipped sessionId={} status={}",
                         session.id(), session.status());
                 return;
             }

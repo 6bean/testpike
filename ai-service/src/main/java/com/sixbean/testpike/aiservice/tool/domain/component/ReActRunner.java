@@ -378,7 +378,7 @@ public class ReActRunner {
                     try {
                         nudge = door.takeFinishNudge(List.copyOf(messages));
                     } catch (RuntimeException doorFault) {
-                        log.warn("目标账本对账门异常，本次按原样收口 reason={}",
+                        log.warn("goal-ledger reconciliation door raised, closing as-is this round reason={}",
                                 doorFault.getMessage());
                     }
                     if (nudge != null && !nudge.isBlank()) {
@@ -476,15 +476,15 @@ public class ReActRunner {
                     try {
                         suspendDoor.onRunSuspend(List.copyOf(messages));
                     } catch (RuntimeException doorFault) {
-                        log.warn("目标账本挂起通道异常，按原样挂起 reason={}", doorFault.getMessage());
+                        log.warn("goal-ledger park channel raised, parking as-is reason={}", doorFault.getMessage());
                     }
                 }
                 return new ReActOutcome(result, List.copyOf(messages), rounds,
                         counts[0], counts[1], false, handle.activeEndpoint(), ask);
             }
             if (rounds >= maxRounds) {
-                log.warn("ReAct 工具循环达轮次上限（{}={}），停止续跑取末次输出"
-                                + "（可能缺终答）taskId={}",
+                log.warn("ReAct tool loop hit the round cap ({}={}), stopping early and taking the last output"
+                                + " (the final answer may be missing) taskId={}",
                         FcRoundPolicy.KEY, maxRounds, taskId);
                 return new ReActOutcome(result, List.copyOf(messages), rounds,
                         counts[0], counts[1], true, handle.activeEndpoint());

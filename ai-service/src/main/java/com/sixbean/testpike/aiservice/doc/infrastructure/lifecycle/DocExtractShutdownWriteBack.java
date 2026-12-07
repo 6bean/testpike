@@ -49,7 +49,7 @@ public class DocExtractShutdownWriteBack implements SmartLifecycle {
             } catch (RuntimeException writeBackFailure) {
                 // Honest naming in the log: a failed write-back must never swallow
                 // the remaining generations nor masquerade as a clean shutdown.
-                log.error("停机回写提取失败状态未送达 documentId={} 原因={}",
+                log.error("shutdown write-back of the extraction-failure state did not land documentId={} reason={}",
                         generation.documentId(), writeBackFailure.getMessage());
             }
         }

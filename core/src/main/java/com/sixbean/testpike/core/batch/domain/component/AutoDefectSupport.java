@@ -84,7 +84,7 @@ public class AutoDefectSupport {
                 mergeOrCreate(batchId, group);
             }
         } catch (Exception e) {
-            log.warn("批次 {} 自动建缺陷失败（不阻断收口）: {}", batchId, e.getMessage(), e);
+            log.warn("batch {} auto defect creation failed (does not block batch close): {}", batchId, e.getMessage(), e);
         }
     }
 
@@ -151,7 +151,7 @@ public class AutoDefectSupport {
             } catch (DuplicateKeyException e) {
                 targetId = findMergeTarget(caseId, signature);
                 if (targetId == null) {
-                    log.warn("批次 {} 用例 {} 自动建单撞唯一索引但追评目标缺失（跳过该组）", batchId, caseId);
+                    log.warn("batch {} case {} hit the unique index on auto-create but the follow-up comment target is absent (group skipped)", batchId, caseId);
                     return;
                 }
             }
@@ -278,7 +278,7 @@ public class AutoDefectSupport {
                 "SELECT DISTINCT user_id FROM tp_user_project WHERE project_id = ? ORDER BY user_id",
                 Long.class, projectId);
         if (members.isEmpty()) {
-            log.warn("缺陷 {} 待指派但项目 {} 无成员可通知", defectId, projectId);
+            log.warn("defect {} awaits assignment but project {} has no member to notify", defectId, projectId);
             return;
         }
         String title = "自动建单待指派：" + caseTitle;
@@ -291,7 +291,7 @@ public class AutoDefectSupport {
                             "DEFECT_UNASSIGNED", title, content,
                             "DEFECT_UNASSIGNED:" + defectId + ":" + userId));
                 } catch (Exception e) {
-                    log.warn("DEFECT_UNASSIGNED 通知失败（defect={} user={}）: {}",
+                    log.warn("DEFECT_UNASSIGNED notification failed (defect={} user={}): {}",
                             defectId, userId, e.getMessage());
                 }
             }

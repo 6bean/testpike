@@ -44,15 +44,15 @@ public class FlakyProbeScheduler {
             if (result.opened() + result.closed() + result.folded()
                     + result.proposed() + result.withdrew()
                     + result.dispatched() + result.probeSkipped() > 0) {
-                log.info("Flaky 回探台账扫描：新开 {} 个会话，收口 {} 个，折叠结果 {} 个会话，"
-                                + "转正建议 {} 个（待人工在用例库确认），撤回建议 {} 个，"
-                                + "派发回探 {} 个，暂缓 {} 个",
+                log.info("flaky probe ledger scan: {} sessions opened, {} closed, {} folded, "
+                                + "{} promotion proposals (pending manual confirmation in the case library), {} withdrawal proposals, "
+                                + "{} probes dispatched, {} deferred",
                         result.opened(), result.closed(), result.folded(),
                         result.proposed(), result.withdrew(),
                         result.dispatched(), result.probeSkipped());
             }
         } catch (Exception e) {
-            log.warn("Flaky 回探台账扫描失败: {}", e.getMessage());
+            log.warn("flaky probe ledger scan failed: {}", e.getMessage());
             jobRunner.alert("flakyProbeSweep", e);
         }
     }

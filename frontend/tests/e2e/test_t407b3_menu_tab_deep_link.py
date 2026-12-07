@@ -19,7 +19,7 @@ embedded page root must mount. ``--headless=new`` is enforced in conftest
 import re
 
 import pytest
-from conftest import BASE_URL, assert_no_errors, inject_token
+from conftest import MOUNT_BUDGET_MS, BASE_URL, assert_no_errors, inject_token
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(300)
@@ -30,7 +30,7 @@ def _assert_tab_active(page, tabs_selector, tab_anchor):
     anchor (locale independent - matches the DOM slot, not translated text)."""
     expect(
         page.locator(f"{tabs_selector} .el-tabs__item.is-active {tab_anchor}")
-    ).to_have_count(1, timeout=10000)
+    ).to_have_count(1, timeout=MOUNT_BUDGET_MS)
 
 
 def test_skill_market_legacy_path_lands_on_market_tab(page, collectors):
@@ -38,9 +38,9 @@ def test_skill_market_legacy_path_lands_on_market_tab(page, collectors):
     inject_token(page)
     page.goto(f"{BASE_URL}/#/skill-market", wait_until="domcontentloaded")
     expect(page).to_have_url(re.compile(r"/#/skills\?.*tab=market"), timeout=15000)
-    expect(page.locator('[data-test="skill-page-tabs"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="skill-page-tabs"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     _assert_tab_active(page, '[data-test="skill-page-tabs"]', '[data-test="skill-tab-market"]')
-    expect(page.locator('[data-test="skill-market-page"]').first).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="skill-market-page"]').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
     assert_no_errors(collectors, "T407 skill-market legacy deep link")
 
 
@@ -49,9 +49,9 @@ def test_tool_market_legacy_path_lands_on_market_tab(page, collectors):
     inject_token(page)
     page.goto(f"{BASE_URL}/#/tool-market", wait_until="domcontentloaded")
     expect(page).to_have_url(re.compile(r"/#/tools\?.*tab=market"), timeout=15000)
-    expect(page.locator('[data-test="tool-page-tabs"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="tool-page-tabs"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     _assert_tab_active(page, '[data-test="tool-page-tabs"]', '[data-test="tool-tab-market"]')
-    expect(page.locator('[data-test="tool-market-page"]').first).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="tool-market-page"]').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
     assert_no_errors(collectors, "T407 tool-market legacy deep link")
 
 
@@ -60,9 +60,9 @@ def test_suites_legacy_path_lands_on_suites_tab(page, collectors):
     inject_token(page)
     page.goto(f"{BASE_URL}/#/suites", wait_until="domcontentloaded")
     expect(page).to_have_url(re.compile(r"/#/cases\?.*tab=suites"), timeout=15000)
-    expect(page.locator('[data-test="case-page-tabs"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="case-page-tabs"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     _assert_tab_active(page, '[data-test="case-page-tabs"]', '[data-test="case-tab-suites"]')
-    expect(page.locator('[data-test="suite-list-page"]').first).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="suite-list-page"]').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
     assert_no_errors(collectors, "T407 suites legacy deep link")
 
 
@@ -75,8 +75,8 @@ def test_command_palette_synonym_opens_suites_tab(page, collectors):
     inp.fill("回归集")
     body = page.locator('[data-test="global-search-body"]')
     menu_row = body.locator('[data-test="global-search-row-menu"]').first
-    expect(menu_row).to_be_visible(timeout=10000)
+    expect(menu_row).to_be_visible(timeout=MOUNT_BUDGET_MS)
     page.keyboard.press("Enter")
     expect(page).to_have_url(re.compile(r"/#/cases\?.*tab=suites"), timeout=15000)
-    expect(page.locator('[data-test="suite-list-page"]').first).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="suite-list-page"]').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
     assert_no_errors(collectors, "T407 command-palette synonym tab")

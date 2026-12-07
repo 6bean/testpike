@@ -112,7 +112,7 @@ public class WxMockServiceImpl implements WxMockService {
         writeCallLog(request, handle);
 
         List<Map<String, Object>> mocks = parseMocks(handle.result().content());
-        log.info("小程序mock智辅应答 projectId={} api={} methods={} mocks={} model={}",
+        log.info("mini-program mock assistant answered projectId={} api={} methods={} mocks={} model={}",
                 request.projectId(), request.apiPath(), request.method(),
                 mocks.size(), handle.result().model());
         Map<String, Object> draft = new LinkedHashMap<>();

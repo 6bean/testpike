@@ -64,7 +64,7 @@ public class KnowledgeSearchConfigResolver {
             if (MODE_RRF.equals(mode) || MODE_WEIGHTED.equals(mode)) {
                 return mode;
             }
-            log.warn("K8 {}={} 非法（允许 rrf|weighted），回退配置文件 {}",
+            log.warn("K8 {}={} invalid (rrf|weighted allowed), falling back to the config file {}",
                     KEY_FUSION_MODE, raw, properties.getFusionMode());
         }
         String fallback = properties.getFusionMode() == null
@@ -90,9 +90,9 @@ public class KnowledgeSearchConfigResolver {
                 if (value >= min && value <= max) {
                     return value;
                 }
-                log.warn("K8 {}={} 越界（允许 {}~{}），回退配置文件 {}", key, raw, min, max, fallback);
+                log.warn("K8 {}={} out of range ({}~{} allowed), falling back to the config file {}", key, raw, min, max, fallback);
             } catch (NumberFormatException e) {
-                log.warn("K8 {}={} 非法小数，回退配置文件 {}", key, raw, fallback);
+                log.warn("K8 {}={} is not a valid decimal, falling back to the config file {}", key, raw, fallback);
             }
         }
         return fallback;

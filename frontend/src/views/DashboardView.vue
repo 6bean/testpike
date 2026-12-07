@@ -67,7 +67,21 @@
       <el-col :xs="24" :sm="14">
         <div class="page-card section-card">
           <div class="section-title">{{ t('dashboard.myProjects') }}</div>
-          <DataTablePage :data="overview?.projects ?? []" data-test="my-project-table" :loading="!overview" :empty-hint="t('dashboard.noProjectShort')">
+          <!-- Single empty state (vision remediation B1): before, the table's own
+               hint and a second el-empty rendered together and contradicted each
+               other. Now an empty project set shows one honest panel that offers
+               the create action directly; the table only mounts once data exists. -->
+          <el-empty
+            v-if="overview && overview.projects.length === 0"
+            :description="t('dashboard.noProject')"
+            :image-size="90"
+            data-test="dashboard-no-project"
+          >
+            <el-button type="primary" data-test="dashboard-empty-create" @click="goCreate">
+              {{ t('dashboard.createProject') }}
+            </el-button>
+          </el-empty>
+          <DataTablePage v-else :data="pagedProjects" data-test="my-project-table" :loading="!overview">
             <el-table-column prop="name" :label="t('common.name')" min-width="200" show-overflow-tooltip>
               <template #default="{ row }">
                 <span class="project-name" @click="router.push(`/projects/${row.id}`)">{{ row.name }}</span>
@@ -85,7 +99,17 @@
               </template>
             </el-table-column>
           </DataTablePage>
-          <el-empty v-if="overview && overview.projects.length === 0" :description="t('dashboard.noProject')" :image-size="90" />
+          <div v-if="overview && overview.projects.length > 0 && showProjectsPager" class="pagination-bar" data-test="dashboard-projects-pagination">
+            <el-pagination
+              v-model:current-page="projectsPageNo"
+              v-model:page-size="projectsPageSize"
+              :page-sizes="projectsPageSizes"
+              :total="projectsTotal"
+              layout="total, sizes, prev, pager, next"
+              size="small"
+              background
+            />
+          </div>
         </div>
       </el-col>
       
@@ -121,6 +145,7 @@ import { useAuthStore } from '@/stores/auth'
 import { getDashboardOverview, type ActivityItem, type DashboardOverview } from '@/api/dashboard'
 import { eventLabel, eventTagType, notificationTarget } from '@/api/notification'
 import { timeAgo } from '@/utils/timeAgo'
+import { useClientPagination } from '@/composables/useClientPagination'
 import FavoriteSection from '@/components/FavoriteSection.vue'
 import JourneyCardsRow from '@/components/JourneyCardsRow.vue'
 import OnboardingOverlay from '@/components/OnboardingOverlay.vue'
@@ -130,6 +155,21 @@ const { t } = useI18n()
 const authStore = useAuthStore()
 
 const overview = ref<DashboardOverview | null>(null)
+// Worst-scale guard: the overview segment is returned in full (measured 3534
+// projects on the dev slot) — bind only the paged window to the table so the
+// card never grows a 145k-px body (R40: shared window arithmetic). Newest
+// first, so a freshly created project is actionable on the visible page
+// (consumers: dashboard entry spectra test_o7_dashboard / test_f3_cases).
+const {
+  pageNo: projectsPageNo,
+  pageSize: projectsPageSize,
+  pageSizes: projectsPageSizes,
+  paged: pagedProjects,
+  total: projectsTotal,
+  showPager: showProjectsPager,
+} = useClientPagination(() =>
+  [...(overview.value?.projects ?? [])].sort((a, b) => b.id - a.id),
+)
 const running = computed(() => (overview.value?.runningTaskCount ?? 0) > 0)
 let timer: ReturnType<typeof setInterval> | null = null
 
@@ -224,6 +264,11 @@ onBeforeUnmount(() => {
   font-size: 28px;
   font-weight: 600;
   line-height: 1.3;
+  /* Vision remediation B8: the review card renders five-digit counts (measured
+     5153 on the dev slot). Tabular digits plus a soft wrap bound keep a huge
+     number from overflowing the card on narrow columns. */
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
 
 .stat-label {
@@ -255,6 +300,10 @@ onBeforeUnmount(() => {
   margin-top: 4px;
   font-size: 12px;
   color: var(--tp-warning, #f59e0b);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .stat-zero {

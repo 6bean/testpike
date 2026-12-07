@@ -55,7 +55,7 @@ public class McpConsumptionServiceImpl implements McpConsumptionService {
         try {
             config = loadProjectAuth(projectId);
         } catch (Exception e) {
-            log.warn("项目 MCP 继承配置读取异常，回退全局装配（project_id={}）：{}", projectId, e.toString());
+            log.warn("project MCP inheritance config read raised, falling back to global assembly (project_id={}): {}", projectId, e.toString());
             return all;
         }
         if (config == null) {
@@ -66,7 +66,7 @@ public class McpConsumptionServiceImpl implements McpConsumptionService {
         }
         List<String> templateTools = McpToolSnapshot.stringList(config.templateToolsJson());
         if (templateTools.isEmpty()) {
-            log.warn("项目 {} 继承模板(id={}) 工具清单为空或格式异常，回退全局装配",
+            log.warn("project {} inherited template (id={}) carries an empty or malformed tool list, falling back to global assembly",
                     projectId, config.templateId());
             return all;
         }

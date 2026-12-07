@@ -90,7 +90,7 @@ class SkillConsumptionServiceTest {
 
 
     @Test
-    void 装配视图_仅已发布进候选_含正文版本快照_三键透传() {
+    void assemblyViewKeepsOnlyPublishedWithBodyVersionAndKeys() {
         long pid = support.createProject("ASM1");
         SkillInfo pub = createPublishedSkill(pid, "已发布规范", "  正文内容A  ");
         SkillInfo toRetire = createPublishedSkill(null, "将被下架", "正文B");
@@ -115,7 +115,7 @@ class SkillConsumptionServiceTest {
     }
 
     @Test
-    void 装配视图_读取序优先级降序同序按id升序() {
+    void assemblyViewOrdersByPriorityDescThenIdAsc() {
         long pid = support.createProject("ASM2");
         long low = createPublishedSkill(null, "低优先", "b1").id();
         long high = createPublishedSkill(null, "高优先", "b2").id();
@@ -133,7 +133,7 @@ class SkillConsumptionServiceTest {
     }
 
     @Test
-    void 装配视图_未绑定空列表_不存在项目40401() {
+    void assemblyViewEmptyWhenUnboundAndUnknownProjectRejected() {
         long pid = support.createProject("ASM3");
         assertTrue(skillConsumptionService.getAssemblyItems(pid).stream()
                         .allMatch(i -> isSystemLevel(i.skillId())),
@@ -145,7 +145,7 @@ class SkillConsumptionServiceTest {
 
 
     @Test
-    void 留痕批量落库_含丢弃态与空任务id() {
+    void usageBatchPersistsDroppedRowsAndNullTaskId() {
         long pid = support.createProject("USG1");
         long skill = createPublishedSkill(pid, "规范", "正文").id();
 
@@ -167,7 +167,7 @@ class SkillConsumptionServiceTest {
     }
 
     @Test
-    void 留痕已删SKILL静默跳过_返回实际写入数不抛() {
+    void usageOfDeletedSkillSkippedSilentlyReturningWrittenCount() {
         long pid = support.createProject("USG2");
         SkillInfo doomedInfo = createPublishedSkill(pid, "将被删", "正文");
         long kept = createPublishedSkill(pid, "保留", "正文").id();
@@ -187,7 +187,7 @@ class SkillConsumptionServiceTest {
 
 
     @Test
-    void 留痕形状校验族40001人话_触库前零写入() {
+    void usageShapeViolationsRejectedBeforeAnyWrite() {
         long pid = support.createProject("USG3");
         long skill = createPublishedSkill(pid, "规范", "正文").id();
 
@@ -204,7 +204,7 @@ class SkillConsumptionServiceTest {
     }
 
     @Test
-    void 留痕空列表零写入不报错() {
+    void emptyUsageListWritesNothingWithoutError() {
         assertEquals(0, skillConsumptionService.recordUsages(List.of()));
         assertEquals(0, skillConsumptionService.recordUsages(null));
     }
@@ -222,7 +222,7 @@ class SkillConsumptionServiceTest {
     }
 
     @Test
-    void 装配视图并入项目记忆_停用与跨项目不进_最新在前() {
+    void assemblyViewMergesProjectMemoryNewestFirst() {
         long pid = support.createProject("MEM1");
         long other = support.createProject("MEM2");
         long systemSkill = createPublishedSkill(null, "系统规范", "断言必须显式").id();
@@ -231,10 +231,15 @@ class SkillConsumptionServiceTest {
         long foreign = insertMemory(other, "别家项目约定", 1);
         long disabled = insertMemory(pid, "操作员已停用条目", 0);
         try {
-            java.util.Set<Long> ours = java.util.Set.of(systemSkill, m1, m2);
+            // Filter by (kind, id): on a fresh install memory ids can coincide with
+            // seeded system skill ids, so id alone would pull foreign rows into the
+            // expected window (§10c fixture hygiene).
+            java.util.Set<Long> ourMemories = java.util.Set.of(m1, m2);
             List<SkillAssemblyItem> items = skillConsumptionService.getAssemblyItems(pid);
             List<SkillAssemblyItem> ourItems = items.stream()
-                    .filter(i -> ours.contains(i.skillId())).toList();
+                    .filter(i -> (i.kind() == 0 && i.skillId() == systemSkill)
+                            || (i.kind() == 1 && ourMemories.contains(i.skillId())))
+                    .toList();
 
             assertEquals(List.of(systemSkill, m2, m1),
                     ourItems.stream().map(SkillAssemblyItem::skillId).toList(),

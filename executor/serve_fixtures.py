@@ -283,6 +283,13 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self._json(404, {"code": 404, "message": "未知接口"})
         if self.path in ("/login-captcha", "/login-captcha.html"):
             self.path = "/captcha-login.html"
+        # Quickstart demo target (English storefront portal). Separate path
+        # so every existing /login fixture spectrum keeps its exact page;
+        # the /storefront/login alias exists because the stage-2 script
+        # template navigates to <env base>/login.
+        if self.path in ("/storefront", "/storefront/", "/storefront/login",
+                         "/storefront.html"):
+            self.path = "/storefront.html"
         if self.path in ("/login", "/"):
             self.path = "/login.html"
         alias = _TRICKY_PAGE_ALIASES.get(self.path)

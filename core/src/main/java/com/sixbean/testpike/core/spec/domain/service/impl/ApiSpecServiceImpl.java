@@ -189,7 +189,7 @@ public class ApiSpecServiceImpl implements ApiSpecService {
             try {
                 changeAnalysis.analyze(operatorId, id, source);
             } catch (RuntimeException e) {
-                log.warn("契约变更分析队列落行失败（specId={}）: {}", id, e.getMessage());
+                log.warn("contract change-analysis queue row failed to land (specId={}): {}", id, e.getMessage());
             }
             // Linkage bus announcement, same gate as the stale badge and the
             // analysis queue: only a real endpoint diff arms downstream edges.
@@ -220,12 +220,12 @@ public class ApiSpecServiceImpl implements ApiSpecService {
         try {
             apiRequestService.markContractStale(projectId, keys);
         } catch (RuntimeException e) {
-            log.warn("契约变更徽标挂标失败（projectId={}）: {}", projectId, e.getMessage());
+            log.warn("contract-change badge tagging failed (projectId={}): {}", projectId, e.getMessage());
         }
         try {
             apiRequestService.markMockStale(projectId, keys);
         } catch (RuntimeException e) {
-            log.warn("Mock 派生徽标挂标失败（projectId={}）: {}", projectId, e.getMessage());
+            log.warn("mock-derivation badge tagging failed (projectId={}): {}", projectId, e.getMessage());
         }
     }
 

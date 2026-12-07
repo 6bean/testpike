@@ -75,7 +75,7 @@ public class PerfScenarioTemplateCatalog {
                 JsonNode value = objectMapper.readTree(row.configValue());
                 String violation = structuralVerdict(value);
                 if (violation != null) {
-                    log.warn("出厂压测场景模板配置行不可用已跳过 key={} 原因={}", key, violation);
+                    log.warn("shipped perf scenario template row is unusable and was skipped key={} reason={}", key, violation);
                     continue;
                 }
                 @SuppressWarnings("unchecked")
@@ -86,7 +86,7 @@ public class PerfScenarioTemplateCatalog {
             } catch (Exception e) {
                 // Honest drop: template text carries placeholders and example
                 // URLs only — never credentials — but log no payload anyway.
-                log.warn("出厂压测场景模板配置行解析失败已跳过 key={} 原因={}", key, e.getMessage());
+                log.warn("shipped perf scenario template row failed to parse and was skipped key={} reason={}", key, e.getMessage());
             }
         }
         return List.copyOf(out);

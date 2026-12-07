@@ -67,11 +67,11 @@ public final class TaskProcessEventStore {
     public void record(String jobKind, String jobRef, String runToken,
                        String level, String summary, String detailJson) {
         if (level == null || !LEVELS.contains(level)) {
-            log.warn("过程事件级别不在筛选闭集内，丢弃不入库 jobKind={} level={}", jobKind, level);
+            log.warn("process-event level outside the accepted set, discarded jobKind={} level={}", jobKind, level);
             return;
         }
         if (summary == null || summary.isBlank()) {
-            log.warn("过程事件缺少可读摘要，丢弃不入库 jobKind={} jobRef={}", jobKind, jobRef);
+            log.warn("process-event lacks a readable summary, discarded jobKind={} jobRef={}", jobKind, jobRef);
             return;
         }
         String landedSummary = summary.length() > SUMMARY_WIDTH
@@ -86,7 +86,7 @@ public final class TaskProcessEventStore {
                     .addValue("summary", landedSummary)
                     .addValue("detail", detailJson));
         } catch (RuntimeException doorDown) {
-            log.warn("过程事件写入失败（不影响任务执行） jobKind={} jobRef={} level={} reason={}",
+            log.warn("process-event write failed (task execution unaffected) jobKind={} jobRef={} level={} reason={}",
                     jobKind, jobRef, level, doorDown.getMessage());
         }
     }
@@ -113,7 +113,7 @@ public final class TaskProcessEventStore {
                     .addValue("cursor", cursor)
                     .addValue("limit", limit), mapper);
         } catch (RuntimeException doorDown) {
-            log.warn("过程事件读取门不可达，按空窗口继续 jobKind={} jobRef={} reason={}",
+            log.warn("process-event read door unreachable, continuing with an empty window jobKind={} jobRef={} reason={}",
                     jobKind, jobRef, doorDown.getMessage());
             return List.of();
         }
@@ -185,7 +185,7 @@ public final class TaskProcessEventStore {
                             .addValue("jobRef", jobRef)
                             .addValue("limit", limit), mapper);
         } catch (RuntimeException doorDown) {
-            log.warn("运行汇总读取门不可达，按空清单继续 jobKind={} jobRef={} reason={}",
+            log.warn("run-summary read door unreachable, continuing with an empty list jobKind={} jobRef={} reason={}",
                     jobKind, jobRef, doorDown.getMessage());
             return List.of();
         }

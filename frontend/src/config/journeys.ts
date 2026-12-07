@@ -20,6 +20,13 @@ export interface QuickJourney {
   
   targetPath: string
   steps: JourneyStep[]
+  /**
+   * Vision remediation B3: the card foot used to end every journey with the
+   * same verb-less "Get started" arrow. Each card now names its own object
+   * (create a batch / run a sample case / ...), so the primary action reads as
+   * a verb phrase pointing at what the click actually opens.
+   */
+  goActionKey: string
 }
 
 
@@ -44,7 +51,7 @@ export const quickJourneys: QuickJourney[] = [
     titleKey: 'journey.genFromDoc',
     icon: 'Upload',
     targetPath: '/ai/generate',
-    steps: [
+  goActionKey: 'journey.goGenCase',    steps: [
       { probeKey: 'documents', labelKey: 'journey.stepDoc' },
       { probeKey: 'cases', labelKey: 'journey.stepGenCase' },
     ],
@@ -54,7 +61,7 @@ export const quickJourneys: QuickJourney[] = [
     titleKey: 'journey.runSampleCase',
     icon: 'VideoPlay',
     targetPath: '/cases',
-    steps: [
+  goActionKey: 'journey.goRunCase',    steps: [
       { probeKey: 'cases', labelKey: 'journey.stepHasCase' },
       { probeKey: 'execTasks', labelKey: 'journey.stepRunRecord' },
     ],
@@ -64,7 +71,7 @@ export const quickJourneys: QuickJourney[] = [
     titleKey: 'journey.batchSchedule',
     icon: 'Timer',
     targetPath: '/batches',
-    steps: [
+  goActionKey: 'journey.goCreateBatch',    steps: [
       { probeKey: 'batches', labelKey: 'journey.stepCreateBatch' },
       { probeKey: 'scheduleFires', labelKey: 'journey.stepScheduleFired' },
     ],
@@ -74,7 +81,7 @@ export const quickJourneys: QuickJourney[] = [
     titleKey: 'journey.reserveDevice',
     icon: 'Cellphone',
     targetPath: '/appauto/reservations',
-    steps: [
+  goActionKey: 'journey.goReserveDevice',    steps: [
       { probeKey: 'devices', labelKey: 'journey.stepDevice', requireHardware: true },
       { probeKey: 'reservations', labelKey: 'journey.stepReservation' },
     ],
@@ -84,7 +91,7 @@ export const quickJourneys: QuickJourney[] = [
     titleKey: 'journey.connectExecutor',
     icon: 'Connection',
     targetPath: '/execution/pools',
-    steps: [
+  goActionKey: 'journey.goConnectExecutor',    steps: [
       { probeKey: 'executors', labelKey: 'journey.stepExecutor' },
       { probeKey: 'executorOnline', labelKey: 'journey.stepExecutorOnline' },
     ],
@@ -100,7 +107,7 @@ export const quickJourneys: QuickJourney[] = [
     titleKey: 'journey.runFlowDemo',
     icon: 'Sort',
     targetPath: `/api-test?view=flow&projectCode=${FLOW_DEMO_PROJECT_CODE}&collectionName=${encodeURIComponent(FLOW_DEMO_COLLECTION_NAME)}`,
-    steps: [
+  goActionKey: 'journey.goRunFlowDemo',    steps: [
       { probeKey: 'flowDemo', labelKey: 'journey.stepFlowDemoJourney' },
     ],
   },

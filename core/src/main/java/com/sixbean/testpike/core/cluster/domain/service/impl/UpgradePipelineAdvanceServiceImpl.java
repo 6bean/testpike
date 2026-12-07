@@ -108,7 +108,7 @@ public class UpgradePipelineAdvanceServiceImpl implements UpgradePipelineAdvance
                     consumeRollbackReceipts(plan);
                 }
             } catch (Exception e) {
-                log.warn("升级计划 #{} 推进失败（下轮自动重试）: {}", plan.id(), e.getMessage());
+                log.warn("upgrade plan #{} advance failed (auto-retried next round): {}", plan.id(), e.getMessage());
             }
         }
     }
@@ -596,7 +596,7 @@ public class UpgradePipelineAdvanceServiceImpl implements UpgradePipelineAdvance
             }
             long targetId = parseLongOr(step.nodeId(), -1L);
             if (targetId <= 0 || step.currentVersion() == null || step.currentVersion().isBlank()) {
-                log.warn("升级计划 #{} 灰度节点 {} 无法排队回滚（缺执行器 id 或原版本）——人工介入",
+                log.warn("upgrade plan #{} canary node {} cannot queue a rollback (executor id or original version missing) - manual intervention needed",
                         plan.id(), step.nodeId());
                 continue;
             }
@@ -652,7 +652,7 @@ public class UpgradePipelineAdvanceServiceImpl implements UpgradePipelineAdvance
         try {
             planService.brake(plan.id(), reason);
         } catch (Exception e) {
-            log.info("升级计划 #{} 刹车未生效（可能已终态，CAS 保护）: {}", plan.id(), e.getMessage());
+            log.info("upgrade plan #{} brake did not apply (possibly already terminal, CAS-guarded): {}", plan.id(), e.getMessage());
         }
     }
 
@@ -661,7 +661,7 @@ public class UpgradePipelineAdvanceServiceImpl implements UpgradePipelineAdvance
         try {
             SuiteRunResult result = suiteService.run(suiteOperator(plan), baselineRef);
             mergeEvidence(anchor.id(), Map.of("canaryPlanId", result.planId()));
-            log.info("升级计划 {} 金丝雀套件 {} 已触发，执行计划 {}",
+            log.info("upgrade plan {} canary suite {} triggered, execution plan {}",
                     plan.id(), baselineRef, result.planId());
         } catch (Exception e) {
             brakeWithCanaryAlert(plan, "金丝雀回归套件触发失败：" + e.getMessage()
@@ -710,7 +710,7 @@ public class UpgradePipelineAdvanceServiceImpl implements UpgradePipelineAdvance
                 notificationService.create(new NotificationCreateInput(adminId, null, event,
                         title, content, event + ":" + planId + ":" + adminId));
             } catch (Exception e) {
-                log.warn("升级通知 {} 发送失败（plan={} admin={}）: {}", event, planId, adminId,
+                log.warn("upgrade notification {} failed to send (plan={} admin={}): {}", event, planId, adminId,
                         e.getMessage());
             }
         }
@@ -751,7 +751,7 @@ public class UpgradePipelineAdvanceServiceImpl implements UpgradePipelineAdvance
                     new MapSqlParameterSource().addValue("id", stepId)
                             .addValue("ev", objectMapper.writeValueAsString(patch)));
         } catch (Exception e) {
-            log.warn("升级步证据链写入失败（step={}）: {}", stepId, e.getMessage());
+            log.warn("upgrade step evidence write failed (step={}): {}", stepId, e.getMessage());
         }
     }
 

@@ -82,7 +82,7 @@ public class ExecutorDrainCoordinator {
             } catch (ServiceException raceLost) {
                 // Another token won the concurrent begin: the drain already has one
                 // owner, keeping it is the correct outcome (flag write still idempotent).
-                log.debug("排空令牌并发占优让位 executor={} holder={}", ref, holderId);
+                log.debug("drain token lost the CAS race, yielding executor={} holder={}", ref, holderId);
             }
         }
         jdbc.update("UPDATE tp_executor SET drain_requested = true, updated_at = now()"
@@ -140,7 +140,7 @@ public class ExecutorDrainCoordinator {
             try {
                 executorId = Long.parseLong(ref);
             } catch (NumberFormatException malformed) {
-                log.warn("排空令牌 ref 非执行器 id，跳过回收 ref={}", ref);
+                log.warn("drain token ref is not an executor id, recycle skipped ref={}", ref);
                 continue;
             }
             MapSqlParameterSource p = new MapSqlParameterSource("id", executorId);
@@ -155,7 +155,7 @@ public class ExecutorDrainCoordinator {
             if (liveCmd != null) {
                 try {
                     leaseService.acquire(LEASE_KIND, ref, null, null, null, "cmd:" + liveCmd);
-                    log.warn("执行器排空令牌超时但 scale-in 命令 {} 仍在途，令牌已续期（N4 自愈）", liveCmd);
+                    log.warn("drain token expired while scale-in command {} is still in flight, the token was renewed (N4 self-heal)", liveCmd);
                 } catch (ServiceException heldByOther) {
                     continue; // someone else re-anchored concurrently: leave it alone
                 }
@@ -164,7 +164,7 @@ public class ExecutorDrainCoordinator {
                         "UPDATE tp_executor SET drain_requested = false, updated_at = now()"
                                 + " WHERE id = :id AND drain_requested = true", p);
                 if (rows > 0) {
-                    log.warn("执行器 {} 排空遗弃回收（令牌过期且无在途 scale-in 命令），节点已回池（N4 回收）",
+                    log.warn("executor {} abandoned-drain recycle (token expired, no in-flight scale-in), the node returned to the pool (N4 recycle)",
                             executorId);
                 }
             }

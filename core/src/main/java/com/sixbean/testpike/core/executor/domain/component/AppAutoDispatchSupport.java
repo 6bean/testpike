@@ -291,8 +291,8 @@ public class AppAutoDispatchSupport {
             if (routed != null) {
                 return routed;
             }
-            log.info("自动化目标 {} 无能力对账绿的在线引擎，回退 K8 默认引擎（兜底不拒单，"
-                    + "可执行性由建单健康闸/排队位说明呈现）", target);
+            log.info("automation target {} has no capability-green online engine, falling back to the K8 default engine (the fallback never refuses the ticket, "
+                    + "executability is stated by the ticket health gate / queue-slot notes)", target);
         }
         return appautoConfigReader.defaultEngine();
     }
@@ -510,7 +510,7 @@ public class AppAutoDispatchSupport {
             }
             return steps;
         } catch (Exception e) {
-            log.debug("脚本步骤提取失败（按无 App 步骤跳过，脏脚本不炸派发）: {}", e.getMessage());
+            log.debug("script step extraction failed (treated as no app steps, a dirty script never breaks dispatch): {}", e.getMessage());
             return List.of();
         }
     }
@@ -673,7 +673,7 @@ public class AppAutoDispatchSupport {
             Object parsed = objectMapper.readValue(actionJson, Map.class);
             return parsed instanceof Map<?, ?> ? castMap(parsed) : null;
         } catch (Exception e) {
-            log.debug("信封解析失败（非 app 判定，脏单交消费侧）: {}", e.getMessage());
+            log.debug("envelope parsing failed (judged non-app, the dirty ticket goes to the consumer side): {}", e.getMessage());
             return null;
         }
     }

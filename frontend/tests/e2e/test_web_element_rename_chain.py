@@ -23,7 +23,7 @@ import psycopg2
 
 from web_element_ledger_kit import dsn, purge_ledger_fixture
 import pytest
-from conftest import (BASE_URL, assert_no_errors, nav_to,
+from conftest import (MOUNT_BUDGET_MS, BASE_URL, assert_no_errors, nav_to,
                       whitelist_expected_reject)
 from issues_monitor import assert_no_browser_issues
 from playwright.sync_api import expect
@@ -80,7 +80,7 @@ def create_element(page, door, name):
     dialog.locator("[data-test='ledger-create-submit']").click()
     # el-dialog keeps its wrapper mounted after the first open (no
     # destroy-on-close), so "closed" means hidden, never count 0.
-    expect(dialog).not_to_be_visible(timeout=10000)
+    expect(dialog).not_to_be_visible(timeout=MOUNT_BUDGET_MS)
 
 
 def db_row(project_id, name):
@@ -103,7 +103,7 @@ def expand_first_group(page):
     their page group is expanded (sibling posture in test_web_element_ledger_page)."""
     icon = page.locator(
         "[data-test='ledger-pages-table'] tr.el-table__row .el-table__expand-icon").first
-    expect(icon).to_be_visible(timeout=10000)
+    expect(icon).to_be_visible(timeout=MOUNT_BUDGET_MS)
     if "expand-icon--expanded" not in (icon.get_attribute("class") or ""):
         icon.click()
 
@@ -113,17 +113,17 @@ def rename_through_dialog(page, from_name, to_name, *, expect_reject=False):
     expand_first_group(page)
     row = page.locator(
         f"[data-test^='ledger-elements-'] >> tr:has-text('{from_name}')").first
-    expect(row).to_be_visible(timeout=10000)
+    expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)
     row.locator("[data-test='ledger-edit-anchors']").click()
     rename_input = page.locator("[data-test='ledger-rename-input']")
-    expect(rename_input).to_be_visible(timeout=10000)
+    expect(rename_input).to_be_visible(timeout=MOUNT_BUDGET_MS)
     expect(rename_input).to_have_value(from_name)
     rename_input.fill(to_name)
     # The submit click is paired with its HTTP response, so the wire verdict
     # is captured synchronously — collector event dispatch lags assertions and
     # must never be the source for the expected-status check.
     with page.expect_response(lambda r: r.url.endswith("/name"),
-                              timeout=10000) as info:
+                              timeout=MOUNT_BUDGET_MS) as info:
         page.locator("[data-test='ledger-rename-submit']").click()
     resp = info.value
     if expect_reject:
@@ -136,7 +136,7 @@ def rename_through_dialog(page, from_name, to_name, *, expect_reject=False):
     # cancel closes it so the toolbar behind is reachable again.
     page.locator("[data-test='ledger-anchors-cancel']").click()
     expect(page.locator("[data-test='ledger-anchors-dialog']")) \
-        .not_to_be_visible(timeout=10000)
+        .not_to_be_visible(timeout=MOUNT_BUDGET_MS)
     return resp
 
 
@@ -158,14 +158,14 @@ def test_ledger_rename_chain(logged_in, collectors, throwaway_project):
     # still-active old keyword must come back empty (old name gone from the
     # server segment), and a fresh query on the new name must hit the row.
     rename_through_dialog(page, old_name, new_name)
-    expect(page.locator("[data-test='ledger-empty']")).to_be_visible(timeout=10000)
+    expect(page.locator("[data-test='ledger-empty']")).to_be_visible(timeout=MOUNT_BUDGET_MS)
     assert old_name not in page.locator(".page-root").inner_text(), \
         "old name still on screen after rename"
     query(page, new_name)
     expand_first_group(page)
     expect(page.locator(
         f"[data-test^='ledger-elements-'] >> tr:has-text('{new_name}')").first) \
-        .to_be_visible(timeout=10000)
+        .to_be_visible(timeout=MOUNT_BUDGET_MS)
 
     # R4: DB readback — new name persisted, revision moved.
     after = db_row(project_id, new_name)
@@ -179,7 +179,7 @@ def test_ledger_rename_chain(logged_in, collectors, throwaway_project):
     page.locator("[data-test='ledger-query-btn']").click()
     rename_through_dialog(page, other_name, new_name, expect_reject=True)
     expect(page.locator(".el-message", has_text=new_name).first) \
-        .to_be_visible(timeout=10000)
+        .to_be_visible(timeout=MOUNT_BUDGET_MS)
     # The refusal is the product contract: exempt exactly this row's 409 via
     # the shared single-source helper and pin the count — a missing rejection
     # (silently open gate) must fail here, not pass quietly. The check runs

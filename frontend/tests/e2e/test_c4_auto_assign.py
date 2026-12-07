@@ -2,6 +2,7 @@
 from playwright.sync_api import expect
 
 from conftest import (
+    MOUNT_BUDGET_MS,
     add_member,
     assert_no_errors,
     nav_to,
@@ -34,7 +35,7 @@ def _mk_case(api, project_id, uniq, title, priority=1):
 def _select_project(page, project_name):
     page.locator('[data-test="project-ctx-select"]').click()
     option = page.locator(".el-select-dropdown:visible .el-select-dropdown__item:visible").filter(has_text=project_name).first
-    expect(option).to_be_visible(timeout=10000)
+    expect(option).to_be_visible(timeout=MOUNT_BUDGET_MS)
     option.click()
 
 
@@ -60,13 +61,13 @@ def test_c4_auto_assign_flow(logged_in, collectors, api_client, uniq):
         _select_project(page, f"C4E2E_{uniq}")
 
         hint = page.locator('[data-test="review-unassigned-hint"]')
-        expect(hint).to_be_visible(timeout=10000)
+        expect(hint).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(hint).to_contain_text("3", timeout=5000)
 
         hint.locator('[data-test="review-auto-assign"]').click()
         dialog = page.locator('[data-test="auto-assign-dialog"]')
-        expect(dialog).to_be_visible(timeout=10000)
-        expect(page.locator('[data-test="auto-assign-summary"]')).to_contain_text("3", timeout=10000)
+        expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
+        expect(page.locator('[data-test="auto-assign-summary"]')).to_contain_text("3", timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="auto-assign-summary"]')).to_contain_text("2", timeout=5000)
         body = page.locator('[data-test="auto-assign-body"]').inner_text()
         assert f"C4-t1{uniq}" in body and f"C4-t2{uniq}" in body, f"预览清单应含两名测试成员: {body}"
@@ -75,13 +76,13 @@ def test_c4_auto_assign_flow(logged_in, collectors, api_client, uniq):
         print(f"[GAUGE] auto-assign-dialog(review) {gauge}")
 
         page.locator('[data-test="auto-assign-confirm"]').click()
-        expect(page.locator(".el-message:has-text(\"已自动分配\")").first).to_be_visible(timeout=10000)
-        expect(hint).to_be_hidden(timeout=10000)
+        expect(page.locator(".el-message:has-text(\"已自动分配\")").first).to_be_visible(timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
+        expect(hint).to_be_hidden(timeout=MOUNT_BUDGET_MS)
 
         page.reload(wait_until="domcontentloaded")
         nav_to(page, "评审工作台", "/review", '[data-test="review-page"]', submenu="设计用例")
         _select_project(page, f"C4E2E_{uniq}")
-        expect(page.locator('[data-test="review-unassigned-hint"]')).to_be_hidden(timeout=10000)
+        expect(page.locator('[data-test="review-unassigned-hint"]')).to_be_hidden(timeout=MOUNT_BUDGET_MS)
 
         loads = {t1: 0, t2: 0, dev: 0}
         for cid in case_ids:
@@ -98,12 +99,12 @@ def test_c4_auto_assign_flow(logged_in, collectors, api_client, uniq):
         nav_to(page, "用例管理", "/cases", '[data-test="case-page"]', submenu="设计用例")
         page.locator('[data-test="project-ctx-select"]').click()
         page.locator(".el-select-dropdown:visible .el-select-dropdown__item:visible").filter(has_text=f"C4E2E_{uniq}").first.click()
-        expect(page.locator('[data-test="case-table"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="case-table"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         btn = page.locator('[data-test="case-auto-assign"]')
-        expect(btn).to_be_visible(timeout=10000)
+        expect(btn).to_be_visible(timeout=MOUNT_BUDGET_MS)
         btn.click()
-        expect(page.locator('[data-test="auto-assign-dialog"]')).to_be_visible(timeout=10000)
-        expect(page.locator('[data-test="auto-assign-summary"]')).to_contain_text("1", timeout=10000)
+        expect(page.locator('[data-test="auto-assign-dialog"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
+        expect(page.locator('[data-test="auto-assign-summary"]')).to_contain_text("1", timeout=MOUNT_BUDGET_MS)
         gauge = assert_dialog_zero_phantom_scrollbar(page, '[data-test="auto-assign-dialog"]')
         print(f"[GAUGE] auto-assign-dialog(case-list) {gauge}")
         page.locator('[data-test="auto-assign-cancel"]').click()

@@ -199,7 +199,7 @@ public class SpecDraftExtractServiceImpl implements SpecDraftExtractService {
             }
         }
 
-        log.info("通道 B 抽取开始 documentId={} projectId={} model={} chunks={} groups={} grouped={}",
+        log.info("channel B extraction started documentId={} projectId={} model={} chunks={} groups={} grouped={}",
                 documentId, message.projectId(), model, chunks.size(), groups.size(), grouped);
         recordProcessEventQuiet(documentId, runToken, "step",
                 "接口文档抽取已发起|分块 " + chunks.size() + " 组 " + groups.size(),
@@ -305,7 +305,7 @@ public class SpecDraftExtractServiceImpl implements SpecDraftExtractService {
                     BizErrorCode.AI_FORMAT_ERROR);
         }
         if (rejectedTotal > 0) {
-            log.warn("通道 B 抽取丢弃缺少路径的条目 documentId={} 丢弃数={} 有效条目照常回写",
+            log.warn("channel B extraction dropped entries lacking a path documentId={} dropped={} valid entries still written back",
                     documentId, rejectedTotal);
         }
         recordFidelityQuiet(documentId, chunks, groups.size(), meter, drafts, planner,
@@ -314,7 +314,7 @@ public class SpecDraftExtractServiceImpl implements SpecDraftExtractService {
         recordProcessEventQuiet(documentId, runToken, "step",
                 "接口文档抽取完成|接口 " + drafts.size() + " 个",
                 Map.of("interfaces", drafts.size(), "groups", groups.size()));
-        log.info("通道 B 抽取完成 documentId={} 组数={} 条目数={}",
+        log.info("channel B extraction finished documentId={} groups={} entries={}",
                 documentId, groups.size(), drafts.size());
         recallDensityCheck(documentId, drafts.size(), estimateTokens);
     }
@@ -335,7 +335,7 @@ public class SpecDraftExtractServiceImpl implements SpecDraftExtractService {
                 coreGateway.getSysConfig(KEY_RECALL_DENSITY_FLOOR),
                 DEFAULT_RECALL_DENSITY_FLOOR);
         if (RecallDensityGate.missed(floor, itemCount, estimatedTokens)) {
-            log.warn("通道 B 密度下限闸 documentId={} 实收={} 条数下限={} 源token={}",
+            log.warn("channel B density floor tripped documentId={} received={} itemFloor={} sourceTokens={}",
                     documentId, itemCount,
                     RecallDensityGate.expectedItems(estimatedTokens, floor), estimatedTokens);
         }
@@ -441,7 +441,7 @@ public class SpecDraftExtractServiceImpl implements SpecDraftExtractService {
             // : readable reject through the single-source note; a booked
             // account that silently vanished is what hid the qa-gen gap.
             log.warn(ExtractFidelityLedger.rejectNote(
-                    ExtractFidelityLedger.TASK_SPEC_EXTRACT, documentId, "本轮随机令牌", e));
+                    ExtractFidelityLedger.TASK_SPEC_EXTRACT, documentId, "this round's random token", e));
         }
     }
 

@@ -3,7 +3,7 @@ import httpx
 import pytest
 from playwright.sync_api import expect
 
-from conftest import ADMIN_PASSWORD, ADMIN_USERNAME, API_BASE, BASE_URL, assert_no_errors
+from conftest import ADMIN_PASSWORD, ADMIN_USERNAME, API_BASE, BASE_URL, MOUNT_BUDGET_MS, assert_no_errors
 
 
 
@@ -21,7 +21,7 @@ def _open_profile(page):
     pass
     page.locator(".user-info").click()
     page.locator('[data-test="dropdown-profile"]').click()
-    expect(page.locator('[data-test="profile-page"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="profile-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
 
 
@@ -45,15 +45,15 @@ def test_k5_profile_update(logged_in, collectors, api_client):
         page.locator('[data-test="profile-nick-input"]').fill(nick)
         page.locator('[data-test="profile-avatar-input"]').fill(avatar)
         page.locator('[data-test="profile-save"]').click()
-        expect(page.locator(".el-message:has-text(\"资料已保存\")").first).to_be_visible(timeout=10000)
+        expect(page.locator(".el-message:has-text(\"资料已保存\")").first).to_be_visible(timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
 
-        expect(page.locator(".user-name")).to_have_text(nick, timeout=10000)
-        expect(page.locator('[data-test="header-avatar"] img')).to_have_attribute("src", avatar, timeout=10000)
+        expect(page.locator(".user-name")).to_have_text(nick, timeout=MOUNT_BUDGET_MS)
+        expect(page.locator('[data-test="header-avatar"] img')).to_have_attribute("src", avatar, timeout=MOUNT_BUDGET_MS)
 
         page.goto(f"{BASE_URL}/#/dashboard", wait_until="domcontentloaded")
         expect(page.locator('[data-test="my-project-table"]').first).to_be_visible(timeout=15000)
-        expect(page.locator(".user-name")).to_have_text(nick, timeout=10000)
-        expect(page.locator('[data-test="header-avatar"] img')).to_have_attribute("src", avatar, timeout=10000)
+        expect(page.locator(".user-name")).to_have_text(nick, timeout=MOUNT_BUDGET_MS)
+        expect(page.locator('[data-test="header-avatar"] img')).to_have_attribute("src", avatar, timeout=MOUNT_BUDGET_MS)
 
         _open_profile(page)
         expect(page.locator('[data-test="profile-nick-input"]')).to_have_value(nick)
@@ -94,29 +94,29 @@ def test_k5_change_password(logged_in, collectors, api_client, uniq):
         page.locator('[data-test="profile-new-pwd"]').fill(new_pwd)
         page.locator('[data-test="profile-confirm-pwd"]').fill(new_pwd)
         page.locator('[data-test="profile-change-pwd-btn"]').click()
-        expect(page.locator(".el-message:has-text(\"原密码不正确\")").first).to_be_visible(timeout=10000)
+        expect(page.locator(".el-message:has-text(\"原密码不正确\")").first).to_be_visible(timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
 
         page.locator('[data-test="profile-old-pwd"]').fill(old_pwd)
         page.locator('[data-test="profile-new-pwd"]').fill("short")
         page.locator('[data-test="profile-confirm-pwd"]').fill("short")
         page.locator('[data-test="profile-change-pwd-btn"]').click()
-        expect(page.locator(".el-message:has-text(\"8~64\")").first).to_be_visible(timeout=10000)
+        expect(page.locator(".el-message:has-text(\"8~64\")").first).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         page.locator('[data-test="profile-old-pwd"]').fill(old_pwd)
         page.locator('[data-test="profile-new-pwd"]').fill(new_pwd)
         page.locator('[data-test="profile-confirm-pwd"]').fill(new_pwd)
         page.locator('[data-test="profile-change-pwd-btn"]').click()
-        expect(page.locator(".el-message:has-text(\"密码修改成功\")").first).to_be_visible(timeout=10000)
+        expect(page.locator(".el-message:has-text(\"密码修改成功\")").first).to_be_visible(timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
 
         page.locator(".user-info").click()
         page.locator(".el-dropdown-menu__item:has-text(\"退出登录\")").click()
         page.locator(".el-message-box__btns button:has-text(\"退出\")").click()
-        expect(page.locator('[data-test="login-submit"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="login-submit"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         page.locator('[data-test="login-username"]').fill(username)
         page.locator('[data-test="login-password"]').fill(old_pwd)
         page.locator('[data-test="login-submit"]').click()
-        expect(page.locator(".el-message:has-text(\"用户名或密码错误\")").first).to_be_visible(timeout=10000)
+        expect(page.locator(".el-message:has-text(\"用户名或密码错误\")").first).to_be_visible(timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
         expect(page.locator('[data-test="my-project-table"]')).to_have_count(0, timeout=3000)
 
         page.locator('[data-test="login-password"]').fill(new_pwd)

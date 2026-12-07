@@ -52,7 +52,7 @@ public class AppAutoBatchCleanSupport {
         try {
             cleanBatch(batchId);
         } catch (Exception e) {
-            log.warn("跑批自动清机异常（批次 {} 状态零影响）: {}", batchId, e.getMessage());
+            log.warn("batch auto device-clean raised (batch {} state untouched): {}", batchId, e.getMessage());
             noteFailure(batchId, "清机动作执行异常：" + e.getMessage()
                     + "——批次结果不受影响；可稍后在设备墙手动清理或修复后重跑。");
         }
@@ -94,13 +94,13 @@ public class AppAutoBatchCleanSupport {
             }
         }
         if (pkgs.isEmpty()) {
-            log.info("跑批 {} 清机旗标开但脚本未显式声明应用包，跳过", batchId);
+            log.info("batch {} has the clean flag set but its scripts declare no app package explicitly, skipped", batchId);
             return;
         }
 
         Map<String, Object> lease = fetchLastLease(batchId);
         if (lease == null) {
-            log.info("跑批 {} 无设备占用流水，清机诚实跳过", batchId);
+            log.info("batch {} holds no device leases, device-clean honestly skipped", batchId);
             return;
         }
         Long deviceId = ((Number) lease.get("device_id")).longValue();
@@ -132,7 +132,7 @@ public class AppAutoBatchCleanSupport {
         jdbcTemplate.update("UPDATE tp_exec_task SET result_ext = ?::jsonb WHERE id = ?",
                 "{\"sourceBatchId\":" + batchId + ",\"sourceSerial\":\"" + serial + "\"}",
                 taskId);
-        log.info("跑批 {} 收口后自动清机任务已派发（task={}，设备 {}，包集 {}）",
+        log.info("batch {} post-close auto device-clean task dispatched (task={}, device {}, packages {})",
                 batchId, taskId, serial, pkgs);
     }
 
@@ -171,7 +171,7 @@ public class AppAutoBatchCleanSupport {
                 }
             }
         } catch (Exception e) {
-            log.warn("清机脚本包集解析失败（该脚本零贡献，禁猜包名）: {}", e.getMessage());
+            log.warn("device-clean script package parsing failed (this script contributes nothing, package names are never guessed): {}", e.getMessage());
         }
     }
 
@@ -210,7 +210,7 @@ public class AppAutoBatchCleanSupport {
                         content, "app-batch-clean:" + batchId + ":" + userId));
             }
         } catch (Exception e) {
-            log.warn("清机失败留痕站内信未发出（批次 {}）: {}", batchId, e.getMessage());
+            log.warn("device-clean failure inbox notice was not sent (batch {}): {}", batchId, e.getMessage());
         }
     }
 

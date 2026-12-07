@@ -49,12 +49,12 @@ public class ClusterVersionScanScheduler {
         try {
             ClusterBaselineScanResult result = baselineService.syncFromDescriptors();
             if (result.baselinesWritten() > 0) {
-                log.info("部件版本基准扫描：在线节点 {} 个，基准回写 {} 行"
-                                + "（上游金版本探测=后续包，本回路只刷支持区间基准）",
+                log.info("component version baseline scan: {} online node(s), {} baseline row(s) written"
+                                + " (upstream golden-version probing is a follow-up pack; this loop only refreshes the supported-range baseline)",
                         result.nodesScanned(), result.baselinesWritten());
             }
         } catch (Exception e) {
-            log.warn("部件版本基准扫描失败（下轮自动重试）: {}", e.getMessage());
+            log.warn("component version baseline scan failed (auto-retried next round): {}", e.getMessage());
             jobRunner.alert("clusterVersionBaselineScan", e);
         }
     }
@@ -70,12 +70,12 @@ public class ClusterVersionScanScheduler {
         try {
             ClusterUpstreamProbeResult result = upstreamProbeService.probeTargets();
             if (result.familiesProbed() > 0 || !result.unresolvedNotes().isEmpty()) {
-                log.info("上游版本探测：成功 {} 族，target 回写 {} 行，候选落账 {} 版，留痕 {} 条",
+                log.info("upstream version probe: {} families probed, {} target rows written, {} candidates recorded, {} notes",
                         result.familiesProbed(), result.rowsWritten(),
                         result.candidatesRecorded(), result.unresolvedNotes().size());
             }
         } catch (Exception e) {
-            log.warn("上游版本探测失败（下轮自动重试）: {}", e.getMessage());
+            log.warn("upstream version probe failed (auto-retried next round): {}", e.getMessage());
             jobRunner.alert("clusterUpstreamProbe", e);
         }
     }
@@ -91,11 +91,11 @@ public class ClusterVersionScanScheduler {
         try {
             ClusterUpstreamProbeResult result = upstreamProbeService.probeReleaseFeed();
             if (result.candidatesRecorded() > 0 || !result.unresolvedNotes().isEmpty()) {
-                log.info("平台版本候选探测：新落候选 {} 版，留痕 {} 条",
+                log.info("platform version candidate probe: {} new candidates recorded, {} notes",
                         result.candidatesRecorded(), result.unresolvedNotes().size());
             }
         } catch (Exception e) {
-            log.warn("平台版本候选探测失败（下轮自动重试）: {}", e.getMessage());
+            log.warn("platform version candidate probe failed (auto-retried next round): {}", e.getMessage());
             jobRunner.alert("clusterReleaseCheck", e);
         }
     }

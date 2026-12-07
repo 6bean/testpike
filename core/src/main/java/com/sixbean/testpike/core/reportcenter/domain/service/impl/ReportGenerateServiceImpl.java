@@ -71,7 +71,7 @@ public class ReportGenerateServiceImpl implements ReportGenerateService {
     @Override
     public int runWeekly() {
         if (!systemConfigReader.getBoolean(KEY_WEEKLY_ENABLED, true)) {
-            log.info("report.weekly-enabled=false，本周期报跳过（K8 热更）");
+            log.info("report.weekly-enabled=false, this weekly cycle is skipped (K8 hot-updated)");
             return 0;
         }
         Timestamp[] week = dbWindow("date_trunc('week', now() - interval '7 days')",
@@ -82,7 +82,7 @@ public class ReportGenerateServiceImpl implements ReportGenerateService {
     @Override
     public int runMonthly() {
         if (!systemConfigReader.getBoolean(KEY_MONTHLY_ENABLED, true)) {
-            log.info("report.monthly-enabled=false，本月报跳过（K8 热更）");
+            log.info("report.monthly-enabled=false, this monthly cycle is skipped (K8 hot-updated)");
             return 0;
         }
         Timestamp[] month = dbWindow("date_trunc('month', now() - interval '1 month')",
@@ -162,7 +162,7 @@ public class ReportGenerateServiceImpl implements ReportGenerateService {
                 }
             }
         } catch (RuntimeException e) {
-            log.warn("REPORT_DIGEST 发送失败（reportId={}，快照已生成不受影响）: {}",
+            log.warn("REPORT_DIGEST send failed (reportId={}; the generated snapshot is unaffected): {}",
                     view.id(), e.getMessage());
         }
     }

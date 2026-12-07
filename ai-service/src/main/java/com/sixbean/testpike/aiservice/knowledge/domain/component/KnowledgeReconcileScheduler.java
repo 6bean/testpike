@@ -32,7 +32,7 @@ public class KnowledgeReconcileScheduler {
         try {
             reconcileService.reconcile();
         } catch (Exception e) {
-            log.warn("G1 知识库对账失败（下轮自动重试，幂等收敛）: {}", e.getMessage());
+            log.warn("G1 knowledge reconcile failed (auto-retried next round, converges idempotently): {}", e.getMessage());
             jobRunner.alert("knowledgeReconcileDaily", e);
         }
     }

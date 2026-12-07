@@ -27,7 +27,7 @@ public class KnowledgeLangResolver {
             return brief == null || brief.defaultLang() == null || brief.defaultLang().isBlank()
                     ? DEFAULT_LANG : brief.defaultLang();
         } catch (Exception e) {
-            log.warn("G1 项目语言取数失败 projectId={} err={}", projectId, e.getMessage());
+            log.warn("G1 project language lookup failed projectId={} err={}", projectId, e.getMessage());
             return DEFAULT_LANG;
         }
     }

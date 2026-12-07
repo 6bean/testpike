@@ -116,7 +116,7 @@ public class MonitorEpisodeServiceImpl implements MonitorEpisodeService {
                 + "WHERE id = ?", episodeId);
         Integer n = jdbcTemplate.queryForObject(
                 "SELECT failure_count FROM tp_monitor_episode WHERE id = ?", Integer.class, episodeId);
-        log.debug("监控目标 {} 进行中 episode {} 连败累计 {}", targetId, episodeId, n);
+        log.debug("monitor target {} live episode {} consecutive-failure count {}", targetId, episodeId, n);
         return n == null ? 0 : n;
     }
 
@@ -408,7 +408,7 @@ public class MonitorEpisodeServiceImpl implements MonitorEpisodeService {
             notificationService.create(new NotificationCreateInput(userId, projectId,
                     eventType, title, content, dedupKey));
         } catch (Exception e) {
-            log.warn("{} 通知失败（user={}）: {}", eventType, userId, e.getMessage());
+            log.warn("{} notification failed (user={}): {}", eventType, userId, e.getMessage());
         }
     }
 

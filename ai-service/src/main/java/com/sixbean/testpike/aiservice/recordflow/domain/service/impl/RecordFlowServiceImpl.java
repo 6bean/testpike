@@ -109,7 +109,7 @@ public class RecordFlowServiceImpl implements RecordFlowService {
         writeCallLog(request, handle);
 
         List<Map<String, Object>> steps = parseSteps(handle.result().content());
-        log.info("录制转流程反推应答 projectId={} engine={} events={} steps={} model={}",
+        log.info("record-to-flow reverse-engineering answered projectId={} engine={} events={} steps={} model={}",
                 request.projectId(), request.engineCode(), request.events().size(),
                 steps.size(), handle.result().model());
         Map<String, Object> draft = new LinkedHashMap<>();

@@ -4,6 +4,7 @@ import pytest
 from playwright.sync_api import expect
 
 from conftest import (
+    MOUNT_BUDGET_MS,
     ADMIN_PASSWORD,
     ADMIN_USERNAME,
     API_BASE,
@@ -64,16 +65,16 @@ def test_k6_assign_dialog_tester_only(logged_in, collectors, api_client, uniq):
         nav_to(page, "用例管理", "/cases", '[data-test="case-page"]', submenu="设计用例")
         page.locator('[data-test="project-ctx-select"]').click()
         option = page.locator(".el-select-dropdown:visible .el-select-dropdown__item:visible").filter(has_text=f"K6E2E_{uniq}").first
-        expect(option).to_be_visible(timeout=10000)
+        expect(option).to_be_visible(timeout=MOUNT_BUDGET_MS)
         option.click()
-        expect(page.locator('[data-test="case-table"]')).to_be_visible(timeout=10000)
-        expect(page.locator('[data-test="case-table"]')).to_contain_text(f"K6 分配弹窗用例 {uniq}", timeout=10000)
+        expect(page.locator('[data-test="case-table"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
+        expect(page.locator('[data-test="case-table"]')).to_contain_text(f"K6 分配弹窗用例 {uniq}", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
 
         c1_row = page.locator(f'[data-test="case-table"] tbody tr.el-table__row:has-text("K6 分配弹窗用例 {uniq}")')
         c1_row.locator(".el-table__expand-icon").click()
         expect(page.locator(f'[data-test="case-expand-{case_id}"]')).to_be_visible(timeout=5000)
         page.locator(f'[data-test="case-expand-{case_id}"] [data-test="case-assign"]').click()
-        expect(page.locator('[data-test="assign-dialog"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="assign-dialog"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         geo = assert_dialog_zero_phantom_scrollbar(page, '[data-test="assign-dialog"]')
         print('[GAUGE] assign-dialog', geo)
 
@@ -87,16 +88,16 @@ def test_k6_assign_dialog_tester_only(logged_in, collectors, api_client, uniq):
         page.locator('[data-test="assign-member-select"]').click()
         page.locator(".el-select-dropdown:visible .el-select-dropdown__item:visible").filter(has_text=f"K6-测试{uniq}").first.click()
         page.locator('[data-test="assign-submit"]').click()
-        expect(page.locator(".el-message:has-text(\"分配成功\")").first).to_be_visible(timeout=10000)
+        expect(page.locator(".el-message:has-text(\"分配成功\")").first).to_be_visible(timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
 
         page.reload(wait_until="domcontentloaded")
-        expect(page.locator('[data-test="case-page"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="case-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.locator('[data-test="project-ctx-select"]').click()
         option = page.locator(".el-select-dropdown:visible .el-select-dropdown__item:visible").filter(has_text=f"K6E2E_{uniq}").first
-        expect(option).to_be_visible(timeout=10000)
+        expect(option).to_be_visible(timeout=MOUNT_BUDGET_MS)
         option.click()
-        expect(page.locator('[data-test="case-table"]')).to_be_visible(timeout=10000)
-        expect(page.locator('[data-test="case-table"]')).to_contain_text(f"K6-测试{uniq}", timeout=10000)
+        expect(page.locator('[data-test="case-table"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
+        expect(page.locator('[data-test="case-table"]')).to_contain_text(f"K6-测试{uniq}", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
 
         r = api_client.get(f"/cases/{case_id}")
         assert r.status_code == 200, f"用例详情失败: {r.text[:300]}"

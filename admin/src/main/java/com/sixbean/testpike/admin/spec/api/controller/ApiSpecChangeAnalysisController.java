@@ -75,6 +75,10 @@ public class ApiSpecChangeAnalysisController {
     public Response<ApiSpecChangeAnalysisView> getBySpec(@PathVariable long newSpecId) {
         CurrentUser user = UserContext.current();
         ApiSpecChangeAnalysisView row = analysisClient.getBySpec(newSpecId);
+        if (row == null) {
+            // Badge deep link: no analysis row yet is a normal empty state, not a failure.
+            return Response.builderSuccess(null);
+        }
         guard.assertCanView(user, row.projectId());
         return Response.builderSuccess(row);
     }

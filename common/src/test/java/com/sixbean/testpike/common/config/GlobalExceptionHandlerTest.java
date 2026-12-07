@@ -213,6 +213,33 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
+    void concurrencyFailureHasDedicatedHandlerBranch() {
+        boolean mapped = false;
+        for (java.lang.reflect.Method m : GlobalExceptionHandler.class.getDeclaredMethods()) {
+            org.springframework.web.bind.annotation.ExceptionHandler ann =
+                    m.getAnnotation(org.springframework.web.bind.annotation.ExceptionHandler.class);
+            if (ann != null && java.util.Arrays.asList(ann.value())
+                    .contains(org.springframework.dao.ConcurrencyFailureException.class)) {
+                mapped = true;
+            }
+        }
+        assertTrue(mapped,
+                "database concurrency failures (deadlock / lock-acquire) must map to a dedicated retryable refusal branch, not the escaped-exception fallback");
+    }
+
+    @Test
+    void concurrencyFailureMapsToRetryableLockRefusal() throws Exception {
+        ResponseEntity<Response<Void>> resp = handler.handleConcurrencyFailure(
+                new org.springframework.dao.DeadlockLoserDataAccessException("deadlock detected", null));
+        assertEquals(HttpStatus.LOCKED, resp.getStatusCode(), "42301 must map to HTTP 423");
+        JsonNode node = mapper.readTree(mapper.writeValueAsString(resp.getBody()));
+        assertEquals(String.valueOf(BizErrorCode.LOCKED), node.get("code").asText());
+        assertEquals("system.lockConflict", node.get("message_key").asText());
+        assertTrue(!node.get("msg").asText().contains("deadlock detected"),
+                "raw SQL detail must not leak into the refusal sentence");
+    }
+
+    @Test
     void httpStatus_业务码映射正确() {
         assertEquals(HttpStatus.BAD_REQUEST, GlobalExceptionHandler.httpStatus(40001));
         assertEquals(HttpStatus.UNAUTHORIZED, GlobalExceptionHandler.httpStatus(40101));

@@ -24,6 +24,7 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -199,6 +200,20 @@ class ApiSpecChangeAnalysisServiceTest {
                 "SELECT detected_source FROM tp_api_spec_change_analysis WHERE new_spec_id = ?",
                 String.class, v2.id());
         assertEquals("upload", source);
+    }
+
+    @Test
+    void test_find_reports_missing_queue_row_as_empty_result() {
+        createProject();
+        ApiSpecInfo v1 = uploadV1();
+
+        // Inventory badge loads this lookup optimistically: a version with no
+        // analysis row yet is a normal page state, so the read must come back
+        // empty instead of an error status (network 4xx zero-tolerance).
+        assertNull(analysisService.find(v1.id()),
+                "find must treat a missing queue row as an empty result");
+        assertThrows(ServiceException.class, () -> analysisService.get(v1.id()),
+                "get keeps its not-found contract for explicit deep links");
     }
 
     @Test

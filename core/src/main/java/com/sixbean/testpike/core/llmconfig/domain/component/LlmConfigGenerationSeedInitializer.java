@@ -110,13 +110,13 @@ public class LlmConfigGenerationSeedInitializer implements ApplicationRunner {
         try {
             int created = seedIfMissing();
             if (created > 0) {
-                log.info("已补齐默认对话模型清单行（{}，端点来自 LLM_BASE_URL，"
-                                + "令牌预估族={}，可在系统设置-大模型配置页调整）",
+                log.info("the default generation-model catalog row was seeded ({}; the endpoint comes from LLM_BASE_URL, "
+                                + "the token-estimation family={} ; adjustable on System Settings - Model Catalog)",
                         modelName, familyFor(modelName, tokenizerFamilyOverride));
             }
         } catch (RuntimeException e) {
             // Seeding must never block startup; the settings page can register the row by hand.
-            log.warn("默认对话模型清单行种子失败（不影响启动，可在大模型配置页手工登记）: {}", e.getMessage());
+            log.warn("default generation-model catalog seed failed (startup unaffected; register it manually on the Model Settings page): {}", e.getMessage());
         }
     }
 
@@ -133,8 +133,8 @@ public class LlmConfigGenerationSeedInitializer implements ApplicationRunner {
             return 0;
         }
         if (isBlank(gatewayBaseUrl) || isBlank(modelName)) {
-            log.warn("未配置 LLM_BASE_URL 或 LLM_MODEL（装机 .env 键），跳过默认对话模型清单行登记；"
-                    + "补齐后重启服务或在大模型配置页手工登记即可");
+            log.warn("LLM_BASE_URL or LLM_MODEL (install .env keys) is unset, the default generation-model catalog row is not registered; "
+                    + "after completing them, restart the service or register it on the Model Settings page");
             return 0;
         }
         llmConfigService.create(SEED_OPERATOR_ID, new LlmConfigInput(

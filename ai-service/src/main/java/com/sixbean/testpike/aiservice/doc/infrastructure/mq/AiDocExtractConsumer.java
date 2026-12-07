@@ -102,7 +102,7 @@ public class AiDocExtractConsumer {
     public void onMessage(AiDocExtractMessage message) {
         // dimensionHint logged end-to-end: proves the whitelist-validated value
         // survived core -> MQ -> ai-service without being dropped in transit.
-        log.info("F2 提取任务消费 documentId={} projectId={} modelHint={} dimensionHint={}",
+        log.info("F2 extraction task consumed documentId={} projectId={} modelHint={} dimensionHint={}",
                 message.documentId(), message.projectId(), message.modelHint(),
                 message.dimensionHint());
         // ①: key grammar from ExtractDedupKeys (core probe and this
@@ -132,14 +132,14 @@ public class AiDocExtractConsumer {
                 try {
                     terminalWriteBack.handleTerminalFailure(message, escapingFailure);
                 } catch (Exception hookOutage) {
-                    log.error("F2 提取终态回写钩子自身异常 documentId={}",
+                    log.error("F2 extraction terminal write-back hook itself raised documentId={}",
                             message.documentId(), hookOutage);
                 }
             }
             throw escapingFailure;
         }
         if (outcome == ConsumeOutcome.DUPLICATE) {
-            log.info("F2 提取任务重复投递幂等跳过 documentId={}", message.documentId());
+            log.info("F2 extraction duplicate delivery skipped (idempotent) documentId={}", message.documentId());
             Map<String, Object> before = new LinkedHashMap<>();
             before.put("documentId", message.documentId());
             before.put("extractToken", message.extractToken());
@@ -154,14 +154,14 @@ public class AiDocExtractConsumer {
         // bounded by the lease ceiling; cross-redelivery throttling is a
         // topology decision pinned in the batch ledger, not a second back-off.
         if (outcome == ConsumeOutcome.HEARTBEAT_DEAD_REQUEUE) {
-            log.warn("F2 提取任务重投遇到崩溃持有者（锁在途/心跳已死）→ 回队 documentId={} projectId={} extractToken={}",
+            log.warn("F2 extraction redelivery hit a crashed holder (lock in flight / heartbeat dead) -> requeued documentId={} projectId={} extractToken={}",
                     message.documentId(), message.projectId(), message.extractToken());
             throw new ImmediateRequeueAmqpException(
                     "ai.doc.extract redelivery found the consume lock held by a crashed holder");
         }
         // noise reduction: target document already deleted -> ack + skip audit
         if (outcome == ConsumeOutcome.ENTITY_GONE_SKIPPED) {
-            log.info("F2 提取实体已删除降噪跳过 documentId={}", message.documentId());
+            log.info("F2 extraction entity deleted, skipped quietly documentId={}", message.documentId());
             Map<String, Object> before = new LinkedHashMap<>();
             before.put("documentId", message.documentId());
             before.put("extractToken", message.extractToken());

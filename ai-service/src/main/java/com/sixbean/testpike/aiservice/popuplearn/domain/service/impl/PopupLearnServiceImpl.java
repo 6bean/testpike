@@ -205,7 +205,7 @@ public class PopupLearnServiceImpl implements PopupLearnService {
         visionRunRecorder.sealSucceeded(runId, handle.result().content(),
                 handle.result().promptTokens(), handle.result().completionTokens(),
                 VisionRunRecorder.latencyOf(handle));
-        log.info("弹窗学习应答 taskId={} frames={} title={} model={}",
+        log.info("popup learning answered taskId={} frames={} title={} model={}",
                 request.taskId(), images.size(), exchange.get("title"),
                 handle.result().model());
         return exchange;

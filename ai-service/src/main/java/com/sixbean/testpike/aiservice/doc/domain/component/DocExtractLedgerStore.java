@@ -96,7 +96,7 @@ public final class DocExtractLedgerStore {
                     String.class);
             return rows.isEmpty() ? null : rows.get(0);
         } catch (RuntimeException doorDown) {
-            log.warn("提取覆盖账本读取门不可达，按无账继续 documentId={} reason={}",
+            log.warn("extraction coverage ledger door unreachable, continuing without the ledger documentId={} reason={}",
                     documentId, doorDown.getMessage());
             return null;
         }
@@ -115,7 +115,7 @@ public final class DocExtractLedgerStore {
                     new MapSqlParameterSource("documentId", documentId), String.class);
             return rows.isEmpty() ? null : rows.get(0);
         } catch (RuntimeException doorDown) {
-            log.warn("提取覆盖账本最新行不可达，补提轮按无上一代承接继续 documentId={} reason={}",
+            log.warn("extraction coverage ledger latest row unreachable, the supplementary round continues with no prior generation documentId={} reason={}",
                     documentId, doorDown.getMessage());
             return null;
         }
@@ -213,7 +213,7 @@ public final class DocExtractLedgerStore {
                     .addValue("documentId", documentId)
                     .addValue("extractToken", extractToken));
         } catch (RuntimeException doorDown) {
-            log.warn("提取心跳落写失败（不影响提取） documentId={} token={} reason={}",
+            log.warn("extraction heartbeat write failed (extraction unaffected) documentId={} token={} reason={}",
                     documentId, extractToken, doorDown.getMessage());
         }
         try {
@@ -223,7 +223,7 @@ public final class DocExtractLedgerStore {
                     .addValue("code", stageCode)
                     .addValue("label", label));
         } catch (RuntimeException doorDown) {
-            log.warn("提取阶段台账落账失败（不影响提取） documentId={} token={} stage={} reason={}",
+            log.warn("extraction stage ledger write failed (extraction unaffected) documentId={} token={} stage={} reason={}",
                     documentId, extractToken, stageCode, doorDown.getMessage());
         }
     }

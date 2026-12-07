@@ -47,24 +47,24 @@ def poll_and_inject_takeover_input(client, spawn: Callable | None = None,
         why = validate_takeover_command(cmd)
         if why is not None:
             outcome.dropped += 1
-            log.info("接管输入指令丢弃（词表闸）: %s", why)
+            log.info("takeover input dropped (vocabulary gate): %s", why)
             continue
         try:
             argv = plan_input_argv(cmd)
         except TakeoverInputError as e:
             outcome.dropped += 1
-            log.info("接管输入指令丢弃（装配闸）: %s", e)
+            log.info("takeover input dropped (assembly gate): %s", e)
             continue
         try:
             proc = run(argv)
         except (OSError, subprocess.SubprocessError) as e:
             outcome.failed += 1
-            log.warning("接管输入注入失败（载体触达异常，%s）: %s", argv[0], e)
+            log.warning("takeover input injection failed (carrier unreachable, %s): %s", argv[0], e)
             continue
         if _returncode(proc) != 0:
             outcome.failed += 1
             tail = str(getattr(proc, "stderr", "") or "")[-200:]
-            log.warning("接管输入注入非零退出（%s）: %s", " ".join(argv), tail)
+            log.warning("takeover input injection exited non-zero (%s): %s", " ".join(argv), tail)
             continue
         outcome.injected += 1
     return outcome

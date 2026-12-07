@@ -48,7 +48,7 @@ public class ReleaseCandidateAlerter {
                         adminId, null, "RELEASE_CANDIDATE",
                         "发现新版本待确认", content, dedup + ":" + adminId));
             } catch (Exception e) {
-                log.warn("RELEASE_CANDIDATE 提醒发送失败（接收人 id={}）: {}", adminId, e.getMessage());
+                log.warn("RELEASE_CANDIDATE reminder failed to send (recipient id={}): {}", adminId, e.getMessage());
             }
         }
     }

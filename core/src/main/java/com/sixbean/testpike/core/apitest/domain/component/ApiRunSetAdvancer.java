@@ -108,7 +108,7 @@ public class ApiRunSetAdvancer {
                     try {
                         advance(runSetId);
                     } catch (Exception e) {
-                        log.error("集合运行 {} 提交后推进失败——账本保持诚实状态，可在详情页重新推进", runSetId, e);
+                        log.error("run set {} failed to advance after submit - the ledger keeps its honest state, re-advance is available on the detail page", runSetId, e);
                     }
                 }
             });
@@ -129,7 +129,7 @@ public class ApiRunSetAdvancer {
     private void doAdvance(long runSetId) {
         LockedSet locked = lockSet(runSetId);
         if (locked == null) {
-            log.warn("集合运行 {} 不存在或已清理——推进跳过", runSetId);
+            log.warn("run set {} is absent or cleaned up - advance skipped", runSetId);
             return;
         }
         if (locked.status() == SET_DONE_PASSED || locked.status() == SET_DONE_FAILED
@@ -208,7 +208,7 @@ public class ApiRunSetAdvancer {
                     """, new MapSqlParameterSource()
                     .addValue("reason", ApiRunRefusals.dispatchFailed(hopNo, child.getId(), e.getMessage()))
                     .addValue("id", child.getId()));
-            log.error("集合运行 {} 跳 {} 派发失败——原因已写回该行，保持待执行待重派（不重复发送）",
+            log.error("run set {} step {} dispatch failed - the reason was written back to that row, it stays pending for re-dispatch (never re-sent)",
                     locked.id(), child.getId(), e);
             return;
         }

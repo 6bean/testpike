@@ -420,7 +420,7 @@ case "$SCENARIO" in
         # Address resolution = single source for the S1 install key (process env band key > tree .env > admin shipped entry); the shell side never guesses a fallback literal (clean-window red root cause)
         SEED_BASE_ARGS=(); [ -n "${INSTALLKIT_SEED_BASE_URL:-}" ] && SEED_BASE_ARGS=(--base-url "$INSTALLKIT_SEED_BASE_URL")
         [ "$rc" = 0 ] && { run_step seed-demo "demo data auto seeding" "$PY" "$DIR/s1_bootstrap.py" seed-demo \
-            "${SEED_BASE_ARGS[@]}" || rc=1; }
+            --answers-file "$STATE_DIR/answers-S1.json" "${SEED_BASE_ARGS[@]}" || rc=1; }
         ;;
     scale-out)
         if [ -n "$ROLE" ]; then

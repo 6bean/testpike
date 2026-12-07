@@ -59,7 +59,7 @@ public class PerfRunResultFinalizer {
         }
         long runId = extractRunId(actionJson);
         if (runId <= 0) {
-            log.warn("压测任务信封缺 runId（脏单）——采集数据不回写，任务收口不受影响（项目 {}）",
+            log.warn("perf task envelope carries no runId (dirty ticket) - collected data is not written back; the task close is unaffected (project {})",
                     projectId);
             return;
         }
@@ -103,7 +103,7 @@ public class PerfRunResultFinalizer {
         try {
             action.run();
         } catch (ServiceException e) {
-            log.warn("压测运行 {}（项目 {}）{}回写被拒（{}）——任务收口不受影响",
+            log.warn("perf run {} (project {}) {} write-back refused ({}) - the task close is unaffected",
                     runId, projectId, facet, e.getMessage());
         }
     }

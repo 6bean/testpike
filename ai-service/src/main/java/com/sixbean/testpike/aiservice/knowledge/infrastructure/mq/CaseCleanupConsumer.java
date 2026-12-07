@@ -53,13 +53,13 @@ public class CaseCleanupConsumer {
         } else if (isCaseCleanup(message)) {
             cleanupCase(message);
         } else {
-            log.info("G1 清理闸跳过 eventType={} caseId={}（非清理族/残缺事件）",
+            log.info("G1 cleanup gate skipped eventType={} caseId={} (not a cleanup-family or malformed event)",
                     message.eventType(), message.caseId());
         }
     }
 
     private void cleanupCase(CaseIngestEventMessage message) {
-        log.info("G1 用例清理消费 caseId={} projectId={} eventType={}",
+        log.info("G1 case cleanup consumed caseId={} projectId={} eventType={}",
                 message.caseId(), message.projectId(), message.eventType());
         String dedupKey = "kb-cleanup:case:" + message.caseId() + ":" + message.occurredAt();
         String token = UUID.randomUUID().toString();
@@ -76,10 +76,10 @@ public class CaseCleanupConsumer {
 
     private void cleanupProject(CaseIngestEventMessage message) {
         if (message.projectId() == null) {
-            log.info("G1 清理闸跳过：项目级事件 projectId=null caseId={}", message.caseId());
+            log.info("G1 cleanup gate skipped: project-level event projectId=null caseId={}", message.caseId());
             return;
         }
-        log.info("G1 项目级清理消费 projectId={}", message.projectId());
+        log.info("G1 project-level cleanup consumed projectId={}", message.projectId());
         String dedupKey = "kb-cleanup:proj:" + message.projectId() + ":" + message.occurredAt();
         String token = UUID.randomUUID().toString();
         ConsumeOutcome outcome = consumeSupport.consumeOnce(dedupKey, token,
@@ -95,7 +95,7 @@ public class CaseCleanupConsumer {
 
     
     private void auditDuplicate(CaseIngestEventMessage message, String dedupKey, String auditObjectId) {
-        log.info("G1 清理重复投递幂等跳过 dedupKey={}", dedupKey);
+        log.info("G1 cleanup duplicate delivery skipped (idempotent) dedupKey={}", dedupKey);
         Map<String, Object> before = new LinkedHashMap<>();
         before.put("caseId", message.caseId());
         before.put("projectId", message.projectId());
@@ -111,7 +111,7 @@ public class CaseCleanupConsumer {
  * warns, never blocks the ack).
  */
     private void auditEntityGone(CaseIngestEventMessage message, String dedupKey, String auditObjectId) {
-        log.info("G1 清理实体已删除降噪跳过 dedupKey={}", dedupKey);
+        log.info("G1 cleanup entity deleted, skipped quietly dedupKey={}", dedupKey);
         Map<String, Object> before = new LinkedHashMap<>();
         before.put("caseId", message.caseId());
         before.put("projectId", message.projectId());

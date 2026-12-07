@@ -278,7 +278,7 @@ public class DataFactoryServiceImpl implements DataFactoryService {
             String summary = "执行失败：" + reason;
             jdbcTemplate.update("UPDATE tp_data_factory_run SET status = 3, result_summary = ?, gen_seeds = ?::jsonb WHERE id = ?",
                     summary, genSeeds.isEmpty() ? null : GenTemplateResolver.seedsAsJson(genSeeds), runId);
-            log.warn("造数执行失败 factoryId={}: {}", id, reason);
+            log.warn("data factory execution failed factoryId={}: {}", id, reason);
             return new DataFactoryRunResult(id, 3, 0, 0, summary);
         }
     }
@@ -824,10 +824,10 @@ public class DataFactoryServiceImpl implements DataFactoryService {
             int released = releaseExpired();
             int cleaned = cleanInvalid();
             if (released > 0 || cleaned > 0) {
-                log.info("数据池定时维护：超时释放 {} 条，清理失效 {} 条", released, cleaned);
+                log.info("data pool scheduled maintenance: {} timed-out rows released, {} stale rows cleaned", released, cleaned);
             }
         } catch (Exception e) {
-            log.warn("数据池定时维护失败: {}", e.getMessage());
+            log.warn("data pool scheduled maintenance failed: {}", e.getMessage());
         }
     }
 
@@ -850,7 +850,7 @@ public class DataFactoryServiceImpl implements DataFactoryService {
         try {
             return configCipher.isEnabled() ? configCipher.decrypt(encrypted) : encrypted;
         } catch (Exception e) {
-            log.warn("数据池值解密失败（保留密文展示）: {}", e.getMessage());
+            log.warn("data pool value decryption failed (the ciphertext stays on display): {}", e.getMessage());
             return encrypted;
         }
     }

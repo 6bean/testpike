@@ -10,11 +10,10 @@ check (R37: no TRUNCATE of shipped tables).
 """
 
 import json
-import re
 import time
 
 import httpx
-from conftest import ADMIN_PASSWORD, API_BASE, BASE_URL, api_login, assert_no_errors
+from conftest import MOUNT_BUDGET_MS, ADMIN_PASSWORD, API_BASE, BASE_URL, api_login, assert_no_errors
 from issues_monitor import assert_no_browser_issues
 from playwright.sync_api import expect
 from test_f2_extraction import (
@@ -140,18 +139,21 @@ def test_extraction_preview_review_gap(page, collectors, api_client, uniq):
 
         # --- gap banner: count text + exactly 8 visible ids with the >8 truncation ---
         banner = dialog.locator('[data-test="extract-gap-banner"]')
-        expect(banner).to_be_visible(timeout=10000)
+        expect(banner).to_be_visible(timeout=MOUNT_BUDGET_MS)
         banner_text = banner.inner_text()
-        assert f"{LEDGER_PENDING_STEPS} 个文档分块" in banner_text, banner_text
-        ids_part = banner_text.split("分块 #")[1].split("）")[0]
-        visible_ids = [int(x) for x in re.findall(r"\d+", ids_part)]
-        assert len(visible_ids) == 8, f"expected 8 visible ids, got {visible_ids}: {ids_part}"
-        assert ids_part.rstrip().endswith("…"), f">8 gaps must truncate with …: {ids_part}"
-        assert set(visible_ids) <= set(chunks[:LEDGER_PENDING_STEPS]), ids_part
+        assert f"{LEDGER_PENDING_STEPS} 个文档分块" in banner_text, banner_text  # no-cjk-keep: Chinese UI text is the assertion target
+        # Wording since 49a3820ef moved the ids out of the title into anchor
+        # buttons (extract-gap-anchor-<cid>) plus a tail ellipsis when >8.
+        anchors = banner.locator('[data-test^="extract-gap-anchor-"]')
+        expect(anchors).to_have_count(8, timeout=MOUNT_BUDGET_MS)
+        visible_ids = [int(a.get_attribute("data-test").rsplit("-", 1)[1])
+                       for a in anchors.all()]
+        assert set(visible_ids) <= set(chunks[:LEDGER_PENDING_STEPS]), visible_ids
+        expect(banner.locator('.extract-gap-more')).to_have_text("…")
 
         # --- page 1 chips: count equals under-threshold rows, driven by the echo ---
         table = dialog.locator('[data-test="extract-table"]')
-        expect(table.locator('tbody tr')).to_have_count(20, timeout=10000)
+        expect(table.locator('tbody tr')).to_have_count(20, timeout=MOUNT_BUDGET_MS)
         expect(dialog.locator('[data-test="extract-review-chip"]')).to_have_count(PAGE1_LOW)
         expect(dialog.locator('[data-test="extract-confidence"]')).to_have_count(20 - PAGE1_NULL)
 
@@ -168,26 +170,26 @@ def test_extraction_preview_review_gap(page, collectors, api_client, uniq):
         first_row = table.locator('tbody tr').first
         first_row.locator('[data-test="extract-source-btn"]').click()
         viewer = page.locator('[data-test="extract-source-dialog"]')
-        expect(viewer).to_be_visible(timeout=10000)
-        expect(viewer.locator('[data-test="extract-source-content"]')).to_contain_text(uniq, timeout=10000)
+        expect(viewer).to_be_visible(timeout=MOUNT_BUDGET_MS)
+        expect(viewer.locator('[data-test="extract-source-content"]')).to_contain_text(uniq, timeout=MOUNT_BUDGET_MS)
         viewer.locator('[data-test="extract-source-close-btn"]').click()
-        expect(viewer).to_be_hidden(timeout=10000)
+        expect(viewer).to_be_hidden(timeout=MOUNT_BUDGET_MS)
         row3 = table.locator('tbody tr').nth(2)   # id=3 -> chunkId null
         expect(row3.locator('[data-test="extract-source-btn-disabled"]')).to_be_visible()
 
         # --- pagination to page 2: 10 rows, 2 under-threshold chips ---
         dialog.locator('[data-test="extract-pagination"] button.btn-next').click()
-        expect(table.locator('tbody tr')).to_have_count(10, timeout=10000)
+        expect(table.locator('tbody tr')).to_have_count(10, timeout=MOUNT_BUDGET_MS)
         expect(dialog.locator('[data-test="extract-review-chip"]')).to_have_count(PAGE2_LOW)
 
         # --- close, reload, reopen: seeded state persists from the database ---
         dialog.locator('[data-test="extract-close-btn"]').click()
-        expect(page.locator('[data-test="extract-dialog"]')).to_be_hidden(timeout=10000)
+        expect(page.locator('[data-test="extract-dialog"]')).to_be_hidden(timeout=MOUNT_BUDGET_MS)
         page.goto(f"{BASE_URL}/#/documents?projectId={pid}", wait_until="domcontentloaded")
         page.reload(wait_until="domcontentloaded")
         expect(page.locator('[data-test="doc-list-page"]')).to_be_visible(timeout=15000)
         dialog = open_extract_dialog(page, name)
-        expect(dialog.locator('[data-test="extract-gap-banner"]')).to_be_visible(timeout=10000)
+        expect(dialog.locator('[data-test="extract-gap-banner"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(dialog.locator('[data-test="extract-review-chip"]')).to_have_count(PAGE1_LOW)
 
         assert_no_errors(collectors, "extraction preview review-gap")

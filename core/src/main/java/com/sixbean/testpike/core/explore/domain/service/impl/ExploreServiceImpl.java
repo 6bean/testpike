@@ -816,7 +816,7 @@ public class ExploreServiceImpl implements ExploreService {
                             + "｜候选 " + poolCount + "｜" + ingest,
                     null);
         } catch (Exception bookkeepingFailure) {
-            log.warn("测绘步骤帧写入失败（不影响步进事实）sessionId={} seq={}: {}",
+            log.warn("survey step frame write failed (the stepping fact stands) sessionId={} seq={}: {}",
                     session.getId(), input.seq(), bookkeepingFailure.getMessage());
         }
     }
@@ -870,7 +870,7 @@ public class ExploreServiceImpl implements ExploreService {
                             + "｜步 " + fresh.getStepsUsed() + " 页 " + fresh.getPagesVisited(),
                     null);
         } catch (Exception bookkeepingFailure) {
-            log.warn("测绘终态帧写入失败 sessionId={}: {}",
+            log.warn("survey terminal frame write failed sessionId={}: {}",
                     session.getId(), bookkeepingFailure.getMessage());
         }
     }
@@ -886,7 +886,7 @@ public class ExploreServiceImpl implements ExploreService {
                     "测绘会话已停止（操作人取消）｜" + surveyLedgerCounts(session), // no-cjk-keep: wire-contract SURVEY_TERMINAL_PREFIXES parsed by frontend/src/utils/serverTextWire.ts
                     null);
         } catch (Exception bookkeepingFailure) {
-            log.warn("测绘停止帧写入失败 sessionId={}: {}",
+            log.warn("survey stop frame write failed sessionId={}: {}",
                     session.getId(), bookkeepingFailure.getMessage());
         }
     }
@@ -951,10 +951,10 @@ public class ExploreServiceImpl implements ExploreService {
                         session.getProjectId(), step.pageUrl(), verified, step.label());
                 outcomes.add(verified.type() + "=" + r.action());
             }
-            log.info("探索验证定位同步 sessionId={} seq={} page={} outcomes={}",
+            log.info("explore verify-locate sync sessionId={} seq={} page={} outcomes={}",
                     session.getId(), input.seq(), step.pageUrl(), outcomes);
         } catch (ServiceException business) {
-            log.warn("探索验证定位同步被业务闸拒绝（并发修复环竞争等），本步不重试 sessionId={} code={}",
+            log.warn("explore verify-locate sync refused by a business gate (repair-loop races etc.), this step is not retried sessionId={} code={}",
                     session.getId(), business.getCode());
         }
     }
@@ -982,7 +982,7 @@ public class ExploreServiceImpl implements ExploreService {
         }
         String pageUrl = candidatePoolPageUrl(input.stepAction());
         if (pageUrl == null) {
-            log.warn("测绘候选入账缺页面锚（stepAction 无 arguments.url），跳过 sessionId={} seq={}",
+            log.warn("survey candidate ingest lacks a page anchor (stepAction has no arguments.url), skipped sessionId={} seq={}",
                     session.getId(), input.seq());
             return List.of();
         }
@@ -1004,11 +1004,11 @@ public class ExploreServiceImpl implements ExploreService {
                     session.getProjectId(), pageUrl, namedPoolJson,
                     new WebElementSurveyCollector.Evidence(session.getId(),
                             input.screenshotKey(), input.domSnapshotKey()));
-            log.info("测绘候选入账 sessionId={} seq={} page={} items={}",
+            log.info("survey candidate ingest sessionId={} seq={} page={} items={}",
                     session.getId(), input.seq(), pageUrl, outcomes.size());
             return outcomes;
         } catch (ServiceException business) {
-            log.warn("测绘候选入账被业务闸拒绝（并发修复环竞争等），本步不重试 sessionId={} code={}",
+            log.warn("survey candidate ingest refused by a business gate (repair-loop races etc.), this step is not retried sessionId={} code={}",
                     session.getId(), business.getCode());
             return List.of();
         }
@@ -1031,20 +1031,20 @@ public class ExploreServiceImpl implements ExploreService {
         }
         String pageUrl = candidatePoolPageUrl(input.stepAction());
         if (pageUrl == null) {
-            log.warn("候选池回写缺页面锚（stepAction 无 arguments.url），跳过察觉 sessionId={} seq={}",
+            log.warn("candidate-pool write-back lacks a page anchor (stepAction has no arguments.url), awareness pass skipped sessionId={} seq={}",
                     session.getId(), input.seq());
             return;
         }
         try {
             ExploreAnchorReconcile.Result result = anchorReconcile.reconcile(
                     session.getProjectId(), pageUrl, input.candidatePoolJson());
-            log.info("探索候选池察觉 sessionId={} seq={} checked={} matched={} mismatched={} "
+            log.info("explore candidate-pool awareness sessionId={} seq={} checked={} matched={} mismatched={} "
                             + "notJudgable={} staleMarked={}",
                     session.getId(), input.seq(), result.checked(), result.matched().size(),
                     result.mismatched().size(), result.notJudgable().size(), result.staleMarked());
             fileReanchorTickets(session, input, result);
         } catch (ServiceException business) {
-            log.warn("探索候选池察觉被业务闸拒绝（并发修复环竞争等），本步不重试 sessionId={} code={}",
+            log.warn("explore candidate-pool awareness refused by a business gate (repair-loop races etc.), this step is not retried sessionId={} code={}",
                     session.getId(), business.getCode());
         }
     }
@@ -1064,14 +1064,14 @@ public class ExploreServiceImpl implements ExploreService {
         }
         long execTaskId = ExploreReanchorProposal.readExecTaskId(input.stepResult());
         if (execTaskId <= 0) {
-            log.warn("失配集未建单：步进结果无探索任务锚（归属反查缺锚），sessionId={} seq={} mismatched={}",
+            log.warn("mismatch set filed no tickets: the step result carries no explore-task anchor (attribution reverse-lookup has none), sessionId={} seq={} mismatched={}",
                     session.getId(), input.seq(), result.mismatched().size());
             return;
         }
         ExploreReanchorProposal.Outcome tickets = reanchorProposal.file(
                 session.getProjectId(), input.seq(), execTaskId,
                 result.mismatched(), input.candidatePoolJson());
-        log.info("探索失配重锚建议 sessionId={} seq={} mismatched={} filed={} skipped={}",
+        log.info("explore mismatch re-anchor proposals sessionId={} seq={} mismatched={} filed={} skipped={}",
                 session.getId(), input.seq(), result.mismatched().size(),
                 tickets.filed(), tickets.skipped());
     }

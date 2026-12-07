@@ -33,7 +33,7 @@ import httpx
 from playwright.sync_api import expect
 
 from conftest import (API_BASE, BASE_URL, ADMIN_PASSWORD, ADMIN_USERNAME,
-                      api_login, assert_no_errors, sql_query)
+                      MOUNT_BUDGET_MS, api_login, assert_no_errors, sql_query)
 
 INVENTORY_URL = f"{BASE_URL}/#/api-inventory"
 
@@ -172,15 +172,15 @@ def test_t370s4_inventory_deeplinks(logged_in, collectors, api_client, uniq):
         # ── door 1: case badge -> /cases prefilled keyword hits the case ──
         pet_row.locator('[data-test="api-inventory-case-jump"]').click()
         expect(page).to_have_url(
-            re.compile(r"/#/cases\?projectId=" + str(pid) + r"&keyword="), timeout=10000)
+            re.compile(r"/#/cases\?projectId=" + str(pid) + r"&keyword="), timeout=MOUNT_BUDGET_MS)
         kw_box = page.locator('[data-test="case-filter-keyword"]')
-        expect(kw_box).to_have_value(pet_path, timeout=10000)
+        expect(kw_box).to_have_value(pet_path, timeout=MOUNT_BUDGET_MS)
         case_table = page.locator('[data-test="case-table"]')
         expect(case_table.locator("tbody tr").first).to_be_visible(timeout=15000)
         expect(case_table).to_contain_text("覆盖")
         # the filter is honest: the unrelated-path request's name must not leak
         # into this project's case segment (only the seeded case exists anyway)
-        expect(case_table.locator("tbody tr")).to_have_count(1, timeout=10000)
+        expect(case_table.locator("tbody tr")).to_have_count(1, timeout=MOUNT_BUDGET_MS)
 
         # ── door 2: requests badge -> /api-test prefill cuts the pick list ──
         page.goto(f"{INVENTORY_URL}?projectId={pid}", wait_until="domcontentloaded")
@@ -189,15 +189,15 @@ def test_t370s4_inventory_deeplinks(logged_in, collectors, api_client, uniq):
         pet_row = page.locator('[data-test="api-inventory-table"] tbody tr').filter(has_text=pet_path).first
         pet_row.locator('[data-test="api-inventory-req-jump"]').click()
         expect(page).to_have_url(
-            re.compile(r"/#/api-test\?projectId=" + str(pid) + r"&keyword="), timeout=10000)
+            re.compile(r"/#/api-test\?projectId=" + str(pid) + r"&keyword="), timeout=MOUNT_BUDGET_MS)
         req_box = page.locator('[data-test="apitest-request-filter"]')
-        expect(req_box).to_have_value(pet_path, timeout=10000)
+        expect(req_box).to_have_value(pet_path, timeout=MOUNT_BUDGET_MS)
         # the collection auto-picks its only ledger; the rail request list
         # (cut by the prefilled keyword) must show exactly the one request
         # whose path matches the keyword — anchor migration: the request
         # dropdown is retired, the rail list + keyword filter replaces it.
         rows = page.locator('[data-test^="apitest-request-row-"]')
-        expect(rows).to_have_count(1, timeout=10000)
+        expect(rows).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         expect(rows.first).to_contain_text("命中契约行的请求")
 
         # ── door 3: mock badge -> /mock/endpoints prefill shows the stub row ──
@@ -207,9 +207,9 @@ def test_t370s4_inventory_deeplinks(logged_in, collectors, api_client, uniq):
         pet_row = page.locator('[data-test="api-inventory-table"] tbody tr').filter(has_text=pet_path).first
         pet_row.locator('[data-test="api-inventory-mock-jump"]').first.click()
         expect(page).to_have_url(
-            re.compile(r"/#/mock/endpoints\?projectId=" + str(pid) + r"&keyword="), timeout=10000)
+            re.compile(r"/#/mock/endpoints\?projectId=" + str(pid) + r"&keyword="), timeout=MOUNT_BUDGET_MS)
         mock_box = page.locator('[data-test="mock-endpoints-search"]')
-        expect(mock_box).to_have_value(pet_path, timeout=10000)
+        expect(mock_box).to_have_value(pet_path, timeout=MOUNT_BUDGET_MS)
         # apply the prefilled keyword (the box carries it; enter triggers the
         # same server-side cut the badge promises)
         mock_box.press("Enter")
@@ -252,11 +252,11 @@ def test_t370s4_inventory_deeplinks(logged_in, collectors, api_client, uniq):
         chip = page.locator('[data-test="api-inventory-uncovered-chip"]')
         expect(chip).to_be_visible(timeout=8000)
         rows = page.locator('[data-test="api-inventory-table"] tbody tr')
-        expect(rows).to_have_count(uncov, timeout=10000)
+        expect(rows).to_have_count(uncov, timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="api-inventory-table"]')).to_contain_text("/e2e-dl-toys")
         chip.locator(".el-tag__close").first.click()
         expect(chip).not_to_be_visible(timeout=8000)
-        expect(rows).to_have_count(3, timeout=10000)
+        expect(rows).to_have_count(3, timeout=MOUNT_BUDGET_MS)
 
         assert_no_errors(collectors, "inventory deeplink journey")
     finally:

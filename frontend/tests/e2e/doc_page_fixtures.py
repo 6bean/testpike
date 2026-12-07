@@ -35,6 +35,28 @@ def upload_doc(api_token, project_id, name, body, category=None):
     return payload["data"]
 
 
+def ensure_upload_set(page, dialog, tag):
+    """Upload-set door (user report 11-28): document-page submit stays gated
+    until a bundle is picked. On a fresh project no set exists, so the inline
+    create door is the deterministic path (single-source createDocSet API
+    behind it). The door is idempotent: when a set is already armed (single-set
+    pre-arm, or an earlier inline create persisted on the page ref) the hint
+    row is gone and the helper returns without creating a second set.
+    Entries without the door row (other FileUploadDialog hosts) are a no-op."""
+    create = dialog.locator('[data-test="doc-upload-set-create"]')
+    if create.count() == 0:
+        return
+    hint = dialog.locator('[data-test="file-upload-hint"]')
+    if hint.count() == 0:
+        return
+    create.click()
+    box = page.locator('.el-message-box')
+    box.wait_for(state="visible", timeout=5000)
+    box.locator("input").fill(f"e2e set {tag}")
+    box.locator(".el-message-box__btns .el-button--primary").click()
+    page.wait_for_timeout(600)
+
+
 def open_select(page, sel):
     """Open an Element Plus select and wait until its options are readable.
 

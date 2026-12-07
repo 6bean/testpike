@@ -49,17 +49,23 @@ defineExpose({ load })
         <div v-else-if="favorites.length === 0" class="fav-empty text-secondary" data-test="favorite-empty">
           {{ t('favorite.noFavoriteHint') }}
         </div>
-        <div
-          v-for="item in favorites"
-          :key="`f-${item.entityType}-${item.entityId}`"
-          class="fav-item"
-          data-test="favorite-item"
-          @click="go(item)"
-        >
-          <el-tag size="small">{{ FAVORITE_TYPE_LABEL[item.entityType] }}</el-tag>
-          <span class="fav-title" :title="item.title">{{ item.title }}</span>
-          <span v-if="item.subtitle" class="fav-sub mono text-secondary">{{ item.subtitle }}</span>
-          <el-icon class="fav-go"><ArrowRight /></el-icon>
+        <!-- Vision remediation B7: the favorites/recent columns grew without a
+             bound (50-200 rows would stretch the section forever). The row
+             list now sits in a fixed-height panel with inner scrolling, so the
+             dashboard keeps one honest viewport per section. -->
+        <div v-else class="fav-list" data-test="favorite-list">
+          <div
+            v-for="item in favorites"
+            :key="`f-${item.entityType}-${item.entityId}`"
+            class="fav-item"
+            data-test="favorite-item"
+            @click="go(item)"
+          >
+            <el-tag size="small">{{ FAVORITE_TYPE_LABEL[item.entityType] }}</el-tag>
+            <span class="fav-title" :title="item.title">{{ item.title }}</span>
+            <span v-if="item.subtitle" class="fav-sub mono text-secondary">{{ item.subtitle }}</span>
+            <el-icon class="fav-go"><ArrowRight /></el-icon>
+          </div>
         </div>
       </div>
     </el-col>
@@ -73,16 +79,18 @@ defineExpose({ load })
         <div v-if="recent.length === 0" class="fav-empty text-secondary" data-test="recent-empty">
           {{ t('favorite.noRecentHint') }}
         </div>
-        <div
-          v-for="item in recent"
-          :key="`r-${item.entityType}-${item.entityId}`"
-          class="fav-item"
-          data-test="recent-item"
-          @click="go(item)"
-        >
-          <el-icon class="fav-star-off"><Star /></el-icon>
-          <span class="fav-title" :title="item.title">{{ item.title }}</span>
-          <span class="fav-time text-secondary">{{ item.favoritedAt }}</span>
+        <div v-else class="fav-list" data-test="recent-list">
+          <div
+            v-for="item in recent"
+            :key="`r-${item.entityType}-${item.entityId}`"
+            class="fav-item"
+            data-test="recent-item"
+            @click="go(item)"
+          >
+            <el-icon class="fav-star-off"><Star /></el-icon>
+            <span class="fav-title" :title="item.title">{{ item.title }}</span>
+            <span class="fav-time text-secondary">{{ item.favoritedAt }}</span>
+          </div>
         </div>
       </div>
     </el-col>
@@ -112,6 +120,11 @@ defineExpose({ load })
   padding: 24px 0;
   text-align: center;
   font-size: 13px;
+}
+
+.fav-list {
+  max-height: 300px;
+  overflow-y: auto;
 }
 
 .fav-item {

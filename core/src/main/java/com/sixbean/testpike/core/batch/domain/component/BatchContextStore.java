@@ -87,7 +87,7 @@ public class BatchContextStore {
                 return cached;
             }
         } catch (RuntimeException e) {
-            log.warn("批次上下文缓存读取失败，降级直读库 batchId={}: {}", batchId, e.getMessage());
+            log.warn("batch context cache read failed, degrading to a direct DB read batchId={}: {}", batchId, e.getMessage());
         }
         List<String> rows = jdbcTemplate.queryForList(
                 "SELECT value_cipher FROM tp_batch_context WHERE batch_id = ? AND ctx_key = ?",
@@ -147,7 +147,7 @@ public class BatchContextStore {
             redis.opsForValue().set(redisKey(batchId, ctxKey), envelope,
                     Duration.ofSeconds(ttlSeconds()));
         } catch (RuntimeException e) {
-            log.warn("批次上下文缓存回填失败（不影响权威落库）batchId={}: {}", batchId, e.getMessage());
+            log.warn("batch context cache backfill failed (authoritative writes unaffected) batchId={}: {}", batchId, e.getMessage());
         }
     }
 

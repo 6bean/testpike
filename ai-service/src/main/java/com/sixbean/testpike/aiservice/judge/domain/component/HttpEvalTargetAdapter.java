@@ -64,7 +64,7 @@ public class HttpEvalTargetAdapter implements EvalTargetAdapter {
             throw new ServiceException("被测系统返回的待评文本为空（JSONPath「" + outputJsonPath
                     + "」提取结果为空白）——runId=" + run.id() + "，拒绝对空产出评分");
         }
-        log.info("外部被测系统投喂完成 runId={} url={} 响应长度={} 待评长度={}",
+        log.info("external target fed runId={} url={} responseLength={} evaluatedLength={}",
                 run.id(), url, responseBody.length(), extracted.length());
         return extracted;
     }

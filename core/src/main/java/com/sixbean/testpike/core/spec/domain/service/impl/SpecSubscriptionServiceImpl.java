@@ -352,14 +352,14 @@ public class SpecSubscriptionServiceImpl implements SpecSubscriptionService {
                 } else {
                     failed++;
                     markResult(sub.id(), "failed", sub.lastSpecId(), humanError(e));
-                    log.warn("契约订阅拉取失败（订阅 id={}, name={}）: {}",
+                    log.warn("contract subscription pull failed (subscription id={}, name={}): {}",
                             sub.id(), sub.name(), e.getMessage());
                 }
             } catch (RuntimeException e) {
                 failed++;
                 markResult(sub.id(), "failed", sub.lastSpecId(),
                         e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
-                log.warn("契约订阅扫描异常（订阅 id={}）: {}", sub.id(), e.getMessage());
+                log.warn("contract subscription scan raised (subscription id={}): {}", sub.id(), e.getMessage());
             }
         }
         return new SubscriptionScanResult(due.size(), updated, unchanged, failed);
@@ -393,7 +393,7 @@ public class SpecSubscriptionServiceImpl implements SpecSubscriptionService {
                                     + "，端点有新增/变更/移除，请前往「接口文档 → 导入预览」勾选写入。",
                             EVENT_SPEC_CHANGE_DETECTED + ":" + info.id() + ":" + userId));
                 } catch (RuntimeException e) {
-                    log.warn("SPEC_CHANGE_DETECTED 发送失败（specId={}, userId={}）: {}",
+                    log.warn("SPEC_CHANGE_DETECTED send failed (specId={}, userId={}): {}",
                             info.id(), userId, e.getMessage());
                 }
             }

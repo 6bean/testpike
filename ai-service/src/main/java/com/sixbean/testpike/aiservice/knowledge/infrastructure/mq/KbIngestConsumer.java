@@ -36,7 +36,7 @@ public class KbIngestConsumer {
 
     @RabbitListener(queues = KbIngestQueueConfig.QUEUE_NAME)
     public void onMessage(AiKbIngestMessage message) {
-        log.info("G1 文档入库消费 documentId={} projectId={}",
+        log.info("G1 document ingest consumed documentId={} projectId={}",
                 message.documentId(), message.projectId());
         String dedupKey = "kb-ingest:doc:" + message.documentId() + ":" + message.operatorId()
                 + ":" + message.occurredAt();
@@ -44,7 +44,7 @@ public class KbIngestConsumer {
         ConsumeOutcome outcome = consumeSupport.consumeOnce(dedupKey, token,
                 () -> idempotentRunner.run(message, token), CONSUME_LEASE_MILLIS);
         if (outcome == ConsumeOutcome.DUPLICATE) {
-            log.info("G1 文档入库重复投递幂等跳过 documentId={}", message.documentId());
+            log.info("G1 document ingest duplicate delivery skipped (idempotent) documentId={}", message.documentId());
             Map<String, Object> before = new LinkedHashMap<>();
             before.put("documentId", message.documentId());
             before.put("occurredAt", message.occurredAt());
@@ -53,7 +53,7 @@ public class KbIngestConsumer {
         }
         // noise reduction: document row already deleted -> ack + skip audit
         if (outcome == ConsumeOutcome.ENTITY_GONE_SKIPPED) {
-            log.info("G1 文档入库实体已删除降噪跳过 documentId={}", message.documentId());
+            log.info("G1 document ingest entity deleted, skipped quietly documentId={}", message.documentId());
             Map<String, Object> before = new LinkedHashMap<>();
             before.put("documentId", message.documentId());
             before.put("occurredAt", message.occurredAt());

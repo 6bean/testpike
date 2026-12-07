@@ -48,8 +48,8 @@ public class UserSeedInitializer implements ApplicationRunner {
         // admin). Re-checking only the username keeps this idempotent and
         // touches no other user row.
         if (password == null || password.isBlank()) {
-            log.warn("未配置 ADMIN_INIT_PASSWORD，跳过系统管理员种子创建；"
-                    + "请在 .env 设置 ADMIN_INIT_PASSWORD 后重启（本地认证默认模式必需）");
+            log.warn("ADMIN_INIT_PASSWORD is not configured, skip the system-administrator seed; "
+                    + "set ADMIN_INIT_PASSWORD in .env and restart (required by the default local auth mode)");
             return;
         }
         long id;
@@ -60,10 +60,10 @@ public class UserSeedInitializer implements ApplicationRunner {
             // Check-then-act on a shared database: a concurrent seed guard in
             // another JVM won the race and the account now exists — the
             // guarantee is satisfied either way, so yield instead of failing.
-            log.info("系统管理员种子创建让位（并发实例已建）：{}", ex.getMessage());
+            log.info("system-administrator seed creation yielded (a concurrent instance already created it): {}", ex.getMessage());
             return;
         }
-        log.info("已初始化系统管理员账号 {}（id={}，密码来自 ADMIN_INIT_PASSWORD，请登录后尽快修改）",
+        log.info("system administrator account initialized: {} (id={}; the password comes from ADMIN_INIT_PASSWORD, please change it after signing in)",
                 username, id);
     }
 }

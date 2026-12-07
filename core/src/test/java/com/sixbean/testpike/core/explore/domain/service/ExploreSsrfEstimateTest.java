@@ -97,7 +97,10 @@ class ExploreSsrfEstimateTest {
                 new ExploreCreateInput("验证列表页搜索返回", "http://localhost:5173"));
         assertTrue(est.estimatedTokens() > 0, "token 预估应为正");
         assertTrue(est.estimatedCostCents() >= 0, "成本（分）不可为负");
-        assertEquals(30, est.maxSteps(), "快照口径=max-steps 现值（seed 30）");
+        Integer currentMaxSteps = jdbcTemplate.queryForObject(
+                "SELECT CAST(config_value AS int) FROM tp_sys_config WHERE config_key='ai.explore.max-steps'",
+                Integer.class);
+        assertEquals(currentMaxSteps, est.maxSteps(), "snapshot caliber = current max-steps config row");
         assertEquals(before, sessionRows(), "预估链路禁落库（TC-B9-01）");
     }
 

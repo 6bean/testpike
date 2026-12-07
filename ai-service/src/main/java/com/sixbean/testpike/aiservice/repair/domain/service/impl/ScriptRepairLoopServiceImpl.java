@@ -40,9 +40,7 @@ public class ScriptRepairLoopServiceImpl implements ScriptRepairLoopService {
     static final String KEY_ENABLED = "ai.repair.enabled";
     
     static final String KEY_ROUNDS = "ai.repair.rounds";
-    
-    static final String KEY_MODEL = "ai.repair.model";
-    
+
     static final int DEFAULT_ROUNDS = 3;
     
     private static final int CLASS_PRODUCT_DEFECT = 1;
@@ -177,7 +175,7 @@ public class ScriptRepairLoopServiceImpl implements ScriptRepairLoopService {
             trialTaskId = coreGateway.createRepairTrialTask(execTaskId,
                     proposal.schemaVersion(), proposal.actionJson());
         } catch (Exception e) {
-            log.warn("B4 试运行任务创建失败 taskId={} err={}", execTaskId, e.getMessage());
+            log.warn("B4 trial-run task creation failed taskId={} err={}", execTaskId, e.getMessage());
             record(projectId, source.caseId(), execTaskId, null, proposal.summary(),
                     OUTCOME_GATE_SKIP, "验证任务创建失败：" + e.getMessage());
             return;
@@ -206,7 +204,7 @@ public class ScriptRepairLoopServiceImpl implements ScriptRepairLoopService {
         record(projectId, source.caseId(), execTaskId, trialTaskId, proposal.summary(),
                 OUTCOME_PASSED, null);
         notifyTestOwner(projectId, source.caseId(), trialTaskId);
-        log.info("B4 修复完成 caseId={} 源任务={} 试运行={} model={}",
+        log.info("B4 repair finished caseId={} sourceTask={} trialRun={} model={}",
                 source.caseId(), execTaskId, trialTaskId, proposal.modelName());
     }
 
@@ -251,10 +249,7 @@ public class ScriptRepairLoopServiceImpl implements ScriptRepairLoopService {
     
     private RepairProposal buildProposal(ExecFailedEventMessage message, RepairTaskView source,
                                    String errorDetail, Long projectId, String resumeDirective) {
-        String model = coreGateway.getSysConfig(KEY_MODEL);
-        if (model == null || model.isBlank()) {
-            model = projectLlmRouter.route(projectId).modelName();
-        }
+        String model = projectLlmRouter.route(projectId).modelName();
         String visionImageUrl = resolveVisionImageUrl(message, projectId);
         LlmChatHandle handle = llmFallbackChain.chatHandle(
                 ChatCompletionRequest.of(model, promptTemplate.messages(
@@ -298,7 +293,7 @@ public class ScriptRepairLoopServiceImpl implements ScriptRepairLoopService {
             }
             return coreGateway.screenshotUrl(message.execTaskId(), message.execScreenshotKey());
         } catch (Exception e) {
-            log.warn("B4 视觉增强降级 taskId={}：截图签发失败回纯文本提案 err={}",
+            log.warn("B4 vision enhancement degraded taskId={}: screenshot grant failed, falling back to a text-only proposal err={}",
                     message.execTaskId(), e.getMessage());
             return null;
         }
@@ -313,12 +308,12 @@ public class ScriptRepairLoopServiceImpl implements ScriptRepairLoopService {
         try {
             int parsed = Integer.parseInt(raw.trim());
             if (parsed < 1) {
-                log.warn("B4 轮次上限键值非法（{}）回退默认 {}", raw, DEFAULT_ROUNDS);
+                log.warn("B4 round-cap key invalid ({}), falling back to the default {}", raw, DEFAULT_ROUNDS);
                 return DEFAULT_ROUNDS;
             }
             return parsed;
         } catch (NumberFormatException e) {
-            log.warn("B4 轮次上限键非数字（{}）回退默认 {}", raw, DEFAULT_ROUNDS);
+            log.warn("B4 round-cap key is not numeric ({}), falling back to the default {}", raw, DEFAULT_ROUNDS);
             return DEFAULT_ROUNDS;
         }
     }
@@ -366,7 +361,7 @@ public class ScriptRepairLoopServiceImpl implements ScriptRepairLoopService {
             CoreGateway.ProjectBrief brief = coreGateway.getProject(projectId);
             Long testOwnerId = brief == null ? null : brief.testOwnerId();
             if (testOwnerId == null) {
-                log.warn("B4 修复完成通知跳过 caseId={}：项目未配置测试负责人", caseId);
+                log.warn("B4 repair-finished notice skipped caseId={}: the project has no test owner configured", caseId);
                 return;
             }
             coreGateway.createNotification(testOwnerId, projectId, EVENT_AI_REPAIRED,
@@ -375,7 +370,7 @@ public class ScriptRepairLoopServiceImpl implements ScriptRepairLoopService {
                             + "（原版本可在版本线回退）。",
                     "ai-repaired:" + trialTaskId);
         } catch (Exception e) {
-            log.warn("B4 修复完成通知写入失败 caseId={} err={}（落版结果不回滚）",
+            log.warn("B4 repair-finished notice write failed caseId={} err={} (the landed result is not rolled back)",
                     caseId, e.getMessage());
         }
     }

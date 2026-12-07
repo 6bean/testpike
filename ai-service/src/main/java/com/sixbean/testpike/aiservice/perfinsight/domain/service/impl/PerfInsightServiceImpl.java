@@ -131,7 +131,7 @@ public class PerfInsightServiceImpl implements PerfInsightService {
             String insight = parseInsight(handle.result().content());
             recordStep(anchor, "压测归因解读完成（正文 " + insight.length() + " 字，模型 "
                     + handle.result().model() + "，耗时 " + handle.result().latencyMs() + "ms）");
-            log.info("压测归因解读应答 projectId={} insightChars={} model={}",
+            log.info("perf attribution answered projectId={} insightChars={} model={}",
                     request.projectId(), insight.length(), handle.result().model());
             Map<String, Object> readOut = new LinkedHashMap<>();
             readOut.put("insight", insight);

@@ -244,7 +244,7 @@ public class KnowledgeSearchServiceImpl implements KnowledgeSearchService {
     private static double similarity(Document doc) {
         Double score = doc.getScore();
         if (score == null) {
-            log.warn("G2 命中缺 similarity score chunkId={}（回退 1.0，理论不达）", doc.getId());
+            log.warn("G2 hit lacks a similarity score chunkId={} (falling back to 1.0, theoretically unreachable)", doc.getId());
             return 1.0;
         }
         return score;

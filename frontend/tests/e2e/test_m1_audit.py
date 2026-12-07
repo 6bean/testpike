@@ -4,7 +4,7 @@ import uuid
 import httpx
 from playwright.sync_api import expect
 
-from conftest import API_BASE, BASE_URL, assert_no_errors, mk_tester, nav_to
+from conftest import API_BASE, BASE_URL, MOUNT_BUDGET_MS, assert_no_errors, mk_tester, nav_to
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 
@@ -52,9 +52,9 @@ def test_m1_audit_diff(logged_in, collectors, api_client, uniq):
 
         nav_to(page, "审计日志", "/audit-logs", '[data-test="audit-page"]', submenu="系统管理")
         page.locator('[data-test="audit-object-id"]').fill(str(cfg["id"]))
-        with page.expect_response(lambda r: "audit-logs" in r.url and f"objectId={cfg['id']}" in r.url, timeout=10000):
+        with page.expect_response(lambda r: "audit-logs" in r.url and f"objectId={cfg['id']}" in r.url, timeout=MOUNT_BUDGET_MS):
             page.locator('[data-test="audit-search"]').click()
-        expect(page.locator('[data-test="audit-table"] tbody tr').first).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="audit-table"] tbody tr').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         row = page.locator('[data-test="audit-table"] tbody tr').first
         expect(row.locator('text=系统配置').first).to_be_visible()
         expect(row.locator('code:text-is("update")').first).to_be_visible()
@@ -75,7 +75,7 @@ def test_m1_audit_diff(logged_in, collectors, api_client, uniq):
         expect(page.locator('[data-test="audit-page"]')).to_be_visible()
         page.locator('[data-test="audit-object-id"]').fill(str(cfg["id"]))
         page.locator('[data-test="audit-search"]').click()
-        expect(page.locator('[data-test="audit-table"] tbody tr').first).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="audit-table"] tbody tr').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         assert page.locator('[data-test="audit-table"] tbody tr').count() >= 1
 
         assert_no_errors(collectors, "M1 审计查看与 diff")
@@ -103,14 +103,14 @@ def test_m1_audit_filter(logged_in, collectors, api_client, uniq):
         page.locator('[data-test="audit-object-type"]').click()
         page.locator('.el-select-dropdown:visible .el-select-dropdown__item:visible:has-text("系统配置")').first.click()
         page.locator('[data-test="audit-search"]').click()
-        expect(page.locator('[data-test="audit-table"] tbody tr').first).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="audit-table"] tbody tr').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         sys_rows = page.locator('[data-test="audit-table"] tbody tr').count()
         assert sys_rows >= 2, f"sys_config 记录应 ≥2（两个配置的 create+update）: {sys_rows}"
 
         page.locator('[data-test="audit-action"]').fill("update")
-        with page.expect_response(lambda r: "audit-logs" in r.url and "action=update" in r.url, timeout=10000):
+        with page.expect_response(lambda r: "audit-logs" in r.url and "action=update" in r.url, timeout=MOUNT_BUDGET_MS):
             page.locator('[data-test="audit-search"]').click()
-        expect(page.locator('[data-test="audit-table"] tbody tr').first).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="audit-table"] tbody tr').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         n = page.locator('[data-test="audit-table"] tbody tr').count()
         assert n >= 2, f"sys_config+update 记录应 ≥2: {n}"
         for i in range(min(n, 3)):
@@ -119,7 +119,7 @@ def test_m1_audit_filter(logged_in, collectors, api_client, uniq):
 
         page.locator('[data-test="audit-object-id"]').fill(str(ids[0]))
         page.locator('[data-test="audit-search"]').click()
-        expect(page.locator('[data-test="audit-table"] tbody tr')).to_have_count(1, timeout=10000)
+        expect(page.locator('[data-test="audit-table"] tbody tr')).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         assert page.locator('[data-test="audit-pager"]').is_visible(), "有数据时分页控件应可见"
 
         assert_no_errors(collectors, "M1 审计筛选")
@@ -168,11 +168,11 @@ def test_m1_audit_detail_no_snapshot(logged_in, collectors, api_client, uniq):
         page.locator('[data-test="audit-object-id"]').fill(str(cfg["id"]))
         page.locator('[data-test="audit-action"]').fill("delete")
         with page.expect_response(
-            lambda rr: "audit-logs" in rr.url and f"objectId={cfg['id']}" in rr.url, timeout=10000
+            lambda rr: "audit-logs" in rr.url and f"objectId={cfg['id']}" in rr.url, timeout=MOUNT_BUDGET_MS
         ):
             page.locator('[data-test="audit-search"]').click()
         row = page.locator('[data-test="audit-table"] tbody tr').first
-        expect(row).to_be_visible(timeout=10000)
+        expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(row.locator('code:text-is("delete")').first).to_be_visible()
 
         row.locator('[data-test="audit-detail"]').click()
@@ -204,11 +204,11 @@ def test_m1_audit_row_click_opens_detail(logged_in, collectors, api_client, uniq
         page.locator('[data-test="audit-object-id"]').fill(str(cfg["id"]))
         page.locator('[data-test="audit-action"]').fill("update")
         with page.expect_response(
-            lambda rr: "audit-logs" in rr.url and f"objectId={cfg['id']}" in rr.url, timeout=10000
+            lambda rr: "audit-logs" in rr.url and f"objectId={cfg['id']}" in rr.url, timeout=MOUNT_BUDGET_MS
         ):
             page.locator('[data-test="audit-search"]').click()
         row = page.locator('[data-test="audit-table"] tbody tr').first
-        expect(row).to_be_visible(timeout=10000)
+        expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         row.locator('td').nth(4).click()
         expect(page.locator('[data-test="audit-detail-dialog"]')).to_be_visible(timeout=5000)

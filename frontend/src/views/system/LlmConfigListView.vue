@@ -3,17 +3,30 @@
   <div class="page-root" data-test="llm-config-page">
     <div class="page-card">
       <div class="toolbar">
-        <div class="toolbar-right">
+        <!-- Vision r1481 remediation: filter controls lead on the left (type + local name
+             search), page-level and view-state actions share the trailing group. -->
+        <div class="toolbar-left">
           <el-select
             v-model="typeFilter"
-            style="width: 140px; margin-right: 8px"
+            style="width: 140px"
             data-test="llm-type-filter"
             @change="load"
           >
             <el-option :label="t('llmConfig.typeAll')" :value="0" />
             <el-option :label="t('llmConfig.typeGen')" :value="1" />
             <el-option label="Embedding" :value="2" />
+            <el-option :label="t('llmConfig.typeVision')" :value="3" />
           </el-select>
+          <el-input
+            v-model="keyword"
+            :placeholder="t('llmConfig.searchPh')"
+            clearable
+            style="width: 240px"
+            :prefix-icon="Search"
+            data-test="llm-search-input"
+          />
+        </div>
+        <div class="toolbar-right">
           <el-button type="primary" data-test="llm-create" @click="openCreate">
             <el-icon><Plus /></el-icon>{{ t('llmConfig.create') }}
           </el-button>
@@ -41,7 +54,7 @@
            loop never claims a sort header. Data columns render through the shared column-config
            loop so show/hide, order and pinning take effect; the action column stays locked
            outside. -->
-      <el-table border :data="list" :size="colCfg.state.density" data-test="llm-table" row-key="id" v-else>
+      <el-table border :data="pagedRows" :size="colCfg.state.density" data-test="llm-table" row-key="id" v-else>
         <el-table-column
           v-for="col in colCfg.visibleColumns.value"
           :key="col.key"
@@ -51,17 +64,19 @@
           :width="col.width ?? undefined"
           :min-width="col.width ? undefined : LLM_FLEX_MIN[col.key]"
           :align="col.key === 'promptLimitTokens' ? 'right' : undefined"
-          :show-overflow-tooltip="col.key === 'baseUrl' || col.key === 'description' || undefined"
+          :show-overflow-tooltip="col.key === 'baseUrl' || col.key === 'description' || col.key === 'name' || col.key === 'modelName' || undefined"
           :data-test="`llm-col-${col.key}`"
         >
           <template #default="{ row }">
             <template v-if="col.key === 'name'">
               <span class="model-name">{{ row.name }}</span>
-              <el-tag v-if="row.isDefault === 1" size="small" type="success" style="margin-left: 6px">{{ row.modelType === 2 ? t('llmConfig.tagEmbedDefault') : t('llmConfig.tagSysDefault') }}</el-tag>
+              <!-- One word for one concept: every type shares one neutral default badge; the
+                   row's type info lives in the type column, so no per-type default spellings. -->
+              <el-tag v-if="row.isDefault === 1" size="small" type="success" class="default-badge" data-test="llm-default-badge">{{ t('llmConfig.tagDefault') }}</el-tag>
             </template>
             <template v-else-if="col.key === 'modelType'">
-              <el-tag :type="row.modelType === 2 ? 'warning' : 'primary'" size="small" effect="plain">
-                {{ row.modelType === 2 ? 'Embedding' : t('llmConfig.typeGenShort') }}
+              <el-tag :type="row.modelType === 2 ? 'warning' : row.modelType === 3 ? 'info' : 'primary'" size="small" effect="plain">
+                {{ row.modelType === 2 ? 'Embedding' : row.modelType === 3 ? t('llmConfig.typeVisionShort') : t('llmConfig.typeGenShort') }}
               </el-tag>
             </template>
             <template v-else-if="col.key === 'apiKeyMasked'">
@@ -69,23 +84,56 @@
               <span v-else class="muted">—</span>
             </template>
             <template v-else-if="col.key === 'status'">
-              <el-tag :type="row.status === 1 ? 'success' : 'info'" size="small">
-                {{ row.status === 1 ? t('llmConfig.statusOn') : t('llmConfig.statusOff') }}
-              </el-tag>
+              <!-- Show and act in the same place: the switch drives the enable/disable call
+                   itself, so a stopped row can be started without opening the editor. -->
+              <el-switch
+                :model-value="row.status === 1 ? 1 : 0"
+                :active-value="1"
+                :inactive-value="0"
+                :disabled="mutating.has(row.id)"
+                :title="row.status === 1 ? t('llmConfig.switchToOffHint') : t('llmConfig.switchToOnHint')"
+                :data-test="`llm-status-toggle-${row.id}`"
+                @change="(v: string | number | boolean) => toggleStatus(row, Number(v))"
+              />
             </template>
             <template v-else-if="col.key === 'promptLimitTokens'">{{ row.promptLimitTokens?.toLocaleString() ?? '—' }}</template>
             <template v-else>{{ row[col.key] }}</template>
           </template>
         </el-table-column>
-        <el-table-column :label="t('common.action')" width="230" fixed="right">
+        <el-table-column :label="t('common.action')" width="130" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" data-test="llm-edit" @click="openEdit(row)">{{ t('common.edit') }}</el-button>
-            <el-button link type="danger" data-test="llm-delete" @click="onDelete(row)">{{ t('common.delete') }}</el-button>
-            
-            <el-button link type="primary" data-test="llm-adopt-ledger" @click="adoptRouteFilter(row.name)">{{ t('llmConfig.adoptLedger') }}</el-button>
+            <!-- Secondary verbs fold behind one ⋯; delete keeps its forced confirm dialog. -->
+            <el-dropdown trigger="click" data-test="llm-row-more">
+              <el-button link type="primary" :aria-label="t('llmConfig.moreActions')" data-test="llm-row-more-btn">
+                <el-icon><MoreFilled /></el-icon>
+              </el-button>
+              <template #dropdown>
+                <el-dropdown-menu>
+                  <el-dropdown-item data-test="llm-adopt-ledger" @click="adoptRouteFilter(row.name)">
+                    {{ t('llmConfig.adoptLedger') }}
+                  </el-dropdown-item>
+                  <el-dropdown-item divided class="danger-item" data-test="llm-delete" @click="onDelete(row)">
+                    {{ t('common.delete') }}
+                  </el-dropdown-item>
+                </el-dropdown-menu>
+              </template>
+            </el-dropdown>
           </template>
         </el-table-column>
       </el-table>
+      <div v-if="!loading && filteredRows.length > 0" class="pagination-bar" data-test="llm-pagination">
+        <el-pagination
+          layout="total, sizes, prev, pager, next"
+          :total="filteredRows.length"
+          :current-page="page"
+          :page-size="pageSize"
+          :page-sizes="[10, 20, 50, 100]"
+          data-test="llm-pagination-bar"
+          @current-change="onPage"
+          @size-change="onPageSize"
+        />
+      </div>
       <EmptyState v-if="!loading && list.length === 0" :title="t('llmConfig.empty')" :action-text="t('llmConfig.create')" @action="openCreate" />
     </div>
 
@@ -103,6 +151,7 @@
           <el-radio-group id="" v-model="form.modelType" data-test="llm-type-radio">
             <el-radio :value="1">{{ t('llmConfig.typeGen') }}</el-radio>
             <el-radio :value="2">Embedding</el-radio>
+            <el-radio :value="3">{{ t('llmConfig.typeVision') }}</el-radio>
           </el-radio-group>
           <span class="hint-text">{{ t('llmConfig.hintModelType') }}</span>
         </el-form-item>
@@ -119,6 +168,7 @@
         </el-form-item>
         <el-form-item :label="t('llmConfig.formName')" prop="name">
           <el-input v-model="form.name" :placeholder="t('llmConfig.namePh')" data-test="llm-name-input" />
+          <span class="hint-text hint-block">{{ t('llmConfig.hintFormName') }}</span>
         </el-form-item>
         <el-form-item :label="t('llmConfig.colProvider')" prop="provider">
           <el-select v-model="form.provider" style="width: 100%" data-test="llm-provider-input">
@@ -127,6 +177,7 @@
         </el-form-item>
         <el-form-item :label="t('llmConfig.colModelName')" prop="modelName">
           <el-input v-model="form.modelName" :placeholder="t('llmConfig.modelNamePh')" data-test="llm-model-input" />
+          <span class="hint-text hint-block">{{ t('llmConfig.hintModelName') }}</span>
         </el-form-item>
         <el-form-item :label="t('llmConfig.colApiKey')">
           <el-input
@@ -162,12 +213,14 @@
             data-test="llm-status-switch"
           />
         </el-form-item>
-        <el-form-item :label="t('llmConfig.tagSysDefault')">
+        <el-form-item :label="t('llmConfig.formDefaultLabel')">
+          <!-- One concept, one word: the row label names the concept, the switch texts are the
+               two states; no third "set-as-default" spelling. -->
           <el-switch
             v-model="form.isDefault"
             :active-value="1"
             :inactive-value="0"
-            :active-text="t('llmConfig.onTextDefault')"
+            :active-text="t('llmConfig.tagDefault')"
             :inactive-text="t('llmConfig.offTextDefault')"
             data-test="llm-default-switch"
           />
@@ -304,10 +357,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox, type FormInstance } from 'element-plus'
 import { useI18n } from 'vue-i18n'
-import { Loading, Plus, Tickets } from '@element-plus/icons-vue'
+import { Loading, MoreFilled, Plus, Search, Tickets } from '@element-plus/icons-vue'
 import {
   createLlmConfig,
   deleteLlmConfig,
@@ -359,6 +412,68 @@ const editing = ref<LlmConfigView | null>(null)
 const formRef = ref<FormInstance>()
 
 const typeFilter = ref(0)
+const keyword = ref('')
+const page = ref(1)
+const pageSize = ref(20)
+
+/** Local keyword filter over the display name, model id and provider (page-level search). */
+const filteredRows = computed(() => {
+  const kw = keyword.value.trim().toLowerCase()
+  if (!kw) return list.value
+  return list.value.filter(
+    (r) =>
+      r.name.toLowerCase().includes(kw) ||
+      r.modelName.toLowerCase().includes(kw) ||
+      (r.provider || '').toLowerCase().includes(kw),
+  )
+})
+const pagedRows = computed(() => {
+  const start = (page.value - 1) * pageSize.value
+  return filteredRows.value.slice(start, start + pageSize.value)
+})
+watch(keyword, () => { page.value = 1 })
+function onPage(v: number) { page.value = v }
+function onPageSize(v: number) {
+  pageSize.value = v
+  page.value = 1
+}
+
+/** Rows with an in-flight status mutation (guards double toggles). */
+const mutating = ref(new Set<number>())
+
+/**
+ * Enable/disable straight from the status cell; the payload replays the row
+ * untouched apart from status, and the result toast names the consequence.
+ */
+async function toggleStatus(row: LlmConfigView, next: number) {
+  // Guards against a synthetic change before the row identity is bound (never
+  // send an update whose id is unknown).
+  if (row.id == null || mutating.value.has(row.id)) return
+  mutating.value = new Set(mutating.value).add(row.id)
+  try {
+    await updateLlmConfig(row.id, {
+      name: row.name,
+      provider: row.provider,
+      modelName: row.modelName,
+      apiKey: null,
+      baseUrl: row.baseUrl || null,
+      status: next,
+      isDefault: row.isDefault,
+      description: row.description || null,
+      promptLimitTokens: row.promptLimitTokens ?? 1_048_576,
+      modelType: row.modelType ?? 1,
+      embeddingDimension: row.embeddingDimension ?? null,
+    })
+    row.status = next
+    ElMessage.success(next === 0 ? t('llmConfig.stoppedToast') : t('llmConfig.startedToast'))
+  } catch (err: any) {
+    ElMessage.error(err?.msg || err?.message || t('llmConfig.toggleFailed'))
+  } finally {
+    const rest = new Set(mutating.value)
+    rest.delete(row.id)
+    mutating.value = rest
+  }
+}
 
 
 const KEY_EMPTY = ''
@@ -402,6 +517,7 @@ const rules = computed(() => ({
 
 async function load() {
   loading.value = true
+  page.value = 1
   try {
     list.value = await listLlmConfigs(typeFilter.value === 0 ? null : typeFilter.value)
   } finally {
@@ -627,6 +743,33 @@ onMounted(load)
 .model-name {
   font-weight: 600;
 }
+.toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.toolbar-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.default-badge {
+  margin-left: 6px;
+}
+.danger-item {
+  color: var(--el-color-danger);
+}
+.pagination-bar {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 12px;
+}
 .masked {
   color: var(--el-color-warning);
   letter-spacing: 2px;
@@ -639,6 +782,11 @@ onMounted(load)
   margin-left: 8px;
   color: var(--tp-text-secondary);   
   font-size: 12px;
+}
+.hint-block {
+  display: block;
+  margin-left: 0;
+  line-height: 1.5;
 }
 .ledger-filter {
   display: flex;

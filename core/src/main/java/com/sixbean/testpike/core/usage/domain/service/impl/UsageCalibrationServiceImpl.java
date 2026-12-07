@@ -51,7 +51,7 @@ public class UsageCalibrationServiceImpl implements UsageCalibrationService {
                     input.completionTokens(), input.latencyMs(), input.tokenizerEngine(),
                     input.cachedTokens());
         } catch (Exception e) {
-            log.warn("usage 采样落库失败（观测面忽略）model={} err={}", input.model(), e.getMessage());
+            log.warn("usage sample write failed (observation plane ignores it) model={} err={}", input.model(), e.getMessage());
         }
     }
 

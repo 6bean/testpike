@@ -129,7 +129,7 @@ public class PerfDraftServiceImpl implements PerfDraftService {
         writeCallLog(request, handle);
 
         List<Map<String, Object>> steps = parseSteps(handle.result().content());
-        log.info("压测场景草拟应答 projectId={} steps={} model={}",
+        log.info("perf scenario drafting answered projectId={} steps={} model={}",
                 request.projectId(), steps.size(), handle.result().model());
         Map<String, Object> draft = new LinkedHashMap<>();
         draft.put("steps", steps);

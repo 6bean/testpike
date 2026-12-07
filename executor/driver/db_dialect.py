@@ -279,7 +279,7 @@ class ConnectionPool:
         cap = min(c for _, c in self._conns.values())
         while len(self._conns) > cap:
             oldest = next(iter(self._conns))
-            log.warning("连接池达上限 %s，置换最久未用连接（id=%s）", cap, oldest)
+            log.warning("connection pool hit its cap %s; evicting the least-recently-used connection (id=%s)", cap, oldest)
             self._close_quietly(oldest)
         return conn
 
@@ -548,8 +548,8 @@ def _resolve_interval_ms(step: Dict[str, Any], policy: Dict[str, Any]) -> int:
     except (TypeError, ValueError):
         interval = DEFAULT_INTERVAL_MS
     if interval < MIN_INTERVAL_MS:
-        log.warning("sql.assert intervalMs=%s 低于下限，已钳制为 %sms（1s 下限，"
-                    "防高频轮询打爆被测库，04 §2.1.2）", interval, MIN_INTERVAL_MS)
+        log.warning("sql.assert intervalMs=%s below the floor, clamped to %sms (1s floor "
+                    "against high-frequency polling hammering the target DB, doc 04 sec 2.1.2)", interval, MIN_INTERVAL_MS)
         interval = MIN_INTERVAL_MS
     return interval
 

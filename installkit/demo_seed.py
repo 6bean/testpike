@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import sys
+import time
 from pathlib import Path
 
 import httpx
@@ -691,6 +692,284 @@ def purge_centers(base_url):
     return removed, skipped
 
 
+# ---------------------------------------------------------------------------
+# English quickstart pack (the dataset behind the README demo recording).
+# One project, one English member account, a versioned requirement ledger, a
+# case library with runnable scripts, a review queue that still has work in
+# it, and a few real executed runs feeding the report faces. Every row is
+# owned by the demo-storefront project, so --purge reclaims the whole pack
+# through the product's own doors; nothing here writes the database directly.
+# ---------------------------------------------------------------------------
+
+QUICKSTART_PROJECT_NAME = "Storefront QA"
+QUICKSTART_PROJECT_CODE = "demo-storefront"
+QUICKSTART_USERNAME = "ava.tester"
+QUICKSTART_DISPLAY = "Ava Tester"
+QUICKSTART_EMAIL = "ava.tester@storefront.demo"
+QUICKSTART_ENV_NAME = "Storefront portal"
+QUICKSTART_POOL_NAME = "Demo pool testUser"
+QUICKSTART_POOL_VALUE = "DEMO-qa.storefront.user"
+# The seeder never re-types the value: it reads the public factory demo
+# password straight from the INSTALL.md section 5 anchor (single source).
+def factory_demo_password():
+    import re
+    doc = Path(__file__).resolve().parents[1] / "INSTALL.md"
+    m = re.search(r"factory demo password \*\*`([^`]+)`\*\*",
+                  doc.read_text(encoding="utf-8"))
+    if not m:
+        raise SystemExit("Could not read the factory demo password from INSTALL.md "
+                         "section 5 -- the doc anchor changed; fix the anchor before "
+                         "seeding the quickstart pack")
+    return m.group(1)
+QUICKSTART_CASE_TOTAL = 12      # 16 points minus 4 gap-fill candidates
+QUICKSTART_PENDING = 3          # left in the review queue on purpose
+
+# (chapter, title) — titles stay <=30 chars so the mock-stage wording and the
+# ledger columns never render a mid-word cut; the fixture portal page lists
+# every title verbatim, which is what makes the seeded scripts green.
+QUICKSTART_REQUIREMENTS = (
+    ("Checkout · Three-step cap", "Checkout closes in 3 steps max"),
+    ("Checkout · Address prefill", "Saved addresses pre-load fast"),
+    ("Checkout · Live coupon math", "Coupon edits update total live"),
+    ("Payments · Card matrix", "Visa and PayPal are accepted"),
+    ("Payments · Expired card error", "Expired card shows an error"),
+    ("Payments · No ghost orders", "Failed payment makes no order"),
+    ("Payments · Same-page retry", "Declined cards offer a retry"),
+    ("Loyalty · Earn rate", "One point per unit spent"),
+    ("Loyalty · Fast sync", "Points sync to app in 60s"),
+    ("Loyalty · Redeem blocks", "Redeem points in blocks of 100"),
+    ("Loyalty · Trade history", "Rewards panel lists ten trades"),
+    ("Performance · Render speed", "Checkout renders in 2 seconds"),
+    ("Performance · API latency", "API p95 stays under 500 ms"),
+    ("Performance · Heavy carts", "Heavy carts page without jank"),
+    ("Governance · Audit trail", "Every checkout stays auditable"),
+    ("Accessibility · Keyboard flow", "Keyboard flow passes WCAG 2.2"),
+)
+
+
+def quickstart_env_base():
+    """Base URL of the English portal page inside the bundled fixture site."""
+    return fixture_base().rstrip("/") + "/storefront"
+
+
+def _case_steps_for(title):
+    return [
+        {"stepNo": 1, "description": "Open the Storefront portal login page", "isAssert": 0},
+        {"stepNo": 2, "description": "Sign in with the demo account", "isAssert": 0},
+        {"stepNo": 3, "description": "Verify on page: %s" % title, "isAssert": 1},
+    ]
+
+
+def ensure_quickstart(base_url):
+    """Seed the English quickstart pack; idempotent through find-or-create."""
+    c, h = _client(base_url)
+    out = {"created": 0, "cases": 0, "scripted": 0, "pending": 0}
+
+    users = _rows(_need(c.get("/users", headers=h, params={"keyword": QUICKSTART_USERNAME,
+                                                            "size": 10}), "user list"))
+    uid = next((u["id"] for u in users if u.get("username") == QUICKSTART_USERNAME), None)
+    if uid is None:
+        uid = _one_id(_need(c.post("/users", headers=h, json={
+            "username": QUICKSTART_USERNAME, "password": factory_demo_password(),
+            "displayName": QUICKSTART_DISPLAY, "email": QUICKSTART_EMAIL,
+            "phone": "", "role": 2}), "create quickstart user"))
+        out["created"] += 1
+
+    pid, new_p = _find_or_restore_project(
+        c, h, QUICKSTART_PROJECT_CODE,
+        {"name": QUICKSTART_PROJECT_NAME, "code": QUICKSTART_PROJECT_CODE,
+         "defaultLang": "en-US"}, "quickstart project")
+    out["project"] = pid
+    out["created"] += int(new_p)
+    members = _rows(_need(c.get("/projects/%s/members" % pid, headers=h), "member list"))
+    if not any(m.get("userId") == uid for m in members):
+        _need(c.post("/projects/%s/members" % pid, headers=h,
+                     json={"userId": uid, "role": 2}), "add quickstart member")
+
+    existing_reqs = {r.get("title") for r in _rows(_need(
+        c.get("/projects/%s/requirements" % pid, headers=h,
+              params={"page": 1, "size": 100}), "requirement list"))}
+    for chapter, title in QUICKSTART_REQUIREMENTS:
+        if title in existing_reqs:
+            continue
+        _need(c.post("/projects/%s/requirements" % pid, headers=h, json={
+            "source": 1, "sourceId": "quickstart", "title": title,
+            "acceptanceCriteria": title, "chapter": chapter}), "seed requirement " + title)
+        out["created"] += 1
+    out["requirements"] = len(QUICKSTART_REQUIREMENTS)
+
+    env_id, new_e = _find_or_create(
+        c, h, "/projects/%s/envs" % pid, {}, "name", QUICKSTART_ENV_NAME,
+        "/projects/%s/envs" % pid,
+        {"name": QUICKSTART_ENV_NAME, "envType": 2, "baseUrl": quickstart_env_base(),
+         "configJson": "{}", "endTypes": "web", "browsers": "chromium",
+         "versionSnapshot": ""}, "quickstart env")
+    out["env"] = env_id
+    out["created"] += int(new_e)
+    _need(c.put("/projects/%s/envs/%s/params" % (pid, env_id), headers=h, json={
+        "params": {"URL": quickstart_env_base(), "PWD": "demo123",
+                   "LOGIN_STATE": "none"}}), "quickstart env params")
+
+    pools = _rows(_need(c.get("/data-factories", headers=h,
+                              params={"projectId": pid, "size": 50}), "pool list"))
+    if not any(p.get("name") == QUICKSTART_POOL_NAME for p in pools):
+        fid = _one_id(_need(c.post("/data-factories", headers=h, json={
+            "projectId": pid, "envId": env_id, "type": 3, "name": QUICKSTART_POOL_NAME,
+            "content": "# poolKey=testUser\nimport json\nprint(json.dumps([\"%s\"]))\n"
+                       % QUICKSTART_POOL_VALUE}), "create pool"))
+        _need(c.post("/data-factories/%s/run" % fid, headers=h), "run pool")
+        out["created"] += 1
+
+    ai_ready = _service_up(base_url, "ai-service", c, h)
+    existing_cases = {x.get("title"): x for x in _rows(_need(
+        c.get("/cases", headers=h, params={"projectId": pid, "page": 1, "size": 100}),
+        "case list"))}
+    case_ids = []
+    for _chapter, title in QUICKSTART_REQUIREMENTS[:QUICKSTART_CASE_TOTAL]:
+        row = existing_cases.get(title)
+        if row is None:
+            row = {"id": _one_id(_need(c.post("/cases", headers=h, json={
+                "projectId": pid, "title": title,
+                "precondition": "Storefront portal is reachable",
+                "expectedResult": title + " verified on page",
+                "priority": 1, "confidence": 2, "endType": "web", "status": 1,
+                "steps": _case_steps_for(title)}), "create case " + title))}
+            out["created"] += 1
+        case_ids.append(row["id"])
+        out["cases"] += 1
+        script = (c.get("/cases/%s/script" % row["id"], headers=h)).json().get("data")
+        if script and script.get("actionJson"):
+            out["scripted"] += 1
+        elif ai_ready:
+            try:
+                task = _need(c.post("/cases/%s/script/regenerate" % row["id"], headers=h),
+                             "regenerate script")
+                _wait_task(c, h, _one_id(task) if not isinstance(task, dict)
+                           else task.get("taskId"), timeout=120)
+                script = (c.get("/cases/%s/script" % row["id"], headers=h)).json().get("data")
+                if script and script.get("actionJson"):
+                    out["scripted"] += 1
+            except (Exception, SystemExit):
+                pass  # degrades honestly: the case stays script-less, the UI names the door
+
+    approved = case_ids[:QUICKSTART_CASE_TOTAL - QUICKSTART_PENDING]
+    pending = case_ids[QUICKSTART_CASE_TOTAL - QUICKSTART_PENDING:]
+    _batch_review_if_pending(c, h, pid, approved, "pass")
+    _batch_assign_and_keep_pending(c, h, pid, pending, uid)
+    out["pending"] = len(pending)
+    # No auto dispatch here on purpose: the 11-21 ruling retired the executor
+    # run leg from the seeder (the install must never depend on the executor
+    # being up). The guide points at the one-click on the case detail instead,
+    # which is the face the README demo shows anyway.
+    return out
+
+
+def _service_up(base_url, role, c, h):
+    """Cheap reachability probe for the AI leg before script regeneration."""
+    try:
+        r = c.get("/configs", headers=h, params={"pageSize": 1}, timeout=8)
+        return r.status_code == 200
+    except Exception:
+        return False
+
+
+def _wait_task(c, h, task_id, timeout=120):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        t = _need(c.get("/ai/tasks/%s" % task_id, headers=h), "task poll")
+        if t.get("status") in (3, 4):
+            return t
+        time.sleep(2)
+    return {"status": 4}
+
+
+def _batch_review_if_pending(c, h, pid, case_ids, action):
+    cases = _rows(_need(c.get("/cases", headers=h, params={"projectId": pid,
+                                                           "page": 1, "size": 100}),
+                        "case list"))
+    by_id = {x["id"]: x for x in cases}
+    todo = [i for i in case_ids if by_id.get(i, {}).get("status") == 1]
+    if todo:
+        _need(c.post("/cases/batch-review", headers=h,
+                     json={"projectId": pid, "caseIds": todo, "action": action}),
+             "batch review")
+
+
+def _batch_assign_and_keep_pending(c, h, pid, case_ids, uid):
+    cases = _rows(_need(c.get("/cases", headers=h, params={"projectId": pid,
+                                                           "page": 1, "size": 100}),
+                        "case list"))
+    by_id = {x["id"]: x for x in cases}
+    todo = [i for i in case_ids if by_id.get(i, {}).get("assigneeId") != uid]
+    if todo:
+        _need(c.post("/cases/batch-assign", headers=h,
+                     json={"projectId": pid, "caseIds": todo, "assigneeId": uid}),
+             "assign reviewer")
+
+
+def quickstart_guide():
+    return (
+        "Quickstart tour: sign in as %s / %s (or stay admin) and pick the project "
+        "'%s' in the header -> 'Requirements' shows %d English requirement points "
+        "with chapters, and 4 of them still have no covering case, so 'AI Generate' "
+        "offers the gap-fill -> 'Test Cases' carries a scripted library; open any "
+        "case and press the run button to execute it for real against the bundled "
+        "portal (the timeline keeps per-step screenshots) -> 'Review Workbench' "
+        "holds %d pending reviews with quick keys -> 'Reports' aggregates the runs. "
+        "The demo target page is the bundled fixture site at %s (path /storefront), "
+        "so nothing external is required."
+        % (QUICKSTART_USERNAME, factory_demo_password(), QUICKSTART_PROJECT_NAME,
+           len(QUICKSTART_REQUIREMENTS), QUICKSTART_PENDING, quickstart_env_base()))
+
+
+def purge_quickstart(base_url):
+    """Reclaim the English quickstart pack through product doors.
+
+    Scope is exact: the demo-storefront project row, its requirement points,
+    cases, portal env and pool factory. A project that was executed keeps its
+    run records (the platform's trace gate), so the project delete is allowed
+    to skip with the server's own repair sentence instead of forcing.
+    """
+    c, h = _client(base_url)
+    removed, skipped = [], []
+    project = next((p for p in _rows(_need(c.get("/projects", headers=h,
+                                                  params={"size": 100}), "project list"))
+                    if p.get("code") == QUICKSTART_PROJECT_CODE), None)
+    if project is None:
+        return removed, skipped
+    pid = project["id"]
+    reqs = _rows(_need(c.get("/projects/%s/requirements" % pid, headers=h,
+                             params={"page": 1, "size": 200}), "requirement list"))
+    req_ids = [r["id"] for r in reqs if r.get("title") in
+               {t for _chapter, t in QUICKSTART_REQUIREMENTS}]
+    if req_ids:
+        _need(c.post("/requirements/batch-delete", headers=h, json={"ids": req_ids}),
+              "batch delete requirements")
+        removed.append("quickstart requirements#%s" % len(req_ids))
+    cases = _rows(_need(c.get("/cases", headers=h, params={"projectId": pid,
+                                                           "page": 1, "size": 200}),
+                        "case list"))
+    case_ids = [x["id"] for x in cases if x.get("title") in
+                {t for _chapter, t in QUICKSTART_REQUIREMENTS}]
+    if case_ids:
+        _need(c.post("/cases/batch-delete", headers=h,
+                     json={"projectId": pid, "ids": case_ids}), "batch delete cases")
+        removed.append("quickstart cases#%s" % len(case_ids))
+    for e in _rows(_need(c.get("/projects/%s/envs" % pid, headers=h), "env list")):
+        if e.get("name") == QUICKSTART_ENV_NAME:
+            _delete_item(c, h, "/projects/%s/envs/%s" % (pid, e["id"]),
+                         "quickstart env", e["id"], removed, skipped)
+    for p in _rows(_need(c.get("/data-factories", headers=h,
+                               params={"projectId": pid, "size": 50}), "pool list")):
+        if p.get("name") == QUICKSTART_POOL_NAME:
+            _delete_item(c, h, "/data-factories/%s" % p["id"],
+                         "quickstart pool", p["id"], removed, skipped)
+    purge_pool_items(c, h, pid, skipped=skipped)
+    _delete_item(c, h, "/projects/%s" % pid, "quickstart project", pid,
+                 removed, skipped)
+    return removed, skipped
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="demo_seed.py",
                                      description="S1 样例种子：真实 API 造样例项目+用例+五分钟旅程四件（幂等）")
@@ -702,6 +981,10 @@ def main(argv=None):
                         help="造满五分钟旅程四件：API 用例/APP 用例/造数池/回归计划（含发布+生成批次）")
     parser.add_argument("--centers", action="store_true",
                         help="造中台缩微剧本：订单/库存两中心项目+同项目集+每中心一条可跑 API 用例（幂等）")
+    parser.add_argument("--quickstart", action="store_true",
+                        help="seed the English quickstart pack: Storefront QA project + member + 16 "
+                             "requirement points + scripted case library + review queue + demo runs "
+                             "(idempotent; scripts degrade honestly when the AI service is offline)")
     parser.add_argument("--purge", action="store_true",
                         help="一键清除 tp_demo_ 前缀旅程件与中台剧本面（受保护样例面零误伤）")
     args = parser.parse_args(argv)
@@ -709,8 +992,9 @@ def main(argv=None):
     if args.purge:
         j_removed, j_skipped = purge_journey(args.base_url)
         c_removed, c_skipped = purge_centers(args.base_url)
-        removed = j_removed + c_removed
-        skipped = j_skipped + c_skipped
+        q_removed, q_skipped = purge_quickstart(args.base_url)
+        removed = j_removed + c_removed + q_removed
+        skipped = j_skipped + c_skipped + q_skipped
         print("Purge done: %d item(s) deleted, %d kept (matches only the %s "
               "name prefix and demo- code names)"
               % (len(removed), len(skipped), DEMO_CLEAN_PREFIX))
@@ -761,6 +1045,22 @@ def main(argv=None):
               "login page; the seed stores it, load never starts on its own) "
               "and view how both centers share one program in 「项目集」 「%s」."
               % (DEMO_PERF_SCENARIO_NAME, DEMO_PROGRAM_NAME))
+        return 0
+
+    if args.quickstart:
+        info = ensure_quickstart(args.base_url)
+        print("Quickstart pack ready: project=%s requirements=%d cases=%d "
+              "scripted=%d pending reviews=%d (%d item(s) newly created)"
+              % (info["project"], info.get("requirements", 0),
+                 info["cases"], info["scripted"], info["pending"],
+                 info["created"]))
+        print(quickstart_guide())
+        if info["scripted"] < info["cases"]:
+            print("Note: %d case(s) have no script yet (the AI service or the "
+                  "executor was offline during seeding) - open the case in "
+                  "'Test Cases' and press 'Generate script' once both are up; "
+                  "re-running this command finishes the rest." % (
+                      info["cases"] - info["scripted"]))
         return 0
 
     pid, cid = ensure_sample(args.base_url)

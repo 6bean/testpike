@@ -38,11 +38,26 @@
           data-test="journey-progress"
         />
         <div class="journey-card-foot text-secondary">{{ footText(j) }}</div>
-        
+
+        <!-- Vision remediation B2: the device setup route used to render its full
+             multi-line walkthrough inline in every card missing hardware. It now
+             keeps a one-line summary plus a disclosure toggle; the route literals
+             stay reachable in the expanded panel and never navigate the card. -->
         <div v-if="hasDeviceGuide(j)" class="journey-device-guide" data-test="journey-device-guide">
-          <p class="guide-reason">{{ t('journey.deviceGuideReason') }}</p>
-          <p class="guide-path">{{ t('journey.deviceGuidePath') }}</p>
-          <p class="guide-ayout text-secondary">{{ t('journey.deviceGuideWayOut') }}</p>
+          <button
+            type="button"
+            class="guide-toggle"
+            :data-test="`journey-device-guide-toggle-${j.id}`"
+            :aria-expanded="guideOpen.has(j.id) ? 'true' : 'false'"
+            @click.stop="toggleGuide(j.id)"
+          >
+            {{ t('journey.deviceGuideReason') }}
+            <el-icon class="guide-toggle-caret" :class="{ 'is-open': guideOpen.has(j.id) }"><ArrowDown /></el-icon>
+          </button>
+          <div v-show="guideOpen.has(j.id)" class="guide-detail" :data-test="`journey-device-guide-detail-${j.id}`">
+            <p class="guide-path">{{ t('journey.deviceGuidePath') }}</p>
+            <p class="guide-ayout text-secondary">{{ t('journey.deviceGuideWayOut') }}</p>
+          </div>
         </div>
       </div>
     </div>
@@ -54,7 +69,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { Select } from '@element-plus/icons-vue'
+import { ArrowDown, Select } from '@element-plus/icons-vue'
 import { quickJourneys, computeJourneyProgress, missingHardwareSteps, type JourneyProgress, type QuickJourney } from '@/config/journeys'
 import { runJourneyProbes } from '@/utils/journeyProbes'
 import { useAuthStore } from '@/stores/auth'
@@ -65,6 +80,14 @@ const authStore = useAuthStore()
 
 const outcomes = ref<Record<string, { ok: boolean; count: number }>>({})
 
+const guideOpen = ref(new Set<string>())
+
+function toggleGuide(id: string): void {
+  const next = new Set(guideOpen.value)
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  guideOpen.value = next
+}
 
 const probeProjectId = computed(() => authStore.projects[0]?.projectId ?? null)
 
@@ -120,7 +143,7 @@ function footText(j: QuickJourney): string {
   const p = progressFor(j)
   if (p.unreachable) return t('journey.unreachable')
   if (p.percent === 100) return t('journey.doneMark')
-  return `${p.doneSteps}/${p.totalSteps} · ${t('journey.openGo')}`
+  return `${p.doneSteps}/${p.totalSteps} · ${t(j.goActionKey)}`
 }
 
 function goJourney(j: QuickJourney): void {
@@ -194,8 +217,19 @@ function onVisibility(): void {
 
 .journey-cards {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  /* Vision remediation B4: auto-fit let six cards wrap as 5+1 and strand the
+     last one beside empty space. Fixed three-up keeps the grid 3x2 on wide
+     screens (two balanced rows), 2-up on medium, single column on narrow. */
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
+
+  @media (max-width: 1280px) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  @media (max-width: 860px) {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .journey-card {
@@ -238,7 +272,12 @@ function onVisibility(): void {
   padding: 2px 8px;
   border-radius: 10px;
   background: var(--tp-bg-elevated, rgb(128 128 128 / 12%));
-  color: var(--tp-text-secondary);
+  /* Vision remediation B6: unchecked step pills put secondary text on the
+     elevated background under WCAG AA in both themes. The resting state now
+     uses the primary text color plus an outline so every pill stays legible;
+     state colors below still carry done/bad/need-device semantics. */
+  color: var(--tp-text-primary);
+  border: 1px solid var(--tp-border, rgb(128 128 128 / 28%));
 
   &.step-done {
     color: var(--tp-success);
@@ -265,7 +304,37 @@ function onVisibility(): void {
 }
 
 .journey-device-guide {
-  margin-top: 8px;
+  margin-top: 4px;
+}
+
+.guide-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--tp-warning);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+
+  &:hover {
+    background: var(--tp-bg-elevated, rgb(128 128 128 / 10%));
+  }
+}
+
+.guide-toggle-caret {
+  transition: transform 0.15s ease;
+
+  &.is-open {
+    transform: rotate(180deg);
+  }
+}
+
+.guide-detail {
   padding: 6px 8px;
   border-left: 2px solid var(--tp-warning);
   border-radius: 4px;
@@ -275,11 +344,6 @@ function onVisibility(): void {
     margin: 0 0 2px;
     font-size: 11px;
     line-height: 1.5;
-  }
-
-  .guide-reason {
-    color: var(--tp-warning);
-    font-weight: 600;
   }
 }
 </style>

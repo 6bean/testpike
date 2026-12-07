@@ -49,14 +49,14 @@ public class SpecExtractConsumer {
     }
 
     private void consume(AiSpecExtractMessage message) {
-        log.info("通道 B 抽取任务消费 documentId={} projectId={} modelHint={}",
+        log.info("channel B extraction task consumed documentId={} projectId={} modelHint={}",
                 message.documentId(), message.projectId(), message.modelHint());
         String dedupKey = "ai-spec-extract:" + message.documentId() + ":" + message.publishToken();
         String token = UUID.randomUUID().toString();
         ConsumeOutcome outcome = consumeSupport.consumeOnce(dedupKey, token,
                 () -> idempotentRunner.run(message, token), CONSUME_LEASE_MILLIS);
         if (outcome == ConsumeOutcome.DUPLICATE) {
-            log.info("通道 B 抽取任务重复投递幂等跳过 documentId={}", message.documentId());
+            log.info("channel B extraction duplicate delivery skipped (idempotent) documentId={}", message.documentId());
             Map<String, Object> before = new LinkedHashMap<>();
             before.put("documentId", message.documentId());
             before.put("publishToken", message.publishToken());
@@ -65,7 +65,7 @@ public class SpecExtractConsumer {
         }
         // noise reduction: document row already deleted -> ack + skip audit
         if (outcome == ConsumeOutcome.ENTITY_GONE_SKIPPED) {
-            log.info("通道 B 抽取实体已删除降噪跳过 documentId={}", message.documentId());
+            log.info("channel B extraction entity deleted, skipped quietly documentId={}", message.documentId());
             Map<String, Object> before = new LinkedHashMap<>();
             before.put("documentId", message.documentId());
             before.put("publishToken", message.publishToken());

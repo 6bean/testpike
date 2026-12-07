@@ -11,10 +11,27 @@
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 [![Good first issues](https://img.shields.io/badge/good%20first%20issues-open-green)](https://github.com/6bean/testpike/labels/good%20first%20issue)
 
-testPike turns requirement documents into structured test cases and executable scripts, runs them
-on real browsers, real devices and real load engines, and learns from every review and every
-failure. One closed loop: **requirements → AI generation → human review → real execution →
-operations & governance → feedback back into prompts, skills and samples.**
+testPike is an all-in-one, self-evolving **AI test platform** — not just a case generator. It
+carries the whole testing lifecycle in one place: requirement extraction, AI case design and
+review, **API testing and orchestration, interface mocking, mobile-app automation, performance
+testing, data factories**, a real browser/device/load **executor cluster**, plus traceability,
+reports, defects, cost governance and an AI copilot that learns from every review and failure.
+
+Its signature closed loop starts from documents but runs everything for real:
+
+> **requirements → AI generation → human review → real execution (web · API · app · mock ·
+> perf) → operations & governance → feedback back into prompts, skills and samples.**
+
+Eight capability families, one console:
+
+- **Requirements & AI cases** — evidence-anchored extraction, cost-estimated generation, review workbench
+- **API testing** — collections, auth/signature presets, schema & WebSocket assertions, response diffing, CI verdicts
+- **Interface mocking** — standalone mock-server, rule/scenario matching, traffic capture, AI-fallback stubs
+- **App automation** — device wall, reservations, Android real/emulator runs, pluggable engines
+- **Performance** — Gatling / k6 / JMeter, installer-swappable, SLA-gated
+- **Data factories** — pooled test-data generation for cases and flows
+- **Execution & insight** — executor cluster with self-heal, plans, program dashboards, report center, defects
+- **Self-evolution** — per-page AI copilot, MCP in both directions, review/failure feedback into prompts & skills
 
 ![testPike closed-loop walkthrough: requirement ledger, AI generation with cost estimate, review
 workbench, execution center and reports](assets/img/readme/demo-closed-loop.gif)
@@ -37,8 +54,9 @@ pgvector knowledge · MCP in both directions · runs fully offline on a built-in
 | --- | --- |
 | ![testPike dashboard: quick journeys, executor and device status, review and defect counters](assets/img/readme/dashboard-light.png) | ![testPike case library table: case number, objective, priority, confidence, review status, tags and row actions](assets/img/readme/case-library-light.png) |
 
-*Captured from a live stack running the built-in mock LLM (no external API key); the project shown is the
-factory demo project that ships with the first-install seed.*
+*Captured from a live stack running the built-in mock LLM (no external API key); the project shown is
+the English Storefront QA quickstart dataset, seeded by the first-install demo-data option (on by
+default, fully removable with `installkit/demo_seed.py --purge`).*
 
 ## Features
 

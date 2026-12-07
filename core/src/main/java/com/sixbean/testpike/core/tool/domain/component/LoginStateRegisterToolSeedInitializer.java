@@ -78,12 +78,12 @@ public class LoginStateRegisterToolSeedInitializer implements ApplicationRunner 
     public void run(ApplicationArguments args) {
         try {
             int created = seedMissing();
-            log.info("内置登录态登记写工具种子核对完成：新注册 {} 件（session.login-state.register，走审批链发布态；0=已在位）", created);
+            log.info("built-in login-state-register write tool seed check complete: {} newly registered row(s) (session.login-state.register; published through the approval chain; 0 = already present)", created);
         } catch (RuntimeException e) {
             // A seed failure must not block startup (the tool can be
             // registered by hand on the tool page); the reason is surfaced
             // as ERROR so the log-noise gate always sees a broken schema.
-            log.error("内置登录态登记写工具种子注册失败（不影响启动，可在工具页手工注册）: {}", e.getMessage(), e);
+            log.error("built-in login-state register write tool seed registration failed (startup unaffected; register it on the Tools page): {}", e.getMessage(), e);
         }
     }
 
@@ -98,7 +98,7 @@ public class LoginStateRegisterToolSeedInitializer implements ApplicationRunner 
                 continue;
             }
             if (nameSquatted(intent)) {
-                log.warn("内置登录态登记写工具 {} 的契约名称已被人工工具占用，跳过种子注册（请人工核对）", intent);
+                log.warn("built-in login-state registerwrite tool {} collides with a manual tool contract name, seed skipped (manual review needed)", intent);
                 continue;
             }
             registerPublished(intent);

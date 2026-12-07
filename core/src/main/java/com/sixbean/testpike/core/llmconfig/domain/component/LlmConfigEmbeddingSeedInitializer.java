@@ -75,12 +75,12 @@ public class LlmConfigEmbeddingSeedInitializer implements ApplicationRunner {
         try {
             int created = seedIfMissing();
             if (created > 0) {
-                log.info("已补齐默认向量模型清单行（{}，{} 维，网关基址取自 LLM_BASE_URL）",
+                log.info("the default embedding-model catalog row was seeded ({} dimensions {}, gateway base taken from LLM_BASE_URL)",
                         MODEL_NAME, EMBEDDING_DIMENSION);
             }
         } catch (RuntimeException e) {
             // Seeding must never block startup; the admin page can register the row manually.
-            log.warn("默认向量模型清单行种子失败（不影响启动，可在大模型配置页手工注册）: {}", e.getMessage());
+            log.warn("default embedding-model catalog seed failed (startup unaffected; register it manually on the Model Settings page): {}", e.getMessage());
         }
     }
 
@@ -107,8 +107,8 @@ public class LlmConfigEmbeddingSeedInitializer implements ApplicationRunner {
             return 1;
         }
         if (gatewayBaseUrl == null || gatewayBaseUrl.isBlank()) {
-            log.warn("未配置 LLM_BASE_URL（OpenAI 兼容网关基址），跳过默认向量模型清单行注册；"
-                    + "配置后重启 core 或在大模型配置页手工注册即可");
+            log.warn("LLM_BASE_URL (the OpenAI-compatible gateway base) is unset, the default embedding-model catalog row is not registered; "
+                    + "after configuring it, restart core or register it on the Model Settings page");
             return 0;
         }
         String apiKey = gatewayApiKey == null || gatewayApiKey.isBlank()

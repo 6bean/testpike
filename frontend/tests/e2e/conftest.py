@@ -111,6 +111,28 @@ def _env_int(name: str):
 # so families import this single source instead of restating the literal.
 MOUNT_BUDGET_MS = _env_int("TP_E2E_MOUNT_BUDGET_MS") or 20000
 
+# Single-source waiter for the AI generate batch channel. Submitting a
+# requirement while auto-enumerate is on (factory default) swaps the view to
+# the batch panel, so the settled verdict is read off the batch progress
+# counter (done/total) plus the zero-failure marker, not the single-mode task
+# tag. Consumed by every spectrum that drives submit-to-completion on screen;
+# specs must not re-implement the polling loop (one implementation, R40).
+# Ceiling is hot-configurable through TP_E2E_GEN_SETTLE_MS (default 300000).
+def wait_ai_batch_settled(page, settle_ms: int = 0) -> str:
+    budget = settle_ms or (_env_int("TP_E2E_GEN_SETTLE_MS") or 300000)
+    panel = page.locator('[data-test="ai-gen-batch-panel"]')
+    expect(panel).to_be_visible(timeout=MOUNT_BUDGET_MS)
+    progress = page.locator('[data-test="ai-gen-batch-progress-count"]')
+    expect(progress).to_be_visible(timeout=MOUNT_BUDGET_MS)
+    deadline = time.monotonic() + budget / 1000
+    while time.monotonic() < deadline:
+        m = re.search(r"(\d+)/(\d+)", progress.inner_text())
+        if m and int(m.group(2)) > 0 and m.group(1) == m.group(2):
+            expect(panel).to_contain_text(re.compile("失败 0\\b"), timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
+            return m.group(0)
+        page.wait_for_timeout(2000)
+    raise AssertionError(f"batch run did not settle within {budget} ms: {progress.inner_text()!r}")
+
 # P16 lazy-route warm: vite compiles chat-route chunks on first hit and
 # re-optimizes deps whenever a parallel chain edits the frontend. The r1388
 # family-2 storm round failed the first chat-panel expect in four specs
@@ -1334,7 +1356,7 @@ def logged_in(page, collectors):
             page.goto(f"{BASE_URL}/#/login", wait_until="domcontentloaded")
             page.evaluate(f"() => {{ localStorage.setItem('tp_access_token', '{token}'); localStorage.setItem('tp_refresh_token', '{refresh}'); localStorage.setItem('tp_onboarding_dismissed', '1') }}")
             page.goto(f"{BASE_URL}/#/dashboard", wait_until="domcontentloaded")
-            expect(page.locator('[data-test="my-project-table"]').first).to_be_visible(timeout=15000)
+            expect(page.locator('[data-test="my-project-table"]').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
             return page
         except LoginRejected:
             raise
@@ -1394,7 +1416,7 @@ def inject_user_token(page, username: str, password: str):
         page.goto(f"{BASE_URL}/#/dashboard", wait_until="domcontentloaded")
         page.reload(wait_until="domcontentloaded")
         try:
-            expect(page.locator('[data-test="my-project-table"]').first).to_be_visible(timeout=15000)
+            expect(page.locator('[data-test="my-project-table"]').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
             return page
         except AssertionError:
             if attempt == 2:
@@ -1673,14 +1695,14 @@ def open_spec_import_dialog(page, project_name):
     return dialog
 
 
-def nav_to(page, menu_text, url_fragment, target_selector, timeout=10000, submenu=None):
+def nav_to(page, menu_text, url_fragment, target_selector, timeout=MOUNT_BUDGET_MS, submenu=None):
     pass
     if submenu:
         titles = submenu if isinstance(submenu, (list, tuple)) else (submenu,)
         for level in titles:
             title = page.locator(f'.el-sub-menu__title:has-text("{level}")').first
             sub = page.locator(f'.el-sub-menu:has(> .el-sub-menu__title:has-text("{level}"))').first
-            title.wait_for(state="visible", timeout=10000)
+            title.wait_for(state="visible", timeout=timeout)
             for _ in range(3):
                 if "is-opened" in (sub.get_attribute("class") or ""):
                     break
@@ -2121,3 +2143,14 @@ def trial_run_api(api, case_id, project_id) -> int:
     r = api.post(f"/cases/{case_id}/trial-run", json={"envId": env_id})
     assert r.status_code == 200 and r.json().get("code") == "0", f"试运行失败: {r.text[:300]}"
     return r.json()["data"]["taskId"]
+
+
+def llm_row_action(page, row, anchor: str) -> None:
+    """Open a config row's ⋯ action menu and click one of its items.
+
+    Secondary verbs (delete / replay verdict) live behind one ⋯ button; the
+    menu element is teleported to body, so the item is matched by visibility
+    instead of row scope. Single-source helper for every llm-config spectrum.
+    """
+    row.locator('[data-test="llm-row-more-btn"]').first.click()
+    page.locator(f'[data-test="{anchor}"]:visible').first.click()

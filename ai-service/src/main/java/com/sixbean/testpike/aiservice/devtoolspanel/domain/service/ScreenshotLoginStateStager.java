@@ -91,7 +91,7 @@ public class ScreenshotLoginStateStager {
         } catch (RuntimeException legFailure) {
             // Message only — the exception text of our own legs never carries
             // a row value, and third-party OCR errors are logged as-is.
-            log.warn("截图登录态解析暂存降级 sessionId={} err={}",
+            log.warn("screenshot login-state staging degraded sessionId={} err={}",
                     chatSessionId, legFailure.getMessage());
             return PanelStageOutcome.NONE;
         }

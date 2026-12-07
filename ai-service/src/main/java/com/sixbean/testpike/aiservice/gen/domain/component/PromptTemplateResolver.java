@@ -66,13 +66,13 @@ public class PromptTemplateResolver {
                 try {
                     coreGateway.pinTemplate(taskId, brief.id());
                 } catch (Exception e) {
-                    log.warn("Prompt 模板钉住回填失败 taskId={} templateId={}（选中不回退，下轮重钉）: {}",
+                    log.warn("prompt template pin write-back failed taskId={} templateId={} (the choice stands, re-pinned next round): {}",
                             taskId, brief.id(), e.getMessage());
                 }
             }
             return java.util.Optional.of(brief);
         } catch (Exception e) {
-            log.warn("Prompt 模板选择链路异常 name={} projectId={}（降级内置默认，禁炸生成）: {}",
+            log.warn("prompt template selection raised name={} projectId={} (degrading to the built-in default, generation never breaks): {}",
                     name, projectId, e.getMessage());
             return java.util.Optional.empty();
         }

@@ -4,7 +4,7 @@ import uuid
 import pytest
 from playwright.sync_api import expect
 
-from conftest import nav_to, row_cmd, assert_no_errors
+from conftest import nav_to, row_cmd, assert_no_errors, MOUNT_BUDGET_MS
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 
@@ -57,8 +57,10 @@ def test_f3_list_render_and_filter(logged_in, api_client, collectors, uniq):
     _mk_case(api_client, pid, uniq, "搜索功能验证", 1, 2, 3)
 
     page.reload(wait_until="domcontentloaded")
-    expect(page.locator('[data-test="my-project-table"]')).to_be_visible()
-    expect(page.locator('[data-test="my-project-table"]')).to_contain_text(pname)
+    # Bare expects default to 5s, which a reload under build storms does not
+    # fit; the mount budget key is the single source for SPA re-render waits.
+    expect(page.locator('[data-test="my-project-table"]').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
+    expect(page.locator('[data-test="my-project-table"]')).to_contain_text(pname, timeout=MOUNT_BUDGET_MS)
 
     nav_to(page, "用例管理", "/cases", '[data-test="case-page"]', submenu="设计用例")
     _select_project(page, pname)

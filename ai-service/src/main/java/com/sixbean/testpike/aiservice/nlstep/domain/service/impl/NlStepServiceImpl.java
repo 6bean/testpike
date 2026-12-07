@@ -107,7 +107,7 @@ public class NlStepServiceImpl implements NlStepService {
         writeCallLog(request, handle);
 
         List<Map<String, Object>> steps = parseSteps(handle.result().content());
-        log.info("自然语言步骤生成应答 projectId={} engine={} steps={} model={}",
+        log.info("natural-language step generation answered projectId={} engine={} steps={} model={}",
                 request.projectId(), request.engineCode(), steps.size(), handle.result().model());
         Map<String, Object> draft = new LinkedHashMap<>();
         draft.put("steps", steps);

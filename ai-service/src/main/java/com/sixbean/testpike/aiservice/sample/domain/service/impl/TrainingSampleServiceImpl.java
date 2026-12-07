@@ -57,7 +57,7 @@ public class TrainingSampleServiceImpl implements TrainingSampleService {
             default -> null;
         };
         if (payload == null) {
-            log.info("D2 样本沉淀零动作 caseId={} action={}（不满足沉淀条件）", caseId, message.action());
+            log.info("D2 sample distillation took no action caseId={} action={} (promotion conditions not met)", caseId, message.action());
             return;
         }
         String type = message.action().equals("REJECT") ? TYPE_REJECT : TYPE_DIFF;
@@ -94,7 +94,7 @@ public class TrainingSampleServiceImpl implements TrainingSampleService {
         }
         Integer base = baseVersionBelowHead(coreGateway.listCaseVersions(caseId), headVersion);
         if (base == null) {
-            log.info("D2 修改差异基准版本缺失 caseId={} head={}（版本史无更旧评审态变更行）", caseId, headVersion);
+            log.info("D2 modification diff lacks a baseline version caseId={} head={} (no older reviewed-state change row in the version history)", caseId, headVersion);
             return null;
         }
         return coreGateway.getCaseVersionDiff(caseId, headVersion, base);
@@ -136,6 +136,6 @@ public class TrainingSampleServiceImpl implements TrainingSampleService {
                 .addValue("sourceVersion", sourceVersion);
         jdbc.update("INSERT INTO tp_training_sample (case_id, sample_type, sample_json, source_version) "
                 + "VALUES (:caseId, :sampleType, :sampleJson::jsonb, :sourceVersion)", params);
-        log.info("D2 样本沉淀入库 caseId={} type={} version={}", caseId, sampleType, sourceVersion);
+        log.info("D2 training sample stored caseId={} type={} version={}", caseId, sampleType, sourceVersion);
     }
 }

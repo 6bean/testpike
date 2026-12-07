@@ -115,10 +115,10 @@ public class DeadLetterAutoReplayScheduler {
             int replayed = runAutoReplayRound();
             int alerted = checkBacklogAlert(readInt(BACKLOG_THRESHOLD_KEY, DEFAULT_BACKLOG_THRESHOLD));
             if (replayed > 0 || alerted > 0) {
-                log.info("死信自动补投回路本轮完成：补投 {} 条、积压告警 {} 封", replayed, alerted);
+                log.info("dead-letter auto-replay round finished: {} replayed, {} backlog alerts", replayed, alerted);
             }
         } catch (Exception e) {
-            log.warn("死信自动补投回路失败（下一轮自动续跑，补投幂等）: {}", e.getMessage());
+            log.warn("dead-letter auto-replay round failed (resumes automatically next round, replay is idempotent): {}", e.getMessage());
             jobRunner.alert("dlqAutoReplay", e);
         }
     }
@@ -182,7 +182,7 @@ public class DeadLetterAutoReplayScheduler {
                 } catch (RuntimeException ex) {
                     // Per-row guard trips (row already flipped, replay rejected downstream):
                     // skip and keep the batch moving — replayEach posture.
-                    log.info("自动补投跳过行 {}: {}", id, ex.getMessage());
+                    log.info("auto-replay skipped row {}: {}", id, ex.getMessage());
                 }
             }
         }
@@ -213,7 +213,7 @@ public class DeadLetterAutoReplayScheduler {
                                 + "请人工核实上游故障原因后按需重新入库",
                         AUTO_VOID_OPERATOR);
             } catch (RuntimeException ex) {
-                log.info("自动作废跳过行 {}: {}", id, ex.getMessage());
+                log.info("auto-void skipped row {}: {}", id, ex.getMessage());
                 continue;
             }
             if (flipped) {
@@ -233,7 +233,7 @@ public class DeadLetterAutoReplayScheduler {
                                 + "请在系统管理-死信队列查看该记录的失败原因并决定后续处理。",
                         "MQ_DLQ_AUTO_VOID:" + ledgerId + ":" + hourWindow + ":" + adminId));
             } catch (Exception e) {
-                log.warn("自动作废升级通知发送失败（ledger={}）: {}", ledgerId, e.getMessage());
+                log.warn("auto-void escalation notice failed (ledger={}): {}", ledgerId, e.getMessage());
             }
         }
     }
@@ -262,7 +262,7 @@ public class DeadLetterAutoReplayScheduler {
                         "MQ_DLQ_BACKLOG:" + hourWindow + ":" + adminId));
                 created++;
             } catch (Exception e) {
-                log.warn("MQ_DLQ_BACKLOG 站内信发送失败（接收人id={}）: {}", adminId, e.getMessage());
+                log.warn("MQ_DLQ_BACKLOG inbox notice failed (recipient id={}): {}", adminId, e.getMessage());
             }
         }
         return created;

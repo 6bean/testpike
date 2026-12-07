@@ -82,12 +82,12 @@ public class AnalysisToolSeedInitializer implements ApplicationRunner {
         try {
             int created = seedMissing();
             if (created > 0) {
-                log.info("已注册内置只读分析工具 {} 件（分析函数族，走审批链发布态）", created);
+        log.info("seeded built-in read-only analysis tools: {} row(s)(analysis function family; published through the approval chain)", created);
             }
         } catch (RuntimeException e) {
             // A seed failure must not block startup (the tool page can register
             // it by hand); the reason goes to the log in plain words.
-            log.warn("内置只读分析工具种子注册失败（不影响启动，可在工具页手工注册）: {}", e.getMessage());
+            log.warn("built-in read-only analysis tool seed registration failed (startup unaffected; register it on the Tools page): {}", e.getMessage());
         }
     }
 
@@ -107,7 +107,7 @@ public class AnalysisToolSeedInitializer implements ApplicationRunner {
                 continue;
             }
             if (nameSquatted(function)) {
-                log.warn("内置只读分析工具 {} 的展示名称已被人工工具占用，跳过种子注册（请人工核对）",
+                log.warn("built-in read-only analysis tool {} has its display name occupied by a manual tool, seed skipped (manual review needed)",
                         toolName(function));
                 continue;
             }
@@ -142,7 +142,7 @@ public class AnalysisToolSeedInitializer implements ApplicationRunner {
         if (registryFunction == null) {
             // Registry-renaming guard: a stale literal is skipped with a trace,
             // never a half-registered row that breaks startup.
-            log.warn("只读分析函数 {} 不在函数注册表内，跳过种子注册", function);
+            log.warn("read-only analysis function {} is not in the function registry, seed skipped", function);
             return;
         }
         String spec = "{\"function\":\"" + function + "\"}";

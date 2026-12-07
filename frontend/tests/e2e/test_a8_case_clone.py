@@ -1,19 +1,17 @@
 
 import re
-import subprocess
 import time
 
 import httpx
 from playwright.sync_api import expect
 
-from conftest import API_BASE, BASE_URL, api_login, assert_no_errors, inject_token, inject_user_token
+from conftest import MOUNT_BUDGET_MS, API_BASE, BASE_URL, api_login, assert_no_errors, inject_token, inject_user_token, sql_query
 
 
-def sql(q):
-    r = subprocess.run(
-        ["docker", "exec", "testpike-postgres", "psql", "-U", "testpike", "-d", "testpike", "-tAc", q],
-        check=True, capture_output=True, text=True)
-    return r.stdout.strip()
+# Direct database touch goes through the conftest single source: a hardcoded
+# database name reads another chain's rows whenever the suite runs on a
+# parallel slot (slot env resolves the schema owned by this chain).
+sql = sql_query
 
 
 def case_row(case_no):
@@ -31,14 +29,14 @@ def case_row(case_no):
 
 def dismiss_toasts(page):
     pass
-    expect(page.locator('.el-message')).to_have_count(0, timeout=10000)
+    expect(page.locator('.el-message')).to_have_count(0, timeout=MOUNT_BUDGET_MS)
 
 
 def do_clone_via_dialog(page, target_project_name=None):
     pass
     page.locator('[data-test="detail-clone"]').click()
     dlg = page.locator('[data-test="clone-dialog"]')
-    expect(dlg).to_be_visible(timeout=10000)
+    expect(dlg).to_be_visible(timeout=MOUNT_BUDGET_MS)
     expect(dlg.locator('[data-test="clone-hint"]')).to_contain_text("待评审")
     if target_project_name is not None:
         dlg.locator('.clone-target-mode label:has-text("其他项目")').click()
@@ -112,9 +110,9 @@ def test_a8_case_clone_flow(page, collectors, api_client, uniq):
         assert no_a != src_no, "克隆编号与源相同（应为新编号）"
         dismiss_toasts(page)
 
-        expect(page).to_have_url(re.compile(r"/cases\?.*keyword=" + re.escape(no_a)), timeout=10000)
+        expect(page).to_have_url(re.compile(r"/cases\?.*keyword=" + re.escape(no_a)), timeout=MOUNT_BUDGET_MS)
         row_a = page.locator('[data-test="case-table"] tbody tr').filter(has_text=no_a)
-        expect(row_a).to_have_count(1, timeout=10000)
+        expect(row_a).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         expect(row_a.first).to_contain_text("待评审")
 
         parts = case_row(no_a).split("|")
@@ -131,7 +129,7 @@ def test_a8_case_clone_flow(page, collectors, api_client, uniq):
             "源用例评审记录被触碰（克隆应只读源）"
 
         page.reload(wait_until="domcontentloaded")
-        expect(page.locator('[data-test="case-table"] tbody tr').filter(has_text=no_a)).to_have_count(1, timeout=10000)
+        expect(page.locator('[data-test="case-table"] tbody tr').filter(has_text=no_a)).to_have_count(1, timeout=MOUNT_BUDGET_MS)
 
         page.goto(f"{BASE_URL}/#/cases/{src_id}", wait_until="domcontentloaded")
         expect(page.locator('[data-test="detail-title"]')).to_contain_text(f"克隆源场景{s}", timeout=15000)
@@ -141,11 +139,11 @@ def test_a8_case_clone_flow(page, collectors, api_client, uniq):
         no_b = m.group(0)
         dismiss_toasts(page)
 
-        expect(page).to_have_url(re.compile(r"/cases\?.*keyword=" + re.escape(no_b)), timeout=10000)
+        expect(page).to_have_url(re.compile(r"/cases\?.*keyword=" + re.escape(no_b)), timeout=MOUNT_BUDGET_MS)
         row_b = page.locator('[data-test="case-table"] tbody tr').filter(has_text=no_b)
-        expect(row_b).to_have_count(1, timeout=10000)
+        expect(row_b).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         page.reload(wait_until="domcontentloaded")
-        expect(page.locator('[data-test="case-table"] tbody tr').filter(has_text=no_b)).to_have_count(1, timeout=10000)
+        expect(page.locator('[data-test="case-table"] tbody tr').filter(has_text=no_b)).to_have_count(1, timeout=MOUNT_BUDGET_MS)
 
         parts = case_row(no_b).split("|")
         assert (int(parts[0]), int(parts[1]), parts[3], parts[4], parts[9]) == \
@@ -159,13 +157,17 @@ def test_a8_case_clone_flow(page, collectors, api_client, uniq):
         expect(page.locator('[data-test="detail-clone"]')).to_be_visible(timeout=15000)
         page.locator('[data-test="detail-clone"]').click()
         dlg = page.locator('[data-test="clone-dialog"]')
-        expect(dlg).to_be_visible(timeout=10000)
+        expect(dlg).to_be_visible(timeout=MOUNT_BUDGET_MS)
         dlg.locator('.clone-target-mode label:has-text("其他项目")').click()
         sel = dlg.locator('[data-test="clone-target-project"]')
         sel.click()
         sel.locator("input").fill(proj_b_name)
         expect(page.locator(f'.el-select-dropdown:visible .el-select-dropdown__item:visible:has-text("{proj_b_name}")')).to_have_count(0, timeout=5000)
-        page.keyboard.press("Escape")
+        page.locator(".el-dialog__title").first.click()
+        # A second Escape would close the whole dialog (Element Plus binds
+        # Escape on the dialog), so only blur-click the title and wait for the
+        # option panel to stop being visible before touching cancel.
+        expect(page.locator('.el-select-dropdown:visible')).to_have_count(0, timeout=MOUNT_BUDGET_MS)
         dlg.locator('[data-test="clone-cancel"]').click()
 
         t_ok = httpx.post(f"{API_BASE}/auth/login", json={"username": uname, "password": upwd}, timeout=10)
@@ -175,9 +177,15 @@ def test_a8_case_clone_flow(page, collectors, api_client, uniq):
                           json={"targetProjectId": pid_b},
                           headers={"Authorization": f"Bearer {t_token}"}, timeout=10)
         b_cnt_after = sql(f"SELECT count(*) FROM tp_test_case WHERE project_id={pid_b} AND deleted=0")
-        assert r403.status_code == 403 and ("成员" in str(r403.json().get("msg")) or "权限" in str(r403.json().get("msg"))) \
-            and b_cnt_after == b_cnt_before, \
-            f"非成员跨项目克隆应 403 人话+零写入: {r403.status_code} {r403.text[:200]} {b_cnt_before}->{b_cnt_after}"
+        # Contract refreshed to the shipped access-guard wording: the refusal
+        # refactor moved API-level messages to English with actionable role
+        # guidance about the Members tab; the UI renders its own localized
+        # copy. The behavioural contract stays: 403 plus zero writes.
+        assert r403.status_code == 403 \
+            and "member" in str(r403.json().get("msg")).lower() \
+            and b_cnt_after == b_cnt_before, (
+            f"non-member cross-project clone must 403 with membership guidance "
+            f"and write nothing: {r403.status_code} {r403.text[:200]} {b_cnt_before}->{b_cnt_after}")
 
         assert_no_errors(collectors, "A8 用例克隆 同项目/跨项目/权限面 全链")
     finally:

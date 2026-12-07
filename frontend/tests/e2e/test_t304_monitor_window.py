@@ -9,6 +9,7 @@ import time
 
 import pytest
 from conftest import (
+    MOUNT_BUDGET_MS,
     assert_no_errors,
     cleanup_monitor_frames,
     create_running_exec_task,
@@ -128,29 +129,29 @@ def test_t304_monitor_window_live_chain(page, api_client, collectors, uniq):
 
         dlg = _open_task_detail(page, f"监看{uniq}", tid)
         win = dlg.locator('[data-test="exec-monitor-window"]')
-        expect(win).to_be_visible(timeout=10000)
+        expect(win).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(win.locator('[data-test="monitor-mode-badge"]')).to_be_visible()
-        expect(win.locator('[data-test="monitor-waiting"]')).to_be_visible(timeout=10000)
+        expect(win.locator('[data-test="monitor-waiting"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         _push_frames(tid, [_frame(tid, 1), _frame(tid, 2)])
         img = win.locator('[data-test="monitor-frame"]')
-        expect(img).to_be_visible(timeout=10000)
-        expect(win.locator('[data-test="monitor-step-tag"]')).to_contain_text("2", timeout=10000)
+        expect(img).to_be_visible(timeout=MOUNT_BUDGET_MS)
+        expect(win.locator('[data-test="monitor-step-tag"]')).to_contain_text("2", timeout=MOUNT_BUDGET_MS)
         src_v1 = img.get_attribute("src") or ""
         assert src_v1.startswith("data:image/jpeg;base64,")
         expect(win.locator('[data-test="monitor-waiting"]')).to_have_count(0)
 
         _push_frames(tid, [_frame(tid, 3, sensitive=True)])
-        expect(win.locator('[data-test="monitor-sensitive-mask"]')).to_be_visible(timeout=10000)
+        expect(win.locator('[data-test="monitor-sensitive-mask"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         assert (img.get_attribute("src") or "") == src_v1, "敏感帧不得换面（只暂停）"
         _push_frames(tid, [_frame(tid, 4)])
-        expect(win.locator('[data-test="monitor-sensitive-mask"]')).to_have_count(0, timeout=10000)
+        expect(win.locator('[data-test="monitor-sensitive-mask"]')).to_have_count(0, timeout=MOUNT_BUDGET_MS)
 
         redis_cli("HSET", f"appauto-monitor:meta:{tid}", "dropped", "1")
         redis_cli("EXPIRE", f"appauto-monitor:meta:{tid}", "120")
-        expect(win.locator('[data-test="monitor-degrade-notice"]')).to_be_visible(timeout=10000)
+        expect(win.locator('[data-test="monitor-degrade-notice"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         redis_cli("HDEL", f"appauto-monitor:meta:{tid}", "dropped")
-        expect(win.locator('[data-test="monitor-degrade-notice"]')).to_have_count(0, timeout=10000)
+        expect(win.locator('[data-test="monitor-degrade-notice"]')).to_have_count(0, timeout=MOUNT_BUDGET_MS)
 
         _cleanup_frames(tid)
         _push_frames(tid, [_frame(tid, 5)])

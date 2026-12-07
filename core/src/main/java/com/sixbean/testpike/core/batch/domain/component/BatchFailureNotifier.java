@@ -64,7 +64,7 @@ public class BatchFailureNotifier {
             recipients.addAll(projectOwners.resolve(projectId));
         }
         if (recipients.isEmpty()) {
-            log.warn("批次 {} 失败通知无收件人（test_owner 未设且无项目负责人）", batchId);
+            log.warn("batch {} failure notification has no recipient (test_owner unset and no project owner)", batchId);
             return;
         }
 
@@ -87,7 +87,7 @@ public class BatchFailureNotifier {
                             "BATCH_FAILED", title, content.toString(),
                             "BATCH_FAILED:" + batchId + ":" + userId));
                 } catch (Exception e) {
-                    log.warn("BATCH_FAILED 通知失败（batchId={} user={}）: {}",
+                    log.warn("BATCH_FAILED notification failed (batchId={} user={}): {}",
                             batchId, userId, e.getMessage());
                 }
             }
@@ -95,7 +95,7 @@ public class BatchFailureNotifier {
                 try {
                     feishuWebhookChannel.sendBatchNotice(batchId);
                 } catch (Exception e) {
-                    log.warn("BATCH_FAILED 飞书群通知异常已兜底（batchId={}）: {}", batchId, e.getMessage());
+                    log.warn("BATCH_FAILED Feishu group notification raised and was degraded (batchId={}): {}", batchId, e.getMessage());
                 }
             }
         });

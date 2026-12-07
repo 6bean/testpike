@@ -4,7 +4,7 @@ import uuid
 import httpx
 from playwright.sync_api import expect
 
-from conftest import (API_BASE, add_member, api_login, assert_no_errors,
+from conftest import (MOUNT_BUDGET_MS, API_BASE, add_member, api_login, assert_no_errors,
                       inject_user_token, open_case_advanced_filters, row_cmd)
 
 
@@ -54,7 +54,7 @@ def test_d3_mark_unmark_persist(logged_in, api_client, collectors):
     try:
         _open_detail(page, case["id"])
         star = page.locator(f'[data-test="excellent-star-{case["id"]}"]')
-        expect(star).to_be_visible(timeout=10000)
+        expect(star).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="excellent-star-off"]')).to_be_visible()
         star.click()
         expect(page.locator(".el-message").filter(has_text="已标记优秀")).to_be_visible(timeout=5000)
@@ -64,18 +64,18 @@ def test_d3_mark_unmark_persist(logged_in, api_client, collectors):
         assert d["excellent"] == 1, f"API 标记态: {d}"
 
         _open_detail(page, case["id"])
-        expect(page.locator('[data-test="excellent-star-on"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="excellent-star-on"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         _to_case_list(page, pid, pname, case["caseNo"])
         row = page.locator('[data-test="case-table"] tbody tr').filter(has_text=case["caseNo"])
         expect(row).to_have_count(1, timeout=15000)
-        expect(row.locator(f'[data-test="case-excellent-badge-{case["id"]}"]')).to_be_visible(timeout=10000)
+        expect(row.locator(f'[data-test="case-excellent-badge-{case["id"]}"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         row_cmd(page, row.first, "excellent-unmark")
         expect(page.locator(".el-message").filter(has_text="已取消优秀")).to_be_visible(timeout=5000)
         _to_case_list(page, pid, pname, case["caseNo"])
         row = page.locator('[data-test="case-table"] tbody tr').filter(has_text=case["caseNo"])
-        expect(row.locator(f'[data-test="case-excellent-badge-{case["id"]}"]')).to_have_count(0, timeout=10000)
+        expect(row.locator(f'[data-test="case-excellent-badge-{case["id"]}"]')).to_have_count(0, timeout=MOUNT_BUDGET_MS)
         d2 = api_client.get(f"/cases/{case['id']}").json()["data"]
         assert d2["excellent"] == 0, f"API 取消态: {d2}"
 
@@ -93,7 +93,7 @@ def test_d3_not_approved_disabled_and_api_40001(logged_in, api_client, collector
     try:
         _open_detail(page, case["id"])
         star = page.locator(f'[data-test="excellent-star-{case["id"]}"]')
-        expect(star).to_be_visible(timeout=10000)
+        expect(star).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(star).to_be_disabled()
         expect(star).to_have_attribute("title", "仅已通过用例可标记优秀")
 
@@ -127,13 +127,13 @@ def test_d3_excellent_only_filter(logged_in, api_client, collectors):
 
         open_case_advanced_filters(page)
         page.locator('[data-test="case-filter-excellent"]').click()
-        expect(page.locator(f'[data-test="case-excellent-badge-{good["id"]}"]')).to_be_visible(timeout=10000)
-        expect(page.locator('[data-test="case-table"] tbody tr')).to_have_count(1, timeout=10000)
+        expect(page.locator(f'[data-test="case-excellent-badge-{good["id"]}"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
+        expect(page.locator('[data-test="case-table"] tbody tr')).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         body = page.locator('[data-test="case-table"] tbody').inner_text()
         assert good["caseNo"] in body and plain["caseNo"] not in body, f"筛选结果: {body}"
 
         page.locator('[data-test="case-filter-excellent"]').click()
-        expect(page.locator('[data-test="case-table"] tbody tr')).to_have_count(2, timeout=10000)
+        expect(page.locator('[data-test="case-table"] tbody tr')).to_have_count(2, timeout=MOUNT_BUDGET_MS)
 
         assert_no_errors(collectors, "D3 仅优秀筛选 AND")
     finally:
@@ -180,7 +180,7 @@ def test_d3_no_perm_user_negative(logged_in, api_client, collectors):
         expect(page.locator('[data-test="my-project-table"]').first).to_be_visible(timeout=15000)
         _open_detail(page, case["id"])
         expect(page.locator('[data-test="detail-title"]')).to_contain_text(
-            f"负例用例_{uniq}", timeout=10000)
+            f"负例用例_{uniq}", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
         expect(page.locator(f'[data-test="excellent-star-{case["id"]}"]')).to_have_count(0)
 
         token = api_login(f"d3user_{uniq}", "Test@12345")

@@ -45,7 +45,7 @@ public class EnvCertProber {
         try {
             collectCtx = trustAllContext();
         } catch (Exception e) {
-            log.warn("证书采集上下文初始化失败（跳过观测）: {}", e.getMessage());
+            log.warn("certificate collection context initialization failed (observation skipped): {}", e.getMessage());
             return CertProbeOutcome.absent();
         }
         CertHandshakeResult collected = handshake(url, collectCtx);
@@ -80,7 +80,7 @@ public class EnvCertProber {
             }
             return caTrustContext(policy.caPem());
         } catch (Exception e) {
-            log.warn("TLS 信任上下文构建失败（失败安全=按 strict 校验处理）: {}", e.getMessage());
+            log.warn("TLS trust context build failed (fail-safe = strict validation applies): {}", e.getMessage());
             return null;
         }
     }

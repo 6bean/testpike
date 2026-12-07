@@ -151,7 +151,7 @@ public class ToolResultRetrievalTool {
             if (taskId == null) {
                 return null;
             }
-            log.info("对话级全文锚被任务语境回取拒绝 taskId={} projectId={} anchor={}",
+            log.info("conversation-level full-text anchor refused by the task-context retrieval gate taskId={} projectId={} anchor={}",
                     taskId, projectId, anchor);
             return "拒绝回取：该全文是对话落盘产物，生成任务只能回取本任务自己的工具结果";
         }
@@ -161,7 +161,7 @@ public class ToolResultRetrievalTool {
             return "拒绝回取：当前对话语境没有任务身份，无法回取任务 " + ownerId + " 的工具结果全文";
         }
         if (taskId != ownerId) {
-            log.warn("跨任务回取被拒（越权留痕） currentTaskId={} ownerTaskId={} projectId={}"
+            log.warn("cross-task retrieval refused (privilege breach recorded) currentTaskId={} ownerTaskId={} projectId={}"
                     + " anchor={}", taskId, ownerId, projectId, anchor);
             return "拒绝回取：该工具结果全文属于任务 " + ownerId + "，与当前任务 " + taskId
                     + " 不一致，只能回取本任务自己的全文";
@@ -177,7 +177,7 @@ public class ToolResultRetrievalTool {
         } catch (ServiceException refused) {
             return ToolCallOutcome.fail(NAME, "全文回取被拒绝：" + refused.getMessage());
         } catch (Exception unreachable) {
-            log.warn("全文回取授权失败 anchor={}: {}", anchor, unreachable.getMessage());
+            log.warn("full-text retrieval grant failed anchor={}: {}", anchor, unreachable.getMessage());
             return ToolCallOutcome.fail(NAME, "全文回取暂不可用（存储通道未响应），可稍后重试");
         }
         String text;
@@ -188,7 +188,7 @@ public class ToolResultRetrievalTool {
             byte[] raw = rest.get().uri(URI.create(url)).retrieve().body(byte[].class);
             text = raw == null ? null : new String(raw, java.nio.charset.StandardCharsets.UTF_8);
         } catch (Exception gone) {
-            log.info("全文对象读取失败 anchor={}: {}", anchor, gone.getMessage());
+            log.info("full-text object read failed anchor={}: {}", anchor, gone.getMessage());
             return ToolCallOutcome.fail(NAME,
                     "全文对象不存在或已被保留策略清理（anchor=" + anchor + "）");
         }

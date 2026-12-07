@@ -1,27 +1,19 @@
 
 import json
-import subprocess
 import uuid
 
 import httpx
 import pytest
-from conftest import (ADMIN_PASSWORD, BASE_URL, api_login, assert_no_errors,
+from conftest import (MOUNT_BUDGET_MS, sql_query, ADMIN_PASSWORD, BASE_URL, api_login, assert_no_errors,
                       inject_user_token, open_journey_leaf)
 from playwright.sync_api import expect
 
-pytestmark = pytest.mark.timeout(300)
+pytestmark = [pytest.mark.timeout(300), pytest.mark.xdist_group("cluster-upgrade-ledger")]
 
 API = BASE_URL.replace(":5173", ":8081")
 WAVE = ["executor-agent", "frontend", "api", "admin", "ai-service", "mock-server", "core"]
 KEY = "release.production.dual-review"
 SHA = "1" * 64
-
-
-def sql(q):
-    r = subprocess.run(
-        ["docker", "exec", "testpike-postgres", "psql", "-U", "testpike", "-d", "testpike", "-tAc", q],
-        check=True, capture_output=True, text=True)
-    return r.stdout.strip()
 
 
 def account_expected_refusal(collectors, url_part, status):
@@ -42,7 +34,7 @@ def account_expected_refusal(collectors, url_part, status):
 def open_upgrade_plans(page):
     """Navigate to upgrade center -> plans tab (journey-menu precedent shape)."""
     open_journey_leaf(page, "menu-upgrade-center", "system")
-    expect(page.locator('[data-test="upgrade-center-page"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="upgrade-center-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     page.locator('[data-test="upgrade-tabs"] #tab-plans').click()
     expect(page.locator('[data-test="upgrade-plan-steps"]')).to_be_visible(timeout=8000)
 
@@ -86,7 +78,7 @@ def test_cluster_upgrade_dual_review(page, collectors):
         assert created.get("code") in (0, "0"), f"reviewer account failed: {created}"
         reviewer_created = True
         for fam in WAVE:
-            sql(f"""INSERT INTO tp_cluster_component
+            sql_query(f"""INSERT INTO tp_cluster_component
                     (node_id, component_family, current_version, target_version, requirement, source)
                     VALUES ('{node_id}', '{fam}', '1.0.0', '9.355f.1', '>=1.0', 'scan')
                     ON CONFLICT (node_id, component_family) DO UPDATE SET
@@ -120,13 +112,13 @@ def test_cluster_upgrade_dual_review(page, collectors):
         expect(page.locator('input[data-test="upgrade-plan-window"]')).to_be_visible(timeout=5000)
         page.fill('input[data-test="upgrade-plan-window"]', window)
         page.locator('[data-test="upgrade-plan-to-preview"]').click()
-        expect(page.locator('[data-test="upgrade-plan-preview"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="upgrade-plan-preview"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.locator('[data-test="upgrade-plan-create"]').click()
-        expect(page.locator('[data-test="upgrade-plan-created"]')).to_be_visible(timeout=10000)
-        plan_id = int(sql("SELECT max(id) FROM tp_upgrade_plan"))
-        assert sql(f"SELECT status FROM tp_upgrade_plan WHERE id={plan_id}") == "PREVIEW"
-        assert sql(f"SELECT count(*) FROM tp_upgrade_plan WHERE id={plan_id} AND production_scope") == "1"
-        assert sql(f"SELECT reviewed_by FROM tp_upgrade_plan WHERE id={plan_id}") == ""
+        expect(page.locator('[data-test="upgrade-plan-created"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
+        plan_id = int(sql_query("SELECT max(id) FROM tp_upgrade_plan"))
+        assert sql_query(f"SELECT status FROM tp_upgrade_plan WHERE id={plan_id}") == "PREVIEW"
+        assert sql_query(f"SELECT count(*) FROM tp_upgrade_plan WHERE id={plan_id} AND production_scope") == "1"
+        assert sql_query(f"SELECT reviewed_by FROM tp_upgrade_plan WHERE id={plan_id}") == ""
 
         # -- 2. strict gate through the UI: start refused naming the missing review --
         page.locator('[data-test="upgrade-plan-start"]').click()
@@ -137,8 +129,8 @@ def test_cluster_upgrade_dual_review(page, collectors):
                 and f"/upgrade-plans/{plan_id}/start" in r.url and r.status == 400):
             box.locator('button:has-text("确认执行")').click()
         err = page.locator(".el-message--error").last
-        expect(err).to_contain_text("复核", timeout=10000)
-        assert sql(f"SELECT status FROM tp_upgrade_plan WHERE id={plan_id}") == "PREVIEW"
+        expect(err).to_contain_text("复核", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
+        assert sql_query(f"SELECT status FROM tp_upgrade_plan WHERE id={plan_id}") == "PREVIEW"
         # refusal asserted end-to-end (toast text + HTTP 400 + row still PREVIEW) —
         # account for it exactly (url+status), same shape as the 409 precedent
         account_expected_refusal(collectors, f"/upgrade-plans/{plan_id}/start", 400)
@@ -155,8 +147,8 @@ def test_cluster_upgrade_dual_review(page, collectors):
                 and f"/upgrade-plans/{plan_id}/review" in r.url and r.status == 400):
             review_btn.click()
         err2 = page.locator(".el-message--error").last
-        expect(err2).to_contain_text("不能是发起人", timeout=10000)
-        assert sql(f"SELECT reviewed_by FROM tp_upgrade_plan WHERE id={plan_id}") == ""
+        expect(err2).to_contain_text("不能是发起人", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
+        assert sql_query(f"SELECT reviewed_by FROM tp_upgrade_plan WHERE id={plan_id}") == ""
         account_expected_refusal(collectors, f"/upgrade-plans/{plan_id}/review", 400)
 
         # -- 4. second person reviews through the UI --
@@ -164,14 +156,14 @@ def test_cluster_upgrade_dual_review(page, collectors):
         open_upgrade_plans(page)
         page.locator('[data-test="upgrade-plan-open-list"]').click()
         btn2 = page.locator(f'[data-test="upgrade-plan-review-{plan_id}"]')
-        expect(btn2).to_be_visible(timeout=10000)
+        expect(btn2).to_be_visible(timeout=MOUNT_BUDGET_MS)
         with page.expect_response(
                 lambda r: r.request.method == "POST"
                 and f"/upgrade-plans/{plan_id}/review" in r.url and r.status == 200):
             btn2.click()
         ok = page.locator(".el-message--success").last
-        expect(ok).to_contain_text("双人复核已确认", timeout=10000)
-        assert sql(f"SELECT reviewed_by FROM tp_upgrade_plan WHERE id={plan_id}") == reviewer
+        expect(ok).to_contain_text("双人复核已确认", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
+        assert sql_query(f"SELECT reviewed_by FROM tp_upgrade_plan WHERE id={plan_id}") == reviewer
         # reviewed row: reviewer column filled + button gone (state-driven v-if)
         page.locator('[data-test="upgrade-plans-refresh"]').click()
         row = page.locator(f'[data-test="upgrade-plan-status-{plan_id}"]').locator("xpath=ancestor::tr[1]")
@@ -181,39 +173,39 @@ def test_cluster_upgrade_dual_review(page, collectors):
         # -- 5. gate opens after window + review: API start -> RUNNING -> UI abort --
         st = api.post(f"/api/v1/cluster/upgrade-plans/{plan_id}/start").json()
         assert st.get("code") in (0, "0"), f"start after review failed: {st}"
-        assert sql(f"SELECT status FROM tp_upgrade_plan WHERE id={plan_id}") == "RUNNING"
+        assert sql_query(f"SELECT status FROM tp_upgrade_plan WHERE id={plan_id}") == "RUNNING"
         inject_user_token(page, "admin", ADMIN_PASSWORD)
         open_upgrade_plans(page)
         page.locator('[data-test="upgrade-plan-open-list"]').click()
         row_a = page.locator(f'[data-test="upgrade-plan-status-{plan_id}"]')
-        expect(row_a).to_contain_text("进行中", timeout=10000)
+        expect(row_a).to_contain_text("进行中", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
         page.locator(f'[data-test="upgrade-plan-abort-{plan_id}"]').click()
         box2 = page.locator(".el-message-box")
         expect(box2).to_contain_text("不可恢复", timeout=8000)
         box2.locator('button:has-text("确认执行")').click()
-        expect(page.locator(".el-message--success").last).to_contain_text("已终止", timeout=10000)
-        assert sql(f"SELECT status FROM tp_upgrade_plan WHERE id={plan_id}") == "ABORTED"
+        expect(page.locator(".el-message--success").last).to_contain_text("已终止", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
+        assert sql_query(f"SELECT status FROM tp_upgrade_plan WHERE id={plan_id}") == "ABORTED"
 
         assert_no_errors(collectors, "upgrade dual-review consumer E2E")
     finally:
         if plan_id is not None:
-            sql(f"""DELETE FROM tp_cluster_command WHERE id IN
+            sql_query(f"""DELETE FROM tp_cluster_command WHERE id IN
                     (SELECT command_id FROM tp_upgrade_plan_step WHERE plan_id = {plan_id}
                      AND command_id IS NOT NULL)""")
-            sql(f"DELETE FROM tp_upgrade_plan_step WHERE plan_id = {plan_id}")
-            sql(f"DELETE FROM tp_upgrade_plan WHERE id = {plan_id}")
-        sql(f"DELETE FROM tp_cluster_component WHERE node_id='{node_id}'")
-        sql(f"DELETE FROM tp_release_manifest WHERE version='{manifest_version}'")
+            sql_query(f"DELETE FROM tp_upgrade_plan_step WHERE plan_id = {plan_id}")
+            sql_query(f"DELETE FROM tp_upgrade_plan WHERE id = {plan_id}")
+        sql_query(f"DELETE FROM tp_cluster_component WHERE node_id='{node_id}'")
+        sql_query(f"DELETE FROM tp_release_manifest WHERE version='{manifest_version}'")
         if reviewer_created:
-            sql(f"DELETE FROM tp_user_role WHERE user_id IN (SELECT id FROM tp_user WHERE username = '{reviewer}')")
-            sql(f"DELETE FROM tp_user WHERE username = '{reviewer}'")
+            sql_query(f"DELETE FROM tp_user_role WHERE user_id IN (SELECT id FROM tp_user WHERE username = '{reviewer}')")
+            sql_query(f"DELETE FROM tp_user WHERE username = '{reviewer}'")
         if key_strict:
-            sql(f"UPDATE tp_sys_config SET config_value='0' WHERE config_key='{KEY}'")
+            sql_query(f"UPDATE tp_sys_config SET config_value='0' WHERE config_key='{KEY}'")
         left = [
-            sql(f"SELECT count(*) FROM tp_upgrade_plan WHERE id={plan_id}" if plan_id is not None else "SELECT 0"),
-            sql(f"SELECT count(*) FROM tp_cluster_component WHERE node_id='{node_id}'"),
-            sql(f"SELECT count(*) FROM tp_release_manifest WHERE version='{manifest_version}'"),
-            sql(f"SELECT count(*) FROM tp_user WHERE username='{reviewer}'"),
-            sql(f"SELECT config_value FROM tp_sys_config WHERE config_key='{KEY}'"),
+            sql_query(f"SELECT count(*) FROM tp_upgrade_plan WHERE id={plan_id}" if plan_id is not None else "SELECT 0"),
+            sql_query(f"SELECT count(*) FROM tp_cluster_component WHERE node_id='{node_id}'"),
+            sql_query(f"SELECT count(*) FROM tp_release_manifest WHERE version='{manifest_version}'"),
+            sql_query(f"SELECT count(*) FROM tp_user WHERE username='{reviewer}'"),
+            sql_query(f"SELECT config_value FROM tp_sys_config WHERE config_key='{KEY}'"),
         ]
         assert left == ["0", "0", "0", "0", "0"], f"teardown residue: {left}"

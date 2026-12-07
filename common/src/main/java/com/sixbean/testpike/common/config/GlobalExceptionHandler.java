@@ -63,6 +63,22 @@ public class GlobalExceptionHandler {
         return build(OptimisticLockingException.CODE, ex.getMessage());
     }
 
+    /**
+     * Database concurrency failures (deadlock losers, lock-acquire timeouts) are retryable
+     * write conflicts, not server faults. Without this branch they fall through to the
+     * escaped-exception fallback, which logs an ERROR signature and reports a misleading
+     * 50000 code, and leaks the raw SQL detail sentence to the wire message.
+     */
+    @ExceptionHandler(org.springframework.dao.ConcurrencyFailureException.class)
+    public ResponseEntity<Response<Void>> handleConcurrencyFailure(
+            org.springframework.dao.ConcurrencyFailureException ex) {
+        log.warn("Database concurrency conflict mapped to a retryable refusal: type={}",
+                ex.getClass().getSimpleName());
+        return build(BizErrorCode.LOCKED,
+                "Concurrent write conflict on the target row; this request was not applied. Refresh and retry.",
+                "system.lockConflict", null);
+    }
+
     
     @ExceptionHandler(ValidationException.class)
     public ResponseEntity<Response<Void>> handleValidation(ValidationException ex) {

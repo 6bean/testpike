@@ -59,7 +59,7 @@ public class BatchFinishedNotifier {
                             + " JOIN tp_project p ON p.id = b.project_id"
                             + " WHERE r.batch_id = ?", batchId);
         } catch (EmptyResultDataAccessException e) {
-            log.warn("批次 {} 完成通知跳过（报告快照行缺失，收口写入异常）", batchId);
+            log.warn("batch {} finished notification skipped (report snapshot row absent, close write anomaly)", batchId);
             return;
         }
 
@@ -73,7 +73,7 @@ public class BatchFinishedNotifier {
             recipients.addAll(projectOwners.resolve(projectId));
         }
         if (recipients.isEmpty()) {
-            log.warn("批次 {} 完成通知无收件人（test_owner 未设且无项目负责人）", batchId);
+            log.warn("batch {} finished notification has no recipient (test_owner unset and no project owner)", batchId);
             return;
         }
 
@@ -101,7 +101,7 @@ public class BatchFinishedNotifier {
                             "BATCH_FINISHED", title, content,
                             "BATCH_FINISHED:" + batchId + ":" + userId));
                 } catch (Exception e) {
-                    log.warn("BATCH_FINISHED 通知失败（batchId={} user={}）: {}",
+                    log.warn("BATCH_FINISHED notification failed (batchId={} user={}): {}",
                             batchId, userId, e.getMessage());
                 }
             }
@@ -109,7 +109,7 @@ public class BatchFinishedNotifier {
                 try {
                     feishuWebhookChannel.sendBatchNotice(batchId);
                 } catch (Exception e) {
-                    log.warn("BATCH_FINISHED 飞书群通知异常已兜底（batchId={}）: {}", batchId, e.getMessage());
+                    log.warn("BATCH_FINISHED Feishu group notification raised and was degraded (batchId={}): {}", batchId, e.getMessage());
                 }
             }
         });

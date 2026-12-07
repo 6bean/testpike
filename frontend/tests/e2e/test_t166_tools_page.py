@@ -5,6 +5,7 @@ import uuid
 import zipfile
 
 from conftest import (
+    MOUNT_BUDGET_MS,
     BASE_URL,
     assert_no_errors,
     nav_to,
@@ -17,7 +18,7 @@ def _open_tool_market_tab(page):
     pass
     nav_to(page, "工具管理", "/tools", '[data-test="tool-page-tabs"]', submenu="AI 能力")
     page.locator('[data-test="tool-tab-market"]').click()
-    expect(page.locator('[data-test="tool-market-page"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="tool-market-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
 
 def _tool_contract(name: str) -> dict:
@@ -58,11 +59,11 @@ def _cleanup_tool(api_client, tid: int):
 def test_tool_pages_smoke(logged_in, collectors):
     page = logged_in
     nav_to(page, "工具管理", "/tools", '[data-test="tool-list-page"]', submenu="AI 能力")
-    expect(page.locator('[data-test="tool-table"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="tool-table"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     expect(page.locator('[data-test="tool-keyword"]')).to_be_visible()
     expect(page.locator('[data-test="tool-create-btn"]')).to_be_visible()
     _open_tool_market_tab(page)
-    expect(page.locator('[data-test="tool-market-table"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="tool-market-table"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     expect(page.locator('[data-test="tool-market-keyword"]')).to_be_visible()
     for col in ("下载量", "引用项目", "30天调用"):
         expect(page.locator('[data-test="tool-market-table"]').get_by_text(col, exact=True).first).to_be_visible()
@@ -99,7 +100,7 @@ def test_tool_crud_approval_market_roundtrip(logged_in, collectors, api_client, 
         expect(page.locator(".el-message--success").first).to_contain_text("已创建并提交审批", timeout=8000)
 
         page.goto(f"{BASE_URL}/#/tools", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="tool-list-page"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="tool-list-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.fill('[data-test="tool-keyword"]', f"{name}-web")
         page.click('[data-test="tool-search"]')
         web_row = page.locator('[data-test="tool-table"] tbody tr').filter(has_text=f"{name}-web").first
@@ -110,7 +111,7 @@ def test_tool_crud_approval_market_roundtrip(logged_in, collectors, api_client, 
         _cleanup_tool(api_client, web_id)
 
         page.goto(f"{BASE_URL}/#/tools", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="tool-list-page"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="tool-list-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.fill('[data-test="tool-keyword"]', name)
         page.click('[data-test="tool-search"]')
         row = page.locator('[data-test="tool-table"] tbody tr').filter(has_text=name).first
@@ -137,7 +138,7 @@ def test_tool_crud_approval_market_roundtrip(logged_in, collectors, api_client, 
         cur = api_client.get(f"/tools/{tid}").json()["data"]
         assert cur["status"] == 2, f"提审后应 pending: {cur}"
         page.reload(wait_until="domcontentloaded")
-        expect(page.locator('[data-test="tool-list-page"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="tool-list-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.fill('[data-test="tool-keyword"]', name)
         page.click('[data-test="tool-search"]')
         row = page.locator('[data-test="tool-table"] tbody tr').filter(has_text=name).first
@@ -177,7 +178,7 @@ def test_tool_crud_approval_market_roundtrip(logged_in, collectors, api_client, 
         expect(page.locator(".el-message--success").first).to_contain_text("已下载", timeout=8000)
 
         page.goto(f"{BASE_URL}/#/tool-market", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="tool-market-table"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="tool-market-table"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         assert int(sql_query(
             f"SELECT download_count FROM tp_tool WHERE id={tid}")) == 1, "下载计数未持久化（DB）"
         page.fill('[data-test="tool-market-keyword"]', name)

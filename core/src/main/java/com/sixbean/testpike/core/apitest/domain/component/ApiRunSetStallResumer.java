@@ -62,11 +62,11 @@ public class ApiRunSetStallResumer {
             } catch (RuntimeException e) {
                 // One broken ledger must not stop the round; the next round retries,
                 // and the row keeps its reason so nothing reads as silent progress.
-                log.warn("集合运行 {} 续跑失败，下一轮重试（幂等）: {}", setId, e.getMessage());
+                log.warn("run set {} resume failed, retried next round (idempotent): {}", setId, e.getMessage());
             }
         }
         if (resumed > 0) {
-            log.info("集合运行续跑轮：{} 个账本已重新推进", resumed);
+            log.info("run-set resume round: {} ledgers re-advanced", resumed);
         }
         return resumed;
     }

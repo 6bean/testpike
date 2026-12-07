@@ -25,6 +25,10 @@ public interface ExecutorService {
     
     boolean isOnline(long executorId);
 
+    /** Live offline threshold (config key testpike.executor.offline-seconds) —
+     *  refusal sentences must quote the applied number, never a literal. */
+    int offlineSeconds();
+
     
     int detectOfflineAndNotify();
 

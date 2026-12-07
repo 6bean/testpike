@@ -135,10 +135,15 @@ No manual steps for a fresh install:
    These are development/demo credentials shipped in the open-source seed, not secrets —
    delete or change them before exposing an instance to any real network.
 
-The `--scenario=first` wizard also auto-seeds demo content at the end (sample project with
-one case, the five-minute guided journey, order/inventory micro-apps plus a demo performance
-scenario). If the platform wasn't ready at that moment it says so in plain words and prints
-one re-runnable command:
+The `--scenario=first` wizard asks one demo-data question (default **y**): *install demo
+data for a quick first experience?* On yes it auto-seeds demo content at the end — the
+sample project with one case, the five-minute guided journey, the order/inventory
+micro-apps plus a demo performance scenario, and the English **Storefront QA quickstart
+pack** (a member account `ava.tester`, 16 English requirement points across six chapters,
+a scripted 12-case library, a review queue that still has 3 pending items, and runnable
+one-click executions against a bundled English demo portal at `/storefront`). Answer **n**
+to keep an empty workspace. If the platform wasn't ready at that moment it says so in plain
+words and prints one re-runnable command:
 
 ```bash
 python3 installkit/s1_bootstrap.py seed-demo --base-url http://localhost:18081

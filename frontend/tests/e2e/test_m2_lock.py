@@ -4,7 +4,7 @@ import uuid
 import httpx
 from playwright.sync_api import expect
 
-from conftest import API_BASE, BASE_URL, assert_no_errors, add_member, mk_tester, nav_to, row_cmd
+from conftest import API_BASE, BASE_URL, MOUNT_BUDGET_MS, assert_no_errors, add_member, mk_tester, nav_to, row_cmd
 
 
 
@@ -76,7 +76,7 @@ def _goto_plan_detail(page, pid, plan_name):
     page.reload(wait_until="domcontentloaded")
     expect(page.locator('[data-test="plan-name-link"]').first).to_be_visible(timeout=20000)
     page.locator('[data-test="plan-name-link"]').first.click()
-    expect(page.locator('[data-test="plan-detail-page"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="plan-detail-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
 
 def _cleanup(api, pid):
@@ -115,15 +115,15 @@ def test_m2_lock_edit_blocked(logged_in, collectors, api_client, uniq):
         _refresh_projects(page)
 
         _goto_plan_detail(page, pid, plan_name)
-        expect(page.locator('[data-test="plan-detail-lockmode"]')).to_contain_text("严格", timeout=10000)
+        expect(page.locator('[data-test="plan-detail-lockmode"]')).to_contain_text("严格", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
         expect(page.locator('[data-test="plan-detail-status"]')).to_contain_text("已发布")
         expect(page.locator('[data-test="plan-deviation-card"]')).to_be_visible()
         # Reload persistence: lock mode still strict (?projectId rides the deep link)
         page.goto(f"{BASE_URL}/#/plans?projectId={pid}", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="plan-name-link"]').first).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="plan-name-link"]').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.locator('[data-test="plan-name-link"]').first.click()
-        expect(page.locator('[data-test="plan-detail-page"]')).to_be_visible(timeout=10000)
-        expect(page.locator('[data-test="plan-detail-lockmode"]')).to_contain_text("严格", timeout=10000)
+        expect(page.locator('[data-test="plan-detail-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
+        expect(page.locator('[data-test="plan-detail-lockmode"]')).to_contain_text("严格", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
 
         assert_no_errors(collectors, "M2 发布后修改 409 + 锁定标签")
     finally:
@@ -159,7 +159,7 @@ def test_m2_strict_deviation(logged_in, collectors, api_client, uniq):
         _refresh_projects(page)
 
         _goto_plan_detail(page, pid, plan_name)
-        expect(page.locator('[data-test="plan-deviation-add"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="plan-deviation-add"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.locator('[data-test="plan-deviation-add"]').click()
         expect(page.locator('[data-test="deviation-type"]')).to_be_visible(timeout=5000)
         page.locator('[data-test="deviation-case"]').click()
@@ -174,16 +174,16 @@ def test_m2_strict_deviation(logged_in, collectors, api_client, uniq):
         page.locator('[data-test="deviation-reason"]').fill(reason)
         page.locator('[data-test="deviation-submit"]').click()
         dev_row = page.locator('[data-test="plan-deviation-table"] tbody tr').first
-        expect(dev_row).to_be_visible(timeout=10000)
+        expect(dev_row).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(dev_row).to_contain_text("计划外用例执行")
         expect(dev_row).to_contain_text(reason)
 
         # ④ Reload persistence: deviation record still there (deep link keeps ?projectId)
         page.goto(f"{BASE_URL}/#/plans?projectId={pid}", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="plan-name-link"]').first).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="plan-name-link"]').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.locator('[data-test="plan-name-link"]').first.click()
-        expect(page.locator('[data-test="plan-detail-page"]')).to_be_visible(timeout=10000)
-        expect(page.locator('[data-test="plan-deviation-table"] tbody tr').first).to_contain_text(reason, timeout=10000)
+        expect(page.locator('[data-test="plan-detail-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
+        expect(page.locator('[data-test="plan-deviation-table"] tbody tr').first).to_contain_text(reason, timeout=MOUNT_BUDGET_MS)
 
         r = api_client.get(f"/plans/{plan_id}/case-allowed?caseId={out_id}")
         assert r.json().get("code") == "0", f"登记后应放行: {r.json().get('msg')}"
@@ -213,7 +213,7 @@ def test_m2_reference_hint(logged_in, collectors, api_client, uniq):
         nav_to(page, "用例管理", "/cases", '[data-test="case-page"]', submenu="设计用例")
         page.locator('[data-test="project-ctx-select"]').click()
         page.locator(f'.el-select-dropdown:visible .el-select-dropdown__item:has-text("M2锁定项目{uniq}"):visible').first.click()
-        expect(page.locator('[data-test="case-table"] tbody tr').first).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="case-table"] tbody tr').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         row_cmd(page, page.locator('[data-test="case-table"] tbody tr').first, "edit")
         expect(page.locator('[data-test="case-create-dialog"]')).to_be_visible(timeout=5000)
         hint = page.locator('[data-test="case-ref-hint"]')

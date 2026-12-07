@@ -235,3 +235,60 @@ describe('T343 收口包A·journeyProbes 权限+项目快照双门控（族A 403
     expect(p.percent).toBe(0)
   })
 })
+
+describe('dashboard journey foot actions and board remediation contracts', () => {
+  const rowSrc = readFileSync(new URL('../../src/components/JourneyCardsRow.vue', import.meta.url), 'utf8')
+
+  it('every journey card foot names its own object (verb phrase, no shared generic start label)', () => {
+    for (const j of quickJourneys) {
+      expect(j.goActionKey, `${j.id} lacks goActionKey`).toMatch(/^journey\.go[A-Z]/)
+      expect(lookup(zhCN, j.goActionKey), `${j.goActionKey} zh missing`).toBeTruthy()
+      expect(lookup(enUS, j.goActionKey), `${j.goActionKey} en missing`).toBeTruthy()
+    }
+    expect(rowSrc).toContain('t(j.goActionKey)')
+    expect(rowSrc).not.toContain("journey.openGo")
+    expect(lookup(zhCN, 'journey.openGo')).toBeFalsy()
+    expect(lookup(enUS, 'journey.openGo')).toBeFalsy()
+  })
+
+  it('foot phrases carry the action verb (zh verb+object / en imperative), grid is fixed three-up', () => {
+    for (const j of quickJourneys) {
+      expect(lookup(zhCN, j.goActionKey)).toMatch(/^去.+→$/u)  // no-cjk-keep: pins the zh on-screen literal asserted by this board contract
+      expect(lookup(enUS, j.goActionKey)).toMatch(/^[A-Z].+→$/)
+    }
+    expect(rowSrc).toContain('repeat(3, minmax(0, 1fr))')
+    expect(rowSrc).not.toContain('repeat(auto-fit, minmax(200px, 1fr))')
+  })
+
+  it('section hint matches the card anatomy (steps + overall progress, not a bare bar)', () => {
+    expect(lookup(zhCN, 'journey.sectionHint')).toContain('步骤与总进度')  // no-cjk-keep: pins the zh on-screen literal asserted by this board contract
+    expect(lookup(zhCN, 'journey.sectionHint')).not.toMatch(/进度条/u)  // no-cjk-keep: pins the zh on-screen literal asserted by this board contract
+    expect(lookup(enUS, 'journey.sectionHint')).toContain('steps and overall progress')
+  })
+
+  it('unassigned review hint reads as a subset of the headline number (no duplicate figure)', () => {
+    expect(lookup(zhCN, 'dashboard.unassignedHint')).toContain('其中')  // no-cjk-keep: pins the zh on-screen literal asserted by this board contract
+    expect(lookup(zhCN, 'dashboard.unassignedHint')).not.toMatch(/另有/u)  // no-cjk-keep: pins the zh on-screen literal asserted by this board contract
+    expect(lookup(enUS, 'dashboard.unassignedHint')).toMatch(/of them/i)
+  })
+
+  it('review stat card names its object so it never collides with the delete-approval gate', () => {
+    expect(lookup(zhCN, 'dashboard.pendingReview')).toContain('用例')  // no-cjk-keep: pins the zh on-screen literal asserted by this board contract
+    expect(lookup(enUS, 'dashboard.pendingReview')).toMatch(/cases/i)
+  })
+
+  it('step pills rest on primary text with an outline (unchecked contrast floor)', () => {
+    expect(rowSrc).toMatch(/\.journey-step[\s\S]*?color: var\(--tp-text-primary\)/)
+    expect(rowSrc).toMatch(/\.journey-step[\s\S]*?border: 1px solid var\(--tp-border/)
+  })
+})
+
+describe('favorites and recents stay inside a bounded viewport', () => {
+  const favSrc = readFileSync(new URL('../../src/components/FavoriteSection.vue', import.meta.url), 'utf8')
+
+  it('both row lists sit in scroll-capped containers with data-test anchors', () => {
+    expect(favSrc).toContain('data-test="favorite-list"')
+    expect(favSrc).toContain('data-test="recent-list"')
+    expect(favSrc).toMatch(/\.fav-list\s*\{[^}]*max-height:\s*300px[^}]*overflow-y:\s*auto/s)
+  })
+})

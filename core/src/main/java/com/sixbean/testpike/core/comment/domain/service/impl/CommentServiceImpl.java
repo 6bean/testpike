@@ -158,7 +158,7 @@ public class CommentServiceImpl implements CommentService {
                             + " #" + input.hostId() + " 的评论中提到了你：" + abbreviate(content),
                     "comment:" + commentId + ":mention:" + targetUserId));
         } catch (RuntimeException e) {
-            log.warn("MENTION 通知失败（评论 #{} → 用户 {}）不阻断主链：{}", commentId, targetUserId, e.getMessage());
+            log.warn("MENTION notification failed (comment #{} -> user {}); the mainline is not blocked: {}", commentId, targetUserId, e.getMessage());
         }
     }
 

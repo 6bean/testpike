@@ -21,23 +21,27 @@ the spec stays locale-proof. Fixtures are seeded through the API with a unique
 suffix and purged by id in finally.
 """
 import json
-import os
 
 import httpx
 import pytest
 from playwright.sync_api import expect
 
 from conftest import (
+    MOUNT_BUDGET_MS,
     BASE_URL,
     assert_no_errors,
     assert_no_browser_issues,
+    core_base_url,
     sql_query,
 )
 
 pytestmark = pytest.mark.timeout(900)
 
 BASE = BASE_URL
-CORE = os.environ.get("TP_E2E_CORE_BASE", "http://localhost:8083")
+# Core addressing comes from the conftest chain-slot single source; the
+# previous local env key was never exported and fell back to the main-slot
+# port, so a slot run seeded scripts against the wrong database.
+CORE = core_base_url()
 
 BASE64_NAMES = {"base64Encode", "base64Decode"}
 
@@ -60,7 +64,7 @@ def test_tool_form_function_dropdown_narrows_on_server(logged_in, collectors):
     page.goto(f"{BASE}/#/tools", wait_until="domcontentloaded")
     page.locator('[data-test="tool-create-btn"]').click()
     dialog = page.locator('[data-test="tool-form-dialog"]')
-    expect(dialog).to_be_visible(timeout=10000)
+    expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
     dialog.locator('[data-test="tool-form-name"]').fill("genkit-picker-probe")
 
     dialog.locator('[data-test="tool-form-type"]').click()
@@ -77,7 +81,7 @@ def test_tool_form_function_dropdown_narrows_on_server(logged_in, collectors):
     fn_select.click()
     fn_popper = _pick_visible_dropdown(page, "tp-tool-form-genkit-fn-popper")
     full_items = fn_popper.locator(".el-select-dropdown__item")
-    expect(full_items.first).to_be_visible(timeout=10000)
+    expect(full_items.first).to_be_visible(timeout=MOUNT_BUDGET_MS)
     assert full_items.count() >= 10, f"open-time page should hold the registry slice, got {full_items.count()}"
 
     with page.expect_response(
@@ -87,7 +91,7 @@ def test_tool_form_function_dropdown_narrows_on_server(logged_in, collectors):
     payload = narrowed.value.json()["data"]
     assert set(_function_names(payload)) == BASE64_NAMES, f"server payload not narrowed: {payload}"
 
-    expect(fn_popper.locator(".el-select-dropdown__item")).to_have_count(2, timeout=10000)
+    expect(fn_popper.locator(".el-select-dropdown__item")).to_have_count(2, timeout=MOUNT_BUDGET_MS)
     expect(fn_popper.get_by_text("base64Encode", exact=True)).to_be_visible()
     expect(fn_popper.get_by_text("base64Decode", exact=True)).to_be_visible()
 
@@ -105,7 +109,7 @@ def test_tool_form_function_dropdown_narrows_on_server(logged_in, collectors):
     payload = re_narrowed.value.json()["data"]
     assert _function_names(payload) == ["md5"], f"second keyword payload wrong: {payload}"
     expect(_pick_visible_dropdown(page, "tp-tool-form-genkit-fn-popper")
-           .locator(".el-select-dropdown__item")).to_have_count(1, timeout=10000)
+           .locator(".el-select-dropdown__item")).to_have_count(1, timeout=MOUNT_BUDGET_MS)
     expect(hint).to_be_visible()
     assert hint.inner_text() == hint_text, "picked row hint must survive a narrower keyword"
 
@@ -143,17 +147,17 @@ def test_step_tree_generator_picker_narrows_on_server(logged_in, api_client, col
         page.goto(f"{BASE}/#/cases/{case_id}", wait_until="domcontentloaded")
         page.locator('[data-test="detail-script-tree-edit"]').click()
         dialog = page.locator('[data-test="step-tree-dialog"]')
-        expect(dialog).to_be_visible(timeout=10000)
+        expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
         rows = dialog.locator('[data-test^="step-tree-row-"]')
         expect(rows).to_have_count(2, timeout=15000)
 
         rows.nth(1).click()
         gen_ref = dialog.locator('[data-test="step-tree-gen-ref"]')
-        expect(gen_ref).to_be_visible(timeout=10000)
+        expect(gen_ref).to_be_visible(timeout=MOUNT_BUDGET_MS)
         gen_ref.locator(".el-select").scroll_into_view_if_needed()
         gen_ref.locator(".el-select").click()
         dropdown = page.locator(".el-select-dropdown:visible").last
-        expect(dropdown.locator(".el-select-dropdown__item").first).to_be_visible(timeout=10000)
+        expect(dropdown.locator(".el-select-dropdown__item").first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         assert dropdown.locator(".el-select-dropdown__item").count() >= 10, \
             "open-time page should hold the registry slice"
 
@@ -164,8 +168,8 @@ def test_step_tree_generator_picker_narrows_on_server(logged_in, api_client, col
         payload = narrowed.value.json()["data"]
         assert set(_function_names(payload)) == BASE64_NAMES, f"server payload not narrowed: {payload}"
         dropdown = page.locator(".el-select-dropdown:visible").last
-        expect(dropdown.locator(".el-select-dropdown__item")).to_have_count(2, timeout=10000)
-        expect(dropdown.get_by_text("base64Encode", exact=True)).to_be_visible(timeout=10000)
+        expect(dropdown.locator(".el-select-dropdown__item")).to_have_count(2, timeout=MOUNT_BUDGET_MS)
+        expect(dropdown.get_by_text("base64Encode", exact=True)).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         assert_no_errors(collectors, "step tree generator picker narrowing")
         assert_no_browser_issues(collectors["browser_issues"], "step tree generator picker narrowing")

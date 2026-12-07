@@ -29,7 +29,7 @@ import re
 import uuid
 
 import pytest
-from conftest import BASE_URL, assert_no_errors, pick_project_in_header, sql_query
+from conftest import MOUNT_BUDGET_MS, BASE_URL, assert_no_errors, pick_project_in_header, sql_query
 from issues_monitor import assert_no_browser_issues
 from playwright.sync_api import expect
 
@@ -90,14 +90,23 @@ def test_explore_tail_live_face_windowed_scale(logged_in, collectors, api_client
         _open_detail(page, sid)
 
         badge = page.locator('[data-test="explore-detail-tail-badge"]')
-        expect(badge).to_be_visible(timeout=10000)
+        expect(badge).to_be_visible(timeout=MOUNT_BUDGET_MS)
         drawer = page.locator('[data-test="explore-detail-tail"]')
-        expect(drawer).to_be_visible(timeout=10000)
+        expect(drawer).to_be_visible(timeout=MOUNT_BUDGET_MS)
         tail_list = page.locator('[data-test="task-tail-list"]')
         expect(tail_list).to_be_visible()
 
         # windowing contract (R62②): buffered rows > rendered DOM rows.
-        expect(badge).to_have_text(re.compile(rf"·\s*{STEP_FRAMES}$"), timeout=20000)
+        # The resident executor appends live frames to the same session while
+        # the run is in progress, so the badge is proven by "at least the
+        # seeded step frames" instead of an exact count (exact match was
+        # flaky against the running plane). last() dodges the el-tag
+        # leave/enter transition where old and new tags briefly coexist.
+        live_badge = badge.last
+        expect(live_badge).to_have_text(re.compile(r"·\s*\d+$"), timeout=MOUNT_BUDGET_MS)
+        badge_n = int(re.search(r"·\s*(\d+)$", live_badge.inner_text()).group(1))
+        assert badge_n >= STEP_FRAMES, (
+            f"tail badge must cover the seeded frames: {badge_n} < {STEP_FRAMES}")
         rendered = page.locator('[data-test^="task-tail-row-"]').count()
         assert rendered < STEP_FRAMES, (
             f"tail must stay windowed: rendered {rendered} vs buffered {STEP_FRAMES}")
@@ -132,7 +141,7 @@ def test_explore_tail_terminal_auto_collapse(logged_in, collectors, api_client, 
         _seed(sid, "step", "步骤 1｜开窗前置帧")
         _open_detail(page, sid)
         drawer = page.locator('[data-test="explore-detail-tail"]')
-        expect(drawer).to_be_visible(timeout=10000)
+        expect(drawer).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="explore-detail-tail-badge"]')).to_be_visible()
 
         # end state arrives through the same doors the kernel uses: status flip
@@ -141,9 +150,9 @@ def test_explore_tail_terminal_auto_collapse(logged_in, collectors, api_client, 
         _seed(sid, "step", TERMINAL_SUMMARY)
 
         expect(drawer).to_be_hidden(timeout=15000)
-        expect(page.locator('[data-test="explore-detail-tail-badge"]')).to_be_hidden(timeout=10000)
+        expect(page.locator('[data-test="explore-detail-tail-badge"]')).to_be_hidden(timeout=MOUNT_BUDGET_MS)
         # silent re-read: the status tag flipped without any user reload/click
-        expect(page.locator('[data-test="explore-detail-status"]')).to_have_text("已完成", timeout=10000)
+        expect(page.locator('[data-test="explore-detail-status"]')).to_have_text("已完成", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
 
         assert_no_errors(collectors, "explore tail window")
         assert_no_browser_issues(collectors["browser_issues"], "explore tail window")
@@ -159,16 +168,16 @@ def test_explore_tail_operator_cancel_closes(logged_in, collectors, api_client, 
         _seed(sid, "step", "步骤 1｜取消路径前置帧")
         _open_detail(page, sid)
         drawer = page.locator('[data-test="explore-detail-tail"]')
-        expect(drawer).to_be_visible(timeout=10000)
+        expect(drawer).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         page.locator('[data-test="explore-detail-cancel"]').click()
         message_box = page.locator(".el-message-box")
         expect(message_box).to_be_visible(timeout=5000)
         message_box.locator(".el-message-box__btns .el-button--primary").click()
 
-        expect(drawer).to_be_hidden(timeout=10000)
-        expect(page.locator('[data-test="explore-detail-tail-badge"]')).to_be_hidden(timeout=10000)
-        expect(page.locator('[data-test="explore-detail-status"]')).to_have_text("已取消", timeout=10000)
+        expect(drawer).to_be_hidden(timeout=MOUNT_BUDGET_MS)
+        expect(page.locator('[data-test="explore-detail-tail-badge"]')).to_be_hidden(timeout=MOUNT_BUDGET_MS)
+        expect(page.locator('[data-test="explore-detail-status"]')).to_have_text("已取消", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
 
         assert_no_errors(collectors, "explore tail window")
         assert_no_browser_issues(collectors["browser_issues"], "explore tail window")

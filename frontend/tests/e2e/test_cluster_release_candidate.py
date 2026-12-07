@@ -28,12 +28,12 @@ import uuid
 
 import httpx
 import pytest
-from conftest import (ADMIN_PASSWORD, BASE_URL, api_login, assert_no_errors,
+from conftest import (MOUNT_BUDGET_MS, ADMIN_PASSWORD, BASE_URL, api_login, assert_no_errors,
                       open_journey_leaf, sql_query)
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 from playwright.sync_api import expect
 
-pytestmark = pytest.mark.timeout(300)
+pytestmark = [pytest.mark.timeout(300), pytest.mark.xdist_group("cluster-upgrade-ledger")]
 
 API = BASE_URL.replace(":5173", ":8081")
 
@@ -116,9 +116,9 @@ def test_cluster_release_candidate_journey(page, collectors):
 
         # -- 2. halo cards on the upgrade center page (below the latest banner)
         open_journey_leaf(page, "menu-upgrade-center", "system")
-        expect(page.locator('[data-test="upgrade-center-page"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="upgrade-center-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         card_conf = page.locator(f'[data-test="upgrade-candidate-{v_conf}"]')
-        expect(card_conf).to_be_visible(timeout=10000)
+        expect(card_conf).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(card_conf).to_contain_text("待确认")
         expect(page.locator(f'[data-test="upgrade-candidate-{v_dis}"]')).to_be_visible()
         # the in-card plain-language note states the two-state model (detected != published)
@@ -145,7 +145,7 @@ def test_cluster_release_candidate_journey(page, collectors):
         page.locator('[data-test="upgrade-confirm-max"]').fill("9.9.9")
         page.locator('[data-test="upgrade-confirm-impact-btn"]').click()
         impact = page.locator('[data-test="upgrade-confirm-impact-result"]')
-        expect(impact).to_be_visible(timeout=10000)
+        expect(impact).to_be_visible(timeout=MOUNT_BUDGET_MS)
         # the ledger executor version 1.0.0 sits below 2.0.0 = out of range; the
         # verdict sentence has two spectra (N out of range / all in range), so only
         # the plain-language prefix is asserted while the count floats with the ledger
@@ -166,7 +166,7 @@ def test_cluster_release_candidate_journey(page, collectors):
         # -- 5b. convergence: the card disappears -> the in-place create-plan entry
         expect(card_conf).to_be_hidden(timeout=15000)
         published = page.locator(f'[data-test="upgrade-published-{v_conf}"]')
-        expect(published).to_be_visible(timeout=10000)
+        expect(published).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator(f'[data-test="upgrade-candidate-create-plan-{v_conf}"]')).to_be_visible()
 
         # -- 5c. the banner converges onto the new version (latest recomputed from the authoritative table)
@@ -176,7 +176,7 @@ def test_cluster_release_candidate_journey(page, collectors):
         #        wizard at step 1 with the released version pinned as manifest
         page.locator(f'[data-test="upgrade-candidate-create-plan-{v_conf}"]').click()
         plan_form = page.locator('[data-test="upgrade-plan-form"]')
-        expect(plan_form).to_be_visible(timeout=10000)
+        expect(plan_form).to_be_visible(timeout=MOUNT_BUDGET_MS)
         # a wizard left at step 2/3 from an earlier run must never hijack this
         # entry: preview/progress panes stay hidden (resetPlanFlow first posture)
         expect(page.locator('[data-test="upgrade-plan-preview"]')).to_be_hidden()
@@ -184,7 +184,7 @@ def test_cluster_release_candidate_journey(page, collectors):
         # el-select renders the chosen label in one of the .el-select__selected-item
         # variants (the input-wrapper sibling stays empty), so filter by text
         expect(page.locator('[data-test="upgrade-plan-manifest"] .el-select__selected-item', has_text=v_conf))\
-            .to_be_visible(timeout=10000)
+            .to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # -- 5e. ledger write-back tri-color panorama: confirmed release
         #        lands as target on release-tracked families and re-judges them
@@ -195,12 +195,12 @@ def test_cluster_release_candidate_journey(page, collectors):
         assert sql(f"SELECT support_state FROM tp_cluster_component WHERE id={admin_id}") == "UNKNOWN"
         page.get_by_role("tab", name="版本全景").click()
         matrix = page.locator('[data-test="upgrade-matrix-state-%s"]' % core_id)
-        expect(matrix).to_be_visible(timeout=10000)
+        expect(matrix).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(matrix).to_have_text("可升级")
         expect(page.locator('[data-test="upgrade-matrix-state-%s"]' % admin_id)).to_have_text("未知")
         # back to the manifest tab for the changelog/dismissal segments below
         page.get_by_role("tab", name="版本清单").click()
-        expect(published).to_be_visible(timeout=10000)
+        expect(published).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # -- 6. DB reconciliation: candidate confirmed + manifest row born with source=import
         assert sql(f"SELECT status FROM tp_release_candidate WHERE version='{v_conf}'") == "confirmed"

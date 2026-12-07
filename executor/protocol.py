@@ -25,13 +25,14 @@ class ExecutorProtocolClient:
         try:
             resp = requests.post(self.base + path, json=payload, timeout=self.timeout)
         except requests.RequestException as e:
-            raise ProtocolError(f"请求失败 {path}: {e}") from e
+            raise ProtocolError(f"transport error on {path}: {e}", code="transport") from e
         try:
             body = resp.json()
         except ValueError as e:
-            raise ProtocolError(f"响应非 JSON（HTTP {resp.status_code}）: {resp.text[:200]}") from e
+            raise ProtocolError(f"non-JSON response (HTTP {resp.status_code}): {resp.text[:200]}",
+                                code="transport") from e
         if body.get("code") not in (0, "0", None):
-            raise ProtocolError(f"业务错误 code={body.get('code')} msg={body.get('msg')}",
+            raise ProtocolError(f"business error code={body.get('code')} msg={body.get('msg')}",
                                 code=str(body.get("code")))
         return body.get("data") or {}
 
@@ -39,13 +40,14 @@ class ExecutorProtocolClient:
         try:
             resp = requests.get(self.base + path, timeout=self.timeout)
         except requests.RequestException as e:
-            raise ProtocolError(f"请求失败 {path}: {e}") from e
+            raise ProtocolError(f"transport error on {path}: {e}", code="transport") from e
         try:
             body = resp.json()
         except ValueError as e:
-            raise ProtocolError(f"响应非 JSON（HTTP {resp.status_code}）: {resp.text[:200]}") from e
+            raise ProtocolError(f"non-JSON response (HTTP {resp.status_code}): {resp.text[:200]}",
+                                code="transport") from e
         if body.get("code") not in (0, "0", None):
-            raise ProtocolError(f"业务错误 code={body.get('code')} msg={body.get('msg')}",
+            raise ProtocolError(f"business error code={body.get('code')} msg={body.get('msg')}",
                                 code=str(body.get("code")))
         return body.get("data") or {}
 
@@ -54,7 +56,7 @@ class ExecutorProtocolClient:
         data = self._post("/internal/executors/register", payload)
         executor_id = data.get("executorId")
         if executor_id is None:
-            raise ProtocolError(f"register 响应缺少 executorId: {data}")
+            raise ProtocolError(f"register response carries no executorId: {data}")
         self.executor_id = int(executor_id)
         return self.executor_id
 

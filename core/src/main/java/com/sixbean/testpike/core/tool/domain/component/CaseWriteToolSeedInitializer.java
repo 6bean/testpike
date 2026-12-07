@@ -116,12 +116,12 @@ public class CaseWriteToolSeedInitializer implements ApplicationRunner {
             backfillDraftKinds();
             int created = seedMissing();
             if (created > 0) {
-                log.info("已注册内置用例写工具 {} 件（case.create/case.update/case.rollback，走审批链发布态）", created);
+                log.info("seeded built-in case write tools: {} row(s) (case.create/case.update/case.rollback; published through the approval chain)", created);
             }
         } catch (RuntimeException e) {
             // A seed failure must not block startup (the tools can be registered
             // by hand on the tool page); the reason goes to the log in plain words.
-            log.warn("内置用例写工具种子注册失败（不影响启动，可在工具页手工注册）: {}", e.getMessage());
+            log.warn("built-in case write tool seed registration failed (startup unaffected; register it on the Tools page): {}", e.getMessage());
         }
     }
 
@@ -139,7 +139,7 @@ public class CaseWriteToolSeedInitializer implements ApplicationRunner {
                         + "WHERE exec_spec ->> 'intent' IN ('case.create','case.update') "
                         + "AND exec_spec ->> 'draftObjectType' IS NULL");
         if (updated > 0) {
-            log.info("内置用例写工具补齐草案路由标记 {} 行", updated);
+            log.info("built-in casewrite tools draft-route flags backfilled: {} rows", updated);
         }
     }
 
@@ -160,7 +160,7 @@ public class CaseWriteToolSeedInitializer implements ApplicationRunner {
             if (nameSquatted(intent)) {
                 // Contract name taken by a foreign row (no intent anchor):
                 // skip + warn instead of a half-registered crash on the name bucket.
-                log.warn("内置用例写工具 {} 的契约名称已被人工工具占用，跳过种子注册（请人工核对）", intent);
+                log.warn("built-in casewrite tool {} collides with a manual tool contract name, seed skipped (manual review needed)", intent);
                 continue;
             }
             registerPublished(intent);

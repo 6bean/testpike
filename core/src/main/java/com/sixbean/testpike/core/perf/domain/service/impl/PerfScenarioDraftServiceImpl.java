@@ -67,7 +67,7 @@ public class PerfScenarioDraftServiceImpl implements PerfScenarioDraftService {
 
         Map<String, Object> reply = draftClient.draft(request);
         PerfDraftTrimResult trimmed = trimToSaveAcceptedSteps(reply == null ? null : reply.get("steps"));
-        log.info("压测场景草拟编排完成 projectId={} accepted={} dropped={}",
+        log.info("perf scenario drafting orchestration finished projectId={} accepted={} dropped={}",
                 request.projectId(), trimmed.steps().size(), trimmed.reasons().size());
 
         Map<String, Object> draft = new LinkedHashMap<>();

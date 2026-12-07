@@ -354,6 +354,16 @@ def cmd_migrate(args):
             print("applied: %s" % path.name)
         print("migrations done: applied=%d skipped=%d database=%s"
               % (len(result["applied"]), len(result["skipped"]), db))
+        # Ledger poisoning (a wrong one-off baseline records files that were
+        # never executed) cannot be told apart from a healthy ledger by the
+        # file list alone; the object-level repair re-plays the guarded DDL
+        # of every missing column/index, then verification judges the result.
+        repair = migrate_apply.repair_drift(db, [MIGRATIONS_DIR], allow_main=True)
+        for obj in repair["replayed"]:
+            print("replayed: %s" % obj)
+        for bad in repair["failed"]:
+            print("replay failed: %s (from %s): %s"
+                  % (bad["object"], bad["file"], bad["error"]), file=sys.stderr)
         report = migrate_apply.verify(db, [MIGRATIONS_DIR], allow_main=True)
     except RuntimeError as exc:
         print("refused: %s — fix what is named, then re-run the same command to "
@@ -366,8 +376,23 @@ def cmd_migrate(args):
         for table in report["missing"]:
             print("  - %s" % table, file=sys.stderr)
         return 1
-    print("schema verified: all %d expected tables present on %s"
-          % (report["checked"], db))
+    if (report["missing_columns"] or report["missing_indexes"]
+            or report["missing_constraints"] or repair["failed"]):
+        print("MISSING schema objects remain on %s after repair (%d column(s), "
+              "%d index(es), %d constraint(s), %d replay failure(s)):"
+              % (db, len(report["missing_columns"]), len(report["missing_indexes"]),
+                 len(report["missing_constraints"]), len(repair["failed"])),
+              file=sys.stderr)
+        for obj in (report["missing_columns"] + report["missing_indexes"]
+                    + report["missing_constraints"]):
+            print("  - %s" % obj, file=sys.stderr)
+        for bad in repair["failed"]:
+            print("  - %s: %s" % (bad["object"], bad["error"]), file=sys.stderr)
+        return 1
+    print("schema verified: all %d tables, %d columns, %d indexes and %d "
+          "constraints expected by the migration set present on %s"
+          % (report["checked"], report["checked_columns"],
+             report["checked_indexes"], report["checked_constraints"], db))
     return 0
 
 

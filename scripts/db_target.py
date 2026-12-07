@@ -150,6 +150,34 @@ def wiring_findings(cwd=None) -> list:
         expected = registered_slot(token, cwd)
     except RuntimeError as exc:
         findings.append(("FAIL", str(exc)))
+    # Ambient slot identity (shared-shell leak family): gateway/cron shells persist across
+    # ticks, and a TP_CHAIN_* pair exported by another chain's tick contradicts this tree's
+    # own wiring. The marker must agree with the resolved database and with the chain of the
+    # tree being run in, or the run stops here instead of guessing which side is stale.
+    ambient_slot = os.environ.get("TP_CHAIN_SLOT", "").strip()
+    if ambient_slot:
+        try:
+            ambient_slot_n = int(ambient_slot)
+        except ValueError:
+            findings.append(("FAIL", f"TP_CHAIN_SLOT={ambient_slot!r} is not a slot number; "
+                             "run scripts/chain_slot.py configure --tree <this tree>"))
+        else:
+            if ambient_slot_n != db_slot:
+                findings.append(("FAIL", f"the shell declares TP_CHAIN_SLOT={ambient_slot_n} but "
+                                 f"DB_URL resolves to slot {db_slot} ({dbname}); a slot marker left "
+                                 "by another chain's tick survives in this shell - clear it and "
+                                 "load this chain's env (tools/ops/load_chain_env.sh)"))
+    ambient_name = os.environ.get("TP_CHAIN_NAME", "").strip()
+    if ambient_name:
+        accepted = {_topology.normalize(token)}
+        if not is_worktree(cwd):
+            # the installer .env names the product, not the synthetic "main" token
+            accepted.add(_topology.normalize(_topology.repo_name()))
+            accepted.add("main")
+        if _topology.normalize(ambient_name) not in accepted:
+            findings.append(("FAIL", f"the shell declares TP_CHAIN_NAME={ambient_name!r} but this "
+                             f"tree is chain {token!r}; the marker came from another chain's tick - "
+                             "load this chain's env (tools/ops/load_chain_env.sh)"))
     if is_worktree(cwd) and db_slot == 0:
         findings.append(("FAIL", f"worktree chain {token!r} resolves to the MAIN database "
                          f"({dbname}); source this chain's slot env "
@@ -249,8 +277,14 @@ def selftest() -> int:
     worktree that lands on the main slot is blocked before it can write there."""
     keep = dict(os.environ)
     import contextlib
+    import subprocess
     import tempfile
     from pathlib import Path
+    # The fixtures below plant synthetic identities; a slot pair exported by another
+    # chain's tick in this persistent shell must not leak into the fixture baseline.
+    # `keep`/restore at the end puts the real values back untouched.
+    os.environ.pop("TP_CHAIN_SLOT", None)
+    os.environ.pop("TP_CHAIN_NAME", None)
     try:
         os.environ["DB_URL"] = f"jdbc:postgresql://localhost:15432/{_topology.slot_database(3)}"
         host, port, dbname = db_spec()
@@ -396,6 +430,52 @@ def selftest() -> int:
                     "keys outside the slot list must survive the strip"
                 os.environ.pop("TP_E2E_KEEP", None)
 
+                # Ambient slot identity cross-check (shared-shell leak family): a slot
+                # marker exported by another chain's tick must not survive as a silent
+                # contradiction of the resolved database or of the tree being run in.
+                os.environ.update({"DB_URL": JDBC + MAIN_DB,
+                                   "ADMIN_PORT": ADMIN_MAIN, "CORE_PORT": CORE_MAIN,
+                                   "TP_CHAIN_SLOT": str(SLOT), "TP_CHAIN_NAME": "ghostchain"})
+                grades = wiring_findings(cwd=str(main_dir))
+                assert any(g[0] == "FAIL" and "TP_CHAIN_SLOT" in g[1] for g in grades), \
+                    f"a main-tree shell marked slot {SLOT} must block: {grades}"
+                assert any(g[0] == "FAIL" and "TP_CHAIN_NAME" in g[1] for g in grades), \
+                    f"a main-tree shell marked another chain must block: {grades}"
+                os.environ["TP_CHAIN_SLOT"] = "0"
+                os.environ["TP_CHAIN_NAME"] = _topology.repo_name()
+                grades = wiring_findings(cwd=str(main_dir))
+                assert grades[0][0] == "PASS", \
+                    f"a consistent ambient identity must pass: {grades}"
+                os.environ.update({"DB_URL": JDBC + SLOT_DB,
+                                   "ADMIN_PORT": ADMIN_1, "CORE_PORT": CORE_1,
+                                   "TP_CHAIN_SLOT": str(SLOT), "TP_CHAIN_NAME": CHAIN})
+                grades = wiring_findings(cwd=str(wt))
+                assert grades[0][0] == "PASS", \
+                    f"a worktree carrying its own slot marker must pass: {grades}"
+                os.environ.update({"TP_CHAIN_SLOT": str(SLOT + 1)})
+                grades = wiring_findings(cwd=str(wt))
+                assert any(g[0] == "FAIL" and "TP_CHAIN_SLOT" in g[1] for g in grades), \
+                    f"a worktree marker on a foreign slot must block: {grades}"
+                os.environ["TP_CHAIN_SLOT"] = str(SLOT)
+
+                # The psql CLI and the bare target line must run the same wiring check
+                # before touching a database: a mis-pointed shell used to execute SQL
+                # against the resolved target silently and exit 0 (probe-side reading of
+                # that no-op as data is the accident this closes).
+                leak = dict(os.environ)
+                leak["DB_URL"] = JDBC + MAIN_DB
+                proc = subprocess.run(
+                    [sys.executable, str(Path(__file__).resolve()), "psql", "-c", "SELECT 1"],
+                    cwd=str(wt), env=leak, capture_output=True, text=True, timeout=60)
+                assert proc.returncode != 0 and "MAIN database" in proc.stderr, \
+                    (f"the psql CLI must block a worktree landing on the main database "
+                     f"before connecting: rc={proc.returncode} stderr={proc.stderr[:200]!r}")
+                proc = subprocess.run(
+                    [sys.executable, str(Path(__file__).resolve())],
+                    cwd=str(wt), env=leak, capture_output=True, text=True, timeout=60)
+                assert proc.returncode != 0, \
+                    f"the bare target line must refuse the same mis-wiring: rc={proc.returncode}"
+
                 # A slot recorded without a chain attribution, and with no materialized
                 # claim either, is a bookkeeping gap: it must be named, not guessed from
                 # the domain title.
@@ -482,6 +562,13 @@ if __name__ == "__main__":
     if "--selftest" in argv:
         sys.exit(selftest())
     if argv and argv[0] == "psql":
+        # the CLI must not execute SQL in a mis-wired shell: reading a silent no-op or a
+        # foreign-slot result as data was the measured accident this entry point closes.
+        try:
+            assert_chain_wiring()
+        except RuntimeError as exc:
+            print(f"db_target: wiring check failed: {exc}", file=sys.stderr)
+            sys.exit(1)
         sys.exit(run_psql(argv[1:]))
     if argv:
         # An unknown word must not look like success: a silent rc=0 here is what
@@ -489,5 +576,10 @@ if __name__ == "__main__":
         print(f"unknown subcommand: {argv[0]} (supported: --selftest | psql [-c SQL] | no args for the target line)",
               file=sys.stderr)
         sys.exit(2)
+    try:
+        assert_chain_wiring()
+    except RuntimeError as exc:
+        print(f"db_target: wiring check failed: {exc}", file=sys.stderr)
+        sys.exit(1)
     host, port, dbname = db_spec()
     print(f"{host}:{port}/{dbname} (slot {slot_of(dbname)})")

@@ -123,7 +123,7 @@ public class ClusterEnrollTokenServiceImpl implements ClusterEnrollTokenService 
         LocalDateTime expiresAt = jdbc.queryForObject(
                 "SELECT expires_at FROM tp_cluster_enroll_token WHERE id = :id",
                 new MapSqlParameterSource("id", id), LocalDateTime.class);
-        log.info("入池令牌已签发 id={} role={} ttl={}s（明文不落日志）", id, role, ttlSeconds);
+        log.info("enrollment token issued id={} role={} ttl={}s (plaintext never logged)", id, role, ttlSeconds);
         return new EnrollTokenIssuedView(id, plaintext, role, trimToNull(input.projectScope()),
                 maxUses, expiresAt);
     }
@@ -247,7 +247,7 @@ public class ClusterEnrollTokenServiceImpl implements ClusterEnrollTokenService 
             try {
                 clusterComponentIngestor.ingest("token:" + row.getId(), components);
             } catch (RuntimeException e) {
-                log.warn("装机心跳部件扩报入账失败（打点主链零影响）: tokenId={} cause={}",
+                log.warn("install heartbeat component report ingest failed (telemetry mainline untouched): tokenId={} cause={}",
                         row.getId(), e.getMessage());
             }
         }

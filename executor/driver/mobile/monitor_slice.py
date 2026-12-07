@@ -94,10 +94,10 @@ def encode_frames_to_mp4(frame_paths: list[str], out_path: str,
         res = subprocess.run(cmd, capture_output=True, text=True,
                              timeout=120, check=False)
     except Exception as e:
-        log.warning("录屏切片编码异常（诚实无第四联件）: %s", e)
+        log.warning("recording slice encode raised (honest: no fourth artifact emitted): %s", e)
         return False
     if res.returncode != 0 or not os.path.exists(out_path):
-        log.warning("录屏切片编码失败 rc=%s: %s",
+        log.warning("recording slice encode failed rc=%s: %s",
                     res.returncode, (res.stderr or "")[:200])
         return False
     return True

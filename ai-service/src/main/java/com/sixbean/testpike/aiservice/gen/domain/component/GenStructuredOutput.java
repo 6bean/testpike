@@ -118,7 +118,7 @@ public final class GenStructuredOutput {
         try {
             return Integer.parseInt(raw.trim()) != 0;
         } catch (NumberFormatException malformed) {
-            log.warn("K8 开关 {} 取值无法解析 raw={}，按出厂开处理", GATE_KEY, raw);
+            log.warn("K8 switch {} value unparsable raw={}, treating as the shipped default (on)", GATE_KEY, raw);
             return true;
         }
     }
@@ -186,7 +186,7 @@ public final class GenStructuredOutput {
         } catch (Exception broken) {
             // A broken constant can never take the generation chain down: the
             // caller's legacy path is the honest fallback by construction.
-            log.warn("结构化输出契约 {} 的 schema 常量解析失败，本次调用回退旧解析路径",
+            log.warn("structured-output contract {} schema constant failed to parse, this call falls back to the legacy parse path",
                     contract, broken);
             return null;
         }

@@ -18,7 +18,7 @@ from chat_spectrum_support import (
     sql_query,
     wait_streaming_message,
 )
-from conftest import s3_bucket, s3_client
+from conftest import MOUNT_BUDGET_MS, s3_bucket, s3_client
 from issues_monitor import assert_no_browser_issues
 from test_extraction_preview_review_gap import _wait_parsed
 from test_f2_extraction import (
@@ -82,7 +82,7 @@ def test_citation_anchor_one_hop_reveal(page, collectors, api_client, uniq):
         doc_id, chunk_id, title = _seed_kb_doc(pid, uniq)
         inject_token(page)
         page.goto(f"{BASE_URL}/#/ai/chat?projectId={pid}", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         send_unambiguous(page, f"锚定探针（编号{uniq}）：请用一两句话说明知识库引用如何跳转，"
                               "不要向我提问，也不要调用任何工具")
@@ -142,17 +142,17 @@ def test_ledger_evidence_anchor_verbatim_source(page, collectors, api_client, un
 
         doc_page(page, pid)
         dialog = open_extract_dialog(page, name)
-        expect(dialog.locator('[data-test="extract-gap-banner"]')).to_be_visible(timeout=10000)
+        expect(dialog.locator('[data-test="extract-gap-banner"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         chips = dialog.locator('[data-test^="extract-gap-anchor-"]')
         expect(chips).to_have_count(2)
 
         chips.first.click()
         source = page.locator('[data-test="extract-source-dialog"]')
-        expect(source).to_be_visible(timeout=10000)
+        expect(source).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="extract-source-chapter"]')).to_contain_text(
-            f"锚定章1-{uniq}", timeout=10000)
+            f"锚定章1-{uniq}", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
         expect(page.locator('[data-test="extract-source-content"]')).to_contain_text(
-            f"锚点正文1：{uniq}", timeout=10000)
+            f"锚点正文1：{uniq}", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
         assert_no_errors(collectors, "ledger evidence anchor")
         assert_no_browser_issues(collectors["browser_issues"], "ledger evidence anchor")
     finally:
@@ -253,19 +253,19 @@ def test_extract_preview_chapter_label_open_and_pending_anchor(page, collectors,
         # scope is an empty row, and `undefined == null` makes the pending branch
         # render once more) — counting the visible tbody only is the honest face.
         body = dialog.locator('[data-test="extract-table"] tbody')
-        expect(body.locator('[data-test="extract-chapter-open"]')).to_have_count(1, timeout=10000)
+        expect(body.locator('[data-test="extract-chapter-open"]')).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         expect(body.locator('[data-test="extract-anchor-pending"]')).to_have_count(1)
         expect(body.locator('[data-test="extract-source-btn-disabled"]')).to_have_count(1)
 
         body.locator('[data-test="extract-chapter-open"]').click()
         source = page.locator('[data-test="extract-source-dialog"]')
-        expect(source).to_be_visible(timeout=10000)
+        expect(source).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="extract-source-chapter"]')).to_contain_text(
-            f"章节锚定节1-{uniq}", timeout=10000)
+            f"章节锚定节1-{uniq}", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
         expect(page.locator('[data-test="extract-source-content"]')).to_contain_text(
-            f"章节锚定节1 关键词{uniq}", timeout=10000)
+            f"章节锚定节1 关键词{uniq}", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
         page.locator('[data-test="extract-source-close-btn"]').click()
-        expect(source).to_be_hidden(timeout=10000)
+        expect(source).to_be_hidden(timeout=MOUNT_BUDGET_MS)
 
         # The pending-anchor guidance names the switch key literally (R32).
         body.locator('[data-test="extract-anchor-pending"]').hover()

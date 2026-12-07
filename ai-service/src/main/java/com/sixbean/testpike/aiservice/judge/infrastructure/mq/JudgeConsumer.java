@@ -36,14 +36,14 @@ public class JudgeConsumer {
 
     @RabbitListener(queues = JudgeQueueConfig.QUEUE_NAME)
     public void onMessage(JudgeSampleMessage message) {
-        log.info("裁判任务消费 runId={} sampleId={} llmConfigId={}",
+        log.info("judge task consumed runId={} sampleId={} llmConfigId={}",
                 message.runId(), message.sampleId(), message.llmConfigId());
         String dedupKey = "ai-judge:" + message.runId() + ":" + message.sampleId();
         String token = UUID.randomUUID().toString();
         ConsumeOutcome outcome = consumeSupport.consumeOnce(dedupKey, token,
                 () -> idempotentRunner.judge(message, token), CONSUME_LEASE_MILLIS);
         if (outcome == ConsumeOutcome.DUPLICATE) {
-            log.info("裁判任务重复投递幂等跳过 runId={} sampleId={}",
+            log.info("judge duplicate delivery skipped (idempotent) runId={} sampleId={}",
                     message.runId(), message.sampleId());
             Map<String, Object> before = new LinkedHashMap<>();
             before.put("runId", message.runId());
@@ -53,7 +53,7 @@ public class JudgeConsumer {
         }
         // noise reduction: run/sample rows already deleted -> ack + skip audit
         if (outcome == ConsumeOutcome.ENTITY_GONE_SKIPPED) {
-            log.info("裁判任务实体已删除降噪跳过 runId={}", message.runId());
+            log.info("judge entity deleted, skipped quietly runId={}", message.runId());
             Map<String, Object> before = new LinkedHashMap<>();
             before.put("runId", message.runId());
             before.put("sampleId", message.sampleId());

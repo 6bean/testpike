@@ -159,14 +159,14 @@ public class FlakyProbeServiceImpl implements FlakyProbeService {
             }
             ScriptInfo script = scriptService.getByCaseId(due.caseId());
             if (script == null || script.actionJson() == null || script.actionJson().isBlank()) {
-                log.info("Flaky 回探未派发（用例 {}）：暂无可执行脚本，台账保留，下轮回探间隔自动复查",
+                log.info("flaky probe not dispatched (case {}): no executable script yet, the ledger keeps the row and rechecks at the next probe interval",
                         due.caseId());
                 paceProbeRetry(due.sessionId(), nextProbeAt);
                 probeSkipped++;
                 continue;
             }
             if (script.status() == 2) {
-                log.info("Flaky 回探未派发（用例 {}）：脚本处于待更新状态，重新生成后回探自动恢复",
+                log.info("flaky probe not dispatched (case {}): the script is pending refresh; probing resumes automatically after regeneration",
                         due.caseId());
                 paceProbeRetry(due.sessionId(), nextProbeAt);
                 probeSkipped++;
@@ -180,7 +180,7 @@ public class FlakyProbeServiceImpl implements FlakyProbeService {
                     ORDER BY (env_type = 1) DESC, env_type, id LIMIT 1
                     """, rs -> rs.next() ? rs.getLong(1) : null, due.projectId());
             if (envId == null) {
-                log.info("Flaky 回探未派发（用例 {}）：项目暂无可用执行环境，先在环境配置中添加后自动恢复",
+                log.info("flaky probe not dispatched (case {}): the project has no usable execution environment yet; add one in Environment settings and probing resumes automatically",
                         due.caseId());
                 paceProbeRetry(due.sessionId(), nextProbeAt);
                 probeSkipped++;
@@ -194,7 +194,7 @@ public class FlakyProbeServiceImpl implements FlakyProbeService {
             } catch (ServiceException e) {
                 // Per-session refusal (guard/blacklist/browser matrix): honest skip with
                 // the reason logged, the round never dies and the ledger stays pending.
-                log.warn("Flaky 回探提交被执行链拒绝（用例 {}）：{}", due.caseId(), e.getMessage());
+                log.warn("flaky probe submission refused by the execution chain (case {}): {}", due.caseId(), e.getMessage());
                 paceProbeRetry(due.sessionId(), nextProbeAt);
                 probeSkipped++;
             }
@@ -306,7 +306,7 @@ public class FlakyProbeServiceImpl implements FlakyProbeService {
      */
     private void notifyRestoreProposal(FlakyProbeSession session, int streak, int threshold) {
         if (session.assigneeId() == null) {
-            log.info("Flaky 回探转正建议（用例 {}）达到门槛 {} 次连续通过，无被分配人，仅记账不外发",
+            log.info("flaky probe promotion proposal (case {}) reached the threshold of {} consecutive passes; no assignee, recorded without outbound notice",
                     session.caseId(), threshold);
             return;
         }

@@ -87,7 +87,7 @@ public class PerfRunInsightServiceImpl implements PerfRunInsightService {
         Map<String, Object> reply = insightClient.explain(
                 new PerfRunInsightRequest(projectId, facts, runId));
         out.put("insight", reply == null ? null : reply.get("insight"));
-        log.info("压测归因解读编排完成 projectId={} runId={} verdict={} factsChars={}",
+        log.info("perf attribution orchestration finished projectId={} runId={} verdict={} factsChars={}",
                 projectId, runId, answer, facts.length());
         return out;
     }

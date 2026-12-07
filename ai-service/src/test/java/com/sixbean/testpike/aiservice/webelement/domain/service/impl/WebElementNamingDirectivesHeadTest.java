@@ -27,7 +27,9 @@ class WebElementNamingDirectivesHeadTest {
 
     private final CoreGateway gateway = mock(CoreGateway.class);
     private final WebElementNamingServiceImpl service = new WebElementNamingServiceImpl(
-            gateway, mock(LlmFallbackChain.class), mock(AiCallLogWriter.class),
+            gateway, mock(LlmFallbackChain.class),
+            mock(com.sixbean.testpike.aiservice.llm.domain.component.ProjectLlmRouter.class),
+            mock(AiCallLogWriter.class),
             mock(TaskProcessEventStore.class), new ObjectMapper());
 
     @Test

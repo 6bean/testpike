@@ -152,7 +152,7 @@ class PerfProbe:
                                        encoding="utf-8") as f:
                 f.write(line + "\n")
         except OSError:
-            log.warning("性能采样行落盘失败（旁路吞掉，不影响采样循环）：%s",
+            log.warning("perf sample row sink write failed (bypass swallowed, the sampling loop continues): %s",
                         self._sink_path, exc_info=True)
         return row
 
@@ -173,7 +173,7 @@ class PerfProbe:
             try:
                 self.sample_and_record()
             except Exception:
-                log.warning("性能采样循环异常（旁路吞掉继续）", exc_info=True)
+                log.warning("perf sampling loop raised (bypass swallowed, continues)", exc_info=True)
             self._stop.wait(self._interval)
 
     def stop(self):

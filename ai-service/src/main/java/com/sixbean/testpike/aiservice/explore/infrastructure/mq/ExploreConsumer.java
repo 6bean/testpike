@@ -36,7 +36,7 @@ public class ExploreConsumer {
 
     @RabbitListener(queues = ExploreQueueConfig.QUEUE_NAME)
     public void onMessage(ExploreRunMessage message) {
-        log.info("B9 探索任务消费 sessionId={} projectId={}",
+        log.info("B9 explore task consumed sessionId={} projectId={}",
                 message.sessionId(), message.projectId());
         String dedupKey = "ai-explore:" + message.sessionId();
         String token = UUID.randomUUID().toString();
@@ -53,7 +53,7 @@ public class ExploreConsumer {
                     () -> idempotentRunner.run(message, token), CONSUME_LEASE_MILLIS);
         }
         if (outcome == ConsumeOutcome.DUPLICATE) {
-            log.info("B9 探索任务重复投递幂等跳过 sessionId={}", message.sessionId());
+            log.info("B9 explore duplicate delivery skipped (idempotent) sessionId={}", message.sessionId());
             Map<String, Object> before = new LinkedHashMap<>();
             before.put("sessionId", message.sessionId());
             before.put("projectId", message.projectId());
@@ -62,7 +62,7 @@ public class ExploreConsumer {
         }
         // noise reduction: explore session already deleted -> ack + skip audit
         if (outcome == ConsumeOutcome.ENTITY_GONE_SKIPPED) {
-            log.info("B9 探索任务实体已删除降噪跳过 sessionId={}", message.sessionId());
+            log.info("B9 explore entity deleted, skipped quietly sessionId={}", message.sessionId());
             Map<String, Object> before = new LinkedHashMap<>();
             before.put("sessionId", message.sessionId());
             before.put("projectId", message.projectId());

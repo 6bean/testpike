@@ -233,7 +233,7 @@ public class EvalQuestionGenServiceImpl implements EvalQuestionGenService {
             }
         }
 
-        log.info("AI 造题开始 documentId={} projectId={} model={} chunks={} groups={} grouped={}",
+        log.info("AI question generation started documentId={} projectId={} model={} chunks={} groups={} grouped={}",
                 documentId, projectId, model, chunks.size(), groups.size(), grouped);
         LlmFallbackNotice notice = new LlmFallbackNotice(request.operatorId(), projectId,
                 "评测集 AI 造题（文档#" + documentId + "）");
@@ -280,7 +280,7 @@ public class EvalQuestionGenServiceImpl implements EvalQuestionGenService {
         }
         recordFidelityQuiet(documentId, chunks, groups.size(), meter, finalItems, planner,
                 estimateTokens);
-        log.info("AI 造题完成 documentId={} 条目数={} tokens={}/{}",
+        log.info("AI question generation finished documentId={} items={} tokens={}/{}",
                 documentId, finalItems.size(), promptTokens, completionTokens);
         recallDensityCheck(documentId, finalItems.size(), estimateTokens);
         return new QaGenPreviewView(finalItems, chunks.size(), promptTokens, completionTokens, model);
@@ -301,7 +301,7 @@ public class EvalQuestionGenServiceImpl implements EvalQuestionGenService {
                 coreGateway.getSysConfig(KEY_RECALL_DENSITY_FLOOR),
                 DEFAULT_RECALL_DENSITY_FLOOR);
         if (RecallDensityGate.missed(floor, itemCount, estimatedTokens)) {
-            log.warn("造题密度下限闸 documentId={} 实收={} 条数下限={} 源token={}",
+            log.warn("question generation density floor tripped documentId={} received={} itemFloor={} sourceTokens={}",
                     documentId, itemCount,
                     RecallDensityGate.expectedItems(estimatedTokens, floor), estimatedTokens);
         }
@@ -352,7 +352,7 @@ public class EvalQuestionGenServiceImpl implements EvalQuestionGenService {
         pool.submit(() -> runJobGroups(request, model, modelPinned, runToken, groups,
                 chunks, planner));
         pool.shutdown();
-        log.info("AI 造题转后台任务 documentId={} runToken={} groups={} syncCap={}",
+        log.info("AI question generation moved to a background task documentId={} runToken={} groups={} syncCap={}",
                 documentId, runToken, groups.size(), syncCap);
         return QaGenSubmitView.accepted(runToken);
     }
@@ -504,7 +504,7 @@ public class EvalQuestionGenServiceImpl implements EvalQuestionGenService {
             // louder-silent than an inline preview of the same document.
             recallDensityCheck(documentId, merged.size(), estimateTokens);
             jobStore.finishRun(runToken, QaGenJobView.STATUS_DONE, null);
-            log.info("AI 造题后台任务完成 documentId={} runToken={} 条目数={} tokens={}/{}",
+            log.info("AI question generation background task finished documentId={} runToken={} items={} tokens={}/{}",
                     documentId, runToken, merged.size(), promptTokens, completionTokens);
         } catch (Exception raw) {
             // a gate-stop attributes as an honest timeout on
@@ -527,7 +527,7 @@ public class EvalQuestionGenServiceImpl implements EvalQuestionGenService {
                             .TaskFailureEventFormatter.format(e, "评测集页「AI 造题」重新发起");
             processEvents.record(JOB_KIND, String.valueOf(documentId), runToken, "error",
                     terminal.summary(), terminal.detailJson());
-            log.warn("AI 造题后台任务失败 documentId={} runToken={} cause={}",
+            log.warn("AI question generation background task failed documentId={} runToken={} cause={}",
                     documentId, runToken, cause);
         }
     }
@@ -536,7 +536,7 @@ public class EvalQuestionGenServiceImpl implements EvalQuestionGenService {
         try {
             return objectMapper.writeValueAsString(value);
         } catch (Exception malformed) {
-            log.warn("造题作业行 items 序列化失败，按空清单落账 cause={}", malformed.toString());
+            log.warn("question-generation job row items serialization failed, stored as an empty list cause={}", malformed.toString());
             return "[]";
         }
     }

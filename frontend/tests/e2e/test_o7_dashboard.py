@@ -2,6 +2,7 @@
 from playwright.sync_api import expect
 
 from conftest import (
+    MOUNT_BUDGET_MS,
     BASE_URL,
     assert_no_errors,
     sql_query,
@@ -40,19 +41,19 @@ def test_o7_todo_cards_direct_nav(logged_in, collectors):
     pass
     page = logged_in
     _goto_dashboard(page)
-    expect(page.locator("[data-test=dashboard-todo-cards]")).to_be_visible(timeout=10000)
+    expect(page.locator("[data-test=dashboard-todo-cards]")).to_be_visible(timeout=MOUNT_BUDGET_MS)
     for card in ("todo-review-card", "todo-task-card", "todo-defect-card"):
         expect(page.locator(f"[data-test={card}] .stat-num")).not_to_have_text(
-            "-", timeout=10000)
+            "-", timeout=MOUNT_BUDGET_MS)
 
     page.locator("[data-test=todo-review-card]").click()
-    page.wait_for_url("**/#/review", timeout=10000)
+    page.wait_for_url("**/#/review", timeout=MOUNT_BUDGET_MS)
     _goto_dashboard(page)
     page.locator("[data-test=todo-task-card]").click()
-    page.wait_for_url("**/#/execution", timeout=10000)
+    page.wait_for_url("**/#/execution", timeout=MOUNT_BUDGET_MS)
     _goto_dashboard(page)
     page.locator("[data-test=todo-defect-card]").click()
-    page.wait_for_url("**/#/defects", timeout=10000)
+    page.wait_for_url("**/#/defects", timeout=MOUNT_BUDGET_MS)
 
     assert_no_errors(collectors, "O7 todo cards direct nav")
 
@@ -69,24 +70,24 @@ def test_o7_project_entry_and_activity(logged_in, collectors, api_client, uniq):
             f"'O7动态_{uniq}', 'O7E2E', 0, 'o7-e2e-{uniq}')")
 
         page.reload(wait_until="domcontentloaded")
-        expect(page.locator("[data-test=dashboard-todo-cards]")).to_be_visible(timeout=15000)
+        expect(page.locator("[data-test=dashboard-todo-cards]")).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         row = page.locator("[data-test=my-project-table] tbody tr",
                            has_text=f"O7项目{uniq}")
-        expect(row).to_have_count(1, timeout=10000)
+        expect(row).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         expect(row.locator("[data-test=project-case-count]")).to_have_text("2")
 
         act = page.locator("[data-test=activity-item]").filter(
             has_text=f"O7动态_{uniq}").first
-        expect(act).to_be_visible(timeout=10000)
+        expect(act).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         _goto_dashboard(page)
         expect(page.locator("[data-test=my-project-table] tbody tr",
-                            has_text=f"O7项目{uniq}")).to_have_count(1, timeout=10000)
+                            has_text=f"O7项目{uniq}")).to_have_count(1, timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
 
         page.locator("[data-test=activity-item]").filter(
             has_text=f"O7动态_{uniq}").first.click()
-        page.wait_for_url(f"**/report?projectId={pid}", timeout=10000)
+        page.wait_for_url(f"**/report?projectId={pid}", timeout=MOUNT_BUDGET_MS)
 
         assert_no_errors(collectors, "O7 project entry and activity")
     finally:

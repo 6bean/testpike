@@ -36,7 +36,7 @@ public class PromptWordingAdoption {
         try {
             pairs = coreGateway.wordingPairs(projectId, MAX_PAIRS);
         } catch (Exception e) {
-            log.warn("D5 措辞采纳对读路径异常 projectId={}（降级空段，禁炸生成）: {}",
+            log.warn("D5 wording-adoption pairs read path raised projectId={} (degrading to an empty section, generation never breaks): {}",
                     projectId, e.getMessage());
             return "";
         }
@@ -85,7 +85,7 @@ public class PromptWordingAdoption {
                                 : "（原：" + before.asText() + "）"));
             }
         } catch (Exception e) {
-            log.warn("D5 措辞差异 changes 解析失败（跳过修正行，保留反馈半句）: {}", e.getMessage());
+            log.warn("D5 wording diff changes failed to parse (correction rows skipped, the feedback clause kept): {}", e.getMessage());
         }
     }
 }

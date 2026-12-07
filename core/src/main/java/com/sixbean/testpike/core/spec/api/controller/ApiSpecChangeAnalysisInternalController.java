@@ -59,10 +59,10 @@ public class ApiSpecChangeAnalysisInternalController {
         return Response.builderSuccess(analysisService.getById(id));
     }
 
-    /** Queue row of a contract version (by new_spec_id; none = 404). */
+    /** Queue row of a contract version (by new_spec_id; none = empty payload). */
     @GetMapping("/by-spec/{newSpecId}")
     public Response<ApiSpecChangeAnalysisInfo> getBySpec(@PathVariable long newSpecId) {
-        return Response.builderSuccess(analysisService.get(newSpecId));
+        return Response.builderSuccess(analysisService.find(newSpecId));
     }
 
     /** Disposition trace (pending → handled, this row only; duplicate = 400). */

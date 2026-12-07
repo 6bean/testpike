@@ -107,7 +107,7 @@ class CrashSentinel:
                                        encoding="utf-8") as f:
                 f.write(line + "\n")
         except OSError:
-            log.warning("崩溃事件落盘失败（旁路吞掉，不影响哨兵继续）：%s",
+            log.warning("crash event sink write failed (bypass swallowed, the sentinel loop continues): %s",
                         self._sink_path, exc_info=True)
 
 

@@ -76,7 +76,7 @@ public class FeishuWebhookChannel {
     
     public boolean sendBatchNotice(long batchId) {
         if (!globalEnabled()) {
-            log.debug("飞书渠道未启用（{}），批次 {} 跳过外呼", KEY_ENABLED, batchId);
+            log.debug("the Feishu channel is disabled ({}), batch {} skips the outbound call", KEY_ENABLED, batchId);
             return false;
         }
         Map<String, Object> batch = jdbcTemplate.queryForMap(
@@ -121,13 +121,13 @@ public class FeishuWebhookChannel {
                         postMessage(title, text, card);
                         return;
                     } catch (RuntimeException e) {
-                        log.warn("飞书交互卡片构建失败降级文本卡: eventType={} err={}",
+                        log.warn("Feishu interactive card build failed, degrading to a text card: eventType={} err={}",
                                 input.eventType(), e.getMessage());
                     }
                 }
                 postMessage(title, text, buildPostPayload(title, text));
             } catch (Exception e) {
-                log.error("飞书异步发送异常已兜底: eventType={} err={}", input.eventType(), e.getMessage());
+                log.error("Feishu async send raised and was degraded: eventType={} err={}", input.eventType(), e.getMessage());
             }
         });
     }
@@ -153,17 +153,17 @@ public class FeishuWebhookChannel {
     private boolean postMessage(String title, String logText, Map<String, Object> payload) {
         String url = configCacheHolder.get(KEY_WEBHOOK);
         if (url == null || url.isBlank()) {
-            log.warn("飞书渠道已启用但未配置 webhook 地址，通知「{}」降级跳过外呼", title);
+            log.warn("the Feishu channel is enabled but no webhook URL is configured, notice \"{}\" skips the outbound call", title);
             return false;
         }
         try {
             mcpEndpointPolicy.validate(url, "webhook 地址", "飞书 ");
             if (!FeishuWebhookUrlRule.isHttpsOrLoopback(url)) {
-                log.warn("飞书 webhook 地址「{}」不满足出站面规则（{}），拒发", url, FeishuWebhookUrlRule.ruleText());
+                log.warn("the Feishu webhook URL \"{}\" violates the egress rule ({}), refused", url, FeishuWebhookUrlRule.ruleText());
                 return false;
             }
         } catch (RuntimeException e) {
-            log.warn("飞书 webhook 地址读侧二次校验拒发: {}", e.getMessage());
+            log.warn("the Feishu webhook URL failed the read-side re-check, refused: {}", e.getMessage());
             return false;
         }
         Map<String, String> headers = new LinkedHashMap<>();
@@ -243,7 +243,7 @@ public class FeishuWebhookChannel {
             return Base64.getEncoder().encodeToString(
                     mac.doFinal((timestamp + "\n" + secret).getBytes(StandardCharsets.UTF_8)));
         } catch (Exception e) {
-            log.error("飞书签名计算失败，按无签名模式发送: {}", e.getMessage());
+            log.error("Feishu signature computation failed, sending unsigned: {}", e.getMessage());
             return "";
         }
     }

@@ -88,10 +88,10 @@ public class AiTaskRunningStallSweeper {
         try {
             int reclaimed = sweepStalled();
             if (reclaimed > 0) {
-                log.info("生成中僵尸任务清扫：{} 个超窗任务已落败态（可重新生成）", reclaimed);
+                log.info("stalled-generation sweep: {} timed-out task(s) reclaimed into the failed state (re-generatable)", reclaimed);
             }
         } catch (Exception e) {
-            log.warn("生成中僵尸任务清扫失败（下轮自动重试，幂等续清）: {}", e.getMessage());
+            log.warn("stalled-generation sweep failed (auto-retried next round, idempotent): {}", e.getMessage());
             jobRunner.alert("aiTaskRunningStallSweep", e);
         }
     }
@@ -117,7 +117,7 @@ public class AiTaskRunningStallSweeper {
      */
     public int sweepWithWindow(int minutes) {
         if (minutes <= 0) {
-            log.warn("生成任务停滞窗口非法（minutes={}）：本轮拒绝清扫，保持全部在途态", minutes);
+            log.warn("generation stall window invalid (minutes={}): this round refuses to sweep, all in-flight rows stay", minutes);
             return 0;
         }
         List<Long> staleIds = jdbc.queryForList(
@@ -135,7 +135,7 @@ public class AiTaskRunningStallSweeper {
             } catch (ServiceException e) {
                 // Concurrent write-back settled the row first (done/failed/
                 // cancelled): honest skip, never a second status path.
-                log.info("生成任务 #{} 在清扫间隙已被回写，跳过（{}）", id, e.getMessage());
+                log.info("generation task #{} was written back between passes, skipped ({})", id, e.getMessage());
             }
         }
         return settled;

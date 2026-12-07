@@ -119,7 +119,7 @@ public class ResourceLeaseServiceImpl implements ResourceLeaseService {
                 UPDATE tp_resource_lease SET state = 'expired', released_at = now()
                 WHERE kind = ? AND state = 'active' AND expires_at < now()
                 """, kind);
-        log.info("租约过期回收 kind={} 共 {} 条", kind, swept);
+        log.info("expired lease recycle kind={} total {} rows", kind, swept);
         return refs;
     }
 

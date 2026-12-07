@@ -514,7 +514,11 @@ public class ExecTaskServiceImpl implements ExecTaskService {
             throw new ServiceException("执行器未注册——请启动执行器程序完成注册后再领取任务（注册状态可在「执行与试运行」的执行器总览查看）", BizErrorCode.NOT_FOUND).withMessageKey("exec.runtime.executor_unregistered");
         }
         if (!executorService.isOnline(executorId)) {
-            throw new ServiceException("执行器不在线，无法领取任务——请检查执行机进程是否存活（心跳超过 15 秒未上报即判离线，在线状态可在「执行与试运行」的执行器总览查看）", BizErrorCode.STATE_MACHINE_REJECT).withMessageKey("exec.runtime.executor_offline");
+            int offlineSec = executorService.offlineSeconds();
+            throw new ServiceException("执行器不在线，无法领取任务——请检查执行机进程是否存活（心跳超过 " // no-cjk-keep: bilingual zh fallback of the keyed error contract
+                    + offlineSec + " 秒未上报即判离线，在线状态可在「执行与试运行」的执行器总览查看）", // no-cjk-keep: bilingual zh fallback of the keyed error contract
+                    BizErrorCode.STATE_MACHINE_REJECT)
+                    .withMessageKey("exec.runtime.executor_offline", offlineSec);
         }
         if (executor.runningCnt() >= executor.capacity()) {
             return null;
@@ -1039,7 +1043,7 @@ public class ExecTaskServiceImpl implements ExecTaskService {
                 return last.isTextual() && !last.asText().isBlank() ? last.asText() : null;
             }
         } catch (Exception e) {
-            log.warn("失败事件末步截图解析失败（归因 vision 链路自动降级）taskId 事件载荷不受影响", e);
+            log.warn("failure-event last-step screenshot resolution failed (the attribution vision leg degrades automatically); the event payload is unaffected", e);
         }
         return null;
     }
@@ -1731,7 +1735,7 @@ public class ExecTaskServiceImpl implements ExecTaskService {
                 return id.longValue();
             }
         } catch (Exception e) {
-            log.debug("换引擎重跑档案引用解析失败（按无档案重建）: {}", e.getMessage());
+            log.debug("engine-swap rerun profile reference failed to parse (rebuilt without the profile): {}", e.getMessage());
         }
         return null;
     }

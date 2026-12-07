@@ -108,7 +108,7 @@ public class UpgradeAdvisorServiceImpl implements UpgradeAdvisorService {
         writeCallLog(request, handle);
 
         Map<String, Object> advice = parseAdvice(handle.result().content());
-        log.info("升级顾问应答 projectId={} version={} risks={} model={}",
+        log.info("upgrade advisor answered projectId={} version={} risks={} model={}",
                 request.projectId(), request.manifestVersion(),
                 ((List<?>) advice.get("risks")).size(), handle.result().model());
         return advice;

@@ -121,7 +121,7 @@ public class EnvHealthServiceImpl implements EnvHealthService {
             } catch (ServiceException e) {
                 throw e;
             } catch (Exception e) {
-                log.warn("环境健康检查单环境异常（envId={}）: {}", envId, e.getMessage());
+                log.warn("environment health check raised for one env (envId={}): {}", envId, e.getMessage());
                 unhealthy++;
             }
         }
@@ -231,7 +231,7 @@ public class EnvHealthServiceImpl implements EnvHealthService {
                     truncate(o.issuer()), java.sql.Timestamp.valueOf(o.notAfter()),
                     o.chainTrusted() ? 1 : 0, env.envId());
         } catch (Exception e) {
-            log.warn("证书观测链路失败（envId={}，不影响健康判定）: {}", env.envId(), e.getMessage());
+            log.warn("certificate observation leg failed (envId={}, the health verdict is unaffected): {}", env.envId(), e.getMessage());
         }
     }
 
@@ -244,7 +244,7 @@ public class EnvHealthServiceImpl implements EnvHealthService {
             JsonNode node = objectMapper.readTree(configJson).path("health-login");
             return node.isMissingNode() || node.isNull() ? null : node;
         } catch (Exception e) {
-            log.warn("环境 config_json 解析失败（跳过登录冒烟）: {}", e.getMessage());
+            log.warn("environment config_json failed to parse (login smoke skipped): {}", e.getMessage());
             return null;
         }
     }
@@ -283,7 +283,7 @@ public class EnvHealthServiceImpl implements EnvHealthService {
                 notificationService.create(new NotificationCreateInput(ownerId, env.projectId(),
                         "ENV_UNHEALTHY", title, content, "ENV_UNHEALTHY:" + env.envId() + ":" + ownerId));
             } catch (Exception e) {
-                log.warn("ENV_UNHEALTHY 通知失败（envId={} user={}）: {}", env.envId(), ownerId, e.getMessage());
+                log.warn("ENV_UNHEALTHY notification failed (envId={} user={}): {}", env.envId(), ownerId, e.getMessage());
             }
         }
         recordHealthAudit(env, UNHEALTHY, msg, "连续 " + ALERT_STREAK + " 次异常，已告警项目负责人");
@@ -311,7 +311,7 @@ public class EnvHealthServiceImpl implements EnvHealthService {
                         "ENV_RECOVERED:" + env.envId() + ":" + userId
                                 + ":" + System.currentTimeMillis() / 60000));
             } catch (Exception e) {
-                log.warn("ENV_RECOVERED 通知失败（envId={} user={}）: {}", env.envId(), userId, e.getMessage());
+                log.warn("ENV_RECOVERED notification failed (envId={} user={}): {}", env.envId(), userId, e.getMessage());
             }
         }
         recordHealthAudit(env, HEALTHY, null, "环境恢复正常"
@@ -334,7 +334,7 @@ public class EnvHealthServiceImpl implements EnvHealthService {
             auditLogService.record(new AuditLogInput(0L, env.projectId(), "project_env",
                     String.valueOf(env.envId()), "health", before, after));
         } catch (Exception e) {
-            log.warn("环境健康审计写入失败（envId={}）: {}", env.envId(), e.getMessage());
+            log.warn("environment health audit write failed (envId={}): {}", env.envId(), e.getMessage());
         }
     }
 
@@ -455,7 +455,7 @@ public class EnvHealthServiceImpl implements EnvHealthService {
                         notified++;
                     }
                 } catch (Exception e) {
-                    log.warn("CERT_EXPIRING 通知失败（envId={} user={}）: {}", envId, ownerId, e.getMessage());
+                    log.warn("CERT_EXPIRING notification failed (envId={} user={}): {}", envId, ownerId, e.getMessage());
                 }
             }
         }

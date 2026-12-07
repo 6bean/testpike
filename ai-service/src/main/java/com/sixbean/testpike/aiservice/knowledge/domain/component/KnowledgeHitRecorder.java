@@ -67,12 +67,12 @@ public class KnowledgeHitRecorder {
                 try {
                     coreGateway.recordKnowledgeHits(inputs);
                 } catch (Exception e) {
-                    log.warn("知识检索留痕写失败（观测面不阻断）: {}", e.getMessage());
+                    log.warn("knowledge hit trace write failed (observation plane, never blocks): {}", e.getMessage());
                 }
             });
         } catch (Exception e) {
             long total = dropped.incrementAndGet();
-            log.warn("知识留痕队列满/拒绝，丢弃 {} 行（累计丢弃 {}）: {}",
+            log.warn("knowledge trace queue full/refused, dropped {} rows (cumulative {}) : {}",
                     inputs.size(), total, e.getMessage());
         }
     }

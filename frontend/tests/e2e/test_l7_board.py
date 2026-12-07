@@ -1,15 +1,13 @@
 
-import os
-import subprocess
 import uuid
 
 import httpx
 import pytest
 from playwright.sync_api import expect
 
-from conftest import API_BASE, BASE_URL, assert_no_errors, mk_tester, add_member, wait_tasks_settled, pick_project_in_header
+from conftest import API_BASE, BASE_URL, MOUNT_BUDGET_MS, assert_no_errors, mk_tester, add_member, wait_tasks_settled, pick_project_in_header, sql_query
 
-DB_USER = os.environ.get("DB_USERNAME", "testpike")
+sql = sql_query
 
 
 def inject_token(page):
@@ -30,14 +28,6 @@ def inject_token(page):
                     "疑似 WSL 网络层抖动致 /users/me 失败被守卫踢回登录；已重试一次仍失败"
                 )
     raise AssertionError("unreachable")
-
-
-def sql(q):
-    full = subprocess.run(["docker", "exec", "testpike-postgres", "psql", "-U", DB_USER,
-                           "-d", "testpike", "-tAc", q], capture_output=True, text=True)
-    if full.returncode != 0:
-        raise RuntimeError(f"SQL 失败: {q} -> {full.stderr[:300]}")
-    return full.stdout.strip()
 
 
 def setup_plan_dataset(api, uniq, with_plan=True):
@@ -116,20 +106,20 @@ def test_l7_board_page(page, collectors, api_client, uniq):
         pick_project_in_header(page, f"L7看板项目{uniq}")
         expect(page.locator('[data-test="board-table"]')).to_be_visible(timeout=15000)
 
-        expect(page.locator('[data-test="board-stat-total"]')).to_contain_text("1", timeout=10000)
-        expect(page.locator('[data-test="board-stat-running"]')).to_contain_text("1", timeout=10000)
-        expect(page.locator('[data-test="board-stat-rate"]')).to_contain_text("50.0%", timeout=10000)
+        expect(page.locator('[data-test="board-stat-total"]')).to_contain_text("1", timeout=MOUNT_BUDGET_MS)
+        expect(page.locator('[data-test="board-stat-running"]')).to_contain_text("1", timeout=MOUNT_BUDGET_MS)
+        expect(page.locator('[data-test="board-stat-rate"]')).to_contain_text("50.0%", timeout=MOUNT_BUDGET_MS)
 
-        expect(page.locator('[data-test="board-table"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="board-table"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="board-table"]').first).to_contain_text(
-            f"看板计划{uniq[:6]}", timeout=10000)
-        expect(page.locator('[data-test="board-status-tag"]').first).to_contain_text("执行中", timeout=10000)
-        expect(page.locator('[data-test="board-rate-text"]').first).to_contain_text("50.0%", timeout=10000)
+            f"看板计划{uniq[:6]}", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
+        expect(page.locator('[data-test="board-status-tag"]').first).to_contain_text("执行中", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
+        expect(page.locator('[data-test="board-rate-text"]').first).to_contain_text("50.0%", timeout=MOUNT_BUDGET_MS)
 
         page.locator('[data-test="board-plan-link"]').first.click()
-        expect(page.locator('[data-test="plan-detail-page"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="plan-detail-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="plan-detail-name"]').first).to_contain_text(
-            f"看板计划{uniq[:6]}", timeout=10000)
+            f"看板计划{uniq[:6]}", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
 
         # Back to the board after reload → data persisted (header context survives
         # via localStorage; re-pin it to this test's project)
@@ -138,8 +128,8 @@ def test_l7_board_page(page, collectors, api_client, uniq):
         pick_project_in_header(page, f"L7看板项目{uniq}")
         expect(page.locator('[data-test="board-table"]')).to_be_visible(timeout=15000)
         expect(page.locator('[data-test="board-table"]').first).to_contain_text(
-            f"看板计划{uniq[:6]}", timeout=10000)
-        expect(page.locator('[data-test="board-rate-text"]').first).to_contain_text("50.0%", timeout=10000)
+            f"看板计划{uniq[:6]}", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
+        expect(page.locator('[data-test="board-rate-text"]').first).to_contain_text("50.0%", timeout=MOUNT_BUDGET_MS)
 
         assert_no_errors(collectors, "L7 看板页")
     finally:

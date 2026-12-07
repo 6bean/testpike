@@ -153,7 +153,7 @@ public class ToolDispatcher {
             result = coreGateway.invokeTool(actorId, taskId, item.toolId(),
                     input, confirmToken, projectId);
         } catch (Exception e) {
-            log.warn("工具 invoke 失败 tool={} taskId={}: {}", item.name(), taskId, e.getMessage());
+            log.warn("tool invoke failed tool={} taskId={}: {}", item.name(), taskId, e.getMessage());
             return ToolCallOutcome.fail(item.name(),
                     "工具「" + item.name() + "」执行失败：" + e.getMessage());
         }
@@ -209,7 +209,7 @@ public class ToolDispatcher {
             }
             return ToolCallOutcome.ok(item.name(), objectMapper.writeValueAsString(result));
         } catch (Exception e) {
-            log.warn("分析工具执行失败 tool={} projectId={}: {}", item.name(), projectId, e.getMessage());
+            log.warn("analysis tool execution failed tool={} projectId={}: {}", item.name(), projectId, e.getMessage());
             return ToolCallOutcome.fail(item.name(),
                     "工具「" + item.name() + "」执行失败：" + e.getMessage());
         }

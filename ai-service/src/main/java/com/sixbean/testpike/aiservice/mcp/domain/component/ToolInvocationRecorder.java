@@ -49,13 +49,13 @@ public class ToolInvocationRecorder {
                 try {
                     coreGateway.recordToolInvocations(snapshot);
                 } catch (Exception e) {
-                    log.warn("MCP 调用留痕写入失败（观测面丢失，不阻断生成）count={}: {}",
+                    log.warn("MCP invocation trace write failed (observation plane lost, generation not blocked) count={}: {}",
                             snapshot.size(), e.getMessage());
                 }
             });
         } catch (Exception e) {
             long total = dropped.addAndGet(snapshot.size());
-            log.warn("MCP 调用留痕队列已满，丢弃 {} 条（累计 {}）：{}",
+            log.warn("MCP invocation trace queue full, dropped {} (cumulative {}): {}",
                     snapshot.size(), total, e.getMessage());
         }
     }

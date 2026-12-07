@@ -170,7 +170,7 @@ public class ReviewRemindServiceImpl implements ReviewRemindService {
         try {
             return Integer.parseInt(raw.trim());
         } catch (NumberFormatException e) {
-            log.warn("催办阈值配置 {} 非法值「{}」，回退默认 {}", key, raw, defaultValue);
+            log.warn("reminder threshold config {} holds the invalid value \"{}\", falling back to the default {}", key, raw, defaultValue);
             return defaultValue;
         }
     }

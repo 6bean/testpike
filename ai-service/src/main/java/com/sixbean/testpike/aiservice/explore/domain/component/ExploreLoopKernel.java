@@ -282,7 +282,7 @@ public class ExploreLoopKernel {
                 stepLog.add("本次自动浏览提前结束：" + refuse.getMessage());
                 recordProcessEvent(session, "error",
                         "本次自动浏览提前结束：" + refuse.getMessage(), null);
-                log.warn("探索循环预算拒止终态封转 sessionId={} reason={}",
+                log.warn("explore loop refused by the budget, terminal transition sealed sessionId={} reason={}",
                         session.id(), refuse.getMessage());
                 break;
             }
@@ -449,7 +449,7 @@ public class ExploreLoopKernel {
                 pagesVisited, null, buildReport(session, outcome, stepsUsed, pagesVisited,
                 stepLog, mobile, crashSeen, irStepSequence)));
         coreGateway.updateExploreStatus(session.id(), outcome);
-        log.info("探索循环出口 sessionId={} outcome={} steps={} pages={}",
+        log.info("explore loop exit sessionId={} outcome={} steps={} pages={}",
                 session.id(), outcome, stepsUsed, pagesVisited);
     }
 
@@ -476,7 +476,7 @@ public class ExploreLoopKernel {
             coreGateway.recordExploreStep(session.id(), record);
         } catch (ServiceException dup) {
             if (dup.getCode() != null && dup.getCode() == BizErrorCode.RESOURCE_CONFLICT) {
-                log.info("步进回写重复已跳过（重投重放） sessionId={} seq={}",
+                log.info("duplicate step write-back skipped (redelivery replay) sessionId={} seq={}",
                         session.id(), record.seq());
                 return;
             }
@@ -832,7 +832,7 @@ public class ExploreLoopKernel {
                     "step-" + seq + "-" + actionName + ".txt",
                     stepResultJson.getBytes(StandardCharsets.UTF_8), "text/plain");
         } catch (Exception e) {
-            log.warn("留证上传失败 sessionId={} seq={}: {}", sessionId, seq, e.getMessage());
+            log.warn("evidence upload failed sessionId={} seq={}: {}", sessionId, seq, e.getMessage());
             return null;
         }
     }
@@ -1016,7 +1016,7 @@ public class ExploreLoopKernel {
             // Outage faces include transport/HTTP errors (unreachable core,
             // 404, undecodable body) which Spring surfaces below
             // RestClientException rather than ServiceException.
-            log.warn("页面写入风险清单读路径不可用，本轮不标注风险页 sessionId={} reason={}",
+            log.warn("page-write risk list unavailable on read, this round skips risk-page marking sessionId={} reason={}",
                     session.id(), outage.getMessage());
             recordProcessEvent(session, "error",
                     "页面写入风险清单暂时不可用（" + outage.getMessage() + "），本轮探索不标注风险页",

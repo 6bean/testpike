@@ -91,7 +91,7 @@ public class ExploreReanchorProposal {
                 String targetJson = proposedAnchorJson(entry, pool);
                 if (targetJson == null) {
                     skipped++;
-                    log.info("失配重锚无同名候选，不出单（禁造假锚） projectId={} elementId={}",
+                    log.info("mismatch re-anchor has no same-name candidate, no ticket issued (fabricated anchors are refused) projectId={} elementId={}",
                             projectId, elementId);
                     continue;
                 }
@@ -99,7 +99,7 @@ public class ExploreReanchorProposal {
                 filed++;
             } catch (ServiceException business) {
                 skipped++;
-                log.warn("失配重锚建议单被业务闸拒绝（跨项目/并发等），不影响同行其他条目 "
+                log.warn("mismatch re-anchor proposal refused by a business gate (cross-project/concurrency etc.), other rows in the same batch are unaffected "
                         + "projectId={} elementId={} reason={}",
                         projectId, elementId, business.getMessage());
             }

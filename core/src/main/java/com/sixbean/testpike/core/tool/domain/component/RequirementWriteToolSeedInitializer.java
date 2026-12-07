@@ -90,16 +90,16 @@ public class RequirementWriteToolSeedInitializer implements ApplicationRunner {
             backfillDraftKinds();
             int gateRows = ensureDraftSwitch();
             if (gateRows > 0) {
-                log.info("内置需求草案开关出厂行缺失，已按出厂默认补齐 {} 行", gateRows);
+                log.info("built-in requirement draft gateshipped-default rows were missing and were backfilled: {} rows", gateRows);
             }
             if (created > 0) {
-                log.info("已注册内置需求写工具 {} 件（requirement.create/requirement.update，走审批链发布态）", created);
+                log.info("seeded built-in requirement write tools: {} row(s) (requirement.create/requirement.update; published through the approval chain)", created);
             }
         } catch (RuntimeException e) {
             // A seed failure must not block startup (the tools can be
             // registered by hand on the tool page); the reason goes to the
             // log in plain words.
-            log.warn("内置需求写工具种子注册失败（不影响启动，可在工具页手工注册）: {}", e.getMessage());
+            log.warn("built-in requirement write tool seed registration failed (startup unaffected; register it on the Tools page): {}", e.getMessage());
         }
     }
 
@@ -116,7 +116,7 @@ public class RequirementWriteToolSeedInitializer implements ApplicationRunner {
                         + "WHERE exec_spec ->> 'intent' IN ('requirement.create','requirement.update') "
                         + "AND exec_spec ->> 'draftObjectType' IS NULL");
         if (updated > 0) {
-            log.info("内置需求写工具补齐草案路由标记 {} 行", updated);
+            log.info("built-in requirementwrite tools draft-route flags backfilled: {} rows", updated);
         }
     }
 
@@ -162,7 +162,7 @@ public class RequirementWriteToolSeedInitializer implements ApplicationRunner {
                 // Contract name taken by a foreign row (no intent anchor):
                 // skip + warn instead of a half-registered crash on the name
                 // bucket.
-                log.warn("内置需求写工具 {} 的契约名称已被人工工具占用，跳过种子注册（请人工核对）", intent);
+                log.warn("built-in requirementwrite tool {} collides with a manual tool contract name, seed skipped (manual review needed)", intent);
                 continue;
             }
             registerPublished(intent);

@@ -163,7 +163,7 @@ public class VisualLocateServiceImpl implements VisualLocateService {
         visionRunRecorder.sealSucceeded(runId, answer.toString(),
                 handle.result().promptTokens(), handle.result().completionTokens(),
                 VisionRunRecorder.latencyOf(handle));
-        log.info("视觉定位应答 taskId={} x={} y={} confidence={} model={}",
+        log.info("visual locate answered taskId={} x={} y={} confidence={} model={}",
                 request.taskId(), point.get("x"), point.get("y"), confidence,
                 handle.result().model());
         return point;

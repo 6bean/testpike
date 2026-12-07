@@ -12,10 +12,15 @@ This component replaces that chore with three deterministic actions:
           it, for databases already built by db/schema-init.sql (a fresh
           container does that on first boot); afterwards `apply` only
           picks up files added since the baseline mark;
-- verify  derive the expected public-table set from CREATE/DROP TABLE
-          statements across the migration files (final-state fold) and
-          check each one against information_schema.tables, naming every
-          missing object instead of passing silently.
+- verify  derive the expected public-table set AND the expected column and
+          index set from the migration files (final-state fold) and check
+          them against information_schema, naming every missing object
+          instead of passing silently;
+- repair-drift  self-heal schema drift a poisoned ledger hides: when files
+          are recorded as applied but the objects they declare are absent
+          (a wrong one-off baseline, a restored older dump), replay ONLY
+          the guarded DDL fragments for the missing columns/indexes — no
+          data statements are ever re-run.
 
 Safety: the tool refuses to write to the factory main database or the
 postgres maintenance database unless the operator passes --allow-main
@@ -197,23 +202,431 @@ def actual_tables(db: str) -> set[str]:
     return {r for r in rows.splitlines() if r}
 
 
-def verify(db: str, migrations_dirs, allow_main: bool = False) -> dict:
-    """Check every table the migration set expects against information_schema.
+# ── column / index fold (the drift this must catch: a poisoned ledger records
+# files as applied whose objects the database never received — table-only
+# verification passed while schedulers and startup runners crashed on
+# missing columns) ──────────────────────────────────────────────────────────
 
-    Returns {"checked": n, "missing": [names...]} — missing objects are
-    named one by one, never summarised away.
-    """
+_TABLE_CONSTRAINT_WORDS = re.compile(
+    r"^(CONSTRAINT|PRIMARY|UNIQUE|CHECK|FOREIGN|EXCLUDE)\b", re.IGNORECASE)
+_ALTER_TABLE_RE = re.compile(
+    r"ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:[\w\".]+\.)?\"?([a-zA-Z_][\w]*)\"?",
+    re.IGNORECASE)
+_ADD_COL_RE = re.compile(
+    r"\bADD\s+(?:COLUMN\s+)?(?:IF\s+NOT\s+EXISTS\s+)?\"?([a-zA-Z_][\w]*)\"?",
+    re.IGNORECASE)
+_DROP_COL_RE = re.compile(
+    r"\bDROP\s+(?:COLUMN\s+)?(?:IF\s+EXISTS\s+)?\"?([a-zA-Z_][\w]*)\"?",
+    re.IGNORECASE)
+_RENAME_COL_RE = re.compile(
+    r"\bRENAME\s+COLUMN\s+\"?(\w+)\"?\s+TO\s+\"?(\w+)\"?", re.IGNORECASE)
+_RENAME_TBL_RE = re.compile(
+    r"\bALTER\s+TABLE\s+(?:[\w\".]+\.)?\"?(\w+)\"?\s+RENAME\s+TO\s+\"?(\w+)\"?",
+    re.IGNORECASE)
+_CREATE_INDEX_RE = re.compile(
+    r"CREATE\s+(UNIQUE\s+)?INDEX\s+(?:IF\s+NOT\s+EXISTS\s+)?\"?([a-zA-Z_][\w]*)\"?\s+ON\s+"
+    r"(?:[\w\".]+\.)?\"?([a-zA-Z_][\w]*)\"?", re.IGNORECASE)
+_DROP_INDEX_RE = re.compile(
+    r"DROP\s+INDEX\s+(?:IF\s+EXISTS\s+)?(?:[\w\".]+\.)?\"?([a-zA-Z_][\w]*)\"?",
+    re.IGNORECASE)
+
+
+def _iter_statements(text: str) -> list[str]:
+    """Split SQL on top-level semicolons, respecting '' quotes and $$ bodies."""
+    stmts, buf = [], []
+    i, n, quote, dollar = 0, len(text), False, None
+    while i < n:
+        ch = text[i]
+        if dollar:
+            if text.startswith(dollar, i):
+                dollar = None
+                i += 1
+            i += 1
+            continue
+        if quote:
+            if ch == "'":
+                if i + 1 < n and text[i + 1] == "'":
+                    i += 2
+                    continue
+                quote = False
+            i += 1
+            continue
+        if ch == "'":
+            quote = True
+        elif ch == "$":
+            m = re.match(r"\$[A-Za-z_0-9]*\$", text[i:])
+            if m:
+                dollar = m.group(0)
+                i += len(dollar)
+                continue
+        elif ch == ";":
+            stmts.append("".join(buf))
+            buf = []
+            i += 1
+            continue
+        buf.append(ch)
+        i += 1
+    if "".join(buf).strip():
+        stmts.append("".join(buf))
+    return stmts
+
+
+def _strip_comments(stmt: str) -> str:
+    out = []
+    for line in stmt.splitlines():
+        cut = re.search(r"--(?![^']*')", line)
+        out.append(line[:cut.start()] if cut else line)
+    return "\n".join(out)
+
+
+def _create_table_body(stmt: str) -> str | None:
+    """Balanced-paren body of a CREATE TABLE statement (None when absent)."""
+    start = stmt.find("(")
+    if start < 0:
+        return None
+    depth, quote = 0, False
+    for i in range(start, len(stmt)):
+        ch = stmt[i]
+        if quote:
+            if ch == "'":
+                quote = False
+            continue
+        if ch == "'":
+            quote = True
+        elif ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth == 0:
+                return stmt[start + 1:i]
+    return None
+
+
+def _split_top_level(body: str) -> list[str]:
+    parts, buf, depth, quote = [], [], 0, False
+    for ch in body:
+        if quote:
+            buf.append(ch)
+            if ch == "'":
+                quote = False
+            continue
+        if ch == "'":
+            quote = True
+        elif ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+        elif ch == "," and depth == 0:
+            parts.append("".join(buf))
+            buf = []
+            continue
+        buf.append(ch)
+    parts.append("".join(buf))
+    return [p.strip() for p in parts if p.strip()]
+
+
+def expected_columns(migrations_dirs) -> dict[tuple[str, str], dict]:
+    """Fold the migration set in version order: (table, column) -> declaration.
+
+    Declaration carries the file/version plus a definition fragment usable in
+    `ALTER TABLE t ADD COLUMN IF NOT EXISTS <fragment>` (guarded replay)."""
+    live: dict[tuple[str, str], dict] = {}
+    for mdir in migrations_dirs:
+        for path in list_migrations(Path(mdir)):
+            tag = {"version": vnum(path.name), "file": path.name}
+            text = _strip_comments(path.read_text(encoding="utf-8", errors="replace"))
+            for stmt in _iter_statements(text):
+                low = stmt.strip()
+                if not low:
+                    continue
+                cm = re.match(
+                    r"CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:[\w\".]+\.)?\"?([a-zA-Z_][\w]*)\"?",
+                    low, re.IGNORECASE)
+                if cm:
+                    body = _create_table_body(low)
+                    if body is None:
+                        continue
+                    for piece in _split_top_level(body):
+                        if _TABLE_CONSTRAINT_WORDS.match(piece):
+                            continue
+                        m = re.match(r"\"?([a-zA-Z_][\w]*)\"?\s+(.+)",
+                                     piece, re.DOTALL)
+                        if m and m.group(1).upper() not in {
+                                "CONSTRAINT", "PRIMARY", "UNIQUE", "CHECK",
+                                "FOREIGN", "EXCLUDE", "LIKE"}:
+                            live[(cm.group(1).lower(), m.group(1).lower())] = {
+                                **tag, "definition": piece}
+                    continue
+                am = _ALTER_TABLE_RE.search(low)
+                if not am:
+                    continue
+                table = am.group(1).lower()
+                tail = low[am.end():]
+                rm = _RENAME_TBL_RE.match(low)
+                if rm:
+                    new = rm.group(2).lower()
+                    for (t, c) in [k for k in live if k[0] == table]:
+                        live[(new, c)] = live.pop((t, c))
+                    continue
+                rc = _RENAME_COL_RE.search(tail)
+                if rc:
+                    key = (table, rc.group(1).lower())
+                    if key in live:
+                        decl = live.pop(key)
+                        decl["definition"] = re.sub(
+                            r'^"?\w+"?', rc.group(2), decl["definition"], count=1)
+                        live[(table, rc.group(2).lower())] = decl
+                    continue
+                # ADD and DROP segments can chain in one statement:
+                # ALTER TABLE t ADD a, DROP b. Walk each ADD/DROP segment.
+                for seg in re.split(r",(?![^()]*\))", tail):
+                    seg = seg.strip()
+                    if re.match(r"ADD\b", seg, re.IGNORECASE):
+                        m = _ADD_COL_RE.match(seg)
+                        if not m or m.group(1).upper() in {
+                                "CONSTRAINT", "PRIMARY", "UNIQUE", "CHECK",
+                                "FOREIGN", "EXCLUDE", "COLUMN"}:
+                            continue
+                        live[(table, m.group(1).lower())] = {
+                            **tag, "definition": seg[m.end():].strip()
+                            and m.group(1) + " " + seg[m.end():].strip()
+                            or m.group(1)}
+                    elif re.match(r"DROP\b", seg, re.IGNORECASE):
+                        m = _DROP_COL_RE.match(seg)
+                        if m:
+                            live.pop((table, m.group(1).lower()), None)
+    return live
+
+
+def expected_indexes(migrations_dirs) -> dict[str, dict]:
+    live: dict[str, dict] = {}
+    for mdir in migrations_dirs:
+        for path in list_migrations(Path(mdir)):
+            text = _strip_comments(path.read_text(encoding="utf-8", errors="replace"))
+            for stmt in _iter_statements(text):
+                for m in _CREATE_INDEX_RE.finditer(stmt):
+                    guarded = _CREATE_INDEX_RE.sub(
+                        lambda mm: "CREATE %sINDEX IF NOT EXISTS %s ON %s"
+                        % (mm.group(1) or "", mm.group(2), mm.group(3)),
+                        stmt.strip().rstrip(";"), count=1)
+                    live[m.group(2).lower()] = {
+                        "version": vnum(path.name), "file": path.name,
+                        "table": m.group(3).lower(), "statement": guarded}
+                for m in _DROP_INDEX_RE.finditer(stmt):
+                    live.pop(m.group(1).lower(), None)
+    return live
+
+
+def actual_columns(db: str) -> dict[str, set[str]]:
+    rows = _run_sql(db, (
+        "SELECT table_name, column_name FROM information_schema.columns "
+        "WHERE table_schema NOT IN ('pg_catalog','information_schema')"))
+    out: dict[str, set[str]] = {}
+    for line in rows.splitlines():
+        parts = line.split("|")
+        if len(parts) == 2:
+            out.setdefault(parts[0], set()).add(parts[1])
+    return out
+
+
+def actual_indexes(db: str) -> set[str]:
+    rows = _run_sql(db, (
+        "SELECT indexname FROM pg_indexes "
+        "WHERE schemaname NOT IN ('pg_catalog','information_schema')"))
+    return {r for r in rows.splitlines() if r}
+
+
+def column_index_drift(db: str, migrations_dirs) -> tuple[list[str], list[str]]:
+    """(missing columns, missing indexes), each entry naming its declaring file."""
+    have_tables = actual_tables(db)
+    cols = actual_columns(db)
+    missing_cols = []
+    for (table, col), decl in sorted(expected_columns(migrations_dirs).items()):
+        if table not in have_tables or table not in cols:
+            continue  # table absence is reported by the table probe already
+        if col not in cols[table]:
+            missing_cols.append("%s.%s (declared in %s)" % (table, col, decl["file"]))
+    idx_have = actual_indexes(db)
+    missing_idx = []
+    for name, decl in sorted(expected_indexes(migrations_dirs).items()):
+        if decl["table"] in have_tables and name not in idx_have:
+            missing_idx.append("%s (declared in %s)" % (name, decl["file"]))
+    return missing_cols, missing_idx
+
+
+def constraint_drift(db: str, migrations_dirs) -> list[str]:
+    have_tables = actual_tables(db)
+    cons_have = actual_constraints(db)
+    missing = []
+    for (table, name), decl in sorted(expected_constraints(migrations_dirs).items()):
+        if table in have_tables and (table, name) not in cons_have:
+            missing.append("%s.%s (declared in %s)" % (table, name, decl["file"]))
+    return missing
+
+
+def expected_constraints(migrations_dirs) -> dict[tuple[str, str], dict]:
+    """Fold named table constraints (UNIQUE/CHECK/FK/EXCLUDE) the same way as
+    columns. ON CONFLICT targets and CHECK guards die silently with CASCADE
+    drops or poisoned baselines; verification must own them too.
+
+    Two declaration shapes are folded: inline rows of CREATE TABLE bodies,
+    and `ALTER TABLE t ADD CONSTRAINT name ...` matched at raw-text level —
+    the repo's idempotency convention wraps those in DO $$ guard blocks,
+    which the statement splitter (deliberately) does not descend into.
+    Replay stays double-guarded (existence checked again, "already exists"
+    tolerated), so a heuristic fold can never corrupt an intact database."""
+    live: dict[tuple[str, str], dict] = {}
+    alter_add = re.compile(
+        r"ALTER\s+TABLE\s+(?:[\w\".]+\.)?\"?([a-zA-Z_][\w]*)\"?\s+ADD\s+CONSTRAINT\s+\"?([a-zA-Z_][\w]*)\"?\s+"
+        r"((?:UNIQUE|CHECK|FOREIGN\s+KEY|EXCLUDE)[^;]*)", re.IGNORECASE)
+    alter_drop = re.compile(
+        r"ALTER\s+TABLE\s+(?:[\w\".]+\.)?\"?([a-zA-Z_][\w]*)\"?\s+DROP\s+CONSTRAINT\s+(?:IF\s+EXISTS\s+)?\"?([a-zA-Z_][\w]*)\"?",
+        re.IGNORECASE)
+    for mdir in migrations_dirs:
+        for path in list_migrations(Path(mdir)):
+            tag = {"version": vnum(path.name), "file": path.name}
+            raw = path.read_text(encoding="utf-8", errors="replace")
+            text = _strip_comments(raw)
+            # inline CREATE TABLE constraint rows
+            for stmt in _iter_statements(text):
+                low = stmt.strip()
+                cm = re.match(
+                    r"CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:[\w\".]+\.)?\"?([a-zA-Z_][\w]*)\"?",
+                    low, re.IGNORECASE)
+                if not cm:
+                    continue
+                body = _create_table_body(low)
+                if body is None:
+                    continue
+                table = cm.group(1).lower()
+                for piece in _split_top_level(body):
+                    m = re.match(r"CONSTRAINT\s+\"?([a-zA-Z_][\w]*)\"?\s+(.+)",
+                                 piece, re.IGNORECASE | re.DOTALL)
+                    if m:
+                        live[(table, m.group(1).lower())] = {**tag, "definition": piece}
+            # raw-text ALTER ADD/DROP folds (position order, DO bodies included)
+            events = []
+            for m in alter_add.finditer(text):
+                definition = m.group(3).strip().rstrip(";").rstrip("'").strip()
+                events.append((m.start(), m.group(1).lower(), m.group(2).lower(),
+                               definition))
+            for m in alter_drop.finditer(text):
+                events.append((m.start(), m.group(1).lower(), m.group(2).lower(), None))
+            for _, table, name, definition in sorted(events):
+                if definition is None:
+                    live.pop((table, name), None)
+                else:
+                    live[(table, name)] = {**tag, "definition": definition}
+            # table rename / drop folds
+            for stmt in _iter_statements(text):
+                low = stmt.strip()
+                am = _ALTER_TABLE_RE.search(low)
+                if am:
+                    rm = _RENAME_TBL_RE.match(low)
+                    if rm:
+                        new = rm.group(2).lower()
+                        for (t, c) in [k for k in live if k[0] == am.group(1).lower()]:
+                            live[(new, c)] = live.pop((t, c))
+                dm = re.match(
+                    r"DROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:[\w\".]+\.)?\"?([a-zA-Z_][\w]*)\"?",
+                    low, re.IGNORECASE)
+                if dm:
+                    table = dm.group(1).lower()
+                    for (t, c) in [k for k in live if k[0] == table]:
+                        live.pop((t, c))
+    return live
+
+
+def actual_constraints(db: str) -> set[tuple[str, str]]:
+    rows = _run_sql(db, (
+        "SELECT relname, conname FROM pg_constraint c "
+        "JOIN pg_class r ON r.oid = c.conrelid "
+        "JOIN pg_namespace n ON n.oid = r.relnamespace "
+        "WHERE n.nspname NOT IN ('pg_catalog','information_schema')"))
+    out = set()
+    for line in rows.splitlines():
+        parts = line.split("|")
+        if len(parts) == 2:
+            out.add((parts[0].strip().lower(), parts[1].strip().lower()))
+    return out
+
+
+def repair_drift(db: str, migrations_dirs, allow_main: bool = False) -> dict:
+    """Replay guarded DDL for missing columns/indexes only.
+
+    Data statements are never touched (103 INSERTs in the migration set lack
+    an ON CONFLICT guard — a file re-run could double rows), so repair works
+    at object granularity: every replayed statement is an
+    `ALTER TABLE ... ADD COLUMN IF NOT EXISTS ...` or a
+    `CREATE INDEX IF NOT EXISTS ...` derived from the declaring migration."""
+    check_target(db, allow_main=allow_main)
+    have_tables = actual_tables(db)
+    cols = actual_columns(db)
+    expected_cols = expected_columns(migrations_dirs)
+    replayed, failed = [], []
+    for (table, col), decl in sorted(expected_cols.items()):
+        if table not in have_tables or table not in cols or col in cols[table]:
+            continue
+        stmt = 'ALTER TABLE %s ADD COLUMN IF NOT EXISTS %s' % (table, decl["definition"])
+        try:
+            _run_sql(db, stmt)
+            replayed.append("%s.%s (from %s)" % (table, col, decl["file"]))
+        except RuntimeError as exc:
+            failed.append({"object": "%s.%s" % (table, col), "file": decl["file"],
+                           "error": str(exc)[:300]})
+    for name, decl in sorted(expected_indexes(migrations_dirs).items()):
+        if decl["table"] not in have_tables or name in actual_indexes(db):
+            continue
+        try:
+            _run_sql(db, decl["statement"])
+            replayed.append("index %s (from %s)" % (name, decl["file"]))
+        except RuntimeError as exc:
+            failed.append({"object": "index %s" % name, "file": decl["file"],
+                           "error": str(exc)[:300]})
+    cons_have = actual_constraints(db)
+    for (table, name), decl in sorted(expected_constraints(migrations_dirs).items()):
+        if table not in have_tables or (table, name) in cons_have:
+            continue
+        stmt = ("ALTER TABLE %s ADD CONSTRAINT %s %s" % (table, name, decl["definition"])).rstrip(";")
+        if not re.match(r"(?i)^\s*(UNIQUE|CHECK|FOREIGN\s+KEY|EXCLUDE)", decl["definition"]):
+            stmt = ("ALTER TABLE %s ADD %s" % (table, decl["definition"])).rstrip(";")
+        try:
+            _run_sql(db, stmt)
+            replayed.append("constraint %s.%s (from %s)" % (table, name, decl["file"]))
+        except RuntimeError as exc:
+            if "already exists" in str(exc):
+                continue  # double-guard: a concurrent/replay hit is a no-op
+            failed.append({"object": "constraint %s.%s" % (table, name),
+                           "file": decl["file"], "error": str(exc)[:300]})
+    return {"replayed": replayed, "failed": failed}
+
+
+def verify(db: str, migrations_dirs, allow_main: bool = False) -> dict:
+    """Check the expected tables, columns and indexes against the database.
+
+    Returns {"checked", "missing", "checked_columns", "missing_columns",
+    "checked_indexes", "missing_indexes"} — missing objects are named one by
+    one, never summarised away."""
     check_target(db, allow_main=allow_main)
     expected = expected_tables(migrations_dirs)
     have = actual_tables(db)
     missing = sorted(t for t in expected if t not in have)
-    return {"checked": len(expected), "missing": missing}
+    missing_cols, missing_idx = column_index_drift(db, migrations_dirs)
+    missing_cons = constraint_drift(db, migrations_dirs)
+    return {"checked": len(expected), "missing": missing,
+            "checked_columns": len(expected_columns(migrations_dirs)),
+            "missing_columns": missing_cols,
+            "checked_indexes": len(expected_indexes(migrations_dirs)),
+            "missing_indexes": missing_idx,
+            "checked_constraints": len(expected_constraints(migrations_dirs)),
+            "missing_constraints": missing_cons}
 
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(
         description="Apply/verify database migrations in version order")
-    parser.add_argument("action", choices=["apply", "verify", "mark-baseline"])
+    parser.add_argument("action", choices=["apply", "verify", "mark-baseline",
+                                           "repair-drift"])
     parser.add_argument("--db", default=None,
                         help="target database (default: parsed from DB_URL)")
     parser.add_argument("--dir", default=str(DEFAULT_MIGRATIONS_DIR),
@@ -232,16 +645,36 @@ def main(argv: list[str]) -> int:
         elif args.action == "mark-baseline":
             n = mark_baseline(db, Path(args.dir), allow_main=args.allow_main)
             print(f"marked {n} files as baseline on database={db}")
+        elif args.action == "repair-drift":
+            result = repair_drift(db, [Path(args.dir)], allow_main=args.allow_main)
+            for obj in result["replayed"]:
+                print(f"replayed: {obj}")
+            for bad in result["failed"]:
+                print(f"replay failed: {bad['object']} (from {bad['file']}): "
+                      f"{bad['error']}", file=sys.stderr)
+            print(f"repair done: replayed={len(result['replayed'])} "
+                  f"failed={len(result['failed'])} database={db}")
+            if result["failed"]:
+                return 1
         else:
             report = verify(db, [Path(args.dir)], allow_main=args.allow_main)
-            if report["missing"]:
-                print(f"MISSING {len(report['missing'])} table(s) "
-                      f"out of {report['checked']} expected on {db}:")
+            if (report["missing"] or report["missing_columns"]
+                    or report["missing_indexes"] or report["missing_constraints"]):
+                print(f"MISSING schema objects on {db}: "
+                      f"{len(report['missing'])} table(s), "
+                      f"{len(report['missing_columns'])} column(s), "
+                      f"{len(report['missing_indexes'])} index(es), "
+                      f"{len(report['missing_constraints'])} constraint(s):")
                 for t in report["missing"]:
-                    print(f"  - {t}")
+                    print(f"  - table {t}")
+                for c in (report["missing_columns"] + report["missing_indexes"]
+                          + report["missing_constraints"]):
+                    print(f"  - {c}")
                 return 1
-            print(f"ok: all {report['checked']} expected tables present "
-                  f"on database={db}")
+            print(f"ok: all {report['checked']} tables, {report['checked_columns']} "
+                  f"columns, {report['checked_indexes']} indexes and "
+                  f"{report['checked_constraints']} constraints expected by the "
+                  f"migration set present on database={db}")
     except TargetDatabaseRefused as refused:
         print(f"refused: {refused}", file=sys.stderr)
         return 2

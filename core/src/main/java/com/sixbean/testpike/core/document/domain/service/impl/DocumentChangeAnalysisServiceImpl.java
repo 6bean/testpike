@@ -231,7 +231,7 @@ public class DocumentChangeAnalysisServiceImpl implements DocumentChangeAnalysis
                                     + "请前往「AI 文档 → 变更分析」查看清单并处置。",
                             EVENT_DOC_CHANGE_ANALYZED + ":" + info.id() + ":" + userId));
                 } catch (RuntimeException e) {
-                    log.warn("DOC_CHANGE_ANALYZED 发送失败（analysisId={}, userId={}）: {}",
+                    log.warn("DOC_CHANGE_ANALYZED send failed (analysisId={}, userId={}): {}",
                             info.id(), userId, e.getMessage());
                 }
             }

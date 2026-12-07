@@ -1,19 +1,22 @@
 
 import hashlib
 import os
-import subprocess
+import re
 import tempfile
 
 from playwright.sync_api import expect
 
-from conftest import ADMIN_PASSWORD, BASE_URL, assert_no_errors, inject_user_token
+from conftest import (MOUNT_BUDGET_MS, ADMIN_PASSWORD, BASE_URL, assert_no_errors,
+                      _env_int,
+                      inject_user_token, row_cmd, sql_query)
+from doc_page_fixtures import ensure_upload_set
 
 
 def sql(q):
-    r = subprocess.run(
-        ["docker", "exec", "testpike-postgres", "psql", "-U", "testpike", "-d", "testpike", "-tAc", q],
-        check=True, capture_output=True, text=True)
-    return r.stdout.strip()
+    # Slot-aware single source (same fix shape as the sibling r66 packs):
+    # a literal docker exec against the main database would read the wrong
+    # chain's data when this spec runs in a chain slot window.
+    return sql_query(q)
 
 
 def doc_page(api, page, pid):
@@ -59,11 +62,18 @@ def _pick_file(page, path):
     return dialog
 
 
-def upload_via_ui(page, path):
+def upload_via_ui(page, path, tag):
     d = _pick_file(page, path)
+    ensure_upload_set(page, d, tag)
     submit = d.locator('[data-test="file-upload-submit"]')
     expect(submit).to_be_enabled(timeout=3000)
     submit.click()
+
+
+# Parse-completion budget: extraction of an md document (chunk + LLM reconcile)
+# measures ~18s end to end on this stack, so a bare 15s wait flaked red under
+# load. Hot-replaceable budget key, same shape as the shared mount budget.
+PARSE_BUDGET_MS = _env_int("TP_E2E_PARSE_BUDGET_MS") or 40000
 
 
 def test_i6_documents_upload_manage(page, collectors, api_client, uniq):
@@ -73,14 +83,27 @@ def test_i6_documents_upload_manage(page, collectors, api_client, uniq):
     tmpdir = tempfile.mkdtemp(prefix="i6doc-")
     try:
         doc_page(api_client, page, pid)
-        expect(page.locator('[data-test="doc-upload-btn"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="doc-upload-btn"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         path1, content1 = md_file(tmpdir, f"I6需求文档{uniq}.md", uniq)
-        upload_via_ui(page, path1)
-        expect(page.locator('.el-message--success').filter(has_text="解析完成").first).to_be_visible(timeout=15000)
+        upload_via_ui(page, path1, uniq[:6])
+        # The dialog submits the whole selection as one batch request, so the
+        # raised toast is the batch summary once the file lands; the
+        # single-document success toast belongs to a response shape this dialog
+        # never takes. Parse completion is asserted on the row status tag below,
+        # which the quiet poller drives to its terminal state.
+        expect(page.locator('.el-message--success, .el-message--info')
+               .filter(has_text=re.compile("批量上传完成|正在解析")).first  # no-cjk-keep: Chinese UI text is the assertion target
+               ).to_be_visible(timeout=MOUNT_BUDGET_MS)
+        # A requirement document parsed inside the request auto-opens the
+        # extraction dialog; close it so the table stays reachable.
+        extract_dialog = page.locator('[data-test="extract-dialog"]')
+        if extract_dialog.count() > 0 and extract_dialog.is_visible():
+            page.keyboard.press("Escape")
+            expect(extract_dialog).to_be_hidden(timeout=5000)
         row = page.locator('[data-test="doc-table"] tbody tr').filter(has_text=f"I6需求文档{uniq}").first
-        expect(row).to_be_visible(timeout=10000)
-        expect(row.locator('[data-test="doc-status-tag"]')).to_have_text("解析成功")
+        expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)
+        expect(row.locator('[data-test="doc-status-tag"]')).to_have_text("解析成功", timeout=PARSE_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
         chunks = sql(f"SELECT chunk_count FROM tp_document WHERE name = 'I6需求文档{uniq}'")
         assert int(chunks) > 0, "分块数应>0"
         expect(row).to_contain_text(chunks)
@@ -91,23 +114,19 @@ def test_i6_documents_upload_manage(page, collectors, api_client, uniq):
         db_hash = sql(f"SELECT file_hash FROM tp_document WHERE name = 'I6需求文档{uniq}'")
         assert db_hash == hashlib.sha256(content1.encode("utf-8")).hexdigest(), "sha256 与内容不一致"
 
-        with page.expect_response(
-                lambda r: "/api/v1/ai/documents" in r.url and r.status == 409,
-                timeout=15000):
-            upload_via_ui(page, path1)
-        err_toast = page.locator('.el-message--error').filter(has_text="已存在").first
-        expect(err_toast).to_be_visible(timeout=15000)
+        # The dialog submits duplicates through the batch door: the rejection
+        # surfaces as an itemized failure row inside a 200 response with a
+        # one-click retry per file, not as a whole-request 409 (wire-level
+        # assertion lagged behind the batch redesign).
+        upload_via_ui(page, path1, uniq[:6])
+        failure_row = page.locator(
+                '[data-test="file-upload-dialog"] [data-test="file-upload-failure-row"]').first
+        expect(failure_row).to_be_visible(timeout=MOUNT_BUDGET_MS)
+        assert "已存在" in failure_row.inner_text(), "重传拒件行内人话缺失"  # no-cjk-keep: Chinese UI text is the assertion target
         assert sql(f"SELECT count(*) FROM tp_document WHERE name LIKE 'I6需求文档{uniq}%'") == "1", \
             "重传不应产生第二行"
-        err_inline = page.locator('[data-test="file-upload-dialog"] [data-test="file-upload-error"]')
-        expect(err_inline).to_be_visible(timeout=5000)
-        assert "已存在" in err_inline.inner_text(), f"行内 409 人话缺失: {err_inline.inner_text()}"
         page.keyboard.press("Escape")
         expect(page.locator('[data-test="file-upload-dialog"]')).to_be_hidden(timeout=5000)
-        collectors["network_4xx"] = [
-            e for e in collectors["network_4xx"] if "409" not in str(e.get("status", ""))]
-        collectors["console_errors"] = [
-            c for c in collectors["console_errors"] if "status of 409" not in c]
 
         exe_path = os.path.join(tmpdir, "恶意程序.exe")
         with open(exe_path, "wb") as f:
@@ -138,27 +157,27 @@ def test_i6_documents_upload_manage(page, collectors, api_client, uniq):
         page.goto(f"{BASE_URL}/#/documents?projectId={pid}", wait_until="domcontentloaded")
         page.reload(wait_until="domcontentloaded")
         expect(page.locator('[data-test="doc-list-page"]')).to_be_visible(timeout=15000)
-        expect(page.locator('[data-test="doc-readonly-hint"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="doc-readonly-hint"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="doc-upload-btn"]')).to_have_count(0)
         expect(page.locator('[data-test="doc-table"] tbody tr')
-               .filter(has_text=f"I6需求文档{uniq}").first).to_be_visible(timeout=10000)
+               .filter(has_text=f"I6需求文档{uniq}").first).to_be_visible(timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
 
         doc_page(api_client, page, pid)
         row = page.locator('[data-test="doc-table"] tbody tr').filter(has_text=f"I6需求文档{uniq}").first
-        expect(row).to_be_visible(timeout=10000)
+        expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)
         doc_id = sql(f"SELECT id FROM tp_document WHERE name = 'I6需求文档{uniq}'")
-        row.locator('[data-test="ra-delete"]').click()
+        row_cmd(page, row, "delete")
         confirm_box = page.locator('.el-message-box')
-        expect(confirm_box).to_be_visible(timeout=10000)
+        expect(confirm_box).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(confirm_box).to_contain_text("分块")
         confirm_box.locator('button:has-text("确认删除")').click()
         expect(page.locator('.el-message--success').filter(has_text="文档已删除").first).to_be_visible(timeout=15000)
         expect(page.locator('[data-test="doc-table"] tbody tr')
-               .filter(has_text=f"I6需求文档{uniq}")).to_have_count(0, timeout=10000)
+               .filter(has_text=f"I6需求文档{uniq}")).to_have_count(0, timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
 
         page.reload(wait_until="domcontentloaded")
         expect(page.locator('[data-test="doc-table"] tbody tr')
-               .filter(has_text=f"I6需求文档{uniq}")).to_have_count(0, timeout=10000)
+               .filter(has_text=f"I6需求文档{uniq}")).to_have_count(0, timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
         assert sql(f"SELECT count(*) FROM tp_document WHERE id = {doc_id}") == "0"
         assert sql(f"SELECT count(*) FROM tp_document_chunk WHERE document_id = {doc_id}") == "0", \
             "chunk 未随删（CASCADE 失效）"
@@ -168,12 +187,9 @@ def test_i6_documents_upload_manage(page, collectors, api_client, uniq):
         try:
             ids = sql(f"SELECT id FROM tp_document WHERE project_id = {pid}")
             for i in ids.splitlines():
-                subprocess.run(["docker", "exec", "testpike-postgres", "psql", "-U", "testpike",
-                                "-d", "testpike", "-tAc",
-                                f"DELETE FROM tp_document_chunk WHERE document_id = {i}"],
-                               capture_output=True)
+                sql(f"DELETE FROM tp_document_chunk WHERE document_id = {i}")
             sql(f"DELETE FROM tp_document WHERE project_id = {pid}")
-        except subprocess.CalledProcessError:
+        except RuntimeError:
             pass
         if member_id:
             try:

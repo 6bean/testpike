@@ -342,7 +342,7 @@ public class DocumentServiceImpl implements DocumentService {
         } catch (Exception e) {
             String reason = e instanceof ServiceException ? e.getMessage()
                     : "文档解析失败，请检查文件内容或格式";
-            log.warn("F1 文档解析失败: docId={} file={} err={}", docId, filename, e.toString());
+            log.warn("F1 document parsing failed: docId={} file={} err={}", docId, filename, e.toString());
             return markFailed(docId, storageKey, reason);
         }
     }

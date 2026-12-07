@@ -103,7 +103,7 @@ public class ScenarioEnumerationServiceImpl implements ScenarioEnumerationServic
                 (draft, evidence) -> disputesOnDraft(draft, priority),
                 (draft, disputes) -> askEnumeration(endpoint, notice, projectId, requirementText,
                         priority, disputes));
-        log.info("stage0 场景枚举推理确认环 taskId={} priority={} roundsUsed={}/{} modelCalls={} converged={} stalled={}",
+        log.info("stage0 scenario enumeration confirmation ring taskId={} priority={} roundsUsed={}/{} modelCalls={} converged={} stalled={}",
                 taskId, priority, ring.roundsUsed(), ring.roundsPlanned(), ring.modelCalls(),
                 ring.converged(), ring.stalled());
         List<ScenarioItem> parsed;
@@ -117,7 +117,7 @@ public class ScenarioEnumerationServiceImpl implements ScenarioEnumerationServic
         List<ScenarioItem> selection = ScenarioStrategy.cap(
                 ScenarioStrategy.retainedForPriority(parsed, priority), cap);
         if (!ring.converged()) {
-            log.warn("stage0 场景枚举未收敛，残余分歧随预览圈选亮出 taskId={} 残余={}",
+            log.warn("stage0 scenario enumeration did not converge, the residual disagreement surfaces in the preview selection taskId={} residual={}",
                     taskId, ring.residualClaims());
         }
         recallDensityCheck(taskId, selection.size(),
@@ -143,7 +143,7 @@ public class ScenarioEnumerationServiceImpl implements ScenarioEnumerationServic
                 coreGateway.getSysConfig(KEY_RECALL_DENSITY_FLOOR),
                 DEFAULT_RECALL_DENSITY_FLOOR);
         if (RecallDensityGate.missed(floor, itemCount, estimatedTokens)) {
-            log.warn("场景枚举密度下限闸 taskId={} 实收={} 条数下限={} 源token={}",
+            log.warn("scenario enumeration density floor tripped taskId={} received={} itemFloor={} sourceTokens={}",
                     taskId, itemCount,
                     RecallDensityGate.expectedItems(estimatedTokens, floor), estimatedTokens);
         }

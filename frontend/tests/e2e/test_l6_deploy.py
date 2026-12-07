@@ -5,8 +5,8 @@ import httpx
 import pytest
 from playwright.sync_api import expect
 
-from conftest import (API_BASE, BASE_URL, assert_no_errors, mk_tester, add_member,
-                      row_cmd, sql_query)
+from conftest import (API_BASE, BASE_URL, MOUNT_BUDGET_MS, assert_no_errors,
+                      mk_tester, add_member, row_cmd, sql_query)
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 
@@ -60,24 +60,24 @@ def test_l6_deploy_record_persist(page, collectors, api_client, uniq):
         inject_token(page)
         page.goto(f"{BASE_URL}/#/projects/{pid}", wait_until="domcontentloaded")
         expect(page.locator('[data-test="env-table"]')).to_be_visible(timeout=15000)
-        expect(page.locator('[data-test="env-deploy-none"]').first).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="env-deploy-none"]').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         row_cmd(page, page.locator('[data-test="env-table"] tbody tr').first, "deploy")
-        expect(page.locator('[data-test="deploy-dialog"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="deploy-dialog"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         gauge = assert_dialog_zero_phantom_scrollbar(page, '[data-test="deploy-dialog"]')
         print(f"[GAUGE] deploy-dialog {gauge}")
         page.locator('[data-test="deploy-version-input"]').fill(f"v2.0.1-{uniq[:6]}")
         page.locator('[data-test="deploy-submit"]').click()
-        expect(page.locator(".el-message--success").first).to_contain_text("部署记录已保存", timeout=10000)
+        expect(page.locator(".el-message--success").first).to_contain_text("部署记录已保存", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
 
         expect(page.locator('[data-test="env-deploy-version"]').first).to_contain_text(
-            f"v2.0.1-{uniq[:6]}", timeout=10000)
+            f"v2.0.1-{uniq[:6]}", timeout=MOUNT_BUDGET_MS)
 
         page.goto(f"{BASE_URL}/#/projects/{pid}", wait_until="domcontentloaded")
         expect(page.locator('[data-test="env-table"]')).to_be_visible(timeout=15000)
         expect(page.locator('[data-test="env-deploy-version"]').first).to_contain_text(
-            f"v2.0.1-{uniq[:6]}", timeout=10000)
-        expect(page.locator('[data-test="env-table"]').first).to_contain_text("系统管理员", timeout=10000)
+            f"v2.0.1-{uniq[:6]}", timeout=MOUNT_BUDGET_MS)
+        expect(page.locator('[data-test="env-table"]').first).to_contain_text("系统管理员", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
 
         assert_no_errors(collectors, "L6 记录部署")
     finally:
@@ -101,13 +101,13 @@ def test_l6_deploy_batch_attribution(page, collectors, api_client, uniq):
         page.goto(f"{BASE_URL}/#/projects/{pid}", wait_until="domcontentloaded")
         expect(page.locator('[data-test="env-table"]')).to_be_visible(timeout=15000)
         row_cmd(page, page.locator('[data-test="env-table"] tbody tr').first, "deploy")
-        expect(page.locator('[data-test="deploy-dialog"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="deploy-dialog"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
-        expect(page.locator('[data-test="deploy-batch-table"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="deploy-batch-table"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="deploy-batch-table"] [data-test="deploy-batch-matched"]')
-               ).to_have_count(1, timeout=10000)
+               ).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="deploy-batch-table"] [data-test="deploy-batch-unmatched"]')
-               ).to_have_count(1, timeout=10000)
+               ).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="deploy-batch-table"]')).to_contain_text("v1.1.0")
         expect(page.locator('[data-test="deploy-batch-table"]')).to_contain_text("v1.0.0")
         expect(page.locator('[data-test="deploy-current-version"]')).to_contain_text("v1.1.0")

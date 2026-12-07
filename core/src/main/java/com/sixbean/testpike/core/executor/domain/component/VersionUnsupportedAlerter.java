@@ -40,7 +40,7 @@ public class VersionUnsupportedAlerter {
                         adminId, null, "VERSION_UNSUPPORTED",
                         "执行器协议版本不兼容告警", content, dedup + ":" + adminId));
             } catch (Exception e) {
-                log.warn("VERSION_UNSUPPORTED 告警发送失败（接收人 id={}）: {}", adminId, e.getMessage());
+                log.warn("VERSION_UNSUPPORTED alert failed to send (recipient id={}): {}", adminId, e.getMessage());
             }
         }
     }

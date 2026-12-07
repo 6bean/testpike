@@ -152,7 +152,7 @@ class SimPerfSession:
                                        encoding="utf-8") as f:
                 f.write(line + "\n")
         except OSError:
-            log.warning("iOS 宿主采样行落盘失败（旁路吞掉继续）：%s",
+            log.warning("iOS host sample row sink write failed (bypass swallowed, continues): %s",
                         self.samples_path, exc_info=True)
         return row
 
@@ -177,7 +177,7 @@ class SimPerfSession:
             try:
                 self.sample_and_record()
             except Exception:
-                log.warning("iOS 宿主采样循环异常（旁路吞掉继续）", exc_info=True)
+                log.warning("iOS host sampling loop raised (bypass swallowed, continues)", exc_info=True)
             self._stop.wait(self.interval)
 
     def stop(self) -> None:

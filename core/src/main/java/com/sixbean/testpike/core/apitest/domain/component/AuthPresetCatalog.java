@@ -92,7 +92,7 @@ public class AuthPresetCatalog {
         } catch (Exception e) {
             // Honest drop: name the broken key (config text contains templates and
             // {{CRED:}} references only — never secret values, but log no payload).
-            log.warn("签名认证预设配置行解析失败已跳过 key={} 原因={}", key, e.getMessage());
+            log.warn("signature auth preset config row failed to parse and was skipped key={} reason={}", key, e.getMessage());
             return null;
         }
     }

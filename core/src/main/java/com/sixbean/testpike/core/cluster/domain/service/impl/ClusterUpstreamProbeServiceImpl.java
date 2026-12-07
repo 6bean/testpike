@@ -166,7 +166,7 @@ public class ClusterUpstreamProbeServiceImpl implements ClusterUpstreamProbeServ
             notes.addAll(feed.unresolvedNotes());
         }
         if (!notes.isEmpty()) {
-            log.info("上游版本探测留痕 {} 条：{}", notes.size(), notes);
+            log.info("upstream version probe notes {}: {}", notes.size(), notes);
         }
         return new ClusterUpstreamProbeResult(probed, written, notes, candidatesRecorded);
     }
@@ -252,7 +252,7 @@ public class ClusterUpstreamProbeServiceImpl implements ClusterUpstreamProbeServ
                         "scan", null, target);
                 landed++;
             } catch (RuntimeException e) {
-                log.warn("上游金基准回写单行失败（诚实跳过该行）: node={} family={} cause={}",
+                log.warn("upstream golden baseline row write failed (that row honestly skipped): node={} family={} cause={}",
                         row.nodeId(), family, e.getMessage());
             }
         }

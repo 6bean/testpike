@@ -20,6 +20,7 @@ import org.mockito.ArgumentCaptor;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -159,5 +160,15 @@ class ApiSpecChangeAnalysisControllerTest {
         Response<ApiSpecChangeAnalysisView> resp = controller.getBySpec(12L);
         assertEquals("0", resp.getCode());
         verify(guard).assertCanView(any(), eq(42L));
+    }
+
+    @Test
+    void by_spec_missing_row_is_a_normal_empty_payload_not_an_error() {
+        login(7L);
+        when(client.getBySpec(12L)).thenReturn(null);
+        Response<ApiSpecChangeAnalysisView> resp = controller.getBySpec(12L);
+        assertEquals("0", resp.getCode());
+        assertNull(resp.getData());
+        verify(guard, never()).assertCanView(any(), anyLong());
     }
 }

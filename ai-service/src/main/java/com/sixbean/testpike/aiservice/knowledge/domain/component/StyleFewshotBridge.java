@@ -70,7 +70,7 @@ public class StyleFewshotBridge {
                     projectId, requirementText, KnowledgeSearchScene.CASE_GEN.name(),
                     CANDIDATE_TOP_K, taskId));
         } catch (Exception e) {
-            log.warn("A4 few-shot 检索失败（本次零注入，不阻断生成）projectId={}: {}",
+            log.warn("A4 few-shot search failed (zero injection this round, generation not blocked) projectId={}: {}",
                     projectId, e.getMessage());
             return "";
         }
@@ -89,7 +89,7 @@ public class StyleFewshotBridge {
                     ? List.of() : revisionReader.recent(projectId, MAX_ITEMS);
         } catch (RuntimeException e) {
             // fail-soft twin of the search path: pool trouble never eats the style part
-            log.warn("A4 few-shot 修订池读取失败（本次零池样本，不阻断生成）projectId={}: {}",
+            log.warn("A4 few-shot revision-pool read failed (zero pool samples, generation not blocked) projectId={}: {}",
                     projectId, e.getMessage());
             pool = List.of();
         }
@@ -131,11 +131,11 @@ public class StyleFewshotBridge {
             }
         }
         if (injected == 0) {
-            log.warn("A4 few-shot 超预算全部省略 budget={}", budget);
+            log.warn("A4 few-shot over budget, all omitted budget={}", budget);
             return "";
         }
         if (dropped > 0) {
-            log.warn("A4 few-shot 超预算已省略 {} 项（保留高分 {} 项）projectId={}",
+            log.warn("A4 few-shot over budget, {} omitted ({} high-score kept) projectId={}",
                     dropped, injected, projectId);
         }
         return segment.toString();

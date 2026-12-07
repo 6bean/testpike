@@ -1,0 +1,15 @@
+-- Retires the last two per-function model-name system-config keys. Script repair,
+-- chat repair proposals and web-element survey naming now resolve their model from
+-- the unified model catalogue through the project router (per-project binding,
+-- otherwise the default generation row), so no runtime reader of
+-- ai.repair.model / ai.element.naming.model is left and an operator who once
+-- created such a row on the system-config page must not keep seeing a knob that
+-- changes nothing.
+--
+-- Idempotency contract (the upgrade command may be replayed on the same database):
+--   * DELETE by key is naturally idempotent: a replay removes zero rows because
+--     the keys are already absent
+--   * only the two retired keys are touched; no other system-config row changes
+--   * fresh installs reach the same end state because this migration replays as
+--     part of the shipped migration set
+DELETE FROM tp_sys_config WHERE config_key IN ('ai.repair.model', 'ai.element.naming.model');

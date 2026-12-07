@@ -128,7 +128,7 @@ public class ArtifactStorage {
         try {
             providerForExistingKey(objectKey).delete(objectKey);
         } catch (Exception e) {
-            log.warn("产物对象删除失败（不中断清理）: key={} err={}", objectKey, e.getMessage());
+            log.warn("artifact object delete failed (cleanup continues): key={} err={}", objectKey, e.getMessage());
         }
     }
 
@@ -150,7 +150,7 @@ public class ArtifactStorage {
                     providerForExistingKey(objectKey);
             return provider.exists(objectKey) ? provider.get(objectKey) : null;
         } catch (Exception e) {
-            log.warn("产物对象静默读取失败（调用方跳过）: key={} err={}", objectKey, e.getMessage());
+            log.warn("artifact object quiet read failed (callers skip): key={} err={}", objectKey, e.getMessage());
             return null;
         }
     }

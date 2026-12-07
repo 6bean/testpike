@@ -315,8 +315,13 @@ def cmd_compose(args):
 
 
 def cmd_seed_demo(args):
-    pass
     url = resolve_admin_base_url(args.base_url)
+    answers = load_answers(getattr(args, "answers_file", "") or "")
+    if answers.get("demo_data") is False:
+        print("demo data install was declined at the questions step: the workspace "
+              "stays empty. Seed it any time with: python3 installkit/demo_seed.py "
+              "--journey --centers --quickstart (idempotent; --purge reverts).")
+        return 0
     if not admin_ready(url):
         print("admin service not ready (%s: unreachable, not this product's endpoint, or account mismatch) — "
               "skipping the automatic seed this run; installation continues normally." % url)
@@ -327,6 +332,7 @@ def cmd_seed_demo(args):
         pid, cid = demo_seed.ensure_sample(url)
         journey = demo_seed.ensure_journey(url)
         centers = demo_seed.ensure_centers(url)
+        quick = demo_seed.ensure_quickstart(url)
     except (Exception, SystemExit) as exc:
         print("demo data seeding did not complete: %s (entries already created are reused by name; demo data is not an installation prerequisite and never blocks it)"
               % exc, file=sys.stderr)
@@ -334,11 +340,15 @@ def cmd_seed_demo(args):
               + seed_demo_command(url), file=sys.stderr)
         return 0
     print("demo data auto-seeding complete: sample project (id=%s) + sample case (id=%s), five-minute journey created %d items, "
-          "mid-platform miniature scenarios (order/inventory centers + demo performance scenario) created %d items."
-          % (pid, cid, journey.get("created", 0), centers.get("created", 0)))
+          "mid-platform miniature scenarios (order/inventory centers + demo performance scenario) created %d items, "
+          "english quickstart pack project id=%s (requirements=%d cases=%d scripted=%d pending reviews=%d)."
+          % (pid, cid, journey.get("created", 0), centers.get("created", 0),
+             quick.get("project"), quick.get("requirements", 0), quick.get("cases", 0),
+             quick.get("scripted", 0), quick.get("pending", 0)))
     print("Experience path: open the frontend project list, enter the sample project and use one-click AI generate -> execute -> report; "
           "the list also shows the five-minute journey items, the Order Center and the Inventory Center "
           "(each carries one runnable API case; the Order Center additionally has a demo performance scenario whose target is the built-in fixture site).")
+    print(demo_seed.quickstart_guide())
     return 0
 
 
@@ -464,6 +474,8 @@ def main(argv=None):
     p_compose.set_defaults(func=cmd_compose)
     p_seed = sub.add_parser("seed-demo", help="demo data auto-seed (idempotent; degrades honestly with a re-runnable command when admin is unreachable)")
     p_seed.add_argument("--base-url", default="")
+    p_seed.add_argument("--answers-file", default="",
+                        help="answers-S1.json path; demo_data=false skips the seed (missing key = seed)")
     p_seed.set_defaults(func=cmd_seed_demo)
     p_store = sub.add_parser("storage", help="object-storage one-shot check/self-repair (SeaweedFS + PG metadata)")
     p_store.add_argument("--answers-file", required=True)

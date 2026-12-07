@@ -59,14 +59,14 @@ public class MockGenConsumer {
     }
 
     private void consume(MockGenMessage message) {
-        log.info("AI mock 起草任务消费 jobId={} spaceId={} projectId={} jobType={}",
+        log.info("AI mock drafting task consumed jobId={} spaceId={} projectId={} jobType={}",
                 message.jobId(), message.spaceId(), message.projectId(), message.jobType());
         String dedupKey = "ai-mock-gen:" + message.jobId() + ":" + message.publishToken();
         String token = UUID.randomUUID().toString();
         ConsumeOutcome outcome = consumeSupport.consumeOnce(dedupKey, token,
                 () -> idempotentRunner.run(message, token), CONSUME_LEASE_MILLIS);
         if (outcome == ConsumeOutcome.DUPLICATE) {
-            log.info("AI mock 起草任务重复投递幂等跳过 jobId={}", message.jobId());
+            log.info("AI mock drafting duplicate delivery skipped (idempotent) jobId={}", message.jobId());
             Map<String, Object> before = new LinkedHashMap<>();
             before.put("jobId", message.jobId());
             before.put("publishToken", message.publishToken());
@@ -75,7 +75,7 @@ public class MockGenConsumer {
         }
         // noise reduction: mock job already deleted -> ack + skip audit
         if (outcome == ConsumeOutcome.ENTITY_GONE_SKIPPED) {
-            log.info("AI mock 起草实体已删除降噪跳过 jobId={}", message.jobId());
+            log.info("AI mock drafting entity deleted, skipped quietly jobId={}", message.jobId());
             Map<String, Object> before = new LinkedHashMap<>();
             before.put("jobId", message.jobId());
             before.put("publishToken", message.publishToken());

@@ -5,7 +5,7 @@ import httpx
 import pytest
 from playwright.sync_api import expect
 
-from conftest import ADMIN_PASSWORD, ADMIN_USERNAME, API_BASE, BASE_URL, assert_no_errors, nav_to, sql_query, MOUNT_BUDGET_MS
+from conftest import ADMIN_PASSWORD, ADMIN_USERNAME, API_BASE, BASE_URL, assert_no_errors, llm_row_action, nav_to, sql_query, MOUNT_BUDGET_MS
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 
@@ -95,7 +95,7 @@ def test_k9_llm_crud(logged_in, collectors, api_client, uniq):
         expect(page.locator('tr:has-text("deepseek-chat-0324")').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         row = page.locator(f'tr:has-text("{name}")')
-        row.locator('[data-test="llm-delete"]').click()
+        llm_row_action(page, row, "llm-delete")
         page.locator('.el-message-box__btns button:has-text("删除")').click()
         expect(page.locator(f'tr:has-text("{name}")')).to_have_count(0, timeout=MOUNT_BUDGET_MS)
         page.goto(f"{BASE_URL}/#/llm-configs", wait_until="domcontentloaded")

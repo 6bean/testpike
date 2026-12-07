@@ -39,7 +39,7 @@ public class ApprovalNotifierSupport {
                     notificationService.create(new NotificationCreateInput(userId, projectId,
                             eventType, title, content, dedupPrefix + ":" + userId));
                 } catch (Exception e) {
-                    log.warn("{} 通知失败（user={}）: {}", eventType, userId, e.getMessage());
+                    log.warn("{} notification failed (user={}): {}", eventType, userId, e.getMessage());
                 }
             }
         });

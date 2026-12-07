@@ -77,7 +77,7 @@ public class SpecExtractDispatchServiceImpl implements SpecExtractDispatchServic
                     org.springframework.context.i18n.LocaleContextHolder
                             .getLocale().toLanguageTag()));
         } catch (RuntimeException e) {
-            log.warn("通道 B 抽取任务派发失败 documentId={} err={}", documentId, e.toString());
+            log.warn("channel B extraction dispatch failed documentId={} err={}", documentId, e.toString());
             throw SpecExtractRefusals.publishFailed(e);
         }
         return new SpecExtractEstimate(chunks.size(), estimatedTokens, maxChunks);

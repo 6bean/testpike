@@ -8,6 +8,7 @@ import com.sixbean.testpike.aiservice.llm.api.dto.ChatMessage;
 import com.sixbean.testpike.aiservice.llm.domain.component.AiCallLogWriter;
 import com.sixbean.testpike.aiservice.llm.domain.component.LlmChatHandle;
 import com.sixbean.testpike.aiservice.llm.domain.component.LlmFallbackChain;
+import com.sixbean.testpike.aiservice.llm.domain.component.ProjectLlmRouter;
 import com.sixbean.testpike.aiservice.llm.domain.component.SysConfigBooleans;
 import com.sixbean.testpike.aiservice.llm.pipeline.BehaviorKernelAssembly;
 import com.sixbean.testpike.aiservice.taskstream.domain.component.TaskProcessEventStore;
@@ -47,8 +48,13 @@ public class WebElementNamingServiceImpl implements WebElementNamingService {
 
     /** Naming master switch; a missing config row keeps naming on (factory-on tri-state). */
     static final String KEY_ENABLED = "ai.element.naming.enabled";
-    /** Model name for the naming round; blank = nothing to burn with (honest skip). */
-    static final String KEY_MODEL = "ai.element.naming.model";
+    /**
+     * Refusal sentence for the no-catalogue case (R63: reason plus the exact
+     * page path the operator must open). Naming resolves its model from the
+     * unified model catalogue, so no system-config key is named here.
+     */
+    static final String MISSING_MODEL_FRAME =
+            "命名未配置模型（模型目录没有启用的生成类型行），请在「系统管理 → 大模型配置」新建生成类型模型并启用，%d 个候选保持规则采集名"; // no-cjk-keep: user-facing refusal sentence on the survey process frame (R63), backend locale migration is a separate registered batch
     static final String TEMPLATE_NAME = "web-element-survey-naming";
     static final String TEMPLATE_DOMAIN = "web-element";
     /** tp_ai_call_log function tag (human-readable domain name). */
@@ -78,16 +84,19 @@ public class WebElementNamingServiceImpl implements WebElementNamingService {
 
     private final CoreGateway coreGateway;
     private final LlmFallbackChain llmFallbackChain;
+    private final ProjectLlmRouter projectLlmRouter;
     private final AiCallLogWriter aiCallLogWriter;
     private final TaskProcessEventStore processEvents;
     private final ObjectMapper objectMapper;
 
     public WebElementNamingServiceImpl(CoreGateway coreGateway, LlmFallbackChain llmFallbackChain,
+                                       ProjectLlmRouter projectLlmRouter,
                                        AiCallLogWriter aiCallLogWriter,
                                        TaskProcessEventStore processEvents,
                                        ObjectMapper objectMapper) {
         this.coreGateway = coreGateway;
         this.llmFallbackChain = llmFallbackChain;
+        this.projectLlmRouter = projectLlmRouter;
         this.aiCallLogWriter = aiCallLogWriter;
         this.processEvents = processEvents;
         this.objectMapper = objectMapper;
@@ -104,12 +113,12 @@ public class WebElementNamingServiceImpl implements WebElementNamingService {
             // a missing row meaning "still on", same tri-state as the kernel keys).
             return new SurveyNamingResult(false, Map.of());
         }
-        String model = coreGateway.getSysConfig(KEY_MODEL);
+        String model = projectLlmRouter.route(request.projectId()).modelName();
         if (model == null || model.isBlank()) {
-            log.warn("测绘命名未配置模型（{}），本轮跳过命名不烧调用 projectId={}",
-                    KEY_MODEL, request.projectId());
-            surveyFrame(request, "step", "命名未配置模型（" + KEY_MODEL + "），"
-                    + request.candidates().size() + " 个候选保持规则采集名");
+            log.warn("survey naming has no catalogue model, this round skips naming and burns no calls projectId={}",
+                    request.projectId());
+            surveyFrame(request, "step", String.format(MISSING_MODEL_FRAME,
+                    request.candidates().size()));
             return new SurveyNamingResult(false, Map.of());
         }
         LlmChatHandle handle;
@@ -122,7 +131,7 @@ public class WebElementNamingServiceImpl implements WebElementNamingService {
             // provider un-determined lands NULL honestly, tokens stay 0.
             aiCallLogWriter.insert(request.projectId(), null, model, FUNCTION,
                     0, 0, 0, null, "model_call_failed");
-            log.warn("测绘命名模型调用失败，本轮不采用任何名字 projectId={}: {}",
+            log.warn("survey naming model call failed, no name is adopted this round projectId={}: {}",
                     request.projectId(), providerOutage.getMessage());
             surveyFrame(request, "error", "命名模型调用失败，本轮采用 0/"
                     + request.candidates().size() + "，候选保持规则采集名");
@@ -201,7 +210,7 @@ public class WebElementNamingServiceImpl implements WebElementNamingService {
                 }
             }
         } catch (Exception unparsable) {
-            log.warn("测绘命名应答不是可解析 JSON，本轮零采用 projectId={}", request.projectId());
+            log.warn("survey naming answer is not parseable JSON, zero adoption this round projectId={}", request.projectId());
         }
         int total = request.candidates().size();
         surveyFrame(request, "step", kept.isEmpty()

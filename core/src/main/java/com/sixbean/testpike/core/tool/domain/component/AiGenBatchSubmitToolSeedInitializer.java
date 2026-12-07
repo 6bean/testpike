@@ -76,13 +76,13 @@ public class AiGenBatchSubmitToolSeedInitializer implements ApplicationRunner {
         try {
             int created = seedMissing();
             if (created > 0) {
-                log.info("已注册内置 AI 生成批次提交写工具 {} 件（aiGen.batch.submit，走审批链发布态）", created);
+        log.info("seeded AI generation batch submit write tools: {} row(s) (aiGen.batch.submit; published through the approval chain)", created);
             }
         } catch (RuntimeException e) {
             // A seed failure must not block startup (the tool can be
             // registered by hand on the tool page); the reason goes to the
             // log in plain words.
-            log.warn("内置 AI 生成批次提交写工具种子注册失败（不影响启动，可在工具页手工注册）: {}", e.getMessage());
+            log.warn("built-in  AI generation batch submit write tool seed registration failed (startup unaffected; register it on the Tools page): {}", e.getMessage());
         }
     }
 
@@ -97,7 +97,7 @@ public class AiGenBatchSubmitToolSeedInitializer implements ApplicationRunner {
                 continue;
             }
             if (nameSquatted(intent)) {
-                log.warn("内置 AI 生成批次提交写工具 {} 的契约名称已被人工工具占用，跳过种子注册（请人工核对）", intent);
+                log.warn("built-in  AI generation batch submitwrite tool {} collides with a manual tool contract name, seed skipped (manual review needed)", intent);
                 continue;
             }
             registerPublished(intent);

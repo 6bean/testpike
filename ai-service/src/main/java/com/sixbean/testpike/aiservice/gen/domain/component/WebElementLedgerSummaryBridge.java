@@ -127,7 +127,7 @@ public class WebElementLedgerSummaryBridge {
         try {
             rows = coreGateway.getLedgerPromptSummary(projectId, null, maxRows, protoLimit);
         } catch (Exception e) {
-            log.warn("页面元素库摘要读取失败（fail-soft 不阻断生成）projectId={} taskId={}: {}",
+            log.warn("page element ledger summary read failed (fail-soft, generation not blocked) projectId={} taskId={}: {}",
                     projectId, taskId, e.getMessage());
             return "";
         }

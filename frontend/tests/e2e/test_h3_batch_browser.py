@@ -1,6 +1,7 @@
 
 import httpx
 from conftest import (
+    MOUNT_BUDGET_MS,
     ADMIN_PASSWORD,
     API_BASE,
     BASE_URL,
@@ -74,7 +75,7 @@ def open_create_with_env(page, uniq, batch_name):
     select_visible_option(page, f"矩阵环境{uniq}").click()
     page.keyboard.press("Escape")
     case_rows = page.locator('[data-test="batch-case-table"] .el-table__body tbody tr')
-    expect(case_rows).to_have_count(2, timeout=10000)
+    expect(case_rows).to_have_count(2, timeout=MOUNT_BUDGET_MS)
     case_rows.nth(0).locator('.el-checkbox').click()
     case_rows.nth(1).locator('.el-checkbox').click()
 
@@ -95,17 +96,17 @@ def test_h3_batch_browser_select_persist(page, collectors, api_client, uniq):
         expect(wk_opts).to_have_count(0)
         ff_opt.click()
         page.locator('[data-test="batch-form-submit"]').click()
-        expect(page.locator('.el-message--success').first).to_contain_text("草稿批次创建成功", timeout=10000)
+        expect(page.locator('.el-message--success').first).to_contain_text("草稿批次创建成功", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
         expect(page.locator('[data-test="batch-table"]')).to_contain_text(f"FF批次{uniq[:6]}")
 
         page.locator('[data-test="batch-name-link"]').first.click()
-        expect(page.locator('[data-test="batch-detail-page"]')).to_be_visible(timeout=10000)
-        expect(page.locator('[data-test="batch-meta"]')).to_contain_text("firefox", timeout=10000)
+        expect(page.locator('[data-test="batch-detail-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
+        expect(page.locator('[data-test="batch-meta"]')).to_contain_text("firefox", timeout=MOUNT_BUDGET_MS)
 
         detail_url = page.url
         page.goto(detail_url, wait_until="domcontentloaded")
         expect(page.locator('[data-test="batch-detail-page"]')).to_be_visible(timeout=15000)
-        expect(page.locator('[data-test="batch-meta"]')).to_contain_text("firefox", timeout=10000)
+        expect(page.locator('[data-test="batch-meta"]')).to_contain_text("firefox", timeout=MOUNT_BUDGET_MS)
 
         row = sql_query(
             f"select browser from tp_exec_batch b join tp_project p on b.project_id=p.id "
@@ -135,10 +136,10 @@ def test_h3_batch_browser_default_and_matrix_guard(page, collectors, api_client,
 
         open_create_with_env(page, uniq, f"缺省批次{uniq[:6]}")
         page.locator('[data-test="batch-form-submit"]').click()
-        expect(page.locator('.el-message--success').first).to_contain_text("草稿批次创建成功", timeout=10000)
+        expect(page.locator('.el-message--success').first).to_contain_text("草稿批次创建成功", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
         page.locator('[data-test="batch-name-link"]').first.click()
-        expect(page.locator('[data-test="batch-detail-page"]')).to_be_visible(timeout=10000)
-        expect(page.locator('[data-test="batch-meta"]')).to_contain_text("不指定（缺省 Chromium）", timeout=10000)
+        expect(page.locator('[data-test="batch-detail-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
+        expect(page.locator('[data-test="batch-meta"]')).to_contain_text("不指定（缺省 Chromium）", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
         row = sql_query(
             f"select coalesce(browser,'<null>') from tp_exec_batch b join tp_project p on b.project_id=p.id "
             f"where p.id={pid} and b.type=1")

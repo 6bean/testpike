@@ -75,9 +75,10 @@ describe('llm-config column-config wiring', () => {
     expect(page).toContain('llm-edit')
     expect(page).toContain('llm-delete')
     // the locked action column keeps its own right-pinned slot outside the loop
-    // (widened 160->230 when the golden-replay adopt entry joined edit/delete;
-    // assertion-lag fix, the adopt anchor is pinned here as well)
-    expect(page).toContain('width="230" fixed="right"')
+    // (vision r1481 remediation: secondary verbs folded behind one ⋯ menu, so the
+    //  column narrowed 230->130; the adopt/delete anchors now live on dropdown items)
+    expect(page).toContain('width="130" fixed="right"')
+    expect(page).toContain('data-test="llm-row-more-btn"')
     expect(page).toContain('data-test="llm-adopt-ledger"')
   })
 

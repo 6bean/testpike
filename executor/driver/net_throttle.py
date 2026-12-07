@@ -117,7 +117,7 @@ class _EvidenceWriter:
                 with open(self._path, "a", encoding="utf-8") as f:
                     f.write(line + "\n")
         except OSError:
-            log.warning("弱网观测行落盘失败（旁路吞掉，不影响转发）：%s",
+            log.warning("weak-network observation row sink write failed (bypass swallowed, forwarding unaffected): %s",
                         self._path, exc_info=True)
 
 

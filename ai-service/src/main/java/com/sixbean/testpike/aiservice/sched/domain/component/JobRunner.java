@@ -41,7 +41,7 @@ public class JobRunner {
                                     + "），系统将在下一轮自动重试；连续失败请查看服务日志定位原因。",
                             "JOB_FAILED:" + jobName + ":" + hourWindow + ":" + adminId);
                 } catch (Exception e) {
-                    log.warn("JOB_FAILED 站内信发送失败（job={} 接收人id={}）: {}",
+                    log.warn("JOB_FAILED inbox notice failed (job={} recipient id={}): {}",
                             jobName, adminId, e.getMessage());
                 }
             }
@@ -49,7 +49,7 @@ public class JobRunner {
                     "JOB_FAILED", null,
                     Map.of("reason", reason, "errorType", cause.getClass().getName())));
         } catch (Exception e) {
-            log.warn("JOB_FAILED 告警链路故障（job={}），仅日志留痕不阻断调度续跑: {}",
+            log.warn("JOB_FAILED alert leg itself failed (job={}); logged only, the schedule continues: {}",
                     jobName, e.getMessage());
         }
     }

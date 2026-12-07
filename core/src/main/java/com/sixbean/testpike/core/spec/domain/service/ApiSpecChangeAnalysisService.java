@@ -36,6 +36,13 @@ public interface ApiSpecChangeAnalysisService {
     ApiSpecChangeAnalysisInfo get(long newSpecId);
 
     /**
+     * Queue row of a contract version, empty result when none exists. The
+     * inventory badge reads this optimistically: "no analysis yet" is a normal
+     * page state and must never surface as a client error.
+     */
+    ApiSpecChangeAnalysisInfo find(long newSpecId);
+
+    /**
      * Queue row by primary key (admin-bridge permission lookup: disposition guards
      * read the row's owning project, never a client-supplied projectId).
      *

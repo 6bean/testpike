@@ -61,6 +61,9 @@ class ScriptRepairLoopServiceImplTest {
     @MockitoBean
     private LlmFallbackChain llmFallbackChain;
 
+    @MockitoBean
+    private com.sixbean.testpike.aiservice.llm.domain.component.ProjectLlmRouter projectLlmRouter;
+
     @BeforeEach
     void zeroWaitSeams() {
         // Pin the zh track so the ledger wording does not drift with the host
@@ -160,7 +163,10 @@ class ScriptRepairLoopServiceImplTest {
     private void enableGate(long projectId) {
         when(coreGateway.getSysConfig("ai.repair.enabled")).thenReturn("1");
         when(coreGateway.getSysConfig("ai.repair.rounds")).thenReturn("3");
-        when(coreGateway.getSysConfig("ai.repair.model")).thenReturn("glm-repair-test");
+        when(projectLlmRouter.route(anyLong())).thenReturn(new com.sixbean.testpike.aiservice.llm
+                .domain.component.LlmEndpointConfig("test-provider", "glm-repair-test", "k",
+                "http://x", com.sixbean.testpike.aiservice.llm.domain.component
+                        .LlmEndpointConfig.SOURCE_DEFAULT));
     }
 
     private LlmChatHandle handle(String content) {

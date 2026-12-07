@@ -38,7 +38,7 @@ public class LlmCatalogStartupCheck {
         try {
             report = probe.checkFromEnvironment();
         } catch (RuntimeException probeFailure) {
-            log.warn("模型清单自检未能完成（{}），本次启动跳过该检查",
+            log.warn("model catalog self-check did not finish ({}), this boot skips the check",
                     probeFailure.getClass().getSimpleName());
             return;
         }
@@ -46,17 +46,17 @@ public class LlmCatalogStartupCheck {
             return;
         }
         if (report.catalogEmpty()) {
-            log.warn("大模型清单为空：没有任何启用中的生成模型，AI 功能将不可用。{}", GUIDE);
+            log.warn("the model catalog is empty: no enabled generation model exists, AI features will be unavailable. {}", GUIDE);
             return;
         }
         if (!report.uncalibratedModels().isEmpty()) {
-            log.warn("以下生成模型的提示词上限（prompt_limit_tokens）仍是默认统一值，"
-                    + "提取预算将按保守回退窗运行：{}。{}，填该模型供应商公布的输入窗。",
+            log.warn("the following generation models still carry the default flat prompt limit (prompt_limit_tokens), "
+                    + "extraction budgets will run on the conservative fallback window: {}. {}. Enter the input window published by the model vendor.",
                     report.uncalibratedModels(), GUIDE);
         }
         if (!report.envMismatches().isEmpty()) {
-            log.warn("默认生成模型与装机环境变量不一致（仅列名，不含值）：{}。{}，"
-                    + "使页面所选与 LLM_MODEL/LLM_BASE_URL/LLM_API_KEY 一致。",
+            log.warn("the default generation model disagrees with the install environment variables (names only, never values): {}. {}. "
+                    + "Align the page selection with LLM_MODEL/LLM_BASE_URL/LLM_API_KEY.",
                     report.envMismatches(), GUIDE);
         }
     }

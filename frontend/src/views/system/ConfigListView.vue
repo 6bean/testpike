@@ -374,7 +374,10 @@ function openEdit(row: ConfigView) {
 }
 
 async function onSubmit() {
-  await formRef.value?.validate()
+  // Guard the form rejection the same way as the majority of list views so a
+  // failed validation never reaches the browser console as an unhandled rejection.
+  const valid = await formRef.value?.validate().catch(() => false)
+  if (!valid) return
   saving.value = true
   try {
     if (editing.value) {

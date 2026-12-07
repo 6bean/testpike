@@ -112,10 +112,10 @@ public class AggregateQueryTool {
         } catch (ServiceException e) {
             // Interpreter refusals name the offending target/column — the
             // model reads them and self-corrects against the vocabulary.
-            log.info("聚合查询被拒 projectId={} actorId={}: {}", projectId, actorId, e.getMessage());
+            log.info("aggregate query refused projectId={} actorId={}: {}", projectId, actorId, e.getMessage());
             return ToolCallOutcome.fail(NAME, e.getMessage());
         } catch (Exception e) {
-            log.warn("聚合查询执行失败 projectId={} actorId={}: {}", projectId, actorId,
+            log.warn("aggregate query execution failed projectId={} actorId={}: {}", projectId, actorId,
                     e.getMessage());
             return ToolCallOutcome.fail(NAME, "聚合查询执行失败：" + e.getMessage());
         }
@@ -138,7 +138,7 @@ public class AggregateQueryTool {
             // The vocabulary door is a nice-to-have on the request side; the
             // run door never depends on it (fail-soft, refusal at run keeps
             // naming the real boundary).
-            log.warn("聚合查询目标清单不可达，降级为通用描述: {}", e.getMessage());
+            log.warn("aggregate query target list unreachable, degrading to a generic description: {}", e.getMessage());
             return GENERIC_DESCRIPTION;
         }
         if (targets.isEmpty()) {

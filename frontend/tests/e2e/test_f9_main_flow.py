@@ -6,6 +6,7 @@ import time
 import httpx
 import pytest
 from conftest import (
+    MOUNT_BUDGET_MS,
     ADMIN_PASSWORD,
     ADMIN_USERNAME,
     BASE_URL,
@@ -18,13 +19,18 @@ from conftest import (
     nav_to,
     save_script_params,
     script_step_count,
+    sql_query,
     trial_run_browser,
+    wait_ai_batch_settled,
     wait_trial_success,
 )
 from playwright.sync_api import expect
 
 
-pytestmark = pytest.mark.timeout(900)
+# Batch-creating spectra share the ai batch plane in one database: running
+# them on parallel xdist workers lets one purge cascade delete rows the
+# other's page still reads (404 / stale progress), so pin them to one group.
+pytestmark = [pytest.mark.timeout(900), pytest.mark.xdist_group("ai_batch_plane")]
 
 FIXTURES_URL = "http://localhost:8899/"
 
@@ -58,8 +64,8 @@ def _land_ai_gen_context(page, pid, project_name):
     # Header project segment is the only context channel; the page-level
     # ownership echo is gone (R30/R86), so read the landed context off it.
     ctx = page.locator('[data-test="project-ctx-select"]').first
-    expect(ctx).to_be_visible(timeout=10000)
-    expect(ctx).to_contain_text(project_name, timeout=10000)
+    expect(ctx).to_be_visible(timeout=MOUNT_BUDGET_MS)
+    expect(ctx).to_contain_text(project_name, timeout=MOUNT_BUDGET_MS)
 
 
 def test_f9_main_flow_full(page, api_client, collectors, uniq):
@@ -72,7 +78,7 @@ def test_f9_main_flow_full(page, api_client, collectors, uniq):
     page.fill('input[data-test="login-password"]', os.environ.get("ADMIN_INIT_PASSWORD", ADMIN_PASSWORD))
     page.click('button[data-test="login-submit"]')
     page.wait_for_url("**/#/dashboard", timeout=15000)
-    expect(page.locator(".dashboard-root")).to_be_visible(timeout=10000)
+    expect(page.locator(".dashboard-root")).to_be_visible(timeout=MOUNT_BUDGET_MS)
     assert page.evaluate("() => !!localStorage.getItem('tp_access_token')"), "登录后应有 token"
 
     pid, pname = _mk_project_with_env(api_client, uniq)
@@ -84,13 +90,32 @@ def test_f9_main_flow_full(page, api_client, collectors, uniq):
     # T396b: the wizard rides the header context (in-page selector retired) —
     # land the deep link and assert the ownership echo instead of picking a dropdown.
     _land_ai_gen_context(page, pid, pname)
-    expect(page.locator('[data-test="ai-gen-form"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="ai-gen-form"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     page.locator('[data-test="ai-gen-requirement"]').fill(FIXTURE_LOGIN_REQ)
     page.locator('[data-test="ai-gen-submit"]').click()
-    expect(page.locator(".el-message").filter(has_text="生成任务已提交")).to_be_visible(timeout=10000)
-    expect(page.locator('[data-test="ai-gen-task-status"]')).to_contain_text("已完成", timeout=480000)
+    # Submit enumerates the five scenario types first and then opens the
+    # cost-confirmation gate, which a person still confirms before the task
+    # enters the queue (same flow anchor as the matrix-loop spectrum).
+    cost_gate = page.locator(".el-message-box")
+    expect(cost_gate).to_be_visible(timeout=90000)
+    cost_gate.locator(".el-message-box__btns button").filter(has_text="确认生成").first.click()  # no-cjk-keep: Chinese button label is the click target
+    expect(cost_gate).to_be_hidden(timeout=MOUNT_BUDGET_MS)
+    expect(page.locator(".el-message").filter(has_text="生成任务已提交")).to_be_visible(timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
+    # Submit rides the auto-enumerate batch channel (factory default on), so
+    # the view swaps to the batch panel; the settled verdict is read by the
+    # shared waiter, then the generated task is deep-linked to restore the
+    # single-task panel that carries the open-case button (same contract
+    # shape as the matrix-loop spectrum).
+    wait_ai_batch_settled(page)
+    task_row = sql_query(
+        f"SELECT id FROM tp_ai_task WHERE project_id = {pid} "
+        "AND case_id IS NOT NULL ORDER BY id DESC LIMIT 1").strip()
+    assert task_row.isdigit(), f"settled batch should leave one generated task with a case link: {task_row!r}"
+    page.goto(f"{BASE_URL}/#/ai/generate?task={int(task_row)}", wait_until="domcontentloaded")
+    page.reload(wait_until="domcontentloaded")
+    expect(page.locator('[data-test="ai-gen-task-status"]')).to_contain_text("已完成", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
     page.locator('[data-test="ai-gen-open-case"]').click()
-    expect(page.locator('[data-test="case-detail-root"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="case-detail-root"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     assert_detail_opened(page)
     case_no = page.locator('[data-test="detail-case-no"]').inner_text().strip()
 
@@ -122,7 +147,7 @@ def test_f9_main_flow_full(page, api_client, collectors, uniq):
     page.locator('[data-test="case-filter-keyword"]').fill(case_no)
     page.locator('[data-test="case-search"]').click()
     row = page.locator(f'[data-test="case-table"] tbody tr.el-table__row:has-text("{case_no}")')
-    expect(row).to_be_visible(timeout=10000)
+    expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)
     row.locator(".el-table__expand-icon").click()
     expect(page.locator(f'[data-test="case-expand-{detail["id"]}"]')).to_be_visible(timeout=5000)
     page.locator(f'[data-test="case-expand-{detail["id"]}"] [data-test="case-assign"]').click()
@@ -135,7 +160,7 @@ def test_f9_main_flow_full(page, api_client, collectors, uniq):
     assert r.json()["data"]["assigneeId"] == tester_id, f"assigneeId 应为 {tester_id}"
 
     page.goto(f"{BASE_URL}/#/cases/{detail['id']}", wait_until="domcontentloaded")
-    expect(page.locator('[data-test="case-detail-root"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="case-detail-root"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     page.locator('[data-test="detail-review-pass"]').click()
     expect(page.locator(".el-message-box")).to_be_visible(timeout=5000)
     page.locator('.el-message-box__btns button:has-text("通过")').click()
@@ -152,7 +177,7 @@ def test_f9_main_flow_full(page, api_client, collectors, uniq):
     page.locator('[data-test="case-filter-keyword"]').fill(case_no)
     page.locator('[data-test="case-search"]').click()
     row = page.locator(f'[data-test="case-table"] tbody tr.el-table__row:has-text("{case_no}")')
-    expect(row).to_be_visible(timeout=10000)
+    expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)
     expect(row).to_contain_text("已通过")
     expect(row).to_contain_text(tester_nick)
 

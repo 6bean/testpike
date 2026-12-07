@@ -171,7 +171,7 @@ public class ReadOnlyToolFanout {
                             "工具「" + call.name() + "」未返回结果（服务端结果为空，已拒绝采信）")
                     : outcome;
         } catch (RuntimeException fault) {
-            log.warn("工具调用异常 tool={}: {}", call.name(), fault.getMessage());
+            log.warn("tool invocation raised tool={}: {}", call.name(), fault.getMessage());
             return ToolCallOutcome.fail(call.name(),
                     "工具「" + call.name() + "」执行失败：" + fault.getMessage());
         }
@@ -188,7 +188,7 @@ public class ReadOnlyToolFanout {
             return future.get(capMs, TimeUnit.MILLISECONDS);
         } catch (TimeoutException tooSlow) {
             future.cancel(true);
-            log.warn("只读工具扇出等待超上限 tool={} cap={}ms（参数 {}）",
+            log.warn("read-only tool fan-out wait exceeded the cap tool={} cap={}ms (parameter {})",
                     call.name(), capMs, ToolFanoutPolicy.KEY_JOIN_CAP);
             return ToolCallOutcome.fail(call.name(),
                     "工具「" + call.name() + "」超过等待上限 " + (capMs / 1000)
@@ -202,7 +202,7 @@ public class ReadOnlyToolFanout {
                     "工具「" + call.name() + "」并发派发被中断（已拒绝执行）");
         } catch (java.util.concurrent.ExecutionException fault) {
             Throwable cause = fault.getCause() == null ? fault : fault.getCause();
-            log.warn("工具并发派发失败 tool={}: {}", call.name(), cause.getMessage());
+            log.warn("tool concurrent dispatch failed tool={}: {}", call.name(), cause.getMessage());
             return ToolCallOutcome.fail(call.name(),
                     "工具「" + call.name() + "」执行失败：" + cause.getMessage());
         }
@@ -221,12 +221,12 @@ public class ReadOnlyToolFanout {
         }
         double ratio = (double) wallMs / serialSumMs;
         double target = policy.targetRatio();
-        log.info("只读工具扇出测量：臂={} 组={} 墙钟={}ms 串行合计={}ms 最慢单次={}ms 比值={} 目标上限={}",
+        log.info("read-only tool fan-out measurement: arm={} group={} wallClock={}ms serialSum={}ms slowest={}ms ratio={} targetCap={}",
                 arm, groupSize, wallMs, serialSumMs, slowestMs,
                 String.format("%.2f", ratio), target);
         if (ARM_FANOUT.equals(arm) && ratio > target) {
-            log.warn("只读工具扇出未达预期收益：{} 项并发耗时 {}ms（串行合计 {}ms，实测比 {}，"
-                            + "目标上限 {}），并发上限与上限比例可在系统设置热更（参数名称 {}、{}）",
+            log.warn("read-only tool fan-out fell short of the expected gain: {} items took {}ms in parallel (serial sum {}ms, measured ratio {}, "
+                            + "target cap {}); the parallel cap and its ratio are hot-updatable in System Settings (parameters {}, {})",
                     groupSize, wallMs, serialSumMs, String.format("%.2f", ratio), target,
                     ToolFanoutPolicy.KEY_MAX_PARALLEL, ToolFanoutPolicy.KEY_TARGET_RATIO);
         }

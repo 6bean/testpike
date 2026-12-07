@@ -5,7 +5,7 @@ import subprocess
 import httpx
 from playwright.sync_api import expect
 
-from conftest import ADMIN_PASSWORD, ADMIN_USERNAME, API_BASE, BASE_URL, api_login, assert_no_errors, nav_to
+from conftest import ADMIN_PASSWORD, ADMIN_USERNAME, API_BASE, BASE_URL, api_login, assert_no_errors, llm_row_action, nav_to
 
 
 def _col_index(page, header_text):
@@ -76,7 +76,7 @@ def test_e8_llm_prompt_limit_crud(logged_in, collectors, api_client, uniq):
         hit = [x for x in r.json()["data"] if x["name"] == name]
         assert hit and hit[0]["promptLimitTokens"] == 524288, f"API 回显失真: {hit[:1]}"
 
-        page.locator(f'.el-table__row:has-text("{name}")').locator('[data-test="llm-delete"]').click()
+        llm_row_action(page, page.locator(f'.el-table__row:has-text("{name}")'), "llm-delete")
         page.locator('.el-message-box__btns button:has-text("删除")').click()
         expect(page.locator('.el-table__row').filter(has_text=name)).to_have_count(0, timeout=8000)
         page.goto(f"{BASE_URL}#/llm-configs", wait_until="domcontentloaded")

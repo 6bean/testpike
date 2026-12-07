@@ -71,7 +71,7 @@ public class PageInspectBridge {
             return project != null
                     && Integer.valueOf(SWITCH_ON).equals(project.pageInspectEnabled());
         } catch (Exception e) {
-            log.warn("G4 页面探查开关读路径失败 projectId={}: {}", projectId, e.getMessage());
+            log.warn("G4 page-inspect switch read path failed projectId={}: {}", projectId, e.getMessage());
             return false;
         }
     }
@@ -86,16 +86,16 @@ public class PageInspectBridge {
             long execTaskId = coreGateway.submitExploreActStandalone(projectId,
                     envelopeJson(env.baseUrl()));
             if (execTaskId <= 0) {
-                log.warn("G4 探查提交返回空任务 ID projectId={} taskId={}", projectId, taskId);
+                log.warn("G4 inspect submission returned an empty task id projectId={} taskId={}", projectId, taskId);
                 return "";
             }
             ExecTaskResultRemote task = coreGateway.pollExecTaskResult(execTaskId);
             String segment = candidatesSegment(task);
-            log.info("G4 页面探查回收 projectId={} taskId={} execTaskId={} 段长={}",
+            log.info("G4 page inspect collected projectId={} taskId={} execTaskId={} segmentLength={}",
                     projectId, taskId, execTaskId, segment.length());
             return segment;
         } catch (Exception e) {
-            log.warn("G4 页面探查失败（fail-soft 不阻断生成）projectId={} taskId={}: {}",
+            log.warn("G4 page inspect failed (fail-soft, generation not blocked) projectId={} taskId={}: {}",
                     projectId, taskId, e.getMessage());
             return "";
         }
@@ -106,7 +106,7 @@ public class PageInspectBridge {
         try {
             return coreGateway.pickProjectEnv(projectId);
         } catch (Exception e) {
-            log.warn("G4 探查环境清单读路径失败 projectId={} taskId={}: {}",
+            log.warn("G4 inspect environment list read path failed projectId={} taskId={}: {}",
                     projectId, taskId, e.getMessage());
             return null;
         }
@@ -141,7 +141,7 @@ public class PageInspectBridge {
                     + "定位要求：steps/setup 中命中上述元素的动作必须原样复用候选 "
                     + "target（css/text 定位对象），禁止另猜新的定位符。\n";
         } catch (Exception e) {
-            log.warn("G4 候选段组装失败（fail-soft）: {}", e.getMessage());
+            log.warn("G4 candidate segment assembly failed (fail-soft): {}", e.getMessage());
             return "";
         }
     }

@@ -2,6 +2,7 @@
 
 
 from conftest import (
+    MOUNT_BUDGET_MS,
     assert_no_errors,
     nav_to,
     reload_boot_snapshot,
@@ -27,7 +28,7 @@ def _make_project(api_client, uniq: str, tag: str) -> tuple[int, str]:
 def _select_project(page, name: str) -> None:
     page.locator('[data-test="project-ctx-select"]').click()
     option = page.locator(f'.el-select-dropdown:visible .el-select-dropdown__item:has-text("{name}")').first
-    expect(option).to_be_visible(timeout=10000)
+    expect(option).to_be_visible(timeout=MOUNT_BUDGET_MS)
     option.click()
 
 
@@ -54,7 +55,7 @@ def _seed_cost_now_month(pid: int, amount: str) -> None:
 def test_cost_page_smoke(logged_in, collectors):
     page = logged_in
     nav_to(page, "成本中心", "/cost", '[data-test="cost-dashboard-page"]', submenu="系统管理")
-    expect(page.locator('[data-test="cost-total"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="cost-total"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     for dim in ("project", "model", "caller", "day"):
         expect(page.locator(f'[data-test="cost-dim-{dim}"]')).to_be_visible()
     assert_no_errors(collectors, "成本看板页冒烟")
@@ -85,11 +86,11 @@ def test_cost_budget_override_persist(logged_in, collectors, api_client, uniq):
         assert _sql(f"SELECT budget_cents FROM tp_cost_budget WHERE project_id={pid}") == "500"
 
         page.reload(wait_until="domcontentloaded")
-        expect(page.locator('[data-test="cost-dashboard-page"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="cost-dashboard-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         _select_project(page, name)
-        expect(page.locator('[data-test="cost-budget"]')).to_contain_text("¥5.00", timeout=10000)
+        expect(page.locator('[data-test="cost-budget"]')).to_contain_text("¥5.00", timeout=MOUNT_BUDGET_MS)
         alert_banner = page.locator('[data-test="cost-banner-alert"]')
-        expect(alert_banner).to_be_visible(timeout=10000)
+        expect(alert_banner).to_be_visible(timeout=MOUNT_BUDGET_MS)
         assert "1.50" in alert_banner.inner_text() and "5.00" in alert_banner.inner_text()
         assert_no_errors(collectors, "预算覆写持久化")
     finally:
@@ -109,7 +110,7 @@ def test_cost_break_and_override_flow(logged_in, collectors, api_client, uniq):
         nav_to(page, "成本中心", "/cost", '[data-test="cost-dashboard-page"]', submenu="系统管理")
         _select_project(page, name)
         banner = page.locator('[data-test="cost-banner-break"]')
-        expect(banner).to_be_visible(timeout=10000)
+        expect(banner).to_be_visible(timeout=MOUNT_BUDGET_MS)
         assert "熔断" in banner.inner_text()
 
         page.click('[data-test="cost-override-open"]')
@@ -134,7 +135,7 @@ def test_cost_break_and_override_flow(logged_in, collectors, api_client, uniq):
             lambda r: f"/api/v1/cost/break-override/{pid}" in r.url and r.status == 200
         ):
             dialog.locator('[data-test="cost-override-submit"]').click()
-        expect(page.locator('[data-test="cost-override-dialog"]')).to_be_hidden(timeout=10000)
+        expect(page.locator('[data-test="cost-override-dialog"]')).to_be_hidden(timeout=MOUNT_BUDGET_MS)
         until = _sql(
             "SELECT to_char(break_override_until, 'YYYY-MM-DD') || '|' ||"
             " COALESCE(break_override_reason,'') "

@@ -79,7 +79,6 @@ class RepairProposalDraftTest {
     private ChatRunOrchestrator harness(String draftSwitchValue, String proposalContent) {
         when(gateway.getSysConfig("ai.chat.exec-enabled")).thenReturn("true");
         when(gateway.getSysConfig("ai.chat.repair-draft.enabled")).thenReturn(draftSwitchValue);
-        when(gateway.getSysConfig("ai.repair.model")).thenReturn("glm-repair-test");
         when(gateway.getScript(11L)).thenReturn(
                 new ScriptView(11L, "v2", OLD_ACTION_JSON, 7));
         when(router.route(anyLong())).thenReturn(new LlmEndpointConfig(

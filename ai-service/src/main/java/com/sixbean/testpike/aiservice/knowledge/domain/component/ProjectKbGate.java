@@ -22,7 +22,7 @@ public class ProjectKbGate {
         CoreGateway.ProjectBrief brief = coreGateway.getProject(projectId);
         boolean enabled = brief == null || brief.kbEnabled() == null || brief.kbEnabled() == 1;
         if (!enabled) {
-            log.info("G1 知识库开关=关 projectId={} → 自动入库豁免（v2.36）", projectId);
+            log.info("G1 knowledge-base switch=off projectId={} -> auto-ingest exempt (v2.36)", projectId);
         }
         return enabled;
     }

@@ -91,7 +91,7 @@ public class JudgeDispatchServiceImpl implements JudgeDispatchService {
             aiGenPublisher.publishJudgeSample(new JudgeSampleMessage(runId,
                     sample.id(), judge.id(), run.evalsetDigest()));
         }
-        log.info("LLM 裁判派发完成 runId={} 样本数={} judgeModel={} provider={}",
+        log.info("LLM judge dispatch finished runId={} samples={} judgeModel={} provider={}",
                 runId, samples.size(), judge.name(), judge.provider());
         return new DispatchReceipt(samples.size(), judge.provider());
     }
@@ -130,7 +130,7 @@ public class JudgeDispatchServiceImpl implements JudgeDispatchService {
                     .withMessageKey("judge.dispatch.same_provider_forbidden",
                             judge.provider(), KEY_ALLOW_SAME_PROVIDER);
         }
-        log.warn("同厂商禁配豁免生效 runId={} provider={}（键 {}=1 留痕）",
+        log.warn("same-provider ban waived runId={} provider={} (key {}=1 recorded)",
                 run.id(), judge.provider(), KEY_ALLOW_SAME_PROVIDER);
     }
 

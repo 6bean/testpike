@@ -30,7 +30,9 @@ class WebElementNamingLocaleClauseTest {
 
     private final CoreGateway coreGateway = mock(CoreGateway.class);
     private final WebElementNamingServiceImpl service = new WebElementNamingServiceImpl(
-            coreGateway, mock(LlmFallbackChain.class), mock(AiCallLogWriter.class),
+            coreGateway, mock(LlmFallbackChain.class),
+            mock(com.sixbean.testpike.aiservice.llm.domain.component.ProjectLlmRouter.class),
+            mock(AiCallLogWriter.class),
             mock(TaskProcessEventStore.class), new ObjectMapper());
 
     private String headBoundTo(String localeTag) {

@@ -77,7 +77,7 @@ public class DocGroupSummaryCache {
     public boolean enabled() {
         String raw = coreGateway.getSysConfig(KEY_SUMMARY_CACHE_ENABLED);
         if (raw != null && !raw.isBlank() && !SysConfigBooleans.isLegal(raw)) {
-            log.warn("K8 {}={} 非法（允许 true/false），按出厂开启处理", KEY_SUMMARY_CACHE_ENABLED, raw);
+            log.warn("K8 {}={} invalid (true/false allowed), treating as the shipped default (enabled)", KEY_SUMMARY_CACHE_ENABLED, raw);
         }
         return SysConfigBooleans.parse(raw, true);
     }
@@ -105,7 +105,7 @@ public class DocGroupSummaryCache {
                     new TypeReference<List<Map<String, Object>>>() { });
             return blocks.isEmpty() ? null : blocks;
         } catch (Exception e) {
-            log.warn("F5 分组摘要缓存行不可解析，按未命中处理 documentId={} gen={}: {}",
+            log.warn("F5 group-summary cache row unparseable, treated as a miss documentId={} gen={}: {}",
                     documentId, genToken, e.getMessage());
             return null;
         }
@@ -124,7 +124,7 @@ public class DocGroupSummaryCache {
         try {
             json = CanonicalJson.write(objectMapper, blocks);
         } catch (Exception e) {
-            log.warn("F5 分组摘要缓存序列化失败，跳过落盘 documentId={}: {}", documentId, e.getMessage());
+            log.warn("F5 group-summary cache serialization failed, the row is not persisted documentId={}: {}", documentId, e.getMessage());
             return;
         }
         evictOldGenerations(documentId, genToken);
@@ -153,7 +153,7 @@ public class DocGroupSummaryCache {
                 groups.put((Integer) row[0], objectMapper.readValue((String) row[1],
                         new TypeReference<Map<String, Object>>() { }));
             } catch (Exception e) {
-                log.warn("F5 分组摘要缓存行不可解析，按未命中处理 documentId={} gen={} 组序={}: {}",
+                log.warn("F5 group-summary cache row unparseable, treated as a miss documentId={} gen={} groupSeq={}: {}",
                         documentId, genToken, row[0], e.getMessage());
             }
         }
@@ -175,7 +175,7 @@ public class DocGroupSummaryCache {
         try {
             json = CanonicalJson.write(objectMapper, block);
         } catch (Exception e) {
-            log.warn("F5 分组摘要逐组缓存序列化失败，跳过落盘 documentId={} 组序={}: {}",
+            log.warn("F5 per-group summary cache serialization failed, the row is not persisted documentId={} groupSeq={}: {}",
                     documentId, groupSeq, e.getMessage());
             return;
         }
@@ -208,7 +208,7 @@ public class DocGroupSummaryCache {
                         new TypeReference<List<Map<String, Object>>>() { });
                 groups.put((Integer) row[0], items);
             } catch (Exception e) {
-                log.warn("F2 直提分组条目缓存行不可解析，按未命中处理 documentId={} gen={} 组序={}: {}",
+                log.warn("F2 direct-extract group-entry cache row unparseable, treated as a miss documentId={} gen={} groupSeq={}: {}",
                         documentId, genToken, row[0], e.getMessage());
             }
         }
@@ -232,7 +232,7 @@ public class DocGroupSummaryCache {
         try {
             json = CanonicalJson.write(objectMapper, items);
         } catch (Exception e) {
-            log.warn("F2 直提分组条目缓存序列化失败，跳过落盘 documentId={} 组序={}: {}",
+            log.warn("F2 direct-extract group-entry cache serialization failed, the row is not persisted documentId={} groupSeq={}: {}",
                     documentId, groupSeq, e.getMessage());
             return;
         }

@@ -108,9 +108,9 @@ public class StorageRouter {
             case S3StorageProvider.NAME -> s3Provider;
             case AliyunOssStorageProvider.NAME -> ossProvider;
             case LocalStorageProvider.NAME -> {
-                log.warn("项目存储模式=云(3)，但系统 storage.provider=local 无云后端可落，"
-                        + "已回退系统默认（本地）；如需云存储请在系统配置页将 storage.provider 改为 "
-                        + "s3 或 aliyun-oss");
+                log.warn("project storage mode=cloud(3) but the system storage.provider=local leaves no cloud backend to land on, "
+                        + "falling back to the system default (local); for cloud storage set storage.provider to "
+                        + "s3 or aliyun-oss on the System Settings page");
                 yield localProvider();
             }
             default -> throw StorageBackendRefusals.providerInvalid(configured, providerOptions());

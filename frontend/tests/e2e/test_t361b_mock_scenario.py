@@ -24,7 +24,7 @@ import json
 
 from playwright.sync_api import expect
 
-from conftest import BASE_URL, assert_no_errors, sql_query
+from conftest import MOUNT_BUDGET_MS, BASE_URL, assert_no_errors, sql_query
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 SPACES_URL = f"{BASE_URL}/#/mock/spaces"
@@ -58,7 +58,7 @@ def _publish(api, space_id, version):
 def _open_drawer(page):
     page.locator('[data-test="mock-scenarios-new"]').click()
     drawer = page.locator('[data-test="mock-scenarios-create-drawer"]')
-    expect(drawer).to_be_visible(timeout=10000)
+    expect(drawer).to_be_visible(timeout=MOUNT_BUDGET_MS)
     print("[GAUGE] mock-scenarios-create-drawer",
           assert_dialog_zero_phantom_scrollbar(page, '[data-test="mock-scenarios-create-drawer"]'))
     return drawer
@@ -97,8 +97,8 @@ def test_t361b_scenario_create_reload_and_refusal(logged_in, collectors, api_cli
         # AN-4: the docs screen is reached as the workbench docs tab.
         page.goto(_wb(space_id, pid, "docs"), wait_until="domcontentloaded")
         expect(page.locator('[data-test="mock-docs-page"]')).to_be_visible(timeout=15000)
-        expect(page.locator('[data-test="mock-docs-scenario-box"]')).to_be_visible(timeout=10000)
-        expect(page.locator('[data-test="mock-docs-scenario-empty"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="mock-docs-scenario-box"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
+        expect(page.locator('[data-test="mock-docs-scenario-empty"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.locator('[data-test="mock-docs-scenario-list"]').click()
         expect(page.locator('[data-test="mock-scenarios-page"]')).to_be_visible(timeout=15000)
 
@@ -108,7 +108,7 @@ def test_t361b_scenario_create_reload_and_refusal(logged_in, collectors, api_cli
                   wait_until="domcontentloaded")
         page.reload(wait_until="domcontentloaded")
         rows = page.locator('[data-test="mock-scenarios-row"]')
-        expect(page.locator('[data-test="mock-scenarios-empty"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="mock-scenarios-empty"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # --- door 2: create a two-state machine through the drawer; the entry
         # echoes the header project read-only (ownership iron rule 1) ---
@@ -123,7 +123,7 @@ def test_t361b_scenario_create_reload_and_refusal(logged_in, collectors, api_cli
         _fill(drawer, "mock-scenarios-f-edge-to-0", "done")
         drawer.locator('[data-test="mock-scenarios-save"]').click()
 
-        expect(rows).to_have_count(1, timeout=10000)
+        expect(rows).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         expect(rows.first).to_contain_text(name, timeout=5000)
         row = page.locator(".el-table__row").filter(has_text=name)
         expect(row).to_contain_text("会话泳道", timeout=5000)
@@ -134,7 +134,7 @@ def test_t361b_scenario_create_reload_and_refusal(logged_in, collectors, api_cli
         rows.first.click()
         expect(page.locator('[data-test="mock-scenario-detail-page"]')).to_be_visible(timeout=15000)
         graph = page.locator('svg[data-test="mock-scenario-detail-graph"]')
-        expect(graph).to_have_count(1, timeout=10000)
+        expect(graph).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         assert graph.locator("[data-node]").count() == 2, "graph node count != declared states"
         assert graph.locator('[data-edge="solid"]').count() == 1, "graph edge count != declared transitions"
         assert graph.locator('[data-node="idle"]').get_attribute("data-initial") == "true"
@@ -143,7 +143,7 @@ def test_t361b_scenario_create_reload_and_refusal(logged_in, collectors, api_cli
         page.goto(_wb(space_id, pid, "scenarios"),
                   wait_until="domcontentloaded")
         page.reload(wait_until="domcontentloaded")
-        expect(rows).to_have_count(1, timeout=10000)
+        expect(rows).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         rows.first.click()
         expect(page.locator('svg[data-test="mock-scenario-detail-graph"] [data-node]')).to_have_count(2)
         page.locator('[data-test="mock-scenario-detail-back"]').click()
@@ -168,11 +168,11 @@ def test_t361b_scenario_create_reload_and_refusal(logged_in, collectors, api_cli
         drawer.locator('[data-test="mock-scenarios-save"]').click()
         # the refusal arrives as a human-worded toast — never a stack dump
         toast = page.locator(".el-message--error")
-        expect(toast.first).to_be_visible(timeout=10000)
+        expect(toast.first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(toast.first).not_to_contain_text("Exception", timeout=5000)
         expect(toast.first).not_to_contain_text("{", timeout=5000)
         # and no row landed — the count stays one
-        expect(page.locator('[data-test="mock-scenarios-row"]')).to_have_count(1, timeout=10000)
+        expect(page.locator('[data-test="mock-scenarios-row"]')).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         page.keyboard.press("Escape")
 
         # Drop the deliberate 400 this test provoked (a dangling transition is

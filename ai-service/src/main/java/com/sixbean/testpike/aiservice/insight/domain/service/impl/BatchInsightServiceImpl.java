@@ -80,7 +80,7 @@ public class BatchInsightServiceImpl implements BatchInsightService {
         }
         List<FailureRow> failures = readFailedTasks(batchId);
         if (failures.isEmpty()) {
-            log.info("batch insight skipped batchId={}：无失败/超时任务，诚实缺席零写回", batchId);
+            log.info("batch insight skipped batchId={}: no failed/timed-out tasks, honestly absent with zero writes", batchId);
             return;
         }
         List<Map<String, Object>> clusters = buildClusters(failures);

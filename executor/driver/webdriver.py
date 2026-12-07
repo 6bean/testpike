@@ -90,7 +90,7 @@ def _index_connections(connections) -> dict:
         if not name:
             continue
         if name in indexed:
-            log.warning("连接名 %s 重复下发，后录覆盖前录（零凭据实值）", name)
+            log.warning("connection name %s dispatched twice; the later entry overrides the earlier one (no credential values logged)", name)
         indexed[name] = item
     return indexed
 
@@ -917,8 +917,8 @@ class WebDriverExecutor:
         poll = step.get("poll") or {}
         interval_ms = int(poll.get("intervalMs") or POLL_MIN_INTERVAL_MS)
         if interval_ms < POLL_MIN_INTERVAL_MS:
-            log.warning("http.request poll.intervalMs=%s 低于下限，已钳制为 %sms"
-                        "（防打爆被测服务，04 §2.1.2）", interval_ms,
+            log.warning("http.request poll.intervalMs=%s below the floor, clamped to %sms "
+                        "(against hammering the service under test, doc 04 sec 2.1.2)", interval_ms,
                         POLL_MIN_INTERVAL_MS)
             interval_ms = POLL_MIN_INTERVAL_MS
         budget_ms = int(poll.get("timeoutMs") or 0)

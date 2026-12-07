@@ -182,6 +182,6 @@ class PerfSession:
                 try:
                     part.stop()
                 except Exception:
-                    log.warning("性能采样旁路件停收异常（吞掉继续）", exc_info=True)
+                    log.warning("perf sampling side-channel shutdown raised (swallowed, continues)", exc_info=True)
         self._probe = None
         self._sentinel = None

@@ -91,10 +91,10 @@ public class DocumentExtractStallSweeper {
         try {
             int reclaimed = sweepStalled();
             if (reclaimed > 0) {
-                log.info("提取中僵尸清扫：{} 篇超窗文档已回退可重试态", reclaimed);
+                log.info("stalled-extraction sweep: {} timed-out documents rolled back to the retryable state", reclaimed);
             }
         } catch (Exception e) {
-            log.warn("提取中僵尸清扫失败（下轮自动重试，幂等续清）: {}", e.getMessage());
+            log.warn("stalled-extraction sweep failed (auto-retried next round, idempotent): {}", e.getMessage());
             jobRunner.alert("docExtractStallSweep", e);
         }
     }
@@ -121,7 +121,7 @@ public class DocumentExtractStallSweeper {
      */
     public int sweepWithWindow(int minutes) {
         if (minutes <= 0) {
-            log.warn("提取停滞窗口非法（minutes={}）：本轮拒绝清扫，保持全部在途态", minutes);
+            log.warn("extraction stall window invalid (minutes={}): this round refuses to sweep, all in-flight rows stay", minutes);
             return 0;
         }
         return jdbc.update("UPDATE tp_document SET status = :ok, extract_error = :err, "

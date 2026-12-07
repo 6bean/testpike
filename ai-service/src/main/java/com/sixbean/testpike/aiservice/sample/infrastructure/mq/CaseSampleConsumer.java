@@ -44,7 +44,7 @@ public class CaseSampleConsumer {
         if (!isCapturable(message)) {
             return;
         }
-        log.info("D2 样本沉淀消费 caseId={} projectId={} version={} action={}",
+        log.info("D2 sample distillation consumed caseId={} projectId={} version={} action={}",
                 message.caseId(), message.projectId(), message.caseVersion(), message.action());
         String dedupKey = "sample-ingest:case:" + message.caseId() + ":" + message.caseVersion()
                 + ":" + message.action();
@@ -52,7 +52,7 @@ public class CaseSampleConsumer {
         ConsumeOutcome outcome = consumeSupport.consumeOnce(dedupKey, token,
                 () -> idempotentRunner.run(message, token), CONSUME_LEASE_MILLIS);
         if (outcome == ConsumeOutcome.DUPLICATE) {
-            log.info("D2 样本沉淀重复投递幂等跳过 caseId={}", message.caseId());
+            log.info("D2 sample distillation duplicate delivery skipped (idempotent) caseId={}", message.caseId());
             Map<String, Object> before = new LinkedHashMap<>();
             before.put("caseId", message.caseId());
             before.put("caseVersion", message.caseVersion());
@@ -62,7 +62,7 @@ public class CaseSampleConsumer {
         }
         // noise reduction: target case already deleted -> ack + skip audit
         if (outcome == ConsumeOutcome.ENTITY_GONE_SKIPPED) {
-            log.info("D2 样本沉淀实体已删除降噪跳过 caseId={}", message.caseId());
+            log.info("D2 sample distillation entity deleted, skipped quietly caseId={}", message.caseId());
             Map<String, Object> before = new LinkedHashMap<>();
             before.put("caseId", message.caseId());
             before.put("caseVersion", message.caseVersion());

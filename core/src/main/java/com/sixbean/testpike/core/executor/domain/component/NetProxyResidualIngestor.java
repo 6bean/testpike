@@ -63,7 +63,7 @@ public class NetProxyResidualIngestor {
                             adminId, null, "NET_PROXY_RESIDUAL", title, content,
                             dedup + ":" + adminId));
                 } catch (Exception e) {
-                    log.warn("NET_PROXY_RESIDUAL 告警发送失败（接收人 id={}）: {}",
+                    log.warn("NET_PROXY_RESIDUAL alert failed to send (recipient id={}): {}",
                             adminId, e.getMessage());
                 }
             }

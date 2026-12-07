@@ -4,6 +4,7 @@ import os
 
 import pytest
 from conftest import BASE_URL
+from doc_page_fixtures import ensure_upload_set
 from playwright.sync_api import expect
 
 BASE = BASE_URL
@@ -53,22 +54,6 @@ def _open_dialog(page, route, trigger, pid=None):
 
 def _pick(page, dialog, path):
     dialog.locator('[data-test="file-upload-drop"] input[type="file"]').set_input_files(str(path))
-
-
-def _ensure_upload_set(page, dialog, tag):
-    """Upload-set door (11-28 user report, required on the document page):
-    submit stays gated until a bundle is picked. On a fresh project no set
-    exists, so the inline-create door is the deterministic path (single-source
-    createDocSet API behind it). Other entries have no such row — no-op."""
-    create = dialog.locator('[data-test="doc-upload-set-create"]')
-    if create.count() == 0:
-        return
-    create.click()
-    box = page.locator('.el-message-box')
-    box.wait_for(state="visible", timeout=5000)
-    box.locator("input").fill(f"upload set {tag}")
-    box.locator(".el-message-box__btns .el-button--primary").click()
-    page.wait_for_timeout(600)
 
 
 def test_v13_01_four_entries_same_component(logged_in, api_client, uniq):
@@ -151,7 +136,7 @@ def test_v13_04_upload_progress_and_success(logged_in, api_client, tmp_path, uni
     token = _uuid.uuid4().hex[:12]
     md.write_text(f"# V13 统一上传件探针\n\nTC-V13-01 契约验证文档 {token}。\n", encoding="utf-8")
     dialog = _open_dialog(page, ENTRIES[0][0], ENTRIES[0][1], pid=pid)
-    _ensure_upload_set(page, dialog, uniq[:6])
+    ensure_upload_set(page, dialog, uniq[:6])
     _pick(page, dialog, md)
     submit = dialog.locator('[data-test="file-upload-submit"]')
     expect(submit).to_be_enabled(timeout=3000)
@@ -181,7 +166,7 @@ def test_v13_05_selected_file_echo_and_remove(logged_in, api_client, tmp_path, u
     md2 = tmp_path / "v13_echo_probe_again.md"
     md2.write_text("# v13 echo probe again\n", encoding="utf-8")
     dialog = _open_dialog(page, ENTRIES[0][0], ENTRIES[0][1], pid=pid)
-    _ensure_upload_set(page, dialog, uniq[:6])
+    ensure_upload_set(page, dialog, uniq[:6])
     sel = dialog.locator('[data-test="file-upload-selected"]')
     assert sel.count() == 0, "echo row must not mount before any file is picked"
     _pick(page, dialog, md)
@@ -210,7 +195,7 @@ def test_v13_06_whole_dialog_is_drop_target(logged_in, api_client, tmp_path, uni
     page = logged_in
     pid = _mk_project(api_client, uniq, tag="V13d")
     dialog = _open_dialog(page, ENTRIES[0][0], ENTRIES[0][1], pid=pid)
-    _ensure_upload_set(page, dialog, uniq[:6])
+    ensure_upload_set(page, dialog, uniq[:6])
     host = page.locator('[data-test="file-upload-drop-host"]')
     page.evaluate("""() => {
       const h = document.querySelector('[data-test="file-upload-drop-host"]');

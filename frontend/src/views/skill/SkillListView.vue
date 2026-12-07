@@ -568,7 +568,10 @@ async function prefillBodyFromSnapshot(row: SkillAdminItem): Promise<void> {
 }
 
 async function submitForm(): Promise<void> {
-  await formRef.value?.validate()
+  // Guard the form rejection the same way as the majority of list views so a
+  // failed validation never reaches the browser console as an unhandled rejection.
+  const valid = await formRef.value?.validate().catch(() => false)
+  if (!valid) return
   const fm = checkJsonObject(form.frontmatterJson)
   if (!fm.ok) {
     ElMessage.warning(t('skill.fmInvalid'))

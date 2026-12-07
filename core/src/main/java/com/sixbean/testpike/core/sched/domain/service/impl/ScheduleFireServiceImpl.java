@@ -194,7 +194,7 @@ public class ScheduleFireServiceImpl implements ScheduleFireService {
             String message = action.get();
             recordResult(kind, refId, fireTime, "success", withCatchupNote(message, fireTime, now));
         } catch (Exception e) {
-            log.warn("定时触发失败 kind={} ref={}: {}", kind, refId, e.getMessage());
+            log.warn("scheduled fire failed kind={} ref={}: {}", kind, refId, e.getMessage());
             ServiceException refusal = e instanceof ServiceException se ? se : null;
             recordResult(kind, refId, fireTime, "failed", withCatchupNote(e.getMessage(), fireTime, now),
                     refusal == null ? null : refusal.getMessageKey(),

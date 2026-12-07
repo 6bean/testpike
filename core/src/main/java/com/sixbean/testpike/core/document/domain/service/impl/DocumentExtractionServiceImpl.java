@@ -248,7 +248,7 @@ public class DocumentExtractionServiceImpl implements DocumentExtractionService 
                     documentId, dispatch.projectId(), operatorId, modelHint,
                     dispatch.extractToken(), dimensionHint, chunkIds, setId));
         } catch (RuntimeException e) {
-            log.warn("F2 提取任务派发失败，回退状态待重试: docId={} err={}",
+            log.warn("F2 extraction dispatch failed, status rolled back for retry: docId={} err={}",
                     documentId, e.toString());
             jdbcTemplate.update("UPDATE tp_document SET status=?, updated_at=now() "
                     + "WHERE id=? AND status=?", STATUS_PARSE_OK, documentId, STATUS_EXTRACTING);
@@ -369,7 +369,7 @@ public class DocumentExtractionServiceImpl implements DocumentExtractionService 
             throw new ServiceException("该提取任务刚刚已完成或状态已变化，本次取消未生效，请刷新「文档列表」查看最新提取结果",
                     BizErrorCode.STATE_MACHINE_REJECT).withMessageKey("document.extraction.cancel_state_changed");
         }
-        log.info("F2 提取任务被用户显式取消: docId={} operatorId={}", documentId, operatorId);
+        log.info("F2 extraction explicitly cancelled by the user: docId={} operatorId={}", documentId, operatorId);
         return documentService.get(documentId);
     }
 
@@ -496,7 +496,7 @@ public class DocumentExtractionServiceImpl implements DocumentExtractionService 
                     documentId, extractToken);
             return rows.isEmpty() ? null : rows.get(0);
         } catch (RuntimeException doorDown) {
-            log.warn("提取忠实账读取不可达，预览按无账继续: docId={} reason={}",
+            log.warn("extraction fidelity ledger unreadable, the preview continues without it: docId={} reason={}",
                     documentId, doorDown.getMessage());
             return null;
         }
@@ -521,7 +521,7 @@ public class DocumentExtractionServiceImpl implements DocumentExtractionService 
                             rs.getString(3)),
                     documentId, extractToken);
         } catch (RuntimeException doorDown) {
-            log.warn("提取阶段台账读取不可达，预览按无阶段继续: docId={} reason={}",
+            log.warn("extraction stage ledger unreadable, the preview continues without stages: docId={} reason={}",
                     documentId, doorDown.getMessage());
             return List.of();
         }
@@ -682,7 +682,7 @@ public class DocumentExtractionServiceImpl implements DocumentExtractionService 
                 }
             }
         } catch (RuntimeException doorDown) {
-            log.warn("覆盖账本活动时间读取不可达，按阶段台账回答: docId={} reason={}",
+            log.warn("coverage ledger activity time unreadable, answering from the stage ledger: docId={} reason={}",
                     documentId, doorDown.getMessage());
         }
         return latest;
@@ -726,7 +726,7 @@ public class DocumentExtractionServiceImpl implements DocumentExtractionService 
             double parsed = Double.parseDouble(raw == null ? "" : raw.trim());
             return parsed > 0 && parsed <= 1 ? parsed : 0.7;
         } catch (NumberFormatException bad) {
-            log.warn("核对阈值配置不可解析，按出厂缺省 0.7 回显: raw={}", raw);
+            log.warn("review threshold config unparseable, echoing the shipped default 0.7: raw={}", raw);
             return 0.7;
         }
     }
@@ -753,7 +753,7 @@ public class DocumentExtractionServiceImpl implements DocumentExtractionService 
                             + " WHERE document_id=? AND extract_token=?",
                     String.class, documentId, extractToken);
         } catch (RuntimeException doorDown) {
-            log.warn("提取覆盖账本读取不可达，预览按无缺口继续: docId={} reason={}",
+            log.warn("extraction coverage ledger unreachable, the preview continues with no gap list: docId={} reason={}",
                     documentId, doorDown.getMessage());
             return List.of();
         }
@@ -780,7 +780,7 @@ public class DocumentExtractionServiceImpl implements DocumentExtractionService 
                 }
             }
         } catch (Exception corrupt) {
-            log.warn("提取覆盖账本不可解析，预览按无缺口继续: docId={} reason={}",
+            log.warn("extraction coverage ledger unparseable, the preview continues with no gap list: docId={} reason={}",
                     documentId, corrupt.toString());
             return List.of();
         }
@@ -809,7 +809,7 @@ public class DocumentExtractionServiceImpl implements DocumentExtractionService 
                 });
             }
         } catch (RuntimeException chunkDoor) {
-            log.warn("缺口块元数据不可达，原因行按无元数据继续: docId={} reason={}",
+            log.warn("gap chunk metadata unreachable, the reason rows continue without metadata: docId={} reason={}",
                     documentId, chunkDoor.getMessage());
         }
         List<ExtractionGapRow> out = new ArrayList<>();
@@ -1006,8 +1006,8 @@ public class DocumentExtractionServiceImpl implements DocumentExtractionService 
                     toJson(new ArrayList<>(byId.values())), documentId);
         }
         if (heldAnchorless > 0) {
-            log.warn("F2 确认入库拦下证据锚缺失条目 documentId={} 条数={}；"
-                            + "开关 ai.doc.anchor-required.enabled 可在系统设置调整（保存即生效，无需重启）",
+            log.warn("F2 commit held back anchor-less entries documentId={} count={};"
+                            + " the switch ai.doc.anchor-required.enabled is adjustable in System Settings (saves take effect without restart)",
                     documentId, heldAnchorless);
         }
         return new ConfirmExtractionResult(created, skipped, drafted, createdRequirementIds);
@@ -1258,7 +1258,7 @@ public class DocumentExtractionServiceImpl implements DocumentExtractionService 
             return objectMapper.readValue(json, new TypeReference<List<ExtractionItem>>() {
             });
         } catch (Exception e) {
-            log.warn("F2 extraction_json 反序列化失败按空预览处理: {}", e.toString());
+            log.warn("F2 extraction_json deserialization failed, treated as an empty preview: {}", e.toString());
             return new ArrayList<>();
         }
     }

@@ -113,11 +113,11 @@ def consume_command(client: ExecutorProtocolClient, cmd: dict,
                                     f"未知命令型「{ctype}」——执行侧 fail-closed 拒执行"
                                     "（新命令型先扩 03 §2.9 契约再扩消费面）")
     except Exception as e:
-        log.error("命令 %s 消费异常: %s", command_id, e)
+        log.error("command %s failed while consuming: %s", command_id, e)
         try:
             client.complete_command(command_id, claimer_id, False, f"消费异常: {e}")
         except Exception as e2:
-            log.error("命令 %s 失败回执同样失败（core 侧兜底）: %s", command_id, e2)
+            log.error("command %s failure receipt also failed (core-side fallback owns it): %s", command_id, e2)
 
 
 def _consume_engine(client: ExecutorProtocolClient, command_id: int, claimer_id: int,
@@ -164,7 +164,7 @@ def _consume_engine(client: ExecutorProtocolClient, command_id: int, claimer_id:
         try:
             on_components()
         except Exception as e:
-            log.warning("装后 capabilities 重报失败（心跳兜底旧清单）: %s", e)
+            log.warning("post-install capabilities re-report failed (heartbeat keeps previous list): %s", e)
 
 
 def poll_and_consume(client: ExecutorProtocolClient, ctx: CommandContext,

@@ -97,7 +97,7 @@ public class ToolResultBudgetFolder {
             String anchor = externalizer.store(fullText, taskId, projectId);
             return anchor == null || anchor.isBlank() ? null : anchor;
         } catch (Exception e) {
-            log.warn("工具全文落盘失败 taskId={} projectId={}: {}", taskId, projectId,
+            log.warn("tool full-text persistence failed taskId={} projectId={}: {}", taskId, projectId,
                     e.getMessage());
             return null;
         }

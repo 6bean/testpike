@@ -3,7 +3,7 @@
 from playwright.sync_api import Page, expect
 
 from dialog_geom import assert_dialog_zero_phantom_scrollbar, gauge_dialog
-from conftest import BASE_URL, mk_tester, purge_project, seed_project
+from conftest import BASE_URL, MOUNT_BUDGET_MS, mk_tester, purge_project, seed_project
 
 PROGRAM_COUNT = 35       # worst-case listing scale for the program ledger
 
@@ -26,7 +26,7 @@ def _api_delete_program(api, program_id):
 
 def _open_programs(page: Page) -> None:
     page.goto(f"{BASE_URL}/#/programs", wait_until="domcontentloaded")
-    expect(page.locator('[data-test="program-list-page"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="program-list-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
 
 def _search_box(page: Page):
@@ -79,34 +79,34 @@ def test_program_list_holds_at_35_rows_with_instant_search(
         expect(pag).to_be_visible()
         expect(pag).to_contain_text(str(PROGRAM_COUNT))
         pag.locator(".el-pager li").nth(1).click()
-        expect(_rows_of(page)).to_have_count(PROGRAM_COUNT - PAGE_SIZE, timeout=10000)
+        expect(_rows_of(page)).to_have_count(PROGRAM_COUNT - PAGE_SIZE, timeout=MOUNT_BUDGET_MS)
         pag.locator(".el-pager li").first.click()
-        expect(_rows_of(page)).to_have_count(PAGE_SIZE, timeout=10000)
+        expect(_rows_of(page)).to_have_count(PAGE_SIZE, timeout=MOUNT_BUDGET_MS)
 
         _search_box(page).fill(f"{prefix}-07")
-        expect(_rows_of(page)).to_have_count(1, timeout=10000)
+        expect(_rows_of(page)).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         expect(_row_named(page, f"{prefix}-07")).to_be_visible()
 
         _search_box(page).fill(f"{prefix}-0")  # suffixes 00..09
-        expect(_rows_of(page)).to_have_count(10, timeout=10000)
+        expect(_rows_of(page)).to_have_count(10, timeout=MOUNT_BUDGET_MS)
 
         _api_archive(api_client, created[0])
         _api_archive(api_client, created[1])
         # The ledger loads once per mount and there is no server push: an
         # archive done outside the browser surfaces after a reload.
         page.reload(wait_until="domcontentloaded")
-        expect(page.locator('[data-test="program-list-page"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="program-list-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         _search_box(page).fill(prefix)
-        expect(_rows_of(page)).to_have_count(PAGE_SIZE, timeout=10000)
+        expect(_rows_of(page)).to_have_count(PAGE_SIZE, timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="program-pagination"]')).to_contain_text(
             str(PROGRAM_COUNT - 2))
         _segment(page, 1).click()  # archived segment
-        expect(_rows_of(page)).to_have_count(2, timeout=10000)
+        expect(_rows_of(page)).to_have_count(2, timeout=MOUNT_BUDGET_MS)
         _segment(page, 2).click()  # all
         expect(page.locator('[data-test="program-pagination"]')).to_contain_text(
             str(PROGRAM_COUNT))
         pag.locator(".el-pager li").nth(1).click()
-        expect(_rows_of(page)).to_have_count(PROGRAM_COUNT - PAGE_SIZE, timeout=10000)
+        expect(_rows_of(page)).to_have_count(PROGRAM_COUNT - PAGE_SIZE, timeout=MOUNT_BUDGET_MS)
     finally:
         for pid in created:
             _api_delete_program(api_client, pid)
@@ -160,7 +160,7 @@ def test_program_lifecycle_walkthrough_through_the_ui(
     finally:
         # sweep any survivor so the fixture family never leaks into the ledger
         page.goto(f"{BASE_URL}/#/programs", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="program-list-page"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="program-list-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         _segment(page, 2).click()
         _search_box(page).fill(f"生命周期集{uniq}")
         while _rows_of(page).count() > 0:
@@ -183,7 +183,7 @@ def test_program_drawer_mounts_project_and_member_panels(
         page.reload(wait_until="domcontentloaded")  # refresh auth snapshot so the new project is attachable
         _open_programs(page)
         _search_box(page).fill(program_name)
-        expect(_row_named(page, program_name)).to_be_visible(timeout=10000)
+        expect(_row_named(page, program_name)).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         _row_named(page, program_name).locator('[data-test="program-projects-btn"]').click()
         expect(page.locator('[data-test="program-drawer-projects"]')).to_be_visible(timeout=5000)

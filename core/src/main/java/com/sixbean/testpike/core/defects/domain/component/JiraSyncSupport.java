@@ -64,7 +64,7 @@ public class JiraSyncSupport {
             doSync(defectId);
         } catch (Exception e) {
             markFailure(defectId, "JIRA 同步异常：" + e.getMessage());
-            log.warn("缺陷 {} JIRA 同步失败（不阻断收口）: {}", defectId, e.getMessage(), e);
+            log.warn("defect {} JIRA sync failed (does not block close): {}", defectId, e.getMessage(), e);
         }
     }
 
@@ -147,7 +147,7 @@ public class JiraSyncSupport {
                     .body(payload)
                     .retrieve().toBodilessEntity();
         } catch (Exception e) {
-            log.warn("缺陷 {} JIRA 附件上传失败（不影响同步成功态）: {}", defectId, e.getMessage());
+            log.warn("defect {} JIRA attachment upload failed (the synced state is unaffected): {}", defectId, e.getMessage());
         }
     }
 
@@ -180,7 +180,7 @@ public class JiraSyncSupport {
                         MediaType.APPLICATION_JSON_VALUE,
                         objectMapper.writeValueAsBytes(Map.of("taskId", taskId, "snapshots", merged))));
             } catch (Exception e) {
-                log.warn("协议快照合并序列化失败（task={}，跳过该附件）: {}", taskId, e.getMessage());
+                log.warn("protocol snapshot merge serialization failed (task={}, that attachment skipped): {}", taskId, e.getMessage());
             }
         }
         List<String> screenshotKeys = parseStringArray(jdbcTemplate.query(
@@ -260,7 +260,7 @@ public class JiraSyncSupport {
                     + " updated_at = now() WHERE id = ? AND jira_sync_status = 0",
                     SYNC_FAILED, trimmed, defectId);
         } catch (Exception e) {
-            log.warn("缺陷 {} JIRA 同步失败态回写异常: {}", defectId, e.getMessage());
+            log.warn("defect {} JIRA sync failure-state write-back raised: {}", defectId, e.getMessage());
         }
     }
 

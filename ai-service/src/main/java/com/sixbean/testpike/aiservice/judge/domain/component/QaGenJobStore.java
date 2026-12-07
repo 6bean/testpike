@@ -124,7 +124,7 @@ public class QaGenJobStore {
                                     rs.getTimestamp("updated_at")));
             return rows.isEmpty() ? null : rows.get(0);
         } catch (RuntimeException doorDown) {
-            log.warn("造题作业行读取门不可达，按空答案继续 documentId={} reason={}",
+            log.warn("question-generation job row door unreachable, continuing with an empty answer documentId={} reason={}",
                     documentId, doorDown.getMessage());
             return null;
         }
@@ -137,7 +137,7 @@ public class QaGenJobStore {
         try {
             return objectMapper.readValue(itemsJson, List.class);
         } catch (Exception malformed) {
-            log.warn("造题作业行 items_json 不可解析，按空清单继续 cause={}", malformed.toString());
+            log.warn("question-generation job row items_json unparseable, continuing with an empty list cause={}", malformed.toString());
             return List.of();
         }
     }

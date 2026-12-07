@@ -103,7 +103,7 @@ public class CostBreakGuard {
                         EVENT_ALERT + ":" + projectId + ":" + day + ":" + userId));
             }
         } catch (RuntimeException e) {
-            log.warn("COST_BUDGET_ALERT 发送失败（projectId={}）: {}", projectId, e.getMessage());
+            log.warn("COST_BUDGET_ALERT send failed (projectId={}): {}", projectId, e.getMessage());
         }
     }
 }

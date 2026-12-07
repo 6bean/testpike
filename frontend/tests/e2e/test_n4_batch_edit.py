@@ -5,7 +5,7 @@ import uuid
 import httpx
 from playwright.sync_api import expect
 
-from conftest import API_BASE, BASE_URL, assert_no_errors, nav_to
+from conftest import MOUNT_BUDGET_MS, API_BASE, BASE_URL, assert_no_errors, nav_to
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 
@@ -84,18 +84,18 @@ def test_n4_batch_edit(page, collectors):
     print(f"[GAUGE] batch-edit-dialog(filled) {g_filled}")
     page.locator("[data-test=batch-edit-submit]").click()
 
-    expect(page.locator(".el-message--success").first).to_contain_text("批量编辑成功", timeout=10000)
+    expect(page.locator(".el-message--success").first).to_contain_text("批量编辑成功", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
 
     page.reload(wait_until="domcontentloaded")
     expect(page.locator('[data-test="case-table"]')).to_be_visible(timeout=15000)
     page.locator("[data-test=project-ctx-select]").click()
     page.locator(".el-select-dropdown:visible .el-select-dropdown__item:visible").filter(has_text=f"N4E2E_{uniq}").first.click()
     expect(page.locator('[data-test="case-table"] tbody tr')).to_have_count(3, timeout=15000)
-    expect(page.locator('[data-test="case-table"] tbody tr').nth(0)).to_contain_text("功能", timeout=10000)
-    expect(page.locator('[data-test="case-table"] tbody tr').nth(1)).to_contain_text("功能", timeout=10000)
-    expect(page.locator('[data-test="case-table"] tbody tr').nth(0)).to_contain_text("P1", timeout=10000)
-    expect(page.locator('[data-test="case-table"] tbody tr').nth(0)).to_contain_text(f"标签甲_{uniq}", timeout=10000)
-    expect(page.locator('[data-test="case-table"] tbody tr').nth(1)).to_contain_text(f"标签乙_{uniq}", timeout=10000)
+    expect(page.locator('[data-test="case-table"] tbody tr').nth(0)).to_contain_text("功能", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
+    expect(page.locator('[data-test="case-table"] tbody tr').nth(1)).to_contain_text("功能", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
+    expect(page.locator('[data-test="case-table"] tbody tr').nth(0)).to_contain_text("P1", timeout=MOUNT_BUDGET_MS)
+    expect(page.locator('[data-test="case-table"] tbody tr').nth(0)).to_contain_text(f"标签甲_{uniq}", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
+    expect(page.locator('[data-test="case-table"] tbody tr').nth(1)).to_contain_text(f"标签乙_{uniq}", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
 
     page.locator('[data-test="case-table"] tbody tr').nth(0).locator(".el-checkbox").click()
     page.locator('[data-test="case-table"] tbody tr').nth(2).locator(".el-checkbox").click()
@@ -112,9 +112,9 @@ def test_n4_batch_edit(page, collectors):
     page.locator("[data-test=batch-edit-submit]").click()
 
     alert = page.locator(".el-message-box")
-    expect(alert).to_be_visible(timeout=10000)
-    expect(alert).to_contain_text("成功 1 条，失败 1 条", timeout=10000)
-    expect(alert).to_contain_text("不存在或已被删除", timeout=10000)
+    expect(alert).to_be_visible(timeout=MOUNT_BUDGET_MS)
+    expect(alert).to_contain_text("成功 1 条，失败 1 条", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
+    expect(alert).to_contain_text("不存在或已被删除", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
     alert.locator("button:has-text('确定')").click()
 
     assert_no_errors(collectors, test_name)

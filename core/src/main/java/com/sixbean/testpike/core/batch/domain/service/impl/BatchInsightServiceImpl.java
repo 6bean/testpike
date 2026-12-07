@@ -124,7 +124,7 @@ public class BatchInsightServiceImpl implements BatchInsightService {
         try {
             return objectMapper.readValue(clustersJson, CLUSTERS_TYPE);
         } catch (Exception e) {
-            log.warn("洞察分组 JSON 解析失败（卡面分组诚实降级为空，计数与摘要仍如实返回）: {}",
+            log.warn("insight cluster JSON parse failed (the card honestly shows no clusters; counts and summary are still returned as-is): {}",
                     e.getMessage());
             return List.of();
         }
@@ -137,7 +137,7 @@ public class BatchInsightServiceImpl implements BatchInsightService {
         try {
             return objectMapper.writeValueAsString(clusters);
         } catch (Exception e) {
-            log.warn("洞察分组 JSON 序列化失败（batch 卡面分组缺失，账行仍落）: {}", e.getMessage());
+            log.warn("insight cluster JSON serialization failed (the batch card has no clusters; the ledger row is still written): {}", e.getMessage());
             return "[]";
         }
     }
@@ -159,7 +159,7 @@ public class BatchInsightServiceImpl implements BatchInsightService {
             recipients.addAll(projectOwners.resolve(projectId));
         }
         if (recipients.isEmpty()) {
-            log.info("批次 {} 洞察通知无收件人（test_owner 未设且无项目负责人），账行已落", batchId);
+            log.info("batch {} insight notification has no recipient (test_owner unset and no project owner); the ledger row is written", batchId);
             return;
         }
         String batchLabel = batch.get("name") == null ? "#" + batchId : String.valueOf(batch.get("name"));
@@ -181,7 +181,7 @@ public class BatchInsightServiceImpl implements BatchInsightService {
                         EVENT_TYPE, title, content.toString(),
                         EVENT_TYPE + ":" + batchId + ":" + userId));
             } catch (Exception e) {
-                log.warn("AI_INSIGHT_CLUSTER 通知失败（batchId={} user={}）: {}",
+                log.warn("AI_INSIGHT_CLUSTER notification failed (batchId={} user={}): {}",
                         batchId, userId, e.getMessage());
             }
         }

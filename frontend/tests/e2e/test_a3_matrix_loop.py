@@ -5,10 +5,16 @@ import time
 from playwright.sync_api import expect
 import pytest
 
-from conftest import pick_project_in_header, BASE_URL, assert_no_errors, nav_to, sql_query, MOUNT_BUDGET_MS
+from conftest import pick_project_in_header, BASE_URL, assert_no_errors, nav_to, sql_query, MOUNT_BUDGET_MS, wait_ai_batch_settled
 
 
-GEN_SETTLE_TIMEOUT = 300000
+# The settle ceiling is no longer restated here: the shared waiter reads
+# TP_E2E_GEN_SETTLE_MS (hot-configurable, default in conftest) as the single
+# source so concurrent proof windows can raise it without editing specs.
+
+# Shares the ai batch plane with the other batch-creating spectrum; the group
+# keeps both off parallel workers (same-database contention, r57 precedent).
+pytestmark = pytest.mark.xdist_group("ai_batch_plane")
 
 
 def _mk_project(api, uniq):
@@ -98,22 +104,10 @@ def test_a3_matrix_generate_loop(logged_in, api_client, collectors, uniq):
         expect(page.locator(".el-message").filter(has_text="生成任务已提交")).to_be_visible(timeout=15000)
         # Batch submit settles in the batch panel: the single-task status tag and
         # its open-case/back buttons live in the single-mode panel only, so the
-        # settled verdict is read off the batch progress line (contract source:
-        # AiGenerateView.vue — panel switch by mode, batch progress count anchor).
-        expect(page.locator('[data-test="ai-gen-batch-panel"]')).to_be_visible(timeout=15000)
-        progress = page.locator('[data-test="ai-gen-batch-progress-count"]')
-        expect(progress).to_be_visible(timeout=30000)
-        settled = None
-        deadline = time.time() + GEN_SETTLE_TIMEOUT / 1000
-        while time.time() < deadline:
-            found = re.search(r"(\d+)/(\d+)", progress.inner_text())
-            if found and int(found.group(2)) > 0 and found.group(1) == found.group(2):
-                settled = found.group(0)
-                break
-            page.wait_for_timeout(2000)
-        assert settled, f"批次未收敛：{progress.inner_text()}"
-        expect(page.locator('[data-test="ai-gen-batch-panel"]')).to_contain_text(
-            re.compile(r"失败 0\b"), timeout=15000)
+        # settled verdict is read off the batch progress line via the shared
+        # waiter (contract source: AiGenerateView.vue — panel switch by mode).
+        settled = wait_ai_batch_settled(page)
+        assert settled
 
         link = _retry3(lambda: _requirement_case_link(rid))
         case_id, case_no = link

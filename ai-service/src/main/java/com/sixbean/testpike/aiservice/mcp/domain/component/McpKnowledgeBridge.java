@@ -31,7 +31,7 @@ public class McpKnowledgeBridge {
             bag = pool.openTask(taskId, projectId);
             return knowledgeSegment(bag, query);
         } catch (Exception e) {
-            log.warn("MCP 知识工具消费异常（本任务零注入，不阻断生成）projectId={}: {}",
+            log.warn("MCP knowledge tool consumption raised (zero injection for this task, generation not blocked) projectId={}: {}",
                     projectId, e.getMessage());
             return "";
         } finally {
@@ -51,7 +51,7 @@ public class McpKnowledgeBridge {
             bag.callKnowledgeTools(query, KNOWLEDGE_KEYWORDS);
             return bag.segment();
         } catch (Exception e) {
-            log.warn("MCP 知识工具消费异常（本任务零注入，不阻断生成）: {}", e.getMessage());
+            log.warn("MCP knowledge tool consumption raised (zero injection for this task, generation not blocked): {}", e.getMessage());
             return "";
         }
     }

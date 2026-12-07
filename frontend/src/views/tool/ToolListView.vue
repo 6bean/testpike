@@ -1042,7 +1042,12 @@ function keywordsText(json: string | null | undefined): string {
 }
 
 async function submitForm(): Promise<void> {
-  await formRef.value?.validate()
+  // Validation failure must not surface as an unhandled promise rejection
+  // (browser console error). Same guard shape as the other nine list views:
+  // Element Plus renders the inline field errors, the rejection is caught
+  // here and the submit simply stops.
+  const valid = await formRef.value?.validate().catch(() => false)
+  if (!valid) return
   const inputSchema = parseIfText(form.inputSchemaJson, t('tool.inputSchema'))
   if (inputSchema === undefined) return
   const outputSchema = parseIfText(form.outputSchemaJson, t('tool.outputSchema'))

@@ -528,12 +528,21 @@ import demo_seed  # noqa: E402
 
 def test_s1_wizard_questions_at_most_five_all_with_defaults():
     qs = s1_wizard.QUESTIONS
-    assert 1 <= len(qs) <= 5, "冻结 §9.2 上限=5 题"
+    # 2026-12-07 ruling: the demo-data election added one question (cap 6);
+    # every question still carries a default so the wizard stays enter-to-win.
+    assert 1 <= len(qs) <= 6, "wizard cap = 6 questions (5 frozen + demo election)"
     for q in qs:
         assert "default" in q.prompt, "每题必须带默认值（可一路回车）"
     joined = " ".join(q.prompt for q in qs).lower()
     assert "token" not in joined and "password" not in joined, \
         "红线 4：问答零敏感值采集（令牌只走 S2 场景请求体）"
+
+
+def test_s1_wizard_demo_data_defaults_to_yes(tmp_path):
+    answers = s1_wizard.run(input_text="", answers_path=tmp_path / "a.json")
+    assert answers["demo_data"] is True, "demo data ships selected by default"
+    answers = s1_wizard.run(input_text="\n\n\n\n\nn\n", answers_path=tmp_path / "b.json")
+    assert answers["demo_data"] is False, "declining the demo pack must stick in answers"
 
 
 def test_s1_wizard_reads_pipe_answers_and_saves(tmp_path):

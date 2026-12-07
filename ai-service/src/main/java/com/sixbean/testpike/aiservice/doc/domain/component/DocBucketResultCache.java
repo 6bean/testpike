@@ -117,12 +117,12 @@ public class DocBucketResultCache {
     public boolean enabled() {
         String raw = coreGateway.getSysConfig(KEY_BUCKET_CACHE_ENABLED);
         if (raw != null && !raw.isBlank() && !SysConfigBooleans.isLegal(raw)) {
-            log.warn("K8 {}={} 非法（允许 true/false），按出厂开启处理", KEY_BUCKET_CACHE_ENABLED, raw);
+            log.warn("K8 {}={} invalid (true/false allowed), treating as the shipped default (enabled)", KEY_BUCKET_CACHE_ENABLED, raw);
         }
         boolean on = SysConfigBooleans.parse(raw, true);
         if (!on && lastVerdictOn) {
-            log.warn("桶结果复用已关闭（key={}）：后续重跑将重新调用模型生成每个桶；"
-                    + "恢复方法=系统设置-AI参数分组-本键改为 true，保存即生效",
+            log.warn("bucket-result reuse is disabled (key={}): later reruns re-invoke the model for every bucket; "
+                    + "to restore, set this key back to true on System Settings - AI parameters; saves take effect immediately",
                     KEY_BUCKET_CACHE_ENABLED);
         }
         lastVerdictOn = on;
@@ -150,7 +150,7 @@ public class DocBucketResultCache {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             return HexFormat.of().formatHex(digest.digest(joined.getBytes(StandardCharsets.UTF_8)));
         } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
-            log.warn("桶缓存键序列化失败，本桶按未启用缓存直通: {}", e.getMessage());
+            log.warn("bucket cache key serialization failed, this bucket bypasses the cache: {}", e.getMessage());
             return null;
         } catch (NoSuchAlgorithmException impossible) {
             throw new IllegalStateException("SHA-256 missing on this JVM", impossible);
@@ -212,7 +212,7 @@ public class DocBucketResultCache {
             hits.incrementAndGet();
             return items;
         } catch (Exception e) {
-            log.warn("F2 桶结果缓存行不可解析，按未命中处理 key={}: {}", cacheKey, e.getMessage());
+            log.warn("F2 bucket-result cache row unparseable, treated as a miss key={}: {}", cacheKey, e.getMessage());
             misses.incrementAndGet();
             return null;
         }
@@ -234,7 +234,7 @@ public class DocBucketResultCache {
         try {
             json = objectMapper.writeValueAsString(items);
         } catch (Exception e) {
-            log.warn("F2 桶结果缓存序列化失败，跳过落盘 key={}: {}", cacheKey, e.getMessage());
+            log.warn("F2 bucket-result cache serialization failed, the row is not persisted key={}: {}", cacheKey, e.getMessage());
             return;
         }
         int ttlDays = readInt(KEY_BUCKET_CACHE_TTL_DAYS, DEFAULT_TTL_DAYS,
@@ -296,7 +296,7 @@ public class DocBucketResultCache {
         } catch (NumberFormatException ignored) {
             // fall through to the clamp warn below
         }
-        log.warn("K8 {}={} 非法或超区间[{},{}]，按出厂 {} 处理", key, raw, low, high, factory);
+        log.warn("K8 {}={} invalid or outside [{},{}], applying the shipped default {}", key, raw, low, high, factory);
         return factory;
     }
 

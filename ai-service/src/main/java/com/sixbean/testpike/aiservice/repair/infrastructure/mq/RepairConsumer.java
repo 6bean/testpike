@@ -40,7 +40,7 @@ public class RepairConsumer {
         if (!isRepairable(message)) {
             return;
         }
-        log.info("B4 修复环消费 taskId={} caseId={} projectId={} errorType={}",
+        log.info("B4 repair loop consumed taskId={} caseId={} projectId={} errorType={}",
                 message.execTaskId(), message.caseId(), message.projectId(),
                 message.execErrorType());
         String dedupKey = dedupKey(message);
@@ -55,7 +55,7 @@ public class RepairConsumer {
                     () -> idempotentRunner.run(message, token), CONSUME_LEASE_MILLIS);
         }
         if (outcome == ConsumeOutcome.DUPLICATE) {
-            log.info("B4 修复环重复投递幂等跳过 taskId={}", message.execTaskId());
+            log.info("B4 repair loop duplicate delivery skipped (idempotent) taskId={}", message.execTaskId());
             Map<String, Object> before = new LinkedHashMap<>();
             before.put("execTaskId", message.execTaskId());
             before.put("caseId", message.caseId());
@@ -64,7 +64,7 @@ public class RepairConsumer {
         }
         // noise reduction: failed task/case already deleted -> ack + skip audit
         if (outcome == ConsumeOutcome.ENTITY_GONE_SKIPPED) {
-            log.info("B4 修复环实体已删除降噪跳过 taskId={}", message.execTaskId());
+            log.info("B4 repair loop entity deleted, skipped quietly taskId={}", message.execTaskId());
             Map<String, Object> before = new LinkedHashMap<>();
             before.put("execTaskId", message.execTaskId());
             before.put("caseId", message.caseId());

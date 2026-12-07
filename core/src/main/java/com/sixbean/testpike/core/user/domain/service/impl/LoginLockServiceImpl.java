@@ -66,7 +66,7 @@ public class LoginLockServiceImpl implements LoginLockService {
                 notificationService.create(new NotificationCreateInput(
                         uid, null, "LOGIN_LOCKED", "账号登录锁定告警", content, dedupKey + ":" + uid));
             } catch (Exception e) {
-                log.warn("LOGIN_LOCKED 站内信发送失败（接收人 id={}）: {}", uid, e.getMessage());
+                log.warn("LOGIN_LOCKED inbox notice failed (recipient id={}): {}", uid, e.getMessage());
             }
         }
     }
@@ -80,7 +80,7 @@ public class LoginLockServiceImpl implements LoginLockService {
             auditLogService.record(new AuditLogInput(0L, null, "user", String.valueOf(userId),
                     "lock", null, after));
         } catch (Exception e) {
-            log.warn("登录锁定审计记录失败（不阻断登录）: userId={} err={}", userId, e.getMessage());
+            log.warn("login-lock audit record failed (login is not blocked): userId={} err={}", userId, e.getMessage());
         }
     }
 }

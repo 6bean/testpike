@@ -110,7 +110,7 @@ public class AliyunOssStorageProvider implements StorageProvider {
         try {
             oss().deleteObject(bucket(), key);
         } catch (Exception e) {
-            log.warn("OSS 对象删除失败（幂等容忍）: key={} err={}", key, e.getMessage());
+            log.warn("OSS object delete failed (tolerated, delete is idempotent): key={} err={}", key, e.getMessage());
         }
     }
 

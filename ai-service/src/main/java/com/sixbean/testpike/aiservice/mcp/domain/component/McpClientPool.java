@@ -49,7 +49,7 @@ public class McpClientPool {
         try {
             servers = coreGateway.getMcpAssemblyServers(projectId);
         } catch (Exception e) {
-            log.warn("MCP 装配取数失败（本任务零工具，不阻断生成）projectId={}: {}",
+            log.warn("MCP assembly fetch failed (zero tools for this task, generation not blocked) projectId={}: {}",
                     projectId, e.getMessage());
             return new McpTaskToolBag(List.of(), budget, taskId, null, outboundGate());
         }
@@ -62,7 +62,7 @@ public class McpClientPool {
             McpToolSession session = sessionFactory.create(s);
             String failure = session.connect();
             if (failure != null) {
-                log.warn("MCP 服务握手失败，本任务跳过 server={} name={}: {}",
+                log.warn("MCP server handshake failed, skipped for this task server={} name={}: {}",
                         s.serverId(), s.name(), failure);
                 traces.add(McpInvocationRemoteInput.fail(taskId, s.serverId(),
                         "(connect)", null, failure, null, null));
@@ -80,7 +80,7 @@ public class McpClientPool {
         }
         recorder.record(bag.invocationTraces());
         if (bag.budgetExceeded()) {
-            log.warn("工具调用超预算（mcp.call-budget={}），第 {} 次起的调用已熔断拒绝",
+            log.warn("tool calls exceeded the budget (mcp.call-budget={}), calls from #{} onward are circuit-broken",
                     bag.callBudget(), bag.usedCount() + 1);
         }
     }

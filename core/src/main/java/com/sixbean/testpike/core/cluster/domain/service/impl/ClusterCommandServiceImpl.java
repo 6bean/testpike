@@ -217,7 +217,7 @@ public class ClusterCommandServiceImpl implements ClusterCommandService {
         if ("scale-in".equals(type)) {
             drainCoordinator.beginDrain(targetId, "cmd:" + view.id());
         }
-        log.info("机群命令已入队 id={} type={} target={}:{}（TTL={}s）",
+        log.info("cluster command queued id={} type={} target={}:{} (TTL={}s)",
                 view.id(), type, targetType, targetId, ttlSeconds);
         return view;
     }
@@ -709,7 +709,7 @@ public class ClusterCommandServiceImpl implements ClusterCommandService {
                     return parsed;
                 }
             } catch (NumberFormatException e) {
-                log.warn("命令队列 TTL 键 {} 非法值「{}」，回退保守默认 {}", TTL_KEY, raw,
+                log.warn("command queue TTL key {} holds the invalid value \"{}\", falling back to the conservative default {}", TTL_KEY, raw,
                         DEFAULT_TTL_SECONDS);
             }
         }

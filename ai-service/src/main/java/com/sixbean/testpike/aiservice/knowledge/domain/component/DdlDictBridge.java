@@ -90,7 +90,7 @@ public class DdlDictBridge {
                     projectId, caseText, KnowledgeSearchScene.BUSINESS.name(),
                     CANDIDATE_TOP_K, taskId));
         } catch (Exception e) {
-            log.warn("B11 DDL 字典检索失败（本次零注入，不阻断生成）projectId={}: {}",
+            log.warn("B11 DDL dictionary search failed (zero injection this round, generation not blocked) projectId={}: {}",
                     projectId, e.getMessage());
             return "";
         }

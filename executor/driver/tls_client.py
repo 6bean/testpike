@@ -99,8 +99,9 @@ def playwright_context_options(policy: dict, material: TlsMaterial,
     if mode == MODE_INSECURE:
         opts["ignore_https_errors"] = True
     elif mode == MODE_CUSTOM_CA:
-        log.warning("TLS 档 custom_ca：浏览器内核信任库不可注入 CA，UI 步按 strict "
-                    "行为（http 链路 CA 校验不受影响）——自签证书 UI 步将校验失败")
+        log.warning("TLS profile custom_ca: the browser kernel trust store takes no injected "
+                    "CA, UI steps stay strict (the http leg keeps its own CA validation) - "
+                    "self-signed certs will fail UI step validation")
     if material.client_pair:
         origin = _origin_of(env_base_url)
         if origin:
@@ -110,8 +111,8 @@ def playwright_context_options(policy: dict, material: TlsMaterial,
                 "keyPath": material.client_pair[1],
             }]
         else:
-            log.warning("mTLS 客户端凭据已下发但 envBaseUrl 缺失/非法，"
-                        "浏览器链路省略 client_certificates（http 链路不受影响）")
+            log.warning("mTLS client credentials provided but envBaseUrl is missing/invalid; "
+                        "the browser leg omits client_certificates (the http leg is unaffected)")
     return opts
 
 

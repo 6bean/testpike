@@ -754,6 +754,12 @@ body.is-resizing-sidebar .el-aside {
 .layout-menu :deep(.el-menu-item .menu-leaf-help) {
   flex: none;
   margin-left: 6px;
+  /* Vision remediation B5: the group caret and the leaf help icon used to sit in
+     one right-edge column (parent "^" directly above child "?"), reading as two
+     identical controls. The help icon now keeps its own inset column so the
+     affordances never collide; the entry itself stays (contract
+     sidebarResize.test). */
+  margin-right: 18px;
   font-size: 13px;
   opacity: 0;
   transition: opacity 0.15s ease, color 0.15s ease;

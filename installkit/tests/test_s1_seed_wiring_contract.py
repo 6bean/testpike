@@ -46,9 +46,15 @@ def _stub_ensures(monkeypatch, seen, centers=None):
         seen.append("centers")
         return centers or {"created": 4}
 
+    def stub_quickstart(url):
+        seen.append("quickstart")
+        return {"created": 6, "project": 3, "requirements": 16, "cases": 12,
+                "scripted": 12, "pending": 3}
+
     monkeypatch.setattr(demo_seed, "ensure_sample", stub_sample)
     monkeypatch.setattr(demo_seed, "ensure_journey", stub_journey)
     monkeypatch.setattr(demo_seed, "ensure_centers", stub_centers)
+    monkeypatch.setattr(demo_seed, "ensure_quickstart", stub_quickstart)
 
 
 def test_seed_demo_command_shape_and_zero_credentials(monkeypatch, tmp_path):
@@ -86,7 +92,9 @@ def test_seed_demo_consumes_three_seed_entries_in_order(monkeypatch, capsys):
     rc = s1_bootstrap.cmd_seed_demo(_args(base_url="http://192.0.2.9:8081"))
     out = capsys.readouterr().out
     assert rc == 0
-    assert seen == ["sample", "journey", "centers"], "消费序=样例→旅程→剧本 各恰一次（禁重复/漏段）"
+    assert seen == ["sample", "journey", "centers", "quickstart"], (
+        "consumption order = sample/journey/centers/quickstart, each exactly "
+        "once (quickstart added by the 12-07 demo-data election ruling)")
     assert "seeding complete" in out and "Experience path" in out, "ready path shows the result and the entry route"
 
 

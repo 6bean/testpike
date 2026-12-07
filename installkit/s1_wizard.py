@@ -27,6 +27,12 @@ QUESTIONS = (
     Question("autostart",
              "Start on boot? y=register the system service / NVM startup entry  n=no autostart (default n)",
              "yesno"),
+    Question("demo_data",
+             "Install demo data for a quick first experience? y=seed the sample projects plus the "
+             "English quickstart pack (Storefront QA: requirement ledger, case library, review "
+             "queue, one-click demo runs, reports; everything removable with demo_seed.py --purge)  "
+             "n=empty workspace (default y)",
+             "yesno"),
 )
 
 ROLE_MAP = {"1": "platform", "2": "executor", "platform": "platform", "executor": "executor"}
@@ -86,6 +92,10 @@ def run(input_text=None, answers_path=None, mirror_default="", home=os.path.expa
     line = _ask(stream, QUESTIONS[4], "n")
     answers["autostart"] = line.strip().lower() in ("y", "yes")
     print("  ↳ autostart=%s" % ("yes" if answers["autostart"] else "no"))
+
+    line = _ask(stream, QUESTIONS[5], "y")
+    answers["demo_data"] = line.strip().lower() in ("y", "yes")
+    print("  ↳ demo_data=%s" % ("yes" if answers["demo_data"] else "no"))
 
     if answers_path:
         with open(answers_path, "w", encoding="utf-8") as fh:

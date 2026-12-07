@@ -53,7 +53,6 @@ class WebElementNamingProcessEventTest {
 
     private static final String KIND = "web-element-survey";
     private static final String KEY_ENABLED = "ai.element.naming.enabled";
-    private static final String KEY_MODEL = "ai.element.naming.model";
 
     @Autowired
     private WebElementNamingService namingService;
@@ -66,6 +65,9 @@ class WebElementNamingProcessEventTest {
 
     @MockitoBean
     private LlmFallbackChain llmFallbackChain;
+
+    @MockitoBean
+    private com.sixbean.testpike.aiservice.llm.domain.component.ProjectLlmRouter projectLlmRouter;
 
     @AfterEach
     void cleanup() {
@@ -84,7 +86,10 @@ class WebElementNamingProcessEventTest {
 
     private void namingOn() {
         when(coreGateway.getSysConfig(KEY_ENABLED)).thenReturn("1");
-        when(coreGateway.getSysConfig(KEY_MODEL)).thenReturn("test-naming-model");
+        when(projectLlmRouter.route(anyLong())).thenReturn(new com.sixbean.testpike.aiservice.llm
+                .domain.component.LlmEndpointConfig("stub-provider", "test-naming-model", "k",
+                "http://x", com.sixbean.testpike.aiservice.llm.domain.component
+                        .LlmEndpointConfig.SOURCE_DEFAULT));
     }
 
     private void templateMissing() {
@@ -145,11 +150,14 @@ class WebElementNamingProcessEventTest {
                         + frames.get(0).get("summary"));
     }
 
-    /** Model unset → one step frame naming the config key (fix-me guidance). */
+    /** No catalogue row → one step frame that names the page to fix (R63). */
     @Test
-    void missingModelLandsOneStepFrameNamingTheConfigKey() {
+    void missingModelLandsOneStepFrameNamingTheCataloguePage() {
         when(coreGateway.getSysConfig(KEY_ENABLED)).thenReturn("1");
-        when(coreGateway.getSysConfig(KEY_MODEL)).thenReturn(" ");
+        when(projectLlmRouter.route(anyLong())).thenReturn(new com.sixbean.testpike.aiservice.llm
+                .domain.component.LlmEndpointConfig("stub-provider", " ", "k", "http://x",
+                com.sixbean.testpike.aiservice.llm.domain.component
+                        .LlmEndpointConfig.SOURCE_DEFAULT));
 
         namingService.nameSurveyCandidates(request(PROJECT_BASE + 3, SESSION_BASE + 3));
 
@@ -157,8 +165,8 @@ class WebElementNamingProcessEventTest {
         assertEquals(1, frames.size());
         assertEquals("step", frames.get(0).get("level"));
         String summary = String.valueOf(frames.get(0).get("summary"));
-        assertTrue(summary.contains(KEY_MODEL),
-                "frame must name the config key to fix: " + summary);
+        assertTrue(summary.contains("大模型配置"), // no-cjk-keep: asserts the refusal frame names the model catalogue page path (R63)
+                "frame must name the model catalogue page to fix: " + summary);
         assertTrue(summary.contains("2"),
                 "frame keeps the untouched candidate count: " + summary);
     }

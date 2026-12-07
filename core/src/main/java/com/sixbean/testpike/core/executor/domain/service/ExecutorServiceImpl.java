@@ -110,7 +110,7 @@ public class ExecutorServiceImpl implements ExecutorService {
         try {
             return objectMapper.writeValueAsString(capabilities);
         } catch (Exception e) {
-            log.warn("执行器 capabilities 序列化失败，按未上报落库: {}", e.getMessage());
+            log.warn("executor capabilities serialization failed, stored as never-reported: {}", e.getMessage());
             return "{}";
         }
     }
@@ -176,13 +176,14 @@ public class ExecutorServiceImpl implements ExecutorService {
                 notificationService.create(new NotificationCreateInput(
                         adminId, null, eventType, title, content, dedupKey));
             } catch (Exception e) {
-                log.warn("执行器通知发送失败（接收人 id={}）: {}", adminId, e.getMessage());
+                log.warn("executor notification failed to send (recipient id={}): {}", adminId, e.getMessage());
             }
         }
     }
 
     
-    private int offlineSeconds() {
+    @Override
+    public int offlineSeconds() {
         try {
             String value = configCacheHolder.get("testpike.executor.offline-seconds");
             return value == null ? DEFAULT_OFFLINE_SECONDS : Integer.parseInt(value.trim());

@@ -184,3 +184,59 @@ def test_product_shape_lines_never_excluded():
     ]
     for line in planted:
         assert not module._is_non_product(line), line
+
+
+# ── column/index-level drift probes and the guarded repair (the v0.1.0
+# upgrade crash class: files recorded as applied whose objects the database
+# never received) ────────────────────────────────────────────────────────────
+
+def _column_drift_migrations(tmp_path):
+    mdir = tmp_path / "mig-drift"
+    mdir.mkdir()
+    (mdir / "V1__base.sql").write_text(
+        "CREATE TABLE tp_orch_job (id BIGINT PRIMARY KEY, state INT);\n",
+        encoding="utf-8")
+    (mdir / "V2__drift_cols.sql").write_text(
+        "ALTER TABLE tp_orch_job ADD COLUMN note VARCHAR(64);\n"
+        "CREATE INDEX idx_orch_job_note ON tp_orch_job (note);\n"
+        "INSERT INTO tp_orch_job (id, state) VALUES (7, 1);\n",
+        encoding="utf-8")
+    return mdir
+
+
+def test_verify_names_missing_columns_and_indexes(scratch_db, tmp_path):
+    mdir = _column_drift_migrations(tmp_path)
+    migrate_apply.apply(scratch_db, mdir)
+    clean = migrate_apply.verify(scratch_db, [mdir])
+    assert clean["missing_columns"] == [] and clean["missing_indexes"] == []
+    # Poison the ledger view: objects dropped behind the ledger's back.
+    _exec_sql(scratch_db, "ALTER TABLE tp_orch_job DROP COLUMN note CASCADE")
+    drift = migrate_apply.verify(scratch_db, [mdir])
+    assert any("tp_orch_job.note" in c for c in drift["missing_columns"])
+    assert any("idx_orch_job_note" in i for i in drift["missing_indexes"])
+    # The declaring file is named in every entry (no anonymous "something is off").
+    assert all("V2__drift_cols.sql" in c for c in drift["missing_columns"])
+
+
+def test_repair_drift_replays_guarded_ddl_only(scratch_db, tmp_path):
+    mdir = _column_drift_migrations(tmp_path)
+    migrate_apply.apply(scratch_db, mdir)
+    _exec_sql(scratch_db, "ALTER TABLE tp_orch_job DROP COLUMN note CASCADE")
+    result = migrate_apply.repair_drift(scratch_db, [mdir])
+    assert any("tp_orch_job.note" in r for r in result["replayed"])
+    assert any("idx_orch_job_note" in r for r in result["replayed"])
+    assert result["failed"] == []
+    after = migrate_apply.verify(scratch_db, [mdir])
+    assert after["missing_columns"] == [] and after["missing_indexes"] == []
+    # Data statements were NEVER re-run: the file holds an unguarded INSERT
+    # of row 7; a file re-run would raise on the pkey clash, and no row
+    # beyond the original one exists either way.
+    rows = _exec_sql(scratch_db, "SELECT count(*) FROM tp_orch_job")
+    assert rows == "1"
+
+
+def test_repair_drift_is_silent_on_a_healthy_database(scratch_db, tmp_path):
+    mdir = _column_drift_migrations(tmp_path)
+    migrate_apply.apply(scratch_db, mdir)
+    result = migrate_apply.repair_drift(scratch_db, [mdir])
+    assert result["replayed"] == [] and result["failed"] == []

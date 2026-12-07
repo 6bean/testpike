@@ -164,7 +164,7 @@ public final class ExtractFidelityLedgerStore {
                     ROW_MAPPER);
             return rows.isEmpty() ? null : rows.get(0);
         } catch (RuntimeException doorDown) {
-            log.warn("提取忠实账读取门不可达，按无账继续 refId={} reason={}",
+            log.warn("extraction fidelity ledger door unreachable, continuing without it refId={} reason={}",
                     refId, doorDown.getMessage());
             return null;
         }

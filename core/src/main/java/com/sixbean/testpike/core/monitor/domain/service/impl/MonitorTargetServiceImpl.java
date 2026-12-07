@@ -292,7 +292,7 @@ public class MonitorTargetServiceImpl implements MonitorTargetService {
             try {
                 result = probe.probe(target);
             } catch (Exception e) {
-                log.warn("监控目标 {} 探针异常: {}", target.getId(), e.getMessage());
+                log.warn("monitor target {} probe raised: {}", target.getId(), e.getMessage());
                 result = MonitorProbeResult.fail(null, "探针异常: " + e.getMessage());
             }
             if (result.success()) {
@@ -334,7 +334,7 @@ public class MonitorTargetServiceImpl implements MonitorTargetService {
         try {
             episodeService.evaluate(targetId);
         } catch (Exception e) {
-            log.warn("监控目标 {} 状态机评估失败（下轮重评）: {}", targetId, e.getMessage());
+            log.warn("monitor target {} state-machine evaluation failed (re-evaluated next round): {}", targetId, e.getMessage());
         }
     }
 

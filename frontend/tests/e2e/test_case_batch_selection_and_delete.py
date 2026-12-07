@@ -22,6 +22,7 @@ import re
 
 import pytest
 from conftest import (
+    MOUNT_BUDGET_MS,
     ADMIN_PASSWORD,
     BASE_URL,
     add_member,
@@ -85,7 +86,7 @@ def test_case_batch_selection_and_delete(page, collectors, api_client, uniq):
         # ── 1. tick two rows on page one, one row on page two ──
         _box(page, 0).click()
         _box(page, 1).click()
-        expect(page.locator(BAR)).to_be_visible(timeout=10000)
+        expect(page.locator(BAR)).to_be_visible(timeout=MOUNT_BUDGET_MS)
         bar_text = page.locator(BAR).inner_text()
         numbers = re.findall(r"\d+", bar_text)
         # The count line is locale-driven; when the key is not landed yet the
@@ -105,14 +106,14 @@ def test_case_batch_selection_and_delete(page, collectors, api_client, uniq):
         # ── 2. back to page one: the earlier ticks are still ticked ──
         page.locator("[data-test=\"case-pagination\"] .btn-prev").click()
         expect(_rows(page)).to_have_count(10, timeout=15000)
-        expect(_box(page, 0)).to_have_class(re.compile(r"is-checked"), timeout=10000)
-        expect(_box(page, 1)).to_have_class(re.compile(r"is-checked"), timeout=10000)
+        expect(_box(page, 0)).to_have_class(re.compile(r"is-checked"), timeout=MOUNT_BUDGET_MS)
+        expect(_box(page, 1)).to_have_class(re.compile(r"is-checked"), timeout=MOUNT_BUDGET_MS)
         expect(_box(page, 2)).not_to_have_class(re.compile(r"is-checked"))
         assert _ticked_count(page) == 2
 
         # ── 3. bar cancel clears both the table ticks and the bound array ──
         page.locator(f"{BAR} button").last.click()
-        expect(page.locator(BAR)).to_be_hidden(timeout=10000)
+        expect(page.locator(BAR)).to_be_hidden(timeout=MOUNT_BUDGET_MS)
         assert _ticked_count(page) == 0, "cancel must clear the ticked rows on this page"
         page.locator("[data-test=\"case-pagination\"] .btn-next").click()
         expect(_rows(page)).to_have_count(3, timeout=15000)
@@ -123,10 +124,10 @@ def test_case_batch_selection_and_delete(page, collectors, api_client, uniq):
         # ── 4. batch delete the two ticks ──
         _box(page, 0).click()
         _box(page, 1).click()
-        expect(page.locator(BAR)).to_be_visible(timeout=10000)
+        expect(page.locator(BAR)).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.locator("[data-test=\"case-batch-delete\"]").click()
         dlg = page.locator("[data-test=\"batch-delete-dialog\"]")
-        expect(dlg).to_be_visible(timeout=10000)
+        expect(dlg).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator("[data-test=\"batch-delete-confirm-text\"]")).to_be_visible()
         expect(page.locator("[data-test=\"batch-delete-targets\"]")).to_be_visible()
         page.locator("[data-test=\"batch-delete-submit\"]").click()
@@ -137,7 +138,7 @@ def test_case_batch_selection_and_delete(page, collectors, api_client, uniq):
         assert counts.replace(" ", "") == "2/2", f"per-case outcome should be 2 / 2, got {counts!r}"
         expect(page.locator("[data-test=\"batch-delete-failures\"]")).to_be_hidden()
         page.locator("[data-test=\"batch-delete-close\"]").click()
-        expect(dlg).to_be_hidden(timeout=10000)
+        expect(dlg).to_be_hidden(timeout=MOUNT_BUDGET_MS)
 
         # The list reloaded silently: eleven rows total, bar gone, no ticks.
         expect(page.locator("[data-test=\"case-pagination\"]")).to_contain_text(

@@ -33,13 +33,13 @@ final class FcSchemaReader {
         try {
             JsonNode node = mapper.readTree(item.inputSchemaJson());
             if (!node.isObject()) {
-                log.warn("FC 装配剔除工具 {}（toolId={}）：input_schema 非 JSON 对象",
+                log.warn("FC assembly dropped tool {} (toolId={}): input_schema is not a JSON object",
                         item.name(), item.toolId());
                 return null;
             }
             return withExamples(mapper, (ObjectNode) node, item);
         } catch (Exception e) {
-            log.warn("FC 装配剔除工具 {}（toolId={}）：input_schema 解析失败 {}",
+            log.warn("FC assembly dropped tool {} (toolId={}): input_schema failed to parse {}",
                     item.name(), item.toolId(), e.getMessage());
             return null;
         }

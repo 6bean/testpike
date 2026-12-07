@@ -128,7 +128,7 @@ public class FailureClassifyServiceImpl implements FailureClassifyService {
             return;
         }
         if (message.execErrorDetail() == null || message.execErrorDetail().isBlank()) {
-            log.info("C3 归因跳过 taskId={}：失败详情原文为空，无判定素材", message.execTaskId());
+            log.info("C3 attribution skipped taskId={}: the failure detail text is empty, nothing to judge", message.execTaskId());
             return;
         }
 
@@ -136,7 +136,7 @@ public class FailureClassifyServiceImpl implements FailureClassifyService {
         if (reused != null) {
             coreGateway.aiClassify(message.execTaskId(), reused,
                     "同类错误复用近 24 小时归类结果");
-            log.info("C3 归因复用 taskId={} class={}（零 LLM 外呼）", message.execTaskId(), reused);
+            log.info("C3 attribution reused taskId={} class={} (zero LLM calls)", message.execTaskId(), reused);
             return;
         }
 
@@ -165,7 +165,7 @@ public class FailureClassifyServiceImpl implements FailureClassifyService {
         JsonNode parsed = parseContract(result.content());
         int classification = parsed == null ? 0 : parsed.path("classification").asInt(0);
         if (classification < CLASS_MIN || classification > CLASS_MAX) {
-            log.warn("C3 归因输出值域外 taskId={} 零写回 content={}",
+            log.warn("C3 attribution output outside the value domain taskId={} nothing written back content={}",
                     message.execTaskId(), abbreviate(result.content()));
             visionRunRecorder.sealFailed(visionRunId, REASON_VISION_FAILED,
                     abbreviate(result.content()), VisionRunRecorder.latencyOf(handle));
@@ -177,7 +177,7 @@ public class FailureClassifyServiceImpl implements FailureClassifyService {
         String note = parsed.path("note").asText("");
         coreGateway.aiClassify(message.execTaskId(), classification, note);
         writeCallLog(projectId, message, result);
-        log.info("C3 归因完成 taskId={} class={} model={}",
+        log.info("C3 attribution finished taskId={} class={} model={}",
                 message.execTaskId(), classification, result.model());
     }
 
@@ -215,7 +215,7 @@ public class FailureClassifyServiceImpl implements FailureClassifyService {
             }
             return coreGateway.screenshotUrl(message.execTaskId(), message.execScreenshotKey());
         } catch (Exception e) {
-            log.warn("C3 视觉增强降级 taskId={}：截图签发失败回纯文本归因 err={}",
+            log.warn("C3 vision enhancement degraded taskId={}: screenshot grant failed, falling back to text-only attribution err={}",
                     message.execTaskId(), e.getMessage());
             return null;
         }
@@ -231,7 +231,7 @@ public class FailureClassifyServiceImpl implements FailureClassifyService {
         try {
             recent = coreGateway.listRecentClassify(message.caseId());
         } catch (Exception e) {
-            log.warn("C3 近期归类读路径失败 taskId={} err={}（降级为新归类）",
+            log.warn("C3 recent-classification read path failed taskId={} err={} (degrading to a fresh classification)",
                     message.execTaskId(), e.getMessage());
             return null;
         }

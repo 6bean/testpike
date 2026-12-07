@@ -19,6 +19,7 @@ browser Issues (assert_no_errors bundles all three).
 """
 import pytest
 from conftest import (
+    MOUNT_BUDGET_MS,
     ADMIN_PASSWORD,
     BASE_URL,
     assert_no_errors,
@@ -91,13 +92,13 @@ def test_defect_retest_launch_reuse_conclusion_loop(page, collectors, api_client
         row.locator('[data-test="defect-title-link"]').click()
 
         drawer = page.locator('[data-test="defect-detail-drawer"]')
-        expect(drawer).to_be_visible(timeout=10000)
+        expect(drawer).to_be_visible(timeout=MOUNT_BUDGET_MS)
         block = page.locator('[data-test="defect-retest-block"]')
-        expect(block).to_be_visible(timeout=10000)
+        expect(block).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # ── Launch one batch, then click again: the same batch is reused ──
         launch = page.locator('[data-test="defect-retest-launch"]')
-        expect(launch).to_be_enabled(timeout=10000)
+        expect(launch).to_be_enabled(timeout=MOUNT_BUDGET_MS)
         launch.click()
         plan_link = page.locator('[data-test="defect-retest-plan-link"]')
         expect(plan_link).to_be_visible(timeout=20000)
@@ -110,7 +111,7 @@ def test_defect_retest_launch_reuse_conclusion_loop(page, collectors, api_client
         launch.click()
         hint = page.locator('[data-test="defect-retest-message"]')
         expect(hint).to_be_visible(timeout=20000)
-        expect(plan_link).to_have_text(first_plan, timeout=10000)
+        expect(plan_link).to_have_text(first_plan, timeout=MOUNT_BUDGET_MS)
         assert _retest_view(api_client, defect_id).get("planId") == first_plan_id, \
             "a second launch created a new retest batch instead of reusing the in-flight one"
 
@@ -118,7 +119,7 @@ def test_defect_retest_launch_reuse_conclusion_loop(page, collectors, api_client
         page.locator('[data-test="defect-retest-record"]').click()
         dlg_sel = '[data-test="defect-retest-conclusion-dialog"]'
         dlg = page.locator(dlg_sel)
-        expect(dlg).to_be_visible(timeout=10000)
+        expect(dlg).to_be_visible(timeout=MOUNT_BUDGET_MS)
         gauge = assert_dialog_zero_phantom_scrollbar(page, dlg_sel)
         assert gauge["kind"] == "dialog", f"unexpected door kind: {gauge}"
 
@@ -134,13 +135,13 @@ def test_defect_retest_launch_reuse_conclusion_loop(page, collectors, api_client
             f"fixed conclusion did not close the defect: status={detail['status']}"
 
         expect(page.locator('[data-test="defect-retest-entry"]').first
-               ).to_be_visible(timeout=10000)
+               ).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="defect-detail-status"]')
-               ).to_be_visible(timeout=10000)
+               ).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # ── Closed defects keep the launch door shut with a hint ──
         launch_after = page.locator('[data-test="defect-retest-launch"]')
-        expect(launch_after).to_be_disabled(timeout=10000)
+        expect(launch_after).to_be_disabled(timeout=MOUNT_BUDGET_MS)
         launch_after.hover()
         expect(page.locator('.el-popper:visible').first).to_be_visible(timeout=5000)
 

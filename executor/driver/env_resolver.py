@@ -177,7 +177,7 @@ class VarStore:
 
     def set(self, name: str, value: Any) -> None:
         if name in self._values:
-            log.warning("变量 %s 重名覆盖（后存覆盖前，前值已弃）", name)
+            log.warning("variable %s redefined; last write wins, the previous value was dropped", name)
         self._values[name] = value
 
     def get(self, name: str) -> Any:

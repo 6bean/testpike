@@ -81,7 +81,7 @@ public class AuditRetentionCleaner {
                     (segment_from_id, removed_through_id, new_head_hash, removed_count, cutoff_at, before_count)
                 VALUES (?, ?, ?, ?, ?, ?)
                 """, ids.get(0), throughId, newHeadHash, deleted, cutoff, beforeCount);
-        log.info("审计日志保留清理：删除 id {}~{} 共 {} 条（截止 {}），链起点已登记账本",
+        log.info("audit retention cleanup: deleted ids {}~{}, {} rows (cutoff {}); the chain start is recorded in the ledger",
                 ids.get(0), throughId, deleted, cutoff);
         return deleted;
     }

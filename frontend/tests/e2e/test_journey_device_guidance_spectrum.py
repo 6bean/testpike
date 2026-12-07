@@ -84,8 +84,14 @@ def test_device_journey_guidance_and_true_path_count_move(page, collectors, api_
     card = page.locator('[data-test="journey-card-reserve-device"]')
     guide = card.locator('[data-test="journey-device-guide"]')
     expect(guide).to_be_visible(timeout=10000)
-    # Element 1: the reason names what is missing (never a bare 0/2 stare).
-    expect(guide.locator(".guide-reason")).to_contain_text("当前项目未接入移动设备")
+    # Element 1: the summary toggle names what is missing (never a bare 0/2 stare).
+    toggle = card.locator('[data-test="journey-device-guide-toggle-reserve-device"]')
+    expect(toggle).to_contain_text("当前项目未接入移动设备")  # no-cjk-keep: asserts zh UI copy literal
+    # The route panel is collapsed behind the toggle; open it before reading
+    # the literals (vision remediation B2 contract change).
+    toggle.click()
+    detail = guide.locator('[data-test="journey-device-guide-detail-reserve-device"]')
+    expect(detail).to_be_visible()
     # Element 2: the path line carries the literal menu names of the real route.
     path_line = guide.locator(".guide-path").inner_text()
     for literal in ("APP 自动化", "设备墙", "注册设备"):

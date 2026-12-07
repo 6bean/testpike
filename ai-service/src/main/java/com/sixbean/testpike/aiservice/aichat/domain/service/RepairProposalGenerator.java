@@ -42,9 +42,7 @@ public class RepairProposalGenerator {
 
     private static final Logger log = LoggerFactory.getLogger(RepairProposalGenerator.class);
 
-    /** Repair model key, shared with B4 (one key, two consumers, no fork). */
-    static final String KEY_MODEL = "ai.repair.model";
-    
+
     private static final String FUNCTION_NAME = "对话修复提案";
 
     private final LlmFallbackChain llmFallbackChain;
@@ -112,10 +110,7 @@ public class RepairProposalGenerator {
                     ? ChatRepairDraft.rejected("当前脚本为空，无修复素材")
                     : ChatRepairDraft.rejected("当前脚本为空，无修复素材", script.version());
         }
-        String model = coreGateway.getSysConfig(KEY_MODEL);
-        if (model == null || model.isBlank()) {
-            model = projectLlmRouter.route(projectId).modelName();
-        }
+        String model = projectLlmRouter.route(projectId).modelName();
         LlmChatHandle handle;
         try {
             handle = llmFallbackChain.chatHandle(

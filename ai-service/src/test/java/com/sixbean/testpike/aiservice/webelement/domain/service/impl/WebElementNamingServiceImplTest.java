@@ -58,7 +58,6 @@ class WebElementNamingServiceImplTest {
     private static final long PROJECT_BASE = 989_640_000L;
 
     private static final String KEY_ENABLED = "ai.element.naming.enabled";
-    private static final String KEY_MODEL = "ai.element.naming.model";
     private static final String TEMPLATE_NAME = "web-element-survey-naming";
     private static final String TEMPLATE_DOMAIN = "web-element";
 
@@ -73,6 +72,9 @@ class WebElementNamingServiceImplTest {
 
     @MockitoBean
     private LlmFallbackChain llmFallbackChain;
+
+    @MockitoBean
+    private com.sixbean.testpike.aiservice.llm.domain.component.ProjectLlmRouter projectLlmRouter;
 
     @AfterEach
     void cleanup() {
@@ -90,7 +92,10 @@ class WebElementNamingServiceImplTest {
 
     private void namingOn() {
         when(coreGateway.getSysConfig(KEY_ENABLED)).thenReturn("1");
-        when(coreGateway.getSysConfig(KEY_MODEL)).thenReturn("test-naming-model");
+        when(projectLlmRouter.route(anyLong())).thenReturn(new com.sixbean.testpike.aiservice.llm
+                .domain.component.LlmEndpointConfig("stub-provider", "test-naming-model", "k",
+                "http://x", com.sixbean.testpike.aiservice.llm.domain.component
+                        .LlmEndpointConfig.SOURCE_DEFAULT));
     }
 
     private LlmChatHandle handleWith(String content) {

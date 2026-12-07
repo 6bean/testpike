@@ -166,7 +166,7 @@ public class AppAutoPreflightGate {
             try {
                 credentialService.resolveSecret(projectId, key);
             } catch (ServiceException e) {
-                log.debug("健康闸凭据预检拒（键={}）: {}", key, e.getMessage());
+                log.debug("health-gate credential pre-check refused (key={}): {}", key, e.getMessage());
                 return e.getMessage();
             }
         }

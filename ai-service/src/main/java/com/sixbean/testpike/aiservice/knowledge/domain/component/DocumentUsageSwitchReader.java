@@ -89,7 +89,7 @@ public final class DocumentUsageSwitchReader {
             }
             return off;
         } catch (RuntimeException e) {
-            log.warn("用途开关读取不可达，本次不排除任何文档 column={}: {}", column, e.getMessage());
+            log.warn("usage switch read unreachable, no document excluded this round column={}: {}", column, e.getMessage());
             return Set.of();
         }
     }

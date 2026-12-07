@@ -104,7 +104,7 @@ public class MatrixSampleServiceImpl implements MatrixSampleService {
         writeCallLog(request, handle);
 
         Map<String, Object> advice = parseAnswer(handle.result().content());
-        log.info("矩阵抽样应答 projectId={} caseId={} recommendations={} model={}",
+        log.info("matrix sampling answered projectId={} caseId={} recommendations={} model={}",
                 request.projectId(), request.caseId(),
                 ((List<?>) advice.get("recommendations")).size(), handle.result().model());
         return advice;

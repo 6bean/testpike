@@ -81,7 +81,7 @@ public class StorageProbeServiceImpl implements StorageProbeService {
         } catch (Exception e) {
             String detail = chainMessage(e);
             String category = classify(detail);
-            log.info("存储连通测试失败 provider={} category={} err={}", provider, category, detail);
+            log.info("storage connectivity probe failed provider={} category={} err={}", provider, category, detail);
             return StorageProbeResult.fail(provider, category, humanFail(provider, category, detail));
         } finally {
             try {

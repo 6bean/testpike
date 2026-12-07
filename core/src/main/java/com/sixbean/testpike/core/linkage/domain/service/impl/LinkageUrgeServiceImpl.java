@@ -139,7 +139,7 @@ public class LinkageUrgeServiceImpl implements LinkageUrgeService {
             }
         }
         if (unresolvable > 0) {
-            log.warn("联动催办扫描：{} 条待处置影响的上游对象无法解析归属（类型未登记或对象行已删除），本轮跳过；修复位=联动边登记与对象账",
+            log.warn("linkage urge scan: {} pending-impact rows reference upstream objects whose owner cannot be resolved (type unregistered or the row was deleted), skipped this round; fix surface = linkage edge registry and the object ledger",
                     unresolvable);
         }
         return new LinkageUrgeResult(rows.size(), urged, escalated, deduped);
@@ -209,7 +209,7 @@ public class LinkageUrgeServiceImpl implements LinkageUrgeService {
         try {
             return Integer.parseInt(raw.trim());
         } catch (NumberFormatException e) {
-            log.warn("联动催办阈值配置 {} 非法值「{}」，回退默认 {}", key, raw, defaultValue);
+            log.warn("linkage urge threshold config {} holds the invalid value \"{}\", falling back to the default {}", key, raw, defaultValue);
             return defaultValue;
         }
     }
