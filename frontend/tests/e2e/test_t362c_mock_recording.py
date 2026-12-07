@@ -11,7 +11,7 @@ import httpx
 import pytest
 from playwright.sync_api import expect
 
-from conftest import (BASE_URL, assert_no_errors, core_base_url, mock_mgmt_port,
+from conftest import (BASE_URL, MOUNT_BUDGET_MS, assert_no_errors, core_base_url, mock_mgmt_port,
                       mock_plane_kill, mock_plane_start, mock_traffic_port,
                       s3_bucket, s3_client,
                       sql_query, upstream_port)
@@ -142,7 +142,7 @@ def test_t362c_recording_replay_full_journey(logged_in, collectors, api_client, 
         page.reload(wait_until="domcontentloaded")
         expect(page.locator('[data-test="mock-recording-page"]')).to_be_visible(timeout=15000)
         expect(page.locator('[data-test="mock-recording-space-select"]')).to_have_count(0)
-        expect(page.locator('[data-test="mock-recording-empty"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="mock-recording-empty"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # --- door: a project without spaces lands (via the retired bookmark)
         # on the spaces list with the tab intent — the honest empty state
@@ -157,7 +157,7 @@ def test_t362c_recording_replay_full_journey(logged_in, collectors, api_client, 
         page.goto(_wb(space_id, pid), wait_until="domcontentloaded")
         page.reload(wait_until="domcontentloaded")
         open_btn = page.locator('[data-test="mock-recording-open"]')
-        expect(open_btn).to_be_enabled(timeout=10000)
+        expect(open_btn).to_be_enabled(timeout=MOUNT_BUDGET_MS)
         open_btn.click()
         dialog = page.locator('[data-test="mock-recording-start-dialog"]')
         expect(dialog).to_be_visible(timeout=5000)
@@ -165,12 +165,12 @@ def test_t362c_recording_replay_full_journey(logged_in, collectors, api_client, 
               assert_dialog_zero_phantom_scrollbar(page, '[data-test="mock-recording-start-dialog"]'))
         # ownership echo (iron rule 1): read-only single source = header name
         echo = page.locator('[data-test="owner-echo-value"]')
-        expect(echo).to_have_text(f"RecE2E {uniq}", timeout=10000)
+        expect(echo).to_have_text(f"RecE2E {uniq}", timeout=MOUNT_BUDGET_MS)
         dialog.locator('[data-test="mock-recording-f-target"]').fill(
             f"http://127.0.0.1:{UPSTREAM_PORT}/orders")
         page.locator('[data-test="mock-recording-start-confirm"]').click()
         row = page.locator('[data-test="mock-recording-table"] .el-table__row')
-        expect(row).to_have_count(1, timeout=10000)
+        expect(row).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="mock-recording-status"]')).to_have_text("录制中")
         box_id = int(sql_query(
             f"SELECT id FROM tp_mock_recording WHERE space_id={space_id} "
@@ -211,7 +211,7 @@ def test_t362c_recording_replay_full_journey(logged_in, collectors, api_client, 
         # --- seal through the UI ---
         page.locator('[data-test="mock-recording-refresh"]').click()
         expect(page.locator('[data-test="mock-recording-row-target"]')).to_contain_text(
-            f"127.0.0.1:{UPSTREAM_PORT}", timeout=10000)
+            f"127.0.0.1:{UPSTREAM_PORT}", timeout=MOUNT_BUDGET_MS)
         # Seal verdict forensics: the seal click fires one POST .../stop through
         # the owner channel. A silent refusal (empty reason in the UI) previously
         # left the window guessing, so capture the response status and body here
@@ -241,7 +241,7 @@ def test_t362c_recording_replay_full_journey(logged_in, collectors, api_client, 
         # --- preview drawer: strict draft rows, scroll-contained at scale ---
         page.locator('[data-test="mock-recording-preview"]').click()
         drawer = page.locator('[data-test="mock-recording-preview-drawer"]')
-        expect(drawer).to_be_visible(timeout=10000)
+        expect(drawer).to_be_visible(timeout=MOUNT_BUDGET_MS)
         rows = page.locator('[data-test="mock-recording-draft-list"] .draft-row')
         expect(rows).to_have_count(37, timeout=15000)
         contained = page.evaluate("""() => {
@@ -271,7 +271,7 @@ def test_t362c_recording_replay_full_journey(logged_in, collectors, api_client, 
 
         # --- idempotence: re-filing creates 0 and skips the covered keys ---
         page.locator('[data-test="mock-recording-preview"]').click()
-        expect(drawer).to_be_visible(timeout=10000)
+        expect(drawer).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.locator('[data-test="mock-recording-mode"]').get_by_text("模糊匹配").click()
         expect(rows).to_have_count(3, timeout=15000)
         page.locator('[data-test="mock-recording-confirm-import"]').click()

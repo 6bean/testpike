@@ -4,7 +4,7 @@
 -- OpenAPI documents, while the original CHECK from the table-creation migration
 -- only allowed the two OpenAPI tags and rejected every imported row.
 -- Lossless upgrade: the value domain is widened, no stored value is rewritten.
-ALTER TABLE tp_api_spec DROP CONSTRAINT ck_api_spec_format;
+ALTER TABLE tp_api_spec DROP CONSTRAINT IF EXISTS ck_api_spec_format;
 ALTER TABLE tp_api_spec ADD CONSTRAINT ck_api_spec_format CHECK (
     spec_format IN ('openapi3-json', 'openapi3-yaml', 'har', 'curl', 'postman-collection')
 );

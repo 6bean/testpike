@@ -3,7 +3,7 @@
 import pytest
 from playwright.sync_api import expect
 
-from conftest import BASE_URL, assert_no_errors, inject_token, nav_to, sql_query
+from conftest import BASE_URL, MOUNT_BUDGET_MS, assert_no_errors, inject_token, nav_to, sql_query
 
 pytestmark = pytest.mark.xdist_group("n6-batch-mode")
 
@@ -80,9 +80,9 @@ def _set_mode(api, mode):
 def _go_plan_detail(page, pid):
     """Plan list via the header-context deep link ?projectId (in-page selector retired by ) → detail."""
     page.goto(f"{BASE_URL}/#/plans?projectId={pid}", wait_until="domcontentloaded")
-    expect(page.locator('[data-test="plan-table"] .el-table__row').first).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="plan-table"] .el-table__row').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
     page.locator('[data-test="plan-name-link"]').first.click()
-    expect(page.locator('[data-test="plan-detail-page"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="plan-detail-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
 
 def test_n6_batch_start_skip(page, collectors, api_client, uniq):
@@ -105,12 +105,12 @@ def test_n6_batch_start_skip(page, collectors, api_client, uniq):
         inject_token(page)
 
         _go_plan_detail(page, pid)
-        expect(page.locator('[data-test="plan-detail-status"]')).to_contain_text("已发布", timeout=10000)
+        expect(page.locator('[data-test="plan-detail-status"]')).to_contain_text("已发布", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
         page.locator('[data-test="plan-detail-genbatch"]').click()
         expect(page.locator(".el-message-box")).to_be_visible(timeout=5000)
         page.locator(".el-message-box__btns button:has-text('确定')").click()
         box = page.locator(".el-message-box").filter(has_text="已跳过").first
-        expect(box).to_be_visible(timeout=10000)
+        expect(box).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(box.locator(".el-message-box__title")).to_contain_text("已跳过 1 条未通过评审用例", timeout=5000)
         box_text = box.locator(".el-message-box__message").inner_text()
         assert f"N6未评审_{tag}" in box_text, f"跳过清单缺未评审用例标题: {box_text}"
@@ -120,8 +120,8 @@ def test_n6_batch_start_skip(page, collectors, api_client, uniq):
         expect(page.locator(".el-message-box")).to_have_count(0, timeout=5000)
 
         page.reload(wait_until="domcontentloaded")
-        expect(page.locator('[data-test="plan-detail-page"]')).to_be_visible(timeout=10000)
-        expect(page.locator('[data-test="plan-case-table"] .el-table__row').first).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="plan-detail-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
+        expect(page.locator('[data-test="plan-case-table"] .el-table__row').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         approved_row = page.locator('[data-test="plan-case-table"] .el-table__row').filter(has_text=f"N6已通过_{tag}")
         assert "-" not in approved_row.locator("td").nth(5).inner_text(), \
             f"已通过用例应已有批次引用: {approved_row.locator('td').nth(5).inner_text()}"
@@ -161,7 +161,7 @@ def test_n6_batch_start_block(page, collectors, api_client, uniq):
         page.locator('[data-test="plan-detail-genbatch"]').click()
         expect(page.locator(".el-message-box")).to_be_visible(timeout=5000)
         page.locator(".el-message-box__btns button:has-text('确定')").click()
-        expect(page.locator(".el-message--error").last).to_be_visible(timeout=10000)
+        expect(page.locator(".el-message--error").last).to_be_visible(timeout=MOUNT_BUDGET_MS)
         err = page.locator(".el-message--error").last.inner_text()
         assert "未通过评审" in err and f"N6B未评审_{tag}" in err, f"block 人话缺失: {err}"
         skip_box = page.locator(".el-message-box:visible").filter(has_text="已跳过")

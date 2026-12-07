@@ -331,13 +331,13 @@ class ReActReadOnlyToolFanoutTest {
             script.add(withTools(readCalls("c1", "c2", "c3")));
             script.add(finalAnswer("扇出臂"));
 
-            String serialLine = runArm(policy, dispatcher, "1", probe, "臂=serial");
-            String fanoutLine = runArm(policy, dispatcher, "3", probe, "臂=fanout");
+            String serialLine = runArm(policy, dispatcher, "1", probe, "arm=serial");
+            String fanoutLine = runArm(policy, dispatcher, "3", probe, "arm=fanout");
 
-            long serialWall = parseNumber(serialLine, "墙钟=");
-            long serialSum = parseNumber(serialLine, "串行合计=");
-            long fanoutWall = parseNumber(fanoutLine, "墙钟=");
-            long fanoutSum = parseNumber(fanoutLine, "串行合计=");
+            long serialWall = parseNumber(serialLine, "wallClock=");
+            long serialSum = parseNumber(serialLine, "serialSum=");
+            long fanoutWall = parseNumber(fanoutLine, "wallClock=");
+            long fanoutSum = parseNumber(fanoutLine, "serialSum=");
             assertTrue(serialWall >= CALL_LATENCY_MS * 2,
                     "serial arm really paid every call (wall " + serialWall + "ms)");
             assertTrue(serialSum >= CALL_LATENCY_MS * 2,
@@ -347,9 +347,9 @@ class ReActReadOnlyToolFanoutTest {
             assertTrue(fanoutWall < serialWall,
                     "fan-out arm is faster than the serial arm on the same fixture "
                             + "(fanout " + fanoutWall + "ms vs serial " + serialWall + "ms)");
-            parseNumber(serialLine, "最慢单次=");
-            parseNumber(fanoutLine, "比值=");
-            assertTrue(serialLine.contains("组=3") && fanoutLine.contains("组=3"),
+            parseNumber(serialLine, "slowest=");
+            parseNumber(fanoutLine, "ratio=");
+            assertTrue(serialLine.contains("group=3") && fanoutLine.contains("group=3"),
                     "both lines carry the group size the window aggregates on");
             System.out.println("[fanout-arm-measure] serial: " + serialLine
                     + " | fanout: " + fanoutLine);
@@ -374,7 +374,7 @@ class ReActReadOnlyToolFanoutTest {
         for (ch.qos.logback.classic.spi.ILoggingEvent event : probe.list) {
             String text = event.getFormattedMessage();
             if (event.getLevel() == ch.qos.logback.classic.Level.INFO
-                    && text.contains(armTag) && text.contains("组=3")) {
+                    && text.contains(armTag) && text.contains("group=3")) {
                 lines.add(text);
             }
         }

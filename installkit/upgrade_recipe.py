@@ -439,12 +439,54 @@ def cmd_migrate(args):
 _COLLISION_ERROR_RE = re.compile(
     r"already exists|violated by some row|duplicate key value", re.IGNORECASE)
 _FAILING_FILE_RE = re.compile(r"^(V\d+__[^:]+?\.sql): ")
+_PSQL_LINE_RE = re.compile(r"psql:<stdin>:(\d+): ERROR")
+# Unguarded removal statements: their "does not exist" failure is positive
+# evidence the removal already happened (the object is gone for good or the
+# name was superseded) — booking is safe. A "does not exist" raised by a READ
+# or WRITE statement (relation missing under an INSERT/UPDATE/SELECT) is a
+# real dependency failure and must never be booked.
+_TRANSIENT_REMOVAL_RE = re.compile(
+    r"^\s*(?:ALTER\s+TABLE\b[^;]*?DROP\s+(?:CONSTRAINT|COLUMN)\b"
+    r"|DROP\s+(?:CONSTRAINT|INDEX|TABLE)\b)", re.IGNORECASE)
 
 
 def _collision_resync_max() -> int:
     # Hot-updatable bound (thresholds never hard-coded): a ledger gap in an
     # embodied database resyncs one colliding file per apply attempt.
     return int(os.environ.get("UPGRADE_COLLISION_RESYNC_MAX", "400"))
+
+
+def _statement_is_transient_removal(path, text: str) -> bool:
+    """True when the psql-reported failing statement is an unguarded removal.
+
+    The error names the line (psql:<stdin>:N). The object that removal wanted
+    to delete is provably absent, so the file's effect is already embodied;
+    rebooking it is exactly what the ledger lacks. Only removal-class
+    statements qualify — a missing relation hit by a data statement stays a
+    hard failure."""
+    m = _PSQL_LINE_RE.search(text)
+    if not m:
+        return False
+    try:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return False
+    idx = int(m.group(1)) - 1
+    if not 0 <= idx < len(lines):
+        return False
+    start = idx
+    while start > 0:
+        prev = lines[start - 1].rstrip()
+        if prev.endswith(";") or not prev:
+            break
+        start -= 1
+    end = idx
+    while end + 1 < len(lines) and not lines[end].rstrip().endswith(";"):
+        end += 1
+    body = [ln.strip() for ln in lines[start:end + 1]
+            if not re.match(r"^(--|/\*|\*)", ln.strip())]
+    stmt = " ".join(body)
+    return bool(_TRANSIENT_REMOVAL_RE.match(stmt))
 
 
 def _apply_with_collision_resync(db: str) -> dict:
@@ -475,9 +517,12 @@ def _apply_with_collision_resync(db: str) -> dict:
         except RuntimeError as exc:
             text = str(exc)
             name = _FAILING_FILE_RE.match(text)
-            if not name or not _COLLISION_ERROR_RE.search(text):
+            if not name:
                 raise
             booked = name.group(1)
+            if not _COLLISION_ERROR_RE.search(text) and not _statement_is_transient_removal(
+                    MIGRATIONS_DIR / booked, text):
+                raise
             migrate_apply.record_files(db, [booked])
             print("collision resync: %s effects already embodied or superseded "
                   "by later files — recorded without re-executing" % booked)

@@ -119,6 +119,15 @@
           <el-select v-model="filters.confidence" :placeholder="t('case.confidenceAll')" clearable style="width: 120px" data-test="review-filter-confidence" @change="load(1)">
             <el-option v-for="i in [1, 2, 3]" :key="i" :label="CONFIDENCE_LABEL[i]" :value="i" />
           </el-select>
+          <!-- Armed unassigned segment: visible, named, one click to leave. -->
+          <el-tag
+            v-if="unassignedOnly"
+            type="warning"
+            size="large"
+            closable
+            data-test="review-unassigned-filter"
+            @close="closeUnassignedFilter"
+          >{{ t('review.unassignedFilterTag', { n: unassignedCount }) }}</el-tag>
           <el-button :icon="Refresh" data-test="review-reset" @click="onReset">{{ t('case.reset') }}</el-button>
           <div class="filter-bar-actions">
             <el-button
@@ -416,6 +425,11 @@ const canReview = computed(() => canReviewCase(capability.value))
 const canAutoAssign = computed(() => canAutoAssignCase(capability.value))
 const autoAssignVisible = ref(false)
 const unassignedCount = ref(0)
+// In-place queue filter: arriving with ?unassigned=1 from the dashboard
+// counter line swaps the queue segment from "assigned to me" to the existing
+// server-side unassigned channel (assigneeId=0 — the very rule the counter
+// probe uses, so the door never opens a second query path, R40).
+const unassignedOnly = ref(route.query.unassigned === '1')
 
 async function loadUnassignedCount(): Promise<void> {
   if (!projectId.value) return
@@ -599,7 +613,7 @@ function queueQuery(pid: number, p: number, s: number) {
     status: filters.status,
     priority: filters.priority,
     confidence: filters.confidence,
-    assigneeId: myUserId.value,
+    assigneeId: unassignedOnly.value ? 0 : myUserId.value,
     sortBy: sortBy.value,
     sortDir: sortDir.value,
     page: p,
@@ -667,11 +681,27 @@ function onSortChange({ prop, order }: { prop: string; order: string | null }): 
   void load(1)
 }
 
+function closeUnassignedFilter(): void {
+  unassignedOnly.value = false
+  if (route.query.unassigned !== undefined) {
+    const rest = { ...route.query }
+    delete rest.unassigned
+    router.replace({ query: rest })
+  }
+  void load(1)
+}
+
 function onReset(): void {
   clearPickedSelection()
   filters.status = undefined
   filters.priority = undefined
   filters.confidence = undefined
+  unassignedOnly.value = false
+  if (route.query.unassigned !== undefined) {
+    const rest = { ...route.query }
+    delete rest.unassigned
+    router.replace({ query: rest })
+  }
   sortBy.value = 'priority'
   sortDir.value = 'asc'
   void load(1)
@@ -765,6 +795,16 @@ watch(
   () => route.query.caseId,
   () => {
     if (listLoadedOnce.value) void focusCaseFromQuery()
+  },
+)
+
+watch(
+  () => route.query.unassigned,
+  (v) => {
+    const armed = v === '1'
+    if (armed === unassignedOnly.value) return
+    unassignedOnly.value = armed
+    void load(1)
   },
 )
 

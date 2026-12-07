@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ArrowRight, Clock, Star, StarFilled } from '@element-plus/icons-vue'
@@ -15,6 +15,30 @@ const { t } = useI18n()
 const favorites = ref<FavoriteItem[]>([])
 const recent = ref<FavoriteItem[]>([])
 const loading = ref(true)
+
+// Board reachability: the fixed-height panel scrolls, but a long ledger must
+// also be reachable through an explicit door that names how many rows are
+// hidden — so both lists window at SHOW_LIMIT rows until expanded in place.
+const SHOW_LIMIT = 8
+const favExpanded = ref(false)
+const recentExpanded = ref(false)
+
+function windowed(rows: FavoriteItem[], expanded: boolean): FavoriteItem[] {
+  return expanded ? rows : rows.slice(0, SHOW_LIMIT)
+}
+
+const visibleFavorites = computed(() => windowed(favorites.value, favExpanded.value))
+const visibleRecent = computed(() => windowed(recent.value, recentExpanded.value))
+const hiddenFavorites = computed(() => Math.max(favorites.value.length - SHOW_LIMIT, 0))
+const hiddenRecent = computed(() => Math.max(recent.value.length - SHOW_LIMIT, 0))
+
+function toggleFavorites(): void {
+  favExpanded.value = !favExpanded.value
+}
+
+function toggleRecent(): void {
+  recentExpanded.value = !recentExpanded.value
+}
 
 async function load(): Promise<void> {
   loading.value = true
@@ -55,7 +79,7 @@ defineExpose({ load })
              dashboard keeps one honest viewport per section. -->
         <div v-else class="fav-list" data-test="favorite-list">
           <div
-            v-for="item in favorites"
+            v-for="item in visibleFavorites"
             :key="`f-${item.entityType}-${item.entityId}`"
             class="fav-item"
             data-test="favorite-item"
@@ -67,6 +91,15 @@ defineExpose({ load })
             <el-icon class="fav-go"><ArrowRight /></el-icon>
           </div>
         </div>
+        <button
+          v-if="favorites.length > SHOW_LIMIT"
+          type="button"
+          class="fav-more"
+          data-test="favorite-more"
+          @click="toggleFavorites"
+        >
+          {{ favExpanded ? t('favorite.collapseList') : t('favorite.showMore', { n: hiddenFavorites }) }}
+        </button>
       </div>
     </el-col>
     
@@ -81,7 +114,7 @@ defineExpose({ load })
         </div>
         <div v-else class="fav-list" data-test="recent-list">
           <div
-            v-for="item in recent"
+            v-for="item in visibleRecent"
             :key="`r-${item.entityType}-${item.entityId}`"
             class="fav-item"
             data-test="recent-item"
@@ -92,6 +125,15 @@ defineExpose({ load })
             <span class="fav-time text-secondary">{{ item.favoritedAt }}</span>
           </div>
         </div>
+        <button
+          v-if="recent.length > SHOW_LIMIT"
+          type="button"
+          class="fav-more"
+          data-test="recent-more"
+          @click="toggleRecent"
+        >
+          {{ recentExpanded ? t('favorite.collapseList') : t('favorite.showMore', { n: hiddenRecent }) }}
+        </button>
       </div>
     </el-col>
   </el-row>
@@ -169,5 +211,21 @@ defineExpose({ load })
 
 .fav-star-off .el-icon {
   color: var(--tp-text-secondary);
+}
+
+.fav-more {
+  width: 100%;
+  margin-top: 6px;
+  padding: 6px 4px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--tp-primary, #38bdf8);
+  font-size: 12px;
+  cursor: pointer;
+
+  &:hover {
+    background: var(--tp-bg-elevated, rgb(128 128 128 / 10%));
+  }
 }
 </style>

@@ -20,7 +20,7 @@ UPDATE tp_document d
 CREATE INDEX IF NOT EXISTS idx_tp_document_lineage_group
     ON tp_document (lineage_group_id);
 
-ALTER TABLE tp_document DROP CONSTRAINT tp_document_file_hash_key;
+ALTER TABLE tp_document DROP CONSTRAINT IF EXISTS tp_document_file_hash_key;
 
 ALTER TABLE tp_document
     ADD CONSTRAINT tp_document_lineage_hash_unique

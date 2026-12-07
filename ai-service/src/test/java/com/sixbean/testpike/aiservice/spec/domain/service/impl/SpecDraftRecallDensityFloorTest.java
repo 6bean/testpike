@@ -45,7 +45,7 @@ class SpecDraftRecallDensityFloorTest {
     private static final long DOC_ID = 93L;
     private static final long PROJECT_ID = 33L;
     private static final String KEY_FLOOR = "ai.spec.recall-density-floor-per-ktoken";
-    private static final String WARN_MARKER = "通道 B 密度下限闸";
+    private static final String WARN_MARKER = "channel B density floor tripped";
 
     private final CoreGateway coreGateway = mock(CoreGateway.class);
     private final LlmFallbackChain llmChain = mock(LlmFallbackChain.class);
@@ -114,7 +114,7 @@ class SpecDraftRecallDensityFloorTest {
         String line = appender.list.stream()
                 .map(ILoggingEvent::getFormattedMessage)
                 .filter(m -> m.startsWith(WARN_MARKER)).findFirst().orElse("");
-        assertTrue(line.contains("实收=1") && line.contains("条数下限="),
+        assertTrue(line.contains("received=1") && line.contains("itemFloor="),
                 "the WARN line carries the actual/expected numbers: " + line);
     }
 

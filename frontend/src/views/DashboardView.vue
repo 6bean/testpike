@@ -30,7 +30,15 @@
             <div v-if="overview && overview.overdueReviewCount > 0" class="overdue-badge" data-test="review-overdue-badge">
               {{ t('dashboard.overdueBadge', { n: overview.overdueReviewCount }) }}
             </div>
-            <div v-if="overview && overview.unassignedReviewCount > 0" class="unassigned-hint" data-test="review-unassigned-hint">
+            <!-- The counter line doubles as the door: clicking lands on the
+                 review queue with the unassigned segment armed. stop keeps the
+                 surrounding stat card from navigating without the parameter. -->
+            <div
+              v-if="overview && overview.unassignedReviewCount > 0"
+              class="unassigned-hint unassigned-jump"
+              data-test="review-unassigned-hint"
+              @click.stop="goTodo('/review?unassigned=1')"
+            >
               {{ t('dashboard.unassignedHint', { n: overview.unassignedReviewCount }) }}
             </div>
             <div v-if="overview" class="stat-hint">{{ overview.pendingReviewCount > 0 ? t('dashboard.hintReviewGo') : t('dashboard.hintReviewIdle') }}</div>
@@ -304,6 +312,16 @@ onBeforeUnmount(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* The counter line doubles as the unassigned-queue door: pointer affordance
+   keeps it readable as an action, matching the pill style next to it. */
+.unassigned-jump {
+  cursor: pointer;
+  width: fit-content;
+  padding: 2px 8px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--tp-warning, #f59e0b) 14%, transparent);
 }
 
 .stat-zero {

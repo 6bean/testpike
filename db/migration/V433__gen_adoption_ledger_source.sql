@@ -12,7 +12,7 @@
 -- reference), then db/schema-init.sql regenerated via tools/ops/gen_schema_init.sh.
 
 ALTER TABLE tp_ai_behavior_outcome
-    DROP CONSTRAINT ck_behavior_outcome_source;
+    DROP CONSTRAINT IF EXISTS ck_behavior_outcome_source;
 
 ALTER TABLE tp_ai_behavior_outcome
     ADD CONSTRAINT ck_behavior_outcome_source

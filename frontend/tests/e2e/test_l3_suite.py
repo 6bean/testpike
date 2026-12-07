@@ -3,7 +3,7 @@ import httpx
 import pytest
 from playwright.sync_api import expect
 
-from conftest import API_BASE, BASE_URL, assert_no_errors, attach_monitors, mk_tester, add_member, nav_to
+from conftest import API_BASE, BASE_URL, MOUNT_BUDGET_MS, assert_no_errors, attach_monitors, mk_tester, add_member, nav_to
 
 SUITE_MENU = "回归集"
 
@@ -91,7 +91,7 @@ def test_l3_suite_one_click_run(page, collectors, api_client, uniq):
         inject_token(page)
         goto_suites(page, pid)
         expect(page.locator('[data-test="suite-create-btn"]')).to_be_enabled(timeout=5000)
-        expect(page.locator('[data-test="suite-table"] tbody tr')).to_have_count(1, timeout=10000)
+        expect(page.locator('[data-test="suite-table"] tbody tr')).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="suite-name-link"]').first).to_contain_text(f"发版核心回归{uniq[:6]}")
         expect(page.locator('[data-test="suite-table"] tbody tr').first).to_contain_text("3")
         expect(page.locator('[data-test="suite-status-tag"]').first).to_contain_text("启用")
@@ -110,9 +110,9 @@ def test_l3_suite_one_click_run(page, collectors, api_client, uniq):
 
         # reload persistence: lastRunAt shown (?projectId rides the deep link)
         page.goto(f"{BASE_URL}/#/cases?projectId={pid}&tab=suites", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="suite-table"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="suite-table"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         row = page.locator('[data-test="suite-table"] tbody tr').first
-        expect(row).to_contain_text(f"发版核心回归{uniq[:6]}", timeout=10000)
+        expect(row).to_contain_text(f"发版核心回归{uniq[:6]}", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
         expect(row.locator('[data-test="suite-status-tag"]')).to_contain_text("启用")
 
         r = api_client.get(f"/plans?projectId={pid}&keyword={uniq[:6]}")
@@ -142,7 +142,7 @@ def test_l3_suite_archived_skip_and_crud(page, collectors, api_client, uniq):
 
         inject_token(page)
         goto_suites(page, pid)
-        expect(page.locator('[data-test="suite-table"] tbody tr')).to_have_count(1, timeout=10000)
+        expect(page.locator('[data-test="suite-table"] tbody tr')).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="suite-table"] tbody tr').first).to_contain_text("2")
 
         page.locator('[data-test="suite-run-btn"]').first.click()
@@ -162,14 +162,14 @@ def test_l3_suite_archived_skip_and_crud(page, collectors, api_client, uniq):
         expect(page.get_by_text("回归集已保存")).to_be_visible(timeout=5000)
 
         page.goto(f"{BASE_URL}/#/cases?projectId={pid}&tab=suites", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="suite-table"]')).to_be_visible(timeout=10000)
-        expect(page.locator('[data-test="suite-name-link"]').first).to_contain_text("改名", timeout=10000)
+        expect(page.locator('[data-test="suite-table"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
+        expect(page.locator('[data-test="suite-table"] .el-table__row [data-test="suite-name-link"]').first).to_contain_text("改名", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
 
         page.locator('[data-test="suite-delete-btn"]').first.click()
         expect(page.get_by_text("删除回归集", exact=True)).to_be_visible(timeout=5000)
         page.locator('.el-message-box button:has-text("删除")').click()
         expect(page.get_by_text("回归集已删除")).to_be_visible(timeout=5000)
-        expect(page.locator('[data-test="suite-table"] tbody tr')).to_have_count(0, timeout=10000)
+        expect(page.locator('[data-test="suite-table"] tbody tr')).to_have_count(0, timeout=MOUNT_BUDGET_MS)
 
         assert_no_errors(collectors, "L3 归档跳过 + 编辑删除")
     finally:

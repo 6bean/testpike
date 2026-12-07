@@ -318,6 +318,63 @@ def test_migrate_cmd_resumes_pipeline_after_collision(monkeypatch, capsys):
     assert "schema verified" in out
 
 
+def _mk_migrations(tmp_path, name, body):
+    d = tmp_path / "collisions"
+    d.mkdir(exist_ok=True)
+    (d / name).write_text(body, encoding="utf-8")
+    return d
+
+
+def test_collision_resync_books_transient_removal_miss(monkeypatch, tmp_path):
+    """V345 signature: unguarded DROP CONSTRAINT on an already-absent name —
+    the miss itself is the evidence the removal landed, book and resume."""
+    name = "V345__ai_chat_frame_plan_type.sql"
+    body = ("\n".join(["-- comment"] * 9)
+            + "\nALTER TABLE tp_ai_chat_frame\n"
+            "    DROP CONSTRAINT ck_ai_chat_frame_type;\n")
+    monkeypatch.setattr(ur, "MIGRATIONS_DIR", _mk_migrations(tmp_path, name, body))
+    booked = []
+    state = {"n": 0}
+
+    def fake_apply(db, mdir, allow_main):
+        state["n"] += 1
+        if state["n"] == 1:
+            raise RuntimeError(
+                "%s: migration file failed on database 'testpike': "
+                "psql:<stdin>:10: ERROR:  constraint \"ck_ai_chat_frame_type\" "
+                "of relation \"tp_ai_chat_frame\" does not exist" % name)
+        return {"applied": [], "skipped": []}
+
+    monkeypatch.setattr(migrate_apply, "apply", fake_apply)
+    monkeypatch.setattr(migrate_apply, "record_files",
+                        lambda db, names: booked.extend(names))
+    result = ur._apply_with_collision_resync("testpike")
+    assert booked == [name]
+    assert result["applied"] == []
+
+
+def test_collision_resync_never_books_missing_relation_of_data_stmt(
+        monkeypatch, tmp_path):
+    """A relation-miss raised by an INSERT is a real dependency failure —
+    it must fail closed, not get booked."""
+    name = "V400__seed.sql"
+    body = ("INSERT INTO tp_brand_new (id) VALUES (1);\n"
+            "INSERT INTO tp_brand_new (id) VALUES (2);\n")
+    monkeypatch.setattr(ur, "MIGRATIONS_DIR", _mk_migrations(tmp_path, name, body))
+    booked = []
+    monkeypatch.setattr(migrate_apply, "apply", lambda db, mdir, allow_main: (_ for _ in ()).throw(
+        RuntimeError("%s: ERROR: psql:<stdin>:1: ERROR:  relation "
+                     '\"tp_brand_new\" does not exist' % name)))
+    monkeypatch.setattr(migrate_apply, "record_files",
+                        lambda db, names: booked.extend(names))
+    try:
+        ur._apply_with_collision_resync("testpike")
+        raise AssertionError("must fail closed")
+    except RuntimeError as exc:
+        assert "tp_brand_new" in str(exc)
+    assert booked == []
+
+
 # --- images / rollout ------------------------------------------------------
 
 def test_substitute_mode_skips_build_and_rollout(monkeypatch):

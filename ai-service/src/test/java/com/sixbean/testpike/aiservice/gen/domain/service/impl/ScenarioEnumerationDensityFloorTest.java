@@ -41,7 +41,7 @@ class ScenarioEnumerationDensityFloorTest {
     private static final long PROJECT_ID = 3L;
     private static final String KEY_FLOOR =
             "ai.gen.scenario-recall-density-floor-per-ktoken";
-    private static final String WARN_MARKER = "场景枚举密度下限闸";
+    private static final String WARN_MARKER = "scenario enumeration density floor tripped";
 
     private final CoreGateway coreGateway = mock(CoreGateway.class);
     private final LlmFallbackChain llmChain = mock(LlmFallbackChain.class);

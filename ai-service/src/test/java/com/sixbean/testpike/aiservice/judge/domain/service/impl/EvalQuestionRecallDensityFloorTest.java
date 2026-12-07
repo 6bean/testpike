@@ -43,7 +43,7 @@ class EvalQuestionRecallDensityFloorTest {
     private static final long DOC_ID = 94L;
     private static final long PROJECT_ID = 34L;
     private static final String KEY_FLOOR = "ai.judge.recall-density-floor-per-ktoken";
-    private static final String WARN_MARKER = "造题密度下限闸";
+    private static final String WARN_MARKER = "question generation density floor tripped";
 
     private final CoreGateway coreGateway = mock(CoreGateway.class);
     private final LlmFallbackChain llmChain = mock(LlmFallbackChain.class);

@@ -30,19 +30,11 @@
             <em v-else-if="stepNeedDevice(j, s.probeKey)" class="step-need-device-mark" :data-test="`journey-step-need-device-${j.id}-${s.probeKey}`">（{{ t('journey.stepNeedDevice') }}）</em>
           </span>
         </div>
-        <el-progress
-          :percentage="progressFor(j).percent"
-          :stroke-width="6"
-          :status="progressStatus(j)"
-          :show-text="false"
-          data-test="journey-progress"
-        />
-        <div class="journey-card-foot text-secondary">{{ footText(j) }}</div>
-
-        <!-- Vision remediation B2: the device setup route used to render its full
-             multi-line walkthrough inline in every card missing hardware. It now
-             keeps a one-line summary plus a disclosure toggle; the route literals
-             stay reachable in the expanded panel and never navigate the card. -->
+        <!-- Vision remediation B2 (layout revised for board reachability):
+             the device setup route keeps a one-line summary plus a
+             disclosure toggle instead of an inline walkthrough, and the panel
+             now sits ABOVE the progress/foot block so the foot lines of every
+             card in a row end aligned. -->
         <div v-if="hasDeviceGuide(j)" class="journey-device-guide" data-test="journey-device-guide">
           <button
             type="button"
@@ -58,6 +50,16 @@
             <p class="guide-path">{{ t('journey.deviceGuidePath') }}</p>
             <p class="guide-ayout text-secondary">{{ t('journey.deviceGuideWayOut') }}</p>
           </div>
+        </div>
+        <div class="journey-card-bottom">
+          <el-progress
+            :percentage="progressFor(j).percent"
+            :stroke-width="6"
+            :status="progressStatus(j)"
+            :show-text="false"
+            data-test="journey-progress"
+          />
+          <div class="journey-card-foot">{{ footText(j) }}</div>
         </div>
       </div>
     </div>
@@ -299,8 +301,22 @@ function onVisibility(): void {
   }
 }
 
+/* Board reachability: the progress bar and foot line sit in one bottom
+   block that flex pins to the card bottom, so every card in a grid row ends
+   on the same lines. The foot drops the secondary token — on the dark
+   elevated card it measured under AA — and uses the primary text color at a
+   smaller size instead (B6 pill precedent: readability first, hierarchy via
+   size). */
+.journey-card-bottom {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
 .journey-card-foot {
   font-size: 11px;
+  color: var(--tp-text-primary);
 }
 
 .journey-device-guide {

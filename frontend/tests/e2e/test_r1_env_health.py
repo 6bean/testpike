@@ -5,7 +5,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import pytest
 from playwright.sync_api import expect
 
-from conftest import BASE_URL, assert_no_errors, inject_token, nav_to, sql_query
+from conftest import BASE_URL, MOUNT_BUDGET_MS, assert_no_errors, inject_token, nav_to, sql_query
 
 pytestmark = pytest.mark.xdist_group("r1-env-health")
 
@@ -80,7 +80,7 @@ def test_r1_health_badges(page, collectors, api_client, uniq):
         expect(page.locator('[data-test="env-table"]')).to_be_visible(timeout=15000)
 
         unknown_cell = page.locator(f'[data-test="env-health-{env_ok}"]')
-        expect(unknown_cell.locator('[data-test="env-health-unknown"]')).to_be_visible(timeout=10000)
+        expect(unknown_cell.locator('[data-test="env-health-unknown"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         row_ok = page.locator('[data-test="env-table"] .el-table__row').filter(has_text=f"R1健康_{uniq}")
         row_ok.locator('[data-test="env-health-probe"]').click()
@@ -96,7 +96,7 @@ def test_r1_health_badges(page, collectors, api_client, uniq):
         expect(page.locator('[data-test="env-table"]')).to_be_visible(timeout=15000)
         row_bad = page.locator('[data-test="env-table"] .el-table__row').filter(has_text=f"R1异常_{uniq}")
         badge_bad = row_bad.locator('[data-test="env-health-unhealthy"]')
-        expect(badge_bad).to_be_visible(timeout=10000)
+        expect(badge_bad).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(badge_bad).to_contain_text("异常")
         badge_bad.hover()
         tip = page.locator('.el-popper:has-text("不可达"):visible').first
@@ -144,9 +144,9 @@ def test_r1_env_warning_on_generate_batches(page, collectors, api_client, uniq):
         inject_token(page)
         # Header global context : deep-link ?projectId lands the plan list (n6 pattern).
         page.goto(f"{BASE_URL}/#/plans?projectId={pid}", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="plan-table"] .el-table__row').first).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="plan-table"] .el-table__row').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.locator('[data-test="plan-name-link"]').first.click()
-        expect(page.locator('[data-test="plan-detail-page"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="plan-detail-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         page.locator('[data-test="plan-detail-genbatch"]').click()
         box = page.locator(".el-message-box").first
@@ -158,10 +158,10 @@ def test_r1_env_warning_on_generate_batches(page, collectors, api_client, uniq):
         assert f"R1异常_{uniq}" in text and "仍要执行" in text, f"预检弹窗人话不完整: {text}"
         warn_box.locator(".el-message-box__btns button:has-text('仍要执行')").click()
         toast = page.locator(".el-message--warning").first
-        expect(toast).to_contain_text("健康检查异常", timeout=10000)
+        expect(toast).to_contain_text("健康检查异常", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
         page.reload(wait_until="domcontentloaded")
-        expect(page.locator('[data-test="plan-detail-page"]')).to_be_visible(timeout=10000)
-        expect(page.locator('[data-test="plan-case-table"] .el-table__row').first).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="plan-detail-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
+        expect(page.locator('[data-test="plan-case-table"] .el-table__row').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         gr = api.get(f"/plans/{plan_id}")
         assert gr.json().get("code") == "0", gr.text[:200]
 

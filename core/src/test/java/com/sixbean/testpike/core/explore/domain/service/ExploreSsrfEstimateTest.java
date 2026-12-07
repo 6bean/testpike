@@ -4,6 +4,7 @@ import com.sixbean.testpike.common.exception.ServiceException;
 import com.sixbean.testpike.core.CoreApplication;
 import com.sixbean.testpike.core.explore.api.dto.ExploreCreateInput;
 import com.sixbean.testpike.core.explore.api.dto.ExploreEstimate;
+import com.sixbean.testpike.core.config.domain.component.ConfigCacheHolder;
 import com.sixbean.testpike.core.project.api.dto.ProjectCreateInput;
 import com.sixbean.testpike.core.project.domain.service.ProjectService;
 import com.sixbean.testpike.core.support.SharedDbFixtureSweep;
@@ -29,6 +30,9 @@ class ExploreSsrfEstimateTest {
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private ConfigCacheHolder configCacheHolder;
 
     private long projectId;
 
@@ -93,13 +97,18 @@ class ExploreSsrfEstimateTest {
     @Test
     void estimateIsPureComputation() {
         long before = sessionRows();
+        Integer currentMaxSteps = jdbcTemplate.queryForObject(
+                "SELECT CAST(config_value AS int) FROM tp_sys_config WHERE config_key='ai.explore.max-steps'",
+                Integer.class);
+        // Order-proof caliber anchor: sibling suites seed this cache key with
+        // their own fixture values, and estimate() reads the cache holder (the
+        // production read path). Sync holder to the DB row first, then assert
+        // the estimate follows the row — same JVM test order, same verdict.
+        configCacheHolder.put("ai.explore.max-steps", String.valueOf(currentMaxSteps));
         ExploreEstimate est = exploreService.estimate(projectId,
                 new ExploreCreateInput("验证列表页搜索返回", "http://localhost:5173"));
         assertTrue(est.estimatedTokens() > 0, "token 预估应为正");
         assertTrue(est.estimatedCostCents() >= 0, "成本（分）不可为负");
-        Integer currentMaxSteps = jdbcTemplate.queryForObject(
-                "SELECT CAST(config_value AS int) FROM tp_sys_config WHERE config_key='ai.explore.max-steps'",
-                Integer.class);
         assertEquals(currentMaxSteps, est.maxSteps(), "snapshot caliber = current max-steps config row");
         assertEquals(before, sessionRows(), "预估链路禁落库（TC-B9-01）");
     }

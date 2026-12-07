@@ -7,7 +7,7 @@
 -- list are pinned equal by
 -- ChatFrameProtocolTest.ledgerCheckEnumeratesExactlyTheLedgerPersistedFrameTypes.
 ALTER TABLE tp_ai_chat_frame
-    DROP CONSTRAINT ck_ai_chat_frame_type;
+    DROP CONSTRAINT IF EXISTS ck_ai_chat_frame_type;
 
 ALTER TABLE tp_ai_chat_frame
     ADD CONSTRAINT ck_ai_chat_frame_type CHECK (event_type IN

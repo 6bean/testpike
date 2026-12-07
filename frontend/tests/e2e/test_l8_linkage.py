@@ -1,43 +1,17 @@
 
-import os
-import subprocess
 import uuid
 
 import httpx
 import pytest
 from playwright.sync_api import expect
 
-from conftest import API_BASE, BASE_URL, assert_no_errors, mk_tester, add_member
-
-DB_USER = os.environ.get("DB_USERNAME", "testpike")
-
-
-def inject_token(page):
-    pass
-    from conftest import ADMIN_PASSWORD, api_login
-    for attempt in (1, 2):
-        token = api_login("admin", ADMIN_PASSWORD)
-        page.goto(f"{BASE_URL}/#/login", wait_until="domcontentloaded")
-        page.evaluate(f"() => {{ localStorage.setItem('tp_access_token', '{token}'); localStorage.setItem('tp_onboarding_dismissed', '1') }}")
-        page.goto(f"{BASE_URL}/#/dashboard", wait_until="domcontentloaded")
-        try:
-            expect(page.locator('[data-test="my-project-table"]').first).to_be_visible(timeout=15000)
-            return page
-        except AssertionError:
-            if attempt == 2:
-                raise AssertionError(
-                    "inject_token 注入后未进入工作台（my-project-table 不可见）——"
-                    "疑似 WSL 网络层抖动致 /users/me 失败被守卫踢回登录；已重试一次仍失败"
-                )
-    raise AssertionError("unreachable")
-
+from conftest import (API_BASE, BASE_URL, MOUNT_BUDGET_MS, add_member, assert_no_errors,
+                      inject_token, mk_tester, sql_query)
 
 def sql(q):
-    full = subprocess.run(["docker", "exec", "testpike-postgres", "psql", "-U", DB_USER,
-                           "-d", "testpike", "-tAc", q], capture_output=True, text=True)
-    if full.returncode != 0:
-        raise RuntimeError(f"SQL 失败: {q} -> {full.stderr[:300]}")
-    return full.stdout.strip()
+    # Route through the conftest single source so the fixture writes to THIS
+    # chain slot's database (same defect family fixed for sibling specs).
+    return sql_query(q)
 
 
 def setup_project(api, uniq, tag="L8"):
@@ -87,23 +61,23 @@ def test_l8_pool_tab(page, collectors, api_client, uniq):
             f"ORD-L8-{uniq[:4]}", timeout=15000)
 
         expect(page.locator('[data-test="pool-value"]').first).to_contain_text(
-            f"ORD-L8-{uniq[:4]}", timeout=10000)
-        expect(page.locator('[data-test="pool-status-tag"]').first).to_contain_text("占用中", timeout=10000)
+            f"ORD-L8-{uniq[:4]}", timeout=MOUNT_BUDGET_MS)
+        expect(page.locator('[data-test="pool-table"] .el-table__row [data-test="pool-status-tag"]').first).to_contain_text("占用中", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
 
         page.locator('[data-test="pool-recycle-btn"]').first.click()
-        expect(page.locator('[data-test="pool-status-tag"]').first).to_contain_text("空闲", timeout=10000)
+        expect(page.locator('[data-test="pool-table"] .el-table__row [data-test="pool-status-tag"]').first).to_contain_text("空闲", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
 
         page.locator('[data-test="pool-abnormal-btn"]').first.click()
-        expect(page.locator('[data-test="pool-status-tag"]').first).to_contain_text("已失效", timeout=10000)
+        expect(page.locator('[data-test="pool-table"] .el-table__row [data-test="pool-status-tag"]').first).to_contain_text("已失效", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
 
         page.locator('[data-test="pool-recycle-btn"]').first.click()
-        expect(page.locator('[data-test="pool-status-tag"]').first).to_contain_text("空闲", timeout=10000)
+        expect(page.locator('[data-test="pool-table"] .el-table__row [data-test="pool-status-tag"]').first).to_contain_text("空闲", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
         page.goto(f"{BASE_URL}/#/data-factories?projectId={pid}", wait_until="domcontentloaded")
         page.reload(wait_until="domcontentloaded")
         expect(page.locator('[data-test="datafactory-tabs"]')).to_be_visible(timeout=15000)
         page.locator('[data-test="datafactory-tabs"] .el-tabs__item:has-text("数据池")').click()
         expect(page.locator('[data-test="pool-table"]')).to_be_visible(timeout=15000)
-        expect(page.locator('[data-test="pool-status-tag"]').first).to_contain_text("空闲", timeout=15000)
+        expect(page.locator('[data-test="pool-table"] .el-table__row [data-test="pool-status-tag"]').first).to_contain_text("空闲", timeout=15000)  # no-cjk-keep: Chinese UI text is the assertion target
 
         page.locator('[data-test="pool-delete-btn"]').first.click()
         page.locator('.el-message-box button:has-text("删除")').click()
@@ -160,8 +134,8 @@ def test_l8_report_plan_filter(page, collectors, api_client, uniq):
 
         page.locator('[data-test="exec-plan-select"]').click()
         page.locator(f'.el-select-dropdown:visible .el-select-dropdown__item:visible:has-text("联动计划{uniq[:6]}")').first.click()
-        expect(page.locator('[data-test="exec-pass"]')).to_contain_text("1", timeout=10000)
-        expect(page.locator('[data-test="exec-fail"]')).to_contain_text("1", timeout=10000)
+        expect(page.locator('[data-test="exec-pass"]')).to_contain_text("1", timeout=MOUNT_BUDGET_MS)
+        expect(page.locator('[data-test="exec-fail"]')).to_contain_text("1", timeout=MOUNT_BUDGET_MS)
 
         assert_no_errors(collectors, "L8 报表计划维度")
     finally:
