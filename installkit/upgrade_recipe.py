@@ -377,6 +377,15 @@ def cmd_migrate(args):
             print("empty ledger on a schema-built database: %d files marked "
                   "baseline without execution; object repair below fills drift"
                   % n)
+        else:
+            # Stale (under-recorded) ledger mirror of poisoning: pending files
+            # whose objects the database already embodies get BOOKED, not
+            # replayed — their old unguarded statements abort apply and wedge
+            # the upgrade (sh186ta01: V59 badge_token already exists).
+            for name in migrate_apply.reconcile_ledger(
+                    db, MIGRATIONS_DIR, allow_main=True):
+                print("ledger resynced from object probe (recorded without "
+                      "re-executing): %s" % name)
         result = migrate_apply.apply(db, MIGRATIONS_DIR, allow_main=True)
         for path in result["applied"]:
             print("applied: %s" % path.name)

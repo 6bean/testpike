@@ -142,6 +142,7 @@ def test_migrate_reports_missing_tables_by_name(monkeypatch, capsys):
     monkeypatch.setattr(ur, "_resolve_db", lambda: "testpike")
     monkeypatch.setattr(migrate_apply, "_ensure_ledger", lambda db: None)
     monkeypatch.setattr(migrate_apply, "_applied_names", lambda db: {"V1__a.sql"})
+    monkeypatch.setattr(migrate_apply, "reconcile_ledger", lambda db, d, allow_main: [])
     monkeypatch.setattr(migrate_apply, "apply",
                         lambda db, d, allow_main: {"applied": [Path("V999__boom.sql")], "skipped": []})
     monkeypatch.setattr(migrate_apply, "repair_drift",
@@ -169,6 +170,8 @@ def test_migrate_runs_even_when_head_already_at_remote(monkeypatch, tmp_path, ca
     monkeypatch.setattr(ur, "_resolve_db", lambda: "testpike")
     monkeypatch.setattr(migrate_apply, "_ensure_ledger", lambda db: mark("ledger", None))
     monkeypatch.setattr(migrate_apply, "_applied_names", lambda db: {"V1__a.sql"})
+    monkeypatch.setattr(migrate_apply, "reconcile_ledger",
+                        lambda db, d, allow_main: mark("resync", ["V59__ci_badge_token.sql"]))
     monkeypatch.setattr(migrate_apply, "apply",
                         lambda db, d, allow_main: mark("applied", {"applied": [], "skipped": []}))
     monkeypatch.setattr(migrate_apply, "repair_drift",
@@ -177,9 +180,10 @@ def test_migrate_runs_even_when_head_already_at_remote(monkeypatch, tmp_path, ca
                         lambda db, dirs, allow_main: mark("verify", _clean_verify_report()))
     rc = ur.cmd_migrate(_NS(state_dir=str(tmp_path)))
     assert rc == 0
-    assert ["ledger", "applied", "repair", "verify"] == seen, \
+    assert ["ledger", "resync", "applied", "repair", "verify"] == seen, \
         "pulled=False must still run the ledger convergence pass"
     out = capsys.readouterr().out
+    assert "ledger resynced from object probe" in out
     assert "migrations skipped" not in out
     assert "schema verified" in out
 
@@ -215,6 +219,7 @@ def test_migrate_empty_ledger_on_fresh_db_bootstraps_through_apply(monkeypatch):
     monkeypatch.setattr(migrate_apply, "_ensure_ledger", lambda db: None)
     monkeypatch.setattr(migrate_apply, "_applied_names", lambda db: set())
     monkeypatch.setattr(ur, "_schema_tables_in_place", lambda db: False)
+    monkeypatch.setattr(migrate_apply, "reconcile_ledger", lambda db, d, allow_main: [])
     monkeypatch.setattr(migrate_apply, "mark_baseline",
                         lambda *a, **k: calls.__setitem__("marked", True) or 0)
     monkeypatch.setattr(migrate_apply, "apply",

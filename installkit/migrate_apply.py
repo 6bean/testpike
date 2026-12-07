@@ -20,7 +20,11 @@ This component replaces that chore with three deterministic actions:
           are recorded as applied but the objects they declare are absent
           (a wrong one-off baseline, a restored older dump), replay ONLY
           the guarded DDL fragments for the missing columns/indexes — no
-          data statements are ever re-run.
+          data statements are ever re-run;
+- reconcile-ledger  the mirror case: files the ledger does not record but
+          the database already embodies (schema-init-built database, an
+          ad-hoc DBA run) — record them WITHOUT executing, so apply never
+          blindly replays their unguarded old statements onto live objects.
 
 Safety: the tool refuses to write to the factory main database or the
 postgres maintenance database unless the operator passes --allow-main
@@ -151,7 +155,12 @@ def apply(db: str, migrations_dir: Path, allow_main: bool = False) -> dict:
         if path.name in applied_names:
             skipped.append(path)
             continue
-        _run_file(db, path.read_text(encoding="utf-8"))
+        try:
+            _run_file(db, path.read_text(encoding="utf-8"))
+        except RuntimeError as exc:
+            # The operator-facing message must name the failing file (R63:
+            # point at the input value); "psql:<stdin>:2" alone is undebuggable.
+            raise RuntimeError("%s: %s" % (path.name, exc)) from exc
         _run_sql(db, (
             f"INSERT INTO {LEDGER_TABLE} (version, filename) "
             f"VALUES ({vnum(path.name)}, '{path.name}') "
@@ -159,6 +168,51 @@ def apply(db: str, migrations_dir: Path, allow_main: bool = False) -> dict:
         applied.append(path)
         applied_names.add(path.name)
     return {"applied": applied, "skipped": skipped}
+
+
+def reconcile_ledger(db: str, migrations_dir: Path,
+                     allow_main: bool = False) -> list[str]:
+    """Resync a stale (under-recorded) ledger from the object probe.
+
+    The mirror of ledger poisoning: files whose objects the database ALREADY
+    embodies (a schema-init-built database, an ad-hoc DBA execution) sit
+    unrecorded and `apply` would blindly re-execute them — older files carry
+    unguarded ALTER/INSERT statements that abort on the first already-present
+    object and wedge the whole upgrade (sh186ta01: V59 added the badge_token
+    column, already embodied by schema-init, so the blind replay died).
+    Every pending file whose surviving folded
+    declarations (created tables, added columns) are all present is recorded
+    WITHOUT executing one statement. Files with no surviving object
+    declarations (pure data files) stay pending for apply — a data-only file
+    cannot be proven embodied from the schema, and blindly replaying its
+    inserts against live data is exactly what repair must never do.
+    """
+    check_target(db, allow_main=allow_main)
+    _ensure_ledger(db)
+    mdir = Path(migrations_dir)
+    pending = [p for p in list_migrations(mdir)
+               if p.name not in _applied_names(db)]
+    if not pending:
+        return []
+    tables = expected_tables([mdir])
+    cols = expected_columns([mdir])
+    have_tables = actual_tables(db)
+    have_cols = actual_columns(db)
+    resynced = []
+    for path in pending:
+        ver = vnum(path.name)
+        own_tables = [t for t, v in tables.items() if v == ver]
+        own_cols = [(t, c) for (t, c), d in cols.items() if d["version"] == ver]
+        if not own_tables and not own_cols:
+            continue
+        if all(t in have_tables for t in own_tables) and all(
+                c in have_cols.get(t, set()) for t, c in own_cols):
+            _run_sql(db, (
+                f"INSERT INTO {LEDGER_TABLE} (version, filename) "
+                f"VALUES ({ver}, '{path.name}') "
+                "ON CONFLICT (filename) DO NOTHING"))
+            resynced.append(path.name)
+    return resynced
 
 
 def mark_baseline(db: str, migrations_dir: Path,
@@ -626,7 +680,7 @@ def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(
         description="Apply/verify database migrations in version order")
     parser.add_argument("action", choices=["apply", "verify", "mark-baseline",
-                                           "repair-drift"])
+                                           "repair-drift", "reconcile-ledger"])
     parser.add_argument("--db", default=None,
                         help="target database (default: parsed from DB_URL)")
     parser.add_argument("--dir", default=str(DEFAULT_MIGRATIONS_DIR),
@@ -656,6 +710,13 @@ def main(argv: list[str]) -> int:
                   f"failed={len(result['failed'])} database={db}")
             if result["failed"]:
                 return 1
+        elif args.action == "reconcile-ledger":
+            names = reconcile_ledger(db, Path(args.dir),
+                                     allow_main=args.allow_main)
+            for name in names:
+                print(f"resynced (objects already present, file not executed): "
+                      f"{name}")
+            print(f"reconcile done: resynced={len(names)} database={db}")
         else:
             report = verify(db, [Path(args.dir)], allow_main=args.allow_main)
             if (report["missing"] or report["missing_columns"]

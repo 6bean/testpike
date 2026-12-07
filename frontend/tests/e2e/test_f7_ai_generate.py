@@ -7,7 +7,6 @@ from playwright.sync_api import expect
 
 from conftest import (
     MOUNT_BUDGET_MS,
-    nav_to,
     assert_no_errors,
     assert_detail_opened,
     wait_ai_task_terminal,
@@ -16,6 +15,7 @@ from conftest import (
     ADMIN_USERNAME,
     ADMIN_PASSWORD,
 )
+from ai_gen_page_shared import open_ai_gen_page, select_project_via_header
 
 
 # AI terminal-wait shared helper deadline=1200s + UI-chain margin; pytest-timeout 1500
@@ -49,24 +49,6 @@ def _login() -> str:
     return r.json()["data"]["accessToken"]
 
 
-def _open_ai_gen_page(page):
-    nav_to(page, "AI 生成", "/ai/generate", '[data-test="ai-gen-form"]', submenu="设计用例")
-
-
-def _select_project(page, pid, project_name):
-    """T396b posture: the wizard inherits the header project context — the legacy
-    in-page selector is retired. Deep link lands the id (URL priority chain) and a
-    document reload refreshes the visible-domain snapshot so the echo can resolve
-    the freshly created project name (known pitfall: stale pruning)."""
-    page.goto(f"{BASE_URL}/#/ai/generate?projectId={pid}", wait_until="domcontentloaded")
-    page.reload(wait_until="domcontentloaded")
-    # Header project segment is the only context channel; the page-level
-    # ownership echo is gone (R30/R86), so read the landed context off it.
-    ctx = page.locator('[data-test="project-ctx-select"]').first
-    expect(ctx).to_be_visible(timeout=MOUNT_BUDGET_MS)
-    expect(ctx).to_contain_text(project_name, timeout=MOUNT_BUDGET_MS)
-
-
 def test_f7_ai_generate_validation(logged_in, api_client, collectors, uniq):
     pass
     page = logged_in
@@ -77,7 +59,7 @@ def test_f7_ai_generate_validation(logged_in, api_client, collectors, uniq):
     # primary false green; the empty-requirement gate is asserted after landing.
     page.evaluate("() => { for (const k of Object.keys(localStorage)) "
                   "{ if (k.startsWith('tp_proj_ctx_')) localStorage.removeItem(k); } }")
-    _open_ai_gen_page(page)
+    open_ai_gen_page(page)
 
     expect(page.locator('[data-test="ai-gen-budget-tip"]')).to_be_visible()
     expect(page.locator('[data-test="ai-gen-budget-tip"]')).to_contain_text("异步队列")
@@ -86,7 +68,7 @@ def test_f7_ai_generate_validation(logged_in, api_client, collectors, uniq):
     submit = page.locator('[data-test="ai-gen-submit"]')
     expect(submit).to_be_disabled()
 
-    _select_project(page, pid, pname)
+    select_project_via_header(page, pid, pname)
     expect(submit).to_be_disabled()
 
     page.locator('[data-test="ai-gen-requirement"]').fill(f"用户登录功能校验 {uniq}：输入正确账号密码可登录成功")
@@ -105,9 +87,9 @@ def test_f7_ai_generate_full_flow(logged_in, api_client, collectors, uniq):
     page = logged_in
     pid, pname = _mk_project(api_client, uniq)
     page.reload(wait_until="domcontentloaded")
-    _open_ai_gen_page(page)
+    open_ai_gen_page(page)
 
-    _select_project(page, pid, pname)
+    select_project_via_header(page, pid, pname)
     keyword = f"用户登录功能_{uniq}"
     page.locator('[data-test="ai-gen-requirement"]').fill(
         f"{keyword}：输入正确账号密码可登录成功；密码错误提示「账号或密码错误」；连续 5 次错误锁定账号 30 分钟"

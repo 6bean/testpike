@@ -240,3 +240,76 @@ def test_repair_drift_is_silent_on_a_healthy_database(scratch_db, tmp_path):
     migrate_apply.apply(scratch_db, mdir)
     result = migrate_apply.repair_drift(scratch_db, [mdir])
     assert result["replayed"] == [] and result["failed"] == []
+
+
+# --- reconcile-ledger (stale under-recorded ledger, sh186ta01 mirror case) --
+
+def _stale_ledger_migrations(tmp_path):
+    mdir = tmp_path / "migration-reconcile"
+    mdir.mkdir()
+    (mdir / "V1__rt_base.sql").write_text(
+        "CREATE TABLE tp_orch_rt (id BIGINT);\n", encoding="utf-8")
+    # Unguarded ADD COLUMN: re-executing it against an embodied database
+    # aborts apply ("column badge_token of relation tp_exec_batch already
+    # exists" was the production signature).
+    (mdir / "V2__rt_badge.sql").write_text(
+        "ALTER TABLE tp_orch_rt ADD COLUMN badge_token uuid;\n",
+        encoding="utf-8")
+    # Data-only file: embodiment of a bare INSERT cannot be proven from the
+    # schema, reconcile must leave it to apply.
+    (mdir / "V3__rt_data.sql").write_text(
+        "INSERT INTO tp_orch_rt (id) VALUES (42);\n", encoding="utf-8")
+    return mdir
+
+
+def _ledger_names(db):
+    return set(_exec_sql(db, "SELECT filename FROM tp_migration_ledger").split())
+
+
+def test_reconcile_books_embodied_pending_file_without_executing(
+        scratch_db, tmp_path):
+    mdir = _stale_ledger_migrations(tmp_path)
+    migrate_apply.apply(scratch_db, mdir)  # full build: objects and rows exist
+    # Poison in the stale direction: the ledger loses the add-column and the
+    # data file even though the database embodies both.
+    _exec_sql(scratch_db,
+              "DELETE FROM tp_migration_ledger "
+              "WHERE filename IN ('V2__rt_badge.sql', 'V3__rt_data.sql')")
+    resynced = migrate_apply.reconcile_ledger(scratch_db, mdir)
+    assert resynced == ["V2__rt_badge.sql"], \
+        "embodied add-column file must be booked, data-only file must not"
+    assert "V2__rt_badge.sql" in _ledger_names(scratch_db)
+    assert "V3__rt_data.sql" not in _ledger_names(scratch_db)
+    # The booked column is untouched by the booking (no statements ran):
+    cols = _exec_sql(scratch_db,
+                     "SELECT column_name FROM information_schema.columns "
+                     "WHERE table_name='tp_orch_rt' ORDER BY column_name")
+    assert cols.split() == ["badge_token", "id"]
+
+
+def test_reconcile_leaves_absent_object_files_pending(scratch_db, tmp_path):
+    mdir = _stale_ledger_migrations(tmp_path)
+    _exec_sql(scratch_db,
+              "CREATE TABLE tp_orch_rt (id BIGINT);")  # no badge_token column
+    resynced = migrate_apply.reconcile_ledger(scratch_db, mdir)
+    # V1's table exists (it is booked), but the unguarded add-column file must
+    # stay pending — applying it is what actually creates the column.
+    assert resynced == ["V1__rt_base.sql"]
+    assert "V2__rt_badge.sql" not in _ledger_names(scratch_db), \
+        "a file whose column is absent must stay for apply"
+    migrate_apply.apply(scratch_db, mdir)
+    assert "V2__rt_badge.sql" in _ledger_names(scratch_db)
+
+
+def test_apply_failure_message_names_the_failing_file(scratch_db, tmp_path):
+    mdir = tmp_path / "migration-broken"
+    mdir.mkdir()
+    (mdir / "V1__ok.sql").write_text(
+        "CREATE TABLE tp_orch_ok (id BIGINT);\n", encoding="utf-8")
+    (mdir / "V2__broken.sql").write_text(
+        "ALTER TABLE tp_orch_ok ADD COLUMN x nonexistent_type;\n",
+        encoding="utf-8")
+    with pytest.raises(RuntimeError) as exc:
+        migrate_apply.apply(scratch_db, mdir)
+    assert "V2__broken.sql" in str(exc.value), \
+        "operator-facing failure must name the file, not bare psql:<stdin>:N"
