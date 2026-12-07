@@ -11,6 +11,7 @@ import time
 
 import pytest
 from conftest import (
+    MOUNT_BUDGET_MS,
     assert_no_errors,
     inject_token,
     nav_to,
@@ -118,7 +119,7 @@ def _open_task_detail(page, proj_name, tid):
     expect(row).to_contain_text("失败", timeout=30000)
     row.locator('[data-test="exec-task-detail"]').click()
     dlg = page.locator('[data-test="exec-detail-dialog"]')
-    expect(dlg).to_be_visible(timeout=10000)
+    expect(dlg).to_be_visible(timeout=MOUNT_BUDGET_MS)
     return dlg
 
 
@@ -151,13 +152,13 @@ def test_w1a_snapshot_insecure_hint(logged_in, api_client, collectors, uniq, htt
 
         dlg = _open_task_detail(page, f"W1a黄标{uniq}", task["id"])
         snap = dlg.locator('[data-test="exec-snapshots"]')
-        expect(snap).to_be_visible(timeout=10000)
+        expect(snap).to_be_visible(timeout=MOUNT_BUDGET_MS)
         hint = dlg.locator('[data-test="snapshot-insecure-hint"]')
-        expect(hint).to_be_visible(timeout=10000)
+        expect(hint).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(hint).to_contain_text("跳过证书校验")
 
         page.keyboard.press("Escape")
-        expect(dlg).to_be_hidden(timeout=10000)
+        expect(dlg).to_be_hidden(timeout=MOUNT_BUDGET_MS)
 
         strict_doc = json.dumps({"version": "v2", "caseId": "TC-W1A-STRICT", "title": "严格对照",
                                  "endType": "web", "steps": [
@@ -185,8 +186,8 @@ def test_w1a_snapshot_insecure_hint(logged_in, api_client, collectors, uniq, htt
         assert t2["status"] == 4, f"strict 对照应收口失败: {t2['status']}"
 
         dlg2 = _open_task_detail(page, f"W1a黄标{uniq}", tid2)
-        expect(dlg2).to_be_visible(timeout=10000)
-        expect(dlg2.locator('[data-test="exec-snapshots"]')).to_be_visible(timeout=10000)
+        expect(dlg2).to_be_visible(timeout=MOUNT_BUDGET_MS)
+        expect(dlg2.locator('[data-test="exec-snapshots"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(dlg2.locator('[data-test="snapshot-insecure-hint"]')).to_have_count(0)
 
         assert_no_errors(collectors, "W1a 报告黄标链路")

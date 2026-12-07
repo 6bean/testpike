@@ -24,6 +24,7 @@ import re
 import pytest
 from conftest import (
     BASE_URL,
+    MOUNT_BUDGET_MS,
     assert_no_errors,
     inject_token,
     nav_to,
@@ -201,7 +202,7 @@ def test_chat_user_image_row_reruns_from_the_archived_picture(page, collectors, 
         _assert_same_picture_run(new_run_id, digest)
 
         expect(_open_drawer(page).locator(_TABLE).locator("tbody tr")).to_have_count(2, timeout=20000)
-        expect(page.locator(".el-message").last).to_be_visible(timeout=10000)
+        expect(page.locator(".el-message").last).to_be_visible(timeout=MOUNT_BUDGET_MS)
         _assert_no_errors(collectors, "chat user image re-run door")
     finally:
         _set_sys_config_value("ai.chat.exec-enabled", "true")
@@ -246,7 +247,7 @@ def test_execution_failure_picture_row_reruns_from_the_archived_screenshot(page,
         expect(task_row).to_be_visible(timeout=20000)
         task_row.locator('[data-test="exec-task-detail"]').click()
         dialog = page.locator('[data-test="exec-detail-dialog"]')
-        expect(dialog).to_be_visible(timeout=10000)
+        expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         door = dialog.locator('[data-test="exec-failure-shot-rerun-btn"]')
         expect(door).to_be_visible(timeout=15000)
@@ -355,7 +356,7 @@ def test_missing_picture_answers_with_reason_and_opens_no_run(page, collectors, 
         expect(task_row).to_be_visible(timeout=20000)
         task_row.locator('[data-test="exec-task-detail"]').click()
         dialog = page.locator('[data-test="exec-detail-dialog"]')
-        expect(dialog).to_be_visible(timeout=10000)
+        expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         door = dialog.locator('[data-test="exec-failure-shot-rerun-btn"]')
         expect(door).to_be_visible(timeout=15000)
@@ -370,8 +371,8 @@ def test_missing_picture_answers_with_reason_and_opens_no_run(page, collectors, 
         assert receipt["outcome"] == "refused", f"gone picture was not refused: {receipt}"
         assert receipt["reasonKey"] == "vision.rerun.material_too_large", receipt
         toast = page.locator(".el-message").last
-        expect(toast).to_be_visible(timeout=10000)
-        expect(toast).to_contain_text("超过单张大小上限", timeout=10000)
+        expect(toast).to_be_visible(timeout=MOUNT_BUDGET_MS)
+        expect(toast).to_contain_text("超过单张大小上限", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
 
         expect(_open_drawer(page).locator(_TABLE).locator("tbody tr")).to_have_count(1, timeout=20000)
         runs = int(sql_query(
@@ -434,7 +435,7 @@ def test_visual_locate_row_reruns_from_the_archived_screenshot(page, collectors,
         expect(task_row).to_be_visible(timeout=20000)
         task_row.locator('[data-test="exec-task-detail"]').click()
         dialog = page.locator('[data-test="exec-detail-dialog"]')
-        expect(dialog).to_be_visible(timeout=10000)
+        expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         door = dialog.locator('[data-test="exec-vision-ledger-btn"]')
         expect(door).to_be_visible(timeout=15000)

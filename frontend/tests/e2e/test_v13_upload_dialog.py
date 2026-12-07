@@ -3,7 +3,7 @@
 import os
 
 import pytest
-from conftest import BASE_URL
+from conftest import BASE_URL, MOUNT_BUDGET_MS
 from doc_page_fixtures import ensure_upload_set
 from playwright.sync_api import expect
 
@@ -39,7 +39,7 @@ def _open_dialog(page, route, trigger, pid=None):
     page.goto(url, wait_until="domcontentloaded")
     btn = page.locator(trigger).first
     try:
-        expect(btn).to_be_visible(timeout=10000)
+        expect(btn).to_be_visible(timeout=MOUNT_BUDGET_MS)
     except AssertionError:
         # Write-gated doors depend on /me/permissions landing after mount;
         # on a loaded machine that can race the first render (same shape as
@@ -88,7 +88,7 @@ def test_v13_02_format_reject_message_consistent(logged_in, api_client, tmp_path
         dialog = _open_dialog(page, route, trigger, pid=pid)
         _pick(page, dialog, bad)
         err = dialog.locator('[data-test="file-upload-error"]')
-        expect(err).to_be_visible(timeout=10000)
+        expect(err).to_be_visible(timeout=MOUNT_BUDGET_MS)
         msgs[route] = err.inner_text().strip()
         page.keyboard.press("Escape")
     _cleanup_project(api_client, pid)
@@ -108,7 +108,7 @@ def test_v13_03_oversize_human_message(logged_in, api_client, tmp_path, uniq):
     dialog = _open_dialog(page, ENTRIES[0][0], ENTRIES[0][1], pid=pid)
     _pick(page, dialog, big)
     err = dialog.locator('[data-test="file-upload-error"]')
-    expect(err).to_be_visible(timeout=10000)
+    expect(err).to_be_visible(timeout=MOUNT_BUDGET_MS)
     text = err.inner_text()
     assert "50" in text, f"超限人话提示未含上限数值：{text}"
     page.keyboard.press("Escape")
@@ -125,12 +125,12 @@ def test_v13_04_upload_progress_and_success(logged_in, api_client, tmp_path, uni
     page.goto(f"{BASE}/#/documents?projectId={pid}", wait_until="domcontentloaded")
     upload_btn = page.locator('[data-test="doc-upload-btn"]')
     try:
-        expect(upload_btn).to_be_visible(timeout=10000)
+        expect(upload_btn).to_be_visible(timeout=MOUNT_BUDGET_MS)
     except AssertionError:
         # same permission-arrival retry as _open_dialog (batch runs are slower)
         page.reload(wait_until="domcontentloaded")
         expect(upload_btn).to_be_visible(timeout=15000)
-    expect(upload_btn).to_be_enabled(timeout=10000)
+    expect(upload_btn).to_be_enabled(timeout=MOUNT_BUDGET_MS)
     md = tmp_path / "v13_upload_probe.md"
     import uuid as _uuid
     token = _uuid.uuid4().hex[:12]
@@ -229,7 +229,7 @@ def test_v13_06_whole_dialog_is_drop_target(logged_in, api_client, tmp_path, uni
     # every entries' accept family)
     _drop("v13_body_drop.exe", "application/octet-stream")
     err = dialog.locator('[data-test="file-upload-error"]')
-    expect(err).to_be_visible(timeout=10000)
+    expect(err).to_be_visible(timeout=MOUNT_BUDGET_MS)
     assert "exe" in err.inner_text(), f"drop refusal does not name the extension: {err.inner_text()}"
     # full journey: re-drop a valid file, submit, the row lands
     _drop("v13_body_drop.md", "text/markdown")

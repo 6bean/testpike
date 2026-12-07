@@ -16,7 +16,7 @@ console error/warn and browser-issues zero-tolerance gates.
 """
 from playwright.sync_api import expect
 
-from conftest import BASE_URL, assert_no_errors, inject_token, sql_query
+from conftest import BASE_URL, MOUNT_BUDGET_MS, assert_no_errors, inject_token, sql_query
 
 # AN-4: the traffic inspector lives on the per-space workbench tab.
 SPACES_URL = f"{BASE_URL}/#/mock/spaces"
@@ -66,7 +66,7 @@ def test_t358d5b_inspector_journey(logged_in, collectors, api_client, uniq):
         # the old #pid id-fallback only covered a stale-snapshot window that
         # no longer exists once the visible-project list is fetched live).
         expect(page.locator('[data-test="project-ctx-trigger"]')).to_contain_text(
-            f"Inspector {uniq}", timeout=10000)
+            f"Inspector {uniq}", timeout=MOUNT_BUDGET_MS)
 
         # load-state bar reports honestly. Resident posture since the AG close
         # is a plane pinned to the fixture space, so the deterministic healthy
@@ -75,20 +75,20 @@ def test_t358d5b_inspector_journey(logged_in, collectors, api_client, uniq):
         # The long timeout lets a sibling test's plane restart window settle
         # instead of catching the transient offline wording.
         health = page.locator('[data-test="mock-inspector-health"]')
-        expect(health).to_be_visible(timeout=10000)
+        expect(health).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(health).to_contain_text("正在服务空间", timeout=120000)
 
         # three filter spectra present; the fresh space has no traffic — honest empty
         expect(page.locator('[data-test="mock-inspector-filter"]')).to_be_visible()
         page.locator('[data-test="mock-inspector-filter"] .el-radio-button').nth(2).click()
         expect(page.locator('[data-test="mock-inspector-empty"]')).to_contain_text(
-            "没有流量记录", timeout=10000)
+            "没有流量记录", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
 
         # reload keeps the selection — the URL query is the single carried
         # context: the workbench stays on the traffic tab and names its space
         page.reload(wait_until="domcontentloaded")
         expect(page.locator('[data-test="project-ctx-trigger"]')).to_contain_text(
-            f"Inspector {uniq}", timeout=10000)
+            f"Inspector {uniq}", timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="mock-workbench-page"] .page-title')).to_contain_text(
             f"insp-space-{uniq}", timeout=8000)
         assert "tab=inspector" in page.url, page.url
@@ -109,7 +109,7 @@ def test_t358d5b_help_anchor_mock_chapter(logged_in, collectors):
  """
     page = logged_in
     page.goto(SPACES_URL, wait_until="domcontentloaded")
-    expect(page.locator('[data-test="header-help-btn"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="header-help-btn"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     page.locator('[data-test="header-help-btn"]').first.click()
     drawer = page.locator('[data-test="help-drawer"]')
     expect(drawer).to_be_visible(timeout=8000)
@@ -126,7 +126,7 @@ def test_t358d5b_menu_group_visible(logged_in, collectors):
     """API-Mocking group renders its two surviving leaves ."""
     page = logged_in
     group = page.locator('[data-test="group-mock"]')
-    expect(group).to_be_visible(timeout=10000)
+    expect(group).to_be_visible(timeout=MOUNT_BUDGET_MS)
     group.locator("> .el-sub-menu__title").first.click()
     expect(page.locator('[data-test="menu-mock-spaces"]')).to_be_visible(timeout=8000)
     expect(page.locator('[data-test="menu-mock-endpoints"]')).to_be_visible(timeout=8000)

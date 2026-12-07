@@ -22,13 +22,12 @@ SQL in finally (same posture as the internal paged-doors L3 script — never
 touches the demo projects).
 """
 import re
-import subprocess
 import time
 import uuid
 
 import httpx
 import pytest
-from conftest import ADMIN_PASSWORD, BASE_URL, api_login, assert_no_errors
+from conftest import ADMIN_PASSWORD, BASE_URL, MOUNT_BUDGET_MS, api_login, assert_no_errors, sql_query
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(300)
@@ -59,14 +58,6 @@ def _boot(page, token):
         "localStorage.setItem('tp_onboarding_dismissed', '1'); }" % token)
     page.goto(f"{BASE_URL}/#/dashboard", wait_until="domcontentloaded")
     expect(page.locator('[data-test="my-project-table"]').first).to_be_visible(timeout=15000)
-
-
-def _sql(q):
-    r = subprocess.run(["docker", "exec", "testpike-postgres", "psql", "-U", "testpike",
-                        "-d", "testpike", "-tAc", q],
-                       capture_output=True, text=True)
-    assert r.returncode == 0, f"sql failed: {r.stderr[:200]}"
-    return r.stdout.strip()
 
 
 def _file_scenarios(api, headers, space_id, count):
@@ -129,7 +120,7 @@ def test_scenario_ia_worst_scale_window_search_detail_and_owner_echo(page, colle
         # iron rule 3: the segment is visible — AN-4 moved the naming to
         # the workbench header (tab host), the embedded list keeps no shell
         expect(page.locator('[data-test="mock-workbench-page"] .page-title')).to_contain_text(
-            "t397c space", timeout=10000)
+            "t397c space", timeout=MOUNT_BUDGET_MS)
 
         # --- bounded window + truthful pager at worst scale ---
         pager = page.locator('[data-test="mock-scenarios-pager"]')
@@ -141,12 +132,12 @@ def test_scenario_ia_worst_scale_window_search_detail_and_owner_echo(page, colle
         # --- instant search filters the served window only, with a note ---
         search = page.locator('[data-test="mock-scenarios-search"]')
         search.fill("scn-05")   # lives in window 1; window 2 must honestly show no match
-        expect(rows).to_have_count(0, timeout=10000)
+        expect(rows).to_have_count(0, timeout=MOUNT_BUDGET_MS)
         pager.locator(".el-pager li", has_text="1").first.click()
-        expect(rows).to_have_count(1, timeout=10000)
+        expect(rows).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="mock-scenarios-search-note"]')).to_be_visible()
         search.fill("")
-        expect(rows).to_have_count(PAGE_WINDOW, timeout=10000)
+        expect(rows).to_have_count(PAGE_WINDOW, timeout=MOUNT_BUDGET_MS)
 
         # --- S-4 live witness: declared vs rendered width on the real filter-bar ---
         s4 = page.evaluate(
@@ -182,7 +173,7 @@ def test_scenario_ia_worst_scale_window_search_detail_and_owner_echo(page, colle
         expect(page.locator('[data-test="mock-scenario-detail-graph-card"]')).to_have_count(1)
         # the svg element itself carries the anchor (pit 23 family) — assert on it
         graph = page.locator('svg[data-test="mock-scenario-detail-graph"]')
-        expect(graph).to_have_count(1, timeout=10000)
+        expect(graph).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         assert graph.locator("[data-node]").count() == 2, "detail graph node count != states"
         assert graph.locator('[data-edge="solid"]').count() == 1, "detail graph edge count"
         # RD-2 (2026-12-01 order): no description row on the work-area top.
@@ -203,7 +194,7 @@ def test_scenario_ia_worst_scale_window_search_detail_and_owner_echo(page, colle
         expect(btn).to_be_enabled()
         btn.click()
         echo = page.locator('[data-test="owner-echo"]')
-        expect(echo).to_be_visible(timeout=10000)
+        expect(echo).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="owner-echo-value"]')).to_have_text(pname)
         expect(echo.locator(".el-select")).to_have_count(0)
 
@@ -221,6 +212,6 @@ def test_scenario_ia_worst_scale_window_search_detail_and_owner_echo(page, colle
             stmts.append(f"DELETE FROM tp_user_project WHERE project_id = {pid};")
             stmts.append(f"DELETE FROM tp_project WHERE id = {pid};")
         if stmts:
-            _sql(" ".join(stmts))
-        residue = _sql(f"SELECT count(*) FROM tp_mock_space WHERE space_key LIKE 't397c%';")
+            sql_query(" ".join(stmts))
+        residue = sql_query(f"SELECT count(*) FROM tp_mock_space WHERE space_key LIKE 't397c%';")
         assert residue == "0", f"fixture residue: spaces={residue}"

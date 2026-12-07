@@ -313,3 +313,47 @@ def test_apply_failure_message_names_the_failing_file(scratch_db, tmp_path):
         migrate_apply.apply(scratch_db, mdir)
     assert "V2__broken.sql" in str(exc.value), \
         "operator-facing failure must name the file, not bare psql:<stdin>:N"
+
+
+# --- lettered migration files (V13b family) were invisible to the tool ------
+
+def test_lettered_files_apply_in_shipped_order(scratch_db, tmp_path):
+    mdir = tmp_path / "migration-lettered"
+    mdir.mkdir()
+    (mdir / "V13__sys.sql").write_text(
+        "CREATE TABLE tp_orch_l13 (id BIGINT);\n", encoding="utf-8")
+    (mdir / "V13b__extra.sql").write_text(
+        "CREATE TABLE tp_orch_l13b (id BIGINT);\n", encoding="utf-8")
+    (mdir / "V13c__more.sql").write_text(
+        "CREATE TABLE tp_orch_l13c (id BIGINT);\n", encoding="utf-8")
+    (mdir / "V14__next.sql").write_text(
+        "CREATE TABLE tp_orch_l14 (id BIGINT);\n", encoding="utf-8")
+    result = migrate_apply.apply(scratch_db, mdir)
+    assert [p.name for p in result["applied"]] == [
+        "V13__sys.sql", "V13b__extra.sql", "V13c__more.sql", "V14__next.sql"]
+    names = _ledger_names(scratch_db)
+    assert {"V13__sys.sql", "V13b__extra.sql", "V13c__more.sql",
+            "V14__next.sql"} <= names, \
+        "version-primary-key must not swallow the lettered siblings"
+
+
+def test_ledger_shape_migrates_from_version_pkey_losslessly(scratch_db, tmp_path):
+    # Old booking shape: PRIMARY KEY on version — the shape every live
+    # database received from the earlier tool. _ensure_ledger must move the
+    # anchor to filename and keep every existing row.
+    _exec_sql(scratch_db,
+              "CREATE TABLE tp_migration_ledger (version BIGINT PRIMARY KEY,"
+              " filename TEXT NOT NULL UNIQUE, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())")
+    _exec_sql(scratch_db,
+              "INSERT INTO tp_migration_ledger (version, filename) "
+              "VALUES (13, 'V13__sys.sql')")
+    migrate_apply._ensure_ledger(scratch_db)
+    assert _ledger_names(scratch_db) == {"V13__sys.sql"}
+    pk = _exec_sql(
+        scratch_db,
+        "SELECT a.attname FROM pg_constraint c JOIN pg_attribute a "
+        "ON a.attrelid = c.conrelid AND a.attnum = c.conkey[1] "
+        "WHERE c.conrelid = 'tp_migration_ledger'::regclass AND c.contype = 'p'")
+    assert pk == "filename"
+    migrate_apply.record_files(scratch_db, ["V13b__extra.sql"])
+    assert "V13b__extra.sql" in _ledger_names(scratch_db)

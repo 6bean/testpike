@@ -61,7 +61,7 @@ def _db_user() -> str:
     return (os.environ.get("DB_USER") or os.environ.get("DB_USERNAME")
             or "testpike").strip()
 
-_VNUM_RE = re.compile(r"^V(\d+)__")
+_VNUM_RE = re.compile(r"^V(\d+)([a-z]*)__")
 _CREATE_TABLE_RE = re.compile(
     r"CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?"
     r"(?:[\w\".]+\.)?\"?(?!(?:IF|NOT|EXISTS)\b)([a-zA-Z_][\w]*)\"?", re.IGNORECASE)
@@ -108,11 +108,20 @@ def vnum(filename: str) -> int:
     return int(m.group(1))
 
 
+def vkey(filename: str) -> tuple[int, str]:
+    """Ordering key: numeric base then the letter suffix chain
+    (V13 < V13b < V13c < V14) — the order the file series ships in."""
+    m = _VNUM_RE.match(filename)
+    if not m:
+        raise ValueError(f"not a versioned migration file: {filename}")
+    return (int(m.group(1)), m.group(2))
+
+
 def list_migrations(migrations_dir: Path) -> list[Path]:
     """All V<digits>__*.sql files sorted by numeric version order."""
     files = [p for p in Path(migrations_dir).glob("V*__*.sql")
              if _VNUM_RE.match(p.name)]
-    return sorted(files, key=lambda p: vnum(p.name))
+    return sorted(files, key=lambda p: vkey(p.name))
 
 
 def db_from_url(db_url: str | None = None) -> str:
@@ -135,9 +144,23 @@ def check_target(db: str, allow_main: bool = False) -> None:
 def _ensure_ledger(db: str) -> None:
     _run_sql(db, (
         f"CREATE TABLE IF NOT EXISTS {LEDGER_TABLE} ("
-        "version BIGINT PRIMARY KEY,"
-        "filename TEXT NOT NULL UNIQUE,"
+        "version BIGINT NOT NULL,"
+        "filename TEXT PRIMARY KEY,"
         "applied_at TIMESTAMPTZ NOT NULL DEFAULT now())"))
+    # Shape migration for databases booked by the pre-letter-suffix tool:
+    # the primary key used to sit on version, which cannot hold both V13 and
+    # V13b (eleven lettered files shipped from day one were therefore invisible
+    # to apply/verify — never bookable, never judged). Anchor moves to the
+    # filename (already unique per file); version stays informational data.
+    pk_col = _run_sql(db, (
+        "SELECT a.attname FROM pg_constraint c"
+        " JOIN pg_attribute a ON a.attrelid = c.conrelid"
+        f"  AND a.attnum = c.conkey[1] WHERE c.conrelid = '{LEDGER_TABLE}'::regclass"
+        " AND c.contype = 'p'"))
+    if pk_col.strip() == "version":
+        _run_sql(db, (
+            f"ALTER TABLE {LEDGER_TABLE} DROP CONSTRAINT "
+            f"{LEDGER_TABLE}_pkey, ADD PRIMARY KEY (filename)"))
 
 
 def _applied_names(db: str) -> set[str]:

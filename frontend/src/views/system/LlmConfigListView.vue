@@ -69,7 +69,10 @@
           {{ t('llmConfig.batchDelete') }}
         </el-button>
       </div>
-      <TableSkeleton v-if="loading" :cols="colCfg.visibleColumns.value.length + 2" data-test="llmconfiglistview-skeleton" />
+      <!-- The skeleton must not swap the table out on a refetch: unmounting the
+           instance drops the reserve-selection store and silently clears checked
+           rows (selection-state rule), so it only covers the very first read. -->
+      <TableSkeleton v-if="loading && !pagedRows.length" :cols="colCfg.visibleColumns.value.length + 2" data-test="llmconfiglistview-skeleton" />
       <!-- Config table: rows are hand-provisioned and served in full (tp-sort-exempt), so the
            loop never claims a sort header. Data columns render through the shared column-config
            loop so show/hide, order and pinning take effect; the action column stays locked
