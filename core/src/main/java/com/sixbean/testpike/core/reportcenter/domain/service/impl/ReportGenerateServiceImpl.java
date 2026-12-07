@@ -10,6 +10,7 @@ import com.sixbean.testpike.core.notification.domain.service.NotificationService
 import com.sixbean.testpike.core.project.domain.service.ProjectService;
 import com.sixbean.testpike.core.reportcenter.api.dto.ReportGenerateInput;
 import com.sixbean.testpike.core.reportcenter.api.dto.ReportView;
+import com.sixbean.testpike.core.reportcenter.domain.component.ReportSweepBatchSupport;
 import com.sixbean.testpike.core.reportcenter.domain.service.ReportCenterService;
 import com.sixbean.testpike.core.reportcenter.domain.service.ReportGenerateService;
 import org.slf4j.Logger;
@@ -20,7 +21,10 @@ import org.springframework.stereotype.Service;
 import java.sql.Timestamp;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 
 
 @Service
@@ -42,6 +46,7 @@ public class ReportGenerateServiceImpl implements ReportGenerateService {
     private final SystemConfigReader systemConfigReader;
     private final JdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper;
+    private final ReportSweepBatchSupport reportSweepBatchSupport;
 
     public ReportGenerateServiceImpl(ReportCenterService reportCenterService,
                                      ProjectService projectService,
@@ -50,7 +55,8 @@ public class ReportGenerateServiceImpl implements ReportGenerateService {
                                      NotificationService notificationService,
                                      SystemConfigReader systemConfigReader,
                                      JdbcTemplate jdbcTemplate,
-                                     ObjectMapper objectMapper) {
+                                     ObjectMapper objectMapper,
+                                     ReportSweepBatchSupport reportSweepBatchSupport) {
         this.reportCenterService = reportCenterService;
         this.projectService = projectService;
         this.projectOwners = projectOwners;
@@ -59,6 +65,7 @@ public class ReportGenerateServiceImpl implements ReportGenerateService {
         this.systemConfigReader = systemConfigReader;
         this.jdbcTemplate = jdbcTemplate;
         this.objectMapper = objectMapper;
+        this.reportSweepBatchSupport = reportSweepBatchSupport;
     }
 
     @Override
@@ -85,18 +92,38 @@ public class ReportGenerateServiceImpl implements ReportGenerateService {
 
     
     private int generateSweep(int reportType, LocalDateTime start, LocalDateTime end) {
-        List<Long> projectIds = projectService.activeProjectIds();
-        List<ReportView> views = new ArrayList<>(projectIds.size() + 1);
-        for (Long pid : projectIds) {
-            views.add(reportCenterService.generate(ReportCenterServiceImpl.SYSTEM_OPERATOR_ID,
-                    new ReportGenerateInput(reportType, 1, pid, start.toString(), end.toString())));
+        return generateSweepFor(reportType, start, end, projectService.activeProjectIds());
+    }
+
+    /**
+     * Batched sweep over an explicit project set: one grouped statement per caliber
+     * per chunk, one upsert statement per chunk, batched name/recipient lookups.
+     * Snapshot rows, payload values and digest content stay field-identical to the
+     * old per-project loop (ReportSweepBatchEquivalenceTest pins the contract).
+     */
+    int generateSweepFor(int reportType, LocalDateTime start, LocalDateTime end, List<Long> projectIds) {
+        Map<Long, ReportView> rows = new LinkedHashMap<>();
+        if (!projectIds.isEmpty()) {
+            Map<Long, String> payloads = new LinkedHashMap<>();
+            reportSweepBatchSupport.buildProjectBlocks(start, end, projectIds)
+                    .forEach((pid, blocks) -> payloads.put(pid,
+                            reportSweepBatchSupport.envelopePayload(reportType, "project", pid, start, end, blocks)));
+            rows = reportSweepBatchSupport.batchUpsertProjectReports(reportType, start, end, payloads,
+                    ReportCenterServiceImpl.SYSTEM_OPERATOR_ID);
+            List<Long> storedIds = new ArrayList<>(rows.keySet());
+            Map<Long, String> names = reportSweepBatchSupport.projectNames(storedIds);
+            Map<Long, LinkedHashSet<Long>> recipients = reportSweepBatchSupport.recipientsWithCreator(storedIds);
+            for (Long pid : projectIds) {
+                ReportView view = rows.get(pid);
+                if (view != null) {
+                    sendDigestQuietly(view, reportType, names.get(pid), recipients.get(pid));
+                }
+            }
         }
-        views.add(reportCenterService.generate(ReportCenterServiceImpl.SYSTEM_OPERATOR_ID,
-                new ReportGenerateInput(reportType, 2, 0L, start.toString(), end.toString())));
-        for (ReportView view : views) {
-            sendDigestQuietly(view, reportType);
-        }
-        return views.size();
+        ReportView globalView = reportCenterService.generate(ReportCenterServiceImpl.SYSTEM_OPERATOR_ID,
+                new ReportGenerateInput(reportType, 2, 0L, start.toString(), end.toString()));
+        sendDigestQuietly(globalView, reportType, null, null);
+        return rows.size() + 1;
     }
 
     private Timestamp[] dbWindow(String startExpr, String endExpr) {
@@ -107,14 +134,25 @@ public class ReportGenerateServiceImpl implements ReportGenerateService {
 
 
     private void sendDigestQuietly(ReportView view, int reportType) {
+        sendDigestQuietly(view, reportType, null, null);
+    }
+
+    /**
+     * Digest send for one snapshot row. Name and recipients may be prefetched from
+     * the batched sweep lookups; the single-row fallbacks keep behavior identical
+     * when a project disappears between the active list and the lookup.
+     */
+    private void sendDigestQuietly(ReportView view, int reportType,
+                                   String prefetchedName, LinkedHashSet<Long> prefetchedRecipients) {
         try {
             String typeName = reportType == 1 ? "周报" : "月报";
             String summary = digestSummary(view.payloadJson());
             String period = view.periodStart().toLocalDate() + " ~ " + view.periodEnd().toLocalDate();
             if (view.scopeType() != null && view.scopeType() == 1) {
-                String name = projectName(view.scopeId());
+                String name = prefetchedName != null ? prefetchedName : projectName(view.scopeId());
                 String title = typeName + "摘要：" + name + "（" + period + "）";
-                for (Long userId : projectOwners.resolveWithCreator(view.scopeId())) {
+                for (Long userId : prefetchedRecipients != null
+                        ? prefetchedRecipients : projectOwners.resolveWithCreator(view.scopeId())) {
                     notify(userId, view.scopeId(), view.id(), title, summary);
                 }
             } else {

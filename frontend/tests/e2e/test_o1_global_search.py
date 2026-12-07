@@ -2,7 +2,7 @@
 import pytest
 from playwright.sync_api import expect
 
-from conftest import assert_no_errors, inject_token
+from conftest import MOUNT_BUDGET_MS, assert_no_errors, inject_token
 
 
 
@@ -65,7 +65,7 @@ def test_o1_ctrl_k_search(page, collectors, o1_data):
         inp.fill(o1_data["token"])
         body = page.locator('[data-test="global-search-body"]')
         for label in ("用例", "需求点", "缺陷", "项目"):
-            expect(body.locator(".gs-group-title").filter(has_text=label)).to_be_visible(timeout=10000)
+            expect(body.locator(".gs-group-title").filter(has_text=label)).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(body.locator("mark.gs-mark").first).to_be_visible(timeout=5000)
         # The pinned ask row legitimately sits in the first DOM slot while the
         # input is non-blank, so the contract to assert is the first RESULT row
@@ -74,8 +74,8 @@ def test_o1_ctrl_k_search(page, collectors, o1_data):
         first_result = body.locator('[data-test="global-search-row-cases"]').first
         expect(first_result).to_contain_text(f"O1搜索用例{o1_data['token']}", timeout=5000)
         page.keyboard.press("Enter")
-        page.wait_for_url("**/cases/**", timeout=10000)
-        expect(page.locator('[data-test="case-detail-root"]')).to_be_visible(timeout=10000)
+        page.wait_for_url("**/cases/**", timeout=MOUNT_BUDGET_MS)
+        expect(page.locator('[data-test="case-detail-root"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="detail-title"]')).to_contain_text(
             f"O1搜索用例{o1_data['token']}")
         expect(page.locator('[data-test="global-search-dialog"]')).not_to_be_visible()
@@ -92,10 +92,10 @@ def test_o1_row_navigate(page, collectors, o1_data):
         inp = _open_search(page)
         inp.fill(o1_data["token"])
         proj_row = page.locator('[data-test="global-search-row-projects"]').first
-        expect(proj_row).to_be_visible(timeout=10000)
+        expect(proj_row).to_be_visible(timeout=MOUNT_BUDGET_MS)
         proj_row.click()
-        page.wait_for_url(f"**/projects/{o1_data['pid']}**", timeout=10000)
-        expect(page.locator('[data-test="env-table"]')).to_be_visible(timeout=10000)
+        page.wait_for_url(f"**/projects/{o1_data['pid']}**", timeout=MOUNT_BUDGET_MS)
+        expect(page.locator('[data-test="env-table"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # 2. Click the requirement row → keyword prefilled and filtered on the
         # host page. Assertion corrected against the live router: the tab hop
@@ -105,17 +105,17 @@ def test_o1_row_navigate(page, collectors, o1_data):
         inp = _open_search(page)
         inp.fill(o1_data["token"])
         req_row = page.locator('[data-test="global-search-row-requirements"]').first
-        expect(req_row).to_be_visible(timeout=10000)
+        expect(req_row).to_be_visible(timeout=MOUNT_BUDGET_MS)
         req_row.click()
-        page.wait_for_url("**/requirements?*", timeout=10000)
+        page.wait_for_url("**/requirements?*", timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="req-filter-keyword"]')).to_have_value(
             f"O1搜索需求{o1_data['token']}", timeout=5000)
         expect(page.locator('[data-test="req-table"]')).to_contain_text(
-            f"O1搜索需求{o1_data['token']}", timeout=10000)
+            f"O1搜索需求{o1_data['token']}", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese fixture text is the assertion target
 
         inp = _open_search(page)
         inp.fill("绝对不存在的关键字zzz" + o1_data["token"])
-        expect(page.locator('[data-test="global-search-empty"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="global-search-empty"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.keyboard.press("Escape")
         expect(page.locator('[data-test="global-search-dialog"]')).not_to_be_visible()
 
@@ -133,7 +133,7 @@ def test_o1_trigger_button(page, collectors, o1_data):
         inp = page.locator('[data-test="global-search-input"]')
         inp.fill(o1_data["token"])
         expect(page.locator('[data-test="global-search-row-cases"]').first).to_be_visible(
-            timeout=10000)
+            timeout=MOUNT_BUDGET_MS)
 
         assert_no_errors(collectors, "O1 顶栏入口唤起")
     finally:

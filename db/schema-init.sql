@@ -30797,6 +30797,22 @@ UPDATE tp_sys_config SET description = 'A-1 自然语言建 Mock 分开关：默
  WHERE config_key = 'ai.mock.nl-stub'
    AND description IS DISTINCT FROM 'A-1 自然语言建 Mock 分开关：默认开；与总闸 ai.mock.enabled 做与运算，任一关则拒绝创建草稿任务（报错说明原因+审计留痕）'; -- no-cjk-keep: reader-facing zh-CN config copy stored as ledger data
 
+-- ################ V849__retire_vision_legacy_keys.sql ################
+-- Retires the free-form vision keys after the data-source switch landed: visual
+-- locate, visual read, chat attachments, failure screenshots, document images,
+-- failure attribution and popup rule learning all resolve their model now from
+-- the model catalogue (type-3 rows managed on the LLM Configs page), so the
+-- legacy system-config keys ai.vision.model / ai.classify.model have no reader
+-- left in the runtime and their rows must disappear on every deployed database.
+--
+-- Idempotency contract (the upgrade command may be replayed on the same database):
+--   * DELETE by key is naturally idempotent: a replay removes zero rows because
+--     the keys are already absent
+--   * only the two retired keys are touched; no other system-config row changes
+--   * fresh installs reach the same end state because this migration replays as
+--     part of the shipped migration set
+DELETE FROM tp_sys_config WHERE config_key IN ('ai.vision.model', 'ai.classify.model');
+
 -- ################ patch section: objects first executed by hand (DDL verified against the dev database, never captured as migrations) ################
 CREATE SEQUENCE IF NOT EXISTS tp_plan_deviation_id_seq;
 CREATE TABLE IF NOT EXISTS tp_plan_deviation (

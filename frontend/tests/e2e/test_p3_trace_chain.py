@@ -54,10 +54,9 @@ def _insert_batch_exec(api, pid, case_id, uniq):
 
 
 def _open_req_page(page):
-    # Requirements leaf retired into the /extraction host tab (routes.ts AN-5
-    # redirect); navigate the host leaf then switch tabs (k7 spectrum).
-    nav_to(page, "需求提取", "/extraction", '[data-test="extraction-tabs"]', submenu="设计用例")
-    page.locator('[data-test="extraction-tab-requirements"]').click()
+    # Requirement ledger re-anchored: standalone /requirements page, the
+    # menu leaf navigates straight to it. Same spectrum as f6/k7.
+    nav_to(page, "需求点管理", "/requirements", '[data-test="req-page"]', submenu="设计用例")  # no-cjk-keep: Chinese menu-label literals are the click targets
     expect(page.locator('[data-test="project-ctx-select"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
 

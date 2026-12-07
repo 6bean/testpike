@@ -22,6 +22,7 @@ import com.sixbean.testpike.core.reportcenter.api.dto.ReportListItem;
 import com.sixbean.testpike.core.reportcenter.api.dto.ReportQuery;
 import com.sixbean.testpike.core.reportcenter.api.dto.ReportView;
 import com.sixbean.testpike.core.reportcenter.domain.component.CaliberBlockRunner;
+import com.sixbean.testpike.core.reportcenter.domain.component.ReportSweepBatchSupport;
 import com.sixbean.testpike.core.reportcenter.domain.component.ReportCsvWriter;
 import com.sixbean.testpike.core.reportcenter.domain.component.ReportExportSupport;
 import com.sixbean.testpike.core.reportcenter.domain.service.ReportCenterService;
@@ -49,13 +50,9 @@ import java.util.Map;
 public class ReportCenterServiceImpl implements ReportCenterService {
 
     
-    private static final List<String> SNAPSHOT_CODES = List.of(
-            "pass-rate", "defect-density", "req-coverage", "ai-accept-rate",
-            "exec-p95", "token-cost-window", "feedback-reject-type", "fix-adopt-rate");
+    private static final List<String> SNAPSHOT_CODES = ReportSweepBatchSupport.SNAPSHOT_CODES;
 
-    
-    private static final List<String> DISTRIBUTION_CODES = List.of("feedback-reject-type",
-            "compliance-framework-dist");
+    private static final List<String> DISTRIBUTION_CODES = ReportSweepBatchSupport.DISTRIBUTION_CODES;
 
     /**
      * Codes written into every snapshot: the scalar set plus any distribution
@@ -63,17 +60,7 @@ public class ReportCenterServiceImpl implements ReportCenterService {
      * blocks the payload carries, so every registered distribution code must be
      * assembled here or the page can never show it.
      */
-    private static final List<String> ASSEMBLED_CODES = assembledCodes();
-
-    private static List<String> assembledCodes() {
-        List<String> codes = new ArrayList<>(SNAPSHOT_CODES);
-        for (String code : DISTRIBUTION_CODES) {
-            if (!codes.contains(code)) {
-                codes.add(code);
-            }
-        }
-        return List.copyOf(codes);
-    }
+    private static final List<String> ASSEMBLED_CODES = ReportSweepBatchSupport.ASSEMBLED_CODES;
 
     
     public static final long SYSTEM_OPERATOR_ID = 0L;
@@ -97,6 +84,7 @@ public class ReportCenterServiceImpl implements ReportCenterService {
     private final ProgramLensScope programLensScope;
     private final ProgramService programService;
     private final CaliberBlockRunner caliberBlockRunner;
+    private final ReportSweepBatchSupport reportSweepBatchSupport;
 
     public ReportCenterServiceImpl(NamedParameterJdbcTemplate named,
                                    ProjectService projectService,
@@ -105,7 +93,8 @@ public class ReportCenterServiceImpl implements ReportCenterService {
                                    AuditLogService auditLogService,
                                    ProgramLensScope programLensScope,
                                    ProgramService programService,
-                                   CaliberBlockRunner caliberBlockRunner) {
+                                   CaliberBlockRunner caliberBlockRunner,
+                                   ReportSweepBatchSupport reportSweepBatchSupport) {
         this.named = named;
         this.projectService = projectService;
         this.objectMapper = objectMapper;
@@ -114,6 +103,7 @@ public class ReportCenterServiceImpl implements ReportCenterService {
         this.programLensScope = programLensScope;
         this.programService = programService;
         this.caliberBlockRunner = caliberBlockRunner;
+        this.reportSweepBatchSupport = reportSweepBatchSupport;
     }
 
     @Override
@@ -432,52 +422,30 @@ public class ReportCenterServiceImpl implements ReportCenterService {
     
     private String buildPayload(long reportType, long scopeType, long scopeId,
                                 LocalDateTime start, LocalDateTime end) {
-        ObjectNode root = objectMapper.createObjectNode();
-        root.put("report_type", reportType == 1 ? "weekly" : "monthly");
-        root.putObject("scope")
-                .put("type", switch ((int) scopeType) {
-                    case 1 -> "project";
-                    case 3 -> "program";
-                    default -> "global";
-                })
-                .put("id", scopeId);
-        root.putObject("period").put("start", start.toString()).put("end", end.toString());
-        ObjectNode calibers = root.putObject("calibers");
         // Program dimension : one set fetch from ProgramService (single source),
         // handed to every scoped caliber as the conjunctive :projectIds parameter.
         String projectSetParam = scopeType == 3
                 ? CaliberService.projectSetParam(programService.listProjectIds(scopeId))
                 : null;
+        Map<String, ObjectNode> blocks = new LinkedHashMap<>();
         for (String code : ASSEMBLED_CODES) {
-            calibers.set(code, caliberBlock(code, scopeType, scopeId, projectSetParam, start, end));
+            blocks.put(code, caliberBlock(code, scopeType, scopeId, projectSetParam, start, end));
         }
-        root.put("caliber_registry_size", CaliberService.listAll().size());
-        try {
-            return objectMapper.writeValueAsString(root);
-        } catch (Exception e) {
-            throw new ServiceException("报表 payload 序列化失败；请稍后在「报表中心」重新「手动补生成」，仍失败请联系管理员在「系统配置」核查口径注册表", BizErrorCode.INTERNAL_ERROR, e)
-                 .withMessageKey("report.snapshot.payload_serialize_failed");
-        }
+        String scopeKind = switch ((int) scopeType) {
+            case 1 -> "project";
+            case 3 -> "program";
+            default -> "global";
+        };
+        // Envelope assembly is shared with the grouped sweep (single source).
+        return reportSweepBatchSupport.envelopePayload(reportType, scopeKind, scopeId, start, end, blocks);
     }
 
     
     private ObjectNode caliberBlock(String code, long scopeType, long scopeId,
                                     String projectSetParam,
                                     LocalDateTime start, LocalDateTime end) {
-        Map<String, Object> params = new HashMap<>();
-        for (String p : CaliberService.require(code).namedParams()) {
-            params.put(p, switch (p) {
-                // Program dimension: the single-project key stays NULL; the set key
-                // carries the program's project ids (bigint[] literal, R40 helper).
-                case "projectId" -> scopeType == 3 || scopeId == 0 ? null : scopeId;
-                case "projectIds" -> projectSetParam;
-                case "fromTime" -> start;
-                case "toTime" -> end;
-                default -> throw new ServiceException(
-                        "报表快照不支持口径 " + code + " 的参数: " + p + "（注册表新增口径需同步快照装配）；请联系管理员在「系统配置」核查口径注册表后重新生成",
-                        BizErrorCode.INTERNAL_ERROR).withMessageKey("report.scope.code_unsupported", code, p);
-            });
-        }
+        Map<String, Object> params = caliberBlockRunner.snapshotParams(
+                code, scopeType == 3 || scopeId == 0 ? null : scopeId, projectSetParam, start, end);
         // Run + block assembly live in CaliberBlockRunner (single source shared with
         // the program overview endpoint — this pipeline must never exist twice).
         return DISTRIBUTION_CODES.contains(code)
