@@ -7,7 +7,7 @@ package com.sixbean.testpike.aiservice.llm.api.dto;
  * fix hint (R63 three-element guidance, W6: no internal wording here).
  *
  * @param ok               whether the provider answered the probe call
- * @param errorType        machine token: connect_refused / timeout / auth_failed /
+ * @param errorType        machine token: connect_refused / timeout / auth_failed / account_blocked /
  *                         model_not_found / rate_limited / provider_error /
  *                         invalid_config; null when ok
  * @param errorDetail      provider-side reason (status kept in the text);

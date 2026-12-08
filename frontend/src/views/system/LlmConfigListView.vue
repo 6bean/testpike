@@ -723,6 +723,7 @@ const PROBE_REPAIR_KEYS: Record<string, string> = {
   connect_refused: 'repairConnectRefused',
   timeout: 'repairTimeout',
   auth_failed: 'repairAuthFailed',
+  account_blocked: 'repairAccountBlocked',
   model_not_found: 'repairModelNotFound',
   rate_limited: 'repairRateLimited',
   provider_error: 'repairProviderError',

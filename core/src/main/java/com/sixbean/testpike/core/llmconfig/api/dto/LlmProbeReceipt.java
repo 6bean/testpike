@@ -8,7 +8,7 @@ package com.sixbean.testpike.core.llmconfig.api.dto;
  * kept in the prose and no credentials.
  *
  * @param ok               whether the provider answered the probe call
- * @param errorType        connect_refused / timeout / auth_failed / model_not_found /
+ * @param errorType        connect_refused / timeout / auth_failed / account_blocked / model_not_found /
  *                         rate_limited / provider_error / invalid_config; null when ok
  * @param errorDetail      provider-side reason text; never contains credentials
  * @param headersMs        elapsed until response headers; null when absent
