@@ -20,6 +20,7 @@ import base64
 from playwright.sync_api import expect
 
 from conftest import ADMIN_PASSWORD, BASE_URL, assert_no_errors, inject_user_token, sql_query
+from conftest import MOUNT_BUDGET_MS
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 from run_replay_tail_support import open_replay_tail_window, wait_for_rendered_rows
 from test_document_parse_visibility import _mk_project, _upload_image, _wait_terminal_parse
@@ -72,7 +73,7 @@ def test_parse_detail_revisit_journey(page, collectors, api_client, uniq):
     expect(page.locator('[data-test="doc-list-page"]')).to_be_visible(timeout=15000)
 
     row = page.locator('[data-test="doc-table"] tbody tr').filter(has_text=name)
-    expect(row).to_be_visible(timeout=10000)
+    expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)
     door = row.locator('[data-test="ra-parseDetail"]')
     if door.count() == 0:
         # action overflow branch: reachable through the more-menu, never
@@ -89,7 +90,7 @@ def test_parse_detail_revisit_journey(page, collectors, api_client, uniq):
           f"scroll=client={gauge['scroll']}={gauge['client']} gutter={gauge['gutter']} "
           f"footerVisible={gauge['footerVisible']}")
     table = dialog.locator('[data-test="run-history-table"]')
-    expect(table).to_be_visible(timeout=10000)
+    expect(table).to_be_visible(timeout=MOUNT_BUDGET_MS)
     assert table.locator("tbody tr").count() == len(trail), \
         f"运行清单行数与台账 run 数不符: 页面 {table.locator('tbody tr').count()} vs 台账 {len(trail)}"
 

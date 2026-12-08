@@ -30,7 +30,7 @@ import uuid
 from urllib.parse import quote
 
 import pytest
-from conftest import assert_no_errors, inject_token, sql_query
+from conftest import assert_no_errors, inject_token, sql_query, MOUNT_BUDGET_MS
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 from playwright.sync_api import expect
 from r81_doors_shared import open_page
@@ -163,12 +163,12 @@ def test_eval_set_door(page, collectors):
         # see no phantom scrollbar and no reserved gutter.
         page.locator("[data-test='evalset-qagen-btn']").click()
         wizard = page.locator("[data-test='qagen-wizard-dialog']")
-        expect(wizard).to_be_visible(timeout=20000)
+        expect(wizard).to_be_visible(timeout=MOUNT_BUDGET_MS)
         gauge = assert_dialog_zero_phantom_scrollbar(
             page, '[data-test="qagen-wizard-dialog"]')
         print(f"[GAUGE] qagen-wizard-dialog {gauge}")
         wizard.locator(".el-dialog__headerbtn").click()
-        expect(wizard).to_be_hidden(timeout=10000)
+        expect(wizard).to_be_hidden(timeout=MOUNT_BUDGET_MS)
 
         # 2. Keyword narrowing shrinks the visible rows and lands in the URL.
         page.locator("[data-test='evalset-keyword-input']").fill(seed["marker_a"])

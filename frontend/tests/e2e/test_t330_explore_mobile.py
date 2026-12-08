@@ -3,6 +3,7 @@
 from playwright.sync_api import expect
 
 from conftest import pick_project_in_header, assert_no_errors, sql_query, _set_sys_config_value, get_sys_config_value, BASE_URL
+from conftest import MOUNT_BUDGET_MS
 from dialog_geom import gauge_dialog
 
 
@@ -49,7 +50,7 @@ def test_explore_app_mode_form(logged_in, collectors, api_client, uniq):
         _make_env(api_client, pid, f"STG{uniq[:6]}", 3)
 
         page.goto(f"{BASE_URL}/#/explore", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="explore-list-page"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="explore-list-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         pick_project_in_header(page, f"B9M探索_{uniq[:10]}")
 
         page.locator('[data-test="explore-create"]').click()
@@ -94,7 +95,7 @@ def test_explore_app_gate_reject_message(logged_in, collectors, api_client, uniq
         _make_env(api_client, pid, f"DEV{uniq[:6]}", 1)
 
         page.goto(f"{BASE_URL}/#/explore", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="explore-list-page"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="explore-list-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         pick_project_in_header(page, f"B9M探索_{uniq[:10]}")
 
         page.locator('[data-test="explore-create"]').click()

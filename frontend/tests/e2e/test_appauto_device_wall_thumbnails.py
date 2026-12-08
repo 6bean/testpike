@@ -1,11 +1,10 @@
 
 import json
 import os
-import subprocess
 import time
 
 import pytest
-from conftest import BASE_URL, assert_no_errors, inject_token, redis_cli, sql_query
+from conftest import BASE_URL, assert_no_errors, inject_token, redis_cli, sql_query, MOUNT_BUDGET_MS
 from playwright.sync_api import expect
 
 from test_t304_monitor_window import _JPEG_B64
@@ -79,21 +78,21 @@ def test_device_wall_thumbnail_three_states(page, api_client, collectors, uniq):
 
         page.route(injected_url, _fault)
         page.goto(f"{BASE_URL}/#/appauto/devices?projectId={pid}", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="device-wall-page"]')).to_be_visible(timeout=15000)
+        expect(page.locator('[data-test="device-wall-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         expect(_row(page, f"墙缩略机idle{uniq}").locator('[data-test="device-wall-thumb-idle"]'))\
-            .to_contain_text("无在跑任务", timeout=20000)
+            .to_contain_text("无在跑任务", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
         expect(_row(page, f"墙缩略机noframe{uniq}").locator('[data-test="device-wall-thumb-idle"]'))\
-            .to_contain_text(f"任务 #{noframe_tid}", timeout=20000)
+            .to_contain_text(f"任务 #{noframe_tid}", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
         img = _row(page, f"墙缩略机live{uniq}").locator('[data-test="device-wall-thumb"]')
-        expect(img).to_be_visible(timeout=20000)
+        expect(img).to_be_visible(timeout=MOUNT_BUDGET_MS)
         assert img.get_attribute("src", timeout=5000).startswith("data:image")
         assert img.evaluate("el => el.complete && el.naturalWidth > 0"), "LIVE 帧未真正解码渲染"
 
         expect(_row(page, f"墙缩略机flaky{uniq}").locator('[data-test="device-wall-thumb-failed"]'))\
-            .to_be_visible(timeout=20000)
+            .to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         page.unroute(injected_url)
         expect(_row(page, f"墙缩略机flaky{uniq}").locator('[data-test="device-wall-thumb-idle"]'))\

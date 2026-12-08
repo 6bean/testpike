@@ -6,6 +6,7 @@ import httpx
 import pytest
 from conftest import (ADMIN_PASSWORD, API_ORIGIN, BASE_URL, api_login, assert_no_errors,
                       open_journey_leaf, sql_query as sql)
+from conftest import MOUNT_BUDGET_MS
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 from playwright.sync_api import expect
 
@@ -34,7 +35,7 @@ def test_cluster_upgrade_center(page, collectors):
 
     try:
         open_journey_leaf(page, "menu-upgrade-center", "system")
-        expect(page.locator('[data-test="upgrade-center-page"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="upgrade-center-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         count0 = sql("SELECT count(*) FROM tp_release_manifest")
         if count0 == "0":
@@ -61,7 +62,7 @@ def test_cluster_upgrade_center(page, collectors):
 
         page.reload(wait_until="domcontentloaded")
         banner = page.locator('[data-test="upgrade-version-banner"]')
-        expect(banner).to_be_visible(timeout=10000)
+        expect(banner).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="upgrade-banner-version"]')).to_have_text(version)
         expect(page.locator('[data-test="upgrade-banner-range"]')).to_contain_text("0.0.0")
 

@@ -120,7 +120,7 @@ def test_chat_group_door_one_click_batch_accept_with_deselection(
         # line by line (2 landed with a version, 1 untouched — never a bare ok).
         apply_btn.click()
         receipt = group.locator('[data-test="draft-group-receipt"]')
-        expect(receipt.locator('[data-outcome="landed"]')).to_have_count(2, timeout=20000)
+        expect(receipt.locator('[data-outcome="landed"]')).to_have_count(2, timeout=MOUNT_BUDGET_MS)
         # Every row of the group is answered — the untouched one is named too
         # (never silently dropped from the receipt).
         expect(receipt.locator('.group-receipt-line')).to_have_count(3)
@@ -141,7 +141,7 @@ def test_chat_group_door_one_click_batch_accept_with_deselection(
         # Full reload: the group ledger persists, and the unticked card keeps
         # its own single door (the group did not swallow it).
         page.goto(f"{BASE_URL}/#/ai/chat?projectId={pid}", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="chat-draft-group"]')).to_be_visible(timeout=20000)
+        expect(page.locator('[data-test="chat-draft-group"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         single = page.locator('[data-test="chat-draft-card"]') \
             .filter(has_text=TITLES[2])
         expect(single).to_be_visible(timeout=15000)

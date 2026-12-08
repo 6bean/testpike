@@ -25,7 +25,7 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import expect
 
-from conftest import (  # noqa: F401 - shared chain helpers
+from conftest import (MOUNT_BUDGET_MS,   # noqa: F401 - shared chain helpers
     API_ORIGIN,
     BASE_URL,
     assert_no_errors,
@@ -125,7 +125,7 @@ def test_apitest_refuses_run_without_environment(page, collectors, api_client, u
         assert _run_rows(req_id) == 0, "fixture project already had run rows"
 
         _land(page, pid, profile, suffix)
-        expect(page.locator(ENV_SELECT)).to_be_visible(timeout=20000)
+        expect(page.locator(ENV_SELECT)).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # -- Act 1: save-and-run on a project with no profile at all
         page.locator(SAVE_AND_RUN).click()
@@ -148,7 +148,7 @@ def test_apitest_refuses_run_without_environment(page, collectors, api_client, u
                 "browsers": "chromium", "versionSnapshot": f"eg-{suffix}-{idx}"}))
 
         _land(page, pid, profile, suffix)
-        expect(page.locator(ENV_SELECT)).to_be_visible(timeout=20000)
+        expect(page.locator(ENV_SELECT)).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # -- Act 3: profiles exist but none selected -> "pick one" wording
         page.locator(SAVE_AND_RUN).click()

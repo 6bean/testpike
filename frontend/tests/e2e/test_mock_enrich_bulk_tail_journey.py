@@ -34,7 +34,7 @@ import time
 import httpx
 from playwright.sync_api import expect
 
-from conftest import API_BASE, BASE_URL, assert_no_errors, sql_query
+from conftest import API_BASE, BASE_URL, assert_no_errors, sql_query, MOUNT_BUDGET_MS
 from dialog_geom import (
     assert_dialog_zero_phantom_scrollbar,
     assert_fixed_panel_zero_phantom_scrollbar,
@@ -201,7 +201,7 @@ def _purge(api_client, pid, space_id):
 
 def _tail_window(page):
     window = page.locator('[data-test="mock-ai-job-tail-drawer"]')
-    expect(window).to_be_visible(timeout=20000)
+    expect(window).to_be_visible(timeout=MOUNT_BUDGET_MS)
     # The process tail is a fixed-height scrolling panel (R62), not a
     # dialog/drawer body, so it measures through the panel branch.
     gauge = assert_fixed_panel_zero_phantom_scrollbar(
@@ -218,7 +218,7 @@ def _frame_area(window):
 def _open_jobs_panel(page):
     page.locator('[data-test="mock-docs-ai-jobs"]').click()
     panel = page.locator('[data-test="mock-ai-jobs-drawer"]')
-    expect(panel).to_be_visible(timeout=10000)
+    expect(panel).to_be_visible(timeout=MOUNT_BUDGET_MS)
     gauge = assert_dialog_zero_phantom_scrollbar(
         page, '[data-test="mock-ai-jobs-drawer"]')
     print(f"[GAUGE] mock-ai-jobs-drawer {gauge}")
@@ -240,7 +240,7 @@ def test_mock_enrich_bulk_filing_journey(logged_in, collectors, api_client, uniq
     try:
         page.goto(f"{BASE_URL}/#/mock/spaces/{space_id}?projectId={pid}&tab=docs",
                   wait_until="domcontentloaded")
-        expect(page.locator('[data-test="mock-docs-page"]')).to_be_visible(timeout=20000)
+        expect(page.locator('[data-test="mock-docs-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         page.locator('[data-test="mock-docs-ai-bulk"]').click()
         dialog = page.locator('[data-test="mock-ai-bulk-dialog"]')
@@ -254,7 +254,7 @@ def test_mock_enrich_bulk_filing_journey(logged_in, collectors, api_client, uniq
         # state) before counting selectors - otherwise the loading beat reads
         # as a missing picker.
         picker = dialog.locator('[data-test="mock-ai-bulk-spec"]')
-        expect(picker).to_be_visible(timeout=15000)
+        expect(picker).to_be_visible(timeout=MOUNT_BUDGET_MS)
         assert dialog.locator('.el-select').count() == 1, (
             "the bulk form carries a second selector besides the contract version")
 
@@ -284,7 +284,7 @@ def test_mock_enrich_bulk_filing_journey(logged_in, collectors, api_client, uniq
         expect(page.locator('[data-test="mock-ai-job-tail-drawer"]')).to_be_hidden(timeout=30000)
         panel = _open_jobs_panel(page)
         card = panel.locator('[data-test="mock-ai-job-card"]').first
-        expect(card).to_contain_text(f"#{job_id}", timeout=10000)
+        expect(card).to_contain_text(f"#{job_id}", timeout=MOUNT_BUDGET_MS)
         assert card.locator('[data-test="mock-ai-job-tail"]').count() == 1, (
             "the settled job lost its process-detail revisit entry")
         body_text = page.locator('[data-test="mock-docs-page"]').inner_text() + panel.inner_text()
@@ -349,7 +349,7 @@ def test_mock_enrich_bulk_tail_worstcase_revisit(logged_in, collectors, api_clie
 
         page.goto(f"{BASE_URL}/#/mock/spaces/{space_id}?projectId={pid}&tab=docs&job={job_id}",
                   wait_until="domcontentloaded")
-        expect(page.locator('[data-test="mock-docs-page"]')).to_be_visible(timeout=20000)
+        expect(page.locator('[data-test="mock-docs-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         # The deep link opens that run's tail on its own - no extra click.
         window = _tail_window(page)
         page.wait_for_selector(".task-tail-row", timeout=30000)
@@ -377,9 +377,9 @@ def test_mock_enrich_bulk_tail_worstcase_revisit(logged_in, collectors, api_clie
         assert overflow > 120, f"frame area does not overflow: {overflow}px"
         area.evaluate("el => { el.scrollTop = Math.max(el.scrollHeight - el.clientHeight - 120, 0); }")
         page.wait_for_timeout(3000)
-        expect(window.locator('[data-test="task-tail-paused"]')).to_be_visible(timeout=20000)
+        expect(window.locator('[data-test="task-tail-paused"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         window.locator('[data-test="task-tail-jump-latest"]').click()
-        expect(window.locator('[data-test="task-tail-paused"]')).to_be_hidden(timeout=10000)
+        expect(window.locator('[data-test="task-tail-paused"]')).to_be_hidden(timeout=MOUNT_BUDGET_MS)
         # The DOM is a bounded sliding window (rows ~= visible + buffers),
         # so "returned to the tail" is proven by geometry, not by row count:
         # follow resumes and the scroll sits at the newest frame.
@@ -429,7 +429,7 @@ def test_mock_bulk_enable_journey_click_budget(logged_in, collectors, api_client
     try:
         page.goto(f"{BASE_URL}/#/mock/spaces/{space_id}?projectId={pid}&tab=docs",
                   wait_until="domcontentloaded")
-        expect(page.locator('[data-test="mock-docs-page"]')).to_be_visible(timeout=20000)
+        expect(page.locator('[data-test="mock-docs-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # Click 1: the workbench entry opens the shared wizard in its
         # default list-pick mode - no mode switch before the budget starts.
@@ -449,7 +449,7 @@ def test_mock_bulk_enable_journey_click_budget(logged_in, collectors, api_client
         # door is live without any further selection click.
         dialog.locator('[data-test="stub-direct-preview-btn"]').click()
         clicks += 1
-        expect(dialog.locator('[data-test="stub-direct-card"]')).to_have_count(2, timeout=20000)
+        expect(dialog.locator('[data-test="stub-direct-card"]')).to_have_count(2, timeout=MOUNT_BUDGET_MS)
         expect(dialog.locator('[data-test="stub-direct-check-all"]')) \
             .to_have_class(re.compile(r"is-checked"), timeout=8000)
         expect(dialog.locator(
@@ -461,7 +461,7 @@ def test_mock_bulk_enable_journey_click_budget(logged_in, collectors, api_client
         dialog.locator('[data-test="stub-direct-import-btn"]').click()
         clicks += 1
         expect(dialog.locator('[data-test="stub-direct-done-created"]')) \
-            .to_contain_text("2", timeout=20000)
+            .to_contain_text("2", timeout=MOUNT_BUDGET_MS)
 
         assert clicks <= 4, (
             f"the bulk-enable journey costs {clicks} clicks; the ruling caps it at 4")

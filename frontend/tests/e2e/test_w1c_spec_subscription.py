@@ -13,6 +13,7 @@ from conftest import (
     pick_project_in_header,
     sql_query,
 )
+from conftest import MOUNT_BUDGET_MS
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(300)
@@ -26,7 +27,7 @@ def _api_ok(r):
 def _select_option(page, anchor, option_text):
     page.locator(f'[data-test="{anchor}"]').click()
     option = page.locator(".el-select-dropdown:visible .el-select-dropdown__item:visible").filter(has_text=option_text).first
-    expect(option).to_be_visible(timeout=10000)
+    expect(option).to_be_visible(timeout=MOUNT_BUDGET_MS)
     option.click()
 
 
@@ -55,7 +56,7 @@ def test_w1c_spec_subscription_panel(page, collectors, api_client, uniq):
         page.reload(wait_until="domcontentloaded")
         panel = _open_subscription_drawer(page, project_name)
 
-        expect(panel).to_contain_text("还没有订阅源", timeout=10000)
+        expect(panel).to_contain_text("还没有订阅源", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
         panel.locator('[data-test="sub-create-btn"]').click()
         form = page.locator('[data-test="sub-form"]')
@@ -88,7 +89,7 @@ def test_w1c_spec_subscription_panel(page, collectors, api_client, uniq):
         form.locator('[data-test="sub-name-input"]').fill(f"bad{uniq}")
         form.locator('[data-test="sub-url-input"]').fill("ftp://x/y.json")
         form.locator('[data-test="sub-form-save-btn"]').click()
-        expect(page.locator(".el-message--error")).to_contain_text("只支持 http/https", timeout=10000)
+        expect(page.locator(".el-message--error")).to_contain_text("只支持 http/https", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         page.locator('[data-test="sub-form-back-btn"]').click()
         collectors["network_4xx"] = [
             e for e in collectors["network_4xx"] if "subscriptions" not in str(e.get("url", ""))]
@@ -110,7 +111,7 @@ def test_w1c_spec_subscription_panel(page, collectors, api_client, uniq):
 
         panel.locator('[data-test="sub-table"] tbody tr').first.locator('[data-test="sub-delete-btn"]').click()
         page.locator(".el-message-box__btns button").last.click()
-        expect(panel).to_contain_text("还没有订阅源", timeout=10000)
+        expect(panel).to_contain_text("还没有订阅源", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         assert sql_query(f"SELECT count(*) FROM tp_spec_subscription WHERE project_id = {pid}") == "0", "删除未落库"
 
         assert_no_errors(collectors, "W1c 契约订阅管理面板全链")

@@ -2,6 +2,7 @@
 from playwright.sync_api import expect
 
 from conftest import BASE_URL, assert_no_errors, nav_to
+from conftest import MOUNT_BUDGET_MS
 
 
 def _open_drawer_via_topbar(page):
@@ -84,13 +85,13 @@ def test_v12_anchor_jump_from_requirement(logged_in, api_client, collectors, uni
         expect(drawer).not_to_be_visible(timeout=5000)
         page.locator('[data-test="req-title"]').fill(f"V12锚跳回归_{uniq}")
         page.locator('[data-test="req-submit"]').click()
-        expect(page.locator('[data-test="req-table"]')).to_contain_text(f"V12锚跳回归_{uniq}", timeout=10000)
+        expect(page.locator('[data-test="req-table"]')).to_contain_text(f"V12锚跳回归_{uniq}", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
         # Persistence after reload (real create path hits the DB; the retired
         # old extraction-tab bookmark must hop to the standalone ledger page
         # with the stale tab key dropped).
         page.goto(f"{BASE_URL}/#/extraction?tab=requirements", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="req-page"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="req-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         assert "/#/requirements" in page.url and "tab=" not in page.url, \
             f"old bookmark must hop to the ledger without the stale tab key: {page.url}"
         assert_no_errors(collectors, "V12 需求页锚跳直达")

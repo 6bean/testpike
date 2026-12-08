@@ -27,7 +27,7 @@ its own throwaway project; c) overlay interception is why conftest
 inject_token sets dismissed=1 — case 4 clears the key on purpose.
 """
 import pytest
-from conftest import (
+from conftest import (MOUNT_BUDGET_MS, 
     BASE_URL,
     assert_no_errors,
     inject_token,
@@ -48,7 +48,7 @@ DEMO_COLL_NAME = "tp_demo_样例编排流程_下单旅程"
 def _expect_four_hops(page):
     """The landed flow pane: exactly the seeded hops, badges from the contract."""
     pane = page.locator('[data-test="apitest-flow-pane"]')
-    expect(pane).to_be_visible(timeout=20000)
+    expect(pane).to_be_visible(timeout=MOUNT_BUDGET_MS)
     expect(page.locator('[data-test="apitest-request-rows"]')).to_have_count(0)
     expect(page.locator('[data-test="apitest-flow-row-1"]')).to_contain_text("剧本1_登录可达")
     expect(page.locator('[data-test="apitest-flow-row-2"]')).to_contain_text("剧本2_建单并提取单号")
@@ -66,7 +66,7 @@ def test_t414s5_journey_row_shows_six_cards(page, collectors):
     """Dashboard journey row shows SIX cards (the factory demo flow card among them)."""
     inject_token(page)
     row = page.locator('[data-test="journey-cards-row"]')
-    expect(row).to_be_visible(timeout=15000)
+    expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)
     expect(page.locator('[data-test^="journey-card-"]')).to_have_count(6, timeout=8000)
     expect(page.locator('[data-test="journey-card-run-flow-demo"]')).to_be_visible(timeout=8000)
     expect(page.locator('[data-test="journey-card-run-flow-demo"]')).to_contain_text("编排")
@@ -101,7 +101,7 @@ def test_t414s5_flow_empty_state_door_jumps_to_demo(page, collectors, api_client
         pick_apitest_collection(page, f"T414s5空接口集{uniq}")
         page.locator('[data-test="apitest-flow-flow-btn"]').click()
         empty = page.locator('[data-test="apitest-flow-empty"]')
-        expect(empty).to_be_visible(timeout=10000)
+        expect(empty).to_be_visible(timeout=MOUNT_BUDGET_MS)
         door = page.locator('[data-test="apitest-flow-demo-btn"] [data-test="empty-action"]')
         expect(door).to_be_visible(timeout=5000)
         expect(door).to_contain_text("跑一遍出厂剧本")
@@ -118,7 +118,7 @@ def test_t414s5_onboarding_overlay_lists_demo_journey(page, collectors):
     page.goto(f"{BASE_URL}/#/dashboard", wait_until="domcontentloaded")
     page.reload(wait_until="domcontentloaded")
     overlay = page.locator('[data-test="onboarding-overlay"]')
-    expect(overlay).to_be_visible(timeout=15000)
+    expect(overlay).to_be_visible(timeout=MOUNT_BUDGET_MS)
     expect(page.locator('[data-test^="onboarding-item-"]')).to_have_count(6, timeout=8000)
     item = page.locator('[data-test="onboarding-item-run-flow-demo"]')
     expect(item).to_be_visible(timeout=8000)

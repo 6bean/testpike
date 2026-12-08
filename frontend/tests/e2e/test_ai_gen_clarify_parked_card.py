@@ -32,7 +32,6 @@ run on every face; --headless=new posture comes from conftest.
 import json
 import uuid
 
-import pytest
 from conftest import BASE_URL, assert_no_errors, pick_project_in_header, sql_query, MOUNT_BUDGET_MS
 from issues_monitor import assert_no_browser_issues
 from playwright.sync_api import expect
@@ -97,7 +96,7 @@ def test_ai_gen_parked_card_cold_load(logged_in, collectors, api_client, uniq):
         _open_parked_task(page, name, task_id)
 
         card = page.locator('[data-test="ai-gen-ask-card"]')
-        expect(card).to_be_visible(timeout=20000)
+        expect(card).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="chat-clarify-question"]')).to_have_text(ASK_QUESTION)
         expect(page.locator('[data-test^="chat-clarify-option-"]')).to_have_count(len(ASK_OPTIONS))
         # the status block names the parked state in the user's words
@@ -120,10 +119,10 @@ def test_ai_gen_parked_card_answer_resumes(logged_in, collectors, api_client, un
 
         _open_parked_task(page, name, task_id)
         card = page.locator('[data-test="ai-gen-ask-card"]')
-        expect(card).to_be_visible(timeout=20000)
+        expect(card).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         page.locator('[data-test="chat-clarify-option-0"]').click()
-        expect(card).to_be_hidden(timeout=20000)
+        expect(card).to_be_hidden(timeout=MOUNT_BUDGET_MS)
 
         resumed = sql_query(f"SELECT status FROM tp_ai_task WHERE id = {task_id}")
         assert resumed.strip() == "1", f"task must return to queued through the state machine: {resumed!r}"

@@ -6,6 +6,7 @@ import pytest
 from playwright.sync_api import expect
 
 from conftest import assert_no_errors, hard_goto, sql_query
+from conftest import MOUNT_BUDGET_MS
 
 
 pytestmark = pytest.mark.xdist_group("kb-admin")
@@ -67,7 +68,7 @@ def test_kb_list_filters_reload(logged_in, api_client, collectors):
 
         page.locator('[data-test="project-ctx-select"]').click()
         page.locator(f".el-select-dropdown:visible .el-select-dropdown__item:has-text('KB台账_{uniq}')").first.click()
-        expect(_table_rows(page)).to_have_count(1, timeout=10000)
+        expect(_table_rows(page)).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         expect(_table_rows(page).first).to_contain_text(f"KBSEED用例_{uniq}")
 
         page.locator('[data-test="kb-source-select"]').click()
@@ -75,7 +76,7 @@ def test_kb_list_filters_reload(logged_in, api_client, collectors):
         expect(_table_rows(page)).to_have_count(1)
         page.locator('[data-test="kb-source-select"]').click()
         page.locator(".tp-kb-source-popper .el-select-dropdown__item:has-text('术语')").first.click()
-        expect(page.locator('[data-test="empty-state"]').first).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="empty-state"]').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         assert_no_errors(collectors, "kb list/filters/reload")
     finally:

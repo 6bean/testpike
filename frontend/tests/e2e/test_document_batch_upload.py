@@ -17,7 +17,7 @@ import time
 
 from playwright.sync_api import expect
 
-from conftest import BASE_URL, whitelist_expected_reject
+from conftest import BASE_URL, whitelist_expected_reject, MOUNT_BUDGET_MS
 from doc_page_fixtures import DOC_PAGE, ensure_upload_set, upload_doc
 
 UPLOAD_TRIGGER = '[data-test="doc-upload-btn"]'
@@ -51,8 +51,8 @@ def _open_dialog(page, pid):
     # itself is instant once the main thread is free.
     page.goto(f"{BASE_URL}/#/documents?projectId={pid}", wait_until="domcontentloaded")
     page.reload(wait_until="domcontentloaded")
-    expect(page).to_have_url(re.compile(r"#/extraction\?"), timeout=20000)
-    expect(page.locator('[data-test="doc-list-page"]')).to_be_visible(timeout=20000)
+    expect(page).to_have_url(re.compile(r"#/extraction\?"), timeout=MOUNT_BUDGET_MS)
+    expect(page.locator('[data-test="doc-list-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     btn = page.locator(UPLOAD_TRIGGER).first
     try:
         # First visit on the dev lane compiles the extraction page chunks on
@@ -123,7 +123,7 @@ def test_batch_upload_five_with_one_bad_itemizes_and_retries(logged_in, api_clie
 
         # Partial failure keeps the dialog open and itemizes exactly one row.
         rows = dialog.locator(FAILURE_ROWS)
-        expect(rows).to_have_count(1, timeout=20000)
+        expect(rows).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         # The accepted-row handoff may have opened the extract preview on
         # top; dismiss it so the retry door underneath is actionable.
         _close_auto_extract(page)
@@ -140,7 +140,7 @@ def test_batch_upload_five_with_one_bad_itemizes_and_retries(logged_in, api_clie
         # ".md" suffix — asserting it would never be satisfiable on screen.
         for i in range(1, 5):
             expect(page.locator('[data-test="doc-table"]')).to_contain_text(
-                f"good-{i}", timeout=15000)
+                f"good-{i}", timeout=MOUNT_BUDGET_MS)
         assert "zero-bytes-rejected" not in page.locator('[data-test="doc-table"]').inner_text(), (
             "rejected file must not appear in the document table")
 
@@ -200,8 +200,8 @@ def test_batch_upload_worst_case_scale_stays_paginated(logged_in, api_client, tm
         # Worst-case table face: first page bounded, total says 32, page size
         # selector/pager visible (independent detail page remains reachable).
         pager = page.locator('[data-test="doc-pagination"]')
-        expect(pager).to_be_visible(timeout=10000)
-        expect(pager).to_contain_text("32", timeout=10000)
+        expect(pager).to_be_visible(timeout=MOUNT_BUDGET_MS)
+        expect(pager).to_contain_text("32", timeout=MOUNT_BUDGET_MS)
         rows = page.locator('[data-test="doc-table"] .el-table__body tbody tr.el-table__row')
         assert rows.count() <= 20, (
             f"page must paginate instead of inlining all rows: {rows.count()}")
@@ -301,7 +301,7 @@ def test_single_upload_pending_parse_is_never_a_failure(logged_in, api_client, t
         page.locator(SUBMIT).click()
 
         info = page.locator(".el-message--info").last
-        expect(info).to_be_visible(timeout=15000)
+        expect(info).to_be_visible(timeout=MOUNT_BUDGET_MS)
         info_text = info.inner_text()
         assert PENDING_HINT in info_text, (
             f"pending row must be announced as parsing: {info_text!r}")
@@ -411,7 +411,7 @@ def test_docset_row_extract_opens_preview_and_running_set_is_gated(
         assert r.json().get("code") == "0", f"set assign failed: {r.text[:300]}"
 
         page.goto(f"{DOC_PAGE}&projectId={pid}", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="doc-list-page"]')).to_be_visible(timeout=20000)
+        expect(page.locator('[data-test="doc-list-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.locator('[data-test="doc-set-manage-btn"]').click()
         drawer = page.locator('[data-test="doc-set-manage-drawer"]')
         expect(drawer).to_be_visible(timeout=5000)
@@ -451,7 +451,7 @@ def test_docset_row_extract_opens_preview_and_running_set_is_gated(
         # masked by it. Assert the hand-off, then reopen for the running gate.
         expect(drawer).to_be_hidden(timeout=5000)
         page.keyboard.press("Escape")
-        expect(preview).to_be_hidden(timeout=10000)
+        expect(preview).to_be_hidden(timeout=MOUNT_BUDGET_MS)
         page.locator('[data-test="doc-set-manage-btn"]').click()
         expect(drawer).to_be_visible(timeout=5000)
         running_row = _set_row(drawer, set_name)

@@ -70,7 +70,7 @@ def test_r81_datafactory_doors_spectrum(page, collectors, api_client, uniq):
 
         # ── Door 1: create dialog (never submitted) ──
         create_btn = page.locator('[data-test="datafactory-create-btn"]')
-        expect(create_btn).to_be_enabled(timeout=20000)
+        expect(create_btn).to_be_enabled(timeout=MOUNT_BUDGET_MS)
         create_btn.click()
         create_dlg = page.locator('[data-test="datafactory-dialog"]')
         expect(create_dlg).to_be_visible(timeout=MOUNT_BUDGET_MS)
@@ -81,7 +81,7 @@ def test_r81_datafactory_doors_spectrum(page, collectors, api_client, uniq):
 
         # ── Door 2: detail drawer from the seeded row ──
         row = page.locator('[data-test="datafactory-table"] tbody tr', has_text=name).first
-        expect(row).to_be_visible(timeout=20000)
+        expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)
         row.locator('[data-test="datafactory-name-link"]').click()
         detail_drw = page.locator('[data-test="datafactory-detail-drawer"]')
         expect(detail_drw).to_be_visible(timeout=MOUNT_BUDGET_MS)

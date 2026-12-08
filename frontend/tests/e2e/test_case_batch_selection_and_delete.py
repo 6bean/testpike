@@ -133,7 +133,7 @@ def test_case_batch_selection_and_delete(page, collectors, api_client, uniq):
         page.locator("[data-test=\"batch-delete-submit\"]").click()
 
         result = page.locator("[data-test=\"batch-delete-result\"]")
-        expect(result).to_be_visible(timeout=20000)
+        expect(result).to_be_visible(timeout=MOUNT_BUDGET_MS)
         counts = page.locator("[data-test=\"batch-delete-counts\"]").inner_text()
         assert counts.replace(" ", "") == "2/2", f"per-case outcome should be 2 / 2, got {counts!r}"
         expect(page.locator("[data-test=\"batch-delete-failures\"]")).to_be_hidden()
@@ -142,7 +142,7 @@ def test_case_batch_selection_and_delete(page, collectors, api_client, uniq):
 
         # The list reloaded silently: eleven rows total, bar gone, no ticks.
         expect(page.locator("[data-test=\"case-pagination\"]")).to_contain_text(
-            re.compile(r"11"), timeout=20000)
+            re.compile(r"11"), timeout=MOUNT_BUDGET_MS)
         expect(_rows(page)).to_have_count(10, timeout=15000)
         expect(page.locator(BAR)).to_be_hidden()
         assert _ticked_count(page) == 0

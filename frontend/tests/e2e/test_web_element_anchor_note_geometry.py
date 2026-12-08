@@ -19,7 +19,7 @@ import uuid
 from pathlib import Path
 
 import pytest
-from conftest import BASE_URL, assert_no_errors
+from conftest import BASE_URL, assert_no_errors, MOUNT_BUDGET_MS
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 from playwright.sync_api import expect
 from web_element_ledger_kit import (DEMO_PAGE_KEY, DEMO_PAGE_URL, expand_group,
@@ -92,9 +92,9 @@ def _open_anchors_dialog(page):
         "[data-test='ledger-edit-anchors']"
     ).click()
     dialog = page.locator("[data-test='ledger-anchors-dialog']")
-    expect(dialog).to_be_visible(timeout=10000)
+    expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
     expect(dialog.locator("[data-test='anchor-editor']")).to_be_visible(
-        timeout=10000
+        timeout=MOUNT_BUDGET_MS
     )
     return dialog
 
@@ -180,6 +180,6 @@ def test_anchor_note_visible_across_viewports(logged_in, collectors, single_anch
         )
         _record_gauge(width, height, gauge)
         page.keyboard.press("Escape")
-        expect(dialog).not_to_be_visible(timeout=10000)
+        expect(dialog).not_to_be_visible(timeout=MOUNT_BUDGET_MS)
 
     assert_no_errors(collectors)

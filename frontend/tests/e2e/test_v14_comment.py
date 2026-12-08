@@ -5,6 +5,7 @@ import uuid
 from playwright.sync_api import expect
 
 from conftest import BASE_URL, assert_no_errors
+from conftest import MOUNT_BUDGET_MS
 
 PNG_BYTES = b"\x89PNG\r\n\x1a\n" + bytes(range(128))
 
@@ -32,7 +33,7 @@ def test_v14_case_host_comment_persist(logged_in, collectors, api_client):
         panel.locator('[data-test="comment-input"]').fill(text)
         expect(submit).to_be_enabled()
         submit.click()
-        expect(panel.locator('[data-test="comment-item"]').filter(has_text=text)).to_be_visible(timeout=10000)
+        expect(panel.locator('[data-test="comment-item"]').filter(has_text=text)).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         page.goto(f"{BASE_URL}/#/dashboard", wait_until="domcontentloaded")
         page.goto(f"{BASE_URL}/#/cases/{case_id}", wait_until="domcontentloaded")
@@ -45,7 +46,7 @@ def test_v14_case_host_comment_persist(logged_in, collectors, api_client):
         img_text = f"带图评论-{suffix}"
         panel.locator('[data-test="comment-input"]').fill(img_text)
         submit.click()
-        expect(page.locator('[data-test="comment-item"]').filter(has_text=img_text)).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="comment-item"]').filter(has_text=img_text)).to_be_visible(timeout=MOUNT_BUDGET_MS)
         got2 = api_client.get(f"/comments?hostType=case&hostId={case_id}").json()["data"]
         img_cid = next(g["id"] for g in got2 if g["content"] == img_text)
         atts = api_client.get(f"/comments/{img_cid}/attachments").json()["data"]

@@ -1,9 +1,8 @@
 
 import httpx
-import pytest
 from playwright.sync_api import expect
 
-from conftest import ADMIN_PASSWORD, ADMIN_USERNAME, API_BASE, BASE_URL, assert_no_errors, nav_to, row_cmd
+from conftest import ADMIN_PASSWORD, ADMIN_USERNAME, API_BASE, BASE_URL, assert_no_errors, nav_to, row_cmd, MOUNT_BUDGET_MS
 
 
 
@@ -49,7 +48,7 @@ def test_n1_login_lockout(logged_in, collectors, api_client, uniq):
         page.evaluate("() => localStorage.removeItem('tp_access_token')")
         page.goto(f"{BASE_URL}/#/login", wait_until="domcontentloaded")
         page.reload(wait_until="domcontentloaded")
-        expect(page.locator('[data-test="login-username"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="login-username"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         for i in range(5):
             page.locator('[data-test="login-username"]').fill(username)
             page.locator('[data-test="login-password"]').fill("WrongPass1!")
@@ -73,7 +72,7 @@ def test_n1_login_lockout(logged_in, collectors, api_client, uniq):
         nav_to(page, "用户管理", "/users", '[data-test="user-page"]', submenu="系统管理")
         page.locator('[data-test="user-search"]').fill(username)
         page.keyboard.press("Enter")
-        expect(page.locator('[data-test="user-locked-tag"]').first).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="user-locked-tag"]').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         row_cmd(page, page.locator(f'[data-test="user-table"] tr:has-text("{username}")').first, "unlock")
         expect(page.locator(".el-message-box")).to_be_visible()
         page.locator(".el-message-box__btns button:has-text('确定')").click()
@@ -82,7 +81,7 @@ def test_n1_login_lockout(logged_in, collectors, api_client, uniq):
         page.reload()
         page.locator('[data-test="user-search"]').fill(username)
         page.keyboard.press("Enter")
-        expect(page.locator('[data-test="user-locked-tag"]')).to_have_count(0, timeout=10000)
+        expect(page.locator('[data-test="user-locked-tag"]')).to_have_count(0, timeout=MOUNT_BUDGET_MS)
 
         status, body = _login(username, "Test@12345")
         assert status == 200 and body.get("code") == "0", f"解锁后登录失败: {status} {body}"

@@ -71,7 +71,7 @@ def test_r81_apitest_runset_doors_spectrum(page, collectors, api_client, uniq):
 
         # ── Door 1: launch dialog on its preview card ──
         run_btn = page.locator('[data-test="apitest-run-collection-btn"]')
-        expect(run_btn).to_be_enabled(timeout=20000)
+        expect(run_btn).to_be_enabled(timeout=MOUNT_BUDGET_MS)
         run_btn.click()
         dlg = page.locator('[data-test="apitest-runset-dialog"]')
         expect(dlg).to_be_visible(timeout=MOUNT_BUDGET_MS)

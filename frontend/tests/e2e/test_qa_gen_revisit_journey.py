@@ -26,7 +26,7 @@ import time
 
 import psycopg2
 import pytest
-from conftest import (
+from conftest import (MOUNT_BUDGET_MS, 
     BASE_URL,
     assert_no_errors,
     seed_project,
@@ -152,7 +152,7 @@ def test_qa_gen_revisit_journey(logged_in, collectors, api_client, uniq):
         page.goto(f"{BASE_URL}/#/projects", wait_until="domcontentloaded")
         page.goto(evalset_url, wait_until="domcontentloaded")
         expect(page.locator('[data-test="evalset-qaruns-btn"]')).to_be_visible(
-            timeout=20000)
+            timeout=MOUNT_BUDGET_MS)
 
         cursor_reads = []
 
@@ -164,7 +164,7 @@ def test_qa_gen_revisit_journey(logged_in, collectors, api_client, uniq):
         page.on("request", on_request)
         page.locator('[data-test="evalset-qaruns-btn"]').click()
         dialog = page.locator('[data-test="qagen-runs-dialog"]')
-        expect(dialog).to_be_visible(timeout=15000)
+        expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
         # R81 door repayment : the run-history dialog opens on its
         # picker state, far below the height cap.
         gauge = assert_dialog_zero_phantom_scrollbar(
@@ -176,15 +176,15 @@ def test_qa_gen_revisit_journey(logged_in, collectors, api_client, uniq):
         doc_sel.locator("input").fill(f"QGV-{uniq[:8]}")
         option = page.locator(".el-select-dropdown__item:visible",
                               has_text=f"QGV-{uniq[:8]}")
-        expect(option.first).to_be_visible(timeout=15000)
+        expect(option.first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         option.first.click()
 
         replay_btn = page.locator(f'[data-test="qagen-run-tail-{run_token}"]')
-        expect(replay_btn.first).to_be_visible(timeout=20000)
+        expect(replay_btn.first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         replay_btn.first.click()
 
         window = page.locator('[data-test="qagen-runs-tail-window"]')
-        expect(window).to_be_visible(timeout=15000)
+        expect(window).to_be_visible(timeout=MOUNT_BUDGET_MS)
         # R81 door repayment : the replay dialog's fixed-height body
         # must not reserve a scrollbar gutter while the frames fit, and the
         # nested window keeps the same gauge single source.

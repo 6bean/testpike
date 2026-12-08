@@ -2,7 +2,6 @@
 import json
 import time
 
-import httpx
 import pytest
 from conftest import (MOUNT_BUDGET_MS, BASE_URL, assert_no_errors, core_base_url,
                       inject_token, land_draft_frame, pick_project_in_header, sql_query)
@@ -136,7 +135,7 @@ def test_requirement_dual_card_create_branch_lands_force_new(
         card = page.locator('[data-test="chat-draft-card"]')
         card.locator('[data-test="chat-draft-branch-create"]').click()
         apply_btn = card.locator('[data-test="chat-draft-apply"]')
-        expect(apply_btn).to_be_visible(timeout=20000)
+        expect(apply_btn).to_be_visible(timeout=MOUNT_BUDGET_MS)
         apply_btn.click()
         receipt = card.locator('[data-test="chat-draft-receipt"]')
         expect(receipt).to_contain_text("已应用", timeout=25000)
@@ -176,7 +175,7 @@ def test_requirement_dual_card_update_branch_advances_the_anchor(
         card = page.locator('[data-test="chat-draft-card"]')
         card.locator('[data-test="chat-draft-branch-update"]').click()
         apply_btn = card.locator('[data-test="chat-draft-apply"]')
-        expect(apply_btn).to_be_visible(timeout=20000)
+        expect(apply_btn).to_be_visible(timeout=MOUNT_BUDGET_MS)
         apply_btn.click()
         receipt = card.locator('[data-test="chat-draft-receipt"]')
         expect(receipt).to_contain_text("已应用", timeout=25000)

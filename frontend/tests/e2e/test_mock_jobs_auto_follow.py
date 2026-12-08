@@ -23,7 +23,7 @@ from playwright.sync_api import expect
 
 pytestmark = [pytest.mark.timeout(600), pytest.mark.xdist_group("mock-plane-live")]
 
-from conftest import assert_no_errors, sql_query
+from conftest import assert_no_errors, sql_query, MOUNT_BUDGET_MS
 from test_t365b_mock_ai_drafting import (
     MASTER_KEY, PROMPT, SUB_KEY, _configs, _job_status, _mk_project,
     _mk_space, _set_gate, _wb)
@@ -63,7 +63,7 @@ def test_mock_jobs_auto_follow_badge_progression_and_fixed_geometry(logged_in, a
         _set_gate(api_client, cfgs[SUB_KEY], "1")
 
         page.goto(_wb(space_id, pid), wait_until="domcontentloaded")
-        expect(page.locator('[data-test="mock-docs-page"]')).to_be_visible(timeout=15000)
+        expect(page.locator('[data-test="mock-docs-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # ---- file one real job through the dialog: drawer opens itself ----
         page.locator('[data-test="mock-docs-ai-draft"]').click()
@@ -96,7 +96,7 @@ def test_mock_jobs_auto_follow_badge_progression_and_fixed_geometry(logged_in, a
         # ---- door B: worst scale + zero interaction: seeded terminal rows must
         # appear by the auto-follow beat alone (no click, no reload) ----
         _seed_cancelled_rows(space_id)
-        expect(page.locator(CARD)).to_have_count(31, timeout=20000)
+        expect(page.locator(CARD)).to_have_count(31, timeout=MOUNT_BUDGET_MS)
         box_wide = _drawer_box(page)
         for dim in ("width", "height"):
             assert abs(box_thin[dim] - box_wide[dim]) <= 1, \
@@ -113,11 +113,11 @@ def test_mock_jobs_auto_follow_badge_progression_and_fixed_geometry(logged_in, a
                 break
             time.sleep(3)
         assert status in TERMINAL_LABEL, f"job {job_id} never reached a terminal state"
-        expect(live_card).to_contain_text(TERMINAL_LABEL[status], timeout=20000)
+        expect(live_card).to_contain_text(TERMINAL_LABEL[status], timeout=MOUNT_BUDGET_MS)
 
         # ---- door D: badge self-stops on an all-terminal list (no clicks) ----
         # cancel any non-fixture pending rows so the space is fully idle
-        expect(page.locator(BADGE)).to_have_count(0, timeout=20000)
+        expect(page.locator(BADGE)).to_have_count(0, timeout=MOUNT_BUDGET_MS)
 
         # ---- door E: re-entry keeps truth and stays idle ----
         page.keyboard.press("Escape")

@@ -16,7 +16,7 @@ Parallel safety: uniq throwaway project (demo/sample projects never touched).
 import uuid
 
 import pytest
-from conftest import BASE_URL, assert_no_errors, sql_query
+from conftest import BASE_URL, assert_no_errors, sql_query, MOUNT_BUDGET_MS
 from playwright.sync_api import expect
 
 pytestmark = [pytest.mark.timeout(240), pytest.mark.xdist_group("perf-export")]
@@ -63,7 +63,7 @@ def test_perf_report_export_pdf_and_html(logged_in, api_client, collectors):
 
         page.goto(f"{BASE_URL}/#/perf/run/{run_id}?projectId={pid}",
                   wait_until="domcontentloaded")
-        expect(page.locator('[data-test="perf-report"]')).to_be_visible(timeout=20000)
+        expect(page.locator('[data-test="perf-report"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # ---- door 1: main PDF button -> one real PDF attachment ----
         btn = page.locator('[data-test="perf-report-export-pdf"]')

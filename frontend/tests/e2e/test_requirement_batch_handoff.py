@@ -16,9 +16,8 @@ dedicated scratch project (R37: no shipped-table writes, cleaned in finally).
 
 import json
 import re
-import time
 
-from conftest import MOUNT_BUDGET_MS, ADMIN_PASSWORD, ADMIN_USERNAME, BASE_URL, api_login, assert_no_errors, inject_user_token
+from conftest import MOUNT_BUDGET_MS, ADMIN_PASSWORD, ADMIN_USERNAME, BASE_URL, assert_no_errors, inject_user_token
 from issues_monitor import assert_no_browser_issues
 from playwright.sync_api import expect
 from test_f2_extraction import doc_page, make_project, open_extract_dialog, sql, upload_doc
@@ -40,7 +39,7 @@ def _open_req_page(page, pid):
     inject_user_token(page, ADMIN_USERNAME, ADMIN_PASSWORD)
     page.goto(f"{BASE_URL}/#/requirements?projectId={pid}", wait_until="domcontentloaded")
     page.reload(wait_until="domcontentloaded")
-    expect(page.locator('[data-test="req-page"]')).to_be_visible(timeout=15000)
+    expect(page.locator('[data-test="req-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
 
 def _req_rows(page):
@@ -55,7 +54,7 @@ def test_checked_requirements_hand_off_to_batch_page(page, collectors, api_clien
         created = [_mk_requirement(api_client, pid, f"交接需求{i}_{uniq}") for i in range(1, 5)]
         picked = created[:3]
         _open_req_page(page, pid)
-        expect(_req_rows(page)).to_have_count(4, timeout=15000)
+        expect(_req_rows(page)).to_have_count(4, timeout=MOUNT_BUDGET_MS)
 
         clicks = 0
         for req in picked:
@@ -68,11 +67,11 @@ def test_checked_requirements_hand_off_to_batch_page(page, collectors, api_clien
         bar.locator('[data-test="req-batch-generate"]').click()
         clicks += 1
 
-        page.wait_for_url(re.compile(r"#/ai/generate\?.*requirementIds="), timeout=15000)
+        page.wait_for_url(re.compile(r"#/ai/generate\?.*requirementIds="), timeout=MOUNT_BUDGET_MS)
         url_ids = set(page.url.split("requirementIds=")[1].split("&")[0].split(","))
         assert url_ids == {str(r["id"]) for r in picked}, f"deep link ids drifted: {url_ids}"
         # Hard asserts (no conditional rendering): exactly 3 rows, link tag names each id.
-        expect(page.locator(BATCH_ROWS)).to_have_count(3, timeout=15000)
+        expect(page.locator(BATCH_ROWS)).to_have_count(3, timeout=MOUNT_BUDGET_MS)
         tag_ids = set()
         for idx in range(3):
             tag = page.locator(f'[data-test="ai-gen-batch-link-{idx}"]')
@@ -131,9 +130,9 @@ def test_forged_id_refused_with_honest_count(page, collectors, api_client, uniq)
                   f"&requirementIds={real['id']},{forged}", wait_until="domcontentloaded")
         page.reload(wait_until="domcontentloaded")
 
-        msg = page.wait_for_selector('.el-message:has-text("条需求点不在当前项目")', timeout=20000)
+        msg = page.wait_for_selector('.el-message:has-text("条需求点不在当前项目")', timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         assert msg.inner_text().startswith("1 条"), f"warning must name exactly 1 missing: {msg.inner_text()}"
-        expect(page.locator(BATCH_ROWS)).to_have_count(1, timeout=15000)
+        expect(page.locator(BATCH_ROWS)).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="ai-gen-batch-link-0"]')).to_be_visible(timeout=5000)
         assert str(real["id"]) in page.locator('[data-test="ai-gen-batch-link-0"]').inner_text()
         assert_no_errors(collectors, "requirements hand-off S2")
@@ -171,7 +170,7 @@ def test_extract_confirm_one_click_into_batch(page, collectors, api_client, uniq
 
         doc_page(page, pid)
         dialog = open_extract_dialog(page, name)
-        expect(dialog.locator('[data-test="extract-table"]')).to_be_visible(timeout=15000)
+        expect(dialog.locator('[data-test="extract-table"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         rows = dialog.locator('[data-test="extract-table"] tbody tr.el-table__row')
         expect(rows).to_have_count(4, timeout=MOUNT_BUDGET_MS)
         for i in range(1, 4):
@@ -181,14 +180,14 @@ def test_extract_confirm_one_click_into_batch(page, collectors, api_client, uniq
         confirm.click()
 
         box = page.locator(".el-message-box")
-        expect(box).to_be_visible(timeout=15000)
+        expect(box).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(box).to_contain_text("本次新入库 3 条", timeout=5000)
         page.locator('.el-message-box__btns button:has-text("确定")').click()
 
-        page.wait_for_url(re.compile(r"#/ai/generate\?.*requirementIds="), timeout=20000)
+        page.wait_for_url(re.compile(r"#/ai/generate\?.*requirementIds="), timeout=MOUNT_BUDGET_MS)
         landed = int(sql(f"SELECT count(*) FROM tp_requirement WHERE project_id={pid}").strip())
         assert landed == 3, f"SQL ground truth broken: expected 3 landed, got {landed}"
-        expect(page.locator(BATCH_ROWS)).to_have_count(landed, timeout=15000)
+        expect(page.locator(BATCH_ROWS)).to_have_count(landed, timeout=MOUNT_BUDGET_MS)
         # The refused 4th row must not exist in the batch (checked against SQL, not guessed).
         url_ids = set(page.url.split("requirementIds=")[1].split("&")[0].split(","))
         db_ids = set(sql(f"SELECT id FROM tp_requirement WHERE project_id={pid}").split())

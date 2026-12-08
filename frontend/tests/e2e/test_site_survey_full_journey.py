@@ -156,7 +156,7 @@ def open_ledger(page, project_id):
 
 def open_profile_drawer(page):
     btn = page.locator("[data-test='ledger-profile-btn']")
-    expect(btn).to_be_enabled(timeout=15000)
+    expect(btn).to_be_enabled(timeout=MOUNT_BUDGET_MS)
     btn.click()
     expect(page.locator("[data-test='profile-toolbar']")).to_be_visible()
 
@@ -229,18 +229,18 @@ def test_site_survey_full_journey(logged_in, collectors, journey_project):
     # deep link (observed at 06:05 — harness timing, not a product defect).
     page.goto(f"{BASE_URL}/#/", wait_until="domcontentloaded")
     expect(page.locator("[data-test='my-project-table']").first).to_be_visible(
-        timeout=15000)
+        timeout=MOUNT_BUDGET_MS)
     deep_link = (f"{BASE_URL}/#/web-elements"
                  f"?projectId={project_id}&surveyRun={run_id}")
     page.goto(deep_link, wait_until="domcontentloaded")
     expect(page).to_have_url(deep_link)
     expect(page.locator("[data-test='web-element-ledger-page']")).to_be_visible(
-        timeout=15000)
+        timeout=MOUNT_BUDGET_MS)
     page.reload(wait_until="domcontentloaded")
-    expect(dialog).to_be_visible(timeout=20000)
+    expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
     expect(window).to_be_visible()
     replay_terminal = summary.filter(has_text=terminal_text).first
-    expect(replay_terminal).to_be_visible(timeout=20000)
+    expect(replay_terminal).to_be_visible(timeout=MOUNT_BUDGET_MS)
     # Forward-only lazy-load door for long histories: terminal runs expose
     # it whenever older stored frames exist beyond the initial window.
     more = page.locator("[data-test='run-tail-more']")
@@ -385,7 +385,7 @@ def test_site_survey_full_journey(logged_in, collectors, journey_project):
     anchors_dialog = page.locator("[data-test='ledger-anchors-dialog']")
     expect(anchors_dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
     refs = page.locator("[data-test='ledger-refs-table']")
-    expect(refs).to_be_visible(timeout=15000)
+    expect(refs).to_be_visible(timeout=MOUNT_BUDGET_MS)
     expect(refs).to_contain_text(case_no)
 
     assert_no_errors(collectors, "site survey full journey")

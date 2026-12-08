@@ -22,7 +22,7 @@ import time
 import pytest
 from playwright.sync_api import expect
 
-from conftest import (  # anchor migration helpers (header context + rail picks)
+from conftest import (MOUNT_BUDGET_MS,   # anchor migration helpers (header context + rail picks)
     pick_apitest_collection,
     pick_project_in_header,
 )
@@ -99,7 +99,7 @@ def test_t373_compare_diff_and_defect_exit(logged_in, collectors, api_client, un
     pick_apitest_collection(page, f"cmpcoll{uniq}")
 
     page.locator('[data-test="apitest-runset-history-btn"]').click()
-    expect(page.locator('[data-test="apitest-runset-drawer"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="apitest-runset-drawer"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     expect(page.locator('[data-test="apitest-runset-detail"]')).to_be_visible(timeout=15000)
 
     # ── Act: pick both child runs, run the compare ────────────────────────────
@@ -120,7 +120,7 @@ def test_t373_compare_diff_and_defect_exit(logged_in, collectors, api_client, un
     # Two runs carry different orderNo bodies -> JSON mode with >=1 changed path.
     diff_row = panel.locator(
         '[data-test="apitest-runset-diff-table"] .el-table__row').first
-    expect(diff_row).to_be_visible(timeout=10000)
+    expect(diff_row).to_be_visible(timeout=MOUNT_BUDGET_MS)
     n = panel.locator('[data-test="apitest-runset-diff-table"] .el-table__row').count()
     assert n >= 1, f"差分表应至少一条变更路径，实际 {n}"
     # The identical verdict must NOT show for genuinely different snapshots.
@@ -132,7 +132,7 @@ def test_t373_compare_diff_and_defect_exit(logged_in, collectors, api_client, un
     expect(defect_btn).to_be_enabled(timeout=5000)
     defect_btn.click()
     dialog = page.locator('[data-test="apitest-runset-defect-dialog"]')
-    expect(dialog).to_be_visible(timeout=10000)
+    expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
     gauge_dialog(page, '[data-test="apitest-runset-defect-dialog"]',
                  "apitest-runset-defect-dialog")
     marker = f"cmpdef{uniq}"

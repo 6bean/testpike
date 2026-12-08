@@ -21,7 +21,7 @@ honestly and the assertions tolerate the done-before-stop branch.
 import re
 import time
 
-from conftest import (ADMIN_PASSWORD, ADMIN_USERNAME, BASE_URL, assert_no_errors,
+from conftest import (MOUNT_BUDGET_MS, ADMIN_PASSWORD, ADMIN_USERNAME, BASE_URL, assert_no_errors,
                       inject_user_token, purge_project)
 from issues_monitor import assert_no_browser_issues
 from playwright.sync_api import expect
@@ -143,7 +143,7 @@ def test_leave_and_return_restores_batch_queue_and_progress(page, collectors, ap
             time.sleep(2)
         assert info["pending"] + info["running"] == 0, f"queue never settled: {info}"
         page.reload(wait_until="domcontentloaded")
-        expect(page.locator('[data-test="ai-gen-batch-progress-count"]')).to_contain_text("2/2", timeout=20000)
+        expect(page.locator('[data-test="ai-gen-batch-progress-count"]')).to_contain_text("2/2", timeout=MOUNT_BUDGET_MS)
         assert_no_errors(collectors)
         _no_issues(page, collectors, "queue recovery S1")
     finally:
@@ -173,7 +173,7 @@ def test_requirement_page_badge_marks_generating_and_clears(page, collectors, ap
         page.reload(wait_until="domcontentloaded")
         expect(page.locator('[data-test="req-page"]')).to_be_visible(timeout=15000)
         badge = page.locator(f'[data-test="req-gen-live-{req["id"]}"]')
-        expect(badge).to_be_visible(timeout=20000)
+        expect(badge).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # Badge click lands on the queue panel of the same segment.
         badge.click()

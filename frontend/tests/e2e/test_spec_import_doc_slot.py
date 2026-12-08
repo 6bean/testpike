@@ -13,7 +13,7 @@ real extract dispatch, real LLM extraction through the configured gateway.
 import time
 
 import pytest
-from conftest import (
+from conftest import (MOUNT_BUDGET_MS, 
     assert_no_errors,
     open_spec_import_dialog,
     sql_query,
@@ -113,14 +113,14 @@ def test_spec_import_doc_slot_rides_shared_door(page, collectors, api_client, un
 
         # R62: the tail window opens at the ack (before the dialog is answered).
         tail = dialog.locator('[data-test="spec-import-tail"]')
-        expect(tail).to_be_visible(timeout=10000)
+        expect(tail).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(dialog.locator('[data-test="spec-import-extract-note"]')).to_contain_text(
-            "抽取进行中", timeout=10000)
+            "抽取进行中", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
         # Answer the cost dialog through the confirm door (cancelling would
         # still keep the dispatched run streaming by design — R62).
         cost = page.locator(".el-message-box:visible").filter(has_text="确认抽取")
-        expect(cost).to_be_visible(timeout=10000)
+        expect(cost).to_be_visible(timeout=MOUNT_BUDGET_MS)
         cost.locator("button", has_text="确认抽取").click()
 
         # Auto-preview after extraction lands: the AI note names the count and

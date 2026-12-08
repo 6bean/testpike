@@ -132,10 +132,10 @@ def test_apitest_draft_restore_and_history_compare(page, collectors, api_client,
 
         page.get_by_role("tab", name="运行历史").click()
         pane = page.locator('[data-test="apitest-workspace-pane-history"]')
-        expect(pane).to_be_visible(timeout=20000)
+        expect(pane).to_be_visible(timeout=MOUNT_BUDGET_MS)
         # Default view is the compare one: its toggle choice is pre-selected.
         compare_choice = page.locator('[data-test="apitest-history-view-compare"]')
-        expect(compare_choice).to_have_class(re.compile(r"is-active"), timeout=20000)
+        expect(compare_choice).to_have_class(re.compile(r"is-active"), timeout=MOUNT_BUDGET_MS)
 
         rows = page.locator('[data-test="apitest-run-compare-row"]')
         expect(rows).to_have_count(len(entries), timeout=60000)
@@ -150,9 +150,9 @@ def test_apitest_draft_restore_and_history_compare(page, collectors, api_client,
         # ── Act 2: the flat list view still carries both runs ────────────────
         page.locator('[data-test="apitest-history-view-list"]').click()
         expect(page.locator(f'[data-test="apitest-run-history-row-{run1}"]')).to_be_visible(
-            timeout=20000)
+            timeout=MOUNT_BUDGET_MS)
         expect(page.locator(f'[data-test="apitest-run-history-row-{run2}"]')).to_be_visible(
-            timeout=20000)
+            timeout=MOUNT_BUDGET_MS)
 
         # ── Act 2b: rail briefs read run-set history; numbers come from ledger ─
         set_id = _api_ok(api_client.post("/apitest/run-sets", json={
@@ -190,13 +190,13 @@ def test_apitest_draft_restore_and_history_compare(page, collectors, api_client,
         server_sets = sets_page["list"]
         assert len(server_sets) >= 1, "the set history must carry the set just run"
         chips = strip.locator(".ap-passrate-chip")
-        expect(chips).to_have_count(len(server_sets), timeout=20000)
-        expect(chips.first).to_have_class(re.compile(r"el-tag--success"), timeout=20000)
+        expect(chips).to_have_count(len(server_sets), timeout=MOUNT_BUDGET_MS)
+        expect(chips.first).to_have_class(re.compile(r"el-tag--success"), timeout=MOUNT_BUDGET_MS)
 
         # ── Act 3: an unsaved edit comes back as a banner, applied on click ──
         page.get_by_role("tab", name="请求编辑").click()
         url_input = page.locator('[data-test="apitest-url-path"]')
-        expect(url_input).to_have_value("/actuator/info", timeout=20000)
+        expect(url_input).to_have_value("/actuator/info", timeout=MOUNT_BUDGET_MS)
         url_input.fill("/actuator/info?draft=keep")
         time.sleep(1.5)  # past the 800ms autosave debounce; a wall-clock wait,
         # not an element wait: the draft write is a localStorage side effect.
@@ -221,9 +221,9 @@ def test_apitest_draft_restore_and_history_compare(page, collectors, api_client,
         banner.locator('[data-test="apitest-draft-restore-discard"]').click()
         expect(banner).to_be_hidden(timeout=MOUNT_BUDGET_MS)
         _open_request(page, pid, f"compare collection {suffix}", f"compare hop {suffix}")
-        expect(banner).to_be_hidden(timeout=20000)
+        expect(banner).to_be_hidden(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="apitest-url-path"]')).to_have_value(
-            "/actuator/info", timeout=20000)
+            "/actuator/info", timeout=MOUNT_BUDGET_MS)
 
         assert not seen_errors, f"console errors: {seen_errors[:5]}"
         assert_no_errors(collectors, "apitest draft and compare spectrum")

@@ -3,6 +3,7 @@ import pytest
 from playwright.sync_api import expect
 
 from conftest import BASE_URL, add_member, assert_no_errors, mk_tester, sql_query
+from conftest import MOUNT_BUDGET_MS
 
 
 PWD = "Test@12345"
@@ -29,9 +30,9 @@ def _member_row(page, nick):
 
 def _open_members_tab(page, pid):
     page.goto(f"{BASE_URL}/#/projects/{pid}", wait_until="domcontentloaded")
-    expect(page.locator('.el-tabs__item:has-text("成员管理")')).to_be_visible(timeout=10000)
+    expect(page.locator('.el-tabs__item:has-text("成员管理")')).to_be_visible(timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
     page.click('.el-tabs__item:has-text("成员管理")')
-    page.wait_for_selector('[data-test="member-table"]', timeout=10000)
+    page.wait_for_selector('[data-test="member-table"]', timeout=MOUNT_BUDGET_MS)
 
 
 def test_h2_set_owner_demote_persist(logged_in, collectors, api_client, h2_project, uniq):

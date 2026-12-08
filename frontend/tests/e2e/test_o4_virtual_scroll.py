@@ -7,7 +7,7 @@ import httpx
 import openpyxl
 import pytest
 
-from conftest import ADMIN_PASSWORD, ADMIN_USERNAME, API_BASE, api_login, assert_no_errors, inject_token, nav_to
+from conftest import ADMIN_PASSWORD, ADMIN_USERNAME, API_BASE, api_login, assert_no_errors, inject_token, nav_to, MOUNT_BUDGET_MS
 
 from playwright.sync_api import expect
 
@@ -61,7 +61,7 @@ def _goto_virtual_1000(page, uniq):
     expect(first).to_be_visible(timeout=15000)
     page.locator('[data-test="case-pagination"] .el-pagination__sizes .el-select').click()
     page.locator(".el-select-dropdown:visible .el-select-dropdown__item:visible").filter(has_text="1000").first.click()
-    expect(page.locator('[data-test="case-table"] tbody tr.virtual-spacer-row').first).to_be_visible(timeout=20000)
+    expect(page.locator('[data-test="case-table"] tbody tr.virtual-spacer-row').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
 
 def _rows(page):
@@ -127,7 +127,7 @@ def test_o4_scroll_preserved_reload(logged_in, collectors, o4_env):
     before = page.evaluate("() => document.querySelector('.layout-main').scrollTop")
     assert before > 1000, f"滚动未生效 scrollTop={before}"
     page.reload(wait_until="domcontentloaded")
-    expect(page.locator('[data-test="case-table"] tbody tr').first).to_be_visible(timeout=20000)
+    expect(page.locator('[data-test="case-table"] tbody tr').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
     after = page.evaluate("() => document.querySelector('.layout-main').scrollTop")
     assert abs(after - before) < 200, f"reload 后滚动位置丢失: before={before} after={after}"
     assert_no_errors(collectors, "O4 滚动位置 reload 保留")

@@ -15,7 +15,7 @@ import time
 import httpx
 from playwright.sync_api import expect
 
-from conftest import ADMIN_PASSWORD, API_BASE, BASE_URL, assert_no_errors, inject_user_token, sql_query
+from conftest import ADMIN_PASSWORD, API_BASE, BASE_URL, assert_no_errors, inject_user_token, sql_query, MOUNT_BUDGET_MS
 
 PNG_1x1 = bytes.fromhex(
     "89504e470d0a1a0a0000000d4948445200000001000000010806000000"
@@ -99,10 +99,10 @@ def test_zombie_reclaim_visible_and_reparse_door(page, collectors, api_client, u
     expect(page.locator('[data-test="doc-list-page"]')).to_be_visible(timeout=15000)
 
     row = _row(page, name)
-    expect(row).to_be_visible(timeout=10000)
+    expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
     # 1) badge present while the row is parsing
-    expect(_badge(row, "解析中")).to_be_visible(timeout=10000)
+    expect(_badge(row, "解析中")).to_be_visible(timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
     # 2) zombie self-reclaim surfaces without any manual refresh: the stall
     #    sweeper flips the row and the quiet re-read carries it to screen.
@@ -117,7 +117,7 @@ def test_zombie_reclaim_visible_and_reparse_door(page, collectors, api_client, u
         row.locator('[data-test="ra-more"]').click()
     expect(door).to_be_visible(timeout=5000)
     door.click()
-    expect(_badge(row, "解析中")).to_be_visible(timeout=10000)
+    expect(_badge(row, "解析中")).to_be_visible(timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
     fresh = sql_query(f"SELECT parse_token FROM tp_document WHERE id = {doc_id}")
     assert fresh and not fresh.startswith(STALL_TOKEN), \

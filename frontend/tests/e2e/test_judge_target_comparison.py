@@ -24,7 +24,7 @@ import uuid
 
 import httpx
 import pytest
-from conftest import (
+from conftest import (MOUNT_BUDGET_MS, 
     assert_no_errors,
     core_base_url,
     inject_token,
@@ -191,7 +191,7 @@ def test_target_comparison_reads_one_set_version(page, collectors):
         # 1. Worst-case window: 32 targets, one row each, newest completed run.
         _load(page, seed["setA"])
         table = page.locator(TABLE)
-        expect(table).to_be_visible(timeout=20000)
+        expect(table).to_be_visible(timeout=MOUNT_BUDGET_MS)
         rows = table.locator(".el-table__body tr")
         expect(rows).to_have_count(TARGETS)
         text = table.inner_text()
@@ -245,7 +245,7 @@ def test_target_comparison_reads_one_set_version(page, collectors):
         # 2. Mixed rulers: the strip names both targets and both rubric versions.
         _load(page, seed["setB"])
         note = page.locator("[data-test='judge-target-comparison-note']")
-        expect(note).to_be_visible(timeout=20000)
+        expect(note).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(table.locator(".el-table__body tr")).to_have_count(2)
         note_text = note.inner_text()
         assert seed["rubricA"] in note_text and seed["rubricB"] in note_text, note_text
@@ -256,7 +256,7 @@ def test_target_comparison_reads_one_set_version(page, collectors):
         # 3. No completed run: an honest empty state, not a blank table.
         _load(page, seed["setC"])
         expect(page.locator("[data-test='judge-target-comparison-empty']")).to_be_visible(
-            timeout=20000)
+            timeout=MOUNT_BUDGET_MS)
         _ratio_in_comfort_band(page)
         expect(table).to_have_count(0)
         expect(page.locator("[data-test='judge-target-comparison-note']")).to_have_count(0)

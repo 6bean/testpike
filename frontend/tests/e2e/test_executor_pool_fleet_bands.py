@@ -300,10 +300,10 @@ def test_fleet_bands_render_ledger_truth_and_reload_atomic(
         # Watermark curve band: both seeded types each plot a lazily mounted
         # echarts canvas; every plotted point is the seeded server observation.
         for etype in wm_types:
-            expect(page.locator(f'[data-test="fleet-watermark-card-{etype}"]')).to_be_visible(timeout=20000)
+            expect(page.locator(f'[data-test="fleet-watermark-card-{etype}"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(
             page.locator('[data-test^="fleet-watermark-card-"] canvas').first
-        ).to_be_visible(timeout=20000)
+        ).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # Command ledger band: the DB total is the row truth (core list has
         # no LIMIT, newest-first). The sentinel seeded last is the newest id,

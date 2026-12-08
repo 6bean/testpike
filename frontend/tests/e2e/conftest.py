@@ -912,15 +912,17 @@ def cleanup_monitor_frames(task_id: int) -> None:
               f"{MONITOR_META_KEY_PREFIX}{task_id}")
 
 
-def create_running_exec_task(api_client, pid: int, uniq: str, label: str) -> int:
-    """Create a case through the real API and book a RUNNING task row.
+def create_running_exec_task(api_client, pid: int, uniq: str, label: str, status: int = 2) -> int:
+    """Create a case through the real API and book an exec task row.
 
-    Returns the task id the monitor viewer polls frames for. The row is booked
-    straight as status=2 (RUNNING), never 1 (PENDING): a live executor claims
+    Returns the task id the monitor viewer polls frames for. The default row
+    is booked as status=2 (RUNNING), never 1 (PENDING): a live executor claims
     PENDING within milliseconds and returns a terminal state, which flips the
     monitor window inactive and starves the frame channel (observed as fixture
     race, not a product regression). RUNNING rows are outside the claim query
     and the 10-minute timeout sweep is far longer than any spectrum window.
+    Pass status=3 to book a terminal SUCCESS row for doors that render a
+    static detail body and must not depend on runtime residue (R37 self-seed).
     """
     r = api_client.post("/cases", json={
         "projectId": pid, "title": f"{label}{uniq}", "precondition": "无",
@@ -935,8 +937,13 @@ def create_running_exec_task(api_client, pid: int, uniq: str, label: str) -> int
     ])
     tid = int(sql_query(
         "INSERT INTO tp_exec_task (project_id, case_id, status, task_type, steps_timeline) "
-        f"VALUES ({pid}, {case_id}, 2, 1, '{timeline}'::jsonb) RETURNING id").splitlines()[0])
+        f"VALUES ({pid}, {case_id}, {status}, 1, '{timeline}'::jsonb) RETURNING id").splitlines()[0])
     return tid
+
+
+def create_terminal_exec_task(api_client, pid: int, uniq: str, label: str) -> int:
+    """Book a terminal SUCCESS exec task row (static detail-door body)."""
+    return create_running_exec_task(api_client, pid, uniq, label, status=3)
 
 
 def open_case_advanced_filters(page) -> None:
@@ -975,7 +982,7 @@ def open_exec_task_detail(page, proj_name: str, tid: int):
     expect(row).to_be_visible(timeout=20000)
     row.locator('[data-test="exec-task-detail"]').click()
     dlg = page.locator('[data-test="exec-detail-dialog"]')
-    expect(dlg).to_be_visible(timeout=10000)
+    expect(dlg).to_be_visible(timeout=MOUNT_BUDGET_MS)
     return dlg
 
 

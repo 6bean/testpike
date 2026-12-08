@@ -20,7 +20,7 @@ import time
 
 from playwright.sync_api import expect
 
-from conftest import (
+from conftest import (MOUNT_BUDGET_MS, 
     BASE_URL,
     assert_no_errors,
     create_running_exec_task,
@@ -124,7 +124,7 @@ def test_case_list_marks_and_reveals_the_carried_case(
             f"{BASE_URL}/#/cases?projectId={pid}&caseId={case_id}",
             wait_until="domcontentloaded",
         )
-        expect(page.locator('[data-test="case-page"]')).to_be_visible(timeout=20000)
+        expect(page.locator('[data-test="case-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         marked = page.locator('[data-test="case-table"] tbody tr.landing-focus-row')
         expect(marked).to_have_count(1)
         expect(marked.first).to_contain_text(title)
@@ -199,7 +199,7 @@ def test_execution_screen_marks_the_run_rows_of_the_carried_case(
             f"{BASE_URL}/#/execution?projectId={pid}&caseId={case_id}",
             wait_until="domcontentloaded",
         )
-        expect(page.locator('[data-test="exec-task-table"]')).to_be_visible(timeout=20000)
+        expect(page.locator('[data-test="exec-task-table"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         marked = page.locator('[data-test="exec-task-table"] tbody tr.landing-focus-row')
         expect(marked.first).to_be_visible(timeout=15000)
         expect(marked.first).to_contain_text(f"#{case_id}")

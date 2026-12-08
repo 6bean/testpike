@@ -23,7 +23,8 @@ import os
 import re
 import tempfile
 
-from conftest import ADMIN_PASSWORD, BASE_URL, assert_no_errors, inject_user_token, sql_query  # noqa: F401
+from conftest import (ADMIN_PASSWORD, BASE_URL, MOUNT_BUDGET_MS,
+                      assert_no_errors, inject_user_token, sql_query)  # noqa: F401
 from playwright.sync_api import expect
 
 import pytest
@@ -115,7 +116,7 @@ def test_f4_api_spec_card(page, collectors, api_client, uniq):
         # ── 0. the document page retired the panel, keeps only the guidance line ──
         page.goto(f"{BASE_URL}/#/documents?projectId={pid}", wait_until="domcontentloaded")
         page.reload(wait_until="domcontentloaded")
-        expect(page.locator('[data-test="doc-list-page"]')).to_be_visible(timeout=15000)
+        expect(page.locator('[data-test="doc-list-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="doc-spec-panel"]')).to_have_count(0)
         expect(page.locator('[data-test="doc-contract-moved-hint"]')).to_be_visible(timeout=5000)
 
@@ -125,17 +126,17 @@ def test_f4_api_spec_card(page, collectors, api_client, uniq):
         _write(v1_path, _spec_v1(title))
         page.goto(f"{BASE_URL}/#/api-inventory?projectId={pid}", wait_until="domcontentloaded")
         page.reload(wait_until="domcontentloaded")
-        expect(page.locator('[data-test="api-inventory-page"]')).to_be_visible(timeout=15000)
+        expect(page.locator('[data-test="api-inventory-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         _upload_via_ui(page, v1_path)
         expect(page.locator('.el-message--success').filter(has_text="解析完成").first) \
-            .to_be_visible(timeout=20000)
+            .to_be_visible(timeout=MOUNT_BUDGET_MS)
         # the receipt must also name the handoff destination: the same
         # toast carries the on-screen route into the request-generating wizard
         expect(page.locator('.el-message--success').filter(has_text="从接口文档导入").first) \
-            .to_be_visible(timeout=20000)
+            .to_be_visible(timeout=MOUNT_BUDGET_MS)
         # the picked chain auto-anchors the single contract of this project
         table = page.locator('[data-test="api-inventory-table"]')
-        expect(table.locator("tbody tr")).to_have_count(3, timeout=10000)
+        expect(table.locator("tbody tr")).to_have_count(3, timeout=MOUNT_BUDGET_MS)
         expect(table).to_contain_text("/pets/{petId}")
         expect(page.locator('[data-test="api-inventory-cov-total"]')).to_have_text("3")
 
@@ -143,7 +144,7 @@ def test_f4_api_spec_card(page, collectors, api_client, uniq):
         #        reject, the version chain must not grow) ──
         dialog = _upload_via_ui(page, v1_path)
         err = dialog.locator('[data-test="file-upload-error"]')
-        expect(err).to_be_visible(timeout=15000)
+        expect(err).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(err).to_contain_text("与现有版本内容一致")
         dialog.locator('button:has-text("取消")').click()
         assert int(sql_query(f"SELECT count(*) FROM tp_api_spec WHERE project_id = {pid}")) == 1, \
@@ -155,11 +156,11 @@ def test_f4_api_spec_card(page, collectors, api_client, uniq):
         _write(v2_path, _spec_v2(title))
         _upload_via_ui(page, v2_path)
         expect(page.locator('.el-message--success').filter(has_text="v2").first) \
-            .to_be_visible(timeout=20000)
+            .to_be_visible(timeout=MOUNT_BUDGET_MS)
         table = page.locator('[data-test="api-inventory-table"]')
         # honesty-first ledger: the anchor version lists its 3 endpoints and the
         # vanished one stays visible exactly once (freshness = removed), never dropped
-        expect(table.locator("tbody tr")).to_have_count(4, timeout=10000)
+        expect(table.locator("tbody tr")).to_have_count(4, timeout=MOUNT_BUDGET_MS)
         expect(table).to_contain_text("/orders")
         orders_row = table.locator("tbody tr").filter(has_text="/orders").first
         expect(orders_row.locator('[data-test="api-inventory-freshness"]')).to_have_text("稳定")
@@ -185,7 +186,7 @@ def test_f4_api_spec_card(page, collectors, api_client, uniq):
         gen_btn = orders_row.locator('[data-test="api-inventory-gen-btn"]')
         expect(gen_btn).to_be_visible(timeout=5000)
         gen_btn.click()
-        expect(page).to_have_url(re.compile(r"/#/ai/generate"), timeout=10000)
+        expect(page).to_have_url(re.compile(r"/#/ai/generate"), timeout=MOUNT_BUDGET_MS)
         gen_box = page.locator('[data-test="ai-gen-requirement"]')
         expect(gen_box).to_be_visible(timeout=8000)
         # assert the textarea value (the injected suggestion text is the
@@ -200,7 +201,7 @@ def test_f4_api_spec_card(page, collectors, api_client, uniq):
         page.goto(f"{BASE_URL}/#/api-inventory?projectId={pid}", wait_until="domcontentloaded")
         page.reload(wait_until="domcontentloaded")
         table = page.locator('[data-test="api-inventory-table"]')
-        expect(table).to_contain_text("/orders", timeout=15000)
+        expect(table).to_contain_text("/orders", timeout=MOUNT_BUDGET_MS)
         dbv = sql_query(f"SELECT spec_version || '|' || coalesce(diff_summary -> 'added' ->> 0,'-')"
                         f" FROM tp_api_spec WHERE project_id = {pid} ORDER BY id DESC LIMIT 1")
         assert dbv.startswith("2|POST /orders"), f"DB 版本链/diff 实钉不符: {dbv}"

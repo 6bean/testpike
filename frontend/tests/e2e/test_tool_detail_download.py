@@ -1,8 +1,8 @@
 
 import re
-import uuid
 
 from conftest import BASE_URL, assert_no_errors, nav_to, row_cmd, sql_query
+from conftest import MOUNT_BUDGET_MS
 from playwright.sync_api import expect
 from test_t166_tools_page import _cleanup_tool, _create_draft_tool
 
@@ -49,7 +49,7 @@ def test_tool_detail_drawer_roundtrip(logged_in, collectors, api_client, uniq):
         page.keyboard.press("Escape")
         expect(drawer).to_be_hidden(timeout=5000)
         page.goto(f"{BASE_URL}/#/tools", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="tool-list-page"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="tool-list-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         row = _search_row(page, name)
         row_cmd(page, row, "detail")
         expect(drawer).to_be_visible(timeout=8000)
@@ -85,7 +85,7 @@ def test_tool_edit_reecho_save(logged_in, collectors, api_client, uniq):
         cur = api_client.get(f"/tools/{tid}/detail").json()["data"]
         assert cur["body"] == new_body, "编辑未落库（detail 全量比对失败）"
         page.goto(f"{BASE_URL}/#/tools", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="tool-list-page"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="tool-list-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         row = _search_row(page, name)
         row_cmd(page, row, "edit")
         expect(page.locator('[data-test="tool-form-dialog"]')).to_be_visible(timeout=5000)

@@ -19,6 +19,7 @@ from conftest import (
     pick_project_in_header,
     seed_project,
 )
+from conftest import MOUNT_BUDGET_MS
 from issues_monitor import assert_no_browser_issues
 from playwright.sync_api import expect
 
@@ -91,7 +92,7 @@ def test_survey_dialog_test_console_follows_request_then_replays_from_history(
 
         # The console opens before the round trip and keeps the process window
         # inside the dialog (no survey dispatch, dialog never closes).
-        expect(page.locator(CONSOLE)).to_be_visible(timeout=10000)
+        expect(page.locator(CONSOLE)).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator(DIALOG)).to_be_visible()
         _wait_terminal(page)
 
@@ -125,7 +126,7 @@ def test_survey_dialog_test_console_follows_request_then_replays_from_history(
         options = page.locator(
             ".el-select-dropdown:visible .el-select-dropdown__item:visible"
         )
-        expect(options).to_have_count(2, timeout=10000)
+        expect(options).to_have_count(2, timeout=MOUNT_BUDGET_MS)
         options.last.click()
         page.wait_for_timeout(1200)
         replayed = page.locator(CONSOLE).inner_text()

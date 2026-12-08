@@ -16,7 +16,7 @@ Three doors:
 import pytest
 from playwright.sync_api import expect
 
-from conftest import (
+from conftest import (MOUNT_BUDGET_MS, 
     BASE_URL,
     assert_no_errors,
     assert_no_browser_issues,
@@ -180,19 +180,19 @@ def test_plan_batch_and_sample_pickers_reach_rows_beyond_the_first_page(
 
         # ---- door 1: defect create dialog, plan picker --------------------
         page.goto(f"{BASE_URL}/#/defects?projectId={pid}", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="defect-list-page"]')).to_be_visible(timeout=20000)
+        expect(page.locator('[data-test="defect-list-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.locator('[data-test="defect-create-btn"]').click()
         dialog = page.locator('[data-test="defect-create-dialog"]')
-        expect(dialog).to_be_visible(timeout=10000)
+        expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         plan_select = dialog.locator('[data-test="defect-form-plan"]')
         plan_input = _open_select(page, plan_select)
         dropdown = _dropdown(page)
-        expect(dropdown.locator(".el-select-dropdown__item")).to_have_count(PAGE_SIZE, timeout=15000)
+        expect(dropdown.locator(".el-select-dropdown__item")).to_have_count(PAGE_SIZE, timeout=MOUNT_BUDGET_MS)
         expect(dropdown).not_to_contain_text(plan_target)
 
         plan_input.fill(plan_target)
-        expect(dropdown).to_contain_text(plan_target, timeout=15000)
+        expect(dropdown).to_contain_text(plan_target, timeout=MOUNT_BUDGET_MS)
         dropdown.locator(".el-select-dropdown__item").filter(has_text=plan_target).first.click()
         expect(plan_select).to_contain_text(plan_target, timeout=8000)
 
@@ -200,20 +200,20 @@ def test_plan_batch_and_sample_pickers_reach_rows_beyond_the_first_page(
 
         # ---- door 2: evaluation-set write dialog, batch picker ------------
         page.goto(f"{BASE_URL}/#/judge/evalset?projectId={pid}", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="judge-evalset-page"]')).to_be_visible(timeout=20000)
+        expect(page.locator('[data-test="judge-evalset-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.locator('[data-test="evalset-promote-trigger"]').click()
         page.locator('[data-test="evalset-batch-item"]').click()
         write_dialog = page.locator('[data-test="evalset-write-dialog"]')
-        expect(write_dialog).to_be_visible(timeout=10000)
+        expect(write_dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         batch_select = write_dialog.locator('[data-test="evalset-batch-select"]')
         batch_input = _open_select(page, batch_select)
         dropdown = _dropdown(page)
-        expect(dropdown.locator(".el-select-dropdown__item")).to_have_count(PAGE_SIZE, timeout=15000)
+        expect(dropdown.locator(".el-select-dropdown__item")).to_have_count(PAGE_SIZE, timeout=MOUNT_BUDGET_MS)
         expect(dropdown).not_to_contain_text(batch_target)
 
         batch_input.fill(batch_target)
-        expect(dropdown).to_contain_text(batch_target, timeout=15000)
+        expect(dropdown).to_contain_text(batch_target, timeout=MOUNT_BUDGET_MS)
         dropdown.locator(".el-select-dropdown__item").filter(has_text=batch_target).first.click()
         expect(batch_select).to_contain_text(batch_target, timeout=8000)
 
@@ -223,16 +223,16 @@ def test_plan_batch_and_sample_pickers_reach_rows_beyond_the_first_page(
         # ---- door 3: same dialog, training-sample multi select ------------
         page.locator('[data-test="evalset-promote-trigger"]').click()
         page.locator('[data-test="evalset-training-item"]').click()
-        expect(write_dialog).to_be_visible(timeout=10000)
+        expect(write_dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         training_select = write_dialog.locator('[data-test="evalset-training-select"]')
         training_input = _open_select(page, training_select)
         dropdown = _dropdown(page)
-        expect(dropdown.locator(".el-select-dropdown__item")).to_have_count(PAGE_SIZE, timeout=15000)
+        expect(dropdown.locator(".el-select-dropdown__item")).to_have_count(PAGE_SIZE, timeout=MOUNT_BUDGET_MS)
         expect(dropdown).not_to_contain_text(sample_target)
 
         training_input.fill(sample_target)
-        expect(dropdown).to_contain_text(sample_target, timeout=15000)
+        expect(dropdown).to_contain_text(sample_target, timeout=MOUNT_BUDGET_MS)
         dropdown.locator(".el-select-dropdown__item").filter(has_text=sample_target).first.click()
         expect(training_select.locator(".el-tag").filter(has_text=sample_target)).to_have_count(
             1, timeout=8000
@@ -242,7 +242,7 @@ def test_plan_batch_and_sample_pickers_reach_rows_beyond_the_first_page(
         # label: a narrowed page never drops what the user already picked.
         second_marker = sample_markers[COUNT - 1]
         training_input.fill(second_marker)
-        expect(dropdown).to_contain_text(second_marker, timeout=15000)
+        expect(dropdown).to_contain_text(second_marker, timeout=MOUNT_BUDGET_MS)
         dropdown.locator(".el-select-dropdown__item").filter(has_text=second_marker).first.click()
         expect(training_select.locator(".el-tag").filter(has_text=sample_target)).to_have_count(
             1, timeout=8000

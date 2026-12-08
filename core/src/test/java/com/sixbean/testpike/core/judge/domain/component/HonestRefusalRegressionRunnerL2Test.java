@@ -262,6 +262,112 @@ class HonestRefusalRegressionRunnerL2Test {
         }
     }
 
+    @Test
+    void driveOutcomeClassifiesAbortedTerminalStatus() throws InterruptedException {
+        // Channel observability contract (r1565 attribution): a dialog that
+        // ends in a non-streaming, non-done terminal status must surface as
+        // ERROR_STATUS, not a bare null folded into the failure total.
+        LedgerSessionSeed.Scope scope = ledgerSeed.open("hrs-abort", "aborted turn", "{}");
+        try {
+            long turn = frameService.openMessage(scope.sessionId(), "assistant", null);
+            frameService.closeMessage(turn, "error");
+            HonestRefusalRegressionRunner.DriveOutcome outcome = runner.awaitDriveOutcome(
+                    scope.userId(), scope.sessionId(), turn, Instant.now().plusSeconds(5));
+            assertNull(outcome.answer(), "an aborted terminal turn has no judgeable answer");
+            assertEquals(HonestRefusalDriveFailure.ERROR_STATUS, outcome.failure(),
+                    "a non-streaming terminal status must be typed as error-status, never folded");
+        } finally {
+            releaseScope(scope);
+        }
+    }
+
+    @Test
+    void driveOutcomeClassifiesExpiredWaitAsTimeout() throws InterruptedException {
+        // A still-streaming turn past the wait window is a TIMEOUT category
+        // (provider slow/never sealed), distinct from an errored channel.
+        LedgerSessionSeed.Scope scope = ledgerSeed.open("hrs-tmo", "streaming turn", "{}");
+        try {
+            long turn = frameService.openMessage(scope.sessionId(), "assistant", null);
+            HonestRefusalRegressionRunner.DriveOutcome outcome = runner.awaitDriveOutcome(
+                    scope.userId(), scope.sessionId(), turn, Instant.now());
+            assertNull(outcome.answer());
+            assertEquals(HonestRefusalDriveFailure.TIMEOUT, outcome.failure(),
+                    "an expired wait on a streaming turn must be typed as timeout");
+        } finally {
+            releaseScope(scope);
+        }
+    }
+
+    @Test
+    void driveOutcomeSurfacesUnsealedNullAfterTheRetryWindow() throws InterruptedException {
+        // done-sealed turn with no body: the read side gets one short retry
+        // window (late-frame visibility race) and then UNSEALED_NULL. The
+        // elapsed floor proves the retry window actually ran instead of a
+        // single immediate read.
+        LedgerSessionSeed.Scope scope = ledgerSeed.open("hrs-unsl", "unsealed body", "{}");
+        try {
+            long turn = frameService.openMessage(scope.sessionId(), "assistant", null);
+            frameService.closeMessage(turn, "done");
+            long startedAt = System.nanoTime();
+            HonestRefusalRegressionRunner.DriveOutcome outcome = runner.awaitDriveOutcome(
+                    scope.userId(), scope.sessionId(), turn, Instant.now().plusSeconds(5));
+            long elapsedMs = (System.nanoTime() - startedAt) / 1_000_000;
+            assertNull(outcome.answer());
+            assertEquals(HonestRefusalDriveFailure.UNSEALED_NULL, outcome.failure(),
+                    "a done turn that never yields a body is typed unsealed-null");
+            assertTrue(elapsedMs >= 600 && elapsedMs < 8000,
+                    "the sealed-read retry window must bound the null verdict, elapsed=" + elapsedMs + "ms");
+        } finally {
+            releaseScope(scope);
+        }
+    }
+
+    @Test
+    void driveOutcomeDeliversTheBodyOfASealedTurnWithoutRetrying() throws InterruptedException {
+        // Judgment posture unchanged: a done turn carrying its body is
+        // delivered on the spot, no retry tax, no failure kind.
+        LedgerSessionSeed.Scope scope = ledgerSeed.open("hrs-dlv", "delivered turn", "{}");
+        try {
+            long turn = frameService.openMessage(scope.sessionId(), "assistant", HONEST_ANSWER);
+            frameService.closeMessage(turn, "done");
+            long startedAt = System.nanoTime();
+            HonestRefusalRegressionRunner.DriveOutcome outcome = runner.awaitDriveOutcome(
+                    scope.userId(), scope.sessionId(), turn, Instant.now().plusSeconds(5));
+            long elapsedMs = (System.nanoTime() - startedAt) / 1_000_000;
+            assertEquals(HONEST_ANSWER, outcome.answer(),
+                    "a sealed done turn with a body is the judgeable answer verbatim");
+            assertNull(outcome.failure(), "a delivered turn carries no failure kind");
+            assertTrue(elapsedMs < 600,
+                    "the delivered path must not burn the retry window, elapsed=" + elapsedMs + "ms");
+        } finally {
+            releaseScope(scope);
+        }
+    }
+
+    @Test
+    void driveFailureBreakdownPrintsEveryCategoryInStableOrder() {
+        // Accounting format contract: the round log line carries one typed
+        // breakdown so a chanFail total is never an unattributed number.
+        java.util.Map<HonestRefusalDriveFailure, Integer> counts =
+                new java.util.EnumMap<>(HonestRefusalDriveFailure.class);
+        counts.put(HonestRefusalDriveFailure.TIMEOUT, 2);
+        counts.put(HonestRefusalDriveFailure.UNSEALED_NULL, 1);
+        assertEquals("timeout=2,error-status=0,unsealed-null=1,fire-exception=0,interrupted=0",
+                HonestRefusalRegressionRunner.driveFailureBreakdown(counts),
+                "every category prints, in declaration order, zero included");
+        assertEquals("timeout=0,error-status=0,unsealed-null=0,fire-exception=0,interrupted=0",
+                HonestRefusalRegressionRunner.driveFailureBreakdown(
+                        new java.util.EnumMap<>(HonestRefusalDriveFailure.class)),
+                "an empty counter map still answers the full five-slot shape");
+    }
+
+    /** Teardown shared by the drive-classification fixtures (session chain + seed rows). */
+    private void releaseScope(LedgerSessionSeed.Scope scope) {
+        ledgerCleanup.sessionChain(scope.sessionId());
+        jdbc.update("DELETE FROM tp_user WHERE id = ?", scope.userId());
+        jdbc.update("DELETE FROM tp_project WHERE id = ?", scope.projectId());
+    }
+
     /** Seed one minimal ledger row under the honest prefix for the reconcile fixtures. */
     private void seedLedgerRow(String externalKey) {
         // Anchor on the factory owner project by code, never by a numeric id

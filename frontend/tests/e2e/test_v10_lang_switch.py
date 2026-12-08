@@ -1,7 +1,8 @@
 
 from playwright.sync_api import expect
 
-from conftest import BASE_URL, assert_no_errors, nav_to
+from conftest import BASE_URL, assert_no_errors
+from conftest import MOUNT_BUDGET_MS
 
 
 def _open_lang_menu(page):
@@ -18,7 +19,7 @@ def _pick_lang(page, label):
 def _open_design_group(page):
     pass
     box = page.locator('[data-test="group-design"]').first
-    expect(box).to_be_visible(timeout=10000)
+    expect(box).to_be_visible(timeout=MOUNT_BUDGET_MS)
     if box.get_attribute("aria-expanded") != "true":
         box.locator("> .el-sub-menu__title").first.click()
         expect(box).to_have_attribute("aria-expanded", "true", timeout=5000)
@@ -30,7 +31,7 @@ def test_v10_lang_switch_roundtrip(logged_in, collectors):
 
     _open_design_group(page)
     cases_menu = page.locator('[data-test="menu-cases"], .el-menu-item:has-text("用例管理")').first
-    expect(cases_menu).to_be_visible(timeout=10000)
+    expect(cases_menu).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
     _pick_lang(page, "English")
 
@@ -43,12 +44,12 @@ def test_v10_lang_switch_roundtrip(logged_in, collectors):
 
     page.reload(wait_until="domcontentloaded")
     _open_design_group(page)
-    expect(en_cases).to_be_visible(timeout=10000)
+    expect(en_cases).to_be_visible(timeout=MOUNT_BUDGET_MS)
     assert page.evaluate("() => localStorage.getItem('tp-locale')") == "en-US", "tp-locale 未持久化"
 
     for route in ("/dashboard", "/cases"):
         page.goto(f"{BASE_URL}/#{route}", wait_until="domcontentloaded")
-        page.wait_for_selector(".layout-header, [data-test='project-ctx-select'], .el-table", timeout=10000)
+        page.wait_for_selector(".layout-header, [data-test='project-ctx-select'], .el-table", timeout=MOUNT_BUDGET_MS)
         overflow = page.evaluate("""() => {
             const bad = [];
             for (const sel of ['.layout-header', '.layout-aside']) {

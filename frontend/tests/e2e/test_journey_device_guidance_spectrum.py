@@ -21,6 +21,7 @@ Assertions (strict-testing §3 five checks):
 import pytest
 from playwright.sync_api import expect
 from conftest import BASE_URL, assert_no_errors
+from conftest import MOUNT_BUDGET_MS
 
 pytestmark = pytest.mark.timeout(300)
 
@@ -83,7 +84,7 @@ def test_device_journey_guidance_and_true_path_count_move(page, collectors, api_
     _goto_dashboard(page)
     card = page.locator('[data-test="journey-card-reserve-device"]')
     guide = card.locator('[data-test="journey-device-guide"]')
-    expect(guide).to_be_visible(timeout=10000)
+    expect(guide).to_be_visible(timeout=MOUNT_BUDGET_MS)
     # Element 1: the summary toggle names what is missing (never a bare 0/2 stare).
     toggle = card.locator('[data-test="journey-device-guide-toggle-reserve-device"]')
     expect(toggle).to_contain_text("当前项目未接入移动设备")  # no-cjk-keep: asserts zh UI copy literal
@@ -115,7 +116,7 @@ def test_device_journey_guidance_and_true_path_count_move(page, collectors, api_
     dialog.locator('[data-test="device-wall-form-type"]').click()
     page.locator('.el-select-dropdown:visible .el-select-dropdown__item', has_text="模拟器").first.click()
     dialog.locator('[data-test="device-wall-dialog-save"]').click()
-    expect(page.locator('.el-message--success')).to_be_visible(timeout=10000)
+    expect(page.locator('.el-message--success')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
     dev_rows = _ok(api_client.get("/appauto/devices", params={"projectId": pid0}), "读取设备清单(登记后)")
     assert len(dev_rows) == 1, "registration did not land exactly one device"

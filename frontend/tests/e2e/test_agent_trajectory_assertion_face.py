@@ -17,6 +17,7 @@ from conftest import (
     assert_no_errors,
     nav_to,
 )
+from conftest import MOUNT_BUDGET_MS
 
 pytestmark = pytest.mark.timeout(300)
 
@@ -30,12 +31,12 @@ def _select(page, anchor, option_text):
     # Let any previous dropdown finish its fade-out first: while it is still
     # fading it matches ":visible" and `.first` may resolve into the stale
     # popup whose option turns invisible mid-click (flake seen on run 2).
-    expect(page.locator(".el-select-dropdown:visible")).to_have_count(0, timeout=10000)
+    expect(page.locator(".el-select-dropdown:visible")).to_have_count(0, timeout=MOUNT_BUDGET_MS)
     page.locator(f'[data-test="{anchor}"]').click()
     option = page.locator(".el-select-dropdown:visible .el-select-dropdown__item:visible").filter(
         has_text=option_text
     ).first
-    expect(option).to_be_visible(timeout=10000)
+    expect(option).to_be_visible(timeout=MOUNT_BUDGET_MS)
     option.click()
 
 
@@ -107,7 +108,7 @@ def test_trajectory_assertion_face_journey(logged_in, collectors, api_client, un
         expect(page.locator(f'[data-test="assertion-error-{i}"]')).to_have_count(0)
 
     page.locator('[data-test="apitest-save-btn"]').click()
-    expect(page.locator('.el-message:has-text("已保存")').first).to_be_visible(timeout=10000)  # no-cjk-keep: rendered zh locale labels are the assertion subject
+    expect(page.locator('.el-message:has-text("已保存")').first).to_be_visible(timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered zh locale labels are the assertion subject
 
     # Persistence round-trip through a cold reload.
     page.goto(f"{BASE_URL}/#/dashboard", wait_until="domcontentloaded")
@@ -115,7 +116,7 @@ def test_trajectory_assertion_face_journey(logged_in, collectors, api_client, un
     pick_project_in_header(page, project_name)
     pick_apitest_collection(page, f"Coll{uniq}")
     pick_apitest_request(page, f"agent-chat-{uniq}")
-    expect(page.locator('[data-test="assertion-row-3"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="assertion-row-3"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     expect(page.locator('[data-test="assertion-type-0"]')).to_contain_text("调用了指定工具")  # no-cjk-keep: rendered zh locale labels are the assertion subject
     expect(page.locator('[data-test="assertion-expect-0"]')).to_have_value("query_orders")
     expect(page.locator('[data-test="assertion-expect-2"]')).to_have_value("5")

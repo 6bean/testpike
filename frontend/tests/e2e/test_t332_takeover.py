@@ -6,11 +6,11 @@ import time
 import pytest
 from conftest import (
     assert_no_errors,
-    inject_token,
-    nav_to,
     redis_cli,
     sql_query,
+    open_exec_task_detail,
 )
+from conftest import MOUNT_BUDGET_MS
 from playwright.sync_api import expect
 # Frame payload reuses the monitor-window fixture byte-for-byte (single source).
 from test_t304_monitor_window import _JPEG_B64
@@ -53,23 +53,6 @@ def _seed_occupied_task(api_client, pid: int, dev_id: int, uniq: str) -> int:
     return tid
 
 
-def _open_task_detail(page, proj_name: str, tid: int):
-    inject_token(page)
-    nav_to(page, "执行与试运行", "/execution", '[data-test="execution-root"]', submenu="执行测试")
-    page.locator('[data-test="project-ctx-select"]').click()
-    option = page.locator(".el-select-dropdown:visible .el-select-dropdown__item:visible").filter(has_text=proj_name).first
-    expect(option).to_be_visible(timeout=5000)
-    option.click()
-    table = page.locator('[data-test="exec-task-table"]')
-    expect(table).to_be_visible(timeout=15000)
-    row = table.locator("tbody tr").filter(has_text=f"#{tid}").first
-    expect(row).to_be_visible(timeout=20000)
-    row.locator('[data-test="exec-task-detail"]').click()
-    dlg = page.locator('[data-test="exec-detail-dialog"]')
-    expect(dlg).to_be_visible(timeout=10000)
-    return dlg
-
-
 def test_t332_takeover_web_operations(page, api_client, collectors, uniq):
     pass
     pid = None
@@ -88,7 +71,7 @@ def test_t332_takeover_web_operations(page, api_client, collectors, uniq):
         tid = _seed_occupied_task(api_client, pid, dev_id, uniq)
         _push_frame(tid)
 
-        dlg = _open_task_detail(page, f"接管{uniq}", tid)
+        dlg = open_exec_task_detail(page, f"接管{uniq}", tid)  # no-cjk-keep: seeded Chinese project name is the row identity the journey locates
         win = dlg.locator('[data-test="exec-monitor-window"]')
         expect(win.locator('[data-test="monitor-frame"]')).to_be_visible(timeout=15000)
 
@@ -97,7 +80,7 @@ def test_t332_takeover_web_operations(page, api_client, collectors, uniq):
 
         zone.locator('[data-test="takeover-reason-input"]').fill(f"E2E联调借用{uniq}")
         zone.locator('[data-test="takeover-request-btn"]').click()
-        expect(zone.locator('[data-test="takeover-pending-wait"]')).to_be_visible(timeout=10000)
+        expect(zone.locator('[data-test="takeover-pending-wait"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         row = sql_query(
             "SELECT id, state, occupier_id FROM tp_appauto_takeover_request "
@@ -112,7 +95,7 @@ def test_t332_takeover_web_operations(page, api_client, collectors, uniq):
         agree = zone.locator('[data-test="takeover-agree-btn"]')
         expect(agree).to_be_visible(timeout=5000)
         agree.click()
-        expect(zone.locator('[data-test="takeover-active-hint"]')).to_be_visible(timeout=10000)
+        expect(zone.locator('[data-test="takeover-active-hint"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         state = sql_query(f"SELECT state FROM tp_appauto_takeover_request WHERE id = {tk_id}")
         assert state == "active", f"同意后应为 active: {state}"
         n_dec = sql_query(
@@ -155,7 +138,7 @@ def test_t332_takeover_web_operations(page, api_client, collectors, uniq):
 
 
         zone.locator('[data-test="takeover-end-btn"]').click()
-        expect(zone.locator('[data-test="takeover-request-btn"]')).to_be_visible(timeout=10000)
+        expect(zone.locator('[data-test="takeover-request-btn"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         state = sql_query(f"SELECT state FROM tp_appauto_takeover_request WHERE id = {tk_id}")
         assert state == "ended", f"结束后应为 ended: {state}"
         leftover = redis_cli("EXISTS", key)

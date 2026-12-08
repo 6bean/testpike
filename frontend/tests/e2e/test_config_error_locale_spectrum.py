@@ -12,12 +12,9 @@ Journey (config write error contract and locale rendering):
 
 import re
 
-import httpx
-import pytest
 from playwright.sync_api import expect
 
-from conftest import (ADMIN_PASSWORD, ADMIN_USERNAME, API_BASE, BASE_URL,
-                      assert_no_errors, nav_to, whitelist_expected_reject)
+from conftest import (MOUNT_BUDGET_MS, assert_no_errors, nav_to, whitelist_expected_reject)
 
 CJK_RE = re.compile(r"[\u4e00-\u9fff]")
 
@@ -94,14 +91,14 @@ def test_config_write_error_contract_and_locale_rendering(logged_in, collectors,
 
         # --- Browser layer (Chinese default): refusal names object + entry ---
         nav_to(page, "系统配置", "/configs", '[data-test="config-page"]', submenu="系统管理")  # no-cjk-keep: UI label is business content (zh-first journey text)
-        expect(page.locator('[data-test="config-table"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="config-table"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         zh_text = _submit_duplicate_via_ui(page, collectors, key)
         assert key in zh_text, f"zh refusal must name the offending key: {zh_text}"
         assert "已存在" in zh_text, f"zh refusal must render the Chinese sentence: {zh_text}"  # no-cjk-keep: UI label is business content (zh-first journey text)
 
         # wait for the message to fade before switching language
-        expect(page.locator('.el-message')).to_have_count(0, timeout=10000)
+        expect(page.locator('.el-message')).to_have_count(0, timeout=MOUNT_BUDGET_MS)
 
         page.locator('[data-test="lang-switch"]').click()
         english = page.locator('.el-dropdown-menu__item:visible').filter(has_text="English").first
@@ -110,7 +107,7 @@ def test_config_write_error_contract_and_locale_rendering(logged_in, collectors,
         page.wait_for_timeout(500)  # locale store persists; next request carries the header
 
         nav_to(page, "System Configs", "/configs", '[data-test="config-page"]', submenu=None)
-        expect(page.locator('[data-test="config-table"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="config-table"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         en_text = _submit_duplicate_via_ui(page, collectors, key)
         assert "already exists" in en_text, \

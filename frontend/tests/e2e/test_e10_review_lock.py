@@ -2,11 +2,11 @@
 import os
 import subprocess
 
-import pytest
 from playwright.sync_api import expect
 
 from conftest import (BASE_URL, add_member, assert_no_errors, attach_monitors,
                       inject_user_token, mk_tester)
+from conftest import MOUNT_BUDGET_MS
 
 
 PWD = "Test@12345"
@@ -71,7 +71,7 @@ def test_e10_review_lock_dual_browser(logged_in, collectors, api_client, browser
 
     try:
         page_a.goto(detail_url, wait_until="domcontentloaded")
-        expect(page_a.locator('[data-test="case-detail-root"]')).to_be_visible(timeout=10000)
+        expect(page_a.locator('[data-test="case-detail-root"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         with page_a.expect_response(
             lambda r: r.request.method == "POST" and r.url.endswith("/review-lock"),
             timeout=15000,
@@ -83,7 +83,7 @@ def test_e10_review_lock_dual_browser(logged_in, collectors, api_client, browser
 
         inject_user_token(page_b, f"e10tester_{uniq}", PWD)
         page_b.goto(detail_url, wait_until="domcontentloaded")
-        expect(page_b.locator('[data-test="case-detail-root"]')).to_be_visible(timeout=10000)
+        expect(page_b.locator('[data-test="case-detail-root"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         with page_b.expect_response(
             lambda r: r.request.method == "POST" and r.url.endswith("/review-lock"),
             timeout=15000,

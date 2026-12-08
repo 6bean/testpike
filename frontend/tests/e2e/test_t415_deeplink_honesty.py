@@ -17,10 +17,9 @@ Known traps: a) source .env first; b) cleanup via project purge force=true;
 c) browser runs --headless=new via conftest; d) web-first assertions only.
 """
 import re
-import subprocess
 
 import pytest
-from conftest import BASE_URL, assert_no_errors, inject_token
+from conftest import BASE_URL, assert_no_errors, inject_token, MOUNT_BUDGET_MS, sql_query
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(180)
@@ -30,21 +29,13 @@ DEAD_PROJECT_ID = 99999999
 DEAD_ID_CALLOUT = "项目不存在或你无权限"
 
 
-def _sql(q):
-    r = subprocess.run(["docker", "exec", "testpike-postgres", "psql", "-U", "testpike",
-                        "-d", "testpike", "-tAc", q],
-                       capture_output=True, text=True)
-    assert r.returncode == 0, f"sql failed: {r.stderr[:200]}"
-    return r.stdout.strip()
-
-
 def _seed_project_with_collection(api_client, uniq):
     """Real API project + one collection row (deep link needs a visible segment)."""
     r = api_client.post("/projects", json={"name": f"T415回显项目{uniq}", "code": f"T415{uniq[:6].upper()}"})
     assert r.status_code == 200 and r.json().get("code") == "0", f"create project failed: {r.text[:300]}"
     data = r.json()["data"]
     pid = data["id"] if isinstance(data, dict) else data
-    _sql("INSERT INTO tp_apitest_collection (project_id, parent_id, name, tags) "
+    sql_query("INSERT INTO tp_apitest_collection (project_id, parent_id, name, tags) "
          f"VALUES ({pid}, 0, 'T415回显接口集', '')")
     return pid
 
@@ -56,7 +47,7 @@ def test_t415_dead_deeplink_is_named_and_does_not_induce_create(page, collectors
 
     # Anchor A (RED today): the page must name the invalid project in human words.
     callout = page.locator('[data-test="apitest-project-invalid"]')
-    expect(callout).to_be_visible(timeout=10000)
+    expect(callout).to_be_visible(timeout=MOUNT_BUDGET_MS)
     expect(callout).to_contain_text(DEAD_ID_CALLOUT)
 
     # Anchor B (RED today): the rail must NOT show the empty-state guide that
@@ -80,11 +71,11 @@ def test_t415_valid_deeplink_shows_owner_echo(page, collectors, api_client, uniq
 
         # The segment really loaded (collection visible) before judging the echo.
         expect(page.locator('[data-test="apitest-collection-list"]')).to_contain_text(
-            "T415回显接口集", timeout=10000)
+            "T415回显接口集", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
         # Anchor: ProjectOwnerEcho single source shows the owning project name.
         echo = page.locator('[data-test="owner-echo-value"]')
-        expect(echo).to_be_visible(timeout=10000)
+        expect(echo).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(echo).to_have_text(proj_name)
 
         assert_no_errors(collectors, "T415 valid deep link owner echo")

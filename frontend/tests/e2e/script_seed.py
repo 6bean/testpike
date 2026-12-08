@@ -5,6 +5,8 @@ import os
 import httpx
 from playwright.sync_api import expect
 
+from conftest import MOUNT_BUDGET_MS
+
 # Chain-slot aware: slot env exports CORE_BASE_URL (scripts/chain_slot.py),
 # the main slot falls back to the shipped default (same key as conftest).
 CORE = os.environ.get("CORE_BASE_URL", "http://localhost:8083")
@@ -66,6 +68,22 @@ def save_doc(case_id, doc):
 
 def open_detail(page, case_id):
     page.goto(f"{page.url.split('#')[0]}#/cases/{case_id}", wait_until="domcontentloaded")
+
+
+def regen_door(page):
+    """Act on the detail regen door: wait for it visible+enabled, click it
+    while capturing the accepted regenerate POST, and hand back the response.
+    Single source for the tail-drawer spectra (R40). The response-wait budget
+    stays literal here on purpose -- only visibility/expect shapes converge
+    onto MOUNT_BUDGET_MS (r128 audit rule)."""
+    regen = page.locator('[data-test="detail-script-regen"]')
+    expect(regen).to_be_visible(timeout=MOUNT_BUDGET_MS)
+    expect(regen).to_be_enabled(timeout=MOUNT_BUDGET_MS)
+    with page.expect_response(
+            lambda r: "/script/regenerate" in r.url and r.status == 200,
+            timeout=20000) as resp_info:
+        regen.click()
+    return resp_info.value
 
 
 def open_tree_dialog(page):

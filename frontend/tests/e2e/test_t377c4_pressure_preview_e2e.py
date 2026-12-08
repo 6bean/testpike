@@ -16,6 +16,7 @@ a row count of 0 is asserted before teardown.
 """
 import pytest
 from conftest import BASE_URL, assert_no_errors
+from conftest import MOUNT_BUDGET_MS
 
 pytestmark = pytest.mark.timeout(180)
 
@@ -58,7 +59,7 @@ def _open_pressure_step(page, pid, uniq):
     env_sel = page.locator('[data-test="pw-env"]')
     env_sel.click()
     env_opt = page.locator('.el-select-dropdown:visible .el-select-dropdown__item', has_text="压测预览E2E环境")
-    expect(env_opt.first).to_be_visible(timeout=10000)
+    expect(env_opt.first).to_be_visible(timeout=MOUNT_BUDGET_MS)
     env_opt.first.click()
     page.locator('[data-test="pw-name"]').fill(f"预览探针{uniq}")
     page.locator('[data-test="pw-step-url"]').fill("http://localhost:8083/actuator/health")
@@ -130,7 +131,7 @@ def test_t377c4_pressure_preview_reacts_and_stays_honest(logged_in, collectors, 
     expect(page.locator('[data-test="pw-preview-svg"]')).to_be_visible()
 
     page.keyboard.press("Escape")
-    expect(page.locator('[data-test="perf-wizard"]')).to_be_hidden(timeout=10000)
+    expect(page.locator('[data-test="perf-wizard"]')).to_be_hidden(timeout=MOUNT_BUDGET_MS)
 
     # zero writes: the probe must never have persisted a scenario
     from conftest import sql_query

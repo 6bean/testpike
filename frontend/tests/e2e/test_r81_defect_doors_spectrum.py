@@ -60,7 +60,7 @@ def test_r81_defect_doors_spectrum(page, collectors, api_client, uniq):
 
         # ── Door 1: create dialog (never submitted) ──
         create_btn = page.locator('[data-test="defect-create-btn"]')
-        expect(create_btn).to_be_enabled(timeout=20000)
+        expect(create_btn).to_be_enabled(timeout=MOUNT_BUDGET_MS)
         create_btn.click()
         create_dlg = page.locator('[data-test="defect-create-dialog"]')
         expect(create_dlg).to_be_visible(timeout=MOUNT_BUDGET_MS)
@@ -72,7 +72,7 @@ def test_r81_defect_doors_spectrum(page, collectors, api_client, uniq):
 
         # ── Door 2: edit dialog prefilled from the seeded row ──
         row = page.locator(".el-table__row", has_text=title).first
-        expect(row).to_be_visible(timeout=20000)
+        expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)
         row.locator('[data-test="defect-edit-btn"]').click()
         edit_dlg = page.locator('[data-test="defect-edit-dialog"]')
         expect(edit_dlg).to_be_visible(timeout=MOUNT_BUDGET_MS)

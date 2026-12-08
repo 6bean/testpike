@@ -1,5 +1,4 @@
 
-import re
 
 import httpx
 import pytest
@@ -11,6 +10,7 @@ from conftest import (
     pick_project_in_header,
     sql_query,
 )
+from conftest import MOUNT_BUDGET_MS
 from playwright.sync_api import expect
 from test_ai_chat_page import (
     E2E_CASE_CREATE_BODY,
@@ -135,7 +135,7 @@ def test_zero_binding_project_assembles_then_optout_drops_one(page, collectors, 
         inject_token(page)
         page.goto(f"{BASE_URL}/#/ai/chat", wait_until="domcontentloaded")
         pick_project_in_header(page, pname)
-        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         question = f"系统级装配探针{uniq}"
         inp = page.locator('[data-test="chat-dock-input"]')
         inp.fill(question)
@@ -154,7 +154,7 @@ def test_zero_binding_project_assembles_then_optout_drops_one(page, collectors, 
         card = page.locator('[data-test="chat-draft-card"]')
         expect(card).to_be_visible(timeout=30000)
         expect(card.locator('[data-test="chat-draft-summary"]')).to_contain_text(
-            "登录冒烟用例", timeout=10000)
+            "登录冒烟用例", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         assert_no_errors(collectors, "AR assembly pass-through and opt-out override")
     finally:
         _set_sys_config_value("ai.chat.exec-enabled", "true")

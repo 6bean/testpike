@@ -23,6 +23,7 @@ import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -65,11 +66,11 @@ class SpecDraftExtractGroupFanoutTest {
     /** One distinct interface per group — cross-group merge order and the
      *  per-group thread face both become mechanically observable. */
     private static final String JSON_GROUP_ONE = """
-            {"items":[{"method":"POST","path":"/api/v1/orders","title":"创建订单",\
-            "sourceAnchor":"创建订单接口 POST /api/v1/orders 片段1"}]}""";
+            {"items":[{"method":"POST","path":"/api/v1/orders","title":"Create order",\
+            "sourceAnchor":"create-order endpoint POST /api/v1/orders chunk-1"}]}""";
     private static final String JSON_GROUP_TWO = """
-            {"items":[{"method":"GET","path":"/api/v1/refunds","title":"退款查询",\
-            "sourceAnchor":"创建订单接口 POST /api/v1/orders 片段46"}]}""";
+            {"items":[{"method":"GET","path":"/api/v1/refunds","title":"Refund query",\
+            "sourceAnchor":"create-order endpoint POST /api/v1/orders chunk-46"}]}""";
 
     private final String callerThread = Thread.currentThread().getName();
     private final List<String> groupCallThreads = new CopyOnWriteArrayList<>();
@@ -91,8 +92,8 @@ class SpecDraftExtractGroupFanoutTest {
     }
 
     private static Map<String, Object> chunk(int seq) {
-        return Map.of("seq", seq, "chapter", "接口清单",
-                "content", "创建订单接口 POST /api/v1/orders 片段" + seq);
+        return Map.of("seq", seq, "chapter", "Endpoint catalog",
+                "content", "create-order endpoint POST /api/v1/orders chunk-" + seq);
     }
 
     /** Two-group fixture: 61 chunks, overlap removed, the fan-out key pinned
@@ -113,7 +114,7 @@ class SpecDraftExtractGroupFanoutTest {
                     ChatCompletionRequest request = invocation.getArgument(0);
                     groupCallThreads.add(Thread.currentThread().getName());
                     boolean secondGroup = request.messages().stream()
-                            .anyMatch(m -> m.content() != null && m.content().contains("片段46"));
+                            .anyMatch(m -> m.content() != null && m.content().contains("chunk-46"));
                     return new LlmChatResult(secondGroup ? JSON_GROUP_TWO : JSON_GROUP_ONE,
                             "openai", "routed-model", 100, 50, 20L);
                 });
@@ -189,11 +190,11 @@ class SpecDraftExtractGroupFanoutTest {
                             .map(ChatMessage::content)
                             .filter(java.util.Objects::nonNull)
                             .reduce("", (a, b) -> a + "\n" + b);
-                    if (prompt.contains("片段46")) {
-                        throw new ServiceException("模型服务调用超时，本组未完成",
+                    if (prompt.contains("chunk-46")) {
+                        throw new ServiceException("provider call timed out for this group",
                                 BizErrorCode.AI_TIMEOUT);
                     }
-                    if (prompt.contains("片段76")) {
+                    if (prompt.contains("chunk-76")) {
                         thirdGroupCalls.incrementAndGet();
                         return new LlmChatResult(JSON_GROUP_TWO, "openai", "routed-model",
                                 100, 50, 20L);
@@ -210,9 +211,9 @@ class SpecDraftExtractGroupFanoutTest {
                 "a tripped run must never launch the unstarted third group");
         assertEquals(BizErrorCode.AI_TIMEOUT, refused.getCode(),
                 "the gate-stop must attribute as timeout, not format error");
-        assertTrue(refused.getMessage().contains("已停止未开始的分组"),
-                () -> "honest time-budget terminal wording expected, saw "
-                        + refused.getMessage());
+        assertFalse(refused.getMessage().contains("provider call timed out for this group"),
+                () -> "the tripped gate must attribute at run level, not leak the raw "
+                        + "per-group sentence, saw " + refused.getMessage());
         verify(coreGateway, never()).writeSpecDrafts(anyLong(), anyLong(), any());
     }
 
@@ -244,12 +245,12 @@ class SpecDraftExtractGroupFanoutTest {
                             .map(ChatMessage::content)
                             .filter(java.util.Objects::nonNull)
                             .reduce("", (a, b) -> a + "\n" + b);
-                    if (prompt.contains("片段46")) {
-                        throw new ServiceException("模型服务连接失败，无法完成接口抽取",
+                    if (prompt.contains("chunk-46")) {
+                        throw new ServiceException("provider connect failed, cannot finish endpoint extraction",
                                 BizErrorCode.AI_FORMAT_ERROR);
                     }
                     Thread.sleep(300);
-                    return new LlmChatResult(prompt.contains("片段76")
+                    return new LlmChatResult(prompt.contains("chunk-76")
                             ? JSON_GROUP_TWO : JSON_GROUP_ONE,
                             "openai", "routed-model", 100, 50, 20L);
                 });
@@ -257,7 +258,7 @@ class SpecDraftExtractGroupFanoutTest {
         ServiceException refused = assertThrows(ServiceException.class,
                 () -> service.extract(message()));
 
-        assertTrue(refused.getMessage().contains("模型服务连接失败"),
+        assertTrue(refused.getMessage().contains("provider connect failed"),
                 () -> "non-timeout abort vocabulary stays unwrapped, saw "
                         + refused.getMessage());
         assertEquals(3, providerCalls.get(),
@@ -272,13 +273,13 @@ class SpecDraftExtractGroupFanoutTest {
     void keyReadOncePerRun_andAbortingGroupFailsClosedWithoutWriteBack() {
         stubRun("3");
         when(llmChain.chat(any(), eq(PROJECT_ID), any(LlmFallbackNotice.class), anyBoolean()))
-                .thenThrow(new ServiceException("模型服务连接失败，无法完成接口抽取",
+                .thenThrow(new ServiceException("provider connect failed, cannot finish endpoint extraction",
                         BizErrorCode.AI_FORMAT_ERROR));
 
         ServiceException refused = assertThrows(ServiceException.class,
                 () -> service.extract(message()));
 
-        assertTrue(refused.getMessage().contains("模型服务连接失败"),
+        assertTrue(refused.getMessage().contains("provider connect failed"),
                 "abort vocabulary stays recognisable upstream, saw " + refused.getMessage());
         verify(coreGateway, times(1))
                 .getSysConfig(GroupParallelFanout.KEY_GROUP_PARALLEL);

@@ -30,7 +30,7 @@ import json
 import uuid
 
 import pytest
-from conftest import BASE_URL, assert_no_errors, sql_query
+from conftest import BASE_URL, assert_no_errors, sql_query, MOUNT_BUDGET_MS
 from issues_monitor import assert_no_browser_issues
 from playwright.sync_api import expect
 
@@ -123,8 +123,8 @@ def _open_case_detail(page, locale: str, case_id: int) -> None:
     # already the case detail.
     page.goto(f"{BASE_URL}/?e2e={uuid.uuid4().hex[:6]}#/cases/{case_id}",
               wait_until="domcontentloaded")
-    expect(page.locator('[data-test="case-detail-root"]')).to_be_visible(timeout=20000)
-    expect(page.locator('[data-test="repair-block"]')).to_be_visible(timeout=20000)
+    expect(page.locator('[data-test="case-detail-root"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
+    expect(page.locator('[data-test="repair-block"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
 
 def _watch_receipt(page) -> None:
@@ -152,7 +152,7 @@ def test_repair_clarify_card_answer(locale, logged_in, collectors, api_client):
         _open_case_detail(page, locale, case_id)
 
         card = page.locator('[data-test="case-repair-ask-card"]')
-        expect(card).to_be_visible(timeout=20000)
+        expect(card).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="chat-clarify-question"]')).to_have_text(spec["question"])
         options = page.locator('[data-test^="chat-clarify-option-"]')
         expect(options).to_have_count(len(spec["options"]))
@@ -168,7 +168,7 @@ def test_repair_clarify_card_answer(locale, logged_in, collectors, api_client):
 
         _watch_receipt(page)
         options.nth(0).click()
-        expect(card).to_be_hidden(timeout=20000)
+        expect(card).to_be_hidden(timeout=MOUNT_BUDGET_MS)
 
         receipt = page.evaluate("() => window.__tpRepairReceipt")
         assert receipt, f"the card must seal with a receipt in {locale}"
@@ -184,7 +184,7 @@ def test_repair_clarify_card_answer(locale, logged_in, collectors, api_client):
             f"the answer frame must land through the real door: {answered!r}"
 
         expect(page.locator('[data-test="repair-proposal"]').first).to_contain_text(
-            updated, timeout=10000)
+            updated, timeout=MOUNT_BUDGET_MS)
 
         assert_no_errors(collectors, f"repair clarify card {locale}")
         assert_no_browser_issues(collectors["browser_issues"], f"repair clarify card {locale}")

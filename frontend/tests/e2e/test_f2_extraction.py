@@ -23,7 +23,7 @@ def doc_page(page, pid):
     inject_user_token(page, "admin", ADMIN_PASSWORD)
     page.goto(f"{BASE_URL}/#/documents?projectId={pid}", wait_until="domcontentloaded")
     page.reload(wait_until="domcontentloaded")
-    expect(page.locator('[data-test="doc-list-page"]')).to_be_visible(timeout=15000)
+    expect(page.locator('[data-test="doc-list-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
 
 def make_project(api, uniq, prefix):
@@ -61,7 +61,7 @@ def upload_doc(api, pid, uniq, tag, content=None):
 def open_extract_dialog(page, row_name):
     pass
     row = page.locator('[data-test="doc-table"] tbody tr').filter(has_text=row_name).first
-    expect(row).to_be_visible(timeout=15000)
+    expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)
     row.locator('[data-test="ra-extract"]').click()
     dialog = page.locator('[data-test="extract-dialog"]')
     expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
@@ -91,7 +91,7 @@ def _dismiss_gen_offer(page) -> None:
     """
     offer = page.locator(".el-message-box")
     try:
-        expect(offer).to_be_visible(timeout=10000)
+        expect(offer).to_be_visible(timeout=MOUNT_BUDGET_MS)
     except AssertionError:
         return
     cancel = offer.locator(
@@ -121,10 +121,10 @@ def test_f2_extraction_preview_confirm(page, collectors, api_client, uniq):
                 timeout=20000):
             dialog.locator('[data-test="extract-submit-btn"]').click()
         expect(page.locator('.el-message--success').filter(has_text="提取任务已提交").first)\
-            .to_be_visible(timeout=15000)
+            .to_be_visible(timeout=MOUNT_BUDGET_MS)
         parsing_or_done = dialog.locator(
             '[data-test="extract-parsing-hint"], [data-test="extract-table"]')
-        expect(parsing_or_done.first).to_be_visible(timeout=15000)
+        expect(parsing_or_done.first).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         wait_extraction_ready(dialog)
         rows = dialog.locator('[data-test="extract-table"] tbody tr')
@@ -142,7 +142,7 @@ def test_f2_extraction_preview_confirm(page, collectors, api_client, uniq):
         # disabled twin only covers degraded rows and must not stand in for this
         # assertion (hard assert, no conditional wrap — iron rule 5d). ──
         src_btn = dialog.locator('[data-test="extract-source-btn"]')
-        expect(src_btn.first).to_be_visible(timeout=15000)
+        expect(src_btn.first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         with page.expect_response(
                 lambda r: "/chunks/" in r.url and r.status == 200, timeout=15000):
             src_btn.first.click()
@@ -160,7 +160,7 @@ def test_f2_extraction_preview_confirm(page, collectors, api_client, uniq):
         expect(confirm_btn).to_contain_text("(2)", timeout=5000)
         confirm_btn.click()
         expect(page.locator('.el-message--success').filter(
-            has_text=re.compile("已入库 2 条需求点（跳过 0 条，发出更新提案 \\d+ 条）")).first).to_be_visible(timeout=15000)
+            has_text=re.compile("已入库 2 条需求点（跳过 0 条，发出更新提案 \\d+ 条）")).first).to_be_visible(timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
         stored = dialog.locator('[data-test="extract-stored-tag"]')
         expect(stored).to_have_count(2, timeout=MOUNT_BUDGET_MS)
@@ -173,7 +173,7 @@ def test_f2_extraction_preview_confirm(page, collectors, api_client, uniq):
         page.wait_for_selector('[data-test="extract-dialog"]', state="hidden", timeout=MOUNT_BUDGET_MS)
         page.reload(wait_until="domcontentloaded")
         row = page.locator('[data-test="doc-table"] tbody tr').filter(has_text=name).first
-        expect(row).to_be_visible(timeout=15000)
+        expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(row.locator('[data-test="doc-status-tag"]')).to_have_text("已提取", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         assert sql(f"SELECT status FROM tp_document WHERE id={doc_id}") == "4"
 
@@ -192,7 +192,7 @@ def test_f2_extraction_preview_confirm(page, collectors, api_client, uniq):
         inject_user_token(page, "admin", ADMIN_PASSWORD)
         page.goto(f"{BASE_URL}/#/requirements?projectId={pid}", wait_until="domcontentloaded")
         page.reload(wait_until="domcontentloaded")
-        expect(page.locator('[data-test="req-table"] tbody tr')).to_have_count(2, timeout=15000)
+        expect(page.locator('[data-test="req-table"] tbody tr')).to_have_count(2, timeout=MOUNT_BUDGET_MS)
 
         assert_no_errors(collectors, "F2 提取预览勾选入库 全链")
     finally:
@@ -217,7 +217,7 @@ def test_f2_extraction_failure_retry(page, collectors, api_client, uniq):
         hint.fill(BAD_MODEL)
         dialog.locator('[data-test="extract-submit-btn"]').click()
         expect(page.locator('.el-message--success').filter(has_text="提取任务已提交").first)\
-            .to_be_visible(timeout=15000)
+            .to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         err = dialog.locator('[data-test="extract-error-block"]')
         expect(err).to_be_visible(timeout=150000)
@@ -326,7 +326,7 @@ def pick_and_dispose(dialog, target, disposition):
     tr = dialog.locator('[data-test="extract-table"] tbody tr').filter(has_text=target).first
     tr.locator('.el-checkbox').click()
     select = tr.locator('[data-test="extract-disposition-select"]')
-    expect(select).to_be_visible(timeout=15000)
+    expect(select).to_be_visible(timeout=MOUNT_BUDGET_MS)
     applied = False
     last_error = ""
     for _attempt in range(3):
@@ -476,12 +476,12 @@ def test_f2_document_list_worst_scale(page, collectors, api_client, uniq):
             ids.append(did)
         doc_page(page, pid)
         pg = page.locator('[data-test="doc-pagination"]')
-        expect(pg).to_be_visible(timeout=20000)
+        expect(pg).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(pg).to_contain_text("31")
         per_page = page.locator('[data-test="doc-table"] tbody tr').count()
         assert 0 < per_page < 31, f"规模闸失效：单页内联全量 {per_page} 行"
         page.locator('[data-test="doc-pagination"] .el-pager li').filter(has_text="2").first.click()
-        expect(page.locator('[data-test="doc-table"] tbody tr')).not_to_have_count(0, timeout=15000)
+        expect(page.locator('[data-test="doc-table"] tbody tr')).not_to_have_count(0, timeout=MOUNT_BUDGET_MS)
         assert_no_errors(collectors, "F2 文档列表最坏规模 31 行")
     finally:
         teardown_extraction_case(api_client, ids, pid, token=token)
@@ -501,7 +501,7 @@ def test_f2_delete_mid_run_state_not_welded(page, collectors, api_client, uniq):
         doc_id, name, _sha = upload_doc(api_client, pid, uniq, "d", content=long_content)
         doc_page(page, pid)
         row = page.locator('[data-test="doc-table"] .el-table__row', has_text=name)
-        expect(row).to_be_visible(timeout=15000)
+        expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         token = api_login("admin", ADMIN_PASSWORD)
         r = httpx.post(f"{API_BASE}/ai/documents/{doc_id}/extract",

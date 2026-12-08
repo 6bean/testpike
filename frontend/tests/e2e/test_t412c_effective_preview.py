@@ -24,6 +24,7 @@ from conftest import (
     pick_apitest_collection,
     pick_project_in_header,
 )
+from conftest import MOUNT_BUDGET_MS
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(180)
@@ -71,12 +72,12 @@ def _reload_landing(page, uniq):
 
 def _assert_preview_rows(page, uniq):
     toggle = page.locator('[data-test="apitest-effective-toggle"]')
-    expect(toggle).to_be_enabled(timeout=10000)
+    expect(toggle).to_be_enabled(timeout=MOUNT_BUDGET_MS)
     toggle.click()
 
     own = page.locator('[data-test="apitest-effective-header-row"]').filter(
         has_text="X-T412-Own").first
-    expect(own).to_be_visible(timeout=10000)
+    expect(own).to_be_visible(timeout=MOUNT_BUDGET_MS)
     expect(own.locator('[data-test="apitest-effective-source-chip"]')).to_contain_text("请求自身")
     expect(own.locator(".ap-effective-value")).to_have_text("from-request")
 

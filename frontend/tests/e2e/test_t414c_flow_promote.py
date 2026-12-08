@@ -1,6 +1,6 @@
 
 import pytest
-from conftest import (
+from conftest import (MOUNT_BUDGET_MS, 
     BASE_URL,
     assert_no_errors,
     inject_token,
@@ -57,7 +57,7 @@ def test_t414c_flow_promote_happy_and_gate(page, collectors, api_client, uniq):
         expect(pane).to_be_visible()
         btn = page.locator('[data-test="apitest-flow-promote-btn"]')
         expect(btn).to_be_visible()
-        expect(btn).to_be_enabled(timeout=15000)
+        expect(btn).to_be_enabled(timeout=MOUNT_BUDGET_MS)
 
         #     honest preview of what gets frozen).
         btn.click()
@@ -71,11 +71,11 @@ def test_t414c_flow_promote_happy_and_gate(page, collectors, api_client, uniq):
         #     lands on the promoted case detail (body-level toast survives the
         #     SPA router push, so both asserts are race-free).
         toast = page.locator(".el-message")
-        expect(toast).to_contain_text("已生成回归用例", timeout=20000)
+        expect(toast).to_contain_text("已生成回归用例", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         expect(toast).to_contain_text("3 个请求步骤")
-        page.wait_for_function("() => location.hash.startsWith('#/cases/')", timeout=15000)
+        page.wait_for_function("() => location.hash.startsWith('#/cases/')", timeout=MOUNT_BUDGET_MS)
         case_detail = page.locator("body")
-        expect(case_detail).to_contain_text("回归", timeout=20000)
+        expect(case_detail).to_contain_text("回归", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
         # --- lineage: back to the rail, every member row now carries the
         #     promoted badge pointing at the SAME case.
@@ -83,14 +83,14 @@ def test_t414c_flow_promote_happy_and_gate(page, collectors, api_client, uniq):
         pick_project_in_header(page, f"T414c升格项目{uniq}")
         pick_apitest_collection(page, flow_coll)
         page.locator('[data-test="apitest-flow-flow-btn"]').click()
-        expect(page.locator('[data-test="apitest-flow-row-1"]')).to_be_visible(timeout=15000)
+        expect(page.locator('[data-test="apitest-flow-row-1"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.locator('[data-test="apitest-flow-row-1"]').click()
-        expect(page.locator('[data-test="apitest-promoted-badge"]')).to_be_visible(timeout=15000)
+        expect(page.locator('[data-test="apitest-promoted-badge"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # --- B. empty collection: entry rendered but disabled, and the
         #     guidance sentence is the tooltip content (prevention posture).
         pick_apitest_collection(page, empty_coll)
-        expect(page.locator('[data-test="apitest-flow-empty"]')).to_be_visible(timeout=15000)
+        expect(page.locator('[data-test="apitest-flow-empty"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         btn = page.locator('[data-test="apitest-flow-promote-btn"]')
         expect(btn).to_be_disabled()
         # tooltip is lazy — trigger it the user way via hover on the wrapper

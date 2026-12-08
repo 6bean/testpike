@@ -18,7 +18,7 @@ import json
 import pytest
 from playwright.sync_api import expect
 
-from conftest import (  # anchor migration helpers (header context + rail picks)
+from conftest import (MOUNT_BUDGET_MS,   # anchor migration helpers (header context + rail picks)
     pick_apitest_collection,
     pick_apitest_request,
     pick_project_in_header,
@@ -45,7 +45,7 @@ def _select(page, anchor, option_text):
     """el-select common pick: click the anchored root, hit a visible option by text."""
     page.locator(f'[data-test="{anchor}"]').click()
     option = page.locator(".el-select-dropdown:visible .el-select-dropdown__item").filter(has_text=option_text).first
-    expect(option).to_be_visible(timeout=10000)
+    expect(option).to_be_visible(timeout=MOUNT_BUDGET_MS)
     option.click()
 
 
@@ -121,14 +121,14 @@ def test_t372_protocol_face_switch_and_persist(logged_in, collectors, api_client
     page.locator('[data-test="assertion-expect-0"]').fill("pong")
     page.locator('[data-test="assertion-withinms-0"]').fill("2500")
     page.locator('[data-test="apitest-save-btn"]').click()
-    expect(page.locator(".el-message:has-text(\"已保存\")").first).to_be_visible(timeout=10000)
+    expect(page.locator(".el-message:has-text(\"已保存\")").first).to_be_visible(timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
     page.goto(f"{BASE_URL}/#/dashboard", wait_until="domcontentloaded")
     nav_to(page, "API 测试", "/api-test", '[data-test="api-test-page"]', submenu="执行测试")
     pick_project_in_header(page, project_name)
     pick_apitest_collection(page, f"协议集合{uniq}")
     pick_apitest_request(page, f"行情推送{uniq}")
-    expect(page.locator('[data-test="assertion-row-0"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="assertion-row-0"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     expect(page.locator('[data-test="assertion-withinms-0"]')).to_have_value("2500")
 
     # ── 5. API reconciliation: protocol=ws + assertionsJson single ws row ─────

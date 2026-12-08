@@ -1,5 +1,4 @@
 
-import subprocess
 import time
 import uuid
 
@@ -7,16 +6,9 @@ import httpx
 import pytest
 from playwright.sync_api import expect
 
-from conftest import ADMIN_PASSWORD, BASE_URL, api_login, assert_no_errors, open_journey_leaf
+from conftest import ADMIN_PASSWORD, BASE_URL, api_login, assert_no_errors, open_journey_leaf, MOUNT_BUDGET_MS, sql_query as sql
 
 pytestmark = pytest.mark.timeout(300)
-
-
-def sql(q):
-    r = subprocess.run(
-        ["docker", "exec", "testpike-postgres", "psql", "-U", "testpike", "-d", "testpike", "-tAc", q],
-        check=True, capture_output=True, text=True)
-    return r.stdout.strip()
 
 
 def inject_token(page):
@@ -44,7 +36,7 @@ def test_h4_pool_view_page(page, collectors):
     api = httpx.Client(base_url=f"{BASE_URL.replace(':5173', ':8081')}", timeout=30, headers=h)
     try:
         open_journey_leaf(page, "menu-executor-pools", "system")
-        expect(page.locator('[data-test="pool-page"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="pool-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         pid = api.post("/api/v1/projects",
                        json={"name": f"池E2E项目{suffix}", "code": f"H4E{suffix}"}).json()["data"]
@@ -56,7 +48,7 @@ def test_h4_pool_view_page(page, collectors):
 
         page.locator('[data-test="pool-refresh"]').first.click()
         card = page.locator(f'[data-test="pool-card-{pool_id}"]')
-        expect(card).to_be_visible(timeout=10000)
+        expect(card).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(card).to_contain_text(f"池E2E{suffix}")
 
         proj_table = page.locator(f'[data-test="pool-projects-{pool_id}"]')
@@ -89,7 +81,7 @@ def test_h4_pool_view_page(page, collectors):
 
         page.goto(f"{BASE_URL}/#/dashboard", wait_until="domcontentloaded")
         page.goto(f"{BASE_URL}/#/execution/pools", wait_until="domcontentloaded")
-        expect(page.locator(f'[data-test="pool-card-{pool_id}"]')).to_be_visible(timeout=10000)
+        expect(page.locator(f'[data-test="pool-card-{pool_id}"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator(f'[data-test="pool-projects-{pool_id}"]')).to_contain_text("0 / 1")
 
         b = api.get(f"/api/v1/batches/{bid}").json()["data"]

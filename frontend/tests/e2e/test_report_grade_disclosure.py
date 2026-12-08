@@ -11,7 +11,7 @@ Runs against real services on this chain's slot; no mocks (R3/R70).
 """
 from playwright.sync_api import expect
 
-from conftest import BASE_URL, add_member, assert_no_errors, mk_tester, sql_query
+from conftest import BASE_URL, add_member, assert_no_errors, mk_tester, sql_query, MOUNT_BUDGET_MS
 
 # Five cases spread over the axis: grade 0 once, 1 twice, 2 once, 3 once.
 GRADES = [0, 1, 1, 2, 3]
@@ -80,7 +80,7 @@ def _open_drawer(page, api, pid, report_id):
     page.goto(f"{BASE_URL}/#/test-report?projectId={pid}", wait_until="domcontentloaded")
     expect(page.locator('[data-test="test-report-page"]')).to_be_visible(timeout=15000)
     page.locator('[data-test="report-title-link"]').first.click()
-    expect(page.locator('[data-test="report-detail-drawer"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="report-detail-drawer"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
 
 def test_report_drawer_grade_axis_matches_payload(logged_in, collectors, api_client, uniq):
@@ -99,7 +99,7 @@ def test_report_drawer_grade_axis_matches_payload(logged_in, collectors, api_cli
 
         _open_drawer(page, api_client, pid, rid)
         strip = page.locator('[data-test="report-grade-distribution"]')
-        expect(strip).to_be_visible(timeout=10000)
+        expect(strip).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(strip.locator('[data-test^="report-grade-chip-"]')).to_have_count(4)
         for bucket in axis:
             chip = strip.locator(f'[data-test="report-grade-chip-{bucket["grade"]}"]')
@@ -137,7 +137,7 @@ def test_report_drawer_legacy_row_replays_stored_wording(logged_in, collectors, 
 
         _open_drawer(page, api_client, pid, rid)
         chip = page.locator('[data-test="report-grade-chip-legacy"]')
-        expect(chip).to_be_visible(timeout=10000)
+        expect(chip).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(chip).to_contain_text(legacy_label, timeout=5000)
         expect(chip).to_contain_text("9", timeout=5000)
         assert_no_errors(collectors, "报告抽屉存量文案回放")

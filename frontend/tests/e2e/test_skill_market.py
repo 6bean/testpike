@@ -1,7 +1,7 @@
 
 import uuid
 
-from conftest import (
+from conftest import (MOUNT_BUDGET_MS, 
     BASE_URL,
     assert_no_errors,
     nav_to,
@@ -45,13 +45,13 @@ def _open_market_tab(page):
     pass
     nav_to(page, "SKILL 管理", "/skills", '[data-test="skill-page-tabs"]', submenu="AI 能力")
     page.locator('[data-test="skill-tab-market"]').click()
-    expect(page.locator('[data-test="skill-market-page"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="skill-market-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
 
 def test_skill_market_page_smoke(logged_in, collectors):
     page = logged_in
     _open_market_tab(page)
-    expect(page.locator('[data-test="market-table"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="market-table"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     expect(page.locator('[data-test="market-keyword"]')).to_be_visible()
     for col in ("下载量", "引用项目", "30天调用"):
         expect(page.locator('[data-test="market-table"]').get_by_text(col, exact=True).first).to_be_visible()
@@ -90,7 +90,7 @@ def test_skill_market_download_count_and_import(logged_in, collectors, api_clien
         expect(page.locator(".el-message--success").first).to_contain_text("已下载", timeout=8000)
 
         page.goto(f"{BASE_URL}/#/skill-market", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="market-table"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="market-table"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         assert int(sql_query(
             f"SELECT download_count FROM tp_skill WHERE id={sid}")) == 1, "下载计数未持久化（DB）"
         page.fill('[data-test="market-keyword"]', name)

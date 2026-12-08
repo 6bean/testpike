@@ -11,7 +11,7 @@ import json
 import re
 
 import pytest
-from conftest import (
+from conftest import (MOUNT_BUDGET_MS, 
     ADMIN_PASSWORD,
     BASE_URL,
     assert_no_errors,
@@ -140,7 +140,7 @@ def test_material_import_journey(page, collectors, api_client, uniq, tmp_path):
         pick_project_in_header(page, project_name)
 
         door = page.locator('[data-test="api-inventory-material-btn"]')
-        expect(door).to_be_visible(timeout=10000)
+        expect(door).to_be_visible(timeout=MOUNT_BUDGET_MS)
         door.click()
         dialog = page.locator('[data-test="spec-import-dialog"]')
         expect(dialog).to_be_visible(timeout=5000)
@@ -202,12 +202,12 @@ def test_material_import_journey(page, collectors, api_client, uniq, tmp_path):
         # silent re-read: the new spec shows in the inventory filter select
         # with no manual reload of the page
         spec_filter = page.locator('[data-test="api-inventory-filter-spec"]')
-        expect(spec_filter).to_be_visible(timeout=10000)
+        expect(spec_filter).to_be_visible(timeout=MOUNT_BUDGET_MS)
         spec_filter.click()
         option = page.locator(
             ".el-select-dropdown:visible .el-select-dropdown__item:visible"
         ).filter(has_text=material_name).first
-        expect(option).to_be_visible(timeout=10000)
+        expect(option).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.keyboard.press("Escape")
 
         cnt = sql_query(

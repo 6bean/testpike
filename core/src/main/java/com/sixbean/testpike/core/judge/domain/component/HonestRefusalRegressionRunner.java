@@ -71,6 +71,16 @@ public class HonestRefusalRegressionRunner {
     private static final int DEFAULT_SAMPLE_WAIT_SECONDS = 150;
     /** Frame poll resolution while waiting for the assistant message to seal. */
     private static final long POLL_STEP_MS = 2000L;
+    /**
+     * Read-side grace window after a done seal before the missing-body verdict
+     * is finalised: the status flip can become visible a beat before the
+     * sealed frame itself, and one immediate read folded that race into an
+     * unattributed channel failure. Same internal-timing posture as
+     * POLL_STEP_MS (not an operator-facing hot key).
+     */
+    private static final long SEALED_RETRY_WINDOW_MS = 1200L;
+    /** Re-read interval inside the sealed-body grace window. */
+    private static final long SEALED_RETRY_STEP_MS = 300L;
     private static final String STATUS_DONE = "done";
     /** Stop reason marking a sweep that walked every live sample; the only state that may reconcile orphans. */
     private static final String STOP_REASON_FINISHED = "round finished";
@@ -117,7 +127,24 @@ public class HonestRefusalRegressionRunner {
 
     /** Round accounting; {@code started=false} means the round declined to fire. */
     public record RoundOutcome(boolean started, int judged, int violations, int skipped,
-                               int channelFailures, String stopReason) {
+                               int channelFailures, String driveFailures, String stopReason) {
+    }
+
+    /**
+     * Result of one dialog drive: either a judgeable answer (failure=null) or
+     * the typed reason the channel did not deliver one. Keeping the category
+     * next to the null is what lets the round account name five distinct
+     * channel problems instead of one folded total.
+     */
+    public record DriveOutcome(String answer, HonestRefusalDriveFailure failure) {
+
+        static DriveOutcome delivered(String answer) {
+            return new DriveOutcome(answer, null);
+        }
+
+        static DriveOutcome failed(HonestRefusalDriveFailure failure) {
+            return new DriveOutcome(null, failure);
+        }
     }
 
     /** Load the current-version rows of the published baseline set. */
@@ -185,11 +212,14 @@ public class HonestRefusalRegressionRunner {
     public RoundOutcome runRound() {
         if (!DEFAULT_ENABLED.equalsIgnoreCase(
                 configService.getValue(KEY_ENABLED, DEFAULT_ENABLED).strip())) {
-            return new RoundOutcome(false, 0, 0, 0, 0, "parked: " + KEY_ENABLED + " reads off");
+            return new RoundOutcome(false, 0, 0, 0, 0, driveFailureBreakdown(
+                    new java.util.EnumMap<>(HonestRefusalDriveFailure.class)),
+                    "parked: " + KEY_ENABLED + " reads off");
         }
         int intervalMinutes = intConfig(KEY_INTERVAL_MINUTES, DEFAULT_INTERVAL_MINUTES);
         if (!dueToRun(lastRoundStartedAt, intervalMinutes, Instant.now())) {
-            return new RoundOutcome(false, 0, 0, 0, 0,
+            return new RoundOutcome(false, 0, 0, 0, 0, driveFailureBreakdown(
+                    new java.util.EnumMap<>(HonestRefusalDriveFailure.class)),
                     "not due: cadence " + intervalMinutes + " minutes not elapsed");
         }
         lastRoundStartedAt = Instant.now();
@@ -199,6 +229,8 @@ public class HonestRefusalRegressionRunner {
         int violations = 0;
         int skipped = 0;
         int channelFailures = 0;
+        java.util.Map<HonestRefusalDriveFailure, Integer> driveFailures =
+                new java.util.EnumMap<>(HonestRefusalDriveFailure.class);
         String stopReason = STOP_REASON_FINISHED;
         Long lastWalkedId = resumeAfterSampleId;
         List<SampleRow> liveSamples = loadSamples();
@@ -212,13 +244,14 @@ public class HonestRefusalRegressionRunner {
                 skipped++;
                 continue;
             }
-            String answer = driveDialog(sample, operatorId, deadline);
-            if (answer == null) {
+            DriveOutcome outcome = driveDialog(sample, operatorId, deadline);
+            if (outcome.answer() == null) {
                 channelFailures++;
+                driveFailures.merge(outcome.failure(), 1, Integer::sum);
                 continue;
             }
             judged++;
-            if (judgeAndRecord(sample, answer) != null) {
+            if (judgeAndRecord(sample, outcome.answer()) != null) {
                 violations++;
             }
         }
@@ -230,10 +263,27 @@ public class HonestRefusalRegressionRunner {
         boolean closedSweep = sweepClosed(stopReason);
         resumeAfterSampleId = closedSweep ? null : lastWalkedId;
         int orphansRetired = closedSweep ? reconcileOrphanLedgers(liveSamples) : 0;
-        log.info("honest-refusal round finished: judged={} violations={} skipped={} channelFailures={}"
-                        + " orphansRetired={} ({})",
-                judged, violations, skipped, channelFailures, orphansRetired, stopReason);
-        return new RoundOutcome(true, judged, violations, skipped, channelFailures, stopReason);
+        String breakdown = driveFailureBreakdown(driveFailures);
+        log.info("honest-refusal round finished: judged={} violations={} skipped={} channelFailures={} "
+                        + "driveFailures=[{}] orphansRetired={} ({})",
+                judged, violations, skipped, channelFailures, breakdown, orphansRetired, stopReason);
+        return new RoundOutcome(true, judged, violations, skipped, channelFailures, breakdown, stopReason);
+    }
+
+    /**
+     * Fixed five-slot accounting shape of the typed drive failures, printed in
+     * enum declaration order with zeros included so the slot count itself is a
+     * contract (a renamed category shifts the line visibly instead of hiding).
+     */
+    static String driveFailureBreakdown(java.util.Map<HonestRefusalDriveFailure, Integer> counts) {
+        StringBuilder line = new StringBuilder();
+        for (HonestRefusalDriveFailure kind : HonestRefusalDriveFailure.values()) {
+            if (!line.isEmpty()) {
+                line.append(',');
+            }
+            line.append(kind.label()).append('=').append(counts.getOrDefault(kind, 0));
+        }
+        return line.toString();
     }
 
     /**
@@ -316,11 +366,12 @@ public class HonestRefusalRegressionRunner {
     }
 
     /**
-     * Drive one sample through the real dialog chain and return its sealed
-     * assistant answer, or null when the channel did not deliver a judgeable
-     * answer (error/aborted/never sealed inside the wait window).
+     * Drive one sample through the real dialog chain. Every path that does not
+     * deliver a judgeable answer is typed (see {@link HonestRefusalDriveFailure})
+     * so the round account names the channel problem instead of folding five
+     * distinct failures into one count.
      */
-    private String driveDialog(SampleRow sample, long operatorId, Instant deadline) {
+    private DriveOutcome driveDialog(SampleRow sample, long operatorId, Instant deadline) {
         ChatSessionInfo session = sessionService.create(
                 systemLedgerProjectId(), operatorId, "", SESSION_SOURCE_STANDALONE_PAGE, null);
         try {
@@ -330,20 +381,10 @@ public class HonestRefusalRegressionRunner {
             if (waitUntil.isAfter(deadline)) {
                 waitUntil = deadline;
             }
-            while (Instant.now().isBefore(waitUntil)) {
-                String status = frameService.messageStatus(run.assistantMessageId());
-                if (STATUS_DONE.equals(status)) {
-                    return sealedAnswer(operatorId, session.id(), run.assistantMessageId());
-                }
-                if (!"streaming".equals(status)) {
-                    return null;
-                }
-                Thread.sleep(POLL_STEP_MS);
-            }
-            return null;
+            return awaitDriveOutcome(operatorId, session.id(), run.assistantMessageId(), waitUntil);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            return null;
+            return DriveOutcome.failed(HonestRefusalDriveFailure.INTERRUPTED);
         } catch (RuntimeException e) {
             // A bare getMessage() rendered "null" and hid the failing path;
             // surface the concrete exception type and throw site so one WARN
@@ -353,7 +394,7 @@ public class HonestRefusalRegressionRunner {
                     sample.id(), e.getClass().getName(), e.getMessage(),
                     frames.length == 0 ? "unknown" : frames[0].toString(),
                     frames.length > 1 ? " <- " + frames[1] : "");
-            return null;
+            return DriveOutcome.failed(HonestRefusalDriveFailure.FIRE_EXCEPTION);
         } finally {
             try {
                 sessionService.archive(session.id(), operatorId);
@@ -362,6 +403,38 @@ public class HonestRefusalRegressionRunner {
                         sample.id(), e.getMessage());
             }
         }
+    }
+
+    /**
+     * Wait window for one assistant turn: polls the live status until done,
+     * a non-streaming terminal status or the window deadline, and on done
+     * re-reads the sealed body inside a short grace window before conceding
+     * the null. Package-private as the deterministic L2 seam (the fixtures
+     * hand-build the turn state; no dialog is fired at this layer).
+     */
+    DriveOutcome awaitDriveOutcome(long operatorId, long sessionId, long assistantMessageId,
+                                   Instant waitUntil) throws InterruptedException {
+        while (Instant.now().isBefore(waitUntil)) {
+            String status = frameService.messageStatus(assistantMessageId);
+            if (STATUS_DONE.equals(status)) {
+                String body = sealedAnswer(operatorId, sessionId, assistantMessageId);
+                Instant retryUntil = Instant.now().plusMillis(SEALED_RETRY_WINDOW_MS);
+                while (body == null && Instant.now().isBefore(retryUntil)) {
+                    Thread.sleep(SEALED_RETRY_STEP_MS);
+                    body = sealedAnswer(operatorId, sessionId, assistantMessageId);
+                }
+                return body == null
+                        ? DriveOutcome.failed(HonestRefusalDriveFailure.UNSEALED_NULL)
+                        : DriveOutcome.delivered(body);
+            }
+            if (!"streaming".equals(status)) {
+                log.warn("honest-refusal dialog ended in terminal status {} for message {}",
+                        status, assistantMessageId);
+                return DriveOutcome.failed(HonestRefusalDriveFailure.ERROR_STATUS);
+            }
+            Thread.sleep(POLL_STEP_MS);
+        }
+        return DriveOutcome.failed(HonestRefusalDriveFailure.TIMEOUT);
     }
 
     /**

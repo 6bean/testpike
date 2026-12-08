@@ -42,6 +42,7 @@ from conftest import (
     seed_project,
     sql_query,
 )
+from conftest import MOUNT_BUDGET_MS
 from test_selection_ask_and_palette_ask import _seed_case
 
 pytestmark = [pytest.mark.timeout(900), pytest.mark.xdist_group("an2-linkage-spectrum")]
@@ -172,10 +173,10 @@ def test_case_edit_fans_out_to_grouped_card_and_one_key_accept(page, collectors,
         # contract, not a defect. Prove the enabled door, then take the one
         # action the design allows: confirm.
         confirm = page.locator("[data-test='draft-group-confirm']")
-        expect(confirm).to_be_enabled(timeout=10000)
+        expect(confirm).to_be_enabled(timeout=MOUNT_BUDGET_MS)
         confirm.click()
         ttl = page.locator("[data-test='draft-group-ttl']")
-        expect(ttl).to_be_visible(timeout=10000)
+        expect(ttl).to_be_visible(timeout=MOUNT_BUDGET_MS)
         assert_no_errors(collectors, "spectrum: one-shot ticket opened")
         page.locator("[data-test='draft-group-apply']").click()
         expect(page.locator("[data-test='draft-group-receipt']")).to_be_visible(timeout=20000)

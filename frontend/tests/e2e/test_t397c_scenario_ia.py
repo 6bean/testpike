@@ -116,7 +116,7 @@ def test_scenario_ia_worst_scale_window_search_detail_and_owner_echo(page, colle
         page.goto(_wb(sid, pid), wait_until="domcontentloaded")
         page.reload(wait_until="domcontentloaded")
         rows = page.locator('[data-test="mock-scenarios-row"]')
-        expect(rows).to_have_count(PAGE_WINDOW, timeout=20000)
+        expect(rows).to_have_count(PAGE_WINDOW, timeout=MOUNT_BUDGET_MS)
         # iron rule 3: the segment is visible — AN-4 moved the naming to
         # the workbench header (tab host), the embedded list keeps no shell
         expect(page.locator('[data-test="mock-workbench-page"] .page-title')).to_contain_text(
@@ -127,7 +127,7 @@ def test_scenario_ia_worst_scale_window_search_detail_and_owner_echo(page, colle
         expect(pager).to_be_visible()
         expect(pager).to_contain_text(str(SCENARIO_COUNT))
         pager.locator(".el-pager li", has_text="2").first.click()
-        expect(rows).to_have_count(SCENARIO_COUNT - PAGE_WINDOW, timeout=20000)
+        expect(rows).to_have_count(SCENARIO_COUNT - PAGE_WINDOW, timeout=MOUNT_BUDGET_MS)
 
         # --- instant search filters the served window only, with a note ---
         search = page.locator('[data-test="mock-scenarios-search"]')

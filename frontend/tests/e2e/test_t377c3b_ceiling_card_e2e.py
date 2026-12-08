@@ -19,7 +19,7 @@ throwaway project through the real API.
 import json
 
 import pytest
-from conftest import BASE_URL, assert_no_errors, sql_query
+from conftest import BASE_URL, assert_no_errors, sql_query, MOUNT_BUDGET_MS
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(180)
@@ -93,9 +93,9 @@ def ceiling_runs(api_client, uniq):
 def _open_run_page(page, pid, run_id):
     # Dashboard bounce first: query-only navigation would reuse a mounted component.
     page.goto(f"{BASE_URL}/#/dashboard", wait_until="domcontentloaded")
-    expect(page.locator('[data-test="my-project-table"]').first).to_be_visible(timeout=15000)
+    expect(page.locator('[data-test="my-project-table"]').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
     page.goto(f"{BASE_URL}/#/perf/run/{run_id}?projectId={pid}", wait_until="domcontentloaded")
-    expect(page.locator('[data-test="perf-run-page"]')).to_be_visible(timeout=15000)
+    expect(page.locator('[data-test="perf-run-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
 
 def test_t377c3b_ceiling_card_ladder_and_constant(logged_in, collectors, api_client, ceiling_runs):
@@ -119,9 +119,9 @@ def test_t377c3b_ceiling_card_ladder_and_constant(logged_in, collectors, api_cli
 
     # ---- Spectrum A: the card renders in a real browser ----
     _open_run_page(page, pid, ladder)
-    expect(page.locator('[data-test="perf-report"]')).to_be_visible(timeout=20000)
+    expect(page.locator('[data-test="perf-report"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     card = page.locator('[data-test="perf-ceiling-card"]')
-    expect(card).to_be_visible(timeout=10000)
+    expect(card).to_be_visible(timeout=MOUNT_BUDGET_MS)
     expect(page.locator('[data-test="perf-ceiling-conclusion"]')).to_contain_text("寻顶结论")
     expect(page.locator('[data-test="perf-ceiling-conclusion"]')).to_contain_text("首次破线")
     expect(page.locator('[data-test="perf-ceiling-conclusion"]')).to_contain_text("SLO 安全水位")
@@ -135,7 +135,7 @@ def test_t377c3b_ceiling_card_ladder_and_constant(logged_in, collectors, api_cli
 
     # ---- Spectrum B: CONSTANT run shows no card (never an empty shell) ----
     _open_run_page(page, pid, constant)
-    expect(page.locator('[data-test="perf-report"]')).to_be_visible(timeout=20000)
+    expect(page.locator('[data-test="perf-report"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     assert page.locator('[data-test="perf-ceiling-card"]').count() == 0, \
         "non-LADDER report rendered a ceiling card (fabricated row?)"
 

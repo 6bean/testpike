@@ -27,6 +27,7 @@ shared conftest collectors.
 import pytest
 from chat_spectrum_support import DOCK, inject_token, assert_no_errors
 from conftest import BASE_URL
+from conftest import MOUNT_BUDGET_MS
 from playwright.sync_api import expect
 
 pytestmark = [pytest.mark.timeout(300)]
@@ -60,7 +61,7 @@ def _open_dock(page):
     page.goto(f"{BASE_URL}/#/dashboard", wait_until="domcontentloaded")
     expect(page.locator(FAB)).to_be_visible(timeout=15000)
     page.locator(FAB).click()
-    expect(page.locator(DOCK)).to_be_visible(timeout=10000)
+    expect(page.locator(DOCK)).to_be_visible(timeout=MOUNT_BUDGET_MS)
     page.wait_for_timeout(600)  # drawer slide-in settles before geometry reads
 
 
@@ -89,7 +90,7 @@ def test_dock_resize_cancel_never_drifts_afterwards(page, collectors):
     page.wait_for_timeout(1200)
     expect(page.locator(FAB)).to_be_visible(timeout=15000)
     page.locator(FAB).click()
-    expect(page.locator(DOCK)).to_be_visible(timeout=10000)
+    expect(page.locator(DOCK)).to_be_visible(timeout=MOUNT_BUDGET_MS)
     assert _strip_width(page) == w_mid, "reload lost the user's own width"
     # Double-click reset CLEARS the bucket (factory default may move later;
     # rewriting today's default into it would pin it forever).

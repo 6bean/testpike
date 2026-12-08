@@ -31,6 +31,7 @@ from conftest import (
     nav_to,
     sql_query,
 )
+from conftest import MOUNT_BUDGET_MS
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(300)
@@ -102,7 +103,7 @@ def _open_exec_detail(page, proj_name, tid):
     expect(row).to_be_visible(timeout=20000)
     row.locator('[data-test="exec-task-detail"]').click()
     dlg = page.locator('[data-test="exec-detail-dialog"]')
-    expect(dlg).to_be_visible(timeout=10000)
+    expect(dlg).to_be_visible(timeout=MOUNT_BUDGET_MS)
     return dlg
 
 
@@ -210,12 +211,12 @@ def test_web_element_heal_evidence_replay(logged_in, api_client, collectors, uni
             icon.click()
         inner = page.locator(f"[data-test='ledger-elements-{page_key}'] tr.el-table__row") \
             .filter(has_text=f"提交按钮_{uniq}").first
-        expect(inner).to_be_visible(timeout=10000)
+        expect(inner).to_be_visible(timeout=MOUNT_BUDGET_MS)
         inner.locator('[data-test="ledger-edit-anchors"]').click()
         dlg4 = page.locator('[data-test="ledger-anchors-dialog"]')
-        expect(dlg4).to_be_visible(timeout=10000)
+        expect(dlg4).to_be_visible(timeout=MOUNT_BUDGET_MS)
         recent = dlg4.locator('[data-test="ledger-heal-recent-table"]')
-        expect(recent).to_be_visible(timeout=10000)
+        expect(recent).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(recent.locator("tbody tr")).to_have_count(3)
         expect(recent).to_contain_text("css: .submit-old → xpath: //button[@id='submit']")
         # The ledger drawer references the same rows; the title is present, no

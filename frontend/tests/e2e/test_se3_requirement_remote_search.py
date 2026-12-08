@@ -16,6 +16,7 @@ from conftest import (
     BASE_URL,
     assert_no_errors,
 )
+from conftest import MOUNT_BUDGET_MS
 
 pytestmark = pytest.mark.timeout(600)
 
@@ -75,14 +76,14 @@ def test_requirement_select_searches_beyond_the_first_page(logged_in, api_client
     expect(page.locator('[data-test="ai-gen-form"]')).to_be_visible(timeout=15000)
 
     select = page.locator('[data-test="ai-gen-requirement-select"]')
-    expect(select).to_be_visible(timeout=10000)
+    expect(select).to_be_visible(timeout=MOUNT_BUDGET_MS)
     select.click()
     select.locator("input").first.fill(tail_title)
 
     option = page.locator(f'.el-select-dropdown:visible .el-select-dropdown__item:has-text("{tail_title}")').first
     expect(option).to_be_visible(timeout=15000)
     option.click()
-    expect(select).to_contain_text(tail_title, timeout=10000)
+    expect(select).to_contain_text(tail_title, timeout=MOUNT_BUDGET_MS)
 
     assert_no_errors(collectors, "requirement select remote search")
 

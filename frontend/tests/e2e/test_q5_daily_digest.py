@@ -4,16 +4,15 @@ import re
 import httpx
 from playwright.sync_api import expect
 
-from conftest import (
+from conftest import (MOUNT_BUDGET_MS, core_base_url, 
     TESTER_PASSWORD,
-    add_member,
     assert_no_errors,
     inject_user_token,
     mk_tester,
     sql_query,
 )
 
-CORE_BASE = "http://localhost:8083"
+CORE_BASE = core_base_url()
 
 
 def _scan():
@@ -26,7 +25,7 @@ def _goto_prefs_tab(page):
     page.goto(page.url.split("#")[0] + "#/notifications", wait_until="domcontentloaded")
     expect(page.locator('[data-test="notif-center-page"]')).to_be_visible(timeout=15000)
     page.get_by_role("tab", name="订阅设置").click()
-    expect(page.locator('[data-test="pref-panel"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="pref-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
 
 def _notif_count(user_id):
@@ -57,7 +56,7 @@ def test_q5_digest_subscribe_unsubscribe(page, collectors, api_client, uniq):
         inject_user_token(page, username, TESTER_PASSWORD)
         _goto_prefs_tab(page)
         sw = page.locator('[data-test="pref-switch-DAILY_DIGEST"]')
-        expect(sw).to_be_visible(timeout=10000)
+        expect(sw).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(sw).not_to_have_class(re.compile(r"is-checked"), timeout=5000)
         expect(page.locator('[data-test="pref-label-DAILY_DIGEST"] .el-tag')).to_contain_text("默认关")
 
@@ -78,7 +77,7 @@ def test_q5_digest_subscribe_unsubscribe(page, collectors, api_client, uniq):
         assert _notif_count(tester_id) == 1, "订阅后扫描生成 1 条"
         page.get_by_role("tab", name="通知列表").click()
         row = page.locator('[data-test="notif-table"] tbody tr').filter(has_text="每日日报").first
-        expect(row).to_be_visible(timeout=10000)
+        expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(row).to_contain_text(f"Q5E2E_{uniq}")
         expect(row).to_contain_text("新增用例 1")
 

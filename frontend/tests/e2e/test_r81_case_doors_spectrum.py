@@ -73,7 +73,7 @@ def test_r81_case_doors_spectrum(page, collectors, api_client, uniq):
 
         # ── Door 1: auto-assign dialog (never confirmed) ──
         assign_btn = page.locator('[data-test="case-auto-assign"]')
-        expect(assign_btn).to_be_visible(timeout=20000)
+        expect(assign_btn).to_be_visible(timeout=MOUNT_BUDGET_MS)
         assign_btn.click()
         assign_dlg = page.locator('[data-test="auto-assign-dialog"]')
         expect(assign_dlg).to_be_visible(timeout=MOUNT_BUDGET_MS)
@@ -85,7 +85,7 @@ def test_r81_case_doors_spectrum(page, collectors, api_client, uniq):
 
         # ── Door 2: recycle drawer (empty bin is a legitimate body) ──
         recycle_btn = page.locator('[data-test="case-recycle-open"]')
-        expect(recycle_btn).to_be_enabled(timeout=20000)
+        expect(recycle_btn).to_be_enabled(timeout=MOUNT_BUDGET_MS)
         recycle_btn.click()
         drawer = page.locator('[data-test="case-recycle-drawer"]')
         expect(drawer).to_be_visible(timeout=MOUNT_BUDGET_MS)
@@ -98,7 +98,7 @@ def test_r81_case_doors_spectrum(page, collectors, api_client, uniq):
         # ── Door 3: clone dialog on the detail page (cancel, never submit) ──
         page.goto(f"{BASE_URL}/#/cases/{cid}", wait_until="domcontentloaded")
         clone_btn = page.locator('[data-test="detail-clone"]')
-        expect(clone_btn).to_be_visible(timeout=20000)
+        expect(clone_btn).to_be_visible(timeout=MOUNT_BUDGET_MS)
         clone_btn.click()
         clone_dlg = page.locator('[data-test="clone-dialog"]')
         expect(clone_dlg).to_be_visible(timeout=MOUNT_BUDGET_MS)

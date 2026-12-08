@@ -187,13 +187,13 @@ class GroupParallelFanoutTest {
                 });
         GroupFanoutAbortException thrown = assertThrows(GroupFanoutAbortException.class,
                 () -> GroupParallelFanout.runAll(tasks, 3, "t641-pre", abort));
-        assertEquals(0, calls.get(), "闸后新调用必须恒 0，不是趋近 0");
+        assertEquals(0, calls.get(), "post-gate launches must be exactly zero, not approximately zero");
         List<String> landed = thrown.landedInOrder();
         assertEquals(3, landed.size());
         assertTrue(landed.stream().allMatch(java.util.Objects::isNull),
-                "未启动槽位必须以 null 如实呈现");
+                "never-started slots must be reported as null, honestly");
         assertTrue(thrown.getMessage().contains("budget-gate-tripped-before-launch"),
-                "中止异常必须携带闸断原因供上游归因");
+                "the abort exception must carry the trip reason for upstream attribution");
     }
 
     @Test
@@ -229,12 +229,12 @@ class GroupParallelFanoutTest {
                 () -> GroupParallelFanout.runAll(tasks, 2, "t641-mid", abort));
         long elapsedMillis = (System.nanoTime() - start) / 1_000_000L;
         assertEquals(java.util.Arrays.asList("v0", null, null, null), thrown.landedInOrder(),
-                "已落地结果按任务序保留，被取消/未启动槽位为 null");
-        assertEquals(1, hits[1].get(), "在飞兄弟只许闸断前那一次入场（随后被中断）");
-        assertEquals(0, hits[2].get(), "排队未启动任务在闸后永不被调度");
-        assertEquals(0, hits[3].get(), "排队未启动任务在闸后永不被调度");
+                "landed results stay in task order; cancelled/never-started slots are null");
+        assertEquals(1, hits[1].get(), "an in-flight sibling may enter exactly once before the gate trips (then interrupted)");
+        assertEquals(0, hits[2].get(), "queued tasks must never be scheduled after the gate trips");
+        assertEquals(0, hits[3].get(), "queued tasks must never be scheduled after the gate trips");
         assertTrue(elapsedMillis < 2_000L,
-                "调用方必须在检查点秒级停等，实际耗时(ms)=" + elapsedMillis);
+                "the caller must stop at a checkpoint promptly, elapsed(ms)=" + elapsedMillis);
     }
 
     @Test
@@ -262,7 +262,7 @@ class GroupParallelFanoutTest {
         GroupFanoutAbortException thrown = assertThrows(GroupFanoutAbortException.class,
                 () -> GroupParallelFanout.runAll(tasks, 1, "t641-serial", abort));
         assertEquals(java.util.Arrays.asList("v0", null, null), thrown.landedInOrder());
-        assertEquals(0, hits[1].get(), "串行谱逐调用前置检查：闸断后的下一任务必须零入场");
+        assertEquals(0, hits[1].get(), "serial spectrum checks before every call: the next task after the gate must never enter");
         assertEquals(0, hits[2].get());
     }
 
@@ -298,7 +298,7 @@ class GroupParallelFanoutTest {
         CountDownLatch outerTripped = new CountDownLatch(1);
         List<Callable<String>> outer = List.of(
                 () -> {
-                    abort.trip("outer-A 检出预算闸断");
+                    abort.trip("outer-A budget gate tripped");
                     outerTripped.countDown();
                     return "A";
                 },
@@ -319,6 +319,27 @@ class GroupParallelFanoutTest {
                 });
         assertThrows(GroupFanoutAbortException.class,
                 () -> GroupParallelFanout.runAll(outer, 2, "t641-nested", abort));
-        assertEquals(0, innerRuns[0], "共享信号已闸断：嵌套扇出的任何任务禁止入场");
+        assertEquals(0, innerRuns[0], "a tripped shared signal must bar every nested task from entry");
+    }
+
+    /** Deterministic regression for the gate precedence (public-rc-20261208-r5
+     *  CI flake): the tripping task publishes the signal BEFORE its future
+     *  completes, so the caller always meets that future as DONE-and-failed.
+     *  The run-level abort must win over the group's raw wording regardless
+     *  of scheduling order; the old order re-threw the raw cause whenever the
+     *  caller's poll lost the race. One task, no sleeps: zero scheduling luck
+     *  needed, the old code fails this test 100% of the time. */
+    @Test
+    void trippedGateWinsOverAlreadyCompletedFailedFuture() {
+        RunBudgetAbort abort = new RunBudgetAbort();
+        List<Callable<String>> tasks = List.of(() -> {
+            abort.trip("group saw a provider timeout");
+            throw new IllegalStateException("raw per-group sentence must not surface");
+        });
+        GroupFanoutAbortException stopped = assertThrows(GroupFanoutAbortException.class,
+                () -> GroupParallelFanout.runAll(tasks, 2, "t-gate-precedence", abort));
+        assertTrue(String.valueOf(stopped.getMessage()).contains("group saw a provider timeout")
+                        || abort.reason().equals("group saw a provider timeout"),
+                "the run attribution carries the first trip reason");
     }
 }

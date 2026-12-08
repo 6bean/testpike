@@ -23,11 +23,11 @@ finally with a zero-residue check (R37: shipped tables are never truncated).
 """
 
 import re
-import time
 
 import httpx
 import pytest
 from conftest import ADMIN_PASSWORD, API_BASE, BASE_URL, api_login, assert_no_errors
+from conftest import MOUNT_BUDGET_MS
 from issues_monitor import assert_no_browser_issues
 from playwright.sync_api import expect
 from test_extraction_preview_review_gap import _wait_parsed
@@ -86,9 +86,9 @@ def test_extraction_stage_ledger_worst_scale(page, collectors, api_client, uniq)
 
         # --- latest step inline: label of the last landed row only ---
         hint = dialog.locator('[data-test="extract-parsing-hint"]')
-        expect(hint).to_be_visible(timeout=15000)
+        expect(hint).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(dialog.locator('[data-test="extract-stage-label"]')).to_have_text(
-            f"封组 {STAGE_ROWS}/{STAGE_ROWS}", timeout=10000)
+            f"封组 {STAGE_ROWS}/{STAGE_ROWS}", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         # exactly one inline row (no full list leaking without the toggle)
         expect(dialog.locator('[data-test="extract-stage-row"]')).to_have_count(1)
 
@@ -128,13 +128,13 @@ def test_extraction_stage_ledger_worst_scale(page, collectors, api_client, uniq)
 
         # --- reload + reopen replays the ledger from the database ---
         dialog.locator('[data-test="extract-close-btn"]').click()
-        expect(dialog).to_be_hidden(timeout=10000)
+        expect(dialog).to_be_hidden(timeout=MOUNT_BUDGET_MS)
         page.goto(f"{BASE_URL}/#/documents?projectId={pid}", wait_until="domcontentloaded")
         page.reload(wait_until="domcontentloaded")
-        expect(page.locator('[data-test="doc-list-page"]')).to_be_visible(timeout=15000)
+        expect(page.locator('[data-test="doc-list-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         dialog = open_extract_dialog(page, name)
         expect(dialog.locator('[data-test="extract-stage-label"]')).to_have_text(
-            f"封组 {STAGE_ROWS}/{STAGE_ROWS}", timeout=15000)
+            f"封组 {STAGE_ROWS}/{STAGE_ROWS}", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
         assert_no_errors(collectors, "extraction stage ledger worst scale")
         assert_no_browser_issues(collectors["browser_issues"],
@@ -202,9 +202,9 @@ def test_live_run_stage_echo_and_cancel_at_worst_scale(
                 timeout=30000):
             dialog.locator('[data-test="extract-submit-btn"]').click()
         expect(page.locator('.el-message--success').filter(
-            has_text="提取任务已提交").first).to_be_visible(timeout=20000)
+            has_text="提取任务已提交").first).to_be_visible(timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         expect(dialog.locator('[data-test="extract-parsing-hint"]')).to_be_visible(
-            timeout=20000)
+            timeout=MOUNT_BUDGET_MS)
 
         # ── TC-XQ-10 server face: in-flight preview echoes the stage ledger ──
         probe_token = api_login("admin", ADMIN_PASSWORD)
@@ -236,17 +236,17 @@ def test_live_run_stage_echo_and_cancel_at_worst_scale(
 
         # ── cancel button state mid-run: one click flips to failure block ──
         cancel_btn = dialog.locator('[data-test="extract-cancel-btn"]')
-        expect(cancel_btn).to_be_visible(timeout=10000)
+        expect(cancel_btn).to_be_visible(timeout=MOUNT_BUDGET_MS)
         with page.expect_response(
                 lambda r: f"/ai/documents/{doc_id}/extraction-cancel" in r.url
                 and r.status == 200,
                 timeout=30000):
             cancel_btn.click()
         expect(page.locator('.el-message--success').filter(
-            has_text=re.compile("已取消提取")).first).to_be_visible(timeout=20000)
+            has_text=re.compile("已取消提取")).first).to_be_visible(timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         error_alert = dialog.locator('[data-test="extract-error-alert"]')
-        expect(error_alert).to_be_visible(timeout=20000)
-        expect(error_alert).to_contain_text(CANCEL_TEXT, timeout=10000)
+        expect(error_alert).to_be_visible(timeout=MOUNT_BUDGET_MS)
+        expect(error_alert).to_contain_text(CANCEL_TEXT, timeout=MOUNT_BUDGET_MS)
 
         # ── DB pin: status=1 + exact cancel text (server truth) ──
         row = sql("SELECT status || '|' || coalesce(extract_error,'') "

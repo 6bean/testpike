@@ -6,6 +6,7 @@ from playwright.sync_api import expect
 
 from conftest import (API_BASE, add_member, api_login, assert_no_errors,
                       sql_query)
+from conftest import MOUNT_BUDGET_MS
 
 
 def _rows(q):
@@ -70,10 +71,10 @@ def test_a9_similarity_no_hit_does_not_block(logged_in, api_client, collectors):
         page.locator('[data-test="case-create-title"]').fill(f"购物车结算用例_{uniq}")
         page.locator('[data-test="case-create-submit"]').click()
         expect(page.locator('[data-test="similarity-dialog"]')).to_have_count(0, timeout=3000)
-        expect(page.locator(".el-message").filter(has_text="创建成功").first).to_be_visible(timeout=10000)
+        expect(page.locator(".el-message").filter(has_text="创建成功").first).to_be_visible(timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         page.reload(wait_until="domcontentloaded")
         expect(page.locator('[data-test="case-table"]')).to_be_visible(timeout=15000)
-        expect(page.get_by_text(f"购物车结算用例_{uniq}").first).to_be_visible(timeout=10000)
+        expect(page.get_by_text(f"购物车结算用例_{uniq}").first).to_be_visible(timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
         cid_rows = _rows(f"SELECT id FROM tp_test_case WHERE project_id={pid} AND deleted=0")
         assert cid_rows, f"新建用例未落本造数项目（pid={pid}）——检查快照回落"
@@ -81,10 +82,10 @@ def test_a9_similarity_no_hit_does_not_block(logged_in, api_client, collectors):
         page.goto(f"{base}#/cases/{cid}", wait_until="domcontentloaded")
         expect(page.locator('[data-test="case-detail-root"]')).to_be_visible(timeout=15000)
         page.locator('[data-test="detail-edit"]').click()
-        expect(page.locator('[data-test="detail-save-draft"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="detail-save-draft"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.locator('[data-test="detail-save-draft"]').click()
         expect(page.locator('[data-test="similarity-dialog"]')).to_have_count(0, timeout=3000)
-        expect(page.locator(".el-message").filter(has_text="草稿已保存").first).to_be_visible(timeout=10000)
+        expect(page.locator(".el-message").filter(has_text="草稿已保存").first).to_be_visible(timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         page.reload(wait_until="domcontentloaded")
         expect(page.locator('[data-test="case-detail-root"]')).to_be_visible(timeout=15000)
 

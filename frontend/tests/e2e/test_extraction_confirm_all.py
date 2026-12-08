@@ -25,7 +25,7 @@ import json
 import re
 
 import httpx
-from conftest import ADMIN_PASSWORD, API_BASE, api_login, assert_no_errors
+from conftest import ADMIN_PASSWORD, API_BASE, api_login, assert_no_errors, MOUNT_BUDGET_MS
 from issues_monitor import assert_no_browser_issues
 from playwright.sync_api import expect
 from test_extraction_preview_review_gap import (
@@ -95,9 +95,9 @@ def test_extract_confirm_all_lands_paged_preview_whole(page, collectors, api_cli
         #         each page a hard count (5d: absent rows must turn this red) ---
         table = dialog.locator('[data-test="extract-table"]')
         expect(table).to_be_visible(timeout=15000)
-        expect(table.locator("tbody tr")).to_have_count(20, timeout=10000)
+        expect(table.locator("tbody tr")).to_have_count(20, timeout=MOUNT_BUDGET_MS)
         dialog.locator(".el-pager li").nth(1).click()
-        expect(table.locator("tbody tr")).to_have_count(15, timeout=10000)
+        expect(table.locator("tbody tr")).to_have_count(15, timeout=MOUNT_BUDGET_MS)
 
         # --- 2. one click stores everything the pages hold, server-side ---
         body = _confirm_all(page, dialog)
@@ -125,7 +125,7 @@ def test_extract_confirm_all_lands_paged_preview_whole(page, collectors, api_cli
         # --- 4. idempotent replay: second door lands nothing new and stays put ---
         doc_page(page, pid)
         dialog = open_extract_dialog(page, name)
-        expect(dialog.locator('[data-test="extract-confirm-all-btn"]')).to_be_visible(timeout=10000)
+        expect(dialog.locator('[data-test="extract-confirm-all-btn"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         body2 = _confirm_all(page, dialog)
         data2 = body2.get("data") or {}
         assert data2.get("createdCount") == 0, f"replay re-created rows: {body2}"

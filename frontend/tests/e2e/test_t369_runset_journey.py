@@ -40,6 +40,7 @@ from conftest import (
     sql_query,
     whitelist_expected_reject,
 )
+from conftest import MOUNT_BUDGET_MS
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 pytestmark = [pytest.mark.timeout(600),
@@ -125,9 +126,9 @@ def test_t369_runset_journey(page, collectors, api_client, uniq):
         inject_token(page)
         page.goto(f"{BASE_URL}/#/api-test?projectId={pid}", wait_until="domcontentloaded")
         run_btn = page.locator('[data-test="apitest-run-collection-btn"]')
-        expect(run_btn).to_be_enabled(timeout=20000)
+        expect(run_btn).to_be_enabled(timeout=MOUNT_BUDGET_MS)
         run_btn.click()
-        expect(page.locator('[data-test="apitest-runset-dialog"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="apitest-runset-dialog"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # R81 gate: the preview dialog must not scroll before its content
         # reaches the max-height cap (worst-case 30-row fixture is the subject).
@@ -136,7 +137,7 @@ def test_t369_runset_journey(page, collectors, api_client, uniq):
         print(f"[GAUGE] apitest-runset-dialog {gauge}")
 
         rows = page.locator('[data-test="apitest-runset-preview-row"]')
-        expect(rows).to_have_count(HOPS, timeout=15000)
+        expect(rows).to_have_count(HOPS, timeout=MOUNT_BUDGET_MS)
 
         # Honest forward banner: exactly the one forward-reference row.
         alert = page.locator('[data-test="apitest-runset-forward-alert"]')
@@ -173,7 +174,7 @@ def test_t369_runset_journey(page, collectors, api_client, uniq):
         page.locator('[data-test="apitest-runset-mode-group"] .el-radio').nth(1).click()
         launch_btn.click()
         refusal = page.locator(".el-message--error").first
-        expect(refusal).to_contain_text("本次集合运行未发起", timeout=15000)
+        expect(refusal).to_contain_text("本次集合运行未发起", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         expect(refusal).to_contain_text("前向引用跳", timeout=5000)
         expect(refusal).to_contain_text("latekey", timeout=5000)
         expect(page.locator('[data-test="apitest-runset-dialog"]')).to_be_visible()
@@ -196,7 +197,7 @@ def test_t369_runset_journey(page, collectors, api_client, uniq):
         page.locator('[data-test="apitest-runset-cancel-btn"]').click()
         expect(page.locator('[data-test="apitest-runset-dialog"]')).to_be_hidden(timeout=8000)
         run_btn.click()
-        expect(page.locator('[data-test="apitest-runset-dialog"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="apitest-runset-dialog"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="apitest-runset-forward-alert"]')) \
             .to_have_count(0, timeout=8000)
 
@@ -205,26 +206,26 @@ def test_t369_runset_journey(page, collectors, api_client, uniq):
         page.locator('[data-test="apitest-runset-mode-group"] .el-radio').nth(1).click()
         launch_btn.click()
         expect(page.locator(".el-message--success").first).to_contain_text(
-            "接口集运行已发起", timeout=15000)
+            "接口集运行已发起", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
-        expect(page.locator('[data-test="apitest-runset-drawer"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="apitest-runset-drawer"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="apitest-runset-history-row"]').first) \
-            .to_be_visible(timeout=15000)
-        expect(page.locator('[data-test="apitest-runset-detail"]')).to_be_visible(timeout=15000)
+            .to_be_visible(timeout=MOUNT_BUDGET_MS)
+        expect(page.locator('[data-test="apitest-runset-detail"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         set_id = int(sql_query(f"SELECT id FROM tp_apitest_run_set WHERE collection_id={col_id}"
                                " ORDER BY id DESC LIMIT 1").strip())
         assert set_id > 0, "发起后账本未落库"
 
         lights = page.locator('[data-test="apitest-runset-light"]')
-        expect(lights).to_have_count(HOPS, timeout=15000)
+        expect(lights).to_have_count(HOPS, timeout=MOUNT_BUDGET_MS)
 
         st = wait_set_terminal(set_id)
         assert st in ("2", "3", "4"), (
             f"集合运行未在 300s 内收口（status={st}）——查 runner 在位与派发链")
         # The terminal verdict is rendered, not merely stored.
         expect(page.locator('[data-test="apitest-runset-status-tag"]')).to_contain_text(
-            re.compile("全部通过|存在失败|已中断"), timeout=15000)
+            re.compile("全部通过|存在失败|已中断"), timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         # The relaunch runs on a fixed order, so every hop must be green: the
         # late producer moved ahead of its consumer and no hop sends a literal
         # placeholder.
@@ -239,13 +240,13 @@ def test_t369_runset_journey(page, collectors, api_client, uniq):
         # overlay intercepts the toolbar click), so re-entry must cross a real
         # page load through /dashboard (same posture as the promote journey).
         page.goto(f"{BASE_URL}/#/dashboard", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="my-project-table"]').first).to_be_visible(timeout=15000)
+        expect(page.locator('[data-test="my-project-table"]').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.goto(f"{BASE_URL}/#/api-test?projectId={pid}", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="apitest-runset-history-btn"]')).to_be_enabled(timeout=20000)
+        expect(page.locator('[data-test="apitest-runset-history-btn"]')).to_be_enabled(timeout=MOUNT_BUDGET_MS)
         page.locator('[data-test="apitest-runset-history-btn"]').click()
-        expect(page.locator('[data-test="apitest-runset-drawer"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="apitest-runset-drawer"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="apitest-runset-history-row"]').first) \
-            .to_be_visible(timeout=15000)
+            .to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # R81 gate: the run-set detail drawer (whole-screen drawer form) must
         # keep a zero-reservation scrollbar slot while the content fits.

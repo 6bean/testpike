@@ -80,7 +80,7 @@ def test_apitest_run_tail_streams_to_terminal(page, collectors, api_client, uniq
         expect(history_btn).to_be_enabled(timeout=30000)
         history_btn.click()
         expect(page.locator('[data-test="apitest-runset-drawer"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
-        expect(page.locator('[data-test="apitest-runset-detail"]')).to_be_visible(timeout=20000)
+        expect(page.locator('[data-test="apitest-runset-detail"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.locator('[data-test="apitest-runset-set-process-detail"]').click()
 
         drawer = page.locator('[data-test="apitest-run-set-tail"]')
@@ -129,7 +129,7 @@ def test_apitest_run_tail_streams_to_terminal(page, collectors, api_client, uniq
         expect(drawer).to_be_hidden(timeout=15000)
         expect(history_btn).to_be_visible(timeout=15000)
         history_btn.click()
-        expect(page.locator('[data-test="apitest-runset-detail"]')).to_be_visible(timeout=20000)
+        expect(page.locator('[data-test="apitest-runset-detail"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.locator('[data-test="apitest-runset-set-process-detail"]').click()
         drawer = page.locator('[data-test="apitest-run-set-tail"]')
         expect(drawer).to_be_visible(timeout=15000)

@@ -20,6 +20,7 @@ import time
 from playwright.sync_api import expect
 
 from conftest import ADMIN_PASSWORD, BASE_URL, assert_no_errors, inject_user_token, sql_query
+from conftest import MOUNT_BUDGET_MS
 from test_document_parse_visibility import _mk_project, _upload_image, _wait_terminal_parse
 
 _BOOKED_ROUTES = ("vision-transcribe", "ocr-transcribe", "raster-pdf")
@@ -130,7 +131,7 @@ def test_transcribe_provenance_preview_journey(page, collectors, api_client, uni
     expect(page.locator('[data-test="doc-list-page"]')).to_be_visible(timeout=15000)
 
     row = page.locator('[data-test="doc-table"] tbody tr').filter(has_text=name)
-    expect(row).to_be_visible(timeout=10000)
+    expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)
     door = row.locator('[data-test="ra-extract"]')
     if door.count() == 0:
         # action overflow branch: reachable through the more-menu, never
@@ -148,7 +149,7 @@ def test_transcribe_provenance_preview_journey(page, collectors, api_client, uni
     # on-screen anchor closure: no pending-anchor chip, and at least one row
     # offers the jump-back-to-source door (chunkId present)
     expect(dialog.locator('[data-test="extract-anchor-pending"]')).to_have_count(0)
-    expect(dialog.locator('[data-test="extract-source-btn"]').first).to_be_visible(timeout=10000)
+    expect(dialog.locator('[data-test="extract-source-btn"]').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
     dialog.locator('[data-test="extract-close-btn"]').click()
     assert_no_errors(collectors, "transcribe provenance preview journey")

@@ -27,7 +27,7 @@ import re
 import httpx
 from playwright.sync_api import expect
 
-from conftest import (API_BASE, BASE_URL, assert_no_errors, sql_query)
+from conftest import (MOUNT_BUDGET_MS, API_BASE, BASE_URL, assert_no_errors, sql_query)
 
 SPEC = {
     "openapi": "3.0.1",
@@ -88,7 +88,7 @@ def test_workbench_contract_import_wizard(logged_in, collectors, api_client, uni
     try:
         page.goto(f"{BASE_URL}/#/mock/spaces/{space_id}?projectId={pid}&tab=docs",
                   wait_until="domcontentloaded")
-        expect(page.locator('[data-test="mock-docs-page"]')).to_be_visible(timeout=15000)
+        expect(page.locator('[data-test="mock-docs-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # Door: workbench entry opens the shared wizard with the space locked.
         page.locator('[data-test="mock-docs-import-contract"]').click()
@@ -109,7 +109,7 @@ def test_workbench_contract_import_wizard(logged_in, collectors, api_client, uni
         # enable = 4): the selection step must arrive with no further
         # button press. The receipt line is transient by design here — the
         # landing itself is proven by the spec-list check and the cards.
-        expect(dialog.locator('[data-test="stub-direct-card"]')).to_have_count(2, timeout=20000)
+        expect(dialog.locator('[data-test="stub-direct-card"]')).to_have_count(2, timeout=MOUNT_BUDGET_MS)
 
         # The uploaded row is a real spec row (single door, not a side channel).
         listed = httpx.get(f"{API_BASE}/api-specs", params={"projectId": pid, "page": 1, "size": 50},
@@ -129,11 +129,11 @@ def test_workbench_contract_import_wizard(logged_in, collectors, api_client, uni
         # One-click import => three-count receipt (detected / created / skipped).
         dialog.locator('[data-test="stub-direct-import-btn"]').click()
         expect(dialog.locator('[data-test="stub-direct-done-created"]')).to_contain_text(
-            "2", timeout=20000)
+            "2", timeout=MOUNT_BUDGET_MS)
 
         # Created stubs live in the docs list for real; closing keeps truth.
         dialog.locator('[data-test="stub-direct-view-docs"]').click()
-        expect(page.locator('[data-test="mock-docs-page"]')).to_be_visible(timeout=15000)
+        expect(page.locator('[data-test="mock-docs-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.wait_for_timeout(1200)
         rows = _stub_rows(api_client, space_id)
         assert len(rows) == 2, f"expected 2 imported stubs, got {len(rows)}"
@@ -148,13 +148,13 @@ def test_workbench_contract_import_wizard(logged_in, collectors, api_client, uni
         expect(dialog2).to_be_visible(timeout=8000)
         dialog2.locator('[data-test="stub-direct-spec-table"] tbody tr').first.click()
         dialog2.locator('[data-test="stub-direct-preview-btn"]').click()
-        expect(dialog2.locator('[data-test="stub-direct-card"]')).to_have_count(2, timeout=20000)
+        expect(dialog2.locator('[data-test="stub-direct-card"]')).to_have_count(2, timeout=MOUNT_BUDGET_MS)
         expect(dialog2.locator('[data-test="stub-direct-import-btn"]')).to_be_disabled(timeout=8000)
         dialog2.locator('[data-test="stub-direct-check-all"]').click()
         expect(dialog2.locator('[data-test="stub-direct-import-btn"]')).to_be_enabled(timeout=8000)
         dialog2.locator('[data-test="stub-direct-import-btn"]').click()
         expect(dialog2.locator('[data-test="stub-direct-done-created"]')).to_contain_text(
-            "0", timeout=20000)
+            "0", timeout=MOUNT_BUDGET_MS)
         expect(dialog2.locator('[data-test="stub-direct-done-skipped"]')).to_contain_text(
             "2", timeout=8000)
         dialog2.locator('[data-test="stub-direct-close-btn"]').click()

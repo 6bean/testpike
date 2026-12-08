@@ -64,10 +64,10 @@ def test_t366e3c_inspector_source_tag(logged_in, collectors, uniq):
         # the traffic screen is the workbench inspector tab of the space)
         page.goto(f"{BASE_URL}/#/mock/spaces/{space_id}?projectId={project_id}&tab=inspector",
                   wait_until="domcontentloaded")
-        expect(page.locator('[data-test="mock-inspector-page"]')).to_be_visible(timeout=15000)
+        expect(page.locator('[data-test="mock-inspector-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         llm_row = page.locator('[data-test="mock-inspector-hits"] tr',
                                has_text=f"{mark}/orders/777")
-        expect(llm_row.first).to_be_visible(timeout=20000)
+        expect(llm_row.first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         tag = llm_row.locator('[data-test="mock-inspector-source-tag"]')
         expect(tag.first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(tag.first).to_contain_text("AI 兜底应答")
@@ -75,7 +75,7 @@ def test_t366e3c_inspector_source_tag(logged_in, collectors, uniq):
         # 4) the plain miss row carries NO provenance tag (honest absence)
         miss_row = page.locator('[data-test="mock-inspector-hits"] tr',
                                 has_text=f"{mark}/ghost")
-        expect(miss_row.first).to_be_visible(timeout=20000)
+        expect(miss_row.first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         assert miss_row.locator('[data-test="mock-inspector-source-tag"]').count() == 0, \
             "a pre-provenance miss row must never wear a fabricated label"
 
@@ -86,7 +86,7 @@ def test_t366e3c_inspector_source_tag(logged_in, collectors, uniq):
         llm_row2 = page.locator('[data-test="mock-inspector-hits"] tr',
                                 has_text=f"{mark}/orders/777")
         expect(llm_row2.locator('[data-test="mock-inspector-source-tag"]').first) \
-            .to_be_visible(timeout=20000)
+            .to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         assert_no_errors(collectors, "T366E3C 检视器应答来源紫标 正谱/负谱/reload")
     finally:

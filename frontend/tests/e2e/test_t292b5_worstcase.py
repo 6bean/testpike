@@ -17,6 +17,7 @@ import subprocess
 import httpx
 import pytest
 from conftest import API_BASE, BASE_URL, assert_no_errors, inject_token, nav_to
+from conftest import MOUNT_BUDGET_MS
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(420)
@@ -68,7 +69,7 @@ def _select_project(page, proj_name):
         has_text=proj_name).first.click()
     expect(page.locator('[data-test="case-table"] tbody tr').first).to_be_visible(timeout=15000)
     # popper fade-out trap (o3 lesson): wait until the dropdown is really gone
-    expect(page.locator(".el-select-dropdown:visible")).to_have_count(0, timeout=10000)
+    expect(page.locator(".el-select-dropdown:visible")).to_have_count(0, timeout=MOUNT_BUDGET_MS)
 
 
 def _reset_colcfg(page):
@@ -99,7 +100,7 @@ def test_worst_scale_case_ledger_window_drag_sort(page, collectors, api_client, 
         expect(page.locator('[data-test="case-table"] tbody tr')).to_have_count(10, timeout=15000)
         pager = page.locator('[data-test="case-pagination"]')
         expect(pager).to_be_visible()
-        expect(pager).to_contain_text("100", timeout=10000)
+        expect(pager).to_contain_text("100", timeout=MOUNT_BUDGET_MS)
 
         # --- header drag write-back /5.8 contract: border mode +
         #     useColumnConfig.updateWidth) on the case-number column ---

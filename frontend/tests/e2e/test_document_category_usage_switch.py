@@ -4,7 +4,7 @@ import tempfile
 
 from playwright.sync_api import expect
 
-from conftest import (
+from conftest import (MOUNT_BUDGET_MS, 
     ADMIN_PASSWORD,
     assert_no_errors,
     inject_user_token,
@@ -138,9 +138,9 @@ def test_document_category_usage_switch(page, collectors, api_client, uniq):
         # the PATCH + list refresh drives the DOM state: assert the flipped value
         # with a web-first wait instead of a fixed sleep
         if was_checked:
-            expect(usage_input).not_to_be_checked(timeout=10000)
+            expect(usage_input).not_to_be_checked(timeout=MOUNT_BUDGET_MS)
         else:
-            expect(usage_input).to_be_checked(timeout=10000)
+            expect(usage_input).to_be_checked(timeout=MOUNT_BUDGET_MS)
         now_checked = usage_input.is_checked()
         assert now_checked != was_checked, "usage switch did not change on click"
 
@@ -167,7 +167,7 @@ def test_document_category_usage_switch(page, collectors, api_client, uniq):
         expect(table_rows(page)).to_have_count(1)
         items = open_select(page, edit)
         select_option_by_label(page, items, labels["DDL_DICT"])
-        expect(edit).to_contain_text(labels["DDL_DICT"], timeout=10000)
+        expect(edit).to_contain_text(labels["DDL_DICT"], timeout=MOUNT_BUDGET_MS)
 
         page.goto(f"{DOC_PAGE}&projectId={pid}", wait_until="domcontentloaded")
         page.reload(wait_until="domcontentloaded")

@@ -16,6 +16,7 @@ from conftest import (  # noqa: F401
     sql_query,
     uniq,
 )
+from conftest import MOUNT_BUDGET_MS
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(240)
@@ -135,7 +136,7 @@ def test_b7_visual_baseline_card(logged_in, api_client, collectors, uniq):
         pending2 = _seed_baseline(pid, sk2, 1, src2, None)
 
         _open_detail(page, case_id)
-        expect(page.locator('[data-test="baseline-block"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="baseline-block"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="baseline-status"]')).to_have_count(3)
         block_text = page.locator('[data-test="baseline-block"]').inner_text()
         assert "待确认" in block_text and "当前基线" in block_text, f"状态标签缺失: {block_text[:400]}"
@@ -212,7 +213,7 @@ def test_b7_visual_baseline_permission_negative(page, collectors, api_client, un
         base = page.url.split("#")[0]
         page.goto(f"{base}#/cases/{case_id}", wait_until="domcontentloaded")
         expect(page.locator('[data-test="baseline-block"]')).to_be_visible(timeout=15000)
-        expect(page.locator('[data-test="baseline-status"]').first).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="baseline-status"]').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         block_text = page.locator('[data-test="baseline-block"]').inner_text()
         assert "操作" not in block_text, f"开发身份不应见操作列: {block_text[:400]}"
         assert page.locator('[data-test="baseline-confirm-btn"]').count() == 0, "待确认行不应渲染确认按钮"

@@ -100,7 +100,7 @@ def test_r81_package_credential_doors(logged_in, collectors, api_client, uniq):
 
         # door 1: package create dialog (escape before any file pick)
         btn = page.locator("[data-test='package-create-btn']")
-        expect(btn).to_be_enabled(timeout=20000)
+        expect(btn).to_be_enabled(timeout=MOUNT_BUDGET_MS)
         btn.click()
         dlg = "[data-test='package-create-dialog']"
         expect(page.locator(dlg)).to_be_visible(timeout=MOUNT_BUDGET_MS)
@@ -111,7 +111,7 @@ def test_r81_package_credential_doors(logged_in, collectors, api_client, uniq):
         _open_page(page, f"appauto/credentials?projectId={pid}",
                    "credential-filter-bar")
         btn = page.locator("[data-test='credential-create-btn']")
-        expect(btn).to_be_enabled(timeout=20000)
+        expect(btn).to_be_enabled(timeout=MOUNT_BUDGET_MS)
         btn.click()
         dlg = "[data-test='credential-dialog']"
         expect(page.locator(dlg)).to_be_visible(timeout=MOUNT_BUDGET_MS)
@@ -132,7 +132,7 @@ def test_r81_device_wall_doors(logged_in, collectors, api_client, uniq):
 
         # door 3: device register dialog (escape, nothing registered)
         btn = page.locator("[data-test='device-wall-create-btn']")
-        expect(btn).to_be_enabled(timeout=20000)
+        expect(btn).to_be_enabled(timeout=MOUNT_BUDGET_MS)
         btn.click()
         dlg = "[data-test='device-wall-dialog']"
         expect(page.locator(dlg)).to_be_visible(timeout=MOUNT_BUDGET_MS)
@@ -141,7 +141,7 @@ def test_r81_device_wall_doors(logged_in, collectors, api_client, uniq):
 
         # door 4: onboard wizard dialog (closed on the first step)
         btn = page.locator("[data-test='device-wall-onboard-btn']")
-        expect(btn).to_be_enabled(timeout=20000)
+        expect(btn).to_be_enabled(timeout=MOUNT_BUDGET_MS)
         btn.click()
         wiz = "[data-test='onboard-wizard']"
         expect(page.locator(wiz)).to_be_visible(timeout=MOUNT_BUDGET_MS)
@@ -162,7 +162,7 @@ def test_r81_element_engine_doors(logged_in, collectors, api_client, uniq):
 
         # door 5: element define dialog (escape, no locator saved)
         btn = page.locator("[data-test='element-create-btn']")
-        expect(btn).to_be_enabled(timeout=20000)
+        expect(btn).to_be_enabled(timeout=MOUNT_BUDGET_MS)
         btn.click()
         dlg = "[data-test='element-form-dialog']"
         expect(page.locator(dlg)).to_be_visible(timeout=MOUNT_BUDGET_MS)
@@ -210,7 +210,7 @@ def test_r81_popup_reservation_doors(logged_in, collectors, api_client, uniq):
 
         # door 9: learn dialog (task list read only, submit never pressed)
         btn = page.locator("[data-test='popup-rule-learn-btn']")
-        expect(btn).to_be_enabled(timeout=20000)
+        expect(btn).to_be_enabled(timeout=MOUNT_BUDGET_MS)
         btn.click()
         dlg = "[data-test='popup-rule-learn-dialog']"
         expect(page.locator(dlg)).to_be_visible(timeout=MOUNT_BUDGET_MS)
@@ -222,7 +222,7 @@ def test_r81_popup_reservation_doors(logged_in, collectors, api_client, uniq):
 
         # door 10: reservation create dialog (escape, no slot booked)
         btn = page.locator("[data-test='reservation-create-btn']")
-        expect(btn).to_be_enabled(timeout=20000)
+        expect(btn).to_be_enabled(timeout=MOUNT_BUDGET_MS)
         btn.click()
         dlg = "[data-test='reservation-create-dialog']"
         expect(page.locator(dlg)).to_be_visible(timeout=MOUNT_BUDGET_MS)
@@ -276,9 +276,9 @@ def test_r81_reservation_booking_door(logged_in, collectors, api_client, uniq):
         # device row the calendar shell renders and the booking dialog's
         # device select holds a real option instead of an empty list.
         expect(page.locator("[data-test='reservation-calendar-shell']")
-               ).to_be_visible(timeout=20000)
+               ).to_be_visible(timeout=MOUNT_BUDGET_MS)
         btn = page.locator("[data-test='reservation-create-btn']")
-        expect(btn).to_be_enabled(timeout=20000)
+        expect(btn).to_be_enabled(timeout=MOUNT_BUDGET_MS)
         btn.click()
         dlg = "[data-test='reservation-create-dialog']"
         expect(page.locator(dlg)).to_be_visible(timeout=MOUNT_BUDGET_MS)

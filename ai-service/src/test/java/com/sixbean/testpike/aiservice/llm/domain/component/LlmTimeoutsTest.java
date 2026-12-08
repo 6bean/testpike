@@ -22,34 +22,34 @@ class LlmTimeoutsTest {
     @Test
     void aiTimeoutRefusalIsRecognised() {
         assertTrue(LlmTimeouts.isTimeoutFamily(
-                new ServiceException("模型服务调用超时，本组未完成", BizErrorCode.AI_TIMEOUT)));
+                new ServiceException("provider call timed out for this group", BizErrorCode.AI_TIMEOUT)));
     }
 
     @Test
     void socketTimeoutDeepInCauseChainIsRecognised() {
-        RuntimeException transportFailure = new RuntimeException("读超时",
-                new IllegalStateException("外层包装", new SocketTimeoutException("read timed out")));
+        RuntimeException transportFailure = new RuntimeException("read timeout",
+                new IllegalStateException("outer wrapper", new SocketTimeoutException("read timed out")));
         assertTrue(LlmTimeouts.isTimeoutFamily(transportFailure));
     }
 
     @Test
     void aiTimeoutWrappedInAnotherFailureIsRecognised() {
-        RuntimeException wrapped = new RuntimeException("扇出包装",
-                new ServiceException("模型服务调用超时", BizErrorCode.AI_TIMEOUT));
+        RuntimeException wrapped = new RuntimeException("fan-out wrapper",
+                new ServiceException("provider call timed out", BizErrorCode.AI_TIMEOUT));
         assertTrue(LlmTimeouts.isTimeoutFamily(wrapped));
     }
 
     @Test
     void formatErrorAndPlainFailuresStayOutsideTheFamily() {
-        assertFalse(LlmTimeouts.isTimeoutFamily(new ServiceException("模型服务连接失败",
+        assertFalse(LlmTimeouts.isTimeoutFamily(new ServiceException("provider connect failed",
                 BizErrorCode.AI_FORMAT_ERROR)));
-        assertFalse(LlmTimeouts.isTimeoutFamily(new IllegalStateException("解析失败")));
+        assertFalse(LlmTimeouts.isTimeoutFamily(new IllegalStateException("parse failure")));
         assertFalse(LlmTimeouts.isTimeoutFamily(null));
     }
 
     @Test
     void selfReferencingCauseCycleTerminatesAndStaysNegative() {
-        RuntimeException cycle = new RuntimeException("自引用") {
+        RuntimeException cycle = new RuntimeException("self-reference") {
             @Override
             public synchronized Throwable getCause() {
                 return this;

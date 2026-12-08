@@ -16,6 +16,7 @@ touches the demo/regression projects.
 import httpx
 import pytest
 from conftest import ADMIN_PASSWORD, BASE_URL, api_login, assert_no_errors
+from conftest import MOUNT_BUDGET_MS
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(240)
@@ -66,7 +67,7 @@ def test_owner_echo_testreport_generate_entry_and_dialog(page, collectors):
         expect(btn).to_be_enabled(timeout=15000)
         btn.click()
         dialog = page.locator('[data-test="report-gen-dialog"]')
-        expect(dialog).to_be_visible(timeout=10000)
+        expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
         echo = dialog.locator('[data-test="owner-echo"]')
         expect(echo).to_be_visible()
         expect(echo.locator('[data-test="owner-echo-value"]')).to_have_text(pname)
@@ -94,7 +95,7 @@ def test_owner_echo_popup_rule_learn_dialog(page, collectors):
         expect(btn).to_be_enabled(timeout=15000)
         btn.click()
         dialog = page.locator('[data-test="popup-rule-learn-dialog"]')
-        expect(dialog).to_be_visible(timeout=10000)
+        expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
         echo = dialog.locator('[data-test="owner-echo"]')
         expect(echo).to_be_visible()
         expect(echo.locator('[data-test="owner-echo-value"]')).to_have_text(pname)

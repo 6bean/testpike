@@ -172,13 +172,13 @@ def test_apitest_draft_preview_journey(page, collectors, api_client, uniq):
         # single-option auto-pick): the select must show that name, no manual
         # dropdown interaction needed.
         expect(page.locator('[data-test="apitest-run-env-select"]')).to_contain_text(
-            env_name, timeout=20000)
+            env_name, timeout=MOUNT_BUDGET_MS)
 
         page.locator('[data-test="apitest-preview-btn"]').click()
         drawer = page.locator('[data-test="apitest-preview-drawer"]')
-        expect(drawer).to_be_visible(timeout=20000)
+        expect(drawer).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(drawer.locator('[data-test="apitest-exchange-request"]')).to_be_visible(
-            timeout=20000)
+            timeout=MOUNT_BUDGET_MS)
         expect(drawer.locator('[data-test="apitest-exchange-request-method"]')).to_have_text(
             "GET", timeout=MOUNT_BUDGET_MS)
         expect(drawer.locator('[data-test="apitest-exchange-request-url"]')).to_have_text(
@@ -222,11 +222,11 @@ def test_apitest_draft_preview_journey(page, collectors, api_client, uniq):
             timeout=30000)
         page.locator(f'[data-test="apitest-run-exchange-row-{draft_id}"]').click()
         run_drawer = page.locator('[data-test="apitest-run-exchange-drawer"]')
-        expect(run_drawer).to_be_visible(timeout=20000)
+        expect(run_drawer).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(run_drawer.locator('[data-test="apitest-exchange-request-url"]')).to_have_text(
-            preview_url, timeout=20000)
+            preview_url, timeout=MOUNT_BUDGET_MS)
         expect(run_drawer.locator('[data-test="apitest-exchange-response"]')).to_be_visible(
-            timeout=20000)
+            timeout=MOUNT_BUDGET_MS)
         print("[GAUGE] apitest-run-exchange-drawer",
               assert_dialog_zero_phantom_scrollbar(
                   page, '[data-test="apitest-run-exchange-drawer"]'))

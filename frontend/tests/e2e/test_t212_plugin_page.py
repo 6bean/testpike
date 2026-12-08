@@ -1,7 +1,7 @@
 
 import re
 
-from conftest import BASE_URL, assert_no_errors, nav_to, sql_query
+from conftest import BASE_URL, assert_no_errors, nav_to, sql_query, MOUNT_BUDGET_MS
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 from playwright.sync_api import expect
 
@@ -22,7 +22,7 @@ def _open_plugin_tab(page, pid, reload=False):
         page.reload(wait_until="domcontentloaded")
     else:
         page.goto(f"{BASE_URL}/#/projects/{pid}", wait_until="domcontentloaded")
-    page.wait_for_selector('[data-test="env-table"]', timeout=10000)
+    page.wait_for_selector('[data-test="env-table"]', timeout=MOUNT_BUDGET_MS)
     page.click('.el-tabs__item:has-text("插件装配")')
     page.wait_for_selector('[data-test="plugin-applied-table"]', timeout=8000)
 
@@ -34,9 +34,9 @@ def test_plugin_list_page_smoke(logged_in, collectors):
     # the plugins tab — the menu anchor moved, the page contract did not.
     nav_to(page, "扩展集成", "/extensions", '[data-test="extensions-tabs"]', submenu="AI 能力")
     page.click('[data-test="extensions-tab-plugins"]')
-    page.wait_for_selector('[data-test="plugin-list-page"]', timeout=10000)
+    page.wait_for_selector('[data-test="plugin-list-page"]', timeout=MOUNT_BUDGET_MS)
     table = page.locator('[data-test="plugin-list-table"]')
-    expect(table).to_be_visible(timeout=10000)
+    expect(table).to_be_visible(timeout=MOUNT_BUDGET_MS)
     # Seed assertion (rows=0 not a regression = pit ⑥: built-ins always exist).
     # Worst-scale paging renders one page (20) at a time, so the visible count
     # is the catalog size capped at a page — both facts asserted, no whitelist.

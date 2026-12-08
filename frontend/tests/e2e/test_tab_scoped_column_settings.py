@@ -31,7 +31,7 @@ to the rendered th (test_o3_column_config posture, the only assert face).
 import json
 
 import pytest
-from conftest import BASE_URL, assert_no_errors, inject_token
+from conftest import BASE_URL, assert_no_errors, inject_token, MOUNT_BUDGET_MS
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(300)
@@ -62,7 +62,7 @@ def _header_labels(page, table_sel):
 
 def _settings_btn(page):
     btn = page.locator('[data-test="column-settings-btn"]')
-    expect(btn).to_be_visible(timeout=10000)
+    expect(btn).to_be_visible(timeout=MOUNT_BUDGET_MS)
     return btn
 
 
@@ -123,7 +123,7 @@ def test_tags_tab_scope_settings(page, collectors, api_client, uniq):
         # switch to the stats tab: the scoped button turns disabled and names why
         page.locator('[data-test="tag-tabs"] .el-tabs__item').filter(has_text="覆盖率统计").first.click()
         stats_table = '[data-test="tag-stats-table"]'
-        expect(page.locator(stats_table)).to_be_visible(timeout=10000)
+        expect(page.locator(stats_table)).to_be_visible(timeout=MOUNT_BUDGET_MS)
         btn = _settings_btn(page)
         expect(btn).to_be_disabled(timeout=5000)
         btn.hover()
@@ -193,7 +193,7 @@ def test_datafactory_tab_scope_settings(page, collectors, api_client, uniq):
         # switch to the pool tab: the panel outfits to the POOL column set
         page.locator('[data-test="datafactory-tabs"] .el-tabs__item').filter(has_text="数据池").first.click()
         pool_table = '[data-test="pool-table"]'
-        expect(page.locator(pool_table)).to_be_visible(timeout=10000)
+        expect(page.locator(pool_table)).to_be_visible(timeout=MOUNT_BUDGET_MS)
         pool_labels = _header_labels(page, pool_table)
         assert "池状态" in pool_labels and "环境" in pool_labels and len(pool_labels) == 7, \
             f"池表列数不受工厂页签改动影响: {pool_labels}"

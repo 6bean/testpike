@@ -4,10 +4,10 @@ import time
 import uuid
 
 import httpx
-import psycopg2
 from playwright.sync_api import expect
 
-from conftest import API_BASE, BASE_URL, assert_no_errors, nav_to
+from conftest import BASE_URL, assert_no_errors, nav_to
+from conftest import MOUNT_BUDGET_MS
 
 
 
@@ -80,7 +80,7 @@ def test_n3_offline_alert(page, collectors):
         nav_to(page, "工作台", "/dashboard", '[data-test="my-project-table"]', submenu="工作台")
         page.locator("[data-test=notif-bell]").click()
         notif_items = page.locator("[data-test=notif-item]")
-        expect(notif_items.first).to_be_visible(timeout=10000)
+        expect(notif_items.first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         found_offline = False
         for _ in range(12):
             page.locator("[data-test=notif-bell]").click()
@@ -108,7 +108,7 @@ def test_n3_offline_alert(page, collectors):
 
         page.reload(wait_until="domcontentloaded")
         page.locator("[data-test=notif-bell]").click()
-        expect(page.locator("[data-test=notif-panel]")).to_contain_text("执行器离线告警", timeout=10000)
+        expect(page.locator("[data-test=notif-panel]")).to_contain_text("执行器离线告警", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
         assert_no_errors(collectors, "N3 执行器离线告警列表")
     finally:

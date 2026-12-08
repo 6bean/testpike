@@ -2,7 +2,7 @@
 import httpx
 from playwright.sync_api import expect
 
-from conftest import ADMIN_PASSWORD, API_BASE, BASE_URL, assert_no_errors, inject_user_token
+from conftest import ADMIN_PASSWORD, API_BASE, BASE_URL, assert_no_errors, inject_user_token, MOUNT_BUDGET_MS
 
 
 def _mk_project(api, uniq):
@@ -52,7 +52,7 @@ def test_lineage_column_scale_and_group_ordinal(page, collectors, api_client, un
 
     rows = page.locator('[data-test="doc-table"] tbody tr')
     # Worst-case scale: exactly one full page of 20 on page 1 (hard count).
-    expect(rows).to_have_count(20, timeout=10000)
+    expect(rows).to_have_count(20, timeout=MOUNT_BUDGET_MS)
 
     # Lineage ordinal rendered from the server-computed fields (no client
     # re-derivation): newest twin row = 2nd of 2, previous = 1st of 2.
@@ -66,7 +66,7 @@ def test_lineage_column_scale_and_group_ordinal(page, collectors, api_client, un
     expect(pager).to_be_visible()
     expect(pager.locator(".el-pager li")).to_have_count(2)
     pager.locator(".el-pager li", has_text="2").first.click()
-    expect(rows).to_have_count(12, timeout=10000)
+    expect(rows).to_have_count(12, timeout=MOUNT_BUDGET_MS)
     # The lineage pair left page 1: zero occurrences is itself the assertion.
     expect(page.locator('[data-test="doc-table"] .el-tag:has-text("版（共")')).to_have_count(0)
     expect(page.locator('[data-test="doc-table"] .el-tag:has-text("首个版本")')).to_have_count(12)
@@ -74,7 +74,7 @@ def test_lineage_column_scale_and_group_ordinal(page, collectors, api_client, un
     # Persistence: a fresh reload recomputes from the database, page 1 is back
     page.goto(f"{BASE_URL}/#/documents?projectId={pid}", wait_until="domcontentloaded")
     page.reload(wait_until="domcontentloaded")
-    expect(rows).to_have_count(20, timeout=10000)
+    expect(rows).to_have_count(20, timeout=MOUNT_BUDGET_MS)
     expect(rows.nth(0)).to_contain_text("第 2 版（共 2 版）")
 
     assert_no_errors(collectors, "document lineage column scale + ordinal")

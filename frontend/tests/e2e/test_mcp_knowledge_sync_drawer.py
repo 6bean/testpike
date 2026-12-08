@@ -15,7 +15,6 @@ the external third-party MCP provider speaking its real wire protocol); zero-tol
 (iron rule 5d).
 """
 
-import json
 import socket
 import subprocess
 import sys
@@ -25,7 +24,7 @@ from pathlib import Path
 
 import httpx
 import pytest
-from conftest import (
+from conftest import (MOUNT_BUDGET_MS, 
     API_BASE,
     ADMIN_PASSWORD,
     ADMIN_USERNAME,
@@ -152,7 +151,7 @@ def _open_drawer(page, server_name: str):
     expect(row).to_be_visible(timeout=15000)
     row.get_by_role("button", name="同步订阅").click()
     drawer = page.locator('[data-test="ksync-drawer"]')
-    expect(drawer).to_be_visible(timeout=10000)
+    expect(drawer).to_be_visible(timeout=MOUNT_BUDGET_MS)
     geo = assert_dialog_zero_phantom_scrollbar(page, '[data-test="ksync-drawer"]')
     print(f"[GAUGE] ksync-drawer {geo}")
     return drawer
@@ -194,7 +193,7 @@ def test_ledger_scale_create_run_dedup_persist(logged_in, collectors, seeded_ser
     table = drawer.locator('[data-test="ksync-table"]')
     expect(table.locator(".el-table__row")).to_have_count(PAGE_SIZE)
     pager = drawer.locator('[data-test="ksync-pagination"]')
-    expect(pager).to_contain_text("共 30 条", timeout=10000)
+    expect(pager).to_contain_text("共 30 条", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
     pager.locator(".btn-next").click()
     expect(table.locator(".el-table__row")).to_have_count(PAGE_SIZE)
 
@@ -209,7 +208,7 @@ def test_ledger_scale_create_run_dedup_persist(logged_in, collectors, seeded_ser
     # repo precedent in test_a2_batch.py:54-56).
     echo = dialog.locator('[data-test="owner-echo"]')
     expect(echo.locator('[data-test="owner-echo-value"]')).to_have_text(
-        seeded_server["projectName"], timeout=10000
+        seeded_server["projectName"], timeout=MOUNT_BUDGET_MS
     )
     dialog.locator('[data-test="ksync-form-name"]').fill(sub_name)
     dialog.locator('[data-test="ksync-form-tool"]').click()

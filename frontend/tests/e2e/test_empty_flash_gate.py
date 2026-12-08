@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import expect
 
-from conftest import BASE_URL, assert_no_errors, pick_project_in_header
+from conftest import BASE_URL, assert_no_errors, pick_project_in_header, MOUNT_BUDGET_MS
 
 DATA_PAGES = [
     "/#/configs", "/#/tools", "/#/knowledge",
@@ -261,7 +261,7 @@ def test_plugin_drawer_ancestor_mask_hides_empty_copy(logged_in, collectors):
     _slow_api(page)
     page.goto(f"{BASE_URL}/#/extensions?tab=plugins", wait_until="load")
     opener = page.locator('[data-test^="plugin-view-open-"]').first
-    expect(opener).to_be_visible(timeout=20000)
+    expect(opener).to_be_visible(timeout=MOUNT_BUDGET_MS)
     page.evaluate("""() => {
       window.__df=[]; const t0=performance.now();
       const id=setInterval(()=>{
@@ -287,7 +287,7 @@ def test_plugin_drawer_ancestor_mask_hides_empty_copy(logged_in, collectors):
     }""")
     opener.click()
     drawer = page.locator('[data-test="plugin-detail-drawer"]')
-    expect(drawer).to_be_visible(timeout=10000)
+    expect(drawer).to_be_visible(timeout=MOUNT_BUDGET_MS)
     page.wait_for_function("window.__df.length>0 && window.__df.some(f=>f[0])", timeout=8000)
     time.sleep(1.2)  # the slowed fetch settles inside the 6s sampler window
     frames = page.evaluate("window.__df")

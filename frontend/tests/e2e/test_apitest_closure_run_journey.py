@@ -25,7 +25,7 @@ import time
 import pytest
 from playwright.sync_api import expect
 
-from conftest import (  # noqa: F401 - shared chain helpers
+from conftest import (MOUNT_BUDGET_MS,   # noqa: F401 - shared chain helpers
     BASE_URL,
     assert_no_errors,
     inject_token,
@@ -127,14 +127,14 @@ def test_apitest_closure_run_journey(page, collectors, api_client, uniq):
         pick_apitest_request(page, f"consumer hop {suffix}")
 
         expect(page.locator('[data-test="apitest-run-env-select"]')).to_contain_text(
-            env_name, timeout=20000)
+            env_name, timeout=MOUNT_BUDGET_MS)
 
         # -- One-click label carries the extra count (never a hidden fan-out)
         closure_btn = page.locator('[data-test="apitest-run-closure-btn"]')
-        expect(closure_btn).to_be_visible(timeout=20000)
-        expect(closure_btn).to_be_enabled(timeout=20000)
+        expect(closure_btn).to_be_visible(timeout=MOUNT_BUDGET_MS)
+        expect(closure_btn).to_be_enabled(timeout=MOUNT_BUDGET_MS)
         expect(closure_btn).to_have_text(re.compile(r"(多跑\s*1|plus\s*1\s*earlier)"),
-                                         timeout=20000)
+                                         timeout=MOUNT_BUDGET_MS)
         assert page.locator('[data-test="apitest-run-closure-blocked"]').count() == 0, \
             "a clean closure must not paint the blocked hint"
 

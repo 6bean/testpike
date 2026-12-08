@@ -270,7 +270,7 @@ def test_refhub_auth_editor_cred_door(logged_in, collectors, api_client, uniq, r
 
     page.goto(f"{BASE_URL}/#/api-test?projectId={seed['pid']}", wait_until="domcontentloaded")
     row = page.locator(f'[data-test="apitest-request-row-{req_id}"]')
-    expect(row).to_be_visible(timeout=20000)
+    expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)
     row.click()
     page.locator('[data-test="auth-enable"]').click()
     pick_enum_option(page, "auth-type-select", "bearer")
@@ -300,7 +300,7 @@ def test_refhub_auth_editor_cred_door(logged_in, collectors, api_client, uniq, r
     page.goto(f"{BASE_URL}/#/dashboard", wait_until="domcontentloaded")
     expect(page.locator('[data-test="my-project-table"]').first).to_be_visible(timeout=15000)
     page.goto(f"{BASE_URL}/#/api-test?projectId={seed['pid']}", wait_until="domcontentloaded")
-    expect(row).to_be_visible(timeout=20000)
+    expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)
     row.click()
     expect(page.locator('[data-test="auth-form-editor"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     expect(page.locator(

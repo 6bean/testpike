@@ -1,7 +1,7 @@
 
 from playwright.sync_api import expect
 
-from conftest import pick_project_in_header, BASE_URL, assert_no_errors
+from conftest import pick_project_in_header, BASE_URL, assert_no_errors, MOUNT_BUDGET_MS
 
 
 def _mk_project(api_client, uniq, tag):
@@ -67,26 +67,26 @@ def test_t127_case_list_and_detail_offline_hint(logged_in, api_client, collector
     try:
         page.goto(f"{BASE_URL}/#/cases?projectId={pid}", wait_until="domcontentloaded")
         page.reload(wait_until="domcontentloaded")
-        expect(page.locator(f'[data-test="case-no-{case_id}"]')).to_be_visible(timeout=15000)
+        expect(page.locator(f'[data-test="case-no-{case_id}"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="case-offline-hint"]')).to_have_count(0)
 
         _set_status(api_client, pid, req_id, 3)
 
         page.reload(wait_until="domcontentloaded")
-        expect(page.locator(f'[data-test="case-no-{case_id}"]')).to_be_visible(timeout=15000)
+        expect(page.locator(f'[data-test="case-no-{case_id}"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         hint = page.locator('[data-test="case-offline-hint"]').first
         expect(hint).to_be_visible()
         expect(hint).to_contain_text("下线关联")
 
         page.goto(f"{BASE_URL}/#/cases/{case_id}", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="case-detail-root"]')).to_be_visible(timeout=15000)
+        expect(page.locator('[data-test="case-detail-root"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         alert = page.locator('[data-test="case-offline-hint"]')
         expect(alert).to_be_visible()
         expect(alert).to_contain_text("所属需求已下线（不计覆盖）")
 
         _set_status(api_client, pid, req_id, 1)
         page.goto(f"{BASE_URL}/#/cases?projectId={pid}", wait_until="domcontentloaded")
-        expect(page.locator(f'[data-test="case-no-{case_id}"]')).to_be_visible(timeout=15000)
+        expect(page.locator(f'[data-test="case-no-{case_id}"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="case-offline-hint"]')).to_have_count(0)
 
         assert_no_errors(collectors, "TC-REQ-20 offline hint")
@@ -106,32 +106,32 @@ def test_t127_matrix_offline_denominator_recompute(logged_in, api_client, collec
 
     try:
         page.goto(f"{BASE_URL}/#/coverage", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="coverage-page"]')).to_be_visible(timeout=15000)
+        expect(page.locator('[data-test="coverage-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         _pick_project(page, name)
-        expect(page.locator('[data-test="matrix-table"]')).to_be_visible(timeout=15000)
-        expect(page.locator('[data-test="matrix-total"]')).to_have_text("2", timeout=15000)
+        expect(page.locator('[data-test="matrix-table"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
+        expect(page.locator('[data-test="matrix-total"]')).to_have_text("2", timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="matrix-covered"]')).to_have_text("2")
         expect(page.locator('[data-test="matrix-req-link"]')).to_have_count(2)
 
         _set_status(api_client, pid, req_a, 3)
         page.reload(wait_until="domcontentloaded")
-        expect(page.locator('[data-test="coverage-page"]')).to_be_visible(timeout=15000)
+        expect(page.locator('[data-test="coverage-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         _pick_project(page, name)
-        expect(page.locator('[data-test="matrix-total"]')).to_have_text("1", timeout=15000)
+        expect(page.locator('[data-test="matrix-total"]')).to_have_text("1", timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="matrix-covered"]')).to_have_text("1")
         expect(page.locator('[data-test="matrix-req-link"]')).to_have_count(1)
         expect(page.locator('[data-test="matrix-req-link"]').first).to_contain_text("矩阵对照B")
 
         page.reload(wait_until="domcontentloaded")
-        expect(page.locator('[data-test="coverage-page"]')).to_be_visible(timeout=15000)
+        expect(page.locator('[data-test="coverage-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         _pick_project(page, name)
-        expect(page.locator('[data-test="matrix-total"]')).to_have_text("1", timeout=15000)
+        expect(page.locator('[data-test="matrix-total"]')).to_have_text("1", timeout=MOUNT_BUDGET_MS)
 
         _set_status(api_client, pid, req_a, 1)
         page.reload(wait_until="domcontentloaded")
-        expect(page.locator('[data-test="coverage-page"]')).to_be_visible(timeout=15000)
+        expect(page.locator('[data-test="coverage-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         _pick_project(page, name)
-        expect(page.locator('[data-test="matrix-total"]')).to_have_text("2", timeout=15000)
+        expect(page.locator('[data-test="matrix-total"]')).to_have_text("2", timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="matrix-covered"]')).to_have_text("2")
         expect(page.locator('[data-test="matrix-req-link"]')).to_have_count(2)
         expect(page.locator('[data-test="matrix-cell-check"]').first).to_be_visible()

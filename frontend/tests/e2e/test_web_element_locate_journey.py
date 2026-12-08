@@ -19,7 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
-from conftest import BASE_URL, assert_no_errors
+from conftest import BASE_URL, assert_no_errors, MOUNT_BUDGET_MS
 from issues_monitor import assert_no_browser_issues
 from playwright.sync_api import expect
 from web_element_ledger_kit import (DEMO_PAGE_KEY, expand_group, group_row,
@@ -110,16 +110,16 @@ def _locale_values(key):
 def _open_dialog(page, project_id):
     page.goto(f"{BASE_URL}/#/web-elements?projectId={project_id}",
               wait_until="domcontentloaded")
-    expect(page.locator(LEDGER)).to_be_visible(timeout=15000)
-    expect(group_row(page, DEMO_PAGE_KEY)).to_be_visible(timeout=15000)
+    expect(page.locator(LEDGER)).to_be_visible(timeout=MOUNT_BUDGET_MS)
+    expect(group_row(page, DEMO_PAGE_KEY)).to_be_visible(timeout=MOUNT_BUDGET_MS)
     expand_group(page, DEMO_PAGE_KEY)
     rows = inner_rows(page, DEMO_PAGE_KEY)
-    expect(rows).to_have_count(1, timeout=15000)
+    expect(rows).to_have_count(1, timeout=MOUNT_BUDGET_MS)
     row = rows.first.locator("[data-test='ledger-edit-anchors']").first
-    expect(row).to_be_visible(timeout=15000)
+    expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)
     row.click()
     dialog = page.locator(DIALOG)
-    expect(dialog).to_be_visible(timeout=10000)
+    expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
     return dialog
 
 
@@ -128,12 +128,12 @@ def _dispatch(page, dialog, fixture_url):
     url = dialog.locator(URL_INPUT)
     expect(url).to_have_count(1)
     url.fill(fixture_url)
-    expect(page.locator(TEST_BUTTON)).to_be_enabled(timeout=10000)
+    expect(page.locator(TEST_BUTTON)).to_be_enabled(timeout=MOUNT_BUDGET_MS)
     page.locator(TEST_BUTTON).click()
 
     # The window opens with the dispatch, not after it (R62): the tail is on
     # screen while the run is still in flight.
-    expect(page.locator(TAIL)).to_be_visible(timeout=20000)
+    expect(page.locator(TAIL)).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
 
 def _settle(page):
@@ -161,7 +161,7 @@ def _replay_latest(page):
     dialog overlay (Enter opens the list, arrows move, Enter commits).
     """
     history = page.locator("[data-test='ledger-locate-history']")
-    expect(history).to_be_visible(timeout=20000)
+    expect(history).to_be_visible(timeout=MOUNT_BUDGET_MS)
     history.locator("input").first.press("Enter")
     options = page.locator(".el-select-dropdown__item:visible")
     expect(options.first).to_be_visible(timeout=5000)
@@ -218,7 +218,7 @@ def test_locate_history_replays_the_sealed_run(
     _dispatch_and_settle(page, dialog, fixture_page)
 
     history = page.locator("[data-test='ledger-locate-history']")
-    expect(history).to_be_visible(timeout=20000)
+    expect(history).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
     # Count snapshot reads so a residual poller is caught, never assumed.
     snapshot_reads = []
@@ -229,7 +229,7 @@ def test_locate_history_replays_the_sealed_run(
 
     # Replay mode wording: a sealed run is never presented as streaming.
     title = page.locator("[data-test='task-tail-title']")
-    expect(title).to_be_visible(timeout=10000)
+    expect(title).to_be_visible(timeout=MOUNT_BUDGET_MS)
     title_text = title.inner_text().strip()
     replay_titles = _locale_values("tailTitleReplay")
     live_titles = _locale_values("tailTitle")
@@ -242,7 +242,7 @@ def test_locate_history_replays_the_sealed_run(
     frames = int(re.findall(r"\d+", option_label)[-1])
     assert frames > 0, f"run list reports no frames: {option_label}"
     rows = page.locator("[data-windowed-row]")
-    expect(rows.first).to_be_visible(timeout=15000)
+    expect(rows.first).to_be_visible(timeout=MOUNT_BUDGET_MS)
     shown = rows.count()
     assert 0 < shown <= frames, f"replayed {shown} rows for {frames} frames"
 
@@ -261,7 +261,7 @@ def test_locate_history_replays_the_sealed_run(
     # Server-backed list: a full reload and a fresh open still offer the run.
     page.reload(wait_until="domcontentloaded")
     dialog = _open_dialog(page, locate_element["project_id"])
-    expect(page.locator("[data-test='ledger-locate-history']")).to_be_visible(timeout=20000)
+    expect(page.locator("[data-test='ledger-locate-history']")).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
     assert_no_errors(collectors, "locate history replay")
     assert_no_browser_issues(collectors["browser_issues"], "locate history replay")

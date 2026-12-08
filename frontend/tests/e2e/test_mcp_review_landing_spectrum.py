@@ -28,7 +28,7 @@ import time
 
 import httpx
 import pytest
-from conftest import (API_BASE, BASE_URL, TESTER_PASSWORD,
+from conftest import (MOUNT_BUDGET_MS, BASE_URL, TESTER_PASSWORD,
                       _set_sys_config_value, add_member, assert_no_errors,
                       core_base_url, inject_token, inject_user_token,
                       mk_tester, pick_project_in_header, sql_query)
@@ -59,16 +59,26 @@ def _zh_section_labels(section, keys):
     The badge copy is single-sourced in the locale file; reading the values
     here (instead of hardcoding them) keeps a copy refresh from silently
     turning the badge assertions into a different word than the UI renders.
+    Sibling feature blocks reuse the same section names, so the block is
+    selected by content: the first window that carries every requested key.
     """
     with open(_ZH_PATH, encoding="utf-8") as fh:
         lines = fh.readlines()
-    start = next(i for i, ln in enumerate(lines) if ln.strip().startswith(section + ": {"))
-    window = "".join(lines[start:start + 12])
-    out = {}
-    for key in keys:
-        idx = window.index(key + ":")
-        quote = window.index("'", idx)
-        out[key] = window[quote + 1:window.index("'", quote + 1)]
+    starts = [i for i, ln in enumerate(lines) if ln.strip().startswith(section + ": {")]
+    out = None
+    for start in starts:
+        window = "".join(lines[start:start + 12])
+        if all((key + ":") in window for key in keys):
+            out = {}
+            for key in keys:
+                idx = window.index(key + ":")
+                quote = window.index("'", idx)
+                out[key] = window[quote + 1:window.index("'", quote + 1)]
+            break
+    if out is None:
+        raise AssertionError(
+            "zh locale has no '%s: {' window carrying keys %s; candidate "
+            "block lines: %s" % (section, keys, [i + 1 for i in starts]))
     return out
 
 
@@ -198,9 +208,9 @@ def test_mcp_off_agent_landing_badges_on_review_page(page, collectors, api_clien
         expect(row).to_be_visible(timeout=15000)
         facet = row.locator('[data-test="review-facet-badge"]')
         expect(facet).to_have_text(_zh_section_labels("facet", ["offAgent"])["offAgent"],
-                                   timeout=10000)
+                                   timeout=MOUNT_BUDGET_MS)
         evidence = row.locator('[data-test="review-evidence-badge"]')
-        expect(evidence).to_be_visible(timeout=10000)
+        expect(evidence).to_be_visible(timeout=MOUNT_BUDGET_MS)
         grades = _zh_section_labels("evidence", ["attested", "platformReproof"])
         assert evidence.inner_text() in (grades["attested"], grades["platformReproof"]), \
             "evidence badge %r is outside the attested grades %r" % (
@@ -243,7 +253,7 @@ def test_chat_landed_case_converges_review_page_silently(page, collectors, api_c
         row = page.locator("tbody tr").filter(has_text=title).first
         expect(row).to_be_visible(timeout=15000)
         expect(row.locator('[data-test="review-facet-badge"]')).to_have_text(
-            _zh_section_labels("facet", ["chat"])["chat"], timeout=10000)
+            _zh_section_labels("facet", ["chat"])["chat"], timeout=MOUNT_BUDGET_MS)
         assert_no_errors(collectors, "chat landing review convergence")
     finally:
         _sweep(api_client, pid)

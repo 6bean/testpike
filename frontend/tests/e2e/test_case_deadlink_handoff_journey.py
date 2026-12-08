@@ -19,6 +19,7 @@ ledger row can exist for it.
 from playwright.sync_api import expect
 
 from conftest import BASE_URL, assert_no_errors, whitelist_expected_reject
+from conftest import MOUNT_BUDGET_MS
 
 
 def _declare_dead_id_misses(collectors, case_id):
@@ -67,7 +68,7 @@ def test_deleted_case_keeps_typed_guidance_with_recycle_door(
     card = page.locator('[data-test="case-load-error"]')
     expect(card).to_be_visible(timeout=15000)
     expect(page.locator('[data-test="case-load-failure-msg"]')).to_contain_text(
-        "用例已被删除", timeout=10000
+        "用例已被删除", timeout=MOUNT_BUDGET_MS  # no-cjk-keep: rendered Chinese UI text is the assertion target
     )
     expect(page.locator('[data-test="case-failure-goto-library"]')).to_be_visible()
     # Contract assertion: the recycle door is offered only on this branch.
@@ -86,7 +87,7 @@ def test_never_existed_case_says_not_located_without_recycle_door(
     card = page.locator('[data-test="case-load-error"]')
     expect(card).to_be_visible(timeout=15000)
     expect(page.locator('[data-test="case-load-failure-msg"]')).to_contain_text(
-        "无此记录也无删除痕迹", timeout=10000
+        "无此记录也无删除痕迹", timeout=MOUNT_BUDGET_MS  # no-cjk-keep: rendered Chinese UI text is the assertion target
     )
     expect(page.locator('[data-test="case-failure-goto-library"]')).to_be_visible()
     expect(page.locator('[data-test="case-failure-open-recycle"]')).to_have_count(0)

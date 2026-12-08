@@ -20,7 +20,8 @@ import json
 import time
 
 import httpx
-from conftest import ADMIN_PASSWORD, API_BASE, BASE_URL, api_login, assert_no_errors
+from conftest import ADMIN_PASSWORD, API_BASE, api_login, assert_no_errors
+from conftest import MOUNT_BUDGET_MS
 from issues_monitor import assert_no_browser_issues
 from playwright.sync_api import expect
 from test_extraction_preview_review_gap import (
@@ -80,10 +81,10 @@ def test_extraction_preview_dimension_handoff(page, collectors, api_client, uniq
 
         # --- 1. suggest row: all three chips, exact texts, fixed order (5d hard assert) ---
         row = dialog.locator('[data-test="extract-suggest-row"]')
-        expect(row).to_be_visible(timeout=10000)
+        expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(row).to_contain_text("尚未覆盖的维度：")
         chips = row.locator('[data-test="extract-suggest-chip"]')
-        expect(chips).to_have_count(3, timeout=10000)
+        expect(chips).to_have_count(3, timeout=MOUNT_BUDGET_MS)
         expect(chips).to_have_text(ALL_DIMENSIONS)
 
         # --- 2. tooltip names the dimension and the per-item human gate ---
@@ -108,13 +109,13 @@ def test_extraction_preview_dimension_handoff(page, collectors, api_client, uniq
         expect(box).to_be_visible(timeout=5000)
         assert "异常流" in box.inner_text(), box.inner_text()
         box.locator('.el-message-box__btns button.el-button--primary').click()
-        expect(page.locator('.el-message--success')).to_be_visible(timeout=10000)
-        expect(dialog.locator('[data-test="extract-parsing-hint"]')).to_be_visible(timeout=10000)
+        expect(page.locator('.el-message--success')).to_be_visible(timeout=MOUNT_BUDGET_MS)
+        expect(dialog.locator('[data-test="extract-parsing-hint"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         _wait_round_landed(doc_id)
 
         # polling surface lands the preview back: table re-renders with rows
-        expect(dialog.locator('[data-test="extract-table"]')).to_be_visible(timeout=15000)
+        expect(dialog.locator('[data-test="extract-table"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(dialog.locator('[data-test="extract-table"] tbody tr')).not_to_have_count(0)
         # stored items stay unselected-by-default: the human store gate is untouched
         assert sql("SELECT count(*) FROM tp_requirement WHERE project_id="

@@ -1,6 +1,6 @@
 
 import pytest
-from conftest import (
+from conftest import (MOUNT_BUDGET_MS, 
     BASE_URL,
     assert_no_errors,
     inject_token,
@@ -69,7 +69,7 @@ def test_t414a_reorder_gate_drag_persist_three_way(page, collectors, api_client,
         pick_project_in_header(page, proj)
         pick_apitest_collection(page, f"T414a调序接口集{uniq}")
         rows = page.locator('[data-test^="apitest-request-row-"]')
-        expect(rows).to_have_count(3, timeout=10000)
+        expect(rows).to_have_count(3, timeout=MOUNT_BUDGET_MS)
 
         # --- gate honesty: an active filter closes the entry with a named reason
         entry = page.locator('[data-test="apitest-reorder-btn"]')
@@ -95,11 +95,11 @@ def test_t414a_reorder_gate_drag_persist_three_way(page, collectors, api_client,
         save_btn.click()
 
         # --- persistence iron rule: reload, the rail shows the new order
-        expect(page.locator('[data-test="apitest-reorder-panel"]')).to_have_count(0, timeout=10000)
+        expect(page.locator('[data-test="apitest-reorder-panel"]')).to_have_count(0, timeout=MOUNT_BUDGET_MS)
         page.reload(wait_until="domcontentloaded")
         pick_project_in_header(page, proj)
         pick_apitest_collection(page, f"T414a调序接口集{uniq}")
-        expect(rows).to_have_count(3, timeout=10000)
+        expect(rows).to_have_count(3, timeout=MOUNT_BUDGET_MS)
         texts = _rail_row_names(page)
         assert NAMES[1] in texts[0] and NAMES[2] in texts[1] and NAMES[0] in texts[2], \
             f"reload 后左栏序未保持: {texts}"

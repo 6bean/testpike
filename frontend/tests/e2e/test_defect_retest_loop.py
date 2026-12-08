@@ -88,7 +88,7 @@ def test_defect_retest_launch_reuse_conclusion_loop(page, collectors, api_client
                   wait_until="domcontentloaded")
 
         row = page.locator(".el-table__row", has_text=title).first
-        expect(row).to_be_visible(timeout=20000)
+        expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)
         row.locator('[data-test="defect-title-link"]').click()
 
         drawer = page.locator('[data-test="defect-detail-drawer"]')
@@ -101,7 +101,7 @@ def test_defect_retest_launch_reuse_conclusion_loop(page, collectors, api_client
         expect(launch).to_be_enabled(timeout=MOUNT_BUDGET_MS)
         launch.click()
         plan_link = page.locator('[data-test="defect-retest-plan-link"]')
-        expect(plan_link).to_be_visible(timeout=20000)
+        expect(plan_link).to_be_visible(timeout=MOUNT_BUDGET_MS)
         first_plan = plan_link.inner_text().strip()
         assert first_plan, "retest batch link rendered without a plan identity"
 
@@ -110,7 +110,7 @@ def test_defect_retest_launch_reuse_conclusion_loop(page, collectors, api_client
 
         launch.click()
         hint = page.locator('[data-test="defect-retest-message"]')
-        expect(hint).to_be_visible(timeout=20000)
+        expect(hint).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(plan_link).to_have_text(first_plan, timeout=MOUNT_BUDGET_MS)
         assert _retest_view(api_client, defect_id).get("planId") == first_plan_id, \
             "a second launch created a new retest batch instead of reusing the in-flight one"
@@ -128,7 +128,7 @@ def test_defect_retest_launch_reuse_conclusion_loop(page, collectors, api_client
         page.locator('[data-test="defect-retest-reason"]').fill(
             "retest passed on the fixed build")
         page.locator('[data-test="defect-retest-submit"]').click()
-        expect(dlg).not_to_be_visible(timeout=20000)
+        expect(dlg).not_to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         detail = api_client.get(f"/defect-library/{defect_id}").json()["data"]
         assert detail["status"] == DEFECT_CLOSED, \

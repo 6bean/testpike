@@ -3,8 +3,7 @@ import re
 import time
 
 import pytest
-from conftest import (
-    BASE_URL,
+from conftest import (MOUNT_BUDGET_MS, 
     assert_no_errors,
     inject_token,
     nav_to,
@@ -65,15 +64,15 @@ def test_t255_waterlevel_bar_full(logged_in, api_client, collectors, uniq):
         bar = page.locator('[data-test="process-waterlevel"]')
         expect(bar).to_be_visible(timeout=15000)
         g = page.locator('[data-test="water-global"]')
-        expect(g).to_contain_text("上限 1", timeout=10000)
+        expect(g).to_contain_text("上限 1", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         expect(g).to_have_class(DANGER)
         proj_tag = page.locator('[data-test="water-project-item"]').filter(has_text=f"#{pid}")
-        expect(proj_tag.first).to_be_visible(timeout=10000)
+        expect(proj_tag.first).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         _set_max(api_client, cfg, orig)
         page.reload(wait_until="domcontentloaded")
         expect(bar).to_be_visible(timeout=15000)
-        expect(g).to_contain_text("不限", timeout=10000)
+        expect(g).to_contain_text("不限", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         expect(g).not_to_have_class(DANGER)
 
         assert_no_errors(collectors, "t255 waterlevel bar")

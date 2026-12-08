@@ -15,6 +15,7 @@ Issues zero-tolerance gates.
 from playwright.sync_api import expect
 
 from conftest import BASE_URL, assert_no_errors, sql_query
+from conftest import MOUNT_BUDGET_MS
 
 SPACES_URL = f"{BASE_URL}/#/mock/spaces"
 
@@ -52,7 +53,7 @@ def test_t366b_space_policy_dialog_and_inline_edit(logged_in, collectors, api_cl
         dialog.locator('[data-test="mock-spaces-create-submit"]').click()
 
         row = page.locator('[data-test="mock-spaces-table"] tbody tr')
-        expect(row).to_have_count(1, timeout=10000)
+        expect(row).to_have_count(1, timeout=MOUNT_BUDGET_MS)
 
         # the column renders the editable select for a write-permitted operator
         # and honestly shows the rung born at create time
@@ -70,7 +71,7 @@ def test_t366b_space_policy_dialog_and_inline_edit(logged_in, collectors, api_cl
         # reload keeps truth: the rung lives in the DB, not in component state
         page.reload(wait_until="domcontentloaded")
         expect(page.locator('[data-test="mock-spaces-table"] tbody tr')).to_contain_text(
-            "透传到真实服务", timeout=10000)
+            "透传到真实服务", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
         assert_no_errors(collectors, "T366b space miss-policy journey")
     finally:

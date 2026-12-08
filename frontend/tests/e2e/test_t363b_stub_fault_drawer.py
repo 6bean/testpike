@@ -4,34 +4,9 @@ import json
 
 from playwright.sync_api import expect
 
-from conftest import BASE_URL, assert_no_errors, sql_query
-
-SPACES_URL = f"{BASE_URL}/#/mock/spaces"
-
-
-def _wb(sid, pid, tab="docs"):
-    """ AN-4: the docs screen rides the space workbench tab."""
-    return f"{SPACES_URL}/{sid}?projectId={pid}&tab={tab}"
-
-
-def _mk_project(api, name, code):
-    r = api.post("/projects", json={"name": name, "code": code})
-    assert r.status_code == 200 and r.json().get("code") == "0", f"project create failed: {r.text[:300]}"
-    return r.json()["data"]
-
-
-def _mk_space(api, pid, name, key):
-    r = api.post("/mock/spaces", json={"projectId": pid, "name": name, "spaceKey": key})
-    assert r.status_code == 200 and r.json().get("code") == "0", f"space create failed: {r.text[:300]}"
-    return r.json()["data"]
-
-
-def _publish(api, space_id, version):
-    r = api.post(
-        f"/mock/spaces/{space_id}/transition",
-        json={"targetStatus": 1, "expectedVersion": version},
-    )
-    assert r.status_code == 200 and r.json().get("code") == "0", f"publish failed: {r.text[:300]}"
+from conftest import assert_no_errors, sql_query
+from conftest import MOUNT_BUDGET_MS
+from mock_space_kit import create_project, mk_space, publish_space, workbench_url
 
 
 def _mk_stub(api, space_id, name, path, fault=None, method="GET"):
@@ -62,22 +37,22 @@ def test_t363b_drawer_fault_rule_journey(logged_in, collectors, api_client, uniq
     """Drawer create (delay fault) -> fault chip -> reload persists -> blank-path local stop."""
     page = logged_in
     proj_name = f"FaultE2E {uniq}"
-    pid = _mk_project(api_client, proj_name, f"fe{uniq}"[:12])
+    pid = create_project(api_client, proj_name, f"fe{uniq}"[:12])
     space_key = f"fe{uniq}".lower()
-    space_id = _mk_space(api_client, pid, f"fault-space-{uniq}", space_key)
-    _publish(api_client, space_id, 0)
+    space_id = mk_space(api_client, pid, f"fault-space-{uniq}", space_key)
+    publish_space(api_client, space_id, 0)
     try:
         # full reload after the deep link (T396b precedent): the visible
         # project fleet must re-fetch or the freshly created id stays outside
         # the stale snapshot and the ownership echo has no name to show
-        page.goto(_wb(space_id, pid), wait_until="domcontentloaded")
+        page.goto(workbench_url(space_id, pid), wait_until="domcontentloaded")
         page.reload(wait_until="domcontentloaded")
         expect(page.locator('[data-test="mock-docs-page"]')).to_be_visible(timeout=15000)
         # header context landed on the deep-linked project (context = single source)
         expect(page.locator('[data-test="project-ctx-trigger"]')).to_contain_text(
             proj_name, timeout=15000)
         # the freshly created space auto-selects (first row of the loaded list)
-        expect(page.locator('[data-test="mock-docs-new-structured"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="mock-docs-new-structured"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # --- local guard first (no server traffic expected either way) ---
         page.locator('[data-test="mock-docs-new-structured"]').click()
@@ -118,7 +93,7 @@ def test_t363b_drawer_fault_rule_journey(logged_in, collectors, api_client, uniq
         # (The scale half of this suite — 33-rule fixtures — still asserts the
         # collapsed default, so the display-scale law keeps its anchor.)
         head = page.locator('[data-test="mock-docs-stub-group-head-faulted-demo"]')
-        expect(head).to_be_visible(timeout=10000)
+        expect(head).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(head).to_contain_text("1", timeout=5000)
         card = page.locator('[data-test="mock-docs-card"]')
         expect(card).to_have_count(1, timeout=5000)
@@ -144,7 +119,7 @@ def test_t363b_drawer_fault_rule_journey(logged_in, collectors, api_client, uniq
         # closed — the mirrored seam of the same half-done display-scale
         # correction; asserting the auto state directly is the honest pin).
         page.reload(wait_until="domcontentloaded")
-        expect(page.locator('[data-test="mock-docs-stub-group-head-faulted-demo"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="mock-docs-stub-group-head-faulted-demo"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="mock-docs-card-fault"]')).to_contain_text("延迟响应", timeout=5000)
 
         assert_no_errors(collectors, "T363b drawer fault journey")
@@ -156,10 +131,10 @@ def test_t363b_drawer_fault_rule_journey(logged_in, collectors, api_client, uniq
 def test_t363b_worst_scale_grouping_and_search(logged_in, collectors, api_client, uniq):
     """30+ rules: collapsed groups with counts + instant search narrowing (zero extra requests)."""
     page = logged_in
-    pid = _mk_project(api_client, f"ScaleE2E {uniq}", f"sc{uniq}"[:12])
+    pid = create_project(api_client, f"ScaleE2E {uniq}", f"sc{uniq}"[:12])
     space_key = f"sc{uniq}".lower()
-    space_id = _mk_space(api_client, pid, f"scale-space-{uniq}", space_key)
-    _publish(api_client, space_id, 0)
+    space_id = mk_space(api_client, pid, f"scale-space-{uniq}", space_key)
+    publish_space(api_client, space_id, 0)
     # worst-case fixture: 33 rules over 3 resource groups (display-scale iron law —
     # small samples hide the wall, so the E2E must feed the bad shape)
     for i in range(33):
@@ -167,10 +142,10 @@ def test_t363b_worst_scale_grouping_and_search(logged_in, collectors, api_client
         _mk_stub(api_client, space_id, f"scale-{group}-{i}-{uniq}", f"/{group}/r{i}",
                  fault={"type": "status", "statusCode": 503, "probability": 50} if group == "users" else None)
     try:
-        page.goto(_wb(space_id, pid), wait_until="domcontentloaded")
+        page.goto(workbench_url(space_id, pid), wait_until="domcontentloaded")
         expect(page.locator('[data-test="mock-docs-page"]')).to_be_visible(timeout=15000)
         heads = page.locator('[data-test="mock-docs-stub-group"]')
-        expect(heads).to_have_count(3, timeout=10000)
+        expect(heads).to_have_count(3, timeout=MOUNT_BUDGET_MS)
         # collapsed by default: zero cards rendered at the worst scale
         expect(page.locator('[data-test="mock-docs-card"]')).to_have_count(0, timeout=2000)
         # each header names its own count (11 per group at 33 rows)

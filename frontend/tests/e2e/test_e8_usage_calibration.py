@@ -6,6 +6,7 @@ import httpx
 from playwright.sync_api import expect
 
 from conftest import ADMIN_PASSWORD, ADMIN_USERNAME, API_BASE, BASE_URL, api_login, assert_no_errors, llm_row_action, nav_to
+from conftest import MOUNT_BUDGET_MS
 
 
 def _col_index(page, header_text):
@@ -27,13 +28,13 @@ def test_e8_usage_page_smoke(logged_in, collectors):
            '[data-test="cost-dashboard-page"]', submenu="系统管理")
     page.locator('[data-test="cost-tab-calibration"]').click()
     expect(page).to_have_url(re.compile(r"tab=calibration"))
-    expect(page.locator('[data-test="usage-agg-table"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="usage-agg-table"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     expect(page.locator('[data-test="usage-sample-table"]')).to_be_visible()
     expect(page.locator('[data-test="usage-calibration-page"]')).to_be_visible()
     # Old bookmark still lands on the tab (zero-loss face ①).
     page.goto(f"{BASE_URL}/#/usage-calibration", wait_until="domcontentloaded")
-    expect(page).to_have_url(re.compile(r"/cost\?tab=calibration"), timeout=10000)
-    expect(page.locator('[data-test="usage-calibration-page"]')).to_be_visible(timeout=10000)
+    expect(page).to_have_url(re.compile(r"/cost\?tab=calibration"), timeout=MOUNT_BUDGET_MS)
+    expect(page.locator('[data-test="usage-calibration-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     assert_no_errors(collectors, "E8 Token校准页冒烟")
 
 
@@ -125,7 +126,7 @@ def test_e9_cached_tokens_two_states(logged_in, collectors, uniq):
                '[data-test="cost-dashboard-page"]', submenu="系统管理")
         page.locator('[data-test="cost-tab-calibration"]').click()
         sample_table = page.locator('[data-test="usage-sample-table"]')
-        expect(sample_table).to_be_visible(timeout=10000)
+        expect(sample_table).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         page.locator('[data-test="usage-keyword"]').fill(model)
         with page.expect_response(lambda r: "/llm-usage/samples" in r.url and r.status == 200):

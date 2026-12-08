@@ -129,7 +129,7 @@ def test_mid_turn_steering_injects_into_the_running_answer(page, collectors, api
         expect(answer).to_contain_text(re.compile(r"\S"), timeout=5000)
 
         steer = page.locator('[data-test="chat-dock-steer"]')
-        expect(steer).to_be_visible(timeout=20000)
+        expect(steer).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(steer).to_be_disabled()  # empty draft: door visible but honest about nothing to send
         assert events["stream"] == 1, f"one question = one stream, got {events['stream']}"
         assert_no_errors(collectors, "steer door renders mid-run")
@@ -163,7 +163,7 @@ def test_mid_turn_steering_injects_into_the_running_answer(page, collectors, api
         page.goto(f"{BASE_URL}/#/ai/chat?projectId={pid}", wait_until="domcontentloaded")
         expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         reloaded = page.locator('[data-kind="user-inject"]')
-        expect(reloaded).to_have_count(1, timeout=20000)
+        expect(reloaded).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         expect(reloaded.first).to_contain_text(supplement, timeout=MOUNT_BUDGET_MS)
         ledger_frames = int(sql_query(
             f"SELECT count(*) FROM tp_ai_chat_frame WHERE session_id={sid} "

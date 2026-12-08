@@ -18,6 +18,7 @@ import time
 import psycopg2
 import pytest
 from conftest import BASE_URL, assert_no_errors, pick_project_in_header
+from conftest import MOUNT_BUDGET_MS
 from issues_monitor import assert_no_browser_issues
 from playwright.sync_api import expect
 
@@ -115,11 +116,11 @@ def test_flaky_restore_proposal_bar(logged_in, collectors, api_client, uniq):
         pick_project_in_header(page, name)
         page.goto(f"{BASE_URL}/#/cases", wait_until="domcontentloaded")
         bar = page.locator('[data-test="flaky-proposal-bar"]')
-        expect(bar).to_be_visible(timeout=20000)
+        expect(bar).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="flaky-proposal-summary"]')).to_contain_text("1")
         expect(page.locator('[data-test="flaky-proposal-toggle"]')).to_have_count(0)
         items = page.locator('[data-test="flaky-proposal-item"]')
-        expect(items).to_have_count(1, timeout=10000)
+        expect(items).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         expect(items.first.locator('[data-test="case-flaky-restore-badge"]')).to_be_visible()
         expect(page.locator(f'[data-test="flaky-proposal-case-no-{case1}"]')).to_contain_text(f"FLK-{uniq}-A")
         expect(page.locator(f'[data-test="flaky-proposal-confirm-{case1}"]')).to_be_visible()
@@ -128,9 +129,9 @@ def test_flaky_restore_proposal_bar(logged_in, collectors, api_client, uniq):
         # and the list container carries the scroll containment (worst-scale posture)
         case2, probe2 = propose_case(cur, api_client, project_id, uniq, "B", green_count)
         page.locator('[data-test="flaky-proposal-refresh"]').click()
-        expect(page.locator('[data-test="flaky-proposal-summary"]')).to_contain_text("2", timeout=10000)
+        expect(page.locator('[data-test="flaky-proposal-summary"]')).to_contain_text("2", timeout=MOUNT_BUDGET_MS)
         page.locator('[data-test="flaky-proposal-toggle"]').click()
-        expect(items).to_have_count(2, timeout=10000)
+        expect(items).to_have_count(2, timeout=MOUNT_BUDGET_MS)
         box = page.evaluate(
             """() => { const el = document.querySelector('[data-test="flaky-proposal-list"]');
                        const cs = getComputedStyle(el);
@@ -142,8 +143,8 @@ def test_flaky_restore_proposal_bar(logged_in, collectors, api_client, uniq):
         page.locator(f'[data-test="flaky-proposal-confirm-{case2}"]').click()
         expect(page.locator('[data-test="flaky-proposal-summary"]')).to_contain_text("1", timeout=15000)
         page.goto(f"{BASE_URL}/#/cases", wait_until="domcontentloaded")
-        expect(bar).to_be_visible(timeout=20000)
-        expect(items).to_have_count(1, timeout=10000)
+        expect(bar).to_be_visible(timeout=MOUNT_BUDGET_MS)
+        expect(items).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         expect(page.locator(f'[data-test="flaky-proposal-case-no-{case2}"]')).to_have_count(0)
         assert db_case_flags(cur, case2) == (0, 0), "accepted case must have flaky=0, deleted=0"
         assert db_case_flags(cur, case1) == (1, 0), "untouched case keeps its isolation"

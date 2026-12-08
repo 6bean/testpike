@@ -23,6 +23,7 @@ from playwright.sync_api import expect
 
 from conftest import (API_BASE, BASE_URL, ADMIN_PASSWORD, ADMIN_USERNAME,
                       api_login, assert_no_errors)
+from conftest import MOUNT_BUDGET_MS
 
 INVENTORY_URL = f"{BASE_URL}/#/api-inventory"
 
@@ -110,11 +111,11 @@ def test_t370s3_inventory_page_journey(logged_in, collectors, api_client, uniq):
 
         # every served freshness verdict renders (fresh chain = all stable)
         fresh = page.locator('[data-test="api-inventory-freshness"]')
-        expect(fresh.first).to_be_visible(timeout=10000)
+        expect(fresh.first).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # mock column honesty: zero stubs in this sandbox = every row is "no mock"
         mock_none = page.locator('[data-test="api-inventory-mock-none"]')
-        expect(mock_none.first).to_be_visible(timeout=10000)
+        expect(mock_none.first).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # deprecated row is listed with its gray tag (page 1 window, first 20 rows
         # contain none — flip to page 2 where /e2e-res34 sits)

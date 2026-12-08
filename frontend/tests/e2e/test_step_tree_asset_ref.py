@@ -32,6 +32,7 @@ from conftest import (
     sql_query,
     BASE_URL,
 )
+from conftest import MOUNT_BUDGET_MS
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(420)
@@ -116,7 +117,7 @@ def test_step_tree_asset_ref_insert_and_pin(logged_in, api_client, collectors, u
         page.goto(f"{BASE}/#/cases/{case_id}", wait_until="domcontentloaded")
         page.locator('[data-test="detail-script-tree-edit"]').click()
         dialog = page.locator('[data-test="step-tree-dialog"]')
-        expect(dialog).to_be_visible(timeout=10000)
+        expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
         rows = dialog.locator('[data-test^="step-tree-row-"]')
         expect(rows).to_have_count(2, timeout=15000)
 
@@ -152,7 +153,7 @@ def test_step_tree_asset_ref_insert_and_pin(logged_in, api_client, collectors, u
         # ---- reload keeps steps and the pin (iron rule 4) ----
         page.goto(f"{BASE}/#/cases/{case_id}", wait_until="domcontentloaded")
         page.locator('[data-test="detail-script-tree-edit"]').click()
-        expect(dialog).to_be_visible(timeout=10000)
+        expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(dialog.locator('[data-test^="step-tree-row-"]')).to_have_count(4, timeout=15000)
         assert sql_query(
             f"SELECT count(*) FROM tp_asset_reference "

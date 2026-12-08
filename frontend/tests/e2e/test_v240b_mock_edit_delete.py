@@ -24,34 +24,9 @@ console error/warn and browser-issues zero-tolerance gates.
 """
 from playwright.sync_api import expect
 
-from conftest import BASE_URL, assert_no_errors, sql_query
-
-SPACES_URL = f"{BASE_URL}/#/mock/spaces"
-
-
-def _wb(sid, pid, tab="docs"):
-    """ AN-4: the docs screen rides the space workbench tab."""
-    return f"{SPACES_URL}/{sid}?projectId={pid}&tab={tab}"
-
-
-def _mk_project(api, name, code):
-    r = api.post("/projects", json={"name": name, "code": code})
-    assert r.status_code == 200 and r.json().get("code") == "0", f"project create failed: {r.text[:300]}"
-    return r.json()["data"]
-
-
-def _mk_space(api, pid, name, key):
-    r = api.post("/mock/spaces", json={"projectId": pid, "name": name, "spaceKey": key})
-    assert r.status_code == 200 and r.json().get("code") == "0", f"space create failed: {r.text[:300]}"
-    return r.json()["data"]
-
-
-def _publish(api, space_id, version=0):
-    r = api.post(
-        f"/mock/spaces/{space_id}/transition",
-        json={"targetStatus": 1, "expectedVersion": version},
-    )
-    assert r.status_code == 200 and r.json().get("code") == "0", f"publish failed: {r.text[:300]}"
+from conftest import assert_no_errors, sql_query
+from conftest import MOUNT_BUDGET_MS
+from mock_space_kit import create_project, mk_space, publish_space, workbench_url
 
 
 def _mk_stub(api, space_id, name, method="GET", path="/orders", response=None):
@@ -99,13 +74,13 @@ def _expand_resource_group(page, key="orders"):
 def test_v240b_edit_persists_and_lock_refuses_stale(logged_in, collectors, api_client, uniq):
     """Edit door persists to the rule source; a stale version echo is refused."""
     page = logged_in
-    pid = _mk_project(api_client, f"EditE2E {uniq}", f"edt{uniq}")
-    space_id = _mk_space(api_client, pid, f"edit-space-{uniq}", f"edt{uniq}")
-    _publish(api_client, space_id)
+    pid = create_project(api_client, f"EditE2E {uniq}", f"edt{uniq}")
+    space_id = mk_space(api_client, pid, f"edit-space-{uniq}", f"edt{uniq}")
+    publish_space(api_client, space_id)
     stub_id = _mk_stub(api_client, space_id, "before edit")
 
     try:
-        page.goto(_wb(space_id, pid), wait_until="domcontentloaded")
+        page.goto(workbench_url(space_id, pid), wait_until="domcontentloaded")
         expect(page.locator('[data-test="mock-docs-stub-group"]')).to_have_count(1, timeout=15000)
         _expand_resource_group(page)
         expect(_card(page)).to_have_count(1, timeout=5000)
@@ -125,7 +100,7 @@ def test_v240b_edit_persists_and_lock_refuses_stale(logged_in, collectors, api_c
         # row the drawer opens from carries version 2
         page.reload(wait_until="domcontentloaded")
         _expand_resource_group(page)
-        expect(_card(page)).to_have_count(1, timeout=10000)
+        expect(_card(page)).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         # the card renders method/path/tags, not the rule name — verify
         # through the single rule source (the DB row IS the serving truth)
         assert sql_query(f"SELECT name FROM tp_mock_stub WHERE id = {stub_id}") == "racer edit"
@@ -161,7 +136,7 @@ def test_v240b_edit_persists_and_lock_refuses_stale(logged_in, collectors, api_c
         # --- the honest retry path: reload, edit again with the fresh echo
         page.reload(wait_until="domcontentloaded")
         _expand_resource_group(page)
-        expect(_card(page)).to_have_count(1, timeout=10000)
+        expect(_card(page)).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         assert sql_query(f"SELECT name FROM tp_mock_stub WHERE id = {stub_id}") == "second racer"
         _card(page).first.locator('[data-test="mock-docs-card-edit"]').click()
         expect(drawer).to_be_visible(timeout=5000)
@@ -196,9 +171,9 @@ def test_v240b_edit_persists_and_lock_refuses_stale(logged_in, collectors, api_c
 def test_v240b_disable_switch_and_delete_impact(logged_in, collectors, api_client, uniq):
     """One-click disable/enable; delete door quotes the real 7-day impact."""
     page = logged_in
-    pid = _mk_project(api_client, f"DelE2E {uniq}", f"del{uniq}")
-    space_id = _mk_space(api_client, pid, f"del-space-{uniq}", f"del{uniq}")
-    _publish(api_client, space_id)
+    pid = create_project(api_client, f"DelE2E {uniq}", f"del{uniq}")
+    space_id = mk_space(api_client, pid, f"del-space-{uniq}", f"del{uniq}")
+    publish_space(api_client, space_id)
     stub_id = _mk_stub(api_client, space_id, "traffic rule", path="/hot")
     # plant matched serves (2) + one miss + one old-outside-window row
     sql_query("INSERT INTO tp_mock_hit_log (space_id, stub_id, matched, hit_at)"
@@ -211,7 +186,7 @@ def test_v240b_disable_switch_and_delete_impact(logged_in, collectors, api_clien
               f" VALUES ({space_id}, {stub_id}, TRUE, now() - interval '8 days')")
 
     try:
-        page.goto(_wb(space_id, pid), wait_until="domcontentloaded")
+        page.goto(workbench_url(space_id, pid), wait_until="domcontentloaded")
         expect(page.locator('[data-test="mock-docs-stub-group"]')).to_have_count(1, timeout=15000)
         _expand_resource_group(page, key="hot")
         expect(_card(page)).to_have_count(1, timeout=5000)

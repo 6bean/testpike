@@ -80,12 +80,12 @@ def test_explore_login_state_journey(logged_in, api_client, collectors, uniq):
             dialog.locator('[data-test="explore-confirm-btn"]')
         ).to_be_disabled()
         dialog.locator('[data-test="explore-estimate-btn"]').click()
-        expect(dialog.locator('[data-test="explore-estimate"]')).to_be_visible(timeout=20000)
+        expect(dialog.locator('[data-test="explore-estimate"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         dialog.locator('[data-test="explore-confirm-btn"]').click()
 
         # 3. detail echo of the chosen identity
         detail = page.locator('[data-test="explore-detail-page"]')
-        expect(detail).to_be_visible(timeout=20000)
+        expect(detail).to_be_visible(timeout=MOUNT_BUDGET_MS)
         sid_row = sql_query(
             "SELECT id FROM tp_explore_session WHERE project_id ="
             f" {pid} ORDER BY id DESC LIMIT 1"

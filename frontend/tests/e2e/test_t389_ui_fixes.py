@@ -3,7 +3,7 @@ from playwright.sync_api import expect
 
 from conftest import pick_project_in_header  # anchor migration
 
-from conftest import BASE_URL, assert_no_errors, nav_to
+from conftest import BASE_URL, MOUNT_BUDGET_MS, assert_no_errors, nav_to
 
 DRAWER = '[data-test="help-drawer"]'
 
@@ -17,7 +17,7 @@ def test_t389_upgrade_help_anchor(logged_in, collectors):
     pass
     page = logged_in
     page.goto(f"{BASE_URL}/#/cluster/upgrade", wait_until="domcontentloaded")
-    expect(page.locator('[data-test="upgrade-help-btn"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="upgrade-help-btn"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
     page.locator('[data-test="upgrade-help-btn"]').click()
     drawer = page.locator(DRAWER)
@@ -35,7 +35,7 @@ def test_t389_configs_help_anchor(logged_in, collectors):
     page.goto(f"{BASE_URL}/#/dashboard", wait_until="domcontentloaded")
     nav_to(page, "系统配置", "/configs", '[data-test="config-page"]', submenu="系统管理")
     help_icon = page.locator('[data-test="menu-configs-help"]')
-    expect(help_icon).to_be_visible(timeout=10000)
+    expect(help_icon).to_be_visible(timeout=MOUNT_BUDGET_MS)
     help_icon.click()
     drawer = page.locator(DRAWER)
     expect(drawer).to_be_visible(timeout=8000)
@@ -67,7 +67,7 @@ def test_t389_apitest_widescreen(logged_in, api_client, collectors, uniq):
         pick_project_in_header(page, name)
 
         form = page.locator(".ap-form").first
-        expect(form).to_be_visible(timeout=10000)
+        expect(form).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         for width in (1920, 1280):
             page.set_viewport_size({"width": width, "height": 1080})

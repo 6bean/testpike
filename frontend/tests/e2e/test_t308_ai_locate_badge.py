@@ -5,8 +5,8 @@ import pytest
 from conftest import (
     assert_no_errors,
     inject_token,
-    nav_to,
     sql_query,
+    open_exec_task_detail,
 )
 from playwright.sync_api import expect
 
@@ -55,23 +55,6 @@ def _ai_locate_timeline(uniq):
     ]
 
 
-def _open_detail(page, proj_name, tid):
-    inject_token(page)
-    nav_to(page, "执行与试运行", "/execution", '[data-test="execution-root"]', submenu="执行测试")
-    page.locator('[data-test="project-ctx-select"]').click()
-    option = page.locator(".el-select-dropdown:visible .el-select-dropdown__item:visible").filter(has_text=proj_name).first
-    expect(option).to_be_visible(timeout=5000)
-    option.click()
-    table = page.locator('[data-test="exec-task-table"]')
-    expect(table).to_be_visible(timeout=15000)
-    row = table.locator("tbody tr").filter(has_text=f"#{tid}").first
-    expect(row).to_be_visible(timeout=20000)
-    row.locator('[data-test="exec-task-detail"]').click()
-    dlg = page.locator('[data-test="exec-detail-dialog"]')
-    expect(dlg).to_be_visible(timeout=10000)
-    return dlg
-
-
 def test_t308_ai_locate_badge_and_evidence(logged_in, api_client, collectors, uniq):
     pass
     page = logged_in
@@ -85,7 +68,7 @@ def test_t308_ai_locate_badge_and_evidence(logged_in, api_client, collectors, un
                        "startAt": "2026-10-02T10:00:00"}]
         plain_id = _mk_task_with_timeline(pid, case_id, 3, plain_rows)
 
-        dlg = _open_detail(page, f"T308定位_{uniq}", tid)
+        dlg = open_exec_task_detail(page, f"T308定位_{uniq}", tid)  # no-cjk-keep: seeded Chinese project name is the row identity the journey locates
         timeline = dlg.locator('[data-test="exec-timeline"]')
         expect(timeline).to_be_visible(timeout=5000)
         expect(timeline.locator("tbody tr")).to_have_count(4)
@@ -114,13 +97,13 @@ def test_t308_ai_locate_badge_and_evidence(logged_in, api_client, collectors, un
 
         page.reload(wait_until="domcontentloaded")
         inject_token(page)
-        dlg2 = _open_detail(page, f"T308定位_{uniq}", tid)
+        dlg2 = open_exec_task_detail(page, f"T308定位_{uniq}", tid)  # no-cjk-keep: seeded Chinese project name is the row identity the journey locates
         expect(dlg2.locator('[data-test="step-ai-badge-1"]')).to_be_visible(timeout=5000)
         expect(dlg2.locator('[data-test="exec-locate-evidence"]')).to_be_visible()
         dlg2.locator('[data-test="exec-detail-close"]').click()
         expect(dlg2).to_be_hidden(timeout=5000)
 
-        dlg3 = _open_detail(page, f"T308定位_{uniq}", plain_id)
+        dlg3 = open_exec_task_detail(page, f"T308定位_{uniq}", plain_id)  # no-cjk-keep: seeded Chinese project name is the row identity the journey locates
         expect(dlg3.locator('[data-test="exec-timeline"] tbody tr')).to_have_count(1)
         expect(dlg3.locator('[data-test^="step-ai-badge-"]')).to_have_count(0)
         expect(dlg3.locator('[data-test="exec-locate-evidence"]')).to_have_count(0)

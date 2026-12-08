@@ -26,7 +26,7 @@ a zero-residue check (R37: shipped tables are never truncated).
 import uuid
 
 import pytest
-from conftest import ADMIN_PASSWORD, api_login, assert_no_errors
+from conftest import ADMIN_PASSWORD, api_login, assert_no_errors, MOUNT_BUDGET_MS
 from issues_monitor import assert_no_browser_issues
 from playwright.sync_api import expect
 from test_extraction_preview_review_gap import _wait_parsed  # noqa: F401  (shared parse warm-up)
@@ -84,11 +84,11 @@ def test_extraction_process_tail_drawer(page, collectors, api_client, uniq, _har
 
         # --- auto-attach on a running document (state 3 → tail opens itself) ---
         drawer = dialog.locator('[data-test="task-tail-drawer"]')
-        expect(drawer).to_be_visible(timeout=10000)
+        expect(drawer).to_be_visible(timeout=MOUNT_BUDGET_MS)
         tail_list = dialog.locator('[data-test="task-tail-list"]')
         expect(tail_list).to_be_visible()
         # hard count of the three seeded frames — never a conditional wrapper
-        expect(dialog.locator('[data-test^="task-tail-row-"]')).to_have_count(3, timeout=10000)
+        expect(dialog.locator('[data-test^="task-tail-row-"]')).to_have_count(3, timeout=MOUNT_BUDGET_MS)
 
         # --- live road: one row landed after the drawer opened, ≤3s to DOM ---
         _seed_events(doc_id, token, [("step", "封组 2/2 完成", None)])
@@ -117,7 +117,7 @@ def test_extraction_process_tail_drawer(page, collectors, api_client, uniq, _har
         bulk = [("step", f"分片 {i} 解析完成", None) for i in range(TAIL_ROWS_WORST - 3)]
         _seed_events(doc_id, token, bulk)
         dialog.locator('[data-test="extract-close-btn"]').click()
-        expect(dialog).to_be_hidden(timeout=10000)
+        expect(dialog).to_be_hidden(timeout=MOUNT_BUDGET_MS)
         page.goto(f"{page.url.split('#')[0]}#/documents?projectId={pid}",
                   wait_until="domcontentloaded")
         dialog = open_extract_dialog(page, name)

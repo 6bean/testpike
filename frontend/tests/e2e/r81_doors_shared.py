@@ -58,4 +58,4 @@ def warm_boot(page):
             timeout=30000):
         page.goto(f"{BASE_URL}/#/", wait_until="domcontentloaded")
     menu = page.locator('[role="menubar"], .el-menu').first
-    expect(menu).to_be_visible(timeout=20000)
+    expect(menu).to_be_visible(timeout=MOUNT_BUDGET_MS)

@@ -1,7 +1,7 @@
 
 from playwright.sync_api import expect
 
-from conftest import BASE_URL, assert_no_errors, nav_to, row_cmd
+from conftest import BASE_URL, assert_no_errors, nav_to, row_cmd, MOUNT_BUDGET_MS
 
 
 def _mk_project(api, uniq):
@@ -46,11 +46,11 @@ def test_k7_requirement_help_popover(logged_in, api_client, collectors, uniq):
 
         page.locator('[data-test="req-title"]').fill(f"K7帮助验证需求_{uniq}")
         page.locator('[data-test="req-submit"]').click()
-        expect(page.locator('[data-test="req-table"]')).to_contain_text(f"K7帮助验证需求_{uniq}", timeout=10000)
+        expect(page.locator('[data-test="req-table"]')).to_contain_text(f"K7帮助验证需求_{uniq}", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
         page.goto(f"{BASE_URL}/#/requirements", wait_until="domcontentloaded")
         _select_project(page, pname)
-        expect(page.locator('[data-test="req-table"]')).to_contain_text(f"K7帮助验证需求_{uniq}", timeout=10000)
+        expect(page.locator('[data-test="req-table"]')).to_contain_text(f"K7帮助验证需求_{uniq}", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
         assert_no_errors(collectors, "K7 需求帮助锚跳")
     finally:
@@ -72,7 +72,7 @@ def test_k7_requirement_help_edit_dialog_and_close(logged_in, api_client, collec
         # Same posture as the popover test: standalone ledger leaf.
         nav_to(page, "需求点管理", "/requirements", '[data-test="req-page"]', submenu="设计用例")
         _select_project(page, pname)
-        expect(page.locator('[data-test="req-table"]')).to_contain_text(title, timeout=10000)
+        expect(page.locator('[data-test="req-table"]')).to_contain_text(title, timeout=MOUNT_BUDGET_MS)
 
         row_cmd(page, page.locator(f'tr:has-text("{title}")').first, "edit")
         expect(page.locator('[data-test="req-edit-dialog"]')).to_be_visible()

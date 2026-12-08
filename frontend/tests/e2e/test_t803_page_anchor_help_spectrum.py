@@ -19,7 +19,7 @@ the other's assertions.
 """
 import pytest
 from chat_spectrum_support import DOCK, INPUT, send_unambiguous
-from conftest import (
+from conftest import (MOUNT_BUDGET_MS, 
     BASE_URL,
     assert_no_errors,
     inject_token,
@@ -65,8 +65,8 @@ def _open_dock_and_ask(page, url, project_name):
     pick_project_in_header(page, project_name)
     expect(page.locator('[data-test="ai-chat-fab"]')).to_be_visible(timeout=15000)
     page.locator('[data-test="ai-chat-fab"]').click()
-    expect(page.locator(DOCK)).to_be_visible(timeout=10000)
-    expect(page.locator(INPUT)).to_be_visible(timeout=10000)
+    expect(page.locator(DOCK)).to_be_visible(timeout=MOUNT_BUDGET_MS)
+    expect(page.locator(INPUT)).to_be_visible(timeout=MOUNT_BUDGET_MS)
     send_unambiguous(page, ASK)
     _wait_answered_turn(page)
 
@@ -83,7 +83,7 @@ def _ask_on_standalone_page(page, url):
     # cold boot right behind a build/parallel-window burst measured >15s
     # (observed at 14:22; quiet-machine probe mounts in ~2.5s).
     expect(page.locator('[data-test="ai-chat-page"]')).to_be_visible(timeout=30000)
-    expect(page.locator(INPUT)).to_be_visible(timeout=10000)
+    expect(page.locator(INPUT)).to_be_visible(timeout=MOUNT_BUDGET_MS)
     send_unambiguous(page, ASK)
     _wait_answered_turn(page)
 

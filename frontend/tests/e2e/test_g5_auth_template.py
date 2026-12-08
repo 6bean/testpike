@@ -8,7 +8,7 @@ import uuid
 
 import httpx
 import pytest
-from conftest import (
+from conftest import (MOUNT_BUDGET_MS, 
     ADMIN_PASSWORD,
     API_BASE,
     assert_no_errors,
@@ -67,7 +67,7 @@ def _tpl_row(page, name):
 def _goto_templates_tab(page):
     nav_to(page, "扩展集成", "/extensions", PAGE_SELECTOR, submenu="AI 能力")
     page.get_by_role("tab", name="授权模板").click()
-    expect(page.locator(PANEL_SELECTOR)).to_be_visible(timeout=10000)
+    expect(page.locator(PANEL_SELECTOR)).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
 
 def _pick_option(page, select_selector, text):
@@ -126,7 +126,7 @@ def test_g5_auth_template_page(logged_in, collectors, mock_mcp):
 
         page.reload(wait_until="domcontentloaded")
         _goto_templates_tab(page)
-        expect(_tpl_row(page, tpl_name)).to_be_visible(timeout=10000)
+        expect(_tpl_row(page, tpl_name)).to_be_visible(timeout=MOUNT_BUDGET_MS)
         assert sql_query(
             f"SELECT count(*) FROM tp_mcp_auth_template WHERE name = '{tpl_name}'") == "1", \
             "模板 DB 未持久化"
@@ -163,7 +163,7 @@ def test_g5_auth_template_page(logged_in, collectors, mock_mcp):
         page.reload(wait_until="domcontentloaded")
         _goto_templates_tab(page)
         _pick_option(page, '[data-test="mcp-inherit-project"]', proj_name)
-        expect(state).to_contain_text(tpl_name, timeout=10000)
+        expect(state).to_contain_text(tpl_name, timeout=MOUNT_BUDGET_MS)
         assert sql_query(
             f"SELECT count(*) FROM tp_project_mcp_auth a JOIN tp_project p ON p.id=a.project_id "
             f"WHERE p.name = '{proj_name}'") == "1", "继承行 DB 未持久化"

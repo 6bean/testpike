@@ -209,9 +209,9 @@ def test_apitest_rejudge_journey(page, collectors, api_client, uniq):
         # The history rail lists both re-judge rows as ordinary rows.
         page.locator('#tab-history').click()
         expect(page.locator(f'[data-test="apitest-run-history-row-{same_id}"]')).to_be_visible(
-            timeout=20000)
+            timeout=MOUNT_BUDGET_MS)
         expect(page.locator(f'[data-test="apitest-run-history-row-{edited_id}"]')).to_be_visible(
-            timeout=20000)
+            timeout=MOUNT_BUDGET_MS)
 
         assert_no_errors(collectors, "apitest rejudge closeout journey")
     finally:

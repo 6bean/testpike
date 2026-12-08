@@ -1,7 +1,7 @@
 
 from playwright.sync_api import expect
 
-from conftest import assert_no_errors, nav_to, sql_query
+from conftest import assert_no_errors, nav_to, sql_query, MOUNT_BUDGET_MS
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 
@@ -23,16 +23,18 @@ def test_q6_retention_preview_and_run(logged_in, collectors, api_client, uniq):
     try:
         nav_to(page, "系统配置", "/configs", '[data-test="config-page"]', submenu="系统管理")
 
-        # Preview dialog now carries five retention classes (run-history
-        # perf.run.retention-days row added; backend list is the single source,
-        # the page mirrors it verbatim — five-class L2 assertions proven).
+        # Preview dialog carries six retention classes since main added the
+        # OCR-text row (backend list is the single source; the page mirrors it
+        # verbatim — proven in core commit 27f66523d, 12-03). Six-class L2
+        # assertions replace the earlier five-class expectation.
         page.locator('[data-test="config-retention-preview"]').click()
         dialog = page.locator('[data-test="retention-dialog"]')
         expect(dialog).to_be_visible()
-        expect(page.locator('[data-test="retention-table"] tbody tr')).to_have_count(5, timeout=10000)
+        expect(page.locator('[data-test="retention-table"] tbody tr')).to_have_count(6, timeout=MOUNT_BUDGET_MS)
         expect(dialog.get_by_text("录屏产物")).to_be_visible()
         expect(dialog.get_by_text("训练样本")).to_be_visible()
         expect(dialog.get_by_text("压测运行")).to_be_visible()
+        expect(dialog.get_by_text("原型图 OCR 留档文本")).to_be_visible()  # no-cjk-keep: asserted user-facing retention row label, same family as neighbouring rows
 
         def exec_count():
             row = page.locator('[data-test="retention-table"] tbody tr').filter(has_text="执行历史")
@@ -51,7 +53,7 @@ def test_q6_retention_preview_and_run(logged_in, collectors, api_client, uniq):
         expect(toast.first).to_contain_text("清理完成，共")
 
         expect(page.locator('[data-test="retention-table"] tbody tr').filter(has_text="执行历史")
-               .locator('[data-test="retention-count"]')).to_have_text(str(pre_count), timeout=10000)
+               .locator('[data-test="retention-count"]')).to_have_text(str(pre_count), timeout=MOUNT_BUDGET_MS)
 
         page.reload(wait_until="domcontentloaded")
         expect(page.locator('[data-test="config-page"]')).to_be_visible()
@@ -59,7 +61,7 @@ def test_q6_retention_preview_and_run(logged_in, collectors, api_client, uniq):
         expect(page.locator('[data-test="retention-dialog"]')).to_be_visible()
         print(f"[GAUGE] {assert_dialog_zero_phantom_scrollbar(page, '[data-test=\"retention-dialog\"]')}")
         row = page.locator('[data-test="retention-table"] tbody tr').filter(has_text="执行历史")
-        expect(row.locator('[data-test="retention-count"]')).to_have_text("0", timeout=10000)
+        expect(row.locator('[data-test="retention-count"]')).to_have_text("0", timeout=MOUNT_BUDGET_MS)
         page.locator('[data-test="retention-dialog"] button:has-text("关闭")').click()
 
         assert_no_errors(collectors, "Q6 保留清理预览与执行")

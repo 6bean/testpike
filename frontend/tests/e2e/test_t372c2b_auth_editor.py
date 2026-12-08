@@ -1,25 +1,3 @@
-# -*- coding: utf-8 -*-
-""" slice-C2b closeout E2E: the per-request auth form editor.
-
-Real browser + real admin -> Feign -> core -> Postgres chain (no mocks).
-Journey doors:
-1. open the auth editor on a fresh request, pick bearer and fill a plaintext
- secret -> the save gate refuses in plain words before submit and the
- POST /apitest/requests door is never knocked (client pre-gate);
-2. switch the secret slot to a credential reference (@cred/...) -> save
- succeeds and the row lands stored with the reference text;
-3. reload the page (cross-route re-entry) -> the request opens with the auth
- section switched on, type=bearer and the token slot echoing the reference;
-4. the signature preset dropdown lists the config-driven presets (server
- truth from the K8 catalogue row, not a frontend copy);
-5. zero-tolerance gates bundled by assert_no_errors: 4xx/5xx, console
- error/warn, browser Issues (--headless=new via the shared browser fixture).
-
-Data hygiene: a throwaway project carries everything and is purged with a
-residue reconciliation over the apitest tables (same posture as the
-run-set journey precedent).
-"""
-import re
 
 import pytest
 from playwright.sync_api import expect
@@ -29,6 +7,7 @@ from conftest import (
     assert_no_errors,
     inject_token,
 )
+from conftest import MOUNT_BUDGET_MS
 
 pytestmark = pytest.mark.timeout(300)
 
@@ -75,11 +54,11 @@ def test_t372c2b_auth_editor(page, collectors, api_client, uniq):
         inject_token(page)
         page.goto(f"{BASE_URL}/#/api-test?projectId={pid}", wait_until="domcontentloaded")
         row = page.locator(f'[data-test="apitest-request-row-{req_id}"]')
-        expect(row).to_be_visible(timeout=20000)
+        expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)
         row.click()
 
         auth_on = page.locator('[data-test="auth-enable"]')
-        expect(auth_on).to_be_visible(timeout=10000)
+        expect(auth_on).to_be_visible(timeout=MOUNT_BUDGET_MS)
         auth_on.click()  # switch the section on
         pick_option(page, "auth-type-select", "bearer")
 
@@ -97,24 +76,24 @@ def test_t372c2b_auth_editor(page, collectors, api_client, uniq):
         token_input.fill("@cred/probe-token")
         page.locator('[data-test="apitest-save-btn"]').click()
         expect(page.locator(".el-message--success").first).to_contain_text(
-            "已保存", timeout=10000)
+            "已保存", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         stored = sql(f"SELECT auth_json FROM tp_apitest_request WHERE id={req_id}")
         assert "bearer" in stored and "@cred/probe-token" in stored, \
             f"落库 auth_json 不符: {stored}"
 
         # ── Door 3: cross-route reload -> editor rehydrates from stored row ──
         page.goto(f"{BASE_URL}/#/dashboard", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="my-project-table"]').first).to_be_visible(timeout=15000)
+        expect(page.locator('[data-test="my-project-table"]').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.goto(f"{BASE_URL}/#/api-test?projectId={pid}", wait_until="domcontentloaded")
-        expect(row).to_be_visible(timeout=20000)
+        expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)
         row.click()
 
         editor = page.locator('[data-test="auth-form-editor"]')
-        expect(editor).to_be_visible(timeout=10000)
+        expect(editor).to_be_visible(timeout=MOUNT_BUDGET_MS)
         # Rehydrated: section stays on and the token slot echoes the reference.
         token_after = page.locator(
             '[data-test="auth-token"] input, input[data-test="auth-token"]').first
-        expect(token_after).to_have_value("@cred/probe-token", timeout=10000)
+        expect(token_after).to_have_value("@cred/probe-token", timeout=MOUNT_BUDGET_MS)
 
         # ── Door 4: signature presets come from the server catalogue ──
         pick_option(page, "auth-type-select", "signature")

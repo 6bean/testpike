@@ -96,13 +96,13 @@ def test_f3_doc_change_review_queue(page, collectors, api_client, uniq):
             f.write(_md_v2(title))
         upload_via_ui(page, v2_path)
         expect(page.locator('.el-message--success').filter(has_text="解析完成").first)\
-            .to_be_visible(timeout=20000)
+            .to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         row_v2 = page.locator('[data-test="doc-table"] tbody tr').filter(has_text=title).first
         expect(row_v2.locator('[data-test="ra-reanalyze"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         row_v2.locator('[data-test="ra-reanalyze"]').click()
         expect(page.locator('.el-message--success').filter(has_text="变更分析完成").first)\
-            .to_be_visible(timeout=20000)
+            .to_be_visible(timeout=MOUNT_BUDGET_MS)
         ana_row = page.locator('[data-test="doc-change-table"] tbody tr').first
         expect(ana_row).to_be_visible(timeout=MOUNT_BUDGET_MS)
         ana_id = _sql("SELECT max(id) FROM tp_doc_change_analysis WHERE project_id = " + str(pid))

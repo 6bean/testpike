@@ -41,6 +41,7 @@ from conftest import (
     seed_project,
     sql_query,
 )
+from conftest import MOUNT_BUDGET_MS
 from test_selection_ask_and_palette_ask import _seed_case
 
 pytestmark = [pytest.mark.timeout(900), pytest.mark.xdist_group("an2-badge-spectrum")]
@@ -166,9 +167,9 @@ def test_pinned_impact_badge_lights_reveals_door_and_zeroes_after_accept(
 
         # --- one-key accept: the group mounts fully ticked; take the door --
         confirm = page.locator("[data-test='draft-group-confirm']")
-        expect(confirm).to_be_enabled(timeout=10000)
+        expect(confirm).to_be_enabled(timeout=MOUNT_BUDGET_MS)
         confirm.click()
-        expect(page.locator("[data-test='draft-group-ttl']")).to_be_visible(timeout=10000)
+        expect(page.locator("[data-test='draft-group-ttl']")).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.locator("[data-test='draft-group-apply']").click()
         expect(page.locator("[data-test='draft-group-receipt']")).to_be_visible(timeout=20000)
         assert_no_errors(collectors, "badge spectrum: group accepted through the door")

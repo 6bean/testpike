@@ -43,6 +43,7 @@ from conftest import (
     inject_token,
     open_apitest_datasource_item,
 )
+from conftest import MOUNT_BUDGET_MS
 
 pytestmark = pytest.mark.timeout(600)
 
@@ -132,13 +133,13 @@ def test_t368_promote_journey(page, collectors, api_client, uniq):
         open_apitest_datasource_item(page, "apitest-promote-btn",
                                      menu_anchor="apitest-more-actions-menu")
         box = page.locator(".el-message-box")
-        expect(box).to_be_visible(timeout=10000)
+        expect(box).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(box).to_contain_text("变成回归用例")
         page.locator('.el-message-box__btns button.el-button--primary').click()
         expect(page.locator(".el-message--success").first).to_contain_text(
             "已生成回归用例", timeout=15000)
         badge = page.locator('[data-test="apitest-promoted-badge"]')
-        expect(badge).to_be_visible(timeout=10000)
+        expect(badge).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # DB reconciliation of the promotion product (source=6 / api / sourceRef)
         case_id = int(sql(f"SELECT promoted_case_id FROM tp_apitest_request WHERE id={req_id}"))
@@ -154,9 +155,9 @@ def test_t368_promote_journey(page, collectors, api_client, uniq):
         expect(origin).to_be_visible(timeout=15000)
         expect(origin).to_contain_text(f"沙盒请求 #{req_id}")
         chip = page.locator('[data-test="detail-automation-target"]')
-        expect(chip).to_be_visible(timeout=10000)
+        expect(chip).to_be_visible(timeout=MOUNT_BUDGET_MS)
         # Honest labelling: an api-target case must not be shown as a web case
-        expect(chip).to_contain_text("接口", timeout=10000)
+        expect(chip).to_contain_text("接口", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
         # reload keeps both sides (persisted, not frontend state)
         page.goto(f"{BASE_URL}/#/cases/{case_id}", wait_until="domcontentloaded")

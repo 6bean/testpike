@@ -28,7 +28,7 @@ import re
 import time
 
 import pytest
-from conftest import (BASE_URL, _set_sys_config_value,
+from conftest import (MOUNT_BUDGET_MS, BASE_URL, _set_sys_config_value,
                       assert_no_errors, inject_token, land_draft_frame,
                       pick_project_in_header, sql_query)
 from playwright.sync_api import expect
@@ -106,7 +106,7 @@ def test_draft_reference_undo_and_pick_survive_reload(page, collectors, api_clie
         inject_token(page)
         page.goto(f"{BASE_URL}/#/ai/chat?projectId={pid}", wait_until="domcontentloaded")
         pick_project_in_header(page, pname)
-        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=20000)
+        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         inp = page.locator('[data-test="chat-dock-input"]')
         inp.fill(f"用例草案引用编辑探针{uniq}")  # no-cjk-keep: functional zh chat turn text
         inp.press("Enter")
@@ -150,7 +150,7 @@ def test_draft_reference_undo_and_pick_survive_reload(page, collectors, api_clie
         expect(card).to_be_visible(timeout=30000)
         expect(card.locator('[data-test="chat-draft-ref"]')).to_have_count(1)
         zone = card.locator('[data-test="chat-draft-ref-candidates"]')
-        expect(zone).to_be_visible(timeout=10000)
+        expect(zone).to_be_visible(timeout=MOUNT_BUDGET_MS)
         picks = zone.locator('[data-test="chat-draft-ref-pick"]')
         expect(picks).to_have_count(2)
 
@@ -164,7 +164,7 @@ def test_draft_reference_undo_and_pick_survive_reload(page, collectors, api_clie
         expect(confirm).to_be_enabled(timeout=90000)
         confirm.click()
         apply_btn = card.locator('[data-test="chat-draft-apply"]')
-        expect(apply_btn).to_be_visible(timeout=20000)
+        expect(apply_btn).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # ---- write-back landed on the ledger -------------------------------
         payload = _draft_payload(draft_id)
@@ -187,7 +187,7 @@ def test_draft_reference_undo_and_pick_survive_reload(page, collectors, api_clie
         # finished turns, an unsealed turn reloads to the resume door instead.
         _wait_turn_sealed(msg_id)
         page.reload(wait_until="domcontentloaded")
-        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=20000)
+        expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         card = page.locator('[data-test="chat-draft-card"]').first
         expect(card).to_be_visible(timeout=30000)
         expect(card.locator('[data-test="chat-draft-ref-undone"]')).to_have_count(1)
@@ -204,7 +204,7 @@ def test_draft_reference_undo_and_pick_survive_reload(page, collectors, api_clie
         # ---- apply lands the edited text into the real case row -----------
         card.locator('[data-test="chat-draft-confirm"]').click()
         apply_btn = card.locator('[data-test="chat-draft-apply"]')
-        expect(apply_btn).to_be_visible(timeout=20000)
+        expect(apply_btn).to_be_visible(timeout=MOUNT_BUDGET_MS)
         apply_btn.click()
         receipt = card.locator('[data-test="chat-draft-receipt"]')
         expect(receipt).to_be_visible(timeout=25000)

@@ -23,7 +23,7 @@ Assertion doors:
  rules) shows the collapsed-group + instant-search display-scale law.
 
 Fixture project/space are dedicated (never the demo/sample ones) and swept in
-finally; gates are restored to factory closed.
+finally; the gate values are restored to their pre-test snapshots.
 """
 import os
 import time
@@ -106,9 +106,20 @@ def test_t365b_ai_drafting_gate_refuse_file_confirm_persist(logged_in, api_clien
     space_key = f"t365b{uniq}".lower()
     space_id = _mk_space(api_client, pid, f"t365b-space-{uniq}", space_key)
     job_id = None
+    orig: dict[str, str] = {}
     try:
         cfgs = _configs(api_client)
         assert MASTER_KEY in cfgs and SUB_KEY in cfgs, "ai.mock gate keys missing from the config plane"
+        # The factory default is open since the 2026-11-02 master-switch flip
+        # (the legacy-default replay migration carries it onto pre-flip
+        # databases), so a closed entry state can no longer be assumed here:
+        # snapshot the live values, close both gates explicitly for the
+        # refusal door, and restore the snapshot at teardown instead of
+        # welding "0" back (the old form left every later mock-plane suite on
+        # the same database running against a refused gate).
+        orig = {key: cfgs[key]["configValue"] for key in (MASTER_KEY, SUB_KEY)}
+        _set_gate(api_client, cfgs[MASTER_KEY], "0")
+        _set_gate(api_client, cfgs[SUB_KEY], "0")
 
         page.goto(_wb(space_id, pid), wait_until="domcontentloaded")
         expect(page.locator('[data-test="mock-docs-page"]')).to_be_visible(timeout=15000)
@@ -233,13 +244,14 @@ def test_t365b_ai_drafting_gate_refuse_file_confirm_persist(logged_in, api_clien
 
         assert_no_errors(collectors, "t365b AI drafting journey")
     finally:
-        # restore factory gates and sweep the dedicated fixture (jobs->stubs->
-        # space->project), demo/sample projects never touched
+        # restore the gate snapshot and sweep the dedicated fixture
+        # (jobs->stubs->space->project), demo/sample projects never touched
         try:
             cfgs = _configs(api_client)
             for key in (MASTER_KEY, SUB_KEY):
-                if key in cfgs and cfgs[key]["configValue"] != "0":
-                    _set_gate(api_client, cfgs[key], "0")
+                want = orig.get(key)
+                if want is not None and key in cfgs and cfgs[key]["configValue"] != want:
+                    _set_gate(api_client, cfgs[key], want)
         except Exception as e:
             print(f"!! gate restore failed (manual check): {e}")
         try:

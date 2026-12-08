@@ -30,6 +30,7 @@ import httpx
 import psycopg2
 import pytest
 from conftest import API_BASE, ADMIN_PASSWORD, ADMIN_USERNAME, BASE_URL, api_login, assert_no_errors, nav_to
+from conftest import MOUNT_BUDGET_MS
 from issues_monitor import assert_no_browser_issues
 from playwright.sync_api import expect
 from test_site_survey_full_journey import _sweep_project_rows
@@ -135,7 +136,7 @@ def test_duplicate_survey_refused_with_in_flight_run_named(logged_in, collectors
     # 3. the progress entry opens the live tail window directly (R62).
     progress_btn.click()
     dialog = page.locator("[data-test='run-tail-dialog']")
-    expect(dialog).to_be_visible(timeout=10000)
+    expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
     expect(page.locator("[data-test='run-tail-window']")).to_be_visible()
     page.locator(".el-dialog:visible .el-dialog__headerbtn").first.click()
 
@@ -169,7 +170,7 @@ def test_duplicate_survey_refused_with_in_flight_run_named(logged_in, collectors
     persisted_row = page.locator("[data-test='profile-table'] tr.el-table__row",
                                  has_text=profile_name).first
     expect(persisted_row.locator("[data-test='profile-progress-btn']")) \
-        .to_be_visible(timeout=10000)
+        .to_be_visible(timeout=MOUNT_BUDGET_MS)
     assert persisted_row.locator(
         "[data-test='profile-survey-btn']").count() == 0, \
         "after reload the survey entry came back while the run is still in flight"

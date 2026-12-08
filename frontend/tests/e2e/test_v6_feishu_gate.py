@@ -3,6 +3,7 @@ import pytest
 from playwright.sync_api import expect
 
 from conftest import BASE_URL, assert_no_errors, inject_token, nav_to, pick_project_in_header
+from conftest import MOUNT_BUDGET_MS
 
 PROJ_SWITCH = '[data-test="project-feishu-gate-switch"]'
 BATCH_SWITCH = '[data-test="batch-feishu-gate-switch"]'
@@ -27,7 +28,7 @@ def _search_project_row(page, name):
     page.fill('input[data-test="project-search"]', name)
     page.press('input[data-test="project-search"]', "Enter")
     row = page.locator('[data-test="project-table"] tbody tr').filter(has_text=name).first
-    expect(row).to_be_visible(timeout=10000)
+    expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)
     return row
 
 
@@ -104,11 +105,11 @@ def test_v6_batch_create_switch_payload(page, collectors, api_client, uniq):
         bsw.click()
         assert "is-checked" in (bsw.get_attribute("class") or ""), "点击后应翻为开"
         case_rows = page.locator('[data-test="batch-case-table"] .el-table__body tbody tr')
-        expect(case_rows).to_have_count(1, timeout=10000)
+        expect(case_rows).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         case_rows.nth(0).locator('.el-checkbox').click()
         page.locator('[data-test="batch-form-submit"]').click()
         expect(page.locator('.el-message--success').first).to_contain_text(
-            "草稿批次创建成功", timeout=10000)
+            "草稿批次创建成功", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         r = api_client.get(f"/batches?projectId={pid}")
         rows = r.json()["data"]["list"]
         assert len(rows) == 1, f"批次列表应 1 行: {rows}"
@@ -116,7 +117,7 @@ def test_v6_batch_create_switch_payload(page, collectors, api_client, uniq):
             f"批级开关=1 应落库回显: {rows[0]}"
         page.goto(f"{BASE_URL}/#/batches", wait_until="domcontentloaded")
         expect(page.locator('[data-test="batch-table"]')).to_contain_text(
-            f"V6批{uniq[:6]}", timeout=10000)
+            f"V6批{uniq[:6]}", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         assert_no_errors(collectors, "T237 批级飞书开关建批")
     finally:
         api_client.delete(f"/projects/{pid}")

@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 
-import json
 
 from conftest import BASE_URL, assert_no_errors, nav_to, sql_query
+from conftest import MOUNT_BUDGET_MS
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 from playwright.sync_api import expect
 
@@ -28,7 +28,7 @@ def _go_last_page(page):
     reading pager presence (post-upload refresh race), and pin the two branches
     explicitly instead of a bare conditional skip."""
     table = page.locator('[data-test="plugin-list-table"] tbody tr').first
-    expect(table).to_be_visible(timeout=10000)  # list settled: v-if resolved
+    expect(table).to_be_visible(timeout=MOUNT_BUDGET_MS)  # list settled: v-if resolved
     pager = page.locator('[data-test="plugin-pagination"]')
     if pager.count() == 0:
         assert page.locator('[data-test="plugin-list-table"] tbody tr').count() <= 20, \
@@ -48,7 +48,7 @@ def _upload_plugin(page, collectors, uniq):
     name = f"v15-e2e-{uniq}"
     page.goto(f"{BASE_URL}/#/plugins", wait_until="domcontentloaded")
     btn = page.locator('[data-test="plugin-upload-open"]').first
-    expect(btn).to_be_visible(timeout=10000)
+    expect(btn).to_be_visible(timeout=MOUNT_BUDGET_MS)
     btn.click()
     dialog = page.locator('[data-test="file-upload-dialog"]')
     expect(dialog).to_be_visible(timeout=5000)
@@ -62,7 +62,7 @@ def _upload_plugin(page, collectors, uniq):
     # jump there before asserting the row — a real user does the same.
     _go_last_page(page)
     row = page.locator('[data-test="plugin-list-table"] tbody tr').filter(has_text=name).first
-    expect(row).to_be_visible(timeout=10000)
+    expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)
     plugin_id = int(sql_query(
         f"SELECT id FROM tp_plugin WHERE name='{name}' AND source=2").strip())
     assert plugin_id > 0
@@ -82,7 +82,7 @@ def _open_drawer(page, plugin_id):
     # default tab, so click through to the plugins tab before the row action.
     nav_to(page, "扩展集成", "/extensions", '[data-test="extensions-tabs"]', submenu="AI 能力")
     page.click('[data-test="extensions-tab-plugins"]')
-    page.wait_for_selector('[data-test="plugin-list-page"]', timeout=10000)
+    page.wait_for_selector('[data-test="plugin-list-page"]', timeout=MOUNT_BUDGET_MS)
     # Newest registrations sort to the last page under worst-scale paging —
     # follow the same user journey before opening the row drawer.
     _go_last_page(page)

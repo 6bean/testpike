@@ -18,11 +18,9 @@ Covers (all real, zero mock — admin -> Feign -> core -> MQ -> ai-service -> re
 """
 import re
 
-import httpx
 from playwright.sync_api import expect
 
-from conftest import (ADMIN_PASSWORD, API_BASE, assert_no_errors, api_login,
-                      inject_user_token, sql_query, teardown_extraction_case)
+from conftest import (MOUNT_BUDGET_MS, assert_no_errors, sql_query, teardown_extraction_case)
 
 from test_f2_extraction import (doc_page, make_project, open_extract_dialog,
                                 upload_doc)
@@ -77,7 +75,7 @@ def test_extraction_cancel_persists(page, collectors, api_client, uniq):
         with page.expect_response(
                 lambda r: f"/ai/documents/{doc_id}/extraction-cancel" in r.url
                 and r.status == 200,
-                timeout=20000):
+                timeout=MOUNT_BUDGET_MS):
             cancel_btn.click()
         expect(page.locator('.el-message--success').filter(
             has_text=re.compile("已取消提取")).first).to_be_visible(timeout=15000)
@@ -85,7 +83,7 @@ def test_extraction_cancel_persists(page, collectors, api_client, uniq):
         # ── 3. dialog flips to the failure block with the core's cancel text ──
         error_alert = dialog.locator('[data-test="extract-error-alert"]')
         expect(error_alert).to_be_visible(timeout=15000)
-        expect(error_alert).to_contain_text(CANCEL_TEXT, timeout=10000)
+        expect(error_alert).to_contain_text(CANCEL_TEXT, timeout=MOUNT_BUDGET_MS)
 
         # ── 4. DB pin: status=1 + readable extractError (server truth) ──
         row = sql("SELECT status || '|' || coalesce(extract_error,'') "
@@ -94,12 +92,12 @@ def test_extraction_cancel_persists(page, collectors, api_client, uniq):
 
         # ── 5. reload + reopen: the failure block comes back from the server ──
         dialog.locator('[data-test="extract-close-btn"]').click()
-        page.wait_for_selector('[data-test="extract-dialog"]', state="hidden", timeout=10000)
+        page.wait_for_selector('[data-test="extract-dialog"]', state="hidden", timeout=MOUNT_BUDGET_MS)
         page.reload(wait_until="domcontentloaded")
         open_extract_dialog(page, name)
         reopened = page.locator('[data-test="extract-error-alert"]')
         expect(reopened).to_be_visible(timeout=15000)
-        expect(reopened).to_contain_text(CANCEL_TEXT, timeout=10000)
+        expect(reopened).to_contain_text(CANCEL_TEXT, timeout=MOUNT_BUDGET_MS)
 
         assert_no_errors(collectors, "T567 提取取消持久化 全链")
     finally:

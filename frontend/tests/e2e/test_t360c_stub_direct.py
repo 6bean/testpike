@@ -8,6 +8,7 @@ from playwright.sync_api import expect
 
 from conftest import (API_BASE, BASE_URL, assert_no_errors,
                       open_apitest_datasource_item, sql_query)
+from conftest import MOUNT_BUDGET_MS
 
 SPEC = {
     "openapi": "3.0.1",
@@ -107,7 +108,7 @@ def test_t360c_stub_direct_full_journey(logged_in, collectors, api_client, uniq)
 
         # step 2: two served endpoints as draft cards (TRACE never mapped)
         cards = dialog.locator('[data-test="stub-direct-card"]')
-        expect(cards).to_have_count(2, timeout=10000)
+        expect(cards).to_have_count(2, timeout=MOUNT_BUDGET_MS)
         texts = cards.all_inner_texts()
         joined = " | ".join(texts)
         assert "/orders/{id}" in joined, f"template path card missing: {joined[:300]}"
@@ -138,7 +139,7 @@ def test_t360c_stub_direct_full_journey(logged_in, collectors, api_client, uniq)
         # journey opts into the overwrite run explicitly via check-all.
         dialog.locator('[data-test="stub-direct-close-btn"]').click()
         dialog2 = _open_wizard(page, pid, space_id)
-        expect(dialog2.locator('[data-test="stub-direct-card"]')).to_have_count(2, timeout=10000)
+        expect(dialog2.locator('[data-test="stub-direct-card"]')).to_have_count(2, timeout=MOUNT_BUDGET_MS)
         dialog2.locator('[data-test="stub-direct-check-all"]').click()
         import2 = dialog2.locator('[data-test="stub-direct-import-btn"]')
         expect(import2).to_be_enabled(timeout=5000)
@@ -158,10 +159,10 @@ def test_t360c_stub_direct_full_journey(logged_in, collectors, api_client, uniq)
             re.compile(r"/#/mock/spaces/\d+\?projectId=\d+(&|$)"), timeout=15000)
         assert "tab=docs" in page.url, page.url
         docs_page = page.locator('[data-test="mock-docs-page"]')
-        expect(docs_page).to_be_visible(timeout=10000)
+        expect(docs_page).to_be_visible(timeout=MOUNT_BUDGET_MS)
         # the space was pre-filtered through the query deep-link; both rules
         # render as doc cards carrying the contract-direct origin badge
-        expect(page.get_by_text("契约直出").first).to_be_visible(timeout=10000)
+        expect(page.get_by_text("契约直出").first).to_be_visible(timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
         assert_no_errors(collectors, "T360c stub-direct wizard journey")
     finally:

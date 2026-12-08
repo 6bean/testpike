@@ -16,6 +16,7 @@ from conftest import (  # noqa: F401
     sql_query,
     uniq,
 )
+from conftest import MOUNT_BUDGET_MS
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(180)
@@ -135,7 +136,7 @@ def test_v7_pool_ref_insert_roundtrip(logged_in, api_client, collectors, uniq):
         page.goto(page.url.split("#")[0] + f"#/cases/{case_id}", wait_until="domcontentloaded")
         page.locator('[data-test="detail-script-tree-edit"]').click()
         dialog = page.locator('[data-test="step-tree-dialog"]')
-        expect(dialog).to_be_visible(timeout=10000)
+        expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
         dialog.locator('[data-test^="step-tree-row-"]').nth(1).click()
         cascader = dialog.locator('[data-test="step-tree-pool-ref"]')
         expect(cascader).to_be_visible(timeout=8000)
@@ -164,7 +165,7 @@ def test_v7_pool_ref_insert_roundtrip(logged_in, api_client, collectors, uniq):
 
         page.goto(page.url.split("#")[0] + f"#/cases/{case_id}", wait_until="domcontentloaded")
         page.locator('[data-test="detail-script-tree-edit"]').click()
-        expect(dialog).to_be_visible(timeout=10000)
+        expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
         dialog.locator('.el-tabs__item:has-text("源码")').first.click()
         expect(dialog.locator('[data-test="step-tree-source-text"]')).to_have_value(re.compile(re.escape(tok)))
 

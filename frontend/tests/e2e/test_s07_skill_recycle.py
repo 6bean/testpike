@@ -1,6 +1,6 @@
 
 import httpx
-from conftest import (
+from conftest import (MOUNT_BUDGET_MS, 
     API_BASE,
     BASE_URL,
     api_login,
@@ -70,7 +70,7 @@ def test_skill_recycle_restore_chain(logged_in, collectors, api_client, uniq):
         expect(page.locator(".el-message--success").first).to_be_visible(timeout=8000)
 
         page.goto(f"{BASE_URL}/#/skills", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="skill-list-page"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="skill-list-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.fill('[data-test="skill-keyword"]', name)
         page.click('[data-test="skill-search"]')
         gone = page.locator('[data-test="skill-table"] tbody tr').filter(has_text=name)
@@ -94,7 +94,7 @@ def test_skill_recycle_restore_chain(logged_in, collectors, api_client, uniq):
 
         page.keyboard.press("Escape")
         page.goto(f"{BASE_URL}/#/skills", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="skill-list-page"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="skill-list-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         back = _search_row(page, name)
         assert "草稿" in back.inner_text(), f"还原后状态应恢复草稿: {back.inner_text()}"
         assert_no_errors(collectors, "SKILL 回收站还原全链")
@@ -122,7 +122,7 @@ def test_skill_recycle_member_denied(logged_in, collectors, api_client, uniq):
     inject_user_token(page, username, "Test@12345")
     page.reload(wait_until="domcontentloaded")
     nav_to(page, "SKILL 管理", "/skills", '[data-test="skill-list-page"]', submenu="AI 能力")
-    expect(page.locator('[data-test="skill-list-page"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="skill-list-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     expect(page.locator('[data-test="skill-recycle-open"]')).to_have_count(0)
     assert_no_errors(collectors, "SKILL 回收站跨权限负例")
 

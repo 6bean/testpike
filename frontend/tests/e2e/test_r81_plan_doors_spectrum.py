@@ -69,7 +69,7 @@ def test_r81_plan_doors_spectrum(page, collectors, api_client, uniq):
         page.reload(wait_until="domcontentloaded")
         expect(page.locator('[data-test="plan-list-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         create_btn = page.locator('[data-test="plan-create-btn"]')
-        expect(create_btn).to_be_enabled(timeout=20000)
+        expect(create_btn).to_be_enabled(timeout=MOUNT_BUDGET_MS)
         create_btn.click()
         wizard = page.locator('[data-test="plan-wizard-dialog"]')
         expect(wizard).to_be_visible(timeout=MOUNT_BUDGET_MS)

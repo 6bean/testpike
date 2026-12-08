@@ -1,17 +1,16 @@
 
 import re
-import uuid
 
 import httpx
 import pytest
 from playwright.sync_api import expect
 
-from conftest import api_client
+from conftest import MOUNT_BUDGET_MS, core_base_url
 from conftest import assert_no_errors, logged_in, sql_query, uniq  # noqa: F401
 
 pytestmark = pytest.mark.timeout(180)
 
-CORE = "http://localhost:8083"
+CORE = core_base_url()
 
 
 def _mk_project(api, uid):
@@ -67,7 +66,7 @@ def test_b4_repair_panel_and_gate(logged_in, api_client, collectors, uniq):
         _seed_repair(pid, case_id, 3, None, "24h 轮次已达上限，转人工")
 
         _open_detail(page, case_id)
-        expect(page.locator('[data-test="repair-block"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="repair-block"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(_repair_rows(page)).to_have_count(3)
         panel_text = page.locator('[data-test="repair-block"]').inner_text()
         assert "通过已落新版本" in panel_text, f"outcome=1 标签缺失: {panel_text[:400]}"
@@ -82,7 +81,7 @@ def test_b4_repair_panel_and_gate(logged_in, api_client, collectors, uniq):
         base = page.url.split("#")[0]
         page.goto(f"{base}#/configs", wait_until="domcontentloaded")
         card = page.locator('[data-test="repair-gate-card"]')
-        expect(card).to_be_visible(timeout=10000)
+        expect(card).to_be_visible(timeout=MOUNT_BUDGET_MS)
         assert "is-checked" not in (card.locator('[data-test="repair-gate-enabled"]').first.get_attribute("class") or "")
         card.locator('[data-test="repair-gate-enabled"]').click()
         expect(page.locator(".el-message--success").first).to_be_visible(timeout=5000)
@@ -120,7 +119,7 @@ def test_b4_repair_empty_state(logged_in, api_client, collectors, uniq):
         pid = _mk_project(api_client, uniq)
         case_id = _mk_case(api_client, pid, uniq)
         _open_detail(page, case_id)
-        expect(page.locator('[data-test="repair-block"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="repair-block"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="repair-empty"]')).to_be_visible()
         assert "暂无修复记录" in page.locator('[data-test="repair-empty"]').inner_text()
         assert_no_errors(collectors, "B4 修复记录空态")

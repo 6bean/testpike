@@ -2,7 +2,7 @@
 import pytest
 from playwright.sync_api import expect
 
-from conftest import (  # anchor migration helpers (header context + rail picks)
+from conftest import (MOUNT_BUDGET_MS,   # anchor migration helpers (header context + rail picks)
     pick_apitest_collection,
     pick_project_in_header,
 )
@@ -76,12 +76,12 @@ def test_t372_attribution_drawer_three_faces(logged_in, collectors, api_client, 
 
     # ── Act: open the run drawer (collection card entry) ──────────────────────
     page.locator('[data-test="apitest-runset-history-btn"]').click()
-    expect(page.locator('[data-test="apitest-runset-drawer"]')).to_be_visible(timeout=10000)
-    expect(page.locator('[data-test="apitest-runset-detail"]')).to_be_visible(timeout=15000)
+    expect(page.locator('[data-test="apitest-runset-drawer"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
+    expect(page.locator('[data-test="apitest-runset-detail"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
     # ── Assert: three honest attribution lines, exact wording per spectrum ────
     attrs = page.locator('[data-test="apitest-runset-attribution"]')
-    expect(attrs).to_have_count(3, timeout=20000)
+    expect(attrs).to_have_count(3, timeout=MOUNT_BUDGET_MS)
     texts = attrs.all_inner_texts()
 
     assert any("断言 2 项全过" in t for t in texts), \

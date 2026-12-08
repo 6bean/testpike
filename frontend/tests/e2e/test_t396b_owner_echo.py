@@ -1,11 +1,11 @@
 
 import subprocess
-import time
 import uuid
 
 import httpx
 import pytest
 from conftest import ADMIN_PASSWORD, BASE_URL, api_login, assert_no_errors
+from conftest import MOUNT_BUDGET_MS
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(240)
@@ -66,7 +66,7 @@ def test_owner_echo_disabled_entry_and_readonly_echo(page, collectors):
             pname, timeout=15000)
         btn.click()
         dialog = page.locator('[data-test="defect-create-dialog"]')
-        expect(dialog).to_be_visible(timeout=10000)
+        expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
         echo = dialog.locator('[data-test="owner-echo"]')
         expect(echo).to_be_visible()
         expect(echo.locator('[data-test="owner-echo-value"]')).to_have_text(pname)
@@ -126,7 +126,7 @@ def test_owner_echo_perf_wizard_inherits_header_context(page, collectors):
             pname, timeout=15000)
         btn.click()
         dialog = page.locator('[data-test="perf-wizard"]')
-        expect(dialog).to_be_visible(timeout=10000)
+        expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
         echo = dialog.locator('[data-test="owner-echo"]')
         expect(echo).to_be_visible()
         expect(echo.locator('[data-test="owner-echo-value"]')).to_have_text(pname)
@@ -190,7 +190,7 @@ def test_owner_echo_mock_spaces_entry_and_dialog(page, collectors):
             pname, timeout=15000)
         btn.click()
         dialog = page.locator('[data-test="mock-spaces-create-dialog"]')
-        expect(dialog).to_be_visible(timeout=10000)
+        expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
         echo = dialog.locator('[data-test="owner-echo"]')
         expect(echo).to_be_visible()
         expect(echo.locator('[data-test="owner-echo-value"]')).to_have_text(pname)
@@ -253,7 +253,7 @@ def test_owner_echo_tag_list_entry_and_dialog(page, collectors):
             pname, timeout=15000)
         btn.click()
         dialog = page.locator('[data-test="tag-create-dialog"]')
-        expect(dialog).to_be_visible(timeout=10000)
+        expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
         echo = dialog.locator('[data-test="owner-echo"]')
         expect(echo).to_be_visible()
         expect(echo.locator('[data-test="owner-echo-value"]')).to_have_text(pname)

@@ -27,6 +27,7 @@ from conftest import (
     seed_project,
     teardown_extraction_case,
 )
+from conftest import MOUNT_BUDGET_MS
 
 CASE_ROWS = 35
 WRAP = '[data-test="case-table"] .el-table__body-wrapper .el-scrollbar__wrap'
@@ -121,7 +122,7 @@ def test_wide_table_hscroll_reachable_at_any_depth(logged_in, api_client, collec
     page.mouse.wheel(0, 300)
     page.keyboard.up("Shift")
     page.wait_for_function(
-        f"() => document.querySelector(`{WRAP}`).scrollLeft > {before}", timeout=10000
+        f"() => document.querySelector(`{WRAP}`).scrollLeft > {before}", timeout=MOUNT_BUDGET_MS
     )
 
     # ── thumb drag drives the real container ──
@@ -134,7 +135,7 @@ def test_wide_table_hscroll_reachable_at_any_depth(logged_in, api_client, collec
     page.mouse.move(box["x"] + box["width"] / 2 + 140, box["y"] + box["height"] / 2, steps=6)
     page.mouse.up()
     page.wait_for_function(
-        f"() => document.querySelector(`{WRAP}`).scrollLeft > {before} + 40", timeout=10000
+        f"() => document.querySelector(`{WRAP}`).scrollLeft > {before} + 40", timeout=MOUNT_BUDGET_MS
     )
 
     # ── trough click pages toward the pointer (native-like behaviour) ──
@@ -142,7 +143,7 @@ def test_wide_table_hscroll_reachable_at_any_depth(logged_in, api_client, collec
     proxy_box = proxy.bounding_box()
     page.mouse.click(proxy_box["x"] + proxy_box["width"] - 8, proxy_box["y"] + proxy_box["height"] / 2)
     page.wait_for_function(
-        f"() => document.querySelector(`{WRAP}`).scrollLeft > 40", timeout=10000
+        f"() => document.querySelector(`{WRAP}`).scrollLeft > 40", timeout=MOUNT_BUDGET_MS
     )
 
     # ── keyboard equivalence: focus the proxy, ArrowRight pages right ──
@@ -150,7 +151,7 @@ def test_wide_table_hscroll_reachable_at_any_depth(logged_in, api_client, collec
     proxy.focus()
     page.keyboard.press("ArrowRight")
     page.wait_for_function(
-        f"() => document.querySelector(`{WRAP}`).scrollLeft > 40", timeout=10000
+        f"() => document.querySelector(`{WRAP}`).scrollLeft > 40", timeout=MOUNT_BUDGET_MS
     )
 
     # ── page end: native bar becomes reachable → proxy hides (no duplicate) ──

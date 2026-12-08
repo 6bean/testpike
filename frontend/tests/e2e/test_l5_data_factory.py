@@ -1,17 +1,13 @@
 
 import json
-import os
-import subprocess
 import threading
 import uuid
 
 import httpx
-import pytest
 from playwright.sync_api import expect
 
-from conftest import API_BASE, BASE_URL, assert_no_errors, mk_tester, add_member, row_cmd
+from conftest import API_BASE, BASE_URL, assert_no_errors, mk_tester, add_member, row_cmd, MOUNT_BUDGET_MS, sql_query as sql
 
-DB_USER = os.environ.get("DB_USERNAME", "testpike")
 FACTORY_MENU = "自动造数"
 
 
@@ -33,14 +29,6 @@ def inject_token(page):
                     "疑似 WSL 网络层抖动致 /users/me 失败被守卫踢回登录；已重试一次仍失败"
                 )
     raise AssertionError("unreachable")
-
-
-def sql(q):
-    full = subprocess.run(["docker", "exec", "testpike-postgres", "psql", "-U", DB_USER,
-                           "-d", "testpike", "-tAc", q], capture_output=True, text=True)
-    if full.returncode != 0:
-        raise RuntimeError(f"SQL 失败: {q} -> {full.stderr[:300]}")
-    return full.stdout.strip()
 
 
 def start_order_server():
@@ -114,8 +102,8 @@ def test_l5_factory_run_history_persist(page, collectors, api_client, uniq):
         expect(page.locator(".el-message--success")).to_contain_text("入池 2 条", timeout=15000)
 
         row_cmd(page, page.locator('[data-test="datafactory-table"] tbody tr').first, "history")
-        expect(page.locator('[data-test="datafactory-history-drawer"]')).to_be_visible(timeout=10000)
-        expect(page.locator('[data-test="datafactory-history-table"]')).to_contain_text("造了 2 条", timeout=10000)
+        expect(page.locator('[data-test="datafactory-history-drawer"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
+        expect(page.locator('[data-test="datafactory-history-table"]')).to_contain_text("造了 2 条", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         page.keyboard.press("Escape")
         expect(page.locator('[data-test="datafactory-history-drawer"]')).to_be_hidden(timeout=5000)
 
@@ -133,7 +121,7 @@ def test_l5_factory_run_history_persist(page, collectors, api_client, uniq):
         expect(page.locator('[data-test="datafactory-name-link"]').first).to_contain_text(f"订单造数{uniq[:6]}", timeout=15000)
 
         page.locator('[data-test="datafactory-name-link"]').first.click()
-        expect(page.locator('[data-test="datafactory-detail-drawer"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="datafactory-detail-drawer"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="datafactory-content-preview"]')).to_contain_text("poolType")
         page.keyboard.press("Escape")
 

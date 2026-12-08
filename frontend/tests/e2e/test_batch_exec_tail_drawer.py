@@ -128,7 +128,7 @@ def test_batch_exec_tail_drawer(logged_in, api_client, collectors, uniq):
 
         # --- live growth: the last replayed row reaches the tail window ---
         last = page.locator(f'[data-test="task-tail-row-{TAIL_ROWS_WORST}"]')
-        expect(last).to_be_visible(timeout=20000)
+        expect(last).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(badge).to_contain_text(f"· {TAIL_ROWS_WORST + 1}", timeout=MOUNT_BUDGET_MS)
 
         # height unchanged after 120 more frames; DOM rows stay windowed
@@ -169,7 +169,7 @@ def test_batch_exec_tail_drawer(logged_in, api_client, collectors, uniq):
         r = api_client.post(f"/batches/{bid}/cancel")
         body = r.json()
         assert body.get("code") == "0", f"取消失败: {r.text[:300]}"
-        expect(drawer).to_be_hidden(timeout=20000)
+        expect(drawer).to_be_hidden(timeout=MOUNT_BUDGET_MS)
         expect(badge).to_be_hidden(timeout=MOUNT_BUDGET_MS)
 
         # --- R62④: no refresh-command wording anywhere on the face ---

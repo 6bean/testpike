@@ -10,9 +10,8 @@ from conftest import (  # noqa: F401
     s3_client,
     executor_runner_control,
     inject_token,
-    nav_to,
     probe_executor_runner_unit,
-    sql_query, MOUNT_BUDGET_MS)
+    sql_query, MOUNT_BUDGET_MS, open_exec_task_detail)
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(300)
@@ -66,23 +65,6 @@ def _mk_app_case(api, pid, title, uniq):
     return case_id
 
 
-def _open_task_detail(page, proj_name, tid):
-    inject_token(page)
-    nav_to(page, "执行与试运行", "/execution", '[data-test="execution-root"]', submenu="执行测试")
-    page.locator('[data-test="project-ctx-select"]').click()
-    option = page.locator(".el-select-dropdown:visible .el-select-dropdown__item:visible").filter(has_text=proj_name).first
-    expect(option).to_be_visible(timeout=5000)
-    option.click()
-    table = page.locator('[data-test="exec-task-table"]')
-    expect(table).to_be_visible(timeout=15000)
-    row = table.locator("tbody tr").filter(has_text=f"#{tid}").first
-    expect(row).to_be_visible(timeout=20000)
-    row.locator('[data-test="exec-task-detail"]').click()
-    dlg = page.locator('[data-test="exec-detail-dialog"]')
-    expect(dlg).to_be_visible(timeout=MOUNT_BUDGET_MS)
-    return dlg
-
-
 def test_t310_triptych_and_queue_honesty(logged_in, api_client, collectors, uniq):
     pass
     page = logged_in
@@ -125,7 +107,7 @@ def test_t310_triptych_and_queue_honesty(logged_in, api_client, collectors, uniq
         tid_web = _mk_task(pid, case_id, 2, "v2", task_type=1,
                            action_json=json.dumps({"steps": [{"stepNo": 1, "action": "goto"}]}))
 
-        dlg = _open_task_detail(page, f"T310现场_{uniq}", tid_ev)
+        dlg = open_exec_task_detail(page, f"T310现场_{uniq}", tid_ev)  # no-cjk-keep: seeded Chinese project name is the row identity the journey locates
         tri = dlg.locator('[data-test="exec-triptych"]')
         expect(tri).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(tri).to_contain_text("失败现场三联图")
@@ -148,7 +130,7 @@ def test_t310_triptych_and_queue_honesty(logged_in, api_client, collectors, uniq
         dlg.locator('[data-test="exec-detail-close"]').click()
         expect(dlg).to_be_hidden(timeout=5000)
 
-        dlgq = _open_task_detail(page, f"T310现场_{uniq}", tid_q)
+        dlgq = open_exec_task_detail(page, f"T310现场_{uniq}", tid_q)  # no-cjk-keep: seeded Chinese project name is the row identity the journey locates
         q = dlgq.locator('[data-test="queue-honesty"]')
         expect(q).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(q).to_contain_text("排队与设备占用")
@@ -161,18 +143,18 @@ def test_t310_triptych_and_queue_honesty(logged_in, api_client, collectors, uniq
         expect(leases).to_contain_text(f"T310设备_{uniq}", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         expect(leases).to_contain_text(holder)
         page.reload(wait_until="domcontentloaded")
-        dlgq2 = _open_task_detail(page, f"T310现场_{uniq}", tid_q)
+        dlgq2 = open_exec_task_detail(page, f"T310现场_{uniq}", tid_q)  # no-cjk-keep: seeded Chinese project name is the row identity the journey locates
         expect(dlgq2.locator('[data-test="queue-leases"]')).to_contain_text(holder, timeout=MOUNT_BUDGET_MS)
         dlgq2.locator('[data-test="exec-detail-close"]').click()
         expect(dlgq2).to_be_hidden(timeout=5000)
 
-        dlgn = _open_task_detail(page, f"T310现场_{uniq}", tid_no)
+        dlgn = open_exec_task_detail(page, f"T310现场_{uniq}", tid_no)  # no-cjk-keep: seeded Chinese project name is the row identity the journey locates
         expect(dlgn.locator('[data-test="exec-triptych"]')).to_have_count(0)
         expect(dlgn.locator('[data-test="queue-honesty"]')).to_have_count(0)
         dlgn.locator('[data-test="exec-detail-close"]').click()
         expect(dlgn).to_be_hidden(timeout=5000)
 
-        dlgo = _open_task_detail(page, f"T310现场_{uniq}", tid_web)
+        dlgo = open_exec_task_detail(page, f"T310现场_{uniq}", tid_web)  # no-cjk-keep: seeded Chinese project name is the row identity the journey locates
         expect(dlgo.locator('[data-test="queue-honesty"]')).to_have_count(0)
         dlgo.locator('[data-test="exec-detail-close"]').click()
         expect(dlgo).to_be_hidden(timeout=5000)

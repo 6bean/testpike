@@ -24,6 +24,7 @@ import time
 
 import pytest
 from conftest import assert_no_errors, nav_to, pick_project_in_header
+from conftest import MOUNT_BUDGET_MS
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(300)
@@ -79,7 +80,7 @@ def test_wall_worst_scale(logged_in, collectors, wall_env):
     page.goto(f"{url}{'&' if '?' in url else '?'}size=20", wait_until="domcontentloaded")
     expect(_tiles(page)).to_have_count(20, timeout=15000)
     expect(page.locator('[data-test="monitor-pager"], .monitor-pager')).to_contain_text(
-        "33", timeout=10000)
+        "33", timeout=MOUNT_BUDGET_MS)
     group_heads = page.locator('[data-test="monitor-group"] .monitor-group__head')
     assert group_heads.count() == 3, "三个环境组头应随窗口服务端返回"
 
@@ -89,7 +90,7 @@ def test_wall_worst_scale(logged_in, collectors, wall_env):
     KW = '[data-test="monitor-keyword-input"] input, input[data-test="monitor-keyword-input"]'
     page.locator(KW).fill(mid_name)
     page.locator('[data-test="monitor-query-btn"]').click()
-    expect(_tiles(page)).to_have_count(1, timeout=10000)
+    expect(_tiles(page)).to_have_count(1, timeout=MOUNT_BUDGET_MS)
     expect(_tiles(page).first).to_have_text(mid_name)
 
     # 3) URL round-trip: the keyword travelled into the query and reload restores it
@@ -104,14 +105,14 @@ def test_wall_worst_scale(logged_in, collectors, wall_env):
     page.locator(KW).fill(f"无此名{int(time.time())}")
     page.locator('[data-test="monitor-query-btn"]').click()
     empty = page.locator('[data-test="empty-state"], .empty-state')
-    expect(empty).to_be_visible(timeout=10000)
+    expect(empty).to_be_visible(timeout=MOUNT_BUDGET_MS)
     clear = page.locator('[data-test="empty-clear-filter"], .empty-state button').first
     clear.click()
     expect(_tiles(page)).to_have_count(20, timeout=15000)
 
     # 5) second page: remaining 13 tiles after switching window page
     page.locator('.monitor-pager .el-pager li', has_text="2").first.click()
-    expect(_tiles(page)).to_have_count(13, timeout=10000)
+    expect(_tiles(page)).to_have_count(13, timeout=MOUNT_BUDGET_MS)
 
     # 6) group collapse: head click hides that group's tiles, second click shows them
     head = group_heads.first

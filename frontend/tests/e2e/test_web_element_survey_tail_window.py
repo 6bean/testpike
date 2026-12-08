@@ -7,7 +7,7 @@ import psycopg2
 
 from web_element_ledger_kit import OUTER_ROW, dsn, purge_ledger_fixture
 import pytest
-from conftest import BASE_URL, assert_no_errors, nav_to
+from conftest import BASE_URL, assert_no_errors, nav_to, MOUNT_BUDGET_MS
 from issues_monitor import assert_no_browser_issues
 from playwright.sync_api import expect
 
@@ -69,7 +69,7 @@ def open_ledger_with_project(page, project_id):
     page.reload(wait_until="domcontentloaded")
     door = page.locator("[data-test='ledger-survey-btn']")
     # 15s: vite lazy-compiled chunks on first hit (posture of the sibling specs).
-    expect(door).to_be_enabled(timeout=15000)
+    expect(door).to_be_enabled(timeout=MOUNT_BUDGET_MS)
     return door
 
 
@@ -131,13 +131,13 @@ def test_survey_tail_real_chain_kickoff_badge_terminal_and_silent_reread(
         .to_be_visible(timeout=SURVEY_WAIT_S * 1000)
 
     # Auto-collapse + badge gone, with zero user refresh touches.
-    expect(drawer).to_have_count(0, timeout=15000)
-    expect(badge).to_have_count(0, timeout=15000)
+    expect(drawer).to_have_count(0, timeout=MOUNT_BUDGET_MS)
+    expect(badge).to_have_count(0, timeout=MOUNT_BUDGET_MS)
 
     # Silent re-read: the candidate group for the surveyed page key shows
     # up without any refresh click; the DB readback proves the write.
     expect(page.locator(OUTER_ROW, has_text="b11_order_page").first) \
-        .to_be_visible(timeout=15000)
+        .to_be_visible(timeout=MOUNT_BUDGET_MS)
     with psycopg2.connect(dsn()) as conn, conn.cursor() as cur:
         cur.execute(
             "SELECT count(*) FROM tp_web_element WHERE project_id = %s",
@@ -209,7 +209,7 @@ def test_survey_tail_geometry_constant_under_500_frames(logged_in, collectors):
 
         drawer = page.locator("[data-test='ledger-survey-tail']")
         expect(drawer).to_be_visible(timeout=5000)
-        page.wait_for_selector(".task-tail-row", timeout=10000)
+        page.wait_for_selector(".task-tail-row", timeout=MOUNT_BUDGET_MS)
         box_before = drawer.bounding_box()
         assert box_before is not None, "drawer has no bounding box while open"
         height_before = box_before["height"]
@@ -217,7 +217,7 @@ def test_survey_tail_geometry_constant_under_500_frames(logged_in, collectors):
         # The 500-frame batch arrives on the next poll; wait for the buffer
         # to stop growing, then read the settled geometry.
         expect(page.locator(".task-tail-row").last) \
-            .to_contain_text("步骤 500｜", timeout=20000)
+            .to_contain_text("步骤 500｜", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         box_after = drawer.bounding_box()
         assert box_after is not None, "drawer lost its box mid-run"
         height_after = box_after["height"]
@@ -237,7 +237,7 @@ def test_survey_tail_geometry_constant_under_500_frames(logged_in, collectors):
 
         # A late terminal frame auto-collapses the drawer (closeOnTerminal).
         state["release_terminal"] = True
-        expect(drawer).to_have_count(0, timeout=15000)
+        expect(drawer).to_have_count(0, timeout=MOUNT_BUDGET_MS)
 
         assert_no_errors(collectors, "survey tail geometry window")
         assert_no_browser_issues(collectors["browser_issues"],

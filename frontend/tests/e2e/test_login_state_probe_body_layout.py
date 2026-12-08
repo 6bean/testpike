@@ -113,8 +113,8 @@ def test_request_body_hint_spans_full_width(logged_in, collectors, api_client, u
     state_id = created.json()["data"]
     try:
         page.goto(f"{BASE_URL}/#/login-states?projectId={pid}", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="login-state-page"]')).to_be_visible(timeout=20000)
-        expect(page.locator('[data-test="login-state-table"] .el-table__row')).to_have_count(1, timeout=20000)
+        expect(page.locator('[data-test="login-state-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
+        expect(page.locator('[data-test="login-state-table"] .el-table__row')).to_have_count(1, timeout=MOUNT_BUDGET_MS)
 
         # --- immediate-test card: the body block appears once the verb leaves GET.
         page.locator('[data-test="login-state-probe-btn"]').first.click()

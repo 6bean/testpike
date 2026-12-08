@@ -29,7 +29,7 @@ import os
 import sys
 
 import pytest
-from conftest import assert_no_errors
+from conftest import assert_no_errors, MOUNT_BUDGET_MS
 from issues_monitor import assert_no_browser_issues
 from playwright.sync_api import expect
 
@@ -39,7 +39,9 @@ from playwright.sync_api import expect
 sys.path.insert(0, os.path.abspath(
     os.path.join(os.path.dirname(__file__), "..", "..", "..", "tools", "verification")))
 from _l3_db import sweep_scratch_project  # noqa: E402
-from script_seed import CORE, base_doc, mk_case, mk_project, open_detail, save_doc  # noqa: E402
+from script_seed import (CORE, base_doc, mk_case, mk_project, open_detail,
+                        regen_door, save_doc)
+# noqa: E402
 from test_f2_extraction import sql  # noqa: E402  (shared psql single source)
 
 # BizErrorCode.STATE_MACHINE_REJECT — the honest refusal a stopped run gets
@@ -103,14 +105,7 @@ def test_tail_drawer_stop_door(logged_in, api_client, collectors, uniq, _hard_he
         open_detail(page, case_id)
 
         # --- act on the real door: the regen POST hands back the taskId ---
-        regen = page.locator('[data-test="detail-script-regen"]')
-        expect(regen).to_be_visible(timeout=15000)
-        expect(regen).to_be_enabled(timeout=15000)
-        with page.expect_response(
-                lambda r: "/script/regenerate" in r.url and r.status == 200,
-                timeout=20000) as resp_info:
-            regen.click()
-        resp = resp_info.value
+        resp = regen_door(page)
         body = resp.json()
         task_id = (body.get("data") or {}).get("taskId") or (body.get("data") or {}).get("id")
         assert task_id, f"regen door returned no task handle: {body}"
@@ -119,7 +114,7 @@ def test_tail_drawer_stop_door(logged_in, api_client, collectors, uniq, _hard_he
 
         # --- attach: the drawer binds the moment the task is ---
         drawer = page.locator('[data-test="task-tail-drawer"]')
-        expect(drawer).to_be_visible(timeout=10000)
+        expect(drawer).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # --- failure reason stays readable on the drawer error face ---
         _seed(task_id, [
@@ -127,7 +122,7 @@ def test_tail_drawer_stop_door(logged_in, api_client, collectors, uniq, _hard_he
             ("error", "模型响应超时，已按预算回退", "cause=timeout after 900s"),
         ])
         anchor = page.locator('[data-test="task-tail-error-anchor"]')
-        expect(anchor).to_be_visible(timeout=10000)
+        expect(anchor).to_be_visible(timeout=MOUNT_BUDGET_MS)
         anchor.click()
         error_row = page.locator(".task-tail-row.level-error")
         expect(error_row).to_have_count(1)
@@ -135,7 +130,7 @@ def test_tail_drawer_stop_door(logged_in, api_client, collectors, uniq, _hard_he
 
         # --- the stop door is on the live drawer, one click away ---
         stop = page.locator('[data-test="task-tail-stop"]')
-        expect(stop).to_be_visible(timeout=10000)
+        expect(stop).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(stop).to_be_enabled(timeout=5000)
 
         # --- one click on the real road: admin -> core settles status 5 ---
@@ -157,7 +152,7 @@ def test_tail_drawer_stop_door(logged_in, api_client, collectors, uniq, _hard_he
             f"stop must settle the row as cancelled(5), got {_status(task_id)}"
 
         # --- the stopped drawer honestly removes its stop door ---
-        expect(page.locator('[data-test="task-tail-stop"]')).to_have_count(0, timeout=15000)
+        expect(page.locator('[data-test="task-tail-stop"]')).to_have_count(0, timeout=MOUNT_BUDGET_MS)
 
         # --- three late writeback doors all refuse, on the real HTTP road ---
         # A steps-regen task is created already bound to its source case

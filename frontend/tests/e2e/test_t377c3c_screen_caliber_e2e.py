@@ -3,7 +3,7 @@
 import re
 
 import pytest
-from conftest import BASE_URL, assert_no_errors, sql_query
+from conftest import BASE_URL, assert_no_errors, sql_query, MOUNT_BUDGET_MS
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(180)
@@ -109,12 +109,12 @@ def test_t377c3c_caliber_footnote_band_gap_at_least_8px(
     pid, run_id = breaching_ladder_run
     # Dashboard bounce first: query-only navigation would reuse a mounted component.
     page.goto(f"{BASE_URL}/#/dashboard", wait_until="domcontentloaded")
-    expect(page.locator('[data-test="my-project-table"]').first).to_be_visible(timeout=15000)
+    expect(page.locator('[data-test="my-project-table"]').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
     page.goto(f"{BASE_URL}/#/perf/run/{run_id}?projectId={pid}", wait_until="domcontentloaded")
-    expect(page.locator('[data-test="perf-report"]')).to_be_visible(timeout=20000)
+    expect(page.locator('[data-test="perf-report"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
     card = page.locator('[data-test="perf-ceiling-card"]')
-    expect(card).to_be_visible(timeout=10000)
+    expect(card).to_be_visible(timeout=MOUNT_BUDGET_MS)
     gates = card.locator('.el-table__body').inner_text()
     assert not BARE_KEY_RE.search(gates), f"gate column renders bare keys: {gates}"
     assert "压测响应时间 P95" in gates, gates

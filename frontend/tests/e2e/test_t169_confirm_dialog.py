@@ -3,7 +3,7 @@ import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from conftest import assert_no_errors, nav_to, row_cmd, sql_query
+from conftest import assert_no_errors, nav_to, row_cmd, sql_query, MOUNT_BUDGET_MS
 from playwright.sync_api import expect
 
 
@@ -61,7 +61,7 @@ def _search_row(page, name):
     page.fill('[data-test="tool-keyword"]', name)
     page.click('[data-test="tool-search"]')
     row = page.locator('[data-test="tool-table"] tbody tr').filter(has_text=name).first
-    expect(row).to_be_visible(timeout=10000)
+    expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)
     return row
 
 
@@ -116,7 +116,7 @@ def test_write_tool_confirm_roundtrip(logged_in, collectors, api_client, uniq):
         assert len(_HITS) == 0 and _trace_cnt(tid) == "0", "取消后仍零执行零留痕"
 
         page.click('[data-test="tool-invoke-exec"]')
-        expect(confirm).to_be_visible(timeout=10000)
+        expect(confirm).to_be_visible(timeout=MOUNT_BUDGET_MS)
         with page.expect_response(
                 lambda r: f"/tools/{tid}/invoke" in r.url and r.status == 200,
                 timeout=30000) as ok_info:
@@ -127,7 +127,7 @@ def test_write_tool_confirm_roundtrip(logged_in, collectors, api_client, uniq):
         ok = (ok_info.value.json() or {}).get("data") or {}
         assert ok.get("success") is True, f"确认后应执行成功: {ok}"
         result = page.locator('[data-test="tool-invoke-result"]')
-        expect(result).to_be_visible(timeout=10000)
+        expect(result).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="tool-invoke-success-tag"]')).to_contain_text("执行成功")
         expect(page.locator('[data-test="tool-invoke-output"]')).to_contain_text("pong")
         assert any('"ui-1"' in b for _, b in _HITS), f"假目标未收到入参: {_HITS}"

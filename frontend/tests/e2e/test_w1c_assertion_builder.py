@@ -4,7 +4,7 @@ import json
 import pytest
 from playwright.sync_api import expect
 
-from conftest import (  # anchor migration helpers (header context + rail picks)
+from conftest import (MOUNT_BUDGET_MS,   # anchor migration helpers (header context + rail picks)
     pick_apitest_collection,
     pick_apitest_request,
     pick_project_in_header,
@@ -28,7 +28,7 @@ def _select(page, anchor, option_text):
     pass
     page.locator(f'[data-test="{anchor}"]').click()
     option = page.locator(".el-select-dropdown:visible .el-select-dropdown__item:visible").filter(has_text=option_text).first
-    expect(option).to_be_visible(timeout=10000)
+    expect(option).to_be_visible(timeout=MOUNT_BUDGET_MS)
     option.click()
 
 
@@ -91,14 +91,14 @@ def test_w1c_assertion_builder_flow(logged_in, collectors, api_client, uniq, w1c
     expect(page.locator('[data-test="assertion-error-1"]')).to_have_count(0)
 
     page.locator('[data-test="apitest-save-btn"]').click()
-    expect(page.locator(".el-message:has-text(\"已保存\")").first).to_be_visible(timeout=10000)
+    expect(page.locator(".el-message:has-text(\"已保存\")").first).to_be_visible(timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
     page.goto(f"{BASE_URL}/#/dashboard", wait_until="domcontentloaded")
     nav_to(page, "API 测试", "/api-test", '[data-test="api-test-page"]', submenu="执行测试")
     pick_project_in_header(page, project_name)
     pick_apitest_collection(page, f"集合{uniq}")
     pick_apitest_request(page, f"查询接口{uniq}")
-    expect(page.locator('[data-test="assertion-row-0"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="assertion-row-0"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     expect(page.locator('[data-test="assertion-path-0"]')).to_have_value("$.code")
     expect(page.locator('[data-test="assertion-expect-0"]')).to_have_value("ok")
     expect(page.locator('[data-test="assertion-row-1"]')).to_be_visible()

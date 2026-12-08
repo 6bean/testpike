@@ -155,7 +155,7 @@ def test_apitest_hotkeys_guard_spectrum(page, collectors, api_client, uniq):
         url_input = page.locator('[data-test="apitest-url-path"]')
         expect(url_input).to_have_value("/actuator/health", timeout=30000)
         expect(page.locator('[data-test="apitest-run-env-select"]')).to_contain_text(
-            f"hotkey env {suffix}", timeout=20000)
+            f"hotkey env {suffix}", timeout=MOUNT_BUDGET_MS)
 
         save_calls = _count(seen, "PUT", f"/apitest/requests/{req_id}")
 
@@ -173,12 +173,12 @@ def test_apitest_hotkeys_guard_spectrum(page, collectors, api_client, uniq):
         # ── Act 3: overlay gate — shortcuts stay inert behind the drawer ─────
         page.locator('[data-test="apitest-preview-btn"]').click()
         drawer = page.locator('[data-test="apitest-preview-drawer"]')
-        expect(drawer).to_be_visible(timeout=20000)
+        expect(drawer).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(drawer.locator('[data-test="apitest-exchange-request"]')).to_be_visible(
-            timeout=20000)
+            timeout=MOUNT_BUDGET_MS)
         _assert_quiet(seen, "PUT", f"/apitest/requests/{req_id}")
         page.keyboard.press("Escape")
-        expect(drawer).to_be_hidden(timeout=15000)
+        expect(drawer).to_be_hidden(timeout=MOUNT_BUDGET_MS)
 
         # ── Act 4: S on the page body saves the loaded request ───────────────
         hint.click()

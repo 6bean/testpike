@@ -43,7 +43,7 @@ def _open_req_page(page, pid):
     inject_user_token(page, ADMIN_USERNAME, ADMIN_PASSWORD)
     page.goto(f"{BASE_URL}/#/requirements?projectId={pid}", wait_until="domcontentloaded")
     page.reload(wait_until="domcontentloaded")
-    expect(page.locator('[data-test="req-page"]')).to_be_visible(timeout=20000)
+    expect(page.locator('[data-test="req-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
 
 def _rows(page):
@@ -59,7 +59,7 @@ def _checked(page):
 
 def _goto_page(page, number, expected_rows):
     page.locator(f'[data-test="req-pagination"] li.number:has-text("{number}")').first.click()
-    expect(_rows(page)).to_have_count(expected_rows, timeout=20000)
+    expect(_rows(page)).to_have_count(expected_rows, timeout=MOUNT_BUDGET_MS)
 
 
 def test_requirement_selection_survives_page_change_and_clears_on_cancel(
@@ -71,7 +71,7 @@ def test_requirement_selection_survives_page_change_and_clears_on_cancel(
         ids = [row["id"] for row in created]
 
         _open_req_page(page, pid)
-        expect(_rows(page)).to_have_count(PAGE_SIZE, timeout=20000)
+        expect(_rows(page)).to_have_count(PAGE_SIZE, timeout=MOUNT_BUDGET_MS)
         bar = page.locator('[data-test="req-batch-bar"]')
 
         # Leg 1: check the first row, walk to page 2 and back.
@@ -81,7 +81,7 @@ def test_requirement_selection_survives_page_change_and_clears_on_cancel(
         expect(bar).to_contain_text("1")
 
         page.locator('[data-test="req-pagination"] li.number:has-text("2")').first.click()
-        expect(_rows(page)).to_have_count(ROWS - PAGE_SIZE, timeout=20000)
+        expect(_rows(page)).to_have_count(ROWS - PAGE_SIZE, timeout=MOUNT_BUDGET_MS)
         _goto_page(page, 1, PAGE_SIZE)
         expect(_checked(page)).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         expect(bar).to_be_visible()

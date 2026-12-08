@@ -22,7 +22,7 @@ import time
 
 from playwright.sync_api import expect
 
-from conftest import (ADMIN_PASSWORD, ADMIN_USERNAME, BASE_URL,
+from conftest import (MOUNT_BUDGET_MS, ADMIN_PASSWORD, ADMIN_USERNAME, BASE_URL,
                       assert_no_errors, inject_user_token, sql_query,
                       whitelist_expected_reject)
 from test_document_parse_visibility import _mk_project, _upload_image
@@ -155,7 +155,7 @@ def test_image_link_queue_journey(page, collectors, api_client, uniq):
     )
 
     dialog = page.locator('[data-test="img-queue-dialog"]')
-    expect(dialog).to_be_visible(timeout=20000)
+    expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
     expect(dialog).to_contain_text("图文匹配确认队列")
     box = dialog.bounding_box()
     assert box and abs(box["width"] - 1080) <= 2, f"dialog rides the lg dialog tier (1080), got {box}"
@@ -419,7 +419,7 @@ def test_single_picture_rerun_journey(page, collectors, api_client, uniq):
         .to_be_visible(timeout=timeout),
     )
     dialog = page.locator('[data-test="img-queue-dialog"]')
-    expect(dialog).to_be_visible(timeout=20000)
+    expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
     expect(_rows(page)).to_have_count(20)
     expect(_total_text(page)).to_contain_text("40")
 

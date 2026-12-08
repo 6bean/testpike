@@ -5,6 +5,7 @@ import pytest
 from playwright.sync_api import expect
 
 from conftest import assert_no_errors, sql_query
+from conftest import MOUNT_BUDGET_MS
 
 
 pytestmark = pytest.mark.xdist_group("kb-admin")
@@ -77,7 +78,7 @@ def test_kb_v2_detail_drawer_count_and_jump(logged_in, api_client, collectors):
         expect(drawer.locator('[data-test="kb-detail-content"]')).to_contain_text("十五分钟自动解锁。")
         expect(drawer.locator('[data-test="kb-detail-meta"]')).to_contain_text("3 次")
         hits_table = drawer.locator('[data-test="kb-hits-table"] .el-table__body tbody tr.el-table__row')
-        expect(hits_table).to_have_count(3, timeout=10000)
+        expect(hits_table).to_have_count(3, timeout=MOUNT_BUDGET_MS)
         expect(hits_table.first).to_contain_text("关联任务已清理或未记录")
         expect(drawer.locator('[data-test="kb-chunk-head-0"]')).to_be_visible()
         expect(drawer.locator('[data-test="kb-chunk-head-1"]')).to_be_visible()
@@ -115,7 +116,7 @@ def test_kb_v2_noflash_term_note_reload_persist(logged_in, collectors):
         expect(drawer.locator('[data-test="kb-detail-source-noflash"]')).to_contain_text("该来源无站内跳转目标")
         expect(drawer).to_contain_text("该文档暂无向量分块")
         drawer.locator('.el-drawer__close-btn').first.click()
-        expect(drawer).to_be_hidden(timeout=10000)
+        expect(drawer).to_be_hidden(timeout=MOUNT_BUDGET_MS)
         _goto_kb(page)
         page.locator(f'[data-test="kb-detail-open-{doc_id}"]').click()
         expect(drawer).to_be_visible()

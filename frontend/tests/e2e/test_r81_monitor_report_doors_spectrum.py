@@ -83,7 +83,7 @@ def test_r81_monitor_report_doors_spectrum(page, collectors, api_client, uniq):
         expect(page.locator('[data-test="monitor-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         create_btn = page.locator('[data-test="monitor-create-btn"]')
-        expect(create_btn).to_be_enabled(timeout=20000)
+        expect(create_btn).to_be_enabled(timeout=MOUNT_BUDGET_MS)
         create_btn.click()
         wizard = page.locator('[data-test="monitor-wizard"]')
         expect(wizard).to_be_visible(timeout=MOUNT_BUDGET_MS)
@@ -93,7 +93,7 @@ def test_r81_monitor_report_doors_spectrum(page, collectors, api_client, uniq):
         expect(wizard).not_to_be_visible()
 
         tile = page.locator('[data-test="monitor-tile"]', has_text=f"R81 target {suffix}").first
-        expect(tile).to_be_visible(timeout=20000)
+        expect(tile).to_be_visible(timeout=MOUNT_BUDGET_MS)
         tile.click()
         mon_drw = page.locator('[data-test="monitor-drawer"]')
         expect(mon_drw).to_be_visible(timeout=MOUNT_BUDGET_MS)
@@ -108,7 +108,7 @@ def test_r81_monitor_report_doors_spectrum(page, collectors, api_client, uniq):
         expect(page.locator('[data-test="test-report-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         gen_btn = page.locator('[data-test="report-generate-btn"]')
-        expect(gen_btn).to_be_enabled(timeout=20000)
+        expect(gen_btn).to_be_enabled(timeout=MOUNT_BUDGET_MS)
         gen_btn.click()
         gen_dlg = page.locator('[data-test="report-gen-dialog"]')
         expect(gen_dlg).to_be_visible(timeout=MOUNT_BUDGET_MS)
@@ -119,7 +119,7 @@ def test_r81_monitor_report_doors_spectrum(page, collectors, api_client, uniq):
 
         row = page.locator('[data-test="report-table"] tbody tr',
                            has_text=f"R81 report {suffix}").first
-        expect(row).to_be_visible(timeout=20000)
+        expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)
         row.locator('[data-test="report-detail-btn"]').click()
         rep_drw = page.locator('[data-test="report-detail-drawer"]')
         expect(rep_drw).to_be_visible(timeout=MOUNT_BUDGET_MS)

@@ -17,6 +17,7 @@ from conftest import (
     nav_to,
     sql_query,
 )
+from conftest import MOUNT_BUDGET_MS
 from playwright.sync_api import expect
 
 
@@ -53,13 +54,13 @@ def test_cost_session_attribution_reconciles_with_ledger(logged_in, collectors):
 
     nav_to(page, "成本中心", "/cost", '[data-test="cost-dashboard-page"]', submenu="系统管理")
     table = page.locator('[data-test="cost-dim-session"]')
-    expect(table).to_be_visible(timeout=10000)
+    expect(table).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
     # The reconciliation row may not sit on page 1 of the table (desc order by
     # window tokens) -- the seeded ledger top row is the largest, so page 1
     # first row must be exactly it.
     first_row = table.locator(".el-table__body tbody tr").first
-    expect(first_row).to_be_visible(timeout=10000)
+    expect(first_row).to_be_visible(timeout=MOUNT_BUDGET_MS)
     shown_window = int((first_row.locator('[data-test="cost-session-window"]').inner_text() or "0").replace(",", ""))
     assert shown_window == expected, (
         f"attribution window tokens drift: page={shown_window} ledger={expected} session={sid}"

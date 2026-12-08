@@ -105,7 +105,18 @@ public final class GroupParallelFanout {
                 if (abort != null && abort.aborted()) {
                     throw abortException(abort, pad(inOrder, tasks.size()));
                 }
-                inOrder.add(callUnchecked(task));
+                try {
+                    inOrder.add(callUnchecked(task));
+                } catch (RuntimeException failure) {
+                    // Same gate precedence as the pooled await: a task that
+                    // trips the signal and then fails hands the run-level
+                    // attribution the terminal sentence, never its raw
+                    // per-group wording.
+                    if (abort != null && abort.aborted()) {
+                        throw abortException(abort, pad(inOrder, tasks.size()));
+                    }
+                    throw failure;
+                }
             }
             return inOrder;
         }
@@ -155,6 +166,18 @@ public final class GroupParallelFanout {
                 Thread.currentThread().interrupt();
                 throw new IllegalStateException("group fan-out wait interrupted", interrupted);
             } catch (ExecutionException failed) {
+                if (abort != null && abort.aborted()) {
+                    // Gate precedence: the tripping future publishes the
+                    // signal BEFORE completing, so a failed group whose
+                    // future is already done reaches this branch with the
+                    // gate tripped. The run-level honest attribution wins
+                    // over that group's raw wording (the old order let the
+                    // raw per-group sentence escape the run wrap whenever
+                    // the caller's poll lost the scheduling race - CI flake
+                    // on public-rc-20261208-r5).
+                    cancelAll(futures);
+                    throw abortException(abort, pad(landed, total));
+                }
                 Throwable cause = failed.getCause();
                 if (cause instanceof RuntimeException runtime) {
                     throw runtime;
@@ -180,7 +203,17 @@ public final class GroupParallelFanout {
         if (abort == null) {
             return task;
         }
-        return () -> abort.aborted() ? null : task.call();
+        // A guarded skip THROWS (never a silent null slot): a task handed to
+        // a freed worker after the trip is a run-stop event, and a null in
+        // the landed list would let the post-await completeness check read
+        // "everything finished" and swallow the attribution entirely (the
+        // nested fan-out race the shared-signal contract test pins).
+        return () -> {
+            if (abort.aborted()) {
+                throw new GroupFanoutAbortException(abort.reason(), List.of());
+            }
+            return task.call();
+        };
     }
 
     private static <T> void cancelAll(List<Future<T>> futures) {

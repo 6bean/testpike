@@ -2,7 +2,7 @@
 import json
 
 import pytest
-from conftest import (
+from conftest import (MOUNT_BUDGET_MS, 
     assert_no_errors,
     open_spec_import_dialog,
     pick_apitest_collection,
@@ -57,7 +57,7 @@ def _select_option(page, anchor, option_text):
     pass
     page.locator(f'[data-test="{anchor}"]').click()
     option = page.locator(".el-select-dropdown:visible .el-select-dropdown__item:visible").filter(has_text=option_text).first
-    expect(option).to_be_visible(timeout=10000)
+    expect(option).to_be_visible(timeout=MOUNT_BUDGET_MS)
     option.click()
 
 
@@ -79,7 +79,7 @@ def test_w1b_spec_import_wizard(page, collectors, api_client, uniq):
         expect(detected).to_contain_text("3 个接口")
         expect(detected).to_contain_text("零费用")
         cards = dialog.locator('[data-test="spec-import-card"]')
-        expect(cards).to_have_count(3, timeout=10000)
+        expect(cards).to_have_count(3, timeout=MOUNT_BUDGET_MS)
         expect(dialog).to_contain_text("宠物")
         expect(dialog).to_contain_text("订单")
         expect(dialog.locator('[data-test="spec-import-stat"]')).to_contain_text("已勾 3")
@@ -121,7 +121,7 @@ def test_w1b_spec_import_wizard(page, collectors, api_client, uniq):
         pick_project_in_header(page, project_name)
         pick_apitest_collection(page, "宠物")
         expect(page.locator('[data-test^="apitest-request-row-"]').filter(has_text="创建宠物").first) \
-            .to_be_visible(timeout=10000)
+            .to_be_visible(timeout=MOUNT_BUDGET_MS)
         db_names = sql_query(
             "SELECT string_agg(r.name, ',' ORDER BY r.name) FROM tp_apitest_request r "
             "JOIN tp_apitest_collection c ON c.id = r.collection_id WHERE c.project_id = " + str(pid))

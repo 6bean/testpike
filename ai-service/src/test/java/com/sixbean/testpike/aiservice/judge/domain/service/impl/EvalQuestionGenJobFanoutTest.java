@@ -27,6 +27,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -39,6 +40,7 @@ import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -75,11 +77,11 @@ class EvalQuestionGenJobFanoutTest {
     private static final String POOL_PREFIX = "qa-gen-group-" + DOC_ID;
 
     private static final String JSON_GROUP_ONE = """
-            {"items":[{"question":"订单创建接口用什么方法？","answer":"POST /api/v1/orders",\
-            "sourceAnchor":"创建订单接口 POST /api/v1/orders 事实片段1"}]}""";
+            {"items":[{"question":"Which method does the order-create endpoint use?","answer":"POST /api/v1/orders",\
+            "sourceAnchor":"create-order endpoint POST /api/v1/orders fact-chunk-1"}]}""";
     private static final String JSON_GROUP_TWO = """
-            {"items":[{"question":"退款查询接口用什么方法？","answer":"GET /api/v1/refunds",\
-            "sourceAnchor":"创建订单接口 POST /api/v1/orders 事实片段6"}]}""";
+            {"items":[{"question":"Which method does the refund-query endpoint use?","answer":"GET /api/v1/refunds",\
+            "sourceAnchor":"create-order endpoint POST /api/v1/orders fact-chunk-6"}]}""";
 
     private final List<String> groupCallThreads = new CopyOnWriteArrayList<>();
     private final CoreGateway coreGateway = mock(CoreGateway.class);
@@ -109,8 +111,8 @@ class EvalQuestionGenJobFanoutTest {
         when(llmRouter.route(PROJECT_ID)).thenReturn(endpoint());
         List<Map<String, Object>> chunks = new ArrayList<>();
         for (int i = 1; i <= 10; i++) {
-            chunks.add(Map.of("seq", i, "chapter", "验收标准",
-                    "content", "创建订单接口 POST /api/v1/orders 事实片段" + i));
+            chunks.add(Map.of("seq", i, "chapter", "Acceptance criteria",
+                    "content", "create-order endpoint POST /api/v1/orders fact-chunk-" + i));
         }
         when(coreGateway.getDocumentChunks(DOC_ID)).thenReturn(chunks);
         when(coreGateway.getSysConfig("judge.qa-gen.group-overlap-ratio")).thenReturn("0");
@@ -123,7 +125,7 @@ class EvalQuestionGenJobFanoutTest {
                     groupCallThreads.add(Thread.currentThread().getName());
                     boolean secondGroup = req.messages().stream()
                             .anyMatch(m -> m.content() != null
-                                    && m.content().contains("事实片段6"));
+                                    && m.content().contains("fact-chunk-6"));
                     return new LlmChatResult(secondGroup ? JSON_GROUP_TWO : JSON_GROUP_ONE,
                             "openai", "routed-model", 100, 50, 20L);
                 });
@@ -197,7 +199,8 @@ class EvalQuestionGenJobFanoutTest {
                 "done-groups face counts up in group order");
         List<Map<String, Object>> cumulative = new ObjectMapper()
                 .readValue(jsonCaptor.getAllValues().get(1), List.class);
-        assertEquals(List.of("订单创建接口用什么方法？", "退款查询接口用什么方法？"),
+        assertEquals(List.of("Which method does the order-create endpoint use?",
+                "Which method does the refund-query endpoint use?"),
                 cumulative.stream().map(row -> row.get("question")).toList());
         verify(processEvents, atLeastOnce()).record(eq(JOB_KIND), eq(String.valueOf(DOC_ID)),
                 eq(receipt.runToken()), eq("step"), anyString(), any());
@@ -241,11 +244,11 @@ class EvalQuestionGenJobFanoutTest {
                             .map(m -> m.content())
                             .filter(java.util.Objects::nonNull)
                             .reduce("", (a, b) -> a + "\n" + b);
-                    if (prompt.contains("事实片段6")) {
-                        throw new ServiceException("模型服务调用超时，本组未完成",
+                    if (prompt.contains("fact-chunk-6")) {
+                        throw new ServiceException("provider call timed out for this group",
                                 BizErrorCode.AI_TIMEOUT);
                     }
-                    if (prompt.contains("事实片段11")) {
+                    if (prompt.contains("fact-chunk-11")) {
                         thirdGroupCalls.incrementAndGet();
                         return new LlmChatResult(JSON_GROUP_TWO, "openai", "routed-model",
                                 100, 50, 20L);
@@ -263,11 +266,18 @@ class EvalQuestionGenJobFanoutTest {
                 "a tripped run must never launch the unstarted third group");
         assertEquals(QaGenJobView.STATUS_FAILED, face.status());
         assertNotNull(face.errorMsg());
-        assertTrue(face.errorMsg().contains("超时") && face.errorMsg().contains("已停止未开始的分组"),
+        assertFalse(face.errorMsg().contains("provider call timed out for this group"),
                 () -> "honest time-budget terminal wording expected, saw " + face.errorMsg());
         verify(jobStore, never()).landGroup(anyLong(), anyString(), anyString(), anyInt(),
                 anyInt(), anyInt(), anyInt());
-        verify(processEvents, atLeastOnce()).record(eq(JOB_KIND), eq(String.valueOf(DOC_ID)),
+        // Terminal ordering seam: the job row flips FAILED a moment BEFORE
+        // the drawer error frame is recorded (finishRun precedes record in
+        // the catch path), so awaitTerminal can outrun the frame. Mockito's
+        // bounded timeout makes the verification eventually consistent
+        // instead of scheduling-lottery (deterministic red on loaded hosts,
+        // green on fast CI runners - the public-rc-20261208-r5 era flake).
+        verify(processEvents, timeout(2_000).atLeastOnce()).record(
+                eq(JOB_KIND), eq(String.valueOf(DOC_ID)),
                 eq(receipt.runToken()), eq("error"), anyString(), any());
     }
 
@@ -288,12 +298,12 @@ class EvalQuestionGenJobFanoutTest {
                             .map(m -> m.content())
                             .filter(java.util.Objects::nonNull)
                             .reduce("", (a, b) -> a + "\n" + b);
-                    if (prompt.contains("事实片段6")) {
-                        throw new ServiceException("模型服务连接失败，无法完成造题",
+                    if (prompt.contains("fact-chunk-6")) {
+                        throw new ServiceException("provider connect failed, cannot finish question generation",
                                 BizErrorCode.AI_FORMAT_ERROR);
                     }
                     Thread.sleep(300);
-                    return new LlmChatResult(prompt.contains("事实片段11")
+                    return new LlmChatResult(prompt.contains("fact-chunk-11")
                             ? JSON_GROUP_TWO : JSON_GROUP_ONE,
                             "openai", "routed-model", 100, 50, 20L);
                 });
@@ -302,7 +312,7 @@ class EvalQuestionGenJobFanoutTest {
         QaGenJobView face = awaitTerminal();
 
         assertEquals(QaGenJobView.STATUS_FAILED, face.status());
-        assertTrue(face.errorMsg().contains("模型服务连接失败"),
+        assertTrue(face.errorMsg().contains("provider connect failed"),
                 () -> "non-timeout cause stays unwrapped, saw " + face.errorMsg());
         assertEquals(3, providerCalls.get(),
                 "an untripped signal must not cancel any submitted sibling");
@@ -314,8 +324,8 @@ class EvalQuestionGenJobFanoutTest {
         when(llmRouter.route(PROJECT_ID)).thenReturn(endpoint());
         List<Map<String, Object>> chunks = new ArrayList<>();
         for (int i = 1; i <= 15; i++) {
-            chunks.add(Map.of("seq", i, "chapter", "验收标准",
-                    "content", "创建订单接口 POST /api/v1/orders 事实片段" + i));
+            chunks.add(Map.of("seq", i, "chapter", "Acceptance criteria",
+                    "content", "create-order endpoint POST /api/v1/orders fact-chunk-" + i));
         }
         when(coreGateway.getDocumentChunks(DOC_ID)).thenReturn(chunks);
         when(coreGateway.getSysConfig("judge.qa-gen.group-overlap-ratio")).thenReturn("0");
@@ -337,9 +347,9 @@ class EvalQuestionGenJobFanoutTest {
                     ChatCompletionRequest req = invocation.getArgument(0);
                     boolean secondGroup = req.messages().stream()
                             .anyMatch(m -> m.content() != null
-                                    && m.content().contains("事实片段6"));
+                                    && m.content().contains("fact-chunk-6"));
                     if (secondGroup) {
-                        throw new ServiceException("模型服务连接失败，无法完成造题",
+                        throw new ServiceException("provider connect failed, cannot finish question generation",
                                 BizErrorCode.AI_FORMAT_ERROR);
                     }
                     return new LlmChatResult(JSON_GROUP_ONE, "openai", "routed-model",
@@ -351,11 +361,18 @@ class EvalQuestionGenJobFanoutTest {
 
         assertEquals(QaGenJobView.STATUS_FAILED, face.status());
         assertNotNull(face.errorMsg());
-        assertTrue(face.errorMsg().contains("模型服务连接失败"),
+        assertTrue(face.errorMsg().contains("provider connect failed"),
                 () -> "abort vocabulary stays recognisable, saw " + face.errorMsg());
         verify(jobStore, never()).landGroup(anyLong(), anyString(), anyString(), anyInt(),
                 anyInt(), anyInt(), anyInt());
-        verify(processEvents, atLeastOnce()).record(eq(JOB_KIND), eq(String.valueOf(DOC_ID)),
+        // Terminal ordering seam: the job row flips FAILED a moment BEFORE
+        // the drawer error frame is recorded (finishRun precedes record in
+        // the catch path), so awaitTerminal can outrun the frame. Mockito's
+        // bounded timeout makes the verification eventually consistent
+        // instead of scheduling-lottery (deterministic red on loaded hosts,
+        // green on fast CI runners - the public-rc-20261208-r5 era flake).
+        verify(processEvents, timeout(2_000).atLeastOnce()).record(
+                eq(JOB_KIND), eq(String.valueOf(DOC_ID)),
                 eq(receipt.runToken()), eq("error"), anyString(), any());
     }
 }

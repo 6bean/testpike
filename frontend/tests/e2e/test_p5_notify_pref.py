@@ -11,6 +11,7 @@ from conftest import (
     mk_tester,
     sql_query,
 )
+from conftest import MOUNT_BUDGET_MS
 from playwright.sync_api import expect
 
 
@@ -53,7 +54,7 @@ def _goto_prefs_tab(page):
     page.goto(f"{page.url.split('#')[0]}#/notifications", wait_until="domcontentloaded")
     expect(page.locator('[data-test="notif-center-page"]')).to_be_visible(timeout=15000)
     page.get_by_role("tab", name="订阅设置").click()
-    expect(page.locator('[data-test="pref-panel"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="pref-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
 
 def _switch(page, event_type):
@@ -95,7 +96,7 @@ def test_p5_pref_unsubscribes_real_event(logged_in, api_client, collectors, uniq
 
         inject_user_token(page, username, TESTER_PASSWORD)
         _goto_prefs_tab(page)
-        expect(_switch(page, "DEFECT_CLOSED")).to_be_visible(timeout=10000)
+        expect(_switch(page, "DEFECT_CLOSED")).to_be_visible(timeout=MOUNT_BUDGET_MS)
         _expect_switch_on(page, "DEFECT_CLOSED")
         expect(page.locator('[data-test="pref-label-DEFECT_CLOSED"] .el-tag')).to_have_count(0)
         _expect_switch_off(page, "EXECUTOR_ONLINE")
@@ -124,7 +125,7 @@ def test_p5_pref_unsubscribes_real_event(logged_in, api_client, collectors, uniq
 
         page.get_by_role("tab", name="通知列表").click()
         row = page.locator('[data-test="notif-table"] tbody tr').filter(has_text="缺陷已关闭").first
-        expect(row).to_be_visible(timeout=10000)
+        expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         assert_no_errors(collectors, "TC-P5-01 pref filters real event")
         tapp.close()
@@ -150,7 +151,7 @@ def test_p5_forced_events_grayed_and_api_rejected(logged_in, api_client, collect
 
         for ev in ("LOGIN_LOCKED", "LOGIN_SESSION_REVOKE", "REVIEW_TIMEOUT", "ENV_UNHEALTHY"):
             sw = _switch(page, ev)
-            expect(sw).to_be_visible(timeout=10000)
+            expect(sw).to_be_visible(timeout=MOUNT_BUDGET_MS)
             expect(sw).to_have_class(re.compile(r"is-disabled"), timeout=5000)
             expect(page.locator(f'[data-test="pref-label-{ev}"] .el-tag')).to_contain_text("强制")
 

@@ -6,6 +6,7 @@ import pytest
 from playwright.sync_api import expect
 
 from conftest import assert_no_errors, sql_query
+from conftest import MOUNT_BUDGET_MS
 
 
 pytestmark = pytest.mark.xdist_group("kb_gate")
@@ -137,7 +138,7 @@ def test_kb_gate_ui_switch_roundtrip(logged_in, api_client, collectors):
         page.fill('input[data-test="project-search"]', uname)
         page.press('input[data-test="project-search"]', "Enter")
         row = page.locator('[data-test="project-table"] tbody tr').filter(has_text=uname).first
-        expect(row).to_be_visible(timeout=10000)
+        expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)
         row.locator('[data-test="ra-edit"]').click()
         sw = page.locator(KB_SWITCH)
         expect(sw).to_be_visible(timeout=5000)
@@ -155,7 +156,7 @@ def test_kb_gate_ui_switch_roundtrip(logged_in, api_client, collectors):
         page.fill('input[data-test="project-search"]', uname)
         page.press('input[data-test="project-search"]', "Enter")
         row = page.locator('[data-test="project-table"] tbody tr').filter(has_text=uname).first
-        expect(row).to_be_visible(timeout=10000)
+        expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)
         row.locator('[data-test="ra-edit"]').click()
         expect(sw).to_be_visible(timeout=5000)
         assert "is-checked" not in (sw.get_attribute("class") or ""), \

@@ -17,9 +17,9 @@ from conftest import (
     BASE_URL,
     assert_no_errors,
     inject_token,
-    nav_to,
     purge_project,
     sql_query,
+    open_exec_task_detail,
 )
 from playwright.sync_api import expect
 
@@ -136,20 +136,7 @@ def test_execution_failure_detail_opens_ledger_on_the_attribution_face(page, col
         case_id = _mk_case(api_client, pid, f"视觉入口用例_{uniq}")
         tid = _mk_failed_task(pid, case_id, f"第 2 步断言文本与产品返回不一致_{uniq}")
 
-        inject_token(page)
-        nav_to(page, "执行与试运行", "/execution", '[data-test="execution-root"]', submenu="执行测试")
-        page.locator('[data-test="project-ctx-select"]').click()
-        option = page.locator(".el-select-dropdown:visible .el-select-dropdown__item:visible").filter(
-            has_text=name).first
-        expect(option).to_be_visible(timeout=5000)
-        option.click()
-        table = page.locator('[data-test="exec-task-table"]')
-        expect(table).to_be_visible(timeout=15000)
-        row = table.locator("tbody tr").filter(has_text=f"#{tid}").first
-        expect(row).to_be_visible(timeout=20000)
-        row.locator('[data-test="exec-task-detail"]').click()
-        dlg = page.locator('[data-test="exec-detail-dialog"]')
-        expect(dlg).to_be_visible(timeout=10000)
+        dlg = open_exec_task_detail(page, name, tid)
 
         door = dlg.locator('[data-test="exec-vision-ledger-btn"]')
         expect(door).to_be_visible(timeout=15000)

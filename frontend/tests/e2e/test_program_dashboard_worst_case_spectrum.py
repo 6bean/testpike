@@ -1,6 +1,6 @@
 
 
-from conftest import (
+from conftest import (MOUNT_BUDGET_MS, 
     BASE_URL,
     attach_program_project,
     create_program,
@@ -73,13 +73,13 @@ def test_dashboard_serves_every_project_under_the_worst_scale_lens(
         # Worst-scale posture: the feed carries all 30 projects, the table
         # windows them client-side. The account lives in the pager total, the
         # first page renders exactly one window, the next page the remainder.
-        expect(rows.first).to_be_visible(timeout=20000)
-        expect(rows).to_have_count(DASHBOARD_PAGE_SIZE, timeout=20000)
+        expect(rows.first).to_be_visible(timeout=MOUNT_BUDGET_MS)
+        expect(rows).to_have_count(DASHBOARD_PAGE_SIZE, timeout=MOUNT_BUDGET_MS)
         expect(pager).to_be_visible()
         expect(pager).to_contain_text(str(PROGRAM_PROJECTS))
         expect(page.locator('[data-test="dashboard-window"]')).to_be_visible()
         pager.locator(".btn-next").click()
-        expect(rows).to_have_count(PROGRAM_PROJECTS - DASHBOARD_PAGE_SIZE, timeout=20000)
+        expect(rows).to_have_count(PROGRAM_PROJECTS - DASHBOARD_PAGE_SIZE, timeout=MOUNT_BUDGET_MS)
 
         # Caliber footnotes are reference material: folded until asked for. The
         # fold anchor is excluded from the registry-row prefix so the two
@@ -91,11 +91,11 @@ def test_dashboard_serves_every_project_under_the_worst_scale_lens(
         expect(calibers).to_have_count(0)
         fold.click()
         expect(fold).to_have_attribute("aria-expanded", "true")
-        expect(calibers.first).to_be_visible(timeout=10000)
+        expect(calibers.first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         assert calibers.count() > 0
         # Back to page 1 so the drilldown row index matches the seeded project.
         pager.locator(".btn-prev").click()
-        expect(rows).to_have_count(DASHBOARD_PAGE_SIZE, timeout=20000)
+        expect(rows).to_have_count(DASHBOARD_PAGE_SIZE, timeout=MOUNT_BUDGET_MS)
 
         # Drilldown: the cases link must open the list page WITH the lens id
         # in the query and the list request must carry it server-side.
@@ -104,9 +104,9 @@ def test_dashboard_serves_every_project_under_the_worst_scale_lens(
         # strict-mode locator must scope to one row — the seeded-cases row.
         rows.nth(0).locator('[data-test="dashboard-drill-cases"]').click()
         expect(page).to_have_url(
-            f"{BASE_URL}/#/cases?programId={prog_id}", timeout=15000)
+            f"{BASE_URL}/#/cases?programId={prog_id}", timeout=MOUNT_BUDGET_MS)
         rows_after = page.locator(".el-table__body .el-table__row")
-        expect(rows_after.first).to_be_visible(timeout=20000)
+        expect(rows_after.first).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         def _cases_carried():
             return [u for u in drill_reqs if f"programId={prog_id}" in u]
@@ -133,7 +133,7 @@ def test_dashboard_without_a_lens_guides_and_calls_zero_overview(
     reqs = _watch_api_requests(page, "program-overview")
     page.goto(f"{BASE_URL}/#/program-dashboard", wait_until="domcontentloaded")
     page.reload(wait_until="domcontentloaded")
-    expect(page.locator('[data-test="dashboard-no-lens"]')).to_be_visible(timeout=15000)
+    expect(page.locator('[data-test="dashboard-no-lens"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     expect(page.get_by_text("先在顶栏选择一个项目集").first).to_be_visible()
     expect(page.get_by_text("顶栏").first).to_be_visible()
     expect(page.locator('[data-test="dashboard-project-table"]')).to_have_count(0)

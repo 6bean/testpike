@@ -4,7 +4,7 @@ import socket
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from conftest import assert_no_errors, nav_to, row_cmd, sql_query
+from conftest import assert_no_errors, nav_to, row_cmd, sql_query, MOUNT_BUDGET_MS
 from playwright.sync_api import expect
 
 
@@ -95,7 +95,7 @@ def test_tool_test_run_roundtrip(logged_in, collectors, api_client, uniq):
         nav_to(page, "工具管理", "/tools", '[data-test="tool-list-page"]', submenu="AI 能力")
 
         _search_row(page, doc_name)
-        expect(_search_row(page, doc_name)).to_be_visible(timeout=10000)
+        expect(_search_row(page, doc_name)).to_be_visible(timeout=MOUNT_BUDGET_MS)
         doc_row = _search_row(page, doc_name)
         more = doc_row.locator('[data-test="ra-more"]')
         if more.count() > 0:
@@ -115,7 +115,7 @@ def test_tool_test_run_roundtrip(logged_in, collectors, api_client, uniq):
         api_body = (resp_info.value.json() or {}).get("data") or {}
         assert api_body.get("success") is True, f"成功链路接口体异常: {api_body}"
         result = page.locator('[data-test="tool-run-result"]')
-        expect(result).to_be_visible(timeout=10000)
+        expect(result).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="tool-run-success-tag"]')).to_contain_text("执行成功")
         expect(page.locator('[data-test="tool-run-output"]')).to_contain_text("pong")
         assert any('"q":1' in b for _, b in _SEEN), f"假目标未收到入参: {_SEEN}"
@@ -130,7 +130,7 @@ def test_tool_test_run_roundtrip(logged_in, collectors, api_client, uniq):
         _search_row(page, name)
         row_cmd(page, _search_row(page, name), "invocations")
         expect(page.locator('[data-test="tool-inv-dialog"]')).to_be_visible(timeout=5000)
-        expect(page.locator('[data-test="tool-inv-table"]')).to_contain_text("用户", timeout=10000)
+        expect(page.locator('[data-test="tool-inv-table"]')).to_contain_text("用户", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         page.click('[data-test="tool-inv-dialog"] .el-dialog__headerbtn')
 
         bad_url_tid = _create_exec_tool(

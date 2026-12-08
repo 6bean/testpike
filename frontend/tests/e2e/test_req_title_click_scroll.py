@@ -17,6 +17,7 @@ matches the CaseListView baseline.
 import re
 
 from conftest import assert_no_errors
+from conftest import MOUNT_BUDGET_MS
 from issues_monitor import assert_no_browser_issues
 from playwright.sync_api import expect
 from test_requirement_batch_handoff import _mk_requirement, _open_req_page, _sweep_project
@@ -38,7 +39,7 @@ def test_plain_cell_click_keeps_scroll_position(page, collectors, api_client, un
             _mk_requirement(api_client, pid, f"滚动谱需求标题{i}_{uniq}，标题足够长以触发省略")
         page.set_viewport_size({"width": 1280, "height": 800})
         _open_req_page(page, pid)
-        expect(page.locator("[data-test='req-table'] tbody tr.el-table__row")).to_have_count(10, timeout=15000)
+        expect(page.locator("[data-test='req-table'] tbody tr.el-table__row")).to_have_count(10, timeout=MOUNT_BUDGET_MS)
 
         # Fixture truth: the table must overflow horizontally here, else the
         # defect cannot manifest and this leg would be a silent pass.
@@ -83,7 +84,7 @@ def test_page_state_rides_the_url_and_survives_reload(page, collectors, api_clie
             _mk_requirement(api_client, pid, f"URL谱需求{i:02d}_{uniq}")
         page.set_viewport_size({"width": 1440, "height": 900})
         _open_req_page(page, pid)
-        expect(page.locator("[data-test='req-table'] tbody tr.el-table__row")).to_have_count(10, timeout=15000)
+        expect(page.locator("[data-test='req-table'] tbody tr.el-table__row")).to_have_count(10, timeout=MOUNT_BUDGET_MS)
 
         # keyword filter -> URL carries it -> reload keeps input value + rows
         kw = f"URL谱需求20_{uniq}"
@@ -92,16 +93,16 @@ def test_page_state_rides_the_url_and_survives_reload(page, collectors, api_clie
         expect(page).to_have_url(re.compile("keyword="), timeout=5000)
         expect(page.locator("[data-test='req-table'] tbody tr.el-table__row").first).to_contain_text("URL谱需求2", timeout=8000)
         page.reload(wait_until="domcontentloaded")
-        expect(page.locator("[data-test='req-filter-keyword']")).to_have_value(kw, timeout=10000)
+        expect(page.locator("[data-test='req-filter-keyword']")).to_have_value(kw, timeout=MOUNT_BUDGET_MS)
 
         # page 2 -> URL page=2 -> reload lands on page 2
         page.locator("[data-test='req-filter-keyword']").fill("")
         page.locator("[data-test='req-search']").click()
-        expect(page.locator("[data-test='req-table'] tbody tr.el-table__row")).to_have_count(10, timeout=10000)
+        expect(page.locator("[data-test='req-table'] tbody tr.el-table__row")).to_have_count(10, timeout=MOUNT_BUDGET_MS)
         page.locator("[data-test='req-pagination'] .el-pager li", has_text="3").click()
         expect(page).to_have_url(re.compile(r"[?&]page=3"), timeout=5000)
         page.reload(wait_until="domcontentloaded")
-        expect(page.locator("[data-test='req-pagination'] .el-pager li.is-active")).to_have_text("3", timeout=10000)
+        expect(page.locator("[data-test='req-pagination'] .el-pager li.is-active")).to_have_text("3", timeout=MOUNT_BUDGET_MS)
 
         # size ladder -> URL size + remembered per user
         page.locator("[data-test='req-pagination'] .el-pagination__sizes").click()
@@ -116,7 +117,7 @@ def test_page_state_rides_the_url_and_survives_reload(page, collectors, api_clie
         expect(page).to_have_url(re.compile("sortBy=updated_at"), timeout=5000)
         page.reload(wait_until="domcontentloaded")
         th = page.locator("[data-test='req-table'] th.is-sortable", has_text="更新时间")
-        expect(th).to_have_count(1, timeout=10000)
+        expect(th).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         active = th.evaluate("(el)=>el.className + '|' + [...el.querySelectorAll('span')].map(s=>s.className).join(',')")
         assert ("ascending" in active or "descending" in active), f"sort caret lost after reload: {active}"
 

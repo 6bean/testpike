@@ -1,5 +1,4 @@
 
-import time
 import uuid
 
 import httpx
@@ -14,6 +13,7 @@ from conftest import (
     assert_no_errors,
     sql_query,
 )
+from conftest import MOUNT_BUDGET_MS
 from dialog_geom import gauge_dialog
 
 pytestmark = pytest.mark.timeout(300)
@@ -53,7 +53,7 @@ def open_self_check(page, executor_name):
     expect(card).to_be_visible(timeout=15000)
     card.locator('[data-test="executor-self-check-btn"]').click()
     drawer = page.locator('[data-test="self-check-drawer"]')
-    expect(drawer).to_be_visible(timeout=10000)
+    expect(drawer).to_be_visible(timeout=MOUNT_BUDGET_MS)
     return drawer
 
 
@@ -82,7 +82,7 @@ def test_t345b_self_check_report_one_screen(page, collectors):
         register_executor(bare)
 
         page.goto(f"{BASE_URL}#/execution", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="execution-root"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="execution-root"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         drawer = open_self_check(page, full)
         head = drawer.locator('[data-test="self-check-head"]')

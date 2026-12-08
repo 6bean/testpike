@@ -22,7 +22,6 @@ import json
 import re
 import time
 
-import pytest
 from playwright.sync_api import expect
 
 from conftest import assert_no_errors, BASE_URL, MOUNT_BUDGET_MS
@@ -101,9 +100,9 @@ def _open_batch_mode(page, pid, name, rows):
     if name not in (ctx.text_content() or ""):
         page.reload(wait_until="domcontentloaded", timeout=60000)
         page.wait_for_selector("[data-test=ai-gen-form]", timeout=60000)
-    expect(ctx).to_contain_text(name, timeout=20000)
+    expect(ctx).to_contain_text(name, timeout=MOUNT_BUDGET_MS)
     page.locator("[data-test=ai-gen-mode]").get_by_text("批量生成").click()
-    page.wait_for_selector("[data-test=ai-gen-batch-form]", timeout=15000)
+    page.wait_for_selector("[data-test=ai-gen-batch-form]", timeout=MOUNT_BUDGET_MS)
     for idx in range(rows):
         if idx > 0:
             page.locator("[data-test=ai-gen-batch-add]").click()
@@ -135,8 +134,8 @@ def test_preview_stop_freezes_enumeration(logged_in, api_client, collectors, uni
     page.route(PREVIEW_GET, on_preview_get)
 
     page.locator("[data-test=ai-gen-preview-start]").click()
-    expect(page.locator("[data-test=ai-gen-scenario-panel]")).to_be_visible(timeout=20000)
-    expect(page.locator("[data-test=ai-gen-preview-row-1]")).to_be_visible(timeout=20000)
+    expect(page.locator("[data-test=ai-gen-scenario-panel]")).to_be_visible(timeout=MOUNT_BUDGET_MS)
+    expect(page.locator("[data-test=ai-gen-preview-row-1]")).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
     page.locator("[data-test=ai-gen-preview-stop]").click()
     receipt = page.locator(".el-message").filter(has_text="已停止")
@@ -184,7 +183,7 @@ def test_batch_list_follows_newest_row_and_pauses_on_scroll(logged_in, api_clien
     page.reload(wait_until="domcontentloaded", timeout=60000)
     listing = page.locator("[data-test=ai-gen-batch-items]")
     expect(listing).to_be_visible(timeout=30000)
-    expect(page.locator("[data-test=ai-gen-batch-item-19]")).to_have_count(1, timeout=20000)
+    expect(page.locator("[data-test=ai-gen-batch-item-19]")).to_have_count(1, timeout=MOUNT_BUDGET_MS)
 
     # Second poll changes the tail row: the list keeps the newest row in view.
     page.wait_for_timeout(2600)
@@ -273,7 +272,7 @@ def test_retry_failed_items_only_touches_ticked_rows(logged_in, api_client, coll
     expect(page.locator("[data-test=ai-gen-batch-items]")).to_be_visible(timeout=30000)
 
     selectors = page.locator("[data-test=ai-gen-batch-select]")
-    expect(selectors).to_have_count(3, timeout=20000)
+    expect(selectors).to_have_count(3, timeout=MOUNT_BUDGET_MS)
     for idx in range(3):
         selectors.nth(idx).click()
 

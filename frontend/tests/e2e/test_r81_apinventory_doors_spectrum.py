@@ -97,7 +97,7 @@ def test_r81_apinventory_doors_spectrum(page, collectors, api_client, uniq):
 
         # ── Door 1: URL-pull dialog (never submitted, closed by its cancel) ──
         url_btn = page.locator('[data-test="api-inventory-url-btn"]')
-        expect(url_btn).to_be_enabled(timeout=20000)
+        expect(url_btn).to_be_enabled(timeout=MOUNT_BUDGET_MS)
         url_btn.click()
         url_dlg = page.locator('[data-test="api-inventory-url-dialog"]')
         expect(url_dlg).to_be_visible(timeout=MOUNT_BUDGET_MS)

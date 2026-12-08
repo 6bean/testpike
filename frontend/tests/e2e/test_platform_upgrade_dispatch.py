@@ -33,6 +33,7 @@ import pytest
 from conftest import (ADMIN_PASSWORD, API_BASE, BASE_URL, api_login,
                       assert_no_errors, open_journey_leaf, slot_port_offset,
                       sql_query)
+from conftest import MOUNT_BUDGET_MS
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(420)
@@ -140,10 +141,10 @@ def test_platform_upgrade_dispatch_flow(page, collectors):
         assert "确认发起平台升级" in box.inner_text(), \
             f"write-gate confirm copy drifted: {box.inner_text()[:120]}"
         box.locator('button:has-text("确认发起")').click()
-        expect(page.locator(".el-message--success").first).to_contain_text("已下发", timeout=10000)
+        expect(page.locator(".el-message--success").first).to_contain_text("已下发", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
         band = page.locator('[data-test="upgrade-platform-status-band"]')
-        expect(band.first).to_be_visible(timeout=10000)
+        expect(band.first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         _wait_until(lambda: any(s in band.inner_text()
                                 for s in ("待领取", "已领取", "执行中")),
                     20, "live status band")

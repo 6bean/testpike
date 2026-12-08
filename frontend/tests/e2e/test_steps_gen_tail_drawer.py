@@ -26,6 +26,7 @@ import sys
 
 import pytest
 from conftest import assert_no_errors
+from conftest import MOUNT_BUDGET_MS
 from issues_monitor import assert_no_browser_issues
 from playwright.sync_api import expect
 
@@ -34,7 +35,9 @@ from playwright.sync_api import expect
 sys.path.insert(0, os.path.abspath(
     os.path.join(os.path.dirname(__file__), "..", "..", "..", "tools", "verification")))
 from _l3_db import sweep_scratch_project  # noqa: E402
-from script_seed import base_doc, mk_case, mk_project, open_detail, save_doc  # noqa: E402
+from script_seed import (base_doc, mk_case, mk_project, open_detail,
+                        regen_door, save_doc)
+# noqa: E402
 from test_f2_extraction import sql  # noqa: E402  (shared psql single source)
 
 TAIL_ROWS_WORST = 120
@@ -84,27 +87,20 @@ def test_steps_gen_tail_drawer(logged_in, api_client, collectors, uniq, _hard_he
         open_detail(page, case_id)
 
         # --- act on the real door: the regen POST hands back the taskId ---
-        regen = page.locator('[data-test="detail-script-regen"]')
-        expect(regen).to_be_visible(timeout=15000)
-        expect(regen).to_be_enabled(timeout=15000)
-        with page.expect_response(
-                lambda r: "/script/regenerate" in r.url and r.status == 200,
-                timeout=20000) as resp_info:
-            regen.click()
+        resp = regen_door(page)
         # The overwrite guard fires only for a hand-edited script
         # (generated_by=4, pinned by test_b12_regen_overwrite_guard_dialog).
         # This fixture seeds the AI initial state (generated_by=1), so the
         # dialog staying away IS the contract — asserted, not wrapped in a
         # conditional (iron law 5d).
         expect(page.locator(".el-message-box")).to_have_count(0, timeout=3000)
-        resp = resp_info.value
         body = resp.json()
         task_id = (body.get("data") or {}).get("taskId") or (body.get("data") or {}).get("id")
         assert task_id, f"regen door returned no task handle: {body}"
 
         # --- attach: the drawer is bound the moment the task is ---
         drawer = page.locator('[data-test="task-tail-drawer"]')
-        expect(drawer).to_be_visible(timeout=10000)
+        expect(drawer).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="task-tail-list"]')).to_be_visible()
 
         # --- live road: rows landed after the attach reach the DOM within 3s ---
@@ -118,7 +114,7 @@ def test_steps_gen_tail_drawer(logged_in, api_client, collectors, uniq, _hard_he
 
         # --- red anchor: the error frame is one click away and lands visible ---
         anchor = page.locator('[data-test="task-tail-error-anchor"]')
-        expect(anchor).to_be_visible(timeout=10000)
+        expect(anchor).to_be_visible(timeout=MOUNT_BUDGET_MS)
         anchor.click()
         error_row = page.locator(".task-tail-row.level-error")
         expect(error_row).to_have_count(1)
@@ -138,7 +134,7 @@ def test_steps_gen_tail_drawer(logged_in, api_client, collectors, uniq, _hard_he
                         for i in range(TAIL_ROWS_WORST)])
         rows = page.locator('[data-test^="task-tail-row-"]')
         expect(rows).to_have_count(
-            TAIL_ROWS_WORST + 3, timeout=20000)
+            TAIL_ROWS_WORST + 3, timeout=MOUNT_BUDGET_MS)
         assert "分片 119 解析完成" in rows.last.inner_text()
 
         # --- degraded road: kill the stream door, the poll road keeps growing ---
@@ -146,7 +142,7 @@ def test_steps_gen_tail_drawer(logged_in, api_client, collectors, uniq, _hard_he
         page.route(stream, lambda route: route.abort())
         _seed(task_id, [("step", "断线后仍可送达", None)])
         expect(page.locator('[data-test^="task-tail-row-"]')).to_have_count(
-            TAIL_ROWS_WORST + 4, timeout=20000)
+            TAIL_ROWS_WORST + 4, timeout=MOUNT_BUDGET_MS)
         assert "断线后仍可送达" in page.locator(".task-tail-row").last.inner_text()
         page.unroute(stream)
 
@@ -158,7 +154,7 @@ def test_steps_gen_tail_drawer(logged_in, api_client, collectors, uniq, _hard_he
         # candidate in PROGRESS .
         page.reload(wait_until="domcontentloaded")
         expect(page.locator('[data-test="detail-script-json"]')).to_be_visible(
-            timeout=15000)
+            timeout=MOUNT_BUDGET_MS)
         assert "goto" in page.locator('[data-test="detail-script-json"]').inner_text()
         expect(page.locator('[data-test="task-tail-drawer"]')).to_have_count(0)
 

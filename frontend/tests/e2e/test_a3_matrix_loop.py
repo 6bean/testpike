@@ -116,8 +116,8 @@ def test_a3_matrix_generate_loop(logged_in, api_client, collectors, uniq):
         page.goto(f"{BASE_URL}/#/report?projectId={pid}&tab=coverage", wait_until="domcontentloaded")
         expect(page).to_have_url(re.compile(rf".*/#/report\?projectId={pid}&tab=coverage$"))
         _select_project_no_drift(page, pid, pname)
-        expect(page.locator('[data-test="matrix-covered"]')).to_have_text("1", timeout=20000)
-        expect(page.locator('[data-test="matrix-uncovered"]')).to_have_text("0", timeout=20000)
+        expect(page.locator('[data-test="matrix-covered"]')).to_have_text("1", timeout=MOUNT_BUDGET_MS)
+        expect(page.locator('[data-test="matrix-uncovered"]')).to_have_text("0", timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="matrix-table"]')).to_contain_text(case_no, timeout=15000)
         row = page.locator(f'[data-test="matrix-table"] tbody tr:has-text("{req_title}")')
         check = row.locator('[data-test="matrix-cell-check"]').first

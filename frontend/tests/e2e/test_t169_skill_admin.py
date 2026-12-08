@@ -5,6 +5,7 @@ from conftest import (
     nav_to,
     sql_query,
 )
+from conftest import MOUNT_BUDGET_MS
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 from playwright.sync_api import expect
 
@@ -47,7 +48,7 @@ def _search_row(page, name):
 def test_skill_admin_page_smoke(logged_in, collectors):
     page = logged_in
     nav_to(page, "SKILL 管理", "/skills", '[data-test="skill-list-page"]', submenu="AI 能力")
-    expect(page.locator('[data-test="skill-table"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="skill-table"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     expect(page.locator('[data-test="skill-keyword"]')).to_be_visible()
     expect(page.locator('[data-test="skill-create-btn"]')).to_be_visible()
     assert_no_errors(collectors, "SKILL 管理页冒烟")
@@ -85,7 +86,7 @@ def test_skill_admin_full_chain(logged_in, collectors, api_client, uniq):
             "已创建并提交审批", timeout=8000)
 
         page.goto(f"{BASE_URL}/#/skills", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="skill-list-page"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="skill-list-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         row = _search_row(page, name)
         assert "待审批" in row.inner_text(), f"reload 后状态未持久化: {row.inner_text()}"
         sid = int(sql_query(f"SELECT id FROM tp_skill WHERE name='{name}'"))
@@ -131,7 +132,7 @@ def test_skill_admin_full_chain(logged_in, collectors, api_client, uniq):
         cur = api_client.get(f"/skills/{sid}").json()["data"]
         api_client.post(f"/skills/{sid}/approve?expectedVersion={cur['version']}")
         page.goto(f"{BASE_URL}/#/skills", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="skill-list-page"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="skill-list-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         row = _search_row(page, name)
         row.locator('[data-test="ra-more"]').click()
         page.locator('.el-dropdown-menu__item:visible', has_text="版本历史").first.click()
@@ -148,7 +149,7 @@ def test_skill_admin_full_chain(logged_in, collectors, api_client, uniq):
         page.keyboard.press("Escape")
 
         page.goto(f"{BASE_URL}/#/skills", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="skill-list-page"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="skill-list-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         row = _search_row(page, name)
         row.locator('[data-test="ra-retire"]').click()
         box = page.locator(".el-message-box")

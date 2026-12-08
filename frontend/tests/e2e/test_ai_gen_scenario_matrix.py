@@ -182,12 +182,12 @@ def test_scenario_matrix_readback_clear_repick_submit_expansion(logged_in, api_c
         "at least one scenario per row is the contract"
     )
     panel_count = page.locator('[data-test="ai-gen-scenario-count"]')
-    expect(panel_count).to_contain_text(str(total_scenarios), timeout=10_000)
+    expect(panel_count).to_contain_text(str(total_scenarios), timeout=MOUNT_BUDGET_MS)
 
     # Default state is fully selected: clear everything (submit must go disabled
     # with zero expansion), then re-pick a small set across two rows.
     page.locator('[data-test="ai-gen-scenario-none"]').click()
-    expect(page.locator('[data-test="ai-gen-batch-submit"]')).to_be_disabled(timeout=10_000)
+    expect(page.locator('[data-test="ai-gen-batch-submit"]')).to_be_disabled(timeout=MOUNT_BUDGET_MS)
     picked = 0
     row1 = _expand_row(page, 1)
     cbs1 = row1.locator(CHECKBOX)
@@ -200,7 +200,7 @@ def test_scenario_matrix_readback_clear_repick_submit_expansion(logged_in, api_c
     assert cbs2.count() >= 1, "row 2 must enumerate at least 1 scenario for the pick fixture"
     cbs2.nth(0).click()
     picked += 1
-    expect(page.locator('[data-test="ai-gen-batch-submit"]')).to_be_enabled(timeout=10_000)
+    expect(page.locator('[data-test="ai-gen-batch-submit"]')).to_be_enabled(timeout=MOUNT_BUDGET_MS)
 
     with page.expect_request(
         lambda r: "/ai/batch-generate" in r.url and r.method == "POST"
