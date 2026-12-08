@@ -186,6 +186,20 @@ watch(page, () => {
   if (props.modelValue) void load()
 })
 
+// Scope sync: the host page can resolve the project after this drawer has
+// already read (a deep-linked projectId follows the header fallback, and a
+// header switch while the drawer is open re-points the page scope). The
+// visible list must follow the scope, never keep the former project's
+// directory on screen.
+watch(
+  () => props.projectId,
+  () => {
+    if (!props.modelValue) return
+    page.value = 1
+    void load()
+  },
+)
+
 function fmtUpdated(iso: string): string {
   return String(iso || '').replace('T', ' ').substring(0, 16)
 }

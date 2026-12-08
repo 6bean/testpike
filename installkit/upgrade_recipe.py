@@ -53,6 +53,7 @@ from pathlib import Path
 import host_ports
 import image_relay
 import migrate_apply
+import mock_door
 import progress
 import resource_tiers
 import s1_bootstrap
@@ -666,6 +667,14 @@ def cmd_probe(args):
                 head = "unknown"
             print("upgrade verified: admin answers at %s (head %s); login and "
                   "demo entry follow the first-install guide" % (url, head))
+            # mock serving-door ledger: advisory card reachability
+            # check after the rollout, so an upgrade that changes the web image
+            # or the mock keys reports the door state instead of leaving the
+            # URL card silently pointing at a firewalled traffic port.
+            try:
+                mock_door.cmd_check(argparse.Namespace(repo_root=str(REPO_ROOT), strict=False))
+            except Exception as e:  # never let the ledger break the probe verdict
+                print("mock door ledger skipped: %s" % e)
             return 0
         time.sleep(5)
     print("admin service still not answering at %s within the probe window — look "

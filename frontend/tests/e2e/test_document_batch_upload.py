@@ -266,12 +266,20 @@ def _wait_document_status(api_client, doc_id, want=1, budget_s=90):
     raise AssertionError(f"document {doc_id} not status={want} within {budget_s}s")
 
 
-def _set_row(drawer, name):
-    rows = drawer.locator('[data-test="doc-set-row"]')
-    for i in range(rows.count()):
-        if rows.nth(i).locator('[data-test="doc-set-row-name"]').inner_text() == name:
-            return rows.nth(i)
-    raise AssertionError(f"document set {name!r} missing from the current drawer page")
+def _set_row(drawer, name, budget_s=20):
+    """Locate a set row in the drawer, riding out the host page's project-scope
+    follow-up: a deep-linked projectId can resolve after the drawer's first
+    read, and the drawer re-reads on scope change, so poll until the row is
+    rendered instead of asserting on the first snapshot."""
+    deadline = time.monotonic() + budget_s
+    while True:
+        rows = drawer.locator('[data-test="doc-set-row"]')
+        for i in range(rows.count()):
+            if rows.nth(i).locator('[data-test="doc-set-row-name"]').inner_text() == name:
+                return rows.nth(i)
+        if time.monotonic() >= deadline:
+            raise AssertionError(f"document set {name!r} missing from the current drawer page")
+        time.sleep(1)
 
 
 def test_single_upload_pending_parse_is_never_a_failure(logged_in, api_client, tmp_path, uniq, collectors):
