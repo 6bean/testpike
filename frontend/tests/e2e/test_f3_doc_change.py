@@ -1,11 +1,10 @@
 
 import os
 import re
-import subprocess
 import tempfile
 import time
 
-from conftest import ADMIN_PASSWORD, BASE_URL, assert_no_errors, inject_user_token, sql_query  # noqa: F401
+from conftest import ADMIN_PASSWORD, BASE_URL, MOUNT_BUDGET_MS, assert_no_errors, inject_user_token, sql_query  # noqa: F401
 from playwright.sync_api import expect
 
 import httpx
@@ -13,7 +12,7 @@ import pytest
 
 pytestmark = pytest.mark.timeout(240)
 
-API_BASE = os.environ.get("TP_E2E_API_BASE", "http://localhost:8081/api/v1")
+from conftest import API_BASE  # slot-aware base; the local env fallback pointed at the main slot
 
 
 def _sql(q: str) -> str:
@@ -100,12 +99,12 @@ def test_f3_doc_change_review_queue(page, collectors, api_client, uniq):
             .to_be_visible(timeout=20000)
 
         row_v2 = page.locator('[data-test="doc-table"] tbody tr').filter(has_text=title).first
-        expect(row_v2.locator('[data-test="ra-reanalyze"]')).to_be_visible(timeout=10000)
+        expect(row_v2.locator('[data-test="ra-reanalyze"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         row_v2.locator('[data-test="ra-reanalyze"]').click()
         expect(page.locator('.el-message--success').filter(has_text="变更分析完成").first)\
             .to_be_visible(timeout=20000)
         ana_row = page.locator('[data-test="doc-change-table"] tbody tr').first
-        expect(ana_row).to_be_visible(timeout=10000)
+        expect(ana_row).to_be_visible(timeout=MOUNT_BUDGET_MS)
         ana_id = _sql("SELECT max(id) FROM tp_doc_change_analysis WHERE project_id = " + str(pid))
         assert ana_id, "分析行未落库"
         expect(ana_row.locator('[data-test="doc-change-status"]')).to_have_text("待复核")
@@ -169,10 +168,7 @@ def test_f3_doc_change_review_queue(page, collectors, api_client, uniq):
             _sql(f"DELETE FROM tp_notification WHERE project_id = {pid}")
             ids = _sql(f"SELECT id FROM tp_document WHERE project_id = {pid}")
             for i in ids.splitlines():
-                subprocess.run(["docker", "exec", "testpike-postgres", "psql", "-U", "testpike",
-                                "-d", "testpike", "-tAc",
-                                f"DELETE FROM tp_document_chunk WHERE document_id = {i}"],
-                               capture_output=True)
+                _sql(f"DELETE FROM tp_document_chunk WHERE document_id = {i}")
             _sql(f"DELETE FROM tp_document WHERE project_id = {pid}")
         except Exception:
             pass
@@ -236,9 +232,9 @@ def _pregen_and_wait_drafts(page, row, pid):
     expect(page.locator('.el-message--success').filter(has_text="已生成").first) \
         .to_be_visible(timeout=40000)
     receipt = page.locator('[data-test="doc-change-draft-receipt"]')
-    expect(receipt).to_be_visible(timeout=10000)
+    expect(receipt).to_be_visible(timeout=MOUNT_BUDGET_MS)
     door = receipt.locator('[data-test="doc-change-draft-go"]')
-    expect(door).to_contain_text("去对话确认", timeout=10000)
+    expect(door).to_contain_text("去对话确认", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
     deadline = time.time() + 150
     landed = 0
     while time.time() < deadline:
@@ -272,10 +268,7 @@ def _purge_with_chat(api_client, pid):
         except Exception:
             time.sleep(4)
     for i in _sql(f"SELECT id FROM tp_document WHERE project_id = {pid}").splitlines():
-        subprocess.run(["docker", "exec", "testpike-postgres", "psql", "-U", "testpike",
-                        "-d", "testpike", "-tAc",
-                        f"DELETE FROM tp_document_chunk WHERE document_id = {i}"],
-                       capture_output=True)
+        _sql(f"DELETE FROM tp_document_chunk WHERE document_id = {i}")
     _sql(f"DELETE FROM tp_document WHERE project_id = {pid}")
     api_client.delete(f"/projects/{pid}")
     api_client.delete(f"/projects/{pid}/purge?force=true")
@@ -296,7 +289,7 @@ def test_f3_pregen_receipt_and_affected_case_names(page, collectors, api_client,
         # Affected cases resolve lazily to real titles — never a bare id chip
         # while the case exists (fallback wording only for vanished cases).
         affected = detail.locator('[data-test="doc-change-affected"]')
-        expect(affected).to_be_visible(timeout=10000)
+        expect(affected).to_be_visible(timeout=MOUNT_BUDGET_MS)
         chips = affected.locator('[data-test="doc-change-case-chip"]')
         expect(chips.first).to_contain_text(case_title, timeout=15000)
         assert chips.filter(has_text="用例已不可用").count() == 0, \
@@ -338,7 +331,7 @@ def test_f3_draft_session_deeplink_lands_pending_confirmation(page, collectors, 
         card = page.locator('[data-test="chat-draft-card"]').first
         expect(card).to_be_visible(timeout=60000)
         confirm = card.locator('[data-test="chat-draft-confirm"]')
-        expect(confirm).to_be_visible(timeout=10000)
+        expect(confirm).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # Landing on the session must not mutate the requirement by itself.
         st = _sql(f"SELECT status || '/' || version FROM tp_requirement WHERE id = {req_id}")

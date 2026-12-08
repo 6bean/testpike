@@ -228,4 +228,36 @@ class OpenAiCompatClientStreamTest {
         assertEquals(1, events.size());
         assertEquals("partial", events.get(0).text());
     }
+
+    @Test
+    void streamedReasoningFragmentsAreReassembledIntoTheResult() throws IOException {
+        List<String> lines = List.of(
+                "data: {\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"thi\"}}]}",
+                "data: {\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"nking\"}}]}",
+                "data: {\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_9\","
+                        + "\"function\":{\"name\":\"tap\",\"arguments\":\"{}\"}}]}}]}",
+                "data: [DONE]");
+        HttpServer server = startStreamStub(lines, 200, new AtomicReference<>(), new AtomicReference<>());
+        List<LlmStreamEvent> events = new ArrayList<>();
+
+        LlmChatResult result = clientFor(server).chatStream(request(), "openai", events::add);
+
+        // Events keep streaming as before; the aggregated result additionally
+        // carries the reassembled reasoning so the next round can replay it.
+        assertEquals(2, events.size());
+        assertEquals("thinking", result.reasoningContent());
+        assertEquals(1, result.toolCalls().size());
+    }
+
+    @Test
+    void streamWithoutReasoningFragmentsHonestNull() throws IOException {
+        List<String> lines = List.of(
+                "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"ok\"}}]}",
+                "data: [DONE]");
+        HttpServer server = startStreamStub(lines, 200, new AtomicReference<>(), new AtomicReference<>());
+
+        LlmChatResult result = clientFor(server).chatStream(request(), "openai", e -> { });
+
+        org.junit.jupiter.api.Assertions.assertNull(result.reasoningContent());
+    }
 }

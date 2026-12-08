@@ -4,6 +4,7 @@ import com.sixbean.testpike.core.CoreApplication;
 import com.sixbean.testpike.core.cluster.api.dto.ExecutorPoolScaleSettings;
 import com.sixbean.testpike.core.config.domain.component.ConfigCacheHolder;
 import com.sixbean.testpike.core.cluster.domain.component.ExecutorPoolScaleSettingsReader;
+import com.sixbean.testpike.core.support.SysConfigRowSnapshot;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -55,14 +56,21 @@ class ExecutorPoolScaleSettingsTest {
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
+    private SysConfigRowSnapshot clusterKeysSnapshot;
+
     @BeforeEach
-    @AfterEach
     void dropOverrideRows() {
-        // Remove any override rows so each test starts from the shipped seed, then let the
-        // cache re-read on first touch.
-        jdbcTemplate.update("DELETE FROM tp_sys_config WHERE config_key = ANY(?)",
-                (Object) ALL_KEYS.toArray(String[]::new));
-        ALL_KEYS.forEach(configCacheHolder::remove);
+        // Snapshot the shipped rows, then drop them so each test starts from the
+        // key-absent posture; the close window restores every row field-for-field.
+        clusterKeysSnapshot = SysConfigRowSnapshot.captureAndClear(
+                jdbcTemplate, configCacheHolder, ALL_KEYS);
+    }
+
+    @AfterEach
+    void restoreShippedClusterRows() {
+        if (clusterKeysSnapshot != null) {
+            clusterKeysSnapshot.restore(jdbcTemplate, configCacheHolder);
+        }
     }
 
     private void put(String key, String value) {

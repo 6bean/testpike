@@ -2,10 +2,10 @@
 import httpx
 from playwright.sync_api import expect
 
-from conftest import assert_no_errors, nav_to, row_cmd, sql_query
+from conftest import assert_no_errors, nav_to, row_cmd, sql_query, MOUNT_BUDGET_MS, core_base_url
 
 
-CORE_BASE = "http://localhost:8083"
+CORE_BASE = core_base_url()
 CASES_MENU = "用例管理"
 
 
@@ -73,7 +73,7 @@ def test_q3_detect_badge_and_tooltip(logged_in, api_client, collectors):
         row = page.locator('[data-test="case-table"] tbody tr').filter(has_text=flips["caseNo"])
         expect(row).to_have_count(1, timeout=15000)
         badge = row.locator('[data-test="case-flaky-badge"]')
-        expect(badge).to_be_visible(timeout=10000)
+        expect(badge).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(badge).to_contain_text("不稳定")
 
         badge.hover()
@@ -106,11 +106,11 @@ def test_q3_one_click_isolate_release_persist(logged_in, api_client, collectors)
 
         row_cmd(page, row.first, "flaky-isolate")
         expect(page.locator(".el-message").filter(has_text="已隔离")).to_be_visible(timeout=5000)
-        expect(row.locator('[data-test="case-flaky-badge"]')).to_be_visible(timeout=10000)
+        expect(row.locator('[data-test="case-flaky-badge"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         _to_case_list(page, pid, pname, case["caseNo"])
         row = page.locator('[data-test="case-table"] tbody tr').filter(has_text=case["caseNo"])
-        expect(row.locator('[data-test="case-flaky-badge"]')).to_be_visible(timeout=10000)
+        expect(row.locator('[data-test="case-flaky-badge"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         d = api_client.get(f"/cases/{case['id']}").json()["data"]
         assert d["flaky"] == 1 and "不稳定" in (d["flakyReason"] or ""), f"API 隔离态: {d}"
 
@@ -118,9 +118,9 @@ def test_q3_one_click_isolate_release_persist(logged_in, api_client, collectors)
         expect(page.locator(".el-message").filter(has_text="已解除隔离")).to_be_visible(timeout=5000)
         _to_case_list(page, pid, pname, case["caseNo"])
         row = page.locator('[data-test="case-table"] tbody tr').filter(has_text=case["caseNo"])
-        expect(row.locator('[data-test="case-flaky-badge"]')).to_have_count(0, timeout=10000)
+        expect(row.locator('[data-test="case-flaky-badge"]')).to_have_count(0, timeout=MOUNT_BUDGET_MS)
         row.first.locator('[data-test="ra-more"]').click()
-        expect(page.locator('[data-test="ra-flaky-isolate"]:visible').first).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="ra-flaky-isolate"]:visible').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.keyboard.press("Escape")
         d2 = api_client.get(f"/cases/{case['id']}").json()["data"]
         assert d2["flaky"] == 0 and d2["flakyReason"] is None, f"API 解除态: {d2}"

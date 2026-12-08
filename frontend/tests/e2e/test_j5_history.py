@@ -2,7 +2,7 @@
 import pytest
 from playwright.sync_api import expect
 
-from conftest import (
+from conftest import (MOUNT_BUDGET_MS, DEMO_BASE_URL, 
     BASE_URL,
     FIXTURE_LOGIN_REQ,
     ai_generate_api,
@@ -15,7 +15,7 @@ from conftest import (
 
 pytestmark = pytest.mark.timeout(1200)
 
-FIXTURES_URL = "http://localhost:8899/"
+FIXTURES_URL = f"{DEMO_BASE_URL}/"
 
 
 def _mk_project(api, uniq):
@@ -64,8 +64,8 @@ def test_j5_case_exec_history(logged_in, api_client, collectors, uniq):
     wait_case_status(api_client, case_id, 3)
 
     page.goto(f"{BASE_URL}/#/cases/{case_id}", wait_until="domcontentloaded")
-    expect(page.locator('[data-test="case-history-block"]')).to_be_visible(timeout=10000)
-    expect(page.locator('[data-test="case-history-count"]')).to_contain_text("2 次", timeout=10000)
+    expect(page.locator('[data-test="case-history-block"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
+    expect(page.locator('[data-test="case-history-count"]')).to_contain_text("2 次", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
     expect(page.locator('[data-test="case-history-table"] tbody tr')).to_have_count(2)
     rows = page.locator('[data-test="case-history-table"] tbody tr')
     expect(rows.nth(0).locator('[data-test="history-status"]')).to_contain_text("成功")
@@ -80,7 +80,7 @@ def test_j5_case_exec_history(logged_in, api_client, collectors, uniq):
 
     if sp["fail_mode"] == "dead-url":
         shot = rows.nth(1).locator('[data-test="history-screenshot"]').first
-        expect(shot).to_be_visible(timeout=10000)
+        expect(shot).to_be_visible(timeout=MOUNT_BUDGET_MS)
         shot.click()
         expect(page.locator(".el-image-viewer__wrapper")).to_be_visible(timeout=5000)
         page.keyboard.press("Escape")
@@ -89,8 +89,8 @@ def test_j5_case_exec_history(logged_in, api_client, collectors, uniq):
         expect(rows.nth(1).locator('[data-test="history-screenshot"]')).to_have_count(0)
 
     page.reload(wait_until="domcontentloaded")
-    expect(page.locator('[data-test="case-history-block"]')).to_be_visible(timeout=10000)
-    expect(page.locator('[data-test="case-history-count"]')).to_contain_text("2 次", timeout=10000)
+    expect(page.locator('[data-test="case-history-block"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
+    expect(page.locator('[data-test="case-history-count"]')).to_contain_text("2 次", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
     expect(page.locator('[data-test="case-history-table"] tbody tr')).to_have_count(2)
     expect(page.locator('[data-test="case-history-table"] tbody tr').nth(1)
           .locator('[data-test="history-status"]')).to_contain_text("失败")

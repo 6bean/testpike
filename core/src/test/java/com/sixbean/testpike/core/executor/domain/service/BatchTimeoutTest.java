@@ -24,6 +24,7 @@ import com.sixbean.testpike.core.script.domain.service.ScriptService;
 import com.sixbean.testpike.core.support.SharedDbFixtureSweep;
 import com.sixbean.testpike.common.exception.BizErrorCode;
 import com.sixbean.testpike.common.exception.ServiceException;
+import com.sixbean.testpike.core.support.SysConfigRowSnapshot;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -75,8 +76,23 @@ class BatchTimeoutTest {
     /** Fixed-name fixture project family (see FIXTURE_PROJECT_NAME_PREFIXES) owned by this suite. */
     private static final List<String> FIXTURE_PROJECT_NAME_PREFIXES = List.of("项目I4");
 
+    private SysConfigRowSnapshot shippedKeysSnapshot;
+
     @BeforeEach
+    void openTimeoutWindow() {
+        shippedKeysSnapshot = SysConfigRowSnapshot.captureAndClear(
+                jdbcTemplate, configCacheHolder, List.of(CASE_TIMEOUT_KEY));
+        cleanTables();
+    }
+
     @AfterEach
+    void closeTimeoutWindow() {
+        cleanTables();
+        if (shippedKeysSnapshot != null) {
+            shippedKeysSnapshot.restore(jdbcTemplate, configCacheHolder);
+        }
+    }
+
     void cleanTables() {
         // R37 fixture-scoped teardown : every seeded row hangs off
         // the I4 project-name family (exec tasks/batches through the project-keyed
@@ -101,15 +117,9 @@ class BatchTimeoutTest {
         jdbcTemplate.update("DELETE FROM tp_executor WHERE name LIKE 'ex-i4%'");
         SharedDbFixtureSweep.byProjectList(jdbcTemplate,
                 List.of("tp_data_pool_item"), family);
-        // Anti-pollution: drop leftover config rows AND evict the in-process cache entry.
-        // ConfigCacheHolder is loaded once at startup and only synced by the ConfigService
-        // write path, so a raw DELETE below bypasses it and leaves the shipped seed value
-        // (exec.case-timeout-minutes='60' seeded by the timeout-keys migration), which
-        // would make the "missing key falls back to 10 minutes" assertion read 60.
-        // After remove(), get() returns null and TimeoutConfigSupport truly takes the
-        // default branch.
-        jdbcTemplate.update("DELETE FROM tp_sys_config WHERE config_key = ?", CASE_TIMEOUT_KEY);
-        configCacheHolder.remove(CASE_TIMEOUT_KEY);
+        // The shipped exec.case-timeout-minutes row is dropped and cache-evicted by the
+        // snapshot window (openTimeoutWindow), so the "missing key falls back to 10
+        // minutes" branch reads null here; the close window restores the shipped row.
     }
 
     private long createProject(String code) {

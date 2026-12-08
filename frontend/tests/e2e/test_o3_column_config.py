@@ -3,7 +3,7 @@ import re
 
 from playwright.sync_api import expect
 
-from conftest import assert_no_errors, inject_token, nav_to
+from conftest import MOUNT_BUDGET_MS, assert_no_errors, inject_token, nav_to
 
 
 
@@ -28,7 +28,7 @@ def _goto_cases(page, proj_name):
     nav_to(page, "用例管理", "/cases", '[data-test="case-table"]', submenu="设计用例")
     page.locator("[data-test=project-ctx-select]").click()
     page.locator(".el-select-dropdown:visible .el-select-dropdown__item:visible").filter(has_text=proj_name).first.click()
-    expect(page.locator('[data-test="case-table"] tbody tr').first).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="case-table"] tbody tr').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
 
 def _headers(page):
@@ -69,7 +69,7 @@ def test_o3_hide_column_persist(page, collectors, api_client, uniq):
         nav_to(page, "用例管理", "/cases", '[data-test="case-table"]', submenu="设计用例")
         page.locator("[data-test=project-ctx-select]").click()
         page.locator(".el-select-dropdown:visible .el-select-dropdown__item:visible").filter(has_text=f"O3列配置项目_{uniq}").first.click()
-        expect(page.locator('[data-test="case-table"] tbody tr').first).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="case-table"] tbody tr').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(_col_header(page, "用例阶段")).to_have_count(0, timeout=5000)
         _reset(page)
         expect(_col_header(page, "用例阶段")).to_have_count(1, timeout=5000)
@@ -102,7 +102,7 @@ def test_o3_reorder_column_persist(page, collectors, api_client, uniq):
         nav_to(page, "用例管理", "/cases", '[data-test="case-table"]', submenu="设计用例")
         page.locator("[data-test=project-ctx-select]").click()
         page.locator(".el-select-dropdown:visible .el-select-dropdown__item:visible").filter(has_text=f"O3调序项目_{uniq}").first.click()
-        expect(page.locator('[data-test="case-table"] tbody tr').first).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="case-table"] tbody tr').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         after = header_titles()
         assert after == mid, f"reload 后顺序丢失: {mid} -> {after}"
         assert_no_errors(collectors, "O3 列调序持久化")
@@ -118,7 +118,7 @@ def test_o3_width_drag_persist(page, collectors, api_client, uniq):
     inject_token(page)
     try:
         _goto_cases(page, f"O3列宽项目_{uniq}")
-        expect(page.locator(".el-select-dropdown:visible")).to_have_count(0, timeout=10000)
+        expect(page.locator(".el-select-dropdown:visible")).to_have_count(0, timeout=MOUNT_BUDGET_MS)
         th = page.locator('[data-test="case-table"] thead th').filter(has_text="编号").first
         box = th.bounding_box()
         assert box and box["width"] > 50
@@ -141,7 +141,7 @@ def test_o3_width_drag_persist(page, collectors, api_client, uniq):
         nav_to(page, "用例管理", "/cases", '[data-test="case-table"]', submenu="设计用例")
         page.locator("[data-test=project-ctx-select]").click()
         page.locator(".el-select-dropdown:visible .el-select-dropdown__item:visible").filter(has_text=f"O3列宽项目_{uniq}").first.click()
-        expect(page.locator('[data-test="case-table"] tbody tr').first).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="case-table"] tbody tr').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         th2 = page.locator('[data-test="case-table"] thead th').filter(has_text="编号").first
         w2 = th2.bounding_box()["width"]
         assert abs(w2 - new_w) < 10, f"reload 后列宽丢失: {new_w} -> {w2}"
@@ -168,7 +168,7 @@ def test_o3_pin_and_density(page, collectors, api_client, uniq):
         nav_to(page, "用例管理", "/cases", '[data-test="case-table"]', submenu="设计用例")
         page.locator("[data-test=project-ctx-select]").click()
         page.locator(".el-select-dropdown:visible .el-select-dropdown__item:visible").filter(has_text=f"O3固定项目_{uniq}").first.click()
-        expect(page.locator('[data-test="case-table"] tbody tr').first).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="case-table"] tbody tr').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         th2 = page.locator('[data-test="case-table"] thead th').filter(has_text="编号").first
         expect(th2).to_have_class(re.compile("fixed-column--left"), timeout=5000)
         expect(page.locator('[data-test="case-table"]')).to_have_class(re.compile("el-table--small"), timeout=5000)

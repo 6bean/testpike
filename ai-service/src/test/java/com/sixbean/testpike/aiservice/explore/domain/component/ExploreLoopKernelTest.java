@@ -9,6 +9,7 @@ import com.sixbean.testpike.aiservice.gen.infrastructure.remote.CoreGateway;
 import com.sixbean.testpike.aiservice.gen.infrastructure.remote.ToolFcAssemblyRemoteItem;
 import com.sixbean.testpike.aiservice.llm.api.dto.ChatCompletionRequest;
 import com.sixbean.testpike.aiservice.llm.api.dto.ChatMessage;
+import com.sixbean.testpike.aiservice.llm.api.dto.ChatToolDef;
 import com.sixbean.testpike.aiservice.llm.domain.LlmChatResult;
 import com.sixbean.testpike.aiservice.llm.domain.LlmToolCall;
 import com.sixbean.testpike.aiservice.llm.domain.component.AiCallLogWriter;
@@ -941,8 +942,9 @@ class ExploreLoopKernelTest {
                 "parking writes exactly one status back, actual=" + STATUS_BODIES);
         assertTrue(STATUS_BODIES.get(0).contains("\"status\":6"),
                 "a clarify call parks the session awaiting an answer, actual=" + STATUS_BODIES.get(0));
-        assertTrue(sentRequests.get(0).toString().contains("chat.clarify"),
-                "the card definition must be mounted on the exploration plan");
+        assertTrue(sentRequests.get(0).toString().contains("chat_clarify"),
+                "the card definition must be mounted on the exploration plan "
+                        + "(under its provider-legal wire alias)");
         assertTrue(ACT_CALLS.isEmpty(), "a card executes nothing: no act may be submitted");
         assertTrue(STEP_CALLS.isEmpty(), "a card journals no step: it is not an action");
     }
@@ -991,5 +993,62 @@ class ExploreLoopKernelTest {
                         + sentRequests);
         assertTrue(STATUS_BODIES.isEmpty(),
                 "the parked status stays untouched, actual=" + STATUS_BODIES);
+    }
+
+    /**
+     * Wire-name contract (survey window r1530 root cause): strict providers
+     * reject the WHOLE request with HTTP 400 when any tools[].function.name
+     * breaks ^[A-Za-z0-9_-]{1,64}$ (the observed violation was the mounted
+     * chat.clarify card at index 5). The explore loop must ship the same
+     * provider-legal wire aliases the dialog runner ships (FcWireNames single
+     * source) while the plan index keeps the contract names routable.
+     */
+    @Test
+    void outboundRequestShipsOnlyProviderLegalWireNames() throws Exception {
+        setAssembly(item(11, "kb.http.fetch", 1, false));
+        scriptChain();
+        script.add(finalAnswer("GOAL_REACHED single round"));
+
+        kernel().run(session(null), ACTOR_ID);
+
+        assertEquals(1, sentRequests.size(), "run terminalizes in one round");
+        List<ChatToolDef> shipped = sentRequests.get(0).tools();
+        assertNotNull(shipped, "the mounted FC plan must ride the outbound request");
+        List<String> illegal = shipped.stream()
+                .map(def -> def.function().name())
+                .filter(name -> !name.matches("[A-Za-z0-9_-]{1,64}"))
+                .toList();
+        assertEquals(List.of(), illegal,
+                "every tools[].function.name must be provider-legal, actual="
+                        + shipped.stream().map(def -> def.function().name()).toList());
+        assertTrue(shipped.stream()
+                        .anyMatch(def -> "chat_clarify".equals(def.function().name())),
+                "the dotted clarify built-in must travel under its wire alias, actual="
+                        + shipped.stream().map(def -> def.function().name()).toList());
+        assertTrue(shipped.stream()
+                        .anyMatch(def -> "kb_http_fetch".equals(def.function().name())),
+                "the dotted catalog row must travel under its assembly wire alias");
+    }
+
+    /**
+     * Response-side contract of the same seam: the provider echoes the wire
+     * alias back, so the loop must invert-map the echoed name before the
+     * clarify predicate runs — otherwise the card falls through to the
+     * dispatcher and the parked session never reaches awaiting-answer(6).
+     */
+    @Test
+    void clarifyEchoedUnderWireAliasStillParksTheSession() {
+        scriptChain();
+        script.add(withTools(new LlmToolCall("c1", "chat_clarify",
+                "{\"question\":\"Which checkout path?\",\"options\":[\"Card\",\"Cash\"]}")));
+        script.add(finalAnswer("GOAL_REACHED must not be reached after parking"));
+
+        kernel().run(session(null), ACTOR_ID);
+
+        assertTrue(STATUS_BODIES.stream().anyMatch(b -> b.contains("\"status\":6")),
+                "a wire-aliased clarify echo must park the run, actual=" + STATUS_BODIES);
+        assertEquals(1, sentRequests.size(),
+                "parking ends the run without burning a further provider round, actual="
+                        + sentRequests.size());
     }
 }

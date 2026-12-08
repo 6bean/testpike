@@ -332,14 +332,66 @@ def test_docset_row_extract_opens_preview_and_running_set_is_gated(
 
         token = api_client.headers["Authorization"].split()[-1]
         doc_ids = []
+        # Residual corpus shape. A chunk lands a pending step with the
+        # zero-entry ledger note only when the extractor cannot cite one
+        # verbatim sentence out of it, so every block below is either a
+        # modal-verb requirement block (closes as done) or a thin metadata
+        # block without a behaviour verb, a numbered entry row or quotable
+        # prose (stays pending). The earlier shapes failed both ways: a six
+        # chunk document gave the coverage loop so little to do that it
+        # mined a validation item even out of the escaped tables, while
+        # descriptive metadata prose is citable text. This is the PRD-grade
+        # scale the shipped corpus (slot0 doc 10877) proves the gap against.
+        #
+        # Attribution fix (r12): the ledger row is keyed to the FIRST
+        # document of the set, and the read-side gap query joins chunk
+        # metadata with document_id = ledger document, so a thin block that
+        # stays pending under the sibling document can never surface on the
+        # ledger document's screen (r11 window proved it: both pending
+        # chunks belonged to document 2 while the ledger named document 1).
+        # All thin blocks therefore live only in document 1, and document 1
+        # carries 18 requirement blocks ahead of them so the coverage loop
+        # spends its rounds inside the ledger document's own tail.
+        # Document 2 keeps two requirement blocks so the set is still
+        # multi-document for the whole-set dispatch under test.
+        rich = [
+            ("库存同步", "库存同步任务必须每晚 02:00 执行，同步失败后应当进入 30 分钟重试窗口。"),  # no-cjk-keep: Chinese corpus text is the extraction input under test
+            ("订单取消", "订单在发货前必须允许用户自助取消，取消成功后应当释放占用的库存额度。"),  # no-cjk-keep: Chinese corpus text is the extraction input under test
+            ("优惠券校验", "结算时必须拒绝已过期优惠券，并记录拒绝原因供运营核对。"),  # no-cjk-keep: Chinese corpus text is the extraction input under test
+            ("价格精度", "商品价格必须保留两位小数，四舍五入规则需在配置中声明。"),  # no-cjk-keep: Chinese corpus text is the extraction input under test
+            ("权限隔离", "跨项目的数据查询必须校验调用方角色，越权请求应当被拒绝。"),  # no-cjk-keep: Chinese corpus text is the extraction input under test
+            ("批量导入", "批量导入必须逐行回执失败项，导入结果需可下载核对。"),  # no-cjk-keep: Chinese corpus text is the extraction input under test
+            ("消息通知", "任务失败时必须向负责人推送站内信，推送内容需包含失败原因。"),  # no-cjk-keep: Chinese corpus text is the extraction input under test
+            ("审计留痕", "配置项变更必须记录变更前后值与操作人，审计日志应保留 180 天。"),  # no-cjk-keep: Chinese corpus text is the extraction input under test
+            ("检索性能", "列表检索必须在 2 秒内返回，超时需提示用户缩小范围。"),  # no-cjk-keep: Chinese corpus text is the extraction input under test
+            ("数据归档", "历史执行记录必须按月归档，归档后仍可查询明细。"),  # no-cjk-keep: Chinese corpus text is the extraction input under test
+            ("会话保持", "登录会话必须在 30 分钟无操作后失效，失效前需提示用户续期。"),  # no-cjk-keep: Chinese corpus text is the extraction input under test
+            ("导出限额", "数据导出必须限制单次行数上限，超限需分批导出并提示进度。"),  # no-cjk-keep: Chinese corpus text is the extraction input under test
+            ("调度配置", "报表生成任务必须支持 cron 表达式配置，调度失败应当自动重试一次。"),  # no-cjk-keep: Chinese corpus text is the extraction input under test
+            ("敏感脱敏", "手机号与邮箱在日志和界面展示时必须脱敏，导出场景需提供掩码开关。"),  # no-cjk-keep: Chinese corpus text is the extraction input under test
+            ("版本回滚", "配置发布必须保留最近 5 个版本，回滚操作应当记录操作人与原因。"),  # no-cjk-keep: Chinese corpus text is the extraction input under test
+            ("并发控制", "同一台账的编辑必须使用乐观锁，冲突时需提示刷新后重试。"),  # no-cjk-keep: Chinese corpus text is the extraction input under test
+            ("附件校验", "上传附件必须校验文件类型标识与扩展名一致，校验失败需点名文件与原因。"),  # no-cjk-keep: Chinese corpus text is the extraction input under test
+            ("告警限频", "同类告警推送必须限频，5 分钟窗口内的重复告警应合并为一条。"),  # no-cjk-keep: Chinese corpus text is the extraction input under test
+        ]
+        thin = (
+            "## 文档签署\n\n|  |  |  |\n|---|---|---|\n|  |  |  |\n\n"  # no-cjk-keep: Chinese corpus text is the extraction input under test
+            "## 页码索引\n\n第 4 页 共 12 页\n第 5 页 共 12 页\n\n"  # no-cjk-keep: Chinese corpus text is the extraction input under test
+            "## 术语占位\n\n|  |  |\n|---|---|\n\n"  # no-cjk-keep: Chinese corpus text is the extraction input under test
+            "## 附件清单\n\n附件 1\n附件 2\n"  # no-cjk-keep: Chinese corpus text is the extraction input under test
+        )
+        # Document 1 (the ledger document): 18 requirement blocks + thin tail.
+        # Document 2 (sibling): 2 requirement blocks, no thin metadata blocks.
+        shapes = {1: rich, 2: rich[:2]}
         for i in (1, 2):
-            body = (
-                f"# 整集提取 {i} {uniq}\n\n"
-                f"## 库存同步\n\n库存同步每晚执行，失败重试窗口 30 分钟。\n"
-                f"唯一标记 setx-{i}-{uniq}。\n"
-            )
+            parts = [f"# 整集提取 {i} {uniq}\n\n"]  # no-cjk-keep: Chinese corpus text is the extraction input under test
+            for name, sentence in shapes[i]:
+                parts.append(
+                    f"## {name}\n\n{sentence}\n唯一标记 setx-{i}-{name}-{uniq}。\n\n")  # no-cjk-keep: Chinese corpus text is the extraction input under test
+            if i == 1:
+                parts.append(thin)
             doc_ids.append(upload_doc(
-                token, pid, f"e2e-setx-{i}-{uniq}.md", body,
+                token, pid, f"e2e-setx-{i}-{uniq}.md", "".join(parts),
                 category="REQUIREMENT_DOC")["id"])
         for doc_id in doc_ids:
             _wait_document_status(api_client, doc_id)

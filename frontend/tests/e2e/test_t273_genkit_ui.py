@@ -6,8 +6,10 @@ import uuid
 import httpx
 import pytest
 from conftest import (  # noqa: F401
+    MOUNT_BUDGET_MS,
     api_client,
     assert_no_errors,
+    core_base_url,
     logged_in,
     row_cmd,
     sql_query,
@@ -17,7 +19,7 @@ from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(180)
 
-CORE = "http://localhost:8083"
+CORE = core_base_url()
 
 
 def _select_option(page, trigger, option_text, popper_class):
@@ -65,7 +67,7 @@ def test_tool_genkit_form_roundtrip(logged_in, api_client, collectors, uniq):
     tid = None
     try:
         page.goto(page.url.split("#")[0] + "#/tools", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="tool-list-page"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="tool-list-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.locator('[data-test="tool-create-btn"]').click()
         dialog = page.locator('[data-test="tool-form-dialog"]')
         expect(dialog).to_be_visible()
@@ -78,7 +80,7 @@ def test_tool_genkit_form_roundtrip(logged_in, api_client, collectors, uniq):
         expect(fn_sel).to_be_visible(timeout=8000)
         fn_sel.click()
         fn_popper = page.locator(".tp-tool-form-genkit-fn-popper:visible")
-        expect(fn_popper.first).to_be_visible(timeout=10000)
+        expect(fn_popper.first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(fn_popper.locator(".el-select-group__title").first).to_be_visible()
         fn_popper.locator('.el-select-dropdown__item:has-text("md5")').first.click()
         hint = page.locator('[data-test="tool-form-genkit-hint"]')
@@ -122,15 +124,15 @@ def test_step_tree_gen_ref_insert(logged_in, api_client, collectors, uniq):
         page.goto(page.url.split("#")[0] + f"#/cases/{case_id}", wait_until="domcontentloaded")
         page.locator('[data-test="detail-script-tree-edit"]').click()
         dialog = page.locator('[data-test="step-tree-dialog"]')
-        expect(dialog).to_be_visible(timeout=10000)
+        expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
         dialog.locator('[data-test^="step-tree-row-"]').nth(1).click()
         gen_sel = dialog.locator('[data-test="step-tree-gen-ref"]')
         expect(gen_sel).to_be_visible(timeout=8000)
         gen_sel.click()
         gen_popper = page.locator(".el-select-dropdown:visible").last
-        expect(gen_popper).to_be_visible(timeout=10000)
+        expect(gen_popper).to_be_visible(timeout=MOUNT_BUDGET_MS)
         opt = gen_popper.locator('[data-test="step-tree-gen-opt-md5"]').first
-        expect(opt).to_be_visible(timeout=10000)
+        expect(opt).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(gen_popper.locator(".el-select-group__title").first).to_be_visible()
         opt.click()
         value_input = dialog.locator(
@@ -149,7 +151,7 @@ def test_step_tree_gen_ref_insert(logged_in, api_client, collectors, uniq):
 
         page.goto(page.url.split("#")[0] + f"#/cases/{case_id}", wait_until="domcontentloaded")
         page.locator('[data-test="detail-script-tree-edit"]').click()
-        expect(dialog).to_be_visible(timeout=10000)
+        expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
         dialog.locator('.el-tabs__item:has-text("源码")').first.click()
         expect(dialog.locator('[data-test="step-tree-source-text"]')).to_have_value(
             re.compile(re.escape("${gen.md5(text=)}")))

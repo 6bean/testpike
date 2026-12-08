@@ -147,4 +147,38 @@ class OpenAiCompatClientParseTest {
         assertEquals("m", r.model());
         assertTrue(r.latencyMs() >= 0);
     }
+
+    // ------------------------------------------------------------------
+    // Thinking-mode round-trip (survey root-cause triad, r1528): the parse
+    // face must keep the assistant round's reasoning_content so FC loops can
+    // replay it on the next request — strict providers answer 400 otherwise.
+    // Providers without the field honestly read null (key stays absent).
+    // ------------------------------------------------------------------
+
+    @Test
+    void parseCarriesReasoningContentAlongsideToolCalls() {
+        String body = """
+                {"model":"deepseek-reasoner","choices":[
+                  {"index":0,"message":{"role":"assistant","content":"",
+                     "reasoning_content":"plan: observe the order page",
+                     "tool_calls":[{"id":"c1","type":"function",
+                       "function":{"name":"page-snapshot","arguments":"{}"}}]},
+                   "finish_reason":"tool_calls"}],
+                 "usage":{"prompt_tokens":10,"completion_tokens":5}}
+                """;
+        LlmChatResult r = client.parse(body, "deepseek", "deepseek-reasoner", 5L);
+        assertEquals("plan: observe the order page", r.reasoningContent());
+        assertEquals(1, r.toolCalls().size());
+    }
+
+    @Test
+    void parseWithoutReasoningFieldHonestNull() {
+        String body = """
+                {"model":"gpt-4o-mini","choices":[
+                  {"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],
+                 "usage":{"prompt_tokens":1,"completion_tokens":1}}
+                """;
+        LlmChatResult r = client.parse(body, "openai", "gpt-4o-mini", 1L);
+        org.junit.jupiter.api.Assertions.assertNull(r.reasoningContent());
+    }
 }

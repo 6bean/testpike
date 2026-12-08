@@ -4,6 +4,7 @@ import com.sixbean.testpike.core.CoreApplication;
 import com.sixbean.testpike.core.config.domain.component.ConfigCacheHolder;
 import com.sixbean.testpike.core.support.SharedDbFixtureSweep;
 import com.sun.net.httpserver.HttpServer;
+import com.sixbean.testpike.core.support.SysConfigRowSnapshot;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -64,16 +65,21 @@ class BatchFeishuRoutingTest {
         port = server.getAddress().getPort();
     }
 
+    private SysConfigRowSnapshot notifyKeysSnapshot;
+
+    @BeforeEach
+    void snapshotShippedNotifyRows() {
+        notifyKeysSnapshot = SysConfigRowSnapshot.captureAndClear(jdbcTemplate, configCacheHolder,
+                List.of("notify.feishu.enabled", "notify.feishu.webhook",
+                        "notify.feishu.secret", "notify.web.base-url"));
+    }
+
     @AfterEach
-    void stopStubAndReset() {
+    void stopStubAndRestore() {
         if (server != null) {
             server.stop(0);
         }
-        for (String key : List.of("notify.feishu.enabled", "notify.feishu.webhook",
-                "notify.feishu.secret", "notify.web.base-url")) {
-            configCacheHolder.remove(key);
-            jdbcTemplate.update("DELETE FROM tp_sys_config WHERE config_key = ?", key);
-        }
+        notifyKeysSnapshot.restore(jdbcTemplate, configCacheHolder);
     }
 
     private void setConfig(String key, String value) {

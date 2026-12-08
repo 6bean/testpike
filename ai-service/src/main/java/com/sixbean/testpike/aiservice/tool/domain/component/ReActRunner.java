@@ -3,7 +3,6 @@ package com.sixbean.testpike.aiservice.tool.domain.component;
 import com.sixbean.testpike.aiservice.llm.api.dto.ChatCompletionRequest;
 import com.sixbean.testpike.aiservice.llm.api.dto.ChatMessage;
 import com.sixbean.testpike.aiservice.llm.api.dto.ChatToolDef;
-import com.sixbean.testpike.aiservice.llm.api.dto.ChatToolFunction;
 import com.sixbean.testpike.aiservice.llm.domain.LlmChatResult;
 import com.sixbean.testpike.aiservice.llm.domain.LlmToolCall;
 import com.sixbean.testpike.aiservice.llm.domain.component.LlmChatHandle;
@@ -391,7 +390,8 @@ public class ReActRunner {
                         counts[0], counts[1], false, handle.activeEndpoint());
             }
             rounds++;
-            messages.add(ChatMessage.assistantWithToolCalls(result.content(), calls));
+            messages.add(ChatMessage.assistantWithToolCalls(result.content(), calls,
+                    result.reasoningContent()));
             if (toolsClosed) {
                 // Converged turn: the tool list was closed, so a residual call
                 // shape is answered from the transcript instead of being
@@ -670,14 +670,7 @@ public class ReActRunner {
      */
     private static List<ChatToolDef> wireTools(List<ChatToolDef> tools,
                                                Map<String, String> wireByContract) {
-        List<ChatToolDef> wired = new ArrayList<>(tools.size());
-        for (ChatToolDef def : tools) {
-            ChatToolFunction fn = def.function();
-            String wire = wireByContract.getOrDefault(fn.name(), fn.name());
-            wired.add(new ChatToolDef(new ChatToolFunction(wire, fn.description(),
-                    fn.parameters())));
-        }
-        return wired;
+        return FcWireNames.alias(tools, wireByContract);
     }
 
     /**

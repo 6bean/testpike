@@ -45,7 +45,7 @@ public class StubCoreCaseClient implements CoreCaseClient {
                                         String sortBy, String sortDir, int page, int size,
                                         Boolean excellentOnly, long programId,
                                         String sourceFacet, Integer evidenceGrade,
-                                        String automationTarget) {
+                                        String automationTarget, Boolean overdue) {
         throw new UnsupportedOperationException("case list queries are not exercised by this unit test");
     }
 

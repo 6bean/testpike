@@ -79,6 +79,28 @@ def wait_extraction_ready(dialog, timeout_s: int = 150):
         timeout=timeout_s * 1000)
 
 
+def _dismiss_gen_offer(page) -> None:
+    """Close the post-confirm batch-generation offer before touching the page.
+
+    Landing fresh requirement points opens an ElMessageBox offering to carry
+    them into batch generation (document.genNewTitle). Its modal overlay
+    intercepts every click behind it, so journeys that stay on this page must
+    decline the offer explicitly: cancel writes nothing and keeps the
+    reviewer where they are, which preserves each spec's asserted semantics.
+    When no points were created the box never appears and this is a no-op.
+    """
+    offer = page.locator(".el-message-box")
+    try:
+        expect(offer).to_be_visible(timeout=10000)
+    except AssertionError:
+        return
+    cancel = offer.locator(
+        ".el-message-box__btns button.el-button:not(.el-button--primary)").first
+    expect(cancel).to_be_enabled(timeout=MOUNT_BUDGET_MS)
+    cancel.click()
+    expect(offer).to_be_hidden(timeout=MOUNT_BUDGET_MS)
+
+
 def test_f2_extraction_preview_confirm(page, collectors, api_client, uniq):
     pass
     pid = None
@@ -146,6 +168,7 @@ def test_f2_extraction_preview_confirm(page, collectors, api_client, uniq):
             '[data-test="extract-table"] tbody tr .el-checkbox.is-disabled')
         expect(disabled_cb.first).to_be_visible(timeout=5000)
 
+        _dismiss_gen_offer(page)
         dialog.locator('[data-test="extract-close-btn"]').click()
         page.wait_for_selector('[data-test="extract-dialog"]', state="hidden", timeout=MOUNT_BUDGET_MS)
         page.reload(wait_until="domcontentloaded")
@@ -423,6 +446,7 @@ def test_f2_reextract_tri_state_disposition(page, collectors, api_client, uniq):
         assert sql(f"SELECT count(*) FROM tp_requirement WHERE project_id={pid}"
                    f" AND id={id_keep}") == "1", "KEEP_AS_IS must leave the existing row intact"
 
+        _dismiss_gen_offer(page)
         dialog.locator('[data-test="extract-close-btn"]').click()
         page.wait_for_selector('[data-test="extract-dialog"]', state="hidden", timeout=MOUNT_BUDGET_MS)
         assert_no_errors(collectors, "F2 重提取三态处置门 全链")

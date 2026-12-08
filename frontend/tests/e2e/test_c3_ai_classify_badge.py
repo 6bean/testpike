@@ -2,7 +2,7 @@
 import time
 
 import pytest
-from conftest import (
+from conftest import (MOUNT_BUDGET_MS, 
     BASE_URL,
     assert_no_errors,
     inject_token,
@@ -57,10 +57,10 @@ def test_c3_ai_classify_badge(logged_in, api_client, collectors, uniq):
         table = page.locator('[data-test="exec-task-table"]')
         expect(table).to_be_visible(timeout=15000)
         row = table.locator("tbody tr").filter(has_text=f"#{t_cls}").first
-        expect(row).to_be_visible(timeout=10000)
+        expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)
         row.locator('[data-test="exec-task-detail"]').click()
         dlg = page.locator('[data-test="exec-detail-dialog"]')
-        expect(dlg).to_be_visible(timeout=10000)
+        expect(dlg).to_be_visible(timeout=MOUNT_BUDGET_MS)
         badge = dlg.locator('[data-test="exec-ai-class"]')
         expect(badge).to_be_visible(timeout=5000)
         expect(badge).to_contain_text("产品缺陷")
@@ -69,9 +69,9 @@ def test_c3_ai_classify_badge(logged_in, api_client, collectors, uniq):
         expect(dlg).to_be_hidden(timeout=5000)
 
         row2 = table.locator("tbody tr").filter(has_text=f"#{t_plain}").first
-        expect(row2).to_be_visible(timeout=10000)
+        expect(row2).to_be_visible(timeout=MOUNT_BUDGET_MS)
         row2.locator('[data-test="exec-task-detail"]').click()
-        expect(dlg).to_be_visible(timeout=10000)
+        expect(dlg).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(dlg.locator('[data-test="exec-error-block"]')).to_be_visible(timeout=5000)
         expect(dlg.locator('[data-test="exec-ai-class"]')).to_have_count(0)
         dlg.locator('[data-test="exec-detail-close"]').click()
@@ -81,7 +81,7 @@ def test_c3_ai_classify_badge(logged_in, api_client, collectors, uniq):
         hist = page.locator('[data-test="case-history-table"]')
         expect(hist).to_be_visible(timeout=15000)
         rows = hist.locator("tbody tr")
-        expect(rows).to_have_count(3, timeout=10000)
+        expect(rows).to_have_count(3, timeout=MOUNT_BUDGET_MS)
         expect(rows.nth(2).locator('[data-test="history-ai-class"]')).to_contain_text("产品缺陷")
         expect(rows.nth(0).locator('[data-test="history-ai-class"]')).to_have_count(0)
         expect(rows.nth(1).locator('[data-test="history-ai-class"]')).to_have_count(0)

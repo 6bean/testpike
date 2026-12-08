@@ -7,10 +7,10 @@ import httpx
 import pytest
 from playwright.sync_api import expect
 
-from conftest import API_BASE, BASE_URL, assert_no_errors, nav_to
+from conftest import API_BASE, BASE_URL, assert_no_errors, nav_to, MOUNT_BUDGET_MS, core_base_url
 
 
-CORE_BASE = "http://localhost:8083"
+CORE_BASE = core_base_url()
 KEY_ENABLED = "testpike.notify.webhook-enabled"
 KEY_URL = "testpike.notify.webhook-url"
 GROUP = "通知"
@@ -125,7 +125,7 @@ def test_n5_webhook_channel(logged_in, collectors, api_client, uniq, hook_server
 
     try:
         nav_to(page, "系统配置", "/configs", '[data-test="config-page"]', submenu="系统管理")
-        expect(page.locator('[data-test="config-table"]').first).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="config-table"]').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         for key, value, vtype in ((KEY_ENABLED, "true", "bool"), (KEY_URL, hook_server, "string")):
             page.locator('[data-test="config-create"]').click()
@@ -133,12 +133,12 @@ def test_n5_webhook_channel(logged_in, collectors, api_client, uniq, hook_server
             page.locator('[data-test="config-key-input"]').fill(key)
             page.locator('[data-test="config-value-input"]').fill(value)
             page.locator('[data-test="config-submit"]').click()
-            expect(page.locator(f'code:text-is("{key}")').first).to_be_visible(timeout=10000)
+            expect(page.locator(f'code:text-is("{key}")').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         page.goto(f"{BASE_URL}/#/configs", wait_until="domcontentloaded")
         expect(page.locator('[data-test="config-page"]')).to_be_visible()
-        expect(page.locator(f'code:text-is("{KEY_ENABLED}")').first).to_be_visible(timeout=10000)
-        expect(page.locator(f'code:text-is("{KEY_URL}")').first).to_be_visible(timeout=10000)
+        expect(page.locator(f'code:text-is("{KEY_ENABLED}")').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
+        expect(page.locator(f'code:text-is("{KEY_URL}")').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         _HookHandler.count = 0
         _HookHandler.received = []
@@ -162,7 +162,7 @@ def test_n5_webhook_channel(logged_in, collectors, api_client, uniq, hook_server
         expect(page.locator('[data-test="config-dialog"]')).to_be_visible()
         page.locator('[data-test="config-value-input"]').fill("false")
         page.locator('[data-test="config-submit"]').click()
-        expect(page.locator(f'code:text-is("{KEY_ENABLED}")').first).to_be_visible(timeout=10000)
+        expect(page.locator(f'code:text-is("{KEY_ENABLED}")').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         _HookHandler.count = 0
         _trigger_notification(f"{tag}-off", _admin_user_id(api_client))

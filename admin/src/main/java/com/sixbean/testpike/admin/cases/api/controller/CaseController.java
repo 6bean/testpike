@@ -114,7 +114,8 @@ public class CaseController {
                                              @RequestParam(defaultValue = "0") long programId,
                                              @RequestParam(required = false) String sourceFacet,
                                              @RequestParam(required = false) Integer evidenceGrade,
-                                             @RequestParam(required = false) String automationTarget) {
+                                             @RequestParam(required = false) String automationTarget,
+                                             @RequestParam(required = false) Boolean overdue) {
         if (projectId == 0L) {
             if (programId == 0L) {
                 // Cross-project view without a lens: managers only (data scope = all).
@@ -133,7 +134,7 @@ public class CaseController {
         }
         PageView<CaseView> result = coreCaseClient.listCases(projectId, status, keyword, priority,
                 confidence, assigneeId, phase, tagIds, sortBy, sortDir, page, size, excellentOnly,
-                programId, sourceFacet, evidenceGrade, automationTarget);
+                programId, sourceFacet, evidenceGrade, automationTarget, overdue);
         if (projectId > 0 && result != null && result.list() != null && !result.list().isEmpty()) {
             Map<Long, List<TagView>> tagsByCase = coreTagClient.tagsByCases(projectId,
                     result.list().stream().map(CaseView::id).toList());

@@ -73,7 +73,7 @@ FRAME_HEIGHT = 240
 # numbers, so the echo the dialog must show is known before the drag happens.
 CROP_X, CROP_Y, CROP_WIDTH, CROP_HEIGHT = 10, 12, 90, 60
 
-VISION_DIR = os.environ.get("TP_VISION_SHOT_DIR", "/tmp/tp-w5appphase2-vision")
+VISION_DIR = os.environ.get("TP_VISION_SHOT_DIR", "/tmp/tp-appauto-vision")
 
 
 def _shot(page, name: str) -> None:

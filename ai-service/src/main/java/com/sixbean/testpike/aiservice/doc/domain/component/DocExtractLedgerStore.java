@@ -148,7 +148,9 @@ public final class DocExtractLedgerStore {
 
     /**
  * Canonical coverage steps for one round: one step per anchorable chunk
- * (chunks carrying a numeric row id), done with a citing-requirement
+ * (chunks carrying a numeric row id) that this document owns — a joint-fold
+ * row stamped with another documentId lands in that document's books and is
+ * skipped here. Done with a citing-requirement
  * evidence string when every mechanical entry of the chunk has at least
  * one item attributed to it, pending otherwise. A dense block (several
  * enumerated requirement entries) is only covered once the citing item
@@ -159,7 +161,8 @@ public final class DocExtractLedgerStore {
  * chunk is anchorable (pure summary path — honestly untracked, never
  * fabricated gaps).
  */
-    public static String buildStepsJson(List<Map<String, Object>> chunks,
+    public static String buildStepsJson(long ownerDocumentId,
+                                        List<Map<String, Object>> chunks,
                                         List<Map<String, Object>> items) {
         Map<Long, List<String>> cited = citedTitlesByChunk(chunks, items);
         List<Map<String, Object>> steps = new ArrayList<>();
@@ -167,6 +170,13 @@ public final class DocExtractLedgerStore {
             Long chunkId = anchorableId(chunk);
             if (chunkId == null) {
                 continue;
+            }
+            Object stamp = chunk.get("documentId");
+            if (stamp instanceof Number owner && owner.longValue() != ownerDocumentId) {
+                continue; // joint-fold sibling row: it belongs to the owner
+                          // document's books, never to this one (a foreign
+                          // block can never be closed here, so booking it
+                          // fabricated a permanent residual gap)
             }
             List<String> titles = cited.get(chunkId);
             int citedCount = titles == null ? 0 : titles.size();

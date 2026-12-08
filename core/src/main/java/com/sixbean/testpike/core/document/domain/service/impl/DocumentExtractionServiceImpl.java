@@ -789,6 +789,41 @@ public class DocumentExtractionServiceImpl implements DocumentExtractionService 
         if (ids.isEmpty()) {
             return List.of();
         }
+        // Ownership probe: a pending step may anchor a chunk id that another
+        // document actually holds (mis-booked ledger note). Those rows are
+        // dropped entirely — this preview must not offer a re-extract door
+        // for a chunk it cannot reach, and its residual count must not
+        // advertise one. A chunk id with no row at all (deleted after the
+        // run) is NOT foreign: it keeps its note with honest null metadata,
+        // so the probe lists present rows and compares owners. A down door
+        // keeps every row (fail-soft posture).
+        java.util.Map<Long, Long> foreignOwner = new java.util.HashMap<>();
+        try {
+            String foreignMarks = ids.stream().map(x -> "?")
+                    .collect(java.util.stream.Collectors.joining(","));
+            for (Map<String, Object> r : jdbcTemplate.queryForList(
+                    "SELECT id, document_id FROM tp_document_chunk WHERE id IN (" + foreignMarks + ")",
+                    ids.toArray())) {
+                long cid = ((Number) r.get("id")).longValue();
+                long owner = ((Number) r.get("document_id")).longValue();
+                if (owner != documentId) {
+                    foreignOwner.put(cid, owner);
+                }
+            }
+            if (!foreignOwner.isEmpty()) {
+                log.warn("extraction ledger of document {} carries pending steps anchored on chunks "
+                        + "owned by other documents; excluded chunk_id->owner_doc_id: {}",
+                        documentId, foreignOwner);
+            }
+        } catch (RuntimeException probeDoor) {
+            log.warn("gap chunk ownership probe unreachable, the preview keeps every reason row: "
+                    + "docId={} reason={}", documentId, probeDoor.getMessage());
+            foreignOwner.clear();
+        }
+        ids.removeAll(foreignOwner.keySet());
+        if (ids.isEmpty()) {
+            return List.of();
+        }
         // Chunk metadata comes from tp_document_chunk in one batched read;
         // the door being down never fails the preview (reasons stay, meta
         // honestly null/0 — the same posture as the ledger echo above).

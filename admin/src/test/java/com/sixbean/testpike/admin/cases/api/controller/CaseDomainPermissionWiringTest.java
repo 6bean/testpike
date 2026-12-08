@@ -102,10 +102,13 @@ class CaseDomainPermissionWiringTest {
 
     @Test
     void 挂键会收窄合法用户或角色闸端点保持成员级并登记豁免() {
+        // The guard pins the exact parameter list of CaseController.list: the trailing
+        // overdue flag (board filter) is the 18th parameter. Recheck this signature on
+        // every future change to the controller method.
         assertNull(permOf(CaseController.class, "list", long.class, Integer.class, String.class, Integer.class,
                 Integer.class, Long.class, Integer.class, List.class, String.class, String.class,
                 int.class, int.class, Boolean.class, long.class, String.class, Integer.class,
-                String.class), "列表=H1 成员级");
+                String.class, Boolean.class), "list endpoint stays member-level (no perm key)");
         assertNull(permOf(CaseController.class, "get", long.class), "详情=H1 成员级");
         assertNull(permOf(CaseController.class, "checkReferences", long.class),
                 "M2 引用提示（plan-lock 键=MANAGE 族收窄成员=漂移）");

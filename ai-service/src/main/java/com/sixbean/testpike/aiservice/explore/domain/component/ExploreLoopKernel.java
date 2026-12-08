@@ -20,6 +20,7 @@ import com.sixbean.testpike.aiservice.llm.pipeline.BehaviorKernelAssembly;
 import com.sixbean.testpike.aiservice.tool.domain.FcPlan;
 import com.sixbean.testpike.common.webelement.PageWriteRiskView;
 import com.sixbean.testpike.aiservice.tool.domain.component.ClarifyAskBridge;
+import com.sixbean.testpike.aiservice.tool.domain.component.FcWireNames;
 import com.sixbean.testpike.aiservice.tool.domain.component.LlmFunctionCalling;
 import com.sixbean.testpike.aiservice.tool.domain.component.ToolCallOutcome;
 import com.sixbean.testpike.aiservice.tool.domain.component.ToolDispatcher;
@@ -223,7 +224,16 @@ public class ExploreLoopKernel {
         // needs a key slot it cannot infer.
         tools.add(ClarifyAskBridge.toolDef());
         tools.addAll(plan.tools());
-        FcPlan effectivePlan = new FcPlan(List.copyOf(tools), plan.index());
+        // Wire alias single source (FcWireNames, same posture as the dialog
+        // runner): strict providers reject the WHOLE request when any
+        // tools[].function.name breaks ^[A-Za-z0-9_-]{1,64}$ — and the mounted
+        // chat.clarify card is dotted. The plan keeps contract names for
+        // routing; only the outbound payload is translated, and the echoed
+        // alias is mapped back before the route predicates run.
+        Map<String, String> wireByContract = FcWireNames.assign(wireToolNames(tools));
+        Map<String, String> contractByWire = FcWireNames.invert(wireByContract);
+        FcPlan effectivePlan = new FcPlan(FcWireNames.alias(tools, wireByContract),
+                plan.index());
         List<ChatMessage> messages = new ArrayList<>(List.of(
                 new ChatMessage("system", systemPrompt(session, mobile, riskPages)),
                 new ChatMessage("user", userPrompt(session, mobile))));
@@ -314,9 +324,18 @@ public class ExploreLoopKernel {
             if (outcome != ExploreBudgetPolicy.OUTCOME_RUNNING) {
                 break;
             }
-            messages.add(ChatMessage.assistantWithToolCalls(result.content(), calls));
+            messages.add(ChatMessage.assistantWithToolCalls(result.content(), calls,
+                    result.reasoningContent()));
 
-            for (LlmToolCall call : calls) {
+            for (LlmToolCall echoed : calls) {
+                // The provider echoes the wire alias; every internal route
+                // (clarify predicate, built-in gates, dispatcher, step
+                // journal) speaks contract names — rebind once at the loop
+                // head (same single table as the dialog runner).
+                LlmToolCall call = contractByWire.containsKey(echoed.name())
+                        ? new LlmToolCall(echoed.id(),
+                                contractByWire.get(echoed.name()), echoed.argumentsJson())
+                        : echoed;
                 if (ClarifyAskBridge.isClarifyCall(call.name())) {
                     // The card executes nothing: the shared dialog tool decides
                     // shape and answers the wording, the loop only decides
@@ -487,6 +506,13 @@ public class ExploreLoopKernel {
     
     private static boolean isForbiddenRoamVerb(String name) {
         return UiActionContract.exploreForbiddenViolation(name) != null;
+    }
+
+    /** Mounted contract names in ship order (the wire table input). */
+    private static List<String> wireToolNames(List<ChatToolDef> defs) {
+        List<String> names = new ArrayList<>(defs.size());
+        defs.forEach(def -> names.add(def.function().name()));
+        return names;
     }
 
     

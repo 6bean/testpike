@@ -7,6 +7,7 @@ from playwright.sync_api import expect
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 from conftest import (
+    MOUNT_BUDGET_MS,
     BASE_URL,
     FIXTURE_LOGIN_REQ,
     ai_generate_api,
@@ -86,7 +87,7 @@ def _j6_full_flow(page, api_client, collectors, uniq, pid):
     expect(page.locator('[data-test="detail-trial-run"]')).to_be_enabled()
 
     page.locator('[data-test="detail-trial-run"]').click()
-    expect(page.locator('[data-test="env-select-dialog"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="env-select-dialog"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     print("[GAUGE]", assert_dialog_zero_phantom_scrollbar(page, '[data-test="env-select-dialog"]'))
 
     page.locator('[data-test="env-select"]').click()
@@ -102,7 +103,7 @@ def _j6_full_flow(page, api_client, collectors, uniq, pid):
 
     page.locator('.el-select-dropdown:visible .el-select-dropdown__item:has-text("测试")').first.click()
     page.locator('[data-test="env-select-confirm"]').click()
-    expect(page.locator('[data-test="trial-result-dialog"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="trial-result-dialog"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     print("[GAUGE]", assert_dialog_zero_phantom_scrollbar(page, '[data-test="trial-result-dialog"]'))
     wait_trial_success(page)
     page.locator('[data-test="trial-dialog-close"]').click()
@@ -114,11 +115,11 @@ def _j6_full_flow(page, api_client, collectors, uniq, pid):
     expect(page.locator('[data-test="history-env"]').first).to_contain_text("v2.1.0", timeout=15000)
 
     page.locator('[data-test="detail-trial-run"]').click()
-    expect(page.locator('[data-test="env-select-dialog"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="env-select-dialog"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     page.locator('[data-test="env-select"]').click()
     page.locator('.el-select-dropdown:visible .el-select-dropdown__item:has-text("测试")').first.click()
     page.locator('[data-test="env-select-confirm"]').click()
-    expect(page.locator('[data-test="trial-result-dialog"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="trial-result-dialog"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
     assert_no_errors(collectors, "J6 执行环境选择全链路")
 
@@ -150,7 +151,7 @@ def _j6_collection_filter(page, api_client, collectors, uniq, pid):
     expect(page.locator('[data-test="detail-script"]')).to_contain_text("已生成", timeout=15000)
 
     page.locator('[data-test="detail-trial-run"]').click()
-    expect(page.locator('[data-test="env-select-dialog"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="env-select-dialog"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     page.locator('[data-test="env-select"]').click()
     options = page.locator(".el-select-dropdown:visible .el-select-dropdown__item")
     expect(options).to_have_count(3, timeout=5000)
@@ -159,7 +160,7 @@ def _j6_collection_filter(page, api_client, collectors, uniq, pid):
 
     page.locator('.el-select-dropdown:visible .el-select-dropdown__item:has-text("测试")').first.click()
     page.locator('[data-test="env-select-confirm"]').click()
-    expect(page.locator('[data-test="trial-result-dialog"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="trial-result-dialog"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     wait_trial_success(page)
 
     assert_no_errors(collectors, "J6 项目 B 环境集合过滤")

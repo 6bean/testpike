@@ -41,7 +41,19 @@ public interface CoreCaseClient {
                                  Integer confidence, Long assigneeId, Integer phase, List<Long> tagIds,
                                  String sortBy, String sortDir, int page, int size,
                                  Boolean excellentOnly, long programId,
-                                 String sourceFacet, Integer evidenceGrade, String automationTarget);
+                                 String sourceFacet, Integer evidenceGrade, String automationTarget,
+                                 Boolean overdue);
+
+    /** Keeps the 17-parameter call sites compiling (overdue null = no narrowing). */
+    default PageView<CaseView> listCases(long projectId, Integer status, String keyword, Integer priority,
+                                         Integer confidence, Long assigneeId, Integer phase, List<Long> tagIds,
+                                         String sortBy, String sortDir, int page, int size,
+                                         Boolean excellentOnly, long programId,
+                                         String sourceFacet, Integer evidenceGrade, String automationTarget) {
+        return listCases(projectId, status, keyword, priority, confidence, assigneeId, phase, tagIds,
+                sortBy, sortDir, page, size, excellentOnly, programId, sourceFacet, evidenceGrade,
+                automationTarget, null);
+    }
 
     
     CaseView getCase(long caseId);

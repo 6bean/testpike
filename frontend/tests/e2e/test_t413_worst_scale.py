@@ -15,10 +15,9 @@ SQL — no dispatch side effects; c) the header visible-project snapshot loads
 at login, so seeding happens before inject_token and needs no extra reload;
 d) 200-row first paint is covered by expect auto-wait, no hard sleeps.
 """
-import subprocess
 
 import pytest
-from conftest import BASE_URL, assert_no_errors, inject_token, pick_apitest_request, sql_query
+from conftest import BASE_URL, assert_no_errors, inject_token, pick_apitest_request, sql_query, MOUNT_BUDGET_MS
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(240)
@@ -27,23 +26,15 @@ COLLECTIONS = 30
 REQUESTS_IN_TARGET = 200
 
 
-def _sql(q):
-    r = subprocess.run(["docker", "exec", "testpike-postgres", "psql", "-U", "testpike",
-                        "-d", "testpike", "-tAc", q],
-                       capture_output=True, text=True)
-    assert r.returncode == 0, f"sql failed: {r.stderr[:200]}"
-    return r.stdout.strip()
-
-
 def _seed_scale_project(api_client, uniq):
     """Real API project + SQL bulk collections/requests (data-only, no dispatch)."""
     r = api_client.post("/projects", json={"name": f"T413规模项目{uniq}", "code": f"T413{uniq[:6].upper()}"})
     assert r.status_code == 200 and r.json().get("code") == "0", f"建项目失败: {r.text[:300]}"
     data = r.json()["data"]
     pid = data["id"] if isinstance(data, dict) else data
-    _sql(f"INSERT INTO tp_apitest_collection (project_id, parent_id, name, tags) "
+    sql_query(f"INSERT INTO tp_apitest_collection (project_id, parent_id, name, tags) "
          f"SELECT {pid}, 0, '规模接口集' || g, '' FROM generate_series(1, {COLLECTIONS}) g")
-    _sql(f"INSERT INTO tp_apitest_request (collection_id, name, method, url_path, headers_json, "
+    sql_query(f"INSERT INTO tp_apitest_request (collection_id, name, method, url_path, headers_json, "
          f"body_text, assertions_json) "
          f"SELECT c.id, '规模请求' || gs, 'GET', '/scale/' || gs, '[]', '', '[]' "
          f"FROM tp_apitest_collection c, generate_series(1, {REQUESTS_IN_TARGET}) gs "
@@ -71,7 +62,7 @@ def test_t413_worst_scale_two_click_reach(page, collectors, api_client, uniq):
         col_filter = page.locator('[data-test="apitest-collection-filter"]')
         col_filter.fill("规模接口集27")
         card = page.locator('[data-test^="apitest-collection-card-"]').filter(has_text="规模接口集27")
-        expect(card).to_have_count(1, timeout=10000)
+        expect(card).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         card.first.click()
 
         # the rail shows the target collection's segment through the virtual
@@ -89,15 +80,15 @@ def test_t413_worst_scale_two_click_reach(page, collectors, api_client, uniq):
         )
         req_filter.fill("规模请求200")
         row = page.locator('[data-test^="apitest-request-row-"]')
-        expect(row).to_have_count(1, timeout=10000)
+        expect(row).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         pick_apitest_request(page, "规模请求200")
         head = page.locator('[data-test="apitest-workspace-head"]')
-        expect(head).to_contain_text("规模请求200", timeout=10000)
+        expect(head).to_contain_text("规模请求200", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
         # windowed paint among the full 200: far fewer DOM rows than the
         # source, yet the bottom-most row is reachable by real scrolling
         req_filter.fill("")
-        expect(rows.first).to_be_visible(timeout=10000)
+        expect(rows.first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         dom_count = rows.count()
         assert dom_count < REQUESTS_IN_TARGET, f"未虚拟化：DOM 仍全量 {dom_count} 行"
         box = page.locator('[data-test="apitest-request-rows"]')
@@ -107,7 +98,7 @@ def test_t413_worst_scale_two_click_reach(page, collectors, api_client, uniq):
         )
         box.evaluate("el => { el.scrollTop = el.scrollHeight }")
         expect(page.locator('[data-test^="apitest-request-row-"]').filter(has_text="规模请求200")).to_be_visible(
-            timeout=10000
+            timeout=MOUNT_BUDGET_MS
         )
 
         assert_no_errors(collectors, "T413 最坏规模 30集×200请求 ≤2击/1搜")

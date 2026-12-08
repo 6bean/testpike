@@ -16,7 +16,7 @@ browser then only walks the successful force path; d) every fixture name carries
 the uniq suffix and every fixture row is cleaned by id in finally (R37).
 """
 import pytest
-from conftest import (
+from conftest import (MOUNT_BUDGET_MS, 
     ADMIN_PASSWORD,
     assert_no_errors,
     inject_user_token,
@@ -51,7 +51,7 @@ def _pool_row(page, asset_name):
         nxt = page.locator('[data-test="asset-pool-pagination"] button.btn-next')
         expect(nxt).to_be_visible(timeout=5000)
         nxt.click()
-        expect(table.locator("tbody tr").first).to_be_visible(timeout=10000)
+        expect(table.locator("tbody tr").first).to_be_visible(timeout=MOUNT_BUDGET_MS)
     raise AssertionError(f"head {asset_name} not found within the first two pages")
 
 
@@ -101,11 +101,11 @@ def test_asset_pool_page(page, collectors, api_client, uniq):
         root = page.locator('[data-test="asset-pool-page"]')
         expect(root).to_be_visible(timeout=15000)
         table = page.locator('[data-test="asset-table"]')
-        expect(table).to_be_visible(timeout=10000)
+        expect(table).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page1_rows = table.locator("tbody tr").count()
         assert page1_rows == 20, f"server-paged window expected 20 rows, got {page1_rows}"
         expect(page.locator('[data-test="asset-pool-pagination"]')).to_contain_text(
-            str(baseline_heads + 34), timeout=10000)
+            str(baseline_heads + 34), timeout=MOUNT_BUDGET_MS)
 
         # ---- kind filter narrows to the four login recipes ----
         page.locator('[data-test="asset-kind-select"]').click()
@@ -114,7 +114,7 @@ def test_asset_pool_page(page, collectors, api_client, uniq):
         option = page.locator(".tp-asset-kind-popper .el-select-dropdown__item").nth(2)
         expect(option).to_be_visible(timeout=5000)
         option.click()
-        expect(table.locator("tbody tr")).to_have_count(4, timeout=10000)
+        expect(table.locator("tbody tr")).to_have_count(4, timeout=MOUNT_BUDGET_MS)
         page.reload(wait_until="domcontentloaded")  # filter is view state, reload restores the window
         expect(table.locator("tbody tr")).to_have_count(20, timeout=15000)  # hard wait: never walk the pager against an empty mounting window
 
@@ -123,7 +123,7 @@ def test_asset_pool_page(page, collectors, api_client, uniq):
         expect(row).to_contain_text("v2")
         row.locator('[data-test="asset-refs-open"]').click()
         drawer = page.locator('[data-test="asset-refs-drawer"]')
-        expect(drawer).to_be_visible(timeout=10000)
+        expect(drawer).to_be_visible(timeout=MOUNT_BUDGET_MS)
         refs_gauge = assert_dialog_zero_phantom_scrollbar(
             page, '[data-test="asset-refs-drawer"]')
         print(f"[GAUGE] refs-drawer {refs_gauge}", flush=True)

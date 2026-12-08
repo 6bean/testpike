@@ -62,7 +62,7 @@ public class RestCoreCaseClient implements CoreCaseClient {
                                         List<Long> tagIds, String sortBy, String sortDir, int page, int size,
                                         Boolean excellentOnly, long programId,
                                         String sourceFacet, Integer evidenceGrade,
-                                        String automationTarget) {
+                                        String automationTarget, Boolean overdue) {
         String uri = UriComponentsBuilder.fromPath("/internal/cases")
                 .queryParam("projectId", projectId)
                 .queryParamIfPresent("programId",
@@ -80,6 +80,7 @@ public class RestCoreCaseClient implements CoreCaseClient {
                 .queryParamIfPresent("sourceFacet", Optional.ofNullable(sourceFacet))
                 .queryParamIfPresent("evidenceGrade", Optional.ofNullable(evidenceGrade))
                 .queryParamIfPresent("automationTarget", Optional.ofNullable(automationTarget))
+                .queryParamIfPresent("overdue", Optional.ofNullable(overdue))
                 .queryParam("page", page)
                 .queryParam("size", size)
                 .build().encode().toUriString();

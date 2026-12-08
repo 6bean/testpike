@@ -5,6 +5,8 @@ import com.sixbean.testpike.core.mock.api.dto.MockSpaceInput;
 import com.sixbean.testpike.core.mock.api.dto.MockStubDraftAdvice;
 import com.sixbean.testpike.core.mock.api.dto.SpecImportVerdict;
 import com.sixbean.testpike.core.mock.domain.component.MockStubDraft;
+import com.sixbean.testpike.core.support.SysConfigRowSnapshot;
+import com.sixbean.testpike.core.config.domain.component.ConfigCacheHolder;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -52,17 +54,19 @@ class SpecImportAdviceStateTest {
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
+    @Autowired
+    private ConfigCacheHolder configCacheHolder;
 
     private final List<Long> usedSpecIds = new ArrayList<>();
-    private boolean deadlineKeyTouched;
+    private SysConfigRowSnapshot deadlineKeySnapshot;
 
     @AfterEach
     void cleanTrackedRows() {
         for (Long specId : usedSpecIds) {
             jdbcTemplate.update("DELETE FROM tp_mock_spec_import_verdict WHERE spec_id = ?", specId);
         }
-        if (deadlineKeyTouched) {
-            jdbcTemplate.update("DELETE FROM tp_sys_config WHERE config_key = ?", DEADLINE_KEY);
+        if (deadlineKeySnapshot != null) {
+            deadlineKeySnapshot.restore(jdbcTemplate, configCacheHolder);
         }
     }
 
@@ -195,7 +199,7 @@ class SpecImportAdviceStateTest {
         long projectId = newProject();
         long spaceId = newSpace(projectId);
         long specId = freshSpecId();
-        deadlineKeyTouched = true;
+        deadlineKeySnapshot = SysConfigRowSnapshot.capture(jdbcTemplate, List.of(DEADLINE_KEY));
         jdbcTemplate.update("""
                 INSERT INTO tp_sys_config (config_key, config_value, group_name, value_type,
                                            encrypt_flag, description)

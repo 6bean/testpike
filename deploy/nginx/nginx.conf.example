@@ -8,7 +8,12 @@
 # executor target are rendered as
 #   {mock.public-base-url}{mock.traffic.base-path}/{spaceKey}
 upstream mock_traffic {
+    # Single-host docker-compose installs: the stack includes tp-mock-server
+    # (profile app, host-published at APP_MOCK_TRAFFIC_HOST_PORT, default
+    # 18086) — use 127.0.0.1:18086 here. The TEST-NET line below is the
+    # multi-host fleet example; replace it with the real mock instance address.
     server 192.0.2.11:18086;
+    # server 127.0.0.1:18086;      # same-host compose install
     # server 192.0.2.12:18086 weight=2;
 }
 

@@ -348,6 +348,43 @@ services:
       start_period: 90s
     restart: unless-stopped
 
+  # Mock traffic plane. Same jar family as the four services above, but a
+  # dedicated two-port shape: management (actuator) + traffic (/mocks/**).
+  # Rules are NOT read from PostgreSQL here — the instance polls the pinned
+  # rule snapshot from core (CORE_BASE_URL in *app-env) every few seconds, so
+  # it only depends on core being healthy. A blank load key keeps the instance
+  # fail-closed (serves nothing until a space is assigned), which is the
+  # shipped posture: the entry host's nginx upstream stays reachable.
+  tp-mock-server:
+    profiles: ["app"]
+    image: testpike/mock-server:${TP_IMAGE_TAG:-local}
+    container_name: ${TP_CONTAINER_PREFIX:-testpike}-mock-server
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    build:
+      context: .
+      dockerfile: deploy/docker/Dockerfile.backend
+      args:
+        SERVICE: mock-server
+    environment:
+      <<: *app-env
+      MOCK_SERVER_MANAGEMENT_PORT: "18085"
+      MOCK_SERVER_TRAFFIC_PORT: "18086"
+      MOCK_SERVER_LOAD_SPACE_KEY: "${MOCK_SERVER_LOAD_SPACE_KEY:-}"
+    ports:
+      - "${APP_MOCK_MANAGEMENT_HOST_PORT:-18085}:18085"    # shipped default host mapping
+      - "${APP_MOCK_TRAFFIC_HOST_PORT:-18086}:18086"       # nginx upstream mock_traffic target
+    depends_on:
+      tp-core:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:18085/actuator/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+    restart: unless-stopped
+
   tp-web:
     profiles: ["app"]
     image: testpike/web:${TP_IMAGE_TAG:-local}

@@ -34,7 +34,7 @@ from playwright.sync_api import expect
 
 pytestmark = [pytest.mark.timeout(600), pytest.mark.xdist_group("mock-plane-live")]
 
-from conftest import BASE_URL, assert_no_errors, sql_query
+from conftest import BASE_URL, assert_no_errors, sql_query, MOUNT_BUDGET_MS
 
 SPACES_URL = f"{BASE_URL}/#/mock/spaces"
 
@@ -177,12 +177,12 @@ def test_t365b_ai_drafting_gate_refuse_file_confirm_persist(logged_in, api_clien
         page.keyboard.press("Escape")  # close the still-open drawer first
         page.locator('[data-test="mock-docs-ai-jobs"]').click()  # reload the job list
         card = drawer.locator('[data-test="mock-ai-job-card"]').first
-        expect(card).to_contain_text("待勾选确认", timeout=10000)
+        expect(card).to_contain_text("待勾选确认", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         card.get_by_role("button", name="查看草稿").click()
         draft_drawer = page.locator('[data-test="mock-ai-drawer"]')
         expect(draft_drawer).to_be_visible(timeout=5000)
         draft_card = draft_drawer.locator('[data-test="mock-ai-draft-card"]').first
-        expect(draft_card).to_be_visible(timeout=10000)
+        expect(draft_card).to_be_visible(timeout=MOUNT_BUDGET_MS)
         # instant keyword search over the drafted window (SE law: one search reaches)
         draft_drawer.locator('[data-test="mock-ai-draft-search"]').fill("orders")
         expect(draft_drawer.locator('[data-test="mock-ai-draft-card"]')).not_to_have_count(0, timeout=5000)
@@ -191,11 +191,11 @@ def test_t365b_ai_drafting_gate_refuse_file_confirm_persist(logged_in, api_clien
         expect(page.locator('[data-test="mock-ai-selected-count"]')).to_contain_text("1", timeout=3000)
         draft_drawer.locator('[data-test="mock-ai-drawer-confirm"]').click()
         expect(page.locator(".el-message--success").last).to_contain_text("已入库", timeout=15000)
-        expect(draft_drawer).to_be_hidden(timeout=10000)
+        expect(draft_drawer).to_be_hidden(timeout=MOUNT_BUDGET_MS)
 
         # docs cards show the AI-generated provenance badge (small space = auto-expanded)
         src_tag = page.locator('[data-test="mock-docs-source-tag"]').first
-        expect(src_tag).to_contain_text("AI 生成", timeout=10000)
+        expect(src_tag).to_contain_text("AI 生成", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         # provenance is real data, not a sticker: the DB row carries nl-ai + job ref
         rows = sql_query(
             f"SELECT source, coalesce(source_ref,'') FROM tp_mock_stub "
@@ -222,7 +222,7 @@ def test_t365b_ai_drafting_gate_refuse_file_confirm_persist(logged_in, api_clien
         # worst scale: groups default collapsed (no flat card wall at 32 rules);
         # 1 search + 1 group click reaches the drafted rule (two-acts-one-search law)
         groups = page.locator('[data-test="mock-docs-stub-group"]')
-        expect(groups).not_to_have_count(0, timeout=10000)
+        expect(groups).not_to_have_count(0, timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="mock-docs-card"]')).to_have_count(0, timeout=5000)
         page.locator('[data-test="mock-docs-stub-search"]').fill("orders")
         page.locator('[data-test="mock-docs-stub-group-head-orders"]').click()

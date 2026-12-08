@@ -4,6 +4,7 @@ import com.sixbean.testpike.core.config.domain.component.SystemConfigReader;
 import com.sixbean.testpike.core.mock.api.dto.MockServingBinding;
 import com.sixbean.testpike.core.mock.api.dto.MockSpaceInfo;
 import com.sixbean.testpike.core.mock.domain.service.MockSpaceService;
+import com.sixbean.testpike.common.mock.MockServingAddressDefaults;
 import org.springframework.stereotype.Component;
 
 /**
@@ -23,8 +24,7 @@ public class MockServingBindingResolver {
 
     /** Statuses: 0 draft / 1 published / 2 retired — only 1 serves. */
     private static final int STATUS_PUBLISHED = 1;
-    /** Fallbacks mirror the V231/V228 seed defaults (admin bridge same posture). */
-    private static final String DEFAULT_PUBLIC_BASE_URL = "http://localhost:18086";
+    /** Traffic-root fallback mirrors the V228 seed default (admin bridge same posture). */
     private static final String DEFAULT_TRAFFIC_BASE_PATH = "/mocks";
 
     private final MockSpaceService mockSpaceService;
@@ -57,8 +57,13 @@ public class MockServingBindingResolver {
                 || space.spaceKey() == null || space.spaceKey().isBlank()) {
             return null;
         }
-        String publicBase = systemConfigReader.getString("mock.public-base-url",
-                DEFAULT_PUBLIC_BASE_URL);
+        // One public-source gate (common): an uncustomized seeded literal
+        // follows this install's traffic port, so slot chains resolve a live
+        // address without a manual per-DB edit; a customized value passes
+        // through verbatim (admin bridge shares this single source).
+        String publicBase = MockServingAddressDefaults.publicBaseUrl(
+                systemConfigReader.getString("mock.public-base-url",
+                        MockServingAddressDefaults.FACTORY_PUBLIC_BASE_URL));
         String trafficPrefix = systemConfigReader.getString("mock.traffic.base-path",
                 DEFAULT_TRAFFIC_BASE_PATH);
         String baseUrl = trimTrailingSlash(publicBase) + normalizePrefix(trafficPrefix)

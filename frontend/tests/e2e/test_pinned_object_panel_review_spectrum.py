@@ -3,7 +3,7 @@ import json
 import re
 import httpx
 import pytest
-from conftest import (
+from conftest import (MOUNT_BUDGET_MS, 
     BASE_URL,
     TESTER_PASSWORD,
     add_member,
@@ -87,9 +87,9 @@ def test_pinned_panel_badge_counts_undecided_and_one_key_reaches_review(page, co
         page.locator('[data-test="case-ask-ai"]').click()
 
         expect(page.locator('[data-test="ai-chat-dock"]')).to_be_visible(timeout=5000)
-        expect(page.locator('[data-test="chat-chip-case"]')).to_have_count(CASE_COUNT, timeout=10000)
-        expect(page.locator('[data-test="pinned-object-panel"]')).to_be_visible(timeout=10000)
-        expect(page.locator('[data-test="pinned-object-row"]')).to_have_count(CASE_COUNT, timeout=10000)
+        expect(page.locator('[data-test="chat-chip-case"]')).to_have_count(CASE_COUNT, timeout=MOUNT_BUDGET_MS)
+        expect(page.locator('[data-test="pinned-object-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
+        expect(page.locator('[data-test="pinned-object-row"]')).to_have_count(CASE_COUNT, timeout=MOUNT_BUDGET_MS)
         assert_no_errors(collectors, "pinned panel: worst-scale rows parked")
 
         target_row = page.locator('[data-test="pinned-object-row"]').filter(has_text=target_title)
@@ -104,7 +104,7 @@ def test_pinned_panel_badge_counts_undecided_and_one_key_reaches_review(page, co
         target_row.locator('[data-test="pinned-submit-review"]').click()
         # The deep link keeps its params (caseId/projectId must survive the
         # navigation, R24) — match the route head, not an exact URL.
-        expect(page).to_have_url(re.compile(r"#/review\?"), timeout=10000)
+        expect(page).to_have_url(re.compile(r"#/review\?"), timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="review-page"]')).to_be_visible(timeout=15000)
         expect(page.locator('.quick-active-row')).to_be_visible(timeout=15000)
         assert target_title in page.locator('.quick-active-row').inner_text(), \
@@ -156,7 +156,7 @@ def test_review_second_handoff_rearms_focus_on_the_open_workbench(page, collecto
             " window.dispatchEvent(new PopStateEvent('popstate')); }",
             target,
         )
-        expect(page).to_have_url(re.compile(rf"caseId={ids[1]}"), timeout=10000)
+        expect(page).to_have_url(re.compile(rf"caseId={ids[1]}"), timeout=MOUNT_BUDGET_MS)
         active_b = page.locator('.quick-active-row')
         expect(active_b).to_contain_text(title_b, timeout=15000)
         assert_no_errors(collectors, "review workbench: second handoff re-arms focus")

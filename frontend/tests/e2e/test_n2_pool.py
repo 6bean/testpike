@@ -1,13 +1,12 @@
 
 import concurrent.futures
 import json
-import os
 import uuid
 
 import httpx
 from playwright.sync_api import expect
 
-from conftest import API_BASE, BASE_URL, assert_no_errors, inject_token, nav_to
+from conftest import API_BASE, BASE_URL, assert_no_errors, inject_token, nav_to, MOUNT_BUDGET_MS, API_PLANE_URL
 
 
 
@@ -75,7 +74,7 @@ def test_n2_pool_status_ops(page, collectors, api_client, uniq):
         nav_to(page, "自动造数", "/data-factories", '[data-test="datafactory-list-page"]', submenu="造数与资产")
         _select_project(page, pid)
         page.get_by_role("tab", name="数据池").click()
-        expect(page.locator("[data-test=pool-status-tag]").first).to_be_visible(timeout=10000)
+        expect(page.locator("[data-test=pool-status-tag]").first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator("[data-test=pool-status-tag]").first).to_contain_text("空闲")
 
         page.locator("[data-test=pool-abnormal-btn]").first.click()
@@ -83,7 +82,7 @@ def test_n2_pool_status_ops(page, collectors, api_client, uniq):
         page.reload(wait_until="domcontentloaded")
         _select_project(page, pid)
         page.get_by_role("tab", name="数据池").click()
-        expect(page.locator("[data-test=pool-status-tag]").first).to_contain_text("已失效", timeout=10000)
+        expect(page.locator("[data-test=pool-status-tag]").first).to_contain_text("已失效", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         r = api_client.get(f"/data-factories/pool-items?projectId={pid}&status=3")
         assert r.json()["data"]["total"] >= 1, "状态筛选=已失效应有 1 条"
 
@@ -92,7 +91,7 @@ def test_n2_pool_status_ops(page, collectors, api_client, uniq):
         page.reload(wait_until="domcontentloaded")
         _select_project(page, pid)
         page.get_by_role("tab", name="数据池").click()
-        expect(page.locator("[data-test=pool-status-tag]").first).to_contain_text("空闲", timeout=10000)
+        expect(page.locator("[data-test=pool-status-tag]").first).to_contain_text("空闲", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
         page.locator("[data-test=pool-delete-btn]").first.click()
         page.locator(".el-message-box__btns button:has-text('删除')").click()
@@ -113,7 +112,7 @@ def test_n2_occupy_release_api(page, collectors, api_client, uniq):
     pid, item = _mk_project(api_client, uniq)
     item_id = item["id"]
     fid = None
-    api_base = os.environ.get("TP_API_BASE", "http://localhost:8082")
+    api_base = API_PLANE_URL
     try:
         inject_token(page)
         r = api_client.get(f"/data-factories?projectId={pid}")
@@ -141,7 +140,7 @@ def test_n2_occupy_release_api(page, collectors, api_client, uniq):
         nav_to(page, "自动造数", "/data-factories", '[data-test="datafactory-list-page"]', submenu="造数与资产")
         _select_project(page, pid)
         page.get_by_role("tab", name="数据池").click()
-        expect(page.locator("[data-test=pool-status-tag]").first).to_contain_text("占用中", timeout=10000)
+        expect(page.locator("[data-test=pool-status-tag]").first).to_contain_text("占用中", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
         with httpx.Client(base_url=api_base, timeout=30) as c:
             r1 = c.post(f"/internal/pool-items/{item_id}/release", params={"projectId": pid})
@@ -150,7 +149,7 @@ def test_n2_occupy_release_api(page, collectors, api_client, uniq):
         page.reload(wait_until="domcontentloaded")
         _select_project(page, pid)
         page.get_by_role("tab", name="数据池").click()
-        expect(page.locator("[data-test=pool-status-tag]").first).to_contain_text("空闲", timeout=10000)
+        expect(page.locator("[data-test=pool-status-tag]").first).to_contain_text("空闲", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
         assert_no_errors(collectors, "N2 并发占用+释放")
     finally:

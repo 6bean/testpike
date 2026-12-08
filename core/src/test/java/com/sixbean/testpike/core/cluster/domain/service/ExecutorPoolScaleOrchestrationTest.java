@@ -4,6 +4,7 @@ import com.sixbean.testpike.core.CoreApplication;
 import com.sixbean.testpike.core.cluster.api.dto.ExecutorPoolScalePlan;
 import com.sixbean.testpike.core.cluster.api.dto.ExecutorScaleDecision;
 import com.sixbean.testpike.core.config.domain.component.ConfigCacheHolder;
+import com.sixbean.testpike.core.support.SysConfigRowSnapshot;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -71,45 +72,25 @@ class ExecutorPoolScaleOrchestrationTest {
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
-    /** Factory seed rows captured once, before the first test drops them (R37 baseline). */
-    private static java.util.List<String[]> seedSnapshot;
+    /** Shipped guardrail rows captured per test; the close window restores them (R37). */
+    private SysConfigRowSnapshot clusterKeysSnapshot;
 
     @BeforeEach
     void snapshotThenDropGuardrailRows() {
-        if (seedSnapshot == null) {
-            seedSnapshot = jdbcTemplate.query(
-                    "SELECT config_key, config_value, group_name, value_type, encrypt_flag, description"
-                            + " FROM tp_sys_config WHERE config_key = ANY(?)",
-                    new Object[]{OVERIDDEN_KEYS.toArray(String[]::new)},
-                    (org.springframework.jdbc.core.RowMapper<String[]>)
-                            (rs, i) -> new String[]{
-                                    rs.getString(1), rs.getString(2), rs.getString(3),
-                                    rs.getString(4), rs.getString(5), rs.getString(6)});
-        }
+        clusterKeysSnapshot = SysConfigRowSnapshot.captureAndClear(
+                jdbcTemplate, configCacheHolder, OVERIDDEN_KEYS);
         cleanFixtures();
     }
 
     @AfterEach
     void cleanFixturesAndRestoreBaseline() {
         cleanFixtures();
-        // Re-insert the factory rows the drop above removed, field-for-field: the shipped
-        // baseline must survive this class untouched (R37).
-        for (String[] row : seedSnapshot) {
-            jdbcTemplate.update(
-                    "INSERT INTO tp_sys_config (config_key, config_value, group_name, value_type, encrypt_flag, description)"
-                            + " VALUES (?, ?, ?, ?, ?, ?)"
-                            + " ON CONFLICT (config_key) DO UPDATE SET config_value = EXCLUDED.config_value",
-                    row[0], row[1], row[2], row[3], Integer.parseInt(row[4]), row[5]);
-        }
-        OVERIDDEN_KEYS.forEach(configCacheHolder::remove);
+        clusterKeysSnapshot.restore(jdbcTemplate, configCacheHolder);
     }
 
     private void cleanFixtures() {
         jdbcTemplate.update("DELETE FROM tp_exec_task WHERE project_id = ?", MARKER_PROJECT);
         jdbcTemplate.update("DELETE FROM tp_executor WHERE name LIKE 't294-orch-%'");
-        jdbcTemplate.update("DELETE FROM tp_sys_config WHERE config_key = ANY(?)",
-                (Object) OVERIDDEN_KEYS.toArray(String[]::new));
-        OVERIDDEN_KEYS.forEach(configCacheHolder::remove);
     }
 
     private void put(String key, String value) {

@@ -11,6 +11,8 @@ import com.sixbean.testpike.core.events.domain.component.RabbitEventConfig;
 import com.sixbean.testpike.core.events.domain.service.AiGenPublisher;
 import com.sixbean.testpike.core.support.SharedDbFixtureSweep;
 import com.sixbean.testpike.core.support.SysConfigSwitchFixture;
+import com.sixbean.testpike.core.support.SysConfigRowSnapshot;
+import com.sixbean.testpike.core.config.domain.component.ConfigCacheHolder;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -59,6 +61,8 @@ class DocumentExtractionChunkContextTest {
     @Autowired
     private ConfigService configService;
     @Autowired
+    private ConfigCacheHolder configCacheHolder;
+    @Autowired
     private AmqpAdmin amqpAdmin;
     @Autowired
     private RabbitTemplate rabbitTemplate;
@@ -69,8 +73,23 @@ class DocumentExtractionChunkContextTest {
     private final List<Long> createdDocIds = new java.util.ArrayList<>();
     private final List<String> createdQueues = new java.util.ArrayList<>();
 
+    private SysConfigRowSnapshot shippedKeysSnapshot;
+
     @BeforeEach
+    void openConfigWindow() {
+        shippedKeysSnapshot = SysConfigRowSnapshot.captureAndClear(
+                jdbcTemplate, configCacheHolder, List.of(CONTEXT_CHARS_KEY));
+        purgeOwnedFixtures();
+    }
+
     @AfterEach
+    void closeConfigWindow() {
+        purgeOwnedFixtures();
+        if (shippedKeysSnapshot != null) {
+            shippedKeysSnapshot.restore(jdbcTemplate, configCacheHolder);
+        }
+    }
+
     void purgeOwnedFixtures() {
         if (!createdDocIds.isEmpty()) {
             // Chunks ride the FK ON DELETE CASCADE; removing the rows here
@@ -85,7 +104,6 @@ class DocumentExtractionChunkContextTest {
         }
         SharedDbFixtureSweep.byProjectList(jdbcTemplate, createdProjectIds);
         createdProjectIds.clear();
-        jdbcTemplate.update("DELETE FROM tp_sys_config WHERE config_key = ?", CONTEXT_CHARS_KEY);
     }
 
     @AfterEach

@@ -360,3 +360,57 @@ def test_refhub_login_state_extra_row_cred_door(logged_in, collectors, api_clien
     ).to_have_value(f"{{{{CRED:{seed['cred_key']}}}}}", timeout=MOUNT_BUDGET_MS)
     page.keyboard.press("Escape")
     assert_no_errors(collectors, "refhub login-state extra-row cred door")
+
+
+def test_refhub_case_inline_step_desc_door(logged_in, collectors, api_client, uniq, refhub_seed):
+    """Case detail inline edit: every step-description row carries the shared
+    door. The inserted ENV token appends to the row, survives the draft save
+    (read back from the case door), and the description input stretches into
+    the leftover row width instead of the old fixed 360px."""
+    page = logged_in
+    seed = refhub_seed
+    case_id = mk_case(api_client, seed["pid"], _alnum(uniq))
+    token = "{{ENV:%s}}" % seed["env_keys"][0]
+
+    open_detail(page, case_id)
+    page.locator('[data-test="detail-edit"]').click()
+    row = page.locator('[data-test="detail-edit-steps"] .step-row').first
+    desc = row.locator('[data-test="detail-edit-step-desc"] input.el-input__inner, '
+                       'input.el-input__inner[data-test="detail-edit-step-desc"]').first
+    expect(desc).to_be_visible(timeout=MOUNT_BUDGET_MS)
+    page.wait_for_timeout(300)
+
+    row_box = row.bounding_box()
+    desc_box = desc.bounding_box()
+    assert row_box and desc_box and desc_box["width"] >= row_box["width"] * 0.5, \
+        f"description input does not stretch: {desc_box} within {row_box}"
+
+    row.locator('[data-test="detail-edit-step-insert-ref"]').click()
+    picker = page.locator(PICKER)
+    expect(picker).to_be_visible(timeout=MOUNT_BUDGET_MS)
+    expect(picker.locator(
+        f'[data-test="{ROW_PREFIX}{seed["env_keys"][0]}"]').first).to_be_visible(timeout=15000)
+    tabs = _picker_tab_ids(picker)
+    assert "tab-SESSION" not in tabs and "tab-GLOBAL" not in tabs and "tab-RUN" not in tabs, \
+        f"inline rows own no session-bind/global/run consumer, tabs leaked: {tabs}"
+    _pick_tab(picker, "ENV")
+    picker.locator(f'[data-test="{ROW_PREFIX}{seed["env_keys"][0]}"]').click()
+    expect(picker).not_to_be_visible(timeout=8000)
+    expect(desc).to_have_value(
+        re.compile(re.escape("打开登录页") + ".*" + re.escape(token), re.S))  # no-cjk-keep: seeded zh step text is the assertion subject
+
+    page.locator('[data-test="detail-save-draft"]').click()
+    expect_success_toast(page, "已保存")  # no-cjk-keep: rendered zh locale toast is the assertion subject
+
+    data = api_client.get(f"/cases/{case_id}").json()["data"]
+    assert token in json.dumps(data, ensure_ascii=False), f"token lost on draft save: {data}"
+
+    # reopen the edit form: the row reads the persisted token back
+    open_detail(page, case_id)
+    page.locator('[data-test="detail-edit"]').click()
+    desc2 = page.locator('[data-test="detail-edit-steps"] .step-row').first.locator(
+        '[data-test="detail-edit-step-desc"] input.el-input__inner, '
+        'input.el-input__inner[data-test="detail-edit-step-desc"]').first
+    expect(desc2).to_have_value(
+        re.compile(re.escape(token), re.S), timeout=MOUNT_BUDGET_MS)
+    assert_no_errors(collectors, "refhub case inline step desc door")

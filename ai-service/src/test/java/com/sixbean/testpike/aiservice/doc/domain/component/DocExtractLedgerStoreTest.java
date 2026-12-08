@@ -84,7 +84,7 @@ class DocExtractLedgerStoreTest {
                 "paraphrased excerpt quotes nothing verbatim -> not a citation");
         assertEquals(1, DocExtractLedgerStore.coverageDeficit(chunks, placeholder),
                 "the shortfall must survive the placeholder row");
-        String steps = DocExtractLedgerStore.buildStepsJson(chunks, placeholder);
+        String steps = DocExtractLedgerStore.buildStepsJson(DOC, chunks, placeholder);
         assertTrue(steps.contains("\"state\":\"pending\""),
                 "pending must stay honest on the residual face: " + steps);
         List<Map<String, Object>> anchored = List.of(item("登录失败锁定", 101L, LOGIN));
@@ -103,7 +103,7 @@ class DocExtractLedgerStoreTest {
 
     @Test
     void buildSteps_citedChunkDoneWithEvidence_uncitedChunkPending() {
-        String steps = DocExtractLedgerStore.buildStepsJson(
+        String steps = DocExtractLedgerStore.buildStepsJson(DOC,
                 List.of(chunk(101L, "甲"), chunk(102L, "乙")),
                 List.of(item("登录超时锁定", 101L, "甲"), item("无锚条目", null)));
         assertTrue(steps.contains("\"title\":\"块#101\""), steps);
@@ -116,8 +116,34 @@ class DocExtractLedgerStoreTest {
     @Test
     void buildSteps_summaryBlocksWithoutId_areHonestlyUntracked() {
         // F5 compressed run: nothing in the ledger (unanchorable != gap).
-        assertNull(DocExtractLedgerStore.buildStepsJson(
+        assertNull(DocExtractLedgerStore.buildStepsJson(DOC,
                 List.of(Map.of("seq", 1, "content", "摘要正文")), List.of(item("任意", null))));
+    }
+
+    /**
+     * Joint-fold attribution door (write side): the merged pool carries
+     * sibling-document blocks stamped with their owner documentId so the
+     * model can cross-reference them, but this document's ledger must book
+     * only its own blocks — live pollution: a sibling chunk stayed pending
+     * forever in this document's residual account. Both-directions guard:
+     * rows without an owner stamp (the single-document path) stay bookable,
+     * the door never over-rejects.
+     */
+    @Test
+    void buildSteps_foreignOwnerStampedChunks_areNeverBooked_unstampedStayBooked() {
+        Map<String, Object> own =
+                Map.of("id", 101L, "seq", 1, "content", LOGIN, "documentId", DOC);
+        Map<String, Object> foreign =
+                Map.of("id", 384L, "seq", 2, "content", EXPORT, "documentId", 999L);
+        Map<String, Object> unstamped = Map.of("id", 102L, "seq", 3, "content", LOGIN);
+        String steps = DocExtractLedgerStore.buildStepsJson(
+                DOC, List.of(own, foreign, unstamped), List.of());
+        assertTrue(steps.contains("101"), "own block must stay booked: " + steps);
+        assertTrue(steps.contains("102"), "unstamped block must stay booked: " + steps);
+        assertFalse(steps.contains("384"),
+                "sibling-owner block must never enter this ledger: " + steps);
+        assertNull(DocExtractLedgerStore.buildStepsJson(DOC, List.of(foreign), List.of()),
+                "a pool of only foreign blocks books nothing (no fabricated gaps)");
     }
 
     @Test
@@ -153,7 +179,7 @@ class DocExtractLedgerStoreTest {
 
     @Test
     void denseBlock_partialCoverage_stepStaysPendingAndNamesChapterAndShortfall() {
-        String steps = DocExtractLedgerStore.buildStepsJson(
+        String steps = DocExtractLedgerStore.buildStepsJson(DOC,
                 List.of(chunk(105L, TWO_ENTRY_BLOCK)), List.of(item("登录失败锁定", 105L, LOGIN)));
         assertTrue(steps.contains("\"state\":\"pending\""), steps);
         assertTrue(steps.contains("残账章节：安全"), steps);
@@ -162,7 +188,7 @@ class DocExtractLedgerStoreTest {
 
     @Test
     void denseBlock_fullCoverage_stepDoneWithCountInEvidence() {
-        String steps = DocExtractLedgerStore.buildStepsJson(
+        String steps = DocExtractLedgerStore.buildStepsJson(DOC,
                 List.of(chunk(105L, TWO_ENTRY_BLOCK)),
                 List.of(item("登录失败锁定", 105L, LOGIN), item("报表按月归档", 105L, EXPORT)));
         assertTrue(steps.contains("\"state\":\"done\""), steps);
@@ -296,7 +322,7 @@ class DocExtractLedgerStoreTest {
     void firstLedger_insertsCanonicalSteps() {
         when(jdbc.queryForList(contains("SELECT"), any(MapSqlParameterSource.class), any(Class.class)))
                 .thenReturn(List.of());
-        String steps = DocExtractLedgerStore.buildStepsJson(List.of(chunk(101L, "甲")), List.of());
+        String steps = DocExtractLedgerStore.buildStepsJson(DOC, List.of(chunk(101L, "甲")), List.of()); // no-cjk-keep: Chinese fixture corpus is the anchor-matching subject under test
         assertTrue(underTest.upsertIfChanged(DOC, TOKEN, steps));
         ArgumentCaptor<MapSqlParameterSource> captor =
                 ArgumentCaptor.forClass(MapSqlParameterSource.class);
@@ -308,13 +334,13 @@ class DocExtractLedgerStoreTest {
 
     @Test
     void replayedIdenticalSet_writesNothing() {
-        String canonical = DocExtractLedgerStore.buildStepsJson(
+        String canonical = DocExtractLedgerStore.buildStepsJson(DOC,
                 List.of(chunk(101L, "甲"), chunk(102L, "乙")),
                 List.of(item("登录超时锁定", 101L, "甲")));
         when(jdbc.queryForList(contains("SELECT"), any(MapSqlParameterSource.class), any(Class.class)))
                 .thenReturn(List.of(canonical));
         // same semantics, producer reordered the rows: replay must be a zero-write no-op
-        String reordered = DocExtractLedgerStore.buildStepsJson(
+        String reordered = DocExtractLedgerStore.buildStepsJson(DOC,
                 List.of(chunk(102L, "乙"), chunk(101L, "甲")),
                 List.of(item("登录超时锁定", 101L, "甲")));
         assertFalse(underTest.upsertIfChanged(DOC, TOKEN, reordered));
@@ -324,10 +350,10 @@ class DocExtractLedgerStoreTest {
 
     @Test
     void realChange_updatesStepsAndBumpsRevision() {
-        String stored = DocExtractLedgerStore.buildStepsJson(List.of(chunk(101L, "甲")), List.of());
+        String stored = DocExtractLedgerStore.buildStepsJson(DOC, List.of(chunk(101L, "甲")), List.of()); // no-cjk-keep: Chinese fixture corpus is the anchor-matching subject under test
         when(jdbc.queryForList(contains("SELECT"), any(MapSqlParameterSource.class), any(Class.class)))
                 .thenReturn(List.of(stored));
-        String covered = DocExtractLedgerStore.buildStepsJson(
+        String covered = DocExtractLedgerStore.buildStepsJson(DOC,
                 List.of(chunk(101L, "甲")), List.of(item("登录超时锁定", 101L, "甲")));
         assertTrue(underTest.upsertIfChanged(DOC, TOKEN, covered));
         verify(jdbc).update(contains("UPDATE tp_doc_extract_ledger"), any(MapSqlParameterSource.class));

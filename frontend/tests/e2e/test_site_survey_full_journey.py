@@ -34,7 +34,7 @@ import uuid
 
 import psycopg2
 import pytest
-from conftest import BASE_URL, assert_no_errors, nav_to
+from conftest import BASE_URL, MOUNT_BUDGET_MS, assert_no_errors, nav_to
 from dialog_geom import gauge_dialog
 from issues_monitor import assert_no_browser_issues
 from playwright.sync_api import expect
@@ -195,7 +195,7 @@ def test_site_survey_full_journey(logged_in, collectors, journey_project):
         page.locator(".el-dialog:visible .el-dialog__headerbtn").first.click()
     run_row.locator("[data-test='run-detail-btn']").click()
     dialog = page.locator("[data-test='run-tail-dialog']")
-    expect(dialog).to_be_visible(timeout=10000)
+    expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
     window = page.locator("[data-test='run-tail-window']")
     expect(window).to_be_visible()
     gauge_dialog(page, "[data-test='run-tail-dialog']", "run-tail-dialog")
@@ -269,7 +269,7 @@ def test_site_survey_full_journey(logged_in, collectors, journey_project):
     # DOM after closing (no destroy-on-close on this face), so removal is
     # never the observable outcome - invisibility is. Screenshot of the
     # failing run confirmed the drawer alone on top: the close worked.
-    expect(dialog).to_be_hidden(timeout=10000)
+    expect(dialog).to_be_hidden(timeout=MOUNT_BUDGET_MS)
 
     # The profile drawer is modal: while it stays open, its overlay absorbs
     # every pointer event on the ledger page behind (Playwright reports
@@ -286,9 +286,9 @@ def test_site_survey_full_journey(logged_in, collectors, journey_project):
     profile_overlay = page.locator(".el-overlay").filter(
         has=page.locator("[data-test='profile-toolbar']"))
     drawer_close = profile_overlay.locator(".el-drawer__close-btn")
-    expect(drawer_close).to_be_visible(timeout=10000)
+    expect(drawer_close).to_be_visible(timeout=MOUNT_BUDGET_MS)
     drawer_close.click()
-    expect(profile_overlay).to_be_hidden(timeout=10000)
+    expect(profile_overlay).to_be_hidden(timeout=MOUNT_BUDGET_MS)
 
     groups = page.locator(OUTER_ROW)
     expect(groups.first).to_be_visible(timeout=30000)
@@ -297,7 +297,7 @@ def test_site_survey_full_journey(logged_in, collectors, journey_project):
     first_key = groups.first.inner_text().splitlines()[0].strip()
     expand_group(page, first_key)
     head = page.locator("[data-test='ledger-candidate-head']").first
-    expect(head).to_be_visible(timeout=10000)
+    expect(head).to_be_visible(timeout=MOUNT_BUDGET_MS)
     approve = head.locator("[data-test='ledger-approve-all']")
     if approve.count():
         approve.first.click()
@@ -383,7 +383,7 @@ def test_site_survey_full_journey(logged_in, collectors, journey_project):
             "[data-test='ledger-edit-anchors']").first
     anchor_door.click()
     anchors_dialog = page.locator("[data-test='ledger-anchors-dialog']")
-    expect(anchors_dialog).to_be_visible(timeout=10000)
+    expect(anchors_dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
     refs = page.locator("[data-test='ledger-refs-table']")
     expect(refs).to_be_visible(timeout=15000)
     expect(refs).to_contain_text(case_no)

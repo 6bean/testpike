@@ -4,6 +4,7 @@ import com.sixbean.testpike.admin.auth.infrastructure.remote.client.ConfigValueC
 import com.sixbean.testpike.admin.mock.api.dto.MockServingUrlView;
 import com.sixbean.testpike.admin.rbac.app.component.RequirePermission;
 import com.sixbean.testpike.common.clientobject.Response;
+import com.sixbean.testpike.common.mock.MockServingAddressDefaults;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -23,9 +24,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/v1/mock")
 public class MockServingUrlController {
 
-    /** Seed default in V231 — the fallback mirrors it so an unreachable core still shows the shipped shape. */
-    private static final String DEFAULT_PUBLIC_BASE_URL = "http://localhost:18086";
-    /** Seed default in V228 — same posture for the routing root prefix. */
+    /** Traffic-root seed default in V228 — the base-URL fallback now rides the shared gate. */
     private static final String DEFAULT_TRAFFIC_BASE_PATH = "/mocks";
 
     private final ConfigValueClient configValueClient;
@@ -38,7 +37,9 @@ public class MockServingUrlController {
     @GetMapping("/serving-url")
     @RequirePermission("perm:mock:read")
     public Response<MockServingUrlView> servingUrl() {
-        String publicBaseUrl = configValueClient.getValue("mock.public-base-url", DEFAULT_PUBLIC_BASE_URL);
+        String publicBaseUrl = MockServingAddressDefaults.publicBaseUrl(
+                configValueClient.getValue("mock.public-base-url",
+                        MockServingAddressDefaults.FACTORY_PUBLIC_BASE_URL));
         String trafficBasePath = configValueClient.getValue("mock.traffic.base-path", DEFAULT_TRAFFIC_BASE_PATH);
         return Response.builderSuccess(new MockServingUrlView(
                 publicBaseUrl == null ? "" : publicBaseUrl.trim(),

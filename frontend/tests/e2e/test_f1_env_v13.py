@@ -2,7 +2,7 @@
 import pytest
 from playwright.sync_api import expect
 
-from conftest import BASE_URL, assert_no_errors
+from conftest import BASE_URL, MOUNT_BUDGET_MS, assert_no_errors
 
 
 ENV_TYPES = ["开发环境", "测试环境", "预发环境", "生产环境（base_url 必填）"]
@@ -29,7 +29,7 @@ def _open_env_dialog(page, pid):
     page.wait_for_selector('[data-test="env-table"]', timeout=8000)
     page.click('button[data-test="env-add"]')
     page.wait_for_selector('div[data-test="env-dialog"]', timeout=5000)
-    expect(page.locator('[data-test="env-type-select"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="env-type-select"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
 
 def _select_env_type(page, option_text):
@@ -75,7 +75,7 @@ def test_env_v13_four_types_prod_required_and_tags(logged_in, collectors, projec
     page.fill('input[data-test="env-url-input"]', "")
     before = len([r for r in collectors["requests"] if r["method"] == "POST" and "/envs" in r["url"]])
     _submit_env(page)
-    expect(page.locator(".el-message--warning")).to_be_visible(timeout=10000)
+    expect(page.locator(".el-message--warning")).to_be_visible(timeout=MOUNT_BUDGET_MS)
     warn_text = page.locator(".el-message--warning").last.inner_text()
     assert "生产环境必须配置访问地址" in warn_text, f"人话提示: {warn_text}"
     after = [r for r in collectors["requests"] if r["method"] == "POST" and "/envs" in r["url"]]
@@ -86,7 +86,7 @@ def test_env_v13_four_types_prod_required_and_tags(logged_in, collectors, projec
         if idx > 0:
             page.click('button[data-test="env-add"]')
             page.wait_for_selector('div[data-test="env-dialog"]', timeout=5000)
-            expect(page.locator('[data-test="env-type-select"]')).to_be_visible(timeout=10000)
+            expect(page.locator('[data-test="env-type-select"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         _select_env_type(page, TAG_TEXT[env_type])
         page.fill('input[data-test="env-name-input"]', names[env_type])
         page.fill('input[data-test="env-url-input"]', base_url if env_type == 4 else f"http://{env_type}-{uniq}.example.com")
@@ -111,7 +111,7 @@ def test_env_v13_four_types_prod_required_and_tags(logged_in, collectors, projec
     page.fill('input[data-test="env-url-input"]', "http://dev2.example.com")
     with page.expect_response(lambda r: r.request.method == "POST" and "/envs" in r.url and r.status == 409):
         _submit_env(page)
-    expect(page.locator(".el-message--error").last).to_be_visible(timeout=10000)
+    expect(page.locator(".el-message--error").last).to_be_visible(timeout=MOUNT_BUDGET_MS)
     err_text = page.locator(".el-message--error").last.inner_text()
     assert "该项目已存在开发环境" in err_text, f"409 人话提示: {err_text}"
     _whitelist_409(collectors, env_url)
@@ -121,11 +121,11 @@ def test_env_v13_four_types_prod_required_and_tags(logged_in, collectors, projec
     row = page.locator('[data-test="env-table"] tbody tr').filter(has_text=f"dev-{uniq}")
     row.locator('button:has-text("编辑")').click()
     page.wait_for_selector('div[data-test="env-dialog"]', timeout=5000)
-    expect(page.locator('[data-test="env-type-select"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="env-type-select"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     _select_env_type(page, "测试环境")
     with page.expect_response(lambda r: r.request.method == "PUT" and "/envs/" in r.url and r.status == 409):
         page.click('button[data-test="env-submit"]')
-    expect(page.locator(".el-message--error").last).to_be_visible(timeout=10000)
+    expect(page.locator(".el-message--error").last).to_be_visible(timeout=MOUNT_BUDGET_MS)
     err_edit = page.locator(".el-message--error").last.inner_text()
     assert "该项目已存在测试环境" in err_edit, f"编辑改类型 409 人话: {err_edit}"
     _whitelist_409(collectors, env_url)

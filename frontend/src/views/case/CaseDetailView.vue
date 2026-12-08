@@ -1093,7 +1093,21 @@
                   <el-icon><Rank /></el-icon>
                 </span>
                 <span class="step-idx">{{ idx + 1 }}</span>
-                <el-input v-model="step.description" :placeholder="t('case.stepAction')" style="width: 360px" />
+                <el-input
+                  v-model="step.description"
+                  class="step-desc-input"
+                  data-test="detail-edit-step-desc"
+                  :placeholder="t('case.stepAction')"
+                />
+                <el-button
+                  size="small"
+                  plain
+                  class="step-ref-btn"
+                  data-test="detail-edit-step-insert-ref"
+                  @click="openEditRefPicker(idx)"
+                >
+                  {{ t('referencePicker.trigger') }}
+                </el-button>
                 <!-- id="" prevents the form label for= from targeting the non-labelable radiogroup div -->
                 <el-radio-group id="" v-model="step.isAssert">
                   <el-radio-button :value="0">{{ t('case.stepAction') }}</el-radio-button>
@@ -1451,6 +1465,16 @@
       @saved="loadScript"
       @reload-requested="loadScript"
     />
+    <!-- Shared insert-reference door for the inline step-description rows.
+         SESSION has no bind consumer here, and VAR/GLOBAL/RUN key sources are
+         script-scoped, so the allowed tabs stay honest to this surface. -->
+    <ReferencePicker
+      v-model="editRefVisible"
+      :project-id="detail?.projectId || 0"
+      :sources="EDIT_REF_SOURCES"
+      :target-ready="editRefIdx !== null"
+      @insert="onEditRefInsert"
+    />
     <CommentPanel host-type="case" :host-id="caseId" />
   </div>
 </template>
@@ -1535,6 +1559,8 @@ import FavoriteButton from '@/components/FavoriteButton.vue'
 import ExcellentStarButton from './ExcellentStarButton.vue'
 import StepReorderPanel from './StepReorderPanel.vue'
 import StepTree from '@/components/StepTree.vue'
+import ReferencePicker from '@/components/ReferencePicker.vue'
+import type { ReferenceSource } from '@/utils/referenceForms'
 import { moveInPlace } from '@/composables/useStepDragSort'
 import { recordVisit } from '@/composables/useRecentVisits'
 import { getCaseTraceChain, type TraceChainResult } from '@/api/trace'
@@ -2515,12 +2541,32 @@ function exitEdit(): void {
   editMode.value = false
   movedEditIdx.value = -1
   editDragIdx.value = -1
+  editRefVisible.value = false
+  editRefIdx.value = null
   dropReviewLock()
   clearAutoDraft(editDraftKey)
 }
 
 function addStep(): void {
   editForm.steps.push({ stepNo: editForm.steps.length + 1, description: '', isAssert: 0 })
+}
+
+/* Inline step-description rows ride the shared insert-reference door; the
+   picker model produces the canonical token shapes, the row only appends
+   them (same append semantics the tree editor uses). */
+const EDIT_REF_SOURCES: ReferenceSource[] = ['ENV', 'DATA', 'CRED', 'ELEM']
+const editRefVisible = ref(false)
+const editRefIdx = ref<number | null>(null)
+
+function openEditRefPicker(idx: number): void {
+  editRefIdx.value = idx
+  editRefVisible.value = true
+}
+
+function onEditRefInsert(token: string): void {
+  const step = editRefIdx.value === null ? undefined : editForm.steps[editRefIdx.value]
+  if (!step) return
+  step.description += token
 }
 
 function removeStep(idx: number): void {
@@ -3203,6 +3249,21 @@ onBeforeUnmount(() => {
       text-align: center;
       color: var(--tp-text-secondary);
       font-weight: 600;
+    }
+
+    /* The description is the row's primary text field: it stretches into the
+       leftover width instead of parking at a fixed 360px with dead space. */
+    .step-desc-input {
+      flex: 1;
+      min-width: 220px;
+    }
+
+    .step-ref-btn {
+      flex-shrink: 0;
+    }
+
+    .el-radio-group {
+      flex-shrink: 0;
     }
   }
 }

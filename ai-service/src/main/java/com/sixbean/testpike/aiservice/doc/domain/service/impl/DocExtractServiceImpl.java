@@ -2180,7 +2180,7 @@ public class DocExtractServiceImpl implements DocExtractService {
             densityMissed = densityMissedAfter;
         }
         String steps = com.sixbean.testpike.aiservice.doc.domain.component.DocExtractLedgerStore
-                .buildStepsJson(extractInput, merged);
+                .buildStepsJson(documentId, extractInput, merged);
         if (steps != null && directedWhitelist != null && !directedWhitelist.isEmpty()) {
             // directed terminal face: this round only re-read the
             // whitelisted blocks, so the new generation's books carry the

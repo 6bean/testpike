@@ -31,9 +31,13 @@
             <el-icon><Plus /></el-icon>{{ t('llmConfig.create') }}
           </el-button>
           
+          <!-- Business entries first (create, then the replay ledger), then one vertical
+               separator so the view-state control (column settings) reads as its own
+               group instead of an equal-weight button dropped between them. -->
           <el-button data-test="golden-ledger-open" @click="openLedger">
             <el-icon><Tickets /></el-icon>{{ t('llmConfig.goldenLedger') }}
           </el-button>
+          <el-divider direction="vertical" class="toolbar-view-divider" data-test="llm-toolbar-view-divider" />
           <!-- R25 mode declaration (scope-aware single control, TB group): this page carries no
                tabs and exactly one table, so the page-level column-settings popover equals the
                table scope; show/hide, order, pinning and density persist per user via the piece. -->
@@ -173,12 +177,14 @@
       <el-form ref="formRef" :model="form" :rules="rules" label-width="110px" scroll-to-error>
         <el-form-item :label="t('llmConfig.formModelType')" prop="modelType">
           <!-- id="" prevents the form label for= from targeting the non-labelable radiogroup div -->
-          <el-radio-group id="" v-model="form.modelType" data-test="llm-type-radio">
-            <el-radio :value="1">{{ t('llmConfig.typeGen') }}</el-radio>
-            <el-radio :value="2">Embedding</el-radio>
-            <el-radio :value="3">{{ t('llmConfig.typeVision') }}</el-radio>
-          </el-radio-group>
-          <span class="hint-text">{{ t('llmConfig.hintModelType') }}</span>
+          <div class="llm-type-block">
+            <el-radio-group id="" v-model="form.modelType" data-test="llm-type-radio">
+              <el-radio :value="1">{{ t('llmConfig.typeGen') }}</el-radio>
+              <el-radio :value="2">Embedding</el-radio>
+              <el-radio :value="3">{{ t('llmConfig.typeVision') }}</el-radio>
+            </el-radio-group>
+            <span class="hint-text hint-block" data-test="llm-type-hint">{{ t('llmConfig.hintModelType') }}</span>
+          </div>
         </el-form-item>
         <el-form-item v-if="form.modelType === 2" :label="t('llmConfig.formEmbedDim')" prop="embeddingDimension">
           <el-input-number
@@ -204,6 +210,9 @@
           <el-input v-model="form.modelName" :placeholder="t('llmConfig.modelNamePh')" data-test="llm-model-input" />
           <span class="hint-text hint-block">{{ t('llmConfig.hintModelName') }}</span>
         </el-form-item>
+        <el-divider content-position="left" class="llm-form-divider" data-test="llm-optional-divider">
+          {{ t('llmConfig.groupOptional') }}
+        </el-divider>
         <el-form-item :label="t('llmConfig.colApiKey')">
           <el-input
             v-model="form.apiKey"
@@ -224,31 +233,43 @@
             :step="1024"
             controls-position="right"
             style="width: 220px"
+            class="llm-num-stable"
             data-test="llm-prompt-limit-input"
           />
-          <span class="hint-text">{{ t('llmConfig.hintPromptLimit') }}</span>
+          <span class="hint-text hint-block" data-test="llm-prompt-limit-hint">{{ t('llmConfig.hintPromptLimit') }}</span>
         </el-form-item>
-        <el-form-item :label="t('llmConfig.colStatus')">
+        <!-- Both toggle rows use the bare switch plus a caption span: the built-in
+             active/inactive texts pushed the two knobs to different x positions and
+             rendered the off state in the accent color, which read as a clickable
+             link. Caption text derives from the same bound state, never a second
+             counter. -->
+        <el-form-item :label="t('llmConfig.colStatus')" class="llm-toggle-row">
           <el-switch
             v-model="form.status"
             :active-value="1"
             :inactive-value="0"
-            :active-text="t('llmConfig.statusOn')"
-            :inactive-text="t('llmConfig.statusOff')"
             data-test="llm-status-switch"
           />
+          <span
+            class="toggle-caption"
+            :class="form.status === 1 ? 'is-on' : 'is-off'"
+            data-test="llm-status-caption"
+          >{{ form.status === 1 ? t('llmConfig.statusOn') : t('llmConfig.statusOff') }}</span>
         </el-form-item>
-        <el-form-item :label="t('llmConfig.formDefaultLabel')">
-          <!-- One concept, one word: the row label names the concept, the switch texts are the
-               two states; no third "set-as-default" spelling. -->
+        <el-form-item :label="t('llmConfig.formDefaultLabel')" class="llm-toggle-row">
+          <!-- One concept, one word: the row label names the concept, the caption shows
+               the two states; no third "set-as-default" spelling. -->
           <el-switch
             v-model="form.isDefault"
             :active-value="1"
             :inactive-value="0"
-            :active-text="t('llmConfig.tagDefault')"
-            :inactive-text="t('llmConfig.offTextDefault')"
             data-test="llm-default-switch"
           />
+          <span
+            class="toggle-caption"
+            :class="form.isDefault === 1 ? 'is-on' : 'is-off'"
+            data-test="llm-default-caption"
+          >{{ form.isDefault === 1 ? t('llmConfig.tagDefault') : t('llmConfig.offTextDefault') }}</span>
         </el-form-item>
         <el-form-item :label="t('llmConfig.colDesc')">
           <el-input v-model="form.description" type="textarea" :rows="2" data-test="llm-desc-input" />
@@ -293,7 +314,7 @@
           </el-button>
           <span class="llm-dialog-footer-spacer" />
           <el-button @click="dialogVisible = false">{{ t('common.cancel') }}</el-button>
-          <el-button type="primary" :loading="saving" data-test="llm-save" @click="onSave">{{ t('common.confirm') }}</el-button>
+          <el-button type="primary" :loading="saving" data-test="llm-save" @click="onSave">{{ t('llmConfig.saveBtn') }}</el-button>
         </div>
       </template>
     </el-dialog>
@@ -948,5 +969,47 @@ onMounted(load)
 }
 .llm-dialog-footer-spacer {
   flex: 1;
+}
+/* Dialog remediation: one switch column for both toggle rows, caption color states
+   the value instead of looking like a link; radio row shares the input baseline. */
+.llm-toggle-row :deep(.el-form-item__content) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.llm-toggle-row :deep(.el-switch) {
+  flex: none;
+}
+.toggle-caption {
+  font-size: 13px;
+}
+.toggle-caption.is-on {
+  color: var(--el-color-success);
+}
+.toggle-caption.is-off {
+  color: var(--tp-text-secondary);
+}
+.llm-type-block {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  width: 100%;
+}
+.llm-type-block :deep(.el-radio-group) {
+  min-height: 32px;
+  display: inline-flex;
+  align-items: center;
+}
+.llm-form-divider {
+  margin: 4px 0 16px;
+  font-size: 13px;
+  color: var(--tp-text-secondary);
+}
+.llm-num-stable :deep(.el-input__inner) {
+  font-variant-numeric: tabular-nums;
+}
+.toolbar-view-divider {
+  margin: 0 2px;
+  height: 20px;
 }
 </style>

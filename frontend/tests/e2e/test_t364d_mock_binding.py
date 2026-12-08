@@ -19,7 +19,7 @@ error/warn and browser-issues zero-tolerance gates.
 """
 from playwright.sync_api import expect
 
-from conftest import BASE_URL, assert_no_errors, sql_query
+from conftest import BASE_URL, assert_no_errors, sql_query, MOUNT_BUDGET_MS
 
 
 def _mk_project(api, name, code):
@@ -113,7 +113,7 @@ def test_t364d_case_bind_unbind_persists(logged_in, collectors, api_client, uniq
         page.locator('[data-test="detail-edit"]').click()
         item = page.locator('[data-test="detail-edit-mock-space-item"]')
         expect(item.locator('[data-test="mock-space-select"]')).to_contain_text(
-            f"PubSpace{uniq[:6]}", timeout=10000)
+            f"PubSpace{uniq[:6]}", timeout=MOUNT_BUDGET_MS)
 
         # unbind through the explicit "no mock" option -> column null
         _open_picker(item)
@@ -171,7 +171,7 @@ def test_t364d_suite_dialog_bind_persists(logged_in, collectors, api_client, uni
 
         with page.expect_response(lambda r: "/api/v1/suites" in r.url and r.request.method == "POST", timeout=15000):
             dialog.locator('[data-test="suite-form-submit"]').click()
-        expect(page.locator('[data-test="suite-table"] tbody tr')).to_have_count(1, timeout=10000)
+        expect(page.locator('[data-test="suite-table"] tbody tr')).to_have_count(1, timeout=MOUNT_BUDGET_MS)
 
         r = api_client.get(f"/suites?projectId={pid}&page=1&size=20")
         rows = r.json()["data"]["list"]
@@ -180,12 +180,12 @@ def test_t364d_suite_dialog_bind_persists(logged_in, collectors, api_client, uni
 
         # reload -> edit prefills the binding (persistence door)
         page.reload(wait_until="domcontentloaded")
-        expect(page.locator('[data-test="suite-table"] tbody tr')).to_have_count(1, timeout=10000)
+        expect(page.locator('[data-test="suite-table"] tbody tr')).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         page.locator('[data-test="suite-edit-btn"]').first.click()
         dialog = page.locator('[data-test="suite-dialog"]')
         expect(dialog).to_be_visible(timeout=8000)
         expect(dialog.locator('[data-test="suite-form-mock-space-item"] [data-test="mock-space-select"]')).to_contain_text(
-            f"SuiteSpace{uniq[:6]}", timeout=10000)
+            f"SuiteSpace{uniq[:6]}", timeout=MOUNT_BUDGET_MS)
 
         # unbind in the dialog -> update must clear (full-write 0 sentinel);
         # the popper teleports to body — search at page level like _option
@@ -193,7 +193,7 @@ def test_t364d_suite_dialog_bind_persists(logged_in, collectors, api_client, uni
         page.locator('.el-select-dropdown:visible [data-test="mock-space-option-unbound"]').first.click()
         with page.expect_response(lambda r: "/api/v1/suites/" in r.url and r.request.method == "PUT", timeout=15000):
             dialog.locator('[data-test="suite-form-submit"]').click()
-        expect(page.locator('[data-test="suite-table"] tbody tr')).to_have_count(1, timeout=10000)
+        expect(page.locator('[data-test="suite-table"] tbody tr')).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         r = api_client.get(f"/suites?projectId={pid}&page=1&size=20")
         rows = r.json()["data"]["list"]
         assert rows[0]["mockSpaceId"] is None, "dialog unbind did not clear the column"

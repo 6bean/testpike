@@ -1,11 +1,16 @@
 package com.sixbean.testpike.aiservice.tool.domain.component;
 
+import com.sixbean.testpike.aiservice.llm.api.dto.ChatToolDef;
+import com.sixbean.testpike.aiservice.llm.api.dto.ChatToolFunction;
+
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -33,7 +38,7 @@ import java.util.regex.Pattern;
  * name routable and adds the alias as a second key (see
  * {@link LlmFunctionCalling#assemblePlan}).
  */
-final class FcWireNames {
+public final class FcWireNames {
 
     /** Provider-side pattern observed in the LiteLLM/deepseek 400 verdict. */
     private static final Pattern PROVIDER_LEGAL = Pattern.compile("[A-Za-z0-9_-]{1,64}");
@@ -46,7 +51,7 @@ final class FcWireNames {
     }
 
     /** True when the catalog name can travel on the wire untouched. */
-    static boolean legal(String name) {
+    public static boolean legal(String name) {
         return name != null && PROVIDER_LEGAL.matcher(name).matches();
     }
 
@@ -57,7 +62,7 @@ final class FcWireNames {
      *                      the table is deterministic per assembly view)
      * @return original name to wire name (identity for legal names)
      */
-    static Map<String, String> assign(Collection<String> originalNames) {
+    public static Map<String, String> assign(Collection<String> originalNames) {
         Set<String> reserved = new HashSet<>(originalNames);
         Map<String, String> table = new LinkedHashMap<>();
         for (String raw : originalNames) {
@@ -83,10 +88,28 @@ final class FcWireNames {
      * response side needs it to turn a provider-echoed alias back into the
      * capability it was issued for before the route decision runs.
      */
-    static Map<String, String> invert(Map<String, String> table) {
+    public static Map<String, String> invert(Map<String, String> table) {
         Map<String, String> reverse = new LinkedHashMap<>();
         table.forEach((contract, wire) -> reverse.putIfAbsent(wire, contract));
         return reverse;
+    }
+
+    /**
+     * The same definitions under their provider-legal wire names (single
+     * source shared by every loop that mounts tools — dialog runner and the
+     * explore kernel alike). Internal bookkeeping keeps contract names; only
+     * the outbound payload is translated.
+     */
+    public static List<ChatToolDef> alias(List<ChatToolDef> defs,
+                                          Map<String, String> wireByContract) {
+        List<ChatToolDef> wired = new ArrayList<>(defs.size());
+        for (ChatToolDef def : defs) {
+            ChatToolFunction fn = def.function();
+            String wire = wireByContract.getOrDefault(fn.name(), fn.name());
+            wired.add(new ChatToolDef(new ChatToolFunction(wire, fn.description(),
+                    fn.parameters())));
+        }
+        return wired;
     }
 
     /** Charset substitution plus bounded length; the digest tail keeps

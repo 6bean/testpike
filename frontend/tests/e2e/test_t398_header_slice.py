@@ -15,7 +15,7 @@ purged in finally, demo fleet untouched.
 import json
 
 import pytest
-from conftest import (
+from conftest import (MOUNT_BUDGET_MS, 
     ADMIN_PASSWORD,
     ADMIN_USERNAME,
     BASE_URL,
@@ -55,12 +55,12 @@ def _dialog_echo_value(page, expect_name):
     header project name, close it. Echo single source = header context."""
     page.locator('[data-test="mock-spaces-new"]').click()
     dialog = page.locator('[data-test="mock-spaces-create-dialog"]')
-    expect(dialog).to_be_visible(timeout=10000)
-    expect(dialog.locator('[data-test="owner-echo-value"]')).to_have_text(expect_name, timeout=10000)
+    expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
+    expect(dialog.locator('[data-test="owner-echo-value"]')).to_have_text(expect_name, timeout=MOUNT_BUDGET_MS)
     # rule 1: echo is read-only text, never a second selector inside the dialog
     expect(dialog.locator('[data-test="owner-echo"] select, [data-test="owner-echo"] .el-select')).to_have_count(0)
     page.keyboard.press("Escape")
-    expect(dialog).to_be_hidden(timeout=10000)
+    expect(dialog).to_be_hidden(timeout=MOUNT_BUDGET_MS)
 
 
 def test_t398_header_switch_reslices_mock_pages(logged_in, collectors, api_client, uniq):
@@ -78,7 +78,7 @@ def test_t398_header_switch_reslices_mock_pages(logged_in, collectors, api_clien
         # --- header pick P takes effect immediately; no '+N' anywhere ---
         _pick_in_header(page, name_p)
         trigger = page.locator('[data-test="project-ctx-trigger"]')
-        expect(trigger).to_contain_text(name_p, timeout=10000)
+        expect(trigger).to_contain_text(name_p, timeout=MOUNT_BUDGET_MS)
         expect(trigger).not_to_contain_text("+1")
 
         # --- spaces page on P: P's space row + dialog echo = P ---
@@ -97,7 +97,7 @@ def test_t398_header_switch_reslices_mock_pages(logged_in, collectors, api_clien
         # --- switch the header to Q (no spaces): the segment follows in place —
         # the workbench space id no longer exists in Q, honest missing state ---
         _pick_in_header(page, name_q)
-        expect(trigger).to_contain_text(name_q, timeout=10000)
+        expect(trigger).to_contain_text(name_q, timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="mock-workbench-space-missing"]')).to_be_visible(timeout=15000)
         # URL write-back follows the new context
         assert f"projectId={qid}" in page.url, f"URL 未随上下文回写: {page.url}"

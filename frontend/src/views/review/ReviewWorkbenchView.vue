@@ -128,6 +128,16 @@
             data-test="review-unassigned-filter"
             @close="closeUnassignedFilter"
           >{{ t('review.unassignedFilterTag', { n: unassignedCount }) }}</el-tag>
+          <!-- Armed overdue segment: same visibility rule as the unassigned
+               chip — named, closable, one click back to the default queue. -->
+          <el-tag
+            v-if="overdueOnly"
+            type="danger"
+            size="large"
+            closable
+            data-test="review-overdue-filter"
+            @close="closeOverdueFilter"
+          >{{ t('review.overdueFilterTag', { n: overdueCount }) }}</el-tag>
           <el-button :icon="Refresh" data-test="review-reset" @click="onReset">{{ t('case.reset') }}</el-button>
           <div class="filter-bar-actions">
             <el-button
@@ -430,6 +440,22 @@ const unassignedCount = ref(0)
 // server-side unassigned channel (assigneeId=0 — the very rule the counter
 // probe uses, so the door never opens a second query path, R40).
 const unassignedOnly = ref(route.query.unassigned === '1')
+// Overdue segment: the badge count (CaseOverdueFilter, assignee=me) and the
+// armed list share one server-side predicate, so the door opens exactly the
+// rows it counted. Landing clears the status pick (the predicate already
+// carries status IN (1,2) — stacking would double-write the condition).
+const overdueOnly = ref(route.query.overdue === '1')
+const overdueCount = ref(0)
+
+async function loadOverdueCount(): Promise<void> {
+  if (!projectId.value) return
+  try {
+    const r = await listCases({ projectId: projectId.value, assigneeId: myUserId.value, overdue: true, page: 1, size: 1 })
+    overdueCount.value = r.total || 0
+  } catch {
+    overdueCount.value = 0
+  }
+}
 
 async function loadUnassignedCount(): Promise<void> {
   if (!projectId.value) return
@@ -610,10 +636,11 @@ async function loadLowConfidenceCount(): Promise<void> {
 function queueQuery(pid: number, p: number, s: number) {
   return {
     projectId: pid,
-    status: filters.status,
+    status: overdueOnly.value ? undefined : filters.status,
     priority: filters.priority,
     confidence: filters.confidence,
     assigneeId: unassignedOnly.value ? 0 : myUserId.value,
+    overdue: overdueOnly.value ? true : undefined,
     sortBy: sortBy.value,
     sortDir: sortDir.value,
     page: p,
@@ -640,7 +667,7 @@ async function load(p?: number): Promise<void> {
 }
 
 async function refreshStats(): Promise<void> {
-  await Promise.all([loadStats(), loadLowConfidenceCount(), loadUnassignedCount()])
+  await Promise.all([loadStats(), loadLowConfidenceCount(), loadUnassignedCount(), loadOverdueCount()])
 }
 
 // : a landed CASE_REVIEW decision writes the case status and
@@ -691,6 +718,16 @@ function closeUnassignedFilter(): void {
   void load(1)
 }
 
+function closeOverdueFilter(): void {
+  overdueOnly.value = false
+  if (route.query.overdue !== undefined) {
+    const rest = { ...route.query }
+    delete rest.overdue
+    router.replace({ query: rest })
+  }
+  void load(1)
+}
+
 function onReset(): void {
   clearPickedSelection()
   filters.status = undefined
@@ -700,6 +737,12 @@ function onReset(): void {
   if (route.query.unassigned !== undefined) {
     const rest = { ...route.query }
     delete rest.unassigned
+    router.replace({ query: rest })
+  }
+  overdueOnly.value = false
+  if (route.query.overdue !== undefined) {
+    const rest = { ...route.query }
+    delete rest.overdue
     router.replace({ query: rest })
   }
   sortBy.value = 'priority'
@@ -804,6 +847,17 @@ watch(
     const armed = v === '1'
     if (armed === unassignedOnly.value) return
     unassignedOnly.value = armed
+    void load(1)
+  },
+)
+
+watch(
+  () => route.query.overdue,
+  (v) => {
+    const armed = v === '1'
+    if (armed === overdueOnly.value) return
+    overdueOnly.value = armed
+    if (armed) filters.status = undefined
     void load(1)
   },
 )

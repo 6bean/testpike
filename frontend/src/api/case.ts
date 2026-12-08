@@ -82,6 +82,11 @@ export interface CaseQuery {
   tagIds?: number[]
  
   excellentOnly?: boolean
+  /** Overdue door (badge jump): narrows to review-state cases assigned at or
+   * before the review.timeout-hours cutoff. Core applies the same
+   * CaseOverdueFilter predicate the dashboard count uses, so the opened rows
+   * equal the counted rows. */
+  overdue?: boolean
   sortBy?: string
   sortDir?: string
   /**

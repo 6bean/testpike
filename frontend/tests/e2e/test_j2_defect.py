@@ -3,7 +3,7 @@ import pytest
 from playwright.sync_api import expect
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
-from conftest import (
+from conftest import (MOUNT_BUDGET_MS, DEMO_BASE_URL, 
     BASE_URL,
     FIXTURE_LOGIN_REQ,
     ai_generate_api,
@@ -16,7 +16,7 @@ from conftest import (
 
 pytestmark = pytest.mark.timeout(1200)
 
-FIXTURES_URL = "http://localhost:8899/"
+FIXTURES_URL = f"{DEMO_BASE_URL}/"
 
 
 def _mk_project(api, uniq):
@@ -81,7 +81,7 @@ def test_j2_defect_closure_full_flow(logged_in, api_client, collectors, uniq):
 
     defect_key = f"JIRA-J2-{uniq[:6].upper()}"
     page.goto(f"{BASE_URL}/#/cases/{case_id}", wait_until="domcontentloaded")
-    expect(page.locator('[data-test="case-defect-block"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="case-defect-block"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     expect(page.locator('[data-test="detail-status"]')).to_contain_text("执行失败")
     expect(page.locator('[data-test="case-defect-empty"]')).to_be_visible()
     expect(page.locator('[data-test="rerun-hint-card"]')).to_have_count(0)
@@ -92,13 +92,13 @@ def test_j2_defect_closure_full_flow(logged_in, api_client, collectors, uniq):
     page.locator('[data-test="defect-key-input"]').fill(defect_key)
     page.locator('[data-test="defect-link-submit"]').click()
 
-    expect(page.locator('[data-test="case-defect-table"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="case-defect-table"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     expect(page.locator('[data-test="case-defect-count"]')).to_contain_text("1 条")
     expect(page.locator('[data-test="defect-key-cell"]').first).to_contain_text(defect_key)
 
     page.locator('[data-test="defect-status-select"]').first.click()
     page.locator(".el-select-dropdown:visible .el-select-dropdown__item:visible", has_text="已关闭").first.click()
-    expect(page.locator('[data-test="rerun-hint-card"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="rerun-hint-card"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     expect(page.locator('[data-test="rerun-hint-text"]')).to_contain_text(defect_key)
     expect(page.locator('[data-test="defect-closed-badge"]').first).to_contain_text("已闭环")
 
@@ -107,7 +107,7 @@ def test_j2_defect_closure_full_flow(logged_in, api_client, collectors, uniq):
     assert defect_key in r.text, f"DEFECT_CLOSED 站内信应含缺陷 key: {r.text[:500]}"
 
     page.locator('[data-test="rerun-case-btn"]').click()
-    expect(page.locator('[data-test="detail-status"]')).to_contain_text("执行中", timeout=10000)
+    expect(page.locator('[data-test="detail-status"]')).to_contain_text("执行中", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
     wait_case_status(api_client, case_id, 7)
 
     save_script_params(api_client, pid, env_id, case_id, phase="ok")
@@ -115,7 +115,7 @@ def test_j2_defect_closure_full_flow(logged_in, api_client, collectors, uniq):
     wait_case_status(api_client, case_id, 3)
 
     page.reload(wait_until="domcontentloaded")
-    expect(page.locator('[data-test="detail-status"]')).to_contain_text("已通过", timeout=10000)
+    expect(page.locator('[data-test="detail-status"]')).to_contain_text("已通过", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
     expect(page.locator('[data-test="case-defect-table"]')).to_be_visible()
     expect(page.locator('[data-test="case-defect-count"]')).to_contain_text("1 条")
     expect(page.locator('[data-test="rerun-hint-card"]')).to_be_visible()

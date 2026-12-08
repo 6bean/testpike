@@ -19,7 +19,7 @@ runs last through the shared collector assertion (conftest.assert_no_errors).
 """
 from playwright.sync_api import expect
 
-from conftest import (
+from conftest import (MOUNT_BUDGET_MS, 
     assert_no_errors,
     nav_to,
     pick_project_in_header,
@@ -99,7 +99,7 @@ def test_dialog_inner_table_scrollbar_pinned_and_draggable(
     nav_to(page, "用例管理", "/cases", '[data-test="case-page"]', submenu="设计用例")
     page.locator('[data-test="case-recycle-open"]').click()
     drawer = page.locator('[data-test="case-recycle-drawer"]')
-    expect(drawer).to_be_visible(timeout=10000)
+    expect(drawer).to_be_visible(timeout=MOUNT_BUDGET_MS)
     expect(page.locator('[data-test="recycle-table"] tbody tr.el-table__row')).to_have_count(10)
 
     # The drawer slides in through a transform animation (~300ms): measuring
@@ -121,7 +121,7 @@ def test_dialog_inner_table_scrollbar_pinned_and_draggable(
             }};
             requestAnimationFrame(tick);
         }})""",
-        timeout=10000,
+        timeout=MOUNT_BUDGET_MS,
     )
 
     # Hard preconditions (never a silent skip): horizontal overflow exists and
@@ -180,7 +180,7 @@ def test_dialog_inner_table_scrollbar_pinned_and_draggable(
     page.mouse.up()
     page.wait_for_function(
         f"() => document.querySelector('{RECYCLE_WRAP}').scrollLeft > {before} + 40",
-        timeout=10000,
+        timeout=MOUNT_BUDGET_MS,
     )
 
     # Trough click pages toward the pointer (native-like behaviour).
@@ -190,7 +190,7 @@ def test_dialog_inner_table_scrollbar_pinned_and_draggable(
         proxy_box["x"] + proxy_box["width"] - 8, proxy_box["y"] + proxy_box["height"] / 2
     )
     page.wait_for_function(
-        f"() => document.querySelector('{RECYCLE_WRAP}').scrollLeft > 40", timeout=10000
+        f"() => document.querySelector('{RECYCLE_WRAP}').scrollLeft > 40", timeout=MOUNT_BUDGET_MS
     )
 
     # Keyboard equivalence: focus the proxy, ArrowRight pages right.
@@ -198,7 +198,7 @@ def test_dialog_inner_table_scrollbar_pinned_and_draggable(
     page.locator(VISIBLE_DIALOG_PROXY).first.focus()
     page.keyboard.press("ArrowRight")
     page.wait_for_function(
-        f"() => document.querySelector('{RECYCLE_WRAP}').scrollLeft > 40", timeout=10000
+        f"() => document.querySelector('{RECYCLE_WRAP}').scrollLeft > 40", timeout=MOUNT_BUDGET_MS
     )
 
     # End of the drawer body: the native bar becomes reachable → proxy hides

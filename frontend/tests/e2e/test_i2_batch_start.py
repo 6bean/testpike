@@ -4,7 +4,7 @@ import subprocess
 
 from playwright.sync_api import expect
 
-from conftest import BASE_URL, assert_no_errors, inject_token, nav_to, sql_query as sql
+from conftest import BASE_URL, assert_no_errors, inject_token, nav_to, sql_query as sql, MOUNT_BUDGET_MS, DEMO_BASE_URL
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 BATCH_MENU = "执行批次"
@@ -17,7 +17,7 @@ def create_start_dataset(api, uniq):
     pid = r.json()["data"]
     r = api.post(f"/projects/{pid}/envs", json={
         "name": f"I2启动环境{uniq}", "envType": 2,
-        "baseUrl": "http://localhost:8899", "endTypes": "web",
+        "baseUrl": DEMO_BASE_URL, "endTypes": "web",
         "versionSnapshot": f"build-{uniq[:6]}"})
     assert r.json().get("code") == "0", f"建环境失败: {r.text[:300]}"
     env_id = r.json()["data"]
@@ -38,7 +38,7 @@ def create_start_dataset(api, uniq):
     sql(f"UPDATE tp_test_case SET flaky = 1 WHERE id = {case_flaky}")
 
     action = {"steps": [
-        {"action": "goto", "url": "http://localhost:8899/demo_page.html"},
+        {"action": "goto", "url": f"{DEMO_BASE_URL}/demo_page.html"},
         {"action": "input", "target": {"css": "#username"}, "value": "e2e-i2"},
         {"action": "click", "target": {"css": "#login-btn"}},
         {"action": "expect", "text": "欢迎"}]}
@@ -71,7 +71,7 @@ def test_i2_batch_start_flow(page, collectors, api_client, uniq):
         page.goto(f"{BASE_URL}/#/batches/{bid}", wait_until="domcontentloaded")
         expect(page.locator('[data-test="batch-detail-page"]')).to_be_visible(timeout=15000)
         expect(page.locator('[data-test="batch-detail-status"]')).to_contain_text("草稿")
-        expect(page.locator('[data-test="batch-case-list"] tbody tr')).to_have_count(4, timeout=10000)
+        expect(page.locator('[data-test="batch-case-list"] tbody tr')).to_have_count(4, timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="batch-start-btn"]')).to_be_visible()
 
         page.locator('[data-test="batch-start-btn"]').click()
@@ -82,7 +82,7 @@ def test_i2_batch_start_flow(page, collectors, api_client, uniq):
         box.locator('.el-message-box__btns button.el-button--primary').click()
 
         dlg = page.locator('[data-test="batch-start-result-dialog"]')
-        expect(dlg).to_be_visible(timeout=10000)
+        expect(dlg).to_be_visible(timeout=MOUNT_BUDGET_MS)
         msg = page.locator('[data-test="batch-start-message"]')
         expect(msg).to_contain_text("已生成 1 个执行任务")
         expect(msg).to_contain_text("1 条用例无脚本跳过")
@@ -96,11 +96,11 @@ def test_i2_batch_start_flow(page, collectors, api_client, uniq):
         start_geo = assert_dialog_zero_phantom_scrollbar(page, '[data-test="batch-start-result-dialog"]')
         print(f"[GAUGE] batch-start-result-dialog {start_geo}")
 
-        expect(page.locator('.el-message--success').first).to_contain_text("批次已启动，进入排队执行", timeout=10000)
+        expect(page.locator('.el-message--success').first).to_contain_text("批次已启动，进入排队执行", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         page.locator('[data-test="batch-start-result-close"]').click()
 
         expect(page.locator('[data-test="batch-detail-status"]')).to_contain_text(
-            re.compile("待执行|执行中|已完成|部分失败"), timeout=10000)
+            re.compile("待执行|执行中|已完成|部分失败"), timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         expect(page.locator('[data-test="batch-start-btn"]')).to_have_count(0)
         expect(page.locator('[data-test="batch-add-case-btn"]')).to_have_count(0)
         expect(page.locator('[data-test="batch-draft-tip"]')).to_contain_text("不可再编辑")
@@ -111,7 +111,7 @@ def test_i2_batch_start_flow(page, collectors, api_client, uniq):
         expect(page.locator('[data-test="batch-detail-status"]')).to_contain_text(
             re.compile("待执行|执行中|已完成|部分失败"))
         expect(page.locator('[data-test="batch-start-btn"]')).to_have_count(0)
-        expect(page.locator('[data-test="batch-case-list"] tbody tr')).to_have_count(4, timeout=10000)
+        expect(page.locator('[data-test="batch-case-list"] tbody tr')).to_have_count(4, timeout=MOUNT_BUDGET_MS)
 
         assert_no_errors(collectors, "I2 批次启动+结果对话框+reload 待执行持久化")
     finally:

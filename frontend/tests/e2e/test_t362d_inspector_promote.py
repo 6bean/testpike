@@ -28,7 +28,7 @@ import httpx
 import pytest
 from playwright.sync_api import expect
 
-from conftest import (BASE_URL, assert_no_errors, core_base_url, mock_mgmt_port,
+from conftest import (MOUNT_BUDGET_MS, BASE_URL, assert_no_errors, core_base_url, mock_mgmt_port,
                       mock_plane_kill, mock_plane_start, mock_traffic_port, sql_query)
 from dialog_geom import gauge_dialog
 
@@ -137,7 +137,7 @@ def test_t362d_inspector_promote_journey(logged_in, collectors, api_client, uniq
         # --- row click opens the snapshot drawer with the promote door ---
         row.click()
         drawer = page.locator('[data-test="mock-inspector-detail"]')
-        expect(drawer).to_be_visible(timeout=10000)
+        expect(drawer).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(drawer).to_contain_text("/orders/42")
         gauge_dialog(page, '[data-test="mock-inspector-detail"]', "mock-inspector-detail")
         promote = page.locator('[data-test="mock-inspector-promote"]')
@@ -146,7 +146,7 @@ def test_t362d_inspector_promote_journey(logged_in, collectors, api_client, uniq
         # --- first click files the rule: plain-word success toast ---
         promote.click()
         ok_toast = page.locator(".el-message--success").last
-        expect(ok_toast).to_be_visible(timeout=10000)
+        expect(ok_toast).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(ok_toast).to_contain_text("已创建 1 条")
 
         # DB truth immediately after the click (no phantom toast on failure).
@@ -158,12 +158,12 @@ def test_t362d_inspector_promote_journey(logged_in, collectors, api_client, uniq
         # --- re-click: honest idempotent info toast, nothing duplicated ---
         # Close the open drawer first (its overlay intercepts row clicks).
         page.keyboard.press("Escape")
-        expect(drawer).to_be_hidden(timeout=10000)
+        expect(drawer).to_be_hidden(timeout=MOUNT_BUDGET_MS)
         row.click()
-        expect(drawer).to_be_visible(timeout=10000)
+        expect(drawer).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.locator('[data-test="mock-inspector-promote"]').click()
         info_toast = page.locator(".el-message--info").last
-        expect(info_toast).to_be_visible(timeout=10000)
+        expect(info_toast).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(info_toast).to_contain_text("未重复创建")
         promoted = sql_query(
             "SELECT count(*) FROM tp_mock_stub WHERE space_id="

@@ -333,6 +333,7 @@ public class OpenAiCompatClient {
     private LlmChatResult consumeStream(java.io.InputStream body, Consumer<LlmStreamEvent> onEvent,
                                         String provider, String model, long latencyMs) {
         StringBuilder content = new StringBuilder();
+        StringBuilder reasoning = new StringBuilder();
         Map<Integer, MergingToolCallFragment> toolCallsByIndex = new LinkedHashMap<>();
         int[] usage = new int[3]; // [0]=prompt [1]=completion [2]=cached prefix tokens
         String actualModel = model == null ? "" : model;
@@ -417,6 +418,10 @@ public class OpenAiCompatClient {
                     JsonNode delta = choice.path("delta");
                     String reason = delta.path("reasoning_content").asText("");
                     if (!reason.isEmpty()) {
+                        // Kept on the aggregated result too: thinking-mode
+                        // providers reject a replayed tool_calls round without
+                        // its reasoning (r1528 triad), the FC loops need it.
+                        reasoning.append(reason);
                         onEvent.accept(new LlmStreamEvent(LlmStreamEvent.KIND_REASON, reason));
                     }
                     String piece = delta.path("content").asText("");
@@ -470,7 +475,8 @@ public class OpenAiCompatClient {
                 .map(MergingToolCallFragment::toCall)
                 .toList();
         return new LlmChatResult(content.toString(), provider, actualModel, usage[0], usage[1],
-                latencyMs, merged.isEmpty() ? null : merged, usage[2]);
+                latencyMs, merged.isEmpty() ? null : merged, usage[2],
+                reasoning.isEmpty() ? null : reasoning.toString());
     }
 
     /**
@@ -582,10 +588,18 @@ public class OpenAiCompatClient {
             JsonNode root = objectMapper.readTree(responseBody);
             JsonNode choices = root.path("choices");
             String content = "";
+            String reasoning = null;
             List<LlmToolCall> toolCalls = null;
             if (choices.isArray() && !choices.isEmpty()) {
                 JsonNode message = choices.get(0).path("message");
                 content = message.path("content").asText("");
+                // Thinking-mode round-trip: keep the hidden reasoning so FC
+                // loops can replay the assistant round verbatim upstream.
+                JsonNode reasonNode = message.path("reasoning_content");
+                if (!reasonNode.isMissingNode() && !reasonNode.isNull()
+                        && !reasonNode.asText("").isEmpty()) {
+                    reasoning = reasonNode.asText();
+                }
                 JsonNode calls = message.path("tool_calls");
                 if (calls.isArray()) {
                     toolCalls = new ArrayList<>(calls.size());
@@ -608,7 +622,7 @@ public class OpenAiCompatClient {
                     .path("cached_tokens").asInt(0);
             String actualModel = root.path("model").asText(model == null ? "" : model);
             return new LlmChatResult(content, provider, actualModel, promptTokens,
-                    completionTokens, latencyMs, toolCalls, cachedTokens);
+                    completionTokens, latencyMs, toolCalls, cachedTokens, reasoning);
         } catch (Exception e) {
             throw new ServiceException("AI 响应格式解析失败: " + e.getMessage(), BizErrorCode.AI_FORMAT_ERROR);
         }

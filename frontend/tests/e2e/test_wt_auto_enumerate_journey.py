@@ -12,6 +12,7 @@ from conftest import (
     ADMIN_USERNAME,
     API_BASE,
     BASE_URL,
+    MOUNT_BUDGET_MS,
     assert_detail_opened,
     assert_no_errors,
     nav_to,
@@ -115,8 +116,8 @@ def _select_project(page, pid, project_name):
     # The header project segment is the single context channel; the page-level
     # ownership echo retired, so the landed context is read off the header switcher.
     ctx = page.locator('[data-test="project-ctx-select"]').first
-    expect(ctx).to_be_visible(timeout=10_000)
-    expect(ctx).to_contain_text(project_name, timeout=10_000)
+    expect(ctx).to_be_visible(timeout=MOUNT_BUDGET_MS)
+    expect(ctx).to_contain_text(project_name, timeout=MOUNT_BUDGET_MS)
 
 
 def _switch_batch_mode(page):
@@ -262,19 +263,19 @@ def test_wt_batch_auto_enumerate_journey(logged_in, api_client, collectors, uniq
     ]
     _fill_batch_rows(page, rows)
     hint = page.locator('[data-test="ai-gen-auto-enum-hint"]')
-    expect(hint).to_be_visible(timeout=10_000)
-    expect(hint).to_contain_text("自动枚举五型场景", timeout=10_000)
+    expect(hint).to_be_visible(timeout=MOUNT_BUDGET_MS)
+    expect(hint).to_contain_text("自动枚举五型场景", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
     _submit_and_capture(page, '[data-test="ai-gen-batch-submit"]')
     box = page.locator(".el-message-box")
     n = _dialog_count(page)
     assert n > len(rows), f"自动枚举未展开：弹窗条数 {n} 未大于行数 {len(rows)}"
-    expect(box).to_contain_text("已自动枚举五型场景并默认全选", timeout=10_000)
+    expect(box).to_contain_text("已自动枚举五型场景并默认全选", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
     items, _batch_id = _confirm_capture_items(page)
     assert len(items) == n, f"POST items {len(items)} 与弹窗条数 {n} 不一致（禁二次换算）"
     expect(page.locator('[data-test="ai-gen-batch-progress-count"]')).to_contain_text(
-        f"/{n}", timeout=10_000
+        f"/{n}", timeout=MOUNT_BUDGET_MS
     )
 
     # Queue discipline: wait until 2 items SUCCEED (the LLM decides the expanded
@@ -297,7 +298,7 @@ def test_wt_batch_auto_enumerate_journey(logged_in, api_client, collectors, uniq
     # the assertion to "two open-case buttons exist" instead of index 0
     # (assertion-lag correction, product behavior unchanged).
     open_btns = page.locator('[data-test^="ai-gen-batch-open-"]')
-    expect(open_btns.first).to_be_visible(timeout=10_000)
+    expect(open_btns.first).to_be_visible(timeout=MOUNT_BUDGET_MS)
     n_open = open_btns.count()
     assert n_open >= 2, f"成功≥2 但查看用例钮仅 {n_open} 枚（成功态渲染缺口）"
     # Fresh token right before the click: the r23 failure was the open-case
@@ -306,7 +307,7 @@ def test_wt_batch_auto_enumerate_journey(logged_in, api_client, collectors, uniq
     # here, then the click sees a settled page.
     _keep_session_live(page, f"{BASE_URL}/#/ai/generate?projectId={pid}")
     open_btns.first.click()
-    expect(page.locator('[data-test="case-detail-root"]')).to_be_visible(timeout=10_000)
+    expect(page.locator('[data-test="case-detail-root"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     assert_detail_opened(page)
     case_no0 = page.locator('[data-test="detail-case-no"]').inner_text().strip()
     _case_persisted(api_client, pid, case_no0)
@@ -323,8 +324,8 @@ def test_wt_single_line_rides_batch_door(logged_in, api_client, collectors, uniq
     page.reload(wait_until="domcontentloaded")
     _select_project(page, pid, pname)
     hint = page.locator('[data-test="ai-gen-single-auto-hint"]')
-    expect(hint).to_be_visible(timeout=10_000)
-    expect(hint).to_contain_text("自动枚举五型场景", timeout=10_000)
+    expect(hint).to_be_visible(timeout=MOUNT_BUDGET_MS)
+    expect(hint).to_contain_text("自动枚举五型场景", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
     page.locator('[data-test="ai-gen-requirement"]').fill(
         f"快递单号识别_{uniq}：粘贴单号自动识别快递公司并展示物流轨迹"
@@ -333,7 +334,7 @@ def test_wt_single_line_rides_batch_door(logged_in, api_client, collectors, uniq
     box = page.locator(".el-message-box")
     n = _dialog_count(page)
     assert n > 1, f"单条未走自动枚举门：弹窗条数 {n}（应展开为一行以上）"
-    expect(box).to_contain_text("已自动枚举五型场景并默认全选", timeout=10_000)
+    expect(box).to_contain_text("已自动枚举五型场景并默认全选", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
     items, _batch_id = _confirm_capture_items(page)
     assert len(items) == n and n > 1, f"单条并入 items {len(items)} != 弹窗 {n} 或未展开"
@@ -366,10 +367,10 @@ def test_wt_key_off_legacy_one_per_row(logged_in, api_client, collectors, uniq):
         ]
         _fill_batch_rows(page, rows)
         hint = page.locator('[data-test="ai-gen-auto-enum-hint"]')
-        expect(hint).to_be_visible(timeout=10_000)
-        expect(hint).to_contain_text("自动枚举已关闭", timeout=10_000)
-        expect(hint).to_contain_text("系统设置", timeout=10_000)
-        expect(hint).to_contain_text(ENUM_KEY, timeout=10_000)
+        expect(hint).to_be_visible(timeout=MOUNT_BUDGET_MS)
+        expect(hint).to_contain_text("自动枚举已关闭", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
+        expect(hint).to_contain_text("系统设置", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
+        expect(hint).to_contain_text(ENUM_KEY, timeout=MOUNT_BUDGET_MS)
 
         _submit_and_capture(page, '[data-test="ai-gen-batch-submit"]')
         n = _dialog_count(page)

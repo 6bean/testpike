@@ -8,6 +8,7 @@ import com.sixbean.testpike.core.support.LoopbackHookServer;
 import com.sixbean.testpike.core.support.NotificationFixtureCleaner;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import com.sixbean.testpike.core.support.SysConfigRowSnapshot;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -76,14 +77,19 @@ class FeishuWebhookChannelTest {
         port = LoopbackHookServer.portOf(server);
     }
 
+    private SysConfigRowSnapshot notifyKeysSnapshot;
+
+    @BeforeEach
+    void snapshotShippedNotifyRows() {
+        notifyKeysSnapshot = SysConfigRowSnapshot.captureAndClear(jdbcTemplate, configCacheHolder,
+                List.of(KEY_ENABLED, KEY_WEBHOOK, KEY_SECRET, KEY_BASE_URL));
+    }
+
     @AfterEach
-    void stopChannelStubAndConfigs() {
+    void stopChannelStubAndRestoreConfigs() {
         LoopbackHookServer.stopQuietly(server);
         cleaner.cleanup();
-        for (String key : List.of(KEY_ENABLED, KEY_WEBHOOK, KEY_SECRET, KEY_BASE_URL)) {
-            configCacheHolder.remove(key);
-            jdbcTemplate.update("DELETE FROM tp_sys_config WHERE config_key = ?", key);
-        }
+        notifyKeysSnapshot.restore(jdbcTemplate, configCacheHolder);
     }
 
     private void handle(HttpExchange exchange) throws IOException {

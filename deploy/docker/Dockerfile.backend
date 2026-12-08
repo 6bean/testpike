@@ -14,7 +14,7 @@
 # ---- stage 1: compile on JDK 21 + Maven ----
 FROM maven:3.9-eclipse-temurin-21 AS builder
 ARG SERVICE
-RUN test -n "$SERVICE" || { echo "build-arg SERVICE is required (core|admin|api|ai-service)"; exit 2; }
+RUN test -n "$SERVICE" || { echo "build-arg SERVICE is required (core|admin|api|ai-service|mock-server)"; exit 2; }
 WORKDIR /src
 COPY . .
 # Cache mount keeps ~/.m2 warm across rebuilds so only changed modules recompile.
@@ -35,6 +35,6 @@ RUN useradd --system --uid 10001 --create-home appuser \
     && chown -R appuser:appuser /app
 USER appuser
 WORKDIR /app
-EXPOSE 8081 8082 8083 8084
+EXPOSE 8081 8082 8083 8084 18085 18086
 ENV JAVA_OPTS=""
 ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS -jar /app/app.jar"]

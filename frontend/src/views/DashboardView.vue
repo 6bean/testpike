@@ -27,7 +27,15 @@
             <div class="stat-num" :class="{ 'stat-zero': (overview?.pendingReviewCount ?? 1) === 0 }">{{ overview?.pendingReviewCount ?? '-' }}</div>
             <div class="stat-label">{{ t('dashboard.pendingReview') }}</div>
  
-            <div v-if="overview && overview.overdueReviewCount > 0" class="overdue-badge" data-test="review-overdue-badge">
+            <!-- Same door pattern as the unassigned line below: the badge is
+                 clickable and lands on the review queue with the overdue
+                 segment armed (the count and the list share one predicate). -->
+            <div
+              v-if="overview && overview.overdueReviewCount > 0"
+              class="overdue-badge overdue-jump"
+              data-test="review-overdue-badge"
+              @click.stop="goTodo('/review?overdue=1')"
+            >
               {{ t('dashboard.overdueBadge', { n: overview.overdueReviewCount }) }}
             </div>
             <!-- The counter line doubles as the door: clicking lands on the
@@ -322,6 +330,12 @@ onBeforeUnmount(() => {
   padding: 2px 8px;
   border-radius: 10px;
   background: color-mix(in srgb, var(--tp-warning, #f59e0b) 14%, transparent);
+}
+
+/* The overdue badge follows the same door affordance: pointer plus the
+   existing pill shape (the badge already carries its own padding). */
+.overdue-jump {
+  cursor: pointer;
 }
 
 .stat-zero {

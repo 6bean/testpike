@@ -22,6 +22,7 @@ import tempfile
 from playwright.sync_api import expect
 
 from conftest import (
+    MOUNT_BUDGET_MS,
     ADMIN_PASSWORD,
     assert_no_errors,
     api_login,
@@ -110,7 +111,7 @@ def test_docset_manager_drawer_spectrum(page, collectors, api_client, uniq):
         drawer = page.locator('[data-test="doc-set-manage-drawer"]')
         expect(drawer).to_be_visible(timeout=5000)
         rows = drawer.locator('[data-test="doc-set-row"]')
-        expect(rows).to_have_count(20, timeout=10000)
+        expect(rows).to_have_count(20, timeout=MOUNT_BUDGET_MS)
         pager = drawer.locator('[data-test="doc-set-pager"]')
         expect(pager).to_contain_text(str(TOTAL_SETS))
         row = _row_named(page, main_name)
@@ -118,9 +119,9 @@ def test_docset_manager_drawer_spectrum(page, collectors, api_client, uniq):
         assert "2" in row.inner_text(), f"doc count column missing: {row.inner_text()!r}"
         expect(row.locator('[data-test="doc-set-row-updated"]')).not_to_be_empty()
         drawer.locator(".el-pagination .el-pager li").nth(1).click()
-        expect(rows).to_have_count(TOTAL_SETS - 20, timeout=10000)
+        expect(rows).to_have_count(TOTAL_SETS - 20, timeout=MOUNT_BUDGET_MS)
         drawer.locator(".el-pagination .el-pager li").nth(0).click()
-        expect(rows).to_have_count(20, timeout=10000)
+        expect(rows).to_have_count(20, timeout=MOUNT_BUDGET_MS)
 
         # -- contract 2: rename + note lands on screen (fresh read, silent reload)
         _row_named(page, main_name).locator('[data-test="doc-set-rename-btn"]').click()
@@ -255,7 +256,7 @@ def test_docset_upload_required_and_inline_create(page, collectors, api_client, 
             box.locator(".el-message-box__input input").fill(set_name)
             box.locator(".el-message-box__btns .el-button--primary").click()
             expect(box).to_be_hidden(timeout=5000)
-            expect(submit).to_be_enabled(timeout=10000)
+            expect(submit).to_be_enabled(timeout=MOUNT_BUDGET_MS)
 
             submit.click()
             expect(dialog).to_be_hidden(timeout=30000)
@@ -265,9 +266,9 @@ def test_docset_upload_required_and_inline_create(page, collectors, api_client, 
         # then close it so the list journeys below run unobstructed. Nothing
         # is extracted here — that still needs one explicit click inside.
         extract = page.locator('[data-test="extract-dialog"]')
-        expect(extract).to_be_visible(timeout=10000)
+        expect(extract).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.locator('[data-test="extract-close-btn"]').click()
-        expect(extract).to_be_hidden(timeout=10000)
+        expect(extract).to_be_hidden(timeout=MOUNT_BUDGET_MS)
 
         keyword_rows(page, f"e2e-upr-{uniq}")
         expect(table_rows(page)).to_have_count(1, timeout=15000)

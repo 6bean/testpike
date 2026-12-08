@@ -28,12 +28,11 @@ allowlist). stepCount is asserted as a floor (>=) because the tally spans all
 ledger yellow rows, not just this fixture node.
 """
 import json
-import subprocess
 import uuid
 
 import httpx
 import pytest
-from conftest import ADMIN_PASSWORD, BASE_URL, api_login, assert_no_errors, open_journey_leaf
+from conftest import ADMIN_PASSWORD, BASE_URL, MOUNT_BUDGET_MS, api_login, assert_no_errors, open_journey_leaf, sql_query
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(300)
@@ -45,10 +44,7 @@ SHA = "1" * 64
 
 
 def sql(q):
-    r = subprocess.run(
-        ["docker", "exec", "testpike-postgres", "psql", "-U", "testpike", "-d", "testpike", "-tAc", q],
-        check=True, capture_output=True, text=True)
-    return r.stdout.strip()
+    return sql_query(q)
 
 
 def inject_token(page):
@@ -94,7 +90,7 @@ def test_cluster_upgrade_platform_wave_flow(page, collectors):
 
         # -- 1. upgrade center -> plans tab -> platform scope radio --
         open_journey_leaf(page, "menu-upgrade-center", "system")
-        expect(page.locator('[data-test="upgrade-center-page"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="upgrade-center-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.locator('[data-test="upgrade-tabs"] #tab-plans').click()
         expect(page.locator('[data-test="upgrade-plan-steps"]')).to_be_visible(timeout=8000)
         scope = page.locator('[data-test="upgrade-plan-scope"]')
@@ -107,7 +103,7 @@ def test_cluster_upgrade_platform_wave_flow(page, collectors):
 
         # -- 2. preview step: rehearsal block four anchors (core-sourced, honest) --
         page.locator('[data-test="upgrade-plan-to-preview"]').click()
-        expect(page.locator('[data-test="upgrade-plan-preview"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="upgrade-plan-preview"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="upgrade-rehearsal-block"]')).to_be_visible(timeout=8000)
         expect(page.locator('[data-test="upgrade-rehearsal-restart-note"]')).to_contain_text("core 最后重启")
         expect(page.locator('[data-test="upgrade-rehearsal-out-of-range"]')).to_contain_text("区间外执行器：")
@@ -118,7 +114,7 @@ def test_cluster_upgrade_platform_wave_flow(page, collectors):
 
         # -- 3. create -> wave manifest bucketed by core waveSeq 0..len(WAVE)-1 --
         page.locator('[data-test="upgrade-plan-create"]').click()
-        expect(page.locator('[data-test="upgrade-plan-created"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="upgrade-plan-created"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="upgrade-wave-groups"]')).to_be_visible(timeout=8000)
         for seq, fam in enumerate(WAVE):
             expect(page.locator(f'[data-test="upgrade-wave-row-{seq}"]')).to_contain_text(
@@ -136,9 +132,9 @@ def test_cluster_upgrade_platform_wave_flow(page, collectors):
         expect(box).to_be_visible(timeout=8000)
         expect(box).to_contain_text("core 最后", timeout=8000)
         box.locator('button:has-text("确认执行")').click()
-        expect(page.locator('.el-message--success').first).to_contain_text("已启动", timeout=10000)
+        expect(page.locator('.el-message--success').first).to_contain_text("已启动", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
         row = page.locator(f'[data-test="upgrade-plan-status-{plan_id}"]')
-        expect(row).to_be_visible(timeout=10000)
+        expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(row).to_contain_text("进行中")
         assert sql(f"SELECT status FROM tp_upgrade_plan WHERE id={plan_id}") == "RUNNING"
 
@@ -147,7 +143,7 @@ def test_cluster_upgrade_platform_wave_flow(page, collectors):
         box2 = page.locator(".el-message-box")
         expect(box2).to_contain_text("不可恢复", timeout=8000)
         box2.locator('button:has-text("确认执行")').click()
-        expect(row).to_contain_text("已终止", timeout=10000)
+        expect(row).to_contain_text("已终止", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
         assert sql(f"SELECT status FROM tp_upgrade_plan WHERE id={plan_id}") == "ABORTED"
 
         assert_no_errors(collectors, "platform wave plan E2E")

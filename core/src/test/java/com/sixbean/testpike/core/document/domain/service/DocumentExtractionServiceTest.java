@@ -515,17 +515,20 @@ class DocumentExtractionServiceTest {
             assertEquals(0, clean.uncoveredChunkCount());
             assertTrue(clean.uncoveredChunkIds().isEmpty());
 
+            // Ghost ids (no tp_document_chunk row anywhere) keep this fixture
+            // robust: small ids could collide with shipped-corpus chunks of
+            // another document, which the ownership probe now excludes.
             jdbcTemplate.update(
                     "INSERT INTO tp_doc_extract_ledger (document_id, extract_token, steps_json)"
                             + " VALUES (?,?,?)",
                     docId, token,
-                    "[{\"title\":\"块#12\",\"state\":\"pending\",\"evidence\":\"\","
-                            + "\"done\":false},{\"title\":\"块#34\",\"state\":\"pending\",\"evidence\":\"\"},"
+                    "[{\"title\":\"块#999999997\",\"state\":\"pending\",\"evidence\":\"\"," // no-cjk-keep: ledger anchor wording parsed by the code under test
+                            + "\"done\":false},{\"title\":\"块#999999998\",\"state\":\"pending\",\"evidence\":\"\"}," // no-cjk-keep: ledger anchor wording parsed by the code under test
                             + "{\"title\":\"块#7\",\"state\":\"done\",\"evidence\":\"1 条需求点引用：登录\"}]");
             ExtractionPreview gapped = extractionService.extraction(docId, 1, 10);
             assertEquals(2, gapped.uncoveredChunkCount(),
                     "pending 步骤数=残缺口数（done 不计，缺省 fail-soft）");
-            assertEquals(List.of(12L, 34L), gapped.uncoveredChunkIds(),
+            assertEquals(List.of(999999997L, 999999998L), gapped.uncoveredChunkIds(),
                     "残缺口块行 id 经标题锚解析升序透出（回跳原文复用 AP-4 件）");
 
             // Generation isolation: a ledger keyed by a stale token never leaks
@@ -584,6 +587,55 @@ class DocumentExtractionServiceTest {
             assertNull(ghost.seq(), "失踪块行元数据诚实为空，禁伪造章节名");
             assertEquals(0, ghost.contentChars(), "失踪块行源尺寸如实为 0");
             assertEquals("缺组证据", ghost.evidence(), "evidence 原样透出");
+        } finally {
+            jdbcTemplate.update("DELETE FROM tp_doc_extract_ledger WHERE document_id=?", docId);
+        }
+    }
+
+    /**
+     * A pending ledger step may anchor a chunk id that belongs to another
+     * document (observed live: the ledger of one document carried steps for
+     * two chunks of its sibling). Showing that step here is a fake door —
+     * the re-extract action cannot reach a chunk this document does not
+     * own, and the metadata read answered null/0 for it. Cross-owned rows
+     * must be dropped from the reason list entirely; a chunk id with no row
+     * at all keeps the honest null-meta posture (covered by the test above).
+     */
+    @Test
+    void test_f2_preview_drops_gap_steps_that_anchor_sibling_document_chunks() {
+        long projectId = createProject();
+        long docId = uploadDoc(projectId);
+        extractionService.extract(1L, docId, null);
+        simulateAiWriteSuccess(docId);
+        String token = currentExtractToken(docId);
+        long siblingProjectId = createProject();
+        long siblingDocId = uploadDoc(siblingProjectId);
+        Long ownedChunk = jdbcTemplate.queryForObject(
+                "SELECT id FROM tp_document_chunk WHERE document_id=? ORDER BY seq LIMIT 1",
+                Long.class, docId);
+        Long siblingChunk = jdbcTemplate.queryForObject(
+                "SELECT id FROM tp_document_chunk WHERE document_id=? ORDER BY seq LIMIT 1",
+                Long.class, siblingDocId);
+        try {
+            jdbcTemplate.update(
+                    "INSERT INTO tp_doc_extract_ledger (document_id, extract_token, steps_json)"
+                            + " VALUES (?,?,?)",
+                    docId, token,
+                    "[{\"title\":\"块#" + siblingChunk + "\",\"state\":\"pending\"," // no-cjk-keep: corpus wording the ledger persists verbatim
+                            + "\"note\":\"残账章节：跨文档分块 / 未提取任何条目\",\"evidence\":\"\"}," // no-cjk-keep: shipped residual wording under test
+                            + "{\"title\":\"块#" + ownedChunk + "\",\"state\":\"pending\"," // no-cjk-keep: corpus wording the ledger persists verbatim
+                            + "\"note\":\"残账章节：自有分块 / 未提取任何条目\",\"evidence\":\"\"}]"); // no-cjk-keep: shipped residual wording under test
+            ExtractionPreview gapped = extractionService.extraction(docId, 1, 10);
+            assertTrue(gapped.uncoveredChunks().stream().noneMatch(r -> r.chunkId() == siblingChunk),
+                    "a step anchoring a chunk owned by another document must not open a re-extract door here");
+            assertTrue(gapped.uncoveredChunks().stream()
+                            .anyMatch(r -> r.chunkId() == ownedChunk
+                                    && r.seq() != null && r.contentChars() > 0),
+                    "the document's own pending chunk keeps its enriched reason row");
+            assertEquals(1, gapped.uncoveredChunkCount(),
+                    "the residual count follows the owned rows so the banner never counts a door it cannot show");
+            assertTrue(!gapped.uncoveredChunkIds().contains(siblingChunk),
+                    "the id list must not carry the cross-owned chunk either");
         } finally {
             jdbcTemplate.update("DELETE FROM tp_doc_extract_ledger WHERE document_id=?", docId);
         }

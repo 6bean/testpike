@@ -1,9 +1,7 @@
 
-import subprocess
-
 from playwright.sync_api import expect
 
-from conftest import pick_project_in_header, BASE_URL, assert_no_errors, nav_to, row_cmd, open_case_advanced_filters
+from conftest import MOUNT_BUDGET_MS, pick_project_in_header, BASE_URL, assert_no_errors, nav_to, row_cmd, open_case_advanced_filters
 
 
 PHASE_LABEL = {0: '未归属', 1: '冒烟', 2: '功能', 3: '回归', 4: '发布验证'}
@@ -101,35 +99,32 @@ def test_k10_phase_create_edit_persist(logged_in, api_client, collectors, uniq):
         page.locator('[data-test="case-create-phase"]').click()
         page.locator(".el-select-dropdown:visible .el-select-dropdown__item:visible").filter(has_text="发布验证").first.click()
         page.locator('[data-test="case-create-submit"]').click()
-        expect(page.locator('[data-test="case-table"]')).to_contain_text(title, timeout=10000)
+        expect(page.locator('[data-test="case-table"]')).to_contain_text(title, timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="case-table"]')).to_contain_text("发布验证")
 
         page.goto(f"{BASE_URL}/#/cases", wait_until="domcontentloaded")
         _select_project(page, pname)
-        expect(page.locator('[data-test="case-table"]')).to_contain_text(title, timeout=10000)
+        expect(page.locator('[data-test="case-table"]')).to_contain_text(title, timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="case-table"]')).to_contain_text("发布验证")
 
         row_cmd(page, page.locator(f'tr:has-text("{title}")').first, "detail")
-        expect(page.locator('[data-test="detail-phase"]')).to_contain_text("发布验证", timeout=10000)
+        expect(page.locator('[data-test="detail-phase"]')).to_contain_text("发布验证", timeout=MOUNT_BUDGET_MS)
         page.locator('[data-test="detail-edit"]').click()
         expect(page.locator('[data-test="detail-edit-phase"]')).to_be_visible()
         page.locator('[data-test="detail-edit-phase"]').click()
         page.locator(".el-select-dropdown:visible .el-select-dropdown__item:visible").filter(has_text="冒烟").first.click()
         page.locator('[data-test="detail-save-draft"]').click()
-        expect(page.locator('[data-test="detail-phase"]')).to_contain_text("冒烟", timeout=10000)
+        expect(page.locator('[data-test="detail-phase"]')).to_contain_text("冒烟", timeout=MOUNT_BUDGET_MS)
 
         page.reload(wait_until="domcontentloaded")
-        expect(page.locator('[data-test="detail-phase"]')).to_contain_text("冒烟", timeout=10000)
+        expect(page.locator('[data-test="detail-phase"]')).to_contain_text("冒烟", timeout=MOUNT_BUDGET_MS)
 
         cid = page.url.split("/").pop()
         r = api_client.get(f"/cases/{cid}")
         assert r.status_code == 200 and r.json()["data"].get("phase") == 1, f"API phase 应为 1: {r.text[:300]}"
 
-        db_user = "testpike"
-        out = subprocess.run(
-            ["docker", "exec", "testpike-postgres", "psql", "-U", db_user, "-d", "testpike", "-tAc",
-             f"SELECT phase FROM tp_test_case WHERE id={cid}"],
-            capture_output=True, text=True).stdout.strip()
+        from conftest import sql_query
+        out = sql_query(f"SELECT phase FROM tp_test_case WHERE id={cid}")
         assert out == "1", f"DB phase 应为 1，实际 {out}"
         assert_no_errors(collectors, "K10 创建/编辑阶段持久化")
     finally:
@@ -150,7 +145,7 @@ def test_k10_phase_report_dist(logged_in, api_client, collectors, uniq):
         tab = page.locator('.el-tabs__item:has-text("AI 质量")')
         if tab.count() > 0:
             tab.first.click()
-        expect(page.locator('[data-test="ai-phase-dist"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="ai-phase-dist"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="ai-phase-dist"]')).to_contain_text("发布验证")
         expect(page.locator('[data-test="ai-phase-dist"]')).to_contain_text("1")
         assert_no_errors(collectors, "K10 报表阶段分布")
