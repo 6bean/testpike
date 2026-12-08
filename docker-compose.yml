@@ -352,9 +352,9 @@ services:
   # dedicated two-port shape: management (actuator) + traffic (/mocks/**).
   # Rules are NOT read from PostgreSQL here — the instance polls the pinned
   # rule snapshot from core (CORE_BASE_URL in *app-env) every few seconds, so
-  # it only depends on core being healthy. A blank load key keeps the instance
-  # fail-closed (serves nothing until a space is assigned), which is the
-  # shipped posture: the entry host's nginx upstream stays reachable.
+  # it only depends on core being healthy. A blank load key runs the shipped
+  # multi-space mode: every published space is discovered and pinned, so the
+  # plane works out of the box; pin one key only for capacity isolation.
   tp-mock-server:
     profiles: ["app"]
     image: testpike/mock-server:${TP_IMAGE_TAG:-local}
@@ -397,6 +397,9 @@ services:
       TP_API_UPSTREAM: "${TP_API_UPSTREAM:-testpike-api}"
       TP_ADMIN_PORT: "8081"    # in-container admin port (nginx upstream template input)
       TP_API_PORT: "8082"      # in-container api port
+      TP_MOCK_UPSTREAM: "${TP_MOCK_UPSTREAM:-tp-mock-server}"  # in-stack mock traffic door: compose service alias stays valid under any container prefix
+      TP_MOCK_PORT: "18086"    # in-container mock traffic port; the host remap (APP_MOCK_TRAFFIC_HOST_PORT) never changes this
+      TP_MOCK_BASE_PATH: "${TP_MOCK_BASE_PATH:-/mocks}"        # must equal the mock.traffic.base-path system setting
       TP_NGINX_MAX_BODY_SIZE: "${TP_NGINX_MAX_BODY_SIZE:-110M}"  # upload door cap; stays above admin max-request-size so the backend refuses oversize, not the proxy
       TZ: Asia/Shanghai
     ports:

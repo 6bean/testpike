@@ -375,6 +375,50 @@ def test_collision_resync_never_books_missing_relation_of_data_stmt(
     assert booked == []
 
 
+# --- env sync ---------------------------------------------------------------
+
+def test_env_sync_appends_missing_keys_never_touches_user_values(tmp_path):
+    live = tmp_path / ".env"
+    live.write_text("DB_PASSWORD=keep-me\nAPP_CORE_HOST_PORT=18081\n", encoding="utf-8")
+    template = tmp_path / ".env.example"
+    template.write_text(
+        "DB_PASSWORD=changeme\nAPP_CORE_HOST_PORT=18080\n"
+        "APP_MOCK_TRAFFIC_HOST_PORT=18086\nMOCK_SERVER_LOAD_SPACE_KEY=\n",
+        encoding="utf-8")
+    result = ur.env_sync(live, template)
+    assert result["appended"] == ["APP_MOCK_TRAFFIC_HOST_PORT",
+                                  "MOCK_SERVER_LOAD_SPACE_KEY"]
+    text = live.read_text(encoding="utf-8")
+    assert "DB_PASSWORD=keep-me" in text, "user value must stay byte-untouched"
+    assert "APP_CORE_HOST_PORT=18081" in text
+    assert "APP_MOCK_TRAFFIC_HOST_PORT=18086" in text
+    backup = tmp_path / result["backup"]
+    assert backup.exists() and backup.read_text(encoding="utf-8").endswith("8081\n")
+    # idempotent: the second pass adds nothing and creates no second backup
+    again = ur.env_sync(live, template)
+    assert again == {"appended": [], "backup": None}
+
+
+def test_env_sync_report_names_keys_only_never_live_values(tmp_path, capsys):
+    live = tmp_path / ".env"
+    live.write_text("DB_PASSWORD=superssret\n", encoding="utf-8")
+    template = tmp_path / ".env.example"
+    template.write_text("DB_PASSWORD=superssret\nNEW_KEY=default\n", encoding="utf-8")
+    result = ur.env_sync(live, template)
+    assert result["appended"] == ["NEW_KEY"]
+    assert "superssret" not in capsys.readouterr().out, \
+        "the pure function prints nothing; live secrets must never surface"
+
+
+def test_env_sync_refuses_uninstalled_checkout(tmp_path):
+    (tmp_path / ".env.example").write_text("NEW_KEY=1\n", encoding="utf-8")
+    try:
+        ur.env_sync(tmp_path / "nope.env", tmp_path / ".env.example")
+        raise AssertionError("must refuse when .env is absent")
+    except RuntimeError as exc:
+        assert "install scenario" in str(exc), "refusal must name the fix entry"
+
+
 # --- images / rollout ------------------------------------------------------
 
 def test_substitute_mode_skips_build_and_rollout(monkeypatch):
@@ -485,9 +529,9 @@ def test_upgrade_head_key_resets_checkpoints_only_when_head_moves(tmp_path):
                         capture_output=True, text=True, env=env, timeout=60)
     assert r1.returncode == 0, r1.stdout + r1.stderr
     done = (state / "state-upgrade.txt").read_text().split()
-    assert done == ["step:upgrade-ledger", "step:upgrade-migrate", "step:upgrade-images",
-                    "step:upgrade-rollout", "step:upgrade-probe"], \
-        "the five checkpointed steps must run in order (fetch itself never checkpoints)"
+    assert done == ["step:upgrade-ledger", "step:upgrade-migrate", "step:upgrade-envsync",
+                    "step:upgrade-images", "step:upgrade-rollout", "step:upgrade-probe"], \
+        "the six checkpointed steps must run in order (fetch itself never checkpoints)"
     r2 = subprocess.run(["bash", str(INSTALL_SH), "--scenario=upgrade"],
                         capture_output=True, text=True, env=env, timeout=60)
     assert r2.returncode == 0

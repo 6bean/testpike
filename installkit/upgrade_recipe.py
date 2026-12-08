@@ -19,6 +19,10 @@ Pipeline owned by install.sh --scenario=upgrade, one subcommand per step:
               effects is booked from evidence instead of wedging the run), the
               guarded DDL of every missing column/index/constraint is
               replayed, and the result is verified against information_schema;
+  envsync     append the .env.example keys the live installer .env lacks
+              (shipped defaults; append-only — operator-set values are a
+              protected baseline and never rewritten; one backup, report
+              names keys only);
   images      deliver any newly referenced middleware images through the
               relay, then rebuild the application images for the installed
               resource tier's profiles;
@@ -533,6 +537,71 @@ def _apply_with_collision_resync(db: str) -> dict:
         "blind" % (_collision_resync_max(), last))
 
 
+def env_sync(live_path, template_path):
+    """Append every template key the live installer .env lacks (R69 self-heal:
+    a missing config is filled on the spot with its shipped default, never
+    printed as a human chore).
+
+    Hard rules:
+    - append-only: a key the operator already set (any value, even blank) is
+      user configuration and stays byte-untouched (protected baseline);
+    - one timestamped backup in front of every real write;
+    - the report names keys only; live values are never echoed (secrets live
+      in this file), template defaults are not secrets and may appear;
+    - idempotent: the second pass appends nothing.
+    Returns {"appended": [keys], "backup": path-or-None}."""
+    import datetime
+    live = Path(live_path)
+    template = Path(template_path)
+    if not template.is_file():
+        raise RuntimeError(
+            "config template %s is missing — the checkout is incomplete; run "
+            "git pull (or the repair scenario) before the upgrade" % template)
+    if not live.is_file():
+        raise RuntimeError(
+            "installer .env is missing at %s — this is not an installed "
+            "checkout; finish the install scenario first" % live)
+    def _keys(text):
+        out = []
+        for ln in text.splitlines():
+            m = re.match(r"^([A-Za-z_][A-Za-z0-9_]*)=(.*)$", ln.strip())
+            if m:
+                out.append((m.group(1), m.group(2)))
+        return out
+    live_keys = {k for k, _ in _keys(live.read_text(encoding="utf-8", errors="replace"))}
+    missing = [(k, v) for k, v in _keys(template.read_text(encoding="utf-8", errors="replace"))
+               if k not in live_keys]
+    if not missing:
+        return {"appended": [], "backup": None}
+    stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    backup = live.with_name(live.name + ".bak-" + stamp)
+    backup.write_text(live.read_text(encoding="utf-8", errors="replace"),
+                      encoding="utf-8")
+    with live.open("a", encoding="utf-8") as fh:
+        fh.write("\n# ---- appended by upgrade env-sync %s (shipped defaults; "
+                 "edit freely, the next sync never rewrites these) ----\n" % stamp)
+        for key, value in missing:
+            fh.write("%s=%s\n" % (key, value))
+    return {"appended": [k for k, _ in missing], "backup": backup.name}
+
+
+@progress.tracked("envsync")
+def cmd_envsync(args):
+    try:
+        result = env_sync(REPO_ROOT / ".env", REPO_ROOT / ".env.example")
+    except RuntimeError as exc:
+        print("refused: %s" % exc, file=sys.stderr)
+        return 1
+    if not result["appended"]:
+        print("env-sync: .env already carries every template key, nothing appended")
+        return 0
+    print("env-sync: %d new key(s) appended to .env with shipped defaults: %s "
+          "(backup: %s; review the block and adjust values as needed — keys "
+          "you keep are never rewritten by later syncs)"
+          % (len(result["appended"]), ", ".join(result["appended"]), result["backup"]))
+    return 0
+
+
 def _profile_args(answers_file):
     tier = None
     try:
@@ -628,6 +697,11 @@ def main(argv=None):
     p_mig = sub.add_parser("migrate")
     p_mig.add_argument("--state-dir", default="")
     p_mig.set_defaults(func=cmd_migrate)
+    p_env = sub.add_parser(
+        "envsync",
+        help="append template keys the live installer .env lacks (shipped "
+             "defaults, append-only, one backup, never echoes values)")
+    p_env.set_defaults(func=cmd_envsync)
     p_img = sub.add_parser("images")
     p_img.add_argument("--answers-file", required=True)
     p_img.set_defaults(func=cmd_images)

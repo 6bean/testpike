@@ -11,10 +11,12 @@ traffic can optionally fall back to AI generation (honestly labeled, inspectable
 | `18085` (`MOCK_SERVER_MANAGEMENT_PORT`) | management plane (actuator health/info) |
 | `18086` (`MOCK_SERVER_TRAFFIC_PORT`) | traffic plane, serves `/mocks/**` |
 
-The service never touches PostgreSQL directly: rules arrive only as a polled,
-version-pinned snapshot from the core service (`CORE_BASE_URL`, polled every 3s
-for the space named by `MOCK_SERVER_LOAD_SPACE_KEY`; a blank key = fail-closed,
-no serving).
+The service never touches PostgreSQL directly: rules arrive only as polled,
+version-pinned snapshots from the core service (`CORE_BASE_URL`, polled every
+3s). With `MOCK_SERVER_LOAD_SPACE_KEY` blank the instance runs multi-space:
+it discovers every PUBLISHED space from core and pins each one, so a fresh
+install serves all authored spaces with zero env edits. Setting the key pins
+one handle for capacity isolation (dedicated instance per hot space).
 
 ## Running it
 

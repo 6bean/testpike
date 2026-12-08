@@ -53,13 +53,13 @@ def test_step_banner_names_position_total_and_label():
     clock = _Clock()
     lines = []
     _reporter(clock, lines).begin()
-    assert lines[0].startswith("[STEP 3/6]"), lines
+    assert lines[0].startswith("[STEP 3/7]"), lines
     assert progress.STEP_LABELS["migrate"] in lines[0], lines
 
 
 def test_step_order_matches_the_upgrade_pipeline():
     assert list(progress.STEP_ORDER) == ["fetch", "baseline", "migrate",
-                                        "images", "rollout", "probe"]
+                                        "envsync", "images", "rollout", "probe"]
     assert set(progress.STEP_LABELS) == set(progress.STEP_ORDER)
 
 
@@ -163,7 +163,7 @@ def test_run_emits_banner_heartbeat_and_finish_for_a_silent_step(monkeypatch, ca
     rc = progress.run("probe", body)
     assert rc == 0
     out = capsys.readouterr().out
-    assert "[STEP 6/6]" in out
+    assert "[STEP 7/7]" in out
     assert "still running" in out, "a silent step must show it is alive"
     assert "done in" in out
 

@@ -17,7 +17,7 @@ Scenarios (S1-S6, aliases accepted):
   scale-in   S3 scale in / remove: drain first, uninstall only what installkit itself installed
   engines    S4 add/replace an engine: run the install recipe published as a descriptor (recipe.py)
   repair     S5 repair / health check: idempotent rerun that fills missing pieces + structured report
-  upgrade    S6 upgrade an installed checkout: fast-forward fetch + migration ledger
+  upgrade    S6 upgrade an installed checkout: fast-forward fetch + migration ledger + config key sync (also safe after your own git pull)
              baseline/apply/verify + image rebuild + rolling re-create + health probe
              (data volumes untouched; every step checkpoints and resumes)
 Options:
@@ -579,6 +579,8 @@ case "$SCENARIO" in
             "$PY" "$DIR/upgrade_recipe.py" baseline --state-dir "$STATE_DIR" || rc=1; }
         [ "$rc" = 0 ] && { run_step upgrade-migrate "Apply new database migrations" \
             "$PY" "$DIR/upgrade_recipe.py" migrate --state-dir "$STATE_DIR" || rc=1; }
+        [ "$rc" = 0 ] && { run_step upgrade-envsync "Sync new configuration keys into .env" \
+            "$PY" "$DIR/upgrade_recipe.py" envsync || rc=1; }
         [ "$rc" = 0 ] && { run_step upgrade-images "Rebuild application images" \
             "$PY" "$DIR/upgrade_recipe.py" images \
             --answers-file "$STATE_DIR/answers-S1.json" || rc=1; }

@@ -35,11 +35,12 @@ DEFAULT_POLL_MS = 100
 
 # Pipeline order, single source for the "STEP k/N" numbering. install.sh
 # invokes one subcommand per step; the names match those subcommands.
-STEP_ORDER = ("fetch", "baseline", "migrate", "images", "rollout", "probe")
+STEP_ORDER = ("fetch", "baseline", "migrate", "envsync", "images", "rollout", "probe")
 STEP_LABELS = {
     "fetch": "Fetch the published code",
     "baseline": "Migration ledger baseline",
     "migrate": "Apply new database migrations",
+    "envsync": "Sync new configuration keys into .env",
     "images": "Rebuild application images",
     "rollout": "Rolling service re-create",
     "probe": "Post-upgrade health check",
