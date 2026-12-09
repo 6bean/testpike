@@ -82,7 +82,13 @@ export function getSchedulerJobs(): Promise<string[]> {
   return request<string[]>({ url: '/scheduler/jobs', method: 'get' })
 }
 
+/** Run-now outcome mirror of the admin view: state = EXECUTED | NOT_DUE (lock-held and failure arrive as refusals). */
+export interface SchedulerRunNowView {
+  jobName: string
+  state: string
+  detail: string | null
+}
 
-export function runSchedulerJobNow(job: string): Promise<string> {
-  return request<string>({ url: '/scheduler/run-now', method: 'post', params: { job } })
+export function runSchedulerJobNow(job: string): Promise<SchedulerRunNowView> {
+  return request<SchedulerRunNowView>({ url: '/scheduler/run-now', method: 'post', params: { job } })
 }

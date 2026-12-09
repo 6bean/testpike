@@ -19,23 +19,39 @@ import com.sixbean.testpike.core.reportcenter.domain.component.ReportGenerateSch
 import com.sixbean.testpike.core.reportcenter.domain.component.ReportRetentionScheduler;
 import com.sixbean.testpike.core.retention.domain.component.RetentionCleanupScheduler;
 import com.sixbean.testpike.core.sample.domain.component.PromptAdoptionSummaryScheduler;
+import com.sixbean.testpike.core.sched.api.dto.SchedulerRunNowInfo;
 import com.sixbean.testpike.core.sched.domain.component.ScheduleTriggerScanner;
 import com.sixbean.testpike.core.sched.domain.service.SchedulerRunNowService;
+import com.sixbean.testpike.core.sched.domain.service.SchedulerRunOutcome;
 import com.sixbean.testpike.core.spec.domain.component.SpecSubscriptionScheduler;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Service;
 
+import java.sql.Timestamp;
+import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
 
 
 @Service
 @ConditionalOnProperty(name = "testpike.scheduling.enabled", havingValue = "true", matchIfMissing = true)
 public class SchedulerRunNowServiceImpl implements SchedulerRunNowService {
 
+    private static final DateTimeFormatter LOCK_TS = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+
     private final Map<String, Runnable> registry;
+    /**
+     * Jobs whose locked entry reports back what actually happened. The plain
+     * map stays the source for job names; a reporter short-circuits it for
+     * dispatch so the door can tell EXECUTED / NOT_DUE / skipped apart.
+     */
+    private final Map<String, Supplier<SchedulerRunOutcome>> reporters = new LinkedHashMap<>();
     private final AuditLogService auditLogService;
+    private final NamedParameterJdbcTemplate jdbc;
 
     public SchedulerRunNowServiceImpl(DailyDigestScheduler dailyDigest,
                                       FlakyDetectionScheduler flakyDetection,
@@ -82,9 +98,11 @@ public class SchedulerRunNowServiceImpl implements SchedulerRunNowService {
                                       com.sixbean.testpike.core.judge.domain.component.HonestRefusalRegressionScheduler honestRefusalRegression,
                                       com.sixbean.testpike.core.apitest.domain.component.ApiRunSetHeartbeatScheduler apiRunSetHeartbeat,
                                       com.sixbean.testpike.core.apitest.domain.component.ApiRunSetResumeScheduler apiRunSetResume,
-                                      AuditLogService auditLogService) {
+                                      AuditLogService auditLogService,
+                                      NamedParameterJdbcTemplate jdbc) {
         this.auditLogService = auditLogService;
-        this.registry = new LinkedHashMap<>();
+        this.jdbc = jdbc;
+        registry = new LinkedHashMap<>();
         registry.put("dailyDigestScan", dailyDigest::scanDaily);
         registry.put("flakyDetectionDaily", flakyDetection::detectDaily);
         registry.put("flakyProbeSweep", flakyProbe::sweep);
@@ -138,30 +156,80 @@ public class SchedulerRunNowServiceImpl implements SchedulerRunNowService {
         registry.put("documentImageMatchScan", documentImageMatch::scan);
         registry.put("goldenPipelineReplayDispatch", goldenPipelineReplay::dispatchDueReplays);
         registry.put("honestRefusalRegression", honestRefusalRegression::tick);
+        reporters.put(com.sixbean.testpike.core.judge.domain.component
+                .HonestRefusalRegressionScheduler.JOB_NAME, () -> {
+            honestRefusalRegression.beginManualRound();
+            honestRefusalRegression.tick();
+            return honestRefusalRegression.finishManualRound();
+        });
     }
 
     @Override
-    public void run(String jobName, Long operatorId) {
+    public SchedulerRunNowInfo run(String jobName, Long operatorId) {
         if (jobName == null || jobName.isBlank()) {
             throw SchedulerRunNowRefusals.jobNameRequired();
         }
-        Runnable job = registry.get(jobName.trim());
-        if (job == null) {
-            throw SchedulerRunNowRefusals.unknownJob(jobName.trim(), String.join(", ", registry.keySet()));
+        String job = jobName.trim();
+        if (!registry.containsKey(job)) {
+            throw SchedulerRunNowRefusals.unknownJob(job, String.join(", ", registry.keySet()));
         }
+        // A periodic execution holding the ShedLock row makes the locked call
+        // a silent no-op: refuse instead of reporting a success that never ran.
+        String lockUntil = lockHeldUntil(job);
+        if (lockUntil != null) {
+            recordAudit(operatorId, job, "RUN_NOW_SKIPPED_LOCK",
+                    "the periodic execution still holds the job lock until " + lockUntil);
+            throw SchedulerRunNowRefusals.lockHeld(job, lockUntil);
+        }
+        Supplier<SchedulerRunOutcome> reporter = reporters.get(job);
+        SchedulerRunOutcome outcome;
         try {
-            job.run();
+            if (reporter != null) {
+                outcome = reporter.get();
+            } else {
+                registry.get(job).run();
+                outcome = SchedulerRunOutcome.executed();
+            }
         } catch (Exception e) {
             String reason = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
-            recordAudit(operatorId, jobName.trim(), "RUN_NOW_FAILED", reason);
-            throw SchedulerRunNowRefusals.runFailed(jobName.trim(), reason);
+            recordAudit(operatorId, job, "RUN_NOW_FAILED", reason);
+            throw SchedulerRunNowRefusals.runFailed(job, reason);
         }
-        recordAudit(operatorId, jobName.trim(), "RUN_NOW", null);
+        if (outcome == null) {
+            recordAudit(operatorId, job, "RUN_NOW_SKIPPED_LOCK",
+                    "the periodic tick acquired the job lock just before the manual call, so it was skipped");
+            throw SchedulerRunNowRefusals.lockHeld(job, "acquired by the periodic tick just now");
+        }
+        if (SchedulerRunOutcome.FAILED.equals(outcome.state())) {
+            recordAudit(operatorId, job, "RUN_NOW_FAILED", outcome.detail());
+            throw SchedulerRunNowRefusals.runFailed(job, outcome.detail());
+        }
+        boolean notDue = SchedulerRunOutcome.NOT_DUE.equals(outcome.state());
+        recordAudit(operatorId, job, notDue ? "RUN_NOW_NOT_DUE" : "RUN_NOW",
+                notDue ? outcome.detail() : null);
+        return new SchedulerRunNowInfo(job, outcome.state(), outcome.detail());
     }
 
     @Override
     public Set<String> jobNames() {
         return Set.copyOf(registry.keySet());
+    }
+
+    /**
+     * Lock expiry quoted from the same shedlock table the health card reads:
+     * non-null only while a periodic (or other instance's) execution still
+     * holds the job lock.
+     */
+    private String lockHeldUntil(String job) {
+        List<String> rows = jdbc.query("""
+                SELECT CAST(lock_until AS TIMESTAMP) AS lock_until FROM shedlock
+                WHERE name = :name AND lock_until > now()
+                """, Map.of("name", job),
+                (rs, n) -> {
+                    Timestamp until = rs.getTimestamp("lock_until");
+                    return until == null ? "" : LOCK_TS.format(until.toLocalDateTime());
+                });
+        return rows.isEmpty() ? null : rows.get(0);
     }
 
     private void recordAudit(Long operatorId, String jobName, String action, String reason) {

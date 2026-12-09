@@ -60,7 +60,7 @@ def test_e8_llm_prompt_limit_crud(logged_in, collectors, api_client, uniq):
         row = page.locator(f'.el-table__row:has-text("{name}")')
         expect(row).to_have_count(1, timeout=8000)
         expect(row.locator("td").nth(_col_index(page, "提示词上限"))) \
-            .to_contain_text("262,144")
+            .to_contain_text("262144")
 
         row.locator('[data-test="llm-edit"]').click()
         limit_input = page.locator('[data-test="llm-prompt-limit-input"] input')
@@ -71,7 +71,7 @@ def test_e8_llm_prompt_limit_crud(logged_in, collectors, api_client, uniq):
         page.goto(f"{BASE_URL}#/llm-configs", wait_until="domcontentloaded")
         expect(page.locator(f'.el-table__row:has-text("{name}")').locator("td")
                .nth(_col_index(page, "提示词上限"))) \
-            .to_contain_text("524,288", timeout=8000)
+            .to_contain_text("524288", timeout=8000)
 
         r = httpx.get(f"{API_BASE}/llm-configs", headers={"Authorization": f"Bearer {api_login(ADMIN_USERNAME, ADMIN_PASSWORD)}"}, timeout=10)
         hit = [x for x in r.json()["data"] if x["name"] == name]

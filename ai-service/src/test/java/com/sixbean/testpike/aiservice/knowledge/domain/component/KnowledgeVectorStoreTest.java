@@ -1,5 +1,6 @@
 package com.sixbean.testpike.aiservice.knowledge.domain.component;
 
+import com.sixbean.testpike.aiservice.llm.domain.component.EmbeddingProperties;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.document.Document;
@@ -31,6 +32,9 @@ class KnowledgeVectorStoreTest {
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private EmbeddingProperties embeddingProperties;
 
     private final List<String> createdIds = new ArrayList<>();
 
@@ -65,7 +69,9 @@ class KnowledgeVectorStoreTest {
                 "select format_type(atttypid, atttypmod) from pg_attribute"
                         + " where attrelid = 'knowledge.tp_knowledge_chunk'::regclass"
                         + " and attname = 'embedding'", String.class);
-        assertEquals("vector(1536)", embeddingType, "vector column dimension is pinned to 1536");
+        assertEquals("vector(" + embeddingProperties.getDimension() + ")", embeddingType,
+                "vector column width equals the configured embedding dimension "
+                        + "(the store bean guard cross-checks both at assembly)");
 
         String metadataType = jdbcTemplate.queryForObject(
                 "select atttypid::regtype::text from pg_attribute"
@@ -75,13 +81,30 @@ class KnowledgeVectorStoreTest {
                 "metadata column is jsonb (Spring AI auto-DDL would create json, "
                         + "which is why table creation ownership lives in the migration)");
 
-        String hnswDef = jdbcTemplate.queryForObject(
-                "select indexdef from pg_indexes where schemaname='knowledge'"
+        // pgvector (0.8.x) cannot build an HNSW index above 2000 dimensions, so
+        // the vector-index contract is width-aware: below the cap the pinned
+        // index must exist; at/above it the honest state is "no vector index,
+        // exact brute-force scan", and search reachability is covered by the
+        // add/search cases in this class.
+        Integer hnswCount = jdbcTemplate.queryForObject(
+                "select count(*) from pg_indexes where schemaname='knowledge'"
                         + " and tablename='tp_knowledge_chunk' and indexname='idx_knowledge_chunk_hnsw'",
-                String.class);
-        assertTrue(hnswDef.contains("hnsw") && hnswDef.contains("m='16'")
-                        && hnswDef.contains("ef_construction='64'"),
-                "HNSW index build parameters are pinned: " + hnswDef);
+                Integer.class);
+        if (embeddingProperties.getDimension() <= 2000) {
+            assertEquals(1, hnswCount, "HNSW index exists for widths pgvector can index");
+            String hnswDef = jdbcTemplate.queryForObject(
+                    "select indexdef from pg_indexes where schemaname='knowledge'"
+                            + " and tablename='tp_knowledge_chunk' and indexname='idx_knowledge_chunk_hnsw'",
+                    String.class);
+            assertTrue(hnswDef.contains("hnsw") && hnswDef.contains("m='16'")
+                            && hnswDef.contains("ef_construction='64'"),
+                    "HNSW index build parameters are pinned: " + hnswDef);
+        } else {
+            assertEquals(0, hnswCount,
+                    "width " + embeddingProperties.getDimension()
+                            + " exceeds the pgvector HNSW limit (2000), so the index must be absent"
+                            + " (search falls back to exact scan)");
+        }
 
         String ginDef = jdbcTemplate.queryForObject(
                 "select indexdef from pg_indexes where schemaname='knowledge'"
@@ -141,13 +164,14 @@ class KnowledgeVectorStoreTest {
                 () -> KnowledgeVectorStoreConfig.assertEmbeddingColumnDimension(
                         jdbcTemplate, "knowledge", "tp_knowledge_chunk", 999));
         assertTrue(e.getMessage().contains("knowledge.tp_knowledge_chunk")
-                        && e.getMessage().contains("999") && e.getMessage().contains("1536")
+                        && e.getMessage().contains("999")
+                        && e.getMessage().contains(String.valueOf(embeddingProperties.getDimension()))
                         && e.getMessage().contains("rebuild"),
                 "fail-fast names table/expected/actual/rebuild guidance (never silently writes "
                         + "wrong-dimension vectors): " + e.getMessage());
 
         KnowledgeVectorStoreConfig.assertEmbeddingColumnDimension(
-                jdbcTemplate, "knowledge", "tp_knowledge_chunk", FakeEmbeddingModel.DIMENSION);
+                jdbcTemplate, "knowledge", "tp_knowledge_chunk", embeddingProperties.getDimension());
     }
 
     @Test

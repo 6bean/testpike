@@ -254,8 +254,12 @@ async function confirmRun() {
   if (!selectedJob.value || running.value) return
   running.value = true
   try {
-    const message = await runSchedulerJobNow(selectedJob.value)
-    ElMessage.success(message || t('schedulerHealth.runSuccess', { job: selectedJob.value }))
+    const result = await runSchedulerJobNow(selectedJob.value)
+    if (result?.state === 'NOT_DUE') {
+      ElMessage.info(t('schedulerHealth.runNotDue', { job: selectedJob.value, detail: result.detail ?? '' }))
+    } else {
+      ElMessage.success(t('schedulerHealth.runSuccess', { job: selectedJob.value }))
+    }
     runDialogVisible.value = false
     await load()
   } catch (e) {

@@ -11,6 +11,7 @@ from conftest import (
     sql_query,
 )
 from conftest import MOUNT_BUDGET_MS
+from conftest import core_base_url  # slot-aware core endpoint, shipped default 8083
 from playwright.sync_api import expect
 from test_ai_chat_page import (
     E2E_CASE_CREATE_BODY,
@@ -22,7 +23,7 @@ from test_ai_chat_page import (
 
 pytestmark = [pytest.mark.timeout(300), pytest.mark.xdist_group("ai-chat-exec-switch")]
 
-CORE_BASE = "http://localhost:8083"
+CORE_BASE = core_base_url()
 
 
 def _assembly_names(pid: int) -> set:

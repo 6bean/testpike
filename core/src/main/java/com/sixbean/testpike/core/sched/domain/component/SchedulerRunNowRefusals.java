@@ -31,6 +31,20 @@ public final class SchedulerRunNowRefusals {
                 .withMessageKey("scheduler.run_now.unknown_job", jobName, String.valueOf(availableJobs));
     }
 
+    /**
+     * The periodic execution still holds the job's ShedLock row, so a manual
+     * call would be skipped without ever entering the job body. Naming the
+     * expiry turns the silent no-op into an honest refusal with a retry point.
+     */
+    public static ServiceException lockHeld(String jobName, Object lockUntil) {
+        String message = "Scheduled job " + jobName + " was not run: the periodic execution still holds"
+                + " its lock until " + lockUntil + " - click \"Run now\" on the \"Scheduling health\""
+                + " card again after the lock expires; the current lock window is visible in the"
+                + " \"Locked until\" column of that card";
+        return new ServiceException(message)
+                .withMessageKey("scheduler.run_now.lock_held", jobName, String.valueOf(lockUntil));
+    }
+
     public static ServiceException runFailed(String jobName, String reason) {
         String message = "Scheduled job " + jobName + " failed to run manually: " + reason + " - click"
                 + " \"Run now\" on the \"Scheduling health\" card to retry later; the failure reason is"

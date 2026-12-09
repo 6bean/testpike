@@ -28,7 +28,7 @@ public class RestSchedulerCoreClient implements SchedulerCoreClient {
     }
 
     @Override
-    public String runNow(String job, Long operatorId) {
+    public com.sixbean.testpike.admin.sched.api.dto.SchedulerRunNowView runNow(String job, Long operatorId) {
         return RestClientInvoker.call(rest, HttpMethod.POST,
                 "/internal/scheduler/run-now?job=" + encode(job), null,
                 new ParameterizedTypeReference<>() {

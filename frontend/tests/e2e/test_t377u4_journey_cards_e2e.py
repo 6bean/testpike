@@ -19,6 +19,7 @@ Writes go to the purge-cleaned fixture project only.
 import pytest
 from playwright.sync_api import expect
 from conftest import BASE_URL, assert_no_errors
+from conftest import MOUNT_BUDGET_MS  # shared mount/navigate wait budget
 
 pytestmark = pytest.mark.timeout(240)
 
@@ -52,7 +53,7 @@ def _open_wizard(page, pid, uniq):
     page.locator('[data-test="pw-env"]').click()
     env_opt = page.locator('.el-select-dropdown:visible .el-select-dropdown__item',
                            has_text="压测旅程E2E环境")
-    expect(env_opt.first).to_be_visible(timeout=10000)
+    expect(env_opt.first).to_be_visible(timeout=MOUNT_BUDGET_MS)
     env_opt.first.click()
     page.locator('[data-test="pw-name"]').fill(f"旅程探针{uniq}")
     page.locator('[data-test="pw-step-url"]').fill("http://localhost:8083/actuator/health")

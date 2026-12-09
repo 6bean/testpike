@@ -1,5 +1,6 @@
 
 import base64
+import fcntl
 import json
 import os
 import re
@@ -7,6 +8,7 @@ import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import uuid
@@ -153,6 +155,131 @@ def warm_chat_route(page, url: str):
         timeout=CHAT_WARM_BUDGET_MS)
 
 
+MAX_WORKERS = _env_int("TP_E2E_MAX_WORKERS") or 2
+MAX_BROWSERS = _env_int("TP_E2E_MAX_BROWSERS") or 2
+# 0 = keep waiting until the window's own wall budget ends (every recipe wraps
+# pytest in `timeout <budget>`, so the wait is bounded and visible through the
+# heartbeat); a positive value aborts this window after N seconds instead of
+# letting it run past the budget.
+SLOT_WAIT_S = _env_int("TP_E2E_SLOT_WAIT_S") or 0
+SLOT_HEARTBEAT_S = _env_int("TP_E2E_SLOT_HEARTBEAT_S") or 60
+SLOT_DIR = os.environ.get("TP_E2E_SLOT_DIR", "").strip() or \
+    os.path.join(tempfile.gettempdir(), "tp-e2e-browser-slots")
+
+
+def _clamp_workers(config):
+    """Cap xdist workers: every worker owns one whole Chromium tree.
+
+    Measured on this host: one tree = 11 processes / 801 MiB at about:blank
+    (live window with real pages: 1995 MiB for two trees). The host has 23.3
+    GiB of physical RAM and 14 GB of it is this WSL balloon (.wslconfig
+    memory=14GB); one window's Java stack (ai-service 693 + core 623 + admin
+    414 + api 287 + mock-server 243 MiB) already sits near 2 GiB before any
+    browser starts, and the two xdist interpreters add ~740 MiB. At -n 4 the
+    balloon filled, Windows starved and its LiteLLM process on :4000 was
+    killed mid-window (2026-12-09). The clamp is hot-configurable through
+    TP_E2E_MAX_WORKERS (default 2); raising it is a deliberate decision to
+    spend RAM, never an accident of the ini default.
+    """
+    current = getattr(config.option, "numprocesses", None)
+    if not current or not isinstance(current, int):
+        return
+    if current > MAX_WORKERS:
+        config.option.numprocesses = MAX_WORKERS
+        print(f"[e2e-mem] xdist workers {current} -> {MAX_WORKERS} "
+              f"(TP_E2E_MAX_WORKERS); each worker is one Chromium tree")
+
+
+def _slot_holder(index):
+    path = os.path.join(SLOT_DIR, f"slot-{index}.lock")
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return fh.read().strip() or "unknown"
+    except OSError:
+        return "unknown"
+
+
+def _slot_holders():
+    return ", ".join(f"slot-{i}={_slot_holder(i)}" for i in range(MAX_BROWSERS))
+
+
+def _acquire_browser_slot():
+    """Take one of MAX_BROWSERS cross-process slots before launching Chromium.
+
+    The worker clamp alone does not bound the machine: several verification
+    windows run side by side (main chain plus up to two parallel chains) and
+    each would open its own MAX_WORKERS trees. Slots are flock()ed files, so a
+    worker killed hard (the wall watchdog's os._exit) releases its slot when
+    the fd dies. A window that finds every slot taken waits with a heartbeat
+    instead of opening a tree beyond the budget; the wait ends when the holder
+    releases or when the recipe's own `timeout` kills the window, and a
+    positive TP_E2E_SLOT_WAIT_S turns it into a loud abort (the overshoot this
+    guard exists to prevent would starve Windows and kill LiteLLM again).
+    Returns (fd, index) or (None, -1) when the cap is disabled (<= 0).
+    """
+    if MAX_BROWSERS <= 0:
+        return None, -1
+    try:
+        os.makedirs(SLOT_DIR, exist_ok=True)
+    except OSError as exc:
+        # No slot dir means no machine-wide guard at all; say so once and run
+        # (the per-window clamp still bounds this window).
+        print(f"[e2e-mem] WARN slot dir {SLOT_DIR} unusable ({exc}); "
+              f"machine-wide browser cap disabled for this worker")
+        return None, -1
+    started = time.monotonic()
+    deadline = None if SLOT_WAIT_S <= 0 else started + SLOT_WAIT_S
+    next_beat = started + SLOT_HEARTBEAT_S
+    announced = False
+    while True:
+        for index in range(MAX_BROWSERS):
+            path = os.path.join(SLOT_DIR, f"slot-{index}.lock")
+            try:
+                fd = os.open(path, os.O_CREAT | os.O_RDWR, 0o644)
+            except OSError:
+                continue
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                os.close(fd)
+                continue
+            os.truncate(fd, 0)
+            os.write(fd, f"{os.getpid()} {os.environ.get('PYTEST_XDIST_WORKER', 'main')}\n".encode())
+            return fd, index
+        now = time.monotonic()
+        if not announced:
+            print(f"[e2e-mem] all {MAX_BROWSERS} browser slots busy "
+                  f"({_slot_holders()}); this window waits instead of opening a "
+                  f"tree over the budget (TP_E2E_MAX_BROWSERS/TP_E2E_SLOT_WAIT_S)")
+            announced = True
+        if deadline is not None and now >= deadline:
+            raise pytest.exit(
+                f"no free browser slot after {SLOT_WAIT_S}s: {MAX_BROWSERS} trees "
+                f"are already running ({_slot_holders()}). Wait for that window "
+                f"to finish, or raise TP_E2E_MAX_BROWSERS deliberately after "
+                f"checking free RAM (host 24 GB, WSL balloon 14 GB, one tree "
+                f"~1 GiB) and rerun.",
+                returncode=3)
+        if now >= next_beat:
+            print(f"[e2e-mem] waiting {int(now - started)}s for a browser slot; "
+                  f"holders: {_slot_holders()}")
+            next_beat = now + SLOT_HEARTBEAT_S
+        time.sleep(2)
+
+
+
+def _release_browser_slot(fd):
+    if fd is None:
+        return
+    try:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+    finally:
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+
+
 def pytest_configure(config):
     """Apply environment-declared timeout budget before any test runs."""
     cap = _env_int("TP_E2E_TIMEOUT_S")
@@ -161,6 +288,7 @@ def pytest_configure(config):
     method = os.environ.get("TP_E2E_TIMEOUT_METHOD")
     if method in ("signal", "thread"):
         config.option.timeout_method = method
+    _clamp_workers(config)
     _arm_wall_watchdog(config)
 
 
@@ -801,17 +929,26 @@ def mock_plane_kill():
 
 def mock_plane_start(space_key, interval_ms=800, core_base=None,
                      mgmt_port=None, traffic_port=None, recording_flush_ms=None):
-    """Boot mock-server through mvn with the loader pinned to space_key.
+    """Boot mock-server on the transient-unit channel with the loader pinned.
+
+    The former `mvn -pl mock-server spring-boot:run` self-launch kept a second
+    launch form outside the single-source unit channel: no owner registration,
+    a supervising host JVM that teardown patterns raced, and port squatting
+    under overlapping windows (defect ledger red11). Fixture launches now go
+    through tp_start_mock_unit so jar freshness, ownership and retirement all
+    live in tools/ops/service_launcher.sh (R40/R47). A launch that cannot be
+    served fails the window honestly with the unit, the service log and the
+    recipe path named (R63 trio) — never a silent fallback to mvn.
 
     Addressing resolves from the chain-slot env overlay when not passed
     explicitly (env key + shipped default, never a hardcoded port), and the
     vhost is pinned for the reason documented on rabbit_virtual_host.
     """
+    import shlex
     core_base = core_base if core_base is not None else core_base_url()
     mgmt_port = mgmt_port if mgmt_port is not None else mock_mgmt_port()
     traffic_port = traffic_port if traffic_port is not None else mock_traffic_port()
     argv = [
-        f"--server.port={mgmt_port}",
         f"--testpike.mock.traffic-port={traffic_port}",
         f"--testpike.mock.load.core-base-url={core_base}",
         f"--testpike.mock.load.space-key={space_key or ''}",
@@ -821,11 +958,24 @@ def mock_plane_start(space_key, interval_ms=800, core_base=None,
     ]
     if recording_flush_ms:
         argv.append(f"--testpike.mock.recording.flush-milliseconds={recording_flush_ms}")
-    log = open("/tmp/testpike-tick-live.log", "a")
-    return subprocess.Popen(["mvn", "-q", "-pl", "mock-server", "spring-boot:run",
-                             "-Dspring-boot.run.arguments=" + " ".join(argv)],
-                            cwd=REPO_ROOT, start_new_session=True,
-                            stdout=log, stderr=subprocess.STDOUT)
+    unit = f"tp-svc-mock-server-{mgmt_port}"
+    log = f"/tmp/testpike-svc-mock-server-{mgmt_port}.log"
+    # tp_start_unit takes the port separately and appends --server.port itself;
+    # the loader is the only authorized env entry for this chain.
+    recipe = (f". '{REPO_ROOT}/tools/ops/load_chain_env.sh' && "
+              f". '{REPO_ROOT}/tools/ops/service_launcher.sh' && "
+              f"tp_start_mock_unit {shlex.quote(str(mgmt_port))} "
+              f"{shlex.quote(log)} " + " ".join(shlex.quote(a) for a in argv))
+    launch = subprocess.run(["bash", "-c", recipe], cwd=REPO_ROOT,
+                            capture_output=True, text=True, timeout=660)
+    outcome = (launch.stdout + "\n" + launch.stderr).strip()
+    if launch.returncode != 0 or not _port_open(mgmt_port):
+        raise RuntimeError(
+            f"mock plane start refused: unit channel failed (rc={launch.returncode}). "
+            f"Inspect unit {unit}.service and service log {log}; launch recipe source: "
+            f"tools/ops/service_launcher.sh tp_start_mock_unit. "
+            f"Launcher tail: {outcome[-800:]}")
+    return unit
 
 
 def slot_psql():
@@ -858,6 +1008,24 @@ def sql_query(q: str) -> str:
     if full.returncode != 0:
         raise RuntimeError(f"SQL 失败: {q} -> {full.stderr[:300]}")
     return full.stdout.strip()
+
+
+def chunk_vector_dims() -> int:
+    """Live pgvector dimension of the knowledge chunk embedding column.
+
+    The column follows whichever embedding model is configured (this slot
+    moved 1536 -> 2048 with the embedding profile change), so seeding
+    fixtures read it from the catalog instead of a literal. A negative
+    atttypmod means the column is untyped and the historical dimension is
+    the safe stand-in. Mirrors tools/verification/
+    l4-project-purge-knowledge-chain.py chunk_vector_dims.
+    """
+    raw = sql_query(
+        "SELECT a.atttypmod FROM pg_attribute a "
+        "WHERE a.attrelid = 'knowledge.tp_knowledge_chunk'::regclass "
+        "AND a.attname = 'embedding'").strip()
+    dims = int(raw.splitlines()[-1]) if raw else -1
+    return dims if dims > 0 else 1536
 
 
 def redis_cli(*args: str) -> str:
@@ -979,7 +1147,7 @@ def open_exec_task_detail(page, proj_name: str, tid: int):
     table = page.locator('[data-test="exec-task-table"]')
     expect(table).to_be_visible(timeout=15000)
     row = table.locator("tbody tr").filter(has_text=f"#{tid}").first
-    expect(row).to_be_visible(timeout=20000)
+    expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)
     row.locator('[data-test="exec-task-detail"]').click()
     dlg = page.locator('[data-test="exec-detail-dialog"]')
     expect(dlg).to_be_visible(timeout=MOUNT_BUDGET_MS)
@@ -1146,13 +1314,23 @@ def add_member(api, pid, user_id):
 @pytest.fixture(scope="session")
 def browser():
     pass
+    # Machine-wide cap first: one slot per Chromium tree, flock()ed so parallel
+    # verification windows queue instead of stacking browsers and starving the
+    # host (which killed LiteLLM on 2026-12-09).
+    slot_fd, slot_index = _acquire_browser_slot()
+    if slot_fd is not None:
+        print(f"[e2e-mem] browser slot {slot_index + 1}/{MAX_BROWSERS} acquired "
+              f"by worker {os.environ.get('PYTEST_XDIST_WORKER', 'main')}")
     p = sync_playwright().start()
     b = None
     try:
         # Iron rule 5c: old headless (headless=True plain) silently reports
         # zero Audits issues = fake monitoring. Chromium 151 field-tested form:
         # headed flag + --headless=new keeps the Issues pipeline live.
-        b = p.chromium.launch(headless=False, args=["--headless=new"])
+        # --disable-dev-shm-usage: the WSL /dev/shm default is a fraction of the
+        # balloon; filling it crashes renderers and inflates retries.
+        b = p.chromium.launch(headless=False, args=[
+            "--headless=new", "--disable-dev-shm-usage"])
         # Session-level probe: a known-dirty form MUST fire an issue, else the
         # whole run is refused (never run E2E with fake monitoring).
         selftest_issue_monitoring(b)
@@ -1164,6 +1342,7 @@ def browser():
             # session keeps a core busy with no output.
             _bounded_close(b.close, "browser.close", reclaim_on_abort=True)
         _bounded_close(p.stop, "playwright.stop", reclaim_on_abort=True)
+        _release_browser_slot(slot_fd)
 
 
 @pytest.fixture(autouse=True)
@@ -1245,6 +1424,17 @@ def pytest_sessionstart(session):
         _set_sys_config_value(SCREENSHOT_MODE_KEY, SCREENSHOT_MODE_EVERY_STEP)
     except Exception as e:
         print(f"[WARN] 截图取证前置热更失败（screenshot 类 E2E 将失败）: {e}")
+    # Mock AI gate hygiene (r1636 G-family): a window killed between a sibling
+    # suite closing the factory-open master gate and its teardown restore leaves
+    # every later mock-job filing on the shared database answering 403. Re-open
+    # the gate trio at session start (before any collection runs), the same
+    # session-posture pattern as the screenshot-mode pin above.
+    for _gate in ("ai.mock.enabled", "ai.mock.nl-stub", "ai.mock.llm-fallback"):
+        try:
+            if get_sys_config_value(_gate) != "1":
+                _set_sys_config_value(_gate, "1")
+        except Exception as e:
+            print(f"[WARN] mock AI gate {_gate} normalization failed: {e}")
 
 
 def pytest_sessionfinish(session, exitstatus):
@@ -1448,7 +1638,7 @@ def filter_to_needle(page, anchor, total_count, needle_text, type_text, select=T
  """
     page.locator(f'[data-test="{anchor}"]').click()
     opts = page.locator(VISIBLE_OPTS)
-    expect(opts).to_have_count(total_count, timeout=10000)
+    expect(opts).to_have_count(total_count, timeout=MOUNT_BUDGET_MS)
     page.keyboard.type(type_text)
     expect(opts).to_have_count(1, timeout=5000)
     expect(opts.first).to_contain_text(needle_text)
@@ -1579,11 +1769,19 @@ def pick_header_context(page, data_test, option_name):
     The header hosts several context selectors (project lens, program lens);
     their option sets come from the login snapshot, so an entity created AFTER
     it needs /users/me refreshed first (T372c3/W1C posture): when the option is
-    absent, reload once and retry — the header never types into a remote door.
+    absent, reload once and retry.
+
+    The switcher mounts a bounded window of the snapshot, not the whole pool:
+    a shared development account carries thousands of projects and mounting
+    them all was the boot stall. A name outside the mounted window therefore
+    surfaces only after the keyword filter narrows the pool, which is the same
+    channel a user has — so this helper types the name instead of scanning
+    rendered rows, and the click that follows still goes through the real door.
     """
     selector = f'[data-test="{data_test}"]'
     for attempt in (1, 2, 3):
         page.locator(selector).click()
+        page.fill(f'{selector} input', option_name)
         option = page.locator(
             f'.el-select-dropdown:visible .el-select-dropdown__item:has-text("{option_name}"):visible'
         ).first
@@ -1655,14 +1853,14 @@ def pick_project_in_header(page, project_name):
 def pick_apitest_collection(page, coll_text):
     """Click the rail collection card whose name contains coll_text."""
     card = page.locator('[data-test^="apitest-collection-card-"]').filter(has_text=coll_text).first
-    expect(card).to_be_visible(timeout=10000)
+    expect(card).to_be_visible(timeout=MOUNT_BUDGET_MS)
     card.click()
 
 
 def pick_apitest_request(page, req_text):
     """Click the rail request row whose name/path contains req_text."""
     row = page.locator('[data-test^="apitest-request-row-"]').filter(has_text=req_text).first
-    expect(row).to_be_visible(timeout=10000)
+    expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)
     row.click()
 
 
@@ -1756,20 +1954,20 @@ def open_journey_leaf(page, leaf_data_test, *group_path):
     for idx in group_path:
         box = page.locator(f'[data-test="group-{idx}"]').first
         title = box.locator("> .el-sub-menu__title").first
-        expect(title).to_be_visible(timeout=10000)
+        expect(title).to_be_visible(timeout=MOUNT_BUDGET_MS)
         for _ in range(3):
             if "is-opened" in (box.get_attribute("class") or ""):
                 break
             title.click()
             page.wait_for_timeout(350)
     menu = page.locator(f'[data-test="{leaf_data_test}"]')
-    expect(menu.first).to_be_visible(timeout=10000)
+    expect(menu.first).to_be_visible(timeout=MOUNT_BUDGET_MS)
     menu.first.click()
 
 
 def row_cmd(page, row, key: str):
     pass
-    expect(row.locator('[data-test="row-actions"]')).to_be_visible(timeout=10000)
+    expect(row.locator('[data-test="row-actions"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     more = row.locator('[data-test="ra-more"]')
     if more.count() > 0:
         more.click()
@@ -1778,14 +1976,89 @@ def row_cmd(page, row, key: str):
         row.locator(f'[data-test="ra-{key}"]').click()
 
 
+def perf_fixture_env_row(sql_query, pid: int, marker: str):
+    """Reuse the project's env row; otherwise build one throwaway row.
+
+    Returns (env_id, created_id). created_id is None when an existing row was
+    reused, so the sweep only deletes rows this fixture itself inserted.
+    """
+    env_id = sql_query(
+        f"SELECT id FROM tp_project_env WHERE project_id = {pid} ORDER BY id LIMIT 1")
+    if env_id:
+        return env_id.splitlines()[0], None
+    created = int(sql_query(
+        f"INSERT INTO tp_project_env(project_id, name, env_type, end_types, "
+        f"browsers, health_status) VALUES ({pid}, '{marker}-env', 1, 'web', "
+        f"'chromium', 0) RETURNING id").splitlines()[0])
+    return str(created), created
+
+
+def perf_fixture_report_rows(sql_query, pid: int, env_id: str, marker: str,
+                             extra_metric_rows=None):
+    """Insert the fixture scenario, its finished run and the first metric
+    aggregate frame; returns (scenario_id, run_id).
+
+    psql prints the RETURNING row and the command tag, so only the first
+    output line is read (l3-chain precedent). extra_metric_rows are
+    format-template value tuples appended to the metric INSERT for specs
+    that need a second frame.
+    """
+    def insert_id(stmt: str) -> int:
+        return int(sql_query(stmt).splitlines()[0])
+
+    scen_id = insert_id(
+        f"INSERT INTO tp_perf_scenario(project_id, env_id, name, pressure_model, "
+        f"pressure_config, steps_json) VALUES ({pid}, {env_id}, '{marker}', "
+        f"'CONSTANT_RPS', '{{\"vus\":1}}', '[]') RETURNING id")
+    run_id = insert_id(
+        f"INSERT INTO tp_perf_run(scenario_id, project_id, status, pressure_snapshot) "
+        f"VALUES ({scen_id}, {pid}, 3, "
+        f"'{{\"fixture\":\"{marker}\",\"dslHash\":\"{marker}h\"}}') RETURNING id")
+    rows = [f"({run_id}, {pid}, 0, 100, 500, 0.04, 100, 4, "
+            f"'{{\"timeout\":7,\"http5xx\":2}}', '')"]
+    for tpl in extra_metric_rows or []:
+        rows.append(tpl.format(run_id=run_id, pid=pid))
+    sql_query("INSERT INTO tp_perf_metric(run_id, project_id, second_offset, rps, p95_ms, "
+              "error_rate, req_count, fail_count, error_class, step_key) VALUES "
+              + ", ".join(rows))
+    return scen_id, run_id
+
+
+def sweep_perf_report_fixture(api_client, sql_query, pid: int,
+                              env_created_id, run_id, scen_id) -> None:
+    """Delete fixture rows in FK-safe order, each step independently guarded.
+
+    tp_perf_scenario pins tp_project_env, so the env row is swept last and a
+    failed step never strands the remaining rows; the residue assertion after
+    this call reports whatever is left.
+    """
+    stmts = []
+    if run_id:
+        stmts.append(f"DELETE FROM tp_perf_metric WHERE run_id = {run_id}")
+        stmts.append(f"DELETE FROM tp_perf_run WHERE id = {run_id}")
+    if scen_id:
+        stmts.append(f"DELETE FROM tp_perf_scenario WHERE id = {scen_id}")
+    if env_created_id:
+        stmts.append(f"DELETE FROM tp_project_env WHERE id = {env_created_id}")
+    for stmt in stmts:
+        try:
+            sql_query(stmt)
+        except Exception as e:  # noqa: BLE001
+            print(f"!! fixture sweep step failed (residue check will report): {e}")
+    try:
+        api_client.delete(f"/projects/{pid}/purge?force=true")
+    except Exception as e:  # noqa: BLE001
+        print(f"!! fixture project purge failed (residue check will report): {e}")
+
+
 def trial_run_browser(page):
     pass
     page.locator('[data-test="detail-trial-run"]').click()
-    expect(page.locator('[data-test="env-select-dialog"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="env-select-dialog"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     page.locator('[data-test="env-select"]').click()
     page.locator('.el-select-dropdown:visible .el-select-dropdown__item:not(.is-disabled)').first.click()
     page.locator('[data-test="env-select-confirm"]').click()
-    expect(page.locator('[data-test="trial-result-dialog"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="trial-result-dialog"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
 
 def wait_trial_success(page, timeout: int = 300000) -> None:
@@ -1804,7 +2077,6 @@ FIXTURE_DEMO_PARAMS = {
     "USERNAME": "demo",
     "PASSWORD": "demo123",
     "ENV": "test",
-    "PACK": "default",
     "DATA": "default",
     "LOGIN_STATE": "none",
 }
@@ -1859,6 +2131,106 @@ _SCRIPT_DATA_KEY = re.compile(r"\{\{DATA:([A-Za-z_][A-Za-z0-9_]*)\}\}")
 _URL_KEY_RE = re.compile(r"URL|BASE")
 DEMO_BASE_URL = "http://localhost:8899"
 DEMO_PAGE_URL = "http://localhost:8899/login"
+
+# The demo fixture site is a window precondition, not an ambient hope.
+# The provisioning prelude probes it, raises this chain's own transient unit
+# through the single-source launcher channel when nobody serves it, refuses
+# the window honestly when the bring-up fails (R63 trio, no silent fallback,
+# no whitelist), and reclaims the unit at session close only when this
+# session was the one that raised it (owner rule).
+FIXTURE_STATION_PORT = int(os.environ.get("TP_FIXTURE_SITE_PORT", "8899"))
+
+
+def fixture_station_alive(port: int | None = None) -> bool:
+    """One bounded HTTP read of the demo site; unreachable reads are False."""
+    import urllib.request
+    target = f"http://127.0.0.1:{port or FIXTURE_STATION_PORT}/login"
+    try:
+        with urllib.request.urlopen(target, timeout=2) as resp:
+            return 200 <= resp.status < 400
+    except Exception:
+        return False
+
+
+def _fixture_station_recipe(stop: bool = False) -> str:
+    verb = "tp_stop_fixture_station_unit" if stop else (
+        f"tp_start_fixture_station_unit {FIXTURE_STATION_PORT}")
+    return (f". '{REPO_ROOT}/tools/ops/load_chain_env.sh' && "
+            f". '{REPO_ROOT}/tools/ops/service_launcher.sh' && {verb}")
+
+
+def ensure_fixture_station() -> bool:
+    """Probe-then-raise the demo fixture site; True when this session owns it."""
+    if fixture_station_alive():
+        return False
+    run = subprocess.run(["bash", "-c", _fixture_station_recipe()], cwd=REPO_ROOT,
+                         capture_output=True, text=True, timeout=150)
+    if run.returncode != 0 or not fixture_station_alive():
+        raise RuntimeError(
+            "demo fixture station refused: the trial-run target site on port "
+            f"{FIXTURE_STATION_PORT} is not served and the unit-channel bring-up "
+            "failed. Repair entry: systemctl --user status "
+            f"tp-fixture-station-slot<N>.service plus "
+            "/tmp/testpike-fixture-station-slot<N>.log; launch recipe source: "
+            "tools/ops/service_launcher.sh tp_start_fixture_station_unit. "
+            f"Launcher tail: {(run.stdout + run.stderr)[-500:]}")
+    return True
+
+
+@pytest.fixture(scope="session", autouse=True)
+def fixture_station_prelude():
+    """Window precondition: the demo site answers for the whole session."""
+    launched = ensure_fixture_station()
+    yield
+    if launched:
+        subprocess.run(["bash", "-c", _fixture_station_recipe(stop=True)],
+                       cwd=REPO_ROOT, capture_output=True, text=True, timeout=60)
+
+
+def project_child_tables(fk_table: str, fk_column: str) -> list:
+    """Child tables whose FK to fk_table is keyed by fk_column (live scan)."""
+    rows = sql_query(
+        "SELECT DISTINCT c.conrelid::regclass::text FROM pg_constraint c "
+        "JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY(c.conkey) "
+        f"WHERE c.confrelid = '{fk_table}'::regclass AND c.contype = 'f' "
+        f"AND a.attname = '{fk_column}'")
+    return [t.strip() for t in rows.splitlines() if t.strip()]
+
+
+def purge_project_child_rows(pid: int) -> None:
+    """Delete one scratch project's rows in FK order, tp_project last.
+
+    field evidence: a bare project-row delete aborted on the tp_test_case
+    FK because the run under test created cases after the earlier passes, and
+    every spec carrying its own one-statement sweep re-hit it. The child set
+    is discovered live from pg_constraint (project_id / case_id keys), so a
+    new feature table can never re-break the sweep, and retried passes settle
+    the dependency order without hardcoding it.
+    """
+    case_ids = sql_query(
+        f"SELECT COALESCE(string_agg(id::text, ','), '') "
+        f"FROM tp_test_case WHERE project_id = {pid}")
+    if case_ids:
+        for child in project_child_tables("tp_test_case", "case_id"):
+            sql_query(f"DELETE FROM {child} WHERE case_id IN ({case_ids})")
+    pending = [t for t in project_child_tables("tp_project", "project_id")
+               if t != "tp_test_case"]
+    for _attempt in range(len(pending) + 1):
+        remaining = []
+        for table in pending:
+            try:
+                sql_query(f"DELETE FROM {table} WHERE project_id = {pid}")
+            except RuntimeError:
+                remaining.append(table)
+        if not remaining:
+            break
+        pending = remaining
+    else:
+        raise AssertionError(
+            f"project child sweep for {pid} did not settle; still blocked: "
+            f"{pending} (inspect pg_constraint, do not widen the whitelist)")
+    sql_query(f"DELETE FROM tp_test_case WHERE project_id = {pid}")
+    sql_query(f"DELETE FROM tp_project WHERE id = {pid}")
 
 
 def _demo_value(key: str) -> str:
@@ -1956,7 +2328,7 @@ def assert_detail_opened(page) -> str:
     pass
     import re as _re
 
-    expect(page).to_have_url(_re.compile(r"/#/cases/\d+"), timeout=10000)
+    expect(page).to_have_url(_re.compile(r"/#/cases/\d+"), timeout=MOUNT_BUDGET_MS)
     title = page.locator('[data-test="detail-title"]').inner_text().strip()
     assert title, "详情页标题不应为空"
     return title

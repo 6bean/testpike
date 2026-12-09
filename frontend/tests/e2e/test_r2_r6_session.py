@@ -17,6 +17,7 @@ from conftest import (
     mk_tester,
     sql_query,
 )
+from conftest import MOUNT_BUDGET_MS  # shared mount/navigate wait budget
 from playwright.sync_api import expect
 
 
@@ -117,7 +118,7 @@ def test_r2_logout_revokes_both_tokens(page, collectors, api_client, uniq):
         page.locator(".user-info").click()
         page.locator('.el-dropdown-menu__item:has-text("退出登录")').click()
         page.locator('.el-message-box__btns button:has-text("退出")').click()
-        expect(page.locator('[data-test="login-submit"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="login-submit"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         r_old = httpx.get(f"{API_BASE}/users/me", headers={"Authorization": f"Bearer {at}"})
         assert r_old.status_code == 401, f"旧 access 登出后应 401, got {r_old.status_code}"

@@ -15,11 +15,12 @@ from conftest import (
     BASE_URL,
     assert_no_errors,
 )
+from conftest import core_base_url  # slot-aware core endpoint, shipped default 8083
 
 pytestmark = pytest.mark.timeout(600)
 
 FIXTURES_URL = "http://localhost:8899"
-CORE_BASE = "http://localhost:8083"
+CORE_BASE = core_base_url()
 
 
 def _ensure_services():
@@ -52,7 +53,7 @@ def _unwrap(r):
 def _doc(steps):
     return json.dumps({"version": "v2", "title": "T192 证据链用例", "endType": "web",
                        "steps": steps,
-                       "env": {"ENV": "test", "PACK": "default", "DATA": "default"}},
+                       "env": {"ENV": "test", "DATA": "default"}},
                       ensure_ascii=False)
 
 

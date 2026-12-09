@@ -19,7 +19,8 @@ from playwright.sync_api import expect
 
 pytestmark = [pytest.mark.timeout(600), pytest.mark.xdist_group("report-plane")]
 
-from conftest import BASE_URL, assert_no_errors, sql_query
+from conftest import (BASE_URL, assert_no_errors, purge_project_child_rows,
+                     sql_query, MOUNT_BUDGET_MS)
 from test_t365b_mock_ai_drafting import _mk_project
 
 BADGE = '[data-test="report-export-following"]'
@@ -67,7 +68,7 @@ def test_report_export_follow_badge_progression_and_self_stop(logged_in, api_cli
         _seed_done_tasks(pid)
         page.goto(f"{BASE_URL}/#/report?projectId={pid}", wait_until="domcontentloaded")
         expect(page.locator('[data-test="report-page"]')).to_be_visible(timeout=15000)
-        expect(page.locator(PANEL)).to_be_visible(timeout=10000)
+        expect(page.locator(PANEL)).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # ---- file one real async export through the dropdown ----
         page.locator('[data-test="report-export-dropdown"]').click()
@@ -129,9 +130,6 @@ def test_report_export_follow_badge_progression_and_self_stop(logged_in, api_cli
                           f"DELETE FROM tp_exec_task WHERE project_id = {pid}")
     finally:
         try:
-            sql_query(f"DELETE FROM tp_export_task WHERE project_id = {pid}; "
-                      f"DELETE FROM tp_exec_task WHERE project_id = {pid}; "
-                      f"DELETE FROM tp_user_project WHERE project_id = {pid}; "
-                      f"DELETE FROM tp_project WHERE id = {pid};")
+            purge_project_child_rows(pid)
         except Exception as exc:
             print(f"!! fixture sweep failed (manual check): {exc}")

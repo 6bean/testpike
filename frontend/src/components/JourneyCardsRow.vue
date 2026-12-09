@@ -56,7 +56,7 @@
             :percentage="progressFor(j).percent"
             :stroke-width="6"
             :status="progressStatus(j)"
-            :show-text="false"
+            :format="() => progressLabel(j)"
             data-test="journey-progress"
           />
           <div class="journey-card-foot">{{ footText(j) }}</div>
@@ -145,7 +145,15 @@ function footText(j: QuickJourney): string {
   const p = progressFor(j)
   if (p.unreachable) return t('journey.unreachable')
   if (p.percent === 100) return t('journey.doneMark')
-  return `${p.doneSteps}/${p.totalSteps} · ${t(j.goActionKey)}`
+  // Segment F3: the done/total fraction is told once, on the progress bar label;
+  // the foot line carries only the action verb (r20 re-score named the foot
+  // repeating the bar's fraction right above it).
+  return t(j.goActionKey)
+}
+
+function progressLabel(j: QuickJourney): string {
+  const p = progressFor(j)
+  return `${p.doneSteps}/${p.totalSteps}`
 }
 
 function goJourney(j: QuickJourney): void {
@@ -156,6 +164,8 @@ onMounted(async () => {
   try {
     await authStore.loadMe()
   } catch {
+    // Snapshot refresh is best-effort here; probe runs still read the stored
+    // projects, and a failing /users/me surfaces on the pages that mutate.
   }
   await refreshProbes()
   document.addEventListener('visibilitychange', onVisibility)
@@ -213,7 +223,7 @@ function onVisibility(): void {
   }
 
   .journey-hint {
-    font-size: 12px;
+    font-size: 11px;
   }
 }
 
@@ -291,7 +301,15 @@ function onVisibility(): void {
 
   &.step-need-device {
     color: var(--tp-warning);
-    border: 1px dashed var(--tp-warning);
+    border: 1px solid var(--tp-warning);
+  }
+
+  &.step-need-device::before {
+    content: '';
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--tp-warning);
   }
 
   .step-unreachable,
@@ -312,6 +330,18 @@ function onVisibility(): void {
   display: flex;
   flex-direction: column;
   gap: 8px;
+
+  /* The default track nearly vanished against the elevated card on both
+     themes; a stronger fill keeps the 0 state tellable apart from partial
+     progress, and the done/total label sits beside the bar. */
+  :deep(.el-progress-bar__outer) {
+    background: rgb(128 128 128 / 40%);
+  }
+
+  :deep(.el-progress__text) {
+    color: var(--tp-text-primary);
+    font-size: 12px !important;
+  }
 }
 
 .journey-card-foot {
@@ -320,19 +350,22 @@ function onVisibility(): void {
 }
 
 .journey-device-guide {
-  margin-top: 4px;
+  margin-top: 0;
 }
 
+/* Segment F3: the device-guide toggle joins the step-pill outline family
+   (same radius and padding) so the guide line stops adding a taller band
+   that misaligns the row the vision re-score named. */
 .guide-toggle {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 4px 6px;
-  border: none;
-  border-radius: 6px;
+  padding: 2px 8px;
+  border: 1px solid var(--tp-warning);
+  border-radius: 10px;
   background: transparent;
   color: var(--tp-warning);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   cursor: pointer;
   text-align: left;

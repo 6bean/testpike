@@ -5,7 +5,7 @@ import pytest
 from playwright.sync_api import expect
 
 from conftest import assert_no_errors, sql_query
-from conftest import MOUNT_BUDGET_MS
+from conftest import MOUNT_BUDGET_MS, chunk_vector_dims
 
 
 pytestmark = pytest.mark.xdist_group("kb-admin")
@@ -29,7 +29,7 @@ def _seed(pid: int, case_id: int, uniq: str) -> int:
             f"'{{\"doc_id\":\"{doc_id}\",\"case_id\":\"{case_id}\",\"source_type\":\"TEST_CASE\","
             f"\"project_id\":\"{pid}\",\"title\":\"KBV2用例_{uniq}\",\"chunk_index\":\"{idx}\","
             f"\"lang\":\"java\",\"status\":\"ACTIVE\",\"pack_id\":\"0\",\"excellent\":false}}'::jsonb,"
-            "('[0' || repeat(',0',1535) || ']')::vector)")
+            f"('[0' || repeat(',0',{chunk_vector_dims() - 1}) || ']')::vector)")
     for _ in range(3):
         sql_query(
             "INSERT INTO tp_knowledge_hit (doc_id,task_id,scene,chunk_ids)"
@@ -45,7 +45,9 @@ def _purge(doc_id: int, uniq: str) -> None:
 
 def _goto_kb(page):
     page.goto(f"{page.url.split('#')[0]}{KB_PAGE}", wait_until="domcontentloaded")
-    expect(page.locator('[data-test="knowledge-page"]')).to_be_visible(timeout=15000)
+    # Same anchor as the kb-admin spectrum: measured 14.3-16.2s main-slot boot,
+    # so consume the single-source mount budget rather than a tight literal.
+    expect(page.locator('[data-test="knowledge-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
 
 def _table_rows(page):
@@ -71,7 +73,7 @@ def test_kb_v2_detail_drawer_count_and_jump(logged_in, api_client, collectors):
     try:
         _goto_kb(page)
         row = _table_rows(page).filter(has_text=f"KBV2用例_{uniq}")
-        expect(row).to_have_count(1, timeout=15000)
+        expect(row).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         row.locator(f'[data-test="kb-detail-open-{doc_id}"]').click()
         drawer = page.locator('[data-test="kb-detail-drawer"]')
         expect(drawer).to_be_visible()
@@ -108,7 +110,7 @@ def test_kb_v2_noflash_term_note_reload_persist(logged_in, collectors):
     try:
         _goto_kb(page)
         row = _table_rows(page).filter(has_text=f"KBV2术语_{uniq}")
-        expect(row).to_have_count(1, timeout=15000)
+        expect(row).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         row.locator(f'[data-test="kb-detail-open-{doc_id}"]').click()
         drawer = page.locator('[data-test="kb-detail-drawer"]')
         expect(drawer).to_be_visible()

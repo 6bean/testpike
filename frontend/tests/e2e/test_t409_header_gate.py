@@ -19,7 +19,7 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import expect
 
-from conftest import BASE_URL, logged_in  # noqa: F401  (fixture registration)
+from conftest import BASE_URL, MOUNT_BUDGET_MS
 
 pytestmark = pytest.mark.timeout(600)
 
@@ -85,7 +85,7 @@ def test_t409_header_single_line_gate(logged_in):
         # the first out-turn ledger - the "/execution" row was really the
         # "/documents" chunk-count column still mounted).
         page.reload(wait_until="domcontentloaded")
-        expect(page.locator(".layout-menu")).to_be_visible(timeout=10000)
+        expect(page.locator(".layout-menu")).to_be_visible(timeout=MOUNT_BUDGET_MS)
         # if the page hosts a table, wait for its header row to lay out
         table = page.locator(".el-table").first
         try:

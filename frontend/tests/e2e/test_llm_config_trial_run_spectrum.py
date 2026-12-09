@@ -18,32 +18,25 @@ Dialog contracts asserted on the same journeys:
 - tp_audit_log grows one llm_config/probe row per probe.
 """
 
-import os
-import subprocess
-
+from conftest import (
+    ADMIN_PASSWORD,
+    BASE_URL,
+    MOUNT_BUDGET_MS,
+    assert_no_errors,
+    inject_user_token,
+    nav_to,
+    sql_query,
+)
 from dialog_geometry_probe import measure_dialog
+from issues_monitor import assert_no_browser_issues
 from playwright.sync_api import expect
 
-from conftest import ADMIN_PASSWORD, assert_no_errors, inject_user_token, nav_to
-from issues_monitor import assert_no_browser_issues
-
-BASE = "http://localhost:5173"
+BASE = BASE_URL
 PAGE_ROOT = '[data-test="llm-config-page"]'
 DIALOG = '[data-test="llm-dialog"]'
 PROBE_BTN = '[data-test="llm-probe"]'
 BADGE = '[data-test="llm-probe-badge"]'
 REPAIR = '[data-test="llm-probe-repair"]'
-
-
-def _psql(sql):
-    db_user = os.environ.get("DB_USERNAME", "testpike")
-    out = subprocess.run(
-        ["docker", "exec", "testpike-postgres", "psql", "-U", db_user,
-         "-d", "testpike", "-tAc", sql],
-        capture_output=True, text=True, timeout=30,
-    )
-    assert out.returncode == 0, f"psql failed: {out.stderr[:200]}"
-    return out.stdout.strip()
 
 
 def _pick_chat_config(api_client):
@@ -65,7 +58,7 @@ def _open_edit_dialog(page, name):
         nav_to(page, "大模型配置", "/llm-configs", PAGE_ROOT, submenu="系统管理")
     expect(page.locator(PAGE_ROOT)).to_be_visible(timeout=15000)
     row = page.locator(f'tr:has-text("{name}")').first
-    expect(row).to_be_visible(timeout=10000)
+    expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)
     row.locator('[data-test="llm-edit"]').click()
     expect(page.locator(DIALOG)).to_be_visible(timeout=5000)
 
@@ -87,6 +80,11 @@ def _wait_receipt(page, timeout_ms=65000):
 
 def _close_dialog(page):
     page.keyboard.press("Escape")
+    box = page.locator(".el-message-box")
+    page.wait_for_timeout(300)
+    if box.count() > 0 and box.first.is_visible():
+        # leave guard: an edited form asks before discarding; confirm discard
+        box.locator(".el-message-box__btns .el-button--primary").click()
     expect(page.locator(DIALOG)).not_to_be_visible(timeout=5000)
 
 
@@ -99,8 +97,8 @@ def test_llm_config_trial_run_three_spectra(page, collectors, api_client):
     cfg = _pick_chat_config(api_client)
     name, cfg_id = cfg["name"], cfg["id"]
 
-    count_before = _psql("select count(*) from tp_llm_config;")
-    updated_before = _psql(f"select updated_at from tp_llm_config where id={cfg_id};")
+    count_before = sql_query("select count(*) from tp_llm_config;")
+    updated_before = sql_query(f"select updated_at from tp_llm_config where id={cfg_id};")
     probe_seen = []
 
     def on_response(resp):
@@ -159,13 +157,13 @@ def test_llm_config_trial_run_three_spectra(page, collectors, api_client):
 
     # --- zero-writeback + single-flight + audit trail ---
     assert len(probe_seen) == 3, "single-flight broken: duplicate probe request fired"
-    count_after = _psql("select count(*) from tp_llm_config;")
-    updated_after = _psql(f"select updated_at from tp_llm_config where id={cfg_id};")
+    count_after = sql_query("select count(*) from tp_llm_config;")
+    updated_after = sql_query(f"select updated_at from tp_llm_config where id={cfg_id};")
     assert count_after == count_before, \
         f"probe wrote rows: {count_before} -> {count_after}"
     assert updated_after == updated_before, \
         f"probe touched updated_at: {updated_before} -> {updated_after}"
-    audited = _psql(
+    audited = sql_query(
         "select count(*) from tp_audit_log "
         "where object_type='llm_config' and action='probe';")
     assert int(audited) >= 3, f"probe audit rows missing: {audited}"

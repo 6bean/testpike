@@ -7,7 +7,8 @@ import time
 import uuid
 
 import pytest
-from conftest import (
+from conftest import (    row_cmd,
+MOUNT_BUDGET_MS, 
     assert_no_errors,
     nav_to,
     sql_query,
@@ -81,7 +82,7 @@ def _create_via_ui(page, name, endpoint, transport_label="streamable-http", auth
 def test_t169_mcp_page_smoke(logged_in, collectors):
     page = logged_in
     nav_to(page, "扩展集成", "/extensions", PAGE_SELECTOR, submenu="AI 能力")
-    expect(page.locator('[data-test="mcp-table"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="mcp-table"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     expect(page.locator('[data-test="mcp-create-open"]')).to_be_visible()
     assert_no_errors(collectors, "MCP 服务页冒烟")
 
@@ -144,7 +145,7 @@ def test_t169_mcp_crud_test_flow(logged_in, collectors, mock_mcp):
         lambda r: "/api/v1/mcp-servers/" in r.url and r.request.method == "POST"
         and "/test" in r.url and r.status == 200, timeout=15000
     ):
-        row.locator('[data-test="ra-test"]').click()
+        row_cmd(page, row, "test")
     probe = page.locator('[data-test="mcp-probe-dialog"]')
     expect(probe).to_be_visible(timeout=12000)
     assert "连接成功" in probe.inner_text(), f"测试结果人话缺失: {probe.inner_text()[:200]}"

@@ -2,6 +2,7 @@ package com.sixbean.testpike.core.sched.api.controller;
 
 import com.sixbean.testpike.common.clientobject.Response;
 import com.sixbean.testpike.core.audit.domain.component.OperatorContext;
+import com.sixbean.testpike.core.sched.api.dto.SchedulerRunNowInfo;
 import com.sixbean.testpike.core.sched.domain.service.SchedulerRunNowService;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -26,9 +27,8 @@ public class SchedulerRunNowInternalController {
 
     
     @PostMapping("/run-now")
-    public Response<String> runNow(@RequestParam String job) {
-        runNowService.run(job, OperatorContext.currentOperatorId());
-        return Response.builderSuccess("任务已执行完成：" + (job == null ? "" : job.trim()));
+    public Response<SchedulerRunNowInfo> runNow(@RequestParam String job) {
+        return Response.builderSuccess(runNowService.run(job, OperatorContext.currentOperatorId()));
     }
 
     

@@ -7,10 +7,11 @@ from playwright.sync_api import expect
 
 from conftest import api_client
 from conftest import assert_no_errors, logged_in, sql_query, uniq  # noqa: F401
+from conftest import core_base_url  # slot-aware core endpoint, shipped default 8083
 
 pytestmark = pytest.mark.timeout(180)
 
-CORE = "http://localhost:8083"
+CORE = core_base_url()
 
 
 def _mk_project(api, uid):
@@ -48,7 +49,7 @@ def _action_json(case_id, title):
             {"stepId": 5, "action": "loop", "count": 3,
              "steps": [{"stepId": 6, "action": "expect", "target": {"css": ".row"}}]},
         ],
-        "env": {"ENV": "dev", "PACK": "retail-pack-v1", "DATA": "pool-a"},
+        "env": {"ENV": "dev", "DATA": "pool-a"},
     }, ensure_ascii=False)
 
 

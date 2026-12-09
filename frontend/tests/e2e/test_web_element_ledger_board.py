@@ -35,7 +35,7 @@ import uuid
 
 import psycopg2
 import pytest
-from conftest import BASE_URL, assert_no_errors, nav_to
+from conftest import BASE_URL, assert_no_errors, nav_to, MOUNT_BUDGET_MS
 from issues_monitor import assert_no_browser_issues
 from playwright.sync_api import expect
 from web_element_ledger_kit import dsn, purge_ledger_fixture
@@ -170,7 +170,7 @@ def test_ledger_health_board_storm_heal_trial(logged_in, collectors, board_fixtu
 
     # 1. Board renders with exactly the two storming pages (no third page
     #    reaches the threshold — negative bound on the count).
-    expect(page.locator("[data-test='ledger-health-board']")).to_be_visible(timeout=20000)
+    expect(page.locator("[data-test='ledger-health-board']")).to_be_visible(timeout=MOUNT_BUDGET_MS)
     expect(page.locator("[data-test='ledger-storm-card']")).to_have_count(2, timeout=15000)
 
     # 2. Side-by-side, never pooled: page0 storms on the stale side only

@@ -18,7 +18,13 @@ from chat_spectrum_support import (
     sql_query,
     wait_streaming_message,
 )
-from conftest import MOUNT_BUDGET_MS, s3_bucket, s3_client
+from conftest import (
+    MOUNT_BUDGET_MS,
+    chunk_vector_dims,
+    open_exec_task_detail,
+    s3_bucket,
+    s3_client,
+)
 from issues_monitor import assert_no_browser_issues
 from test_extraction_preview_review_gap import _wait_parsed
 from test_f2_extraction import (
@@ -32,7 +38,6 @@ from test_t310_queue_triptych_rerun import (
     PNG_1PX,
     _mk_app_case,
     _mk_task,
-    _open_task_detail,
 )
 
 
@@ -52,7 +57,7 @@ def _seed_kb_doc(pid, uniq):
             f"'{{\"doc_id\":\"{doc_id}\",\"source_type\":\"TERM\",\"project_id\":\"{pid}\","
             f"\"title\":\"{title}\",\"chunk_index\":\"{idx}\",\"lang\":\"java\","
             f"\"status\":\"ACTIVE\",\"pack_id\":\"0\",\"excellent\":false}}'::jsonb,"
-            "('[0' || repeat(',0',1535) || ']')::vector) RETURNING id"
+            f"('[0' || repeat(',0',{chunk_vector_dims() - 1}) || ']')::vector) RETURNING id"
         ).strip().splitlines()[0]
         if idx == 0:
             first_chunk = cid
@@ -194,14 +199,14 @@ def test_execution_anchor_scene_reveal_and_honest_missing(page, collectors, api_
         tid_ev = _mk_task(pid, case_id, 4, "appauto-v1", timeline=tl_ev)
         tid_no = _mk_task(pid, case_id, 4, "appauto-v1", timeline=list(base_steps))
 
-        dlg = _open_task_detail(page, f"锚定现场_{uniq}", tid_ev)
+        dlg = open_exec_task_detail(page, f"锚定现场_{uniq}", tid_ev)  # no-cjk-keep: seeded Chinese project name is the row identity the journey locates
         expect(dlg.locator('[data-test="exec-triptych"]')).to_be_visible(timeout=15000)
         dlg.locator('[data-test="exec-error-scene-link"]').click()
         expect(dlg.locator('[data-test="triptych-step-2"]')).to_have_class(
             re.compile("triptych-step-flash"), timeout=8000)
 
         page.keyboard.press("Escape")
-        dlg2 = _open_task_detail(page, f"锚定现场_{uniq}", tid_no)
+        dlg2 = open_exec_task_detail(page, f"锚定现场_{uniq}", tid_no)  # no-cjk-keep: seeded Chinese project name is the row identity the journey locates
         dlg2.locator('[data-test="exec-error-scene-link"]').click()
         expect(page.locator(".el-message--info")).to_be_visible(timeout=8000)
 

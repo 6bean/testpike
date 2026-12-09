@@ -128,7 +128,7 @@ def test_platform_upgrade_dispatch_flow(page, collectors):
         open_journey_leaf(page, "menu-upgrade-center", "system")
         page.locator('[data-test="upgrade-tabs"] #tab-platform').click()
         expect(page.locator('[data-test="upgrade-platform-pane"]')).to_be_visible(timeout=15000)
-        expect(page.locator('[data-test="upgrade-platform-anchor"]')).to_be_visible(timeout=20000)
+        expect(page.locator('[data-test="upgrade-platform-anchor"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # -- 3. pick host + the agent's own commit, dispatch through the gate --
         page.locator('[data-test="upgrade-platform-host"]').click()

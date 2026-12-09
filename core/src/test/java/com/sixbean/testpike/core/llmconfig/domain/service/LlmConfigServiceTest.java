@@ -109,10 +109,10 @@ class LlmConfigServiceTest {
 
     @Test
     void listEnabledBriefs_仅启用条目_按默认优先_密钥解密() {
-        // Baseline-aware: the generation install-default row seeded by
-        // tools/verification/seed_slot_llm_default.py is resident shared baseline (R37);
-        // park it around this body instead of deleting it, then restore in finally.
-        LlmConfigSharedDbFixture.withParkedGenerationInstallDefaults(jdbcTemplate, () -> {
+        // Baseline-aware: install defaults, admin-registered models and residue
+        // all share the generation domain (R37/R93), so park the whole domain
+        // around this body instead of deleting anything, then restore in finally.
+        LlmConfigSharedDbFixture.withParkedGenerationDomain(jdbcTemplate, () -> {
             llmConfigService.create(1L, input("model-a", "openai", "gpt-4o", "sk-a", 1, 1));
             llmConfigService.create(1L, input("model-b", "deepseek", "deepseek-chat", "sk-b", 1, 0));
             llmConfigService.create(1L, input("model-off", "qwen", "qwen-max", "sk-c", 0, 0));
@@ -128,10 +128,10 @@ class LlmConfigServiceTest {
 
     @Test
     void listEnabledBriefs_空清单返回空列表() {
-        // Baseline-aware: the generation install-default row seeded by
-        // tools/verification/seed_slot_llm_default.py is resident shared baseline (R37);
-        // park it around this body instead of deleting it, then restore in finally.
-        LlmConfigSharedDbFixture.withParkedGenerationInstallDefaults(jdbcTemplate, () -> {
+        // Baseline-aware: install defaults, admin-registered models and residue
+        // all share the generation domain (R37/R93), so park the whole domain
+        // around this body instead of deleting anything, then restore in finally.
+        LlmConfigSharedDbFixture.withParkedGenerationDomain(jdbcTemplate, () -> {
             assertTrue(llmConfigService.listEnabledBriefs().isEmpty(), "空配置 → 空列表（fail-closed 判定输入）");
             });
     }
@@ -222,10 +222,10 @@ class LlmConfigServiceTest {
 
     @Test
     void resolveProjectBrief_无任何配置_null() {
-        // Baseline-aware: the generation install-default row seeded by
-        // tools/verification/seed_slot_llm_default.py is resident shared baseline (R37);
-        // park it around this body instead of deleting it, then restore in finally.
-        LlmConfigSharedDbFixture.withParkedGenerationInstallDefaults(jdbcTemplate, () -> {
+        // Baseline-aware: install defaults, admin-registered models and residue
+        // all share the generation domain (R37/R93), so park the whole domain
+        // around this body instead of deleting anything, then restore in finally.
+        LlmConfigSharedDbFixture.withParkedGenerationDomain(jdbcTemplate, () -> {
             long projectId = createProject();
             assertNull(llmConfigService.resolveProjectBrief(projectId), "无清单无选用 → null（ai-service 回退配置文件）");
             });
@@ -414,10 +414,10 @@ class LlmConfigServiceTest {
 
     @Test
     void embedding配置_不进生成降级链与路由() {
-        // Baseline-aware: the generation install-default row seeded by
-        // tools/verification/seed_slot_llm_default.py is resident shared baseline (R37);
-        // park it around this body instead of deleting it, then restore in finally.
-        LlmConfigSharedDbFixture.withParkedGenerationInstallDefaults(jdbcTemplate, () -> {
+        // Baseline-aware: install defaults, admin-registered models and residue
+        // all share the generation domain (R37/R93), so park the whole domain
+        // around this body instead of deleting anything, then restore in finally.
+        LlmConfigSharedDbFixture.withParkedGenerationDomain(jdbcTemplate, () -> {
             llmConfigService.create(1L, embInput("emb-only", 1024, 1));
             assertTrue(llmConfigService.listEnabledBriefs().isEmpty(), "降级链=生成清单，embedding 行零进入");
             long projectId = createProject();

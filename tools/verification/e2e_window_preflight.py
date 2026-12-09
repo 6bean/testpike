@@ -11,6 +11,12 @@ stale jar, and the next window inherited a stalled teardown.
 Checks (each prints one named line; FAIL blocks, WARN does not):
   artifact-freshness  backend sources newer than the artifact the service runs
   service-health      every endpoint the window will drive over HTTP
+  fixture-station     the shared fixture site answers; when nobody serves it this
+                      chain raises its own transient station unit and re-probes
+                      (r1613: a missing target station burned whole spec retries)
+  resident-fixture    the published resident traffic-plane fixture space row is
+                      present; a missing row is rebuilt through the real doors by
+                      the idempotent single-source tool (r1613 gap #1)
   db-baseline         factory/baseline rows present (check only: never --repair
                       inside a window, that is a known rig defect)
   ai-queue-backlog    generations waiting ahead of AI-terminal specs
@@ -429,6 +435,112 @@ def check_recording_proxy(port=None, probe=None):
              f"before this window: recorded-prompt evidence would stay empty")]
 
 
+# The fixture site (executor/serve_fixtures.py) belongs to no slot band
+# (scripts/slot_topology.py keeps 8899 off-band on purpose): whoever needs it
+# first serves it for the machine, so the grade ensures a live answer instead
+# of assuming ownership. The resident mock space is the matching DB-side gap:
+# E2E cleanups orphan the published row, and four spectra then spend the whole
+# retry loop on missing material (measured 2026-12-09 r1613).
+FIXTURE_SITE_PORT = _preflight_env(os.environ, "TP_FIXTURE_SITE_PORT", "8899")
+FIXTURE_STATION_BOOT_S = int(_preflight_env(os.environ, "TP_FIXTURE_STATION_BOOT_S", "20"))
+RESIDENT_ENSURE_S = int(_preflight_env(os.environ, "TP_RESIDENT_ENSURE_S", "120"))
+
+
+def _slot_suffix_from_env():
+    """Slot number of this chain's database (main tree answers 0)."""
+    m = re.search(r"testpike_slot(\d+)", os.environ.get("DB_URL", ""))
+    return m.group(1) if m else "0"
+
+
+def grade_fixture_station(alive_before, launch_rc, alive_after, unit=""):
+    """Pure judgement for one fixture-site observation -> preflight rows.
+
+    Three states are kept apart: the site answers already, this chain raised it,
+    or the raise failed / never came up (each with its own blocking reason)."""
+    if alive_before:
+        return [("OK", "fixture-station",
+                 f"shared site :{FIXTURE_SITE_PORT} answers /login")]
+    if launch_rc is None:
+        return [("FAIL", "fixture-station",
+                 f"no answer on :{FIXTURE_SITE_PORT} and no unit identity to raise one with")]
+    if launch_rc != 0:
+        return [("FAIL", "fixture-station",
+                 f"site :{FIXTURE_SITE_PORT} dead and transient unit {unit} launch failed "
+                 f"rc={launch_rc}; check systemctl --user status {unit}")]
+    if alive_after:
+        return [("OK", "fixture-station",
+                 f"raised own unit {unit}; site :{FIXTURE_SITE_PORT} answers after boot")]
+    return [("FAIL", "fixture-station",
+             f"unit {unit} launched but :{FIXTURE_SITE_PORT}/login never answered "
+             f"within {FIXTURE_STATION_BOOT_S}s")]
+
+
+def check_fixture_station(repo_root, probe=None):
+    """Ensure the shared fixture site answers; self-raise this chain's station unit.
+
+    The unit name carries this chain's slot number (owner rule: a chain only
+    ever creates units it can prove it owns), and success is decided by the
+    re-read probe, not by the launch rc."""
+    probe = _http_answers if probe is None else probe
+    url = f"http://127.0.0.1:{FIXTURE_SITE_PORT}/login"
+    if probe(url):
+        return grade_fixture_station(True, None, False)
+    unit = f"tp-fixture-station-slot{_slot_suffix_from_env()}"
+    try:
+        # Launch/stop semantics live only in tools/ops/service_launcher.sh
+        # (tp_start_fixture_station_unit) - this grade re-reads truth.
+        recipe = (f". '{repo_root}/tools/ops/load_chain_env.sh' && "
+                  f". '{repo_root}/tools/ops/service_launcher.sh' && "
+                  f"tp_start_fixture_station_unit {FIXTURE_SITE_PORT}")
+        launch = subprocess.run(["bash", "-c", recipe],
+                                capture_output=True, text=True, timeout=120)
+        launch_rc = launch.returncode
+        alive_after = probe(url)
+        return grade_fixture_station(False, launch_rc, alive_after, unit)
+    except Exception as exc:  # a broken probe never fakes a green (three-state rule)
+        return [("FAIL", "fixture-station",
+                 f"station ensure errored {type(exc).__name__}: {str(exc)[:120]}")]
+
+
+def grade_resident_fixture(tool_exists, rc, out_tail):
+    """Pure judgement for one resident-material ensure run -> preflight rows."""
+    if not tool_exists:
+        return [("FAIL", "resident-fixture",
+                 "ensure tool absent from this tree; cannot grade the fixture row")]
+    if rc == 0 and "RESIDENT_FIXTURE_OK" in out_tail:
+        anchor = [ln for ln in out_tail.splitlines() if "RESIDENT_FIXTURE_OK" in ln][-1]
+        return [("OK", "resident-fixture", anchor[:160])]
+    if rc == 0:
+        return [("FAIL", "resident-fixture",
+                 f"ensure exited 0 without its anchor line: {out_tail[-140:]!r}")]
+    return [("FAIL", "resident-fixture", f"ensure rc={rc}: {out_tail[-140:]!r}")]
+
+
+def check_resident_fixture(repo_root):
+    """Publish the resident traffic-plane fixture space when E2E cleanup orphaned it.
+
+    The idempotent single source is tools/verification/ensure_resident_mock_fixture.py
+    (real doors only: admin login -> dedicated tooling project reuse/create ->
+    space create -> publish transition; no raw INSERT). It resolves this tree's
+    slot env itself, so a slot chain repairs its own database, never the main one."""
+    tool = os.path.join(repo_root, "tools", "verification",
+                        "ensure_resident_mock_fixture.py")
+    if not os.path.exists(tool):
+        return grade_resident_fixture(False, None, "")
+    try:
+        proc = subprocess.run(["/usr/bin/python3", tool], cwd=repo_root,
+                              capture_output=True, text=True, timeout=RESIDENT_ENSURE_S)
+        return grade_resident_fixture(True, proc.returncode,
+                                      (proc.stdout or "") + (proc.stderr or ""))
+    except subprocess.TimeoutExpired:
+        return [("FAIL", "resident-fixture",
+                 f"ensure exceeded {RESIDENT_ENSURE_S}s; the admin door is unreachable "
+                 f"or the database stalls")]
+    except Exception as exc:
+        return [("FAIL", "resident-fixture",
+                 f"ensure unreadable {type(exc).__name__}: {str(exc)[:120]}")]
+
+
 def _load_db_target(repo_root):
     """Import scripts/db_target.py (single source for this chain's database), or None.
 
@@ -683,7 +795,7 @@ def spec_timeout(specs_root, spec, default):
 
 
 def check_budget(args, workers, cap_s, default_timeout):
-    repo_root, specs_root = args.repo_root, args.specs_root
+    specs_root = args.specs_root
     node_list = args.node_list
     if not node_list:
         return [("PASS", "window-budget", "no node list declared (full-suite window)")]
@@ -1030,6 +1142,8 @@ def run(args):
         ("artifact-freshness", lambda: check_freshness(args.repo_root, args.accept_stale)),
         ("service-runtime", lambda: check_runtime(args.repo_root, args.accept_stale)),
         ("service-health", check_health),
+        ("fixture-station", lambda: check_fixture_station(args.repo_root)),
+        ("resident-fixture", lambda: check_resident_fixture(args.repo_root)),
         ("db-baseline", lambda: check_baseline(args.repo_root,
                                                os.environ.get("TP_CHAIN_CWD"))),
         ("slot-consistency", lambda: check_slot_consistency(args.repo_root,
@@ -1426,6 +1540,31 @@ def selftest():
             assert blocked[0][0] == "FAIL", "the void waiver must land on the blocking row"
         live = check_runner_unit()
         assert live and live[0][0] in ("OK", "WARN", "FAIL"), f"live probe returns a row: {live}"
+    # Fixture-site ensure: the green side (site already answers) must not raise a
+    # unit, and every dead-side shape (launch failed / never came up) must block
+    # with its own named reason (bidirectional fixtures: the repair branch with
+    # zero detection would ship silent).
+    rows = grade_fixture_station(True, None, False, "tp-fixture-station-slot0")
+    assert rows[0][0] == "OK" and "answers /login" in rows[0][2], rows
+    rows = grade_fixture_station(False, 1, False, "tp-fixture-station-slot9")
+    assert rows[0][0] == "FAIL" and "launch failed rc=1" in rows[0][2], rows
+    rows = grade_fixture_station(False, 0, False, "tp-fixture-station-slot9")
+    assert rows[0][0] == "FAIL" and "never answered" in rows[0][2], rows
+    rows = grade_fixture_station(False, 0, True, "tp-fixture-station-slot9")
+    assert rows[0][0] == "OK" and "raised own unit" in rows[0][2], rows
+    print("FIXTURE-STATION two-sided OK")
+    # Resident-material ensure: anchor-based grading on both sides.
+    rows = grade_resident_fixture(True, 0,
+                                  "RESIDENT_FIXTURE_OK space_id=7 project_id=3 "
+                                  "action=already-published")
+    assert rows[0][0] == "OK" and "already-published" in rows[0][2], rows
+    rows = grade_resident_fixture(True, 0, "unexpected silence")
+    assert rows[0][0] == "FAIL" and "without its anchor" in rows[0][2], rows
+    rows = grade_resident_fixture(True, 1, "RESIDENT_FIXTURE_FAIL login refused: 503")
+    assert rows[0][0] == "FAIL" and "login refused" in rows[0][2], rows
+    rows = grade_resident_fixture(False, None, "")
+    assert rows[0][0] == "FAIL" and "absent" in rows[0][2], rows
+    print("RESIDENT-FIXTURE two-sided OK")
     print("[selftest] two-sided PASS (budget blocks on over-cap and clears inside cap; "
           "health passes a live endpoint and blocks a dead one; spec probe reads the "
           "raised mark and falls back on a missing spec; stray check silent on clean; "

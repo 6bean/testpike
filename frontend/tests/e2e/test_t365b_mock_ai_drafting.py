@@ -34,7 +34,8 @@ from playwright.sync_api import expect
 
 pytestmark = [pytest.mark.timeout(600), pytest.mark.xdist_group("mock-plane-live")]
 
-from conftest import BASE_URL, assert_no_errors, sql_query, MOUNT_BUDGET_MS
+from conftest import (BASE_URL, assert_no_errors, purge_project_child_rows,
+                     sql_query, MOUNT_BUDGET_MS)
 
 SPACES_URL = f"{BASE_URL}/#/mock/spaces"
 
@@ -258,9 +259,8 @@ def test_t365b_ai_drafting_gate_refuse_file_confirm_persist(logged_in, api_clien
             stmt = (f"DELETE FROM tp_mock_ai_job WHERE space_id = {space_id}; "
                     f"DELETE FROM tp_mock_stub WHERE space_id = {space_id}; "
                     f"DELETE FROM tp_mock_scenario WHERE space_id = {space_id}; "
-                    f"DELETE FROM tp_mock_space WHERE id = {space_id}; "
-                    f"DELETE FROM tp_user_project WHERE project_id = {pid}; "
-                    f"DELETE FROM tp_project WHERE id = {pid};")
+                    f"DELETE FROM tp_mock_space WHERE id = {space_id}; ")
             sql_query(stmt)
+            purge_project_child_rows(pid)
         except Exception as e:
             print(f"!! fixture sweep failed (manual check): {e}")

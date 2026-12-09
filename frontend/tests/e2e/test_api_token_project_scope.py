@@ -18,7 +18,7 @@ test_t169_api_token).
 """
 import uuid
 
-from conftest import (
+from conftest import (MOUNT_BUDGET_MS, 
     ADMIN_PASSWORD,
     ADMIN_USERNAME,
     assert_no_errors,
@@ -37,7 +37,7 @@ SCOPE_HELP = '[data-test="token-project-scope-hint"]'
 
 def _open_token_page(page):
     nav_to(page, "API Token", "/api-tokens", PAGE_ANCHOR, submenu="系统管理")
-    expect(page.locator('[data-test="token-table"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="token-table"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
 
 def _row(page, name):

@@ -135,7 +135,7 @@ def test_spec_import_doc_slot_rides_shared_door(page, collectors, api_client, un
         # One-click write through the existing apply door.
         dialog.locator('[data-test="spec-import-apply-btn"]').click()
         done = dialog.locator('[data-test="spec-import-done-created"]')
-        expect(done).to_be_visible(timeout=20000)
+        expect(done).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(done).to_contain_text("已写入 2 个请求")
 
         assert sql_query(

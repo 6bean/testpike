@@ -25,12 +25,10 @@ routing chain (project-bound llm config, no client mocks), hard assertions
 only (rule 5d). Stub doors are per-instance env, so an existing sibling
 spectrum's stream stays byte-identical.
 """
-import json
 import re
-import time
 
 import pytest
-from conftest import (
+from conftest import (MOUNT_BUDGET_MS, 
     warm_chat_route,
     BASE_URL,
     _set_sys_config_value,
@@ -151,7 +149,7 @@ def test_slow_first_frame_shows_placeholder_and_stage_frames(page, collectors, a
         # the escalation line, and while the provider is still silent it must
         # carry the server's own newest state-frame sentence.
         stage = page.locator('[data-test="chat-awaiting-stage"]')
-        expect(stage).to_be_visible(timeout=20000)
+        expect(stage).to_be_visible(timeout=MOUNT_BUDGET_MS)
         dwell = stage.inner_text()
         assert "仍在处理" in dwell and "阶段" in dwell, f"dwell sentence shape: {dwell}"
 

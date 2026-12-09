@@ -84,24 +84,34 @@ class NotificationWebhookTest {
         writeBack(KEY_URL, factoryUrl);
     }
 
-    private String factoryEnabled;
-    private String factoryUrl;
+    private String[] factoryEnabled;
+    private String[] factoryUrl;
 
-    private String readConfigRow(String key) {
-        List<String> rows = jdbcTemplate.query(
-                "SELECT config_value FROM tp_sys_config WHERE config_key = ?",
-                (rs, i) -> rs.getString(1), key);
+    private String[] readConfigRow(String key) {
+        List<String[]> rows = jdbcTemplate.query(
+                "SELECT config_value, group_name, value_type, encrypt_flag::text, description, created_by::text "
+                        + "FROM tp_sys_config WHERE config_key = ?",
+                (rs, i) -> new String[]{rs.getString(1), rs.getString(2), rs.getString(3),
+                        rs.getString(4), rs.getString(5), rs.getString(6)},
+                key);
         return rows.isEmpty() ? null : rows.get(0);
     }
 
-    private void writeBack(String key, String value) {
-        if (value == null) {
+    private void writeBack(String key, String[] row) {
+        if (row == null) {
             jdbcTemplate.update("DELETE FROM tp_sys_config WHERE config_key = ?", key);
             configCacheHolder.remove(key);
             return;
         }
-        jdbcTemplate.update("UPDATE tp_sys_config SET config_value = ? WHERE config_key = ?", value, key);
-        configCacheHolder.put(key, value);
+        // Upsert, not a bare UPDATE: a test body may delete the shipped row, and an
+        // UPDATE against a missing key restores nothing — the shared baseline then
+        // silently loses its factory row. Re-inserting keeps every factory column.
+        jdbcTemplate.update("""
+                INSERT INTO tp_sys_config (config_key, config_value, group_name, value_type, encrypt_flag, description, created_by)
+                VALUES (?, ?, ?, ?, ?::int, ?, ?::bigint)
+                ON CONFLICT (config_key) DO UPDATE SET config_value = EXCLUDED.config_value
+                """, key, row[0], row[1], row[2], row[3], row[4], row[5]);
+        configCacheHolder.put(key, row[0]);
     }
 
     private void handleWebhook(HttpExchange exchange) throws IOException {

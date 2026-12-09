@@ -22,7 +22,7 @@
     <el-row :gutter="16" class="stat-row" data-test="dashboard-todo-cards">
       <el-col :xs="24" :sm="8">
         <div class="page-card stat-card clickable" data-test="todo-review-card" @click="goTodo('/review')">
-          <el-icon :size="30" color="var(--tp-warning)"><EditPen /></el-icon>
+          <el-icon :size="30" :color="(overview?.pendingReviewCount ?? 1) > 0 ? 'var(--tp-warning)' : 'var(--tp-success)'"><EditPen /></el-icon>
           <div>
             <div class="stat-num" :class="{ 'stat-zero': (overview?.pendingReviewCount ?? 1) === 0 }">{{ overview?.pendingReviewCount ?? '-' }}</div>
             <div class="stat-label">{{ t('dashboard.pendingReview') }}</div>
@@ -65,10 +65,19 @@
       </el-col>
       <el-col :xs="24" :sm="8">
         <div class="page-card stat-card clickable" data-test="todo-defect-card" @click="goTodo('/defects')">
-          <el-icon :size="30" color="var(--tp-danger)"><Warning /></el-icon>
+          <el-icon :size="30" :color="(overview?.unclosedDefectCount ?? 1) > 0 ? 'var(--tp-danger)' : 'var(--tp-success)'"><Warning /></el-icon>
           <div>
             <div class="stat-num" :class="{ 'stat-zero': (overview?.unclosedDefectCount ?? 1) === 0, 'stat-danger': (overview?.unclosedDefectCount ?? 0) > 0 }">{{ overview?.unclosedDefectCount ?? '-' }}</div>
             <div class="stat-label">{{ t('dashboard.unclosedDefect') }}</div>
+            <!-- The priority pill marks this card as the urgent door while
+                 unclosed defects remain, mirroring the review overdue badge. -->
+            <span
+              v-if="overview && overview.unclosedDefectCount > 0"
+              class="defect-priority-badge"
+              data-test="defect-priority-badge"
+            >
+              {{ t('dashboard.priorityBadge') }}
+            </span>
             <div v-if="overview" class="stat-hint">{{ overview.unclosedDefectCount > 0 ? t('dashboard.hintDefectGo') : t('dashboard.hintDefectIdle') }}</div>
           </div>
         </div>
@@ -80,7 +89,7 @@
 
     <el-row :gutter="16" class="bottom-row">
       
-      <el-col :xs="24" :sm="14">
+      <el-col :xs="24" :sm="12">
         <div class="page-card section-card">
           <div class="section-title">{{ t('dashboard.myProjects') }}</div>
           <!-- Single empty state (vision remediation B1): before, the table's own
@@ -129,7 +138,7 @@
         </div>
       </el-col>
       
-      <el-col :xs="24" :sm="10">
+      <el-col :xs="24" :sm="12">
         <div class="page-card section-card activity-card">
           <div class="section-title">{{ t('dashboard.activities') }}</div>
           <div v-if="!overview || overview.activities.length === 0" class="activity-empty text-secondary">
@@ -251,6 +260,9 @@ onBeforeUnmount(() => {
 
 .welcome-sub {
   margin-top: 6px;
+  /* light-theme readability: the subtitle keeps the primary text color and
+     relies on size for the hierarchy step (vision E7 low finding) */
+  color: var(--tp-text-primary);
 }
 
 .stat-row {
@@ -264,6 +276,11 @@ onBeforeUnmount(() => {
 .bottom-row {
   margin-top: 16px;
   clear: both;
+}
+/* Segment F4: the two bottom cards share the row height (equal-width 12/12
+   columns), closing the uneven split the r20 re-score named. */
+.bottom-row .section-card {
+  height: 100%;
 }
 
 .clickable {
@@ -297,11 +314,21 @@ onBeforeUnmount(() => {
   font-size: 11px;
   color: var(--tp-text-secondary);
   margin-top: 2px;
-  opacity: 0.85;
 }
 
 
 .overdue-badge {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 2px 8px;
+  border-radius: 10px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #fff;
+  background: var(--tp-danger, #ef4444);
+}
+
+.defect-priority-badge {
   display: inline-block;
   margin-top: 4px;
   padding: 2px 8px;

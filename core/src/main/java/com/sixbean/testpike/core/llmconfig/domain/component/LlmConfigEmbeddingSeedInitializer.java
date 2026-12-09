@@ -46,10 +46,16 @@ public class LlmConfigEmbeddingSeedInitializer implements ApplicationRunner {
     static final int EMBEDDING_DIMENSION = 1536;
     private static final long SEED_OPERATOR_ID = 1L;
 
-    /** Presence anchor kept byte-identical to tools/ensure_baseline.py LEDGER. */
+    /**
+     * Presence anchor kept byte-identical to tools/ensure_baseline.py LEDGER.
+     * R93 (12-07): the anchor is any ACTIVE embedding row, not a dimension —
+     * an admin who switches the vector model or parks the factory row while
+     * another embedding row serves the domain must not be overruled by the
+     * self-heal channel (reviving a deliberately disabled arrearage model).
+     */
     private static final String PRESENCE_SQL =
             "SELECT count(*) FROM tp_llm_config "
-                    + "WHERE model_type = 2 AND embedding_dimension = 1536 AND status = 1";
+                    + "WHERE model_type = 2 AND status = 1";
 
     private final LlmConfigService llmConfigService;
     private final JdbcTemplate jdbcTemplate;
@@ -140,9 +146,12 @@ public class LlmConfigEmbeddingSeedInitializer implements ApplicationRunner {
         }
         Long rowId = parked.get(0);
         jdbcTemplate.update("UPDATE tp_llm_config SET status = 1 WHERE id = ?", rowId);
+        // The per-type unique index on is_default carries no status predicate,
+        // so the flag check spans parked rows too: a user row that still holds
+        // the default keeps it, the revived factory row stays non-default.
         jdbcTemplate.update("UPDATE tp_llm_config SET is_default = 1 WHERE id = ? AND NOT EXISTS ("
                 + "SELECT 1 FROM tp_llm_config t2 "
-                + "WHERE t2.model_type = 2 AND t2.is_default = 1 AND t2.status = 1)", rowId);
+                + "WHERE t2.model_type = 2 AND t2.is_default = 1)", rowId);
         auditLogService.record(new AuditLogInput(SEED_OPERATOR_ID, null, "llm_config",
                 String.valueOf(rowId), "update", Map.of("status", 0),
                 Map.of("status", 1, "mode", "factory-seed-revive")));

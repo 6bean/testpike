@@ -1,9 +1,8 @@
 <script setup lang="ts">
 
-import { onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { getProjects } from '@/api/project'
-
 
 export interface ProjectOption {
   projectId: number
@@ -27,8 +26,10 @@ const props = withDefaults(
     options?: ProjectOption[] | null
     /** Native id of the inner input, so an external <label for=...> can bind (wrapper div is not labelable) */
     inputId?: string
+    /** Upper bound of option rows mounted in the dropdown. The static snapshot stays the full search set; only a bounded window of rows is rendered, so a large project list never turns select-open or shell mount into a long synchronous stall. */
+    maxRenderOptions?: number
   }>(),
-  { modelValue: null, placeholder: '', width: '220px', dataTest: '', disabled: false, autoSelectFirst: false, multiple: false, options: null, inputId: undefined },
+  { modelValue: null, placeholder: '', width: '220px', dataTest: '', disabled: false, autoSelectFirst: false, multiple: false, options: null, inputId: undefined, maxRenderOptions: 100 },
 )
 
 const emit = defineEmits<{
@@ -37,14 +38,12 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
-const options = ref<ProjectOption[]>(props.options ? [...props.options] : [])
+/** Current filter text typed into the select (empty = unfiltered) */
+const query = ref('')
+/** Fetched page in remote mode; the list endpoint already caps one page, so no second windowing is needed */
+const remoteList = ref<ProjectOption[]>([])
 const loading = ref(false)
 let timer: ReturnType<typeof setTimeout> | null = null
-
-
-watch(() => props.options, (next) => {
-  if (next) options.value = [...next]
-})
 
 
 function normalizeMultiple(v: unknown): number[] {
@@ -59,27 +58,62 @@ function boundValue(): number | number[] | null {
 }
 
 
-async function load(keyword = ''): Promise<void> {
-  if (props.options) {
-    const kw = keyword.trim().toLowerCase()
-    options.value = kw
-      ? props.options.filter(
+function hasStaticSource(): boolean {
+  return props.options !== null && props.options !== undefined
+}
+
+
+function selectedIds(): number[] {
+  const v = boundValue()
+  if (Array.isArray(v)) return v
+  return typeof v === 'number' ? [v] : []
+}
+
+
+/**
+ * Rows actually mounted in the dropdown: keyword-filtered window of the
+ * search pool, plus any already-selected rows so el-select can resolve
+ * their labels (a selected id outside the render window would otherwise
+ * display as a bare number).
+ */
+const renderedOptions = computed<ProjectOption[]>(() => {
+  const pool = hasStaticSource() ? props.options ?? [] : remoteList.value
+  let visible: ProjectOption[]
+  if (hasStaticSource()) {
+    const kw = query.value.trim().toLowerCase()
+    const matched = kw
+      ? pool.filter(
           (o) => o.projectName.toLowerCase().includes(kw) || o.projectCode.toLowerCase().includes(kw),
         )
-      : [...props.options]
-    return
+      : pool
+    const cap = Math.max(0, props.maxRenderOptions)
+    visible = matched.length > cap ? matched.filter((_o, idx) => idx < cap) : matched
+  } else {
+    visible = [...remoteList.value]
   }
-  const showLoading = keyword !== '' || options.value.length === 0
+  const shown = new Set(visible.map((o) => o.projectId))
+  const missing = selectedIds()
+    .filter((id) => !shown.has(id))
+    .map((id) => pool.find((o) => o.projectId === id))
+    .filter((o): o is ProjectOption => o !== undefined)
+  return missing.length ? [...missing, ...visible] : visible
+})
+
+
+async function load(keyword = ''): Promise<void> {
+  query.value = keyword
+  if (hasStaticSource()) return
+  const showLoading = keyword !== '' || remoteList.value.length === 0
   if (showLoading) loading.value = true
   try {
-    const page = await getProjects({ page: 1, size: 100, status: 1, keyword: keyword || undefined })
-    options.value = (page.list || []).map((p) => ({
+    const page = await getProjects({ page: 1, size: Math.max(1, props.maxRenderOptions), status: 1, keyword: keyword || undefined })
+    remoteList.value = (page.list || []).map((p) => ({
       projectId: p.id,
       projectName: p.name,
       projectCode: p.code,
     }))
-    if (props.autoSelectFirst && !props.multiple && !props.modelValue && options.value.length > 0) {
-      const first = options.value[0].projectId
+    if (props.autoSelectFirst && !props.multiple && !props.modelValue && remoteList.value.length > 0) {
+      const first = remoteList.value[0].projectId
       emit('update:modelValue', first)
       emit('change', first)
     }
@@ -128,7 +162,7 @@ defineExpose({ load })
     @update:model-value="onUpdate"
     @change="onChange"
   >
-    <el-option v-for="p in options" :key="p.projectId" :label="p.projectName" :value="p.projectId">
+    <el-option v-for="p in renderedOptions" :key="p.projectId" :label="p.projectName" :value="p.projectId">
       <!-- flex layout with ellipsis on both segments: a long project name or
            code never overflows the option row (vision audit finding) -->
       <span class="tp-opt-name">{{ p.projectName }}</span>

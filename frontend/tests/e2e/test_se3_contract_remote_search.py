@@ -18,6 +18,7 @@ from conftest import (
     assert_no_errors,
     assert_no_browser_issues,
 )
+from conftest import MOUNT_BUDGET_MS  # shared mount/navigate wait budget
 from test_mock_workbench_contract_import import _mk_project, _mk_space, _publish
 
 pytestmark = pytest.mark.timeout(900)
@@ -86,7 +87,7 @@ def test_contract_pickers_reach_versions_beyond_the_first_page(
         f"{BASE_URL}/#/mock/spaces/{space_id}?projectId={pid}&tab=docs",
         wait_until="domcontentloaded",
     )
-    expect(page.locator('[data-test="mock-docs-page"]')).to_be_visible(timeout=20000)
+    expect(page.locator('[data-test="mock-docs-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
     # ---- door 1: the stub wizard's contract table -------------------------
     page.locator('[data-test="mock-docs-import-contract"]').click()

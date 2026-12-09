@@ -13,6 +13,7 @@ Consumers:
   - tools/vision_shots_step_tree_overlay.py (closure vision capture lane)
 """
 from playwright.sync_api import expect
+from conftest import MOUNT_BUDGET_MS  # shared mount/navigate wait budget
 
 
 def expand_asset_ref_overlay(page, dialog, rows, frag_id, frag_name):
@@ -35,9 +36,9 @@ def expand_asset_ref_overlay(page, dialog, rows, frag_id, frag_name):
     # which used to swallow the whole assertion window.
     popper = page.locator(".el-select-dropdown:visible").filter(
         has=page.locator('[data-test^="step-tree-asset-opt-"]')).last
-    expect(popper).to_be_visible(timeout=10000)
+    expect(popper).to_be_visible(timeout=MOUNT_BUDGET_MS)
     opt = popper.locator(f'[data-test="step-tree-asset-opt-{frag_id}"]').first
-    expect(opt).to_be_visible(timeout=10000)
+    expect(opt).to_be_visible(timeout=MOUNT_BUDGET_MS)
     expect(opt).to_contain_text(frag_name)
     expect(popper.locator(".sap-opt-meta").first).to_be_visible()
     titles = popper.locator(".el-select-group__title")

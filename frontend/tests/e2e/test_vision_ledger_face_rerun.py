@@ -125,7 +125,7 @@ def _row(page, run_id: int):
 
 def _click_rerun(page, run_id: int):
     row = _row(page, run_id)
-    expect(row).to_be_visible(timeout=20000)
+    expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)
     button = row.locator(_RERUN)
     expect(button).to_be_enabled(timeout=15000)
     with page.expect_response(
@@ -190,7 +190,7 @@ def test_chat_user_image_row_reruns_from_the_archived_picture(page, collectors, 
         expect(row).to_be_visible(timeout=15000)
         row.click()
         door = page.locator('[data-test="chat-vision-ledger-btn"]')
-        expect(door).to_be_visible(timeout=20000)
+        expect(door).to_be_visible(timeout=MOUNT_BUDGET_MS)
         door.click()
         expect(_open_drawer(page))
 
@@ -201,7 +201,7 @@ def test_chat_user_image_row_reruns_from_the_archived_picture(page, collectors, 
         assert new_run_id > run_id, f"re-run row id not newer: {receipt}"
         _assert_same_picture_run(new_run_id, digest)
 
-        expect(_open_drawer(page).locator(_TABLE).locator("tbody tr")).to_have_count(2, timeout=20000)
+        expect(_open_drawer(page).locator(_TABLE).locator("tbody tr")).to_have_count(2, timeout=MOUNT_BUDGET_MS)
         expect(page.locator(".el-message").last).to_be_visible(timeout=MOUNT_BUDGET_MS)
         _assert_no_errors(collectors, "chat user image re-run door")
     finally:
@@ -244,7 +244,7 @@ def test_execution_failure_picture_row_reruns_from_the_archived_screenshot(page,
         table = page.locator('[data-test="exec-task-table"]')
         expect(table).to_be_visible(timeout=15000)
         task_row = table.locator("tbody tr").filter(has_text=f"#{tid}").first
-        expect(task_row).to_be_visible(timeout=20000)
+        expect(task_row).to_be_visible(timeout=MOUNT_BUDGET_MS)
         task_row.locator('[data-test="exec-task-detail"]').click()
         dialog = page.locator('[data-test="exec-detail-dialog"]')
         expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
@@ -261,7 +261,7 @@ def test_execution_failure_picture_row_reruns_from_the_archived_screenshot(page,
         assert new_run_id > run_id, f"re-run row id not newer: {receipt}"
         _assert_same_picture_run(new_run_id, digest)
 
-        expect(_open_drawer(page).locator(_TABLE).locator("tbody tr")).to_have_count(2, timeout=20000)
+        expect(_open_drawer(page).locator(_TABLE).locator("tbody tr")).to_have_count(2, timeout=MOUNT_BUDGET_MS)
         _assert_no_errors(collectors, "execution failure screenshot re-run door")
     finally:
         if target_id:
@@ -293,7 +293,7 @@ def test_popup_learning_row_reruns_and_lands_a_live_run(page, collectors, api_cl
         page.goto(f"{BASE_URL}/#/appauto/popup-rules?projectId={pid}",
                   wait_until="domcontentloaded")
         door = page.locator('[data-test="popup-rule-vision-ledger-btn"]')
-        expect(door).to_be_visible(timeout=20000)
+        expect(door).to_be_visible(timeout=MOUNT_BUDGET_MS)
         door.click()
         expect(_open_drawer(page))
 
@@ -313,7 +313,7 @@ def test_popup_learning_row_reruns_and_lands_a_live_run(page, collectors, api_cl
 
         expect(_open_drawer(page).locator(_TABLE).locator("tbody tr").filter(
             has=page.locator("td", has_text=re.compile(rf"^\s*{new_run_id}\s*$"))).first
-        ).to_be_visible(timeout=20000)
+        ).to_be_visible(timeout=MOUNT_BUDGET_MS)
         _assert_no_errors(collectors, "popup learning re-run door")
     finally:
         if target_id:
@@ -353,7 +353,7 @@ def test_missing_picture_answers_with_reason_and_opens_no_run(page, collectors, 
         table = page.locator('[data-test="exec-task-table"]')
         expect(table).to_be_visible(timeout=15000)
         task_row = table.locator("tbody tr").filter(has_text=f"#{tid}").first
-        expect(task_row).to_be_visible(timeout=20000)
+        expect(task_row).to_be_visible(timeout=MOUNT_BUDGET_MS)
         task_row.locator('[data-test="exec-task-detail"]').click()
         dialog = page.locator('[data-test="exec-detail-dialog"]')
         expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
@@ -374,7 +374,7 @@ def test_missing_picture_answers_with_reason_and_opens_no_run(page, collectors, 
         expect(toast).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(toast).to_contain_text("超过单张大小上限", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
 
-        expect(_open_drawer(page).locator(_TABLE).locator("tbody tr")).to_have_count(1, timeout=20000)
+        expect(_open_drawer(page).locator(_TABLE).locator("tbody tr")).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         runs = int(sql_query(
             "SELECT count(*) FROM tp_vision_run"
             f" WHERE feature = 'failure-screenshot' AND target_id = '{target_id}'"))
@@ -432,7 +432,7 @@ def test_visual_locate_row_reruns_from_the_archived_screenshot(page, collectors,
         table = page.locator('[data-test="exec-task-table"]')
         expect(table).to_be_visible(timeout=15000)
         task_row = table.locator("tbody tr").filter(has_text=f"#{tid}").first
-        expect(task_row).to_be_visible(timeout=20000)
+        expect(task_row).to_be_visible(timeout=MOUNT_BUDGET_MS)
         task_row.locator('[data-test="exec-task-detail"]').click()
         dialog = page.locator('[data-test="exec-detail-dialog"]')
         expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
@@ -450,7 +450,7 @@ def test_visual_locate_row_reruns_from_the_archived_screenshot(page, collectors,
             has_text="视觉定位").first
         expect(face_option).to_be_visible(timeout=5000)
         face_option.click()
-        expect(_row(page, run_id)).to_be_visible(timeout=20000)
+        expect(_row(page, run_id)).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         landed = _click_rerun(page, run_id)
         receipt = _receipt(landed)
@@ -460,7 +460,7 @@ def test_visual_locate_row_reruns_from_the_archived_screenshot(page, collectors,
         _assert_same_picture_run(new_run_id, digest)
 
         expect(_open_drawer(page).locator(_TABLE).locator("tbody tr")).to_have_count(2,
-                                                                                   timeout=20000)
+                                                                                   timeout=MOUNT_BUDGET_MS)
         _assert_no_errors(collectors, "visual locate re-run door")
     finally:
         if target_id:

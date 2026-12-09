@@ -33,6 +33,7 @@ from pathlib import Path
 
 import pytest
 from conftest import BASE_URL
+from conftest import MOUNT_BUDGET_MS  # shared mount/navigate wait budget
 
 pytestmark = pytest.mark.timeout(600)
 
@@ -127,7 +128,7 @@ def test_exemption_list_stays_minimal(logged_in, page):
     for path, (bound, _reason) in EXEMPT.items():
         page.goto(f"{BASE_URL}/#{path}", wait_until="domcontentloaded")
         try:
-            page.wait_for_selector(".layout-main > *", timeout=10000)
+            page.wait_for_selector(".layout-main > *", timeout=MOUNT_BUDGET_MS)
         except Exception:
             violations.append(f"{path}: exempt but not reachable (stale list entry)")
             continue

@@ -278,7 +278,10 @@ const canWrite = computed(() => auth.hasPerm('perm:mock:write'))
 const spaces = ref<MockSpaceItem[]>([])
 const loadingSpaces = ref(false)
 const pickedSpace = ref<number | null>(null)
-const { pickFromQuery, syncSpaceToUrl } = useMockSpaceUrlPick(pickedSpace, projectId)
+const { applyUrlSpacePick, syncSpaceToUrl } = useMockSpaceUrlPick(pickedSpace, projectId, {
+  embedded: () => embedded.value,
+  spaceId: () => props.spaceId ?? null,
+})
 // : host-injected space id wins over the local pick (redirect-era fallback kept).
 const spaceId = computed(() => props.spaceId ?? pickedSpace.value)
 
@@ -366,12 +369,7 @@ async function loadSpaces(): Promise<void> {
   loadingSpaces.value = true
   try {
     spaces.value = await listSpaces(projectId.value)
-    const fromQuery = pickFromQuery(spaces.value.map((s) => s.id))
-    if (fromQuery != null) pickedSpace.value = fromQuery
-    else if (!spaces.value.some((s) => s.id === pickedSpace.value)) {
-      pickedSpace.value = spaces.value[0]?.id ?? null
-    }
-    void syncSpaceToUrl()
+    applyUrlSpacePick(spaces.value.map((s) => s.id))
   } catch (e) {
     ElMessage.error(bizErrorMsg(e, t('mockRecording.loadSpacesFailed')))
     spaces.value = []

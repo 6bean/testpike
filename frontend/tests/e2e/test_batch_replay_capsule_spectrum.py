@@ -38,10 +38,12 @@ from conftest import (
     seed_project,
     sql_query,
 )
+from conftest import core_base_url  # slot-aware core endpoint, shipped default 8083
+from conftest import MOUNT_BUDGET_MS  # shared mount/navigate wait budget
 
 pytestmark = [pytest.mark.timeout(600), pytest.mark.xdist_group("ai-chat-exec-switch")]
 
-CORE = "http://localhost:8083"
+CORE = core_base_url()
 
 DOCK_INPUT = "[data-test=\"chat-dock-input\"]"
 
@@ -147,7 +149,7 @@ def test_replay_capsule_prefills_pins_and_answers_from_the_timeline(page, collec
 
         # The capsule sits on the executed row (terminal batch, not a draft).
         btn = page.locator(f'[data-test="batch-replay-{case_id}"]')
-        expect(btn).to_be_visible(timeout=10000)
+        expect(btn).to_be_visible(timeout=MOUNT_BUDGET_MS)
         btn.click()
 
         # Dock opens with the replay question prefilled, naming THIS task id —

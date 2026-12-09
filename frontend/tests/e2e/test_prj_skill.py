@@ -4,7 +4,7 @@ import re
 import pytest
 from playwright.sync_api import expect
 
-from conftest import BASE_URL, assert_no_errors, sql_query
+from conftest import BASE_URL, assert_no_errors, sql_query, MOUNT_BUDGET_MS
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 
@@ -44,7 +44,7 @@ def _open_skill_tab(page, pid, reload=False):
         page.reload(wait_until="domcontentloaded")
     else:
         page.goto(f"{BASE_URL}/#/projects/{pid}", wait_until="domcontentloaded")
-    page.wait_for_selector('[data-test="env-table"]', timeout=10000)
+    page.wait_for_selector('[data-test="env-table"]', timeout=MOUNT_BUDGET_MS)
     page.click('.el-tabs__item:has-text("SKILL 配置")')
     page.wait_for_selector('[data-test="skill-bind-table"]', timeout=8000)
 

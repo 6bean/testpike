@@ -4,6 +4,7 @@ import re
 
 import pytest
 from conftest import assert_no_errors
+from conftest import MOUNT_BUDGET_MS  # shared mount/navigate wait budget
 from playwright.sync_api import expect
 
 # Journey group indexes (group-<index> data-test anchors); after the two-level
@@ -56,7 +57,7 @@ def test_v9_menu_icons_20_expand_10_routes(logged_in, collectors):
         issues += _icon_frame_issues(page, ".layout-menu")
 
     grp_titles = page.locator('.layout-menu > .el-sub-menu > .el-sub-menu__title')
-    expect(grp_titles).to_have_count(len(EXPAND_GROUPS), timeout=10000)
+    expect(grp_titles).to_have_count(len(EXPAND_GROUPS), timeout=MOUNT_BUDGET_MS)
 
     for cycle in range(20):
         for g in EXPAND_GROUPS:

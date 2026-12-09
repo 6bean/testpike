@@ -104,7 +104,7 @@ def test_t373_compare_diff_and_defect_exit(logged_in, collectors, api_client, un
 
     # ── Act: pick both child runs, run the compare ────────────────────────────
     checks = page.locator('[data-test="apitest-runset-compare-check"]')
-    expect(checks).to_have_count(2, timeout=20000)
+    expect(checks).to_have_count(2, timeout=MOUNT_BUDGET_MS)
     checks.nth(0).click()
     checks.nth(1).click()
 

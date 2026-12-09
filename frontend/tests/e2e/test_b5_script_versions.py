@@ -45,7 +45,7 @@ def _action_json(case_id, title, step_count):
     return json.dumps({
         "version": "v2", "caseId": case_id, "title": title, "endType": "web",
         "steps": steps,
-        "env": {"ENV": "dev", "PACK": "retail-pack-v1", "DATA": "pool-a"},
+        "env": {"ENV": "dev", "DATA": "pool-a"},
     }, ensure_ascii=False)
 
 

@@ -35,7 +35,7 @@ public class SchedulerAdminController {
     
     @PostMapping("/run-now")
     @RequirePermission("perm:system:system-config")
-    public Response<String> runNow(@RequestParam String job) {
+    public Response<com.sixbean.testpike.admin.sched.api.dto.SchedulerRunNowView> runNow(@RequestParam String job) {
         return Response.builderSuccess(
                 schedulerAdminService.run(job, UserContext.currentUserId()));
     }

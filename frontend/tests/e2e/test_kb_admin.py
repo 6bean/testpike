@@ -6,7 +6,7 @@ import pytest
 from playwright.sync_api import expect
 
 from conftest import assert_no_errors, hard_goto, sql_query
-from conftest import MOUNT_BUDGET_MS
+from conftest import MOUNT_BUDGET_MS, chunk_vector_dims
 
 
 pytestmark = pytest.mark.xdist_group("kb-admin")
@@ -41,7 +41,10 @@ def _goto_kb(page):
     # blank document re-runs the boot chain, which is the state real users
     # reach by refreshing after project creation.
     hard_goto(page, f"{page.url.split('#')[0]}{KB_PAGE}")
-    expect(page.locator('[data-test="knowledge-page"]')).to_be_visible(timeout=15000)
+    # Measured on the main slot 2026-12-08: knowledge route mounts 14.3-16.2s
+    # after a hard navigation (boot chain + header count probes), so a 15s
+    # literal is a coin flip. Ride the single-source mount budget instead.
+    expect(page.locator('[data-test="knowledge-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
 
 def _table_rows(page):
@@ -57,13 +60,13 @@ def test_kb_list_filters_reload(logged_in, api_client, collectors):
     _seed(pid, uniq)
     try:
         _goto_kb(page)
-        expect(_table_rows(page).filter(has_text=f"KBSEED术语_{uniq}")).to_have_count(1, timeout=15000)
+        expect(_table_rows(page).filter(has_text=f"KBSEED术语_{uniq}")).to_have_count(1, timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: seeded Chinese fixture title is the assertion target
         expect(_table_rows(page).filter(has_text=f"KBSEED用例_{uniq}")).to_have_count(1)
         expect(_table_rows(page).filter(has_text=f"KBSEED术语_{uniq}")).to_contain_text("已失效")
         expect(page.locator('[data-test="kb-pager"]')).to_be_visible()
 
         page.reload(wait_until="domcontentloaded")
-        expect(_table_rows(page).filter(has_text=f"KBSEED术语_{uniq}")).to_have_count(1, timeout=15000)
+        expect(_table_rows(page).filter(has_text=f"KBSEED术语_{uniq}")).to_have_count(1, timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: seeded Chinese fixture title is the assertion target
         expect(_table_rows(page).filter(has_text=f"KBSEED用例_{uniq}")).to_have_count(1)
 
         page.locator('[data-test="project-ctx-select"]').click()
@@ -99,7 +102,7 @@ def test_kb_rebuild_entry(logged_in, api_client, collectors):
     _seed(0, uniq)
     try:
         _goto_kb(page)
-        expect(_table_rows(page).filter(has_text=f"KBSEED用例_{uniq}")).to_have_count(1, timeout=15000)
+        expect(_table_rows(page).filter(has_text=f"KBSEED用例_{uniq}")).to_have_count(1, timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: seeded Chinese fixture title is the assertion target
 
         confirm = page.locator('[data-test="kb-rebuild-confirm-dialog"]')
         page.locator('[data-test="kb-rebuild-open"]').click()

@@ -201,6 +201,28 @@ class CaseServiceTest {
     }
 
     @Test
+    void update_blankPreconditionAndExpected_clearsColumns_absentKeeps() {
+        long pid = createProject("clear");
+        CaseInfo created = caseService.create(1L, input(pid, "clear semantics", 1, 2, "web"));
+
+        caseService.update(1L, created.id(), new CaseUpdateInput(null, "log in first", "login ok",
+                null, null, null, null, null), created.version());
+        CaseInfo filled = caseService.get(created.id());
+        assertEquals("log in first", filled.precondition());
+        assertEquals("login ok", filled.expectedResult());
+
+        // Present-but-blank clears (dialog empties a field and saves);
+        // absent null must keep the other column untouched — the unified
+        // case edit form sends every text field verbatim.
+        caseService.update(1L, filled.id(), new CaseUpdateInput(null, "", null,
+                null, null, null, null, null), filled.version());
+        CaseInfo after = caseService.get(created.id());
+        assertTrue(after.precondition() == null || after.precondition().isBlank(),
+                "a blank-string precondition must clear the column, actual=" + after.precondition());
+        assertEquals("login ok", after.expectedResult(), "an absent expectedResult must stay untouched");
+    }
+
+    @Test
     void update_版本号非法_40001() {
         long pid = createProject("rtl");
         CaseInfo created = caseService.create(1L, input(pid, "V", 1, 2, "web"));

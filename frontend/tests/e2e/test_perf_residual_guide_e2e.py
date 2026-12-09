@@ -20,7 +20,7 @@ storage (only the launcher does, and this test never launches).
 import json
 
 import pytest
-from conftest import BASE_URL, assert_no_errors, sql_query
+from conftest import BASE_URL, assert_no_errors, sql_query, MOUNT_BUDGET_MS
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(240)
@@ -95,7 +95,7 @@ def _open_run_page(page, pid, run_id):
     expect(page.locator('[data-test="my-project-table"]').first).to_be_visible(timeout=15000)
     page.goto(f"{BASE_URL}/#/perf/run/{run_id}?projectId={pid}", wait_until="domcontentloaded")
     expect(page.locator('[data-test="perf-run-page"]')).to_be_visible(timeout=15000)
-    expect(page.locator('[data-test="perf-report-caliber"]')).to_be_visible(timeout=20000)
+    expect(page.locator('[data-test="perf-report-caliber"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
 
 def test_ns_account_run_shows_recycle_roster(page, logged_in, collectors, residual_runs):

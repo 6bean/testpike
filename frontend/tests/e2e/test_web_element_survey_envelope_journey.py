@@ -17,7 +17,7 @@ import psycopg2
 
 from web_element_ledger_kit import dsn
 import pytest
-from conftest import (
+from conftest import (MOUNT_BUDGET_MS, 
     assert_no_errors,
     nav_to,
     pick_project_in_header,
@@ -215,7 +215,7 @@ def test_survey_envelope_form_refuses_bad_input_and_fits_two_viewports(
 ):
     page = logged_in
     _watch_survey_posts(page, survey_posts)
-    dialog = _open_survey_dialog(page, envelope_fixture)
+    _open_survey_dialog(page, envelope_fixture)
 
     _pick_method(page, "POST")
     # A write verb carries a body editor; a read verb must not show one.
@@ -245,7 +245,7 @@ def test_survey_envelope_form_refuses_bad_input_and_fits_two_viewports(
         page.locator(".el-message--warning").filter(
             has_text="请求体"  # no-cjk-keep: rendered zh locale sentence is the assertion subject
         ).first
-    ).to_be_visible(timeout=10000)
+    ).to_be_visible(timeout=MOUNT_BUDGET_MS)
     expect(page.locator(DIALOG)).to_be_visible()
     assert survey_posts == [], f"invalid-json submit leaked POSTs: {survey_posts}"
 
@@ -282,7 +282,7 @@ def test_survey_envelope_dispatch_opens_tail_and_records_frozen_request(
     logged_in, collectors, envelope_fixture
 ):
     page = logged_in
-    dialog = _open_survey_dialog(page, envelope_fixture)
+    _open_survey_dialog(page, envelope_fixture)
 
     _pick_method(page, "POST")
     _survey_field(page, "data-test='ledger-survey-url'").fill(CLOSED_PORT_URL)
@@ -359,7 +359,7 @@ def test_survey_probe_failure_offers_case_draft_and_files_one_card(
 
     before = draft_count()
 
-    dialog = _open_survey_dialog(page, envelope_fixture)
+    _open_survey_dialog(page, envelope_fixture)
     _pick_method(page, "POST")
     _survey_field(page, "data-test='ledger-survey-url'").fill(CLOSED_PORT_URL)
     _survey_field(page, "data-test='ledger-survey-body-json'").fill(

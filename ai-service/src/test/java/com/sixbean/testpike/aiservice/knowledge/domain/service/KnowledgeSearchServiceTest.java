@@ -3,7 +3,6 @@ package com.sixbean.testpike.aiservice.knowledge.domain.service;
 import com.sixbean.testpike.aiservice.gen.infrastructure.remote.CoreGateway;
 import com.sixbean.testpike.aiservice.knowledge.api.dto.KnowledgeSearchItem;
 import com.sixbean.testpike.aiservice.knowledge.api.dto.KnowledgeSearchRequest;
-import com.sixbean.testpike.aiservice.knowledge.domain.component.FakeEmbeddingModel;
 import com.sixbean.testpike.aiservice.knowledge.domain.component.KnowledgeHitRecorder;
 import com.sixbean.testpike.aiservice.knowledge.domain.component.KnowledgeLangResolver;
 import com.sixbean.testpike.aiservice.knowledge.domain.component.KnowledgeMetadataFields;
@@ -12,6 +11,7 @@ import com.sixbean.testpike.aiservice.knowledge.domain.component.KnowledgeSearch
 import com.sixbean.testpike.aiservice.knowledge.domain.component.KnowledgeSearchScene;
 import com.sixbean.testpike.aiservice.knowledge.domain.component.KnowledgeVectorStoreTestConfig;
 import com.sixbean.testpike.aiservice.knowledge.domain.service.impl.KnowledgeSearchServiceImpl;
+import com.sixbean.testpike.aiservice.llm.domain.component.EmbeddingProperties;
 import com.sixbean.testpike.common.exception.ServiceException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -53,6 +53,9 @@ class KnowledgeSearchServiceTest {
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private EmbeddingProperties embeddingProperties;
 
     private final List<String> createdIds = new ArrayList<>();
 
@@ -101,7 +104,7 @@ class KnowledgeSearchServiceTest {
         metadata.put(KnowledgeMetadataFields.STATUS, KnowledgeMetadataFields.ACTIVE);
         store.add(List.of(Document.builder().id(id).text("标题 " + title).metadata(metadata).build()));
         if (similarity < 1.0) {
-            float[] v = new float[FakeEmbeddingModel.DIMENSION];
+            float[] v = new float[embeddingProperties.getDimension()];
             v[0] = (float) similarity;
             v[1] = (float) Math.sqrt(1.0 - similarity * similarity);
             jdbcTemplate.update("update knowledge.tp_knowledge_chunk set embedding = ?::vector where id = ?",

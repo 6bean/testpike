@@ -196,6 +196,9 @@ def test_t342_create_harmony_target_auto_engine(page, api_client, collectors, un
         expect(grp.locator('label:has-text("移动 App")').first).to_be_visible()
         expect(grp.locator('label:has-text("小程序")').first).to_be_visible()
 
+        # The unified form keeps automation target independent of end type:
+        # pick the family first, the engine door follows the target.
+        grp.locator('label:has-text("移动 App")').first.click()  # no-cjk-keep: rendered Chinese UI text is the click target
         picker = page.locator('[data-test="appauto-engine-picker"]').first
         expect(picker).to_be_visible(timeout=15000)
         auto_opt = page.locator('[data-test="picker-auto-option"]').first

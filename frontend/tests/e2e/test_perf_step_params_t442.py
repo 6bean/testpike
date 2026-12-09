@@ -6,6 +6,7 @@ import time
 
 import pytest
 from conftest import BASE_URL, MOUNT_BUDGET_MS, assert_no_errors, sql_query
+from perf_wizard_support import drive_gate_to_submit
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(280)
@@ -163,16 +164,7 @@ def test_t442_step_params_fill_echo_and_compiled_slots(
     page.locator('[data-test="pw-next"]').click()
     expect(page.locator('[data-test="pw-step-sla"]')).to_be_visible()
     page.locator('[data-test="pw-next"]').click()
-    expect(page.locator('[data-test="pw-step-gate"]')).to_be_visible()
-    # declare the isolation mode the whitelist actually allows (gate is fail-closed)
-    page.locator('[data-test="pw-isolation"]').click()
-    page.locator('.el-select-dropdown:visible .el-select-dropdown__item',
-                 has_text="压测标记头隔离").first.click()
-    page.locator('[data-test="pw-precheck"]').click()
-    expect(page.locator('[data-test="pw-gate-result"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
-    page.locator('[data-test="pw-next"]').click()
-    expect(page.locator('[data-test="pw-step-confirm"]')).to_be_visible()
-    page.locator('[data-test="pw-submit"]').click()
+    drive_gate_to_submit(page)
     expect(page.locator('.el-message--success')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
     row = page.locator('[data-test="perf-scenario-table"] tr', has_text=scenario_name)

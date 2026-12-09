@@ -197,7 +197,7 @@ def test_material_import_journey(page, collectors, api_client, uniq, tmp_path):
         dialog.locator('[data-test="spec-import-apply-btn"]').click()
         # the door auto-collapses on the imported event and re-reads the
         # ledger itself: no close click, no manual refresh (R62/R71 design)
-        expect(dialog).not_to_be_visible(timeout=20000)
+        expect(dialog).not_to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # silent re-read: the new spec shows in the inventory filter select
         # with no manual reload of the page

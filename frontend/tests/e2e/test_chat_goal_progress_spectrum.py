@@ -49,7 +49,7 @@ def test_chat_goal_card_survives_reload_and_closes_honestly(
         assert db_open_count(sid) == OPEN_PENDING + OPEN_BLOCKED
         page.reload(wait_until="domcontentloaded")
         card = page.locator('[data-test="chat-goal-card"]')
-        expect(card).to_be_visible(timeout=20000)
+        expect(card).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # default fold: the step list is hidden until asked, while the
         # header row answers everything with zero clicks (R33 — the card is

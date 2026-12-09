@@ -3,6 +3,7 @@ from playwright.sync_api import expect
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 from conftest import ADMIN_PASSWORD, ADMIN_USERNAME, API_BASE, assert_no_errors
+from conftest import MOUNT_BUDGET_MS  # shared mount/navigate wait budget
 
 
 
@@ -41,7 +42,7 @@ def test_q1_versions_diff_rollback(logged_in, api_client, collectors, uniq):
 
     try:
         _open_detail(page, case["id"])
-        expect(page.locator('[data-test="case-version-block"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="case-version-block"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="case-version-count"]')).to_contain_text("1 版")
 
         page.locator('[data-test="detail-edit"]').click()

@@ -16,6 +16,7 @@ import re
 from playwright.sync_api import expect
 
 from conftest import BASE_URL, assert_no_errors, slot_psql
+from conftest import MOUNT_BUDGET_MS  # shared mount/navigate wait budget
 
 
 def _first_project(api_client):
@@ -57,7 +58,7 @@ def test_case_detail_requirement_echo_and_ledger_jump(
         table = page.locator('[data-test="case-req-table"]')
         expect(table).to_be_visible(timeout=15000)
         # Echo of the linked point: title, #id chip, provenance tag.
-        expect(table.get_by_text(req_title).first).to_be_visible(timeout=10000)
+        expect(table.get_by_text(req_title).first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(table.locator("td", has_text=f"#{req_id}").first).to_be_visible()
         expect(page.locator('[data-test="req-provenance-auto"]')).to_have_count(1)
         expect(page.locator('[data-test="case-req-empty"]')).to_have_count(0)

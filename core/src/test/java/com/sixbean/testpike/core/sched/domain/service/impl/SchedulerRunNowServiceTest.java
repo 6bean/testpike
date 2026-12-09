@@ -32,6 +32,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -92,6 +94,8 @@ class SchedulerRunNowServiceTest {
     private final com.sixbean.testpike.core.linkage.domain.component.LinkageUrgeScheduler linkageUrge =
             mock(com.sixbean.testpike.core.linkage.domain.component.LinkageUrgeScheduler.class);
     private final AuditLogService auditLogService = mock(AuditLogService.class);
+    private final org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate jdbc =
+            mock(org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate.class);
 
     private final com.sixbean.testpike.core.webelement.domain.service.WebElementRetentionService
             webElementRetention =
@@ -154,7 +158,7 @@ class SchedulerRunNowServiceTest {
             executorPoolWatermarkSampler, loginStateKeepAlive, aiTaskRunningStallSweeper,
             siteSurveyAttributionSweep, credentialScreenshotSweep, specImportVerdictRetention,
             assertionPerturbProbe, documentImageMatch, goldenPipelineReplay,
-            honestRefusalRegression, apiRunSetHeartbeat, apiRunSetResume, auditLogService);
+            honestRefusalRegression, apiRunSetHeartbeat, apiRunSetResume, auditLogService, jdbc);
 
     @Test
     void webElementLedgerRetentionJobRoutesToItsSweep() {
@@ -169,9 +173,69 @@ class SchedulerRunNowServiceTest {
     }
 
     @Test
-    void honestRefusalJobRoutesToItsSchedulingShellTick() {
-        service.run("honestRefusalRegression", 7L);
+    void honestRefusalJobRoutesThroughItsManualRoundReporter() {
+        when(honestRefusalRegression.finishManualRound()).thenReturn(
+                new com.sixbean.testpike.core.sched.domain.service.SchedulerRunOutcome(
+                        com.sixbean.testpike.core.sched.domain.service.SchedulerRunOutcome.EXECUTED,
+                        "judged=46 violations=0"));
+        var info = service.run("honestRefusalRegression", 7L);
+        verify(honestRefusalRegression).beginManualRound();
         verify(honestRefusalRegression).tick();
+        assertEquals("EXECUTED", info.state());
+        assertEquals("honestRefusalRegression", info.jobName());
+    }
+
+    @Test
+    void honestManualRoundDeclinedByCadenceReportsNotDue() {
+        when(honestRefusalRegression.finishManualRound()).thenReturn(
+                new com.sixbean.testpike.core.sched.domain.service.SchedulerRunOutcome(
+                        com.sixbean.testpike.core.sched.domain.service.SchedulerRunOutcome.NOT_DUE,
+                        "cadence anchor has not elapsed yet"));
+        var info = service.run("honestRefusalRegression", 7L);
+        assertEquals("NOT_DUE", info.state());
+        assertTrue(info.detail().contains("cadence"),
+                "the not-due detail must carry the shell's stop reason: " + info.detail());
+        ArgumentCaptor<AuditLogInput> captor = ArgumentCaptor.forClass(AuditLogInput.class);
+        verify(auditLogService).record(captor.capture());
+        assertEquals("RUN_NOW_NOT_DUE", captor.getValue().action());
+    }
+
+    @Test
+    void honestManualRoundSkippedByLockReportsRefusalNotSuccess() {
+        // The scheduling shell reports null when the locked tick was silently
+        // skipped by ShedLock - the door must surface that as a refusal.
+        when(honestRefusalRegression.finishManualRound()).thenReturn(null);
+        ServiceException e = assertThrows(ServiceException.class,
+                () -> service.run("honestRefusalRegression", 7L));
+        assertEquals("scheduler.run_now.lock_held", e.getMessageKey());
+        verify(honestRefusalRegression).tick();
+        ArgumentCaptor<AuditLogInput> captor = ArgumentCaptor.forClass(AuditLogInput.class);
+        verify(auditLogService).record(captor.capture());
+        assertEquals("RUN_NOW_SKIPPED_LOCK", captor.getValue().action());
+    }
+
+    @Test
+    void runNowRefusesWhenPeriodicExecutionHoldsTheJobLock() {
+        when(jdbc.query(anyString(), (java.util.Map<String, ?>) any(),
+                any(org.springframework.jdbc.core.RowMapper.class)))
+                .thenReturn(List.of("2026-12-08 14:10:00"));
+        ServiceException e = assertThrows(ServiceException.class,
+                () -> service.run("flakyDetectionDaily", 7L));
+        assertEquals("scheduler.run_now.lock_held", e.getMessageKey());
+        assertTrue(e.getMessage().contains("flakyDetectionDaily")
+                        && e.getMessage().contains("2026-12-08 14:10:00"),
+                "the refusal names the job and the lock expiry: " + e.getMessage());
+        verifyNoInteractions(flakyDetection);
+        ArgumentCaptor<AuditLogInput> captor = ArgumentCaptor.forClass(AuditLogInput.class);
+        verify(auditLogService).record(captor.capture());
+        assertEquals("RUN_NOW_SKIPPED_LOCK", captor.getValue().action());
+    }
+
+    @Test
+    void runNowReportsExecutedWhenNoLockIsHeld() {
+        var info = service.run("flakyDetectionDaily", 7L);
+        assertEquals("EXECUTED", info.state());
+        verify(flakyDetection).detectDaily();
     }
 
     @Test

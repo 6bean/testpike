@@ -7,6 +7,7 @@ from conftest import (
     pick_apitest_collection,
     pick_project_in_header,
 )
+from conftest import MOUNT_BUDGET_MS  # shared mount/navigate wait budget
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(300)
@@ -70,7 +71,7 @@ def test_t414b_flow_view_order_badges_window(page, collectors, api_client, uniq)
         pick_project_in_header(page, proj)
         pick_apitest_collection(page, f"T414b流程接口集{uniq}")
         browse_rows = page.locator('[data-test^="apitest-request-row-"]')
-        expect(browse_rows.first).to_be_visible(timeout=20000)
+        expect(browse_rows.first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         # browse rows are themselves windowed : the scrollbar
         # covering the full source is the honest "all loaded" signal.
         page.wait_for_function(

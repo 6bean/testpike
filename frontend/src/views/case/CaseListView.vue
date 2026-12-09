@@ -479,9 +479,10 @@
     <el-dialog
       v-model="createVisible"
       :title="editingId ? t('case.editTitle') : t('case.createTitle')"
-      class="tp-dialog--md"
+      class="tp-dialog--lg"
       :before-close="caseDraftGuard.beforeClose"
       data-test="case-create-dialog"
+      @closed="onEditDialogClosed"
     >
       <DraftRestoreBar
         :draft-key="currentDraftKey()"
@@ -497,102 +498,14 @@
         data-test="case-ref-hint"
         :title="t('case.refHint', { names: refPlans.map((n) => `「${n}」`).join('、') })"
       />
-      <el-form ref="createFormRef" :model="createForm" :rules="createRules" label-width="100px" scroll-to-error>
-        <el-form-item :label="t('case.title')" prop="title">
-          <el-input v-model="createForm.title" maxlength="300" show-word-limit data-test="case-create-title" />
-        </el-form-item>
-        <el-form-item :label="t('case.precondition')">
-          <el-input v-model="createForm.precondition" type="textarea" :rows="2" />
-        </el-form-item>
-        <el-form-item :label="t('case.expectedResult')">
-          <el-input v-model="createForm.expectedResult" type="textarea" :rows="2" />
-        </el-form-item>
-        <el-form-item :label="t('case.priority')">
-          <!-- id="" prevents the form label for= from targeting the non-labelable radiogroup div -->
-          <el-radio-group id="" v-model="createForm.priority">
-            <el-radio-button v-for="i in [0, 1, 2]" :key="i" :value="i">{{ PRIORITY_LABEL[i] }}</el-radio-button>
-          </el-radio-group>
-        </el-form-item>
-        <el-form-item :label="t('case.confidence')">
-          <!-- id="" prevents the form label for= from targeting the non-labelable radiogroup div -->
-          <el-radio-group id="" v-model="createForm.confidence">
-            <el-radio-button v-for="i in [1, 2, 3]" :key="i" :value="i">{{ CONFIDENCE_LABEL[i] }}</el-radio-button>
-          </el-radio-group>
-        </el-form-item>
-        <el-form-item :label="t('case.endType')">
-          <el-select v-model="createForm.endType" style="width: 160px">
-            <el-option v-for="(label, key) in END_TYPE_LABEL" :key="key" :label="label" :value="key" />
-          </el-select>
-        </el-form-item>
- 
-        <el-form-item v-if="createForm.endType === 'mobile' || createForm.endType === 'pos'" :label="t('appauto.picker.targetLabel')" data-test="case-create-automation-target">
-          <!-- id="" prevents the form label for= from targeting the non-labelable radiogroup div -->
-          <el-radio-group id="" v-model="createForm.automationTarget" @change="onCreateTargetChange">
-            <el-radio-button value="app">{{ t('appauto.picker.targetApp') }}</el-radio-button>
-            <el-radio-button value="mp">{{ t('appauto.picker.targetMp') }}</el-radio-button>
-            <el-radio-button value="harmony">{{ t('appauto.picker.targetHarmony') }}</el-radio-button>
-          </el-radio-group>
-          <span class="form-tip">{{ t('appauto.picker.targetTip') }}</span>
-        </el-form-item>
-        <el-form-item v-if="createForm.endType === 'mobile' || createForm.endType === 'pos'" :label="t('appauto.picker.engineLabel')">
-          <AppautoEnginePicker v-model="createForm.appautoEngine" :target="createForm.automationTarget" />
-        </el-form-item>
-        <el-form-item v-if="createForm.automationTarget === 'mp'" :label="t('appauto.picker.profileLabel')" data-test="case-create-env-profile">
-          <el-select v-model="createForm.appautoEnvProfileId" clearable filterable :placeholder="t('appauto.picker.profilePlaceholder')" style="width: 240px">
-            <el-option v-for="p in createAppautoProfiles" :key="p.id" :label="p.name" :value="p.id" />
-          </el-select>
-          <span class="form-tip">{{ t('appauto.picker.profileTip') }}</span>
-        </el-form-item>
-        <el-form-item :label="t('case.phase')">
-          <el-select v-model="createForm.phase" clearable :placeholder="t('case.phasePlaceholder')" style="width: 160px" data-test="case-create-phase">
-            <el-option v-for="i in [1, 2, 3, 4]" :key="i" :label="PHASE_LABEL[i]" :value="i" />
-          </el-select>
-          <span class="form-tip">{{ t('case.phaseTip') }}</span>
-        </el-form-item>
- 
-        <el-form-item :label="t('case.tags')">
-          <el-select
-            v-model="createForm.tagIds"
-            multiple
-            filterable
-            allow-create
-            default-first-option
-            :reserve-keyword="false"
-            style="width: 100%"
-            data-test="case-create-tags"
-            @change="onFormTagsChange"
-          >
-            <el-option v-for="tag in projectTags" :key="tag.id" :label="tag.name" :value="tag.id" />
-          </el-select>
-          <div class="form-tip">{{ t('case.tagFormHint') }}</div>
-        </el-form-item>
-        <el-form-item :label="t('case.assignFormLabel')">
-          <el-select v-model="createForm.assigneeId" clearable filterable :placeholder="t('case.assignFormPlaceholder')" style="width: 100%" data-test="case-create-assignee">
-            <el-option v-for="m in assignableMembers" :key="m.userId" :label="m.nickName || m.username" :value="m.userId">
-              <span>{{ m.nickName || m.username }}</span>
-              <span class="text-secondary role-float">{{ m.roleLabel }}</span>
-            </el-option>
-          </el-select>
-          <div v-if="!assignableMembers.length" class="text-secondary hint-sm">
-            {{ t('case.noAssignableTester') }}
-          </div>
-        </el-form-item>
-        <el-form-item :label="t('case.steps')">
-          <div class="steps-editor">
-            <div v-for="(step, idx) in createForm.steps" :key="idx" class="step-row">
-              <span class="step-idx">{{ idx + 1 }}</span>
-              <el-input v-model="step.description" :placeholder="t('case.stepAction')" style="width: 320px" />
-              <!-- id="" prevents the form label for= from targeting the non-labelable radiogroup div -->
-              <el-radio-group id="" v-model="step.isAssert">
-                <el-radio-button :value="0">{{ t('case.stepAction') }}</el-radio-button>
-                <el-radio-button :value="1">{{ t('components.assertTag') }}</el-radio-button>
-              </el-radio-group>
-              <el-button link type="danger" :icon="Delete" @click="removeStep(idx)" />
-            </div>
-            <el-button size="small" :icon="Plus" data-test="case-add-step" @click="addStep">{{ t('case.createStep') }}</el-button>
-          </div>
-        </el-form-item>
-      </el-form>
+      <CaseEditForm
+        ref="caseEditFormRef"
+        :form="createForm"
+        :project-id="projectId"
+        :mode="editingId !== null ? 'edit' : 'create'"
+        :baseline="editingBaseline"
+        :anchors="listEditAnchors"
+      />
       <template #footer>
         <el-button @click="createVisible = false">{{ t('common.cancel') }}</el-button>
         <el-button type="primary" :loading="creating" data-test="case-create-submit" @click="onCreate">{{ editingId ? t('common.save') : t('common.confirm') }}</el-button>
@@ -677,10 +590,7 @@
         </el-form-item>
         <el-form-item v-if="assignMode === 'member'" :label="t('case.assignToMember')">
           <el-select v-model="assigneeTarget" filterable :placeholder="t('case.assignToMemberPlaceholder')" style="width: 100%" data-test="assign-member-select" popper-class="tp-assign-popper">
-            <el-option v-for="m in assignableMembers" :key="m.userId" :label="m.nickName || m.username" :value="m.userId">
-              <span>{{ m.nickName || m.username }}</span>
-              <span class="text-secondary role-float">{{ m.roleLabel }}</span>
-            </el-option>
+              <AssignableMemberOptions :members="assignableMembers" />
           </el-select>
           <div v-if="!assignableMembers.length" class="text-secondary hint-sm">
             {{ t('case.noAssignableTester') }}
@@ -754,7 +664,7 @@
 import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowDown, ChatLineSquare, CircleCheck, CloseBold, Delete, Download, EditPen, Plus, Refresh, Search, StarFilled, Upload, UserFilled } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
 import { hasQueryScope, lensEmptyCopy, listProjectScope, programIdParam, watchProgramLens } from '@/composables/useProgramLens'
@@ -764,15 +674,18 @@ import { useBatchReview } from '@/composables/useBatchReview'
 import { useDraftGuard } from '@/composables/useDraftGuard'
 import { applyAutoDraftData, autoDraftKey, clearAutoDraft, useAutoDraft, type AutoDraftRecord } from '@/composables/useAutoDraft'
 import DraftRestoreBar from '@/components/DraftRestoreBar.vue'
-import AppautoEnginePicker from '@/components/AppautoEnginePicker.vue'
-import { listAppautoEnvProfiles, type AppautoEnvProfile } from '@/api/appauto'
 import SimilarityHintDialog from '@/components/SimilarityHintDialog.vue'
 import { buildSimilarityQueryText, useSimilarityHint } from '@/composables/useSimilarityHint'
+import CaseEditForm from '@/components/CaseEditForm.vue'
+import AssignableMemberOptions from '@/components/AssignableMemberOptions.vue'
+import { filterAssignableMembers } from '@/utils/projectMembers'
+import { buildCaseCreatePayload, buildCaseUpdatePayload, caseEditAnchors, createCaseEditForm, hydrateCaseEditForm, type CaseEditFormModel } from '@/utils/caseEditForm'
+import { useReviewLock } from '@/composables/useReviewLock'
 import { useKeepAliveList, SCROLL_PREFIX } from '@/composables/useKeepAliveList'
 import { useVirtualRows } from '@/composables/useVirtualRows'
 import { readLandingCaseId, landingRowClass, revealLandingRow } from '@/composables/landingRowFocus'
 import { getProjectMembers, type ProjectMember } from '@/api/project'
-import { listTags, createTag, setCaseTags } from '@/api/tags'
+import { listTags, setCaseTags } from '@/api/tags'
 import { bizErrorMsg } from '@/utils/bizError'
 import ImportDialog from '@/components/ImportDialog.vue'
 import ProblemTypeSelect from '@/components/ProblemTypeSelect.vue'
@@ -786,10 +699,10 @@ import {
   PRIORITY_LABEL, PRIORITY_TYPE, REVIEW_ACTION_LABEL, SOURCE_LABEL,
   CASE_FACET_VALUES, EVIDENCE_GRADE_VALUES, FACET_LABEL, FACET_TYPE,
   EVIDENCE_GRADE_LABEL, EVIDENCE_GRADE_TYPE, isWeakEvidence, isPriorityHumanReview,
-  assignCase, batchAssign, batchDeleteCases, batchEdit, checkCaseReferences, createCase, deleteCase, exportCases, listCases,
+  assignCase, batchAssign, batchDeleteCases, batchEdit, checkCaseReferences, createCase, deleteCase, exportCases, getCase, listCases,
   listFlakyRestoreProposals,
   reviewCase, setCaseExcellent, setCaseFlaky, updateCase,
-  type BatchDeleteCasesResult, type BatchDeleteFailureItem, type CaseItem, type CaseStep, type FlakyRestoreProposal, type ReviewAction,
+  type BatchDeleteCasesResult, type BatchDeleteFailureItem, type CaseItem, type FlakyRestoreProposal, type ReviewAction,
 } from '@/api/case'
 import { checkCaseDelete } from '@/api/deletecheck'
 import { guardedDelete } from '@/utils/deleteGuard'
@@ -1178,12 +1091,7 @@ function onAutoAssignDone(): void {
 const myUserId = computed(() => auth.user?.userId ?? 0)
 
 
-const assignableMembers = computed(() =>
-  members.value.filter((m) => {
-    const roles = m.roles || []
-    return roles.includes('tester') || roles.includes('test_lead')
-  }),
-)
+const assignableMembers = computed(() => filterAssignableMembers(members.value))
 
 function onSelectionChange(rows: CaseItem[]): void {
   selection.value = rows
@@ -1749,74 +1657,26 @@ async function submitReview(row: CaseItem, action: ReviewAction, remark: string,
 
 const createVisible = ref(false)
 const editingId = ref<number | null>(null)
-const editingVersion = ref<number>(0)
 
 const refPlans = ref<string[]>([])
-const createFormRef = ref<FormInstance>()
-const createForm = reactive<{
-  title: string
-  precondition: string
-  expectedResult: string
-  priority: number
-  confidence: number
-  endType: string
-  phase?: number
- 
-  automationTarget: string
- 
-  appautoEngine: string | null
-  
-  appautoEnvProfileId: number | null
- 
-  tagIds: Array<number | string>
- 
-  assigneeId?: number
-  steps: CaseStep[]
-}>({ title: '', precondition: '', expectedResult: '', priority: 1, confidence: 2, endType: 'web', phase: undefined, tagIds: [], assigneeId: undefined, steps: [], automationTarget: 'app', appautoEngine: null, appautoEnvProfileId: null })
-
-const createRules: FormRules = {
-  title: [{ required: true, message: t('case.titleRequired'), trigger: 'blur' }],
-}
-
-const createAppautoProfiles = ref<AppautoEnvProfile[]>([])
-function onCreateTargetChange(): void {
-  createForm.appautoEngine = null
-  if (createForm.automationTarget === 'mp') void loadCreateEnvProfiles()
-}
-async function loadCreateEnvProfiles(): Promise<void> {
-  if (!projectId.value) { createAppautoProfiles.value = []; return }
-  try {
-    createAppautoProfiles.value = await listAppautoEnvProfiles(projectId.value)
-  } catch {
-    createAppautoProfiles.value = []
-  }
-}
-watch(() => createForm.endType, (et) => {
-  if (et !== 'mobile' && et !== 'pos') {
-    createForm.automationTarget = 'app'
-    createForm.appautoEngine = null
-    createForm.appautoEnvProfileId = null
-  } else if (createForm.automationTarget === 'mp') {
-    void loadCreateEnvProfiles()
-  }
+const caseEditFormRef = ref<InstanceType<typeof CaseEditForm> | null>(null)
+/** The dialog body is the shared full-field case editor (single source with
+ *  the detail page); the parent keeps only session concerns here. */
+const createForm = reactive<CaseEditFormModel>(createCaseEditForm())
+/** Surfaces keep their historical data-test spellings (e2e specs pin them). */
+const listEditAnchors = caseEditAnchors('case-create', {
+  'appauto-profile': 'case-create-env-profile',
+  'add-step': 'case-add-step',
 })
+/** Same review lock the detail editor holds: acquire on open, heartbeat while
+ *  the dialog is alive, release when it actually closes. */
+const reviewLock = useReviewLock()
+const lockedCaseId = ref<number | null>(null)
+const editingBaseline = ref<CaseItem | null>(null)
 
 function resetCreateForm(): void {
   clearAutoDraft(currentDraftKey())
-  createForm.title = ''
-  createForm.precondition = ''
-  createForm.expectedResult = ''
-  createForm.priority = 1
-  createForm.confidence = 2
-  createForm.endType = 'web'
-  createForm.phase = undefined
-  createForm.automationTarget = 'app'
-  createForm.appautoEngine = null
-  createForm.appautoEnvProfileId = null
-  createAppautoProfiles.value = []
-  createForm.tagIds = []
-  createForm.assigneeId = undefined
-  createForm.steps = []
+  Object.assign(createForm, createCaseEditForm())
 }
 
 
@@ -1848,35 +1708,58 @@ function openCreate(): void {
     return
   }
   if (editingId.value !== null) caseDraftGuard.discard()
-  if (createForm.steps.length === 0) addStep()
+  if (createForm.steps.length === 0) createForm.steps.push({ stepNo: 1, description: '', isAssert: 0 })
   caseDraftGuard.snapshot()
   createVisible.value = true
 }
 
 
-function openEdit(row: CaseItem): void {
+/** Edit from the list: full row re-read (the list projection may lag the
+ *  automation trio), review lock acquired exactly like the detail page, then
+ *  the shared form hydrates all fourteen editable fields. */
+async function openEdit(row: CaseItem): Promise<void> {
   if (!projectId.value) {
     ElMessage.warning(t('case.emptyNoProject'))
     return
   }
+  let fresh: CaseItem
+  try {
+    fresh = await getCase(row.id)
+  } catch (e) {
+    ElMessage.error(bizErrorMsg(e, t('common.failed')))
+    return
+  }
+  const outcome = await reviewLock.acquire(row.id, t('caseDetail.lockOccupiedFallback'), t('caseDetail.enterEditFailed'))
+  if (outcome === 'blocked') {
+    ElMessage.warning(reviewLock.lockBlockedMsg.value)
+    return
+  }
+  if (outcome !== 'ok') {
+    ElMessage.error(reviewLock.lockBlockedMsg.value)
+    return
+  }
+  reviewLock.startHeartbeat(row.id, (msg) => {
+    ElMessage.warning(msg)
+  })
+  lockedCaseId.value = row.id
   editingId.value = row.id
-  editingVersion.value = row.version
+  editingBaseline.value = fresh
   refPlans.value = []
   checkCaseReferences(row.id).then((names) => { refPlans.value = names || [] }).catch(() => { refPlans.value = [] })
-  createForm.title = row.title
-  createForm.precondition = row.precondition || ''
-  createForm.expectedResult = row.expectedResult || ''
-  createForm.priority = row.priority
-  createForm.confidence = row.confidence
-  createForm.endType = row.endType
-  createForm.phase = row.phase ?? undefined
-  createForm.tagIds = (row.tags || []).map((x) => x.id)
-  createForm.assigneeId = row.assigneeId ?? undefined
-  createForm.steps = row.steps?.length
-    ? row.steps.map((s) => ({ stepNo: s.stepNo, description: s.description, isAssert: s.isAssert ?? 0 }))
-    : [{ stepNo: 1, description: '', isAssert: 0 }]
+  hydrateCaseEditForm(createForm, fresh)
+  if (createForm.steps.length === 0) createForm.steps.push({ stepNo: 1, description: '', isAssert: 0 })
   createVisible.value = true
   caseDraftGuard.snapshot()
+}
+
+/** Release the review lock once the dialog has actually closed (the draft
+ *  guard may have cancelled the close; @closed only fires when it really went). */
+function onEditDialogClosed(): void {
+  reviewLock.stopHeartbeat()
+  if (lockedCaseId.value !== null) {
+    reviewLock.drop(lockedCaseId.value)
+    lockedCaseId.value = null
+  }
 }
 
 function caseRowActions(row: CaseItem) {
@@ -1961,45 +1844,9 @@ async function handleDelete(row: CaseItem): Promise<void> {
   }
 }
 
-function addStep(): void {
-  createForm.steps.push({ stepNo: createForm.steps.length + 1, description: '', isAssert: 0 })
-}
-
-
-async function onFormTagsChange(): Promise<void> {
-  if (!projectId.value) return
-  const tags = createForm.tagIds
-  for (let i = 0; i < tags.length; i++) {
-    const v = tags[i]
-    if (typeof v === 'number') continue
-    const name = String(v).trim()
-    if (!name) {
-      tags.splice(i, 1)
-      i--
-      continue
-    }
-    try {
-      const created = await createTag({ projectId: projectId.value, name, type: 4 })
-      tags[i] = created.id
-      if (!projectTags.value.some((x) => x.id === created.id)) {
-        projectTags.value.push(created)
-      }
-    } catch (e) {
-      tags.splice(i, 1)
-      i--
-      ElMessage.error(bizErrorMsg(e, t('tag.createFail')))
-    }
-  }
-}
-
-function removeStep(idx: number): void {
-  createForm.steps.splice(idx, 1)
-  createForm.steps.forEach((s, i) => { s.stepNo = i + 1 })
-}
-
 async function onCreate(): Promise<void> {
-  if (!createFormRef.value || !projectId.value) return
-  const valid = await createFormRef.value.validate().catch(() => false)
+  if (!caseEditFormRef.value || !projectId.value) return
+  const valid = await caseEditFormRef.value.validate()
   if (!valid) return
   const simGateOk = await similarityHint.gate(
     projectId.value,
@@ -2013,55 +1860,33 @@ async function onCreate(): Promise<void> {
   if (!simGateOk) return
   creating.value = true
   try {
-    const steps = createForm.steps
-      .filter((s) => s.description.trim())
-      .map((s, i) => ({ stepNo: i + 1, description: s.description.trim(), isAssert: s.isAssert ?? 0 }))
-    if (editingId.value) {
-      await updateCase(editingId.value, {
-        title: createForm.title.trim(),
-        precondition: createForm.precondition.trim() || undefined,
-        expectedResult: createForm.expectedResult.trim() || undefined,
-        priority: createForm.priority,
-        confidence: createForm.confidence,
-        endType: createForm.endType,
-        phase: createForm.phase,
-        steps: steps.length ? steps : undefined,
-        tagIds: createForm.tagIds as number[],
-        assigneeId: createForm.assigneeId ?? 0,
-        version: editingVersion.value,
-      })
+    if (editingId.value !== null && editingBaseline.value !== null) {
+      await updateCase(editingId.value, buildCaseUpdatePayload(createForm, editingBaseline.value))
       ElMessage.success(t('case.editSuccess'))
       caseDraftGuard.discard()
       createVisible.value = false
       await load(1)
       return
     }
-    const result = await createCase({
-      projectId: projectId.value,
-      title: createForm.title.trim(),
-      precondition: createForm.precondition.trim() || undefined,
-      expectedResult: createForm.expectedResult.trim() || undefined,
-      priority: createForm.priority,
-      confidence: createForm.confidence,
-      endType: createForm.endType,
-      phase: createForm.phase,
-      ...(createForm.endType === 'mobile' || createForm.endType === 'pos'
-        ? {
-            automationTarget: createForm.automationTarget,
-            appautoEngine: createForm.appautoEngine ?? undefined,
-            appautoEnvProfileId: createForm.appautoEnvProfileId ?? undefined,
-          }
-        : {}),
-      steps: steps.length ? steps : undefined,
-      tagIds: createForm.tagIds as number[],
-      assigneeId: createForm.assigneeId || undefined,
-    })
-    ElMessage.success(t('case.createSuccess', { caseNo: result.caseNo }))
+    const result = await createCase(buildCaseCreatePayload(createForm, projectId.value))
+
     caseDraftGuard.discard()
     createVisible.value = false
     await load(1)
   } catch (e) {
-    ElMessage.error((e as Error).message || t('case.createFailed'))
+    const err = e as { code?: string; message?: string }
+    const msg = bizErrorMsg(e, err.message || '')
+    const conflict = String(err.code ?? '') === '40901' || String(err.code ?? '') === '409' || msg.includes('409')
+    if (editingId.value !== null && conflict) {
+      // The baseline is stale; re-saving would only collide again. Say so,
+      // close the editor and reload, so reopening starts from fresh truth.
+      ElMessage.warning(msg || t('caseDetail.draftConflict'))
+      caseDraftGuard.discard()
+      createVisible.value = false
+      await load(1)
+    } else {
+      ElMessage.error(msg || t(editingId.value !== null ? 'case.editFailed' : 'case.createFailed'))
+    }
   } finally {
     creating.value = false
   }
@@ -2270,25 +2095,6 @@ onBeforeUnmount(() => {
   }
 }
 
-.steps-editor {
-  width: 100%;
-
-  .step-row {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin-bottom: 8px;
-
-    .step-idx {
-      width: 20px;
-      text-align: center;
-      color: var(--tp-text-secondary);
-      font-weight: 600;
-    }
-  }
-}
-
-
 .empty-box {
   padding-top: 10px;
 }
@@ -2309,7 +2115,6 @@ onBeforeUnmount(() => {
 }
 
 
-.role-float { float: right; font-size: 12px; }
 .hint-sm { font-size: 12px; line-height: 1.6; }
 .hint-block { margin-bottom: 12px; font-size: 13px; line-height: 1.6; }
 </style>

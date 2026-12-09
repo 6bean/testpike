@@ -171,7 +171,7 @@ def test_pinned_impact_badge_lights_reveals_door_and_zeroes_after_accept(
         confirm.click()
         expect(page.locator("[data-test='draft-group-ttl']")).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.locator("[data-test='draft-group-apply']").click()
-        expect(page.locator("[data-test='draft-group-receipt']")).to_be_visible(timeout=20000)
+        expect(page.locator("[data-test='draft-group-receipt']")).to_be_visible(timeout=MOUNT_BUDGET_MS)
         assert_no_errors(collectors, "badge spectrum: group accepted through the door")
 
         # --- badge zeroes through the answered-event re-read (server-owned)

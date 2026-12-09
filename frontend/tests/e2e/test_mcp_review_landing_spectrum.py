@@ -241,7 +241,7 @@ def test_chat_landed_case_converges_review_page_silently(page, collectors, api_c
               CORE_BASE, sid, msg_id, f"新建用例草案：{title}")
         _accept_single_door(page)
 
-        expect(hint).to_be_visible(timeout=20000)
+        expect(hint).to_be_visible(timeout=MOUNT_BUDGET_MS)
         _assert_quiet(page, "review page chat-landing convergence")
 
         case_id = int(sql_query("SELECT id FROM tp_test_case WHERE title='%s'" % title))

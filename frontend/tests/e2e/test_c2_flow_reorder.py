@@ -57,7 +57,7 @@ def _save_script(case_id, uid):
             {"stepId": 2, "action": "input", "target": {"text": "用户名"}, "value": "tester"},
             {"stepId": 3, "action": "expect", "target": {"css": ".welcome"}},
         ],
-        "env": {"ENV": "dev", "PACK": "retail-pack-v1", "DATA": "pool-a"},
+        "env": {"ENV": "dev", "DATA": "pool-a"},
     }, ensure_ascii=False)
     r = httpx.post(f"{CORE}/internal/scripts", timeout=30,
                     json={"caseId": case_id, "schemaVersion": "v2",

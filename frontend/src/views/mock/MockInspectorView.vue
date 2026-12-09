@@ -216,7 +216,10 @@ const { projectId } = useProjectPageContext()
 
 const pickedSpace = ref<number | null>(null)
 // §12a URL pre-filter wiring (shared with the docs page — one impl).
-const { pickFromQuery, syncSpaceToUrl } = useMockSpaceUrlPick(pickedSpace, projectId)
+const { applyUrlSpacePick, syncSpaceToUrl } = useMockSpaceUrlPick(pickedSpace, projectId, {
+  embedded: () => embedded.value,
+  spaceId: () => props.spaceId ?? null,
+})
 const spaces = ref<MockSpaceItem[]>([])
 const loadingSpaces = ref(false)
 const hits = ref<MockHitItem[]>([])
@@ -281,14 +284,7 @@ async function loadSpaces(): Promise<void> {
   loadingSpaces.value = true
   try {
     spaces.value = await listSpaces(projectId.value)
-    // §12a pre-fill: a spaceId riding the URL lands only if the loaded list
-    // contains it (honest consumption — never a guessed id).
-    const fromQuery = pickFromQuery(spaces.value.map((s) => s.id))
-    if (fromQuery != null) pickedSpace.value = fromQuery
-    else if (!spaces.value.some((s) => s.id === pickedSpace.value)) {
-      pickedSpace.value = spaces.value[0]?.id ?? null
-    }
-    void syncSpaceToUrl()
+    applyUrlSpacePick(spaces.value.map((s) => s.id))
   } catch (e) {
     ElMessage.error(bizErrorMsg(e, t('mockInspector.loadSpacesFailed')))
     spaces.value = []

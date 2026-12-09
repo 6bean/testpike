@@ -4,11 +4,13 @@ import json
 import httpx
 import pytest
 from conftest import assert_no_errors, nav_to, pick_project_in_header
+from conftest import MOUNT_BUDGET_MS  # shared mount/navigate wait budget
+from conftest import core_base_url  # slot-aware core endpoint, shipped default 8083
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(180)
 
-CORE = "http://localhost:8083"
+CORE = core_base_url()
 
 
 def _ok(resp, what):
@@ -19,10 +21,14 @@ def _ok(resp, what):
 
 
 @pytest.fixture()
-def x1_case(api_client, uniq):
+def x1_case(api_client, uniq, request):
     pass
     pid = _ok(api_client.post("/projects", json={
         "name": f"X1角色项目{uniq}", "code": f"X1U{uniq[:5].upper()}"}), "建项目")
+    # Purge is registered BEFORE the rest of the setup so a half-built fixture
+    # can never leak a project row (a leaked row hijacks the header pick prefix).
+    request.addfinalizer(
+        lambda: api_client.delete(f"/projects/{pid}/purge?force=true"))
     cid = _ok(api_client.post("/cases", json={
         "projectId": pid, "title": f"X1角色用例{uniq}", "precondition": "无",
         "expectedResult": "符合预期", "priority": 1, "confidence": 2,
@@ -38,19 +44,18 @@ def x1_case(api_client, uniq):
                    json={"caseId": cid, "schemaVersion": "v2",
                          "actionJson": json.dumps(action, ensure_ascii=False),
                          "generatedBy": 1})
-    assert r.status_code == 200 and r.json().get("code") == "0", f"预置脚本失败: {r.text[:200]}"
+    assert r.status_code == 200 and r.json().get("code") == "0", f"preset script failed: {r.text[:200]}"
     yield pid, cid
-    api_client.delete(f"/projects/{pid}/purge?force=true")
 
 
-def _pick_case(page, title):
+def _pick_case(page, project, title):
     pass
-    pick_project_in_header(page, "X1角色项目")
+    pick_project_in_header(page, project)
     case = page.locator('[data-test="role-card-case-select"]')
     case.click()
     case.locator("input").fill(title)
     case_opt = page.locator('.el-select-dropdown:visible .el-select-dropdown__item', has_text=title)
-    expect(case_opt.first).to_be_visible(timeout=10000)
+    expect(case_opt.first).to_be_visible(timeout=MOUNT_BUDGET_MS)
     case_opt.first.click()
 
 
@@ -67,7 +72,7 @@ def test_x1_role_card_render_persist(logged_in, collectors, api_client, uniq, x1
                    "role-card-ref-global", "role-card-ref-run"):
         expect(page.locator(f'[data-test="{anchor}"]')).to_be_visible()
 
-    _pick_case(page, title)
+    _pick_case(page, f"X1角色项目{uniq}", title)  # no-cjk-keep: fixture entity name is the assertion target
 
     add_btn = page.locator('[data-test="role-card-add-btn"]')
     add_btn.click()
@@ -97,7 +102,7 @@ def test_x1_role_card_render_persist(logged_in, collectors, api_client, uniq, x1
 
     nav_to(page, "角色与绑定", "/role-bindings",
            '[data-test="role-card-page"]', submenu="造数与资产")
-    _pick_case(page, title)
+    _pick_case(page, f"X1角色项目{uniq}", title)  # no-cjk-keep: fixture entity name is the assertion target
     for i, (name, _) in enumerate(rows):
         expect(page.locator(
             f'[data-test="role-card-row-{i}"] [data-test="role-card-name-input"]')

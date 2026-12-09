@@ -11,11 +11,11 @@ from conftest import (
     MOUNT_BUDGET_MS,
     assert_no_errors,
     inject_token,
-    nav_to,
     sql_query,
 )
 from playwright.sync_api import expect
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
+from exec_page_support import open_exec_task_table
 
 
 FIXTURES_URL = "http://localhost:8899/"
@@ -93,14 +93,7 @@ def test_o9_rerun_flow(logged_in, api_client, collectors, uniq):
                   f"WHERE id = {task['id']}")
         tid = task["id"]
 
-        inject_token(page)
-        nav_to(page, "执行与试运行", "/execution", '[data-test="execution-root"]', submenu="执行测试")
-        page.locator('[data-test="project-ctx-select"]').click()
-        option = page.locator(".el-select-dropdown:visible .el-select-dropdown__item:visible").filter(has_text=f"O9E2E甲_{uniq}").first
-        expect(option).to_be_visible(timeout=5000)
-        option.click()
-        table = page.locator('[data-test="exec-task-table"]')
-        expect(table).to_be_visible(timeout=15000)
+        table = open_exec_task_table(page, f"O9E2E甲_{uniq}")  # no-cjk-keep: fixture project name seeded by this spec is the assertion target
         row = table.locator("tbody tr").filter(has_text=f"#{tid}").first
         expect(row).to_contain_text("失败", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 

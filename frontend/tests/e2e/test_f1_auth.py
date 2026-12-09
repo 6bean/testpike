@@ -4,6 +4,7 @@ import os
 import pytest
 from playwright.sync_api import expect
 from conftest import ADMIN_PASSWORD, ADMIN_USERNAME, BASE_URL, assert_no_errors
+from conftest import MOUNT_BUDGET_MS  # shared mount/navigate wait budget
 
 
 
@@ -29,7 +30,7 @@ def test_login_flow_ui(page, collectors):
     page.click('button[data-test="login-submit"]')
 
     page.wait_for_url("**/#/dashboard", timeout=15000)
-    page.wait_for_selector(".dashboard-root", timeout=10000)
+    page.wait_for_selector(".dashboard-root", timeout=MOUNT_BUDGET_MS)
 
     expect(page.locator(".user-name")).to_be_visible()
     assert page.locator(".user-name").inner_text().strip(), "顶栏用户名缺失"

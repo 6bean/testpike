@@ -5,12 +5,13 @@ import uuid
 import httpx
 import pytest
 from conftest import ADMIN_PASSWORD, TESTER_PASSWORD, api_login, assert_no_errors, mk_tester, add_member, MOUNT_BUDGET_MS
+from conftest import core_base_url  # slot-aware core endpoint, shipped default 8083
 
 pytestmark = pytest.mark.timeout(300)
 
 BASE = "http://localhost:5173"
 API = "http://localhost:8081"
-CORE = "http://localhost:8083"
+CORE = core_base_url()
 
 
 def sql(q):

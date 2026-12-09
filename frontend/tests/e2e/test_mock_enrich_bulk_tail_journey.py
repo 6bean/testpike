@@ -32,6 +32,7 @@ import re
 import time
 
 import httpx
+import pytest
 from playwright.sync_api import expect
 
 from conftest import API_BASE, BASE_URL, assert_no_errors, sql_query, MOUNT_BUDGET_MS
@@ -43,6 +44,11 @@ from issues_monitor import assert_no_browser_issues
 # The space/project/publish doors are already owned by the sibling journey on
 # this page; re-importing them beats writing a second copy of the same flow.
 from test_mock_workbench_contract_import import _mk_project, _mk_space, _publish
+
+# Shares the mock AI gate owner group with the sibling spectra that flip
+# ai.mock.enabled (filing while the gate is closed answers 403), and needs the
+# group's timeout budget because the seal wait alone runs past the global one.
+pytestmark = [pytest.mark.timeout(600), pytest.mark.xdist_group("mock-plane-live")]
 
 CAP_KEY = "mock.spec-import.history-frame-cap"
 CAP_VALUE = "20"

@@ -522,7 +522,7 @@ public class CaseServiceImpl implements CaseService {
             mockSpaceBindingGate.requireBindable(current.projectId(), mockSpaceUpdate);
         }
         CaseFieldUpdate fu = new CaseFieldUpdate(trimToNull(input.title()),
-                trimToNull(input.precondition()), trimToNull(input.expectedResult()),
+                presenceTrimmed(input.precondition()), presenceTrimmed(input.expectedResult()),
                 input.priority(), input.confidence(),
                 input.endType() == null ? null : input.endType().trim(), input.phase(), assigneeId,
                 fuTarget, mockSpaceUpdate);
@@ -615,11 +615,14 @@ public class CaseServiceImpl implements CaseService {
         }
         if (fu.precondition() != null) {
             sets.add("precondition = ?::text");
-            args.add(fu.precondition());
+            // Tri-state wire contract: a present-but-blank value clears the
+            // column to NULL (create stores blanks as NULL too); only an
+            // absent (null) value means "column untouched".
+            args.add(trimToNull(fu.precondition()));
         }
         if (fu.expectedResult() != null) {
             sets.add("expected_result = ?::text");
-            args.add(fu.expectedResult());
+            args.add(trimToNull(fu.expectedResult()));
         }
         if (fu.priority() != null) {
             sets.add("priority = ?::smallint");
@@ -2156,5 +2159,12 @@ public class CaseServiceImpl implements CaseService {
         }
         String trimmed = value.trim();
         return trimmed.isEmpty() ? null : trimmed;
+    }
+
+    /** Tri-state text carrier for the update path: null stays null (= column
+     *  untouched); any provided value — including a blank one — survives the
+     *  mapping so applyFieldUpdate can distinguish "clear" from "absent". */
+    private static String presenceTrimmed(String value) {
+        return value == null ? null : value.trim();
     }
 }

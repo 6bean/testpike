@@ -28,6 +28,26 @@ from conftest import (MOUNT_BUDGET_MS, ADMIN_PASSWORD, ADMIN_USERNAME, BASE_URL,
 from test_document_parse_visibility import _mk_project, _upload_image
 from test_t359b_mock_docs import _land_twice
 
+
+def open_img_queue_dialog(page, pid, doc_id):
+    """Land the extraction page twice and return the visible queue dialog.
+
+    The first hop right after the auth boot reload can be swallowed by the
+    in-flight navigation, so _land_twice measures the landing twice (R40
+    single source). The queue door lives on the extraction page and the
+    canonical route is used directly (the legacy /documents alias only
+    redirects here and is covered by the router's own redirect contract).
+    """
+    _land_twice(
+        page,
+        f"{BASE_URL}/#/extraction?projectId={pid}&imgQueue={doc_id}",
+        lambda timeout: expect(page.locator('[data-test="doc-list-page"]'))
+        .to_be_visible(timeout=timeout),
+    )
+    dialog = page.locator('[data-test="img-queue-dialog"]')
+    expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
+    return dialog
+
 _PENDING = 40
 
 
@@ -142,20 +162,7 @@ def test_image_link_queue_journey(page, collectors, api_client, uniq):
     page.on("request", _record)
 
     inject_user_token(page, ADMIN_USERNAME, ADMIN_PASSWORD)
-    # Land twice (shared helper, R40): the first hop right after the auth boot
-    # reload can be swallowed by the in-flight navigation; the second is the
-    # measured landing. The queue door lives on the extraction page, so the
-    # canonical route is used directly (the legacy /documents alias only
-    # redirects here and is covered by the router's own redirect contract).
-    _land_twice(
-        page,
-        f"{BASE_URL}/#/extraction?projectId={pid}&imgQueue={doc_id}",
-        lambda timeout: expect(page.locator('[data-test="doc-list-page"]'))
-        .to_be_visible(timeout=timeout),
-    )
-
-    dialog = page.locator('[data-test="img-queue-dialog"]')
-    expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
+    dialog = open_img_queue_dialog(page, pid, doc_id)
     expect(dialog).to_contain_text("图文匹配确认队列")
     box = dialog.bounding_box()
     assert box and abs(box["width"] - 1080) <= 2, f"dialog rides the lg dialog tier (1080), got {box}"
@@ -412,14 +419,7 @@ def test_single_picture_rerun_journey(page, collectors, api_client, uniq):
     assert target_token == "-" and neighbour_token == "-", "seeded pictures start without a run"
 
     inject_user_token(page, ADMIN_USERNAME, ADMIN_PASSWORD)
-    _land_twice(
-        page,
-        f"{BASE_URL}/#/extraction?projectId={pid}&imgQueue={doc_id}",
-        lambda timeout: expect(page.locator('[data-test="doc-list-page"]'))
-        .to_be_visible(timeout=timeout),
-    )
-    dialog = page.locator('[data-test="img-queue-dialog"]')
-    expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
+    dialog = open_img_queue_dialog(page, pid, doc_id)
     expect(_rows(page)).to_have_count(20)
     expect(_total_text(page)).to_contain_text("40")
 

@@ -13,7 +13,7 @@ drawer itself sends (feature=...) plus the drawer geometry being on screen.
 """
 
 import pytest
-from conftest import (
+from conftest import (MOUNT_BUDGET_MS, 
     BASE_URL,
     assert_no_errors,
     inject_token,
@@ -79,7 +79,7 @@ def test_popup_rule_desk_opens_ledger_on_the_learning_face(page, collectors, api
         inject_token(page)
         page.goto(f"{BASE_URL}/#/appauto/popup-rules?projectId={pid}", wait_until="domcontentloaded")
         door = page.locator('[data-test="popup-rule-vision-ledger-btn"]')
-        expect(door).to_be_visible(timeout=20000)
+        expect(door).to_be_visible(timeout=MOUNT_BUDGET_MS)
         with _expect_feature_request(page, "popup-learn"):
             door.click()
         expect(page.locator(_DRAWER)).to_be_visible(timeout=15000)
@@ -113,7 +113,7 @@ def test_chat_thread_actions_open_ledger_on_the_user_image_face(page, collectors
         row.click()
 
         door = page.locator('[data-test="chat-vision-ledger-btn"]')
-        expect(door).to_be_visible(timeout=20000)
+        expect(door).to_be_visible(timeout=MOUNT_BUDGET_MS)
         with _expect_feature_request(page, "user-image"):
             door.click()
         expect(page.locator(_DRAWER)).to_be_visible(timeout=15000)

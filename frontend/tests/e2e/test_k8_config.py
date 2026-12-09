@@ -49,7 +49,7 @@ def test_k8_config_crud(logged_in, collectors, api_client, uniq):
         rows = page.locator('[data-test="config-table"] tbody tr')
         # Cold-start tolerance: the first list request hits a just-booted core, so
         # the initial paint can take longer than the 5s expect default.
-        expect(rows.first).to_be_visible(timeout=20000)
+        expect(rows.first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('code:text-is("retention.video-days")').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         assert rows.count() >= 10, f"种子配置应 ≥10 条, got {rows.count()}"
 

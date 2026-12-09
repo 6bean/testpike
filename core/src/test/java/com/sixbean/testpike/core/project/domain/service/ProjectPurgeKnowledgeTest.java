@@ -2,6 +2,7 @@ package com.sixbean.testpike.core.project.domain.service;
 
 import com.sixbean.testpike.core.CoreApplication;
 import com.sixbean.testpike.core.support.FixtureInserts;
+import com.sixbean.testpike.core.support.KnowledgeChunkEmbeddingFixture;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -52,7 +53,7 @@ class ProjectPurgeKnowledgeTest {
                 projectId);
         jdbcTemplate.update("INSERT INTO knowledge.tp_knowledge_chunk (content, metadata, embedding)"
                         + " VALUES ('chunk body', jsonb_build_object('doc_id', ?, 'project_id', ?),"
-                        + " array_fill(0.0::real, ARRAY[1536])::vector)",
+                        + KnowledgeChunkEmbeddingFixture.zeroVectorSql(jdbcTemplate) + ")",
                 docId, projectId);
         jdbcTemplate.update("INSERT INTO tp_knowledge_hit (doc_id, scene, chunk_ids)"
                 + " VALUES (?, 'CASE_GEN', '[]'::jsonb)", docId);

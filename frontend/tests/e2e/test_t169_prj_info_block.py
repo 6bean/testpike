@@ -1,5 +1,5 @@
 
-from conftest import BASE_URL, assert_no_errors
+from conftest import BASE_URL, MOUNT_BUDGET_MS, assert_no_errors
 from playwright.sync_api import expect
 
 
@@ -31,7 +31,7 @@ def _open_info_tab(page, pid, reload=False):
         page.reload(wait_until="domcontentloaded")
     else:
         page.goto(f"{BASE_URL}/#/projects/{pid}", wait_until="domcontentloaded")
-    page.wait_for_selector('[data-test="env-table"]', timeout=10000)
+    page.wait_for_selector('[data-test="env-table"]', timeout=MOUNT_BUDGET_MS)
     page.click('.el-tabs__item:has-text("项目信息")')
     page.wait_for_selector('[data-test="project-info-descriptions"]', timeout=8000)
 

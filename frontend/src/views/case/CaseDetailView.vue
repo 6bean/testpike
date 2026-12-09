@@ -989,144 +989,39 @@
         </template>
 
  
-        <el-form v-else ref="editFormRef" :model="editForm" :rules="editRules" label-width="100px" class="edit-form" scroll-to-error>
- 
-          <el-alert
-            v-if="lockHeld"
-            type="info"
-            :closable="false"
-            show-icon
-            class="review-lock-holding"
-            data-test="review-lock-holding"
-            :title="t('caseDetail.lockHolding')"
-          />
-          <DraftRestoreBar
-            :draft-key="editDraftKey"
-            :active="editMode"
-            @restore="onEditDraftRestore"
-          />
-          <el-form-item :label="t('case.title')" prop="title">
-            <el-input v-model="editForm.title" maxlength="300" show-word-limit data-test="detail-edit-title" />
-          </el-form-item>
-          <el-form-item :label="t('case.precondition')">
-            <el-input v-model="editForm.precondition" type="textarea" :rows="2" />
-          </el-form-item>
-          <el-form-item :label="t('case.expectedResult')">
-            <el-input v-model="editForm.expectedResult" type="textarea" :rows="2" data-test="detail-edit-expected" />
-          </el-form-item>
-          <!-- for="" opts out of label[for] association: el-radio-group's root
-               is a DIV, and Blink requires a labelable target for label[for]
-               (FormLabelForMatchesNonExistingIdError otherwise, pinned by the
-               remount probe). Empty for= switches Element Plus to its group
-               pattern — the label renders as a div and the radiogroup gets
-               aria-labelledby, which is the accessible shape. -->
-          <el-form-item :label="t('case.priority')" for="">
-            <!-- id="" prevents the form label for= from targeting the non-labelable radiogroup div -->
-            <el-radio-group id="" v-model="editForm.priority">
-              <el-radio-button v-for="i in [0, 1, 2]" :key="i" :value="i">{{ PRIORITY_LABEL[i] }}</el-radio-button>
-            </el-radio-group>
-          </el-form-item>
-          <el-form-item :label="t('case.confidence')" for="">
-            <!-- id="" prevents the form label for= from targeting the non-labelable radiogroup div -->
-            <el-radio-group id="" v-model="editForm.confidence">
-              <el-radio-button v-for="i in [1, 2, 3]" :key="i" :value="i">{{ CONFIDENCE_LABEL[i] }}</el-radio-button>
-            </el-radio-group>
-          </el-form-item>
-          <el-form-item :label="t('case.endType')">
-            <el-select v-model="editForm.endType" style="width: 160px">
-              <el-option v-for="(label, key) in END_TYPE_LABEL" :key="key" :label="label" :value="key" />
-            </el-select>
-          </el-form-item>
- 
-          <el-form-item :label="t('appauto.picker.targetLabel')" for="">
-            <!-- id="" prevents the form label for= from targeting the non-labelable radiogroup div -->
-            <el-radio-group id="" v-model="editForm.automationTarget" data-test="detail-edit-automation-target" @change="onAutomationTargetChange">
-              <el-radio-button value="web">{{ t('appauto.picker.targetWeb') }}</el-radio-button>
-              <el-radio-button value="app">{{ t('appauto.picker.targetApp') }}</el-radio-button>
-              <el-radio-button value="mp">{{ t('appauto.picker.targetMp') }}</el-radio-button>
-              <el-radio-button value="harmony">{{ t('appauto.picker.targetHarmony') }}</el-radio-button>
-            </el-radio-group>
-            <span class="form-tip">{{ t('appauto.picker.targetTip') }}</span>
-          </el-form-item>
-          <template v-if="isMobileFamilyTarget(editForm.automationTarget)">
-            <el-form-item :label="t('appauto.picker.engineLabel')" data-test="detail-edit-appauto-engine-item">
-              <div class="engine-picker-wrap">
-                <AppautoEnginePicker v-model="editForm.appautoEngine" :target="editForm.automationTarget" />
-              </div>
-            </el-form-item>
-            <el-form-item :label="t('appauto.picker.profileLabel')">
-              <el-select
-                v-model="editForm.appautoEnvProfileId"
-                clearable
-                :placeholder="t('appauto.picker.profilePlaceholder')"
-                style="width: 280px"
-                data-test="detail-edit-appauto-profile" filterable
-              >
-                <el-option v-for="p in appautoProfiles" :key="p.id" :label="p.name" :value="p.id" />
-              </el-select>
-              <span class="form-tip">{{ t('appauto.picker.profileTip') }}</span>
-            </el-form-item>
-          </template>
-          <el-form-item :label="t('case.phase')">
-            <el-select v-model="editForm.phase" clearable :placeholder="t('case.phasePlaceholder')" style="width: 160px" data-test="detail-edit-phase">
-              <el-option v-for="i in [1, 2, 3, 4]" :key="i" :label="PHASE_LABEL[i]" :value="i" />
-            </el-select>
-            <span class="form-tip">{{ t('case.phaseTip') }}</span>
-          </el-form-item>
-          <!-- declarative mock binding: one dropdown, live rule/traffic
- thumbnails, draft&retired spaces taught as unbindable up front. -->
-          <el-form-item :label="t('case.mockSpaceLabel')" data-test="detail-edit-mock-space-item">
-            <MockSpacePicker v-model="editForm.mockSpaceId" :project-id="detail.projectId" />
-            <span class="form-tip">{{ t('case.mockSpaceTip') }}</span>
-          </el-form-item>
-          <el-form-item :label="t('case.steps')">
-            <div class="steps-editor" data-test="detail-edit-steps">
-              <div v-for="(step, idx) in editForm.steps" :key="idx" class="step-row"
-                :class="{ 'is-moved': movedEditIdx === idx }"
-                data-test="detail-edit-step-row"
-                @dragover.prevent="onEditStepDragOver(idx)"
-                @drop.prevent="onEditStepDragEnd"
-                @dragend="onEditStepDragEnd"
-              >
- 
-                <span class="step-grip" draggable="true" :aria-label="t('caseDetail.dragStepAria', { n: idx + 1 })" data-test="detail-edit-step-grip" @dragstart="onEditStepDragStart(idx)">
-                  <el-icon><Rank /></el-icon>
-                </span>
-                <span class="step-idx">{{ idx + 1 }}</span>
-                <el-input
-                  v-model="step.description"
-                  class="step-desc-input"
-                  data-test="detail-edit-step-desc"
-                  :placeholder="t('case.stepAction')"
-                />
-                <el-button
-                  size="small"
-                  plain
-                  class="step-ref-btn"
-                  data-test="detail-edit-step-insert-ref"
-                  @click="openEditRefPicker(idx)"
-                >
-                  {{ t('referencePicker.trigger') }}
-                </el-button>
-                <!-- id="" prevents the form label for= from targeting the non-labelable radiogroup div -->
-                <el-radio-group id="" v-model="step.isAssert">
-                  <el-radio-button :value="0">{{ t('case.stepAction') }}</el-radio-button>
-                  <el-radio-button :value="1">{{ t('caseDetail.assert') }}</el-radio-button>
-                </el-radio-group>
-                <el-button link type="danger" :icon="Delete" @click="removeStep(idx)" />
-              </div>
-              <el-button size="small" :icon="Plus" data-test="detail-edit-add-step" @click="addStep">
-                {{ t('caseDetail.addStep') }}
-              </el-button>
-            </div>
-          </el-form-item>
+<div v-else class="detail-edit-wrap">
+          <CaseEditForm
+            ref="caseEditFormRef"
+            :form="editForm"
+            :project-id="detail.projectId"
+            mode="edit"
+            :baseline="detail"
+            :anchors="detailEditAnchors"
+          >
+            <template #banner>
+              <el-alert
+                v-if="lockHeld"
+                type="info"
+                :closable="false"
+                show-icon
+                class="review-lock-holding"
+                data-test="review-lock-holding"
+                :title="t('caseDetail.lockHolding')"
+              />
+              <DraftRestoreBar
+                :draft-key="editDraftKey"
+                :active="editMode"
+                @restore="onEditDraftRestore"
+              />
+            </template>
+          </CaseEditForm>
           <div class="edit-actions">
             <el-button @click="exitEdit">{{ t('common.cancel') }}</el-button>
             <el-button type="primary" :loading="saving" data-test="detail-save-draft" @click="saveDraft">
               <el-icon><DocumentChecked /></el-icon>{{ t('caseDetail.saveDraft') }}
             </el-button>
           </div>
-        </el-form>
+        </div>
       </template>
 
       <el-skeleton v-else-if="loading" :rows="6" animated data-test="detail-loading" />
@@ -1468,13 +1363,6 @@
     <!-- Shared insert-reference door for the inline step-description rows.
          SESSION has no bind consumer here, and VAR/GLOBAL/RUN key sources are
          script-scoped, so the allowed tabs stay honest to this surface. -->
-    <ReferencePicker
-      v-model="editRefVisible"
-      :project-id="detail?.projectId || 0"
-      :sources="EDIT_REF_SOURCES"
-      :target-ready="editRefIdx !== null"
-      @insert="onEditRefInsert"
-    />
     <CommentPanel host-type="case" :host-id="caseId" />
   </div>
 </template>
@@ -1485,16 +1373,15 @@ import { useRoute, useRouter } from 'vue-router'
 import { isAutoLinkedRequirement, requirementLedgerDeepLink } from '@/utils/caseRequirementEcho'
 import { caseLibraryRoute, classifyCaseLoadFailure, offersRecycleBinAction } from '@/utils/caseLoadFailure'
 import { useI18n } from 'vue-i18n'
-import { ElMessage, ElMessageBox, type FormInstance, type FormRules, type TableInstance as ElTableInstance } from 'element-plus'
+import { ElMessage, ElMessageBox, type TableInstance as ElTableInstance } from 'element-plus'
 import {
-  ArrowLeft, CircleCheck, Clock, CloseBold, Delete, Document, DocumentChecked, DocumentCopy, Edit, Histogram, InfoFilled, Link, MagicStick, Operation, Picture, Plus,
-  Promotion, Rank, RefreshRight, VideoPlay, WarningFilled,
+  ArrowLeft, CircleCheck, Clock, CloseBold, Document, DocumentChecked, DocumentCopy, Edit, Histogram, InfoFilled, Link, MagicStick, Operation, Picture,
+  Promotion, RefreshRight, VideoPlay, WarningFilled,
 } from '@element-plus/icons-vue'
 import { replayExpiryVerdict } from '@/composables/useTestRunTail'
 import {
   CASE_STATUS, CONFIDENCE_LABEL, CONFIDENCE_TYPE, END_TYPE_LABEL, PHASE_LABEL, PHASE_TYPE,
   PRIORITY_LABEL, PRIORITY_TYPE, REVIEW_ACTION_LABEL, SOURCE_LABEL, diffCaseVersion, getCase,
-  acquireReviewLock, heartbeatReviewLock, releaseReviewLock,
   getCaseScript, listCaseVersions, listScriptVersions, diffScriptVersion, quickExecuteCase, regenerateScript, reviewCase, rollbackCaseVersion, updateCase, cloneCase,
   getCaseFlowchart, type CaseFlowchart,
   type CaseItem, type CaseScript, type CaseStep, type CaseVersionDiffResult,
@@ -1545,6 +1432,9 @@ import { useGoBack } from '@/composables/useGoBack'
 import { useDraftGuard } from '@/composables/useDraftGuard'
 import { applyAutoDraftData, autoDraftKey, clearAutoDraft, useAutoDraft, type AutoDraftRecord } from '@/composables/useAutoDraft'
 import DraftRestoreBar from '@/components/DraftRestoreBar.vue'
+import CaseEditForm from '@/components/CaseEditForm.vue'
+import { buildCaseUpdatePayload, caseEditAnchors, createCaseEditForm, hydrateCaseEditForm, type CaseEditFormModel } from '@/utils/caseEditForm'
+import { useReviewLock } from '@/composables/useReviewLock'
 import MockSpacePicker from '@/components/MockSpacePicker.vue'
 import BrowserSelect from '@/components/BrowserSelect.vue'
 import SimilarityHintDialog from '@/components/SimilarityHintDialog.vue'
@@ -1559,9 +1449,6 @@ import FavoriteButton from '@/components/FavoriteButton.vue'
 import ExcellentStarButton from './ExcellentStarButton.vue'
 import StepReorderPanel from './StepReorderPanel.vue'
 import StepTree from '@/components/StepTree.vue'
-import ReferencePicker from '@/components/ReferencePicker.vue'
-import type { ReferenceSource } from '@/utils/referenceForms'
-import { moveInPlace } from '@/composables/useStepDragSort'
 import { recordVisit } from '@/composables/useRecentVisits'
 import { getCaseTraceChain, type TraceChainResult } from '@/api/trace'
 import { fieldSnapshots, mergeUntouchedFields, useObjectSync } from '@/composables/useObjectSync'
@@ -1808,25 +1695,11 @@ async function doRerun(): Promise<void> {
 }
 
 const editMode = ref(false)
-const editFormRef = ref<FormInstance>()
-const editForm = reactive<{
-  title: string
-  precondition: string
-  expectedResult: string
-  priority: number
-  confidence: number
-  endType: string
-  phase?: number
-  steps: CaseStep[]
- 
-  automationTarget: string
- 
-  appautoEngine: string | null
-  
-  appautoEnvProfileId: number | null
-  /** Declared mock binding : picker value — null = no mock / untouched baseline */
-  mockSpaceId: number | null
-}>({ title: '', precondition: '', expectedResult: '', priority: 1, confidence: 2, endType: 'web', phase: undefined, steps: [], automationTarget: 'web', appautoEngine: null, appautoEnvProfileId: null, mockSpaceId: null })
+const caseEditFormRef = ref<InstanceType<typeof CaseEditForm> | null>(null)
+/** The full-field case editor is the shared component (single source with
+ *  the management-list dialog); this view keeps only the session state. */
+const editForm = reactive<CaseEditFormModel>(createCaseEditForm())
+const detailEditAnchors = caseEditAnchors('detail-edit')
 
 const appautoProfiles = ref<AppautoEnvProfile[]>([])
 async function loadAppautoProfiles(): Promise<void> {
@@ -1836,11 +1709,6 @@ async function loadAppautoProfiles(): Promise<void> {
   } catch {
     appautoProfiles.value = []
   }
-}
-
-function onAutomationTargetChange(): void {
-  editForm.appautoEngine = null
-  if (isMobileFamilyTarget(editForm.automationTarget)) void loadAppautoProfiles()
 }
 
 const automationTargetText = computed(() => {
@@ -1867,50 +1735,11 @@ const automationTargetText = computed(() => {
   return parts.join(' · ')
 })
 
-const editRules: FormRules = {
-  title: [{ required: true, message: t('case.titleRequired'), trigger: 'blur' }],
-}
 
-
-const REVIEW_HEARTBEAT_MS = 60_000
-const lockHeld = ref(false)
-const lockBlockedMsg = ref('')
-const lockAcquiring = ref(false)
-let lockHeartbeatTimer: ReturnType<typeof setInterval> | null = null
-
-function stopLockHeartbeat(): void {
-  if (lockHeartbeatTimer !== null) {
-    clearInterval(lockHeartbeatTimer)
-    lockHeartbeatTimer = null
-  }
-}
-
-function startLockHeartbeat(): void {
-  stopLockHeartbeat()
-  lockHeartbeatTimer = setInterval(async () => {
-    try {
-      await heartbeatReviewLock(caseId)
-    } catch (e) {
-      const err = e as { code?: string }
-      if (String(err?.code) === '409' || String(err?.code) === '40904') {
-        stopLockHeartbeat()
-        lockHeld.value = false
-        editMode.value = false
-        lockBlockedMsg.value = bizErrorMsg(e, t('caseDetail.lockExpired'))
-        ElMessage.warning(lockBlockedMsg.value)
-      }
-    }
-  }, REVIEW_HEARTBEAT_MS)
-}
-
-
-function dropReviewLock(): void {
-  stopLockHeartbeat()
-  if (lockHeld.value) {
-    lockHeld.value = false
-    void releaseReviewLock(caseId).catch(() => {  })
-  }
-}
+/** Review-lock session: acquire/heartbeat/release through the shared
+ *  composable, identical to the management-list edit dialog. */
+const reviewLock = useReviewLock()
+const { lockHeld, lockAcquiring, lockBlockedMsg } = reviewLock
 
 
 const editDraftKey = autoDraftKey('case', 'edit', caseId)
@@ -2502,36 +2331,18 @@ const goBack = useGoBack('/cases')
 async function enterEdit(): Promise<void> {
   const d = detail.value
   if (!d) return
-  lockAcquiring.value = true
-  try {
-    await acquireReviewLock(caseId)
-  } catch (e) {
-    const err = e as { code?: string }
-    if (String(err?.code) === '409' || String(err?.code) === '40904') {
-      lockBlockedMsg.value = bizErrorMsg(e, t('caseDetail.lockOccupiedFallback'))
-      return
-    }
-    ElMessage.error(bizErrorMsg(e, t('caseDetail.enterEditFailed')))
+  const outcome = await reviewLock.acquire(caseId, t('caseDetail.lockOccupiedFallback'), t('caseDetail.enterEditFailed'))
+  if (outcome === 'blocked') return
+  if (outcome !== 'ok') {
+    ElMessage.error(reviewLock.lockBlockedMsg.value)
     return
-  } finally {
-    lockAcquiring.value = false
   }
-  lockBlockedMsg.value = ''
-  lockHeld.value = true
-  startLockHeartbeat()
-  editForm.title = d.title
-  editForm.precondition = d.precondition || ''
-  editForm.expectedResult = d.expectedResult || ''
-  editForm.priority = d.priority
-  editForm.confidence = d.confidence
-  editForm.endType = d.endType
-  editForm.phase = d.phase ?? undefined
-  editForm.automationTarget = d.automationTarget || 'web'
-  editForm.appautoEngine = d.appautoEngine || null
-  editForm.appautoEnvProfileId = d.appautoEnvProfileId ?? null
-  editForm.mockSpaceId = d.mockSpaceId ?? null
+  reviewLock.startHeartbeat(caseId, (msg) => {
+    editMode.value = false
+    ElMessage.warning(msg)
+  })
+  hydrateCaseEditForm(editForm, d)
   if (isMobileFamilyTarget(editForm.automationTarget)) void loadAppautoProfiles()
-  editForm.steps = (d.steps || []).map((s) => ({ stepNo: s.stepNo, description: s.description, isAssert: s.isAssert ?? 0 }))
   editMode.value = true
   editDraftBaseline.snapshot()
   editFieldBaseline = fieldSnapshots(editForm)
@@ -2539,97 +2350,13 @@ async function enterEdit(): Promise<void> {
 
 function exitEdit(): void {
   editMode.value = false
-  movedEditIdx.value = -1
-  editDragIdx.value = -1
-  editRefVisible.value = false
-  editRefIdx.value = null
-  dropReviewLock()
+  reviewLock.drop(caseId)
   clearAutoDraft(editDraftKey)
 }
 
-function addStep(): void {
-  editForm.steps.push({ stepNo: editForm.steps.length + 1, description: '', isAssert: 0 })
-}
-
-/* Inline step-description rows ride the shared insert-reference door; the
-   picker model produces the canonical token shapes, the row only appends
-   them (same append semantics the tree editor uses). */
-const EDIT_REF_SOURCES: ReferenceSource[] = ['ENV', 'DATA', 'CRED', 'ELEM']
-const editRefVisible = ref(false)
-const editRefIdx = ref<number | null>(null)
-
-function openEditRefPicker(idx: number): void {
-  editRefIdx.value = idx
-  editRefVisible.value = true
-}
-
-function onEditRefInsert(token: string): void {
-  const step = editRefIdx.value === null ? undefined : editForm.steps[editRefIdx.value]
-  if (!step) return
-  step.description += token
-}
-
-function removeStep(idx: number): void {
-  editForm.steps.splice(idx, 1)
-  editForm.steps.forEach((s, i) => { s.stepNo = i + 1 })
-  movedEditIdx.value = -1
-}
-
-const editDragIdx = ref(-1)
-
-const movedEditIdx = ref(-1)
-
-function onEditStepDragStart(idx: number): void {
-  editDragIdx.value = idx
-  movedEditIdx.value = idx
-}
-
-function onEditStepDragOver(idx: number): void {
-  if (editDragIdx.value < 0 || editDragIdx.value === idx) return
-  moveInPlace(editForm.steps, editDragIdx.value, idx)
-  editForm.steps.forEach((s, i) => { s.stepNo = i + 1 })
-  editDragIdx.value = idx
-  movedEditIdx.value = idx
-}
-
-function onEditStepDragEnd(): void {
-  editDragIdx.value = -1
-  movedEditIdx.value = -1
-}
-
-
-function buildAutomationTargetPayload(
-  serverTarget: string | null | undefined,
-  formTarget: string,
-  formEngine: string | null,
-  formProfileId: number | null,
-): Pick<UpdateCasePayload, 'automationTarget' | 'appautoEngine' | 'appautoEnvProfileId'> {
-  const server = serverTarget || 'web'
-  if (formTarget === 'web') {
-    return server === 'web' ? {}
-      : { automationTarget: 'web', appautoEngine: undefined, appautoEnvProfileId: undefined }
-  }
-  if (formTarget === server) {
-    const d = detail.value
-    const engineSame = (d?.appautoEngine || null) === formEngine
-    const profileSame = (d?.appautoEnvProfileId ?? null) === formProfileId
-    if (engineSame && profileSame) return {}
-    return {
-      automationTarget: formTarget,
-      appautoEngine: formEngine || '',
-      appautoEnvProfileId: formProfileId ?? 0,
-    }
-  }
-  return {
-    automationTarget: formTarget,
-    appautoEngine: formEngine || '',
-    appautoEnvProfileId: formProfileId ?? 0,
-  }
-}
-
 async function saveDraft(): Promise<void> {
-  if (!editFormRef.value || !detail.value) return
-  const valid = await editFormRef.value.validate().catch(() => false)
+  if (!caseEditFormRef.value || !detail.value) return
+  const valid = await caseEditFormRef.value.validate()
   if (!valid) return
   const simGateOk = await similarityHint.gate(
     detail.value.projectId,
@@ -2643,33 +2370,13 @@ async function saveDraft(): Promise<void> {
   if (!simGateOk) return
   saving.value = true
   try {
-    const steps = editForm.steps
-      .filter((s) => s.description.trim())
-      .map((s, i) => ({ stepNo: i + 1, description: s.description.trim(), isAssert: s.isAssert ?? 0 }))
-    const targetPayload = buildAutomationTargetPayload(
-      detail.value.automationTarget, editForm.automationTarget,
-      editForm.appautoEngine, editForm.appautoEnvProfileId,
-    )
-    // Mock binding three-state: untouched -> null (no update); switched to
-    // "no mock" -> 0 (unbind sentinel); a space id -> (re)bind.
-    const mockSpaceChanged = editForm.mockSpaceId !== (detail.value.mockSpaceId ?? null)
-    await updateCase(caseId, {
-      title: editForm.title.trim(),
-      precondition: editForm.precondition.trim() || undefined,
-      expectedResult: editForm.expectedResult.trim() || undefined,
-      priority: editForm.priority,
-      confidence: editForm.confidence,
-      endType: editForm.endType,
-      phase: editForm.phase,
-      ...targetPayload,
-      mockSpaceId: mockSpaceChanged ? editForm.mockSpaceId ?? 0 : null,
-      steps: steps.length ? steps : undefined,
-      version: detail.value.version,
-    })
+    // Field-level update, built by the shared model: the automation trio and
+    // the mock binding ride only when the user actually moved them.
+    await updateCase(caseId, buildCaseUpdatePayload(editForm, detail.value))
     ElMessage.success(t('caseDetail.draftSaved'))
     clearAutoDraft(editDraftKey)
     editMode.value = false
-    dropReviewLock()
+    reviewLock.drop(caseId)
     await load()
     await loadScript()
   } catch (e) {
@@ -3106,7 +2813,7 @@ onBeforeUnmount(() => {
   stopTrialPolling()
   closeScriptTail()
   stopRepairTail()
-  dropReviewLock()
+  reviewLock.drop(caseId)
   setBreadcrumbTitle('CaseDetail', null)
 })
 </script>
@@ -3212,60 +2919,6 @@ onBeforeUnmount(() => {
   gap: 10px;
   margin-top: 16px;
   flex-wrap: wrap;
-}
-
-.edit-form {
-  margin-top: 4px;
-}
-
-.steps-editor {
-  width: 100%;
-
-  .step-row {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin-bottom: 8px;
-
-    &.is-moved {
-      outline: 1px dashed var(--el-color-warning);
-      outline-offset: 2px;
-    }
-
-    .step-grip {
-      display: inline-flex;
-      align-items: center;
-      color: var(--el-text-color-placeholder);
-      cursor: grab;
-      flex-shrink: 0;
-
-      &:hover {
-        color: var(--el-color-primary);
-      }
-    }
-
-    .step-idx {
-      width: 20px;
-      text-align: center;
-      color: var(--tp-text-secondary);
-      font-weight: 600;
-    }
-
-    /* The description is the row's primary text field: it stretches into the
-       leftover width instead of parking at a fixed 360px with dead space. */
-    .step-desc-input {
-      flex: 1;
-      min-width: 220px;
-    }
-
-    .step-ref-btn {
-      flex-shrink: 0;
-    }
-
-    .el-radio-group {
-      flex-shrink: 0;
-    }
-  }
 }
 
 .edit-actions {

@@ -11,7 +11,6 @@ from chat_spectrum_support import (
     purge_project,
     seed_project,
     sql_query,
-    wait_session_opened,
     wait_streaming_message,
 )
 from playwright.sync_api import expect
@@ -105,7 +104,7 @@ def test_clarify_suspension_journals_ledger_and_resumes(page, collectors, api_cl
         # fold is pinned by the goal-progress spectrum; equality is here).
         page.reload(wait_until="domcontentloaded")
         goal = page.locator('[data-test="chat-goal-card"]')
-        expect(goal).to_be_visible(timeout=20000)
+        expect(goal).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(goal.locator('[data-test="chat-goal-count"]')).to_contain_text(str(open_now))
         assert_no_errors(collectors, "goal card reload keeps the suspended ledger")
 

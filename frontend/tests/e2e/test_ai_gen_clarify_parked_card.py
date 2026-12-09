@@ -32,7 +32,8 @@ run on every face; --headless=new posture comes from conftest.
 import json
 import uuid
 
-from conftest import BASE_URL, assert_no_errors, pick_project_in_header, sql_query, MOUNT_BUDGET_MS
+from conftest import (BASE_URL, assert_no_errors, pick_project_in_header,
+                     purge_project_child_rows, sql_query, MOUNT_BUDGET_MS)
 from issues_monitor import assert_no_browser_issues
 from playwright.sync_api import expect
 
@@ -73,8 +74,7 @@ def _seed_ask(task_id: int) -> None:
 def _cleanup(task_id: int, pid: int) -> None:
     sql_query(f"DELETE FROM tp_ai_task_event WHERE job_kind = '{JOB_KIND}' AND job_ref = '{task_id}'")
     sql_query(f"DELETE FROM tp_ai_task WHERE id = {task_id}")
-    sql_query(f"DELETE FROM tp_user_project WHERE project_id = {pid}")
-    sql_query(f"DELETE FROM tp_project WHERE id = {pid}")
+    purge_project_child_rows(pid)
 
 
 def _open_parked_task(page, name: str, task_id: int):

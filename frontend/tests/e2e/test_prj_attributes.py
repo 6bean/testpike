@@ -1,8 +1,7 @@
 
-import pytest
 from playwright.sync_api import expect
 
-from conftest import BASE_URL, assert_no_errors
+from conftest import BASE_URL, assert_no_errors, MOUNT_BUDGET_MS
 
 
 def _create_project(api_client, uniq):
@@ -16,7 +15,7 @@ def _create_project(api_client, uniq):
 
 def _open_edit_dialog(page, name):
     page.goto(f"{BASE_URL}/#/projects", wait_until="domcontentloaded")
-    page.wait_for_selector('[data-test="project-table"]', timeout=10000)
+    page.wait_for_selector('[data-test="project-table"]', timeout=MOUNT_BUDGET_MS)
     row = page.locator('[data-test="project-table"] tbody tr').filter(has_text=name)
     expect(row.first).to_be_visible(timeout=8000)
     row.first.locator('[data-test="ra-edit"]').click()

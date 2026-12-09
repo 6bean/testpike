@@ -9,7 +9,7 @@ import java.util.List;
 public interface SchedulerAdminService {
 
     
-    String run(String jobName, Long operatorId);
+    com.sixbean.testpike.admin.sched.api.dto.SchedulerRunNowView run(String jobName, Long operatorId);
 
     
     List<String> jobs();

@@ -2,6 +2,7 @@
 from playwright.sync_api import expect
 
 from conftest import assert_no_errors, nav_to
+from conftest import MOUNT_BUDGET_MS  # shared mount/navigate wait budget
 
 
 def _mk_project(api, uniq):
@@ -46,7 +47,7 @@ def test_t165_delete_request_page_render_and_empty(logged_in, api_client, collec
     nav_to(page, "删除审批", "/delete-requests", '[data-test="delete-request-page"]', submenu="系统管理")
     expect(page.locator('[data-test="delete-request-page"]')).to_be_visible()
     table_or_empty = page.locator('[data-test="delreq-table"], [data-test="delreq-empty-no-project"]')
-    expect(table_or_empty.first).to_be_visible(timeout=10000)
+    expect(table_or_empty.first).to_be_visible(timeout=MOUNT_BUDGET_MS)
     assert_no_errors(collectors, "T165 删除审批页渲染")
 
 

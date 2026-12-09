@@ -9,7 +9,7 @@ import java.util.Set;
 public interface SchedulerCoreClient {
 
     
-    String runNow(String job, Long operatorId);
+    com.sixbean.testpike.admin.sched.api.dto.SchedulerRunNowView runNow(String job, Long operatorId);
 
     
     Set<String> jobs();

@@ -62,8 +62,12 @@ describe('llm-config vision type on the access face', () => {
     expect(enVision).toMatch(/^[\x20-\x7e]+$/)
   })
 
-  it('type hint explains all three type domains', () => {
-    expect(zh).toMatch(/hintModelType: '[^']*视觉[^']*'/)
-    expect(en).toMatch(/hintModelType: '[^']*[Vv]ision[^']*'/)
+  it('vision keeps its own type-domain hint after the segment F split', () => {
+    // The former single hintModelType sentence named all domains regardless of
+    // the selected radio; each type now owns one hint key (segment F).
+    expect(zh).toMatch(/hintTypeVision: '[^']*视觉[^']*'/) // no-cjk-keep: locale value under test
+    expect(en).toMatch(/hintTypeVision: '[^']*[Vv]ision[^']*'/)
+    expect(zh).toMatch(/hintTypeEmbed: '[^']*向量化[^']*'/) // no-cjk-keep: locale value under test
+    expect(en).toMatch(/hintTypeGen: '[^']*Generation[^']*'/)
   })
 })

@@ -100,7 +100,7 @@ def test_batch_reanchor_run_progress_window(page, collectors, api_client, uniq):
 
         # Terminal frame reached: the window folds itself after the dwell and the
         # list re-reads with the same rows, no user touch (R62 zero-touch).
-        expect(dialog).to_be_hidden(timeout=20000)
+        expect(dialog).to_be_hidden(timeout=MOUNT_BUDGET_MS)
         expect(_rows(page)).to_have_count(20, timeout=15000)
 
         # History entry replays the stored run and stays open (R67).

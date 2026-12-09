@@ -129,7 +129,7 @@ def test_perf_run_detail_stop_report_compare(logged_in, collectors, api_client, 
     page.locator('[data-test="perf-run-stop-btn"]').click()
     page.locator('.el-message-box__btns .el-button--primary').click()
     expect(page.locator('.el-message--success')).to_be_visible(timeout=MOUNT_BUDGET_MS)
-    expect(page.locator('[data-test="perf-run-status"]')).to_have_text("人工停压", timeout=20000)
+    expect(page.locator('[data-test="perf-run-status"]')).to_have_text("人工停压", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: assertion target text
 
     expect(page.locator(".perf-run__meta")).to_contain_text("人工停压", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 

@@ -53,7 +53,7 @@ def _turn(page, text: str) -> None:
     inp = page.locator('[data-test="chat-dock-input"]')
     inp.fill(text)
     inp.press("Enter")
-    expect(page.locator('[data-test="chat-dock-stop"]')).to_be_visible(timeout=20000)
+    expect(page.locator('[data-test="chat-dock-stop"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     expect(page.locator('[data-test="chat-dock-stop"]')).to_have_count(0, timeout=180000)
 
 
@@ -105,7 +105,6 @@ def test_waterline_numbers_match_sealed_ledger_and_fold_page(page, collectors, a
         # (ChatWaterlineBar formatter), so the used side may carry decimals
         # and a k-suffix; the contract stays "used eventually leaves zero".
         expect(budget_line).to_have_text(re.compile(r"[1-9][\d.]*k?\s*/"), timeout=30000)
-        live_text = budget_line.inner_text()
         page.screenshot(path=f"{SHOT_DIR}/face1_budget_meter.png", full_page=True)
 
         # Reload re-attaches the sealed thread; the refetch now sees 4 user

@@ -20,10 +20,9 @@ import time
 
 from playwright.sync_api import expect
 
-from conftest import (ADMIN_PASSWORD, ADMIN_USERNAME, BASE_URL,
-                      assert_no_errors, inject_user_token, sql_query)
+from conftest import (ADMIN_PASSWORD, ADMIN_USERNAME, assert_no_errors, inject_user_token, sql_query)
 from test_document_parse_visibility import _mk_project, _upload_image
-from test_t359b_mock_docs import _land_twice
+from test_image_link_queue_spectrum import open_img_queue_dialog
 
 # Picture text as the OCR leg would have archived it: five short labels.
 OCR_TEXT = "登录页 账号 密码 验证码 提交"  # no-cjk-keep: seeded picture text under test
@@ -74,15 +73,7 @@ def test_image_link_gap_adoption_journey(page, collectors, api_client, uniq):
     pid, doc_id = _prepare_doc(api_client, uniq)
 
     inject_user_token(page, ADMIN_USERNAME, ADMIN_PASSWORD)
-    _land_twice(
-        page,
-        f"{BASE_URL}/#/extraction?projectId={pid}&imgQueue={doc_id}",
-        lambda timeout: expect(page.locator('[data-test="doc-list-page"]'))
-        .to_be_visible(timeout=timeout),
-    )
-
-    dialog = page.locator('[data-test="img-queue-dialog"]')
-    expect(dialog).to_be_visible(timeout=20000)
+    dialog = open_img_queue_dialog(page, pid, doc_id)
     rows = page.locator('[data-test="img-queue-table"] .el-table__row')
     expect(rows).to_have_count(1)
     expect(rows.first).to_contain_text("login-page-01.png")

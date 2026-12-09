@@ -9,6 +9,7 @@ from conftest import (
     pick_project_in_header,
     sql_query,
 )
+from conftest import MOUNT_BUDGET_MS  # shared mount/navigate wait budget
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 from playwright.sync_api import expect
 
@@ -29,7 +30,7 @@ def _seed(api_client, uniq):
 
 def _open_defaults_dialog(page, coll_text):
     card = page.locator('[data-test^="apitest-collection-card-"]').filter(has_text=coll_text).first
-    expect(card).to_be_visible(timeout=10000)
+    expect(card).to_be_visible(timeout=MOUNT_BUDGET_MS)
     card.click()
     # trigger lives on the card's more-button (el-dropdown root click would miss it)
     card.locator('.ap-more-btn').click()

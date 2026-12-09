@@ -104,7 +104,7 @@ def test_t414s5_flow_empty_state_door_jumps_to_demo(page, collectors, api_client
         expect(empty).to_be_visible(timeout=MOUNT_BUDGET_MS)
         door = page.locator('[data-test="apitest-flow-demo-btn"] [data-test="empty-action"]')
         expect(door).to_be_visible(timeout=5000)
-        expect(door).to_contain_text("跑一遍出厂剧本")
+        expect(door).to_contain_text("执行一遍出厂剧本")  # no-cjk-keep: asserts zh UI copy literal
         door.click()
         _expect_four_hops(page)
     finally:

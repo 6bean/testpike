@@ -100,7 +100,7 @@ def _open_exec_detail(page, proj_name, tid):
     # hits row "#917790". (?!\d) pins the full id.
     row = table.locator("tbody tr").filter(
         has_text=re.compile(f"#{re.escape(str(tid))}(?!\\d)")).first
-    expect(row).to_be_visible(timeout=20000)
+    expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)
     row.locator('[data-test="exec-task-detail"]').click()
     dlg = page.locator('[data-test="exec-detail-dialog"]')
     expect(dlg).to_be_visible(timeout=MOUNT_BUDGET_MS)
@@ -203,7 +203,7 @@ def test_web_element_heal_evidence_replay(logged_in, api_client, collectors, uni
         # re-injecting here would navigate back to the dashboard and swallow
         # the deep link (E2E root cause).
         page.reload(wait_until="domcontentloaded")
-        group = page.locator(f"[data-test='ledger-pages-table'] tbody tr").filter(
+        group = page.locator("[data-test='ledger-pages-table'] tbody tr").filter(
             has_text=page_key).first
         expect(group).to_be_visible(timeout=15000)
         icon = group.locator(".el-table__expand-icon")

@@ -9,10 +9,12 @@ from playwright.sync_api import expect
 from conftest import API_BASE, TESTER_PASSWORD, api_client  # noqa: F401
 from conftest import add_member, api_login, assert_no_errors, logged_in, mk_tester  # noqa: F401
 from conftest import sql_query, uniq  # noqa: F401
+from conftest import MOUNT_BUDGET_MS  # shared mount/navigate wait budget
+from conftest import core_base_url  # slot-aware core endpoint, shipped default 8083
 
 pytestmark = pytest.mark.timeout(180)
 
-CORE = "http://localhost:8083"
+CORE = core_base_url()
 
 STEP_A = "打开登录页"
 STEP_B = "输入账号密码"
@@ -87,7 +89,7 @@ def _open_detail(page, case_id):
 def _open_tree_dialog(page):
     page.locator('[data-test="detail-script-tree-edit"]').click()
     dialog = page.locator('[data-test="step-tree-dialog"]')
-    expect(dialog).to_be_visible(timeout=10000)
+    expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
     return dialog
 
 
@@ -273,8 +275,9 @@ def test_b12_script_put_permission_negative(api_client, uniq):
         assert r.status_code == 403, f"成员手编应 403，实际 {r.status_code}: {r.text[:200]}"
         body = r.json()
         assert str(body.get("code")) == "40301", f"业务码应 40301: {body}"
-        assert ("负责人" in str(body.get("msg")) or "权限" in str(body.get("msg"))), \
-            f"403 人话缺失: {body}"
+        refusal = str(body.get("msg")).lower()
+        assert "owner" in refusal, f"403 refusal must name the responsible side: {body}"
+        assert "members tab" in refusal, f"403 refusal must name the fix entry: {body}"
         assert sql_query(f"SELECT generated_by, version FROM tp_script WHERE case_id={case_id}") == "1|1"
     finally:
         if pid:

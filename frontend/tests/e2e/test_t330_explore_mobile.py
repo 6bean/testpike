@@ -2,7 +2,9 @@
 
 from playwright.sync_api import expect
 
-from conftest import pick_project_in_header, assert_no_errors, sql_query, _set_sys_config_value, get_sys_config_value, BASE_URL
+from conftest import (pick_project_in_header, assert_no_errors, sql_query,
+                     purge_project_child_rows, _set_sys_config_value,
+                     get_sys_config_value, BASE_URL)
 from conftest import MOUNT_BUDGET_MS
 from dialog_geom import gauge_dialog
 
@@ -25,9 +27,7 @@ def _cleanup(pid: int) -> None:
     for sid in [s.strip() for s in rows.splitlines() if s.strip() and s.strip().isdigit()]:
         sql_query(f"DELETE FROM tp_explore_step WHERE session_id = {sid}")
         sql_query(f"DELETE FROM tp_explore_session WHERE id = {sid}")
-    sql_query(f"DELETE FROM tp_project_env WHERE project_id = {pid}")
-    sql_query(f"DELETE FROM tp_user_project WHERE project_id = {pid}")
-    sql_query(f"DELETE FROM tp_project WHERE id = {pid}")
+    purge_project_child_rows(pid)
 
 
 def _pick_option(page, anchor: str, keyword: str | None = None):

@@ -25,7 +25,7 @@ public class SchedulerAdminServiceImpl implements SchedulerAdminService {
     }
 
     @Override
-    public String run(String jobName, Long operatorId) {
+    public com.sixbean.testpike.admin.sched.api.dto.SchedulerRunNowView run(String jobName, Long operatorId) {
         if (jobName == null || jobName.isBlank()) {
             throw new ServiceException(
                     "The job name must not be blank. Open the Scheduler Health card, press Run Now,"
@@ -34,7 +34,11 @@ public class SchedulerAdminServiceImpl implements SchedulerAdminService {
         }
         String job = jobName.trim();
         if (aiClient.jobs().contains(job)) {
-            return aiClient.runNow(job, operatorId);
+            // ai-service dispatches synchronously and has no lock-aware door yet;
+            // the scheduling-console state for its jobs stays EXECUTED.
+            aiClient.runNow(job, operatorId);
+            return new com.sixbean.testpike.admin.sched.api.dto.SchedulerRunNowView(
+                    job, com.sixbean.testpike.admin.sched.api.dto.SchedulerRunNowView.STATE_EXECUTED, null);
         }
         return coreClient.runNow(job, operatorId);
     }

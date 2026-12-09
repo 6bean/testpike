@@ -15,6 +15,7 @@ the demo projects.
 """
 import pytest
 from conftest import BASE_URL, assert_no_errors, api_ok
+from conftest import MOUNT_BUDGET_MS  # shared mount/navigate wait budget
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 from playwright.sync_api import expect
 
@@ -57,7 +58,7 @@ def test_launch_dialog_shows_preflight_card_without_gating(logged_in, collectors
     # the pre-flight card renders with server-projected wording (engine line +
     # at least the capacity sentence — an offline fleet is itself named wording)
     card = page.locator('[data-test="perf-preflight-card"]')
-    expect(card).to_be_visible(timeout=10000)
+    expect(card).to_be_visible(timeout=MOUNT_BUDGET_MS)
     expect(card).to_contain_text("压测引擎", timeout=5000)
     expect(card.locator(".perf-preflight__line").first).to_contain_text("压测", timeout=5000)
 

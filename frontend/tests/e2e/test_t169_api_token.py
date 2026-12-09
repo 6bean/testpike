@@ -1,7 +1,7 @@
 
 import uuid
 
-from conftest import (
+from conftest import (MOUNT_BUDGET_MS, 
     BASE_URL,
     assert_no_errors,
     nav_to,
@@ -19,7 +19,7 @@ def _token_row(page, name):
 def test_api_token_page_smoke(logged_in, collectors):
     page = logged_in
     nav_to(page, "API Token", "/api-tokens", '[data-test="api-token-page"]', submenu="系统管理")
-    expect(page.locator('[data-test="token-table"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="token-table"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     expect(page.locator('[data-test="token-create-open"]')).to_be_visible()
     assert_no_errors(collectors, "API Token 页冒烟")
 
@@ -109,10 +109,10 @@ def test_api_token_scope_legend_and_guard(logged_in, collectors):
 
     legend = dialog.locator('[data-test="token-scope-help"]')
     expect(legend).to_be_visible()
-    expect(legend.locator('.scope-help__name')).to_have_count(7)
+    expect(legend.locator('.scope-help__name')).to_have_count(8)
     legend_text = legend.inner_text()
     for scope in ("mcp.read", "mcp.case", "mcp.mock", "mcp.doc",
-                  "mcp.gen", "mcp.script", "mcp.exec"):
+                  "mcp.gen", "mcp.script", "mcp.exec", "mcp.review"):
         assert scope in legend_text, f"图例缺少范围说明: {scope}"
     assert "默认不勾选" in legend_text, "图例缺默认不勾选指路句"
 

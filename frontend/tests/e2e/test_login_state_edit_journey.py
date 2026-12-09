@@ -252,7 +252,7 @@ def test_login_state_probe_post_body_direct(logged_in, collectors, api_client, u
         assert '{"probe": "direct-post"}' in detail
         drawer = page.locator('[data-test="task-tail-drawer"]').inner_text()
         assert token_value not in drawer, "会话明文严禁进过程流"
-        expect(page.locator('[data-test="task-tail-drawer"]').get_by_text("判定：目标接受（2xx）")).to_be_visible(timeout=20000)
+        expect(page.locator('[data-test="task-tail-drawer"]').get_by_text("判定：目标接受（2xx）")).to_be_visible(timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         page.locator('[data-test="login-state-probe-close"]').click()
 
         data = read_state(api_client, sid)

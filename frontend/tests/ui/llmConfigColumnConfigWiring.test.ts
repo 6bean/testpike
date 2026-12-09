@@ -76,9 +76,10 @@ describe('llm-config column-config wiring', () => {
     expect(page).toContain('llm-edit')
     expect(page).toContain('llm-delete')
     // the locked action column keeps its own right-pinned slot outside the loop
-    // (vision r1481 remediation: secondary verbs folded behind one ⋯ menu, so the
-    //  column narrowed 230->130; the adopt/delete anchors now live on dropdown items)
-    expect(page).toContain('width="130" fixed="right"')
+    // (earlier remediation folded secondary verbs behind one ⋯ menu, narrowing the
+    //  column 230->130; the 1280 fit pass narrowed it further to 104 so the
+    //  default-visible total stays <= 1120px — see llmConfigListFitContract)
+    expect(page).toContain('width="104" fixed="right"')
     expect(page).toContain('data-test="llm-row-more-btn"')
     expect(page).toContain('data-test="llm-adopt-ledger"')
   })

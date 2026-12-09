@@ -145,7 +145,7 @@ def test_review_second_handoff_rearms_focus_on_the_open_workbench(page, collecto
             f"{BASE_URL}/#/review?projectId={pid}&caseId={ids[0]}",
             wait_until="domcontentloaded",
         )
-        expect(page.locator('[data-test="review-page"]')).to_be_visible(timeout=20000)
+        expect(page.locator('[data-test="review-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         active = page.locator('.quick-active-row')
         expect(active).to_be_visible(timeout=15000)
         assert title_a in active.inner_text(), "the first handoff must focus its own case"

@@ -25,6 +25,12 @@ class SchedulerRunNowRefusalsTest {
     }
 
     @Test
+    void lockHeldCarriesTheNameAndTheLockExpiry() {
+        assertKey(SchedulerRunNowRefusals.lockHeld("honestRefusalRegression", "2026-12-08 14:10:00"),
+                "scheduler.run_now.lock_held", "honestRefusalRegression", "2026-12-08 14:10:00");
+    }
+
+    @Test
     void runFailedCarriesTheNameAndTheReason() {
         assertKey(SchedulerRunNowRefusals.runFailed("dailyDigestScan", "database unavailable"),
                 "scheduler.run_now.failed", "dailyDigestScan", "database unavailable");

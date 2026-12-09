@@ -15,6 +15,7 @@ from conftest import (
     seed_cases,
     seed_project,
 )
+from conftest import MOUNT_BUDGET_MS  # shared mount/navigate wait budget
 
 CASE_ROWS = 30  # worst-scale fixture floor for the case segment
 
@@ -147,7 +148,7 @@ def test_lens_empty_program_guides_on_every_list_page(
             expect(page.get_by_text(LENS_HINT_TAIL).first).to_be_visible(timeout=5000)
         _clear_program(page)
         page.goto(f"{BASE_URL}/#/cases", wait_until="domcontentloaded")
-        expect(page.get_by_text("当前项目集内暂无用例")).to_have_count(0, timeout=10000)
+        expect(page.get_by_text("当前项目集内暂无用例")).to_have_count(0, timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
     finally:
         delete_program(api_client, prog_id)
         purge_project(api_client, pid_d)

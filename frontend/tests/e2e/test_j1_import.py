@@ -3,7 +3,7 @@ import openpyxl
 import pytest
 from playwright.sync_api import expect
 
-from conftest import nav_to, assert_no_errors
+from conftest import nav_to, assert_no_errors, MOUNT_BUDGET_MS
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 
@@ -119,7 +119,7 @@ def test_j1_requirement_import_flow(logged_in, api_client, collectors, uniq, tmp
     # Requirement ledger re-anchored: navigate the standalone
     # /requirements menu leaf directly (k7 spectrum).
     nav_to(page, "需求点管理", "/requirements", '[data-test="req-page"]', submenu="设计用例")
-    expect(page.locator('[data-test="project-ctx-select"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="project-ctx-select"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     page.locator('[data-test="project-ctx-select"]').click()
     option = page.locator(".el-select-dropdown:visible .el-select-dropdown__item:visible").filter(has_text=pname).first
     expect(option).to_be_visible(timeout=5000)

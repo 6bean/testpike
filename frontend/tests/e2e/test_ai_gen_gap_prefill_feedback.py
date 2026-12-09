@@ -32,6 +32,7 @@ from conftest import (
     assert_no_errors,
     api_login,
 )
+from conftest import MOUNT_BUDGET_MS  # shared mount/navigate wait budget
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(900)
@@ -153,7 +154,7 @@ def test_gap_prefill_shows_loading_progress_and_remainder(logged_in, api_client,
     # continue entry only appears once the fill pass has settled.
     continue_btn = page.locator('[data-test="ai-gen-gap-continue"]')
     expect(continue_btn).to_be_visible(timeout=180_000)
-    expect(continue_btn).to_contain_text(str(REMAINDER), timeout=10_000)
+    expect(continue_btn).to_contain_text(str(REMAINDER), timeout=MOUNT_BUDGET_MS)
 
     probe = page.evaluate("() => window.__gapFillProbe")
     # Numbers land on disk before any assertion so a failing run still reports

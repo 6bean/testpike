@@ -184,7 +184,7 @@ def test_link_tag_and_requirement_id_survive_browser_submit(logged_in, api_clien
         # 2. submit through the browser (estimate confirm dialog -> create)
         page.locator('[data-test="ai-gen-batch-submit"]').click()
         page.get_by_role("button", name="确认生成").click()
-        expect(page.get_by_text("批量生成任务已提交", exact=False)).to_be_visible(timeout=20000)
+        expect(page.get_by_text("批量生成任务已提交", exact=False)).to_be_visible(timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
         # 3. read back: the newest batch of this project persisted all ids
         batch_id = int(psql(

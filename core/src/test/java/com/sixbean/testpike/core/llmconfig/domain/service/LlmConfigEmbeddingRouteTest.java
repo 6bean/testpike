@@ -99,26 +99,33 @@ class LlmConfigEmbeddingRouteTest {
 
         LlmConfigBrief brief = llmConfigService.resolveProjectEmbeddingBrief(projectId);
 
-        assertNotNull(brief, "出厂向量默认行在册 → 回退命中 embedding 域");
-        assertNotEquals(gen.id(), brief.id(), "生成默认行零进入 embedding 回退（分域铁律）");
+        assertNotNull(brief, "embedding domain has a live default row, so the fallback resolves into it");
+        assertNotEquals(gen.id(), brief.id(), "generation default rows never enter the embedding fallback (domain split)");
         assertEquals(LlmConfigBrief.SOURCE_DEFAULT, brief.source());
-        assertEquals(1536, brief.embeddingDimension(), "命中行=出厂 1536 维向量默认");
+        // R93 baseline-aware: the active embedding default may be the factory
+        // row or an admin-registered model; the contract is domain isolation,
+        // not a frozen dimension. Read the live default's dimension back.
+        Integer liveDefaultDim = jdbcTemplate.queryForObject(
+                "SELECT embedding_dimension FROM tp_llm_config "
+                        + "WHERE model_type = 2 AND is_default = 1 AND status = 1",
+                Integer.class);
+        assertEquals(liveDefaultDim, brief.embeddingDimension(), "hit row is the live embedding-domain default");
     }
 
 
     @Test
     void listEnabledBriefs_按类型分域_默认优先序() {
-        // Baseline-aware: the generation install-default row seeded by
-        // tools/verification/seed_slot_llm_default.py is resident shared baseline (R37);
-        // park it around this body instead of deleting it, then restore in finally.
-        LlmConfigSharedDbFixture.withParkedGenerationInstallDefaults(jdbcTemplate, () -> {
+        // Baseline-aware: install defaults, admin-registered models and residue
+        // all share the generation domain (R37/R93), so park the whole domain
+        // around this body instead of deleting anything, then restore in finally.
+        LlmConfigSharedDbFixture.withParkedGenerationDomain(jdbcTemplate, () -> {
             llmConfigService.create(1L, embInput("emb-a", 1024, 0));
             LlmConfigInfo embDefault = llmConfigService.create(1L, embInput("emb-b", 1024, 1));
             LlmConfigInfo genDefault = llmConfigService.create(1L, genInput("gen-x", 1));
 
             List<LlmConfigBrief> embs = llmConfigService.listEnabledBriefs(2);
-            assertEquals(2 + LlmConfigSharedDbFixture.factoryRowCount(jdbcTemplate), embs.size(),
-                    "modelType=2 仅 embedding 行（R37：出厂向量默认行常驻并存）");
+            assertEquals(2 + LlmConfigSharedDbFixture.baselineEmbeddingCount(jdbcTemplate), embs.size(),
+                    "modelType=2 returns embedding rows only (R93: baseline = factory rows + admin-registered rows)");
             assertEquals(embDefault.id(), embs.get(0).id(), "系统默认优先（降级链序）");
             assertTrue(embs.stream().allMatch(b -> b.modelType() == 2));
 
@@ -126,17 +133,17 @@ class LlmConfigEmbeddingRouteTest {
             assertEquals(1, gens.size(), "modelType=1 仅生成行");
             assertEquals(genDefault.id(), gens.get(0).id());
 
-            assertEquals(3 + LlmConfigSharedDbFixture.factoryRowCount(jdbcTemplate),
+            assertEquals(3 + LlmConfigSharedDbFixture.baselineEmbeddingCount(jdbcTemplate),
                     llmConfigService.listEnabledBriefs(null).size(), "null=全集（internal 显式）");
             });
     }
 
     @Test
     void listEnabledBriefs_无参委托生成域_存量零漂移() {
-        // Baseline-aware: the generation install-default row seeded by
-        // tools/verification/seed_slot_llm_default.py is resident shared baseline (R37);
-        // park it around this body instead of deleting it, then restore in finally.
-        LlmConfigSharedDbFixture.withParkedGenerationInstallDefaults(jdbcTemplate, () -> {
+        // Baseline-aware: install defaults, admin-registered models and residue
+        // all share the generation domain (R37/R93), so park the whole domain
+        // around this body instead of deleting anything, then restore in finally.
+        LlmConfigSharedDbFixture.withParkedGenerationDomain(jdbcTemplate, () -> {
             llmConfigService.create(1L, embInput("emb-only", 1024, 1));
             assertTrue(llmConfigService.listEnabledBriefs().isEmpty(),
                     "无参=生成域降级链，embedding 默认行零进入（D0 零漂移）");

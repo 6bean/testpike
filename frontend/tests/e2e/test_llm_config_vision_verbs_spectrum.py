@@ -20,13 +20,19 @@ import re
 import time
 import uuid
 
-from playwright.sync_api import expect
-
-from conftest import (  # noqa: F401
-    ADMIN_PASSWORD, ADMIN_USERNAME, BASE_URL, assert_no_errors, inject_user_token,
-    llm_row_action, nav_to, sql_query,
+from conftest import (
+    ADMIN_PASSWORD,
+    ADMIN_USERNAME,
+    BASE_URL,
+    MOUNT_BUDGET_MS,
+    assert_no_errors,
+    inject_user_token,
+    llm_row_action,
+    nav_to,
+    sql_query,
 )
 from issues_monitor import assert_no_browser_issues
+from playwright.sync_api import expect
 
 # Origin single-source: the token lives in the conftest-resolved site
 # origin; a hardcoded second hostname would split localStorage and the
@@ -103,7 +109,7 @@ def test_vision_type_full_verb_journey(page, collectors, api_client):
         expect(page.locator(DIALOG)).to_be_visible()
         # no-cjk-keep: on-screen radio labels asserted for the three-type catalogue
         radio_group = page.locator(TYPE_RADIO)
-        for label in ("生成模型", "Embedding", "视觉模型"):
+        for label in ("生成模型", "嵌入模型", "视觉模型"):  # no-cjk-keep: on-screen radio labels asserted for the three-type catalogue
             expect(radio_group.locator(f".el-radio:has-text('{label}')")).to_be_visible()
         radio_group.locator(".el-radio:has-text('视觉模型')").click()  # no-cjk-keep: on-screen radio label
         page.locator(NAME_INPUT).fill(name)
@@ -126,7 +132,7 @@ def test_vision_type_full_verb_journey(page, collectors, api_client):
         option = page.locator(".el-select-dropdown__item:has-text('视觉模型')").last  # no-cjk-keep: on-screen filter option
         expect(option).to_be_visible()
         option.click()
-        expect(my_row.first).to_be_visible(timeout=10000)
+        expect(my_row.first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         for r in rows:
             if r.get("modelType") in (1, 2) and r.get("name"):
                 expect(_row(page, r["name"])).to_have_count(0)

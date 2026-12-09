@@ -5,8 +5,9 @@ import subprocess
 from playwright.sync_api import expect
 
 from conftest import API_BASE, BASE_URL, MOUNT_BUDGET_MS, assert_no_errors, attach_monitors, mk_tester, add_member, nav_to, row_cmd
+from conftest import core_base_url  # slot-aware core endpoint, shipped default 8083
 
-CORE_BASE = "http://localhost:8083"
+CORE_BASE = core_base_url()
 
 PLAN_MENU = "执行计划"
 

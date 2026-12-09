@@ -98,8 +98,8 @@
           </el-button>
         </div>
         <!-- Serving state honesty: only a published space answers traffic. -->
-        <div v-if="selectedSpace && selectedSpace.status !== 1" class="state-note" data-test="mock-docs-not-published">
-          {{ t('mockDocs.notPublishedNote', { status: statusLabel(selectedSpace.status) }) }}
+        <div v-if="activeSpace && activeSpace.status !== 1" class="state-note" data-test="mock-docs-not-published">
+          {{ t('mockDocs.notPublishedNote', { status: statusLabel(activeSpace.status) }) }}
         </div>
 
         <!-- Paste-a-curl fast create (F1 path-2). The parser only pre-fills;
@@ -274,7 +274,7 @@
                   </div>
                   <div class="card-label">{{ t('mockDocs.urlLabel') }}</div>
                   <div class="url-line">
-                    <span class="mono">{{ stubUrl(row) }}</span>
+                    <span class="mono" data-test="mock-docs-card-url">{{ stubUrl(row) }}</span>
                     <el-button link type="primary" data-test="mock-docs-copy-curl" @click="copyCurl(row)">
                       {{ t('mockDocs.actCopyCurl') }}
                     </el-button>
@@ -756,8 +756,13 @@ const canWrite = computed(() => auth.hasPerm('perm:mock:write'))
 const spaces = ref<MockSpaceItem[]>([])
 const loadingSpaces = ref(false)
 const pickedSpace = ref<number | null>(null)
-// §12a URL pre-filter wiring (shared with the traffic inspector — one impl).
-const { pickFromQuery, syncSpaceToUrl } = useMockSpaceUrlPick(pickedSpace, projectId)
+// §12a URL pre-filter wiring (shared with the other mock tabs — one impl).
+// AN-4: the workbench tab owns the space; the composable ignores the stale
+// query pick while embedded and re-syncs it onto the host id.
+const { applyUrlSpacePick, syncSpaceToUrl } = useMockSpaceUrlPick(pickedSpace, projectId, {
+  embedded: () => embedded.value,
+  spaceId: () => props.spaceId ?? null,
+})
 const stubs = ref<MockStubItem[]>([])
 const loading = ref(false)
 const servingUrl = ref<MockServingUrl | null>(null)
@@ -767,12 +772,13 @@ const creating = ref(false)
 
 // : host-injected space id wins over the local pick (redirect-era fallback kept).
 const spaceId = computed(() => props.spaceId ?? pickedSpace.value)
-const selectedSpace = computed(() => spaces.value.find((s) => s.id === pickedSpace.value) ?? null)
-// Host-injected space (workbench tab) or the local pick — the wizard's
-// destination echo reads the same source the rule list is scoped by.
+// The ONE space every display surface derives from — routing handle inside
+// the access URL, published notes, wizard echo. Deriving any of it from the
+// raw local pick let a stale ?spaceId= compose another space's URL on the
+// embedded tab (defect report 2026-12-08); a second alias was removed.
 const activeSpace = computed(() => spaces.value.find((s) => s.id === spaceId.value) ?? null)
 const stubDirectOpen = ref(false)
-const spacePublished = computed(() => selectedSpace.value?.status === 1)
+const spacePublished = computed(() => activeSpace.value?.status === 1)
 
 const parseResult = computed(() => (curlText.value.trim() ? parseCurlDraft(curlText.value) : null))
 const preview = computed<CurlParsedDraft | null>(() => (parseResult.value?.ok ? parseResult.value.draft : null))
@@ -844,14 +850,7 @@ async function loadSpaces(): Promise<void> {
   loadingSpaces.value = true
   try {
     spaces.value = await listSpaces(projectId.value)
-    // §12a pre-fill: a spaceId riding the URL lands only if it is in this
-    // project's loaded list (honest consumption — never a guessed id).
-    const fromQuery = pickFromQuery(spaces.value.map((s) => s.id))
-    if (fromQuery != null) pickedSpace.value = fromQuery
-    else if (!spaces.value.some((s) => s.id === pickedSpace.value)) {
-      pickedSpace.value = spaces.value[0]?.id ?? null
-    }
-    void syncSpaceToUrl()
+    applyUrlSpacePick(spaces.value.map((s) => s.id))
   } catch (e) {
     ElMessage.error(bizErrorMsg(e, t('mockDocs.loadSpacesFailed')))
     spaces.value = []
@@ -1022,7 +1021,7 @@ function faultChip(json: string | null): string | null {
  *  composition lives in the shared util — the live-endpoints page renders the
  *  identical shape from there (reuse >=2, one owner). */
 function stubUrl(row: MockStubItem): string {
-  return mockEndpointUrl(servingUrl.value, selectedSpace.value?.spaceKey, row.pathPattern)
+  return mockEndpointUrl(servingUrl.value, activeSpace.value?.spaceKey, row.pathPattern)
 }
 
 async function copyText(text: string, okKey: string): Promise<void> {

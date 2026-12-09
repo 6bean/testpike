@@ -3,6 +3,7 @@ import pytest
 from playwright.sync_api import expect
 
 from conftest import BASE_URL, assert_no_errors, row_cmd, sql_query
+from conftest import MOUNT_BUDGET_MS  # shared mount/navigate wait budget
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 
@@ -39,7 +40,7 @@ def _params_db(eid: int, key: str) -> str:
 
 def _open_envs_tab(page, pid):
     page.goto(f"{BASE_URL}/#/projects/{pid}", wait_until="domcontentloaded")
-    expect(page.locator('[data-test="env-table"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="env-table"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
 
 def _env_row(page, env_name):

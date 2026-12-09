@@ -441,6 +441,11 @@ body {
  the column's class-name; per-page scoped copies banned. */
 .actions-cell-nowrap .cell { white-space: nowrap; }
 
+/* List headers read on a single line: a header that breaks in two makes the
+   column name ambiguous and costs an extra row of height (list-fit gate).
+   Pages bind the class on <el-table>; per-page scoped copies banned. */
+.tp-table-header-nowrap th.el-table__cell > .cell { white-space: nowrap; }
+
 
 .login-bg {
   min-height: 100vh;
@@ -900,6 +905,13 @@ html:not(.dark) .brand-subtitle {
 .el-dialog.tp-dialog--sm { width: 480px; }
 .el-dialog.tp-dialog--md { width: 720px; }
 .el-dialog.tp-dialog--lg { width: 1080px; }
+/* Long single-column config forms (model access create/edit) must never be
+   clipped at the dialog top on short viewports: the body becomes the scroll
+   port and only scrolls once the content actually reaches this cap. */
+.el-dialog.tp-dialog--md:has(.llm-form) .el-dialog__body {
+  max-height: 72vh;
+  overflow-y: auto;
+}
 .el-dialog.tp-dialog--xl { width: min(1440px, 92vw); }
 .el-dialog__header {
   flex-shrink: 0;

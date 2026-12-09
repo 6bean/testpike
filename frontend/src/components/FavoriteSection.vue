@@ -63,7 +63,7 @@ defineExpose({ load })
 <template>
   <el-row :gutter="16" class="fav-row" data-test="favorite-section">
     
-    <el-col :xs="24" :sm="14">
+    <el-col :xs="24" :sm="12">
       <div class="page-card section-card">
         <div class="section-title">
           <el-icon color="var(--tp-warning)"><StarFilled /></el-icon>
@@ -103,7 +103,7 @@ defineExpose({ load })
       </div>
     </el-col>
     
-    <el-col :xs="24" :sm="10">
+    <el-col :xs="24" :sm="12">
       <div class="page-card section-card">
         <div class="section-title">
           <el-icon><Clock /></el-icon>
@@ -140,11 +140,13 @@ defineExpose({ load })
 </template>
 
 <style scoped lang="scss">
-.fav-row {
-  & + .bottom-row,
-  .section-card {
-    min-height: 180px;
-  }
+/* Segment F4 (B7 family re-check): both halves of the row share one height and
+   the 12/12 split keeps the two cards equal-width, matching the stat row's
+   grid rhythm above. The old `.fav-row + .bottom-row` selector matched no
+   element in this component's scope (dead rule, removed per R31). */
+.fav-row .section-card {
+  min-height: 180px;
+  height: 100%;
 }
 
 .section-card {

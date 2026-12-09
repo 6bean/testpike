@@ -226,6 +226,33 @@ e2e_slot_stack_selftest() {
     say "SELFTEST: negative case clean (foreign cwd -> not tree-owned)"
   fi
   kill "$neg_pid" 2>/dev/null
+  # Start-channel selection (R43 both sides): an unknown unit name can never be
+  # persistent, and a unit that has an installed station fragment must read
+  # persistent — otherwise the recipe re-launches a transient clone under the
+  # same name and systemd refuses it, which is what cost two preflight attempts.
+  # The oracle is the filesystem, independent of the systemctl-based probe.
+  if [ "$(_runner_start_channel tp-e2e-runner-slot-zz-absent)" = transient ]; then
+    say "SELFTEST: start-channel negative case clean (no fragment -> transient)"
+  else
+    say "SELFTEST: FAIL unknown unit read as persistent"; rc=1
+  fi
+  local _frag_file _installed_unit
+  for _frag_file in "$HOME"/.config/systemd/user/tp-e2e-runner-slot*.service; do
+    [ -f "$_frag_file" ] || continue
+    _installed_unit="${_frag_file##*/}"; _installed_unit="${_installed_unit%.service}"
+    break
+  done
+  if [ -n "$_installed_unit" ]; then
+    local _ch
+    _ch="$(_runner_start_channel "$_installed_unit")"
+    if [ "$_ch" = persistent ]; then
+      say "SELFTEST: start-channel positive case fired (installed station $_installed_unit -> persistent)"
+    else
+      say "SELFTEST: FAIL installed station $_installed_unit read as $_ch"; rc=1
+    fi
+  else
+    say "SELFTEST: start-channel positive case skipped (no installed station unit in this user config)"
+  fi
   return $rc
 }
 
@@ -371,8 +398,12 @@ ensure_role() { # role port unit jar
       say "$WINDOW_TAG: stack BOOT_FAIL $role owner unit $restart_unit failed to restart; refusing to create a colliding unit on $port"
       return 1
     fi
+    # Transient units source the shared launcher too (R40): the old bare
+    # `java -jar` here started this channel without TP_JAVA_OPTS, so its JVMs
+    # took the 1/4-balloon heap default while the persistent-unit channel was
+    # capped — two flag postures for one stack.
     systemd-run --user --collect --unit="$unit" /bin/bash -c \
-      "cd $REPO_ROOT; . tools/ops/load_chain_env.sh; exec java -jar $jar --server.port=$port >> $log 2>&1"
+      "cd $REPO_ROOT; . tools/ops/load_chain_env.sh; . tools/ops/service_launcher.sh; exec java \$(tp_java_opts_for '$role') -jar $jar --server.port=$port >> $log 2>&1"
   fi
   local deadline=${TP_BOOT_DEADLINE_S:-150} elapsed=0
   while [ "$elapsed" -lt "$deadline" ]; do
@@ -420,6 +451,28 @@ _backend_roles() {
     "$(role_jar ai-service)" || return 1
 }
 
+# Which start form is legal for a runner unit name on this machine.
+# systemd refuses a transient unit whose name already has an installed
+# fragment ("Unit ... was already loaded or has a fragment file"), and the
+# persistent station installed by tools/ops/executor_station.py uses exactly
+# this unit name — so a window recipe that always reaches for systemd-run
+# burns its preflight retries on a station it could simply have started
+# (observed 2026-12-09 slot 0: two PREFLIGHT=1 attempts on runner-unit FAIL).
+# FragmentPath is the authority (no second copy of the install path).
+_runner_unit_fragment_path() { # unit -> installed fragment path ('' when none)
+  systemctl --user show "${1}.service" -p FragmentPath --value 2>/dev/null
+}
+
+_runner_start_channel() { # unit -> persistent | transient
+  local frag
+  frag="$(_runner_unit_fragment_path "$1")"
+  if [ -n "$frag" ] && [ -f "$frag" ]; then
+    printf 'persistent'
+  else
+    printf 'transient'
+  fi
+}
+
 ensure_executor_runner() { # this chain's own executor station, slot-suffixed unit name
   # Spectrum shapes that feed the executor claim queue (survey/explore acts)
   # are only observable while SOME runner serves this slot's api port: without
@@ -437,10 +490,28 @@ ensure_executor_runner() { # this chain's own executor station, slot-suffixed un
     say "$WINDOW_TAG: runner $unit already active (pid $pid, this worktree)"
     return 0
   fi
-  say "$WINDOW_TAG: runner $unit absent -> launching this chain's executor station"
-  systemd-run --user --collect --unit="$unit" /usr/bin/bash -c \
-    "export PATH=\"\$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:\${PATH:-}\"; cd $REPO_ROOT; . tools/ops/load_chain_env.sh; export EXECUTOR_NAME=executor-\${TP_CHAIN_NAME:-chain}-slot${SLOT}; exec /usr/bin/python3 -u executor/runner.py >> /tmp/testpike-svc-runner-slot${SLOT}.log 2>&1" \
-    || { say "$WINDOW_TAG: FAIL runner launch refused"; return 1; }
+  local channel frag
+  channel="$(_runner_start_channel "$unit")"
+  if [ "$channel" = persistent ]; then
+    frag="$(_runner_unit_fragment_path "$unit")"
+    # The installed station belongs to whichever tree wrote it; starting another
+    # chain's station here would register a foreign executor against this slot's
+    # api port and steal its claim rows (R47 owner rule).
+    local frag_wdir
+    frag_wdir="$(grep -m1 '^WorkingDirectory=' "$frag" 2>/dev/null | cut -d= -f2-)"
+    if [ -n "$frag_wdir" ] && [ "$frag_wdir" != "$REPO_ROOT" ]; then
+      say "$WINDOW_TAG: FAIL runner unit $unit is installed for another worktree (WorkingDirectory=$frag_wdir) — owner conflict, resolve the slot claim before launching the window"
+      return 1
+    fi
+    say "$WINDOW_TAG: runner $unit has a persistent station unit -> systemctl start (a transient clone of the same name would be refused)"
+    systemctl --user start "$unit.service" \
+      || { say "$WINDOW_TAG: FAIL persistent station start refused"; return 1; }
+  else
+    say "$WINDOW_TAG: runner $unit absent -> launching this chain's executor station"
+    systemd-run --user --collect --unit="$unit" /usr/bin/bash -c \
+      "export PATH=\"\$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:\${PATH:-}\"; cd $REPO_ROOT; . tools/ops/load_chain_env.sh; export EXECUTOR_NAME=executor-\${TP_CHAIN_NAME:-chain}-slot${SLOT}; exec /usr/bin/python3 -u executor/runner.py >> /tmp/testpike-svc-runner-slot${SLOT}.log 2>&1" \
+      || { say "$WINDOW_TAG: FAIL runner launch refused"; return 1; }
+  fi
   local elapsed=0 deadline=${TP_RUNNER_BOOT_DEADLINE_S:-90}
   while [ "$elapsed" -lt "$deadline" ]; do
     pid=$(systemctl --user show "$unit.service" -p MainPID --value)

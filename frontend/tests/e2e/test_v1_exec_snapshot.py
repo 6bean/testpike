@@ -7,11 +7,10 @@ from conftest import (
     BASE_URL,
     MOUNT_BUDGET_MS,
     assert_no_errors,
-    inject_token,
-    nav_to,
     sql_query,
 )
 from playwright.sync_api import expect
+from exec_page_support import open_exec_task_table
 
 pytestmark = pytest.mark.timeout(900)
 
@@ -62,16 +61,9 @@ def _trial_run_and_wait(api, pid, case_id, timeout=240):
 
 
 def _open_task_detail(page, proj_name, tid):
-    inject_token(page)
-    nav_to(page, "执行与试运行", "/execution", '[data-test="execution-root"]', submenu="执行测试")
-    page.locator('[data-test="project-ctx-select"]').click()
-    option = page.locator(".el-select-dropdown:visible .el-select-dropdown__item:visible").filter(has_text=proj_name).first
-    expect(option).to_be_visible(timeout=5000)
-    option.click()
-    table = page.locator('[data-test="exec-task-table"]')
-    expect(table).to_be_visible(timeout=15000)
+    table = open_exec_task_table(page, proj_name)
     row = table.locator("tbody tr").filter(has_text=f"#{tid}").first
-    expect(row).to_contain_text("失败", timeout=20000)
+    expect(row).to_contain_text("失败", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
     row.locator('[data-test="exec-task-detail"]').click()
     dlg = page.locator('[data-test="exec-detail-dialog"]')
     expect(dlg).to_be_visible(timeout=MOUNT_BUDGET_MS)

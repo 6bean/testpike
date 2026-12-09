@@ -28,6 +28,7 @@ import time
 import pytest
 from conftest import BASE_URL, MOUNT_BUDGET_MS, assert_no_errors, sql_query
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
+from perf_wizard_support import drive_gate_to_submit
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(600)
@@ -229,15 +230,7 @@ def test_t443_set_import_worst_scale(logged_in, collectors, api_client, t443_env
     page.locator('[data-test="pw-next"]').click()
     expect(page.locator('[data-test="pw-step-sla"]')).to_be_visible()
     page.locator('[data-test="pw-next"]').click()
-    expect(page.locator('[data-test="pw-step-gate"]')).to_be_visible()
-    page.locator('[data-test="pw-isolation"]').click()
-    page.locator('.el-select-dropdown:visible .el-select-dropdown__item',
-                 has_text="压测标记头隔离").first.click()
-    page.locator('[data-test="pw-precheck"]').click()
-    expect(page.locator('[data-test="pw-gate-result"]')).to_be_visible(timeout=20000)
-    page.locator('[data-test="pw-next"]').click()
-    expect(page.locator('[data-test="pw-step-confirm"]')).to_be_visible()
-    page.locator('[data-test="pw-submit"]').click()
+    drive_gate_to_submit(page)
     expect(page.locator('.el-message--success')).to_be_visible(timeout=30000)
 
     # ---- DB reconciliation: frozen order + header merge (set default, request wins) ----

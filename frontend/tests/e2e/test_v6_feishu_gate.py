@@ -4,6 +4,7 @@ from playwright.sync_api import expect
 
 from conftest import BASE_URL, assert_no_errors, inject_token, nav_to, pick_project_in_header
 from conftest import MOUNT_BUDGET_MS
+from project_row_support import search_project_row, submit_toggle_and_persist
 
 PROJ_SWITCH = '[data-test="project-feishu-gate-switch"]'
 BATCH_SWITCH = '[data-test="batch-feishu-gate-switch"]'
@@ -22,16 +23,6 @@ def _echo_flag(api, pid):
     return api.get(f"/projects/{pid}").json()["data"].get("notifyFeishu")
 
 
-def _search_project_row(page, name):
-    page.goto(f"{BASE_URL}/#/projects", wait_until="domcontentloaded")
-    expect(page.locator('[data-test="project-table"]')).to_be_visible(timeout=15000)
-    page.fill('input[data-test="project-search"]', name)
-    page.press('input[data-test="project-search"]', "Enter")
-    row = page.locator('[data-test="project-table"] tbody tr').filter(has_text=name).first
-    expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)
-    return row
-
-
 def _inject_and_goto(page, menu_text, url_fragment, marker, submenu=None):
     pass
     inject_token(page)
@@ -45,21 +36,12 @@ def test_v6_project_feishu_switch_roundtrip(page, collectors, api_client, uniq):
         assert _echo_flag(api_client, pid) == 0, "新建项目默认应为关（V86 default 0）"
         _inject_and_goto(page, "项目管理", "/projects",
                          '[data-test="project-table"]', submenu="系统管理")
-        row = _search_project_row(page, name)
+        row = search_project_row(page, name)
         row.locator('[data-test="ra-edit"]').click()
         sw = page.locator(PROJ_SWITCH)
         expect(sw).to_be_visible(timeout=5000)
         assert "is-checked" not in (sw.get_attribute("class") or ""), "初始应为关态"
-        sw.click()
-        assert "is-checked" in (sw.get_attribute("class") or ""), "点击后应翻为开"
-        with page.expect_response(
-                lambda r: r.request.method == "PUT" and f"/api/v1/projects/{pid}" in r.url):
-            page.click('button[data-test="project-submit"]')
-        expect(page.locator(".el-message--success").first).to_be_visible(timeout=5000)
-        assert _echo_flag(api_client, pid) == 1, "PUT 后 GET 回显应为 1（真落库）"
-        row = _search_project_row(page, name)
-        row.locator('[data-test="ra-edit"]').click()
-        expect(sw).to_be_visible(timeout=5000)
+        submit_toggle_and_persist(page, api_client, pid, name, sw, _echo_flag)
         assert "is-checked" in (sw.get_attribute("class") or ""), "reload 后重开弹窗应为开态"
         sw.click()
         page.click('button[data-test="project-submit"]')

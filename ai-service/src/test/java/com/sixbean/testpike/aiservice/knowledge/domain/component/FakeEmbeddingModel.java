@@ -12,14 +12,33 @@ import java.util.List;
 
 public class FakeEmbeddingModel implements EmbeddingModel {
 
-    
+    /**
+     * Fallback width for standalone unit tests that never write to the vector
+     * table. Database-backed tests must build the fake from the configured
+     * embedding dimension (llm.embedding.dimension), which the production
+     * KnowledgeVectorStoreConfig cross-checks against the live column width,
+     * so fixture vectors can never drift from the schema again.
+     */
     public static final int DIMENSION = 1536;
 
-    
+    private final int dimension;
+
     public volatile String failOnMarker;
 
-    private static float[] unitVector() {
-        float[] v = new float[DIMENSION];
+    public FakeEmbeddingModel() {
+        this(DIMENSION);
+    }
+
+    public FakeEmbeddingModel(int dimension) {
+        this.dimension = dimension;
+    }
+
+    public int getDimension() {
+        return dimension;
+    }
+
+    private float[] unitVector() {
+        float[] v = new float[dimension];
         v[0] = 1.0f;
         return v;
     }

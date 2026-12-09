@@ -6,6 +6,7 @@ import os
 
 import psycopg2
 from playwright.sync_api import expect
+from conftest import MOUNT_BUDGET_MS  # shared mount/navigate wait budget
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__),
                                          "..", "..", ".."))
@@ -87,7 +88,7 @@ def create_profile_via_ui(page, profile_name, start_url):
     form.locator("[data-test='profile-save-btn']").click()
     row = page.locator("[data-test='profile-table'] tr.el-table__row",
                        has_text=profile_name).first
-    expect(row).to_be_visible(timeout=10000)
+    expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)
     return row
 
 

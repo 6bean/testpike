@@ -6,6 +6,7 @@ import com.sixbean.testpike.core.knowledge.api.dto.KnowledgeChunkItem;
 import com.sixbean.testpike.core.knowledge.api.dto.KnowledgeDocDetail;
 import com.sixbean.testpike.core.knowledge.api.dto.KnowledgeHitInput;
 import com.sixbean.testpike.core.knowledge.api.dto.KnowledgeHitItem;
+import com.sixbean.testpike.core.support.KnowledgeChunkEmbeddingFixture;
 import com.sixbean.testpike.core.support.SharedDbFixtureSweep;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -74,7 +75,8 @@ class KnowledgeDocDetailTest {
     private String seedChunk(long docId, int chunkIndex, String content) {
         String chunkId = UUID.randomUUID().toString();
         jdbcTemplate.update("INSERT INTO knowledge.tp_knowledge_chunk (id, content, metadata, embedding) "
-                        + "VALUES (?::uuid, ?, ?::jsonb, ('[' || repeat('0,', 1535) || '0]')::vector)",
+                        + "VALUES (?::uuid, ?, ?::jsonb, "
+                        + KnowledgeChunkEmbeddingFixture.zeroVectorSql(jdbcTemplate) + ")",
                 chunkId, content,
                 "{\"doc_id\": " + docId + ", \"chunk_index\": " + chunkIndex
                         + ", \"lang\": \"zh-CN\", \"status\": \"ACTIVE\", \"title\": \"t-" + docId + "\"}");

@@ -23,7 +23,7 @@ from playwright.sync_api import expect
 
 pytestmark = [pytest.mark.timeout(600), pytest.mark.xdist_group("mock-plane-live")]
 
-from conftest import assert_no_errors, sql_query, MOUNT_BUDGET_MS
+from conftest import assert_no_errors, purge_project_child_rows, sql_query, MOUNT_BUDGET_MS
 from test_t365b_mock_ai_drafting import (
     MASTER_KEY, PROMPT, SUB_KEY, _configs, _job_status, _mk_project,
     _mk_space, _set_gate, _wb)
@@ -140,8 +140,7 @@ def test_mock_jobs_auto_follow_badge_progression_and_fixed_geometry(logged_in, a
             sql_query(f"DELETE FROM tp_mock_ai_job WHERE space_id = {space_id}; "
                       f"DELETE FROM tp_mock_stub WHERE space_id = {space_id}; "
                       f"DELETE FROM tp_mock_scenario WHERE space_id = {space_id}; "
-                      f"DELETE FROM tp_mock_space WHERE id = {space_id}; "
-                      f"DELETE FROM tp_user_project WHERE project_id = {pid}; "
-                      f"DELETE FROM tp_project WHERE id = {pid};")
+                      f"DELETE FROM tp_mock_space WHERE id = {space_id}; ")
+            purge_project_child_rows(pid)
         except Exception as exc:
             print(f"!! fixture sweep failed (manual check): {exc}")

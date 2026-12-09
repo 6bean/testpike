@@ -1,21 +1,17 @@
 import { computed, reactive, watch } from 'vue'
 
-
-
 export interface ColumnDef {
-  
   key: string
-  
   labelKey: string
-  
   width: number | null
+  /** Columns start hidden when false; a saved user config always wins over it. */
+  defaultVisible?: boolean
 }
 
 export interface ColumnState {
   key: string
   visible: boolean
   width: number | null
-  
   fixed: 'left' | null
 }
 
@@ -37,7 +33,6 @@ function load(viewKey: string): StoredConfig | null {
   }
 }
 
-
 export function useColumnConfig(viewKey: string, defs: ColumnDef[]) {
   const saved = load(viewKey)
   const savedMap = new Map((saved?.columns ?? []).map((c) => [c.key, c]))
@@ -54,7 +49,7 @@ export function useColumnConfig(viewKey: string, defs: ColumnDef[]) {
     const st = savedMap.get(k)
     merged.push({
       key: k,
-      visible: st ? st.visible : true,
+      visible: st ? st.visible : (def.defaultVisible ?? true),
       width: st ? st.width : def.width,
       fixed: st?.fixed ?? null,
     })
@@ -78,7 +73,6 @@ export function useColumnConfig(viewKey: string, defs: ColumnDef[]) {
 
   const defOf = (key: string): ColumnDef => defs.find((d) => d.key === key)!
 
-  
   const visibleColumns = computed(() =>
     state.columns
       .filter((c) => c.visible)
@@ -100,7 +94,6 @@ export function useColumnConfig(viewKey: string, defs: ColumnDef[]) {
     if (c) c.visible = !c.visible
   }
 
-  
   function move(key: string, top: boolean): void {
     const cols = state.columns
     const i = cols.findIndex((c) => c.key === key)
@@ -110,7 +103,6 @@ export function useColumnConfig(viewKey: string, defs: ColumnDef[]) {
     cols.splice(j, 0, c)
   }
 
-  
   function updateWidth(key: string, width: number): void {
     const c = state.columns.find((x) => x.key === key)
     if (c) c.width = Math.max(60, Math.round(width))
@@ -120,13 +112,11 @@ export function useColumnConfig(viewKey: string, defs: ColumnDef[]) {
     state.density = d
   }
 
-  
   function reset(): void {
-    state.columns = defs.map((d) => ({ key: d.key, visible: true, width: d.width, fixed: null }))
+    state.columns = defs.map((d) => ({ key: d.key, visible: d.defaultVisible ?? true, width: d.width, fixed: null }))
     state.density = 'default'
   }
 
-  
   function toggleFixed(key: string): void {
     const c = state.columns.find((x) => x.key === key)
     if (c) c.fixed = c.fixed === 'left' ? null : 'left'

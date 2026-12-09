@@ -4,7 +4,7 @@ import uuid
 import pytest
 from playwright.sync_api import expect
 
-from conftest import nav_to, row_cmd, assert_no_errors, BASE_URL
+from conftest import nav_to, row_cmd, assert_no_errors, BASE_URL, MOUNT_BUDGET_MS
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 
@@ -47,7 +47,7 @@ def _open_req_page(page):
     # Requirement ledger re-anchored: standalone /requirements page, the
     # menu leaf navigates straight to it. Same spectrum as k7.
     nav_to(page, "需求点管理", "/requirements", '[data-test="req-page"]', submenu="设计用例")
-    expect(page.locator('[data-test="project-ctx-select"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="project-ctx-select"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
 
 def test_f6_requirement_crud(logged_in, api_client, collectors, uniq):

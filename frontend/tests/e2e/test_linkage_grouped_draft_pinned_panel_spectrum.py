@@ -179,7 +179,7 @@ def test_case_edit_fans_out_to_grouped_card_and_one_key_accept(page, collectors,
         expect(ttl).to_be_visible(timeout=MOUNT_BUDGET_MS)
         assert_no_errors(collectors, "spectrum: one-shot ticket opened")
         page.locator("[data-test='draft-group-apply']").click()
-        expect(page.locator("[data-test='draft-group-receipt']")).to_be_visible(timeout=20000)
+        expect(page.locator("[data-test='draft-group-receipt']")).to_be_visible(timeout=MOUNT_BUDGET_MS)
         assert_no_errors(collectors, "spectrum: group applied, receipt shown")
 
         # --- server-side convergence: enumeration empty + impact consumed ---

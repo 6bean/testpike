@@ -305,7 +305,7 @@ def test_r81_dead_letter_doors_spectrum(logged_in, collectors):
     try:
         page.goto(f"{BASE_URL}/#/mq-dead-letter", wait_until="domcontentloaded")
         page.reload(wait_until="domcontentloaded")
-        page.locator(PAGE_ROOT).wait_for(state="visible", timeout=20000)
+        page.locator(PAGE_ROOT).wait_for(state="visible", timeout=MOUNT_BUDGET_MS)
 
         queue_row = page.locator(
             f'[data-test="dead-letter-queue-table"] .el-table__row:has-text("{PROBE_QUEUE}")').first

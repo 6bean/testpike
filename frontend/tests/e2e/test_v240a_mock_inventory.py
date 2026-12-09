@@ -18,8 +18,14 @@ Rows are torn down for real; assert_no_errors bundles the 4xx/5xx, console
 error/warn and browser-issues zero-tolerance gates.
 """
 from playwright.sync_api import expect
+import pytest
 
 from conftest import BASE_URL, MOUNT_BUDGET_MS, assert_no_errors, sql_query
+
+# Shares the mock AI gate owner group with the sibling spectra that flip
+# ai.mock.enabled: filing here while a toggler has the gate closed answers
+# 403, so the suites must never overlap on the wall clock under xdist.
+pytestmark = pytest.mark.xdist_group("mock-plane-live")
 
 ENDPOINTS_URL = f"{BASE_URL}/#/mock/endpoints"
 

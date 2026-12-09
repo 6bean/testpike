@@ -19,7 +19,42 @@
 # directory" and a false "launched" line when the caller left it unset).
 REPO_ROOT="${REPO_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
 
-TP_JAVA_OPTS="${TP_JAVA_OPTS:--XX:TieredStopAtLevel=1}"   # dev JVM flags, same values spring-boot:run used
+# Per-module JVM flags. One ceiling for every service is wrong in both
+# directions: a bare JVM reserves 1/4 of the guest (3.6 GiB of this 14 GB WSL
+# balloon) no matter what the service does, while the modules differ by an
+# order of magnitude in what they actually hold. Live heaps measured during a
+# full-spectrum window: api 36, mock 67, admin 105, core 175, ai-service 245
+# MiB. The ceilings below leave 2-4x the measured working set, and the whole
+# stack's worst case becomes ~3.3 GiB instead of 18 GiB unbounded.
+# Precedence: TP_JAVA_OPTS_<MODULE> > TP_JAVA_OPTS > these defaults. Both
+# overrides are deliberate acts: raise one when a window proves the module's
+# ceiling short (e.g. big-document extraction), never as a blanket shrug.
+TP_JAVA_COMMON="${TP_JAVA_COMMON:--XX:TieredStopAtLevel=1}"
+
+tp_java_opts_for() { # module -> JVM flags for that module's JVM
+    local module="$1" key override
+    key="TP_JAVA_OPTS_$(printf '%s' "$module" | tr 'a-z-' 'A-Z_')"
+    override="${!key:-}"
+    if [ -n "$override" ]; then printf '%s' "$override"; return; fi
+    if [ -n "${TP_JAVA_OPTS:-}" ]; then printf '%s' "$TP_JAVA_OPTS"; return; fi
+    case "$module" in
+        # Request/response bridge: controllers plus Feign pass-through, no
+        # large in-memory buffers. 105 MiB measured, 512 MiB ceiling.
+        admin)       printf '%s' "$TP_JAVA_COMMON -Xms128m -Xmx512m" ;;
+        # Open API surface: thin routing and DTO mapping, 36 MiB measured.
+        api)         printf '%s' "$TP_JAVA_COMMON -Xms128m -Xmx384m" ;;
+        # Business services, schedulers and report assembly: 175 MiB measured,
+        # needs headroom for Excel/JSON assembly under load.
+        core)        printf '%s' "$TP_JAVA_COMMON -Xms256m -Xmx1g" ;;
+        # LLM orchestration and document parsing: 245 MiB measured; large
+        # prompts and extraction payloads are the one place this stack grows.
+        ai-service)  printf '%s' "$TP_JAVA_COMMON -Xms256m -Xmx1g" ;;
+        # Stub responses and resident load: 67 MiB measured.
+        mock-server) printf '%s' "$TP_JAVA_COMMON -Xms128m -Xmx384m" ;;
+        # Unknown module: middle of the road rather than a 3.6 GiB ceiling.
+        *)           printf '%s' "$TP_JAVA_COMMON -Xms256m -Xmx1g" ;;
+    esac
+}
 
 # Continuous-log governance : one service = one role log, and every
 # append-only log gets a capped archive roll instead of a history-wiping
@@ -141,11 +176,11 @@ tp_start() { # module port logfile [extra spring args...]
     boot_anchor="$(tp_log_anchor "$log")"
     jar="$(tp_ensure_jar "$module")" || return 1
     [ -n "$jar" ] || { echo "LAUNCH_ABORT $module produced no jar" >&2; return 1; }
-    ( cd "$REPO_ROOT" && nohup java $TP_JAVA_OPTS -jar "$jar" \
+    ( cd "$REPO_ROOT" && nohup java $(tp_java_opts_for "$module") -jar "$jar" \
         --server.port="$port" "$@" >> "$log" 2>&1 & )
     echo "$module launched via jar (port=$port log=$log jar=$jar)"
     sleep 2
-    pgrep -f "java $TP_JAVA_OPTS -jar .*testpike-${module}-" >/dev/null \
+    pgrep -f "java .*-jar .*testpike-${module}-" >/dev/null \
       || { echo "LAUNCH_ABORT $module java process died within 2s (see $log)" >&2; return 1; }
     tp_wait_boot "$module" "$port" "$log" "$boot_anchor"
 }
@@ -173,7 +208,7 @@ tp_liveness_ok() { # module [unit] -> 0 while the booting process/unit is still 
     if [ -n "${2:-}" ]; then
         systemctl --user is-active "$2" >/dev/null 2>&1
     else
-        pgrep -f "java $TP_JAVA_OPTS -jar .*testpike-$1-" >/dev/null 2>&1
+        pgrep -f "java .*-jar .*testpike-$1-" >/dev/null 2>&1
     fi
 }
 
@@ -425,7 +460,7 @@ tp_start_unit() { # module port logfile [extra spring args...]
     # boot verdict reads — a journal-only message would make "read the log tail"
     # blind to exactly the failure class this rule exists to catch.
     systemd-run --user --collect --unit="$unit" /usr/bin/env bash -c \
-        "{ cd '$REPO_ROOT' && . '$REPO_ROOT/tools/ops/load_chain_env.sh' && { [ -z '${TP_SLOT_ENV}' ] || [ ! -f '${TP_SLOT_ENV}' ] || . '${TP_SLOT_ENV}'; } && . '$REPO_ROOT/tools/ops/service_launcher.sh' && { tp_precheck_required_env '$module' || exit 9; } && exec java $TP_JAVA_OPTS -jar '$jar' --server.port='$port' $*; } >> '$log' 2>&1" \
+        "{ cd '$REPO_ROOT' && . '$REPO_ROOT/tools/ops/load_chain_env.sh' && { [ -z '${TP_SLOT_ENV}' ] || [ ! -f '${TP_SLOT_ENV}' ] || . '${TP_SLOT_ENV}'; } && . '$REPO_ROOT/tools/ops/service_launcher.sh' && { tp_precheck_required_env '$module' || exit 9; } && exec java \$(tp_java_opts_for '$module') -jar '$jar' --server.port='$port' $*; } >> '$log' 2>&1" \
         >/dev/null 2>&1 || { echo "LAUNCH_ABORT $module transient unit spawn failed" >&2; return 1; }
     echo "$module launched via transient unit $unit (port=$port log=$log)"
     sleep 2
@@ -439,11 +474,59 @@ tp_start_unit() { # module port logfile [extra spring args...]
 # the channel (defect 29 evidence, 2026-11). The unit keeps its lifecycle
 # independent from whoever boots it; defaults are pinned through the same
 # single-source injection helper as the nohup path.
-tp_start_mock_unit() { # port [logfile]
-    local port="$1" log="${2:-/tmp/testpike-svc-mock-server.log}"
+tp_start_mock_unit() { # port [logfile] [extra spring args...]
+    local port="$1"; shift
+    local log="/tmp/testpike-svc-mock-server.log"
+    [ "$#" -gt 0 ] && { log="$1"; shift; }
     local -a _mock_defaults=()
-    mapfile -t _mock_defaults < <(tp_mock_default_args "")
-    tp_start_unit mock-server "$port" "$log" "${_mock_defaults[@]}"
+    # Defaults are computed against the caller's own flags so an explicitly
+    # pinned space-key/core-base from a fixture never gets duplicated
+    # (last-wins silently re-pointed resident planes in the mvn era).
+    mapfile -t _mock_defaults < <(tp_mock_default_args "$@")
+    tp_start_unit mock-server "$port" "$log" "${_mock_defaults[@]}" "$@"
+}
+
+# Demo fixture site (executor/serve_fixtures.py, port 8899 on purpose kept
+# off the slot band by scripts/slot_topology.py). Windows must never launch
+# it with a detached `setsid ... &` orphan (R57: no paired recycle at the
+# creation point); the transient-unit channel gives ownership, log placement
+# and a same-channel stop for the window-close reclaim.
+tp_fixture_station_unit() { echo "tp-fixture-station-slot${TP_CHAIN_SLOT:-0}"; }
+
+tp_start_fixture_station_unit() { # [port] -> idempotent bring-up on the unit channel
+    local port="${1:-${TP_FIXTURE_SITE_PORT:-8899}}"
+    local unit log deadline
+    unit="$(tp_fixture_station_unit)"
+    log="/tmp/testpike-fixture-station-slot${TP_CHAIN_SLOT:-0}.log"
+    if curl -fsS -o /dev/null -m 2 "http://127.0.0.1:${port}/login"; then
+        echo "STATION_ALIVE ${port} (no launch, existing owner kept)"
+        return 0
+    fi
+    # A stale --collect unit can still hold the name; restart re-arms it.
+    # The station reads its database handle from DB_TARGET_*/DB_PASSWORD, and a
+    # systemd --user unit does not inherit this shell's environment, so the
+    # chain configuration must be loaded inside the unit command itself (same
+    # shape as the journey-window recipes that launch this script inline).
+    systemd-run --user --collect --unit="$unit" \
+        --working-directory="$REPO_ROOT" \
+        /bin/bash -c "export PATH=/usr/local/bin:/usr/bin:/bin:\${PATH:-}; . tools/ops/load_chain_env.sh || exit 1; exec /usr/bin/python3 -u executor/serve_fixtures.py >> '$log' 2>&1" \
+        || systemctl --user restart "$unit" >/dev/null 2>&1 || true
+    deadline=$(( $(date +%s) + ${TP_FIXTURE_STATION_BOOT_S:-30} ))
+    while [ "$(date +%s)" -lt "$deadline" ]; do
+        if curl -fsS -o /dev/null -m 2 "http://127.0.0.1:${port}/login"; then
+            echo "STATION_UP ${port} unit=$unit log=$log"
+            return 0
+        fi
+        sleep 0.5
+    done
+    echo "STATION_REFUSED port=${port} unit=${unit}.service log=${log} boot_budget_s=${TP_FIXTURE_STATION_BOOT_S:-30} recipe=tools/ops/service_launcher.sh tp_start_fixture_station_unit" >&2
+    return 1
+}
+
+tp_stop_fixture_station_unit() { # window-close reclaim, only this chain's unit name
+    local unit; unit="$(tp_fixture_station_unit)"
+    systemctl --user stop "$unit" >/dev/null 2>&1 || true
+    echo "STATION_STOPPED ${unit}"
 }
 
 tp_start_vite_unit() { # port logfile

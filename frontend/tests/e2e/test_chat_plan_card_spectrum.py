@@ -42,7 +42,8 @@ from playwright.sync_api import expect
 # two live streamed turns on the shared LLM loop.
 pytestmark = [pytest.mark.timeout(420), pytest.mark.xdist_group("ai-chat-exec-switch")]
 
-CORE_BASE = "http://localhost:8083"
+from conftest import core_base_url  # slot-aware core endpoint, shipped default 8083
+CORE_BASE = core_base_url()
 
 # Distinctive step titles: the composed message is asserted on the ledger,
 # so an ordering/tick mix-up can never pass by coincidence.

@@ -21,7 +21,7 @@ demo projects clean. 17 doc TC-V16-02 / 18 doc IT-PROJ-15.
 """
 import json
 
-from conftest import (
+from conftest import (MOUNT_BUDGET_MS, 
     ADMIN_PASSWORD,
     ADMIN_USERNAME,
     BASE_URL,
@@ -79,7 +79,7 @@ def test_t391_proj_ctx_four_step_journey(logged_in, collectors, api_client, uniq
         # The '+N' summary popover and the aggregate column are retired under
         # the single-select contract; the trigger shows the picked name only.
         _pick_in_header(page, name_p)
-        expect(_header_summary(page)).to_contain_text(name_p, timeout=10000)
+        expect(_header_summary(page)).to_contain_text(name_p, timeout=MOUNT_BUDGET_MS)
         expect(_header_summary(page)).not_to_contain_text("+1")
 
         page.goto(TAGS_URL, wait_until="domcontentloaded")

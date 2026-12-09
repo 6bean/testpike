@@ -69,7 +69,7 @@ def _action_json_33(case_id, title):
     return json.dumps({
         "version": "v2", "caseId": case_id, "title": title, "endType": "mobile",
         "steps": steps,
-        "env": {"ENV": "dev", "PACK": "w5-spec", "DATA": "pool-a"},
+        "env": {"ENV": "dev", "DATA": "pool-a"},
     }, ensure_ascii=False)
 
 

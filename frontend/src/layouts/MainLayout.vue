@@ -68,6 +68,7 @@
           <AppBreadcrumb :items="breadcrumbItems" class="header-breadcrumb" />
         </div>
         <div class="header-right">
+          <div class="header-ctx-group" data-test="header-ctx-group">
  <!-- Header global project context (single-select contract): the visible-project
  dropdown sits directly on the bar, picking a project takes effect immediately;
  pick once and every page inherits, persisted per user, invisible-domain pruning
@@ -113,6 +114,8 @@
             </el-button>
           </span>
  
+          </div>
+
           <div class="gs-trigger" data-test="global-search-trigger" @click="searchVisible = true">
             <el-icon :size="14"><Search /></el-icon>
             <span class="gs-trigger-text">{{ t('layout.search') }}</span>
@@ -137,9 +140,15 @@
             popper-class="notif-popover"
           >
             <template #reference>
-              <el-badge :value="unreadCount" :hidden="unreadCount === 0" :max="99" class="notif-badge" data-test="notif-bell">
-                <el-icon class="header-icon" :size="18"><Bell /></el-icon>
-              </el-badge>
+              <el-tooltip
+                data-test="notif-unread-tooltip"
+                placement="bottom"
+                :content="unreadCount > 0 ? t('layout.notifUnreadTip', { n: unreadCount }) : t('layout.notifNoUnread')"
+              >
+                <el-badge :value="unreadCount" :hidden="unreadCount === 0" :max="99" class="notif-badge" data-test="notif-bell">
+                  <el-icon class="header-icon" :size="18"><Bell /></el-icon>
+                </el-badge>
+              </el-tooltip>
             </template>
             <div class="notif-panel" data-test="notif-panel">
               <div class="notif-panel-header">
@@ -388,8 +397,14 @@ const projCtx = useProjectContextStore()
 // are pruned through the store's inScope() single source (lens off = untouched).
 const progCtx = useProgramContextStore()
 
+// Newest-first window: the login snapshot arrives oldest-first and the option
+// list is capped at a bounded render window, so a project created moments ago
+// would sit outside the browse set and never surface without typing. Sorting
+// by id descending (tp_project ids are monotonic identity values) puts the
+// recently created projects, which are the most likely picks, inside the window.
 const projCtxOptions = computed<ProjectOption[]>(() =>
-  authStore.projects
+  [...authStore.projects]
+    .sort((a, b) => b.projectId - a.projectId)
     .map((p) => ({ projectId: p.projectId, projectName: p.projectName, projectCode: p.projectCode }))
     .filter((p) => progCtx.inScope(p.projectId)),
 )
@@ -881,6 +896,17 @@ body.is-resizing-sidebar .el-aside {
   display: flex;
   align-items: center;
   gap: 16px;
+}
+
+/* Header context grouping: the program/project switchers read as one cluster
+   separated from the search/theme/notification/avatar icon set by a divider,
+   so a stray click near the icons cannot land on the project switcher. */
+.header-ctx-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding-right: 16px;
+  border-right: 1px solid var(--tp-border, rgb(128 128 128 / 22%));
 }
 /* Header project context (single-select): icon + dropdown on the bar; long
    project names ellipsize inside el-select itself */

@@ -108,7 +108,7 @@ def test_w1b_spec_import_wizard(page, collectors, api_client, uniq):
 
         dialog.locator('[data-test="spec-import-apply-btn"]').click()
         done = dialog.locator('[data-test="spec-import-done-created"]')
-        expect(done).to_be_visible(timeout=20000)
+        expect(done).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(done).to_contain_text("已写入 2 个请求")
         dialog.locator('[data-test="spec-import-close-btn"]').click()
         expect(dialog).not_to_be_visible(timeout=5000)

@@ -19,11 +19,12 @@ from conftest import (
 from conftest import (
     seed_project as _seed_project,
 )
+from conftest import core_base_url  # slot-aware core endpoint, shipped default 8083
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(300)
 
-CORE_BASE = "http://localhost:8083"
+CORE_BASE = core_base_url()
 
 
 def test_chat_flow_guide_buttons_open_target_page_anchored_by_case(

@@ -27,6 +27,6 @@ public final class ExcelTemplateBuilder {
         }
         example.add(exampleRow);
         EasyExcel.write(baos).head(head).sheet(sheetName).doWrite(example);
-        return baos.toByteArray();
+        return XlsxDefaultCellStylePatch.apply(baos.toByteArray());
     }
 }

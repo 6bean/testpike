@@ -28,6 +28,7 @@ from conftest import (
     assert_no_errors,
     inject_user_token,
 )
+from conftest import MOUNT_BUDGET_MS  # shared mount/navigate wait budget
 from doc_page_fixtures import (
     DOC_PAGE,
     keyword_rows,
@@ -170,7 +171,7 @@ def test_joint_extract_conflict_adoption_journey(page, collectors, api_client, u
             f"{extract_requests}")
         wait_success_toast(page)
         preview = page.locator('[data-test="extract-dialog"]')
-        expect(preview).to_be_visible(timeout=10000)
+        expect(preview).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # -- stage 4 (real round): the primary document is the lowest-id
         # member (document A); the LLM+scanner pass must book the conflicts.

@@ -1,7 +1,6 @@
 import pytest
+from conftest import BASE_URL, MOUNT_BUDGET_MS, assert_no_errors
 from playwright.sync_api import expect
-
-from conftest import BASE_URL, assert_no_errors
 
 # Factory project "system built-in" keeps a binding to a deleted model config;
 # the dangling ledger lists it as project 201037 -> config 4732. Read-only
@@ -21,7 +20,7 @@ def model_tab(logged_in):
     # cold-compile noise, not the product behaviour asserted below.
     expect(page.locator('[data-test="env-table"]')).to_be_visible(timeout=30000)
     page.get_by_role("tab", name="大模型").click()
-    expect(page.locator('[data-test="llm-config-select"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="llm-config-select"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     return page
 
 

@@ -25,7 +25,7 @@ error/warning, browser Issues (assert_no_errors bundles all three).
 """
 import os
 
-from conftest import hard_goto, sql_query, MOUNT_BUDGET_MS
+from conftest import hard_goto, sql_query, MOUNT_BUDGET_MS, chunk_vector_dims
 from r81_doors_shared import (  # noqa: F401  (single-source preamble)
     ADMIN_PASSWORD,
     BASE_URL,
@@ -53,7 +53,7 @@ def _seed_doc(pid: int, case_id: int, uniq: str) -> int:
             f"'{{\"doc_id\":\"{doc_id}\",\"case_id\":\"{case_id}\",\"source_type\":\"TEST_CASE\","
             f"\"project_id\":\"{pid}\",\"title\":\"R81KBdoc_{uniq}\",\"chunk_index\":\"{idx}\","
             f"\"lang\":\"java\",\"status\":\"ACTIVE\",\"pack_id\":\"0\",\"excellent\":false}}'::jsonb,"
-            "('[0' || repeat(',0',1535) || ']')::vector)")
+            f"('[0' || repeat(',0',{chunk_vector_dims() - 1}) || ']')::vector)")
     for _ in range(3):
         sql_query(
             "INSERT INTO tp_knowledge_hit (doc_id,task_id,scene,chunk_ids)"

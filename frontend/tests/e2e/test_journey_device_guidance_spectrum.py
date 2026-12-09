@@ -126,7 +126,7 @@ def test_device_journey_guidance_and_true_path_count_move(page, collectors, api_
         page.locator('[data-test="menu-dashboard"]').first.click()
         expect(page.locator('[data-test="journey-cards-row"]')).to_be_visible(timeout=15000)
         guide_after = page.locator('[data-test="journey-card-reserve-device"] [data-test="journey-device-guide"]')
-        expect(guide_after).to_have_count(0, timeout=20000)
+        expect(guide_after).to_have_count(0, timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="journey-step-reserve-device-devices"].step-done')).to_be_visible(timeout=5000)
         assert page.locator('[data-test="journey-step-need-device-reserve-device-devices"]').count() == 0
     finally:

@@ -102,10 +102,10 @@ class LlmConfigServiceRebindTriggerTest {
 
     @Test
     void unbindToDefaultless_dispatchesWithNullCandidate() {
-        // Baseline-aware: the generation install-default row seeded by
-        // tools/verification/seed_slot_llm_default.py is resident shared baseline (R37);
-        // park it around this body instead of deleting it, then restore in finally.
-        LlmConfigSharedDbFixture.withParkedGenerationInstallDefaults(jdbcTemplate, () -> {
+        // Baseline-aware: install defaults, admin-registered models and residue
+        // all share the generation domain (R37/R93), so park the whole domain
+        // around this body instead of deleting anything, then restore in finally.
+        LlmConfigSharedDbFixture.withParkedGenerationDomain(jdbcTemplate, () -> {
             long modelA = createModel("route-a");
             llmConfigService.updateProjectConfig(5L, projectId, modelA);
             clearInvocations(rebindReplayTrigger);

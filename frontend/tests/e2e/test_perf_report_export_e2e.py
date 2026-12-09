@@ -16,7 +16,7 @@ Parallel safety: uniq throwaway project (demo/sample projects never touched).
 import uuid
 
 import pytest
-from conftest import BASE_URL, assert_no_errors, sql_query, MOUNT_BUDGET_MS
+from conftest import (BASE_URL, assert_no_errors, sql_query, MOUNT_BUDGET_MS, perf_fixture_env_row, perf_fixture_report_rows, sweep_perf_report_fixture)
 from playwright.sync_api import expect
 
 pytestmark = [pytest.mark.timeout(240), pytest.mark.xdist_group("perf-export")]
@@ -40,26 +40,14 @@ def test_perf_report_export_pdf_and_html(logged_in, api_client, collectors):
     pid = pid["id"] if isinstance(pid, dict) else pid
     run_id = None
     scen_id = None
+    env_created_id = None
     try:
-        env_id = sql_query(
-            f"SELECT id FROM tp_project_env WHERE project_id = {pid} ORDER BY id LIMIT 1") \
-            or sql_query("SELECT id FROM tp_project_env ORDER BY id LIMIT 1")
+        # Fresh slot databases carry no environment rows, so the scenario
+        # anchor must be fixture-owned: reuse a project env when present,
+        # otherwise build one throwaway row and sweep it by id in finally.
+        env_id, env_created_id = perf_fixture_env_row(sql_query, pid, MARKER)
 
-        def insert_id(stmt: str) -> int:
-            return int(sql_query(stmt).splitlines()[0])
-
-        scen_id = insert_id(
-            f"INSERT INTO tp_perf_scenario(project_id, env_id, name, pressure_model, "
-            f"pressure_config, steps_json) VALUES ({pid}, {env_id}, '{MARKER}', "
-            f"'CONSTANT_RPS', '{{\"vus\":1}}', '[]') RETURNING id")
-        run_id = insert_id(
-            f"INSERT INTO tp_perf_run(scenario_id, project_id, status, pressure_snapshot) "
-            f"VALUES ({scen_id}, {pid}, 3, "
-            f"'{{\"fixture\":\"{MARKER}\",\"dslHash\":\"{MARKER}h\"}}') RETURNING id")
-        sql_query("INSERT INTO tp_perf_metric(run_id, project_id, second_offset, rps, p95_ms, "
-                  "error_rate, req_count, fail_count, error_class, step_key) VALUES "
-                  f"({run_id}, {pid}, 0, 100, 500, 0.04, 100, 4, "
-                  f"'{{\"timeout\":7,\"http5xx\":2}}', '')")
+        scen_id, run_id = perf_fixture_report_rows(sql_query, pid, env_id, MARKER)
 
         page.goto(f"{BASE_URL}/#/perf/run/{run_id}?projectId={pid}",
                   wait_until="domcontentloaded")
@@ -116,15 +104,8 @@ def test_perf_report_export_pdf_and_html(logged_in, api_client, collectors):
 
         assert_no_errors(collectors, "perf report export pdf/html")
     finally:
-        try:
-            if run_id:
-                sql_query(f"DELETE FROM tp_perf_metric WHERE run_id = {run_id}")
-                sql_query(f"DELETE FROM tp_perf_run WHERE id = {run_id}")
-            if scen_id:
-                sql_query(f"DELETE FROM tp_perf_scenario WHERE id = {scen_id}")
-            api_client.delete(f"/projects/{pid}/purge?force=true")
-        except Exception as e:  # noqa: BLE001
-            print(f"!! fixture sweep failed (manual check): {e}")
+        sweep_perf_report_fixture(api_client, sql_query, pid,
+                                  env_created_id, run_id, scen_id)
         left = int(sql_query(
             f"SELECT count(*) FROM tp_perf_scenario WHERE name LIKE '%{MARKER}%'"))
         assert left == 0, f"fixture residue: {left} scenario rows"

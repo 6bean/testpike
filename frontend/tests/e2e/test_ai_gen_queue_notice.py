@@ -17,11 +17,13 @@ Cost discipline: one batch of six short requirements, stopped through the
 cancel door right after the observation windows, mirroring the queue
 recovery spectrum.
 """
+import re
 import time
 
 from conftest import (ADMIN_PASSWORD, ADMIN_USERNAME, BASE_URL, _set_sys_config_value,
                       assert_no_errors, get_sys_config_value, inject_user_token,
                       purge_project)
+from conftest import MOUNT_BUDGET_MS  # shared mount/navigate wait budget
 from issues_monitor import assert_no_browser_issues
 
 NOTICE = '[data-test="ai-gen-queue-notice"]'
@@ -92,7 +94,22 @@ def test_backlog_notice_shows_three_parts_and_clears_after_settle(page, collecto
         loc = page.locator(NOTICE)
         expect(loc).to_be_visible(timeout=15000)
         shown = loc.inner_text().strip()
-        assert shown == notice.strip(), f"browser text diverged from server text:\n{shown}\n{notice}"
+        # The queue numbers are live values: workers drain the backlog
+        # between the API snapshot and this render (observed 6 -> 2 waiting
+        # for this batch under host load). The single-source contract binds
+        # the wording, not the drifting counters: with digits masked the
+        # browser sentence must equal the server sentence, and the waiting
+        # count for this batch (second slot, backlog comes first) may only
+        # shrink between the two reads, never grow.
+        assert re.sub(r"\d+", "#", shown) == re.sub(r"\d+", "#", notice.strip()), (
+            f"browser wording diverged from server sentence:\n{shown}\n{notice}")
+        d_browser = re.findall(r"\d+", shown)
+        d_server = re.findall(r"\d+", notice)
+        assert len(d_browser) == len(d_server) >= 2, (
+            f"browser and server notice differ in number slots: {shown} | {notice}")
+        assert int(d_browser[1]) <= int(d_server[1]), (
+            f"waiting count grew between snapshot and render, "
+            f"impossible for a draining queue: {shown} | {notice}")
         # R62: no manual-refresh instruction anywhere in the notice.
         assert "刷新" not in shown, f"notice instructs refreshing: {shown}"
         assert_no_errors(collectors)
@@ -113,7 +130,7 @@ def test_backlog_notice_shows_three_parts_and_clears_after_settle(page, collecto
         assert not info.get("queueNotice"), f"notice survived settle: {info.get('queueNotice')}"
         page.reload(wait_until="domcontentloaded")
         expect(page.locator(BATCH_PANEL)).to_be_visible(timeout=15000)
-        expect(page.locator(NOTICE)).to_have_count(0, timeout=20000)
+        expect(page.locator(NOTICE)).to_have_count(0, timeout=MOUNT_BUDGET_MS)
         assert_no_errors(collectors)
         assert_no_browser_issues(collectors.get("browser_issues"), "queue notice settle")
     finally:

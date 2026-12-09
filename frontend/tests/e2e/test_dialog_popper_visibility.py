@@ -10,6 +10,7 @@ from conftest import (
     purge_project,
     seed_project,
 )
+from conftest import MOUNT_BUDGET_MS  # shared mount/navigate wait budget
 from doc_page_fixtures import open_select
 
 
@@ -23,7 +24,7 @@ def test_upload_dialog_category_options_all_visible(page, collectors, api_client
         pick_project_in_header(page, name)
         page.locator('[data-test="doc-upload-btn"]').first.click()
         dialog = page.locator('[data-test="file-upload-dialog"]')
-        expect(dialog).to_be_visible(timeout=10000)
+        expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # Gap single source: the category row and the drop zone must not be
         # flush against each other (report face 2 of the screenshot).

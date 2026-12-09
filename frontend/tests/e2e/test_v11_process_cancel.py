@@ -14,6 +14,7 @@ from conftest import (
     nav_to,
     sql_query,
 )
+from conftest import MOUNT_BUDGET_MS  # shared mount/navigate wait budget
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(600)
@@ -177,7 +178,7 @@ def test_v11_process_view_cancel_full(logged_in, api_client, collectors, uniq, l
             sorted(body["rejectedTaskIds"]) == sorted([t1, t2, 999999999]), \
             f"部分成功语义漂移: {body}"
 
-        expect(page.locator('[data-test="process-page"]')).to_be_visible(timeout=10000)
+        expect(page.locator('[data-test="process-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         assert_no_errors(collectors, "T231 进程管理页")
     finally:

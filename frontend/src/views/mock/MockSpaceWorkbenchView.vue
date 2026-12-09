@@ -132,6 +132,23 @@ const spaceId = computed<number | null>(() => {
   return Number.isInteger(id) && id > 0 ? id : null
 })
 
+// R95 host authority: the route param names the space, so any ?spaceId= residue
+// (legacy deep links, bookmarks, a re-pasted stale URL) must converge onto the
+// param. A same-path navigation (query only changes) does not remount this view,
+// so the repair lives here on the host — the URL must never claim another
+// space than the one on screen.
+watch(
+  () => [spaceId.value, route.query.spaceId] as const,
+  ([sid, q]) => {
+    if (sid == null) return
+    const raw = Array.isArray(q) ? q[0] : q
+    if (raw != null && raw !== '' && Number(raw) !== sid) {
+      void router.replace({ query: { ...route.query, spaceId: String(sid) } })
+    }
+  },
+  { immediate: true },
+)
+
 const spaces = ref<MockSpaceItem[]>([])
 const spacesLoaded = ref(false)
 const selectedSpace = computed(() => spaces.value.find((s) => s.id === spaceId.value) ?? null)

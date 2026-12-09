@@ -117,7 +117,7 @@ def test_api_access_write_draft_card_lands_through_the_page(page, collectors, ap
         # ---- the two-click door, then the real row ----------------------------
         card.locator('[data-test="chat-draft-confirm"]').click()
         apply_btn = card.locator('[data-test="chat-draft-apply"]')
-        expect(apply_btn).to_be_visible(timeout=20000)
+        expect(apply_btn).to_be_visible(timeout=MOUNT_BUDGET_MS)
         apply_btn.click()
         receipt = card.locator('[data-test="chat-draft-receipt"]')
         expect(receipt).to_contain_text("已应用：接口", timeout=25000)

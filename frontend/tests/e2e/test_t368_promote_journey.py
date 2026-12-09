@@ -168,7 +168,7 @@ def test_t368_promote_journey(page, collectors, api_client, uniq):
         expect(page.locator('[data-test="my-project-table"]').first).to_be_visible(timeout=15000)
         page.goto(f"{BASE_URL}/#/api-test?projectId={pid}&requestId={req_id}",
                   wait_until="domcontentloaded")
-        expect(page.locator('[data-test="apitest-promoted-badge"]')).to_be_visible(timeout=20000)
+        expect(page.locator('[data-test="apitest-promoted-badge"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # ── Door 5: suite leg — one-click plan/batch through the real runner ──
         # The promoted case lands pending review (status=1); the batch gate N6

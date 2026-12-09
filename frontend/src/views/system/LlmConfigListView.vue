@@ -14,14 +14,14 @@
           >
             <el-option :label="t('llmConfig.typeAll')" :value="0" />
             <el-option :label="t('llmConfig.typeGen')" :value="1" />
-            <el-option label="Embedding" :value="2" />
+            <el-option :label="t('llmConfig.typeEmbed')" :value="2" />
             <el-option :label="t('llmConfig.typeVision')" :value="3" />
           </el-select>
           <el-input
             v-model="keyword"
             :placeholder="t('llmConfig.searchPh')"
             clearable
-            style="width: 240px"
+            style="width: 400px"
             :prefix-icon="Search"
             data-test="llm-search-input"
           />
@@ -31,13 +31,12 @@
             <el-icon><Plus /></el-icon>{{ t('llmConfig.create') }}
           </el-button>
           
-          <!-- Business entries first (create, then the replay ledger), then one vertical
-               separator so the view-state control (column settings) reads as its own
-               group instead of an equal-weight button dropped between them. -->
+          <!-- Business entries first (create, then the replay ledger); the view-state
+               control follows on the same line. The former vertical divider carried no
+               meaning and was removed in the model-access rescore. -->
           <el-button data-test="golden-ledger-open" @click="openLedger">
             <el-icon><Tickets /></el-icon>{{ t('llmConfig.goldenLedger') }}
           </el-button>
-          <el-divider direction="vertical" class="toolbar-view-divider" data-test="llm-toolbar-view-divider" />
           <!-- R25 mode declaration (scope-aware single control, TB group): this page carries no
                tabs and exactly one table, so the page-level column-settings popover equals the
                table scope; show/hide, order, pinning and density persist per user via the piece. -->
@@ -81,7 +80,7 @@
            loop never claims a sort header. Data columns render through the shared column-config
            loop so show/hide, order and pinning take effect; the action column stays locked
            outside. -->
-      <el-table border :data="pagedRows" :size="colCfg.state.density" data-test="llm-table" row-key="id" ref="llmTableRef" @selection-change="onLlmSelectionChange" v-else>
+      <el-table border :data="pagedRows" :size="colCfg.state.density" data-test="llm-table" row-key="id" ref="llmTableRef" @selection-change="onLlmSelectionChange" class="tp-table-header-nowrap" v-else>
         <!-- reserve-selection + row-key: checks survive page changes (selection-state rule). -->
         <el-table-column type="selection" reserve-selection width="42" />
         <el-table-column
@@ -93,7 +92,7 @@
           :width="col.width ?? undefined"
           :min-width="col.width ? undefined : LLM_FLEX_MIN[col.key]"
           :align="col.key === 'promptLimitTokens' ? 'right' : undefined"
-          :show-overflow-tooltip="col.key === 'baseUrl' || col.key === 'description' || col.key === 'name' || col.key === 'modelName' || undefined"
+          :show-overflow-tooltip="LLM_TRUNCATE_KEYS.has(col.key)"
           :data-test="`llm-col-${col.key}`"
         >
           <template #default="{ row }">
@@ -105,7 +104,7 @@
             </template>
             <template v-else-if="col.key === 'modelType'">
               <el-tag :type="row.modelType === 2 ? 'warning' : row.modelType === 3 ? 'info' : 'primary'" size="small" effect="plain">
-                {{ row.modelType === 2 ? 'Embedding' : row.modelType === 3 ? t('llmConfig.typeVisionShort') : t('llmConfig.typeGenShort') }}
+                {{ row.modelType === 2 ? t('llmConfig.typeEmbedShort') : row.modelType === 3 ? t('llmConfig.typeVisionShort') : t('llmConfig.typeGenShort') }}
               </el-tag>
             </template>
             <template v-else-if="col.key === 'apiKeyMasked'">
@@ -119,17 +118,21 @@
                 :model-value="row.status === 1 ? 1 : 0"
                 :active-value="1"
                 :inactive-value="0"
+                inline-prompt
+                :active-text="t('llmConfig.statusOnShort')"
+                :inactive-text="t('llmConfig.statusOffShort')"
                 :disabled="mutating.has(row.id)"
                 :title="row.status === 1 ? t('llmConfig.switchToOffHint') : t('llmConfig.switchToOnHint')"
+                :aria-label="row.status === 1 ? t('llmConfig.switchToOffHint') : t('llmConfig.switchToOnHint')"
                 :data-test="`llm-status-toggle-${row.id}`"
                 @change="(v: string | number | boolean) => toggleStatus(row, Number(v))"
               />
             </template>
-            <template v-else-if="col.key === 'promptLimitTokens'">{{ row.promptLimitTokens?.toLocaleString() ?? '—' }}</template>
+            <template v-else-if="col.key === 'promptLimitTokens'">{{ row.promptLimitTokens ?? '—' }}</template>
             <template v-else>{{ row[col.key] }}</template>
           </template>
         </el-table-column>
-        <el-table-column :label="t('common.action')" width="130" fixed="right">
+        <el-table-column :label="t('common.action')" width="104" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" data-test="llm-edit" @click="openEdit(row)">{{ t('common.edit') }}</el-button>
             <!-- Secondary verbs fold behind one ⋯; delete keeps its forced confirm dialog. -->
@@ -153,7 +156,7 @@
       </el-table>
       <div v-if="!loading && filteredRows.length > 0" class="pagination-bar" data-test="llm-pagination">
         <el-pagination
-          layout="total, sizes, prev, pager, next"
+          layout="total, sizes, prev, pager, next, jumper"
           :total="filteredRows.length"
           :current-page="page"
           :page-size="pageSize"
@@ -170,20 +173,24 @@
     <el-dialog
       v-model="dialogVisible"
       :title="editing ? t('llmConfig.editTitle') : t('llmConfig.create')"
-      class="tp-dialog--lg"
+      class="tp-dialog--md"
       destroy-on-close
+      :before-close="guardClose"
       data-test="llm-dialog"
     >
-      <el-form ref="formRef" :model="form" :rules="rules" label-width="110px" scroll-to-error>
+      <el-form ref="formRef" class="llm-form" :model="form" :rules="rules" label-width="110px" scroll-to-error>
+        <el-divider content-position="left" class="llm-form-divider" data-test="llm-required-divider">
+          {{ t('llmConfig.groupRequired') }}
+        </el-divider>
         <el-form-item :label="t('llmConfig.formModelType')" prop="modelType">
           <!-- id="" prevents the form label for= from targeting the non-labelable radiogroup div -->
           <div class="llm-type-block">
             <el-radio-group id="" v-model="form.modelType" data-test="llm-type-radio">
               <el-radio :value="1">{{ t('llmConfig.typeGen') }}</el-radio>
-              <el-radio :value="2">Embedding</el-radio>
+              <el-radio :value="2">{{ t('llmConfig.typeEmbed') }}</el-radio>
               <el-radio :value="3">{{ t('llmConfig.typeVision') }}</el-radio>
             </el-radio-group>
-            <span class="hint-text hint-block" data-test="llm-type-hint">{{ t('llmConfig.hintModelType') }}</span>
+            <span class="hint-text hint-block" data-test="llm-type-hint">{{ t(activeTypeHintKey) }}</span>
           </div>
         </el-form-item>
         <el-form-item v-if="form.modelType === 2" :label="t('llmConfig.formEmbedDim')" prop="embeddingDimension">
@@ -195,7 +202,7 @@
             style="width: 220px"
             data-test="llm-dim-input"
           />
-          <span class="hint-text">{{ t('llmConfig.hintEmbedDim') }}</span>
+          <span class="hint-text hint-block" data-test="llm-dim-hint">{{ t('llmConfig.hintEmbedDim') }}</span>
         </el-form-item>
         <el-form-item :label="t('llmConfig.formName')" prop="name">
           <el-input v-model="form.name" :placeholder="t('llmConfig.namePh')" data-test="llm-name-input" />
@@ -207,7 +214,7 @@
           </el-select>
         </el-form-item>
         <el-form-item :label="t('llmConfig.colModelName')" prop="modelName">
-          <el-input v-model="form.modelName" :placeholder="t('llmConfig.modelNamePh')" data-test="llm-model-input" />
+          <el-input v-model="form.modelName" :placeholder="t(modelPhByProvider)" data-test="llm-model-input" />
           <span class="hint-text hint-block">{{ t('llmConfig.hintModelName') }}</span>
         </el-form-item>
         <el-divider content-position="left" class="llm-form-divider" data-test="llm-optional-divider">
@@ -221,9 +228,11 @@
             :placeholder="editing ? t('llmConfig.keyPhEditing') : t('llmConfig.keyPhCreate')"
             data-test="llm-key-input"
           />
+          <span class="hint-text hint-block" data-test="llm-key-hint">{{ t('llmConfig.hintApiKeyEnc') }}</span>
         </el-form-item>
         <el-form-item :label="t('llmConfig.colBaseUrl')">
           <el-input v-model="form.baseUrl" :placeholder="t('llmConfig.baseUrlPh')" data-test="llm-baseurl-input" />
+          <span class="hint-text hint-block" data-test="llm-baseurl-hint">{{ t('llmConfig.hintBaseUrl') }}</span>
         </el-form-item>
         <el-form-item :label="t('llmConfig.colPromptLimit')" prop="promptLimitTokens">
           <el-input-number
@@ -236,8 +245,14 @@
             class="llm-num-stable"
             data-test="llm-prompt-limit-input"
           />
-          <span class="hint-text hint-block" data-test="llm-prompt-limit-hint">{{ t('llmConfig.hintPromptLimit') }}</span>
+          <span class="hint-text hint-block hint-row-gap" data-test="llm-prompt-limit-hint">{{ t('llmConfig.hintPromptLimit') }}</span>
         </el-form-item>
+        <!-- Rescore segment E: the status, default and description rows are
+             state/notes fields, not connection fields, so they move behind a
+             second divider and the connection group stops claiming them. -->
+        <el-divider content-position="left" class="llm-form-divider" data-test="llm-state-divider">
+          {{ t('llmConfig.groupState') }}
+        </el-divider>
         <!-- Both toggle rows use the bare switch plus a caption span: the built-in
              active/inactive texts pushed the two knobs to different x positions and
              rendered the off state in the accent color, which read as a clickable
@@ -270,6 +285,7 @@
             :class="form.isDefault === 1 ? 'is-on' : 'is-off'"
             data-test="llm-default-caption"
           >{{ form.isDefault === 1 ? t('llmConfig.tagDefault') : t('llmConfig.offTextDefault') }}</span>
+          <span class="hint-text hint-block hint-row-gap" data-test="llm-default-hint">{{ t('llmConfig.hintDefaultPerType') }}</span>
         </el-form-item>
         <el-form-item :label="t('llmConfig.colDesc')">
           <el-input v-model="form.description" type="textarea" :rows="2" data-test="llm-desc-input" />
@@ -309,11 +325,11 @@
       </div>
       <template #footer>
         <div class="llm-dialog-footer">
+          <span class="llm-dialog-footer-spacer" />
           <el-button :loading="probing" :disabled="saving" data-test="llm-probe" @click="onProbe">
             {{ t('llmConfig.probeBtn') }}
           </el-button>
-          <span class="llm-dialog-footer-spacer" />
-          <el-button @click="dialogVisible = false">{{ t('common.cancel') }}</el-button>
+          <el-button @click="guardClose">{{ t('common.cancel') }}</el-button>
           <el-button type="primary" :loading="saving" data-test="llm-save" @click="onSave">{{ t('llmConfig.saveBtn') }}</el-button>
         </div>
       </template>
@@ -322,7 +338,7 @@
     
     <el-dialog
       v-model="ledgerVisible"
-      :title="t('llmConfig.goldenLedger')"
+      :title="t('llmConfig.goldenLedgerTitle')"
       class="tp-dialog--xl"
       destroy-on-close
       data-test="golden-ledger-dialog"
@@ -427,20 +443,47 @@ const { t } = useI18n()
 
 const PROVIDERS = ['openai', 'deepseek', 'qwen', 'dashscope-compatible', 'custom']
 
+/**
+ * Type-domain helper keys (rescore segment F): one sentence per model type so
+ * the radio block explains the selected domain instead of reciting all three.
+ */
+const TYPE_HINT_KEYS: Record<number, string> = {
+  1: 'llmConfig.hintTypeGen',
+  2: 'llmConfig.hintTypeEmbed',
+  3: 'llmConfig.hintTypeVision',
+}
+/**
+ * Model-id placeholder keys per provider (rescore segment F): the example must
+ * stay inside the picked vendor's catalogue; the former static string mixed
+ * examples from two providers on every row.
+ */
+const MODEL_PH_KEYS: Record<string, string> = {
+  openai: 'llmConfig.modelNamePhOpenai',
+  deepseek: 'llmConfig.modelNamePhDeepseek',
+  qwen: 'llmConfig.modelNamePhQwen',
+  'dashscope-compatible': 'llmConfig.modelNamePhDashscope',
+  custom: 'llmConfig.modelNamePhCustom',
+}
+
 /** Configurable data columns of the config table (the locked action column stays outside). */
 const LLM_COLUMNS: ColumnDef[] = [
   { key: 'name', labelKey: 'llmConfig.formName', width: null },
-  { key: 'modelType', labelKey: 'llmConfig.colType', width: 110 },
-  { key: 'provider', labelKey: 'llmConfig.colProvider', width: 110 },
+  { key: 'modelType', labelKey: 'llmConfig.colType', width: 100 },
+  { key: 'provider', labelKey: 'llmConfig.colProvider', width: 94 },
   { key: 'modelName', labelKey: 'llmConfig.colModelName', width: null },
-  { key: 'apiKeyMasked', labelKey: 'llmConfig.colApiKey', width: 110 },
+  // Low-signal columns start hidden (fit budget <=1120px); the column-settings
+  // popover restores them and a saved personal config keeps priority over this.
+  { key: 'apiKeyMasked', labelKey: 'llmConfig.colApiKey', width: 110, defaultVisible: false },
   { key: 'baseUrl', labelKey: 'llmConfig.colBaseUrl', width: null },
-  { key: 'status', labelKey: 'llmConfig.colStatus', width: 90 },
-  { key: 'description', labelKey: 'llmConfig.colDesc', width: null },
-  { key: 'promptLimitTokens', labelKey: 'llmConfig.colPromptLimit', width: 110 },
+  { key: 'status', labelKey: 'llmConfig.colStatus', width: 78 },
+  { key: 'description', labelKey: 'llmConfig.colDesc', width: null, defaultVisible: false },
+  { key: 'promptLimitTokens', labelKey: 'llmConfig.colPromptLimit', width: 196 },
 ]
 /** Flexible columns fall back to min-width when no explicit width is set. */
-const LLM_FLEX_MIN: Record<string, number> = { name: 180, modelName: 140, baseUrl: 200, description: 160 }
+const LLM_FLEX_MIN: Record<string, number> = { name: 150, modelName: 130, baseUrl: 180, description: 160 }
+/** Text columns that clip to one line and hand the full value to a tooltip.
+ *  Widget columns (status switch, type tag) stay out so their controls remain clickable. */
+const LLM_TRUNCATE_KEYS = new Set(['name', 'modelName', 'provider', 'baseUrl', 'description'])
 const colCfg = useColumnConfig('llm', LLM_COLUMNS)
 /** Popover rows (column state merged with labelKey for rendering). */
 const settingsRows = computed(() =>
@@ -614,6 +657,11 @@ const form = reactive<LlmConfigSavePayload>({
   embeddingDimension: null,
 })
 
+/** Helper text under the type radio follows the current selection. */
+const activeTypeHintKey = computed(() => TYPE_HINT_KEYS[form.modelType ?? 1] ?? 'llmConfig.hintTypeGen')
+/** Model-id example follows the picked provider; unknown providers fall back to the docs note. */
+const modelPhByProvider = computed(() => MODEL_PH_KEYS[form.provider ?? ''] ?? 'llmConfig.modelNamePhCustom')
+
 function dimRule(_rule: unknown, value: number | null | undefined, callback: (e?: Error) => void) {
   if (form.modelType === 2 && (value == null || value < 1 || value > 16000)) {
     callback(new Error(t('llmConfig.dimRuleMsg')))
@@ -664,9 +712,42 @@ function resetForm() {
   probeReceipt.value = null
 }
 
+/** Baseline taken when the dialog opens so unsaved edits can be detected on leave. */
+const formSnapshot = ref('')
+
+function takeFormSnapshot(): void {
+  formSnapshot.value = JSON.stringify(form)
+}
+
+function formDirty(): boolean {
+  return JSON.stringify(form) !== formSnapshot.value
+}
+
+/**
+ * Leave guard: a user-initiated close (cancel, X, overlay, Escape) of a form
+ * holding unsaved edits must be confirmed before discarding. The programmatic
+ * close after a successful save bypasses this path by design.
+ */
+function guardClose(handler?: unknown): void {
+  const done = typeof handler === 'function' ? (handler as () => void) : null
+  const close = () => (done ? done() : (dialogVisible.value = false))
+  if (!formDirty()) {
+    close()
+    return
+  }
+  ElMessageBox.confirm(t('llmConfig.dirtyCloseText'), t('llmConfig.dirtyCloseTitle'), {
+    type: 'warning',
+    confirmButtonText: t('llmConfig.dirtyCloseOk'),
+    cancelButtonText: t('llmConfig.dirtyCloseCancel'),
+  })
+    .then(close)
+    .catch(() => undefined)
+}
+
 function openCreate() {
   editing.value = null
   resetForm()
+  takeFormSnapshot()
   dialogVisible.value = true
 }
 
@@ -686,6 +767,7 @@ function openEdit(row: LlmConfigView) {
     modelType: row.modelType ?? 1,
     embeddingDimension: row.embeddingDimension ?? null,
   })
+  takeFormSnapshot()
   dialogVisible.value = true
 }
 
@@ -911,6 +993,12 @@ onMounted(load)
   margin-left: 0;
   line-height: 1.5;
 }
+/* Same-row helper (prompt-limit, default switch): positive gap from the
+   stepper/caption instead of hugging it (R81 family: spacing lives on the
+   element itself, never a negative-margin bleed). */
+.hint-block.hint-row-gap {
+  margin-left: 8px;
+}
 .ledger-filter {
   display: flex;
   align-items: center;
@@ -1002,15 +1090,17 @@ onMounted(load)
   align-items: center;
 }
 .llm-form-divider {
-  margin: 4px 0 16px;
+  margin: 0 0 10px;
   font-size: 13px;
   color: var(--tp-text-secondary);
 }
+/* Segment F1: the create/edit form is long, so one reduced item rhythm keeps
+   the whole dialog inside a short viewport (vision re-score named the loose
+   vertical spacing and the form sprawling past the fold). */
+.llm-form :deep(.el-form-item) {
+  margin-bottom: 14px;
+}
 .llm-num-stable :deep(.el-input__inner) {
   font-variant-numeric: tabular-nums;
-}
-.toolbar-view-divider {
-  margin: 0 2px;
-  height: 20px;
 }
 </style>

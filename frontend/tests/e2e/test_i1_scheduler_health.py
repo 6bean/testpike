@@ -2,6 +2,7 @@
 import re
 
 from conftest import assert_no_errors, nav_to
+from conftest import MOUNT_BUDGET_MS  # shared mount/navigate wait budget
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 from playwright.sync_api import expect
 
@@ -10,7 +11,7 @@ def test_scheduler_health_page_smoke(logged_in, collectors, api_client):
     page = logged_in
     nav_to(page, "调度健康卡", "/scheduler-health",
            '[data-test="scheduler-health-page"]', submenu="系统管理")
-    expect(page.locator('[data-test="scheduler-health-table"]')).to_be_visible(timeout=10000)
+    expect(page.locator('[data-test="scheduler-health-table"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     # The expected set is read live from GET /scheduler/health with the same
     # params the card uses, so a catalog addition never rots this line; the two
     # assertions still catch a truncated total or a short first page.

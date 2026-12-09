@@ -17,11 +17,12 @@ from conftest import (  # noqa: F401
     uniq,
 )
 from conftest import MOUNT_BUDGET_MS
+from conftest import core_base_url  # slot-aware core endpoint, shipped default 8083
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(180)
 
-CORE = "http://localhost:8083"
+CORE = core_base_url()
 
 
 def _start_order_server(port_holder):

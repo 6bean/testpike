@@ -24,6 +24,7 @@ from conftest import (
     inject_user_token,
     sql_query,
 )
+from conftest import MOUNT_BUDGET_MS  # shared mount/navigate wait budget
 from issues_monitor import assert_no_browser_issues
 from test_document_parse_visibility import _mk_project, _wait_terminal_parse
 
@@ -120,7 +121,7 @@ def test_xlsx_ddl_dict_rides_the_kb_ingest_hook(page, collectors, api_client, un
         expect(kb_row).to_be_visible(timeout=15000)
         kb_row.locator('[data-test^="kb-detail-open"]').first.click()
         drawer = page.locator('[data-test="kb-detail-drawer"]')
-        expect(drawer).to_be_visible(timeout=10000)
+        expect(drawer).to_be_visible(timeout=MOUNT_BUDGET_MS)
         # the ledger title rides the drawer header (knowledge.detailTitle),
         # the meta block books ids/times only
         expect(drawer.locator(".el-drawer__header")).to_contain_text(display)

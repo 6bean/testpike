@@ -11,6 +11,7 @@ from drifting apart when the replay furniture changes.
 import time
 
 from playwright.sync_api import expect
+from conftest import MOUNT_BUDGET_MS  # shared mount/navigate wait budget
 
 
 def open_replay_tail_window(page, run_token):
@@ -22,7 +23,7 @@ def open_replay_tail_window(page, run_token):
     replay_btn.click()
     window = page.locator('[data-test="run-history-tail-window"]')
     expect(window).to_be_visible(timeout=15000)
-    page.wait_for_selector(".task-tail-empty, .task-tail-row", timeout=20000)
+    page.wait_for_selector(".task-tail-empty, .task-tail-row", timeout=MOUNT_BUDGET_MS)
     return window
 
 

@@ -117,7 +117,7 @@ def test_chat_full_journey_clarify_resume_and_extend(page, collectors, api_clien
         assert db_open_count(sid) == OPEN_PENDING + OPEN_BLOCKED
         page.reload(wait_until="domcontentloaded")
         goal = page.locator('[data-test="chat-goal-card"]')
-        expect(goal).to_be_visible(timeout=20000)
+        expect(goal).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(goal.locator('[data-test="chat-goal-count"]')).to_contain_text(
             str(OPEN_PENDING + OPEN_BLOCKED))
         expect(goal.locator('[data-test^="chat-goal-step-"]')).to_have_count(

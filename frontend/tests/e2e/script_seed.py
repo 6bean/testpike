@@ -89,7 +89,7 @@ def regen_door(page):
 def open_tree_dialog(page):
     page.locator('[data-test="detail-script-tree-edit"]').click()
     dialog = page.locator('[data-test="step-tree-dialog"]')
-    expect(dialog).to_be_visible(timeout=10000)
+    expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
     return dialog
 
 

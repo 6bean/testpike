@@ -14,6 +14,7 @@ Asserts:
 import httpx
 import pytest
 from conftest import ADMIN_PASSWORD, BASE_URL, api_login, assert_no_errors, pick_project_in_header
+from conftest import MOUNT_BUDGET_MS  # shared mount/navigate wait budget
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(300)
@@ -84,7 +85,7 @@ def test_defect_case_picker_reaches_case_past_first_page(page, collectors, api_c
         option.first.click()
 
         page.locator('[data-test="defect-form-submit"]').click()
-        expect(page.locator('[data-test="defect-table"] tbody tr')).to_have_count(1, timeout=10000)
+        expect(page.locator('[data-test="defect-table"] tbody tr')).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="defect-table"] tbody tr').first).to_contain_text(f"SE3关联用例缺陷{uniq}")
 
         # The bound case id is what the defect stores: read it back through the

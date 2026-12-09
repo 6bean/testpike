@@ -5,11 +5,12 @@ import subprocess
 import httpx
 import pytest
 from conftest import ADMIN_PASSWORD, BASE_URL, api_login, assert_no_errors, MOUNT_BUDGET_MS
+from conftest import core_base_url  # slot-aware core endpoint, shipped default 8083
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(300)
 
-CORE = "http://localhost:8083"
+CORE = core_base_url()
 
 
 def sql(q):

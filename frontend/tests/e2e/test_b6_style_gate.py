@@ -6,6 +6,7 @@ from playwright.sync_api import expect
 
 from conftest import api_client
 from conftest import assert_no_errors, logged_in, sql_query  # noqa: F401
+from conftest import MOUNT_BUDGET_MS  # shared mount/navigate wait budget
 
 pytestmark = pytest.mark.timeout(120)
 
@@ -24,7 +25,7 @@ def test_b6_style_gate_switch_roundtrip(logged_in, api_client, collectors):
         base = page.url.split("#")[0]
         page.goto(f"{base}#/configs", wait_until="domcontentloaded")
         card = page.locator('[data-test="style-gate-card"]')
-        expect(card).to_be_visible(timeout=10000)
+        expect(card).to_be_visible(timeout=MOUNT_BUDGET_MS)
         switch = page.locator(_STYLE_SWITCH).first
         assert "is-checked" not in (switch.get_attribute("class") or ""), \
             "初始应为关（默认关存量零变化）"

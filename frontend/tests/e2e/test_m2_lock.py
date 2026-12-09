@@ -74,7 +74,7 @@ def _goto_plan_detail(page, pid, plan_name):
     # the assertion window, so boot a fresh document at the deep link instead
     # of racing the in-page router.
     page.reload(wait_until="domcontentloaded")
-    expect(page.locator('[data-test="plan-name-link"]').first).to_be_visible(timeout=20000)
+    expect(page.locator('[data-test="plan-name-link"]').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
     page.locator('[data-test="plan-name-link"]').first.click()
     expect(page.locator('[data-test="plan-detail-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 

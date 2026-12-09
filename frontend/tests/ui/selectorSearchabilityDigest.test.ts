@@ -171,11 +171,23 @@ describe('SE-1 filterable digestion (orchestration builder page)', () => {
   ])
 })
 
-describe('SE-1 filterable digestion (case detail page)', () => {
-  const text = readFileSync(join(SRC, 'views/case/CaseDetailView.vue'), 'utf-8')
+describe('SE-1 filterable digestion (case edit surfaces)', () => {
+  // The env-profile select unified into components/CaseEditForm.vue (shared
+  // by the list dialog and the detail editor), and its anchors are dynamic
+  // bindings (`:data-test="anchors.appautoProfile"`). The digest follows the
+  // single source; `env-select` stays pinned where it renders.
+  const formText = readFileSync(join(SRC, 'components/CaseEditForm.vue'), 'utf-8')
+  const detailText = readFileSync(join(SRC, 'views/case/CaseDetailView.vue'), 'utf-8')
 
-  pinFilterableDigest(text, [
-    'detail-edit-appauto-profile', // profile list is remote driven
+  it('anchors.appautoProfile carries filterable in the shared editor', () => {
+    const idx = formText.indexOf(':data-test="anchors.appautoProfile"')
+    if (idx === -1) throw new Error('shared editor lost the env-profile anchor')
+    const open = formText.lastIndexOf('<el-select', idx)
+    const close = formText.indexOf('>', idx)
+    expect(formText.slice(open, close)).toMatch(FILTERABLE_ATTR)
+  })
+
+  pinFilterableDigest(detailText, [
     'env-select', // project env list is remote driven
   ])
 })

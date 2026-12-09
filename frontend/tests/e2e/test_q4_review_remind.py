@@ -2,15 +2,16 @@
 import httpx
 from playwright.sync_api import expect
 
-from conftest import (
+from conftest import (MOUNT_BUDGET_MS, 
     TESTER_PASSWORD,
     assert_no_errors,
     inject_user_token,
     mk_tester,
     sql_query,
 )
+from conftest import core_base_url  # slot-aware core endpoint, shipped default 8083
 
-CORE_BASE = "http://localhost:8083"
+CORE_BASE = core_base_url()
 
 
 def _scan():
@@ -59,7 +60,7 @@ def test_q4_overdue_badge_and_notification(page, collectors, api_client, uniq):
         expect(page.locator('[data-test="notif-table"]')).to_be_visible(timeout=15000)
         row = page.locator('[data-test="notif-table"] tbody tr').filter(
             has_text="评审催办").first
-        expect(row).to_be_visible(timeout=10000)
+        expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(row).to_contain_text(case["caseNo"])
 
         _scan()
