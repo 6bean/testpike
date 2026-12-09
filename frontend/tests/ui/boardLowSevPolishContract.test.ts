@@ -64,15 +64,17 @@ describe('board low-severity polish contract (E7 findings)', () => {
   })
 
   it('names every favoriteable object with its exact menu label in both languages', () => {
+    // Only pages that really host the star may be named: the Requirement Points
+    // page keeps the favorite entity type in the API but ships no star on its
+    // list yet (favoriteEmptyStateTruth pins that split), and a named page the
+    // user cannot favorite from is a dead end (R63).
     const menuZh = [
       String((zhCN as any).layout.cases),
-      String((zhCN as any).layout.requirements),
       String((zhCN as any).layout.defects),
       String((zhCN as any).layout.projects),
     ]
     const menuEn = [
       String((enUS as any).layout.cases),
-      String((enUS as any).layout.requirements),
       String((enUS as any).layout.defects),
       String((enUS as any).layout.projects),
     ]
@@ -84,7 +86,6 @@ describe('board low-severity polish contract (E7 findings)', () => {
     for (const label of menuEn) {
       expect(hintEn, `favorite hint must name the menu label "${label}"`).toContain(label)
     }
-    expect(hintZh, 'bare noun without the menu suffix is the open loop').toContain('需求点')  // no-cjk-keep: asserts zh UI copy literal
   })
 
   it('keeps light-theme subtitle text readable: no stacked opacity on hints', () => {

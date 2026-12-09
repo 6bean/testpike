@@ -57,7 +57,9 @@ def test_n8_project_select_search(page, collectors, api_client, uniq):
 
         sel.click()
         sel.locator('input').fill("不存在的项目zzz")
-        expect(page.locator(".el-select-dropdown__empty").filter(has_text="暂无数据")).to_be_visible(timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
+        # Element-plus 2.9 renders the project picker's custom empty slot as an
+        # el-empty block, not the legacy .el-select-dropdown__empty div.
+        expect(page.locator(".el-select-dropdown:visible .el-empty").filter(has_text="暂无数据")).to_be_visible(timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         page.keyboard.press("Escape")
 
         assert_no_errors(collectors, "N8 项目选择器搜索")

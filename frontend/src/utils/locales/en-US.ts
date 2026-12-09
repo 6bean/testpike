@@ -9,13 +9,13 @@ export default {
     behavior: {
       golden_pack: {
         project_required:
-          'A golden pack must belong to a project. Please pick a project in the "Requirement Management" page or in the top bar and start the pack again.',
+          'A golden pack must belong to a project. Please pick a project in the "Requirement Points" page or in the top bar and start the pack again.',
         name_required:
           'The golden pack name cannot be empty. Please click "New Golden Pack" in the pack list and fill in a recognizable name (for example "Core Flow Golden").',
         name_too_long:
           'The golden pack name allows at most {0} characters. Please shorten it in the pack list and retry.',
         no_entries:
-          'This project has no requirements or cases to pin, so the golden pack was not created. Please import requirements in "Requirement Management" or generate cases in "Case Management" and retry.',
+          'This project has no requirements or cases to pin, so the golden pack was not created. Please import requirements in "Requirement Points" or generate cases in "Test Cases" and retry.',
         readback_missing:
           'The golden pack was written but could not be read back. Please confirm it in the pack list later; if it still does not appear, ask an administrator to check the database.',
       },
@@ -9165,7 +9165,7 @@ projects: '多项目协作',
     collapseAll: 'Collapse All',
     covered: 'Covered',
     coveredTag: 'Covered',
-    emptyGuide: 'This project has no requirements yet - import or generate them in Requirement Management',
+    emptyGuide: 'This project has no requirements yet - import or generate them in Requirement Points',
     expandAll: 'Expand All',
     filterChapter: 'Filter section',
     filterEndType: 'Filter end type',
@@ -9173,7 +9173,7 @@ projects: '多项目协作',
     generate: 'Generate Cases',
     goRequirements: 'Go to Requirements',
     loadFailed: 'Failed to load coverage matrix, please reopen this page and try again; if it still fails, open the ? help at the top of the page',
-    noData: 'No requirements in this project. Add them via Requirement Management or legacy import',
+    noData: 'No requirements in this project. Add them via Requirement Points or legacy import',
     operation: 'Actions',
     rate: 'Coverage',
     redCellTip: 'Uncovered: click to open AI generation (requirement prefilled)',
@@ -13660,7 +13660,7 @@ projects: '多项目协作',
       digestCopied: 'Snapshot digest copied to clipboard',
       digestCopyFailed: 'Clipboard access was denied by the browser; select the digest and copy it manually (the digest row)',
       emptyTitle: 'No golden pack in this project yet',
-      emptyHint: 'Import requirements under Requirement Management or generate cases under Case Management first, then click "Build Golden Pack" to pin the live entries as the evaluation baseline.',
+      emptyHint: 'Import requirements under Requirement Points or generate cases under Test Cases first, then click "Build Golden Pack" to pin the live entries as the evaluation baseline.',
       emptyTitleNoProject: 'No project selected',
       emptyHintNoProject: 'Pick a project in the header; this list follows the header project slice.',
     },

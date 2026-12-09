@@ -1869,6 +1869,7 @@ async function onCreate(): Promise<void> {
       return
     }
     const result = await createCase(buildCaseCreatePayload(createForm, projectId.value))
+    ElMessage.success(t('case.createSuccess', { caseNo: result.caseNo }))
 
     caseDraftGuard.discard()
     createVisible.value = false

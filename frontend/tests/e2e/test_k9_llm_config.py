@@ -70,7 +70,14 @@ def test_k9_llm_crud(logged_in, collectors, api_client, uniq):
         expect(page.locator(f'tr:has-text("{name}")').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         row = page.locator(f'tr:has-text("{name}")')
-        expect(row.locator('[data-test="llm-key-masked"]')).to_be_visible()
+        # The API-key column starts hidden (fit budget); restore it through the
+        # page-level column settings, the same way a user would.
+        page.locator('[data-test="column-settings-btn"]').click()
+        pop = page.locator('[data-test="column-settings-pop"]:visible')
+        expect(pop).to_be_visible(timeout=5000)
+        pop.locator('[data-test="col-cfg-apiKeyMasked"]').click()
+        page.keyboard.press("Escape")
+        expect(row.locator('[data-test="llm-key-masked"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         assert "******" in row.locator('[data-test="llm-key-masked"]').text_content()
 
         r = api_client.get("/llm-configs")
