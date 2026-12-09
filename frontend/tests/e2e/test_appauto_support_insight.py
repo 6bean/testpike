@@ -7,6 +7,7 @@ from conftest import (
     MOUNT_BUDGET_MS,
     ADMIN_PASSWORD,
     API_BASE,
+    BASE_URL,
     TESTER_PASSWORD,
     _set_sys_config_value,
     add_member,
@@ -19,7 +20,7 @@ from playwright.sync_api import expect
 pytestmark = pytest.mark.timeout(300)
 
 API = API_BASE
-BASE = API_BASE.replace("/api/v1", "").replace(":8081", ":5173")
+BASE = BASE_URL
 
 
 def inject_token(page):

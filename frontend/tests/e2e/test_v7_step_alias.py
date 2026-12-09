@@ -7,7 +7,7 @@ from playwright.sync_api import expect
 
 from conftest import assert_no_errors, nav_to, pick_project_in_header
 from conftest import api_client, logged_in, sql_query, uniq  # noqa: F401
-from conftest import API_BASE, core_base_url
+from conftest import API_BASE, BASE_URL, core_base_url
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 pytestmark = pytest.mark.timeout(180)
@@ -60,7 +60,8 @@ def _pick_project(page, name):
     pick_project_in_header(page, name)
 
 
-def test_v7_step_alias_register_reload_and_group_readback(logged_in, api_client, collectors, uniq):
+def test_v7_step_alias_register_reload_and_group_readback(
+        logged_in, api_client, collectors, uniq):  # noqa: F811  # conftest fixture imports stay for pytest resolution
     pass
     page = logged_in
     uid = uniq
@@ -108,7 +109,7 @@ def test_v7_step_alias_register_reload_and_group_readback(logged_in, api_client,
         copy_btn = page.locator('[data-test^="role-card-alias-copy-"]').first
         expect(copy_btn).to_be_visible()
         page.context.grant_permissions(["clipboard-read", "clipboard-write"],
-                                       origin="http://localhost:5173")
+                                       origin=BASE_URL)
         copy_btn.click()
         expect(page.locator(".el-message").filter(has_text="复制").first) \
             .to_contain_text("复制", timeout=5000)

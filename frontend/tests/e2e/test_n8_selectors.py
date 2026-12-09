@@ -55,10 +55,23 @@ def test_n8_project_select_search(page, collectors, api_client, uniq):
         expect(page.locator('[data-test="case-table"]')).to_contain_text(
             f"N8项目搜索用例_{uniq}", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
+        # Two documented shapes run in sequence here (aria snapshot of the
+        # 17:57 failure is the source of truth):
+        # 1) While a project is bound, ProjectSelect keeps the selected row
+        #    mounted for any query (label-resolution guard), so an unmatched
+        #    query shows that row and no empty block.
+        # 2) After the selection is cleared, the unmatched query reaches the
+        #    custom empty slot: the dropdown renders an el-empty block, never
+        #    the legacy .el-select-dropdown__empty div.
         sel.click()
-        sel.locator('input').fill("不存在的项目zzz")
-        # Element-plus 2.9 renders the project picker's custom empty slot as an
-        # el-empty block, not the legacy .el-select-dropdown__empty div.
+        sel.locator('input').fill("不存在的项目zzz")  # no-cjk-keep: fixture-authored search keyword is business data
+        expect(
+            page.locator(".el-select-dropdown:visible .el-select-dropdown__item:visible").filter(has_text=f"N8搜索甲_{uniq}")  # no-cjk-keep: rendered Chinese project name is the assertion target
+        ).to_be_visible(timeout=MOUNT_BUDGET_MS)
+        page.locator('[data-test="project-ctx-select"] .el-select__clear, [data-test="project-ctx-select"] .el-input__clear').first.click()
+        if page.locator(".el-select-dropdown:visible").count() == 0:
+            sel.click()  # reopen when the clear action closed the popup
+        sel.locator('input').fill("不存在的项目zzz")  # no-cjk-keep: fixture-authored search keyword is business data
         expect(page.locator(".el-select-dropdown:visible .el-empty").filter(has_text="暂无数据")).to_be_visible(timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         page.keyboard.press("Escape")
 

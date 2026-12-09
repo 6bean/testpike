@@ -1322,6 +1322,11 @@ def browser():
         print(f"[e2e-mem] browser slot {slot_index + 1}/{MAX_BROWSERS} acquired "
               f"by worker {os.environ.get('PYTEST_XDIST_WORKER', 'main')}")
     p = sync_playwright().start()
+    # Bind for in-process capture rigs (vision_rig): a second sync_playwright
+    # on this thread is refused, so the rig must reuse this live session.
+    from chat_spectrum_support import (bind_playwright_session,
+                                       unbind_playwright_session)
+    bind_playwright_session(p)
     b = None
     try:
         # Iron rule 5c: old headless (headless=True plain) silently reports
@@ -1336,6 +1341,7 @@ def browser():
         selftest_issue_monitoring(b)
         yield b
     finally:
+        unbind_playwright_session(p)
         if b is not None:
             # Guarded: after a test-phase timeout the driver link is already dead
             # and a bare close() spins forever, which is how a nominally finished

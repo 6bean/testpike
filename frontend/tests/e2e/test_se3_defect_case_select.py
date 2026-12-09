@@ -11,7 +11,6 @@ Asserts:
 - the case option list is not silently truncated to one page.
 """
 
-import httpx
 import pytest
 from conftest import ADMIN_PASSWORD, BASE_URL, api_login, assert_no_errors, pick_project_in_header
 from conftest import MOUNT_BUDGET_MS  # shared mount/navigate wait budget
@@ -19,7 +18,8 @@ from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(300)
 
-API = BASE_URL.replace(":5173", ":8081")
+from conftest import API_ORIGIN  # single-source admin origin (slot-aware, lane-safe)
+API = API_ORIGIN
 FILLER_COUNT = 55
 
 

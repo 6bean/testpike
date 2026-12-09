@@ -37,7 +37,8 @@ from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(300)
 
-API = BASE_URL.replace(":5173", ":8081")
+from conftest import API_ORIGIN  # single-source admin origin (slot-aware, lane-safe)
+API = API_ORIGIN
 WAVE = ["executor-agent", "frontend", "api", "admin", "ai-service", "mock-server", "core"]
 PIN = "9.355.1"
 SHA = "1" * 64

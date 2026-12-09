@@ -19,7 +19,8 @@ from test_immediate_test_tails import _open_exchange_detail
 
 pytestmark = pytest.mark.timeout(300)
 
-API = BASE_URL.replace(":5173", ":8081")
+from conftest import API_ORIGIN  # single-source admin origin (slot-aware, lane-safe)
+API = API_ORIGIN
 
 
 def sql(q):

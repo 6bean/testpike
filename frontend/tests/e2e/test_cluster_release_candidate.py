@@ -35,7 +35,8 @@ from playwright.sync_api import expect
 
 pytestmark = [pytest.mark.timeout(300), pytest.mark.xdist_group("cluster-upgrade-ledger")]
 
-API = BASE_URL.replace(":5173", ":8081")
+from conftest import API_ORIGIN  # single-source admin origin (slot-aware, lane-safe)
+API = API_ORIGIN
 
 
 def sql(q):

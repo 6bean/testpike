@@ -1,9 +1,5 @@
 # -*- coding: utf-8 -*-
-
-import re
-
-import pytest
-from conftest import assert_no_errors
+from conftest import BASE_URL, assert_no_errors
 from conftest import MOUNT_BUDGET_MS  # shared mount/navigate wait budget
 from playwright.sync_api import expect
 
@@ -50,9 +46,9 @@ def test_v9_menu_icons_20_expand_10_routes(logged_in, collectors):
 
     token = page.evaluate("() => localStorage.getItem('tp_access_token')")
     for r in ROUTES_10:
-        page.goto("http://localhost:5173/#/login", wait_until="domcontentloaded")
+        page.goto(f"{BASE_URL}/#/login", wait_until="domcontentloaded")
         page.evaluate("(t) => localStorage.setItem('tp_access_token', t)", token)
-        page.goto(f"http://localhost:5173/#{r}", wait_until="domcontentloaded")
+        page.goto(f"{BASE_URL}/#{r}", wait_until="domcontentloaded")
         expect(page.locator(".layout-menu")).to_be_visible()
         issues += _icon_frame_issues(page, ".layout-menu")
 

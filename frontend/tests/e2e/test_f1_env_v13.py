@@ -2,7 +2,7 @@
 import pytest
 from playwright.sync_api import expect
 
-from conftest import BASE_URL, MOUNT_BUDGET_MS, assert_no_errors
+from conftest import API_BASE, BASE_URL, MOUNT_BUDGET_MS, assert_no_errors
 
 
 ENV_TYPES = ["开发环境", "测试环境", "预发环境", "生产环境（base_url 必填）"]
@@ -104,7 +104,7 @@ def test_env_v13_four_types_prod_required_and_tags(logged_in, collectors, projec
         assert TAG_TEXT[env_type] in row.inner_text(), f"{names[env_type]} 行应显示类型标签 {TAG_TEXT[env_type]}: {texts}"
         expect(row.locator(f".{TAG_CLASS[env_type]}")).to_be_visible(timeout=5000), f"标签着色 {TAG_CLASS[env_type]}"
 
-    env_url = f"{BASE_URL.replace('5173', '8081')}/api/v1/projects/{pid}/envs"
+    env_url = f"{API_BASE}/projects/{pid}/envs"
     _open_env_dialog(page, pid)
     _select_env_type(page, "开发环境")
     page.fill('input[data-test="env-name-input"]', f"dev2-{uniq}")

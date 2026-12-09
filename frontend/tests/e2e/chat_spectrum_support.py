@@ -17,13 +17,13 @@ import time
 
 import httpx
 from conftest import (
-    BASE_URL,
-    _set_sys_config_value,
-    assert_no_errors,
+    BASE_URL,  # noqa: F401 -- re-export door: rigs import these from here (R40)
+    _set_sys_config_value,  # noqa: F401 -- re-export door
+    assert_no_errors,  # noqa: F401 -- re-export door
     core_base_url,
     inject_token,
-    purge_project,
-    seed_project,
+    purge_project,  # noqa: F401 -- re-export door
+    seed_project,  # noqa: F401 -- re-export door
     sql_query,
 )
 
@@ -33,6 +33,31 @@ from conftest import (
 # silently-blind ones.
 DOCK = '[data-test="ai-chat-dock"]'
 INPUT = '[data-test="chat-dock-input"]'
+
+
+# ---------------------------------------------------------------------------
+# Live sync-playwright session registry.
+# Field-proven 2026-12-09: inside a pytest xdist worker the session-scoped
+# `browser` fixture already holds one started sync_playwright session, and a
+# capture rig that opens a second one on the same thread dies with
+# "Sync API inside the asyncio loop" before taking a single shot. The fixture
+# binds its session here while it is alive; rigs reuse the live session when
+# present and self-open/self-stop when run standalone (vision_shots_* mains).
+# ---------------------------------------------------------------------------
+_LIVE_PW_SESSIONS: list = []
+
+
+def bind_playwright_session(session) -> None:
+    if not any(session is s for s in _LIVE_PW_SESSIONS):
+        _LIVE_PW_SESSIONS.append(session)
+
+
+def unbind_playwright_session(session) -> None:
+    _LIVE_PW_SESSIONS[:] = [s for s in _LIVE_PW_SESSIONS if s is not session]
+
+
+def current_playwright_session():
+    return _LIVE_PW_SESSIONS[-1] if _LIVE_PW_SESSIONS else None
 
 
 def rig_page(p, cdp_port=None):

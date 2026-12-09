@@ -1,8 +1,5 @@
 
 import json
-import os
-import pathlib
-import time
 import uuid
 
 import httpx
@@ -15,7 +12,8 @@ from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(300)
 
-API = BASE_URL.replace(":5173", ":8081")
+from conftest import API_ORIGIN  # single-source admin origin (slot-aware, lane-safe)
+API = API_ORIGIN
 CORE = core_base_url()
 SWITCH_KEY = "ai.appauto.record-to-flow"
 STUB_PORT = 18097

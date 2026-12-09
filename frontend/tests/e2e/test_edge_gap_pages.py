@@ -13,7 +13,7 @@ Surfaces covered (the three pages this segment fixed):
 - /extensions (page-root wrapper around the host card),
 - /extraction (page-root wrapper around the host card).
 
-Real chain: browser -> vite 5173 -> admin 8081 -> core 8083, real login,
+Real chain: browser -> served site origin -> admin -> core, real login,
 scratch project seeded through the real API and purged in the tail (no
 demo-project pollution). Iron rules: 4xx/5xx + console error/warning +
 Issues panel all zero-tolerance; --headless=new posture comes from the
@@ -24,6 +24,7 @@ import uuid
 
 import pytest
 from conftest import (
+    BASE_URL,
     assert_no_errors,
     purge_project,
     seed_project,
@@ -49,7 +50,7 @@ EDGE_GAP_JS = """
 
 def _assert_edge_gap(page, path: str, edge_min: int = 8):
     """Measure the visible card against .layout-main on a live, data-loaded page."""
-    page.goto(f"http://localhost:5173/{path}", wait_until="domcontentloaded")
+    page.goto(f"{BASE_URL}/{path}", wait_until="domcontentloaded")
     expect(page.locator(".layout-main .page-card").first).to_be_visible(timeout=15000)
     # Data-loaded posture matters (S-4 lesson: v-if gated containers hide the
     # defect in an empty state) — callers assert the route's loaded anchor.
@@ -67,7 +68,7 @@ def test_chat_page_edge_gap_and_height_token(logged_in, page, collectors, api_cl
     uniq = uuid.uuid4().hex[:8]
     pid = seed_project(api_client, uniq, "T475GAP")
     try:
-        page.goto(f"http://localhost:5173/#/ai/chat?projectId={pid}",
+        page.goto(f"{BASE_URL}/#/ai/chat?projectId={pid}",
                   wait_until="domcontentloaded")
         # Real data state: the chat kernel mounts (side column anchors prove the
         # page rendered past skeletons, so the measurement is the loaded shape).
@@ -92,7 +93,7 @@ def test_extension_hosts_edge_gap(logged_in, page, collectors, api_client):
             (f"#/extensions?projectId={pid}", '[data-test="extensions-tabs"]'),
             (f"#/extraction?projectId={pid}", '[data-test="extraction-tabs"]'),
         ):
-            page.goto(f"http://localhost:5173/{path}", wait_until="domcontentloaded")
+            page.goto(f"{BASE_URL}/{path}", wait_until="domcontentloaded")
             expect(page.locator(anchor)).to_be_visible(timeout=15000)
             _assert_edge_gap(page, path)
         assert_no_errors(collectors, "T475 extension hosts edge gap")

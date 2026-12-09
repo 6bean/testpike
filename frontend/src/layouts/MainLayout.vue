@@ -140,15 +140,20 @@
             popper-class="notif-popover"
           >
             <template #reference>
-              <el-tooltip
-                data-test="notif-unread-tooltip"
-                placement="bottom"
-                :content="unreadCount > 0 ? t('layout.notifUnreadTip', { n: unreadCount }) : t('layout.notifNoUnread')"
-              >
-                <el-badge :value="unreadCount" :hidden="unreadCount === 0" :max="99" class="notif-badge" data-test="notif-bell">
-                  <el-icon class="header-icon" :size="18"><Bell /></el-icon>
-                </el-badge>
-              </el-tooltip>
+              <!-- Native element as the popover reference root: el-popover attaches its
+                   click handler to the reference element itself, and a component root
+                   (el-tooltip) does not forward it, so clicks never opened the panel. -->
+              <span class="notif-reference">
+                <el-tooltip
+                  data-test="notif-unread-tooltip"
+                  placement="bottom"
+                  :content="unreadCount > 0 ? t('layout.notifUnreadTip', { n: unreadCount }) : t('layout.notifNoUnread')"
+                >
+                  <el-badge :value="unreadCount" :hidden="unreadCount === 0" :max="99" class="notif-badge" data-test="notif-bell">
+                    <el-icon class="header-icon" :size="18"><Bell /></el-icon>
+                  </el-badge>
+                </el-tooltip>
+              </span>
             </template>
             <div class="notif-panel" data-test="notif-panel">
               <div class="notif-panel-header">
@@ -963,6 +968,11 @@ body.is-resizing-sidebar .el-aside {
   cursor: pointer;
   color: var(--tp-text-primary);
   outline: none;
+}
+
+.notif-reference {
+  display: flex;
+  align-items: center;
 }
 
 .notif-badge {

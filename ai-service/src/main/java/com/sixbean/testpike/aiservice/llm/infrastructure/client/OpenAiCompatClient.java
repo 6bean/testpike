@@ -162,6 +162,8 @@ public class OpenAiCompatClient {
             throw e;
         } catch (ResourceAccessException e) {
             throw translateAccessError(e);
+        } catch (java.util.concurrent.CancellationException e) {
+            throw translateAccessError(cancelledExchange(e));
         } catch (Exception e) {
             throw new ServiceException("AI 供应商调用失败: " + e.getMessage(), BizErrorCode.AI_PROVIDER_ERROR);
         }
@@ -185,6 +187,8 @@ public class OpenAiCompatClient {
             throw e;
         } catch (ResourceAccessException e) {
             throw translateAccessError(e);
+        } catch (java.util.concurrent.CancellationException e) {
+            throw translateAccessError(cancelledExchange(e));
         } catch (RestClientResponseException e) {
             throw new ServiceException("AI 供应商调用失败: " + extractProviderError(e.getResponseBodyAsString())
                     + "（HTTP " + e.getStatusCode().value() + "）", BizErrorCode.AI_PROVIDER_ERROR);
@@ -230,6 +234,8 @@ public class OpenAiCompatClient {
             throw e;
         } catch (ResourceAccessException e) {
             throw translateAccessError(e);
+        } catch (java.util.concurrent.CancellationException e) {
+            throw translateAccessError(cancelledExchange(e));
         } catch (Exception e) {
             throw new ServiceException("AI 供应商调用失败: " + e.getMessage(),
                     BizErrorCode.AI_PROVIDER_ERROR);
@@ -283,6 +289,9 @@ public class OpenAiCompatClient {
             throw LlmProbeFailureException.forIo(timeoutSignal(e.getCause()),
                     "the endpoint did not answer before the probe budget ran out: "
                             + e.getMessage());
+        } catch (java.util.concurrent.CancellationException e) {
+            throw LlmProbeFailureException.forIo(true,
+                    "the endpoint did not answer before the probe budget ran out");
         } catch (Exception e) {
             throw new LlmProbeFailureException(LlmProbeFailureException.PROVIDER_ERROR,
                     "probe call failed: " + e.getMessage());
@@ -318,6 +327,9 @@ public class OpenAiCompatClient {
             throw LlmProbeFailureException.forIo(timeoutSignal(e.getCause()),
                     "the endpoint did not answer before the probe budget ran out: "
                             + e.getMessage());
+        } catch (java.util.concurrent.CancellationException e) {
+            throw LlmProbeFailureException.forIo(true,
+                    "the endpoint did not answer before the probe budget ran out");
         } catch (Exception e) {
             throw new LlmProbeFailureException(LlmProbeFailureException.PROVIDER_ERROR,
                     "probe call failed: " + e.getMessage());
@@ -510,6 +522,19 @@ public class OpenAiCompatClient {
         return translateAccessError(new ResourceAccessException("llm stream guard: " + reason, tex));
     }
 
+    /**
+     * A pre-header deadline reaches the caller as a cancelled exchange: Spring's
+     * TimeoutHandler cancels the response future when the budget expires and
+     * {@code Future.get()} then throws CancellationException instead of a timeout
+     * type. Nothing else cancels that future in this synchronous client, so the
+     * cancellation is re-shaped as the transport timeout it is and walks the one
+     * taxonomy ({@link #timeoutSignal}) to 50401.
+     */
+    private static ResourceAccessException cancelledExchange(java.util.concurrent.CancellationException e) {
+        return new ResourceAccessException("exchange deadline cancelled the call",
+                new java.io.IOException("exchange deadline cancelled the call", e));
+    }
+
     /** Shared failure taxonomy for unreachable/timeout upstreams (chat and embed alike). */
     private ServiceException translateAccessError(ResourceAccessException e) {
         if (timeoutSignal(e.getCause())) {
@@ -526,13 +551,21 @@ public class OpenAiCompatClient {
      * The walk covers the whole bounded chain, not just the first link: Spring/JDK
      * wrapping depth differs by environment (CI run 88 surfaced the exchange-deadline
      * TimeoutException two layers under an IOException, mis-reading it as 50201).
+     * <p>{@link java.util.concurrent.CancellationException} belongs in the set because
+     * the pre-header bound is armed by Spring's TimeoutHandler, which cancels the
+     * response future when the exchange budget expires; {@code Future.get()} then
+     * surfaces the cancellation instead of a timeout type, and which of the two shapes
+     * wins is a race (measured 2026-12-09: one run in ten classified a stall as
+     * provider error). Nothing else cancels that future — the client is synchronous
+     * and a thread interrupt already arrives as IOException.
      */
     static boolean timeoutSignal(Throwable cause) {
         Throwable link = cause;
         for (int walked = 0; link != null && walked < CAUSE_WALK_DEPTH; walked++) {
             if (link instanceof SocketTimeoutException
                     || link instanceof java.net.http.HttpTimeoutException
-                    || link instanceof java.util.concurrent.TimeoutException) {
+                    || link instanceof java.util.concurrent.TimeoutException
+                    || link instanceof java.util.concurrent.CancellationException) {
                 return true;
             }
             Throwable next = link.getCause();

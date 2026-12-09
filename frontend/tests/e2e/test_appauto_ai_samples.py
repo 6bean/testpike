@@ -9,7 +9,8 @@ from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(300)
 
-API = BASE_URL.replace(":5173", ":8081")
+from conftest import API_ORIGIN  # single-source admin origin (slot-aware, lane-safe)
+API = API_ORIGIN
 
 
 def sql(q):
@@ -91,7 +92,7 @@ def test_appauto_ai_samples_board(page, collectors):
         _mk_sample(pid, cid, 1, f"旧锚点A{uniq}", "vision", "confirmed", 540, 1200)
         _mk_sample(pid, cid, 2, f"锚点B{uniq}", "a11y", "confirmed")
         _mk_sample(pid, cid, 3, f"锚点C{uniq}", "cache", "rejected")
-        s4 = _mk_sample(pid, cid, 4, f"锚点D{uniq}", "manual", "rejected")
+        _mk_sample(pid, cid, 4, f"锚点D{uniq}", "manual", "rejected")  # no-cjk-keep: seeded Chinese fixture title is the assertion target
         _mk_sample(pid, cid, 5, f"锚点E{uniq}", "vision", "confirmed", 80, 60)
 
         open_journey_leaf(page, "menu-ai-samples", "appauto")

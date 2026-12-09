@@ -6,7 +6,7 @@ import httpx
 import pytest
 from playwright.sync_api import expect
 
-from conftest import ADMIN_PASSWORD, BASE_URL, api_login, assert_no_errors, open_journey_leaf, MOUNT_BUDGET_MS, sql_query as sql
+from conftest import ADMIN_PASSWORD, API_ORIGIN, BASE_URL, api_login, assert_no_errors, open_journey_leaf, MOUNT_BUDGET_MS, sql_query as sql
 
 pytestmark = pytest.mark.timeout(300)
 
@@ -33,7 +33,7 @@ def test_h4_pool_view_page(page, collectors):
     h = {"Authorization": f"Bearer {token}"}
     suffix = uuid.uuid4().hex[:6]
     pid = pool_id = bid = None
-    api = httpx.Client(base_url=f"{BASE_URL.replace(':5173', ':8081')}", timeout=30, headers=h)
+    api = httpx.Client(base_url=API_ORIGIN, timeout=30, headers=h)
     try:
         open_journey_leaf(page, "menu-executor-pools", "system")
         expect(page.locator('[data-test="pool-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)

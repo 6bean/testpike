@@ -38,6 +38,21 @@ class OpenAiCompatClientTimeoutSignalTest {
     }
 
     @Test
+    void exchangeDeadlineCancellationClassifiesAsTimeout() {
+        // Spring's pre-header bound is a cancel of the response future (TimeoutHandler),
+        // so Future.get() can surface CancellationException instead of a timeout type;
+        // which of the two shapes wins is a race (measured 2026-12-09: one run in ten
+        // classified the same stall as provider error 50201).
+        assertTrue(OpenAiCompatClient.timeoutSignal(
+                new java.util.concurrent.CancellationException("exchange cancelled")));
+        assertTrue(OpenAiCompatClient.timeoutSignal(
+                new ResourceAccessException("I/O error on POST request",
+                        new IOException("exchange deadline cancelled the call",
+                                new java.util.concurrent.CancellationException("exchange cancelled")))),
+                "the cancelled exchange keeps the model-timeout semantics after wrapping");
+    }
+
+    @Test
     void unrelatedCauseChainIsNotATimeout() {
         IOException notTimeout = new IOException("connection reset",
                 new IllegalStateException("bad state"));
