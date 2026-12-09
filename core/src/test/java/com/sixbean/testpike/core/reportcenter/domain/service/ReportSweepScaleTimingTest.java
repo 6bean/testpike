@@ -1,6 +1,7 @@
 package com.sixbean.testpike.core.reportcenter.domain.service;
 
 import com.sixbean.testpike.core.CoreApplication;
+import com.sixbean.testpike.core.support.SharedDbFixtureSweep;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -53,6 +54,9 @@ class ReportSweepScaleTimingTest {
         int activeCount = activeProjectCount();
         long targetMs = targetMs();
 
+        reportFloor = SharedDbFixtureSweep.maxId(jdbcTemplate, "tp_report");
+        notificationFloor = SharedDbFixtureSweep.maxId(jdbcTemplate, "tp_notification");
+
         long startedAt = System.nanoTime();
         int rows = reportGenerateService.runWeekly();
         long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt);
@@ -75,18 +79,35 @@ class ReportSweepScaleTimingTest {
                         + " ms, budget is " + targetMs + " ms");
     }
 
+    /** Highest id this test actually inserted; cleanup never reaches past it. */
+    private long seededThroughId = FIXTURE_ID_BASE;
+    /** Watermarks taken before the sweep: every row above them belongs to this run. */
+    private long reportFloor = -1;
+    private long notificationFloor = -1;
+
     @AfterEach
     void removeFixtureRows() {
-        long highestFixtureId = highestUsedFixtureId();
-        if (highestFixtureId < FIXTURE_ID_BASE) {
+        // The sweep writes one report row per active project and the digest fan-out
+        // writes notifications, both for shipped projects as well; a watermark taken
+        // before the sweep removes exactly this run's rows and leaves the corpus rows.
+        if (reportFloor >= 0) {
+            SharedDbFixtureSweep.deleteSince(jdbcTemplate, "tp_report", reportFloor);
+        }
+        if (notificationFloor >= 0) {
+            SharedDbFixtureSweep.deleteSince(jdbcTemplate, "tp_notification", notificationFloor);
+        }
+        if (seededThroughId <= FIXTURE_ID_BASE) {
             return;
         }
-        jdbcTemplate.update("DELETE FROM tp_notification WHERE project_id > ? AND project_id <= ?",
-                FIXTURE_ID_BASE, highestFixtureId);
-        jdbcTemplate.update("DELETE FROM tp_report WHERE scope_type = 1 AND scope_id > ? AND scope_id <= ?",
-                FIXTURE_ID_BASE, highestFixtureId);
-        int removed = jdbcTemplate.update("DELETE FROM tp_project WHERE id > ? AND id <= ?",
-                FIXTURE_ID_BASE, highestFixtureId);
+        // Exact range only: the fixture rows are FIXTURE_ID_BASE+1 .. seededThroughId.
+        // A "delete everything above the base" sweep also matched shipped corpus rows
+        // and rows other suites created in the high id band, which aborted on their
+        // membership rows and would have destroyed baseline data (R37/R93).
+        long from = FIXTURE_ID_BASE + 1;
+        jdbcTemplate.update("DELETE FROM tp_user_project WHERE project_id >= ? AND project_id <= ?",
+                from, seededThroughId);
+        int removed = jdbcTemplate.update("DELETE FROM tp_project WHERE id >= ? AND id <= ?",
+                from, seededThroughId);
         System.out.println("SWEEP_SCALE_CLEANUP fixtureProjectsRemoved=" + removed);
     }
 
@@ -106,6 +127,7 @@ class ReportSweepScaleTimingTest {
                         + " SELECT g, 'scale timing project ' || g, ? || g, 1, ?, now(), now()"
                         + " FROM generate_series(?, ?) AS g(id)",
                 FIXTURE_CODE_PREFIX, FIXTURE_CREATOR_ID, FIXTURE_ID_BASE + 1, FIXTURE_ID_BASE + missing);
+        seededThroughId = FIXTURE_ID_BASE + missing;
         return missing;
     }
 
@@ -113,12 +135,6 @@ class ReportSweepScaleTimingTest {
         Integer count = jdbcTemplate.queryForObject("SELECT count(*) FROM tp_project WHERE status = 1",
                 Integer.class);
         return count == null ? 0 : count;
-    }
-
-    private long highestUsedFixtureId() {
-        Long max = jdbcTemplate.queryForObject(
-                "SELECT coalesce(max(id), 0) FROM tp_project WHERE id > " + FIXTURE_ID_BASE, Long.class);
-        return max == null ? 0L : max;
     }
 
     /** Budget override for slower hardware; read from the environment, never hard-coded in callers. */
