@@ -24,6 +24,10 @@ jobs:
         run: python3 tools/comment_hygiene.py check --tokens
       - name: Terminology gate
         run: python3 tools/term_lint.py
+      - name: Credential scan gate
+        run: |
+          python3 tools/secret_scan_gate.py --selftest
+          python3 tools/secret_scan_gate.py
       - name: SQL table reference gate
         run: |
           python3 tools/sql_table_reference_gate.py --selftest

@@ -13,8 +13,7 @@ from conftest import (  # noqa: F401
     logged_in,
     row_cmd,
     sql_query,
-    uniq,
-)
+    uniq, click_after_mount, fill_after_mount)
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(180)
@@ -68,7 +67,7 @@ def test_tool_genkit_form_roundtrip(logged_in, api_client, collectors, uniq):
     try:
         page.goto(page.url.split("#")[0] + "#/tools", wait_until="domcontentloaded")
         expect(page.locator('[data-test="tool-list-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
-        page.locator('[data-test="tool-create-btn"]').click()
+        click_after_mount(page.locator('[data-test="tool-create-btn"]'))
         dialog = page.locator('[data-test="tool-form-dialog"]')
         expect(dialog).to_be_visible()
         dialog.locator('[data-test="tool-form-name"]').fill(name)
@@ -90,7 +89,7 @@ def test_tool_genkit_form_roundtrip(logged_in, api_client, collectors, uniq):
         dialog.locator('[data-test="tool-form-submit"]').click()
         expect(page.locator(".el-message").filter(has_text="草稿")).to_be_visible(timeout=8000)
         page.goto(page.url.split("#")[0] + "#/tools", wait_until="domcontentloaded")
-        page.locator('[data-test="tool-keyword"]').fill(name)
+        fill_after_mount(page.locator('[data-test="tool-keyword"]'), name)
         page.locator('[data-test="tool-search"]').click()
         row = page.locator('[data-test="tool-table"] tbody tr').first
         expect(row).to_contain_text(name, timeout=8000)
@@ -122,7 +121,7 @@ def test_step_tree_gen_ref_insert(logged_in, api_client, collectors, uniq):
         _save_script(case_id)
 
         page.goto(page.url.split("#")[0] + f"#/cases/{case_id}", wait_until="domcontentloaded")
-        page.locator('[data-test="detail-script-tree-edit"]').click()
+        click_after_mount(page.locator('[data-test="detail-script-tree-edit"]'))
         dialog = page.locator('[data-test="step-tree-dialog"]')
         expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
         dialog.locator('[data-test^="step-tree-row-"]').nth(1).click()
@@ -150,7 +149,7 @@ def test_step_tree_gen_ref_insert(logged_in, api_client, collectors, uniq):
             f"落库 value 非骨架形态: {doc['steps'][1]}"
 
         page.goto(page.url.split("#")[0] + f"#/cases/{case_id}", wait_until="domcontentloaded")
-        page.locator('[data-test="detail-script-tree-edit"]').click()
+        click_after_mount(page.locator('[data-test="detail-script-tree-edit"]'))
         expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
         dialog.locator('.el-tabs__item:has-text("源码")').first.click()
         expect(dialog.locator('[data-test="step-tree-source-text"]')).to_have_value(

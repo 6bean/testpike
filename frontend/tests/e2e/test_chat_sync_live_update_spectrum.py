@@ -28,6 +28,7 @@ import os
 import httpx
 import pytest
 from conftest import (
+    click_after_mount,
     warm_chat_route,API_BASE, BASE_URL, TESTER_PASSWORD,
                       _set_sys_config_value, assert_no_errors, api_login,
                       inject_token, land_draft_frame, mk_tester,
@@ -222,7 +223,7 @@ def test_detail_edit_state_keeps_dirty_and_saves_without_conflict(page, collecto
         pick_project_in_header(page, pname)
         expect(page.locator('[data-test="detail-edit"]')).to_be_visible(timeout=15000)
         _mark(page)
-        page.locator('[data-test="detail-edit"]').click()
+        click_after_mount(page.locator('[data-test="detail-edit"]'))
         title_inp = page.locator('[data-test="detail-edit-title"]')
         expect(title_inp).to_be_visible(timeout=MOUNT_BUDGET_MS)
         title_inp.fill(dirty_title)  # the one field the human is mid-edit on

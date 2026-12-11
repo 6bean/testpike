@@ -24,7 +24,7 @@ import json
 
 from playwright.sync_api import expect
 
-from conftest import MOUNT_BUDGET_MS, BASE_URL, assert_no_errors, sql_query
+from conftest import MOUNT_BUDGET_MS, BASE_URL, assert_no_errors, sql_query, click_after_mount
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 SPACES_URL = f"{BASE_URL}/#/mock/spaces"
@@ -99,7 +99,7 @@ def test_t361b_scenario_create_reload_and_refusal(logged_in, collectors, api_cli
         expect(page.locator('[data-test="mock-docs-page"]')).to_be_visible(timeout=15000)
         expect(page.locator('[data-test="mock-docs-scenario-box"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="mock-docs-scenario-empty"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
-        page.locator('[data-test="mock-docs-scenario-list"]').click()
+        click_after_mount(page.locator('[data-test="mock-docs-scenario-list"]'))
         expect(page.locator('[data-test="mock-scenarios-page"]')).to_be_visible(timeout=15000)
 
         # AN-4: the list screen is the workbench scenarios tab; deep-link
@@ -118,7 +118,7 @@ def test_t361b_scenario_create_reload_and_refusal(logged_in, collectors, api_cli
         _fill(drawer, "mock-scenarios-f-name", name)
         _add_state(drawer, 0, "idle")
         _add_state(drawer, 1, "done")
-        drawer.locator('[data-test="mock-scenarios-f-add-edge"]').click()
+        click_after_mount(drawer.locator('[data-test="mock-scenarios-f-add-edge"]'))
         _pick_edge_from(page, drawer, "idle")
         _fill(drawer, "mock-scenarios-f-edge-to-0", "done")
         drawer.locator('[data-test="mock-scenarios-save"]').click()
@@ -144,7 +144,7 @@ def test_t361b_scenario_create_reload_and_refusal(logged_in, collectors, api_cli
                   wait_until="domcontentloaded")
         page.reload(wait_until="domcontentloaded")
         expect(rows).to_have_count(1, timeout=MOUNT_BUDGET_MS)
-        rows.first.click()
+        click_after_mount(rows.first)
         expect(page.locator('svg[data-test="mock-scenario-detail-graph"] [data-node]')).to_have_count(2)
         page.locator('[data-test="mock-scenario-detail-back"]').click()
         expect(page.locator('[data-test="mock-scenarios-page"]')).to_be_visible(timeout=15000)

@@ -1,0 +1,4 @@
+# Default owner for every path. Review is requested from the owner when a pull
+# request touches these files; approval is not required by the ruleset, so a
+# solo maintainer is never locked out of their own repository.
+* @6bean

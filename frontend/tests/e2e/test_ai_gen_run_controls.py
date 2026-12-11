@@ -24,7 +24,7 @@ import time
 
 from playwright.sync_api import expect
 
-from conftest import assert_no_errors, BASE_URL, MOUNT_BUDGET_MS
+from conftest import assert_no_errors, BASE_URL, MOUNT_BUDGET_MS, click_after_mount
 
 ROUTE = "/#/ai/generate"
 
@@ -101,7 +101,7 @@ def _open_batch_mode(page, pid, name, rows):
         page.reload(wait_until="domcontentloaded", timeout=60000)
         page.wait_for_selector("[data-test=ai-gen-form]", timeout=60000)
     expect(ctx).to_contain_text(name, timeout=MOUNT_BUDGET_MS)
-    page.locator("[data-test=ai-gen-mode]").get_by_text("批量生成").click()
+    click_after_mount(page.locator("[data-test=ai-gen-mode]").get_by_text("批量生成"))  # no-cjk-keep: rendered Chinese UI text is the selector target
     page.wait_for_selector("[data-test=ai-gen-batch-form]", timeout=MOUNT_BUDGET_MS)
     for idx in range(rows):
         if idx > 0:
@@ -219,7 +219,7 @@ def test_batch_list_follows_newest_row_and_pauses_on_scroll(logged_in, api_clien
     assert still == 0, f"list scrolled while the reader was reading: {still}"
 
     # Jump action returns to the newest row and resumes following.
-    page.locator("[data-test=ai-gen-batch-jump-latest]").click()
+    click_after_mount(page.locator("[data-test=ai-gen-batch-jump-latest]"))
     expect(page.locator("[data-test=ai-gen-batch-follow-paused]")).to_be_hidden(timeout=5000)
     page.wait_for_timeout(300)
     tail = page.evaluate(
@@ -274,7 +274,7 @@ def test_retry_failed_items_only_touches_ticked_rows(logged_in, api_client, coll
     selectors = page.locator("[data-test=ai-gen-batch-select]")
     expect(selectors).to_have_count(3, timeout=MOUNT_BUDGET_MS)
     for idx in range(3):
-        selectors.nth(idx).click()
+        click_after_mount(selectors.nth(idx))
 
     page.locator("[data-test=ai-gen-batch-retry-failed]").click()
     progress = page.locator("[data-test=ai-gen-batch-retry-progress]")

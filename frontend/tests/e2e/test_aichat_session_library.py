@@ -27,6 +27,7 @@ same posture as test_ai_chat_page.py).
 """
 import pytest
 from conftest import (
+    click_after_mount,
     warm_chat_route,
     MOUNT_BUDGET_MS,
     BASE_URL,
@@ -122,7 +123,7 @@ def test_session_library_journey(page, collectors, api_client, uniq):
         # kernel back to that thread (question text visible again).
         page.goto(f"{BASE_URL}/#/cases?projectId={pid}", wait_until="domcontentloaded")
         expect(page.locator('[data-test="ai-chat-fab"]')).to_be_visible(timeout=15000)
-        page.locator('[data-test="ai-chat-fab"]').click()
+        click_after_mount(page.locator('[data-test="ai-chat-fab"]'))
         expect(page.locator('[data-test="ai-chat-dock"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.locator('[data-test="chat-dock-history"]').click()
         dock = page.locator('[data-test="ai-chat-dock"]')

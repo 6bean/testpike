@@ -17,7 +17,7 @@ real browser and asserts the geometry instead of eyeballing a screenshot:
 import pytest
 from playwright.sync_api import expect
 
-from conftest import assert_no_errors, BASE_URL
+from conftest import assert_no_errors, BASE_URL, click_after_mount
 
 ROUTE = "/#/ai/generate"
 
@@ -73,7 +73,7 @@ GEOMETRY = """
 def _open_batch_mode(page):
     page.goto(f"{BASE_URL}{ROUTE}", wait_until="domcontentloaded")
     page.wait_for_selector("[data-test=ai-gen-form]", timeout=30000)
-    page.locator("[data-test=ai-gen-mode] .el-radio-button").nth(1).click()
+    click_after_mount(page.locator("[data-test=ai-gen-mode] .el-radio-button").nth(1))
     page.wait_for_selector("[data-test=ai-gen-batch-submit]", timeout=15000)
     expect(page.locator("[data-test=ai-gen-preview-start]")).to_be_visible()
 

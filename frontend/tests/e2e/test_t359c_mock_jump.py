@@ -7,7 +7,7 @@ from playwright.sync_api import expect
 
 from conftest import (BASE_URL, assert_no_errors,
                       open_apitest_datasource_item, sql_query, MOUNT_BUDGET_MS,
-                      whitelist_expected_reject)
+                      whitelist_expected_reject, click_after_mount)
 
 SPACES_URL = f"{BASE_URL}/#/mock/spaces"
 
@@ -73,7 +73,7 @@ def test_t359c_case_list_jump_origin_back(logged_in, collectors, api_client, uni
         page.goto(f"{BASE_URL}/#/cases?projectId={pid}", wait_until="domcontentloaded")
         btn = page.locator('[data-test="case-view-in-mock"]')
         expect(btn).to_be_visible(timeout=15000)
-        btn.click()
+        click_after_mount(btn)
 
         # AN-4 two-stage landing: the sender door (/mock/docs?…&source=)
         # has no space id, so the redirect drops the visitor on the spaces
@@ -121,7 +121,7 @@ def test_t359c_apitest_jump_openapi_badge(logged_in, collectors, api_client, uni
         expect(page).to_have_url(re.compile(r"/#/mock/spaces\?"), timeout=MOUNT_BUDGET_MS)
         landed = page.evaluate("() => location.hash")
         assert f"projectId={pid}" in landed and "source=openapi" in landed and "tab=docs" in landed, landed
-        page.locator('[data-test="mock-spaces-open-workbench"]').first.click()
+        click_after_mount(page.locator('[data-test="mock-spaces-open-workbench"]').first)
         expect(page).to_have_url(
             re.compile(rf"/#/mock/spaces/{space_id}\?projectId={pid}"), timeout=MOUNT_BUDGET_MS)
         bar = page.locator('[data-test="mock-docs-origin-bar"]')
@@ -162,7 +162,7 @@ def test_t359c_case_flip_card_door_to_detail(logged_in, collectors, api_client, 
         expect(card).to_have_count(1, timeout=15000)
         expect(card.locator('[data-test="mock-docs-source-tag"]')).to_contain_text(
             "用例升格", timeout=5000)
-        card.locator('[data-test="mock-docs-source-jump"]').click()
+        click_after_mount(card.locator('[data-test="mock-docs-source-jump"]'))
 
         expect(page).to_have_url(f"{BASE_URL}/#/cases/{case_id}", timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="case-detail-root"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
@@ -193,7 +193,7 @@ def test_t359c_fake_spaceid_falls_back_honestly(logged_in, collectors, api_clien
         expect(missing).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(missing).to_contain_text("仿真空间")
         # and the door back to the list works — the real space waits there
-        missing.get_by_role("button").click()
+        click_after_mount(missing.get_by_role("button"))
         expect(page.locator('[data-test="mock-spaces-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # The fake spaceId probe makes exactly one business reject: the workbench

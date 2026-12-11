@@ -37,6 +37,7 @@ from conftest import (
     MOUNT_BUDGET_MS,
     assert_no_errors,
     seed_project,
+    click_after_mount,
 )
 from issues_monitor import assert_no_browser_issues
 from playwright.sync_api import expect
@@ -146,7 +147,7 @@ def test_login_state_probe_revisit_journey(logged_in, collectors, api_client, un
                 cursor_reads.append(m.group(1))
 
         page.on("request", on_request)
-        history_btn.first.click()
+        click_after_mount(history_btn.first)
         dialog = page.locator('[data-test="run-history-table"]')
         expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
         # Time columns carry two different business meanings: start = the run's

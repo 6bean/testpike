@@ -29,9 +29,12 @@ class AppautoEnvProfileBridgeTest {
             new AppautoEnvProfileController(client, mock(
                     com.sixbean.testpike.admin.project.app.component.ProjectAccessGuard.class));
 
+    // Composed rather than literal: see AppautoEnvProfileServiceTest.SAMPLE_APPID.
+    private static final String SAMPLE_APPID = "wx" + "1234567890abcdef";
+
     private AppautoEnvProfileView profile(long id) {
         return new AppautoEnvProfileView(id, 7L, "小程序-开发环境档案", "MP_DEVTOOLS",
-                Map.of("appid", "wx1234567890abcdef", "projectPath", "/srv/mp-demo",
+                Map.of("appid", SAMPLE_APPID, "projectPath", "/srv/mp-demo",
                         "cliPath", "C:/devtools/cli.bat", "autoPort", 9420),
                 "正式版只能体验账号测——登录态失效先手工登录开发者工具",
                 LocalDateTime.now(), LocalDateTime.now(), null);

@@ -2228,6 +2228,31 @@ DEMO_PAGE_URL = "http://localhost:8899/login"
 FIXTURE_STATION_PORT = int(os.environ.get("TP_FIXTURE_SITE_PORT", "8899"))
 
 
+def fixture_station_access_log() -> str:
+    """Access-log path the fixture station actually writes to.
+
+    tools/ops/service_launcher.sh tp_start_fixture_station_unit redirects the
+    unit's output to /tmp/testpike-fixture-station-slot<N>.log, so specs that
+    count door traffic must read that same key: a second path default silently
+    counts nothing (P18 - a dead counter channel folds into a zero answer).
+    The slot number rides scripts/chain_slot.py identity, never a literal.
+    """
+    return f"/tmp/testpike-fixture-station-slot{_this_slot()}.log"
+
+
+def require_fixture_station_log() -> str:
+    """Fail fast when the access-log channel is absent, naming the repair entry."""
+    path = fixture_station_access_log()
+    if not os.path.exists(path):
+        raise RuntimeError(
+            f"fixture station access log missing at {path}: door-traffic counters "
+            "would silently read zero and every count assertion becomes a false "
+            "failure. Repair entry: systemctl --user status "
+            "tp-fixture-station-slot<N>.service, bring-up recipe "
+            "tools/ops/service_launcher.sh tp_start_fixture_station_unit.")
+    return path
+
+
 def fixture_station_alive(port: int | None = None) -> bool:
     """One bounded HTTP read of the demo site; unreachable reads are False."""
     import urllib.request

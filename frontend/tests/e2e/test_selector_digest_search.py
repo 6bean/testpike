@@ -35,8 +35,7 @@ from conftest import (
     pick_project_in_header,
     purge_project,
     row_cmd,
-    seed_project,
-)
+    seed_project, click_after_mount, open_case_advanced_filters)
 
 # Fixture scale (audit law: worst case = 50~200 rows; 30+ options is the
 # searchability trip line). Tags ship 42 options past the trip line. Envs are
@@ -132,6 +131,9 @@ def test_case_tag_filter_searchable_under_worst_scale(page, collectors, api_clie
         pick_project_in_header(page, pname)
         expect(page.locator('[data-test="case-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         total_tags = TAG_FILLERS + POOL_FILLERS + 2  # 42 options in one dropdown
+        # The tag select lives in the advanced layer (two-tier search band,
+        # collapsed by default), so expand it through the shared helper first.
+        open_case_advanced_filters(page)
         _filter_to_needle(page, "case-filter-tag", total_tags, needles["tag"], "针标")
         assert_no_errors(collectors, "case tag filter searchability")
     finally:
@@ -305,7 +307,7 @@ def test_perf_wizard_env_selector_searchable_under_domain_ceiling(
         inject_token(page)
         page.goto(f"{BASE_URL}/#/perf?projectId={pid}", wait_until="domcontentloaded")
         expect(page.locator('[data-test="perf-page"]')).to_be_visible(timeout=15000)
-        page.locator('[data-test="perf-create-btn"]').click()
+        click_after_mount(page.locator('[data-test="perf-create-btn"]'))
         expect(page.locator('[data-test="perf-wizard"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.locator('[data-test="pw-env"]').click()
         opts = page.locator(OPTS)
@@ -330,7 +332,7 @@ def test_skill_fixed_enum_selectors_are_honestly_bounded(page, collectors):
     expect(page.locator('[data-test="skill-list-page"]')).to_be_visible(timeout=15000)
     for anchor in ("skill-type-select", "skill-status-select"):
         sel = page.locator(f'[data-test="{anchor}"]')
-        sel.click()
+        click_after_mount(sel)
         expect(page.locator(OPTS)).to_have_count(5, timeout=5000)
         page.keyboard.press("Escape")
         reason = sel.get_attribute("data-se1-exempt")
@@ -351,7 +353,7 @@ def _open_wizard_on_pressure_step(page, pid, s6):
     inject_token(page)
     page.goto(f"{BASE_URL}/#/perf?projectId={pid}", wait_until="domcontentloaded")
     expect(page.locator('[data-test="perf-page"]')).to_be_visible(timeout=15000)
-    page.locator('[data-test="perf-create-btn"]').click()
+    click_after_mount(page.locator('[data-test="perf-create-btn"]'))
     expect(page.locator('[data-test="perf-wizard"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     page.locator('[data-test="pw-name"]').fill(f"向导尾{s6}")
     page.locator('[data-test="pw-env"]').click()

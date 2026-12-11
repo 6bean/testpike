@@ -21,7 +21,7 @@ honestly and the assertions tolerate the done-before-stop branch.
 import re
 import time
 
-from conftest import (MOUNT_BUDGET_MS, ADMIN_PASSWORD, ADMIN_USERNAME, BASE_URL, assert_no_errors,
+from conftest import (click_after_mount, MOUNT_BUDGET_MS, ADMIN_PASSWORD, ADMIN_USERNAME, BASE_URL, assert_no_errors,
                       inject_user_token, purge_project)
 from issues_monitor import assert_no_browser_issues
 from playwright.sync_api import expect
@@ -176,7 +176,7 @@ def test_requirement_page_badge_marks_generating_and_clears(page, collectors, ap
         expect(badge).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # Badge click lands on the queue panel of the same segment.
-        badge.click()
+        click_after_mount(badge)
         page.wait_for_url(re.compile(r"#/ai/generate\?.*batchId=" + str(batch_id)), timeout=15000)
 
         # Stop the child; the requirement page polls the annotation silently and

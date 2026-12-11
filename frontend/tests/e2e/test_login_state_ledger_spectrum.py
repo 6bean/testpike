@@ -14,6 +14,8 @@ from conftest import (
     pick_project_in_header,
     purge_project,
     seed_project,
+    click_after_mount,
+    fill_after_mount,
 )
 from playwright.sync_api import expect
 
@@ -208,7 +210,7 @@ def test_login_state_ledger_paging_worst_size(logged_in, collectors, api_client,
         # --- 1. pageful + pager next + URL page=2
         expect(page.locator(rows_sel)).to_have_count(20, timeout=MOUNT_BUDGET_MS)
         expect(page.locator(".el-pagination__total")).to_contain_text("共 36")
-        page.locator('[data-test="login-state-pager"] button.btn-next').click()
+        click_after_mount(page.locator('[data-test="login-state-pager"] button.btn-next'))
         expect(page.locator(rows_sel)).to_have_count(16, timeout=MOUNT_BUDGET_MS)
         expect(page).to_have_url(re.compile(r"[?&]page=2(&|$)"), timeout=MOUNT_BUDGET_MS)
 
@@ -219,7 +221,7 @@ def test_login_state_ledger_paging_worst_size(logged_in, collectors, api_client,
 
         # --- 3a. keyword hits the account label (ILIKE, server-side)
         page.goto(f"{BASE_URL}/#/login-states?projectId={pid}", wait_until="domcontentloaded")
-        page.fill('[data-test="login-state-keyword-input"]', f"acct-zeta-{uniq}")
+        fill_after_mount(page.locator('[data-test="login-state-keyword-input"]'), f"acct-zeta-{uniq}")
         page.locator('[data-test="login-state-query-btn"]').click()
         expect(page.locator(rows_sel)).to_have_count(6, timeout=MOUNT_BUDGET_MS)
         expect(page.locator(".el-pagination__total")).to_contain_text("共 6")
@@ -229,7 +231,7 @@ def test_login_state_ledger_paging_worst_size(logged_in, collectors, api_client,
         page.goto(f"{BASE_URL}/#/login-states?projectId={pid}", wait_until="domcontentloaded")
         # EP2 contract: the toggle lives on .el-select__wrapper; the inner
         # readonly input sits under the placeholder and intercepts clicks.
-        page.locator('[data-test="login-state-status-select"] .el-select__wrapper').click()
+        click_after_mount(page.locator('[data-test="login-state-status-select"] .el-select__wrapper'))
         page.locator(".el-select-dropdown__item").filter(has_text="停用").first.click()
         page.locator('[data-test="login-state-query-btn"]').click()
         expect(page.locator(rows_sel)).to_have_count(3, timeout=MOUNT_BUDGET_MS)
@@ -239,7 +241,7 @@ def test_login_state_ledger_paging_worst_size(logged_in, collectors, api_client,
         page.goto(f"{BASE_URL}/#/login-states?projectId={pid}", wait_until="domcontentloaded")
         name_th = page.locator("th.el-table__cell.is-sortable").filter(has_text="登录态名称")
         expect(name_th).to_have_count(1, timeout=MOUNT_BUDGET_MS)
-        name_th.click()
+        click_after_mount(name_th)
         expect(page.locator(rows_sel).first).to_contain_text("paged-00-", timeout=MOUNT_BUDGET_MS)
         expect(page).to_have_url(re.compile(r"[?&]sortBy=stateName"), timeout=MOUNT_BUDGET_MS)
         name_th.click()
@@ -266,12 +268,14 @@ def test_login_state_ledger_paging_worst_size(logged_in, collectors, api_client,
                 return {radius: cs.borderTopLeftRadius, center: r.top + r.height / 2};
             })"""
         )
-        # Shape note: the immediate-test probe door joined the ledger row on
-        # 2026-11-16 (commit 8d2014f3c), so a row now carries enable/disable +
-        # probe + delete. The assertion was written for the two-button era; the
-        # contract is unchanged in spirit - every row button shares one radius
-        # counts four buttons on one baseline instead of three.
-        assert len(geom) == 4, f"row actions changed shape: {geom}"
+        # Shape note: the row action set grew as product doors landed - the
+        # probe door joined on 2026-11-16 (8d2014f3c), the run-history door on
+        # 2026-11-23 (0bbb42cad) and the keep-alive door on 2026-11-24
+        # (7c2def559), so a row now carries six permanent action buttons
+        # (toggle/probe/keepalive/edit/history/delete). The contract is
+        # unchanged in spirit: every row button shares one radius and sits on
+        # one baseline.
+        assert len(geom) == 6, f"row actions changed shape: {geom}"
         assert {g["radius"] for g in geom} == {geom[0]["radius"]}, f"row-button radius split: {geom}"
         centers = [g["center"] for g in geom]
         assert max(centers) - min(centers) < 3, f"row-button baselines split: {geom}"

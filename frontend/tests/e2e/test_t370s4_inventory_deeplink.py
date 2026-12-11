@@ -33,7 +33,7 @@ import httpx
 from playwright.sync_api import expect
 
 from conftest import (API_BASE, BASE_URL, ADMIN_PASSWORD, ADMIN_USERNAME,
-                      MOUNT_BUDGET_MS, api_login, assert_no_errors, sql_query)
+                      MOUNT_BUDGET_MS, api_login, assert_no_errors, sql_query, click_after_mount)
 
 INVENTORY_URL = f"{BASE_URL}/#/api-inventory"
 
@@ -170,7 +170,7 @@ def test_t370s4_inventory_deeplinks(logged_in, collectors, api_client, uniq):
         pet_row = table.locator("tbody tr").filter(has_text=pet_path).first
 
         # ── door 1: case badge -> /cases prefilled keyword hits the case ──
-        pet_row.locator('[data-test="api-inventory-case-jump"]').click()
+        click_after_mount(pet_row.locator('[data-test="api-inventory-case-jump"]'))
         expect(page).to_have_url(
             re.compile(r"/#/cases\?projectId=" + str(pid) + r"&keyword="), timeout=MOUNT_BUDGET_MS)
         kw_box = page.locator('[data-test="case-filter-keyword"]')
@@ -187,7 +187,7 @@ def test_t370s4_inventory_deeplinks(logged_in, collectors, api_client, uniq):
         expect(page.locator('[data-test="api-inventory-page"]')).to_be_visible(timeout=15000)
         _pick_spec(page, spec_name)
         pet_row = page.locator('[data-test="api-inventory-table"] tbody tr').filter(has_text=pet_path).first
-        pet_row.locator('[data-test="api-inventory-req-jump"]').click()
+        click_after_mount(pet_row.locator('[data-test="api-inventory-req-jump"]'))
         expect(page).to_have_url(
             re.compile(r"/#/api-test\?projectId=" + str(pid) + r"&keyword="), timeout=MOUNT_BUDGET_MS)
         req_box = page.locator('[data-test="apitest-request-filter"]')
@@ -205,7 +205,7 @@ def test_t370s4_inventory_deeplinks(logged_in, collectors, api_client, uniq):
         expect(page.locator('[data-test="api-inventory-page"]')).to_be_visible(timeout=15000)
         _pick_spec(page, spec_name)
         pet_row = page.locator('[data-test="api-inventory-table"] tbody tr').filter(has_text=pet_path).first
-        pet_row.locator('[data-test="api-inventory-mock-jump"]').first.click()
+        click_after_mount(pet_row.locator('[data-test="api-inventory-mock-jump"]').first)
         expect(page).to_have_url(
             re.compile(r"/#/mock/endpoints\?projectId=" + str(pid) + r"&keyword="), timeout=MOUNT_BUDGET_MS)
         mock_box = page.locator('[data-test="mock-endpoints-search"]')
@@ -229,7 +229,7 @@ def test_t370s4_inventory_deeplinks(logged_in, collectors, api_client, uniq):
             has_text="/e2e-dl-orders").first
         expect(orders_row.locator('[data-test="api-inventory-freshness"]')).to_have_text(
             "有变更", timeout=15000)
-        page.locator('[data-test="api-inventory-compare-btn"]').click()
+        click_after_mount(page.locator('[data-test="api-inventory-compare-btn"]'))
         drawer = page.locator('[data-test="api-inventory-compare-drawer"]')
         expect(drawer).to_be_visible(timeout=8000)
         expect(drawer.locator(".cc-changed")).to_have_text("有变更 1", timeout=8000)

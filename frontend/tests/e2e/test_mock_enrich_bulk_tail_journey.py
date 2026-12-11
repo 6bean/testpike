@@ -35,7 +35,7 @@ import httpx
 import pytest
 from playwright.sync_api import expect
 
-from conftest import API_BASE, BASE_URL, assert_no_errors, sql_query, MOUNT_BUDGET_MS
+from conftest import API_BASE, BASE_URL, assert_no_errors, sql_query, MOUNT_BUDGET_MS, click_after_mount
 from dialog_geom import (
     assert_dialog_zero_phantom_scrollbar,
     assert_fixed_panel_zero_phantom_scrollbar,
@@ -248,7 +248,7 @@ def test_mock_enrich_bulk_filing_journey(logged_in, collectors, api_client, uniq
                   wait_until="domcontentloaded")
         expect(page.locator('[data-test="mock-docs-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
-        page.locator('[data-test="mock-docs-ai-bulk"]').click()
+        click_after_mount(page.locator('[data-test="mock-docs-ai-bulk"]'))
         dialog = page.locator('[data-test="mock-ai-bulk-dialog"]')
         expect(dialog).to_be_visible(timeout=8000)
         # Ownership is echoed, never re-picked: one read-only project readout,
@@ -384,7 +384,7 @@ def test_mock_enrich_bulk_tail_worstcase_revisit(logged_in, collectors, api_clie
         area.evaluate("el => { el.scrollTop = Math.max(el.scrollHeight - el.clientHeight - 120, 0); }")
         page.wait_for_timeout(3000)
         expect(window.locator('[data-test="task-tail-paused"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
-        window.locator('[data-test="task-tail-jump-latest"]').click()
+        click_after_mount(window.locator('[data-test="task-tail-jump-latest"]'))
         expect(window.locator('[data-test="task-tail-paused"]')).to_be_hidden(timeout=MOUNT_BUDGET_MS)
         # The DOM is a bounded sliding window (rows ~= visible + buffers),
         # so "returned to the tail" is proven by geometry, not by row count:
@@ -439,7 +439,7 @@ def test_mock_bulk_enable_journey_click_budget(logged_in, collectors, api_client
 
         # Click 1: the workbench entry opens the shared wizard in its
         # default list-pick mode - no mode switch before the budget starts.
-        page.locator('[data-test="mock-docs-import-contract"]').click()
+        click_after_mount(page.locator('[data-test="mock-docs-import-contract"]'))
         clicks += 1
         dialog = page.locator('[data-test="stub-direct-dialog"]')
         expect(dialog).to_be_visible(timeout=8000)

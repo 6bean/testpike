@@ -29,10 +29,12 @@ from conftest import (
     ADMIN_USERNAME,
     API_BASE,
     BASE_URL,
-    assert_no_errors,
+    CHAT_WARM_BUDGET_MS,  # shared P16 lazy-route warm budget
+    MOUNT_BUDGET_MS,  # shared mount/navigate wait budget
     api_login,
+    assert_no_errors,
+    click_after_mount,
 )
-from conftest import MOUNT_BUDGET_MS  # shared mount/navigate wait budget
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(900)
@@ -134,7 +136,17 @@ def test_gap_prefill_shows_loading_progress_and_remainder(logged_in, api_client,
     total = _uncovered_total(pid)
     assert total == GAP_ROWS, f"fixture holds {total} uncovered rows, expected {GAP_ROWS}"
 
-    page.goto(f"{BASE_URL}/#/ai/generate?projectId={pid}", wait_until="domcontentloaded")
+    # P16 lazy-route warm: the first visit to this route makes vite compile the
+    # ai/generate chunks and it re-optimizes deps whenever the frontend tree was
+    # edited, so a click measured right after a cold mount absorbs that window
+    # (r1810 attribution of the 137/248 ms feedback reds). Warm the route once
+    # without any measurement, then run the measured round on a warm page.
+    route = f"{BASE_URL}/#/ai/generate?projectId={pid}"
+    page.goto(route, wait_until="domcontentloaded")
+    expect(page.locator('[data-test="ai-gen-gap-chip"]')).to_be_visible(
+        timeout=CHAT_WARM_BUDGET_MS)
+
+    page.goto(route, wait_until="domcontentloaded")
     page.reload(wait_until="domcontentloaded")
     # The header project segment is the single context channel; the page-level
     # ownership echo retired, so the landed context is read off the header switcher.
@@ -148,7 +160,7 @@ def test_gap_prefill_shows_loading_progress_and_remainder(logged_in, api_client,
 
     page.evaluate(PROBE_JS)
     fill_btn = page.locator('[data-test="ai-gen-gap-fill"]')
-    fill_btn.click()
+    click_after_mount(fill_btn)
 
     # Terminal receipt: both numbers, and the remainder still reachable. The
     # continue entry only appears once the fill pass has settled.
