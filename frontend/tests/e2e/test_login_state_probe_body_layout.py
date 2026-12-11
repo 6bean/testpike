@@ -15,7 +15,13 @@ browser box model, never from stylesheet text.
 import pytest
 from playwright.sync_api import expect
 
-from conftest import BASE_URL, assert_no_errors, seed_project, MOUNT_BUDGET_MS
+from conftest import (
+    BASE_URL,
+    assert_no_errors,
+    seed_project,
+    MOUNT_BUDGET_MS,
+    click_after_mount,
+)
 from issues_monitor import assert_no_browser_issues
 
 MIN_SPAN_RATIO = 0.9
@@ -117,7 +123,7 @@ def test_request_body_hint_spans_full_width(logged_in, collectors, api_client, u
         expect(page.locator('[data-test="login-state-table"] .el-table__row')).to_have_count(1, timeout=MOUNT_BUDGET_MS)
 
         # --- immediate-test card: the body block appears once the verb leaves GET.
-        page.locator('[data-test="login-state-probe-btn"]').first.click()
+        click_after_mount(page.locator('[data-test="login-state-probe-btn"]').first)
         probe_dialog = page.locator('[data-test="login-state-probe-dialog"]')
         expect(probe_dialog).to_be_visible(timeout=15000)
         _pick_post(page, '[data-test="login-state-probe-method"]')

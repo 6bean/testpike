@@ -26,6 +26,8 @@ from conftest import (
     BASE_URL,
     MOUNT_BUDGET_MS,
     assert_no_errors,
+    click_after_mount,
+    fill_after_mount,
     inject_user_token,
     llm_row_action,
     nav_to,
@@ -121,23 +123,34 @@ def test_vision_type_full_verb_journey(page, collectors, api_client):
 
         # --- reload persistence + type column tri-state tag ---
         page.goto(f"{BASE}/#/llm-configs", wait_until="domcontentloaded")
-        # token injection survives on localStorage; re-assert the row
+        # token injection survives on localStorage; re-assert the row.
+        # The catalogue outgrew one table page (42 live rows, r1812 window),
+        # so reach the row through the local search instead of assuming the
+        # first page contains it.
         expect(page.locator(PAGE_ROOT)).to_be_visible(timeout=15000)
+        fill_after_mount(page.locator('[data-test="llm-search-input"]'), name)
         my_row = _row(page, name)
         expect(my_row.first).to_be_visible()
         expect(my_row.first.get_by_text("视觉", exact=True).first).to_be_visible()  # no-cjk-keep: on-screen type tag
 
         # --- verb face: the type filter enumerates the same catalogue ---
+        # Drop the name narrowing first: with the search active every other
+        # row is already gone, so the filter's own exclusion needs the full
+        # table to stay observable (assertions that can never fail, P18).
+        page.locator('[data-test="llm-search-input"]').fill("")
+        expect(page.locator(TABLE).locator("tr.el-table__row").first).to_be_visible()
         page.locator(FILTER).click()
         option = page.locator(".el-select-dropdown__item:has-text('视觉模型')").last  # no-cjk-keep: on-screen filter option
         expect(option).to_be_visible()
         option.click()
+        # the vision subset is small again, so the row sits on page one
         expect(my_row.first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         for r in rows:
             if r.get("modelType") in (1, 2) and r.get("name"):
                 expect(_row(page, r["name"])).to_have_count(0)
         page.locator(FILTER).click()
         page.locator(".el-select-dropdown__item:has-text('全部类型')").last.click()  # no-cjk-keep: on-screen filter option
+        page.locator('[data-test="llm-search-input"]').fill(name)
         expect(_row(page, name).first).to_be_visible()
 
         # --- verb: draft probe from the edit dialog (visual state spectrum) ---
@@ -165,6 +178,7 @@ def test_vision_type_full_verb_journey(page, collectors, api_client):
         _save_and_close(page)
         page.goto(f"{BASE}/#/llm-configs", wait_until="domcontentloaded")
         expect(page.locator(PAGE_ROOT)).to_be_visible(timeout=15000)
+        fill_after_mount(page.locator('[data-test="llm-search-input"]'), name)
         expect(_row(page, name).first.locator('[data-test="llm-default-badge"]')).to_have_text("默认")  # no-cjk-keep: on-screen unified default badge
         rows_after = api_client.get("/llm-configs").json().get("data") or []
         gen_default_after = [
@@ -176,9 +190,10 @@ def test_vision_type_full_verb_journey(page, collectors, api_client):
         # --- verb: status closed loop from the row itself (enable / disable) ---
         sw = _row(page, name).first.locator('[data-test^="llm-status-toggle"]')
         expect(sw).to_have_class(re.compile("is-checked"))
-        sw.click()
+        click_after_mount(sw)
         expect(page.locator(".el-message__content").filter(has_text="已停用").first).to_be_visible()  # no-cjk-keep: on-screen toast naming the consequence
         page.goto(f"{BASE}/#/llm-configs", wait_until="domcontentloaded")
+        fill_after_mount(page.locator('[data-test="llm-search-input"]'), name)
         expect(_row(page, name).first.locator('[data-test^="llm-status-toggle"]')).not_to_have_class(re.compile("is-checked"))
         _row(page, name).first.locator('[data-test^="llm-status-toggle"]').click()
         expect(page.locator(".el-message__content").filter(has_text="已启用").first).to_be_visible()  # no-cjk-keep: on-screen toast
@@ -188,6 +203,8 @@ def test_vision_type_full_verb_journey(page, collectors, api_client):
         expect(page.locator(TABLE).locator("tr.el-table__row")).to_have_count(1)
         page.locator('[data-test="llm-search-input"]').fill("")
         expect(page.locator(TABLE).locator("tr.el-table__row").first).to_be_visible()
+        # narrow again so the delete verb can reach the row on any table page
+        page.locator('[data-test="llm-search-input"]').fill(name)
 
         # --- verb: delete (owner-only cleanup) and persistence of removal ---
         llm_row_action(page, _row(page, name), "llm-delete")
@@ -197,6 +214,10 @@ def test_vision_type_full_verb_journey(page, collectors, api_client):
         expect(page.locator(".el-message__content").filter(has_text="模型已删除").first).to_be_visible()  # no-cjk-keep: on-screen toast
         page.goto(f"{BASE}/#/llm-configs", wait_until="domcontentloaded")
         expect(page.locator(PAGE_ROOT)).to_be_visible(timeout=15000)
+        # search for the deleted name: removal is only proven when the local
+        # filter over the full catalogue comes back empty (page one alone
+        # would pass even with the row still present)
+        fill_after_mount(page.locator('[data-test="llm-search-input"]'), name)
         expect(_row(page, name)).to_have_count(0)
         assert _probe_count(name) == 0
         time.sleep(0.2)  # allow trailing toast/audit frames to settle before the console audit

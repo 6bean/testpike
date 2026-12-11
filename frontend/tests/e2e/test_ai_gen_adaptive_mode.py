@@ -18,6 +18,7 @@ import pytest
 from playwright.sync_api import expect
 
 from conftest import (
+    click_after_mount,
     MOUNT_BUDGET_MS,
     assert_no_errors,
     BASE_URL,
@@ -69,7 +70,7 @@ def test_adaptive_mode_progress_and_terminal_card(logged_in, api_client, collect
     expect(page.locator('[data-test="ai-gen-form"]')).to_be_visible(timeout=15000)
 
     # Mode switch renders the adaptive form; the round cap is read-only server state.
-    page.locator('[data-test="ai-gen-mode"]').get_by_text("自适应多轮生成").first.click()
+    click_after_mount(page.locator('[data-test="ai-gen-mode"]').get_by_text("自适应多轮生成").first)  # no-cjk-keep: rendered Chinese UI text is the selector target
     form = page.locator('[data-test="ai-gen-adaptive-form"]')
     expect(form).to_be_visible(timeout=MOUNT_BUDGET_MS)
     expect(page.locator('[data-test="ai-gen-adaptive-max-rounds"]')).to_be_visible()

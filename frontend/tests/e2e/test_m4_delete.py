@@ -2,7 +2,7 @@
 import httpx
 from playwright.sync_api import expect
 
-from conftest import API_BASE, BASE_URL, assert_no_errors, nav_to, row_cmd, MOUNT_BUDGET_MS
+from conftest import API_BASE, BASE_URL, assert_no_errors, click_after_mount, nav_to, row_cmd, MOUNT_BUDGET_MS
 
 
 
@@ -96,7 +96,7 @@ def test_m4_project_purge_guard(logged_in, collectors, api_client, uniq):
         expect(box).to_contain_text("2 套环境")
         expect(box).to_contain_text("2 条用例")
         expect(box).to_contain_text("不可恢复")
-        box.get_by_role("button", name="确认级联删除").click()
+        click_after_mount(box.get_by_role("button", name="确认级联删除"))  # no-cjk-keep: on-screen dialog button label is the click anchor
 
         expect(page.locator(".el-message").filter(has_text="项目已彻底删除").first).to_be_visible(timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         expect(page.locator(f'[data-test="project-table"] tr:has-text("M4删除项目{uniq}B")')).to_have_count(0)
@@ -157,7 +157,7 @@ def test_m4_plan_delete_status(logged_in, collectors, api_client, uniq):
 
         row_pub = page.locator(f'[data-test="plan-table"] tbody tr:has-text("M4发布计划{uniq[:6]}")').first
         expect(row_pub).to_be_visible(timeout=MOUNT_BUDGET_MS)
-        row_pub.locator('[data-test="ra-more"]').click()
+        click_after_mount(row_pub.locator('[data-test="ra-more"]'))
         pub_del = page.locator('[data-test="ra-delete"]:visible').first
         expect(pub_del).to_be_visible(timeout=5000)
         expect(pub_del).to_have_attribute("aria-disabled", "true", timeout=5000)
@@ -220,7 +220,7 @@ def test_m4_role_tag_blocked(logged_in, collectors, api_client, uniq):
         expect(page.locator('[data-test="role-table"]').first).to_be_visible(timeout=15000)
         row = page.locator(f'[data-test="role-table"] tbody tr:has-text("M4角色{uniq[:6]}")').first
         expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)
-        row.locator('button:has-text("删除")').first.click()
+        click_after_mount(row.locator('button:has-text("删除")').first)  # no-cjk-keep: on-screen delete label is the click anchor
         box = page.locator(".el-message-box").filter(has_text="无法删除")
         expect(box).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(box).to_contain_text("1 名用户")
@@ -234,7 +234,7 @@ def test_m4_role_tag_blocked(logged_in, collectors, api_client, uniq):
         expect(page.locator('[data-test="tag-table"]').first).to_be_visible(timeout=15000)
         row = page.locator(f'[data-test="tag-table"] tbody tr:has-text("M4标签{uniq[:6]}")').first
         expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)
-        row.locator('[data-test="tag-delete-btn"]').first.click()
+        click_after_mount(row.locator('[data-test="tag-delete-btn"]').first)
         box = page.locator(".el-message-box").filter(has_text="无法删除")
         expect(box).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(box).to_contain_text("1 条用例")

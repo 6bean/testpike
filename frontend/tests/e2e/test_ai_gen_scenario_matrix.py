@@ -20,6 +20,7 @@ import time
 import httpx
 import pytest
 from conftest import (
+    click_after_mount,
     MOUNT_BUDGET_MS,
     ADMIN_PASSWORD,
     ADMIN_USERNAME,
@@ -136,7 +137,7 @@ def test_scenario_matrix_readback_clear_repick_submit_expansion(logged_in, api_c
     expect(ctx).to_be_visible(timeout=MOUNT_BUDGET_MS)
     expect(ctx).to_contain_text(pname, timeout=MOUNT_BUDGET_MS)
 
-    page.locator('[data-test="ai-gen-mode"]').get_by_text("批量生成").click()
+    click_after_mount(page.locator('[data-test="ai-gen-mode"]').get_by_text("批量生成"))  # no-cjk-keep: rendered Chinese UI text is the selector target
     rows = [f"场景圈选需求行{i}：验证登录功能在密码错误、账号锁定、网络中断三种情况下的提示与恢复" for i in range(ROW_COUNT)]
     _enter_batch_rows(page, rows)
 

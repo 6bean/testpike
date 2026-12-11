@@ -5,7 +5,7 @@ import uuid
 import httpx
 import pytest
 from conftest import ADMIN_PASSWORD, BASE_URL, api_login, assert_no_errors
-from conftest import MOUNT_BUDGET_MS
+from conftest import MOUNT_BUDGET_MS, click_after_mount
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(240)
@@ -64,7 +64,7 @@ def test_owner_echo_disabled_entry_and_readonly_echo(page, collectors):
         # header summary landed on the deep-linked project (context = single source)
         expect(page.locator('[data-test="project-ctx-trigger"]')).to_contain_text(
             pname, timeout=15000)
-        btn.click()
+        click_after_mount(btn)
         dialog = page.locator('[data-test="defect-create-dialog"]')
         expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
         echo = dialog.locator('[data-test="owner-echo"]')
@@ -124,7 +124,7 @@ def test_owner_echo_perf_wizard_inherits_header_context(page, collectors):
         expect(btn).to_be_enabled(timeout=15000)
         expect(page.locator('[data-test="project-ctx-trigger"]')).to_contain_text(
             pname, timeout=15000)
-        btn.click()
+        click_after_mount(btn)
         dialog = page.locator('[data-test="perf-wizard"]')
         expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
         echo = dialog.locator('[data-test="owner-echo"]')
@@ -188,7 +188,7 @@ def test_owner_echo_mock_spaces_entry_and_dialog(page, collectors):
         expect(btn).to_be_enabled(timeout=15000)
         expect(page.locator('[data-test="project-ctx-trigger"]')).to_contain_text(
             pname, timeout=15000)
-        btn.click()
+        click_after_mount(btn)
         dialog = page.locator('[data-test="mock-spaces-create-dialog"]')
         expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
         echo = dialog.locator('[data-test="owner-echo"]')
@@ -251,7 +251,7 @@ def test_owner_echo_tag_list_entry_and_dialog(page, collectors):
         expect(btn).to_be_enabled(timeout=15000)
         expect(page.locator('[data-test="project-ctx-trigger"]')).to_contain_text(
             pname, timeout=15000)
-        btn.click()
+        click_after_mount(btn)
         dialog = page.locator('[data-test="tag-create-dialog"]')
         expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
         echo = dialog.locator('[data-test="owner-echo"]')

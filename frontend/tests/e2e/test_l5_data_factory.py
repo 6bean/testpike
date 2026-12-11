@@ -6,7 +6,7 @@ import uuid
 import httpx
 from playwright.sync_api import expect
 
-from conftest import API_BASE, BASE_URL, assert_no_errors, mk_tester, add_member, row_cmd, MOUNT_BUDGET_MS, sql_query as sql
+from conftest import API_BASE, BASE_URL, assert_no_errors, click_after_mount, mk_tester, add_member, row_cmd, MOUNT_BUDGET_MS, sql_query as sql
 
 FACTORY_MENU = "自动造数"
 
@@ -98,7 +98,7 @@ def test_l5_factory_run_history_persist(page, collectors, api_client, uniq):
 
         row_cmd(page, page.locator('[data-test="datafactory-table"] tbody tr').first, "run")
         expect(page.locator(".el-message-box")).to_be_visible(timeout=5000)
-        page.locator('.el-message-box button:has-text("执行")').click()
+        click_after_mount(page.locator('.el-message-box button:has-text("执行")'))  # no-cjk-keep: on-screen run label is the click anchor
         expect(page.locator(".el-message--success")).to_contain_text("入池 2 条", timeout=15000)
 
         row_cmd(page, page.locator('[data-test="datafactory-table"] tbody tr').first, "history")
@@ -120,7 +120,7 @@ def test_l5_factory_run_history_persist(page, collectors, api_client, uniq):
         expect(page.locator('[data-test="datafactory-list-page"]')).to_be_visible(timeout=15000)
         expect(page.locator('[data-test="datafactory-name-link"]').first).to_contain_text(f"订单造数{uniq[:6]}", timeout=15000)
 
-        page.locator('[data-test="datafactory-name-link"]').first.click()
+        click_after_mount(page.locator('[data-test="datafactory-name-link"]').first)
         expect(page.locator('[data-test="datafactory-detail-drawer"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="datafactory-content-preview"]')).to_contain_text("poolType")
         page.keyboard.press("Escape")
@@ -147,7 +147,7 @@ def test_l5_factory_create_edit_delete(page, collectors, api_client, uniq):
         expect(page.locator('[data-test="datafactory-list-page"]')).to_be_visible(timeout=15000)
         expect(page.locator('[data-test="datafactory-table"]')).to_be_visible(timeout=15000)
 
-        page.locator('[data-test="datafactory-create-btn"]').click()
+        click_after_mount(page.locator('[data-test="datafactory-create-btn"]'))
         expect(page.locator('[data-test="datafactory-dialog"]')).to_be_visible()
         page.locator('[data-test="datafactory-form-name"]').fill(new_name)
         page.locator('[data-test="datafactory-form-type"]').get_by_text("SQL 造数").click()
@@ -170,7 +170,7 @@ def test_l5_factory_create_edit_delete(page, collectors, api_client, uniq):
 
         row_cmd(page, page.locator('[data-test="datafactory-table"] tbody tr').first, "run")
         expect(page.locator(".el-message-box")).to_be_visible(timeout=5000)
-        page.locator('.el-message-box button:has-text("执行")').click()
+        click_after_mount(page.locator('.el-message-box button:has-text("执行")'))  # no-cjk-keep: on-screen run label is the click anchor
         expect(page.locator(".el-message--success").last).to_contain_text("入池 1 条", timeout=15000)
 
         row_cmd(page, page.locator('[data-test="datafactory-table"] tbody tr').first, "edit")

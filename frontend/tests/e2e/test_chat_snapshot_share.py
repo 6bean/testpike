@@ -21,6 +21,7 @@ zero-tolerance check (the public context carries its own collectors).
 import httpx
 import pytest
 from conftest import (
+    click_after_mount,
     warm_chat_route,
     MOUNT_BUDGET_MS,
     API_BASE,
@@ -112,7 +113,7 @@ def test_share_create_public_read_revoke_expire(page, collectors, api_client, un
         assert_no_errors(pub_col, "T438-P2 public read (fresh context)")
 
         # ---- 3. owner revokes; the SAME stranger tab dies on next touch ----
-        page.locator('[data-test="chat-share-revoke-btn"]').first.click()
+        click_after_mount(page.locator('[data-test="chat-share-revoke-btn"]').first)
         expect(page.locator('[data-test="chat-share-revoked-tag"]').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         assert_no_errors(collectors, "T438-P2 owner revoke")
 

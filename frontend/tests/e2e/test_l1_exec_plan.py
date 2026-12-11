@@ -4,7 +4,7 @@ import pytest
 import subprocess
 from playwright.sync_api import expect
 
-from conftest import API_BASE, BASE_URL, MOUNT_BUDGET_MS, assert_no_errors, attach_monitors, mk_tester, add_member, nav_to, row_cmd
+from conftest import API_BASE, BASE_URL, MOUNT_BUDGET_MS, assert_no_errors, attach_monitors, click_after_mount, mk_tester, add_member, nav_to, row_cmd
 from conftest import core_base_url  # slot-aware core endpoint, shipped default 8083
 
 CORE_BASE = core_base_url()
@@ -100,7 +100,7 @@ def test_l1_plan_wizard_create_reload(page, collectors, api_client, uniq):
         expect(page.locator('[data-test="plan-list-page"]')).to_be_visible(timeout=15000)
         expect(page.locator('[data-test="plan-create-btn"]')).to_be_enabled(timeout=5000)
 
-        page.locator('[data-test="plan-create-btn"]').click()
+        click_after_mount(page.locator('[data-test="plan-create-btn"]'))
         expect(page.get_by_text("新建执行计划")).to_be_visible(timeout=5000)
 
         page.locator('[data-test="plan-wizard-name"]').fill(f"回归计划{uniq}")
@@ -135,7 +135,7 @@ def test_l1_plan_wizard_create_reload(page, collectors, api_client, uniq):
         # plan still present → re-enter the detail page.
         page.goto(f"{BASE_URL}/#/plans?projectId={pid}", wait_until="domcontentloaded")
         expect(page.locator('[data-test="plan-table"] tbody tr')).to_have_count(1, timeout=MOUNT_BUDGET_MS)
-        page.locator('[data-test="plan-name-link"]').first.click()
+        click_after_mount(page.locator('[data-test="plan-name-link"]').first)
         expect(page.locator('[data-test="plan-detail-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="plan-case-table"] tbody tr')).to_have_count(3)
 
@@ -164,7 +164,7 @@ def test_l1_plan_assign_publish_genbatch_progress(page, collectors, api_client, 
         page.goto(f"{BASE_URL}/#/plans?projectId={pid}", wait_until="domcontentloaded")
         expect(page.locator('[data-test="plan-table"] tbody tr')).to_have_count(1, timeout=MOUNT_BUDGET_MS)
 
-        page.locator('[data-test="plan-name-link"]').first.click()
+        click_after_mount(page.locator('[data-test="plan-name-link"]').first)
         expect(page.locator('[data-test="plan-detail-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="plan-case-table"] tbody tr')).to_have_count(3)
 
@@ -244,7 +244,7 @@ def test_l1_plan_delete_draft_and_cancel(page, collectors, api_client, uniq):
         cancel_row = page.locator(f'[data-test="plan-table"] tbody tr:has-text("待取消计划{uniq}")')
         row_cmd(page, cancel_row.first, "publish")
         expect(page.get_by_text("确认发布计划")).to_be_visible(timeout=5000)
-        page.locator(".el-message-box__btns button:has-text('确定')").click()
+        click_after_mount(page.locator(".el-message-box__btns button:has-text('确定')"))  # no-cjk-keep: on-screen confirm label is the click anchor
         expect(cancel_row.locator('[data-test="plan-status-tag"]')).to_contain_text("已发布", timeout=8000)
 
         cancel_row.locator('[data-test="plan-name-link"]').click()

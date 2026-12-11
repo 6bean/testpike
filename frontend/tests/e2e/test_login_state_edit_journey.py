@@ -10,6 +10,7 @@ from conftest import (
     purge_project,
     seed_project,
     whitelist_expected_reject,
+    fill_after_mount,
 )
 from playwright.sync_api import expect
 from test_immediate_test_tails import _open_exchange_detail
@@ -121,7 +122,7 @@ def test_login_state_edit_journey(logged_in, collectors, api_client, uniq):
         pick_project_in_header(page, project_name)
         page.goto(page.url.split("#")[0] + "#/login-states")
         page.wait_for_timeout(600)
-        page.locator('[data-test="login-state-keyword-input"]').fill(name_a)
+        fill_after_mount(page.locator('[data-test="login-state-keyword-input"]'), name_a)
         page.locator('[data-test="login-state-query-btn"]').click()
         row = row_of(page, name_a)
         expect(row).to_contain_text("关联 2 个凭据", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
@@ -229,7 +230,7 @@ def test_login_state_probe_post_body_direct(logged_in, collectors, api_client, u
         pick_project_in_header(page, project_name)
         page.goto(page.url.split("#")[0] + "#/login-states")
         page.wait_for_timeout(600)
-        page.locator('[data-test="login-state-keyword-input"]').fill(name)
+        fill_after_mount(page.locator('[data-test="login-state-keyword-input"]'), name)
         page.locator('[data-test="login-state-query-btn"]').click()
         row = row_of(page, name)
         row.locator('[data-test="login-state-probe-btn"]').click()

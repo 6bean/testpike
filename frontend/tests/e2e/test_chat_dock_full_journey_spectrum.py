@@ -38,6 +38,8 @@ import re
 
 import pytest
 from conftest import (
+    click_after_mount,
+    fill_after_mount,
     MOUNT_BUDGET_MS,
     BASE_URL,
     assert_no_errors,
@@ -110,7 +112,7 @@ def test_dock_full_journey_pin_pages_boundary_paste_badge(
         expect(page.locator(FAB)).to_be_visible(timeout=15000)
 
         # 1) pin the dock: one press parks the resident form.
-        page.locator(FAB).click()
+        click_after_mount(page.locator(FAB))
         expect(page.locator(DOCK)).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator(PIN)).to_have_attribute("aria-pressed", "false", timeout=5000)
         page.locator(PIN).click()
@@ -136,7 +138,7 @@ def test_dock_full_journey_pin_pages_boundary_paste_badge(
         assert hint_second != hint_first, (
             "waterline must follow the page, both stops read the same line: "
             f"{hint_first!r}")
-        page.locator(INPUT).fill(QUIET_PROMPT)
+        fill_after_mount(page.locator(INPUT), QUIET_PROMPT)
         page.locator(INPUT).press("Enter")
         _wait_sealed(page, 2)
 

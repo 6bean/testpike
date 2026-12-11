@@ -30,7 +30,7 @@ from chat_spectrum_support import (
 )
 from playwright.sync_api import expect
 
-from conftest import MOUNT_BUDGET_MS
+from conftest import MOUNT_BUDGET_MS, click_after_mount
 
 pytestmark = [pytest.mark.timeout(300)]
 
@@ -53,7 +53,7 @@ def _open_dock(page, url):
     inject_token(page)
     page.goto(url, wait_until="domcontentloaded")
     expect(page.locator(FAB)).to_be_visible(timeout=15000)
-    page.locator(FAB).click()
+    click_after_mount(page.locator(FAB))
     expect(page.locator(DOCK)).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
 

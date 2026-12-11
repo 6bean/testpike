@@ -5,7 +5,7 @@ import httpx
 import pytest
 from playwright.sync_api import expect
 
-from conftest import ADMIN_PASSWORD, ADMIN_USERNAME, API_BASE, BASE_URL, assert_no_errors, llm_row_action, nav_to, sql_query, MOUNT_BUDGET_MS
+from conftest import ADMIN_PASSWORD, ADMIN_USERNAME, API_BASE, BASE_URL, assert_no_errors, click_after_mount, fill_after_mount, llm_row_action, nav_to, sql_query, MOUNT_BUDGET_MS
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 
@@ -93,7 +93,7 @@ def test_k9_llm_crud(logged_in, collectors, api_client, uniq):
 
         page.goto(f"{BASE_URL}/#/llm-configs", wait_until="domcontentloaded")
         expect(page.locator('[data-test="llm-config-page"]')).to_be_visible()
-        page.locator('[data-test="llm-search-input"]').fill(name)
+        fill_after_mount(page.locator('[data-test="llm-search-input"]'), name)
         expect(page.locator(f'tr:has-text("{name}")').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         row = page.locator(f'tr:has-text("{name}")')
@@ -104,7 +104,7 @@ def test_k9_llm_crud(logged_in, collectors, api_client, uniq):
         expect(page.locator(f'tr:has-text("{name}")').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('tr:has-text("deepseek-chat-0324")').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.goto(f"{BASE_URL}/#/llm-configs", wait_until="domcontentloaded")
-        page.locator('[data-test="llm-search-input"]').fill(name)
+        fill_after_mount(page.locator('[data-test="llm-search-input"]'), name)
         expect(page.locator('tr:has-text("deepseek-chat-0324")').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         row = page.locator(f'tr:has-text("{name}")')
@@ -152,7 +152,7 @@ def test_k9_project_llm_select(logged_in, collectors, api_client, uniq):
 
         page.goto(f"{BASE_URL}/#/projects", wait_until="domcontentloaded")
         expect(page.locator('[data-test="project-table"]')).to_be_visible()
-        page.locator(f'tr:has-text("{proj_code}") .el-link').first.click()
+        click_after_mount(page.locator(f'tr:has-text("{proj_code}") .el-link').first)
         expect(page.locator('.detail-tabs')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.locator('.el-tabs__item:has-text("大模型")').click()
         expect(page.locator('[data-test="llm-config-select"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
@@ -181,7 +181,7 @@ def test_k9_llm_permission(page, collectors, uniq):
     expect(page.locator('[data-test="my-project-table"]').first).to_be_visible(timeout=15000)
 
     if page.locator('[data-test="system-menu"]').count() > 0:
-        page.locator('.el-sub-menu__title:has-text("系统管理")').first.click()
+        click_after_mount(page.locator('.el-sub-menu__title:has-text("系统管理")').first)  # no-cjk-keep: product menu label is the click anchor
         expect(page.locator('[data-test="menu-llm-configs"]')).to_have_count(0)
     else:
         expect(page.locator('[data-test="menu-llm-configs"]')).to_have_count(0)

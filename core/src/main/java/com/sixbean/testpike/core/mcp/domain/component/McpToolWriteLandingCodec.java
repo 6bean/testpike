@@ -6,7 +6,7 @@ import com.sixbean.testpike.common.exception.ServiceException;
 import org.springframework.stereotype.Component;
 
 /**
- * Shared payload reader for the six tool-write landing handlers. Every handler re-reads
+ * Shared payload reader for the tool-write landing handlers. Every handler re-reads
  * the frozen draft payload through this one place, so the refusal shape (which domain
  * could not be parsed, that nothing ran, where to redo the draft) stays identical across
  * channels and the same sentence pair is maintained in the locale dictionaries once.

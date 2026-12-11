@@ -5,7 +5,7 @@ from conftest import (
     nav_to,
     sql_query,
 )
-from conftest import MOUNT_BUDGET_MS
+from conftest import MOUNT_BUDGET_MS, click_after_mount
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 from playwright.sync_api import expect
 
@@ -94,7 +94,7 @@ def test_skill_admin_full_chain(logged_in, collectors, api_client, uniq):
             f"SELECT frontmatter->>'description' FROM tp_skill WHERE id={sid}"
         ) == "步骤粒度检查", "frontmatter 未落库"
 
-        row.locator('[data-test="ra-approve"]').click()
+        click_after_mount(row.locator('[data-test="ra-approve"]'))
         box = page.locator(".el-message-box")
         expect(box).to_be_visible(timeout=5000)
         with page.expect_response(
@@ -134,7 +134,7 @@ def test_skill_admin_full_chain(logged_in, collectors, api_client, uniq):
         page.goto(f"{BASE_URL}/#/skills", wait_until="domcontentloaded")
         expect(page.locator('[data-test="skill-list-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         row = _search_row(page, name)
-        row.locator('[data-test="ra-more"]').click()
+        click_after_mount(row.locator('[data-test="ra-more"]'))
         page.locator('.el-dropdown-menu__item:visible', has_text="版本历史").first.click()
         drawer = page.locator('[data-test="skill-version-drawer"]')
         expect(drawer).to_be_visible(timeout=5000)
@@ -151,7 +151,11 @@ def test_skill_admin_full_chain(logged_in, collectors, api_client, uniq):
         page.goto(f"{BASE_URL}/#/skills", wait_until="domcontentloaded")
         expect(page.locator('[data-test="skill-list-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         row = _search_row(page, name)
-        row.locator('[data-test="ra-retire"]').click()
+        click_after_mount(row.locator('[data-test="ra-more"]'))
+        # The published-state row collapses the retire action into the overflow
+        # menu, so the click target is the teleported dropdown item, not a
+        # row-inline button.
+        page.locator('.el-dropdown-menu__item:visible', has_text="下架").first.click()  # no-cjk-keep: rendered Chinese action label is the click target
         box = page.locator(".el-message-box")
         expect(box).to_be_visible(timeout=5000)
         with page.expect_response(

@@ -31,6 +31,7 @@ from datetime import date
 
 import pytest
 from conftest import (
+    click_after_mount,
     warm_chat_route,
     MOUNT_BUDGET_MS,
     BASE_URL,
@@ -158,7 +159,7 @@ def test_evolution_propose_confirm_apply_rollback_reload(page, collectors, api_c
         expect(page.locator('[data-test="chat-page-side"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         title_row = page.locator('[data-test="session-row"]').filter(has_text=f"自进化提案 {month}")
         expect(title_row).to_have_count(1, timeout=15000)
-        title_row.click()
+        click_after_mount(title_row)
         _reveal_first_card(page, "提示词模板修订提案")
         prompt_card = page.locator('[data-test="chat-draft-card"]').filter(
             has_text="提示词模板修订提案")
@@ -226,7 +227,7 @@ def test_evolution_propose_confirm_apply_rollback_reload(page, collectors, api_c
         expect(page.locator('[data-test="chat-page-side"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         reopened = page.locator('[data-test="session-row"]').filter(has_text=f"自进化提案 {month}")
         expect(reopened).to_have_count(1, timeout=15000)
-        reopened.click()
+        click_after_mount(reopened)
         _reveal_first_card(page, "提示词模板修订提案")
         reloaded_card = page.locator('[data-test="chat-draft-card"]').filter(
             has_text="提示词模板修订提案")

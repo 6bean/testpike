@@ -23,12 +23,21 @@ import time
 import httpx
 import psycopg2
 import pytest
-from conftest import API_BASE, BASE_URL, assert_no_errors, seed_project, slot_port_offset, MOUNT_BUDGET_MS
+from conftest import (
+    API_BASE,
+    BASE_URL,
+    assert_no_errors,
+    fixture_station_access_log,
+    require_fixture_station_log,
+    seed_project,
+    slot_port_offset,
+    MOUNT_BUDGET_MS,
+    click_after_mount,
+)
 from issues_monitor import assert_no_browser_issues
 from keepalive_support import sign_fixture_token
 from playwright.sync_api import expect
 
-FIXTURE_LOG_DEFAULT = "/tmp/tp-ka-journey/fixture.log"
 SHORT_TTL_S = 40
 LONG_TTL_S = 600
 
@@ -78,7 +87,35 @@ def _enable(headers: dict, id_value: int, url: str, *, method=None,
 
 
 def _fixture_log_path() -> str:
-    return os.environ.get("TP_KA_FIXTURE_LOG", FIXTURE_LOG_DEFAULT)
+    # Single source with the launcher redirect (fixture_station_access_log);
+    # TP_KA_FIXTURE_LOG stays as a local-debug override only.
+    return os.environ.get("TP_KA_FIXTURE_LOG") or fixture_station_access_log()
+
+
+def _keep_row_due(state_id: int, forward_expiry: bool = False) -> None:
+    """Roll the pacing anchor back past the widest possible due window.
+
+    Every counted round re-anchors ``last_keepalive_at`` and widens its own
+    due window (effective interval x backoff multiplier, 4x cap, plus the
+    <60s id-phase jitter), so one roll-back makes exactly one round due.
+    The bound stop needs ``session.keepalive.max-fail-streak`` consecutive
+    rejected rounds, so the roll-back is re-applied until the row parks.
+    Roll-back amount = row interval x 4 + 2 min jitter margin, read from
+    the row itself (the floor is already honoured by the enable path).
+    ``expires_at`` moves forward on purpose: a declared-alive row with dead
+    material forces the round to really dial instead of being skipped.
+    """
+    row = _row(state_id)
+    interval = max(int((row or {}).get("keepalive_interval_minutes") or 30), 1)
+    mins = interval * 4 + 2
+    with psycopg2.connect(_dsn()) as conn, conn.cursor() as cur:
+        cur.execute(
+            "UPDATE tp_login_state SET last_keepalive_at = now()"
+            " - make_interval(mins => %s)"
+            + (", expires_at = now() + interval '1 day'" if forward_expiry else "")
+            + " WHERE id = %s",
+            (mins, state_id),
+        )
 
 
 def _verb_count(verb: str) -> int:
@@ -130,9 +167,25 @@ def test_keepalive_method_body_live_chain(api_client, uniq):
     headers = api_client.headers
     protected = _protected()
 
+    # The counter channel is only trustworthy if a known request actually
+    # lands in it: probe first (P18 - a dead log must not fold into zero
+    # counts and a later confusing 0 -> 0 assertion failure).
+    require_fixture_station_log()
+    probe_before = _verb_hits("POST")
     anon = httpx.post(protected, content=b'{"probe":"anon"}',
                       headers={"Content-Type": "application/json"}, timeout=10)
     assert anon.status_code == 401, f"protected door must refuse anonymously: {anon.status_code}"
+    channel_live = False
+    channel_deadline = time.time() + 15
+    while time.time() < channel_deadline:
+        if _verb_hits("POST") > probe_before:
+            channel_live = True
+            break
+        time.sleep(1)
+    assert channel_live, (
+        "the anonymous probe answered 401 but no line reached the access log at "
+        f"{_fixture_log_path()}: the door-traffic counter channel is dead; check "
+        "the tp-fixture-station unit is the process serving the door")
 
     pid = seed_project(api_client, uniq, "KAM", display_name=f"登录态保活方法{uniq}")  # no-cjk-keep: user-visible label asserted as rendered
     marker = f"kam-{uniq}"
@@ -227,7 +280,7 @@ def test_keepalive_method_body_live_chain(api_client, uniq):
                 api_client.delete(f"/session-states/{state_id}")
 
 
-@pytest.mark.timeout(420)
+@pytest.mark.timeout(900)
 def test_keepalive_method_body_journey(logged_in, collectors, api_client, uniq):
     """Dialog: POST + body template persisted and read back, verb suffix on the
     list row, double-send notice visible, then an expired token parks the row."""
@@ -248,7 +301,7 @@ def test_keepalive_method_body_journey(logged_in, collectors, api_client, uniq):
         expect(page.locator('[data-test="login-state-page"]')).to_be_visible(timeout=15000)
         rows_sel = '[data-test="login-state-table"] .el-table__row'
         expect(page.locator(rows_sel).first).to_be_visible(timeout=15000)
-        page.locator('[data-test="login-state-keepalive-btn"]').first.click()
+        click_after_mount(page.locator('[data-test="login-state-keepalive-btn"]').first)
         dialog = page.locator('[data-test="login-state-keepalive-dialog"]')
         expect(dialog).to_be_visible(timeout=15000)
 
@@ -313,22 +366,24 @@ def test_keepalive_method_body_journey(logged_in, collectors, api_client, uniq):
         # The ledger row carries the verb suffix on its keep-alive label.
         expect(page.locator(rows_sel).first).to_contain_text("POST", timeout=15000)
 
-        # Let the material die, then make the row due by moving only the anchor.
+        # Let the material die, then keep the row due by moving only the
+        # anchor: one rejection is evidence, not a stop - the bound stop
+        # parks the row after session.keepalive.max-fail-streak consecutive
+        # rejected rounds, and every counted round re-anchors its own
+        # backoff window, so the roll-back must be re-applied each poll.
         while time.time() < exp_epoch + 3:
             time.sleep(2)
-        with psycopg2.connect(_dsn()) as conn, conn.cursor() as cur:
-            cur.execute(
-                "UPDATE tp_login_state SET last_keepalive_at = now() - interval '45 min',"
-                " expires_at = now() + interval '1 day' WHERE id = %s", (state_id,))
+        _keep_row_due(state_id, forward_expiry=True)
         parked = None
-        deadline = time.time() + 260
+        deadline = time.time() + 660
         while time.time() < deadline:
             parked = _row(state_id)
             if parked and parked["keepalive_enabled"] == 0:
                 break
+            _keep_row_due(state_id)
             time.sleep(5)
         assert parked and parked["keepalive_enabled"] == 0, (
-            f"expired POST round never parked the row: {parked}")
+            f"expired POST rounds never reached the bound stop: {parked}")
         reason = parked["keepalive_stop_reason"] or ""
         assert "重新采集" in reason and "编辑" in reason and "保活" in reason, (  # no-cjk-keep: user-visible remedy label asserted as rendered
             f"stop reason must name the remedy entry points (R63): {reason}")

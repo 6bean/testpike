@@ -17,7 +17,7 @@ from conftest import (  # noqa: F401
     uniq,
 )
 from conftest import MOUNT_BUDGET_MS
-from conftest import core_base_url  # slot-aware core endpoint, shipped default 8083
+from conftest import core_base_url, click_after_mount  # slot-aware core endpoint, shipped default 8083
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(180)
@@ -135,7 +135,7 @@ def test_v7_pool_ref_insert_roundtrip(logged_in, api_client, collectors, uniq):
         case_id = _mk_case(api_client, pid, uniq)
         _save_script(case_id)
         page.goto(page.url.split("#")[0] + f"#/cases/{case_id}", wait_until="domcontentloaded")
-        page.locator('[data-test="detail-script-tree-edit"]').click()
+        click_after_mount(page.locator('[data-test="detail-script-tree-edit"]'))
         dialog = page.locator('[data-test="step-tree-dialog"]')
         expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
         dialog.locator('[data-test^="step-tree-row-"]').nth(1).click()
@@ -165,7 +165,7 @@ def test_v7_pool_ref_insert_roundtrip(logged_in, api_client, collectors, uniq):
         assert doc["steps"][1]["value"] == f"init{tok}", f"落库 value 非 token 形态: {doc['steps'][1]}"
 
         page.goto(page.url.split("#")[0] + f"#/cases/{case_id}", wait_until="domcontentloaded")
-        page.locator('[data-test="detail-script-tree-edit"]').click()
+        click_after_mount(page.locator('[data-test="detail-script-tree-edit"]'))
         expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
         dialog.locator('.el-tabs__item:has-text("源码")').first.click()
         expect(dialog.locator('[data-test="step-tree-source-text"]')).to_have_value(re.compile(re.escape(tok)))
@@ -195,7 +195,7 @@ def test_v7_factory_form_poolkey_browser(logged_in, api_client, collectors, uniq
         # First visit under a brand-new project has no factories = empty state
         # (DataTablePage renders no table); the page root being present is enough.
         expect(page.locator('[data-test="datafactory-create-btn"]')).to_be_visible(timeout=8000)
-        page.locator('[data-test="datafactory-create-btn"]').click()
+        click_after_mount(page.locator('[data-test="datafactory-create-btn"]'))
         dlg = page.locator('[data-test="datafactory-dialog"]')
         expect(dlg).to_be_visible()
         dlg.locator('[data-test="datafactory-form-name"]').fill(f"V7表单造数{uniq[:6]}")

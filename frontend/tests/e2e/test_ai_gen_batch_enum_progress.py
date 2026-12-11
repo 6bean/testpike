@@ -18,6 +18,7 @@ import pytest
 from playwright.sync_api import expect
 
 from conftest import (
+    click_after_mount,
     MOUNT_BUDGET_MS,
     assert_no_errors,
     API_BASE,
@@ -83,7 +84,7 @@ def test_batch_enum_progress_visible_and_monotonic(logged_in, api_client, collec
     expect(page.locator('[data-test="ai-gen-form"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
     # Batch mode + ten filled requirement lines.
-    page.locator('[data-test="ai-gen-mode"]').get_by_text("批量").first.click()
+    click_after_mount(page.locator('[data-test="ai-gen-mode"]').get_by_text("批量").first)  # no-cjk-keep: rendered Chinese UI text is the selector target
     expect(page.locator('[data-test="ai-gen-batch-form"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     for _ in range(ENUM_ROWS - 1):
         page.locator('[data-test="ai-gen-batch-add"]').click()

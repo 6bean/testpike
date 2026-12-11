@@ -23,6 +23,7 @@ sweep ride the shared conftest collectors.
 """
 import pytest
 from conftest import (
+    click_after_mount,
     MOUNT_BUDGET_MS,
     BASE_URL,
     assert_no_errors,
@@ -73,7 +74,7 @@ def test_closed_dock_seal_counts_reload_persists_reopen_clears(
         # was ever asked (third state of the three-state badge).
         expect(page.locator(BADGE)).to_have_count(0)
 
-        page.locator(FAB).click()
+        click_after_mount(page.locator(FAB))
         expect(page.locator(DOCK)).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         page.locator(INPUT).fill("只回答两个字：收到")

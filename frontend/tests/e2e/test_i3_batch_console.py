@@ -16,7 +16,7 @@ from conftest import (
     executor_runner_control,
     inject_token,
     probe_executor_runner_unit,
-    sql_query as sql, MOUNT_BUDGET_MS)
+    sql_query as sql, MOUNT_BUDGET_MS, click_after_mount)
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 pytestmark = pytest.mark.timeout(600)
@@ -170,7 +170,7 @@ def test_i3_batch_crash_recovery(page, collectors, api_client, uniq):
             seed_crash_state(bid, eid)
             assert seed_intact(bid) == 2, "重钉造种失败"
         recovered_expect = seed_intact(bid)
-        btn.click()
+        click_after_mount(btn)
         box = page.locator('.el-message-box')
         expect(box).to_be_visible(timeout=5000)
         expect(box).to_contain_text("确认对批次")
@@ -284,7 +284,7 @@ def test_i3_batch_console_flow(page, collectors, api_client, uniq):
                 f"20s 窗口内 GET /batches/{{id}} 仅 {page.evaluate('window.__pollN')} 次"
                 "——5s 静默轮询未真实发出") from e
 
-        page.locator('[data-test="batch-pause-btn"]').click()
+        click_after_mount(page.locator('[data-test="batch-pause-btn"]'))
         box = page.locator('.el-message-box')
         expect(box).to_be_visible(timeout=5000)
         expect(box).to_contain_text("确认暂停批次")
@@ -305,7 +305,7 @@ def test_i3_batch_console_flow(page, collectors, api_client, uniq):
                    f"AND case_id = {case_a_id}") == "2", \
             "暂停后在跑任务应仍为执行中(2)——暂停不强杀语义被破坏"
 
-        page.locator('[data-test="batch-resume-btn"]').click()
+        click_after_mount(page.locator('[data-test="batch-resume-btn"]'))
         box = page.locator('.el-message-box')
         expect(box).to_be_visible(timeout=5000)
         expect(box).to_contain_text("确认续跑")
@@ -343,7 +343,7 @@ def test_i3_batch_console_flow(page, collectors, api_client, uniq):
                .filter(has_text=case_a_title).first
                .locator('[data-test="batch-case-result"]')).to_contain_text("跳过", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
-        page.locator('[data-test="batch-cancel-btn"]').click()
+        click_after_mount(page.locator('[data-test="batch-cancel-btn"]'))
         box = page.locator('.el-message-box')
         expect(box).to_be_visible(timeout=5000)
         expect(box).to_contain_text("不可逆")

@@ -3,7 +3,7 @@ import httpx
 import pytest
 from playwright.sync_api import expect
 
-from conftest import ADMIN_PASSWORD, ADMIN_USERNAME, API_BASE, BASE_URL, assert_no_errors, nav_to, row_cmd, MOUNT_BUDGET_MS
+from conftest import ADMIN_PASSWORD, ADMIN_USERNAME, API_BASE, BASE_URL, assert_no_errors, click_after_mount, nav_to, row_cmd, MOUNT_BUDGET_MS
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 
@@ -98,7 +98,7 @@ def test_k4_role_crud(logged_in, collectors, api_client, uniq):
     page.goto(f"{BASE_URL}/#/roles", wait_until="domcontentloaded")
     expect(page.locator('[data-test="role-table"]')).to_contain_text(code, timeout=MOUNT_BUDGET_MS)
     row = page.locator(f'[data-test="role-table"] tr:has-text("{code}")')
-    row.locator('[data-test="role-perms"]').click()
+    click_after_mount(row.locator('[data-test="role-perms"]'))
     expect(page.locator('[data-test="role-perms-dialog"]')).to_be_visible()
     allow_checked = page.locator(
         '[data-test="perm-effect-perm:case:case-generate"] .el-radio-button.is-active'
@@ -118,7 +118,7 @@ def test_k4_role_crud(logged_in, collectors, api_client, uniq):
     expect(page.locator('[data-test="role-table"]')).to_contain_text(f"自动化角色改名_{uniq}", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
     row = page.locator(f'[data-test="role-table"] tr:has-text("{code}")')
-    row.locator('[data-test="role-delete"]').click()
+    click_after_mount(row.locator('[data-test="role-delete"]'))
     expect(page.locator('[data-test="role-table"]')).not_to_contain_text(code, timeout=MOUNT_BUDGET_MS)
 
     assert_no_errors(collectors, "K4 角色管理 CRUD")
@@ -170,7 +170,7 @@ def test_k4_user_role_assign(logged_in, collectors, api_client, uniq):
         )
         assert checked_tester.count() >= 1, "reload 后测试人员角色未勾选回显"
         assert checked_lead.count() >= 1, "reload 后测试负责人角色未勾选回显"
-        page.locator('[data-test="user-roles-dialog"] .el-dialog__headerbtn').click()
+        click_after_mount(page.locator('[data-test="user-roles-dialog"] .el-dialog__headerbtn'))
 
         assert_no_errors(collectors, "K4 用户角色分配")
     finally:

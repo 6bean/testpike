@@ -49,6 +49,7 @@ from conftest import (
     seed_project,
     slot_port_offset,
     whitelist_expected_reject,
+    click_after_mount,
 )
 from issues_monitor import assert_no_browser_issues
 from dialog_geom import gauge_dialog
@@ -337,7 +338,7 @@ def test_login_state_keepalive_journey(logged_in, collectors, api_client, uniq):
                 cursor_reads.append(m.group(1))
 
         page.on("request", on_request)
-        page.locator('[data-test="login-state-keepalive-btn"]').first.click()
+        click_after_mount(page.locator('[data-test="login-state-keepalive-btn"]').first)
         dialog = page.locator('[data-test="login-state-keepalive-dialog"]')
         expect(dialog).to_be_visible(timeout=15000)
         # A stopped row keeps its read door and loses only the write door: the
@@ -443,7 +444,7 @@ def test_keepalive_refusal_door_and_disabled_save(logged_in, collectors, api_cli
         # run with the pacing journey beside it once exceeded a 15s wait, while
         # the same leg needs under 10s alone (isolated rerun 16.74s whole test).
         expect(page.locator('[data-test="login-state-page"]')).to_be_visible(timeout=30000)
-        page.locator('[data-test="login-state-keepalive-btn"]').first.click()
+        click_after_mount(page.locator('[data-test="login-state-keepalive-btn"]').first)
         dialog = page.locator('[data-test="login-state-keepalive-dialog"]')
         expect(dialog).to_be_visible(timeout=15000)
         # The address field is discoverable by name, not only by placeholder.
@@ -564,7 +565,7 @@ def test_keepalive_rule_refusal_speaks_screen_language(logged_in, collectors, ap
                 if attempt == 3:
                     raise
                 page.wait_for_timeout(1500)
-        page.locator('[data-test="login-state-keepalive-btn"]').first.click()
+        click_after_mount(page.locator('[data-test="login-state-keepalive-btn"]').first)
         expect(dialog).to_be_visible(timeout=15000)
         expect(expect_input).to_have_value("login", timeout=MOUNT_BUDGET_MS)
 
@@ -662,7 +663,7 @@ def test_keepalive_rule_geometry_trial_guard_and_reopen(logged_in, collectors, a
                 token_reads.append(m.group(1))
 
         page.on("request", _trail_door)
-        page.locator('[data-test="login-state-keepalive-btn"]').first.click()
+        click_after_mount(page.locator('[data-test="login-state-keepalive-btn"]').first)
         dialog = page.locator('[data-test="login-state-keepalive-dialog"]')
         expect(dialog).to_be_visible(timeout=15000)
 

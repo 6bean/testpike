@@ -29,6 +29,33 @@ mitigation advisory within 30 days for high-severity issues.
 - logs or screenshots containing production data
 - database dumps
 
+## If a credential reaches the repository
+
+A pushed key is a disclosed key: assume it is already copied. The order of
+operations matters more than the cleanup itself.
+
+1. **Revoke and rotate first.** Invalidate the key at the provider before
+   touching the repository. Nothing else about the incident is settled until
+   the leaked value is worthless.
+2. **Say so privately.** Open a security advisory against this repository and
+   name the key type, the file and the commit, so maintainers can confirm the
+   blast radius and decide whether history has to be rewritten.
+3. **Remove it from the tree.** Replace the literal with an environment
+   variable or a test fixture assembled at run time, and land that fix on
+   `main` in its own commit.
+4. **Resolve the alert** in the repository Security tab with the remark that
+   the credential was revoked, or that it was a false positive. An alert left
+   open teaches everyone to ignore the next one.
+5. **Close the path it used.** Add the pattern to `tools/secret_scan_gate.py`
+   if the gate missed it, and record the incident in the security advisory.
+
+The repository runs `tools/secret_scan_gate.py` in CI and, once installed,
+in the `pre-commit` hook: provider formats (OpenAI, Anthropic, GitHub, AWS,
+Slack, Google, Stripe, Aliyun, Volcengine, Hugging Face, npm, GitLab, Tencent
+WeChat app ids, private key blocks, chat webhooks, JWTs) plus credential-shaped
+assignments in configuration files. Run it over the whole history with
+`python3 tools/secret_scan_gate.py --all-history` before a release.
+
 ## Supported versions
 
 | Version | Supported          |

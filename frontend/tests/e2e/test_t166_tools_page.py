@@ -9,8 +9,7 @@ from conftest import (
     BASE_URL,
     assert_no_errors,
     nav_to,
-    sql_query,
-)
+    sql_query, fill_after_mount)
 from playwright.sync_api import expect
 
 
@@ -101,7 +100,7 @@ def test_tool_crud_approval_market_roundtrip(logged_in, collectors, api_client, 
 
         page.goto(f"{BASE_URL}/#/tools", wait_until="domcontentloaded")
         expect(page.locator('[data-test="tool-list-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
-        page.fill('[data-test="tool-keyword"]', f"{name}-web")
+        fill_after_mount(page.locator('[data-test="tool-keyword"]'), f"{name}-web")
         page.click('[data-test="tool-search"]')
         web_row = page.locator('[data-test="tool-table"] tbody tr').filter(has_text=f"{name}-web").first
         expect(web_row).to_be_visible(timeout=8000)
@@ -112,7 +111,7 @@ def test_tool_crud_approval_market_roundtrip(logged_in, collectors, api_client, 
 
         page.goto(f"{BASE_URL}/#/tools", wait_until="domcontentloaded")
         expect(page.locator('[data-test="tool-list-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
-        page.fill('[data-test="tool-keyword"]', name)
+        fill_after_mount(page.locator('[data-test="tool-keyword"]'), name)
         page.click('[data-test="tool-search"]')
         row = page.locator('[data-test="tool-table"] tbody tr').filter(has_text=name).first
         expect(row).to_be_visible(timeout=8000)
@@ -181,7 +180,7 @@ def test_tool_crud_approval_market_roundtrip(logged_in, collectors, api_client, 
         expect(page.locator('[data-test="tool-market-table"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         assert int(sql_query(
             f"SELECT download_count FROM tp_tool WHERE id={tid}")) == 1, "下载计数未持久化（DB）"
-        page.fill('[data-test="tool-market-keyword"]', name)
+        fill_after_mount(page.locator('[data-test="tool-market-keyword"]'), name)
         page.click('[data-test="tool-market-search"]')
         mrow = page.locator('[data-test="tool-market-table"] tbody tr').filter(has_text=name).first
         expect(mrow).to_be_visible(timeout=8000)
