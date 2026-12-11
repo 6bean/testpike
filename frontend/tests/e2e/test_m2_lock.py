@@ -4,7 +4,7 @@ import uuid
 import httpx
 from playwright.sync_api import expect
 
-from conftest import API_BASE, BASE_URL, MOUNT_BUDGET_MS, assert_no_errors, add_member, mk_tester, nav_to, row_cmd
+from conftest import API_BASE, BASE_URL, MOUNT_BUDGET_MS, assert_no_errors, add_member, mk_tester, nav_to, row_cmd, click_after_mount
 
 
 
@@ -75,7 +75,7 @@ def _goto_plan_detail(page, pid, plan_name):
     # of racing the in-page router.
     page.reload(wait_until="domcontentloaded")
     expect(page.locator('[data-test="plan-name-link"]').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
-    page.locator('[data-test="plan-name-link"]').first.click()
+    click_after_mount(page.locator('[data-test="plan-name-link"]').first)
     expect(page.locator('[data-test="plan-detail-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
 
@@ -121,7 +121,7 @@ def test_m2_lock_edit_blocked(logged_in, collectors, api_client, uniq):
         # Reload persistence: lock mode still strict (?projectId rides the deep link)
         page.goto(f"{BASE_URL}/#/plans?projectId={pid}", wait_until="domcontentloaded")
         expect(page.locator('[data-test="plan-name-link"]').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
-        page.locator('[data-test="plan-name-link"]').first.click()
+        click_after_mount(page.locator('[data-test="plan-name-link"]').first)
         expect(page.locator('[data-test="plan-detail-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="plan-detail-lockmode"]')).to_contain_text("严格", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
 
@@ -181,7 +181,7 @@ def test_m2_strict_deviation(logged_in, collectors, api_client, uniq):
         # ④ Reload persistence: deviation record still there (deep link keeps ?projectId)
         page.goto(f"{BASE_URL}/#/plans?projectId={pid}", wait_until="domcontentloaded")
         expect(page.locator('[data-test="plan-name-link"]').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
-        page.locator('[data-test="plan-name-link"]').first.click()
+        click_after_mount(page.locator('[data-test="plan-name-link"]').first)
         expect(page.locator('[data-test="plan-detail-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="plan-deviation-table"] tbody tr').first).to_contain_text(reason, timeout=MOUNT_BUDGET_MS)
 

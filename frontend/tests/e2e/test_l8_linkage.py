@@ -6,7 +6,7 @@ import pytest
 from playwright.sync_api import expect
 
 from conftest import (API_BASE, BASE_URL, MOUNT_BUDGET_MS, add_member, assert_no_errors,
-                      inject_token, mk_tester, sql_query)
+                      inject_token, mk_tester, sql_query, click_after_mount)
 
 def sql(q):
     # Route through the conftest single source so the fixture writes to THIS
@@ -55,7 +55,7 @@ def test_l8_pool_tab(page, collectors, api_client, uniq):
         page.goto(f"{BASE_URL}/#/data-factories?projectId={pid}", wait_until="domcontentloaded")
         page.reload(wait_until="domcontentloaded")
         expect(page.locator('[data-test="datafactory-tabs"]')).to_be_visible(timeout=15000)
-        page.locator('[data-test="datafactory-tabs"] .el-tabs__item:has-text("数据池")').click()
+        click_after_mount(page.locator('[data-test="datafactory-tabs"] .el-tabs__item:has-text("数据池")'))  # no-cjk-keep: Chinese UI tab label is the assertion target
         expect(page.locator('[data-test="pool-table"]')).to_be_visible(timeout=15000)
         expect(page.locator('[data-test="pool-table"]').first).to_contain_text(
             f"ORD-L8-{uniq[:4]}", timeout=15000)
@@ -75,7 +75,7 @@ def test_l8_pool_tab(page, collectors, api_client, uniq):
         page.goto(f"{BASE_URL}/#/data-factories?projectId={pid}", wait_until="domcontentloaded")
         page.reload(wait_until="domcontentloaded")
         expect(page.locator('[data-test="datafactory-tabs"]')).to_be_visible(timeout=15000)
-        page.locator('[data-test="datafactory-tabs"] .el-tabs__item:has-text("数据池")').click()
+        click_after_mount(page.locator('[data-test="datafactory-tabs"] .el-tabs__item:has-text("数据池")'))  # no-cjk-keep: Chinese UI tab label is the assertion target
         expect(page.locator('[data-test="pool-table"]')).to_be_visible(timeout=15000)
         expect(page.locator('[data-test="pool-table"] .el-table__row [data-test="pool-status-tag"]').first).to_contain_text("空闲", timeout=15000)  # no-cjk-keep: Chinese UI text is the assertion target
 
@@ -125,7 +125,7 @@ def test_l8_report_plan_filter(page, collectors, api_client, uniq):
 
         page.goto(f"{BASE_URL}/#/report?projectId={pid}", wait_until="domcontentloaded")
         expect(page.locator('[data-test="report-tabs"]')).to_be_visible(timeout=15000)
-        page.locator('.el-tabs__item:has-text("执行统计")').click()
+        click_after_mount(page.locator('.el-tabs__item:has-text("执行统计")'))  # no-cjk-keep: Chinese UI tab label is the assertion target
         expect(page.locator('[data-test="exec-stats"]')).to_be_visible(timeout=15000)
 
         page.locator('[data-test="project-ctx-select"]').click()
