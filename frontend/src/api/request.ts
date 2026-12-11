@@ -282,7 +282,7 @@ instance.interceptors.response.use(
       bizCode = data.code || ''
     }
     if (status === 428) {
-      const expiredMsg = msg || ht('http.passwordExpired')
+      const expiredMsg = msg || ht('errors.http.passwordExpired')
       if (window.location.hash !== '#/password-expired') {
         window.location.hash = '#/password-expired'
       }

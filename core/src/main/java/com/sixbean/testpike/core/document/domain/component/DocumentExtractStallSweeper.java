@@ -1,5 +1,6 @@
 package com.sixbean.testpike.core.document.domain.component;
 
+import com.sixbean.testpike.core.config.domain.component.StallWindowParser;
 import com.sixbean.testpike.core.config.domain.service.ConfigService;
 import com.sixbean.testpike.core.sched.domain.component.JobRunner;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
@@ -177,13 +178,6 @@ public class DocumentExtractStallSweeper {
      * every in-flight row instead of resetting everything).
      */
     static int parseWindow(String raw, int fallback) {
-        if (raw == null || raw.isBlank()) {
-            return fallback;
-        }
-        try {
-            return Integer.parseInt(raw.trim());
-        } catch (NumberFormatException e) {
-            return fallback;
-        }
+        return StallWindowParser.parse(raw, fallback);
     }
 }

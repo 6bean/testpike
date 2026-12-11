@@ -22,6 +22,7 @@ from conftest import (
     ADMIN_PASSWORD,
     MOUNT_BUDGET_MS,
     assert_no_errors,
+    click_after_mount,
     inject_user_token,
     pick_project_in_header,
     sql_query,
@@ -109,7 +110,7 @@ def test_project_memory_tab(page, collectors, api_client, uniq):
         expect(rows.first.locator('[data-test="memory-content-cell"]')).to_contain_text(pin)
 
         # ---- create dialog: read-only ownership echo = header project ----
-        page.locator('[data-test="memory-create-btn"]').click()
+        click_after_mount(page.locator('[data-test="memory-create-btn"]'))
         dialog = page.locator('[data-test="memory-form-dialog"]')
         expect(dialog).to_be_visible()
         dialog_geom.gauge_dialog(page, '[data-test="memory-form-dialog"]', "memory-form-dialog")
@@ -266,7 +267,7 @@ def test_project_memory_four_state_confirmation_gate(page, collectors, api_clien
         expect(rows).to_have_count(1, timeout=MOUNT_BUDGET_MS)
         adopt = rows.first.locator('[data-test="ra-adopt"]')
         expect(adopt).to_be_enabled()
-        adopt.click()
+        click_after_mount(adopt)
         _confirm_box(page)
         expect(_toast(page, "已采纳，该条记忆开始参与 AI 装配")).to_be_visible(timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         expect(rows.first.locator('[data-test="memory-state-tag"]')).to_have_text("生效中", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target

@@ -6,6 +6,7 @@ from conftest import (
     BASE_URL,
     MOUNT_BUDGET_MS,
     assert_no_errors,
+    click_after_mount,
     nav_to,
     open_apitest_datasource_item,
     pick_apitest_collection,
@@ -189,7 +190,7 @@ def test_perf_run_detail_stop_report_compare(logged_in, collectors, api_client, 
     page.goto(f"{BASE_URL}/#/dashboard", wait_until="domcontentloaded")
     page.goto(f"{BASE_URL}/#/perf/run/{r3}?projectId={pid}", wait_until="domcontentloaded")
     expect(page.locator('[data-test="perf-run-page"]')).to_be_visible(timeout=15000)
-    page.locator('[data-test="perf-run-events-btn"]').click()
+    click_after_mount(page.locator('[data-test="perf-run-events-btn"]'))
     expect(tail_window).to_be_visible(timeout=MOUNT_BUDGET_MS)
     page.keyboard.press("Escape")
 
@@ -279,7 +280,7 @@ def test_apitest_save_as_perf_upgrade_entry(logged_in, collectors, uniq, apitest
     expect(page.locator('[data-test="pw-step-url"]')).to_have_value(
         "http://localhost:8083/actuator/health", timeout=MOUNT_BUDGET_MS)
 
-    page.locator('[data-test="perf-wizard"] .el-dialog__headerbtn').click()
+    click_after_mount(page.locator('[data-test="perf-wizard"] .el-dialog__headerbtn'))
     expect(page.locator('[data-test="perf-wizard"]')).to_be_hidden(timeout=MOUNT_BUDGET_MS)
 
     assert_no_errors(collectors, "API 用例另存压测场景升格入口+预填")

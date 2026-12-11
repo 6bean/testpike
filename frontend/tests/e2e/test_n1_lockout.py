@@ -2,7 +2,7 @@
 import httpx
 from playwright.sync_api import expect
 
-from conftest import ADMIN_PASSWORD, ADMIN_USERNAME, API_BASE, BASE_URL, assert_no_errors, nav_to, row_cmd, MOUNT_BUDGET_MS
+from conftest import ADMIN_PASSWORD, ADMIN_USERNAME, API_BASE, BASE_URL, assert_no_errors, nav_to, row_cmd, MOUNT_BUDGET_MS, fill_after_mount
 
 
 
@@ -50,7 +50,7 @@ def test_n1_login_lockout(logged_in, collectors, api_client, uniq):
         page.reload(wait_until="domcontentloaded")
         expect(page.locator('[data-test="login-username"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         for i in range(5):
-            page.locator('[data-test="login-username"]').fill(username)
+            fill_after_mount(page.locator('[data-test="login-username"]'), username)
             page.locator('[data-test="login-password"]').fill("WrongPass1!")
             page.locator('[data-test="login-submit"]').click()
             expect(page.locator(".el-message:has-text('用户名或密码错误')").first).to_be_visible(timeout=5000)
@@ -70,7 +70,7 @@ def test_n1_login_lockout(logged_in, collectors, api_client, uniq):
         expect(page.locator('[data-test="my-project-table"]').first).to_be_visible(timeout=15000)
 
         nav_to(page, "用户管理", "/users", '[data-test="user-page"]', submenu="系统管理")
-        page.locator('[data-test="user-search"]').fill(username)
+        fill_after_mount(page.locator('[data-test="user-search"]'), username)
         page.keyboard.press("Enter")
         expect(page.locator('[data-test="user-locked-tag"]').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         row_cmd(page, page.locator(f'[data-test="user-table"] tr:has-text("{username}")').first, "unlock")

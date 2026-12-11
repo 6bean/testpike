@@ -155,12 +155,22 @@
           <el-select
             v-model="form.targetProjectId"
             filterable
+            remote
+            :remote-method="searchProjects"
+            :loading="projectSearching"
             popper-class="tp-ksync-target-popper"
             style="width: 100%"
             data-test="ksync-form-target"
+            @visible-change="(v: boolean) => v && ensureProjectsLoaded()"
           >
             <el-option :label="t('mcp.syncTargetGlobal')" :value="0" />
-            <el-option v-for="p in auth.projects" :key="p.projectId" :label="p.projectName" :value="p.projectId" />
+            <el-option
+              v-if="form.targetProjectId && !projectOptions.some((o) => o.projectId === form.targetProjectId)"
+              :key="`pin-${form.targetProjectId}`"
+              :label="projectNameOf(form.targetProjectId)"
+              :value="form.targetProjectId"
+            />
+            <el-option v-for="p in projectOptions" :key="p.projectId" :label="p.projectName" :value="p.projectId" />
           </el-select>
         </el-form-item>
         <el-form-item :label="t('mcp.syncFormAuto')">
@@ -207,7 +217,7 @@ import RowActions, { type RowAction } from '@/components/RowActions.vue'
 import TableSkeleton from '@/components/TableSkeleton.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import ProjectOwnerEcho from '@/components/ProjectOwnerEcho.vue'
-import { useAuthStore } from '@/stores/auth'
+import { useProjectPickerBindings } from '@/composables/useProjectSearchOptions'
 import { useProjectContextStore } from '@/stores/projectContext'
 import { parseSnapshotTools, type McpServerItem } from '@/api/mcpServer'
 import {
@@ -226,7 +236,7 @@ const props = defineProps<{ modelValue: boolean; server: McpServerItem | null }>
 const emit = defineEmits<{ (e: 'update:modelValue', v: boolean): void }>()
 
 const { t } = useI18n()
-const auth = useAuthStore()
+const { projectOptions, projectSearching, searchProjects, ensureProjectsLoaded, projectNameOf } = useProjectPickerBindings()
 const ctx = useProjectContextStore()
 
 const visible = computed({
@@ -287,7 +297,7 @@ function intervalLabel(row: KnowledgeSyncItem): string {
 
 function targetLabel(row: KnowledgeSyncItem): string {
   if (row.targetProjectId === 0) return t('mcp.syncTargetGlobal')
-  return auth.projects.find((p) => p.projectId === row.targetProjectId)?.projectName ?? `#${row.targetProjectId}`
+  return projectNameOf(row.targetProjectId)
 }
 
 const formVisible = ref(false)

@@ -99,13 +99,15 @@ def _pick_projects(page, dialog, option_texts):
     picker = dialog.locator('[data-test="token-create-project-scope"]')
     picker.click()
     for needle in option_texts:
-        # Element Plus keeps filtered-out options in the DOM hidden via
-        # v-show, so both the popper class and the item-level :visible
-        # filter are required to read the live option set.
+        # Options are a capped server page narrowed by keyword (scale-safety
+        # rule), so the target is searched, never scrolled to. Element Plus
+        # keeps filtered-out options hidden via v-show, so both the popper
+        # class and the item-level :visible filter are required.
+        picker.locator("input").fill(needle)
         hit = page.locator('.tp-token-project-scope-popper '
                            '.el-select-dropdown__item:visible',
                            has_text=needle).first
-        expect(hit).to_be_visible(timeout=5000)
+        expect(hit).to_be_visible(timeout=10000)
         hit.click()
     _dismiss_dropdown(page, dialog)
 
@@ -177,8 +179,8 @@ def test_token_unrestricted_form_and_tag(logged_in, collectors):
     hint = dialog.locator(SCOPE_HELP)
     expect(hint).to_be_visible()
     hint_text = hint.inner_text()
-    assert "受限项目" in hint_text and "吊销" in hint_text, \
-        f"unset guidance must name the field and the consequence: {hint_text!r}"
+    assert ("受限项目" in hint_text and "随时调整" in hint_text), (  # no-cjk-keep: rendered Chinese UI text is the assertion target
+        f"unset guidance must name the field and the post-issue remedy entry: {hint_text!r}")
 
     _submit_and_close_plain(page, dialog)
 
@@ -216,10 +218,18 @@ def test_token_project_picker_search_at_worst_scale(logged_in, collectors, api_c
 
     picker = dialog.locator('[data-test="token-create-project-scope"]')
     picker.click()
+    # Open state stays capped: with >=30 visible projects the first dropdown
+    # render carries at most one server page of options (project scale-safety
+    # door; PROJECT_OPTION_PAGE_SIZE=20 is the single source upstream).
+    opened = page.locator('.tp-token-project-scope-popper '
+                          '.el-select-dropdown__item:visible')
+    expect(opened.first).to_be_visible(timeout=10000)
+    assert opened.count() <= 20, \
+        f"open dropdown must stay one capped page, got {opened.count()} options"
     picker.locator("input").fill(target)
     narrowed = page.locator('.tp-token-project-scope-popper '
                             '.el-select-dropdown__item:visible')
-    expect(narrowed).to_have_count(1, timeout=5000)
+    expect(narrowed).to_have_count(1, timeout=10000)
     assert target in narrowed.first.inner_text(), \
         f"search must narrow to the typed project, got: {narrowed.first.inner_text()!r}"
     narrowed.first.click()

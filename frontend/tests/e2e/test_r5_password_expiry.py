@@ -7,6 +7,7 @@ from conftest import (
     TESTER_PASSWORD,
     api_login,
     assert_no_errors,
+    fill_after_mount,
     sql_query,
 )
 from playwright.sync_api import expect
@@ -31,7 +32,7 @@ def _exempt_pwd_expired_noise(collectors):
 def _login_ui(page, username, password):
     pass
     page.goto(f"{BASE_URL}/#/login", wait_until="domcontentloaded")
-    page.locator('[data-test="login-username"]').fill(username)
+    fill_after_mount(page.locator('[data-test="login-username"]'), username)
     page.locator('[data-test="login-password"]').fill(password)
     page.locator('[data-test="login-submit"]').click()
 
@@ -88,9 +89,10 @@ def test_r5_password_expired_forces_change(page, collectors, api_client, uniq):
         token = api_login(username, TESTER_PASSWORD)
         rh = httpx.get(f"{API_BASE}/cases", headers={"Authorization": f"Bearer {token}"}, timeout=15)
         assert rh.status_code == 428, f"过期会话直调接口应 428: {rh.status_code}"
-        assert "密码已过期" in rh.text, f"428 人话: {rh.text[:150]}"
+        assert rh.json().get("message_key") == "http.passwordExpired", \
+            f"428 body must carry the keyed refusal contract: {rh.text[:150]}"
 
-        page.locator('[data-test="pwd-expired-old"]').fill(TESTER_PASSWORD)
+        fill_after_mount(page.locator('[data-test="pwd-expired-old"]'), TESTER_PASSWORD)
         page.locator('[data-test="pwd-expired-new"]').fill(NEW_PWD)
         page.locator('[data-test="pwd-expired-confirm"]').fill(NEW_PWD)
         page.locator('[data-test="pwd-expired-submit"]').click()

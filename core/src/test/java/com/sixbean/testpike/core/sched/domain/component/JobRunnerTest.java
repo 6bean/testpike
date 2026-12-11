@@ -106,7 +106,7 @@ class JobRunnerTest {
         // the watermark sampler, the stall sweeper and the survey attribution
         // job (each wires jobRunner; the correction-distillation scheduler
         // lives in ai-service and is out of this core-tree count by design).
-        assertEquals(46, schedulers.size(),
+        assertEquals(47, schedulers.size(),
                 "core 含 @Scheduled 的调度类文件数变化=调度器扩缩，同步核对告警接线后更新期望值");
         List<Path> unwired = new ArrayList<>();
         for (Path p : schedulers) {

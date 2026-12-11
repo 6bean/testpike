@@ -3,7 +3,7 @@ import httpx
 from playwright.sync_api import expect
 
 from conftest import (API_BASE, BASE_URL, assert_no_errors, nav_to,
-                      open_case_advanced_filters, row_cmd, MOUNT_BUDGET_MS)
+                      open_case_advanced_filters, row_cmd, MOUNT_BUDGET_MS, click_after_mount)
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 
@@ -94,7 +94,7 @@ def test_m3_tag_manage(logged_in, collectors, api_client, uniq):
         expect(page.locator(f'[data-test="tag-name-{t1["id"]}"]')).to_have_text("支付核心", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         expect(page.locator(f'[data-test="tag-name-{t2["id"]}"]')).to_have_text("回归范围")
 
-        page.locator('[data-test="tag-create-btn"]').click()
+        click_after_mount(page.locator('[data-test="tag-create-btn"]'))
         expect(page.locator('[data-test="tag-create-name"]')).to_be_visible(timeout=5000)
         page.locator('[data-test="tag-create-name"]').fill("冒烟标签")
         print("[GAUGE] tag-create-dialog", assert_dialog_zero_phantom_scrollbar(
@@ -232,7 +232,7 @@ def test_m3_plan_tag_scope(logged_in, collectors, api_client, uniq):
         page.goto(f"{BASE_URL}/#/plans?projectId={pid}", wait_until="domcontentloaded")
         page.reload(wait_until="domcontentloaded")
         expect(page.locator('[data-test="plan-name-link"]').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
-        page.locator('[data-test="plan-name-link"]').first.click()
+        click_after_mount(page.locator('[data-test="plan-name-link"]').first)
         expect(page.locator('[data-test="plan-detail-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="plan-detail-casecount"]')).to_have_text("1", timeout=MOUNT_BUDGET_MS)
 

@@ -5,7 +5,7 @@ import time
 import pytest
 from playwright.sync_api import expect
 
-from conftest import API_BASE, BASE_URL, assert_no_errors, inject_token, nav_to, row_cmd, MOUNT_BUDGET_MS
+from conftest import API_BASE, BASE_URL, assert_no_errors, inject_token, nav_to, row_cmd, MOUNT_BUDGET_MS, click_after_mount
 
 
 
@@ -238,7 +238,7 @@ def test_n9_suite_draft_preserved(page, collectors, api_client, uniq):
         page.goto(f"{BASE_URL}/#/cases?projectId={pid}&tab=suites", wait_until="domcontentloaded")
         expect(page.locator('[data-test="suite-create-btn"]')).to_be_enabled(timeout=15000)
 
-        page.locator('[data-test="suite-create-btn"]').click()
+        click_after_mount(page.locator('[data-test="suite-create-btn"]'))
         dlg = _visible_dialog(page, "suite-dialog")
         expect(dlg).to_be_visible(timeout=MOUNT_BUDGET_MS)
         dlg.locator('[data-test="suite-form-name"]').fill(f"N9套件草稿_{tag}")
@@ -270,7 +270,7 @@ def test_n9_wizard_prev_step_keeps(page, collectors, api_client, uniq):
         page.goto(f"{BASE_URL}/#/plans?projectId={pid}", wait_until="domcontentloaded")
         expect(page.locator('[data-test="plan-create-btn"]')).to_be_enabled(timeout=MOUNT_BUDGET_MS)
 
-        page.locator('[data-test="plan-create-btn"]').click()
+        click_after_mount(page.locator('[data-test="plan-create-btn"]'))
         expect(page.locator('[data-test="plan-wizard-name"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.locator('[data-test="plan-wizard-name"]').fill(f"N9向导计划_{tag}")
         page.locator('[data-test="plan-wizard-version"]').fill(f"v-{tag}")

@@ -29,6 +29,7 @@ import pytest
 from step_tree_overlay_probe import expand_asset_ref_overlay
 from conftest import (
     assert_no_errors,
+    click_after_mount,
     sql_query,
     BASE_URL,
 )
@@ -115,7 +116,7 @@ def test_step_tree_asset_ref_insert_and_pin(logged_in, api_client, collectors, u
 
         # ---- open the script tree dialog on the consumer case ----
         page.goto(f"{BASE}/#/cases/{case_id}", wait_until="domcontentloaded")
-        page.locator('[data-test="detail-script-tree-edit"]').click()
+        click_after_mount(page.locator('[data-test="detail-script-tree-edit"]'))
         dialog = page.locator('[data-test="step-tree-dialog"]')
         expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
         rows = dialog.locator('[data-test^="step-tree-row-"]')
@@ -152,7 +153,7 @@ def test_step_tree_asset_ref_insert_and_pin(logged_in, api_client, collectors, u
 
         # ---- reload keeps steps and the pin (iron rule 4) ----
         page.goto(f"{BASE}/#/cases/{case_id}", wait_until="domcontentloaded")
-        page.locator('[data-test="detail-script-tree-edit"]').click()
+        click_after_mount(page.locator('[data-test="detail-script-tree-edit"]'))
         expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(dialog.locator('[data-test^="step-tree-row-"]')).to_have_count(4, timeout=15000)
         assert sql_query(

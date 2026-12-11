@@ -4,7 +4,7 @@ import uuid
 import httpx
 from playwright.sync_api import expect
 
-from conftest import API_BASE, BASE_URL, MOUNT_BUDGET_MS, assert_no_errors, mk_tester, nav_to
+from conftest import API_BASE, BASE_URL, MOUNT_BUDGET_MS, assert_no_errors, mk_tester, nav_to, click_after_mount, fill_after_mount
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 
@@ -73,7 +73,7 @@ def test_m1_audit_diff(logged_in, collectors, api_client, uniq):
 
         page.goto(f"{BASE_URL}/#/audit-logs", wait_until="domcontentloaded")
         expect(page.locator('[data-test="audit-page"]')).to_be_visible()
-        page.locator('[data-test="audit-object-id"]').fill(str(cfg["id"]))
+        fill_after_mount(page.locator('[data-test="audit-object-id"]'), str(cfg["id"]))
         page.locator('[data-test="audit-search"]').click()
         expect(page.locator('[data-test="audit-table"] tbody tr').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         assert page.locator('[data-test="audit-table"] tbody tr').count() >= 1
@@ -140,7 +140,7 @@ def test_m1_audit_permission(page, collectors, api_client, uniq):
     expect(page.locator('[data-test="my-project-table"]').first).to_be_visible(timeout=15000)
 
     if page.locator('[data-test="system-menu"]').count() > 0:
-        page.locator('.el-sub-menu__title:has-text("系统管理")').first.click()
+        click_after_mount(page.locator('.el-sub-menu__title:has-text("系统管理")').first)  # no-cjk-keep: on-screen Chinese label is the click target
         expect(page.locator('[data-test="menu-audit-logs"]')).to_have_count(0)
     else:
         expect(page.locator('[data-test="menu-audit-logs"]')).to_have_count(0)

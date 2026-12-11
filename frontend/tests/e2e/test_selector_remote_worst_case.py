@@ -16,10 +16,12 @@ Three doors:
 import pytest
 from playwright.sync_api import expect
 
-from conftest import (MOUNT_BUDGET_MS, 
+from conftest import (
+    MOUNT_BUDGET_MS,
     BASE_URL,
     assert_no_errors,
     assert_no_browser_issues,
+    click_after_mount,
     sql_query,
 )
 
@@ -181,7 +183,7 @@ def test_plan_batch_and_sample_pickers_reach_rows_beyond_the_first_page(
         # ---- door 1: defect create dialog, plan picker --------------------
         page.goto(f"{BASE_URL}/#/defects?projectId={pid}", wait_until="domcontentloaded")
         expect(page.locator('[data-test="defect-list-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
-        page.locator('[data-test="defect-create-btn"]').click()
+        click_after_mount(page.locator('[data-test="defect-create-btn"]'))
         dialog = page.locator('[data-test="defect-create-dialog"]')
         expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
@@ -201,7 +203,7 @@ def test_plan_batch_and_sample_pickers_reach_rows_beyond_the_first_page(
         # ---- door 2: evaluation-set write dialog, batch picker ------------
         page.goto(f"{BASE_URL}/#/judge/evalset?projectId={pid}", wait_until="domcontentloaded")
         expect(page.locator('[data-test="judge-evalset-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
-        page.locator('[data-test="evalset-promote-trigger"]').click()
+        click_after_mount(page.locator('[data-test="evalset-promote-trigger"]'))
         page.locator('[data-test="evalset-batch-item"]').click()
         write_dialog = page.locator('[data-test="evalset-write-dialog"]')
         expect(write_dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)

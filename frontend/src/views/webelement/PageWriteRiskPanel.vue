@@ -31,8 +31,8 @@
                 </el-tag>
                 <span v-if="f.failureText" class="risk-fail-text">{{ f.failureText }}</span>
                 <el-button size="small" link type="primary" data-test="risk-to-draft-btn"
-                  :loading="draftBusy === draftKey(row.id, i)" :disabled="draftBusy !== null"
-                  @click="toDraft(row, i)">
+                  :loading="draftBusy === draftKey(row.id, Number(i))" :disabled="draftBusy !== null"
+                  @click="toDraft(row, Number(i))">
                   {{ t('siteProfile.riskToDraft') }}
                 </el-button>
               </li>
@@ -129,7 +129,7 @@ function search() {
 
 /** Single-flight conversion: one draft filing in flight at a time, keyed row:id. */
 const draftBusy = ref<string | null>(null)
-const draftKey = (profileId: number, index: number) => `${profileId}:${index}`
+const draftKey = (profileId: number | string, index: number) => `${profileId}:${index}`
 
 /**
  * File this booked failure as a pending case draft. The server refuses with
@@ -143,7 +143,7 @@ async function toDraft(row: PageWriteProfileRow, index: number) {
   try {
     await toCaseDraftFromFailure({
       projectId: props.projectId,
-      profileId: row.id,
+      profileId: Number(row.id),
       failureIndex: index,
     })
     ElMessage.success(t('siteProfile.riskToDraftOk', { n: index + 1 }))

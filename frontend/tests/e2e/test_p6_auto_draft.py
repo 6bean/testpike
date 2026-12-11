@@ -5,7 +5,7 @@ import time
 from playwright.sync_api import expect
 
 from conftest import BASE_URL, assert_no_errors
-from conftest import MOUNT_BUDGET_MS
+from conftest import MOUNT_BUDGET_MS, click_after_mount
 
 
 DRAFT_KEY_PREFIX = "tp-auto-draft:case:edit:"
@@ -59,7 +59,7 @@ def test_p6_crash_recover_save_clear(logged_in, api_client, collectors, uniq):
         page.goto(f"{BASE_URL}/#/cases/{case['id']}", wait_until="domcontentloaded")
         edit_btn = page.locator('[data-test="detail-edit"]')
         expect(edit_btn).to_be_visible(timeout=MOUNT_BUDGET_MS)
-        edit_btn.click()
+        click_after_mount(edit_btn)
         title_input = page.locator('[data-test="detail-edit-title"]')
         new_title = f"崩溃前编辑标题_{uniq}"
         title_input.fill(new_title)
@@ -116,7 +116,7 @@ def test_p6_discard_and_conflict_409(logged_in, api_client, collectors, uniq):
         _seed_draft(page, case["id"], {"title": stale_title, "steps": case.get("steps", [])})
         page.goto(f"{BASE_URL}/#/cases/{case['id']}", wait_until="domcontentloaded")
         expect(page.locator('[data-test="detail-edit"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
-        page.locator('[data-test="detail-edit"]').click()
+        click_after_mount(page.locator('[data-test="detail-edit"]'))
         bar = page.locator('[data-test="draft-restore-bar"]')
         expect(bar).to_be_visible(timeout=5000)
         page.locator('[data-test="draft-discard-btn"]').click()

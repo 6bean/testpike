@@ -102,7 +102,9 @@ public class JwtAuthFilter extends OncePerRequestFilter {
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         response.setCharacterEncoding(StandardCharsets.UTF_8.name());
         response.getWriter().write(objectMapper.writeValueAsString(Response.builderFail(
-                String.valueOf(BizErrorCode.PASSWORD_EXPIRED), "Your password has expired; please change your password first")));
+                String.valueOf(BizErrorCode.PASSWORD_EXPIRED),
+                "Your password has expired; please change your password first",
+                "http.passwordExpired", null)));
     }
 
     

@@ -76,23 +76,31 @@ def test_t389_apitest_widescreen(logged_in, api_client, collectors, uniq):
         for width in (1920, 1280):
             page.set_viewport_size({"width": width, "height": 1080})
             expect(form).to_be_visible(timeout=8000)
-            gap = page.evaluate("""() => {
+            # The workspace ships a three-pane layout (the results column is
+            # resident from 1280px up, folded into a tab below that). The old
+            # seam measured the form against the scroll wrapper, so the results
+            # column itself read as a phantom gap. Honest contract under the
+            # current layout: the form streams inside its own workspace pane,
+            # and the whole workbench streams inside the viewport content area.
+            gaps = page.evaluate("""() => {
                 const f = document.querySelector('.ap-form');
-                if (!f) return -1;
+                if (!f) return { pane: -1, page: -1 };
                 const fr = f.getBoundingClientRect();
-                // 主内容滚动容器右缘=表单所在内容区可用宽度基准
-                let c = f.parentElement;
-                while (c && c !== document.body) {
-                    const cs = getComputedStyle(c);
-                    if (['auto', 'scroll'].includes(cs.overflowX) || c.classList.contains('page-root')) break;
-                    c = c.parentElement;
-                }
-                const cr = (c || document.body).getBoundingClientRect();
-                return Math.round(cr.right - fr.right);
+                const w = f.closest('.ap-workspace');
+                const pane = w ? Math.round(w.getBoundingClientRect().right - fr.right) : -1;
+                const b = document.querySelector('.ap-workbench');
+                const body = document.body.getBoundingClientRect();
+                const pageGap = b ? Math.round(body.right - b.getBoundingClientRect().right) : -1;
+                return { pane, page: pageGap };
             }""")
-            assert 0 <= gap <= 48, (
-                f"viewport={width}: 表单右缘距内容区右缘 {gap}px（>48=仍有硬上限未流式；负值=溢出）。"
-                "修复前 1920 实测空 ~600px（max-width:1080）。"
+            assert 0 <= gaps["pane"] <= 48, (
+                f"viewport={width}: form right edge sits {gaps['pane']}px from its "
+                "workspace pane edge (>48 = a hard width cap survived inside the "
+                "pane; negative = overflow)."
+            )
+            assert 0 <= gaps["page"] <= 48, (
+                f"viewport={width}: workbench right edge sits {gaps['page']}px from "
+                "the viewport content edge (>48 = page-level hard cap reintroduced)."
             )
 
         assert_no_errors(collectors, "T389 api-test 宽屏流式")

@@ -689,8 +689,10 @@ public class MockTrafficController {
             response.setHeader(MOCK_STATE_HEADER, state);
         }
         if (lane.allocated()) {
+            // The lane marker is read by tests and by the mock itself, never by
+            // page script, so HttpOnly keeps it out of XSS reach.
             response.addHeader("Set-Cookie", LANE_COOKIE + "=" + lane.value()
-                    + "; Path=/; SameSite=Lax");
+                    + "; Path=/; SameSite=Lax; HttpOnly");
         }
     }
 

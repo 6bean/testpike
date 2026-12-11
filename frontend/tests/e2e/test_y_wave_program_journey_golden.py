@@ -40,6 +40,7 @@ from conftest import (
     BASE_URL,
     api_login,
     assert_no_errors,
+    click_after_mount,
     mk_tester,
     publish_shared_asset,
     purge_project,
@@ -134,7 +135,7 @@ def test_golden_journey_program_to_signoff(
         page.goto(f"{BASE_URL}/#/programs", wait_until="domcontentloaded")
         page.reload(wait_until="domcontentloaded")
         expect(page.locator('[data-test="program-list-page"]')).to_be_visible()
-        page.locator('[data-test="program-create-btn"]').click()
+        click_after_mount(page.locator('[data-test="program-create-btn"]'))
         dialog = page.locator('[data-test="program-create-dialog"]')
         dialog.locator('[data-test="program-form-name"]').first.fill(program_name)
         dialog.locator('[data-test="program-form-submit"]').click()
@@ -167,6 +168,9 @@ def test_golden_journey_program_to_signoff(
         expect(drawer).to_be_visible()
         for project_name in (pa_name, pb_name):
             drawer.locator('[data-test="program-attach-select"]').click()
+            # Attach candidates are one server-searched page (scale-safety
+            # contract): the journey types the exact name before picking.
+            drawer.locator('[data-test="program-attach-select"] input').first.fill(project_name)
             opt = page.locator(".el-select-dropdown__item:visible").filter(has_text=project_name).first
             opt.wait_for(state="visible")
             opt.click()
@@ -184,7 +188,7 @@ def test_golden_journey_program_to_signoff(
         #    renders no picker of its own.
         page.goto(f"{BASE_URL}/#/journeys", wait_until="domcontentloaded")
         page.reload(wait_until="domcontentloaded")
-        page.locator('[data-test="program-ctx-select"]').click()
+        click_after_mount(page.locator('[data-test="program-ctx-select"]'))
         opt = page.locator(".el-select-dropdown__item:visible").filter(has_text=program_name).first
         opt.wait_for(state="visible")
         opt.click()

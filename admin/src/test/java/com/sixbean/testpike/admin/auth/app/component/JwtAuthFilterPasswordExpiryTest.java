@@ -75,6 +75,11 @@ class JwtAuthFilterPasswordExpiryTest {
         String body = resp.getContentAsString(StandardCharsets.UTF_8);
         assertTrue(body.contains("password has expired"), "body: " + body);
         assertTrue(body.contains("42801"), "business code 42801: " + body);
+        // The 428 sentence travels as the localized error contract: a stable
+        // key the screen renders in the user's language plus the English msg
+        // as the fallback for clients without the key table.
+        assertTrue(body.contains("\"message_key\":\"http.passwordExpired\""),
+                "keyed refusal on the wire: " + body);
         verify(chain, never()).doFilter(any(), any());
     }
 

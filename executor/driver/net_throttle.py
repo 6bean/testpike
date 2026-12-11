@@ -202,7 +202,9 @@ class _ThrottleHandler(BaseHTTPRequestHandler):
             self.send_response(resp.status, resp.reason or None)
             for k, v in resp.getheaders():
                 if k.lower() not in _HOP_BY_HOP:
-                    self.send_header(k, v)
+                    # Upstream values are re-emitted on our socket: strip CR/LF
+                    # so a crafted header cannot split the response.
+                    self.send_header(k, str(v).replace("\r", "").replace("\n", ""))
             self.end_headers()
             self.wfile.flush()
             sent = 0

@@ -2,7 +2,7 @@
 import httpx
 from playwright.sync_api import expect
 
-from conftest import API_BASE, BASE_URL, MOUNT_BUDGET_MS, assert_no_errors, nav_to
+from conftest import API_BASE, BASE_URL, MOUNT_BUDGET_MS, assert_no_errors, nav_to, click_after_mount
 
 
 
@@ -147,7 +147,7 @@ def test_t76_tag_plan_scope(logged_in, collectors, api_client, uniq):
         page.goto(f"{BASE_URL}/#/plans?projectId={pid}", wait_until="domcontentloaded")
         page.reload(wait_until="domcontentloaded")
         expect(page.locator('[data-test="plan-table"]').first).to_be_visible(timeout=15000)
-        page.locator('[data-test="plan-create-btn"]').click()
+        click_after_mount(page.locator('[data-test="plan-create-btn"]'))
         expect(page.locator('[data-test="plan-wizard-name"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.locator('[data-test="plan-wizard-name"]').fill(f"T76标签计划{uniq[:6]}")
         page.locator('[data-test="plan-wizard-version"]').fill("v1.1.0")
@@ -177,7 +177,7 @@ def test_t76_tag_plan_scope(logged_in, collectors, api_client, uniq):
         expect(page.locator('[data-test="tag-table"]').first).to_be_visible(timeout=15000)
         row = page.locator(f'[data-test="tag-table"] tbody tr:has-text("T76支付域{uniq[:4]}")').first
         expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)
-        page.locator('[data-test="tag-tabs"] .el-tabs__item', has_text="覆盖率统计").click()
+        click_after_mount(page.locator('[data-test="tag-tabs"] .el-tabs__item', has_text="覆盖率统计"))  # no-cjk-keep: on-screen Chinese label is the locator target
         expect(page.locator('[data-test="tag-stats-table"] tbody tr').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         srow = page.locator(f'[data-test="tag-stats-table"] tbody tr:has-text("T76支付域{uniq[:4]}")').first
         expect(srow).to_be_visible(timeout=MOUNT_BUDGET_MS)

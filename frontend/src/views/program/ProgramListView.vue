@@ -203,12 +203,16 @@
               <el-select
                 v-model="attachPick"
                 filterable
+                remote
+                reserve-keyword
+                :remote-method="searchAttachableProjects"
+                :loading="attachSearching"
                 :placeholder="t('program.attachPlaceholder')"
                 class="drawer-picker"
                 data-test="program-attach-select"
               >
                 <el-option
-                  v-for="p in attachableProjects"
+                  v-for="p in attachCandidates"
                   :key="p.projectId"
                   :label="p.projectName"
                   :value="p.projectId"
@@ -323,6 +327,7 @@ import {
   type ProgramMemberView,
   type ProgramView,
 } from '@/api/program'
+import { getProjects } from '@/api/project'
 import { listUsers, type UserView } from '@/api/user'
 import { bizErrorMsg } from '@/utils/bizError'
 
@@ -495,7 +500,31 @@ const attachedRows = computed(() =>
   }),
 )
 const attachPick = ref<number | null>(null)
-const attachableProjects = computed(() => auth.projects.filter((p) => !attachedIds.value.includes(p.projectId)))
+/** Server-searched page of candidate projects for the attach picker. The
+ *  visible-domain snapshot holds thousands of rows, so rendering all of them
+ *  as options mounted a blocking option tree when the drawer opened (scale
+ *  safety rule); options now come one capped keyword page at a time, the same
+ *  shape as the member picker below. */
+const attachCandidates = ref<{ projectId: number; projectName: string }[]>([])
+const attachSearching = ref(false)
+
+async function searchAttachableProjects(kw: string): Promise<void> {
+  if (!kw.trim()) {
+    attachCandidates.value = []
+    return
+  }
+  attachSearching.value = true
+  try {
+    const res = await getProjects({ keyword: kw, page: 1, size: 20 })
+    attachCandidates.value = res.list
+      .filter((p) => !attachedIds.value.includes(p.id))
+      .map((p) => ({ projectId: p.id, projectName: p.name }))
+  } catch (e) {
+    ElMessage.error(bizErrorMsg(e, t('program.loadFailed')))
+  } finally {
+    attachSearching.value = false
+  }
+}
 
 const membersLoading = ref(false)
 interface MemberRow extends ProgramMemberView {

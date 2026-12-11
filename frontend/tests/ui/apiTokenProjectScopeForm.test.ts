@@ -33,7 +33,8 @@ describe('api-token project scope form contract', () => {
 
   it('renders a filterable multi project picker from the auth snapshot', () => {
     expect(page).toContain('token-create-project-scope')
-    expect(page, 'picker bound to visible projects').toMatch(/auth\.projects/)
+    // Options stream from the shared visible-project search composable.
+    expect(page, 'picker bound to visible projects').toMatch(/useProjectSearchOptions|projectOptions/)
     // the enclosing el-select block (attributes precede the data-test anchor)
     // must carry multiple and filterable (SE rule: >10 options need search)
     const idx = page.indexOf('token-create-project-scope')

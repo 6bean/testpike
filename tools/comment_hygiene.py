@@ -366,6 +366,28 @@ OPEN_MARKER = re.compile(r"^\s*(/\*\*|/\*|<!--)")
 TOKEN_SPILL = re.compile(r"[ \t]*[*\u3000]*$")
 
 
+def script_bodies(src):
+    """Yield (body_start, body_end) for every <script ...> block, linear scan.
+
+    A regex over `<script\b[^>]*>.*?</script>` is the "bad tag filter" shape:
+    the lazy body and the attribute class backtrack together on hostile input.
+    """
+    pos = 0
+    close = "</script>"
+    while True:
+        open_at = src.find("<script", pos)
+        if open_at < 0:
+            return
+        head_end = src.find(">", open_at)
+        if head_end < 0:
+            return
+        close_at = src.find(close, head_end)
+        if close_at < 0:
+            return
+        yield head_end + 1, close_at
+        pos = close_at + len(close)
+
+
 def _clean_block_line(ln, do_tokens, first, last, single):
     """Clean one line of a block comment, never destroying the structural
     open/close markers on the boundary lines."""
@@ -477,11 +499,8 @@ def edits_for(rel, lang, src, do_tokens):
         for s, e, kind in c_family(src):
             handle(s, e, kind)
     elif lang == "vue":
-        pieces = list(re.finditer(r"<script\b[^>]*>.*?</script>", src, re.S))
         covered = []
-        for m in pieces:
-            body_start = m.start() + m.group(0).index(">") + 1
-            body_end = m.end() - len("</script>")
+        for body_start, body_end in script_bodies(src):
             for s, e, kind in c_family(src[body_start:body_end]):
                 covered.append((body_start + s, body_start + e, kind))
         for s, e, kind in c_family(src, extra_block="<!--"):

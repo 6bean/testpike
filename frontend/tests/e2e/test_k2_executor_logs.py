@@ -14,8 +14,7 @@ from conftest import (
     FIXTURE_LOGIN_REQ,
     ai_generate_api,
     assert_no_errors,
-    save_script_params,
-)
+    save_script_params, click_after_mount)
 
 
 pytestmark = pytest.mark.timeout(1200)
@@ -116,7 +115,7 @@ def test_k2_executor_logs_view(logged_in, api_client, collectors, uniq):
     expect(page.locator(".page-root")).to_be_visible()
     target_card = _online_executor_card(page, ex_name)
     expect(target_card).to_be_visible()
-    target_card.locator('[data-test="executor-tasks-btn"]').click()
+    click_after_mount(target_card.locator('[data-test="executor-tasks-btn"]'))
     expect(page.locator('[data-test="exec-tasks-title"]')).to_be_visible()
 
     expect(page.locator('[data-test="exec-tab-done"]')).to_contain_text("已执行")
@@ -135,7 +134,7 @@ def test_k2_executor_logs_view(logged_in, api_client, collectors, uniq):
 
     page.goto(f"{BASE_URL}#/execution", wait_until="domcontentloaded")
     expect(_online_executor_card(page, ex_name)).to_be_visible()
-    _online_executor_card(page, ex_name).locator('[data-test="executor-tasks-btn"]').click()
+    click_after_mount(_online_executor_card(page, ex_name).locator('[data-test="executor-tasks-btn"]'))
     expect(page.locator('[data-test="exec-tasks-title"]')).to_be_visible()
     page.get_by_text("已执行", exact=False).first.click()
     expect(page.locator('[data-test="exec-tasks-table"] tbody tr', has_text=f"#{task_id}")).to_have_count(1)

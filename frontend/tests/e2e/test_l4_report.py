@@ -6,7 +6,7 @@ import httpx
 from playwright.sync_api import expect
 
 from conftest import API_BASE, BASE_URL, assert_no_errors, mk_tester, add_member, wait_tasks_settled
-from conftest import MOUNT_BUDGET_MS
+from conftest import MOUNT_BUDGET_MS, click_after_mount
 
 DB_USER = os.environ.get("DB_USERNAME", "testpike")
 
@@ -152,7 +152,7 @@ def test_l4_report_generate_detail_export(page, collectors, api_client, uniq):
         page.goto(f"{BASE_URL}/#/test-report?projectId={pid}", wait_until="domcontentloaded")
         expect(page.locator('[data-test="report-title-link"]').first).to_contain_text(plan_name, timeout=15000)
 
-        page.locator('[data-test="report-title-link"]').first.click()
+        click_after_mount(page.locator('[data-test="report-title-link"]').first)
         expect(page.locator('[data-test="report-detail-drawer"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="report-result-stats"]')).to_contain_text("66.7%")
         expect(page.locator('[data-test="report-defect-summary"]')).to_contain_text("3")
@@ -174,7 +174,7 @@ def test_l4_report_generate_dialog(page, collectors, api_client, uniq):
         page.goto(f"{BASE_URL}/#/test-report?projectId={pid}", wait_until="domcontentloaded")
         expect(page.locator('[data-test="report-table"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
-        page.locator('[data-test="report-generate-btn"]').click()
+        click_after_mount(page.locator('[data-test="report-generate-btn"]'))
         expect(page.locator('[data-test="report-gen-dialog"]')).to_be_visible()
         expect(page.locator('[data-test="report-gen-plan"]')).to_be_visible()
         page.locator('[data-test="report-gen-plan"]').click()

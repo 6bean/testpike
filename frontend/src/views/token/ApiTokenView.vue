@@ -172,13 +172,18 @@
             ref="projectSelectRef"
             multiple
             filterable
+            remote
+            :remote-method="searchProjects"
+            :loading="projectSearching"
             :placeholder="t('apiToken.projectScopePh')"
             style="width: 100%"
             data-test="token-create-project-scope"
             popper-class="tp-token-project-scope-popper"
+            @visible-change="(v: boolean) => v && ensureProjectsLoaded()"
             @change="collapseProjectDropdown"
           >
-            <el-option v-for="p in auth.projects" :key="p.projectId" :label="p.projectName" :value="p.projectId" />
+            <el-option v-for="pid in pinnedProjectIds" :key="`pin-${pid}`" :label="projectNameOf(pid)" :value="pid" />
+            <el-option v-for="p in projectOptions" :key="p.projectId" :label="p.projectName" :value="p.projectId" />
           </el-select>
           <!-- GA1 unset guidance carries both R32 elements (menu path literal +
                parameter name); the set-state hint names the consequence instead. -->
@@ -279,8 +284,9 @@
 <script setup lang="ts">
 /**
  * <p>GA1 project pin: the create dialog can pin a token to a subset of the
- * owner's visible projects (option source = login snapshot auth.projects, zero
- * remote request, R30 shape); leaving it empty pins nothing (pre-GA1 behavior,
+ * owner's visible projects; options stream one capped keyword page at a time
+ * through the shared composable (whole-snapshot rendering blocked the dialog
+ * at live scale); leaving it empty pins nothing (pre-GA1 behavior,
  * zero drift). Normalization (dedupe + ascending) and out-of-scope 403 all
  * live in core/gateway single source; the page only joins ids ascending before
  * submit and echoes project names in the list.
@@ -294,7 +300,7 @@ import RowActions, { type RowAction } from '@/components/RowActions.vue'
 import TableSkeleton from '@/components/TableSkeleton.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import { useColumnConfig, type ColumnDef } from '@/composables/useColumnConfig'
-import { useAuthStore } from '@/stores/auth'
+import { useProjectSearchOptions } from '@/composables/useProjectSearchOptions'
 import {
   API_TOKEN_SCOPE_DESC_KEYS,
   API_TOKEN_SCOPE_PRESETS,
@@ -312,9 +318,21 @@ import {
 } from '@/api/apiToken'
 
 const { t } = useI18n()
-// Visible-project snapshot from the login payload: the picker must issue no
-// remote request (projectContextHeader contract family, R30 single switch).
-const auth = useAuthStore()
+// Project options: one capped server page per keyword via the shared
+// composable; the full login snapshot rendered an unbounded option tree.
+const {
+  options: projectOptions,
+  searching: projectSearching,
+  search: searchProjects,
+  ensureLoaded: ensureProjectsLoaded,
+  nameOf: projectLabel,
+} = useProjectSearchOptions()
+
+/** Pinned ids outside the current page keep their own option so the selected
+ *  tags render names instead of raw numbers (multi-select remote shape). */
+const pinnedProjectIds = computed(() =>
+  form.projectIds.filter((id) => !projectOptions.value.some((o) => o.projectId === id)),
+)
 
 /** Configurable data columns of the token table (the locked action column stays outside). */
 const API_TOKEN_COLUMNS: ColumnDef[] = [
@@ -389,10 +407,10 @@ function scopeIdsOf(projectScope: string | null): number[] {
     .filter((n) => Number.isFinite(n) && n > 0)
 }
 
-/** Resolve a pinned id to its display name; ids outside the current visible
- *  snapshot render as #id honestly instead of being dropped or guessed. */
+/** Resolve a pinned id to its display name: composable cache first, visible
+ *  snapshot second, honest #id fallback instead of dropped or guessed. */
 function projectNameOf(pid: number): string {
-  return auth.projects.find((p) => p.projectId === pid)?.projectName ?? `#${pid}`
+  return projectLabel(pid)
 }
 
 function isExpired(row: ApiTokenItem): boolean {

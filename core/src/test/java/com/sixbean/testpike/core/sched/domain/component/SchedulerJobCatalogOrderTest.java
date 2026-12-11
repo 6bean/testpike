@@ -36,11 +36,11 @@ class SchedulerJobCatalogOrderTest {
     void healthFirstPageContainsAllDescribedJobsForRunNowPicker() {
         SchedulerJobCatalog catalog = new SchedulerJobCatalog();
         Map<String, String> view = catalog.descriptions();
-        // Catalog size is asserted exactly (46 entries registered after the
-        // honest-refusal regression round joined the catalog; adding a job key must
+        // Catalog size is asserted exactly (49 entries registered after the
+        // chat-turn stall sweep joined the catalog; adding a job key must
         // update this line together with the E2E first-page pin = intentional
         // sync point — the appended key sits last, so the first page is
         // unaffected).
-        assertEquals(48, view.size(), "Schedule job catalog entry count (new key = sync this line + E2E first-page row)");
+        assertEquals(49, view.size(), "Schedule job catalog entry count (new key = sync this line + E2E first-page row)");
     }
 }

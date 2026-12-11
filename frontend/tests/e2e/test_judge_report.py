@@ -7,6 +7,7 @@ import httpx
 import pytest
 from conftest import (
     assert_no_errors,
+    click_after_mount,
     core_base_url,
     inject_token,
     sql_query,
@@ -122,7 +123,7 @@ def test_judge_report_page(page, collectors):
         expect(meta).to_contain_text(seed["set"])
         expect(page.locator("[data-test='judge-radar']")).to_be_visible()
 
-        page.locator("[data-test='judge-tabs'] .el-tabs__item:has-text(\"样本卡片流\")").first.click()
+        click_after_mount(page.locator("[data-test='judge-tabs'] .el-tabs__item:has-text(\"样本卡片流\")").first)  # no-cjk-keep: on-screen Chinese label is the click target
         cards = page.locator("[data-test='judge-card-list'] .judge-card")
         expect(cards).to_have_count(2)
         scores = _card_scores(page)
@@ -138,7 +139,7 @@ def test_judge_report_page(page, collectors):
 
         page.goto(f"{base}#/judge/report?runId={seed['runA']}", wait_until="domcontentloaded")
         expect(root).to_be_visible()
-        page.locator("[data-test='judge-tabs'] .el-tabs__item:has-text(\"样本卡片流\")").first.click()
+        click_after_mount(page.locator("[data-test='judge-tabs'] .el-tabs__item:has-text(\"样本卡片流\")").first)  # no-cjk-keep: on-screen Chinese label is the click target
         expect(cards).to_have_count(2)
 
         page.locator("[data-test='judge-tabs'] .el-tabs__item:has-text(\"两运行对比\")").first.click()

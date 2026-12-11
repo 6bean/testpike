@@ -81,7 +81,7 @@ public class MonitorFrameBuffer {
             byTask.computeIfAbsent(taskIdNum.longValue(), k -> new ArrayList<>()).add(toJson(frame));
             accepted++;
         }
-        int trimmedTotal = 0;
+        long trimmedTotal = 0;
         int cap = frameMax();
         long ttl = frameTtlSeconds();
         for (Map.Entry<Long, List<String>> entry : byTask.entrySet()) {

@@ -31,7 +31,7 @@ to the rendered th (test_o3_column_config posture, the only assert face).
 import json
 
 import pytest
-from conftest import BASE_URL, assert_no_errors, inject_token, MOUNT_BUDGET_MS
+from conftest import BASE_URL, assert_no_errors, inject_token, MOUNT_BUDGET_MS, click_after_mount
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(300)
@@ -252,7 +252,7 @@ def test_upgrade_center_tab_scope_settings(page, collectors, api_client):
         # cluster-level page (no project segment); fresh mount = goto + reload
         page.goto(f"{BASE_URL}/#/cluster/upgrade", wait_until="domcontentloaded")
         page.reload(wait_until="domcontentloaded")
-        page.locator(tabs).filter(has_text="升级计划").first.click()
+        click_after_mount(page.locator(tabs).filter(has_text="升级计划").first)  # no-cjk-keep: on-screen Chinese label is the locator target
         _open_plans_ledger(page)
         expect(page.locator(plans_table)).to_be_visible(timeout=15000)
 
@@ -286,7 +286,7 @@ def test_upgrade_center_tab_scope_settings(page, collectors, api_client):
         # reload: pane-scoped key restores, fixed panes never wrote storage
         page.goto(f"{BASE_URL}/#/cluster/upgrade", wait_until="domcontentloaded")
         page.reload(wait_until="domcontentloaded")
-        page.locator(tabs).filter(has_text="升级计划").first.click()
+        click_after_mount(page.locator(tabs).filter(has_text="升级计划").first)  # no-cjk-keep: on-screen Chinese label is the locator target
         _open_plans_ledger(page)
         expect(_col_header(page, plans_table, "状态")).to_have_count(0, timeout=5000)
         stored = page.evaluate("() => localStorage.getItem('tp-colcfg-upgradePlans')")
