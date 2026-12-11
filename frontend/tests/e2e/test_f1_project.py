@@ -2,7 +2,7 @@
 import pytest
 from playwright.sync_api import expect
 
-from conftest import BASE_URL, assert_no_errors
+from conftest import BASE_URL, assert_no_errors, click_after_mount
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 
@@ -13,7 +13,7 @@ def test_project_crud_with_reload(logged_in, collectors, api_client, uniq):
     code = f"E2E{uniq.upper()}"
 
     page.goto(f"{BASE_URL}/#/projects", wait_until="domcontentloaded")
-    page.click('button[data-test="project-create"]')
+    click_after_mount(page.locator('button[data-test="project-create"]'))
     page.wait_for_selector('div[data-test="project-dialog"]', timeout=5000)
     gauge = assert_dialog_zero_phantom_scrollbar(page, '[data-test="project-dialog"]')
     print(f"[GAUGE] project-dialog(create-open) {gauge}")
@@ -32,7 +32,7 @@ def test_project_crud_with_reload(logged_in, collectors, api_client, uniq):
     assert any(name in t for t in texts), f"reload 后项目应存在: {texts}"
 
     row = rows.filter(has_text=name)
-    row.locator('[data-test="ra-edit"]').click()
+    click_after_mount(row.locator('[data-test="ra-edit"]'))
     page.wait_for_selector('div[data-test="project-dialog"]', timeout=5000)
     gauge = assert_dialog_zero_phantom_scrollbar(page, '[data-test="project-dialog"]')
     print(f"[GAUGE] project-dialog(edit-open) {gauge}")
@@ -45,7 +45,7 @@ def test_project_crud_with_reload(logged_in, collectors, api_client, uniq):
     assert any(f"{name}-改" in t for t in texts), f"reload 后应显示修改后名称: {texts}"
 
     row = page.locator('[data-test="project-table"] tbody tr').filter(has_text=f"{name}-改")
-    row.locator('[data-test="ra-more"]').click()
+    click_after_mount(row.locator('[data-test="ra-more"]'))
     page.locator('[data-test="ra-archive"]:visible').first.click()
     page.wait_for_selector(".el-message-box", timeout=5000)
     with page.expect_response(lambda r: r.request.method == "DELETE" and "/api/v1/projects/" in r.url):

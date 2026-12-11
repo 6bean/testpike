@@ -2,7 +2,7 @@
 import pytest
 from playwright.sync_api import expect
 
-from conftest import API_BASE, BASE_URL, MOUNT_BUDGET_MS, assert_no_errors
+from conftest import API_BASE, BASE_URL, MOUNT_BUDGET_MS, assert_no_errors, fill_after_mount, click_after_mount
 
 
 ENV_TYPES = ["开发环境", "测试环境", "预发环境", "生产环境（base_url 必填）"]
@@ -27,7 +27,7 @@ def project(api_client, uniq):
 def _open_env_dialog(page, pid):
     page.goto(f"{BASE_URL}/#/projects/{pid}", wait_until="domcontentloaded")
     page.wait_for_selector('[data-test="env-table"]', timeout=8000)
-    page.click('button[data-test="env-add"]')
+    click_after_mount(page.locator('button[data-test="env-add"]'))
     page.wait_for_selector('div[data-test="env-dialog"]', timeout=5000)
     expect(page.locator('[data-test="env-type-select"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
@@ -107,7 +107,7 @@ def test_env_v13_four_types_prod_required_and_tags(logged_in, collectors, projec
     env_url = f"{API_BASE}/projects/{pid}/envs"
     _open_env_dialog(page, pid)
     _select_env_type(page, "开发环境")
-    page.fill('input[data-test="env-name-input"]', f"dev2-{uniq}")
+    fill_after_mount(page.locator('input[data-test="env-name-input"]'), f"dev2-{uniq}")
     page.fill('input[data-test="env-url-input"]', "http://dev2.example.com")
     with page.expect_response(lambda r: r.request.method == "POST" and "/envs" in r.url and r.status == 409):
         _submit_env(page)
@@ -176,7 +176,7 @@ def test_env_v13_cross_project_collection_isolated(logged_in, collectors, projec
 
         _open_env_dialog(page, pid_b)
         _select_env_type(page, "生产环境（base_url 必填）")
-        page.fill('input[data-test="env-name-input"]', f"prodB-{uniq}")
+        fill_after_mount(page.locator('input[data-test="env-name-input"]'), f"prodB-{uniq}")
         page.fill('input[data-test="env-url-input"]', f"https://b-prod-{uniq}.example.com")
         with page.expect_response(lambda r: r.request.method == "POST" and "/envs" in r.url and r.status == 200):
             page.click('button[data-test="env-submit"]')

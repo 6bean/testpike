@@ -22,8 +22,7 @@ from conftest import (
     sql_query,
     trial_run_browser,
     wait_ai_batch_settled,
-    wait_trial_success,
-)
+    wait_trial_success, click_after_mount, fill_after_mount)
 from playwright.sync_api import expect
 
 
@@ -74,7 +73,7 @@ def test_f9_main_flow_full(page, api_client, collectors, uniq):
     assert r.status_code == 200 and "试运行演示门户" in r.text, "serve_fixtures 未启动"
 
     page.goto(f"{BASE_URL}/#/login", wait_until="domcontentloaded")
-    page.fill('input[data-test="login-username"]', ADMIN_USERNAME)
+    fill_after_mount(page.locator('input[data-test="login-username"]'), ADMIN_USERNAME)
     page.fill('input[data-test="login-password"]', os.environ.get("ADMIN_INIT_PASSWORD", ADMIN_PASSWORD))
     page.click('button[data-test="login-submit"]')
     page.wait_for_url("**/#/dashboard", timeout=15000)
@@ -114,7 +113,7 @@ def test_f9_main_flow_full(page, api_client, collectors, uniq):
     page.goto(f"{BASE_URL}/#/ai/generate?task={int(task_row)}", wait_until="domcontentloaded")
     page.reload(wait_until="domcontentloaded")
     expect(page.locator('[data-test="ai-gen-task-status"]')).to_contain_text("已完成", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
-    page.locator('[data-test="ai-gen-open-case"]').click()
+    click_after_mount(page.locator('[data-test="ai-gen-open-case"]'))
     expect(page.locator('[data-test="case-detail-root"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     assert_detail_opened(page)
     case_no = page.locator('[data-test="detail-case-no"]').inner_text().strip()
@@ -161,7 +160,7 @@ def test_f9_main_flow_full(page, api_client, collectors, uniq):
 
     page.goto(f"{BASE_URL}/#/cases/{detail['id']}", wait_until="domcontentloaded")
     expect(page.locator('[data-test="case-detail-root"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
-    page.locator('[data-test="detail-review-pass"]').click()
+    click_after_mount(page.locator('[data-test="detail-review-pass"]'))
     expect(page.locator(".el-message-box")).to_be_visible(timeout=5000)
     page.locator('.el-message-box__btns button:has-text("通过")').click()
     expect(page.locator(".el-message").filter(has_text="已通过")).to_be_visible(timeout=5000)
