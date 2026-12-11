@@ -8,7 +8,7 @@ from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(300)
 
-from conftest import API_ORIGIN  # single-source admin origin (slot-aware, lane-safe)
+from conftest import API_ORIGIN, click_after_mount  # single-source admin origin (slot-aware, lane-safe)
 API = API_ORIGIN
 
 
@@ -57,7 +57,7 @@ def test_appauto_onboard_wizard(page, collectors):
         expect(page.locator('[data-test="my-project-table"]').first).to_be_visible(timeout=15000)
         page.goto(f"{BASE_URL}/#/appauto/devices?projectId={pid}", wait_until="domcontentloaded")
         expect(page.locator('[data-test="device-wall-page"]')).to_be_visible(timeout=15000)
-        page.locator('[data-test="device-wall-onboard-btn"]').click()
+        click_after_mount(page.locator('[data-test="device-wall-onboard-btn"]'))
         wiz = page.locator('[data-test="onboard-wizard"]')
         expect(wiz).to_be_visible(timeout=8000)
         expect(page.locator('[data-test="onboard-wizard"] .el-step')).to_have_count(4)
@@ -105,7 +105,7 @@ def test_appauto_onboard_wizard(page, collectors):
         expect(page.locator('[data-test="device-wall-table"] tbody tr').filter(has_text=dev_name)).to_have_count(1, timeout=MOUNT_BUDGET_MS)
 
         del_row = page.locator('tbody tr').filter(has_text=dev_name).first
-        del_row.locator('[data-test="device-wall-delete-btn"]').click()
+        click_after_mount(del_row.locator('[data-test="device-wall-delete-btn"]'))
         confirm = page.locator('.el-message-box')
         expect(confirm).to_be_visible(timeout=5000)
         confirm.locator('button', has_text="删除").click()

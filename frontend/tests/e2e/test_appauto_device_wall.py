@@ -11,8 +11,7 @@ from conftest import (
     api_login,
     assert_no_errors,
     open_journey_leaf,
-    sql_query,
-)
+    sql_query, click_after_mount)
 from dialog_geom import gauge_dialog
 from playwright.sync_api import expect
 
@@ -90,7 +89,7 @@ def test_appauto_device_wall_page(page, collectors):
             " state, acquired_at, expires_at)"
             f" VALUES ({dev_id}, {pid}, NULL, '{executor_id}', 'ACTIVE', now(), now() + interval '30 minutes')"
             " RETURNING id")
-        page.locator('[data-test="device-wall-refresh"]').click()
+        click_after_mount(page.locator('[data-test="device-wall-refresh"]'))
         occ = page.locator('[data-test="device-wall-occupancy"]')
         expect(occ.first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(occ.first).to_contain_text(executor_id)
@@ -133,7 +132,7 @@ def test_appauto_device_wall_page(page, collectors):
         expect(page.locator('tbody tr').filter(has_text=new_name)).to_have_count(1, timeout=MOUNT_BUDGET_MS)
 
         del_row = page.locator('tbody tr').filter(has_text=new_name).first
-        del_row.locator('[data-test="device-wall-delete-btn"]').click()
+        click_after_mount(del_row.locator('[data-test="device-wall-delete-btn"]'))
         confirm = page.locator('.el-message-box')
         expect(confirm).to_be_visible(timeout=5000)
         confirm.locator('button', has_text="删除").click()

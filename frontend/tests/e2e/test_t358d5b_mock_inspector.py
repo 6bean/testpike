@@ -14,9 +14,15 @@ Real browser, no mocks; the three assertion doors:
 All data is created and torn down for real; assert_no_errors bundles the 4xx/5xx,
 console error/warn and browser-issues zero-tolerance gates.
 """
+from conftest import (
+    BASE_URL,
+    MOUNT_BUDGET_MS,
+    assert_no_errors,
+    click_after_mount,
+    inject_token,
+    sql_query,
+)
 from playwright.sync_api import expect
-
-from conftest import BASE_URL, MOUNT_BUDGET_MS, assert_no_errors, inject_token, sql_query
 
 # AN-4: the traffic inspector lives on the per-space workbench tab.
 SPACES_URL = f"{BASE_URL}/#/mock/spaces"
@@ -80,7 +86,7 @@ def test_t358d5b_inspector_journey(logged_in, collectors, api_client, uniq):
 
         # three filter spectra present; the fresh space has no traffic — honest empty
         expect(page.locator('[data-test="mock-inspector-filter"]')).to_be_visible()
-        page.locator('[data-test="mock-inspector-filter"] .el-radio-button').nth(2).click()
+        click_after_mount(page.locator('[data-test="mock-inspector-filter"] .el-radio-button').nth(2))
         expect(page.locator('[data-test="mock-inspector-empty"]')).to_contain_text(
             "没有流量记录", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
 
@@ -110,7 +116,7 @@ def test_t358d5b_help_anchor_mock_chapter(logged_in, collectors):
     page = logged_in
     page.goto(SPACES_URL, wait_until="domcontentloaded")
     expect(page.locator('[data-test="header-help-btn"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
-    page.locator('[data-test="header-help-btn"]').first.click()
+    click_after_mount(page.locator('[data-test="header-help-btn"]').first)
     drawer = page.locator('[data-test="help-drawer"]')
     expect(drawer).to_be_visible(timeout=8000)
     body = drawer.locator("h2.help-doc-title").first

@@ -5,13 +5,17 @@ import json
 import pytest
 from conftest import (  # noqa: F401
     BASE_URL,
+    MOUNT_BUDGET_MS,
     assert_no_errors,
-    s3_bucket,
-    s3_client,
+    click_after_mount,
     executor_runner_control,
     inject_token,
+    open_exec_task_detail,
     probe_executor_runner_unit,
-    sql_query, MOUNT_BUDGET_MS, open_exec_task_detail)
+    s3_bucket,
+    s3_client,
+    sql_query,
+)
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(300)
@@ -197,7 +201,7 @@ def test_t310_engine_rerun_and_compare_view(logged_in, api_client, collectors, u
         expect(eng_cells.first).to_contain_text("MOBILEWRIGHT")
         expect(table.locator('[data-test^="engine-rerun-open-"]')).to_have_count(1)
 
-        table.locator(f'[data-test="engine-rerun-open-{t_app}"]').click()
+        click_after_mount(table.locator(f'[data-test="engine-rerun-open-{t_app}"]'))
         dlg = page.locator('[data-test="engine-rerun-dialog"]')
         expect(dlg).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(dlg.locator('[data-test="rerun-engine-opt-HYPIUM"]')).to_be_visible(timeout=5000)
@@ -230,7 +234,7 @@ def test_t310_engine_rerun_and_compare_view(logged_in, api_client, collectors, u
         assert "APPIUM" in texts and "MOBILEWRIGHT" in texts, f"双引擎行不齐: {texts}"
 
         rows = table.locator("tbody tr")
-        rows.filter(has_text="MOBILEWRIGHT").locator(".el-checkbox").first.click()
+        click_after_mount(rows.filter(has_text="MOBILEWRIGHT").locator(".el-checkbox").first)
         rows.filter(has_text="APPIUM").locator(".el-checkbox").first.click()
         cmp_btn = page.locator('[data-test="history-compare-btn"]')
         expect(cmp_btn).to_be_enabled(timeout=5000)

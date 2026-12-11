@@ -15,8 +15,14 @@ touches the demo/regression projects.
 """
 import httpx
 import pytest
-from conftest import ADMIN_PASSWORD, BASE_URL, api_login, assert_no_errors
-from conftest import MOUNT_BUDGET_MS
+from conftest import (
+    ADMIN_PASSWORD,
+    BASE_URL,
+    MOUNT_BUDGET_MS,
+    api_login,
+    assert_no_errors,
+    click_after_mount,
+)
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(240)
@@ -65,7 +71,7 @@ def test_owner_echo_testreport_generate_entry_and_dialog(page, collectors):
         page.goto(f"{BASE_URL}/#/test-report?projectId={pid}", wait_until="domcontentloaded")
         page.reload(wait_until="domcontentloaded")
         expect(btn).to_be_enabled(timeout=15000)
-        btn.click()
+        click_after_mount(btn)
         dialog = page.locator('[data-test="report-gen-dialog"]')
         expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
         echo = dialog.locator('[data-test="owner-echo"]')
@@ -93,7 +99,7 @@ def test_owner_echo_popup_rule_learn_dialog(page, collectors):
         page.reload(wait_until="domcontentloaded")
         btn = page.locator('[data-test="popup-rule-learn-btn"]')
         expect(btn).to_be_enabled(timeout=15000)
-        btn.click()
+        click_after_mount(btn)
         dialog = page.locator('[data-test="popup-rule-learn-dialog"]')
         expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
         echo = dialog.locator('[data-test="owner-echo"]')

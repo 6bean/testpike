@@ -8,8 +8,7 @@ from conftest import (MOUNT_BUDGET_MS,
     pick_header_context,
     purge_project,
     seed_cases,
-    seed_project,
-)
+    seed_project, click_after_mount)
 from playwright.sync_api import Page, expect
 
 PROGRAM_PROJECTS = 30  # worst-scale fixture floor for the dashboard segment
@@ -78,7 +77,7 @@ def test_dashboard_serves_every_project_under_the_worst_scale_lens(
         expect(pager).to_be_visible()
         expect(pager).to_contain_text(str(PROGRAM_PROJECTS))
         expect(page.locator('[data-test="dashboard-window"]')).to_be_visible()
-        pager.locator(".btn-next").click()
+        click_after_mount(pager.locator(".btn-next"))
         expect(rows).to_have_count(PROGRAM_PROJECTS - DASHBOARD_PAGE_SIZE, timeout=MOUNT_BUDGET_MS)
 
         # Caliber footnotes are reference material: folded until asked for. The

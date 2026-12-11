@@ -26,7 +26,7 @@ import uuid
 
 import psycopg2
 import pytest
-from conftest import BASE_URL, assert_no_errors, MOUNT_BUDGET_MS
+from conftest import BASE_URL, assert_no_errors, MOUNT_BUDGET_MS, click_after_mount
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 from playwright.sync_api import expect
 from web_element_ledger_kit import dsn, purge_ledger_fixture
@@ -68,7 +68,7 @@ def test_r81_prompt_template_doors_spectrum(logged_in, collectors):
     )
 
     # --- door 1: save dialog (open + measure + cancel, zero writes)
-    page.locator("[data-test='prompt-tpl-new']").click()
+    click_after_mount(page.locator("[data-test='prompt-tpl-new']"))
     save_dialog = "[data-test='prompt-tpl-save-dialog']"
     expect(page.locator(save_dialog)).to_be_visible(timeout=MOUNT_BUDGET_MS)
     assert_dialog_zero_phantom_scrollbar(page, save_dialog)
@@ -106,7 +106,7 @@ def test_r81_site_profile_doors_spectrum(logged_in, collectors, bare_project):
     # The preview build predates any anchor addition, so the panel is
     # pinned structurally: exactly one .el-drawer hosts the toolbar
     # (the AI chat dock and the tail drawer host different roots).
-    page.locator("[data-test='ledger-profile-btn']").click()
+    click_after_mount(page.locator("[data-test='ledger-profile-btn']"))
     drawer = ".el-drawer:has([data-test='profile-toolbar'])"
     expect(page.locator(drawer)).to_be_visible(timeout=MOUNT_BUDGET_MS)
     expect(page.locator("[data-test='profile-toolbar']")).to_be_visible(

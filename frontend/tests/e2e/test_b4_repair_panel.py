@@ -3,10 +3,16 @@ import re
 
 import httpx
 import pytest
+from conftest import (  # noqa: F401
+    MOUNT_BUDGET_MS,
+    assert_no_errors,
+    click_after_mount,
+    core_base_url,
+    logged_in,
+    sql_query,
+    uniq,
+)
 from playwright.sync_api import expect
-
-from conftest import MOUNT_BUDGET_MS, core_base_url
-from conftest import assert_no_errors, logged_in, sql_query, uniq  # noqa: F401
 
 pytestmark = pytest.mark.timeout(180)
 
@@ -83,7 +89,7 @@ def test_b4_repair_panel_and_gate(logged_in, api_client, collectors, uniq):
         card = page.locator('[data-test="repair-gate-card"]')
         expect(card).to_be_visible(timeout=MOUNT_BUDGET_MS)
         assert "is-checked" not in (card.locator('[data-test="repair-gate-enabled"]').first.get_attribute("class") or "")
-        card.locator('[data-test="repair-gate-enabled"]').click()
+        click_after_mount(card.locator('[data-test="repair-gate-enabled"]'))
         expect(page.locator(".el-message--success").first).to_be_visible(timeout=5000)
         page.goto(f"{base}#/configs", wait_until="domcontentloaded")
         expect(page.locator('[data-test="repair-gate-card"] [data-test="repair-gate-enabled"]')
@@ -91,7 +97,7 @@ def test_b4_repair_panel_and_gate(logged_in, api_client, collectors, uniq):
 
         rounds = page.locator('[data-test="repair-gate-rounds"]')
         expect(rounds.locator("input")).to_have_value("3")
-        rounds.locator(".el-input-number__increase").click()
+        click_after_mount(rounds.locator(".el-input-number__increase"))
         expect(page.locator(".el-message--success").first).to_be_visible(timeout=5000)
         page.goto(f"{base}#/configs", wait_until="domcontentloaded")
         expect(page.locator('[data-test="repair-gate-rounds"] input')).to_have_value("4", timeout=5000)

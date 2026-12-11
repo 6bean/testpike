@@ -25,7 +25,7 @@ console error/warn and browser-issues zero-tolerance gates.
 from playwright.sync_api import expect
 
 from conftest import assert_no_errors, sql_query
-from conftest import MOUNT_BUDGET_MS
+from conftest import MOUNT_BUDGET_MS, click_after_mount
 from mock_space_kit import create_project, mk_space, publish_space, workbench_url
 
 
@@ -107,7 +107,7 @@ def test_v240b_edit_persists_and_lock_refuses_stale(logged_in, collectors, api_c
 
         # open the edit drawer on the fresh row, pre-fill check
         card = _card(page).first
-        card.locator('[data-test="mock-docs-card-edit"]').click()
+        click_after_mount(card.locator('[data-test="mock-docs-card-edit"]'))
         drawer = page.locator('[data-test="mock-docs-create-drawer"]')
         expect(drawer).to_be_visible(timeout=5000)
         expect(drawer.locator('[data-test="mock-docs-f-name-input"]')).to_have_value("racer edit")
@@ -196,7 +196,7 @@ def test_v240b_disable_switch_and_delete_impact(logged_in, collectors, api_clien
         card = _card(page).first
 
         # disable switch: one click, DB truth flips, tag shows
-        card.locator('[data-test="mock-docs-card-toggle"]').click()
+        click_after_mount(card.locator('[data-test="mock-docs-card-toggle"]'))
         expect(page.locator(".el-message--success:visible")).to_contain_text("已停用", timeout=8000)
         _n, enabled, _v, _s = _stub_row(stub_id)
         assert enabled in ("f", "false"), f"enabled must land false: {enabled}"

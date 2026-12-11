@@ -27,7 +27,7 @@ Doors exercised:
 Three zero-tolerance checks ride every journey: 4xx/5xx, console
 error/warning, browser Issues (assert_no_errors bundles all three).
 """
-from conftest import MOUNT_BUDGET_MS  # shared mount visibility budget defined in conftest
+from conftest import (MOUNT_BUDGET_MS, click_after_mount)  # shared mount visibility budget defined in conftest
 from r81_doors_shared import (  # noqa: F401  (single-source preamble)
     BASE_URL,
     assert_dialog_zero_phantom_scrollbar,
@@ -110,7 +110,7 @@ def test_r81_identity_ops_doors_spectrum(logged_in, collectors):
     expect(page.locator("[data-test='scheduler-health-page']")).to_be_visible(
         timeout=MOUNT_BUDGET_MS
     )
-    page.locator("[data-test='scheduler-run-now-open']").click()
+    click_after_mount(page.locator("[data-test='scheduler-run-now-open']"))
     run = "[data-test='scheduler-run-dialog']"
     expect(page.locator(run)).to_be_visible(timeout=MOUNT_BUDGET_MS)
     assert_dialog_zero_phantom_scrollbar(page, run)
@@ -119,7 +119,7 @@ def test_r81_identity_ops_doors_spectrum(logged_in, collectors):
     # --- door 8: token create dialog (cancel, no secret issued)
     page.goto(f"{BASE_URL}/#/api-tokens", wait_until="domcontentloaded")
     expect(page.locator("[data-test='api-token-page']")).to_be_visible(timeout=MOUNT_BUDGET_MS)
-    page.locator("[data-test='token-create-open']").click()
+    click_after_mount(page.locator("[data-test='token-create-open']"))
     token = "[data-test='token-create-dialog']"
     expect(page.locator(token)).to_be_visible(timeout=MOUNT_BUDGET_MS)
     assert_dialog_zero_phantom_scrollbar(page, token)

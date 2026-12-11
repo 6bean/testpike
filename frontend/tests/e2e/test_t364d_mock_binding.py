@@ -19,7 +19,7 @@ error/warn and browser-issues zero-tolerance gates.
 """
 from playwright.sync_api import expect
 
-from conftest import BASE_URL, assert_no_errors, sql_query, MOUNT_BUDGET_MS
+from conftest import BASE_URL, assert_no_errors, sql_query, MOUNT_BUDGET_MS, click_after_mount
 
 
 def _mk_project(api, name, code):
@@ -78,7 +78,7 @@ def test_t364d_case_bind_unbind_persists(logged_in, collectors, api_client, uniq
         page.goto(f"{BASE_URL}/#/cases/{case_id}", wait_until="domcontentloaded")
         expect(page.locator('[data-test="detail-case-no"]')).to_be_visible(timeout=15000)
 
-        page.locator('[data-test="detail-edit"]').click()
+        click_after_mount(page.locator('[data-test="detail-edit"]'))
         item = page.locator('[data-test="detail-edit-mock-space-item"]')
         expect(item).to_be_visible(timeout=8000)
 
@@ -152,7 +152,7 @@ def test_t364d_suite_dialog_bind_persists(logged_in, collectors, api_client, uni
         page.goto(f"{BASE_URL}/#/suites?projectId={pid}", wait_until="domcontentloaded")
         expect(page.locator('[data-test="suite-list-page"]')).to_be_visible(timeout=15000)
 
-        page.locator('[data-test="suite-create-btn"]').click()
+        click_after_mount(page.locator('[data-test="suite-create-btn"]'))
         dialog = page.locator('[data-test="suite-dialog"]')
         expect(dialog).to_be_visible(timeout=8000)
         dialog.locator('[data-test="suite-form-name"]').fill(f"MockBindingSuite{uniq[:6]}")

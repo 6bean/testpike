@@ -7,13 +7,14 @@ from conftest import (
     ADMIN_PASSWORD,
     API_BASE,
     BASE_URL,
+    MOUNT_BUDGET_MS,
     assert_no_errors,
+    click_after_mount,
     inject_user_token,
     open_apitest_datasource_item,
     pick_project_in_header,
     sql_query,
 )
-from conftest import MOUNT_BUDGET_MS
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(300)
@@ -58,7 +59,7 @@ def test_w1c_spec_subscription_panel(page, collectors, api_client, uniq):
 
         expect(panel).to_contain_text("还没有订阅源", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
-        panel.locator('[data-test="sub-create-btn"]').click()
+        click_after_mount(panel.locator('[data-test="sub-create-btn"]'))
         form = page.locator('[data-test="sub-form"]')
         expect(form).to_be_visible(timeout=5000)
         form.locator('[data-test="sub-name-input"]').fill(sub_name)
@@ -156,7 +157,7 @@ def test_w1c_spec_subscription_program_source(page, collectors, api_client, uniq
         page.reload(wait_until="domcontentloaded")
         panel = _open_subscription_drawer(page, consumer_name)
 
-        panel.locator('[data-test="sub-create-btn"]').click()
+        click_after_mount(panel.locator('[data-test="sub-create-btn"]'))
         form = page.locator('[data-test="sub-form"]')
         expect(form).to_be_visible(timeout=5000)
         form.locator('[data-test="sub-name-input"]').fill(sub_name)

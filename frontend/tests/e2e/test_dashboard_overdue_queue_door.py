@@ -18,8 +18,7 @@ from conftest import (
     inject_user_token,
     mk_tester,
     pick_project_in_header,
-    sql_query,
-)
+    sql_query, click_after_mount)
 
 OVERDUE_COUNT = 4
 
@@ -110,7 +109,7 @@ def test_overdue_badge_opens_the_named_overdue_segment(logged_in, collectors, ap
             f"badge counts {badge_count}, seeded overdue pool alone is {OVERDUE_COUNT}"
         )
 
-        badge.click()
+        click_after_mount(badge)
         page.wait_for_url("**/review**", timeout=MOUNT_BUDGET_MS)
         assert "overdue=1" in page.url, f"the door lost its parameter: {page.url}"
         expect(page.locator('[data-test="review-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
@@ -145,7 +144,7 @@ def test_overdue_badge_opens_the_named_overdue_segment(logged_in, collectors, ap
         expect(chip).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(rows).to_have_count(OVERDUE_COUNT, timeout=MOUNT_BUDGET_MS)
 
-        page.locator('[data-test="review-reset"]').click()
+        click_after_mount(page.locator('[data-test="review-reset"]'))
         expect(chip).to_have_count(0, timeout=MOUNT_BUDGET_MS)
         assert "overdue" not in page.url, f"reset left the URL dirty: {page.url}"
 

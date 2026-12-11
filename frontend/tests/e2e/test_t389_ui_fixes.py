@@ -1,9 +1,13 @@
 
+from conftest import (
+    BASE_URL,
+    MOUNT_BUDGET_MS,
+    assert_no_errors,
+    click_after_mount,
+    nav_to,
+    pick_project_in_header,  # anchor migration
+)
 from playwright.sync_api import expect
-
-from conftest import pick_project_in_header  # anchor migration
-
-from conftest import BASE_URL, MOUNT_BUDGET_MS, assert_no_errors, nav_to
 
 DRAWER = '[data-test="help-drawer"]'
 
@@ -19,7 +23,7 @@ def test_t389_upgrade_help_anchor(logged_in, collectors):
     page.goto(f"{BASE_URL}/#/cluster/upgrade", wait_until="domcontentloaded")
     expect(page.locator('[data-test="upgrade-help-btn"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
-    page.locator('[data-test="upgrade-help-btn"]').click()
+    click_after_mount(page.locator('[data-test="upgrade-help-btn"]'))
     drawer = page.locator(DRAWER)
     expect(drawer).to_be_visible(timeout=8000)
     body = _drawer_body_title(drawer)
@@ -36,7 +40,7 @@ def test_t389_configs_help_anchor(logged_in, collectors):
     nav_to(page, "系统配置", "/configs", '[data-test="config-page"]', submenu="系统管理")
     help_icon = page.locator('[data-test="menu-configs-help"]')
     expect(help_icon).to_be_visible(timeout=MOUNT_BUDGET_MS)
-    help_icon.click()
+    click_after_mount(help_icon)
     drawer = page.locator(DRAWER)
     expect(drawer).to_be_visible(timeout=8000)
     expect(_drawer_body_title(drawer)).to_contain_text("管理员", timeout=8000)

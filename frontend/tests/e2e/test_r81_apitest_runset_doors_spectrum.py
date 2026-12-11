@@ -26,6 +26,7 @@ from conftest import (
     BASE_URL,
     MOUNT_BUDGET_MS,
     assert_no_errors,
+    click_after_mount,
     inject_user_token,
 )
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
@@ -72,7 +73,7 @@ def test_r81_apitest_runset_doors_spectrum(page, collectors, api_client, uniq):
         # ── Door 1: launch dialog on its preview card ──
         run_btn = page.locator('[data-test="apitest-run-collection-btn"]')
         expect(run_btn).to_be_enabled(timeout=MOUNT_BUDGET_MS)
-        run_btn.click()
+        click_after_mount(run_btn)
         dlg = page.locator('[data-test="apitest-runset-dialog"]')
         expect(dlg).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="apitest-runset-preview-row"]')).to_have_count(6)

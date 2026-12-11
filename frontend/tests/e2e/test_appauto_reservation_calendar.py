@@ -11,8 +11,7 @@ from conftest import (
     _set_sys_config_value,
     assert_no_errors,
     inject_token,
-    sql_query,
-)
+    sql_query, click_after_mount)
 from dialog_geom import gauge_dialog
 
 pytestmark = pytest.mark.timeout(900)
@@ -176,7 +175,7 @@ def test_appauto_reservation_calendar(page, api_client, collectors, uniq):
         page.goto(f"{BASE_URL}/#/batches/{batch_id}", wait_until="domcontentloaded")
         card = page.locator('[data-test="batch-bind-reservation-card"]')
         expect(card).to_be_visible(timeout=15000)
-        card.locator('[data-test="batch-bind-pick"]').click()
+        click_after_mount(card.locator('[data-test="batch-bind-pick"]'))
         bind_opt = page.locator(".el-select-dropdown:visible .el-select-dropdown__item:visible").first
         expect(bind_opt).to_be_visible(timeout=5000)
         bind_opt.click()
@@ -191,7 +190,7 @@ def test_appauto_reservation_calendar(page, api_client, collectors, uniq):
         page.goto(f"{BASE_URL}/#/dashboard", wait_until="domcontentloaded")
         page.goto(f"{BASE_URL}/#/batches/{batch_id}", wait_until="domcontentloaded")
         expect(card.locator('[data-test="batch-bind-row"]')).to_have_count(1, timeout=15000)
-        card.locator('[data-test="batch-bind-unbind-btn"]').first.click()
+        click_after_mount(card.locator('[data-test="batch-bind-unbind-btn"]').first)
         expect(card.locator('[data-test="batch-bind-empty"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         assert sql_query(
             f"SELECT count(*) FROM tp_appauto_reservation WHERE batch_id = {batch_id}") == "0"

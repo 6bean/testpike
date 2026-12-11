@@ -1,11 +1,19 @@
 
 import httpx
+from conftest import (
+    ADMIN_PASSWORD,
+    ADMIN_USERNAME,
+    API_BASE,
+    BASE_URL,
+    MOUNT_BUDGET_MS,
+    add_member,
+    api_login,
+    assert_no_errors,
+    click_after_mount,
+    inject_user_token,
+    mk_tester,
+)
 from playwright.sync_api import expect
-
-from conftest import (API_BASE, ADMIN_PASSWORD, ADMIN_USERNAME, BASE_URL,
-                      add_member, api_login, assert_no_errors, inject_user_token, mk_tester)
-from conftest import MOUNT_BUDGET_MS
-
 
 PWD = "Test@12345"
 
@@ -62,7 +70,7 @@ def test_h6_compare_render(logged_in, collectors, api_client, uniq):
     page.goto(f"{BASE_URL}/#/report?projectId={pid_a}", wait_until="domcontentloaded")
     expect(page.locator('[data-test="report-tabs"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
-    page.locator('[data-test="report-tabs"] [role="tab"]', has_text="跨项目对比").click()
+    click_after_mount(page.locator('[data-test="report-tabs"] [role="tab"]', has_text="跨项目对比"))  # no-cjk-keep: assertion targets the rendered Chinese label of a UI tab
     expect(page.locator('[data-test="compare-toolbar"]')).to_be_visible(timeout=5000)
     expect(page.locator("text=选择至少 2 个项目")).to_be_visible(timeout=3000)
 
@@ -134,7 +142,7 @@ def test_h6_compare_denied_403_and_audit(api_client, page, collectors, uniq):
     inject_user_token(page, username, PWD)
     page.goto(f"{BASE_URL}/#/report?projectId={pid_visible}", wait_until="domcontentloaded")
     expect(page.locator('[data-test="report-tabs"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
-    page.locator('[data-test="report-tabs"] [role="tab"]', has_text="跨项目对比").click()
+    click_after_mount(page.locator('[data-test="report-tabs"] [role="tab"]', has_text="跨项目对比"))  # no-cjk-keep: assertion targets the rendered Chinese label of a UI tab
     expect(page.locator('[data-test="compare-toolbar"]')).to_be_visible(timeout=5000)
     page.locator('[data-test="compare-project-select"]').click()
     page.keyboard.type(f"P6cmpS_{uniq}")

@@ -20,7 +20,7 @@ error/warn and browser-issues zero-tolerance gates.
 from playwright.sync_api import expect
 import pytest
 
-from conftest import BASE_URL, MOUNT_BUDGET_MS, assert_no_errors, sql_query
+from conftest import BASE_URL, MOUNT_BUDGET_MS, assert_no_errors, sql_query, click_after_mount
 
 # Shares the mock AI gate owner group with the sibling spectra that flip
 # ai.mock.enabled: filing here while a toggler has the gate closed answers
@@ -98,7 +98,7 @@ def test_v240a_inventory_page_journey(logged_in, collectors, api_client, uniq):
         # the old double-toggle recipe produced the phantom 1-row count).
         def _pick_method(value):
             msel = page.locator('[data-test="mock-endpoints-filter-method"]')
-            msel.click()
+            click_after_mount(msel)
             page.locator(f'.el-select-dropdown:visible .el-select-dropdown__item:has-text("{value}")').first.click()
 
         def _clear_method():
@@ -153,7 +153,7 @@ def test_v240a_inventory_page_journey(logged_in, collectors, api_client, uniq):
         page.goto(f"{ENDPOINTS_URL}?projectId={pid}", wait_until="domcontentloaded")
         rows_all = page.locator('[data-test="mock-endpoints-page"] .el-table__row')
         expect(rows_all).to_have_count(3, timeout=15000)
-        page.locator('[data-test="mock-endpoints-table"] .el-table__row [data-test="mock-endpoints-act-edit"]').first.click()
+        click_after_mount(page.locator('[data-test="mock-endpoints-table"] .el-table__row [data-test="mock-endpoints-act-edit"]').first)
         drawer = page.locator('[data-test="mock-docs-create-drawer"]')
         expect(drawer).to_be_visible(timeout=5000)
         name_input = drawer.locator('[data-test="mock-docs-f-name-input"]')

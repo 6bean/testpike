@@ -23,7 +23,7 @@ throwaway project, its env and one draft plan row seeded through the API
 Three zero-tolerance checks ride the journey: 4xx/5xx, console
 error/warning, browser Issues (assert_no_errors bundles all three).
 """
-from conftest import MOUNT_BUDGET_MS  # shared mount visibility budget defined in conftest
+from conftest import (MOUNT_BUDGET_MS, click_after_mount)  # shared mount visibility budget defined in conftest
 from r81_doors_shared import (  # noqa: F401  (single-source preamble)
     ADMIN_PASSWORD,
     BASE_URL,
@@ -70,7 +70,7 @@ def test_r81_plan_doors_spectrum(page, collectors, api_client, uniq):
         expect(page.locator('[data-test="plan-list-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         create_btn = page.locator('[data-test="plan-create-btn"]')
         expect(create_btn).to_be_enabled(timeout=MOUNT_BUDGET_MS)
-        create_btn.click()
+        click_after_mount(create_btn)
         wizard = page.locator('[data-test="plan-wizard-dialog"]')
         expect(wizard).to_be_visible(timeout=MOUNT_BUDGET_MS)
         gauge1 = assert_dialog_zero_phantom_scrollbar(
@@ -87,7 +87,7 @@ def test_r81_plan_doors_spectrum(page, collectors, api_client, uniq):
         #    radio group inside the form) ──
         dev_btn = page.locator('[data-test="plan-deviation-add"]')
         expect(dev_btn).to_be_visible(timeout=MOUNT_BUDGET_MS)
-        dev_btn.click()
+        click_after_mount(dev_btn)
         dev_door = page.locator('[data-test="deviation-type"]')
         expect(dev_door).to_be_visible(timeout=MOUNT_BUDGET_MS)
         gauge2 = assert_dialog_zero_phantom_scrollbar(

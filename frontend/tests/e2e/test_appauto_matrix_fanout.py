@@ -20,8 +20,7 @@ from conftest import (
     api_login,
     assert_no_errors,
     core_base_url,
-    sql_query,
-)
+    sql_query, click_after_mount)
 from dialog_geom import gauge_dialog
 from playwright.sync_api import expect
 
@@ -216,7 +215,7 @@ def test_appauto_matrix_fanout_wizard_and_report(page, collectors):
         entry = page.locator('[data-test="detail-matrix-fanout"]')
         expect(entry).to_be_visible(timeout=15000)
         expect(entry).to_be_enabled()
-        entry.click()
+        click_after_mount(entry)
         dialog = page.locator('[data-test="matrix-fanout-dialog"]')
         expect(dialog).to_be_visible(timeout=15000)
         gauge_dialog(page, '[data-test="matrix-fanout-dialog"]',
@@ -355,7 +354,7 @@ def test_appauto_matrix_fanout_wizard_and_report(page, collectors):
         expect(diff.first).to_contain_text("失败集中在第", timeout=8000)
         expect(diff.first).to_contain_text("共 1 次")
 
-        page.locator('[data-test="matrix-report-table"] .el-table__expand-icon').first.click()
+        click_after_mount(page.locator('[data-test="matrix-report-table"] .el-table__expand-icon').first)
         steps_table = page.locator('[data-test="matrix-report-steps-table"]')
         expect(steps_table).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(steps_table).to_contain_text("app.tap")

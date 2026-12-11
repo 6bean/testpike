@@ -3,10 +3,19 @@ import re
 import subprocess
 
 import httpx
+from conftest import (
+    ADMIN_PASSWORD,
+    ADMIN_USERNAME,
+    API_BASE,
+    BASE_URL,
+    MOUNT_BUDGET_MS,
+    api_login,
+    assert_no_errors,
+    click_after_mount,
+    llm_row_action,
+    nav_to,
+)
 from playwright.sync_api import expect
-
-from conftest import ADMIN_PASSWORD, ADMIN_USERNAME, API_BASE, BASE_URL, api_login, assert_no_errors, llm_row_action, nav_to
-from conftest import MOUNT_BUDGET_MS
 
 
 def _col_index(page, header_text):
@@ -62,7 +71,7 @@ def test_e8_llm_prompt_limit_crud(logged_in, collectors, api_client, uniq):
         expect(row.locator("td").nth(_col_index(page, "提示词上限"))) \
             .to_contain_text("262144")
 
-        row.locator('[data-test="llm-edit"]').click()
+        click_after_mount(row.locator('[data-test="llm-edit"]'))
         limit_input = page.locator('[data-test="llm-prompt-limit-input"] input')
         expect(limit_input).to_have_value("262144", timeout=5000)
         limit_input.fill("524288")
@@ -78,7 +87,7 @@ def test_e8_llm_prompt_limit_crud(logged_in, collectors, api_client, uniq):
         assert hit and hit[0]["promptLimitTokens"] == 524288, f"API 回显失真: {hit[:1]}"
 
         llm_row_action(page, page.locator(f'.el-table__row:has-text("{name}")'), "llm-delete")
-        page.locator('.el-message-box__btns button:has-text("删除")').click()
+        click_after_mount(page.locator('.el-message-box__btns button:has-text("删除")'))  # no-cjk-keep: assertion targets the rendered Chinese label of a UI button
         expect(page.locator('.el-table__row').filter(has_text=name)).to_have_count(0, timeout=8000)
         page.goto(f"{BASE_URL}#/llm-configs", wait_until="domcontentloaded")
         expect(page.locator(f'.el-table__row:has-text("{name}")')).to_have_count(0)

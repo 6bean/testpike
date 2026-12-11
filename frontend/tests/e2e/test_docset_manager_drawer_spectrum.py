@@ -19,13 +19,12 @@ Plus the upload-set door (user report 11-28):
 import os
 import tempfile
 
-from playwright.sync_api import expect
-
 from conftest import (
-    MOUNT_BUDGET_MS,
     ADMIN_PASSWORD,
-    assert_no_errors,
+    MOUNT_BUDGET_MS,
     api_login,
+    assert_no_errors,
+    click_after_mount,
     inject_user_token,
 )
 from dialog_geom import gauge_dialog
@@ -39,6 +38,7 @@ from doc_page_fixtures import (
     wait_success_toast,
 )
 from issues_monitor import assert_no_browser_issues
+from playwright.sync_api import expect
 
 PADDING_SETS = 29
 # Directory total = 2 working sets + 29 padding + 1 default bundle: the three
@@ -107,7 +107,7 @@ def test_docset_manager_drawer_spectrum(page, collectors, api_client, uniq):
         expect(page.locator('[data-test="doc-list-page"]')).to_be_visible(timeout=15000)
 
         # -- contract 1: entry + paginated directory (32 sets, page size 20)
-        page.locator('[data-test="doc-set-manage-btn"]').click()
+        click_after_mount(page.locator('[data-test="doc-set-manage-btn"]'))
         drawer = page.locator('[data-test="doc-set-manage-drawer"]')
         expect(drawer).to_be_visible(timeout=5000)
         rows = drawer.locator('[data-test="doc-set-row"]')
@@ -227,7 +227,7 @@ def test_docset_upload_required_and_inline_create(page, collectors, api_client, 
             path = os.path.join(tmp, doc_name)
             with open(path, "w", encoding="utf-8") as f:
                 f.write(f"# upload door {uniq}\n\nOrder auto-close after 15 minutes.\n")
-            page.locator('[data-test="doc-upload-btn"]').first.click()
+            click_after_mount(page.locator('[data-test="doc-upload-btn"]').first)
             dialog = page.locator('[data-test="file-upload-dialog"]')
             expect(dialog).to_be_visible(timeout=5000)
 

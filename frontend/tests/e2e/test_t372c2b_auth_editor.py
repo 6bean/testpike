@@ -1,13 +1,13 @@
 
 import pytest
-from playwright.sync_api import expect
-
 from conftest import (
     BASE_URL,
+    MOUNT_BUDGET_MS,
     assert_no_errors,
+    click_after_mount,
     inject_token,
 )
-from conftest import MOUNT_BUDGET_MS
+from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(300)
 
@@ -55,7 +55,7 @@ def test_t372c2b_auth_editor(page, collectors, api_client, uniq):
         page.goto(f"{BASE_URL}/#/api-test?projectId={pid}", wait_until="domcontentloaded")
         row = page.locator(f'[data-test="apitest-request-row-{req_id}"]')
         expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)
-        row.click()
+        click_after_mount(row)
 
         auth_on = page.locator('[data-test="auth-enable"]')
         expect(auth_on).to_be_visible(timeout=MOUNT_BUDGET_MS)
@@ -86,7 +86,7 @@ def test_t372c2b_auth_editor(page, collectors, api_client, uniq):
         expect(page.locator('[data-test="my-project-table"]').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.goto(f"{BASE_URL}/#/api-test?projectId={pid}", wait_until="domcontentloaded")
         expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)
-        row.click()
+        click_after_mount(row)
 
         editor = page.locator('[data-test="auth-form-editor"]')
         expect(editor).to_be_visible(timeout=MOUNT_BUDGET_MS)

@@ -62,10 +62,24 @@ function decodeEntities(s: string): string {
   return s.replace(/&(?:amp|lt|gt|quot|apos|nbsp);/g, (m) => HTML_ENTITIES[m] ?? m)
 }
 
+/** Strip markup to a stable point. One pass leaves residue for inputs such as
+ *  `<<script>`: the inner tag is removed and the surviving `<` re-forms a tag
+ *  with the following characters, so repeat until the value stops changing and
+ *  drop any angle bracket still left over. */
+function stripMarkup(html: string): string {
+  let current = html
+  for (let pass = 0; pass < 5; pass += 1) {
+    const next = current.replace(/<[^>]*>/g, '')
+    if (next === current) return next
+    current = next
+  }
+  return current.replace(/[<>]/g, '')
+}
+
 /** One cell: strip markup, keep <br> as a line break, escape pipes for GFM. */
 function cellText(innerHtml: string): string {
   const broken = innerHtml.replace(/<br\s*\/?>/gi, '\n')
-  const stripped = decodeEntities(broken.replace(/<[^>]*>/g, ''))
+  const stripped = decodeEntities(stripMarkup(broken))
   return stripped.replace(/\r/g, '').trim().replace(/\|/g, '\\|').replace(/\n/g, '<br>')
 }
 
@@ -90,7 +104,7 @@ function renderGfm(rows: string[][]): string | null {
  *  insert never floods with blank lines. */
 function proseSegment(rawHtml: string): string {
   const broken = rawHtml.replace(/<br\s*\/?>/gi, '\n')
-  return decodeEntities(broken.replace(/<[^>]*>/g, '')).replace(/\s+/g, ' ').trim()
+  return decodeEntities(stripMarkup(broken)).replace(/\s+/g, ' ').trim()
 }
 
 /**

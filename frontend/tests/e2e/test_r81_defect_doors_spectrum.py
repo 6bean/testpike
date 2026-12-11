@@ -26,6 +26,7 @@ from conftest import (
     BASE_URL,
     MOUNT_BUDGET_MS,
     assert_no_errors,
+    click_after_mount,
     inject_user_token,
 )
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
@@ -61,7 +62,7 @@ def test_r81_defect_doors_spectrum(page, collectors, api_client, uniq):
         # ── Door 1: create dialog (never submitted) ──
         create_btn = page.locator('[data-test="defect-create-btn"]')
         expect(create_btn).to_be_enabled(timeout=MOUNT_BUDGET_MS)
-        create_btn.click()
+        click_after_mount(create_btn)
         create_dlg = page.locator('[data-test="defect-create-dialog"]')
         expect(create_dlg).to_be_visible(timeout=MOUNT_BUDGET_MS)
         gauge1 = assert_dialog_zero_phantom_scrollbar(

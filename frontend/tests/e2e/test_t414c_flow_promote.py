@@ -5,8 +5,7 @@ from conftest import (MOUNT_BUDGET_MS,
     assert_no_errors,
     inject_token,
     pick_apitest_collection,
-    pick_project_in_header,
-)
+    pick_project_in_header, click_after_mount)
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(300)
@@ -52,7 +51,7 @@ def test_t414c_flow_promote_happy_and_gate(page, collectors, api_client, uniq):
         pick_apitest_collection(page, flow_coll)
 
         # --- A. flow mode opens with the entry enabled (rows are loaded).
-        page.locator('[data-test="apitest-flow-flow-btn"]').click()
+        click_after_mount(page.locator('[data-test="apitest-flow-flow-btn"]'))
         pane = page.locator('[data-test="apitest-flow-pane"]')
         expect(pane).to_be_visible()
         btn = page.locator('[data-test="apitest-flow-promote-btn"]')
@@ -82,7 +81,7 @@ def test_t414c_flow_promote_happy_and_gate(page, collectors, api_client, uniq):
         page.goto(f"{BASE_URL}/#/api-test", wait_until="domcontentloaded")
         pick_project_in_header(page, f"T414c升格项目{uniq}")
         pick_apitest_collection(page, flow_coll)
-        page.locator('[data-test="apitest-flow-flow-btn"]').click()
+        click_after_mount(page.locator('[data-test="apitest-flow-flow-btn"]'))
         expect(page.locator('[data-test="apitest-flow-row-1"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.locator('[data-test="apitest-flow-row-1"]').click()
         expect(page.locator('[data-test="apitest-promoted-badge"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
