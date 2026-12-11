@@ -105,7 +105,7 @@ def test_t345b_self_check_report_one_screen(page, collectors):
         # R81 zero-phantom-scrollbar gate on the widest content state.
         gauge_dialog(page, '[data-test="self-check-drawer"]', 'self-check-drawer')
 
-        page.keyboard.press("Escape")
+        page.keyboard.press("Escape")  # tp-first-input-exempt: keyboard dismissal of a drawer already gated by the mount-asserted visibility checks around it, no locator click budget applies
         drawer2 = open_self_check(page, bare)
         expect(drawer2.locator('[data-test="self-check-not-reported"]')).to_be_visible()
         expect(drawer2.locator('[data-test="self-check-tools"]')).not_to_be_visible()
@@ -116,7 +116,7 @@ def test_t345b_self_check_report_one_screen(page, collectors):
         expect(drawer3.locator('[data-test="self-check-head"]')).to_contain_text(full)
         expect(drawer3.locator('[data-test="self-check-engines"]')).to_contain_text("MOBILEWRIGHT")
 
-        page.keyboard.press("Escape")
+        page.keyboard.press("Escape")  # tp-first-input-exempt: keyboard dismissal of a drawer already gated by the mount-asserted visibility checks around it, no locator click budget applies
         cleanup([full, bare])
         page.locator('[data-test="executor-refresh"]').first.click()
         gone = page.locator('[data-test="executor-card"]', has_text=full)

@@ -16,7 +16,7 @@ This gate measures the real render (D-group: geometry, not declarations):
     body MUST scroll (a cap branch with no hit case = silent no-op gate, R43).
 """
 
-from conftest import BASE_URL, MOUNT_BUDGET_MS
+from conftest import BASE_URL, MOUNT_BUDGET_MS, click_after_mount
 from dialog_geometry_probe import footer_stays_pinned, measure_dialog
 from playwright.sync_api import expect
 
@@ -62,7 +62,7 @@ def _open(page, route, trigger, pid):
         # yet. A reload re-reads the now-settled auth store.
         page.reload(wait_until="domcontentloaded")
         expect(btn).to_be_visible(timeout=MOUNT_BUDGET_MS)
-    btn.click()
+    click_after_mount(btn)
     dialog = page.locator('[data-test="file-upload-dialog"]')
     expect(dialog).to_be_visible(timeout=5000)
 

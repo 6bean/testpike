@@ -9,6 +9,11 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# Least privilege for every job; the java job widens issue access for the
+# rolling log-tail reporter below.
+permissions:
+  contents: read
+
 jobs:
   static-gates:
     name: Static gates (identity, hygiene, duplication, terms)

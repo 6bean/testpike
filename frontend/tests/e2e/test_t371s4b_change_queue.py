@@ -4,11 +4,18 @@ import json as _json
 import re
 
 import httpx
-from playwright.sync_api import expect
-
-from conftest import (API_BASE, BASE_URL, ADMIN_PASSWORD, ADMIN_USERNAME,
-                      api_login, assert_no_errors, MOUNT_BUDGET_MS)
+from conftest import (
+    ADMIN_PASSWORD,
+    ADMIN_USERNAME,
+    API_BASE,
+    BASE_URL,
+    MOUNT_BUDGET_MS,
+    api_login,
+    assert_no_errors,
+    click_after_mount,
+)
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
+from playwright.sync_api import expect
 
 QUEUE_URL = f"{BASE_URL}/#/api-spec-change-analysis"
 INVENTORY_URL = f"{BASE_URL}/#/api-inventory"
@@ -104,7 +111,7 @@ def test_t371s4b_queue_page_journey(logged_in, collectors, api_client, uniq):
     expect(table.locator("tbody tr")).to_have_count(20, timeout=15000)
     expect(page.locator(".el-pagination__total")).to_contain_text(str(PENDING_ROWS), timeout=MOUNT_BUDGET_MS)
     # page 2 carries the remainder (server-side segment, not a client re-count)
-    page.locator('[data-test="spec-change-pagination"] button.btn-next').click()
+    click_after_mount(page.locator('[data-test="spec-change-pagination"] button.btn-next'))
     expect(table.locator("tbody tr")).to_have_count(PENDING_ROWS - 20, timeout=15000)
     # back to page 1 through the pager itself (a same-URL hash goto would not
     # reload the SPA document and the window would silently stay on page 2)
@@ -146,7 +153,7 @@ def test_t371s4b_queue_page_journey(logged_in, collectors, api_client, uniq):
     page.goto(f"{QUEUE_URL}?projectId={pid}", wait_until="domcontentloaded")
     first_pending = page.locator('[data-test="spec-change-table"] tbody tr').filter(
         has_text="待复核").first
-    first_pending.locator('[data-test="spec-change-handle-btn"]').click()
+    click_after_mount(first_pending.locator('[data-test="spec-change-handle-btn"]'))
     dialog = page.locator('[data-test="spec-change-dialog"]')
     expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
     # R81 door gauge: the disposition dialog (impact list + note box) must

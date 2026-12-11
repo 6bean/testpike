@@ -15,8 +15,7 @@ from conftest import (
     BASE_URL,
     MOUNT_BUDGET_MS,
     assert_no_errors,
-    pick_project_in_header,
-)
+    pick_project_in_header, click_after_mount)
 
 CASE_COUNT = 9
 
@@ -68,7 +67,7 @@ def test_counter_line_opens_the_named_unassigned_segment(logged_in, collectors, 
             f"counter line reports {pool_count}, the seeded pool alone is {CASE_COUNT}"
         )
 
-        counter.click()
+        click_after_mount(counter)
         page.wait_for_url("**/review**", timeout=MOUNT_BUDGET_MS)
         assert "unassigned=1" in page.url, f"the door lost its parameter: {page.url}"
         expect(page.locator('[data-test="review-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
@@ -89,7 +88,7 @@ def test_counter_line_opens_the_named_unassigned_segment(logged_in, collectors, 
         expect(chip).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(rows).to_have_count(CASE_COUNT, timeout=MOUNT_BUDGET_MS)
 
-        page.locator('[data-test="review-reset"]').click()
+        click_after_mount(page.locator('[data-test="review-reset"]'))
         expect(chip).to_have_count(0, timeout=MOUNT_BUDGET_MS)
         assert "unassigned" not in page.url, f"reset left the URL dirty: {page.url}"
         expect(page.locator('[data-test="review-empty"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)

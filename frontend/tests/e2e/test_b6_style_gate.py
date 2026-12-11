@@ -2,11 +2,15 @@
 import re
 
 import pytest
+from conftest import (  # noqa: F401
+    MOUNT_BUDGET_MS,  # shared mount/navigate wait budget
+    api_client,
+    assert_no_errors,
+    click_after_mount,
+    logged_in,
+    sql_query,
+)
 from playwright.sync_api import expect
-
-from conftest import api_client
-from conftest import assert_no_errors, logged_in, sql_query  # noqa: F401
-from conftest import MOUNT_BUDGET_MS  # shared mount/navigate wait budget
 
 pytestmark = pytest.mark.timeout(120)
 
@@ -29,7 +33,7 @@ def test_b6_style_gate_switch_roundtrip(logged_in, api_client, collectors):
         switch = page.locator(_STYLE_SWITCH).first
         assert "is-checked" not in (switch.get_attribute("class") or ""), \
             "初始应为关（默认关存量零变化）"
-        switch.click()
+        click_after_mount(switch)
         expect(page.locator(".el-message--success").first).to_be_visible(timeout=5000)
 
         page.goto(f"{base}#/configs", wait_until="domcontentloaded")
@@ -37,7 +41,7 @@ def test_b6_style_gate_switch_roundtrip(logged_in, api_client, collectors):
             re.compile(r"is-checked"), timeout=5000)
         assert _db_style_gate_value() == "1"
 
-        page.locator(_STYLE_SWITCH).first.click()
+        click_after_mount(page.locator(_STYLE_SWITCH).first)
         expect(page.locator(".el-message--success").first).to_be_visible(timeout=5000)
         assert _db_style_gate_value() == "0"
     finally:

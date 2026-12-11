@@ -1,12 +1,18 @@
 
 
-from playwright.sync_api import expect
-
-from conftest import (pick_project_in_header, assert_no_errors, sql_query,
-                     purge_project_child_rows, _set_sys_config_value,
-                     get_sys_config_value, BASE_URL)
-from conftest import MOUNT_BUDGET_MS
+from conftest import (
+    BASE_URL,
+    MOUNT_BUDGET_MS,
+    _set_sys_config_value,
+    assert_no_errors,
+    click_after_mount,
+    get_sys_config_value,
+    pick_project_in_header,
+    purge_project_child_rows,
+    sql_query,
+)
 from dialog_geom import gauge_dialog
+from playwright.sync_api import expect
 
 
 def _make_project(api, uniq: str) -> int:
@@ -53,7 +59,7 @@ def test_explore_app_mode_form(logged_in, collectors, api_client, uniq):
         expect(page.locator('[data-test="explore-list-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         pick_project_in_header(page, f"B9M探索_{uniq[:10]}")
 
-        page.locator('[data-test="explore-create"]').click()
+        click_after_mount(page.locator('[data-test="explore-create"]'))
         dialog = page.locator('[data-test="explore-create-dialog"]')
         expect(dialog).to_be_visible()
 
@@ -98,7 +104,7 @@ def test_explore_app_gate_reject_message(logged_in, collectors, api_client, uniq
         expect(page.locator('[data-test="explore-list-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         pick_project_in_header(page, f"B9M探索_{uniq[:10]}")
 
-        page.locator('[data-test="explore-create"]').click()
+        click_after_mount(page.locator('[data-test="explore-create"]'))
         dialog = page.locator('[data-test="explore-create-dialog"]')
         expect(dialog).to_be_visible()
         dialog.get_by_text("App（移动形态）").click()

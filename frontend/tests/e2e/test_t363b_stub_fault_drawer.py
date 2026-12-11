@@ -2,11 +2,15 @@
 
 import json
 
-from playwright.sync_api import expect
-
-from conftest import assert_no_errors, sql_query
-from conftest import MOUNT_BUDGET_MS
+from conftest import (
+    MOUNT_BUDGET_MS,
+    assert_no_errors,
+    click_after_mount,
+    fill_after_mount,
+    sql_query,
+)
 from mock_space_kit import create_project, mk_space, publish_space, workbench_url
+from playwright.sync_api import expect
 
 
 def _mk_stub(api, space_id, name, path, fault=None, method="GET"):
@@ -55,7 +59,7 @@ def test_t363b_drawer_fault_rule_journey(logged_in, collectors, api_client, uniq
         expect(page.locator('[data-test="mock-docs-new-structured"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # --- local guard first (no server traffic expected either way) ---
-        page.locator('[data-test="mock-docs-new-structured"]').click()
+        click_after_mount(page.locator('[data-test="mock-docs-new-structured"]'))
         drawer = page.locator('[data-test="mock-docs-create-drawer"]')
         expect(drawer).to_be_visible(timeout=8000)
         # iron rule: ownership echo read-only, single-sourced from the header context
@@ -155,7 +159,7 @@ def test_t363b_worst_scale_grouping_and_search(logged_in, collectors, api_client
         # instant search over the loaded window narrows the groups — no second
         # request. el-input lands data-test on the native input itself (pit 23).
         search = page.locator('[data-test="mock-docs-stub-search"]')
-        search.fill("users")
+        fill_after_mount(search, "users")
         expect(page.locator('[data-test="mock-docs-stub-group"]')).to_have_count(1, timeout=5000)
         page.locator('[data-test="mock-docs-stub-group-head-users"]').click()
         cards = page.locator('[data-test="mock-docs-card"]')

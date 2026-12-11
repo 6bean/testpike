@@ -2,10 +2,9 @@
 import os
 import tempfile
 
-from playwright.sync_api import expect
-
-from conftest import (MOUNT_BUDGET_MS, 
+from conftest import (
     ADMIN_PASSWORD,
+    MOUNT_BUDGET_MS,
     assert_no_errors,
     inject_user_token,
 )
@@ -21,6 +20,7 @@ from doc_page_fixtures import (
     upload_doc,
 )
 from issues_monitor import assert_no_browser_issues
+from playwright.sync_api import expect
 
 
 def open_filter_select(page, test_id):
@@ -67,7 +67,7 @@ def test_document_category_usage_switch(page, collectors, api_client, uniq):
         assert r.json().get("code") == "0", f"create project failed: {r.text[:300]}"
         pid = r.json()["data"]
 
-        from conftest import api_login
+        from conftest import api_login, click_after_mount
 
         token = api_login("admin", ADMIN_PASSWORD)
         plans = (
@@ -134,7 +134,7 @@ def test_document_category_usage_switch(page, collectors, api_client, uniq):
             '[data-test="doc-usage-grounding"] input'
         )
         was_checked = usage_input.is_checked()
-        table_rows(page).first.locator('[data-test="doc-usage-grounding"]').click()
+        click_after_mount(table_rows(page).first.locator('[data-test="doc-usage-grounding"]'))
         # the PATCH + list refresh drives the DOM state: assert the flipped value
         # with a web-first wait instead of a fixed sleep
         if was_checked:
@@ -187,7 +187,7 @@ def test_document_category_usage_switch(page, collectors, api_client, uniq):
             path = os.path.join(tmp, up_name)
             with open(path, "w", encoding="utf-8") as f:
                 f.write(f"# 上传选类夹具 {uniq}\n\n正文：支付超时 15 分钟。\n")
-            page.locator('[data-test="doc-upload-btn"]').first.click()
+            click_after_mount(page.locator('[data-test="doc-upload-btn"]').first)
             dialog = page.locator('[data-test="file-upload-dialog"]')
             expect(dialog).to_be_visible(timeout=5000)
             items = open_select(page, dialog.locator('[data-test="doc-category-select"]'))

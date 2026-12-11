@@ -4,10 +4,17 @@ import uuid
 
 import httpx
 import pytest
+from conftest import (
+    ADMIN_PASSWORD,
+    ADMIN_USERNAME,
+    API_BASE,
+    BASE_URL,
+    MOUNT_BUDGET_MS,
+    assert_no_errors,
+    click_after_mount,
+    pick_project_in_header,
+)
 from playwright.sync_api import expect
-
-from conftest import pick_project_in_header, ADMIN_PASSWORD, ADMIN_USERNAME, API_BASE, BASE_URL, assert_no_errors, MOUNT_BUDGET_MS
-
 
 
 def _mk_project(api):
@@ -82,7 +89,7 @@ def test_coverage_matrix_page(logged_in, collectors, prep_matrix):
     assert "matrix-row-uncovered" in uncovered_cls, f"未覆盖行缺黄色高亮 class: {uncovered_cls}"
     expect(uncovered_row.locator('[data-test="matrix-generate-btn"]')).to_be_visible()
 
-    page.locator('[data-test="matrix-chapter-filter"]').click()
+    click_after_mount(page.locator('[data-test="matrix-chapter-filter"]'))
     page.locator('.el-select-dropdown:visible .el-select-dropdown__item:has-text("交易")').first.click()
     expect(page.locator('[data-test="matrix-table"] .matrix-chapter-cell:has-text("认证")')).to_have_count(0, timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
     expect(page.locator('[data-test="matrix-table"] .matrix-chapter-cell:has-text("交易")').first).to_be_visible()
@@ -176,7 +183,7 @@ def test_coverage_matrix_grade_disclosure(logged_in, collectors, prep_matrix, ap
     assert [d["grade"] for d in dist2] == [0, 1, 2, 3], f"筛选后分级向量形态应守恒: {dist2}"
     assert all(d["caseCount"] == 0 for d in dist2), f"无列筛选下各档应为 0: {dist2}"
 
-    page.locator('[data-test="matrix-endtype-filter"]').click()
+    click_after_mount(page.locator('[data-test="matrix-endtype-filter"]'))
     page.locator('.el-select-dropdown:visible .el-select-dropdown__item:has-text("Mobile")').first.click()
     # Wait for the filtered payload to land (skeleton up, then the vector
     # itself shrinks). Reading chip text before the reload completes reads

@@ -31,17 +31,17 @@ import re
 import time
 
 import pytest
-from playwright.sync_api import expect
-
 from conftest import (
     BASE_URL,
+    MOUNT_BUDGET_MS,
     assert_no_errors,
+    click_after_mount,
     inject_token,
     sql_query,
     whitelist_expected_reject,
 )
-from conftest import MOUNT_BUDGET_MS
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
+from playwright.sync_api import expect
 
 pytestmark = [pytest.mark.timeout(600),
               pytest.mark.usefixtures("chain_executor_runner")]
@@ -127,7 +127,7 @@ def test_t369_runset_journey(page, collectors, api_client, uniq):
         page.goto(f"{BASE_URL}/#/api-test?projectId={pid}", wait_until="domcontentloaded")
         run_btn = page.locator('[data-test="apitest-run-collection-btn"]')
         expect(run_btn).to_be_enabled(timeout=MOUNT_BUDGET_MS)
-        run_btn.click()
+        click_after_mount(run_btn)
         expect(page.locator('[data-test="apitest-runset-dialog"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # R81 gate: the preview dialog must not scroll before its content
@@ -243,7 +243,7 @@ def test_t369_runset_journey(page, collectors, api_client, uniq):
         expect(page.locator('[data-test="my-project-table"]').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.goto(f"{BASE_URL}/#/api-test?projectId={pid}", wait_until="domcontentloaded")
         expect(page.locator('[data-test="apitest-runset-history-btn"]')).to_be_enabled(timeout=MOUNT_BUDGET_MS)
-        page.locator('[data-test="apitest-runset-history-btn"]').click()
+        click_after_mount(page.locator('[data-test="apitest-runset-history-btn"]'))
         expect(page.locator('[data-test="apitest-runset-drawer"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="apitest-runset-history-row"]').first) \
             .to_be_visible(timeout=MOUNT_BUDGET_MS)

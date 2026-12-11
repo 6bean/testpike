@@ -23,7 +23,7 @@ own rows, R37 baseline untouched):
 Three zero-tolerance checks ride the journey: 4xx/5xx, console
 error/warning, browser Issues (assert_no_errors bundles all three).
 """
-from conftest import MOUNT_BUDGET_MS, create_terminal_exec_task  # shared budget + self-seed helper
+from conftest import (MOUNT_BUDGET_MS, create_terminal_exec_task, click_after_mount)  # shared budget + self-seed helper
 from r81_doors_shared import (
     ADMIN_PASSWORD,
     BASE_URL,
@@ -55,7 +55,7 @@ def test_r81_exec_detail_and_env_create_doors(page, collectors, api_client, uniq
                   wait_until="domcontentloaded")
         detail_btn = page.locator('[data-test="exec-task-detail"]').first
         expect(detail_btn).to_be_visible(timeout=MOUNT_BUDGET_MS)
-        detail_btn.click()
+        click_after_mount(detail_btn)
         detail_dlg = page.locator('[data-test="exec-detail-dialog"]')
         expect(detail_dlg).to_be_visible(timeout=MOUNT_BUDGET_MS)
         gauge1 = assert_dialog_zero_phantom_scrollbar(
@@ -70,7 +70,7 @@ def test_r81_exec_detail_and_env_create_doors(page, collectors, api_client, uniq
         page.goto(f"{BASE_URL}/#/projects/{pid}", wait_until="domcontentloaded")
         env_add = page.locator('[data-test="env-add"]')
         expect(env_add).to_be_visible(timeout=MOUNT_BUDGET_MS)
-        env_add.click()
+        click_after_mount(env_add)
         env_dlg = page.locator('[data-test="env-dialog"]')
         expect(env_dlg).to_be_visible(timeout=MOUNT_BUDGET_MS)
         gauge2 = assert_dialog_zero_phantom_scrollbar(

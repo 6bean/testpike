@@ -14,6 +14,9 @@ concurrency:
   group: acceptance-${{ github.ref }}
   cancel-in-progress: false
 
+permissions:
+  contents: read
+
 jobs:
   installer-acceptance:
     name: Installer acceptance window (host scenarios)

@@ -2,10 +2,8 @@
 
 import uuid
 
+from conftest import BASE_URL, MOUNT_BUDGET_MS, assert_no_errors, fill_after_mount
 from playwright.sync_api import expect
-
-from conftest import BASE_URL, assert_no_errors
-from conftest import MOUNT_BUDGET_MS
 
 PNG_BYTES = b"\x89PNG\r\n\x1a\n" + bytes(range(128))
 
@@ -30,7 +28,7 @@ def test_v14_case_host_comment_persist(logged_in, collectors, api_client):
         expect(submit).to_be_disabled()
 
         text = f"E2E评论-{suffix}"
-        panel.locator('[data-test="comment-input"]').fill(text)
+        fill_after_mount(panel.locator('[data-test="comment-input"]'), text)
         expect(submit).to_be_enabled()
         submit.click()
         expect(panel.locator('[data-test="comment-item"]').filter(has_text=text)).to_be_visible(timeout=MOUNT_BUDGET_MS)
@@ -44,7 +42,7 @@ def test_v14_case_host_comment_persist(logged_in, collectors, api_client):
         panel.locator('input[type="file"]').set_input_files(files=[
             {"name": "shot.png", "mimeType": "image/png", "buffer": PNG_BYTES}])
         img_text = f"带图评论-{suffix}"
-        panel.locator('[data-test="comment-input"]').fill(img_text)
+        fill_after_mount(panel.locator('[data-test="comment-input"]'), img_text)
         submit.click()
         expect(page.locator('[data-test="comment-item"]').filter(has_text=img_text)).to_be_visible(timeout=MOUNT_BUDGET_MS)
         got2 = api_client.get(f"/comments?hostType=case&hostId={case_id}").json()["data"]

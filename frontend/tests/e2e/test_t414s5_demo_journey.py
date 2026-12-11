@@ -32,8 +32,7 @@ from conftest import (MOUNT_BUDGET_MS,
     assert_no_errors,
     inject_token,
     pick_apitest_collection,
-    pick_project_in_header,
-)
+    pick_project_in_header, click_after_mount)
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(300)
@@ -99,7 +98,7 @@ def test_t414s5_flow_empty_state_door_jumps_to_demo(page, collectors, api_client
         page.goto(f"{BASE_URL}/#/api-test", wait_until="domcontentloaded")
         pick_project_in_header(page, f"T414s5门项目{uniq}")
         pick_apitest_collection(page, f"T414s5空接口集{uniq}")
-        page.locator('[data-test="apitest-flow-flow-btn"]').click()
+        click_after_mount(page.locator('[data-test="apitest-flow-flow-btn"]'))
         empty = page.locator('[data-test="apitest-flow-empty"]')
         expect(empty).to_be_visible(timeout=MOUNT_BUDGET_MS)
         door = page.locator('[data-test="apitest-flow-demo-btn"] [data-test="empty-action"]')
@@ -122,6 +121,6 @@ def test_t414s5_onboarding_overlay_lists_demo_journey(page, collectors):
     expect(page.locator('[data-test^="onboarding-item-"]')).to_have_count(6, timeout=8000)
     item = page.locator('[data-test="onboarding-item-run-flow-demo"]')
     expect(item).to_be_visible(timeout=8000)
-    item.click()
+    click_after_mount(item)
     _expect_four_hops(page)
     assert_no_errors(collectors, "T414s5 引导浮层第六项")

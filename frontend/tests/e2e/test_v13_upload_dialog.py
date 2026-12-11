@@ -3,7 +3,7 @@
 import os
 
 import pytest
-from conftest import BASE_URL, MOUNT_BUDGET_MS
+from conftest import BASE_URL, MOUNT_BUDGET_MS, click_after_mount
 from doc_page_fixtures import ensure_upload_set
 from playwright.sync_api import expect
 
@@ -46,7 +46,7 @@ def _open_dialog(page, route, trigger, pid=None):
         # the pick_project_in_header reload retry).
         page.reload(wait_until="domcontentloaded")
         expect(btn).to_be_visible(timeout=15000)
-    btn.click()
+    click_after_mount(btn)
     dialog = page.locator('[data-test="file-upload-dialog"]')
     expect(dialog).to_be_visible(timeout=5000)
     return dialog
@@ -140,7 +140,7 @@ def test_v13_04_upload_progress_and_success(logged_in, api_client, tmp_path, uni
     _pick(page, dialog, md)
     submit = dialog.locator('[data-test="file-upload-submit"]')
     expect(submit).to_be_enabled(timeout=3000)
-    submit.click()
+    click_after_mount(submit)
     progress = dialog.locator('[data-test="file-upload-progress"]')
     closed_or_progress = page.wait_for_function(
         """() => {

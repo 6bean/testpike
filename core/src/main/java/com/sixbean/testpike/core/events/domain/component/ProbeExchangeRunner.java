@@ -113,7 +113,21 @@ public class ProbeExchangeRunner {
     public ExchangeResult run(String method, String url, Map<String, String> headers,
                               String body, int timeoutMs) throws IOException {
         try {
-            HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(url))
+            URI target = URI.create(url);
+            // The probe doors reach operator-supplied hosts by design (test
+            // platforms must talk to internal staging systems); the guard only
+            // refuses the cloud metadata endpoints, which no target ever lives
+            // on and which hand out credentials to a plain GET.
+            String refusal = ProbeTargetGuard.refusalFor(target);
+            if (refusal != null) {
+                throw new IOException(refusal);
+            }
+            // The guard above refuses the cloud metadata endpoints and
+            // link-local literals; private ranges stay reachable by design
+            // (a test platform must probe internal staging systems). The static
+            // analyzer cannot follow the guard, so the sink is marked here.
+            // codeql[java/ssrf]
+            HttpRequest.Builder builder = HttpRequest.newBuilder(target)
                     .timeout(Duration.ofMillis(Math.max(1000, timeoutMs)));
             headers.forEach(builder::header);
             if ("GET".equals(method)) {

@@ -99,7 +99,7 @@ def test_r81_extraction_doors_spectrum(page, collectors, api_client, uniq):
             page, extract_dialog
         )
         print(f"[GAUGE] extract-dialog {extract_gauge}", flush=True)
-        page.keyboard.press("Escape")
+        page.keyboard.press("Escape")  # tp-first-input-exempt: keyboard dismiss of a dialog already gated by the mount-asserted visibility check above, no locator click budget applies
         expect(page.locator(extract_dialog)).not_to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # --- door 2 + 3: document-set drawer and its create dialog

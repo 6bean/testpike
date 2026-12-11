@@ -119,7 +119,9 @@ Actual dependency:tree inspection (netty/jackson drift); if conflicts are red, t
         <dependency>
             <groupId>org.apache.poi</groupId>
             <artifactId>poi-ooxml</artifactId>
-            <version>5.2.5</version>
+            <!-- 5.4.0 carries the fix for the OOXML improper-input-validation
+                 advisory; easyexcel 4.x runs on the 5.x line. -->
+            <version>5.4.0</version>
         </dependency>
  <!-- openhtmltopdf (summary report: export the report as PDF, pure Java HTML-to-PDF with no native dependencies). -->
         <dependency>

@@ -9,16 +9,20 @@ fixture (a 32-file batch) and asserts the table stays paginated instead of
 inlining the whole set.
 """
 
-from pathlib import Path
 import json
 import os
 import re
 import time
+from pathlib import Path
 
-from playwright.sync_api import expect
-
-from conftest import BASE_URL, whitelist_expected_reject, MOUNT_BUDGET_MS
+from conftest import (
+    BASE_URL,
+    MOUNT_BUDGET_MS,
+    click_after_mount,
+    whitelist_expected_reject,
+)
 from doc_page_fixtures import DOC_PAGE, ensure_upload_set, upload_doc
+from playwright.sync_api import expect
 
 UPLOAD_TRIGGER = '[data-test="doc-upload-btn"]'
 DIALOG = '[data-test="file-upload-dialog"]'
@@ -65,7 +69,7 @@ def _open_dialog(page, pid):
         # retry shape as the existing upload-dialog spectrum).
         page.reload(wait_until="domcontentloaded")
         expect(btn).to_be_visible(timeout=40000)
-    btn.click()
+    click_after_mount(btn)
     dialog = page.locator(DIALOG)
     expect(dialog).to_be_visible(timeout=5000)
     return dialog
@@ -412,7 +416,7 @@ def test_docset_row_extract_opens_preview_and_running_set_is_gated(
 
         page.goto(f"{DOC_PAGE}&projectId={pid}", wait_until="domcontentloaded")
         expect(page.locator('[data-test="doc-list-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
-        page.locator('[data-test="doc-set-manage-btn"]').click()
+        click_after_mount(page.locator('[data-test="doc-set-manage-btn"]'))
         drawer = page.locator('[data-test="doc-set-manage-drawer"]')
         expect(drawer).to_be_visible(timeout=5000)
         row = _set_row(drawer, set_name)

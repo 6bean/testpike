@@ -4,7 +4,7 @@ import json
 import httpx
 import pytest
 from conftest import (ADMIN_PASSWORD, BASE_URL, MOUNT_BUDGET_MS, api_login,
-                      assert_no_errors, core_base_url, sql_query)
+                      assert_no_errors, core_base_url, sql_query, click_after_mount)
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(300)
@@ -157,7 +157,7 @@ def test_appauto_case_editor_target_and_vocab(page, api_client, collectors, uniq
         page.goto(f"{BASE_URL}/#/cases/{web_case['id']}", wait_until="domcontentloaded")
         page.reload(wait_until="domcontentloaded")
         expect(page.locator('[data-test="case-detail-root"]')).to_be_visible(timeout=15000)
-        page.locator('[data-test="detail-script-tree-edit"]').click()
+        click_after_mount(page.locator('[data-test="detail-script-tree-edit"]'))
         expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
         _open_tree_dropdown(page)
         expect(page.locator('[data-test="step-tree-add-goto"]').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
@@ -185,7 +185,7 @@ def test_t342_create_harmony_target_auto_engine(page, api_client, collectors, un
         expect(page.get_by_text(f"W6三段项目_{uniq}").first).to_be_visible(timeout=15000)
         page.goto(f"{base}#/cases?projectId={pid}", wait_until="domcontentloaded")
         expect(page.locator('[data-test="case-table"]')).to_be_visible(timeout=15000)
-        page.locator('[data-test="case-create"]').first.click()
+        click_after_mount(page.locator('[data-test="case-create"]').first)
         expect(page.locator('[data-test="case-create-dialog"]')).to_be_visible()
         et = page.locator('[data-test="case-create-dialog"] .el-form-item').filter(has_text="端属性").first
         et.locator(".el-select").click()

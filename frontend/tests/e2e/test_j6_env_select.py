@@ -3,19 +3,18 @@ import re
 
 import httpx
 import pytest
-from playwright.sync_api import expect
-from dialog_geom import assert_dialog_zero_phantom_scrollbar
-
 from conftest import (
-    MOUNT_BUDGET_MS,
     BASE_URL,
     FIXTURE_LOGIN_REQ,
+    MOUNT_BUDGET_MS,
     ai_generate_api,
     assert_no_errors,
+    click_after_mount,
     save_script_params,
     wait_trial_success,
 )
-
+from dialog_geom import assert_dialog_zero_phantom_scrollbar
+from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(1200)
 
@@ -86,7 +85,7 @@ def _j6_full_flow(page, api_client, collectors, uniq, pid):
     expect(page.locator('[data-test="detail-script"]')).to_contain_text("已生成", timeout=15000)
     expect(page.locator('[data-test="detail-trial-run"]')).to_be_enabled()
 
-    page.locator('[data-test="detail-trial-run"]').click()
+    click_after_mount(page.locator('[data-test="detail-trial-run"]'))
     expect(page.locator('[data-test="env-select-dialog"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     print("[GAUGE]", assert_dialog_zero_phantom_scrollbar(page, '[data-test="env-select-dialog"]'))
 
@@ -150,7 +149,7 @@ def _j6_collection_filter(page, api_client, collectors, uniq, pid):
     page.goto(f"{BASE_URL}/#/cases/{case_id}", wait_until="domcontentloaded")
     expect(page.locator('[data-test="detail-script"]')).to_contain_text("已生成", timeout=15000)
 
-    page.locator('[data-test="detail-trial-run"]').click()
+    click_after_mount(page.locator('[data-test="detail-trial-run"]'))
     expect(page.locator('[data-test="env-select-dialog"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     page.locator('[data-test="env-select"]').click()
     options = page.locator(".el-select-dropdown:visible .el-select-dropdown__item")

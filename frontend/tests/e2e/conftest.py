@@ -169,11 +169,23 @@ def wait_ai_batch_settled(page, settle_ms: int = 0) -> str:
     expect(panel).to_be_visible(timeout=MOUNT_BUDGET_MS)
     progress = page.locator('[data-test="ai-gen-batch-progress-count"]')
     expect(progress).to_be_visible(timeout=MOUNT_BUDGET_MS)
+    sub = page.locator('[data-test="ai-gen-batch-sub-progress"]')
+    expect(sub).to_be_visible(timeout=MOUNT_BUDGET_MS)
     deadline = time.monotonic() + budget / 1000
     while time.monotonic() < deadline:
         m = re.search(r"(\d+)/(\d+)", progress.inner_text())
         if m and int(m.group(2)) > 0 and m.group(1) == m.group(2):
-            expect(panel).to_contain_text(re.compile("失败 0\\b"), timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
+            # Read the failure count off the dedicated counter line ONLY.
+            # A panel-wide contains-text probe false-passed (r1817 batch 1221:
+            # two tasks settled FAILED while the still-mounted enumeration
+            # badge inside the same panel carried its own "0 failures" text,
+            # satisfying the old containment check regardless of real failures).
+            fm = re.search(r"失败 (\d+)", sub.inner_text())  # no-cjk-keep: Chinese counter line is the assertion target
+            if not fm:
+                raise AssertionError(f"batch counter line unreadable: {sub.inner_text()!r}")
+            if int(fm.group(1)) != 0:
+                raise AssertionError(
+                    f"batch settled with failures: {m.group(0)} counter line {sub.inner_text()!r}")
             return m.group(0)
         page.wait_for_timeout(2000)
     raise AssertionError(f"batch run did not settle within {budget} ms: {progress.inner_text()!r}")

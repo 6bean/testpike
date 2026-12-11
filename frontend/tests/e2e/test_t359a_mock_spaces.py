@@ -19,7 +19,7 @@ from playwright.sync_api import expect
 
 import re
 
-from conftest import BASE_URL, assert_no_errors, sql_query, MOUNT_BUDGET_MS
+from conftest import BASE_URL, assert_no_errors, sql_query, MOUNT_BUDGET_MS, click_after_mount
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 SPACES_URL = f"{BASE_URL}/#/mock/spaces"
@@ -69,7 +69,7 @@ def test_t359a_spaces_journey_create_publish(logged_in, collectors, api_client, 
         # the inner control — the direct [data-test] fill posture proven by the
         # credential vault suite; get_by_label does not work because Element
         # Plus el-form-item labels carry no for= association)
-        page.locator('[data-test="mock-spaces-new"]').click()
+        click_after_mount(page.locator('[data-test="mock-spaces-new"]'))
         dialog = page.locator('[data-test="mock-spaces-create-dialog"]')
         expect(dialog).to_be_visible(timeout=8000)
         print("[GAUGE] mock-spaces-create-dialog",
@@ -112,7 +112,7 @@ def test_t359a_help_anchor_mock_chapter(logged_in, collectors):
     expect(page).to_have_url(re.compile(r"/#/mock/spaces"), timeout=15000)
     expect(page.locator('[data-test="mock-spaces-page"]')).to_be_visible(timeout=15000)
     expect(page.locator('[data-test="header-help-btn"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
-    page.locator('[data-test="header-help-btn"]').first.click()
+    click_after_mount(page.locator('[data-test="header-help-btn"]').first)
     drawer = page.locator('[data-test="help-drawer"]')
     expect(drawer).to_be_visible(timeout=8000)
     body = drawer.locator("h2.help-doc-title").first

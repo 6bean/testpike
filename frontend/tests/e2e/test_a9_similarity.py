@@ -2,11 +2,16 @@
 import uuid
 
 import httpx
+from conftest import (
+    API_BASE,
+    MOUNT_BUDGET_MS,
+    add_member,
+    api_login,
+    assert_no_errors,
+    click_after_mount,
+    sql_query,
+)
 from playwright.sync_api import expect
-
-from conftest import (API_BASE, add_member, api_login, assert_no_errors,
-                      sql_query)
-from conftest import MOUNT_BUDGET_MS
 
 
 def _rows(q):
@@ -66,7 +71,7 @@ def test_a9_similarity_no_hit_does_not_block(logged_in, api_client, collectors):
         expect(page.get_by_text(pname).first).to_be_visible(timeout=15000)
         page.goto(f"{base}#/cases?projectId={pid}", wait_until="domcontentloaded")
         expect(page.locator('[data-test="case-table"]')).to_be_visible(timeout=15000)
-        page.locator('[data-test="case-create"]').first.click()
+        click_after_mount(page.locator('[data-test="case-create"]').first)
         expect(page.locator('[data-test="case-create-dialog"]')).to_be_visible()
         page.locator('[data-test="case-create-title"]').fill(f"购物车结算用例_{uniq}")
         page.locator('[data-test="case-create-submit"]').click()
@@ -81,7 +86,7 @@ def test_a9_similarity_no_hit_does_not_block(logged_in, api_client, collectors):
         cid = int(cid_rows[0])
         page.goto(f"{base}#/cases/{cid}", wait_until="domcontentloaded")
         expect(page.locator('[data-test="case-detail-root"]')).to_be_visible(timeout=15000)
-        page.locator('[data-test="detail-edit"]').click()
+        click_after_mount(page.locator('[data-test="detail-edit"]'))
         expect(page.locator('[data-test="detail-save-draft"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.locator('[data-test="detail-save-draft"]').click()
         expect(page.locator('[data-test="similarity-dialog"]')).to_have_count(0, timeout=3000)

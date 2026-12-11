@@ -30,6 +30,7 @@ from conftest import (
     MOUNT_BUDGET_MS,
     add_member,
     assert_no_errors,
+    click_after_mount,
     inject_user_token,
     mk_tester,
 )
@@ -74,7 +75,7 @@ def test_r81_case_doors_spectrum(page, collectors, api_client, uniq):
         # ── Door 1: auto-assign dialog (never confirmed) ──
         assign_btn = page.locator('[data-test="case-auto-assign"]')
         expect(assign_btn).to_be_visible(timeout=MOUNT_BUDGET_MS)
-        assign_btn.click()
+        click_after_mount(assign_btn)
         assign_dlg = page.locator('[data-test="auto-assign-dialog"]')
         expect(assign_dlg).to_be_visible(timeout=MOUNT_BUDGET_MS)
         gauge1 = assert_dialog_zero_phantom_scrollbar(
@@ -99,7 +100,7 @@ def test_r81_case_doors_spectrum(page, collectors, api_client, uniq):
         page.goto(f"{BASE_URL}/#/cases/{cid}", wait_until="domcontentloaded")
         clone_btn = page.locator('[data-test="detail-clone"]')
         expect(clone_btn).to_be_visible(timeout=MOUNT_BUDGET_MS)
-        clone_btn.click()
+        click_after_mount(clone_btn)
         clone_dlg = page.locator('[data-test="clone-dialog"]')
         expect(clone_dlg).to_be_visible(timeout=MOUNT_BUDGET_MS)
         gauge3 = assert_dialog_zero_phantom_scrollbar(

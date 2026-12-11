@@ -390,7 +390,7 @@
               <span class="batch-progress-count" data-test="ai-gen-batch-progress-count">
                 {{ t('aiGenerate.doneProgress', { done: batch.done + batch.failed + batch.cancelled, total: batch.total }) }}
               </span>
-              <span class="batch-progress-sub">
+              <span class="batch-progress-sub" data-test="ai-gen-batch-sub-progress">
                 {{ t('aiGenerate.subProgress', { ok: batch.done, fail: batch.failed, pending: batch.pending + batch.running }) }}
                 <span v-if="batch.cancelled > 0" class="batch-cancelled-count" data-test="ai-gen-batch-cancelled-count">{{ t('aiGenerate.cancelledCount', { n: batch.cancelled }) }}</span>
                 <!-- Parked rows waiting for an answer: the server bucket, not a

@@ -38,7 +38,7 @@ from r81_doors_shared import (  # noqa: F401  (single-source preamble)
     pytest,
     pytestmark,
 )
-from conftest import API_BASE, MOUNT_BUDGET_MS
+from conftest import API_BASE, MOUNT_BUDGET_MS, click_after_mount
 
 _V1 = {
     "openapi": "3.0.1",
@@ -98,7 +98,7 @@ def test_r81_apinventory_doors_spectrum(page, collectors, api_client, uniq):
         # ── Door 1: URL-pull dialog (never submitted, closed by its cancel) ──
         url_btn = page.locator('[data-test="api-inventory-url-btn"]')
         expect(url_btn).to_be_enabled(timeout=MOUNT_BUDGET_MS)
-        url_btn.click()
+        click_after_mount(url_btn)
         url_dlg = page.locator('[data-test="api-inventory-url-dialog"]')
         expect(url_dlg).to_be_visible(timeout=MOUNT_BUDGET_MS)
         gauge1 = assert_dialog_zero_phantom_scrollbar(

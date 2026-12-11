@@ -2,12 +2,17 @@
 import os
 import subprocess
 
+from conftest import (
+    BASE_URL,
+    MOUNT_BUDGET_MS,
+    add_member,
+    assert_no_errors,
+    attach_monitors,
+    click_after_mount,
+    inject_user_token,
+    mk_tester,
+)
 from playwright.sync_api import expect
-
-from conftest import (BASE_URL, add_member, assert_no_errors, attach_monitors,
-                      inject_user_token, mk_tester)
-from conftest import MOUNT_BUDGET_MS
-
 
 PWD = "Test@12345"
 LOCK_WAIT_MS = 75_000
@@ -76,7 +81,7 @@ def test_e10_review_lock_dual_browser(logged_in, collectors, api_client, browser
             lambda r: r.request.method == "POST" and r.url.endswith("/review-lock"),
             timeout=15000,
         ) as acq_info:
-            page_a.locator('[data-test="detail-edit"]').click()
+            click_after_mount(page_a.locator('[data-test="detail-edit"]'))
         assert acq_info.value.status == 200, "A 取锁应 200"
         expect(page_a.locator('[data-test="review-lock-holding"]')).to_be_visible(timeout=5000)
         assert redis_cli("HEXISTS", lock_key(cid), str(admin_id)) == "1", "Redis 锁键应含 admin 属主"
@@ -88,7 +93,7 @@ def test_e10_review_lock_dual_browser(logged_in, collectors, api_client, browser
             lambda r: r.request.method == "POST" and r.url.endswith("/review-lock"),
             timeout=15000,
         ) as b409_info:
-            page_b.locator('[data-test="detail-edit"]').click()
+            click_after_mount(page_b.locator('[data-test="detail-edit"]'))
         assert b409_info.value.status == 409, f"B 取锁应 409，实际 {b409_info.value.status}"
         banner = page_b.locator('[data-test="review-lock-banner"]')
         expect(banner).to_be_visible(timeout=5000)
