@@ -235,11 +235,183 @@ def test_repair_drift_replays_guarded_ddl_only(scratch_db, tmp_path):
     assert rows == "1"
 
 
+def _schema_qualified_migrations(tmp_path):
+    """Migration text in the shape the pgvector chunk base uses: the table and
+    its index both live outside the public schema."""
+    mdir = tmp_path / "mig-qualified"
+    mdir.mkdir()
+    (mdir / "V1__qualified_base.sql").write_text(
+        "CREATE SCHEMA IF NOT EXISTS orch;\n"
+        "CREATE TABLE IF NOT EXISTS orch.tp_orch_doc (id BIGINT PRIMARY KEY,"
+        " body TEXT);\n"
+        "CREATE INDEX IF NOT EXISTS idx_orch_doc_body"
+        " ON orch.tp_orch_doc (body);\n",
+        encoding="utf-8")
+    return mdir
+
+
+def test_repair_drift_keeps_the_schema_qualifier(scratch_db, tmp_path):
+    """An index declared on a schema-qualified table is replayed qualified.
+
+    Losing the qualifier here means the drift can never converge (the replay
+    aborts with 'relation ... does not exist') and the upgrade gate stays red
+    on a database that is otherwise fine."""
+    mdir = _schema_qualified_migrations(tmp_path)
+    migrate_apply.apply(scratch_db, mdir)
+    _exec_sql(scratch_db, "DROP INDEX IF EXISTS orch.idx_orch_doc_body")
+    drift = migrate_apply.verify(scratch_db, [mdir])
+    assert any("idx_orch_doc_body" in i for i in drift["missing_indexes"])
+    result = migrate_apply.repair_drift(scratch_db, [mdir])
+    assert result["failed"] == []
+    assert any("idx_orch_doc_body" in r for r in result["replayed"])
+    after = migrate_apply.verify(scratch_db, [mdir])
+    assert after["missing_indexes"] == []
+
+
+def _hnsw_migrations(tmp_path):
+    """Vector base in the shape V64 uses: a 1536-wide column plus its HNSW
+    index, declared inside a non-default schema."""
+    mdir = tmp_path / "mig-hnsw"
+    mdir.mkdir()
+    (mdir / "V1__vector_base.sql").write_text(
+        "CREATE EXTENSION IF NOT EXISTS vector;\n"
+        "CREATE SCHEMA IF NOT EXISTS orch;\n"
+        "CREATE TABLE IF NOT EXISTS orch.tp_orch_chunk (id UUID PRIMARY KEY,"
+        " embedding vector(1536));\n"
+        "CREATE INDEX IF NOT EXISTS idx_orch_chunk_hnsw"
+        " ON orch.tp_orch_chunk USING hnsw (embedding vector_cosine_ops);\n",
+        encoding="utf-8")
+    return mdir
+
+
+def test_hnsw_drift_stays_red_below_the_provider_ceiling(scratch_db, tmp_path):
+    """Negative control: an index that COULD be built is still drift."""
+    mdir = _hnsw_migrations(tmp_path)
+    migrate_apply.apply(scratch_db, mdir)
+    _exec_sql(scratch_db, "DROP INDEX IF EXISTS orch.idx_orch_chunk_hnsw")
+    drift = migrate_apply.verify(scratch_db, [mdir])
+    assert any("idx_orch_chunk_hnsw" in i for i in drift["missing_indexes"])
+    assert drift["unbuildable_indexes"] == []
+    result = migrate_apply.repair_drift(scratch_db, [mdir])
+    assert result["failed"] == []
+    assert any("idx_orch_chunk_hnsw" in r for r in result["replayed"])
+
+
+def test_wider_embedding_column_is_named_not_chased(scratch_db, tmp_path):
+    """The knowledge store rebinds its column to the model in use; above the
+    pgvector HNSW ceiling the index cannot exist, so the gate names the width
+    instead of staying red on a correct database."""
+    mdir = _hnsw_migrations(tmp_path)
+    migrate_apply.apply(scratch_db, mdir)
+    _exec_sql(scratch_db, "DROP INDEX IF EXISTS orch.idx_orch_chunk_hnsw")
+    _exec_sql(scratch_db,
+              "ALTER TABLE orch.tp_orch_chunk ALTER COLUMN embedding"
+              " TYPE vector(2048)")
+    report = migrate_apply.verify(scratch_db, [mdir])
+    assert report["missing_indexes"] == []
+    assert any("idx_orch_chunk_hnsw" in n and "2048" in n
+               for n in report["unbuildable_indexes"])
+    result = migrate_apply.repair_drift(scratch_db, [mdir])
+    assert result["failed"] == [] and result["replayed"] == []
+
+
 def test_repair_drift_is_silent_on_a_healthy_database(scratch_db, tmp_path):
     mdir = _column_drift_migrations(tmp_path)
     migrate_apply.apply(scratch_db, mdir)
     result = migrate_apply.repair_drift(scratch_db, [mdir])
     assert result["replayed"] == [] and result["failed"] == []
+
+
+# --- constraints declared on a column a later migration reshaped -----------
+
+CAPABILITY_BASE_SQL = (
+    "CREATE TABLE IF NOT EXISTS tp_orch_cap (\n"
+    "    id BIGSERIAL PRIMARY KEY,\n"
+    "    method VARCHAR(8) NOT NULL,\n"
+    "    status VARCHAR(16) NOT NULL DEFAULT 'active'\n"
+    ");\n"
+    "DO $$\nBEGIN\n"
+    "    IF NOT EXISTS (SELECT 1 FROM pg_constraint"
+    " WHERE conname = 'ck_tp_orch_cap_method') THEN\n"
+    "        ALTER TABLE tp_orch_cap ADD CONSTRAINT ck_tp_orch_cap_method\n"
+    "            CHECK (method IN ('GET', 'POST'));\n"
+    "    END IF;\n"
+    "    IF NOT EXISTS (SELECT 1 FROM pg_constraint"
+    " WHERE conname = 'ck_tp_orch_cap_status') THEN\n"
+    "        ALTER TABLE tp_orch_cap ADD CONSTRAINT ck_tp_orch_cap_status\n"
+    "            CHECK (status IN ('active', 'draft'));\n"
+    "    END IF;\n"
+    "END $$;\n")
+
+
+def _constraint_migrations(tmp_path, name, second_sql):
+    mdir = tmp_path / name
+    mdir.mkdir()
+    (mdir / "V1__capability_base.sql").write_text(CAPABILITY_BASE_SQL, encoding="utf-8")
+    (mdir / "V2__reshape.sql").write_text(second_sql, encoding="utf-8")
+    return mdir
+
+
+def test_constraint_on_a_dropped_column_is_not_replayed(scratch_db, tmp_path):
+    """A constraint whose column a later migration dropped is superseded.
+
+    This is the shape the capability registry used: the endpoint facts were
+    re-declared on the capability table and then moved onto the tool registry,
+    so the declaring file still names constraints whose columns no longer
+    exist. PostgreSQL drops those constraints together with the column; the
+    fold must reach the same terminal state instead of replaying a statement
+    that can only fail with 'column ... does not exist'.
+    """
+    mdir = _constraint_migrations(
+        tmp_path, "mig-superseded",
+        "ALTER TABLE tp_orch_cap DROP COLUMN IF EXISTS method;\n")
+    migrate_apply.apply(scratch_db, mdir)
+    expected = migrate_apply.expected_constraints([mdir])
+    assert ("tp_orch_cap", "ck_tp_orch_cap_method") not in expected
+    assert ("tp_orch_cap", "ck_tp_orch_cap_status") in expected
+    report = migrate_apply.verify(scratch_db, [mdir])
+    assert report["missing_constraints"] == []
+    result = migrate_apply.repair_drift(scratch_db, [mdir])
+    assert result["failed"] == [] and result["replayed"] == []
+
+
+def test_constraint_follows_a_column_rename(scratch_db, tmp_path):
+    """RENAME COLUMN keeps the constraint in PostgreSQL; the fold must too,
+    otherwise the stale definition is judged as drift forever."""
+    mdir = _constraint_migrations(
+        tmp_path, "mig-renamed",
+        "ALTER TABLE tp_orch_cap RENAME COLUMN method TO verb;\n")
+    migrate_apply.apply(scratch_db, mdir)
+    expected = migrate_apply.expected_constraints([mdir])
+    assert "verb" in expected[("tp_orch_cap", "ck_tp_orch_cap_method")]["definition"]
+    report = migrate_apply.verify(scratch_db, [mdir])
+    assert report["missing_constraints"] == []
+    result = migrate_apply.repair_drift(scratch_db, [mdir])
+    assert result["failed"] == [] and result["replayed"] == []
+    # Negative control: a genuinely missing constraint is still replayed.
+    _exec_sql(scratch_db,
+              "ALTER TABLE tp_orch_cap DROP CONSTRAINT ck_tp_orch_cap_method")
+    drift = migrate_apply.verify(scratch_db, [mdir])
+    assert any("ck_tp_orch_cap_method" in c for c in drift["missing_constraints"])
+    healed = migrate_apply.repair_drift(scratch_db, [mdir])
+    assert healed["failed"] == []
+    assert any("ck_tp_orch_cap_method" in r for r in healed["replayed"])
+    assert migrate_apply.verify(scratch_db, [mdir])["missing_constraints"] == []
+
+
+def test_missing_constraint_on_a_live_column_is_still_repaired(scratch_db, tmp_path):
+    """Negative control for the superseded fold: real drift is still replayed."""
+    mdir = tmp_path / "mig-live"
+    mdir.mkdir()
+    (mdir / "V1__capability_base.sql").write_text(CAPABILITY_BASE_SQL, encoding="utf-8")
+    migrate_apply.apply(scratch_db, mdir)
+    _exec_sql(scratch_db,
+              "ALTER TABLE tp_orch_cap DROP CONSTRAINT ck_tp_orch_cap_status")
+    drift = migrate_apply.verify(scratch_db, [mdir])
+    assert any("ck_tp_orch_cap_status" in c for c in drift["missing_constraints"])
+    result = migrate_apply.repair_drift(scratch_db, [mdir])
+    assert result["failed"] == []
+    assert any("ck_tp_orch_cap_status" in r for r in result["replayed"])
 
 
 # --- reconcile-ledger (stale under-recorded ledger, sh186ta01 mirror case) --

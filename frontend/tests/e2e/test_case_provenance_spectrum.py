@@ -3,9 +3,15 @@ import os
 import uuid
 
 import pytest
+from conftest import (
+    BASE_URL,
+    MOUNT_BUDGET_MS,
+    assert_no_errors,
+    nav_to,
+    open_case_advanced_filters,
+    pick_project_in_header,
+)
 from playwright.sync_api import expect
-
-from conftest import BASE_URL, assert_no_errors, nav_to, pick_project_in_header, open_case_advanced_filters
 
 
 def _slot_conn():
@@ -110,16 +116,40 @@ def _pick(page, anchor, option_text):
     page.wait_for_timeout(300)
 
 
+def _set_page_size(page):
+    """Widen the case table so every fixture row lands on one page.
+
+    The pagination bar mounts behind `v-if total > 0` and the header project
+    switch refetches right after landing, so a freshly opened size dropdown
+    can be removed and recreated by that reload between opening and clicking
+    (proved by the r1646/r1647 windows: same timeout, different entry node,
+    always within one second after the project switch settles). Retry the
+    whole open+pick until the row count really reaches the widened page;
+    the count assertion itself stays hard.
+    """
+    select = page.locator('[data-test="case-pagination"] .el-pagination__sizes .el-select')
+    rows = page.locator('[data-test="case-table"] tbody tr.el-table__row')
+    expect(select).to_be_visible(timeout=MOUNT_BUDGET_MS)
+    for attempt in (1, 2, 3):
+        select.click()
+        option = page.locator(
+            ".el-select-dropdown:visible .el-select-dropdown__item:visible"
+        ).filter(has_text="50").first
+        try:
+            option.click(timeout=8000)
+            expect(rows).to_have_count(ROW_COUNT, timeout=30000)
+            return
+        except Exception:
+            if attempt == 3:
+                raise
+            page.keyboard.press("Escape")
+            expect(select).to_be_visible(timeout=MOUNT_BUDGET_MS)
+
+
 def _open_list(page, prov):
     nav_to(page, "用例管理", "/cases", '[data-test="case-page"]', submenu="设计用例")
     pick_project_in_header(page, prov["name"])
-    # Widen the page so all 32 fixture rows are on a single page.
-    page.locator('[data-test="case-pagination"] .el-pagination__sizes .el-select').click()
-    page.locator(
-        ".el-select-dropdown:visible .el-select-dropdown__item:visible"
-    ).filter(has_text="50").first.click()
-    page.wait_for_timeout(300)
-    expect(page.locator('[data-test="case-table"] tbody tr.el-table__row')).to_have_count(ROW_COUNT)
+    _set_page_size(page)
 
 
 def _expect_titles(page, want_titles):
@@ -210,7 +240,7 @@ def test_provenance_filters_badges_and_deeplink(logged_in, api_client, collector
 
     # 8) Weak-evidence escalation joins the low-confidence rule (grade<2, conf=3).
     rows = page.locator('[data-test="case-table"] tbody tr.el-table__row')
-    escalated = weak = low_conf = 0
+    escalated = low_conf = 0
     for n in range(rows.count()):
         cls = rows.nth(n).get_attribute("class") or ""
         if "low-confidence-row" in cls:
@@ -231,10 +261,4 @@ def _open_list_again(page, prov):
     page.goto(f"{BASE_URL}/#/cases?projectId={prov['pid']}", wait_until="domcontentloaded")
     page.reload(wait_until="domcontentloaded")
     expect(page.locator('[data-test="case-page"]')).to_be_visible()
-    page.wait_for_timeout(400)
-    page.locator('[data-test="case-pagination"] .el-pagination__sizes .el-select').click()
-    page.locator(
-        ".el-select-dropdown:visible .el-select-dropdown__item:visible"
-    ).filter(has_text="50").first.click()
-    page.wait_for_timeout(300)
-    expect(page.locator('[data-test="case-table"] tbody tr.el-table__row')).to_have_count(ROW_COUNT)
+    _set_page_size(page)

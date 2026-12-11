@@ -82,3 +82,48 @@ def test_ledger_classification_is_bidirectional():
     sys.path.insert(0, str(REPO / "installkit"))
     import mock_door
     assert mock_door._selftest() == 0, "mock_door ledger selftest must pass (both directions)"
+
+
+def test_dev_server_mirrors_the_entry_door_set():
+    """The dev/preview server is the entry a developer actually browses.
+
+    Field report: a same-origin mock URL (the port-less shape the web entry
+    serves) answered 404 from the dev server while the traffic plane was
+    healthy — the proxy map carried only /api and /open, so /mocks fell through
+    to the SPA history fallback (HTML) or a bare 404 (JSON client). A door added
+    to the production entry must exist here too, otherwise the address shown on
+    the mock pages is a dead link in every dev session.
+    """
+    v = (REPO / "frontend" / "vite.config.ts").read_text(encoding="utf-8")
+    map_block = v[v.index("const proxyMap = {"): v.index("export default defineConfig")]
+    for door in ("'/api'", "'/open'", "'/mocks'"):
+        assert door in map_block, \
+            "dev/preview proxy map lost the %s door (production entry still forwards it)" % door
+    assert "MOCK_SERVER_TRAFFIC_PORT" in map_block, \
+        "the mock door must target the install-time traffic port, never a literal (R48)"
+
+
+def test_upgrade_converges_the_factory_card_like_the_first_install():
+    """Both delivery channels must converge the untouched factory card.
+
+    The first install converges it; an upgrade that ships the web entry door
+    must not leave the card advertising the firewalled traffic port (the same
+    dead link, just one release later). Only a row still holding the factory
+    default is ever moved — that guard lives in write_card_address.
+    """
+    t = (REPO / "installkit" / "upgrade_recipe.py").read_text(encoding="utf-8")
+    call = t[t.index("mock_door.cmd_check("): t.index("mock_door.cmd_check(") + 400]
+    assert "converge=True" in call, \
+        "upgrade ledger must converge the factory card, not only report it"
+
+
+def test_card_write_prefers_the_core_config_door():
+    """A SQL write leaves core's value cache stale; the door is the only writer
+    that refreshes it. Pin the ordering so a refactor cannot silently swap it."""
+    t = (REPO / "installkit" / "mock_door.py").read_text(encoding="utf-8")
+    body = t[t.index("def write_card_address("):]
+    body = body[:body.index("\ndef ")]
+    assert body.index("api(value)") < body.index("psql"), \
+        "the cache-aware door must be tried before the direct SQL fallback"
+    assert "core keeps serving its cached value until it restarts" in body, \
+        "the SQL fallback must say out loud that the served value lags"

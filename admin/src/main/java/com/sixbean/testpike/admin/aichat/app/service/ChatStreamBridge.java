@@ -111,9 +111,16 @@ public class ChatStreamBridge {
             List<ChatFrameView> frames = coreClient.replay(sessionId, userId, cursor);
             long now = System.currentTimeMillis();
             if (!frames.isEmpty()) {
-                cursor = forward(frames, writer, cursor);
-                String terminal = frames.get(frames.size() - 1).eventType();
-                if (FRAME_DONE.equals(terminal) || FRAME_ERROR.equals(terminal)) {
+                // A batch may carry its terminal frame anywhere: the ledger keeps
+                // journaling while this pump polls, so a done/error can land
+                // mid-batch with ordinary frames behind it. Forwarding past that
+                // terminal streamed a second, poorer close to the browser
+                // (suggestion-strip live defect). Truncate at the FIRST terminal
+                // frame — the same rule the sealed-run probe branch applies.
+                int terminalIndex = terminalIndexOf(frames);
+                int upTo = terminalIndex >= 0 ? terminalIndex + 1 : frames.size();
+                cursor = forward(frames.subList(0, upTo), writer, cursor);
+                if (terminalIndex >= 0) {
                     writer.complete();
                     return;
                 }

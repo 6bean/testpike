@@ -6,6 +6,7 @@ import io
 import json
 import os
 import shutil
+import subprocess
 import sys
 
 import instance_names
@@ -145,6 +146,41 @@ def machine_capacity(path=None):
     return {"disk_gb": disk_gb, "mem_gb": mem_gb}
 
 
+# JVM heap budget key face (install .env single source, ZO batch): every
+# number resolves through tools/ops/service_launcher.sh — never a second
+# copy of the caps (R40). Keys: TP_JVM_XMX_MB (shared) and
+# TP_JVM_XMX_MB_<MODULE> (per-service override), accepted 256..4096 MB.
+JVM_BUDGET_FLOOR = 256
+JVM_BUDGET_CEIL = 4096
+
+
+def jvm_heap_ledger(env=None, repo_root=None):
+    """Heap caps of one stack's JVM services, resolved via the launcher.
+
+    Returns {"ok": bool, "rows": {module: int_mb}, "refused": [module],
+    "total_mb": int}. A probe that cannot run reports ok=False with an
+    empty ledger — never a fabricated budget (P18).
+    """
+    root = repo_root or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    probe = subprocess.run(
+        ["bash", "-c", ". tools/ops/service_launcher.sh; tp_jvm_budget_ledger"],
+        cwd=root, capture_output=True, text=True,
+        env={**os.environ, **(env or {})})
+    rows, refused = {}, []
+    for line in probe.stdout.splitlines():
+        parts = line.split()
+        if len(parts) != 2:
+            continue
+        if parts[1].isdigit():
+            rows[parts[0]] = int(parts[1])
+        else:
+            refused.append(parts[0])
+    if probe.returncode != 0 or (not rows and not refused):
+        return {"ok": False, "rows": rows, "refused": refused, "total_mb": 0}
+    return {"ok": True, "rows": rows, "refused": refused,
+            "total_mb": sum(rows.values())}
+
+
 def render_tiers_text():
     pass
     cap = machine_capacity()
@@ -157,6 +193,19 @@ def render_tiers_text():
             _gb(req["disk_mb"]), _gb(req["mem_mb"])))
     lines.append("  Available on this machine now: disk ~%s / memory ~%s" % (
         _gb(int(cap["disk_gb"] * 1024)), _gb(int(cap["mem_gb"] * 1024))))
+    ledger = jvm_heap_ledger()
+    if ledger["ok"]:
+        caps = ", ".join("%s %dMB" % (m, v) for m, v in sorted(ledger["rows"].items()))
+        note = "" if not ledger["refused"] else \
+            "  [refused values pending in .env: %s]" % ", ".join(ledger["refused"])
+        lines.append("  JVM heap budget on this machine: %d services x resolved caps "
+                     "= %s [%s]; keys TP_JVM_XMX_MB / TP_JVM_XMX_MB_<MODULE>, accepted "
+                     "%d-%d MB (unset = shipped per-module defaults)%s" % (
+                         len(ledger["rows"]) + len(ledger["refused"]),
+                         _gb(ledger["total_mb"]), caps, JVM_BUDGET_FLOOR, JVM_BUDGET_CEIL, note))
+    else:
+        lines.append("  JVM heap budget: launcher probe unavailable on this host - "
+                     "reported honestly, never assumed")
     return "\n".join(lines)
 
 

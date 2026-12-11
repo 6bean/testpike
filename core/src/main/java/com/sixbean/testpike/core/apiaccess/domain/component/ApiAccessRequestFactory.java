@@ -60,7 +60,7 @@ public class ApiAccessRequestFactory {
      *                                  is missing, or an argument is not declared by the endpoint
      */
     public ApiAccessTarget build(ApiEndpointSpec spec, Map<String, Object> arguments) {
-        Map<String, Object> rest = new LinkedHashMap<>(arguments == null ? Map.of() : arguments);
+        Map<String, Object> rest = new LinkedHashMap<>(resolveAliases(spec, arguments));
         List<String> used = new ArrayList<>();
 
         Matcher matcher = PLACEHOLDER.matcher(spec.pathPattern());
@@ -122,7 +122,7 @@ public class ApiAccessRequestFactory {
      *                                  required placeholder/parameter is missing
      */
     public ApiAccessWriteTarget buildWrite(ApiEndpointSpec spec, Map<String, Object> arguments) {
-        Map<String, Object> rest = new LinkedHashMap<>(arguments == null ? Map.of() : arguments);
+        Map<String, Object> rest = new LinkedHashMap<>(resolveAliases(spec, arguments));
         List<String> used = new ArrayList<>();
 
         Matcher matcher = PLACEHOLDER.matcher(spec.pathPattern());
@@ -193,11 +193,12 @@ public class ApiAccessRequestFactory {
      */
     public List<Long> anchorProjectIds(ApiEndpointSpec spec, Map<String, Object> arguments) {
         String anchor = spec.projectAnchor();
-        if (anchor == null || arguments == null || !arguments.containsKey(anchor)) {
+        Map<String, Object> resolved = resolveAliases(spec, arguments);
+        if (anchor == null || resolved.isEmpty() || !resolved.containsKey(anchor)) {
             return List.of();
         }
         List<Long> ids = new ArrayList<>();
-        for (String raw : flatten(arguments.get(anchor))) {
+        for (String raw : flatten(resolved.get(anchor))) {
             String token = raw.trim();
             if (token.isEmpty()) {
                 continue;
@@ -209,6 +210,63 @@ public class ApiAccessRequestFactory {
             }
         }
         return List.copyOf(ids);
+    }
+
+    /**
+     * Re-spell snake_case argument keys onto the camelCase names this endpoint declares.
+     *
+     * <p>The MCP registration rows spell their schemas in snake_case (the agent-surface
+     * convention of the gateway tools), while an internal door declares camelCase parameter
+     * names. A key is re-spelled only when its camel form is actually declared (placeholder,
+     * parameter or body field) and the exact declared key was not also supplied; anything else
+     * keeps its name and still lands in the stray-argument refusal, so the no-undeclared-argument
+     * posture that keeps this door from becoming an identity-forgery seam is untouched.
+     */
+    private static Map<String, Object> resolveAliases(ApiEndpointSpec spec, Map<String, Object> arguments) {
+        if (arguments == null || arguments.isEmpty()) {
+            return Map.of();
+        }
+        Set<String> declared = new LinkedHashSet<>();
+        Matcher matcher = PLACEHOLDER.matcher(spec.pathPattern());
+        while (matcher.find()) {
+            declared.add(matcher.group(1));
+        }
+        for (ApiEndpointParam param : spec.params()) {
+            declared.add(param.name());
+        }
+        if (spec.bodyFields() != null) {
+            declared.addAll(spec.bodyFields());
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        for (Map.Entry<String, Object> entry : arguments.entrySet()) {
+            String key = entry.getKey();
+            String camel = toCamelCase(key);
+            if (!camel.equals(key) && declared.contains(camel) && !arguments.containsKey(camel)) {
+                out.put(camel, entry.getValue());
+            } else {
+                out.put(key, entry.getValue());
+            }
+        }
+        return out;
+    }
+
+    /** Snake segments join with upper-cased heads; a key without underscores is returned as is. */
+    private static String toCamelCase(String key) {
+        if (key == null || key.indexOf('_') < 0) {
+            return key;
+        }
+        StringBuilder out = new StringBuilder(key.length());
+        boolean up = false;
+        for (int i = 0; i < key.length(); i++) {
+            char c = key.charAt(i);
+            if (c == '_') {
+                up = out.length() > 0;
+                continue;
+            }
+            out.append(up ? Character.toUpperCase(c) : c);
+            up = false;
+        }
+        return out.toString();
     }
 
     /** Names the endpoint must receive (placeholders plus required query parameters). */

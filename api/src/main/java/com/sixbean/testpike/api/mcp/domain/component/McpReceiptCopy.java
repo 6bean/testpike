@@ -70,4 +70,20 @@ public final class McpReceiptCopy {
         return "en-US".equals(com.sixbean.testpike.common.config.XLocaleResolver
                 .normalizeTag(localeTag)) ? NEXT_STEP_EN : NEXT_STEP_ZH;
     }
+
+    /**
+     * Render the per-token allowlist refusal (reported gap 3) for one locale
+     * track. Both tracks name the exact tool literal and the same fix path so
+     * the caller can act without guessing; only the en tag selects English,
+     * mirroring the single resolver rule above.
+     */
+    public static String allowlistRefusal(String toolName, String localeTag) {
+        boolean english = "en-US".equals(com.sixbean.testpike.common.config.XLocaleResolver
+                .normalizeTag(localeTag));
+        if (english) {
+            return "Tool '" + toolName + "' is not enabled for this API token: edit the token on the"
+                    + " API Token page, tick this tool in the tool allowlist and save, then retry.";
+        }
+        return "工具 '" + toolName + "' 未在此 API 令牌的工具白名单内：请在 API 令牌页面编辑该令牌，在工具白名单中勾选该工具并保存，然后重试。"; // no-cjk-keep: user-facing MCP refusal zh track, pending locale-resource migration (YH cleanup batch family)
+    }
 }

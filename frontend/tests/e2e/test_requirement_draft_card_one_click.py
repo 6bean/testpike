@@ -8,6 +8,10 @@ from conftest import (MOUNT_BUDGET_MS, BASE_URL, assert_no_errors, core_base_url
 from playwright.sync_api import expect
 from test_ai_chat_page import (_purge_project, _seed_project,
                       _wait_streaming_message, wire_chatstream_stub)
+# Stub registry single source: reuse the shared chat-family registry + reaper
+# instead of a local copy (extract-common law).
+from chat_spectrum_support import LIVE_STUBS as _LIVE_STUBS
+from chat_spectrum_support import reap_provider_stubs as _reap_stubs
 
 pytestmark = [pytest.mark.timeout(300), pytest.mark.xdist_group("ai-chat-exec-switch")]
 
@@ -18,18 +22,6 @@ pytestmark = [pytest.mark.timeout(300), pytest.mark.xdist_group("ai-chat-exec-sw
 # database — the journey then fails with an empty draft id.
 CORE_BASE = core_base_url()
 DEDUP_SWITCH = "ai.dedup.enabled"
-# Stubs started per spectrum; a survivor would hold the slot stub port and
-# poison the next spectrum, so each test reaps them in its finally.
-_LIVE_STUBS: list = []
-
-
-def _reap_stubs():
-    for stub in _LIVE_STUBS:
-        try:
-            stub.terminate()
-        except Exception:  # noqa: BLE001
-            pass
-    _LIVE_STUBS.clear()
 
 
 def _config_row(api_client, key):

@@ -120,6 +120,29 @@ final class GenWiringHarness {
     }
 
     /**
+     * Citation-basis overload: rings the faithfulness gate with the original
+     * text block assembler in place, so an anchored requirement injects its
+     * quoted block into the stage-2 ring evidence (the same ladder shape as
+     * the other overloads, every unused slot stays null).
+     */
+    static AiGenServiceImpl assembleWithOriginalText(CoreGateway coreGateway,
+                                                     LlmFallbackChain chain,
+                                                     ProjectLlmRouter router,
+                                                     FidelityGate fidelityGate,
+                                                     PageInspectBridge pageInspectBridge,
+                                                     com.sixbean.testpike.aiservice.gen.domain
+                                                             .component.OriginalTextBlockAssembler
+                                                             originalTextBlockAssembler) {
+        return new AiGenServiceImpl(chain, router, coreGateway, new ObjectMapper(),
+                new CaseJsonParser(new ObjectMapper()), new SelfCheckValidator(),
+                new CoverageChecker(), new PriorityRule(), new ActionJsonValidator(),
+                new ScriptLimitResolver(coreGateway),
+                null, null, null, null, null, null, null, null,
+                pageInspectBridge, null, originalTextBlockAssembler,
+                fidelityGate, null, null);
+    }
+
+    /**
  * S5 overload for the process-ledger suites: same zero-injection
  * shape as the other assemble overloads with the steps-gen event store
  * slot injectable (R40 single source — the identical argument ladder had

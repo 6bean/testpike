@@ -61,7 +61,7 @@ class McpConfirmDraftAssemblyTest {
 
     private final Capturing settlement = new Capturing();
     private final McpConfirmInternalController controller =
-            new McpConfirmInternalController(settlement, new ObjectMapper());
+            new McpConfirmInternalController(settlement, new ObjectMapper(), permissiveScopeDoor());
 
     @Test
     void scriptWritebackDraftRidesRegisteredDomainWithReReadablePayload() {
@@ -129,7 +129,7 @@ class McpConfirmDraftAssemblyTest {
     @Test
     void unreadablePayloadIsRefusedWithStableKey() {
         McpConfirmInternalController failing = new McpConfirmInternalController(
-                settlement, new FailingObjectMapper());
+                settlement, new FailingObjectMapper(), permissiveScopeDoor());
 
         ServiceException refusal = assertThrows(ServiceException.class,
                 () -> failing.draftScriptWriteback(new McpScriptWritebackDraftInput(
@@ -147,5 +147,12 @@ class McpConfirmDraftAssemblyTest {
             throw new JsonProcessingException("payload not serializable") {
             };
         }
+    }
+
+    /** Permissive scope door: the mocked ownership verdict never objects. */
+    private static com.sixbean.testpike.core.mcp.domain.component.McpToolWriteScopeAdminDoor permissiveScopeDoor() {
+        return new com.sixbean.testpike.core.mcp.domain.component.McpToolWriteScopeAdminDoor(
+                org.mockito.Mockito.mock(
+                        com.sixbean.testpike.core.apiaccess.domain.component.ApiAccessRowOwnership.class));
     }
 }

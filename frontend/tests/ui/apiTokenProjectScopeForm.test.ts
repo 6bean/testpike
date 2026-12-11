@@ -64,13 +64,15 @@ describe('api-token project scope form contract', () => {
     }
     const zh = pick(zhCN, 'apiToken') as Record<string, string>
     expect(zh.projectScopeHintUnset, 'zh: parameter name').toContain('受限项目')
-    expect(zh.projectScopeHintUnset, 'zh: consequence wording').toContain('吊销')
+    // the pin is editable since the detail/edit verbs landed, so the hint
+    // points at the in-page recovery path instead of revoke-and-recreate
+    expect(zh.projectScopeHintUnset, 'zh: consequence wording').toContain('编辑')
     // the hint renders inside the create dialog itself; a menu path that
     // re-navigates to this very dialog is self-referential noise
     expect(zh.projectScopeHintUnset, 'zh: no self-referential menu path').not.toContain('系统管理')
     const en = pick(enUS, 'apiToken') as Record<string, string>
     expect(en.projectScopeHintUnset, 'en: parameter name').toContain('Restricted projects')
-    expect(en.projectScopeHintUnset, 'en: consequence wording').toContain('revoke')
+    expect(en.projectScopeHintUnset, 'en: consequence wording').toContain('Edit')
     expect(en.projectScopeHintUnset, 'en: no self-referential menu path').not.toContain('System')
   })
 

@@ -112,4 +112,39 @@ class StepVariableContractTest {
     void cleanTextProducesNoReferences() {
         assertTrue(StepVariableContract.refsOf("点击保存按钮并断言提示成功").isEmpty());
     }
+
+    @Test
+    void malformedCjkDataKeyIsRejectedAsUnbuildableAndNeverPointsAtThePoolEntry() {
+        List<StepVariableContract.Violation> violations = StepVariableContract.validate(
+                "输入 {{DATA:登录账号}} 后点击", ENV_KEYS, DATA_KEYS); // no-cjk-keep: the rejected key shape is the behaviour under test
+
+        assertEquals(1, violations.size());
+        StepVariableContract.Violation violation = violations.get(0);
+        assertEquals(StepVariableContract.Kind.MALFORMED_KEY, violation.kind());
+        assertTrue(violation.guidance().contains("{{DATA:登录账号}}"), // no-cjk-keep: the guidance must echo the exact rejected token
+                "guidance must name the exact token the step carries");
+        assertFalse(violation.guidance().contains("新增键 登录账号"), // no-cjk-keep: this dead entry is exactly the fake path this guard forbids
+                "guidance must not send the user to create a key the pool guard rejects by name shape");
+        assertTrue(violation.guidance().contains("合法键名"), // no-cjk-keep: operator-facing repair verb
+                "guidance must name the executable repair");
+    }
+
+    @Test
+    void identifierShapedKeysKeepTheirExistingKinds() {
+        StepVariableContract.Ref ascii = StepVariableContract.refsOf("{{DATA:login_account}}").get(0);
+        assertEquals(StepVariableContract.Kind.DATA, ascii.kind());
+        assertTrue(StepVariableContract.validate("{{DATA:login_account}}", ENV_KEYS, DATA_KEYS)
+                .get(0).guidance().contains("造数"), // no-cjk-keep: entry word asserted to stay pool-facing for buildable keys
+                "a buildable-but-undefined key still points at the data pool entry");
+    }
+
+    @Test
+    void refusalMessageCarriesTheFullTokenOfAMalformedKey() {
+        List<StepVariableContract.Violation> violations = StepVariableContract.validate(
+                "打开 {{ENV:登录页地址}}", ENV_KEYS, DATA_KEYS); // no-cjk-keep: malformed ENV key is the behaviour under test
+
+        assertEquals(1, violations.size());
+        assertTrue(StepVariableContract.refusalMessage(violations).contains("{{ENV:登录页地址}}"), // no-cjk-keep: the token under test
+                "the refusal summary must show the malformed token verbatim");
+    }
 }

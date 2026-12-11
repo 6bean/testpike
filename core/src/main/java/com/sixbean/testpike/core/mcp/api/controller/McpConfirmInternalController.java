@@ -6,17 +6,26 @@ import com.sixbean.testpike.common.clientobject.Response;
 import com.sixbean.testpike.common.exception.BizErrorCode;
 import com.sixbean.testpike.common.exception.ServiceException;
 import com.sixbean.testpike.core.audit.domain.component.OperatorContext;
+import com.sixbean.testpike.core.batch.api.dto.BatchDraftPayload;
 import com.sixbean.testpike.core.mcp.api.dto.McpConfirmDecisionInput;
 import com.sixbean.testpike.core.mcp.api.dto.McpConfirmGrantTicket;
 import com.sixbean.testpike.core.mcp.api.dto.McpConfirmOutcome;
 import com.sixbean.testpike.core.mcp.api.dto.McpScriptWritebackDraftInput;
+import com.sixbean.testpike.core.mcp.api.dto.McpToolWriteDraftInput;
+import com.sixbean.testpike.core.mcp.domain.component.McpToolWriteScopeAdminDoor;
 import com.sixbean.testpike.core.mcp.domain.service.McpConfirmSettlementService;
+import com.sixbean.testpike.core.report.api.dto.ReportExportDraftPayload;
+import com.sixbean.testpike.core.reportcenter.api.dto.ReportCenterDraftPayload;
 import com.sixbean.testpike.core.script.api.dto.ScriptWritebackEvidence;
 import com.sixbean.testpike.core.script.api.dto.ScriptWritebackInput;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.text.MessageFormat;
+import java.util.ResourceBundle;
+import java.util.Set;
 
 /**
  * Internal doors for the MCP in-session confirmation loop .
@@ -34,11 +43,14 @@ public class McpConfirmInternalController {
 
     private final McpConfirmSettlementService settlementService;
     private final ObjectMapper objectMapper;
+    private final McpToolWriteScopeAdminDoor toolWriteScopeDoor;
 
     public McpConfirmInternalController(McpConfirmSettlementService settlementService,
-                                        ObjectMapper objectMapper) {
+                                        ObjectMapper objectMapper,
+                                        McpToolWriteScopeAdminDoor toolWriteScopeDoor) {
         this.settlementService = settlementService;
         this.objectMapper = objectMapper;
+        this.toolWriteScopeDoor = toolWriteScopeDoor;
     }
 
     @PostMapping("/drafts/script-writeback")
@@ -51,6 +63,90 @@ public class McpConfirmInternalController {
         return Response.builderSuccess(settlementService.issueGrant(
                 DOMAIN_SCRIPT_WRITEBACK, serialize(writeback), summaryOf(input),
                 input.projectId(), operator));
+    }
+
+    /** Landing registry keys of the six tool-write domains (single source class). */
+    static final Set<String> TOOL_WRITE_DOMAINS =
+            com.sixbean.testpike.core.mcp.domain.component.McpToolWriteDomains.ALL;
+
+    private static final String WRITE_BUNDLE = "locales.mcp-tool-write";
+
+    /**
+     * Generic draft door for the six tool-write capabilities: validates the domain,
+     * assembles the typed payload the landing handler will re-read verbatim (freezing
+     * the draft initiator inside it) and the three-part digest, then delegates to the
+     * single settlement service. No write happens here.
+     */
+    @PostMapping("/drafts/tool-write")
+    public Response<McpConfirmGrantTicket> draftToolWrite(@RequestBody McpToolWriteDraftInput input) {
+        Long operator = OperatorContext.currentOperatorId();
+        String domain = input.domain() == null ? "" : input.domain().trim();
+        if (!TOOL_WRITE_DOMAINS.contains(domain)) {
+            throw new ServiceException("Tool-write draft domain \"" + domain + "\" is not a registered"
+                    + " write channel - only catalogued write capabilities settle through"
+                    + " \"mcp.review.confirm\"; check the capability name in the tool selection"
+                    + " dialog and submit again", BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("mcp.confirm.tool_write_domain_unsupported", domain);
+        }
+        if (input.projectId() == null) {
+            throw missingWriteFields(domain, "projectId");
+        }
+        Object payload;
+        String digest;
+        switch (domain) {
+            case "exec.start" -> {
+                requireBatchId(domain, input);
+                payload = new BatchDraftPayload(input.batchId(), input.envOverrides(),
+                        input.changedRefs(), null, operator);
+                digest = text("digest.exec.start", String.valueOf(input.batchId()),
+                        input.envOverrides() == null ? "" : text("note.exec.start.env"));
+            }
+            case "exec.pause", "exec.resume" -> {
+                requireBatchId(domain, input);
+                payload = new BatchDraftPayload(input.batchId(), null, null,
+                        input.expectedVersion(), operator);
+                String changeNote = versionNote(input.expectedVersion());
+                digest = text("digest." + domain, String.valueOf(input.batchId()), changeNote);
+            }
+            case "exec.rerun_failed" -> {
+                requireBatchId(domain, input);
+                payload = new BatchDraftPayload(input.batchId(), null, null, null, operator);
+                digest = text("digest.exec.rerun_failed", String.valueOf(input.batchId()));
+            }
+            case "report.center_generate" -> {
+                if (input.reportType() == null || input.scopeType() == null) {
+                    throw missingWriteFields(domain, input.reportType() == null ? "reportType" : "scopeType");
+                }
+                if (input.scopeType() == 3 && input.scopeId() == null) {
+                    throw missingWriteFields(domain, "scopeId");
+                }
+                toolWriteScopeDoor.assertDraftAllowed(input.scopeType(), operator);
+                // The generate service requires both period bounds; issuing a digest that
+                // promises a "default period" the landing then refuses is a false door, so
+                // the generic entry (reachable beyond the MCP shaping route) refuses here too.
+                if (isBlank(input.periodStart()) || isBlank(input.periodEnd())) {
+                    throw missingWriteFields(domain,
+                            isBlank(input.periodStart()) ? "periodStart" : "periodEnd");
+                }
+                payload = new ReportCenterDraftPayload(input.reportType(), input.scopeType(),
+                        input.scopeId(), input.periodStart(), input.periodEnd(), operator);
+                digest = text("digest.report.center_generate", reportTypeLabel(input.reportType()),
+                        scopeLabel(input.scopeType()),
+                        text("note.report.period.bounded", input.periodStart(), input.periodEnd()));
+            }
+            default -> {
+                payload = new ReportExportDraftPayload(input.projectId(), input.exportReportType(),
+                        Boolean.TRUE.equals(input.masked()), operator);
+                digest = text("digest.report.export", String.valueOf(input.projectId()),
+                        Boolean.TRUE.equals(input.masked())
+                                ? text("note.report.export.masked.on") : text("note.report.export.masked.off"),
+                        input.exportReportType() == null || input.exportReportType().isBlank()
+                                ? text("note.report.export.type.default")
+                                : text("note.report.export.type", input.exportReportType()));
+            }
+        }
+        return Response.builderSuccess(settlementService.issueGrant(
+                domain, serializeWrite(payload), digest, input.projectId(), operator));
     }
 
     @PostMapping("/confirm")
@@ -94,5 +190,56 @@ public class McpConfirmInternalController {
         digest.append("影响面：接受后脚本作为新版本落库、用例转「待评审」；"
                 + "拒绝则草案作废、零变更；未在有效期内确认时草案自动失效。");
         return digest.toString();
+    }
+
+    private static void requireBatchId(String domain, McpToolWriteDraftInput input) {
+        if (input.batchId() == null) {
+            throw missingWriteFields(domain, "batchId");
+        }
+    }
+
+    private static ServiceException missingWriteFields(String domain, String field) {
+        return new ServiceException("Tool-write draft for \"" + domain + "\" is missing the"
+                + " required field " + field + " - refill the parameter in the tool selection"
+                + " dialog and submit the draft again", BizErrorCode.VALIDATION_ERROR)
+                .withMessageKey("mcp.confirm.tool_write_fields_missing", domain, field);
+    }
+
+    private static String versionNote(Integer expectedVersion) {
+        return expectedVersion == null ? text("note.exec.version.unpinned")
+                : text("note.exec.version.expected", String.valueOf(expectedVersion));
+    }
+
+    private static String reportTypeLabel(Integer reportType) {
+        return reportType != null && reportType == 2 ? text("note.report.type.monthly")
+                : text("note.report.type.weekly");
+    }
+
+    private static String scopeLabel(Integer scopeType) {
+        if (scopeType != null && scopeType == 2) {
+            return text("note.report.scope.global");
+        }
+        return scopeType != null && scopeType == 3
+                ? text("note.report.scope.program") : text("note.report.scope.project");
+    }
+
+    private static boolean isBlank(String raw) {
+        return raw == null || raw.isBlank();
+    }
+
+    private String serializeWrite(Object payload) {
+        try {
+            return objectMapper.writeValueAsString(payload);
+        } catch (JsonProcessingException ex) {
+            throw new ServiceException("Tool-write draft could not be registered (payload"
+                    + " serialization failed), nothing changed: fix the payload shape per the"
+                    + " tool description and submit again", BizErrorCode.VALIDATION_ERROR)
+                    .withMessageKey("mcp.confirm.draft_payload_invalid");
+        }
+    }
+
+    private static String text(String key, Object... args) {
+        String pattern = ResourceBundle.getBundle(WRITE_BUNDLE).getString(key);
+        return args.length == 0 ? pattern : new MessageFormat(pattern).format(args);
     }
 }

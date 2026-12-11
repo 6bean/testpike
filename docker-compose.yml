@@ -17,6 +17,11 @@ x-app-environment: &app-env
   RABBITMQ_USERNAME: "${RABBITMQ_USERNAME:-testpike}"
   RABBITMQ_PASSWORD: "${RABBITMQ_PASSWORD:-testpike_dev}"
   MQ_VHOST: "${MQ_VHOST:-/}"
+  # Per-instance JVM heap budget for the container tier. The image entrypoint
+  # expands $JAVA_OPTS; the dev-stack launcher resolves TP_JVM_XMX_MB and its
+  # per-module overrides itself, so only the shared key is mapped here.
+  # Unset = shipped image defaults (no cap injected). Range 256-4096 MB.
+  JAVA_OPTS: "${TP_JVM_XMX_MB:+-Xmx${TP_JVM_XMX_MB}m}"
   S3_ENDPOINT: "http://${TP_CONTAINER_PREFIX:-testpike}-seaweedfs:8333"
   # S3 wiring for the app tier; defaults mirror the storage gateway block
   # (single source). Real values come from the install .env at runtime.

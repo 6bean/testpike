@@ -114,7 +114,12 @@ def test_appauto_engine_center_page(page, collectors):
         expect(page.locator('[data-test="engine-health-row-MOBILEWRIGHT"]')).to_be_visible()
         expect(page.locator('[data-test="engine-health-row-HYPIUM"]')).to_contain_text("已下架")
         expect(page.locator('[data-test="engine-health-summary"]')).to_contain_text("全绿")
-        expect(page.locator('[data-test="engine-health-ai-note"]')).to_contain_text("ai.appauto.env-doctor")
+        doctor_on = sql("SELECT config_value FROM tp_sys_config WHERE config_key='ai.appauto.env-doctor'") == "1"
+        note = page.locator('[data-test="engine-health-ai-note"]')
+        if doctor_on:  # explicit two-branch spectrum: rendered locale sentence, not the raw key
+            expect(note).to_contain_text("AI 诊断已开启")  # no-cjk-keep: rendered zh locale note is the assertion subject
+        else:
+            expect(note).to_contain_text("ai.appauto.env-doctor")
         expect(page.locator('[data-test="engine-health-caliber"]')).to_contain_text("覆盖缺口")
         resp = api.get("/api/v1/appauto/engines/health", params={"includeDisabled": "true"})
         assert resp.status_code == 200, f"体检口响应码异常: {resp.status_code}"
@@ -125,7 +130,7 @@ def test_appauto_engine_center_page(page, collectors):
             assert set(r.keys()) == {"code", "name", "enabled", "onlineExecutors",
                                      "readyExecutors", "blockingItems", "aiDoctorEnabled"}, \
                 f"体检视图字段镜像漂移: {sorted(r.keys())}"
-            assert r["aiDoctorEnabled"] is False, "V154 键默认关，桥面禁伪造开"
+            assert r["aiDoctorEnabled"] is doctor_on, "体检桥面 aiDoctorEnabled 必须等值出厂开关现值（同源投影，禁第二套判定）"  # no-cjk-keep: rendered zh assertion message
 
         assert_no_errors(collectors, "appauto engine center page")
     finally:

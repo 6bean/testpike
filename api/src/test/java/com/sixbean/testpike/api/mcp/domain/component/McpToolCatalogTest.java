@@ -14,10 +14,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class McpToolCatalogTest {
 
-    private final McpToolCatalog catalog = new McpToolCatalog();
+    private final McpToolCatalog catalog = McpToolSeedFixture.catalog();
 
     @Test
-    void 工具二十二件齐备名称精确() {
+    void toolFaceIsTwentySixToolsWithExactNames() {
         Set<String> names = catalog.all().stream()
                 .map(McpToolDefinition::name)
                 .collect(Collectors.toSet());
@@ -28,8 +28,10 @@ class McpToolCatalogTest {
                 "doc.upload", "doc_task.poll", "doc_task.cancel",
                 "gen.cases_from_requirement", "script.writeback", "mcp.review.confirm",
                 "exec.run", "exec.status", "exec.cancel", "report.fetch",
-                "tokens.usage"), names);
-        assertEquals(22, catalog.all().size());
+                "tokens.usage",
+                "list_capabilities", "search_capabilities", "describe_capability",
+                "invoke_capability"), names);
+        assertEquals(26, catalog.all().size());
     }
 
     @Test
@@ -114,6 +116,12 @@ class McpToolCatalogTest {
                         "list_mock_spaces", "inspect_mock_hits", "tokens.usage" -> {
                     assertFalse(tool.writeTool(), "只读工具误标写: " + tool.name());
                     assertEquals("mcp.read", tool.requiredScope());
+                }
+                case "list_capabilities", "search_capabilities", "describe_capability",
+                        "invoke_capability" -> {
+                    assertFalse(tool.writeTool(), "discovery answer must be read-only: " + tool.name());
+                    assertEquals("mcp.discover", tool.requiredScope(),
+                            "discovery answers come from the registry doors, not a local snapshot");
                 }
                 case "doc.upload", "doc_task.cancel" -> {
                     assertTrue(tool.writeTool(), "写工具标记缺失: " + tool.name());

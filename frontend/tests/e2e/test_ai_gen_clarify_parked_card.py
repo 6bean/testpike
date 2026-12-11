@@ -124,8 +124,13 @@ def test_ai_gen_parked_card_answer_resumes(logged_in, collectors, api_client, un
         page.locator('[data-test="chat-clarify-option-0"]').click()
         expect(card).to_be_hidden(timeout=MOUNT_BUDGET_MS)
 
-        resumed = sql_query(f"SELECT status FROM tp_ai_task WHERE id = {task_id}")
-        assert resumed.strip() == "1", f"task must return to queued through the state machine: {resumed!r}"
+        resumed = sql_query(f"SELECT status FROM tp_ai_task WHERE id = {task_id}").strip()
+        # Parked=6; 1=queued, 2=running. One press must move the task out of the
+        # parked state through the state machine; landing straight in running is
+        # the worker picking it up, not a defect.
+        assert resumed in ("1", "2"), (
+            f"one option press must un-park the task into the queue or running, "
+            f"never leave it parked: {resumed!r}")
         answered = sql_query(
             "SELECT count(*) FROM tp_ai_task_event"
             f" WHERE job_kind = '{JOB_KIND}' AND job_ref = '{task_id}'"

@@ -26,17 +26,44 @@ REPO_ROOT="${REPO_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
 # full-spectrum window: api 36, mock 67, admin 105, core 175, ai-service 245
 # MiB. The ceilings below leave 2-4x the measured working set, and the whole
 # stack's worst case becomes ~3.3 GiB instead of 18 GiB unbounded.
-# Precedence: TP_JAVA_OPTS_<MODULE> > TP_JAVA_OPTS > these defaults. Both
-# overrides are deliberate acts: raise one when a window proves the module's
-# ceiling short (e.g. big-document extraction), never as a blanket shrug.
+# Precedence: TP_JAVA_OPTS_<MODULE> > TP_JAVA_OPTS > TP_JVM_XMX_MB_<MODULE> >
+# TP_JVM_XMX_MB > these defaults. Both raw overrides are deliberate acts:
+# raise one when a window proves the module's ceiling short (e.g.
+# big-document extraction), never as a blanket shrug. The budget keys carry
+# only the number (MB, 256..4096) so an install sizes every JVM from one
+# .env face without spelling flags; hot update = edit .env, then restart
+# the stack. An out-of-range value refuses the launch before java starts.
 TP_JAVA_COMMON="${TP_JAVA_COMMON:--XX:TieredStopAtLevel=1}"
+TP_JVM_XMX_FLOOR=256
+TP_JVM_XMX_CEIL=4096
+TP_JVM_STACK_MODULES="admin api core ai-service mock-server"
+
+tp_xmx_guard() { # value key-literal module -> 0 when a usable heap budget
+    local value="$1" key="$2" module="$3"
+    case "$value" in
+        ''|*[!0-9]*) : ;;
+        *) [ "$value" -ge "$TP_JVM_XMX_FLOOR" ] && [ "$value" -le "$TP_JVM_XMX_CEIL" ] && return 0 ;;
+    esac
+    printf 'JVM heap budget refused for %s: key %s is set to "%s", outside the supported range %s-%s MB. Fix the value in the install .env (repo .env, or the chain slot env file for parallel chains), then restart the stack (the window recipe or tools/ops/e2e_slot_stack.sh) to apply it. Unsetting both TP_JVM_XMX_MB and TP_JVM_XMX_MB_<MODULE> restores the shipped per-module defaults.\n' \
+        "$module" "$key" "$value" "$TP_JVM_XMX_FLOOR" "$TP_JVM_XMX_CEIL" >&2
+    return 1
+}
 
 tp_java_opts_for() { # module -> JVM flags for that module's JVM
-    local module="$1" key override
+    local module="$1" key override xkey xmx
     key="TP_JAVA_OPTS_$(printf '%s' "$module" | tr 'a-z-' 'A-Z_')"
     override="${!key:-}"
     if [ -n "$override" ]; then printf '%s' "$override"; return; fi
     if [ -n "${TP_JAVA_OPTS:-}" ]; then printf '%s' "$TP_JAVA_OPTS"; return; fi
+    xkey="TP_JVM_XMX_MB_$(printf '%s' "$module" | tr 'a-z-' 'A-Z_')"
+    if [ -n "${!xkey:-}" ]; then
+        tp_xmx_guard "${!xkey}" "$xkey" "$module" || return 8
+        printf '%s' "$TP_JAVA_COMMON -Xmx${!xkey}m"; return
+    fi
+    if [ -n "${TP_JVM_XMX_MB:-}" ]; then
+        tp_xmx_guard "$TP_JVM_XMX_MB" "TP_JVM_XMX_MB" "$module" || return 8
+        printf '%s' "$TP_JAVA_COMMON -Xmx${TP_JVM_XMX_MB}m"; return
+    fi
     case "$module" in
         # Request/response bridge: controllers plus Feign pass-through, no
         # large in-memory buffers. 105 MiB measured, 512 MiB ceiling.
@@ -54,6 +81,26 @@ tp_java_opts_for() { # module -> JVM flags for that module's JVM
         # Unknown module: middle of the road rather than a 3.6 GiB ceiling.
         *)           printf '%s' "$TP_JAVA_COMMON -Xms256m -Xmx1g" ;;
     esac
+}
+
+# Budget ledger for install-side reporting (resource_tiers.py consumes it):
+# one "module mb" row per JVM service of a stack, resolved through the SAME
+# tp_java_opts_for precedence above — never a second copy of the numbers
+# (R40). A module whose budget key is refused prints "module refused" so
+# the ledger reports the refusal honestly instead of folding it to a value.
+tp_jvm_budget_ledger() {
+    local m opts v unit
+    for m in $TP_JVM_STACK_MODULES; do
+        if ! opts=$(tp_java_opts_for "$m" 2>/dev/null); then
+            printf '%s refused\n' "$m"
+            continue
+        fi
+        v=$(printf '%s' "$opts" | sed -n 's/.*-Xmx\([0-9][0-9]*\)\([gm]\).*/\1\2/p' | head -1)
+        unit="${v##*[0-9]}"
+        v="${v%[gm]}"
+        [ "$unit" = "g" ] && v=$((v * 1024))
+        printf '%s %s\n' "$m" "${v:-unknown}"
+    done
 }
 
 # Continuous-log governance : one service = one role log, and every
@@ -136,14 +183,18 @@ tp_ensure_jar() { # module -> prints jar path on stdout ONLY (status notes go to
     tp_jar "$1"
 }
 
-# The resident traffic plane must always pin the shared inspector fixture
-# space, otherwise every mock E2E door reads a "no space loaded" 503 and
-# the ledger provenance rows never land (t366e3c env-staleness incident,
-# ). Callers may override by passing the flags explicitly; the
-# space key and core base stay hot-configurable through the environment.
-# One injection helper feeds both launch channels (nohup and transient
-# unit) so a unit-launched mock server gets the same defaults without a
-# second copy of the logic.
+# Mock traffic plane launch defaults. The loader serves EVERY published space
+# when no handle is named (multi-space mode), which is what the platform
+# promises: a space published on the mock pages must answer on the traffic
+# plane without touching any launcher. Naming one handle through
+# TP_RESIDENT_SPACE_KEY switches the plane back to the historical single-space
+# mode and every other space answers 503 "no rule snapshot pinned" — that is
+# only ever correct for a fixture window that deliberately isolates one space,
+# never for the resident plane (field report: a resident plane started with a
+# pinned fixture handle made the cards of every other space dead).
+# One injection helper feeds both launch channels (nohup and transient unit)
+# so a unit-launched mock server gets the same defaults without a second copy
+# of the logic.
 tp_mock_default_args() { # [already-passed extra args...] -> one flag per line
     case "$*" in
         *mock.load.space-key*) : ;;
@@ -176,7 +227,12 @@ tp_start() { # module port logfile [extra spring args...]
     boot_anchor="$(tp_log_anchor "$log")"
     jar="$(tp_ensure_jar "$module")" || return 1
     [ -n "$jar" ] || { echo "LAUNCH_ABORT $module produced no jar" >&2; return 1; }
-    ( cd "$REPO_ROOT" && nohup java $(tp_java_opts_for "$module") -jar "$jar" \
+    # Heap-budget rc gate: command substitution alone would swallow a
+    # refusal (tp_java_opts_for rc=8) and boot java with NO cap — fail-open.
+    local jvm_opts
+    jvm_opts="$(tp_java_opts_for "$module")" \
+        || { echo "LAUNCH_ABORT $module JVM heap budget refused (see message above)" >&2; return 1; }
+    ( cd "$REPO_ROOT" && nohup java $jvm_opts -jar "$jar" \
         --server.port="$port" "$@" >> "$log" 2>&1 & )
     echo "$module launched via jar (port=$port log=$log jar=$jar)"
     sleep 2
@@ -425,21 +481,20 @@ tp_start_unit() { # module port logfile [extra spring args...]
             # ReadTimeout (slot6, 2026-11-27: core booted 11:46, jar rebuilt
             # 12:35). Restart the tree-owned unit instead of skipping it.
             echo "$module unit stale (jar rebuilt after pid $_pid booted) — restarting $unit"
-            if systemctl --user show "$unit" -p ExecStart --value 2>/dev/null | grep -qF "'$jar'"; then
-                tp_roll_if_needed "$log"
-                boot_anchor="$(tp_log_anchor "$log")"
-                systemctl --user restart "$unit" >/dev/null 2>&1 \
-                  || { echo "LAUNCH_ABORT restart $unit failed (see $log)" >&2; return 1; }
-                sleep 2
-                tp_wait_boot "$module" "$port" "$log" "$boot_anchor" "$unit"
-                return $?
-            fi
-            echo "$module unit $unit ExecStart pins a different jar — retiring it for a fresh launch"
-            systemctl --user stop "$unit" >/dev/null 2>&1 || true
-            systemctl --user reset-failed "$unit" >/dev/null 2>&1 || true
-        else
+            tp_reseat_unit "$module" "$unit" "$jar" "$log" "$port"
+            _rc=$?
+            [ "$_rc" -eq 200 ] || return "$_rc"
+        elif tp_probe_http "$port" "${TP_HEALTH_PATH:-/actuator/health}"; then
             echo "$module unit already active: $unit"
             return 0
+        else
+            # "active" is not "serving": a plane killed by a peer teardown is
+            # still unreaped when the next fixture calls in, so probe the port
+            # instead of returning a blind success (dead 18085 evidence above).
+            echo "$module unit active but port $port not serving — restarting $unit"
+            tp_reseat_unit "$module" "$unit" "$jar" "$log" "$port"
+            _rc=$?
+            [ "$_rc" -eq 200 ] || return "$_rc"
         fi
     fi
     tp_precheck_port_free "$module" "$port" || return 1
@@ -460,13 +515,48 @@ tp_start_unit() { # module port logfile [extra spring args...]
     # boot verdict reads — a journal-only message would make "read the log tail"
     # blind to exactly the failure class this rule exists to catch.
     systemd-run --user --collect --unit="$unit" /usr/bin/env bash -c \
-        "{ cd '$REPO_ROOT' && . '$REPO_ROOT/tools/ops/load_chain_env.sh' && { [ -z '${TP_SLOT_ENV}' ] || [ ! -f '${TP_SLOT_ENV}' ] || . '${TP_SLOT_ENV}'; } && . '$REPO_ROOT/tools/ops/service_launcher.sh' && { tp_precheck_required_env '$module' || exit 9; } && exec java \$(tp_java_opts_for '$module') -jar '$jar' --server.port='$port' $*; } >> '$log' 2>&1" \
+        "{ cd '$REPO_ROOT' && . '$REPO_ROOT/tools/ops/load_chain_env.sh' && { [ -z '${TP_SLOT_ENV}' ] || [ ! -f '${TP_SLOT_ENV}' ] || . '${TP_SLOT_ENV}'; } && . '$REPO_ROOT/tools/ops/service_launcher.sh' && { tp_precheck_required_env '$module' || exit 9; } && { tp_jvm_opts=\$(tp_java_opts_for '$module') || exit 8; } && exec java \$tp_jvm_opts -jar '$jar' --server.port='$port' $*; } >> '$log' 2>&1" \
         >/dev/null 2>&1 || { echo "LAUNCH_ABORT $module transient unit spawn failed" >&2; return 1; }
     echo "$module launched via transient unit $unit (port=$port log=$log)"
     sleep 2
     systemctl --user is-active "$unit" >/dev/null \
       || { echo "LAUNCH_ABORT unit $unit not active (see $log)" >&2; return 1; }
     tp_wait_boot "$module" "$port" "$log" "$boot_anchor" "$unit"
+}
+
+# Port liveness probe for units that report "active". systemctl says a unit
+# was not reaped, not that its socket answers: between SIGTERM delivery and
+# systemd reaping (and after a peer-worker teardown kills a resident plane)
+# is-active stays true while the port is already dead, so a blind success
+# return folds a dead plane into a successful start (2026-12-10 evidence:
+# mock unit booted 14:45:26, SIGTERM 14:46:05, launcher still returned
+# "already active" rc=0 over a dead 18085).
+tp_probe_http() { # port [path] -> 0 when the endpoint answers HTTP 200
+    local port="$1" path="${2:-/}"
+    [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 \
+        "http://127.0.0.1:${port}${path}" 2>/dev/null)" = "200" ]
+}
+
+# Shared re-seat path for both staleness axes in tp_start_unit (jar moved on,
+# or the port stopped answering): restart when the unit's ExecStart pins this
+# jar, otherwise retire it so the caller launches fresh. rc 0/1 = restarted
+# with the boot verdict reported; rc 200 = unit retired, relaunch requested.
+tp_reseat_unit() { # module unit jar log port
+    local module="$1" unit="$2" jar="$3" log="$4" port="$5" boot_anchor
+    if [ -n "$jar" ] \
+       && systemctl --user show "$unit" -p ExecStart --value 2>/dev/null | grep -qF "'$jar'"; then
+        tp_roll_if_needed "$log"
+        boot_anchor="$(tp_log_anchor "$log")"
+        systemctl --user restart "$unit" >/dev/null 2>&1 \
+          || { echo "LAUNCH_ABORT restart $unit failed (see $log)" >&2; return 1; }
+        sleep 2
+        tp_wait_boot "$module" "$port" "$log" "$boot_anchor" "$unit"
+        return $?
+    fi
+    echo "$module unit $unit ExecStart pins a different jar — retiring it for a fresh launch"
+    systemctl --user stop "$unit" >/dev/null 2>&1 || true
+    systemctl --user reset-failed "$unit" >/dev/null 2>&1 || true
+    return 200
 }
 
 # Resident mock-server on the transient-unit channel: a nohup launch shares
@@ -532,7 +622,24 @@ tp_stop_fixture_station_unit() { # window-close reclaim, only this chain's unit 
 tp_start_vite_unit() { # port logfile
     local port="$1" log="$2" unit
     unit="tp-svc-vite-$port"
-    systemctl --user is-active "$unit" >/dev/null 2>&1 && { echo "vite unit already active: $unit"; return 0; }
+    if systemctl --user is-active "$unit" >/dev/null 2>&1; then
+        # Same serving-probe contract as tp_start_unit: report a unit ready
+        # only when its port answers, restart when it is unreaped but silent.
+        if tp_probe_http "$port" "/"; then
+            echo "vite unit already active: $unit"
+            return 0
+        fi
+        echo "vite unit active but port $port not answering — restarting $unit"
+        systemctl --user restart "$unit" >/dev/null 2>&1 \
+          || { echo "LAUNCH_ABORT restart vite unit $unit failed (see $log)" >&2; return 1; }
+        _vite_deadline=$(( $(date +%s) + ${TP_VITE_ACTIVE_PROBE_S:-30} ))
+        while [ "$(date +%s)" -lt "$_vite_deadline" ]; do
+            tp_probe_http "$port" "/" && { echo "vite unit recovered: $unit"; return 0; }
+            sleep 1
+        done
+        echo "LAUNCH_ABORT vite unit $unit still not answering on port $port (see $log)" >&2
+        return 1
+    fi
     [ -n "$TP_NODE_BIN" ] || { echo "LAUNCH_ABORT node binary not resolved for vite unit" >&2; return 1; }
     [ -d "$REPO_ROOT/frontend" ] || { echo "LAUNCH_ABORT frontend dir missing under $REPO_ROOT" >&2; return 1; }
     # The transient unit does not inherit the caller's environment, and a

@@ -77,7 +77,10 @@ def test_pinned_panel_badge_counts_undecided_and_one_key_reaches_review(page, co
         # Show every seeded row at once, then check them all through the
         # header select-all (the panel must survive the worst scale).
         page.locator('[data-test="case-pagination"] .el-pagination__sizes .el-select').click()
-        page.locator('.el-select-dropdown__item').filter(has_text="50").first.click()
+        # Scope to the open dropdown only: a page-wide item locator also
+        # matches stale hidden options of other selects (they carry
+        # aria-selected=true), which never become visible and stall the click.
+        page.locator('.el-select-dropdown:visible .el-select-dropdown__item').filter(has_text="50").first.click()
         expect(page.locator('[data-test="case-table"] .el-table__body tr.el-table__row')).to_have_count(CASE_COUNT, timeout=15000)
         # EP renders the header through table.el-table__header (the former
         # `.el-table__head` path never existed on the DOM); select-all parks

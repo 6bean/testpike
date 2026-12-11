@@ -276,7 +276,7 @@ public class CtxDistillServiceImpl implements CtxDistillService {
                     SELECT r.id AS "id", c.project_id AS "projectId",
                            COALESCE(r.remark, '') AS "detail"
                     FROM tp_review_log r
-                    JOIN tp_case c ON c.id = r.case_id
+                    JOIN tp_test_case c ON c.id = r.case_id
                     WHERE r.id > :after AND r.action IN ('reject', 'need_change')
                     ORDER BY r.id
                     LIMIT :batchLimit""", params);

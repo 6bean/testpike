@@ -183,12 +183,16 @@ def test_f8_execution_center_tasks(logged_in, api_client, collectors, uniq):
     option.click()
 
     expect(page.locator('[data-test="exec-task-table"]')).to_be_visible(timeout=15000)
-    expect(page.locator('[data-test="exec-task-table"] tbody tr')).to_have_count(1)
-    row = page.locator('[data-test="exec-task-table"] tbody tr').first
-    expect(row).to_contain_text(f"#{etid}")
-    expect(row).to_contain_text("成功")
+    # Shipped contract: the center lists every executor task of the project and
+    # renders a per-row type badge, and the generation pipeline dispatches its
+    # pre-login page survey through the same channel, so explore rows legitimately
+    # share this table. Pin the trial-run row itself (unique task id) instead of
+    # a whole-table count; realignment precedent: commit 41069fc45.
+    rows = page.locator('[data-test="exec-task-table"] tbody tr').filter(has_text=f"#{etid}")
+    expect(rows).to_have_count(1)
+    expect(rows.first).to_contain_text("成功")  # no-cjk-keep: E2E expects the shipped zh-locale status label
 
-    page.locator('[data-test="exec-task-detail"]').first.click()
+    rows.first.locator('[data-test="exec-task-detail"]').click()
     expect(page.locator('[data-test="exec-detail-dialog"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     expect(page.locator('[data-test="exec-detail-dialog"] [data-test="exec-task-status"]')).to_contain_text("成功")
     expect(page.locator('[data-test="exec-detail-dialog"] [data-test="exec-timeline"] tbody tr')).to_have_count(

@@ -2,6 +2,8 @@ package com.sixbean.testpike.admin.token.infrastructure.remote.client;
 
 import com.sixbean.testpike.admin.token.api.dto.ApiTokenCreateRequest;
 import com.sixbean.testpike.admin.token.api.dto.ApiTokenCreatedView;
+import com.sixbean.testpike.admin.token.api.dto.McpToolCatalogItem;
+import com.sixbean.testpike.admin.token.api.dto.ApiTokenUpdateRequest;
 import com.sixbean.testpike.admin.token.api.dto.ApiTokenUsageView;
 import com.sixbean.testpike.admin.token.api.dto.ApiTokenView;
 import com.sixbean.testpike.common.client.RestClientInvoker;
@@ -39,6 +41,27 @@ public class RestApiTokenClient implements ApiTokenClient {
     }
 
     @Override
+    public ApiTokenView detail(long id, long operatorId) {
+        return call(HttpMethod.GET, "/internal/api-tokens/" + id, null,
+                new ParameterizedTypeReference<Response<ApiTokenView>>() {
+                }, operatorId);
+    }
+
+    @Override
+    public ApiTokenView update(long id, long operatorId, ApiTokenUpdateRequest request) {
+        return call(HttpMethod.PUT, "/internal/api-tokens/" + id, request,
+                new ParameterizedTypeReference<Response<ApiTokenView>>() {
+                }, operatorId);
+    }
+
+    @Override
+    public ApiTokenCreatedView rotate(long id, long operatorId) {
+        return call(HttpMethod.POST, "/internal/api-tokens/" + id + "/rotate", null,
+                new ParameterizedTypeReference<Response<ApiTokenCreatedView>>() {
+                }, operatorId);
+    }
+
+    @Override
     public void revoke(long id, long operatorId) {
         call(HttpMethod.DELETE, "/internal/api-tokens/" + id + "/revoke", null,
                 new ParameterizedTypeReference<Response<Void>>() {
@@ -51,6 +74,15 @@ public class RestApiTokenClient implements ApiTokenClient {
         // logged-in operator so core decides ownership/read-through alone.
         return call(HttpMethod.GET, "/internal/mcp-tokens/" + tokenId + "/usage", null,
                 new ParameterizedTypeReference<Response<ApiTokenUsageView>>() {
+                }, operatorId);
+    }
+
+    @Override
+    public List<McpToolCatalogItem> mcpToolCatalog(long operatorId) {
+        // Same registry the external MCP face serves tools/list from (core
+        // /internal/mcp-tools/definitions): the bridge forwards, no second list.
+        return call(HttpMethod.GET, "/internal/mcp-tools/definitions", null,
+                new ParameterizedTypeReference<Response<List<McpToolCatalogItem>>>() {
                 }, operatorId);
     }
 

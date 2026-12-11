@@ -21,7 +21,8 @@ import uuid
 import httpx
 import pytest
 from conftest import (ADMIN_PASSWORD, API_BASE, BASE_URL, api_login,
-                      assert_no_errors, MOUNT_BUDGET_MS)
+                      assert_no_errors, click_after_mount, fill_after_mount,
+                      MOUNT_BUDGET_MS)
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(420)
@@ -91,7 +92,7 @@ def test_element_library_full_spectrum(page, collectors, uniq):
         # -- 1. worst-scale pagination: 20 rows on page 1, 10 on page 2 ------
         expect(page.locator(ROWS_SEL)).to_have_count(20, timeout=MOUNT_BUDGET_MS)
         expect(page.locator("[data-test='element-pagination']")).to_be_visible()
-        page.locator("[data-test='element-pagination'] .btn-next").first.click()
+        click_after_mount(page.locator("[data-test='element-pagination'] .btn-next").first)
         expect(page.locator(ROWS_SEL)).to_have_count(10, timeout=MOUNT_BUDGET_MS)
         assert "page=2" in page.url, f"page state missing from URL: {page.url}"
 
@@ -102,7 +103,7 @@ def test_element_library_full_spectrum(page, collectors, uniq):
         expect(page.locator(ROWS_SEL)).to_have_count(10, timeout=MOUNT_BUDGET_MS)
 
         # -- 3. type filter narrows to the real OCR set and survives reload --
-        page.locator("[data-test='element-keyword']").fill(f"E{uniq}-")
+        fill_after_mount(page.locator("[data-test='element-keyword']"), f"E{uniq}-")
         page.locator("[data-test='element-type-filter']").click()
         page.locator(".el-select-dropdown__item", has_text="OCR").last.click()
         page.locator("[data-test='element-query-btn']").click()
@@ -116,7 +117,7 @@ def test_element_library_full_spectrum(page, collectors, uniq):
         expect(page.locator(ROWS_SEL)).to_have_count(10, timeout=MOUNT_BUDGET_MS)
 
         # -- 4. create through the dialog, then reload persistence -----------
-        page.locator("[data-test='element-reset-btn']").click()
+        click_after_mount(page.locator("[data-test='element-reset-btn']"))
         expect(page.locator(ROWS_SEL)).to_have_count(20, timeout=MOUNT_BUDGET_MS)
         new_name = f"Created{uniq}"
         page.locator("[data-test='element-create-btn']").click()
@@ -141,7 +142,7 @@ def test_element_library_full_spectrum(page, collectors, uniq):
 
         # -- 5. rename via edit dialog -> reload persists --------------------
         renamed = f"Renamed{uniq}"
-        page.locator("[data-test='element-edit-btn']").first.click()
+        click_after_mount(page.locator("[data-test='element-edit-btn']").first)
         expect(page.locator("[data-test='element-form-dialog']")).to_be_visible()
         page.locator("[data-test='element-form-name']").fill(renamed)
         page.locator("[data-test='element-form-save']").click()
@@ -151,7 +152,7 @@ def test_element_library_full_spectrum(page, collectors, uniq):
         expect(page.locator("[data-test='element-name']")).to_have_count(1, timeout=MOUNT_BUDGET_MS)
 
         # -- 6. delete through the confirm box -> gone from DOM and API ------
-        page.locator("[data-test='element-delete-btn']").first.click()
+        click_after_mount(page.locator("[data-test='element-delete-btn']").first)
         page.locator(".el-message-box__btns .el-button--primary").click()
         expect(page.locator(".el-message--success").last).to_be_visible(timeout=8000)
         page.goto(f"{BASE_URL}/#/appauto/elements?projectId={pid}&keyword={renamed}",

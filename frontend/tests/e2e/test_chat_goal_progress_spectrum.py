@@ -9,11 +9,13 @@ from chat_spectrum_support import (
     inject_token,
     journal_goal_ledger,
     purge_project,
+    reap_provider_stubs,
     seed_project,
     send_unambiguous,
     sql_query,
     wait_assistant_sealed,
     wait_session_opened,
+    wire_chatstream_stub,
 )
 from playwright.sync_api import expect
 
@@ -35,6 +37,10 @@ def test_chat_goal_card_survives_reload_and_closes_honestly(
     reload shows no fake card."""
     pid = seed_project(api_client, uniq, "GOALCARD")
     try:
+        # Bind the scratch project to the provider-position stub BEFORE any
+        # turn: left unbound the run falls through to the real default model
+        # row, which answers unpredictably and hijacks the ledger probes.
+        wire_chatstream_stub(pid, uniq)
         inject_token(page)
         warm_chat_route(page, f"{BASE_URL}/#/ai/chat?projectId={pid}")
         expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
@@ -107,6 +113,7 @@ def test_chat_goal_card_survives_reload_and_closes_honestly(
         expect(page.locator('[data-test="chat-goal-card"]')).to_have_count(0)
         assert_no_errors(collectors, "a fully closed ledger keeps an honest card-free reload")
     finally:
+        reap_provider_stubs()
         purge_project(api_client, pid)
 
 
@@ -121,6 +128,12 @@ def test_chat_goal_auto_continuation_is_visible_without_typing(
     pid = seed_project(api_client, uniq, "GOALAUTO")
     try:
         _set_sys_config_value(CAP_KEY, "1")
+        # The attribution door makes the stub answer self-report the
+        # carry-on frame line exactly like a model following the published
+        # clause; without it the gate honestly refuses to carry the ledger
+        # and the continuation frames this spectrum asserts could never land.
+        wire_chatstream_stub(pid, f"AUTO{uniq}", first_frame_delay_s=8,
+                             goal_attribution="carry_on")
         inject_token(page)
         warm_chat_route(page, f"{BASE_URL}/#/ai/chat?projectId={pid}")
         expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
@@ -162,4 +175,5 @@ def test_chat_goal_auto_continuation_is_visible_without_typing(
         assert_no_errors(collectors, "the sealed answer survives the reload")
     finally:
         _set_sys_config_value(CAP_KEY, "3")
+        reap_provider_stubs()
         purge_project(api_client, pid)

@@ -108,7 +108,10 @@ def test_skill_approve_denied(logged_in, collectors, api_client, uniq):
         assert r.status_code == 403, f"无审批键直调 approve 应 403: {r.status_code} {r.text[:300]}"
         body = r.json()
         assert body.get("code") == "40301", f"业务码应 40301: {body}"
-        assert "管理员" in body.get("msg", ""), f"403 应人话点名: {body}"
+        # Localized refusal contract: the envelope carries the stable message_key
+        # (server never renders bilingual text, the frontend locale renders it).
+        assert body.get("message_key") == "admin.skillSystemLevelAdmin", \
+            f"403 must carry the localized refusal key: {body}"
 
         page = inject_user_token(logged_in, username, "Test@12345")
         page.reload(wait_until="domcontentloaded")

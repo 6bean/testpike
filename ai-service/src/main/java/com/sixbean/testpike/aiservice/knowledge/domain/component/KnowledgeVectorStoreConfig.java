@@ -60,10 +60,15 @@ public class KnowledgeVectorStoreConfig {
             throw new IllegalStateException(
                     "The configured embedding dimension does not match the vector table column:"
                             + " expected " + expectedDimension + " (llm.embedding.dimension),"
-                            + " actual vector(" + actual + "); switching the embedding model"
-                            + " requires rebuilding the vector table (" + schemaName + "."
-                            + tableName + "): vectors are regenerable from source data, trigger"
-                            + " the full rebuild entry, then re-run the ingest pipeline");
+                            + " actual vector(" + actual + ") on " + schemaName + "."
+                            + tableName + ". The rebuild endpoint is unreachable while startup"
+                            + " is blocked, so repair on disk: run `python3 scripts/chain_slot.py"
+                            + " align-vector --database <db> --dimension " + expectedDimension + "`"
+                            + " (db name = path segment of the jdbc url). It switches an empty"
+                            + " vector table in place; when vectors exist it reports their count"
+                            + " and refuses, because old vectors must go through the full rebuild"
+                            + " + re-ingest ledger (vectors are regenerable from source data)."
+                            + " Then re-run the ingest pipeline.");
         }
     }
 }

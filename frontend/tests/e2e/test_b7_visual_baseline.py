@@ -226,8 +226,10 @@ def test_b7_visual_baseline_permission_negative(page, collectors, api_client, un
         assert r.status_code == 403, f"开发确认应 403，实际 {r.status_code}: {r.text[:200]}"
         body = r.json()
         assert str(body.get("code")) == "40301", f"业务码应 40301: {body}"
-        assert ("权限" in str(body.get("msg")) or "管理员" in str(body.get("msg"))), \
-            f"403 人话缺失: {body}"
+        # Interceptor refusals name the permission point in the payload (same
+        # key-anchor form as the recycle-bin precedent in test_s07_skill_recycle).
+        assert "perm:script:visual-assert" in r.text, \
+            f"403 must name the permission point: {r.text[:200]}"
         r2 = httpx.post(f"{API_BASE}/visual-baselines/{pending1}/reject",
                         headers=headers, timeout=15)
         assert r2.status_code == 403, f"开发拒绝应 403，实际 {r2.status_code}: {r2.text[:200]}"

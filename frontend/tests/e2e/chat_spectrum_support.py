@@ -46,6 +46,40 @@ INPUT = '[data-test="chat-dock-input"]'
 # ---------------------------------------------------------------------------
 _LIVE_PW_SESSIONS: list = []
 
+# ---------------------------------------------------------------------------
+# Provider-stub registry (R40 single source).
+# Chat spectra that must NOT fall through to the real default model bind
+# their scratch project to a provider-position stub (wire_chatstream_stub),
+# launch the stub process and append it here; every spectrum reaps them in
+# its finally so a survivor never holds the stub port for the next one.
+# ---------------------------------------------------------------------------
+LIVE_STUBS: list = []
+
+
+def wire_chatstream_stub(pid: int, uniq: str, first_frame_delay_s: float = 0,
+                         chunk_gap_s: float = 0, goal_attribution: str = ""):
+    """Bind a scratch project to the provider-position chatstream stub.
+
+    Thin delegation door: the real wiring lives in test_ai_chat_page (the
+    family's owner module) and is imported lazily to keep module load free
+    of test-to-test cycles. Kept here so every chat spectrum reaches the
+    stub through this ONE module instead of re-typing the binding.
+    """
+    from test_ai_chat_page import wire_chatstream_stub as _wire
+    stub = _wire(pid, uniq, first_frame_delay_s, chunk_gap_s, goal_attribution)
+    LIVE_STUBS.append(stub)
+    return stub
+
+
+def reap_provider_stubs():
+    """Terminate every tracked stub process and empty the registry."""
+    for stub in LIVE_STUBS:
+        try:
+            stub.terminate()
+        except Exception:  # noqa: BLE001,S110
+            pass
+    LIVE_STUBS.clear()
+
 
 def bind_playwright_session(session) -> None:
     if not any(session is s for s in _LIVE_PW_SESSIONS):
@@ -124,6 +158,28 @@ def wait_streaming_message(api_deadline_s, pid):
     raise AssertionError("no streaming assistant block appeared for the live run")
 
 
+def wait_first_delta(msg_id, deadline_s=60.0):
+    """Block until the live run journals its first content delta on the ledger.
+
+    The suggestion strip renders only on a sealed turn that carries answer
+    text: a done that seals a blank block folds to the honest empty-completion
+    failure line (the fourth failure class), so parking a done before the run
+    emitted anything races the first token — with a reasoning model the first
+    delta lands seconds after the streaming row appears, and the pump then
+    forwards a terminal-only batch (usage books, chips never render).
+    Parking after the first delta is race-free: the pump replays in seq order,
+    so the delta always rides the same batch as the parked done.
+    """
+    deadline = time.time() + deadline_s
+    while time.time() < deadline:
+        landed = sql_query("SELECT count(*) FROM tp_ai_chat_frame WHERE message_id="
+                           f"{msg_id} AND event_type='delta'")
+        if int(landed) > 0:
+            return
+        time.sleep(0.2)
+    raise AssertionError(f"the live run of message {msg_id} never journaled a content delta")
+
+
 def wait_session_opened(api_deadline_s, pid):
     """Poll the ledger for the live run's session row (the dock creates it on
     the first turn, so a spectrum that journals against a session needs it)."""
@@ -170,7 +226,6 @@ def park_clarify(sid, msg_id, question, options, missing_slot):
 
 
 def goal_steps_json(uniq, pending=30, blocked=1, done=3, all_done=False):
-    pass
     steps = [{"title": f"目标残步{i:02d}{uniq}",
               "state": "done" if all_done else "pending",
               "evidence": f"docs/goal-e2e-{i:02d}" if all_done else ""}

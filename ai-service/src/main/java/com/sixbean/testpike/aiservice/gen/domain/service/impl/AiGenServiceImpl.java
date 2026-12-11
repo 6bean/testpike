@@ -2723,7 +2723,15 @@ public class AiGenServiceImpl implements AiGenService {
             String candidates = evidence.stream()
                     .filter(b -> b != null && b.startsWith(PageInspectBridge.SEGMENT_ANCHOR))
                     .findFirst().orElse("");
-            var refs = fidelityGate.controlRefs(draft, candidates, honestMarkRule);
+            // citation basis (same evidence face the numeric-provenance rule
+            // already reads): the frozen original-text block quotes the
+            // requirement wording, so controls a pre-login probe can never
+            // see stay legitimate references — no second evidence source.
+            String originalQuote = evidence.stream()
+                    .filter(b -> b != null
+                            && b.contains(OriginalTextBlockAssembler.OPEN_TAG))
+                    .findFirst().orElse("");
+            var refs = fidelityGate.controlRefs(draft, candidates, originalQuote, honestMarkRule);
             if (!refs.passed()) {
                 disputes.addAll(refs.disputes());
                 log.warn("Control-reference fidelity check found {} disputes (candidate list / honest marks govern), fed into the targeted revision round",
@@ -2906,8 +2914,12 @@ public class AiGenServiceImpl implements AiGenService {
                     "feedback", feedbackBlock(feedback, "上次生成反馈（请修正）：")));
             // The step-body contract rides the prompt tail for every generation
             // run; templates that already spliced {{stepRules}} are not doubled.
-            return rendered.contains(StepBodyContract.BLOCK)
+            String tail = rendered.contains(StepBodyContract.BLOCK)
                     ? rendered : rendered + "\n" + StepBodyContract.BLOCK;
+            // Key-shape clause: same guard, published rows that already spliced
+            // it stay byte-identical, rows without it converge before refusing.
+            return tail.contains(StepVariableContract.PROMPT_KEY_CLAUSE)
+                    ? tail : tail + "\n" + StepVariableContract.PROMPT_KEY_CLAUSE;
         }
         StringBuilder sb = new StringBuilder();
         sb.append("请针对以下需求生成 1 条结构化测试用例：\n").append(requirementText).append('\n');
@@ -2915,6 +2927,7 @@ public class AiGenServiceImpl implements AiGenService {
                 + "description 与 isAssert 0=操作 1=断言，编号从 1 连续）、expectedResult（预期结果）、"
                 + "priority（0=P0 1=P1 2=P2）、confidence（1=高 2=中 3=低）、endType（web/mobile/pos/multi）。\n");
         sb.append(StepBodyContract.BLOCK).append('\n');
+        sb.append(StepVariableContract.PROMPT_KEY_CLAUSE).append('\n');
         if (acceptanceCriteria != null && !acceptanceCriteria.isBlank()) {
             sb.append("验收标准（必须逐条覆盖，生成相应步骤）：\n").append(acceptanceCriteria).append('\n');
         }
@@ -2984,10 +2997,16 @@ public class AiGenServiceImpl implements AiGenService {
             // via {{conformanceBlock}} — seeded by the factory migration.
             stage2Vars.put("conformanceBlock",
                     conformanceSegment == null ? "" : conformanceSegment);
-            return promptTemplateResolver.render(stage2Template.content(), stage2Vars);
+            String rendered = promptTemplateResolver.render(stage2Template.content(), stage2Vars);
+            // Key-shape clause rides the script prompt too: the unresolvable
+            // CJK pool keys were born in this pass; rows that already splice
+            // the clause stay byte-identical.
+            return rendered.contains(StepVariableContract.PROMPT_KEY_CLAUSE)
+                    ? rendered : rendered + "\n" + StepVariableContract.PROMPT_KEY_CLAUSE;
         }
         StringBuilder sb = new StringBuilder();
         sb.append("请将以下测试用例转换为动作 JSON v2：\n");
+        sb.append(StepVariableContract.PROMPT_KEY_CLAUSE).append('\n');
         sb.append(caseBlock(generated));
         // (A1): the stage-1 frozen original block rides through as an
         // isolated section (same bytes, no second assembly, R40); no anchor /
@@ -3005,8 +3024,8 @@ public class AiGenServiceImpl implements AiGenService {
                 + scriptLimitResolver.promptConstraintSegment() + "\n"
                 + "locator 结构示例（动作 JSON v2 格式要求，定位类动作 chain 至少 1 项——缺 chain 判不合格）：\n"
                 + "\"target\":{\"css\":\"#login-btn\",\"chain\":[\"css\"]}\n"
-                + "顶层 env 结构示例（动作 JSON v2 格式要求，env 与 caseId 并列必填、三键缺一不可）：\n"
-                + "\"env\":{\"ENV\":\"<环境code>\",\"PACK\":\"<行业包>\",\"DATA\":\"<数据池>\"}\n"
+                + "顶层 env 结构示例（动作 JSON v2 格式要求，env 与 caseId 并列必填、ENV/DATA 两键缺一不可）：\n" // no-cjk-keep: zh prompt body sent to the LLM provider (business traffic, not UI copy)
+                + "\"env\":{\"ENV\":\"<环境code>\",\"DATA\":\"<数据池>\"}\n" // no-cjk-keep: zh prompt body sent to the LLM provider (business traffic, not UI copy)
                 + "goto 黄金样例（动作 JSON v2 格式要求，goto 的 url 必填——写顶层 \"url\" 或 target.url，"
                 + "地址取需求给出的完整 URL 或 {{ENV:键名}} 占位，禁放进 value/description）：\n"
                 + "{\"action\":\"goto\",\"url\":\"{{ENV:BASE_URL}}/login\"}\n"

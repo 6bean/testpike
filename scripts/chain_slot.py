@@ -997,6 +997,81 @@ def _seed_storage_root(database: str) -> bool:
     return True
 
 
+VECTOR_SCHEMA = "knowledge"
+VECTOR_TABLE = "tp_knowledge_chunk"
+VECTOR_HNSW_INDEX = "idx_knowledge_chunk_hnsw"
+VECTOR_HNSW_MAX_DIM = 2000  # pgvector 0.8.6 measured ceiling for HNSW builds
+
+
+def align_vector_dimension(database: str, desired: int, sql=None) -> dict:
+    """Converge the knowledge vector column to the installed embedding dimension.
+
+    On-disk truth channel for slot init and post-model-switch repair: the factory
+    ships vector(1536) with an HNSW index, but every installation picks its own
+    LLM_EMBEDDING_DIMENSION, and a fresh clone under a different dimension made
+    ai-service die on its startup assertion (measured: slot1 with a 2048 model
+    against the 1536 column). Fail-closed states, proven two-sided by selftest:
+      - column already matches -> "none" with zero DDL (repeatable per run);
+      - drift on a table with no vectors -> ALTER the column type, then branch the
+        HNSW index: above VECTOR_HNSW_MAX_DIM it is dropped (pgvector cannot build
+        it there), within the limit it is (re)created;
+      - drift on a table holding vectors -> "rebuild-required": vectors are derived
+        content, but deleting them is a rebuild-ledger operation owned by the ingest
+        pipeline, so this channel never deletes rows;
+      - missing table/column -> "table-missing", never read as an alignment pass.
+    `sql` is the injection seam for the selftest fixture (defaults to _psql).
+    """
+    run = sql or _psql
+    table = f"{VECTOR_SCHEMA}.{VECTOR_TABLE}"
+    probe = run(database, "SELECT atttypmod FROM pg_attribute "
+                          f"WHERE attrelid = cast('{table}' as regclass) "
+                          "AND attname = 'embedding'")
+    got = (probe.stdout or "").strip() if probe.returncode == 0 else ""
+    if not got.isdigit():
+        return {"action": "table-missing", "table": table, "desired": desired,
+                "detail": f"no vector column read on {table}: apply "
+                          "db/migration/V64__knowledge_vector_base.sql first "
+                          "(schema-init replays it), then re-run align-vector"}
+    actual = int(got)
+    if actual == desired:
+        return {"action": "none", "table": table, "from": actual, "to": desired}
+    count = run(database, f"SELECT count(*) FROM {table}")
+    raw = (count.stdout or "").strip()
+    rows = int(raw) if raw.isdigit() else -1
+    if rows != 0:
+        return {"action": "rebuild-required", "table": table, "from": actual,
+                "to": desired, "rows": rows,
+                "detail": f"{table} holds {rows if rows >= 0 else 'an unreadable count of'} "
+                          "vectors built for the old dimension: the full rebuild + re-ingest "
+                          "ledger owns their regeneration and this channel never deletes rows "
+                          "- empty the table through that ledger (or a deliberate operator "
+                          "TRUNCATE), then re-run align-vector"}
+    alter_prep = run(database, f"DROP INDEX IF EXISTS {VECTOR_SCHEMA}.{VECTOR_HNSW_INDEX}")
+    if alter_prep.returncode != 0:
+        raise RuntimeError(f"hnsw pre-drop failed on {database}: {alter_prep.stderr[-300:]}")
+    alter = run(database, f"ALTER TABLE {table} ALTER COLUMN embedding "
+                          f"TYPE vector({desired})")
+    if alter.returncode != 0:
+        raise RuntimeError(f"vector column align failed on {database}: {alter.stderr[-300:]}")
+    if desired > VECTOR_HNSW_MAX_DIM:
+        # pgvector cannot carry an HNSW index past the ceiling: ALTER TYPE would
+        # even fail while trying to rebuild it, so the drop above must precede it.
+        return {"action": "altered", "table": table, "from": actual, "to": desired,
+                "hnsw": "dropped"}
+    create = run(database, f"CREATE INDEX IF NOT EXISTS {VECTOR_HNSW_INDEX} "
+                           f"ON {table} USING hnsw (embedding vector_cosine_ops) "
+                           "WITH (m = 16, ef_construction = 64)")
+    if create.returncode != 0:
+        raise RuntimeError(f"hnsw create failed on {database}: {create.stderr[-300:]}")
+    return {"action": "altered", "table": table, "from": actual, "to": desired,
+            "hnsw": "rebuilt"}
+
+
+def installed_embedding_dimension() -> int:
+    """This installation's embedding dimension, same factory default as ai-service."""
+    return int(os.environ.get("LLM_EMBEDDING_DIMENSION", "1536"))
+
+
 def init_slot(slot: int, env_out: Path | None = None) -> dict:
     _need_docker()
     if slot <= 0:
@@ -1021,6 +1096,18 @@ def init_slot(slot: int, env_out: Path | None = None) -> dict:
     # Idempotent storage seed: fresh slots must be able to parse uploads.
     if _seed_storage_root(r["database"]):
         steps.append("seeded local storage root")
+    # 1b. Converge the knowledge vector column to this installation's embedding
+    #     dimension before anything boots: the factory ships vector(1536)+HNSW, and
+    #     a slot cloned under a different LLM_EMBEDDING_DIMENSION used to die on the
+    #     ai-service startup assertion. A fresh clone holds zero vectors, so the
+    #     in-place branch applies here; a refusal still means unfixable-by-us state
+    #     and must stop init with the on-disk repair wording instead of booting a
+    #     service that crashes later.
+    want_dim = installed_embedding_dimension()
+    align = align_vector_dimension(r["database"], want_dim)
+    if align["action"] not in ("none", "altered"):
+        raise RuntimeError(f"vector alignment refused on {r['database']}: {align['detail']}")
+    steps.append(f"vector column {align['action']} (target dimension {want_dim})")
 
     # 2. RabbitMQ vhost + permissions on the testpike user.
     rabbit = _rabbit_cli()
@@ -1521,9 +1608,67 @@ def selftest() -> int:
         assert compose_key in slot_env_keys(), \
             f"{compose_key} must join the slot key set the main chain strips"
 
+    # Vector-dimension alignment channel, three states proven two-sided with a fake
+    # runner (no docker): drift on an empty table must converge the column type and
+    # branch the HNSW index on the pgvector 2000-dimension limit; an already-aligned
+    # table must run zero DDL; a table holding rows must refuse to touch data and
+    # report the rebuild ledger instead; a missing column reads as a refusal, never
+    # as a silent "aligned".
+    def _align_fixture(probe_value, rows_value=None):
+        calls = []
+
+        def run(database, statement, timeout=180):
+            calls.append(statement)
+            if "atttypmod" in statement:
+                return subprocess.CompletedProcess([], 0, probe_value, "")
+            if "count(*)" in statement:
+                return subprocess.CompletedProcess([], 0, rows_value or "0", "")
+            return subprocess.CompletedProcess([], 0, "", "")
+
+        return run, calls
+
+    is_ddl = lambda s: any(k in s.upper() for k in ("ALTER", "INDEX"))
+    run, calls = _align_fixture("2048\n", "0")
+    got = align_vector_dimension("anydb", 2048, sql=run)
+    assert got["action"] == "none" and not any(is_ddl(c) for c in calls), \
+        f"an aligned table must be a zero-action pass: {got} {calls}"
+
+    run, calls = _align_fixture("1536\n", "0")
+    got = align_vector_dimension("anydb", 2048, sql=run)
+    assert got["action"] == "altered" and got["from"] == 1536 and got["to"] == 2048, got
+    assert any("ALTER TABLE" in c and "TYPE vector(2048)" in c for c in calls), calls
+    ddl_order = [c for c in calls if is_ddl(c)]
+    assert ddl_order and "DROP INDEX" in ddl_order[0] and "hnsw" in ddl_order[0], \
+        f"the HNSW index must be dropped BEFORE the type switch (measured: ALTER TYPE " \
+        f"fails rebuilding it above the ceiling): {calls}"
+    assert not any("CREATE INDEX" in c for c in calls), calls
+
+    run, calls = _align_fixture("2048\n", "0")
+    got = align_vector_dimension("anydb", 1024, sql=run)
+    assert got["action"] == "altered" and got["hnsw"] == "rebuilt", got
+    ddl_order = [c for c in calls if is_ddl(c)]
+    assert any("CREATE INDEX" in c and "hnsw" in c for c in ddl_order[-1:]) and \
+        any("ALTER TABLE" in c for c in ddl_order) and \
+        ddl_order.index(next(c for c in ddl_order if "CREATE INDEX" in c)) > \
+        ddl_order.index(next(c for c in ddl_order if "ALTER TABLE" in c)), \
+        f"within the ceiling the index is rebuilt AFTER the switch: {calls}"
+
+    run, calls = _align_fixture("1536\n", "7")
+    got = align_vector_dimension("anydb", 2048, sql=run)
+    assert got["action"] == "rebuild-required" and got["rows"] == 7, got
+    assert not any(is_ddl(c) for c in calls), \
+        f"a table holding rows must never be altered in place: {calls}"
+    assert "rebuild" in got["detail"], f"refusal must name the rebuild ledger: {got}"
+
+    run, calls = _align_fixture("\n", "0")
+    got = align_vector_dimension("anydb", 2048, sql=run)
+    assert got["action"] == "table-missing" and not any(is_ddl(c) for c in calls), \
+        f"a missing vector column is a refusal, not a pass: {got} {calls}"
+
     print("[selftest] two-sided PASS (foreign holder blocks and names it, own holder passes, "
           "double claim without ownership blocks, unheld slot is free, released claim ignored, "
           "consumer-timeout pin needs read-back proof and never touches '/', "
+          "vector alignment converges drift/zero-actions when aligned/refuses on rows, "
           f"tree scan lists {len(resolved)} trees once from any invocation)")
     return 0
 
@@ -1690,6 +1835,12 @@ def main() -> int:
     p_purge.add_argument("slot", type=int)
     p_purge.add_argument("--force", metavar="REASON", required=True,
                          help="why the queues are being discarded (recorded)")
+    p_align = sub.add_parser("align-vector",
+                             help="converge knowledge.tp_knowledge_chunk to the installed "
+                                  "embedding dimension (on-disk repair channel, never deletes rows)")
+    p_align.add_argument("--database", required=True)
+    p_align.add_argument("--dimension", type=int, default=None,
+                         help="target dimension (default: LLM_EMBEDDING_DIMENSION env)")
     sub.add_parser("plan", help="print the slot allocation table (registry view)")
     p_conf = sub.add_parser("configure",
                             help="write this chain's own .env (single configuration source)")
@@ -1800,6 +1951,19 @@ def main() -> int:
             return 1
         print(f"SLOT_PURGE_OK slot={args.slot} vhost={rep['vhost']} drained queues={len(rep['purged_queues'])}")
         return 0
+    if args.cmd == "align-vector":
+        want = args.dimension if args.dimension is not None else installed_embedding_dimension()
+        if want <= 0:
+            print(f"ALIGN_INVALID dimension={want}: must be a positive integer")
+            return 2
+        got = align_vector_dimension(args.database, want)
+        print(json.dumps(got, ensure_ascii=False))
+        if got["action"] in ("none", "altered"):
+            print(f"ALIGN_VECTOR_OK database={args.database} action={got['action']}")
+            return 0
+        print(f"ALIGN_VECTOR_REFUSED database={args.database} action={got['action']} "
+              f"— {got['detail']}")
+        return 1
     if args.cmd == "plan":
         for row in plan_table():
             print(f"slot {row['slot']:>1} [{row['status']:>10}] db={row['database']} redis={row['redis_db']} "

@@ -112,33 +112,60 @@ public class RestMcpToolGateway implements McpToolGateway {
     /** Governance key name quoted in the over-cap refusal (same shape as the byte ceiling). */
     public static final String GEN_MAX_REQUIREMENTS_KEY = "mcp.gen.max-requirements";
 
+    /**
+     * The legacy route table: this face's own per-tool shaping (project pin checks, body
+     * composition, nested hops) lives behind these entries. One map is both the dispatcher and the
+     * membership answer, so no second list of routed names can drift away from it.
+     */
+    private final Map<String, McpGatewayRoute> legacyRoutes = buildLegacyRoutes();
+
+    private Map<String, McpGatewayRoute> buildLegacyRoutes() {
+        Map<String, McpGatewayRoute> routes = new LinkedHashMap<>();
+        routes.put("create_case", this::createCase);
+        routes.put("tag_case", this::tagCase);
+        routes.put("get_cases", this::getCases);
+        routes.put("get_exec_result", this::getExecResult);
+        routes.put("get_script", this::getScript);
+        routes.put("list_requirements", this::listRequirements);
+        routes.put("delete_case", this::deleteCase);
+        routes.put("list_mock_spaces", this::listMockSpaces);
+        routes.put("inspect_mock_hits", this::inspectMockHits);
+        routes.put("create_mock_stub", this::createMockStub);
+        routes.put("publish_mock_space", this::publishMockSpace);
+        routes.put("doc.upload", this::docUpload);
+        routes.put("doc_task.poll", this::docTaskPoll);
+        routes.put("doc_task.cancel", this::docTaskCancel);
+        routes.put("gen.cases_from_requirement", this::genCasesFromRequirement);
+        routes.put("script.writeback", this::scriptWriteback);
+        routes.put("exec.start", this::execStartDraft);
+        routes.put("exec.pause", this::execPauseDraft);
+        routes.put("exec.resume", this::execResumeDraft);
+        routes.put("exec.rerun_failed", this::execRerunFailedDraft);
+        routes.put("report.center_generate", this::reportCenterGenerateDraft);
+        routes.put("report.export", this::reportExportDraft);
+        routes.put("mcp.review.confirm", this::reviewConfirm);
+        routes.put("exec.run", this::execRun);
+        routes.put("exec.status", this::execStatus);
+        routes.put("exec.cancel", this::execCancel);
+        routes.put("report.fetch", this::reportFetch);
+        return routes;
+    }
+
+    @Override
+    public boolean routes(String toolName) {
+        return legacyRoutes.containsKey(toolName);
+    }
+
     @Override
     public String invoke(String toolName, Map<String, Object> arguments, McpCaller caller) {
-        return switch (toolName) {
-            case "create_case" -> createCase(arguments, caller);
-            case "tag_case" -> tagCase(arguments, caller);
-            case "get_cases" -> getCases(arguments, caller);
-            case "get_exec_result" -> getExecResult(arguments, caller);
-            case "get_script" -> getScript(arguments, caller);
-            case "list_requirements" -> listRequirements(arguments, caller);
-            case "delete_case" -> deleteCase(arguments, caller);
-            case "list_mock_spaces" -> listMockSpaces(arguments, caller);
-            case "inspect_mock_hits" -> inspectMockHits(arguments, caller);
-            case "create_mock_stub" -> createMockStub(arguments, caller);
-            case "publish_mock_space" -> publishMockSpace(arguments, caller);
-            case "doc.upload" -> docUpload(arguments, caller);
-            case "doc_task.poll" -> docTaskPoll(arguments, caller);
-            case "doc_task.cancel" -> docTaskCancel(arguments, caller);
-            case "gen.cases_from_requirement" -> genCasesFromRequirement(arguments, caller);
-            case "script.writeback" -> scriptWriteback(arguments, caller);
-            case "mcp.review.confirm" -> reviewConfirm(arguments, caller);
-            case "exec.run" -> execRun(arguments, caller);
-            case "exec.status" -> execStatus(arguments, caller);
-            case "exec.cancel" -> execCancel(arguments, caller);
-            case "report.fetch" -> reportFetch(arguments, caller);
-            default -> throw new ServiceException("未知工具: " + toolName, BizErrorCode.NOT_FOUND).withMessageKey("mcp.gateway.tool.unknown", toolName); // no-cjk-keep: existing fallback sentence re-terminated mechanically to append the message key
-        };
+        McpGatewayRoute route = legacyRoutes.get(toolName);
+        if (route == null) {
+            throw new ServiceException("Unknown tool: " + toolName, BizErrorCode.NOT_FOUND)
+                    .withMessageKey("mcp.gateway.tool.unknown", toolName);
+        }
+        return route.run(arguments, caller);
     }
+
 
     @Override
     public List<McpPassThroughRemoteTool> listPassThroughTools() {
@@ -367,6 +394,188 @@ public class RestMcpToolGateway implements McpToolGateway {
     }
 
     
+    // ===== tool-write drafts (the six catalogued write capabilities) =====
+    // Each entry only resolves ownership (batch row project / scope project through
+    // the shared member gate), then forwards to the single generic draft door in
+    // core. Receipt shape mirrors script.writeback so agents always continue with
+    // mcp.review.confirm; the shaping exists once for all six (R40).
+
+    private String execStartDraft(Map<String, Object> args, McpCaller caller) {
+        long batchId = longArg(args, "id");
+        JsonNode batch = requireBatch(batchId, caller);
+        Map<String, Object> fields = new LinkedHashMap<>();
+        fields.put("batchId", batchId);
+        Map<String, Object> env = camelEnvOverrides(args.get("env_overrides"));
+        if (env != null) {
+            fields.put("envOverrides", env);
+        }
+        List<Map<String, Object>> refs = camelChangeRefs(args.get("changed_refs"));
+        if (refs != null) {
+            fields.put("changedRefs", refs);
+        }
+        return issueToolWriteDraft("exec.start", batch.path("projectId").asLong(), fields, caller);
+    }
+
+    private String execPauseDraft(Map<String, Object> args, McpCaller caller) {
+        return batchVersionDraft("exec.pause", args, caller);
+    }
+
+    private String execResumeDraft(Map<String, Object> args, McpCaller caller) {
+        return batchVersionDraft("exec.resume", args, caller);
+    }
+
+    /** Pause/resume share one shaping: batch anchor plus an optional version pin. */
+    private String batchVersionDraft(String domain, Map<String, Object> args, McpCaller caller) {
+        long batchId = longArg(args, "id");
+        JsonNode batch = requireBatch(batchId, caller);
+        Map<String, Object> fields = new LinkedHashMap<>();
+        fields.put("batchId", batchId);
+        if (args.get("version") instanceof Number version) {
+            fields.put("expectedVersion", version.intValue());
+        }
+        return issueToolWriteDraft(domain, batch.path("projectId").asLong(), fields, caller);
+    }
+
+    private String execRerunFailedDraft(Map<String, Object> args, McpCaller caller) {
+        long batchId = longArg(args, "id");
+        JsonNode batch = requireBatch(batchId, caller);
+        Map<String, Object> fields = new LinkedHashMap<>();
+        fields.put("batchId", batchId);
+        return issueToolWriteDraft("exec.rerun_failed", batch.path("projectId").asLong(), fields, caller);
+    }
+
+    private String reportCenterGenerateDraft(Map<String, Object> args, McpCaller caller) {
+        int reportType = Math.toIntExact(longArg(args, "report_type"));
+        int scopeType = Math.toIntExact(longArg(args, "scope_type"));
+        Map<String, Object> fields = new LinkedHashMap<>();
+        fields.put("reportType", reportType);
+        fields.put("scopeType", scopeType);
+        long projectId;
+        if (scopeType == 2) {
+            // Global rows own no project: the anchor stays 0 (tp_report stores them
+            // the same way) and the administrator tier is decided by the single core
+            // ownership source before the grant, never a second copy of that rule.
+            projectId = 0L;
+        } else {
+            long scopeId = longArg(args, "scope_id");
+            fields.put("scopeId", scopeId);
+            if (scopeType == 1) {
+                requireProjectMember(scopeId, caller);
+            }
+            // Project scope anchors its own project; program scope anchors the program
+            // row (the audit ledger carries no project FK by design and the payload
+            // keeps the full scope shape for landing).
+            projectId = scopeId;
+        }
+        if (args.get("period_start") != null && !String.valueOf(args.get("period_start")).isBlank()) {
+            fields.put("periodStart", String.valueOf(args.get("period_start")));
+        }
+        if (args.get("period_end") != null && !String.valueOf(args.get("period_end")).isBlank()) {
+            fields.put("periodEnd", String.valueOf(args.get("period_end")));
+        }
+        // The generate landing refuses a one-sided or missing window, so an omitted
+        // period must be frozen here (at issuance) into the legal natural window for
+        // the report type instead of being promised as "the current default period"
+        // in the digest and rejected on accept (the r1780 false-door finding).
+        boolean hasStart = fields.containsKey("periodStart");
+        boolean hasEnd = fields.containsKey("periodEnd");
+        if (hasStart != hasEnd) {
+            String missing = hasStart ? "period_end" : "period_start";
+            throw new ServiceException("A period window needs both bounds: " + missing
+                            + " is missing while its partner is set - pass the full window or omit both",
+                            BizErrorCode.VALIDATION_ERROR)
+                            .withMessageKey("mcp.gateway.arg.required", missing);
+        }
+        if (!hasStart) {
+            java.time.LocalDate today = java.time.LocalDate.now();
+            java.time.LocalDateTime start;
+            java.time.LocalDateTime end;
+            if (reportType == 1) {
+                java.time.LocalDate monday = today.with(java.time.DayOfWeek.MONDAY);
+                start = monday.atStartOfDay();
+                end = monday.plusDays(7).atStartOfDay();
+            } else {
+                java.time.YearMonth month = java.time.YearMonth.from(today);
+                start = month.atDay(1).atStartOfDay();
+                end = month.plusMonths(1).atDay(1).atStartOfDay();
+            }
+            fields.put("periodStart", start.toString());
+            fields.put("periodEnd", end.toString());
+        }
+        return issueToolWriteDraft("report.center_generate", projectId, fields, caller);
+    }
+
+    private String reportExportDraft(Map<String, Object> args, McpCaller caller) {
+        long projectId = longArg(args, "project_id");
+        requireProjectMember(projectId, caller);
+        Map<String, Object> fields = new LinkedHashMap<>();
+        if (args.get("report_type") != null) {
+            fields.put("exportReportType", String.valueOf(args.get("report_type")));
+        }
+        if (args.get("masked") != null) {
+            fields.put("masked", Boolean.TRUE.equals(args.get("masked")));
+        }
+        return issueToolWriteDraft("report.export", projectId, fields, caller);
+    }
+
+    /** One shared issue hop + one receipt shape for every tool-write route (R40). */
+    private String issueToolWriteDraft(String domain, long projectId,
+                                       Map<String, Object> fields, McpCaller caller) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("domain", domain);
+        body.put("projectId", projectId);
+        body.putAll(fields);
+        JsonNode ticket = requireNode(call(HttpMethod.POST,
+                "/internal/mcp-confirm/drafts/tool-write", body, RESP_NODE, caller.userId()).toString());
+        Map<String, Object> receipt = new LinkedHashMap<>();
+        receipt.put("confirm_ref", ticket.path("confirmRef").asText(null));
+        receipt.put("summary", ticket.path("summary").asText(null));
+        receipt.put("expires_in_seconds", ticket.path("expiresInSeconds").asLong(0));
+        receipt.put("next_step", McpReceiptCopy.sessionConfirmNextStep(
+                org.springframework.context.i18n.LocaleContextHolder.getLocale().toLanguageTag()));
+        return writeJson(receipt);
+    }
+
+    /** Snake agent keys normalized to the core record shape; empty shape = null. */
+    private static Map<String, Object> camelEnvOverrides(Object raw) {
+        if (!(raw instanceof Map<?, ?> overrides)) {
+            return null;
+        }
+        Map<String, Object> camel = new LinkedHashMap<>();
+        if (overrides.get("url") != null) {
+            camel.put("url", overrides.get("url"));
+        }
+        Object account = overrides.containsKey("account_ref")
+                ? overrides.get("account_ref") : overrides.get("accountRef");
+        if (account != null) {
+            camel.put("accountRef", account);
+        }
+        return camel.isEmpty() ? null : camel;
+    }
+
+    private static List<Map<String, Object>> camelChangeRefs(Object raw) {
+        if (!(raw instanceof List<?> items)) {
+            return null;
+        }
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (Object item : items) {
+            if (item instanceof Map<?, ?> ref) {
+                Map<String, Object> camel = new LinkedHashMap<>();
+                Object type = ref.containsKey("object_type")
+                        ? ref.get("object_type") : ref.get("objectType");
+                Object id = ref.containsKey("object_id") ? ref.get("object_id") : ref.get("objectId");
+                if (type != null) {
+                    camel.put("objectType", type);
+                }
+                if (id != null) {
+                    camel.put("objectId", id);
+                }
+                out.add(camel);
+            }
+        }
+        return out.isEmpty() ? null : out;
+    }
+
     private String reviewConfirm(Map<String, Object> args, McpCaller caller) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("confirmRef", stringArg(args, "confirm_ref"));

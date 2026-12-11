@@ -97,7 +97,11 @@ def test_llm_config_trial_run_three_spectra(page, collectors, api_client):
     cfg = _pick_chat_config(api_client)
     name, cfg_id = cfg["name"], cfg["id"]
 
-    count_before = sql_query("select count(*) from tp_llm_config;")
+    # Zero-writeback contract scoped to this test (R98): concurrent e2e
+    # workers create/delete their own rows, so a global table count can never
+    # be a stable equality anchor. Snapshot the id high-water instead and
+    # assert the probe path wrote no non-e2e config row above it.
+    hw_before = sql_query("select coalesce(max(id), 0) from tp_llm_config;")
     updated_before = sql_query(f"select updated_at from tp_llm_config where id={cfg_id};")
     probe_seen = []
 
@@ -157,10 +161,12 @@ def test_llm_config_trial_run_three_spectra(page, collectors, api_client):
 
     # --- zero-writeback + single-flight + audit trail ---
     assert len(probe_seen) == 3, "single-flight broken: duplicate probe request fired"
-    count_after = sql_query("select count(*) from tp_llm_config;")
+    stray = sql_query(
+        "select count(*) from tp_llm_config "
+        f"where id > {int(hw_before)} and name not like 'e2e-%';")
+    assert int(stray) == 0, (
+        f"probe wrote config rows above high-water {hw_before}: {stray}")
     updated_after = sql_query(f"select updated_at from tp_llm_config where id={cfg_id};")
-    assert count_after == count_before, \
-        f"probe wrote rows: {count_before} -> {count_after}"
     assert updated_after == updated_before, \
         f"probe touched updated_at: {updated_before} -> {updated_after}"
     audited = sql_query(

@@ -9,7 +9,7 @@ import java.sql.Timestamp;
 public class ApiTokenRow {
 
     
-    private static final int FINGERPRINT_LEN = 8;
+    public static final int FINGERPRINT_LEN = 8;
 
     private Long id;
     private Long userId;
@@ -23,6 +23,7 @@ public class ApiTokenRow {
     private Integer ownerDeleted;
     /** GA1 project pin (normalized ids, NULL = unrestricted). */
     private String projectScope;
+    private String tools;
 
  
     public ApiTokenView toView() {
@@ -33,7 +34,8 @@ public class ApiTokenRow {
                 revokedCode,
                 ViewFormats.formatTs(lastUsedAt),
                 ViewFormats.formatTs(expiresAt),
-                projectScope);
+                projectScope,
+                tools);
     }
 
     public Long getId() {
@@ -114,6 +116,14 @@ public class ApiTokenRow {
 
     public void setOwnerDeleted(Integer ownerDeleted) {
         this.ownerDeleted = ownerDeleted;
+    }
+
+    public String getTools() {
+        return tools;
+    }
+
+    public void setTools(String tools) {
+        this.tools = tools;
     }
 
     public String getProjectScope() {

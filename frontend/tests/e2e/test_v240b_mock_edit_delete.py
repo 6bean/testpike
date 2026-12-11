@@ -126,7 +126,10 @@ def test_v240b_edit_persists_and_lock_refuses_stale(logged_in, collectors, api_c
         drawer.locator('[data-test="mock-docs-f-save"]').click()
         # Name the expected toast (strict mode: under -n load a previous
         # error toast can still be fading while this refusal animates in).
-        toast = page.locator(".el-message").filter(has_text="已被其他人修改")
+        # The phrase tracks the locale single source (zh-CN mock.stub.version_stale,
+        # keyed after the r996 refusal-keying batch), not the legacy backend prose;
+        # the filter literal below copies the dictionary value verbatim.
+        toast = page.locator(".el-message").filter(has_text="已被他人修改")
         expect(toast).to_be_visible(timeout=8000)
 
         # no silent overwrite: the DB keeps the racing writer's value

@@ -67,6 +67,10 @@ def test_k9_llm_crud(logged_in, collectors, api_client, uniq):
         page.locator('[data-test="llm-model-input"]').fill("deepseek-chat")
         page.locator('[data-test="llm-key-input"]').fill(secret)
         page.locator('[data-test="llm-save"]').click()
+        # The list gained paging (row verbs folded into one menu); pin the
+        # freshly created row into view through the page-level search box,
+        # the same way a user with a long table would find it.
+        page.locator('[data-test="llm-search-input"]').fill(name)
         expect(page.locator(f'tr:has-text("{name}")').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         row = page.locator(f'tr:has-text("{name}")')
@@ -89,6 +93,7 @@ def test_k9_llm_crud(logged_in, collectors, api_client, uniq):
 
         page.goto(f"{BASE_URL}/#/llm-configs", wait_until="domcontentloaded")
         expect(page.locator('[data-test="llm-config-page"]')).to_be_visible()
+        page.locator('[data-test="llm-search-input"]').fill(name)
         expect(page.locator(f'tr:has-text("{name}")').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         row = page.locator(f'tr:has-text("{name}")')
@@ -99,6 +104,7 @@ def test_k9_llm_crud(logged_in, collectors, api_client, uniq):
         expect(page.locator(f'tr:has-text("{name}")').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('tr:has-text("deepseek-chat-0324")').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.goto(f"{BASE_URL}/#/llm-configs", wait_until="domcontentloaded")
+        page.locator('[data-test="llm-search-input"]').fill(name)
         expect(page.locator('tr:has-text("deepseek-chat-0324")').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         row = page.locator(f'tr:has-text("{name}")')

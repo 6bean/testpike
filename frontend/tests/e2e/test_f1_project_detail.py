@@ -2,7 +2,7 @@
 import pytest
 from playwright.sync_api import expect
 
-from conftest import BASE_URL, assert_no_errors
+from conftest import BASE_URL, assert_no_errors, click_after_mount
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 
@@ -31,7 +31,7 @@ def test_project_envs_crud_reload(logged_in, collectors, project, uniq):
     page.goto(f"{BASE_URL}/#/projects/{pid}", wait_until="domcontentloaded")
     page.wait_for_selector('[data-test="env-table"]', timeout=8000)
 
-    page.click('button[data-test="env-add"]')
+    click_after_mount(page.locator('button[data-test="env-add"]'))
     page.wait_for_selector('div[data-test="env-dialog"]', timeout=5000)
     gauge = assert_dialog_zero_phantom_scrollbar(page, '[data-test="env-dialog"]')
     print(f"[GAUGE] env-dialog(create-open) {gauge}")
@@ -46,7 +46,7 @@ def test_project_envs_crud_reload(logged_in, collectors, project, uniq):
     assert any(env_name in t and base_url in t for t in texts), f"reload 后环境应存在: {texts}"
 
     row = rows.filter(has_text=env_name)
-    row.locator('[data-test="ra-edit"]').click()
+    click_after_mount(row.locator('[data-test="ra-edit"]'))
     page.wait_for_selector('div[data-test="env-dialog"]', timeout=5000)
     gauge = assert_dialog_zero_phantom_scrollbar(page, '[data-test="env-dialog"]')
     print(f"[GAUGE] env-dialog(edit-open) {gauge}")
@@ -59,7 +59,7 @@ def test_project_envs_crud_reload(logged_in, collectors, project, uniq):
     assert any(f"{env_name}-改" in t for t in texts), "reload 后应显示修改后环境名"
 
     row = page.locator('[data-test="env-table"] tbody tr').filter(has_text=f"{env_name}-改")
-    row.locator('[data-test="ra-more"]').click()
+    click_after_mount(row.locator('[data-test="ra-more"]'))
     with page.expect_response(lambda r: r.request.method == "DELETE" and "/envs/" in r.url):
         page.locator('[data-test="ra-delete"]:visible').first.click()
     page.goto(f"{BASE_URL}/#/projects/{pid}", wait_until="domcontentloaded")
@@ -87,7 +87,7 @@ def test_project_member_add_reload(logged_in, collectors, project, uniq, api_cli
     try:
         page.goto(f"{BASE_URL}/#/projects/{pid}", wait_until="domcontentloaded")
         page.wait_for_selector('[data-test="env-table"]', timeout=8000)
-        page.click('.el-tabs__item:has-text("成员管理")')
+        click_after_mount(page.locator('.el-tabs__item:has-text("成员管理")'))  # no-cjk-keep: rendered Chinese tab label is the selector target
         page.wait_for_selector('[data-test="member-table"]', timeout=8000)
 
         page.click('button[data-test="member-add"]')
@@ -103,7 +103,7 @@ def test_project_member_add_reload(logged_in, collectors, project, uniq, api_cli
         with page.expect_response(lambda r: r.request.method == "POST" and "/members" in r.url):
             page.click('button[data-test="member-submit"]')
         page.goto(f"{BASE_URL}/#/projects/{pid}", wait_until="domcontentloaded")
-        page.click('.el-tabs__item:has-text("成员管理")')
+        click_after_mount(page.locator('.el-tabs__item:has-text("成员管理")'))  # no-cjk-keep: rendered Chinese tab label is the selector target
         page.wait_for_selector('[data-test="member-table"] tbody tr', timeout=8000)
         expect(page.locator('[data-test="member-table"] tbody tr').first).to_be_visible(timeout=8000)
         texts = page.locator('[data-test="member-table"] tbody tr').all_inner_texts()
@@ -115,7 +115,7 @@ def test_project_member_add_reload(logged_in, collectors, project, uniq, api_cli
         with page.expect_response(lambda r: r.request.method == "DELETE" and "/members/" in r.url):
             page.click(".el-message-box__btns button:has-text('删除')")
         page.goto(f"{BASE_URL}/#/projects/{pid}", wait_until="domcontentloaded")
-        page.click('.el-tabs__item:has-text("成员管理")')
+        click_after_mount(page.locator('.el-tabs__item:has-text("成员管理")'))  # no-cjk-keep: rendered Chinese tab label is the selector target
         page.wait_for_selector('[data-test="member-table"] tbody tr', timeout=8000)
         texts = page.locator('[data-test="member-table"] tbody tr').all_inner_texts()
         assert not any(member_name in t for t in texts), f"移除后成员应消失: {texts}"

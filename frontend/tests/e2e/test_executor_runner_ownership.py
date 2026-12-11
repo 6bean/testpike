@@ -53,9 +53,12 @@ def test_slot_number_is_not_silently_zero_for_a_worktree(monkeypatch):
     try:
         chain_slot.current_slot(cwd="/tmp/pretend-worktree")
     except RuntimeError as exc:
-        assert "slot0" not in str(exc) or "禁按 slot0" in str(exc), exc
+        # Intent: a worktree with no resolvable slot env must never be reported as
+        # slot 0. The message has to name the claim command as the recovery path.
+        assert "env-path" in str(exc), exc
     else:
-        raise AssertionError("worktree 解析失败却被当成 slot0 = 静默错判")
+        raise AssertionError(
+            "a worktree without a resolvable slot env must raise, never report slot 0")
 
 
 def test_no_singleton_unit_name_left_in_control_code():

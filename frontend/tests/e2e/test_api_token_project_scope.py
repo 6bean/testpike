@@ -18,13 +18,15 @@ test_t169_api_token).
 """
 import uuid
 
-from conftest import (MOUNT_BUDGET_MS, 
+from conftest import (
     ADMIN_PASSWORD,
     ADMIN_USERNAME,
+    MOUNT_BUDGET_MS,
     assert_no_errors,
     inject_user_token,
     nav_to,
     purge_project,
+    row_cmd,
     seed_project,
     sql_query,
 )
@@ -111,7 +113,9 @@ def _pick_projects(page, dialog, option_texts):
 def _revoke(page, name):
     row = _row(page, name)
     expect(row).to_be_visible(timeout=8000)
-    row.locator('[data-test="ra-revoke"]').click()
+    # revoke overflowed into the row-actions dropdown once detail/edit/rotate
+    # joined the row menu; row_cmd routes inline-vs-overflow per presence
+    row_cmd(page, row, "revoke")
     confirm = page.locator('.el-message-box:visible')
     expect(confirm).to_be_visible()
     with page.expect_response(

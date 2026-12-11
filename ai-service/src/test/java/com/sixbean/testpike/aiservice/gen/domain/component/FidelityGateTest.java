@@ -134,6 +134,76 @@ class FidelityGateTest {
         assertEquals(1, verdict.checkedClaims());
     }
 
+    // ---- segment: requirement-citation basis. The probe list only ever
+    // ---- carries the elements visible at inspect time, so a post-login
+    // ---- control quoted from the requirement text is structurally absent
+    // ---- there; the citation must back it exactly like the quantity and
+    // ---- word families already read the original blocks as basis.
+
+    /** Original block in the assembler's tagged shape. */
+    private static final String ORIGINAL_QUOTE = "<original_text>\n"
+            + "登录成功显示欢迎信息，右上角出现用户名。\n" // no-cjk-keep: zh requirement wording fixture audited by the gate
+            + "</original_text>";
+
+    @Test
+    void quotedControlFromRequirementOriginalPassesWithoutCandidateHit() {
+        String draft = "{\"steps\":[{\"description\":\"断言「登录成功显示欢迎信息」\"," // no-cjk-keep: zh step wording fixture
+                + "\"target\":{\"css\":\"#welcome\"}}]}";
+
+        FidelityVerdict verdict = gate.controlRefs(draft, CANDIDATES, ORIGINAL_QUOTE, true);
+
+        assertTrue(verdict.passed(), String.join("；", verdict.disputes())); // no-cjk-keep: zh dispute joiner shared with the suite
+        assertEquals(1, verdict.checkedClaims());
+        assertEquals(1, verdict.matchedClaims());
+    }
+
+    @Test
+    void fabricatedControlWithoutCandidateOrQuoteBasisIsStillRejected() {
+        // Negative control of the bidirectional fixture: neither the probe
+        // list nor the original text carries the name — still a dispute.
+        String draft = "{\"steps\":[{\"description\":\"点击「立即登录」按钮\"}]}"; // no-cjk-keep: zh step wording fixture
+
+        FidelityVerdict verdict = gate.controlRefs(draft, CANDIDATES, ORIGINAL_QUOTE, true);
+
+        assertFalse(verdict.passed());
+        assertEquals(1, verdict.disputes().size());
+        assertTrue(verdict.disputes().get(0).contains("控件引用无候选依据")); // no-cjk-keep: zh dispute anchor line under test
+        assertTrue(verdict.disputes().get(0).contains("立即登录")); // no-cjk-keep: zh control name under test
+    }
+
+    @Test
+    void candidateHitAndQuoteHitBackDifferentReferencesTogether() {
+        String draft = "{\"steps\":["
+                + "{\"description\":\"点击「登录」\"}," // no-cjk-keep: zh step wording fixture
+                + "{\"description\":\"断言「登录成功显示欢迎信息」\"}," // no-cjk-keep: zh step wording fixture
+                + "{\"description\":\"点击「提交订单」\"}]}"; // no-cjk-keep: zh step wording fixture
+
+        FidelityVerdict verdict = gate.controlRefs(draft, CANDIDATES, ORIGINAL_QUOTE, true);
+
+        assertFalse(verdict.passed());
+        assertEquals(3, verdict.checkedClaims());
+        assertEquals(2, verdict.matchedClaims());
+        assertTrue(verdict.disputes().stream().allMatch(d -> d.contains("提交订单")), // no-cjk-keep: zh control name under test
+                String.join("；", verdict.disputes())); // no-cjk-keep: zh dispute joiner shared with the suite
+    }
+
+    @Test
+    void blankQuoteKeepsTheCandidateOnlyAuditShapeUnchanged() {
+        // Zero-drift leg: a blank/absent quote = byte-for-byte the old
+        // candidate-only audit, the historic overloads delegate into it.
+        String draft = "断言「登录成功显示欢迎信息」"; // no-cjk-keep: zh control name under test
+
+        FidelityVerdict withQuote = gate.controlRefs(draft, CANDIDATES, ORIGINAL_QUOTE, true);
+        FidelityVerdict blank = gate.controlRefs(draft, CANDIDATES, "  ", true);
+        FidelityVerdict nullQuote = gate.controlRefs(draft, CANDIDATES, null, true);
+        FidelityVerdict legacy = gate.controlRefs(draft, CANDIDATES, true);
+
+        assertTrue(withQuote.passed());
+        assertFalse(blank.passed());
+        assertEquals(blank.disputes(), legacy.disputes());
+        assertEquals(blank.disputes(), nullQuote.disputes());
+    }
+
     @Test
     void tamperedQuantityAgainstSourceIsDetected() {
         List<String> source = List.of("用户连续输入错误密码 3 次后，账户锁定 30 分钟。");

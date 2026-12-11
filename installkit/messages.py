@@ -69,6 +69,8 @@ MESSAGES = {
     "doctor.mcp_auth_gap":
         "MCP authenticated handshake failed ({base}): {detail} — check that "
         "TP_MCP_TOKEN holds a valid, enabled API token",
+    "doctor.mcp_empty_tools":
+        "MCP token sees no tools ({base}): {detail}",
     "doctor.mcp_unreachable":
         "MCP endpoint unreachable ({base}): {detail} — verify the api service "
         "is running at this address",

@@ -124,8 +124,12 @@ def test_h6_compare_denied_403_and_audit(api_client, page, collectors, uniq):
     assert r.status_code == 403, f"越权对比应 HTTP 403，实际 {r.status_code}: {r.text[:200]}"
     body = r.json()
     assert body.get("code") == "40301", f"业务码应 40301: {body}"
-    assert "无权" in (body.get("msg") or "") and str(pid_secret) in body.get("msg", ""), \
-        f"403 应人话点名越权项目 ID: {body.get('msg')}"
+    # Localized refusal contract: message_key equality + factual anchor in params
+    # (project id no longer interpolated into a bilingual server-side sentence).
+    assert body.get("message_key") == "admin.compareForeignProject", \
+        f"403 must carry the localized refusal key: {body}"
+    assert str(pid_secret) in {str(p) for p in (body.get("params") or [])}, \
+        f"403 params must name the foreign project id: {body}"
 
     inject_user_token(page, username, PWD)
     page.goto(f"{BASE_URL}/#/report?projectId={pid_visible}", wait_until="domcontentloaded")

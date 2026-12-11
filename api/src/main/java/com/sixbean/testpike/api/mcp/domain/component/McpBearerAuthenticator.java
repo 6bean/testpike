@@ -49,6 +49,6 @@ public class McpBearerAuthenticator {
         List<String> scopes = outcome.scopes() == null ? List.of() : outcome.scopes();
         return McpAuthResult.accept(new McpPrincipal(
                 outcome.userId() == null ? 0L : outcome.userId(), outcome.tokenId(), scopes,
-                outcome.projectScope()));
+                outcome.projectScope(), outcome.tools()));
     }
 }

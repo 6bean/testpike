@@ -5,6 +5,13 @@ CREATE SCHEMA IF NOT EXISTS knowledge;
 
 -- ---------------------------------------------------------------------
 -- ---------------------------------------------------------------------
+-- The column dimension below is the factory default bound to the embedding model
+-- configured at install time (LLM_EMBEDDING_DIMENSION). An installation picking a
+-- different dimension converges this table through the on-disk alignment channel
+-- (scripts/chain_slot.py align-vector, also run by slot init): an empty table is
+-- switched in place and the HNSW index below is dropped above the pgvector 2000
+-- dimension ceiling or (re)created within it; a table holding vectors must go
+-- through the full rebuild + re-ingest ledger instead (vectors are derived content).
 CREATE TABLE IF NOT EXISTS knowledge.tp_knowledge_chunk (
     id        UUID         PRIMARY KEY DEFAULT gen_random_uuid(),
     content   TEXT         NOT NULL,

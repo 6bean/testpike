@@ -403,6 +403,30 @@ class ChatStreamBridgeTest {
         assertTrue(writer.completed, "the done frame must close the connection");
     }
 
+    @Test
+    void terminalFrameMidBatchTruncatesTheForwardedBatchAndClosesTheStream() {
+        // Live-chain defect (suggestion-strip spectrum): while the run is still
+        // streaming, one poll can hand the pump a batch whose terminal frame is
+        // NOT the last row (a done journaled mid-run). Forwarding the tail past
+        // that terminal let a second, suggest-less done reach the browser and
+        // re-fold the already sealed turn. The hot path must stop at the FIRST
+        // terminal frame, exactly like the sealed-run probe branch already does.
+        FakeClient client = new FakeClient();
+        client.arrivals.add(List.of(
+                frame(1, "delta", "partial answer"),
+                frame(2, "done", "{\"messageId\":9,\"promptTokens\":12,\"completionTokens\":34}"),
+                frame(3, "delta", "late streaming"),
+                frame(4, "done", "{\"messageId\":9,\"promptTokens\":4413,\"completionTokens\":312}")));
+        StreamFrameRecorder writer = new StreamFrameRecorder();
+
+        bridge(client).stream(7L, 3L, "hi", null, null, null, writer, false, null);
+
+        assertEquals(List.of("delta", "done"), writer.frameTypes,
+                "forwarding truncates at the first terminal frame of the batch");
+        assertEquals(List.of(1L, 2L), writer.seqs, "the ledger seqs up to the terminal survive");
+        assertTrue(writer.completed, "the first terminal frame closes the stream");
+    }
+
     /** Knife 4b pass-through: chips ride the fresh question to the core door intact. */
     @Test
     void freshRunCarriesTheReferenceChipsIntoTheCoreDoor() {

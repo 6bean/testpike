@@ -9,6 +9,7 @@ from conftest import (
     MOUNT_BUDGET_MS,
     api_login,
     assert_no_errors,
+    click_after_mount,
     inject_user_token,
     pick_project_in_header,
     sql_query,
@@ -61,7 +62,7 @@ def test_explore_list_create_dialog(logged_in, collectors, api_client, uniq):
         pick_project_in_header(page, name)
         expect(page.locator('[data-test="explore-table"]')).to_be_visible()
 
-        page.locator('[data-test="explore-create"]').click()
+        click_after_mount(page.locator('[data-test="explore-create"]'))
         dialog = page.locator('[data-test="explore-create-dialog"]')
         expect(dialog).to_be_visible()
         confirm_btn = dialog.locator('[data-test="explore-confirm-btn"]')
@@ -114,7 +115,7 @@ def test_explore_detail_to_cases_and_cancel(logged_in, collectors, api_client, u
         expect(page.locator('[data-test="explore-step-ok-1"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="explore-step-ok-1"]')).to_contain_text("跑通")
 
-        page.locator('[data-test="explore-steps-table"] .el-table__header .el-checkbox').first.click()
+        click_after_mount(page.locator('[data-test="explore-steps-table"] .el-table__header .el-checkbox').first)
         to_cases = page.locator('[data-test="explore-to-cases"]')
         expect(to_cases).to_be_enabled()
         to_cases.click()
@@ -136,7 +137,7 @@ def test_explore_detail_to_cases_and_cancel(logged_in, collectors, api_client, u
 
         del_btn = page.locator('[data-test="explore-detail-cancel"]')
         expect(del_btn).to_be_visible()
-        del_btn.click()
+        click_after_mount(del_btn)
         box = page.locator(".el-message-box")
         expect(box).to_be_visible()
         assert "终止" in box.inner_text(), f"running 会话应提示软终止: {box.inner_text()}"
@@ -148,7 +149,7 @@ def test_explore_detail_to_cases_and_cancel(logged_in, collectors, api_client, u
         page.goto(f"{BASE_URL}/#/explore/{sid}", wait_until="domcontentloaded")
         del2 = page.locator('[data-test="explore-detail-cancel"]')
         expect(del2).to_contain_text("删除", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
-        del2.click()
+        click_after_mount(del2)
         box = page.locator(".el-message-box")
         expect(box).to_be_visible()
         box.locator(".el-message-box__btns .el-button--primary").click()
@@ -199,7 +200,17 @@ def test_explore_cancel_by_non_creator_deny(page, collectors, api_client, uniq):
             headers={"Authorization": f"Bearer {token}"}, timeout=10,
         )
         assert rh.status_code == 403, f"非创建人 DELETE 应 403，实查 {rh.status_code}"
-        assert "创建人" in rh.json().get("msg", ""), f"403 应人话点名创建人: {rh.text[:200]}"
+        # Wire contract note: the refusal was moved onto keyed locale sentences
+        # (stable message_key + English fallback msg); the zh sentence is rendered
+        # by the frontend resolver and pinned by test_explore_cancel_owner_locale.py.
+        # The raw httpx body must be judged on the wire shape, not on zh literals.
+        rbody = rh.json()
+        assert rbody.get("message_key") == "admin.exploreCancelNeedsOwner", (
+            f"403 refusal must carry the locale key for zh rendering: {rh.text[:200]}"
+        )
+        assert (rbody.get("msg") or "").startswith("Only the creator"), (
+            f"403 fallback sentence must name the creator for un-keyed consumers: {rh.text[:200]}"
+        )
 
         admin_token = api_login("admin", ADMIN_PASSWORD)
         page.goto(f"{BASE_URL}/#/login", wait_until="domcontentloaded")
@@ -208,7 +219,7 @@ def test_explore_cancel_by_non_creator_deny(page, collectors, api_client, uniq):
         page.reload(wait_until="domcontentloaded")
         cancel_btn = page.locator('[data-test="explore-detail-cancel"]')
         expect(cancel_btn).to_be_visible(timeout=MOUNT_BUDGET_MS)
-        cancel_btn.click()
+        click_after_mount(cancel_btn)
         box = page.locator(".el-message-box")
         expect(box).to_be_visible()
         box.locator(".el-message-box__btns .el-button--primary").click()

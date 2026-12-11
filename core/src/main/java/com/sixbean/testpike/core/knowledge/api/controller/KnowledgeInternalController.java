@@ -8,6 +8,7 @@ import com.sixbean.testpike.core.knowledge.api.dto.KnowledgeHitInput;
 import com.sixbean.testpike.core.knowledge.api.dto.KnowledgeHitItem;
 import com.sixbean.testpike.core.knowledge.domain.service.KnowledgeDocService;
 import com.sixbean.testpike.core.knowledge.domain.service.KnowledgeHitService;
+import com.sixbean.testpike.core.knowledge.domain.service.KnowledgeSearchService;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -17,6 +18,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
+import java.util.Map;
 
 
 @RestController
@@ -25,11 +27,14 @@ public class KnowledgeInternalController {
 
     private final KnowledgeDocService knowledgeDocService;
     private final KnowledgeHitService knowledgeHitService;
+    private final KnowledgeSearchService knowledgeSearchService;
 
     public KnowledgeInternalController(KnowledgeDocService knowledgeDocService,
-                                       KnowledgeHitService knowledgeHitService) {
+                                       KnowledgeHitService knowledgeHitService,
+                                       KnowledgeSearchService knowledgeSearchService) {
         this.knowledgeDocService = knowledgeDocService;
         this.knowledgeHitService = knowledgeHitService;
+        this.knowledgeSearchService = knowledgeSearchService;
     }
 
     /**
@@ -66,5 +71,21 @@ public class KnowledgeInternalController {
     @PostMapping("/hits")
     public Response<Integer> recordHits(@RequestBody List<KnowledgeHitInput> hits) {
         return Response.builderSuccess(knowledgeHitService.record(hits));
+    }
+
+    /**
+     * Retrieval over the knowledge chunks of one project. The search itself runs in the ai-service
+     * leg (chunk fetching, fusion, rerank); this door keeps the capability registered against a
+     * route this process serves. A lookup changes nothing, so it rides GET.
+     */
+    @GetMapping("/search")
+    public Response<List<Map<String, Object>>> search(
+            @RequestParam long projectId,
+            @RequestParam String query,
+            @RequestParam(required = false) String scene,
+            @RequestParam(required = false) Integer topK,
+            @RequestParam(required = false) Long taskId) {
+        return Response.builderSuccess(
+                knowledgeSearchService.search(projectId, query, scene, topK, taskId));
     }
 }

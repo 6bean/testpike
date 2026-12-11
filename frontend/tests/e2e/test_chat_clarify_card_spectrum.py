@@ -32,10 +32,12 @@ from chat_spectrum_support import (
     inject_token,
     park_clarify,
     purge_project,
+    reap_provider_stubs,
     seed_project,
     sql_query,
     wait_assistant_sealed,
     wait_streaming_message,
+    wire_chatstream_stub,
 )
 from playwright.sync_api import expect
 
@@ -56,6 +58,11 @@ def test_chat_clarify_card_one_click_answer(page, collectors, api_client, uniq):
     """Park a clarify card -> one click answers via the send door -> seal holds."""
     pid = seed_project(api_client, uniq, "CLARIFY")
     try:
+        # Bind the run to the provider-position stub: unbound, the real
+        # default model answers unpredictably and the parked fixture card
+        # races its timing (family triage r1673). The silent-wait door
+        # guarantees the park lands while the block is still streaming.
+        wire_chatstream_stub(pid, uniq, first_frame_delay_s=8)
         inject_token(page)
         warm_chat_route(page, f"{BASE_URL}/#/ai/chat?projectId={pid}")
         expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
@@ -147,4 +154,5 @@ def test_chat_clarify_card_one_click_answer(page, collectors, api_client, uniq):
 
         assert_no_errors(collectors, "clarify follow-up turn streams and seals on the ledger")
     finally:
+        reap_provider_stubs()
         purge_project(api_client, pid)

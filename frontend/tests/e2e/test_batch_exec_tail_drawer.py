@@ -129,7 +129,18 @@ def test_batch_exec_tail_drawer(logged_in, api_client, collectors, uniq):
         # --- live growth: the last replayed row reaches the tail window ---
         last = page.locator(f'[data-test="task-tail-row-{TAIL_ROWS_WORST}"]')
         expect(last).to_be_visible(timeout=MOUNT_BUDGET_MS)
-        expect(badge).to_contain_text(f"· {TAIL_ROWS_WORST + 1}", timeout=MOUNT_BUDGET_MS)
+        # Count lower bound (R98): heartbeat frames legitimately push the
+        # ledger above the seeded total, so assert the badge keeps counting
+        # upward past the seeded rows instead of pinning one literal number.
+        m = None
+        for _ in range(MOUNT_BUDGET_MS // 400):
+            m = re.search(r"·\s*(\d+)", badge.inner_text())
+            if m and int(m.group(1)) >= TAIL_ROWS_WORST + 1:
+                break
+            page.wait_for_timeout(400)
+        assert m and int(m.group(1)) >= TAIL_ROWS_WORST + 1, (
+            f"tail badge never reached the seeded count {TAIL_ROWS_WORST + 1}: "
+            f"{badge.inner_text()!r}")
 
         # height unchanged after 120 more frames; DOM rows stay windowed
         # (virtualised: never the full 121-row render)

@@ -138,6 +138,10 @@ def test_apitest_rejudge_journey(page, collectors, api_client, uniq):
         # Run history lives in its own workspace tab; the rows exist but stay
         # hidden until that tab is front.
         page.locator('#tab-history').click()
+        # The pane opens on the compare view (which needs >= 2 runs), so a
+        # single-run history renders no rows there; switch to the list view
+        # before asserting the row itself.
+        page.locator('[data-test="apitest-history-view-list"]').click()
         expect(page.locator(f'[data-test="apitest-run-history-row-{run_id}"]')).to_be_visible(
             timeout=30000)
 
@@ -208,6 +212,9 @@ def test_apitest_rejudge_journey(page, collectors, api_client, uniq):
 
         # The history rail lists both re-judge rows as ordinary rows.
         page.locator('#tab-history').click()
+        # Idempotent: keep the list view front so run rows render (the toggle
+        # already sits on list after Act 1; re-clicking is harmless).
+        page.locator('[data-test="apitest-history-view-list"]').click()
         expect(page.locator(f'[data-test="apitest-run-history-row-{same_id}"]')).to_be_visible(
             timeout=MOUNT_BUDGET_MS)
         expect(page.locator(f'[data-test="apitest-run-history-row-{edited_id}"]')).to_be_visible(

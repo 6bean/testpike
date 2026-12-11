@@ -5,9 +5,12 @@ import com.sixbean.testpike.common.exception.ServiceException;
 import com.sixbean.testpike.core.CoreApplication;
 import com.sixbean.testpike.core.token.api.dto.ApiTokenCreateInput;
 import com.sixbean.testpike.core.token.api.dto.ApiTokenCreated;
+import com.sixbean.testpike.core.token.api.dto.ApiTokenUpdateInput;
 import com.sixbean.testpike.core.token.api.dto.ApiTokenVerifyStatus;
 import com.sixbean.testpike.core.token.api.dto.ApiTokenVerifyResult;
 import com.sixbean.testpike.core.token.api.dto.ApiTokenView;
+import com.sixbean.testpike.core.apiaccess.domain.component.ApiAccessMcpToolProjector;
+import com.sixbean.testpike.core.apiaccess.domain.component.ApiEndpointCatalog;
 import com.sixbean.testpike.core.common.domain.component.DigestHex;
 import com.sixbean.testpike.core.support.SharedDbFixtureSweep;
 import org.junit.jupiter.api.AfterEach;
@@ -36,6 +39,9 @@ class ApiTokenServiceTest {
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private ApiEndpointCatalog mcpToolCatalog;
 
     private Long userId;
 
@@ -157,6 +163,32 @@ class ApiTokenServiceTest {
                     () -> apiTokenService.create(userId, input("n", bad, null)),
                     "裸前缀/非前缀必须拒: " + bad);
             assertEquals(BizErrorCode.VALIDATION_ERROR, e.getCode());
+        }
+    }
+
+    @Test
+    void unknownScopeLiteral_rejectedAtCreation_namingItemAndLegalSet() {
+        ServiceException e = assertThrows(ServiceException.class,
+                () -> apiTokenService.create(userId, input("n", "mcp.nope", null)),
+                "an mcp literal that addresses no tool must not be storable (silent zero-tool face)");
+        assertEquals(BizErrorCode.VALIDATION_ERROR, e.getCode());
+        assertEquals("token.api.scope_item_invalid", e.getMessageKey());
+        assertTrue(e.getMessage().contains("mcp.nope"), "must name the offending literal");
+        assertTrue(e.getMessage().contains("mcp.review.confirm"), "must name the legal scope vocabulary");
+    }
+
+    @Test
+    void wildcardScopes_storedAsGiven_unknownFamilyStillRejected() {
+        for (String good : List.of("mcp.*", "mcp.review.*", "ci,mcp.*")) {
+            ApiTokenCreated created = apiTokenService.create(userId, input("n", good, null));
+            ApiTokenView v = apiTokenService.listByUser(userId).stream()
+                    .filter(t -> t.id().equals(created.id())).findFirst().orElseThrow();
+            assertEquals(good, v.scopes(), "wildcard scopes survive normalization: " + good);
+        }
+        for (String bad : List.of("mcp.nope.*", "*", "mcp.review.confirm.deep")) {
+            assertThrows(ServiceException.class,
+                    () -> apiTokenService.create(userId, input("n", bad, null)),
+                    "wildcard over a family nobody serves must be rejected: " + bad);
         }
     }
 
@@ -346,5 +378,244 @@ class ApiTokenServiceTest {
         assertEquals(0, jdbcTemplate.queryForObject(
                 "SELECT count(*) FROM tp_api_token WHERE user_id = ?",
                 Integer.class, userId), "rejected creates write nothing");
+    }
+
+    // ---- token detail read / second edit / rotate (owner ∪ admin decided once in core) ----
+
+    @Test
+    void detail_ownerSeesFingerprintFace_secretNeverLeaves() {
+        ApiTokenCreated created = createDefault();
+        ApiTokenView v = apiTokenService.detail(created.id(), userId);
+        assertEquals(created.id(), v.id());
+        assertEquals("ci-bot", v.name());
+        assertEquals("mcp.case,mcp.read", v.scopes());
+        assertEquals(hashColumn(created.id()).substring(0, 8), v.fingerprint(),
+                "detail exposes only the 8-char fingerprint, same rule as the list");
+        assertFalse(String.valueOf(v).contains(created.plaintext()),
+                "plaintext must never appear on the detail face");
+    }
+
+    @Test
+    void detail_foreignOperatorRejected_forbidden_withOwnerHint_loginMissingUnauthorized() {
+        ApiTokenCreated created = createDefault();
+        Long strangerId = insertUser("t164-stranger", 1);
+        ServiceException e = assertThrows(ServiceException.class,
+                () -> apiTokenService.detail(created.id(), strangerId));
+        assertEquals(BizErrorCode.FORBIDDEN, e.getCode());
+        assertEquals("token.api.not_owner", e.getMessageKey());
+        ServiceException anon = assertThrows(ServiceException.class,
+                () -> apiTokenService.detail(created.id(), null));
+        assertEquals(BizErrorCode.UNAUTHORIZED, anon.getCode());
+    }
+
+    @Test
+    void adminReadThrough_detailAndEditForeignToken_allowed() {
+        ApiTokenCreated created = createDefault();
+        Long adminId = insertUser("t164-admin2", 4);
+        ApiTokenView v = apiTokenService.detail(created.id(), adminId);
+        assertEquals("ci-bot", v.name());
+        ApiTokenView edited = apiTokenService.update(created.id(), adminId,
+                new ApiTokenUpdateInput("renamed-by-admin", "mcp.*", null, null));
+        assertEquals("renamed-by-admin", edited.name());
+        assertEquals("mcp.*", edited.scopes());
+    }
+
+    @Test
+    void update_changesFace_keepsSecretUsable_writesAuditDiff() {
+        ApiTokenCreated created = apiTokenService.create(userId,
+                input("ci-bot", "mcp.case", null));
+        String hashBefore = hashColumn(created.id());
+
+        ApiTokenView v = apiTokenService.update(created.id(), userId,
+                new ApiTokenUpdateInput("renamed", "mcp.*,ci",
+                        LocalDateTime.of(2099, 6, 1, 0, 0), "3,12"));
+        assertEquals("renamed", v.name());
+        assertEquals("mcp.*,ci", v.scopes());
+        assertEquals("3,12", v.projectScope());
+        assertEquals(hashBefore, hashColumn(created.id()),
+                "editing the face must not rotate the secret (adjudication: plaintext only on create/rotate)");
+        ApiTokenVerifyResult ok = apiTokenService.verify(created.plaintext());
+        assertTrue(ok.ok(), "same token keeps authenticating after an edit");
+        assertEquals(List.of("mcp.*", "ci"), ok.scopes(), "edited scopes take effect immediately");
+
+        assertEquals(1, jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM tp_audit_log WHERE object_type = 'api_token'"
+                        + " AND object_id = ? AND action = 'update'",
+                Integer.class, String.valueOf(created.id())),
+                "scope edits land one audit row with action=update");
+    }
+
+    @Test
+    void update_badScopeOrRevokedToken_rejected_faceUnchanged() {
+        ApiTokenCreated created = createDefault();
+        ServiceException e = assertThrows(ServiceException.class,
+                () -> apiTokenService.update(created.id(), userId,
+                        new ApiTokenUpdateInput("renamed", "mcp.nope", null, null)));
+        assertEquals(BizErrorCode.VALIDATION_ERROR, e.getCode());
+        assertEquals("token.api.scope_item_invalid", e.getMessageKey());
+        assertEquals("ci-bot", apiTokenService.detail(created.id(), userId).name(),
+                "rejected edit writes nothing");
+
+        apiTokenService.revoke(created.id(), userId);
+        ServiceException revoked = assertThrows(ServiceException.class,
+                () -> apiTokenService.update(created.id(), userId,
+                        new ApiTokenUpdateInput("renamed", "mcp.case", null, null)));
+        assertEquals(BizErrorCode.VALIDATION_ERROR, revoked.getCode());
+        assertEquals("token.api.edit_revoked", revoked.getMessageKey());
+        assertTrue(revoked.getMessage().contains("新建"),
+                "repair path names the create flow: " + revoked.getMessage());
+    }
+
+    @Test
+    void rotate_issuesFreshOneTimePlaintext_oldSecretDies_immediately() {
+        ApiTokenCreated created = createDefault();
+        ApiTokenCreated rotated = apiTokenService.rotate(created.id(), userId);
+
+        assertEquals(created.id(), rotated.id());
+        assertFalse(created.plaintext().equals(rotated.plaintext()),
+                "rotate must mint a different secret");
+        assertEquals(DigestHex.sha256(rotated.plaintext()), hashColumn(created.id()));
+        ApiTokenVerifyResult old = apiTokenService.verify(created.plaintext());
+        assertFalse(old.ok());
+        assertEquals(ApiTokenVerifyStatus.INVALID, old.status(),
+                "the replaced hash stops authenticating at once");
+        assertTrue(apiTokenService.verify(rotated.plaintext()).ok());
+        assertEquals(1, jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM tp_audit_log WHERE object_type = 'api_token'"
+                        + " AND object_id = ? AND action = 'rotate'",
+                Integer.class, String.valueOf(created.id())));
+
+        apiTokenService.revoke(created.id(), userId);
+        ServiceException revoked = assertThrows(ServiceException.class,
+                () -> apiTokenService.rotate(created.id(), userId));
+        assertEquals("token.api.edit_revoked", revoked.getMessageKey());
+    }
+
+    // ------------------------------------------------------------------
+    // Tool-level allowlist: a token may pin itself to a subset of the
+    // tools its scope family already reaches (reported gap 3).
+    // ------------------------------------------------------------------
+
+    @Test
+    void createWithToolAllowlist_persistsColumnAndEchoesInDetail() {
+        String tool = firstCatalogToolName();
+        ApiTokenCreated created = apiTokenService.create(userId,
+                new ApiTokenCreateInput("allow-one", "mcp.*", null, null, tool));
+        ApiTokenView v = apiTokenService.detail(created.id(), userId);
+        assertEquals(tool, v.tools(), "detail echoes the stored allowlist");
+        assertEquals(tool, jdbcTemplate.queryForObject(
+                "SELECT tools FROM tp_api_token WHERE id = ?", String.class, created.id()));
+    }
+
+    @Test
+    void createWithoutToolAllowlist_storesNullMeaningScopeWide() {
+        ApiTokenCreated created = createDefault();
+        assertNull(apiTokenService.detail(created.id(), userId).tools(),
+                "an absent allowlist stays null so scope expansion decides visibility");
+        assertNull(jdbcTemplate.queryForObject(
+                "SELECT tools FROM tp_api_token WHERE id = ?", String.class, created.id()));
+    }
+
+    @Test
+    void createPinnedToCapabilityRegistryTool_acceptedNotOnlyPassThroughNames() {
+        String suffix = Long.toHexString(System.nanoTime());
+        String key = "capprobe" + suffix + ".tool00";
+        jdbcTemplate.update("INSERT INTO tp_tool (project_id, name, type, category, description,"
+                + " input_schema, exec_kind, exec_spec, status, current_version, version)"
+                + " VALUES (NULL, '" + key + "', 2, 'mcp-capability', 'pin probe tool',"
+                + " '{\"type\":\"object\",\"properties\":{}}'::jsonb, 1,"
+                + " jsonb_build_object('method','GET','url','/internal/knowledge/search'), 3, 1, 0)");
+        jdbcTemplate.update("INSERT INTO tp_mcp_capability (capability_key, tool_id, scope,"
+                + " rbac_domain, confirm_mode, idempotent_required, page_anchor, title_zh, title_en,"
+                + " status, sort_no, expose_status)"
+                + " VALUES ('" + key + "', (SELECT id FROM tp_tool WHERE project_id IS NULL"
+                + " AND name = '" + key + "'), 'mcp.read', 'probe', 'none', false, '/api-tokens',"
+                + " 'capability probe', 'Capability probe', 'active', 9500, 'exposed')");
+        try {
+            ApiTokenCreated created = apiTokenService.create(userId,
+                    new ApiTokenCreateInput("cap-pin", "mcp.*", null, null, key));
+            assertEquals(key, apiTokenService.detail(created.id(), userId).tools(),
+                    "capability registry rows are writable pin names, not only pass-through projections");
+            apiTokenService.revoke(created.id(), userId);
+        } finally {
+            jdbcTemplate.update("DELETE FROM tp_mcp_capability WHERE capability_key = '" + key + "'");
+            jdbcTemplate.update("DELETE FROM tp_tool WHERE name = '" + key + "'");
+        }
+    }
+
+    @Test
+    void createOrUpdateWithUnknownToolName_rejectedNamingTheOffender() {
+        ServiceException e = assertThrows(ServiceException.class,
+                () -> apiTokenService.create(userId,
+                        new ApiTokenCreateInput("allow-bad", "mcp.*", null, null, "no-such-tool-zz")));
+        assertEquals(BizErrorCode.VALIDATION_ERROR, e.getCode());
+        assertEquals("token.api.tools_unknown", e.getMessageKey());
+        assertTrue(e.getMessage().contains("no-such-tool-zz"),
+                "the reject sentence names the offending tool literal (R63)");
+
+        ApiTokenCreated created = createDefault();
+        ServiceException up = assertThrows(ServiceException.class,
+                () -> apiTokenService.update(created.id(), userId,
+                        new ApiTokenUpdateInput("renamed", "mcp.*", null, null, "another-absent-tool")));
+        assertEquals("token.api.tools_unknown", up.getMessageKey());
+        assertTrue(up.getMessage().contains("another-absent-tool"));
+        assertNull(apiTokenService.detail(created.id(), userId).tools(),
+                "a rejected edit leaves the stored allowlist untouched");
+    }
+
+    @Test
+    void update_replacesToolAllowlist_blankEntryRejected() {
+        String tool = firstCatalogToolName();
+        ApiTokenCreated created = createDefault();
+        ApiTokenView edited = apiTokenService.update(created.id(), userId,
+                new ApiTokenUpdateInput("renamed", "mcp.*", null, null, tool));
+        assertEquals(tool, edited.tools());
+
+        ServiceException blank = assertThrows(ServiceException.class,
+                () -> apiTokenService.update(created.id(), userId,
+                        new ApiTokenUpdateInput("renamed2", "mcp.*", null, null, tool + ", ")));
+        assertEquals("token.api.tools_blank", blank.getMessageKey());
+        assertEquals(tool, apiTokenService.detail(created.id(), userId).tools(),
+                "the blank-entry edit was refused, the previous allowlist stays");
+    }
+
+    @Test
+    void toolAllowlist_editsAreAudited_withTheDiffValues() {
+        String tool = firstCatalogToolName();
+        ApiTokenCreated created = createDefault();
+        apiTokenService.update(created.id(), userId,
+                new ApiTokenUpdateInput("renamed", "mcp.*", null, null, tool));
+        assertEquals(1, jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM tp_audit_log WHERE object_type = 'api_token'"
+                        + " AND object_id = ? AND action = 'update'",
+                Integer.class, String.valueOf(created.id())),
+                "the allowlist change rides the existing update audit row");
+    }
+
+    @Test
+    void verify_carriesTheParsedToolAllowlistOnTheOkResult() {
+        String tool = firstCatalogToolName();
+        ApiTokenCreated created = apiTokenService.create(userId,
+                new ApiTokenCreateInput("allow-verify", "mcp.*", null, null, tool));
+        ApiTokenVerifyResult ok = apiTokenService.verify(created.plaintext());
+        assertTrue(ok.ok());
+        assertEquals(List.of(tool), ok.tools(),
+                "verify must hand the stored allowlist to the gateway untouched");
+    }
+
+    @Test
+    void verify_withoutAllowlist_reportsNullToolsSoScopeExpansionDecides() {
+        ApiTokenCreated created = createDefault();
+        assertNull(apiTokenService.verify(created.plaintext()).tools(),
+                "a scope-wide token reports null (not an empty list) so the face stays scope-expanded");
+    }
+
+    private String firstCatalogToolName() {
+        java.util.List<String> names = mcpToolCatalog.endpoints().values().stream()
+                .map(ApiAccessMcpToolProjector::toolName).sorted().toList();
+        assertFalse(names.isEmpty(),
+                "the shared baseline ships registered tool rows (R37) - otherwise the"
+                        + " allowlist grammar cannot be exercised");
+        return names.get(0);
     }
 }

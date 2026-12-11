@@ -15,6 +15,15 @@ public interface McpToolGateway {
     String invoke(String toolName, Map<String, Object> arguments, McpCaller caller);
 
     /**
+     * Whether this face runs the named tool through its own legacy route table. The table itself
+     * answers (no second list): a registry row it does not name travels core's single
+     * key-addressed invoke door instead of falling off the switch into an unknown-tool dead end.
+     */
+    default boolean routes(String toolName) {
+        return true;
+    }
+
+    /**
      * The catalog-derived pass-through tools this deployment currently exposes.
      *
      * <p>Fetched from core rather than listed here: core owns the interface catalog, so a new

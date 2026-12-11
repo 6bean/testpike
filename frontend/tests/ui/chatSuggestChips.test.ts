@@ -55,6 +55,20 @@ describe('done-frame suggest fold (single folding point)', () => {
     expect(turn.suggest).toEqual([])
   })
 
+  it('ignores every frame that lands after the first terminal — usage, chips and text stay frozen', () => {
+    // Live-chain defect: the pump once forwarded a batch whose terminal frame sat
+    // mid-run, so the browser folded a second, suggest-less done on top of the
+    // sealed turn (the suggestion strip disappeared). The first terminal frame
+    // is the honest close of the turn: any later frame must never re-fold it.
+    const turn = createAssistantTurn(9)
+    applyFrameToTurn(turn, doneFrame(`${DONE_BASE.slice(0, -1)},"suggest":${VALID_SUGGEST}}`))
+    applyFrameToTurn(turn, doneFrame('{"messageId":42,"promptTokens":4413,"completionTokens":312}'))
+    applyFrameToTurn(turn, { event: 'delta', id: null, data: ' late tail' } as Parameters<typeof applyFrameToTurn>[1])
+    expect(turn.usage?.promptTokens).toBe(120)
+    expect(turn.suggest).toHaveLength(2)
+    expect(turn.content).toBe('')
+  })
+
   it('keeps the seal honest when the done body is unparsable', () => {
     const turn = createAssistantTurn(3)
     applyFrameToTurn(turn, doneFrame('not json'))

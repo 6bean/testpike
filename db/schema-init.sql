@@ -1934,6 +1934,13 @@ CREATE SCHEMA IF NOT EXISTS knowledge;
 
 -- ---------------------------------------------------------------------
 -- ---------------------------------------------------------------------
+-- The column dimension below is the factory default bound to the embedding model
+-- configured at install time (LLM_EMBEDDING_DIMENSION). An installation picking a
+-- different dimension converges this table through the on-disk alignment channel
+-- (scripts/chain_slot.py align-vector, also run by slot init): an empty table is
+-- switched in place and the HNSW index below is dropped above the pgvector 2000
+-- dimension ceiling or (re)created within it; a table holding vectors must go
+-- through the full rebuild + re-ingest ledger instead (vectors are derived content).
 CREATE TABLE IF NOT EXISTS knowledge.tp_knowledge_chunk (
     id        UUID         PRIMARY KEY DEFAULT gen_random_uuid(),
     content   TEXT         NOT NULL,
@@ -31096,6 +31103,1408 @@ BEGIN
         END IF;
     END LOOP;
 END $$;
+
+-- ################ V855__factory_residual_generation_align.sql ################
+-- Migration V855: settle the shipped residual corpus into an extracted generation.
+-- Why: V854 seeds the coverage ledger and the thin chunks, but leaves the demo
+-- document row in the "parsed, never extracted" shape (status=1, no generation
+-- token, no preview rows). Two read doors then make the residual face
+-- unreachable on every fresh slot:
+--   * DocumentExtractionServiceImpl.extraction resolves the pending steps
+--     through the document's CURRENT generation token
+--     (readPendingGapRows returns nothing while tp_document.extract_token is
+--     null), and
+--   * ExtractPreviewDialog renders the coverage-gap banner only for the
+--     extracted state, so a status=1 document opens the start-extraction face.
+-- The banner journey therefore derived its anchors from the ledger yet saw no
+-- banner. This migration moves the same demo document to the shape a real run
+-- leaves behind: extracted status, a generation token equal to the seeded
+-- ledger row, and one landed preview row per done ledger step so the table,
+-- the banner chips and the directed-supplement door are all reachable.
+--
+-- Idempotent: the UPDATE is guarded (only rows that are not aligned yet are
+-- rewritten, user-adjusted values are never clobbered) and a no-op when the
+-- V854 document row is absent. Flyway not enabled: apply manually per slot,
+-- upgrades replay db/migration.
+
+UPDATE tp_document d
+   SET status = 4,
+       extract_token = l.extract_token,
+       extraction_json = '[{"id":985000101,"title":"归档用例保留历史执行记录","acceptanceCriteria":"用例归档后不再参与执行计划派发，其历史执行记录仍可查询","chapter":"样例章节甲","confidence":0.92,"selected":true,"requirementId":null,"evidence":"归档用例不再参与执行计划派发但保留历史记录","chunkId":985000011},{"id":985000102,"title":"执行器注册后按标签派发任务","acceptanceCriteria":"执行器启动后向平台注册心跳，平台按标签派发脚本任务，执行结果回传后写入执行记录","chapter":"样例章节丁","confidence":0.90,"selected":true,"requirementId":null,"evidence":"执行器注册心跳后按标签派发任务","chunkId":985000014},{"id":985000103,"title":"评审工作台支持批准驳回与转派","acceptanceCriteria":"草稿用例进入评审队列，评审人可批准、驳回或转派，状态变更留有审计记录","chapter":"样例章节戊","confidence":0.88,"selected":true,"requirementId":null,"evidence":"评审工作台支持批准驳回与转派","chunkId":985000015},{"id":985000104,"title":"用量超预算后任务排队可人工放行","acceptanceCriteria":"按模型分桶统计调用用量，超出预算后新任务排队并可人工放行","chapter":"样例章节己","confidence":0.86,"selected":true,"requirementId":null,"evidence":"用量超预算后新任务排队并可人工放行","chunkId":985000016}]'::jsonb,  -- no-cjk-keep: shipped demo corpus rows echo the seeded chapter wording
+       updated_at = now()
+  FROM tp_doc_extract_ledger l
+ WHERE d.id = 985000002
+   AND l.document_id = d.id
+   AND l.id = (SELECT max(x.id) FROM tp_doc_extract_ledger x
+               WHERE x.document_id = d.id)
+   AND (d.status IS DISTINCT FROM 4
+        OR d.extract_token IS DISTINCT FROM l.extract_token
+        OR d.extraction_json IS NULL);
+
+-- ################ V856__purge_regenerated_pack_env_keys.sql ################
+-- Converges PACK env placeholders regenerated after V840: the built-in fallback
+-- prompt in the generation service kept teaching the retired "PACK" key until the
+-- same batch as this migration, so scripts generated between the V840 replay and
+-- that fix carry an env.PACK placeholder with zero resolution points (the executor
+-- never resolved PACK and the save gate now refuses the head).
+--
+-- Idempotency contract (the upgrade command may be replayed on the same database):
+--   * the conditional guard rewrites only rows that still hold the key, so a
+--     replay after convergence writes zero rows
+--   * only the dead env key is dropped; every script row and every other env
+--     key stays byte-identical (lossless-upgrade contract)
+UPDATE tp_script
+   SET action_json = jsonb_set(action_json, '{env}', (action_json -> 'env') - 'PACK')
+ WHERE action_json IS NOT NULL
+   AND jsonb_typeof(action_json -> 'env') = 'object'
+   AND (action_json -> 'env') ? 'PACK';
+
+-- ################ V857__help_doc_role_ref_canonical_shape_en.sql ################
+-- Migration: role-reference help chapter teaches the canonical colon grammar
+-- on the English track (shape switch continuation, migration V839 precedent).
+-- The Chinese chapter rows were switched in V839; the English runtime
+-- translation rows kept teaching the legacy dot forms ({{global.key}} /
+-- {{RUN.key}}), so the bilingual teaching text drifted apart. The legacy dot
+-- grammar stays parseable forever by design; only the teaching literals
+-- switch to the canonical shape ({{GLOBAL:key}} / {{RUN:key}}).
+-- Idempotent: replace() is a no-op once applied, the WHERE guard skips rows
+-- that never carried the legacy wording (same-version replay safety).
+UPDATE tp_help_doc
+   SET body_md = replace(
+         replace(body_md, '{{global.key}}', '{{GLOBAL:key}}'),
+         '{{RUN.key}}', '{{RUN:key}}'),
+       updated_at = now()
+ WHERE domain_code = 'B'
+   AND (body_md LIKE '%{{global.key}}%' OR body_md LIKE '%{{RUN.key}}%');
+
+-- ################ V858__mcp_capability_registry.sql ################
+-- Capability registry foundation: one row per agent-reachable capability.
+-- The registry is the declarative source a later batch renders tool exposure from;
+-- rows enter through the registration DSL, which validates them before they land
+-- (endpoint exists in the live catalog, request schema has an object root, scope
+-- belongs to the token scope domain).
+CREATE TABLE IF NOT EXISTS tp_mcp_capability (
+    id                  bigserial    PRIMARY KEY,
+    capability_key      varchar(64)  NOT NULL UNIQUE,
+    method              varchar(8)   NOT NULL,
+    path                varchar(256) NOT NULL,
+    request_schema      text         NOT NULL,
+    write_flag          boolean      NOT NULL DEFAULT false,
+    scope               varchar(64)  NOT NULL,
+    rbac_domain         varchar(64),
+    confirm_mode        varchar(16)  NOT NULL DEFAULT 'none',
+    idempotent_required boolean      NOT NULL DEFAULT false,
+    page_anchor         varchar(128),
+    title_zh            varchar(128) NOT NULL,
+    title_en            varchar(128) NOT NULL,
+    status              varchar(16)  NOT NULL DEFAULT 'active',
+    sort_no             integer      NOT NULL DEFAULT 0,
+    created_at          timestamptz  NOT NULL DEFAULT now(),
+    updated_at          timestamptz  NOT NULL DEFAULT now()
+);
+
+-- Value domains live in the database so a row carrying an unknown method,
+-- confirmation mode or lifecycle state cannot land regardless of caller.
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ck_tp_mcp_capability_method') THEN
+        ALTER TABLE tp_mcp_capability
+            ADD CONSTRAINT ck_tp_mcp_capability_method
+            CHECK (method IN ('GET', 'POST', 'PUT', 'PATCH', 'DELETE'));
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ck_tp_mcp_capability_confirm_mode') THEN
+        ALTER TABLE tp_mcp_capability
+            ADD CONSTRAINT ck_tp_mcp_capability_confirm_mode
+            CHECK (confirm_mode IN ('none', 'draft', 'confirm'));
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ck_tp_mcp_capability_status') THEN
+        ALTER TABLE tp_mcp_capability
+            ADD CONSTRAINT ck_tp_mcp_capability_status
+            CHECK (status IN ('active', 'deprecated', 'draft'));
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ck_tp_mcp_capability_write_idempotent') THEN
+        -- A write capability without an idempotency requirement double-executes on
+        -- client retry; the registry refuses that shape instead of trusting callers.
+        ALTER TABLE tp_mcp_capability
+            ADD CONSTRAINT ck_tp_mcp_capability_write_idempotent
+            CHECK (NOT write_flag OR idempotent_required);
+    END IF;
+END $$;
+
+CREATE INDEX IF NOT EXISTS idx_tp_mcp_capability_status_sort
+    ON tp_mcp_capability (status, sort_no);
+
+COMMENT ON TABLE tp_mcp_capability IS
+    'Agent-reachable capabilities with their endpoint binding, permission scope and confirmation mode';
+COMMENT ON COLUMN tp_mcp_capability.request_schema IS
+    'JSON Schema document describing the capability input; root must be an object';
+
+-- ################ V859__mcp_capability_seed.sql ################
+-- Registry seed: the capabilities the agent channel serves today.
+-- Rows are inserted under the capability key guard so replaying the migration on a
+-- database that already carries operator edits changes nothing (same-version replay
+-- safety, R94 family). The parameter surface stays code-sourced in the tool catalog
+-- until the exposure switch-over batch renders the wire from these rows; until then
+-- request_schema carries the declared object root, which is the shape every row must
+-- satisfy (the registration DSL refuses a non-object root).
+INSERT INTO tp_mcp_capability
+    (capability_key, method, path, request_schema, write_flag, scope, rbac_domain,
+     confirm_mode, idempotent_required, page_anchor, title_zh, title_en, status, sort_no)
+VALUES
+    ('create_case', 'POST', '/internal/cases', '{"type":"object"}', true, 'mcp.case', 'cases',
+     'none', true, NULL, '新建用例', 'Create case', 'active', 10), -- no-cjk-keep: capability title_zh is user-facing bilingual seed content (R79 business data)
+    ('delete_case', 'POST', '/internal/delete-requests', '{"type":"object"}', true, 'mcp.case', 'cases',
+     'confirm', true, NULL, '申请删除用例', 'Request case deletion', 'active', 20), -- no-cjk-keep: capability title_zh is user-facing bilingual seed content (R79 business data)
+    ('tag_case', 'PUT', '/internal/tags/cases/{caseId}/tags', '{"type":"object"}', true, 'mcp.case', 'tags',
+     'none', true, NULL, '用例打标签', 'Tag case', 'active', 30), -- no-cjk-keep: capability title_zh is user-facing bilingual seed content (R79 business data)
+    ('get_cases', 'GET', '/internal/cases', '{"type":"object"}', false, 'mcp.read', 'cases',
+     'none', false, NULL, '查询用例列表', 'List cases', 'active', 40), -- no-cjk-keep: capability title_zh is user-facing bilingual seed content (R79 business data)
+    ('get_exec_result', 'GET', '/internal/executors/cases/{caseId}/history', '{"type":"object"}', false, 'mcp.read', 'executions',
+     'none', false, NULL, '查询执行结果', 'Read execution result', 'active', 50), -- no-cjk-keep: capability title_zh is user-facing bilingual seed content (R79 business data)
+    ('get_script', 'GET', '/internal/scripts/{caseId}', '{"type":"object"}', false, 'mcp.read', 'scripts',
+     'none', false, NULL, '查询用例脚本', 'Read case script', 'active', 60), -- no-cjk-keep: capability title_zh is user-facing bilingual seed content (R79 business data)
+    ('list_requirements', 'GET', '/internal/requirements', '{"type":"object"}', false, 'mcp.read', 'requirements',
+     'none', false, NULL, '查询需求列表', 'List requirements', 'active', 70), -- no-cjk-keep: capability title_zh is user-facing bilingual seed content (R79 business data)
+    ('list_mock_spaces', 'GET', '/internal/mock/space/list', '{"type":"object"}', false, 'mcp.read', 'mock',
+     'none', false, NULL, '查询 Mock 空间', 'List mock spaces', 'active', 80), -- no-cjk-keep: capability title_zh is user-facing bilingual seed content (R79 business data)
+    ('inspect_mock_hits', 'GET', '/internal/mock/hit/list', '{"type":"object"}', false, 'mcp.read', 'mock',
+     'none', false, NULL, '查看 Mock 命中', 'Inspect mock hits', 'active', 90), -- no-cjk-keep: capability title_zh is user-facing bilingual seed content (R79 business data)
+    ('create_mock_stub', 'POST', '/internal/mock/stub/create', '{"type":"object"}', true, 'mcp.mock', 'mock',
+     'none', true, NULL, '新建 Mock 桩', 'Create mock stub', 'active', 100), -- no-cjk-keep: capability title_zh is user-facing bilingual seed content (R79 business data)
+    ('publish_mock_space', 'POST', '/internal/mock/space/transition', '{"type":"object"}', true, 'mcp.mock', 'mock',
+     'confirm', true, NULL, '发布 Mock 空间', 'Publish mock space', 'active', 110), -- no-cjk-keep: capability title_zh is user-facing bilingual seed content (R79 business data)
+    ('doc.upload', 'POST', '/internal/documents', '{"type":"object"}', true, 'mcp.doc', 'documents',
+     'none', true, NULL, '上传需求文档', 'Upload requirement document', 'active', 120), -- no-cjk-keep: capability title_zh is user-facing bilingual seed content (R79 business data)
+    ('doc_task.poll', 'GET', '/internal/documents/{id}/extraction', '{"type":"object"}', false, 'mcp.doc', 'documents',
+     'none', false, NULL, '查询文档提取进度', 'Poll extraction progress', 'active', 130), -- no-cjk-keep: capability title_zh is user-facing bilingual seed content (R79 business data)
+    ('doc_task.cancel', 'POST', '/internal/documents/{id}/extraction-cancel', '{"type":"object"}', true, 'mcp.doc', 'documents',
+     'none', true, NULL, '取消文档提取', 'Cancel extraction task', 'active', 140), -- no-cjk-keep: capability title_zh is user-facing bilingual seed content (R79 business data)
+    ('gen.cases_from_requirement', 'POST', '/internal/ai-batches', '{"type":"object"}', true, 'mcp.gen', 'ai',
+     'draft', true, NULL, '需求生成用例', 'Generate cases from requirement', 'active', 150), -- no-cjk-keep: capability title_zh is user-facing bilingual seed content (R79 business data)
+    ('script.writeback', 'POST', '/internal/mcp-confirm/drafts/script-writeback', '{"type":"object"}', true, 'mcp.script', 'scripts',
+     'draft', true, NULL, '脚本回写草案', 'Script write-back draft', 'active', 160), -- no-cjk-keep: capability title_zh is user-facing bilingual seed content (R79 business data)
+    ('mcp.review.confirm', 'POST', '/internal/mcp-confirm/confirm', '{"type":"object"}', true, 'mcp.review', 'review',
+     'confirm', true, NULL, '会话内确认草案', 'Confirm draft in session', 'active', 170), -- no-cjk-keep: capability title_zh is user-facing bilingual seed content (R79 business data)
+    ('exec.run', 'POST', '/internal/batches', '{"type":"object"}', true, 'mcp.exec', 'executions',
+     'confirm', true, NULL, '发起执行批次', 'Start execution batch', 'active', 180), -- no-cjk-keep: capability title_zh is user-facing bilingual seed content (R79 business data)
+    ('exec.status', 'GET', '/internal/batches/{id}', '{"type":"object"}', false, 'mcp.exec', 'executions',
+     'none', false, NULL, '查询批次状态', 'Read batch status', 'active', 190), -- no-cjk-keep: capability title_zh is user-facing bilingual seed content (R79 business data)
+    ('exec.cancel', 'POST', '/internal/batches/{id}/cancel', '{"type":"object"}', true, 'mcp.exec', 'executions',
+     'none', true, NULL, '取消执行批次', 'Cancel execution batch', 'active', 200), -- no-cjk-keep: capability title_zh is user-facing bilingual seed content (R79 business data)
+    ('report.fetch', 'GET', '/internal/batches/{id}/report', '{"type":"object"}', false, 'mcp.exec', 'executions',
+     'none', false, NULL, '获取执行报告', 'Fetch execution report', 'active', 210), -- no-cjk-keep: capability title_zh is user-facing bilingual seed content (R79 business data)
+    ('tokens.usage', 'GET', '/internal/mcp-tokens/{tokenId}/usage', '{"type":"object"}', false, 'mcp.read', 'tokens',
+     'none', false, NULL, '查询令牌用量', 'Read token usage', 'active', 220) -- no-cjk-keep: capability title_zh is user-facing bilingual seed content (R79 business data)
+ON CONFLICT (capability_key) DO NOTHING;
+
+-- ################ V860__mcp_capability_seed_path_alignment.sql ################
+-- Align the seeded capability rows with the route patterns the core controllers declare.
+-- Path variable names are part of the endpoint key the registration DSL checks, so a row
+-- naming a placeholder differently from the controller would never resolve at run time.
+-- Guarded by IS DISTINCT FROM so replaying on an already-corrected database writes nothing.
+UPDATE tp_mcp_capability SET path = '/internal/executors/cases/{caseId}/history' WHERE capability_key = 'get_exec_result' AND path IS DISTINCT FROM '/internal/executors/cases/{caseId}/history';
+UPDATE tp_mcp_capability SET path = '/internal/documents/{id}/extraction' WHERE capability_key = 'doc_task.poll' AND path IS DISTINCT FROM '/internal/documents/{id}/extraction';
+UPDATE tp_mcp_capability SET path = '/internal/documents/{id}/extraction-cancel' WHERE capability_key = 'doc_task.cancel' AND path IS DISTINCT FROM '/internal/documents/{id}/extraction-cancel';
+UPDATE tp_mcp_capability SET path = '/internal/batches/{id}' WHERE capability_key = 'exec.status' AND path IS DISTINCT FROM '/internal/batches/{id}';
+UPDATE tp_mcp_capability SET path = '/internal/batches/{id}/cancel' WHERE capability_key = 'exec.cancel' AND path IS DISTINCT FROM '/internal/batches/{id}/cancel';
+UPDATE tp_mcp_capability SET path = '/internal/batches/{id}/report' WHERE capability_key = 'report.fetch' AND path IS DISTINCT FROM '/internal/batches/{id}/report';
+
+-- ################ V861__mcp_capability_tool_extension.sql ################
+-- The capability registry becomes a one-to-one extension of the tool registry.
+--
+-- Before this migration the registry re-declared nothing but still owned the
+-- endpoint, the request schema and the write flag: a second copy of facts that
+-- already live on tp_tool, so a route change had to be applied twice or the two
+-- faces drifted apart. The registry keeps only what a tool row cannot express
+-- (grant scope, confirmation mode, page anchor, exposure state) and joins the
+-- tool row by tool_id; endpoint fields derive from tp_tool.exec_spec and
+-- tp_tool.input_schema from here on.
+--
+-- Existing capability rows migrate into the tool registry first so the join has a
+-- target. Replaying this file is safe: the tool insert is guarded by name, the
+-- binding only touches rows not yet bound, and the constraint/index blocks check
+-- for their own presence.
+
+-- 1) Own the extension columns.
+ALTER TABLE tp_mcp_capability
+    ADD COLUMN IF NOT EXISTS tool_id bigint;
+
+ALTER TABLE tp_mcp_capability
+    ADD COLUMN IF NOT EXISTS expose_status varchar(16) NOT NULL DEFAULT 'exposed';
+
+-- 2) Migrate every registered capability into the tool registry as a system-level
+--    published HTTP tool; the endpoint comes from the capability row it replaces.
+INSERT INTO tp_tool
+    (project_id, name, type, category, description, input_schema,
+     exec_kind, exec_spec, status, current_version, version)
+SELECT NULL,
+       c.capability_key,
+       2,
+       'mcp-capability',
+       c.title_zh,
+       c.request_schema::jsonb,
+       1,
+       jsonb_build_object('method', c.method, 'url', c.path),
+       3,
+       1,
+       0
+FROM tp_mcp_capability c
+WHERE NOT EXISTS (
+    SELECT 1 FROM tp_tool t
+    WHERE t.project_id IS NULL AND t.name = c.capability_key);
+
+-- 3) Bind each capability row to its tool row.
+UPDATE tp_mcp_capability c
+SET tool_id = t.id
+FROM tp_tool t
+WHERE c.tool_id IS NULL
+  AND t.project_id IS NULL
+  AND t.name = c.capability_key;
+
+-- 4) Enforce the join: a capability without a tool row has no endpoint to serve.
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM tp_mcp_capability WHERE tool_id IS NULL) THEN
+        ALTER TABLE tp_mcp_capability ALTER COLUMN tool_id SET NOT NULL;
+    ELSE
+        RAISE EXCEPTION 'capability rows without a tool binding must be reconciled before the join can be enforced';
+    END IF;
+END $$;
+
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_tp_mcp_capability_tool') THEN
+        ALTER TABLE tp_mcp_capability
+            ADD CONSTRAINT fk_tp_mcp_capability_tool
+            FOREIGN KEY (tool_id) REFERENCES tp_tool(id);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ck_tp_mcp_capability_expose_status') THEN
+        ALTER TABLE tp_mcp_capability
+            ADD CONSTRAINT ck_tp_mcp_capability_expose_status
+            CHECK (expose_status IN ('exposed', 'hidden'));
+    END IF;
+END $$;
+
+CREATE UNIQUE INDEX IF NOT EXISTS uk_tp_mcp_capability_tool
+    ON tp_mcp_capability (tool_id);
+
+COMMENT ON COLUMN tp_mcp_capability.tool_id IS
+    'Tool row this capability extends; endpoint, request schema and write flag derive from it';
+COMMENT ON COLUMN tp_mcp_capability.expose_status IS
+    'Whether the capability is rendered on the agent tool face (exposed) or held back (hidden)';
+
+-- ################ V862__mcp_capability_drop_redeclared_endpoint_facts.sql ################
+-- Retire the endpoint facts the capability registry used to re-declare.
+--
+-- The registry is a one-to-one extension of the tool registry: it keeps the grant
+-- scope, the confirmation mode, the page anchor and the exposure state, and joins
+-- tp_tool by tool_id for the endpoint, the request schema and the write class.
+-- Those four columns were seeded while the two registries were separate; the read
+-- face now derives every one of them from the tool row and the live endpoint
+-- catalog, so keeping them would leave a second copy free to drift.
+--
+-- Replay order keeps this safe: the seed and the tool back-fill run before this
+-- file, so a fresh database still gets its rows, and only then loses the columns
+-- that no longer have a consumer. Each drop is guarded, so re-running is a no-op.
+
+ALTER TABLE tp_mcp_capability DROP COLUMN IF EXISTS method;
+ALTER TABLE tp_mcp_capability DROP COLUMN IF EXISTS path;
+ALTER TABLE tp_mcp_capability DROP COLUMN IF EXISTS request_schema;
+ALTER TABLE tp_mcp_capability DROP COLUMN IF EXISTS write_flag;
+
+-- ################ V863__mcp_tool_runtime_definition_backfill.sql ################
+-- Runtime tool definitions move onto the tool rows they describe.
+--
+-- The external MCP face used to render tools/list from a list kept in the api module while the
+-- capability registry held only short titles: two descriptions of the same tool, and the wire text
+-- existed nowhere an operator could edit it. The runtime face now reads the tool row, so this
+-- migration (a) lets a description hold the full prose, and (b) backfills the prose and the
+-- declared request schema onto each bound capability tool.
+--
+-- Replay safety: every update is guarded by the row still carrying the short capability title, so
+-- re-running changes nothing and an operator's later edit is never overwritten. Input schemas are
+-- replaced wholesale because the registry seed only ever carried an object root placeholder.
+ALTER TABLE tp_tool
+    ALTER COLUMN description TYPE text;
+
+-- create_case (write, mcp.case)
+UPDATE tp_tool t
+   SET description = $runtime$按需求文本创建测试用例：落库为「待评审」状态（不直入已评审——评审质量门不破），评审通过后由平台侧流转。须 mcp.case 写权限，写操作须携带幂等键参数 idempotency_key（不能自定义请求头的客户端用它即可，等价通道=HTTP 头 Idempotency-Key），同键重复调用返回首次结果、不重复执行。$runtime$,  -- no-cjk-keep: capability prose and parameter text are operator-editable seed data
+       input_schema = $schema${"type":"object","properties":{"project_id":{"type":"integer","description":"项目 ID"},"requirement_id":{"type":"integer","description":"关联需求点 ID（可选）"},"title":{"type":"string","description":"用例标题"},"steps":{"type":"string","description":"操作步骤"},"expected":{"type":"string","description":"预期结果"}},"required":["project_id","title","steps","expected"]}$schema$::jsonb,  -- no-cjk-keep: capability prose and parameter text are operator-editable seed data
+       updated_at = now()
+  FROM tp_mcp_capability c
+ WHERE c.tool_id = t.id
+   AND c.capability_key = 'create_case'
+   AND t.description = c.title_zh;
+
+-- delete_case (write, mcp.case)
+UPDATE tp_tool t
+   SET description = $runtime$删除测试用例：不立即删除——生成删除审批单（tp_delete_request），审批通过后才软删并进入回收站（30 天可恢复）。须 mcp.case 写权限，写操作须携带幂等键参数 idempotency_key（不能自定义请求头的客户端用它即可，等价通道=HTTP 头 Idempotency-Key），同键重复调用返回首次结果、不重复执行。$runtime$,  -- no-cjk-keep: capability prose and parameter text are operator-editable seed data
+       input_schema = $schema${"type":"object","properties":{"project_id":{"type":"integer","description":"项目 ID"},"case_id":{"type":"integer","description":"用例 ID"},"reason":{"type":"string","description":"删除理由（进审批单，供审批人判断）"}},"required":["project_id","case_id","reason"]}$schema$::jsonb,  -- no-cjk-keep: capability prose and parameter text are operator-editable seed data
+       updated_at = now()
+  FROM tp_mcp_capability c
+ WHERE c.tool_id = t.id
+   AND c.capability_key = 'delete_case'
+   AND t.description = c.title_zh;
+
+-- get_cases (read, mcp.read)
+UPDATE tp_tool t
+   SET description = $runtime$查询项目测试用例列表（只读，走项目 RBAC 隔离）：支持按用例集/关键词过滤与分页。$runtime$,  -- no-cjk-keep: capability prose and parameter text are operator-editable seed data
+       input_schema = $schema${"type":"object","properties":{"project_id":{"type":"integer","description":"项目 ID"},"suite_id":{"type":"integer","description":"用例集 ID（可选）"},"keyword":{"type":"string","description":"标题关键词（可选）"},"page":{"type":"integer","description":"页码，默认 1"},"size":{"type":"integer","description":"每页条数，默认 20，上限 100"}},"required":["project_id"]}$schema$::jsonb,  -- no-cjk-keep: capability prose and parameter text are operator-editable seed data
+       updated_at = now()
+  FROM tp_mcp_capability c
+ WHERE c.tool_id = t.id
+   AND c.capability_key = 'get_cases'
+   AND t.description = c.title_zh;
+
+-- get_exec_result (read, mcp.read)
+UPDATE tp_tool t
+   SET description = $runtime$查询用例最近一次执行结果（只读，走项目 RBAC 隔离）：含状态/耗时/失败原因摘要。$runtime$,  -- no-cjk-keep: capability prose and parameter text are operator-editable seed data
+       input_schema = $schema${"type":"object","properties":{"project_id":{"type":"integer","description":"项目 ID"},"case_id":{"type":"integer","description":"用例 ID"}},"required":["project_id","case_id"]}$schema$::jsonb,  -- no-cjk-keep: capability prose and parameter text are operator-editable seed data
+       updated_at = now()
+  FROM tp_mcp_capability c
+ WHERE c.tool_id = t.id
+   AND c.capability_key = 'get_exec_result'
+   AND t.description = c.title_zh;
+
+-- get_script (read, mcp.read)
+UPDATE tp_tool t
+   SET description = $runtime$查询用例的自动化脚本（只读，走项目 RBAC 隔离）：返回动作 JSON Schema v2 脚本正文与版本。$runtime$,  -- no-cjk-keep: capability prose and parameter text are operator-editable seed data
+       input_schema = $schema${"type":"object","properties":{"project_id":{"type":"integer","description":"项目 ID"},"case_id":{"type":"integer","description":"用例 ID"}},"required":["project_id","case_id"]}$schema$::jsonb,  -- no-cjk-keep: capability prose and parameter text are operator-editable seed data
+       updated_at = now()
+  FROM tp_mcp_capability c
+ WHERE c.tool_id = t.id
+   AND c.capability_key = 'get_script'
+   AND t.description = c.title_zh;
+
+-- list_requirements (read, mcp.read)
+UPDATE tp_tool t
+   SET description = $runtime$查询项目需求点列表（只读，走项目 RBAC 隔离）：支持关键词过滤与分页。$runtime$,  -- no-cjk-keep: capability prose and parameter text are operator-editable seed data
+       input_schema = $schema${"type":"object","properties":{"project_id":{"type":"integer","description":"项目 ID"},"keyword":{"type":"string","description":"关键词（可选）"},"page":{"type":"integer","description":"页码，默认 1"},"size":{"type":"integer","description":"每页条数，默认 20，上限 100"}},"required":["project_id"]}$schema$::jsonb,  -- no-cjk-keep: capability prose and parameter text are operator-editable seed data
+       updated_at = now()
+  FROM tp_mcp_capability c
+ WHERE c.tool_id = t.id
+   AND c.capability_key = 'list_requirements'
+   AND t.description = c.title_zh;
+
+-- tag_case (write, mcp.case)
+UPDATE tp_tool t
+   SET description = $runtime$给测试用例打标签（复用平台标签字典，M3 标签体系）：须 mcp.case 写权限，写操作须携带幂等键参数 idempotency_key（不能自定义请求头的客户端用它即可，等价通道=HTTP 头 Idempotency-Key），同键重复调用返回首次结果、不重复执行。$runtime$,  -- no-cjk-keep: capability prose and parameter text are operator-editable seed data
+       input_schema = $schema${"type":"object","properties":{"project_id":{"type":"integer","description":"项目 ID"},"case_id":{"type":"integer","description":"用例 ID"},"tags":{"type":"array","items":{"type":"string"},"description":"标签名列表（字典外的标签将被拒绝）"}},"required":["project_id","case_id","tags"]}$schema$::jsonb,  -- no-cjk-keep: capability prose and parameter text are operator-editable seed data
+       updated_at = now()
+  FROM tp_mcp_capability c
+ WHERE c.tool_id = t.id
+   AND c.capability_key = 'tag_case'
+   AND t.description = c.title_zh;
+
+-- list_mock_spaces (read, mcp.read)
+UPDATE tp_tool t
+   SET description = $runtime$查询项目的 Mock 空间列表（只读，走项目成员闸与 H1 隔离）：含路由 handle、生命周期状态（0=草稿/1=已发布/2=已退役）、规则数与命中率摘要。$runtime$,  -- no-cjk-keep: capability prose and parameter text are operator-editable seed data
+       input_schema = $schema${"type":"object","properties":{"project_id":{"type":"integer","description":"项目 ID"}},"required":["project_id"]}$schema$::jsonb,  -- no-cjk-keep: capability prose and parameter text are operator-editable seed data
+       updated_at = now()
+  FROM tp_mcp_capability c
+ WHERE c.tool_id = t.id
+   AND c.capability_key = 'list_mock_spaces'
+   AND t.description = c.title_zh;
+
+-- inspect_mock_hits (read, mcp.read)
+UPDATE tp_tool t
+   SET description = $runtime$查询 Mock 空间的命中账本（只读，先过空间归属项目成员闸）：一页命中记录，含方法/路径/是否命中规则/来源（stub|llm|forwarded）——Agent 起完 mock 自助自证「请求确实打到了模拟面」。$runtime$,  -- no-cjk-keep: capability prose and parameter text are operator-editable seed data
+       input_schema = $schema${"type":"object","properties":{"space_id":{"type":"integer","description":"Mock 空间 ID"},"matched":{"type":"boolean","description":"只看命中/未命中（可选=两类都要）"},"page":{"type":"integer","description":"页码，默认 1"},"page_size":{"type":"integer","description":"每页条数，默认 20，上限 100"}},"required":["space_id"]}$schema$::jsonb,  -- no-cjk-keep: capability prose and parameter text are operator-editable seed data
+       updated_at = now()
+  FROM tp_mcp_capability c
+ WHERE c.tool_id = t.id
+   AND c.capability_key = 'inspect_mock_hits'
+   AND t.description = c.title_zh;
+
+-- create_mock_stub (write, mcp.mock)
+UPDATE tp_tool t
+   SET description = $runtime$在 Mock 空间创建一条模拟规则（须 mcp.mock 写权限）：method+path 匹配后返回指定响应；保存时经平台统一校验（格式不合法会被拒绝并说明原因），发布态空间下一次轮询即生效。写操作须携带幂等键参数 idempotency_key（不能自定义请求头的客户端用它即可，等价通道=HTTP 头 Idempotency-Key），同键重复调用返回首次结果、不重复执行。$runtime$,  -- no-cjk-keep: capability prose and parameter text are operator-editable seed data
+       input_schema = $schema${"type":"object","properties":{"space_id":{"type":"integer","description":"Mock 空间 ID"},"name":{"type":"string","description":"规则名称"},"method":{"type":"string","description":"HTTP 方法（ANY=全方法）"},"path_pattern":{"type":"string","description":"路径（默认精确匹配）"},"path_match_type":{"type":"string","description":"exact|prefix|regex|template（默认 exact）"},"priority":{"type":"integer","description":"空间内求值序（越小越先，可选）"},"response":{"type":"object","description":"响应构造：{status, headers, body|json}（可选，缺省 200 空体）"}},"required":["space_id","name","method","path_pattern"]}$schema$::jsonb,  -- no-cjk-keep: capability prose and parameter text are operator-editable seed data
+       updated_at = now()
+  FROM tp_mcp_capability c
+ WHERE c.tool_id = t.id
+   AND c.capability_key = 'create_mock_stub'
+   AND t.description = c.title_zh;
+
+-- publish_mock_space (write, mcp.mock)
+UPDATE tp_tool t
+   SET description = $runtime$发布 Mock 空间（draft→published，须 mcp.mock 写权限）：只发布不改内容——生产环境绑定复核与状态机单边闸在平台侧执行；expected_version 缺省时读取当前行版本（并发冲突返回 409 并说明原因，不静默覆盖）。写操作须携带幂等键参数 idempotency_key（不能自定义请求头的客户端用它即可，等价通道=HTTP 头 Idempotency-Key），同键重复调用返回首次结果、不重复执行。$runtime$,  -- no-cjk-keep: capability prose and parameter text are operator-editable seed data
+       input_schema = $schema${"type":"object","properties":{"space_id":{"type":"integer","description":"Mock 空间 ID"},"expected_version":{"type":"integer","description":"期望行版本（可选；缺省=读当前版本）"}},"required":["space_id"]}$schema$::jsonb,  -- no-cjk-keep: capability prose and parameter text are operator-editable seed data
+       updated_at = now()
+  FROM tp_mcp_capability c
+ WHERE c.tool_id = t.id
+   AND c.capability_key = 'publish_mock_space'
+   AND t.description = c.title_zh;
+
+-- doc.upload (write, mcp.doc)
+UPDATE tp_tool t
+   SET description = $runtime$上传需求文档并登记需求点提取任务：上传即落库并进入提取队列（与站内文档链路同一处理），同步返回 {document_id, task_id} 句柄；提取进度用 doc_task.poll 查询，本次调用不阻塞等待提取完成。超过大小上限 mcp.doc.max-bytes（默认 32MB，系统设置可调）会被拒绝并提示当前大小与上限；仅支持 pdf / markdown（.md/.markdown）/ txt / csv / docx / xlsx / pptx 文档，老格式 .doc/.xls/.ppt（Office 97-2003）需另存为新格式后上传；dry_run=true 时只做大小、格式与项目可达性预检，不入库。须 mcp.doc 写权限，写操作须携带幂等键参数 idempotency_key（不能自定义请求头的客户端用它即可，等价通道=HTTP 头 Idempotency-Key），同键重复调用返回首次结果、不重复执行。$runtime$,  -- no-cjk-keep: capability prose and parameter text are operator-editable seed data
+       input_schema = $schema${"type":"object","properties":{"project_id":{"type":"integer","description":"项目 ID"},"name":{"type":"string","description":"文档名称（决定解析格式，如 登录需求.pdf / 设计说明.docx）"},"content_base64":{"type":"string","description":"文档原件的 Base64 编码"},"doc_type":{"type":"string","description":"pdf|markdown|docx|xlsx|pptx（可选，缺省按名称扩展名判定）"},"dry_run":{"type":"boolean","description":"true=仅预检不入库（可选，默认 false）"},"set_id":{"type":"integer","description":"文档集 ID（可选）：传入后文档随本次上传归入本项目下的该文档集；集合不存在或属于其它项目时本次上传被拒绝并点名两侧 ID"}},"required":["project_id","name","content_base64"]}$schema$::jsonb,  -- no-cjk-keep: capability prose and parameter text are operator-editable seed data
+       updated_at = now()
+  FROM tp_mcp_capability c
+ WHERE c.tool_id = t.id
+   AND c.capability_key = 'doc.upload'
+   AND t.description = c.title_zh;
+
+-- doc_task.poll (read, mcp.doc)
+UPDATE tp_tool t
+   SET description = $runtime$查询文档提取任务状态（只读，走项目成员隔离）：出参四形态 {state, progress, requirement_count, fidelity_summary}——state=parsing/parsed/parse_failed/extracting/extracted；requirement_count=已产出的需求点条数；fidelity_summary=忠实账摘要（注入与来源占比、锚点覆盖，提取未完成时为空）。task_id 取 doc.upload 回执中的值。$runtime$,  -- no-cjk-keep: capability prose and parameter text are operator-editable seed data
+       input_schema = $schema${"type":"object","properties":{"task_id":{"type":"integer","description":"doc.upload 回执中的任务号"}},"required":["task_id"]}$schema$::jsonb,  -- no-cjk-keep: capability prose and parameter text are operator-editable seed data
+       updated_at = now()
+  FROM tp_mcp_capability c
+ WHERE c.tool_id = t.id
+   AND c.capability_key = 'doc_task.poll'
+   AND t.description = c.title_zh;
+
+-- doc_task.cancel (write, mcp.doc)
+UPDATE tp_tool t
+   SET description = $runtime$取消进行中的需求点提取任务：取消成功后文档回到「已解析、可再次提取」状态；任务已处于终态时幂等返回当前状态，不产生任何变更。回执 {cancelled, state}。与站内「停止提取」同一处理面。须 mcp.doc 写权限，写操作须携带幂等键参数 idempotency_key（不能自定义请求头的客户端用它即可，等价通道=HTTP 头 Idempotency-Key），同键重复调用返回首次结果、不重复执行。$runtime$,  -- no-cjk-keep: capability prose and parameter text are operator-editable seed data
+       input_schema = $schema${"type":"object","properties":{"task_id":{"type":"integer","description":"doc.upload 回执中的任务号"}},"required":["task_id"]}$schema$::jsonb,  -- no-cjk-keep: capability prose and parameter text are operator-editable seed data
+       updated_at = now()
+  FROM tp_mcp_capability c
+ WHERE c.tool_id = t.id
+   AND c.capability_key = 'doc_task.cancel'
+   AND t.description = c.title_zh;
+
+-- gen.cases_from_requirement (write, mcp.gen)
+UPDATE tp_tool t
+   SET description = $runtime$按需求点批量触发用例生成：逐条需求走站内同一批量生成链入队，新用例落「待评审」并带来源标注，不自动采纳；同步返回 {task_id} 句柄（即批次号），生成进度与结果用 get_cases 查询，本次调用不阻塞等待生成完成。条数上限 mcp.gen.max-requirements（默认 200，系统设置可调），超限会被拒绝并提示当前条数与上限；mode=scenario（缺省）先逐条做场景枚举再入队，mode=plain 直接入队；dry_run=true 只做需求点有效性与条数预检，不入队。须 mcp.gen 写权限，写操作须携带幂等键参数 idempotency_key（不能自定义请求头的客户端用它即可，等价通道=HTTP 头 Idempotency-Key），同键重复调用返回首次结果、不重复执行。$runtime$,  -- no-cjk-keep: capability prose and parameter text are operator-editable seed data
+       input_schema = $schema${"type":"object","properties":{"project_id":{"type":"integer","description":"项目 ID"},"requirement_ids":{"type":"array","items":{"type":"integer"},"description":"需求点 ID 列表（至少一条，同项目）"},"mode":{"type":"string","description":"scenario|plain，缺省 scenario（先逐条场景枚举再入队）"},"dry_run":{"type":"boolean","description":"true=仅预检不入队（可选，默认 false）"}},"required":["project_id","requirement_ids"]}$schema$::jsonb,  -- no-cjk-keep: capability prose and parameter text are operator-editable seed data
+       updated_at = now()
+  FROM tp_mcp_capability c
+ WHERE c.tool_id = t.id
+   AND c.capability_key = 'gen.cases_from_requirement'
+   AND t.description = c.title_zh;
+
+-- script.writeback (write, mcp.script)
+UPDATE tp_tool t
+   SET description = $runtime$站外脚本写回已有用例：变更不直接落库——先登记草案并返回一次性确认码 confirm_ref（有效期见回执 expires_in_seconds，可按系统设置 mcp.confirm.ttl-seconds 调整），回执同时携带草案摘要；请在会话内调用 mcp.review.confirm 表示接受（accept）或拒绝（reject），接受后脚本才作为新版本落库、用例转「待评审」，拒绝则草案作废、零变更，全程无需登录平台界面（平台草案卡为并行兜底通道，同一草案两通道先到先得）。带 evidence 证据包（ran_at/env_fingerprint/passed/failed/log_sha256）时按站外实证分级，缺省按站外自报分级；已评审通过状态的使用例会拒绝写回并提示出路；expected_version 可选，用于避免覆盖他人在途版本。须 mcp.script 写权限，写操作须携带幂等键参数 idempotency_key（不能自定义请求头的客户端用它即可，等价通道=HTTP 头 Idempotency-Key），同键重复调用返回首次结果、不重复执行。$runtime$,  -- no-cjk-keep: capability prose and parameter text are operator-editable seed data
+       input_schema = $schema${"type":"object","properties":{"project_id":{"type":"integer","description":"项目 ID"},"case_id":{"type":"integer","description":"目标用例 ID"},"script":{"type":"string","description":"动作 JSON Schema v2 脚本正文"},"schema_version":{"type":"string","description":"v1|v2（可选，默认 v2）"},"expected_version":{"type":"integer","description":"期望脚本版本（可选，缺省=不比较，陈旧=版本冲突并提示当前版本）"},"evidence":{"type":"object","description":"证据包（可选）：{ran_at, env_fingerprint, passed, failed, log_sha256}，log_sha256 为本地运行日志的 SHA-256 摘要"}},"required":["project_id","case_id","script"]}$schema$::jsonb,  -- no-cjk-keep: capability prose and parameter text are operator-editable seed data
+       updated_at = now()
+  FROM tp_mcp_capability c
+ WHERE c.tool_id = t.id
+   AND c.capability_key = 'script.writeback'
+   AND t.description = c.title_zh;
+
+-- mcp.review.confirm (write, mcp.review)
+UPDATE tp_tool t
+   SET description = $runtime$对写型工具返回的待确认草案表示接受或拒绝：confirm_ref 取写型工具回执中的一次性确认码，decision=accept 执行草案落库，decision=reject 作废草案零变更（拒绝同样给出确认结果并进审计）。确认码被处理一次后立即失效，第二次出示会被拒绝并提示重新发起写操作；超过有效期自动作废。全程在会话内完成，无需登录平台界面；平台草案卡为兜底通道，同一草案两通道先到先得。须 mcp.review 权限，写操作须携带幂等键参数 idempotency_key（不能自定义请求头的客户端用它即可，等价通道=HTTP 头 Idempotency-Key），同键重复调用返回首次结果、不重复执行。$runtime$,  -- no-cjk-keep: capability prose and parameter text are operator-editable seed data
+       input_schema = $schema${"type":"object","properties":{"confirm_ref":{"type":"string","description":"写型工具回执中的一次性确认码"},"decision":{"type":"string","description":"accept=接受并落库 | reject=拒绝并作废"},"reason":{"type":"string","description":"决定理由（可选，进审计供追溯）"}},"required":["confirm_ref","decision"]}$schema$::jsonb,  -- no-cjk-keep: capability prose and parameter text are operator-editable seed data
+       updated_at = now()
+  FROM tp_mcp_capability c
+ WHERE c.tool_id = t.id
+   AND c.capability_key = 'mcp.review.confirm'
+   AND t.description = c.title_zh;
+
+-- exec.run (write, mcp.exec)
+UPDATE tp_tool t
+   SET description = $runtime$触发用例执行：按用例集（selection.suite_id）或用例清单（selection.case_ids）建批并启动，与站内批次页和 CI 通道走同一处理件，不另开执行路径；同步返回 {batch_id, case_count, env_id, status_label, queue_pos, estimated_start_at}，本次调用不阻塞等待执行完成——进度用 exec.status 查询，结果摘要用 report.fetch 查询，误发可用 exec.cancel 停止未派发任务（已完成的执行结果保留）。dry_run=true 时只预检执行范围与环境归属，不建批不启动；用例集或环境不属于该项目、执行范围为空、以及 suite_id 与 case_ids 同时给出时都会被拒绝并说明原因。须 mcp.exec 写权限，写操作必须携带 Idempotency-Key（同键重放返回首次结果，不重复建批）。$runtime$,  -- no-cjk-keep: capability prose and parameter text are operator-editable seed data
+       input_schema = $schema${"type":"object","properties":{"project_id":{"type":"integer","description":"项目 ID"},"selection":{"type":"object","description":"执行范围：suite_id 与 case_ids 二选一，必须给出一项","properties":{"suite_id":{"type":"integer","description":"用例集 ID（按该用例集当前用例清单执行，站内「用例集」页可见）"},"case_ids":{"type":"array","items":{"type":"integer"},"description":"用例 ID 列表（至少一条，须属该项目）"}},"required":[]},"env_id":{"type":"integer","description":"执行环境 ID（可选；用 selection.suite_id 时缺省沿用该用例集绑定的执行环境，用 selection.case_ids 时必须给出）。无法确定执行环境时调用被拒绝，且不创建批次、不消耗幂等键（环境可在站内「项目 - 执行环境」页查看）"},"name":{"type":"string","description":"批次名称（可选，缺省=「站外智能体触发批次」加时间）"},"dry_run":{"type":"boolean","description":"true=仅预检不入队不启动（可选，默认 false）"}},"required":["project_id","selection"]}$schema$::jsonb,  -- no-cjk-keep: capability prose and parameter text are operator-editable seed data
+       updated_at = now()
+  FROM tp_mcp_capability c
+ WHERE c.tool_id = t.id
+   AND c.capability_key = 'exec.run'
+   AND t.description = c.title_zh;
+
+-- exec.status (read, mcp.exec)
+UPDATE tp_tool t
+   SET description = $runtime$查询批次执行进度（只读）：先按批次归属项目校验当前身份的可达范围，再返回 {batch_id, name, status, status_label, case_count, queue_pos, env_id, env_name, started_at, finished_at}；状态中文名与计数直读平台批次口径，本通道不重算。批次不存在或不属于可见项目时会被拒绝并说明原因；结果摘要请用 report.fetch。$runtime$,  -- no-cjk-keep: capability prose and parameter text are operator-editable seed data
+       input_schema = $schema${"type":"object","properties":{"batch_id":{"type":"integer","description":"exec.run 回执中的批次号"}},"required":["batch_id"]}$schema$::jsonb,  -- no-cjk-keep: capability prose and parameter text are operator-editable seed data
+       updated_at = now()
+  FROM tp_mcp_capability c
+ WHERE c.tool_id = t.id
+   AND c.capability_key = 'exec.status'
+   AND t.description = c.title_zh;
+
+-- exec.cancel (write, mcp.exec)
+UPDATE tp_tool t
+   SET description = $runtime$停止已受理的批次：与站内「取消批次」同一处理件（不另开停止路径）——待执行/环境不可用/执行中/已暂停的批次取消后，未派发任务出队、已完成的执行结果保留；已完成/部分失败/已取消等终态幂等返回当前状态且未产生任何变更（回执 cancelled=false）；草稿批次由平台状态机拒绝并说明当前状态。回执 {cancelled, batch_id, state, state_label, message}。须 mcp.exec 写权限，写操作须携带幂等键参数 idempotency_key（不能自定义请求头的客户端用它即可，等价通道=HTTP 头 Idempotency-Key），同键重复调用返回首次结果、不重复执行。$runtime$,  -- no-cjk-keep: capability prose and parameter text are operator-editable seed data
+       input_schema = $schema${"type":"object","properties":{"batch_id":{"type":"integer","description":"exec.run 回执中的批次号"}},"required":["batch_id"]}$schema$::jsonb,  -- no-cjk-keep: capability prose and parameter text are operator-editable seed data
+       updated_at = now()
+  FROM tp_mcp_capability c
+ WHERE c.tool_id = t.id
+   AND c.capability_key = 'exec.cancel'
+   AND t.description = c.title_zh;
+
+-- report.fetch (read, mcp.exec)
+UPDATE tp_tool t
+   SET description = $runtime$获取批次结果摘要（只读）：先按批次归属项目校验当前身份的可达范围，再给出摘要句与计数——通过率直读平台徽章同源口径，通过/失败/跳过/超时计数与失败分类分布直读批次结果快照，本通道不重算任何比率；出参不含逐条用例明细（明细在站内报告页或按用例筛选），禁整包结果倾倒。批次尚未完成时返回当前进度、已完成部分的通过率与提示（用 exec.status 轮询），不返回空报告。$runtime$,  -- no-cjk-keep: capability prose and parameter text are operator-editable seed data
+       input_schema = $schema${"type":"object","properties":{"batch_id":{"type":"integer","description":"exec.run 回执中的批次号"}},"required":["batch_id"]}$schema$::jsonb,  -- no-cjk-keep: capability prose and parameter text are operator-editable seed data
+       updated_at = now()
+  FROM tp_mcp_capability c
+ WHERE c.tool_id = t.id
+   AND c.capability_key = 'report.fetch'
+   AND t.description = c.title_zh;
+
+-- tokens.usage (read, mcp.read)
+UPDATE tp_tool t
+   SET description = $runtime$查询本次调用所出示 API Token 的用量账（只读，无参数）：调用次数、失败次数、p95 延迟毫秒——数字与平台调用留账实时一致，不另计一套；尚无一笔带耗时样本的调用时 p95 为 null。账目只覆盖本令牌，不含其他 Token 的数据。$runtime$,  -- no-cjk-keep: capability prose and parameter text are operator-editable seed data
+       input_schema = $schema${"type":"object","properties":{},"required":[]}$schema$::jsonb,
+       updated_at = now()
+  FROM tp_mcp_capability c
+ WHERE c.tool_id = t.id
+   AND c.capability_key = 'tokens.usage'
+   AND t.description = c.title_zh;
+
+-- ################ V864__mcp_capability_discovery_doors.sql ################
+-- Register the discovery door as capabilities themselves.
+--
+-- The agent channel learns what it may address by calling three routes; a route
+-- nobody registered would show up in the census as an executable capability with
+-- no entry. Registration lives in the tool registry (endpoint, request shape,
+-- write class) plus the capability extension row (grant scope, page anchor,
+-- exposure state), which is the one place a capability is declared.
+--
+-- Replay safety: both inserts skip keys that already exist, so re-running the file
+-- on a database that carries operator edits changes nothing.
+
+INSERT INTO tp_tool
+    (project_id, name, type, category, description, input_schema,
+     exec_kind, exec_spec, status, current_version, version)
+VALUES
+    (NULL, 'list_capabilities', 2, 'mcp-capability',
+     'List the capabilities this token may address, one page at a time.',
+     '{"type":"object","properties":{"domain":{"type":"string"},"keyword":{"type":"string"},"page":{"type":"integer"},"pageSize":{"type":"integer"},"scope":{"type":"array","items":{"type":"string"}}}}'::jsonb,
+     1, jsonb_build_object('method', 'GET', 'url', '/internal/mcp-capabilities'), 3, 1, 0),
+    (NULL, 'search_capabilities', 2, 'mcp-capability',
+     'Find capabilities whose key, titles or path match a keyword.',
+     '{"type":"object","properties":{"keyword":{"type":"string"},"scope":{"type":"array","items":{"type":"string"}}},"required":["keyword"]}'::jsonb,
+     1, jsonb_build_object('method', 'GET', 'url', '/internal/mcp-capabilities/search'), 3, 1, 0),
+    (NULL, 'describe_capability', 2, 'mcp-capability',
+     'Describe one capability: request shape, write class, scope and page anchor.',
+     '{"type":"object","properties":{"capabilityKey":{"type":"string"},"scope":{"type":"array","items":{"type":"string"}}},"required":["capabilityKey"]}'::jsonb,
+     1, jsonb_build_object('method', 'GET', 'url', '/internal/mcp-capabilities/{capabilityKey}'), 3, 1, 0)
+ON CONFLICT (COALESCE(project_id, 0), name) DO NOTHING;
+
+INSERT INTO tp_mcp_capability
+    (capability_key, tool_id, scope, rbac_domain, confirm_mode, idempotent_required,
+     page_anchor, title_zh, title_en, status, sort_no, expose_status)
+VALUES
+    ('list_capabilities',
+     (SELECT id FROM tp_tool WHERE project_id IS NULL AND name = 'list_capabilities'),
+     'mcp.discover', NULL, 'none', false, '/extensions?tab=mcp',
+     '能力清单', 'Capability list', 'active', 1000, 'exposed'), -- no-cjk-keep: bilingual seed title (R79 business data)
+    ('search_capabilities',
+     (SELECT id FROM tp_tool WHERE project_id IS NULL AND name = 'search_capabilities'),
+     'mcp.discover', NULL, 'none', false, '/extensions?tab=mcp',
+     '搜索能力', 'Search capabilities', 'active', 1010, 'exposed'), -- no-cjk-keep: bilingual seed title (R79 business data)
+    ('describe_capability',
+     (SELECT id FROM tp_tool WHERE project_id IS NULL AND name = 'describe_capability'),
+     'mcp.discover', NULL, 'none', false, '/extensions?tab=mcp',
+     '查看能力详情', 'Describe a capability', 'active', 1020, 'exposed') -- no-cjk-keep: bilingual seed title (R79 business data)
+ON CONFLICT (capability_key) DO NOTHING;
+
+-- ################ V865__mcp_capability_invoke_registration.sql ################
+-- Register the key-addressed invoke capability.
+--
+-- The agent channel gets one route for calling any registered capability by its stable key.
+-- Registration keeps the single-source shape used by the discovery family: endpoint, request
+-- shape and description live on the tool row, grant scope and page anchor live on the capability
+-- extension row, and both rows are guarded so replaying this file changes nothing.
+--
+-- The route ships exposed: the verdict, its execution key and the dispatch face that consumes
+-- them land together, so the tool face may advertise it right away. Databases that replayed the
+-- earlier revision of this row are repaired by the follow-up exposure migration.
+
+INSERT INTO tp_tool
+    (project_id, name, type, category, description, input_schema,
+     exec_kind, exec_spec, status, current_version, version)
+VALUES
+    (NULL, 'invoke_capability', 2, 'mcp-capability',
+     'Call one registered capability by its key. Read capabilities run through the endpoint door; capabilities that change data answer with the tool name that executes them together with its idempotency and confirmation obligations.',
+     '{"type":"object","properties":{"capability_key":{"type":"string","description":"Stable key of the capability to call, as listed by list_capabilities."},"arguments":{"type":"object","description":"Arguments for the addressed capability, shaped by the request schema describe_capability returned."}},"required":["capability_key"]}'::jsonb,
+     1, jsonb_build_object('method', 'GET', 'url', '/internal/mcp-capabilities/{capabilityKey}/resolve'), 3, 1, 0)
+ON CONFLICT (COALESCE(project_id, 0), name) DO NOTHING;
+
+INSERT INTO tp_mcp_capability
+    (capability_key, tool_id, scope, rbac_domain, confirm_mode, idempotent_required,
+     page_anchor, title_zh, title_en, status, sort_no, expose_status)
+VALUES
+    ('invoke_capability',
+     (SELECT id FROM tp_tool WHERE project_id IS NULL AND name = 'invoke_capability'),
+     'mcp.discover', NULL, 'none', false, '/extensions?tab=mcp',
+     '调用能力', 'Invoke a capability', 'active', 1030, 'exposed') -- no-cjk-keep: bilingual seed title (R79 business data)
+ON CONFLICT (capability_key) DO NOTHING;
+
+-- ################ V866__mcp_capability_invoke_exposure.sql ################
+-- Open the key-addressed route and align its request shape with what it actually runs.
+--
+-- Two corrections against the registration file, both idempotent and both needed on an
+-- installation that already replayed it:
+--
+-- 1. The request shape keeps only the key and the inner argument bag. A data-changing capability
+--    is answered with the tool name that executes it, so idempotency key and confirmation
+--    reference belong on that tool call -- offering them here would advertise a channel that
+--    never runs them.
+-- 2. The route becomes exposed: the dispatch face that consumes the verdict now ships with this
+--    segment, so the row may be advertised on the tool list.
+--
+-- Fresh installations get the same values from the registration file; this file makes the target
+-- state reachable for databases that already applied it.
+
+UPDATE tp_tool
+SET input_schema = '{"type":"object","properties":{"capability_key":{"type":"string","description":"Stable key of the capability to call, as listed by list_capabilities."},"arguments":{"type":"object","description":"Arguments for the addressed capability, shaped by the request schema describe_capability returned."}},"required":["capability_key"]}'::jsonb,
+    updated_at = CURRENT_TIMESTAMP
+WHERE project_id IS NULL
+  AND name = 'invoke_capability'
+  AND input_schema IS DISTINCT FROM '{"type":"object","properties":{"capability_key":{"type":"string","description":"Stable key of the capability to call, as listed by list_capabilities."},"arguments":{"type":"object","description":"Arguments for the addressed capability, shaped by the request schema describe_capability returned."}},"required":["capability_key"]}'::jsonb;
+
+UPDATE tp_mcp_capability
+SET expose_status = 'exposed',
+    updated_at = CURRENT_TIMESTAMP
+WHERE capability_key = 'invoke_capability'
+  AND expose_status IS DISTINCT FROM 'exposed';
+
+-- ################ V867__mcp_capability_requirement_tool_family.sql ################
+-- Requirement tool family: read, create, edit, delete and re-link requirement points.
+--
+-- The registry owns scope, confirmation obligations and the page anchor; endpoint, request
+-- shape and write class live on the tool row (single-source shape from the capability
+-- foundation). Writes that change requirement points ask for the requirement scope; the two
+-- routes that only move the case <-> requirement link ask for the case scope, because the
+-- object they mutate is the case's attachment.
+--
+-- Replay safety: tool inserts skip names that already exist, capability rows skip keys that
+-- already exist.
+
+INSERT INTO tp_tool
+    (project_id, name, type, category, description, input_schema,
+     exec_kind, exec_spec, status, current_version, version)
+VALUES
+    (NULL, 'requirement.get', 2, 'mcp-capability',
+     'Read one requirement point: title, body, anchor to the source document and the cases linked to it.',
+     '{"type":"object","properties":{"id":{"type":"integer","description":"Requirement point id"},"project_id":{"type":"integer","description":"Project the point belongs to"}},"required":["id","project_id"]}'::jsonb,
+     1, jsonb_build_object('method', 'GET', 'url', '/internal/requirements/{id}'), 3, 1, 0),
+    (NULL, 'requirement.create', 2, 'mcp-capability',
+     'Create one requirement point under a project, optionally anchored to a source document.',
+     '{"type":"object","properties":{"project_id":{"type":"integer","description":"Project id"},"title":{"type":"string","description":"Point title"},"body":{"type":"string","description":"Point body"},"document_id":{"type":"integer","description":"Source document id (optional)"}},"required":["project_id","title","body"]}'::jsonb,
+     1, jsonb_build_object('method', 'POST', 'url', '/internal/requirements'), 3, 1, 0),
+    (NULL, 'requirement.update', 2, 'mcp-capability',
+     'Edit the title or body of one requirement point; a new version row is written so the previous text stays readable.',
+     '{"type":"object","properties":{"id":{"type":"integer","description":"Requirement point id"},"title":{"type":"string","description":"New title"},"body":{"type":"string","description":"New body"}},"required":["id"]}'::jsonb,
+     1, jsonb_build_object('method', 'PUT', 'url', '/internal/requirements/{id}'), 3, 1, 0),
+    (NULL, 'requirement.delete', 2, 'mcp-capability',
+     'Delete one requirement point together with its version history.',
+     '{"type":"object","properties":{"id":{"type":"integer","description":"Requirement point id"}},"required":["id"]}'::jsonb,
+     1, jsonb_build_object('method', 'DELETE', 'url', '/internal/requirements/{id}'), 3, 1, 0),
+    (NULL, 'requirement.batch_delete', 2, 'mcp-capability',
+     'Delete several requirement points in one call and report which ids were removed.',
+     '{"type":"object","properties":{"ids":{"type":"array","items":{"type":"integer"},"description":"Requirement point ids"}},"required":["ids"]}'::jsonb,
+     1, jsonb_build_object('method', 'POST', 'url', '/internal/requirements/batch-delete'), 3, 1, 0),
+    (NULL, 'requirement.link_cases', 2, 'mcp-capability',
+     'Attach a list of existing cases to one requirement point.',
+     '{"type":"object","properties":{"id":{"type":"integer","description":"Requirement point id"},"case_ids":{"type":"array","items":{"type":"integer"},"description":"Case ids to attach"}},"required":["id","case_ids"]}'::jsonb,
+     1, jsonb_build_object('method', 'POST', 'url', '/internal/requirements/{id}/cases'), 3, 1, 0),
+    (NULL, 'requirement.unlink_case', 2, 'mcp-capability',
+     'Detach one case from one requirement point; the case itself is untouched.',
+     '{"type":"object","properties":{"id":{"type":"integer","description":"Requirement point id"},"case_id":{"type":"integer","description":"Case id to detach"}},"required":["id","case_id"]}'::jsonb,
+     1, jsonb_build_object('method', 'DELETE', 'url', '/internal/requirements/{id}/cases/{caseId}'), 3, 1, 0)
+ON CONFLICT (COALESCE(project_id, 0), name) DO NOTHING;
+
+INSERT INTO tp_mcp_capability
+    (capability_key, tool_id, scope, rbac_domain, confirm_mode, idempotent_required,
+     page_anchor, title_zh, title_en, status, sort_no, expose_status)
+VALUES
+    ('requirement.get',
+     (SELECT id FROM tp_tool WHERE project_id IS NULL AND name = 'requirement.get'),
+     'mcp.read', 'requirements', 'none', false, '/requirements',
+     '查看需求点', 'Read a requirement point', 'active', 2000, 'exposed'), -- no-cjk-keep: bilingual seed title (R79 business data)
+    ('requirement.create',
+     (SELECT id FROM tp_tool WHERE project_id IS NULL AND name = 'requirement.create'),
+     'mcp.requirement', 'requirements', 'none', true, '/requirements',
+     '新建需求点', 'Create a requirement point', 'active', 2010, 'exposed'), -- no-cjk-keep: bilingual seed title (R79 business data)
+    ('requirement.update',
+     (SELECT id FROM tp_tool WHERE project_id IS NULL AND name = 'requirement.update'),
+     'mcp.requirement', 'requirements', 'none', true, '/requirements',
+     '修改需求点', 'Edit a requirement point', 'active', 2020, 'exposed'), -- no-cjk-keep: bilingual seed title (R79 business data)
+    ('requirement.delete',
+     (SELECT id FROM tp_tool WHERE project_id IS NULL AND name = 'requirement.delete'),
+     'mcp.requirement', 'requirements', 'none', true, '/requirements',
+     '删除需求点', 'Delete a requirement point', 'active', 2030, 'exposed'), -- no-cjk-keep: bilingual seed title (R79 business data)
+    ('requirement.batch_delete',
+     (SELECT id FROM tp_tool WHERE project_id IS NULL AND name = 'requirement.batch_delete'),
+     'mcp.requirement', 'requirements', 'none', true, '/requirements',
+     '批量删除需求点', 'Delete requirement points in bulk', 'active', 2040, 'exposed'), -- no-cjk-keep: bilingual seed title (R79 business data)
+    ('requirement.link_cases',
+     (SELECT id FROM tp_tool WHERE project_id IS NULL AND name = 'requirement.link_cases'),
+     'mcp.case', 'requirements', 'none', true, '/requirements',
+     '需求点关联用例', 'Attach cases to a requirement point', 'active', 2050, 'exposed'), -- no-cjk-keep: bilingual seed title (R79 business data)
+    ('requirement.unlink_case',
+     (SELECT id FROM tp_tool WHERE project_id IS NULL AND name = 'requirement.unlink_case'),
+     'mcp.case', 'requirements', 'none', true, '/requirements',
+     '需求点解除用例', 'Detach a case from a requirement point', 'active', 2060, 'exposed') -- no-cjk-keep: bilingual seed title (R79 business data)
+ON CONFLICT (capability_key) DO NOTHING;
+
+-- ################ V868__mcp_capability_document_tool_family.sql ################
+-- Document tool family: document read/edit/delete/re-extract and document set management.
+--
+-- Upload and extraction polling already ship on the seed; this family completes the lifecycle
+-- verbs a user can reach on the document page (read one, list, re-extract, delete) and the
+-- document set verbs (create, edit, delete, attach, list members), so an agent that starts a
+-- document can also finish or clean it up.
+--
+-- Replay safety: both inserts skip existing names and keys.
+
+INSERT INTO tp_tool
+    (project_id, name, type, category, description, input_schema,
+     exec_kind, exec_spec, status, current_version, version)
+VALUES
+    (NULL, 'doc.list', 2, 'mcp-capability',
+     'List documents of a project with paging, filtered by extraction state or document set.',
+     '{"type":"object","properties":{"project_id":{"type":"integer","description":"Project id"},"doc_set_id":{"type":"integer","description":"Document set id (optional)"},"status":{"type":"string","description":"Extraction state filter (optional)"},"page":{"type":"integer","description":"Page number, default 1"},"size":{"type":"integer","description":"Page size, default 20, max 100"}},"required":["project_id"]}'::jsonb,
+     1, jsonb_build_object('method', 'GET', 'url', '/internal/documents'), 3, 1, 0),
+    (NULL, 'doc.get', 2, 'mcp-capability',
+     'Read one document: file name, size, extraction state, page count and its document set.',
+     '{"type":"object","properties":{"id":{"type":"integer","description":"Document id"},"project_id":{"type":"integer","description":"Project the document belongs to"}},"required":["id","project_id"]}'::jsonb,
+     1, jsonb_build_object('method', 'GET', 'url', '/internal/documents/{id}'), 3, 1, 0),
+    (NULL, 'doc.reparse', 2, 'mcp-capability',
+     'Queue one document for extraction again, discarding the previous parse result; the poll route reports progress.',
+     '{"type":"object","properties":{"id":{"type":"integer","description":"Document id"},"project_id":{"type":"integer","description":"Project the document belongs to"}},"required":["id","project_id"]}'::jsonb,
+     1, jsonb_build_object('method', 'POST', 'url', '/internal/documents/{id}/reparse'), 3, 1, 0),
+    (NULL, 'doc.delete', 2, 'mcp-capability',
+     'Delete one document together with its chunks and extraction history; requirement points anchored to it keep their text.',
+     '{"type":"object","properties":{"id":{"type":"integer","description":"Document id"}},"required":["id"]}'::jsonb,
+     1, jsonb_build_object('method', 'DELETE', 'url', '/internal/documents/{id}'), 3, 1, 0),
+    (NULL, 'doc.chunks', 2, 'mcp-capability',
+     'Read the chunk list of one parsed document for citation and review.',
+     '{"type":"object","properties":{"id":{"type":"integer","description":"Document id"},"page":{"type":"integer","description":"Page number, default 1"},"size":{"type":"integer","description":"Page size, default 20"}},"required":["id"]}'::jsonb,
+     1, jsonb_build_object('method', 'GET', 'url', '/internal/documents/{id}/chunks'), 3, 1, 0),
+    (NULL, 'doc_set.list', 2, 'mcp-capability',
+     'List document sets of a project with the document count of each set.',
+     '{"type":"object","properties":{"project_id":{"type":"integer","description":"Project id"},"page":{"type":"integer","description":"Page number, default 1"},"size":{"type":"integer","description":"Page size, default 20"}},"required":["project_id"]}'::jsonb,
+     1, jsonb_build_object('method', 'GET', 'url', '/internal/doc-sets'), 3, 1, 0),
+    (NULL, 'doc_set.create', 2, 'mcp-capability',
+     'Create one document set that documents can later be attached to.',
+     '{"type":"object","properties":{"project_id":{"type":"integer","description":"Project id"},"name":{"type":"string","description":"Set name"},"description":{"type":"string","description":"Set description (optional)"}},"required":["project_id","name"]}'::jsonb,
+     1, jsonb_build_object('method', 'POST', 'url', '/internal/doc-sets'), 3, 1, 0),
+    (NULL, 'doc_set.update', 2, 'mcp-capability',
+     'Rename or redescription one document set.',
+     '{"type":"object","properties":{"id":{"type":"integer","description":"Document set id"},"name":{"type":"string","description":"New name (optional)"},"description":{"type":"string","description":"New description (optional)"}},"required":["id"]}'::jsonb,
+     1, jsonb_build_object('method', 'PATCH', 'url', '/internal/doc-sets/{id}'), 3, 1, 0),
+    (NULL, 'doc_set.delete', 2, 'mcp-capability',
+     'Delete one document set; the documents inside it stay in the project.',
+     '{"type":"object","properties":{"id":{"type":"integer","description":"Document set id"}},"required":["id"]}'::jsonb,
+     1, jsonb_build_object('method', 'DELETE', 'url', '/internal/doc-sets/{id}'), 3, 1, 0),
+    (NULL, 'doc_set.attach', 2, 'mcp-capability',
+     'Attach a list of documents to one document set.',
+     '{"type":"object","properties":{"id":{"type":"integer","description":"Document set id"},"document_ids":{"type":"array","items":{"type":"integer"},"description":"Document ids to attach"}},"required":["id","document_ids"]}'::jsonb,
+     1, jsonb_build_object('method', 'POST', 'url', '/internal/doc-sets/{id}/assign'), 3, 1, 0),
+    (NULL, 'doc_set.members', 2, 'mcp-capability',
+     'List the documents currently held by one document set.',
+     '{"type":"object","properties":{"id":{"type":"integer","description":"Document set id"}},"required":["id"]}'::jsonb,
+     1, jsonb_build_object('method', 'GET', 'url', '/internal/doc-sets/{id}/documents'), 3, 1, 0)
+ON CONFLICT (COALESCE(project_id, 0), name) DO NOTHING;
+
+INSERT INTO tp_mcp_capability
+    (capability_key, tool_id, scope, rbac_domain, confirm_mode, idempotent_required,
+     page_anchor, title_zh, title_en, status, sort_no, expose_status)
+VALUES
+    ('doc.list',
+     (SELECT id FROM tp_tool WHERE project_id IS NULL AND name = 'doc.list'),
+     'mcp.doc', 'documents', 'none', false, '/documents',
+     '文档清单', 'Document list', 'active', 2100, 'exposed'), -- no-cjk-keep: bilingual seed title (R79 business data)
+    ('doc.get',
+     (SELECT id FROM tp_tool WHERE project_id IS NULL AND name = 'doc.get'),
+     'mcp.doc', 'documents', 'none', false, '/documents',
+     '查看文档详情', 'Read a document', 'active', 2110, 'exposed'), -- no-cjk-keep: bilingual seed title (R79 business data)
+    ('doc.reparse',
+     (SELECT id FROM tp_tool WHERE project_id IS NULL AND name = 'doc.reparse'),
+     'mcp.doc', 'documents', 'none', true, '/documents',
+     '重新提取文档', 'Re-extract a document', 'active', 2120, 'exposed'), -- no-cjk-keep: bilingual seed title (R79 business data)
+    ('doc.delete',
+     (SELECT id FROM tp_tool WHERE project_id IS NULL AND name = 'doc.delete'),
+     'mcp.doc', 'documents', 'none', true, '/documents',
+     '删除文档', 'Delete a document', 'active', 2130, 'exposed'), -- no-cjk-keep: bilingual seed title (R79 business data)
+    ('doc.chunks',
+     (SELECT id FROM tp_tool WHERE project_id IS NULL AND name = 'doc.chunks'),
+     'mcp.doc', 'documents', 'none', false, '/documents',
+     '查看文档分段', 'Read document chunks', 'active', 2140, 'exposed'), -- no-cjk-keep: bilingual seed title (R79 business data)
+    ('doc_set.list',
+     (SELECT id FROM tp_tool WHERE project_id IS NULL AND name = 'doc_set.list'),
+     'mcp.doc', 'documents', 'none', false, '/documents',
+     '文档集清单', 'Document set list', 'active', 2150, 'exposed'), -- no-cjk-keep: bilingual seed title (R79 business data)
+    ('doc_set.create',
+     (SELECT id FROM tp_tool WHERE project_id IS NULL AND name = 'doc_set.create'),
+     'mcp.doc', 'documents', 'none', true, '/documents',
+     '新建文档集', 'Create a document set', 'active', 2160, 'exposed'), -- no-cjk-keep: bilingual seed title (R79 business data)
+    ('doc_set.update',
+     (SELECT id FROM tp_tool WHERE project_id IS NULL AND name = 'doc_set.update'),
+     'mcp.doc', 'documents', 'none', true, '/documents',
+     '修改文档集', 'Edit a document set', 'active', 2170, 'exposed'), -- no-cjk-keep: bilingual seed title (R79 business data)
+    ('doc_set.delete',
+     (SELECT id FROM tp_tool WHERE project_id IS NULL AND name = 'doc_set.delete'),
+     'mcp.doc', 'documents', 'none', true, '/documents',
+     '删除文档集', 'Delete a document set', 'active', 2180, 'exposed'), -- no-cjk-keep: bilingual seed title (R79 business data)
+    ('doc_set.attach',
+     (SELECT id FROM tp_tool WHERE project_id IS NULL AND name = 'doc_set.attach'),
+     'mcp.doc', 'documents', 'none', true, '/documents',
+     '文档集加入文档', 'Attach documents to a set', 'active', 2190, 'exposed'), -- no-cjk-keep: bilingual seed title (R79 business data)
+    ('doc_set.members',
+     (SELECT id FROM tp_tool WHERE project_id IS NULL AND name = 'doc_set.members'),
+     'mcp.doc', 'documents', 'none', false, '/documents',
+     '文档集成员清单', 'List documents of a set', 'active', 2200, 'exposed') -- no-cjk-keep: bilingual seed title (R79 business data)
+ON CONFLICT (capability_key) DO NOTHING;
+
+-- ################ V869__mcp_capability_knowledge_tool_family.sql ################
+-- Knowledge tool family: reading of knowledge documents and their contributed passages.
+--
+-- Every route here is read-only, so the family asks for the read scope: an agent may search and
+-- cite knowledge without gaining any write surface. Knowledge documents enter the base through
+-- the document and sync paths that already ship; this family only exposes lookup.
+--
+-- Replay safety: both inserts skip existing names and keys.
+
+INSERT INTO tp_tool
+    (project_id, name, type, category, description, input_schema,
+     exec_kind, exec_spec, status, current_version, version)
+VALUES
+    (NULL, 'knowledge.list_docs', 2, 'mcp-capability',
+     'List knowledge documents of a project with paging, filtered by source type or ingestion state.',
+     '{"type":"object","properties":{"project_id":{"type":"integer","description":"Project id"},"source_type":{"type":"string","description":"Source type filter (optional)"},"status":{"type":"string","description":"Ingestion state filter (optional)"},"page":{"type":"integer","description":"Page number, default 1"},"size":{"type":"integer","description":"Page size, default 20"}},"required":["project_id"]}'::jsonb,
+     1, jsonb_build_object('method', 'GET', 'url', '/internal/knowledge/docs'), 3, 1, 0),
+    (NULL, 'knowledge.get_doc', 2, 'mcp-capability',
+     'Read one knowledge document: title, source, ingestion state and chunk count.',
+     '{"type":"object","properties":{"id":{"type":"integer","description":"Knowledge document id"}},"required":["id"]}'::jsonb,
+     1, jsonb_build_object('method', 'GET', 'url', '/internal/knowledge/docs/{id}'), 3, 1, 0),
+    (NULL, 'knowledge.doc_hits', 2, 'mcp-capability',
+     'List the passages a knowledge document contributed, for citation and coverage review.',
+     '{"type":"object","properties":{"id":{"type":"integer","description":"Knowledge document id"},"page":{"type":"integer","description":"Page number, default 1"},"size":{"type":"integer","description":"Page size, default 20"}},"required":["id"]}'::jsonb,
+     1, jsonb_build_object('method', 'GET', 'url', '/internal/knowledge/docs/{id}/hits'), 3, 1, 0)
+ON CONFLICT (COALESCE(project_id, 0), name) DO NOTHING;
+
+INSERT INTO tp_mcp_capability
+    (capability_key, tool_id, scope, rbac_domain, confirm_mode, idempotent_required,
+     page_anchor, title_zh, title_en, status, sort_no, expose_status)
+VALUES
+    ('knowledge.list_docs',
+     (SELECT id FROM tp_tool WHERE project_id IS NULL AND name = 'knowledge.list_docs'),
+     'mcp.read', 'knowledge', 'none', false, '/knowledge',
+     '知识文档清单', 'Knowledge document list', 'active', 2310, 'exposed'), -- no-cjk-keep: bilingual seed title (R79 business data)
+    ('knowledge.get_doc',
+     (SELECT id FROM tp_tool WHERE project_id IS NULL AND name = 'knowledge.get_doc'),
+     'mcp.read', 'knowledge', 'none', false, '/knowledge',
+     '查看知识文档', 'Read a knowledge document', 'active', 2320, 'exposed'), -- no-cjk-keep: bilingual seed title (R79 business data)
+    ('knowledge.doc_hits',
+     (SELECT id FROM tp_tool WHERE project_id IS NULL AND name = 'knowledge.doc_hits'),
+     'mcp.read', 'knowledge', 'none', false, '/knowledge',
+     '知识文档分段', 'Knowledge document passages', 'active', 2330, 'exposed') -- no-cjk-keep: bilingual seed title (R79 business data)
+ON CONFLICT (capability_key) DO NOTHING;
+
+-- ################ V870__api_token_tools_allowlist.sql ################
+-- Tool-level allowlist per API token (reported gap: tool face was all-or-nothing
+-- once a scope family was granted). NULL keeps the previous behaviour: the
+-- scope expansion alone decides which tools the token may call.
+ALTER TABLE tp_api_token ADD COLUMN IF NOT EXISTS tools VARCHAR(2000);
+
+COMMENT ON COLUMN tp_api_token.tools IS
+    'Comma-separated registered MCP tool names the token may call; NULL = full scope-expanded set';
+
+-- ################ V871__document_detail_read_row_anchor.sql ################
+-- Open the single-document read to the dialog door by anchoring it on its own row.
+--
+-- The entry shipped closed ("data visibility not yet aligned with the page") because the endpoint
+-- takes only the document id while the capability declared a project id that no door could check.
+-- The ownership question now has one honest answer: the document row itself carries its owning
+-- project (tp_document.project_id), so this family registers a row bridge
+-- (core document/domain/component/DocumentRowProjectLookup) and the door resolves that row and
+-- applies the same membership check every other anchored read goes through.
+--
+-- The capability schema follows the door: the document id alone is required, the project is
+-- derived from the row (a client no longer passes a project the endpoint never accepted).
+--
+-- Named verification for this entry: DocumentRowProjectLookupTest (owning project opens, foreign
+-- project refused, missing row refused) and the live capability probe doc.get spectrum.
+--
+-- Replay safety: both statements are guarded and idempotent.
+
+UPDATE tp_ai_api_access_governance
+   SET reachable = 1,
+       scope_verified = 1,
+       row_owner_entity = 'document',
+       row_owner_id_param = 'id',
+       exclude_reason = NULL,
+       ai_desc = '文档域的只读条目（与页面登录用户可见面同宽，内容不含凭证材料）；返回结构以该接口自身定义为准，读不到内容时如实说明。', -- no-cjk-keep: reader-facing seed text (R79 business data)
+       updated_at = now()
+ WHERE endpoint_key = 'GET /internal/documents/{id}'
+   AND (row_owner_entity IS DISTINCT FROM 'document'
+        OR row_owner_id_param IS DISTINCT FROM 'id'
+        OR reachable = 0
+        OR scope_verified = 0);
+
+UPDATE tp_tool
+   SET input_schema = '{"type":"object","properties":{"id":{"type":"integer","description":"Document id"}},"required":["id"]}'::jsonb,
+       version = version + 1
+ WHERE project_id IS NULL
+   AND name = 'doc.get'
+   AND input_schema::text LIKE '%"project_id"%';
+
+-- ################ V872__mcp_capability_knowledge_search.sql ################
+-- Knowledge search capability: retrieval over the knowledge chunks of a project.
+--
+-- The retrieval implementation lives in the ai-service process (chunk fetching, fusion of the
+-- project and global chains, rerank, hit recording), so core forwards it through its own door
+-- (GET /internal/knowledge/search). Keeping the door in core preserves the registration
+-- invariant: the endpoint catalog reads this process's live request mappings, and a row naming a
+-- foreign process would need a second truth source for "does this route exist".
+--
+-- The door is a lookup, so it rides GET: a POST route would land in the platform write class and
+-- demand an idempotency key for a call that changes nothing.
+--
+-- Replay safety: both inserts skip existing names and keys.
+
+INSERT INTO tp_tool
+    (project_id, name, type, category, description, input_schema,
+     exec_kind, exec_spec, status, current_version, version)
+VALUES
+    (NULL, 'knowledge.search', 2, 'mcp-capability',
+     'Search the knowledge chunks of a project for a query and return the ranked passages with their scores and source documents.',
+     '{"type":"object","properties":{"projectId":{"type":"integer","description":"Project id"},"query":{"type":"string","description":"Search text"},"scene":{"type":"string","description":"Retrieval scene (optional)"},"topK":{"type":"integer","description":"Number of passages to return (optional)"},"taskId":{"type":"integer","description":"Task the search serves (optional)"}},"required":["projectId","query"]}'::jsonb,
+     1, jsonb_build_object('method', 'GET', 'url', '/internal/knowledge/search'), 3, 1, 0)
+ON CONFLICT (COALESCE(project_id, 0), name) DO NOTHING;
+
+INSERT INTO tp_mcp_capability
+    (capability_key, tool_id, scope, rbac_domain, confirm_mode, idempotent_required,
+     page_anchor, title_zh, title_en, status, sort_no, expose_status)
+VALUES
+    ('knowledge.search',
+     (SELECT id FROM tp_tool WHERE project_id IS NULL AND name = 'knowledge.search'),
+     'mcp.read', 'knowledge', 'none', false, '/knowledge',
+     '检索知识库', 'Search the knowledge base', 'active', 2340, 'exposed') -- no-cjk-keep: bilingual seed title (R79 business data)
+ON CONFLICT (capability_key) DO NOTHING;
+
+-- ################ V873__mcp_capability_case_asset_tool_family.sql ################
+-- Case asset tool family: edit, batch edit, review verdicts, recycle-bin restore, comments,
+-- favorites, the tag set and the defect linkage around existing cases.
+--
+-- The registry owns scope, confirmation obligations and the page anchor; endpoint, request
+-- shape and write class live on the tool row (single-source shape from the capability
+-- foundation). Read rows ride mcp.read; case-content writes ride mcp.case; the two review
+-- verdict routes ride mcp.review because the object they mutate is the review state, not the
+-- case body. Comment and favorite doors take a userId parameter that the identity anchor
+-- restamps to the calling operator, so the schema never asks the agent to name a user.
+--
+-- Existing coverage (get_cases, create_case, delete_case, tag_case) is not re-declared here.
+-- The four names the dialog-side tool seed initializers own as FC routing contracts
+-- (case.create/case.update/case.review plus the tag write pair) are deliberately NOT reused:
+-- a capability row bound to a chat-shaped tool row (absolute url, empty method) would expose
+-- the agent face with a door the invoker cannot route. These rows carry distinct names.
+--
+-- Replay safety: tool inserts skip names that already exist, capability rows skip keys that
+-- already exist.
+
+INSERT INTO tp_tool
+    (project_id, name, type, category, description, input_schema,
+     exec_kind, exec_spec, status, current_version, version)
+VALUES
+    (NULL, 'case.get', 2, 'mcp-capability',
+     'Read one test case with its steps, review state and version number (the version is needed to update or restore it).',
+     '{"type":"object","properties":{"id":{"type":"integer","description":"Case id"}},"required":["id"]}'::jsonb,
+     1, jsonb_build_object('method', 'GET', 'url', '/internal/cases/{id}'), 3, 1, 0),
+    (NULL, 'case.edit', 2, 'mcp-capability',
+     'Edit the fields of one test case through optimistic locking; a stale version is refused with a conflict.',
+     '{"type":"object","properties":{"id":{"type":"integer","description":"Case id"},"input":{"type":"object","description":"Fields to change (title, precondition, expectedResult and similar editable fields)"},"version":{"type":"integer","description":"Version read from case.get"}},"required":["id","input","version"]}'::jsonb,
+     1, jsonb_build_object('method', 'PUT', 'url', '/internal/cases/{id}'), 3, 1, 0),
+    (NULL, 'case.batch_edit', 2, 'mcp-capability',
+     'Change stage, priority or tags of several cases in one call; each item is validated and the result reports succeeded and failed ids.',
+     '{"type":"object","properties":{"project_id":{"type":"integer","description":"Project id"},"case_ids":{"type":"array","items":{"type":"integer"},"description":"Case ids to edit"},"stage":{"type":"integer","description":"New stage (optional)"},"priority":{"type":"integer","description":"New priority (optional)"},"tag_ids":{"type":"array","items":{"type":"integer"},"description":"Replacement tag set (optional)"}},"required":["project_id","case_ids"]}'::jsonb,
+     1, jsonb_build_object('method', 'POST', 'url', '/internal/cases/batch-edit'), 3, 1, 0),
+    (NULL, 'case.review_submit', 2, 'mcp-capability',
+     'Record a review verdict (approve, reject or request changes) for one test case with an optional remark.',
+     '{"type":"object","properties":{"id":{"type":"integer","description":"Case id"},"action":{"type":"string","description":"Verdict action"},"remark":{"type":"string","description":"Reviewer remark (optional)"},"version":{"type":"integer","description":"Version read from case.get"}},"required":["id","action","version"]}'::jsonb,
+     1, jsonb_build_object('method', 'POST', 'url', '/internal/cases/{id}/review'), 3, 1, 0),
+    (NULL, 'case.batch_review', 2, 'mcp-capability',
+     'Apply one review verdict to a batch of cases and report which items passed and which were refused.',
+     '{"type":"object","properties":{"project_id":{"type":"integer","description":"Project id"},"action":{"type":"string","description":"Verdict action"},"remark":{"type":"string","description":"Reviewer remark (optional)"},"case_ids":{"type":"array","items":{"type":"integer"},"description":"Case ids to review"}},"required":["project_id","action"]}'::jsonb,
+     1, jsonb_build_object('method', 'POST', 'url', '/internal/cases/batch-review'), 3, 1, 0),
+    (NULL, 'case.restore', 2, 'mcp-capability',
+     'Restore one soft-deleted case from the recycle bin back to the active list.',
+     '{"type":"object","properties":{"id":{"type":"integer","description":"Case id"},"version":{"type":"integer","description":"Version read from the recycle-bin entry"}},"required":["id","version"]}'::jsonb,
+     1, jsonb_build_object('method', 'PUT', 'url', '/internal/cases/{id}/restore'), 3, 1, 0),
+    (NULL, 'case.recycle_list', 2, 'mcp-capability',
+     'List the soft-deleted cases of a project with pagination and an optional keyword filter.',
+     '{"type":"object","properties":{"project_id":{"type":"integer","description":"Project id"},"keyword":{"type":"string","description":"Title filter (optional)"},"page":{"type":"integer","description":"Page number (optional)"},"size":{"type":"integer","description":"Page size (optional)"}},"required":["project_id"]}'::jsonb,
+     1, jsonb_build_object('method', 'GET', 'url', '/internal/cases/recycle-bin'), 3, 1, 0),
+    (NULL, 'case.comment_list', 2, 'mcp-capability',
+     'Read the comment thread of one host object (a case, a requirement or a document).',
+     '{"type":"object","properties":{"host_type":{"type":"string","description":"Host type"},"host_id":{"type":"integer","description":"Host id"}},"required":["host_type","host_id"]}'::jsonb,
+     1, jsonb_build_object('method', 'GET', 'url', '/internal/comments'), 3, 1, 0),
+    (NULL, 'case.comment_add', 2, 'mcp-capability',
+     'Post a comment on one host object; the author is the calling operator, mentions are ids inside the body.',
+     '{"type":"object","properties":{"host_type":{"type":"string","description":"Host type"},"host_id":{"type":"integer","description":"Host id"},"content":{"type":"string","description":"Comment text"}},"required":["host_type","host_id","content"]}'::jsonb,
+     1, jsonb_build_object('method', 'POST', 'url', '/internal/comments'), 3, 1, 0),
+    (NULL, 'case.favorite_add', 2, 'mcp-capability',
+     'Pin one entity (a case or another favoritable object) to the calling operator favorites.',
+     '{"type":"object","properties":{"entity_type":{"type":"string","description":"Entity type"},"entity_id":{"type":"integer","description":"Entity id"}},"required":["entity_type","entity_id"]}'::jsonb,
+     1, jsonb_build_object('method', 'PUT', 'url', '/internal/favorites/{entityType}/{entityId}'), 3, 1, 0),
+    (NULL, 'case.favorite_remove', 2, 'mcp-capability',
+     'Remove one entity from the calling operator favorites.',
+     '{"type":"object","properties":{"entity_type":{"type":"string","description":"Entity type"},"entity_id":{"type":"integer","description":"Entity id"}},"required":["entity_type","entity_id"]}'::jsonb,
+     1, jsonb_build_object('method', 'DELETE', 'url', '/internal/favorites/{entityType}/{entityId}'), 3, 1, 0),
+    (NULL, 'tag.list', 2, 'mcp-capability',
+     'List the tag set of a project with its usage statistics.',
+     '{"type":"object","properties":{"project_id":{"type":"integer","description":"Project id"}},"required":["project_id"]}'::jsonb,
+     1, jsonb_build_object('method', 'GET', 'url', '/internal/tags'), 3, 1, 0),
+    (NULL, 'tag.add', 2, 'mcp-capability',
+     'Create one tag inside a project tag set.',
+     '{"type":"object","properties":{"project_id":{"type":"integer","description":"Project id"},"name":{"type":"string","description":"Tag name"},"type":{"type":"integer","description":"Tag type (optional)"}},"required":["project_id","name"]}'::jsonb,
+     1, jsonb_build_object('method', 'POST', 'url', '/internal/tags'), 3, 1, 0),
+    (NULL, 'tag.consolidate', 2, 'mcp-capability',
+     'Merge one tag into another so every case attachment moves to the surviving tag.',
+     '{"type":"object","properties":{"from_tag_id":{"type":"integer","description":"Tag that disappears"},"to_tag_id":{"type":"integer","description":"Tag that survives"}},"required":["from_tag_id","to_tag_id"]}'::jsonb,
+     1, jsonb_build_object('method', 'POST', 'url', '/internal/tags/merge'), 3, 1, 0),
+    (NULL, 'defect.link', 2, 'mcp-capability',
+     'Attach one defect record (an external key or a library defect) to a failed case.',
+     '{"type":"object","properties":{"case_id":{"type":"integer","description":"Case id"},"defect_key":{"type":"string","description":"Defect identifier"},"defect_status":{"type":"string","description":"Defect status (optional)"}},"required":["case_id","defect_key"]}'::jsonb,
+     1, jsonb_build_object('method', 'POST', 'url', '/internal/defects'), 3, 1, 0),
+    (NULL, 'defect.list_by_case', 2, 'mcp-capability',
+     'List the defect records linked to one case.',
+     '{"type":"object","properties":{"case_id":{"type":"integer","description":"Case id"}},"required":["case_id"]}'::jsonb,
+     1, jsonb_build_object('method', 'GET', 'url', '/internal/defects'), 3, 1, 0),
+    (NULL, 'defect.update_status', 2, 'mcp-capability',
+     'Move one linked defect to a new status through optimistic locking.',
+     '{"type":"object","properties":{"id":{"type":"integer","description":"Defect record id"},"defect_status":{"type":"string","description":"New defect status"},"version":{"type":"integer","description":"Version read from the defect row"}},"required":["id","defect_status","version"]}'::jsonb,
+     1, jsonb_build_object('method', 'PUT', 'url', '/internal/defects/{id}/status'), 3, 1, 0),
+    (NULL, 'defect_library.list', 2, 'mcp-capability',
+     'List the defect library of a project with filters for status, severity, keyword and case.',
+     '{"type":"object","properties":{"project_id":{"type":"integer","description":"Project id"},"status":{"type":"integer","description":"Status filter (optional)"},"severity":{"type":"integer","description":"Severity filter (optional)"},"case_id":{"type":"integer","description":"Filter defects linked to one case (optional)"},"keyword":{"type":"string","description":"Title filter (optional)"},"page":{"type":"integer","description":"Page number (optional)"},"size":{"type":"integer","description":"Page size (optional)"}},"required":["project_id"]}'::jsonb,
+     1, jsonb_build_object('method', 'GET', 'url', '/internal/defect-library'), 3, 1, 0),
+    (NULL, 'defect_library.create', 2, 'mcp-capability',
+     'Register one defect in the project defect library, optionally linked to the failing case.',
+     '{"type":"object","properties":{"project_id":{"type":"integer","description":"Project id"},"title":{"type":"string","description":"Defect title"},"description":{"type":"string","description":"Defect description (optional)"},"case_id":{"type":"integer","description":"Case that surfaced the defect (optional)"}},"required":["project_id","title"]}'::jsonb,
+     1, jsonb_build_object('method', 'POST', 'url', '/internal/defect-library'), 3, 1, 0)
+ON CONFLICT (COALESCE(project_id, 0), name) DO NOTHING;
+
+INSERT INTO tp_mcp_capability
+    (capability_key, tool_id, scope, rbac_domain, confirm_mode, idempotent_required,
+     page_anchor, title_zh, title_en, status, sort_no, expose_status)
+VALUES
+    ('case.get',
+     (SELECT id FROM tp_tool WHERE project_id IS NULL AND name = 'case.get'),
+     'mcp.read', 'cases', 'none', false, '/cases',
+     '查看用例详情', 'Read a test case', 'active', 2400, 'exposed'), -- no-cjk-keep: bilingual seed title (R79 business data)
+    ('case.edit',
+     (SELECT id FROM tp_tool WHERE project_id IS NULL AND name = 'case.edit'),
+     'mcp.case', 'cases', 'none', true, '/cases',
+     '编辑用例', 'Edit a test case', 'active', 2410, 'exposed'), -- no-cjk-keep: bilingual seed title (R79 business data)
+    ('case.batch_edit',
+     (SELECT id FROM tp_tool WHERE project_id IS NULL AND name = 'case.batch_edit'),
+     'mcp.case', 'cases', 'none', true, '/cases',
+     '批量编辑用例', 'Batch-edit test cases', 'active', 2420, 'exposed'), -- no-cjk-keep: bilingual seed title (R79 business data)
+    ('case.review_submit',
+     (SELECT id FROM tp_tool WHERE project_id IS NULL AND name = 'case.review_submit'),
+     'mcp.review', 'cases', 'none', true, '/review',
+     '评审用例', 'Review a test case', 'active', 2430, 'exposed'), -- no-cjk-keep: bilingual seed title (R79 business data)
+    ('case.batch_review',
+     (SELECT id FROM tp_tool WHERE project_id IS NULL AND name = 'case.batch_review'),
+     'mcp.review', 'cases', 'none', true, '/review',
+     '批量改审用例', 'Batch-review test cases', 'active', 2440, 'exposed'), -- no-cjk-keep: bilingual seed title (R79 business data)
+    ('case.restore',
+     (SELECT id FROM tp_tool WHERE project_id IS NULL AND name = 'case.restore'),
+     'mcp.case', 'cases', 'none', true, '/cases',
+     '回收站恢复用例', 'Restore a case from the recycle bin', 'active', 2450, 'exposed'), -- no-cjk-keep: bilingual seed title (R79 business data)
+    ('case.recycle_list',
+     (SELECT id FROM tp_tool WHERE project_id IS NULL AND name = 'case.recycle_list'),
+     'mcp.read', 'cases', 'none', false, '/cases',
+     '查看回收站', 'List recycled cases', 'active', 2460, 'exposed'), -- no-cjk-keep: bilingual seed title (R79 business data)
+    ('case.comment_list',
+     (SELECT id FROM tp_tool WHERE project_id IS NULL AND name = 'case.comment_list'),
+     'mcp.read', 'comments', 'none', false, '/cases',
+     '查看评论', 'Read the comments of an object', 'active', 2470, 'exposed'), -- no-cjk-keep: bilingual seed title (R79 business data)
+    ('case.comment_add',
+     (SELECT id FROM tp_tool WHERE project_id IS NULL AND name = 'case.comment_add'),
+     'mcp.case', 'comments', 'none', true, '/cases',
+     '发表评论', 'Post a comment', 'active', 2480, 'exposed'), -- no-cjk-keep: bilingual seed title (R79 business data)
+    ('case.favorite_add',
+     (SELECT id FROM tp_tool WHERE project_id IS NULL AND name = 'case.favorite_add'),
+     'mcp.case', 'favorites', 'none', true, '/cases',
+     '收藏对象', 'Pin an entity to favorites', 'active', 2490, 'exposed'), -- no-cjk-keep: bilingual seed title (R79 business data)
+    ('case.favorite_remove',
+     (SELECT id FROM tp_tool WHERE project_id IS NULL AND name = 'case.favorite_remove'),
+     'mcp.case', 'favorites', 'none', true, '/cases',
+     '取消收藏', 'Remove an entity from favorites', 'active', 2500, 'exposed'), -- no-cjk-keep: bilingual seed title (R79 business data)
+    ('tag.list',
+     (SELECT id FROM tp_tool WHERE project_id IS NULL AND name = 'tag.list'),
+     'mcp.read', 'tags', 'none', false, '/tags',
+     '查看标签集', 'List the tag set', 'active', 2510, 'exposed'), -- no-cjk-keep: bilingual seed title (R79 business data)
+    ('tag.add',
+     (SELECT id FROM tp_tool WHERE project_id IS NULL AND name = 'tag.add'),
+     'mcp.case', 'tags', 'none', true, '/tags',
+     '新建标签', 'Create a tag', 'active', 2520, 'exposed'), -- no-cjk-keep: bilingual seed title (R79 business data)
+    ('tag.consolidate',
+     (SELECT id FROM tp_tool WHERE project_id IS NULL AND name = 'tag.consolidate'),
+     'mcp.case', 'tags', 'none', true, '/tags',
+     '合并标签', 'Merge two tags', 'active', 2530, 'exposed'), -- no-cjk-keep: bilingual seed title (R79 business data)
+    ('defect.link',
+     (SELECT id FROM tp_tool WHERE project_id IS NULL AND name = 'defect.link'),
+     'mcp.case', 'defects', 'none', true, '/cases',
+     '关联缺陷到用例', 'Link a defect to a case', 'active', 2540, 'exposed'), -- no-cjk-keep: bilingual seed title (R79 business data)
+    ('defect.list_by_case',
+     (SELECT id FROM tp_tool WHERE project_id IS NULL AND name = 'defect.list_by_case'),
+     'mcp.read', 'defects', 'none', false, '/cases',
+     '查看用例缺陷', 'List defects of a case', 'active', 2550, 'exposed'), -- no-cjk-keep: bilingual seed title (R79 business data)
+    ('defect.update_status',
+     (SELECT id FROM tp_tool WHERE project_id IS NULL AND name = 'defect.update_status'),
+     'mcp.case', 'defects', 'none', true, '/cases',
+     '更新缺陷状态', 'Update a defect status', 'active', 2560, 'exposed'), -- no-cjk-keep: bilingual seed title (R79 business data)
+    ('defect_library.list',
+     (SELECT id FROM tp_tool WHERE project_id IS NULL AND name = 'defect_library.list'),
+     'mcp.read', 'defects', 'none', false, '/defects',
+     '查看缺陷库', 'List the defect library', 'active', 2570, 'exposed'), -- no-cjk-keep: bilingual seed title (R79 business data)
+    ('defect_library.create',
+     (SELECT id FROM tp_tool WHERE project_id IS NULL AND name = 'defect_library.create'),
+     'mcp.case', 'defects', 'none', true, '/defects',
+     '登记缺陷库条目', 'Register a defect in the library', 'active', 2580, 'exposed') -- no-cjk-keep: bilingual seed title (R79 business data)
+ON CONFLICT (capability_key) DO NOTHING;
+
+-- ################ V874__mcp_capability_execution_report_tool_family.sql ################
+-- Execution and report-center tool family: drive batches already created (start, pause,
+-- resume, rerun of failed cases), observe batch progress (list, process runs, verdict,
+-- case roster), and work the report center (generate, list, detail, program overview)
+-- plus the asynchronous export pipeline (submit, poll, download).
+--
+-- The registry owns scope, confirmation obligations and the page anchor; endpoint, request
+-- shape and write class live on the tool row (single-source shape from the capability
+-- foundation). Read rows ride mcp.read; lifecycle writes ride mcp.exec because the object
+-- they mutate is the execution or the report record, not the case body.
+--
+-- Existing coverage is not re-declared here: exec.run, exec.status, exec.cancel and
+-- report.fetch already serve the batch create/status/cancel/report path from the earlier
+-- seed, so this family only adds the routes those four do not reach.
+--
+-- Replay safety: tool inserts skip names that already exist, capability rows skip keys
+-- that already exist.
+
+INSERT INTO tp_tool
+    (project_id, name, type, category, description, input_schema,
+     exec_kind, exec_spec, status, current_version, version)
+VALUES
+    (NULL, 'exec.start', 2, 'mcp-capability',
+     'Start a prepared batch; optionally pass environment overrides and changed case refs so the run picks the right environment and refreshed script versions.',
+     '{"type":"object","properties":{"id":{"type":"integer","description":"Batch id"},"env_overrides":{"type":"object","description":"Environment overrides for this run (optional)"},"changed_refs":{"type":"array","items":{"type":"object"},"description":"Case references refreshed before the run (optional)"}},"required":["id"]}'::jsonb,
+     1, jsonb_build_object('method', 'POST', 'url', '/internal/batches/{id}/start'), 3, 1, 0),
+    (NULL, 'exec.pause', 2, 'mcp-capability',
+     'Pause a running batch after the cases already dispatched finish; a stale version is refused with a conflict.',
+     '{"type":"object","properties":{"id":{"type":"integer","description":"Batch id"},"version":{"type":"integer","description":"Version read from exec.list or exec.status (optional)"}},"required":["id"]}'::jsonb,
+     1, jsonb_build_object('method', 'POST', 'url', '/internal/batches/{id}/pause'), 3, 1, 0),
+    (NULL, 'exec.resume', 2, 'mcp-capability',
+     'Resume a paused batch from the point it stopped; a stale version is refused with a conflict.',
+     '{"type":"object","properties":{"id":{"type":"integer","description":"Batch id"},"version":{"type":"integer","description":"Version read from exec.list or exec.status (optional)"}},"required":["id"]}'::jsonb,
+     1, jsonb_build_object('method', 'POST', 'url', '/internal/batches/{id}/resume'), 3, 1, 0),
+    (NULL, 'exec.rerun_failed', 2, 'mcp-capability',
+     'Queue another pass over only the failed cases of a finished batch and report how many were requeued.',
+     '{"type":"object","properties":{"id":{"type":"integer","description":"Batch id"}},"required":["id"]}'::jsonb,
+     1, jsonb_build_object('method', 'POST', 'url', '/internal/batches/{id}/rerun-failed'), 3, 1, 0),
+    (NULL, 'exec.list', 2, 'mcp-capability',
+     'List the batches of a project with status, keyword, paging and whitelisted sorting; temporary batches stay out of the default view.',
+     '{"type":"object","properties":{"project_id":{"type":"integer","description":"Project id"},"status":{"type":"integer","description":"Status filter (optional)"},"keyword":{"type":"string","description":"Name filter (optional)"},"page":{"type":"integer","description":"Page number (optional)"},"size":{"type":"integer","description":"Page size (optional)"},"sort_by":{"type":"string","description":"Sort column (optional)"},"sort_dir":{"type":"string","description":"Sort direction (optional)"}},"required":["project_id"]}'::jsonb,
+     1, jsonb_build_object('method', 'GET', 'url', '/internal/batches'), 3, 1, 0),
+    (NULL, 'exec.process_runs', 2, 'mcp-capability',
+     'Read the recent execution-run rows of one batch (the sliding tail window the execution page follows), newest first.',
+     '{"type":"object","properties":{"id":{"type":"integer","description":"Batch id"},"limit":{"type":"integer","description":"How many recent runs to return (optional)"}},"required":["id"]}'::jsonb,
+     1, jsonb_build_object('method', 'GET', 'url', '/internal/batches/{id}/process-runs'), 3, 1, 0),
+    (NULL, 'exec.verdict', 2, 'mcp-capability',
+     'Read the pass/fail verdict of one batch: totals, pass rate and the gate result the CI channel consumes.',
+     '{"type":"object","properties":{"id":{"type":"integer","description":"Batch id"}},"required":["id"]}'::jsonb,
+     1, jsonb_build_object('method', 'GET', 'url', '/internal/batches/{id}/verdict'), 3, 1, 0),
+    (NULL, 'exec.cases', 2, 'mcp-capability',
+     'List the cases inside one batch with their per-case execution outcome.',
+     '{"type":"object","properties":{"id":{"type":"integer","description":"Batch id"}},"required":["id"]}'::jsonb,
+     1, jsonb_build_object('method', 'GET', 'url', '/internal/batches/{id}/cases'), 3, 1, 0),
+    (NULL, 'report.center_generate', 2, 'mcp-capability',
+     'Generate one report into the report center for a scope (project or program) and a period, then read it back with report.center_get.',
+     '{"type":"object","properties":{"report_type":{"type":"integer","description":"Report type code"},"scope_type":{"type":"integer","description":"Scope kind (project or program)"},"scope_id":{"type":"integer","description":"Project or program id the report covers"},"period_start":{"type":"string","description":"Period start as an ISO date-time (optional)"},"period_end":{"type":"string","description":"Period end as an ISO date-time (optional)"}},"required":["report_type","scope_type","scope_id"]}'::jsonb,
+     1, jsonb_build_object('method', 'POST', 'url', '/internal/report-center/generate'), 3, 1, 0),
+    (NULL, 'report.center_list', 2, 'mcp-capability',
+     'List the report center entries with type, scope, period filters, paging and sorting.',
+     '{"type":"object","properties":{"page":{"type":"integer","description":"Page number (optional)"},"size":{"type":"integer","description":"Page size (optional)"},"report_type":{"type":"integer","description":"Report type filter (optional)"},"scope_type":{"type":"integer","description":"Scope kind filter (optional)"},"scope_id":{"type":"integer","description":"Scope id filter (optional)"},"period_from":{"type":"string","description":"Period start filter (optional)"},"period_to":{"type":"string","description":"Period end filter (optional)"},"sort_by":{"type":"string","description":"Sort column (optional)"},"sort_dir":{"type":"string","description":"Sort direction (optional)"}},"required":[]}'::jsonb,
+     1, jsonb_build_object('method', 'GET', 'url', '/internal/report-center'), 3, 1, 0),
+    (NULL, 'report.center_get', 2, 'mcp-capability',
+     'Read one report-center entry with its full body and coverage numbers.',
+     '{"type":"object","properties":{"id":{"type":"integer","description":"Report id"}},"required":["id"]}'::jsonb,
+     1, jsonb_build_object('method', 'GET', 'url', '/internal/report-center/{id}'), 3, 1, 0),
+    (NULL, 'report.program_overview', 2, 'mcp-capability',
+     'Read the program-lens dashboard: per-project live pass rates inside a period window (default last 7 days).',
+     '{"type":"object","properties":{"program_id":{"type":"integer","description":"Program id"},"from":{"type":"string","description":"Window start as an ISO date-time (optional)"},"to":{"type":"string","description":"Window end as an ISO date-time (optional)"}},"required":["program_id"]}'::jsonb,
+     1, jsonb_build_object('method', 'GET', 'url', '/internal/report-center/program-overview'), 3, 1, 0),
+    (NULL, 'report.export', 2, 'mcp-capability',
+     'Submit an asynchronous report export (optionally masked) and receive the export task that report.export_status tracks.',
+     '{"type":"object","properties":{"project_id":{"type":"integer","description":"Project id"},"report_type":{"type":"string","description":"Report type to export (optional)"},"masked":{"type":"boolean","description":"Export the masked variant (optional)"}},"required":["project_id"]}'::jsonb,
+     1, jsonb_build_object('method', 'POST', 'url', '/internal/reports/export'), 3, 1, 0),
+    (NULL, 'report.export_status', 2, 'mcp-capability',
+     'List the export tasks of a project with their progress and finish state.',
+     '{"type":"object","properties":{"project_id":{"type":"integer","description":"Project id"}},"required":["project_id"]}'::jsonb,
+     1, jsonb_build_object('method', 'GET', 'url', '/internal/reports/export-tasks'), 3, 1, 0),
+    (NULL, 'report.export_download', 2, 'mcp-capability',
+     'Fetch the produced file of a finished export task.',
+     '{"type":"object","properties":{"id":{"type":"integer","description":"Export task id"},"project_id":{"type":"integer","description":"Project id"}},"required":["id","project_id"]}'::jsonb,
+     1, jsonb_build_object('method', 'GET', 'url', '/internal/reports/export-tasks/{id}/download'), 3, 1, 0)
+ON CONFLICT (COALESCE(project_id, 0), name) DO NOTHING;
+
+INSERT INTO tp_mcp_capability
+    (capability_key, tool_id, scope, rbac_domain, confirm_mode, idempotent_required,
+     page_anchor, title_zh, title_en, status, sort_no, expose_status)
+VALUES
+    ('exec.start',
+     (SELECT id FROM tp_tool WHERE project_id IS NULL AND name = 'exec.start'),
+     'mcp.exec', 'executions', 'none', true, '/batches',
+     '启动执行批次', 'Start a prepared batch', 'active', 2590, 'exposed'), -- no-cjk-keep: bilingual seed title (R79 business data)
+    ('exec.pause',
+     (SELECT id FROM tp_tool WHERE project_id IS NULL AND name = 'exec.pause'),
+     'mcp.exec', 'executions', 'none', true, '/batches',
+     '暂停执行批次', 'Pause a running batch', 'active', 2600, 'exposed'), -- no-cjk-keep: bilingual seed title (R79 business data)
+    ('exec.resume',
+     (SELECT id FROM tp_tool WHERE project_id IS NULL AND name = 'exec.resume'),
+     'mcp.exec', 'executions', 'none', true, '/batches',
+     '恢复已暂停批次', 'Resume a paused batch', 'active', 2610, 'exposed'), -- no-cjk-keep: bilingual seed title (R79 business data)
+    ('exec.rerun_failed',
+     (SELECT id FROM tp_tool WHERE project_id IS NULL AND name = 'exec.rerun_failed'),
+     'mcp.exec', 'executions', 'none', true, '/batches',
+     '重跑失败用例', 'Rerun the failed cases', 'active', 2620, 'exposed'), -- no-cjk-keep: bilingual seed title (R79 business data)
+    ('exec.list',
+     (SELECT id FROM tp_tool WHERE project_id IS NULL AND name = 'exec.list'),
+     'mcp.read', 'executions', 'none', false, '/batches',
+     '查看批次列表', 'List execution batches', 'active', 2630, 'exposed'), -- no-cjk-keep: bilingual seed title (R79 business data)
+    ('exec.process_runs',
+     (SELECT id FROM tp_tool WHERE project_id IS NULL AND name = 'exec.process_runs'),
+     'mcp.read', 'executions', 'none', false, '/execution',
+     '查看批次进程动态', 'Read the batch run window', 'active', 2640, 'exposed'), -- no-cjk-keep: bilingual seed title (R79 business data)
+    ('exec.verdict',
+     (SELECT id FROM tp_tool WHERE project_id IS NULL AND name = 'exec.verdict'),
+     'mcp.read', 'executions', 'none', false, '/batches',
+     '查看批次结论', 'Read the batch verdict', 'active', 2650, 'exposed'), -- no-cjk-keep: bilingual seed title (R79 business data)
+    ('exec.cases',
+     (SELECT id FROM tp_tool WHERE project_id IS NULL AND name = 'exec.cases'),
+     'mcp.read', 'executions', 'none', false, '/batches',
+     '查看批次用例结果', 'List the cases of a batch', 'active', 2660, 'exposed'), -- no-cjk-keep: bilingual seed title (R79 business data)
+    ('report.center_generate',
+     (SELECT id FROM tp_tool WHERE project_id IS NULL AND name = 'report.center_generate'),
+     'mcp.exec', 'reports', 'none', true, '/report',
+     '生成报告', 'Generate a report', 'active', 2670, 'exposed'), -- no-cjk-keep: bilingual seed title (R79 business data)
+    ('report.center_list',
+     (SELECT id FROM tp_tool WHERE project_id IS NULL AND name = 'report.center_list'),
+     'mcp.read', 'reports', 'none', false, '/report',
+     '查看报告清单', 'List report-center entries', 'active', 2680, 'exposed'), -- no-cjk-keep: bilingual seed title (R79 business data)
+    ('report.center_get',
+     (SELECT id FROM tp_tool WHERE project_id IS NULL AND name = 'report.center_get'),
+     'mcp.read', 'reports', 'none', false, '/report',
+     '查看报告详情', 'Read one report', 'active', 2690, 'exposed'), -- no-cjk-keep: bilingual seed title (R79 business data)
+    ('report.program_overview',
+     (SELECT id FROM tp_tool WHERE project_id IS NULL AND name = 'report.program_overview'),
+     'mcp.read', 'reports', 'none', false, '/report',
+     '查看项目群总览', 'Read the program overview', 'active', 2700, 'exposed'), -- no-cjk-keep: bilingual seed title (R79 business data)
+    ('report.export',
+     (SELECT id FROM tp_tool WHERE project_id IS NULL AND name = 'report.export'),
+     'mcp.exec', 'reports', 'none', true, '/report',
+     '提交报告导出', 'Submit a report export', 'active', 2710, 'exposed'), -- no-cjk-keep: bilingual seed title (R79 business data)
+    ('report.export_status',
+     (SELECT id FROM tp_tool WHERE project_id IS NULL AND name = 'report.export_status'),
+     'mcp.read', 'reports', 'none', false, '/report',
+     '查看导出任务进度', 'Track export tasks', 'active', 2720, 'exposed'), -- no-cjk-keep: bilingual seed title (R79 business data)
+    ('report.export_download',
+     (SELECT id FROM tp_tool WHERE project_id IS NULL AND name = 'report.export_download'),
+     'mcp.read', 'reports', 'none', false, '/report',
+     '下载导出文件', 'Download a finished export', 'active', 2730, 'exposed') -- no-cjk-keep: bilingual seed title (R79 business data)
+ON CONFLICT (capability_key) DO NOTHING;
+
+-- ################ V875__exec_report_door_governance_alignment.sql ################
+-- Align three execution/report reads with the dialog door so their visible range equals the
+-- page contract, then open them. The per-line evidence is registered in the change-eval
+-- verdict table (execution/report door alignment recon).
+--
+-- Rows 228 (batch verdict) and 918 (batch process runs) take the same row-anchor shape the
+-- batch detail rows already ship (80-84): the door resolves the batch row through
+-- BatchRowProjectLookup and applies the identical membership check every other anchored read
+-- goes through, administrators pass, non-members are refused.
+-- Row 885 (program overview) needs no row anchor: the core service filters inside
+-- ProgramOverviewServiceImpl through the same visible-project source the page chain uses, and
+-- the door call carries the real operator, so the alignment lives in the service itself.
+--
+-- The report-center list (384) and detail (385) deliberately stay closed: each carries one
+-- unmet precondition (the page-side unfiltered branch must land in core; the report row
+-- bridge does not exist yet). Flipping them without that evidence would widen the visible
+-- range beyond the page, which the governance catalog exists to prevent.
+--
+-- Replay safety: each statement pins its row by id and only rewrites rows that are still
+-- unaligned; re-running is a no-op. Verification: ExecutionReportDoorAlignmentGovernanceTest
+-- (live table readback, both flipped and still-closed directions) plus the
+-- tools/verification/l3-mcp-exec-report-face.py live probe on the transport door.
+
+UPDATE tp_ai_api_access_governance
+   SET reachable = 1,
+       scope_verified = 1,
+       row_owner_entity = 'batch',
+       row_owner_id_param = 'id',
+       exclude_reason = NULL,
+       updated_at = now()
+ WHERE id = 228
+   AND (reachable = 0 OR scope_verified = 0);
+
+UPDATE tp_ai_api_access_governance
+   SET reachable = 1,
+       scope_verified = 1,
+       row_owner_entity = 'batch',
+       row_owner_id_param = 'id',
+       exclude_reason = NULL,
+       updated_at = now()
+ WHERE id = 918
+   AND (reachable = 0 OR scope_verified = 0);
+
+UPDATE tp_ai_api_access_governance
+   SET reachable = 1,
+       scope_verified = 1,
+       exclude_reason = NULL,
+       updated_at = now()
+ WHERE id = 885
+   AND (reachable = 0 OR scope_verified = 0);
+
+-- ################ V876__report_center_detail_door_row_anchor.sql ################
+-- Flip the report-center detail read (row 385) onto the dialog door with a report row anchor.
+-- Evidence: the new ReportRowProjectLookup bridge reproduces the page's two visibility tiers
+-- (project rows guarded by membership through the shared door decision, global and program
+-- scope rows administrator-only through the ADMIN_ONLY_ROW sentinel), so the door's visible
+-- range now equals the page contract. The report-center list row (384) deliberately stays
+-- closed: the page-side unfiltered branch has not landed in core yet.
+--
+-- Replay safety: pins the row by id and only rewrites rows that are still unaligned;
+-- re-running is a no-op. Verification: ExecutionReportDoorAlignmentGovernanceTest (live table
+-- readback, flipped and still-closed directions) plus ReportRowProjectLookupTest for the tiers.
+
+UPDATE tp_ai_api_access_governance
+   SET reachable = 1,
+       scope_verified = 1,
+       row_owner_entity = 'report',
+       row_owner_id_param = 'id',
+       exclude_reason = NULL,
+       updated_at = now()
+ WHERE id = 385
+   AND (reachable = 0 OR scope_verified = 0);
+
+-- ################ V877__report_center_list_door_scope_alignment.sql ################
+-- Flip the report-center list read (row 384) onto the dialog door.
+-- Evidence: the new core door component ReportCenterListScopeDoor reproduces the page chain's
+-- three visibility tiers on the same shared membership decision the anchored rows already use
+-- (ApiAccessRowOwnership.membershipProblem): an explicit scope goes through project membership,
+-- a scope-less un-lensed cross-project list is administrator-only, and a program lens stays on
+-- the visible-project intersection inside the service. The door's visible range now equals the
+-- page contract, so this catalog row needs no row anchor of its own.
+--
+-- Deploy order note: the gate must be running in core before this flip is applied, because a
+-- governance row takes effect immediately while the un-gated controller would still answer the
+-- cross-project read to any door operator.
+--
+-- Replay safety: pins the row by id and only rewrites rows that are still unaligned;
+-- re-running is a no-op. Verification: ExecutionReportDoorAlignmentGovernanceTest (live table
+-- readback, both flipped and service-aligned directions) plus ReportCenterListScopeDoorTest
+-- for the refusal tiers.
+
+UPDATE tp_ai_api_access_governance
+   SET reachable = 1,
+       scope_verified = 1,
+       exclude_reason = NULL,
+       updated_at = now()
+ WHERE id = 384
+   AND (reachable = 0 OR scope_verified = 0);
 
 -- ################ patch section: objects first executed by hand (DDL verified against the dev database, never captured as migrations) ################
 CREATE SEQUENCE IF NOT EXISTS tp_plan_deviation_id_seq;

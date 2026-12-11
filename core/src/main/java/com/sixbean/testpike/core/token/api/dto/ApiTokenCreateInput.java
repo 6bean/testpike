@@ -9,16 +9,25 @@ import java.time.LocalDateTime;
  * @param expiresAt expiry instant; null means the token never expires
  * @param projectScope GA1 comma-separated numeric project ids the token is
  * pinned to; null/blank = unrestricted (the gateway applies
- * the owner-membership check only, same as pre-GA1 tokens)
+ * the owner-membership check only, same as pre-GA1 tokens
+ * @param tools comma-separated registered MCP tool names the token may call;
+ * null/blank = full scope-expanded set
  */
 public record ApiTokenCreateInput(
         String name,
         String scopes,
         LocalDateTime expiresAt,
-        String projectScope) {
+        String projectScope,
+        String tools) {
 
     /** Pre-GA1 three-field shape: no project pin (unrestricted). */
     public ApiTokenCreateInput(String name, String scopes, LocalDateTime expiresAt) {
-        this(name, scopes, expiresAt, null);
+        this(name, scopes, expiresAt, null, null);
+    }
+
+    /** Pre-allowlist four-field shape: no tool pin (scope expansion decides). */
+    public ApiTokenCreateInput(String name, String scopes, LocalDateTime expiresAt,
+                                 String projectScope) {
+        this(name, scopes, expiresAt, projectScope, null);
     }
 }

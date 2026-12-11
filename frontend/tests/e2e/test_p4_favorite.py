@@ -1,7 +1,7 @@
 
 from playwright.sync_api import expect
 
-from conftest import BASE_URL, MOUNT_BUDGET_MS, assert_no_errors, nav_to
+from conftest import BASE_URL, MOUNT_BUDGET_MS, assert_no_errors, click_after_mount, nav_to
 
 
 def _expect_toast(page, text):
@@ -43,7 +43,7 @@ def test_p4_favorite_detail_and_workbench(logged_in, api_client, collectors, uni
         star = page.locator(f'[data-test="favorite-case-{case["id"]}"]')
         expect(star).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="favorite-star-off"]').first).to_be_visible(timeout=5000)
-        star.click()
+        click_after_mount(star)
         _expect_toast(page, "已收藏")
         expect(page.locator('[data-test="favorite-star-on"]').first).to_be_visible(timeout=5000)
 
@@ -61,7 +61,7 @@ def test_p4_favorite_detail_and_workbench(logged_in, api_client, collectors, uni
         fav_item = page.locator('[data-test="favorite-item"]').filter(
             has_text=f"收藏用例_{uniq}")
         expect(fav_item.first).to_be_visible(timeout=5000)
-        fav_item.first.click()
+        click_after_mount(fav_item.first)
         page.wait_for_url("**/cases/**", timeout=15000)
         expect(page.locator('[data-test="detail-title"]')).to_contain_text(
             f"收藏用例_{uniq}", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
@@ -72,7 +72,7 @@ def test_p4_favorite_detail_and_workbench(logged_in, api_client, collectors, uni
 
         page.goto(f"{BASE_URL}/#/cases/{case['id']}", wait_until="domcontentloaded")
         expect(star).to_be_visible(timeout=MOUNT_BUDGET_MS)
-        star.click()
+        click_after_mount(star)
         _expect_toast(page, "已取消收藏")
         expect(page.locator('[data-test="favorite-star-off"]').first).to_be_visible(timeout=5000)
         assert _fav_count(api_client, case["id"]) == 0, "取消后收藏行仍存在！"
@@ -118,7 +118,7 @@ def test_p4_favorite_list_more_menu_and_project_page(logged_in, api_client, coll
         page.goto(f"{BASE_URL}/#/projects/{pid}", wait_until="domcontentloaded")
         proj_star = page.locator(f'[data-test="favorite-project-{pid}"]')
         expect(proj_star).to_be_visible(timeout=MOUNT_BUDGET_MS)
-        proj_star.click()
+        click_after_mount(proj_star)
         _expect_toast(page, "已收藏")
 
         page.goto(f"{BASE_URL}/#/dashboard", wait_until="domcontentloaded")
@@ -130,7 +130,7 @@ def test_p4_favorite_list_more_menu_and_project_page(logged_in, api_client, coll
             has_text=f"列表收藏_{uniq}")).to_be_visible(timeout=15000)
         proj_item = page.locator('[data-test="favorite-item"]').filter(has_text=pname).first
         expect(proj_item).to_be_visible(timeout=5000)
-        proj_item.click()
+        click_after_mount(proj_item)
         page.wait_for_url("**/projects/**", timeout=15000)
         expect(page.locator('[data-test="favorite-star-on"]').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
 

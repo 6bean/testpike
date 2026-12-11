@@ -13,7 +13,9 @@ import com.sixbean.testpike.api.mcp.domain.component.McpToolVisibilityFilter;
 import com.sixbean.testpike.api.mcp.domain.component.McpTransportAuthValidator;
 import com.sixbean.testpike.api.mcp.infrastructure.remote.ApiTokenVerifyClient;
 import com.sixbean.testpike.api.mcp.infrastructure.remote.McpToolGateway;
+import com.sixbean.testpike.api.mcp.infrastructure.remote.McpCapabilityDiscoveryClient;
 import com.sixbean.testpike.api.mcp.infrastructure.remote.RestCoreConfigClient;
+import com.sixbean.testpike.api.mcp.infrastructure.remote.RestMcpToolDefinitionClient;
 import com.sixbean.testpike.api.mcp.infrastructure.remote.RestToolInvocationRecordClient;
 import com.sixbean.testpike.api.mcp.infrastructure.remote.ToolInvocationRecordClient;
 import com.sixbean.testpike.common.idempotent.IdempotentGuard;
@@ -37,8 +39,12 @@ public class McpServerConfig {
     static final String MCP_ENDPOINT = "/mcp";
 
     @Bean
-    public McpToolCatalog mcpToolCatalog() {
-        return new McpToolCatalog();
+    public McpToolCatalog mcpToolCatalog(RestMcpToolDefinitionClient definitionClient,
+                                         RestCoreConfigClient configClient) {
+        // The tool face is data: rows from the capability registry, refreshed inside a hot window.
+        return new McpToolCatalog(definitionClient,
+                configClient.secondsSupplier(McpToolCatalog.KEY_REFRESH_SECONDS,
+                        McpToolCatalog.DEFAULT_REFRESH_SECONDS));
     }
 
     @Bean
@@ -105,11 +111,14 @@ public class McpServerConfig {
                                              McpToolGateway gateway,
                                              RestCoreConfigClient configClient,
                                              IdempotentGuard idempotentGuard,
-                                             ToolInvocationRecordClient recordClient) {
+                                             ToolInvocationRecordClient recordClient,
+                                             McpCapabilityDiscoveryClient discoveryClient,
+                                             com.sixbean.testpike.api.mcp.infrastructure.remote.McpCapabilityInvokeClient invokeClient) {
         McpServerHandler handler = new McpServerHandler(catalog, visibilityFilter,
                 passThroughRegistry,
                 McpJsonDefaults.getMapper(), McpJsonDefaults.getSchemaValidator(),
-                configClient.readonlyFlag(), gateway, idempotentGuard, recordClient);
+                configClient.readonlyFlag(), gateway, idempotentGuard, recordClient,
+                discoveryClient, invokeClient);
         transport.setMcpHandler(handler);
         return handler;
     }

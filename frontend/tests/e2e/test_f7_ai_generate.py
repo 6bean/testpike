@@ -10,6 +10,7 @@ from conftest import (
     assert_no_errors,
     assert_detail_opened,
     wait_ai_task_terminal,
+    wait_ai_batch_settled,
     API_BASE,
     BASE_URL,
     ADMIN_USERNAME,
@@ -96,13 +97,32 @@ def test_f7_ai_generate_full_flow(logged_in, api_client, collectors, uniq):
     )
     page.locator('[data-test="ai-gen-submit"]').click()
 
+    # Submit first enumerates the five scenario types (scenario-preview rides
+    # the click), and the cost gate only opens when that enumeration settles.
+    # The gate wait is therefore the enumeration budget, not the mount budget
+    # (proven precedent: test_wt_auto_enumerate_journey._submit_and_capture
+    # waits 600s for this exact door). Toast follows the confirmed click:
+    # visible -> confirm -> hidden.
+    gate = page.locator(".el-message-box")
+    confirm = gate.locator('button:has-text("确认生成")')  # no-cjk-keep: rendered Chinese button label is the assertion target
+    expect(confirm).to_be_visible(timeout=600_000)
+    confirm.click()
+    expect(gate).to_be_hidden(timeout=MOUNT_BUDGET_MS)
     expect(page.locator(".el-message").filter(has_text="生成任务已提交")).to_be_visible(timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
-    expect(page.locator('[data-test="ai-gen-task-status"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
-    expect(page.locator('[data-test="ai-gen-task-status"]')).to_contain_text("已完成", timeout=1440000)
-    expect(page.locator('[data-test="ai-gen-open-case"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
+    # A single-line submit folds into the auto-enumeration batch door
+    # (ai.generate.auto-enumerate shipped on, commit 3ee945ce2), so the
+    # progress face after the confirmed cost gate is the batch panel: settle
+    # is read through the shared waiter (conftest, one implementation R40)
+    # and the row's own open door points at the generated case. The legacy
+    # single-task card only renders via the single-mode deep link.
+    panel = page.locator('[data-test="ai-gen-batch-panel"]')
+    expect(panel).to_be_visible(timeout=MOUNT_BUDGET_MS)
+    assert wait_ai_batch_settled(page, settle_ms=1440000)
+    open_btn = page.locator('[data-test="ai-gen-batch-open-0"]')
+    expect(open_btn).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
-    page.locator('[data-test="ai-gen-open-case"]').click()
+    open_btn.click()
     expect(page.locator('[data-test="case-detail-root"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     assert_detail_opened(page)
 

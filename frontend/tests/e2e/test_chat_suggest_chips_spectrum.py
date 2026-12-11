@@ -13,7 +13,10 @@ pump closes the browser's stream right after forwarding a terminal frame
 becomes the tail the dock folds — exactly the posture a gated live done has.
 The run's own done lands later in the ledger and never reaches the UI; the
 chips are a live-only surface by design the reload door is honestly
-empty, same posture as guide/chart/plan/clarify).
+empty, same posture as guide/chart/plan/clarify). The park waits for the
+run's first content delta on the ledger: a done that seals a blank block
+folds to the empty-completion failure line (the fourth failure class), so
+the strip needs answer text under it, not just a seal.
 
 The browser then walks the chip band's whole user story:
 
@@ -46,11 +49,11 @@ from chat_spectrum_support import (
     seed_project,
     send_unambiguous,
     sql_query,
+    wait_first_delta,
     wait_streaming_message,
 )
-from playwright.sync_api import expect
-
 from conftest import MOUNT_BUDGET_MS, warm_chat_route
+from playwright.sync_api import expect
 
 # Shares the single-worker group of the ai-chat family: this spectrum drives
 # live streamed turns on the shared LLM loop.
@@ -77,6 +80,10 @@ def test_chat_suggest_chips_one_click_send(page, collectors, api_client, uniq):
         send_unambiguous(page, f"探针自检（编号{uniq}）：请用一两句话说明你能提供哪些测试协助，"
                                "不要向我提问，也不要调用任何工具")
         sid, msg_id = wait_streaming_message(90, pid)
+        # Park only after the run's first delta is on the ledger: a done that
+        # seals a blank block folds to the empty-completion failure line, so
+        # chips need answer text under them (see wait_first_delta).
+        wait_first_delta(msg_id)
         park_suggest_done(sid, msg_id, [CHIP_A, CHIP_B, CHIP_C])
 
         # 1. The strip renders one button per proposal (hard counts).
@@ -140,6 +147,7 @@ def test_chat_suggest_chips_malformed_shape_is_honest_empty(page, collectors, ap
         send_unambiguous(page, f"探针自检（编号{uniq}）：请用一两句话说明测试协助范围，"
                                "不要向我提问，也不要调用任何工具")
         sid, msg_id = wait_streaming_message(90, pid)
+        wait_first_delta(msg_id)
         park_suggest_done(sid, msg_id, [CHIP_A, CHIP_B, CHIP_C, BAD_CHIP])
 
         # The parked done still seals the block (the dock reached its tail),

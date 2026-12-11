@@ -1,0 +1,114 @@
+package com.sixbean.testpike.api.mcp.domain.component;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Rebuilds the external tool face from the seeded registry rows, so module tests exercise the same
+ * definitions the deployment serves instead of a second copy kept in test code.
+ *
+ * <p>Two sources, both the authored ones: the capability seed carries name, write class and scope;
+ * the runtime backfill carries the outward prose and the declared request schema.
+ */
+final class McpToolSeedFixture {
+
+    private static final String CAPABILITY_SEED = "db/migration/V859__mcp_capability_seed.sql";
+    private static final String RUNTIME_BACKFILL =
+            "db/migration/V863__mcp_tool_runtime_definition_backfill.sql";
+    /**
+     * The discovery family registers itself in the same registry: the tool rows carry prose and
+     * request schema, the capability extension rows carry the scope. Read from the authored file so
+     * the fixture matches what a deployment serves.
+     */
+    private static final List<String> DOOR_FILES = List.of(
+            "db/migration/V864__mcp_capability_discovery_doors.sql",
+            "db/migration/V865__mcp_capability_invoke_registration.sql");
+
+    private static final Pattern DISCOVERY_TOOL_ROW = Pattern.compile(
+            "\\(NULL, '([a-z][a-z0-9_]*)', 2, 'mcp-capability',\\s*'([^']*)',\\s*'(\\{[\\s\\S]*?\\})'::jsonb,"
+                    + "\\s*1, jsonb_build_object\\('method', '([A-Z]+)'");
+
+    private static final Pattern DISCOVERY_SCOPE_ROW = Pattern.compile(
+            "\\('([a-z][a-z0-9_]*)',\\s*\\(SELECT id FROM tp_tool WHERE project_id IS NULL AND name ="
+                    + " '([a-z][a-z0-9_]*)'\\),\\s*'([a-z.]+)'");
+
+    private static final Pattern SEED_ROW = Pattern.compile(
+            "\\('([a-z][a-z0-9_.]*)',\\s*'[A-Z]+',\\s*'[^']*',\\s*'[^']*',\\s*(true|false),\\s*'([a-z.]+)'");
+
+    private static final Pattern BACKFILL_ROW = Pattern.compile(
+            "SET description = \\$runtime\\$(.*?)\\$runtime\\$[\\s\\S]*?"
+                    + "input_schema = \\$schema\\$(.*?)\\$schema\\$[\\s\\S]*?"
+                    + "capability_key = '([a-z][a-z0-9_.]*)'");
+
+    private McpToolSeedFixture() {
+    }
+
+    /** A catalog served from the seeded rows with a wide window (tests never need a refresh). */
+    static McpToolCatalog catalog() {
+        return new McpToolCatalog(McpToolSeedFixture::definitions, () -> 300L);
+    }
+
+    static List<McpToolDefinition> definitions() {
+        try {
+            Map<String, String[]> rows = new LinkedHashMap<>();
+            Matcher seed = SEED_ROW.matcher(read(CAPABILITY_SEED));
+            while (seed.find()) {
+                rows.put(seed.group(1), new String[] {seed.group(2), seed.group(3)});
+            }
+            Map<String, McpToolDefinition> definitions = new LinkedHashMap<>();
+            Matcher backfill = BACKFILL_ROW.matcher(read(RUNTIME_BACKFILL));
+            while (backfill.find()) {
+                String key = backfill.group(3);
+                String[] row = rows.get(key);
+                if (row == null) {
+                    continue;
+                }
+                definitions.put(key, new McpToolDefinition(key, backfill.group(1),
+                        Boolean.parseBoolean(row[0]), row[1], backfill.group(2)));
+            }
+            Map<String, String> doorScopes = new LinkedHashMap<>();
+            for (String doorFile : DOOR_FILES) {
+                String sql = read(doorFile);
+                Matcher scopeRow = DISCOVERY_SCOPE_ROW.matcher(sql);
+                while (scopeRow.find()) {
+                    doorScopes.put(scopeRow.group(2), scopeRow.group(3));
+                }
+                Matcher discovery = DISCOVERY_TOOL_ROW.matcher(sql);
+                while (discovery.find()) {
+                    String key = discovery.group(1);
+                    String scope = doorScopes.get(key);
+                    if (scope == null) {
+                        continue;
+                    }
+                    definitions.put(key, new McpToolDefinition(key, discovery.group(2),
+                            !"GET".equals(discovery.group(4)), scope, discovery.group(3)));
+                }
+            }
+            return List.copyOf(definitions.values());
+        } catch (IOException ex) {
+            throw new UncheckedIOException(ex);
+        }
+    }
+
+    /**
+     * Resolve the repository root by walking up until the migration folder is visible, so the
+     * fixture works from the module directory (surefire) and from the repo root alike.
+     */
+    private static String read(String repoRelative) throws IOException {
+        java.nio.file.Path cursor = java.nio.file.Path.of("").toAbsolutePath();
+        while (cursor != null && !Files.isDirectory(cursor.resolve("db/migration"))) {
+            cursor = cursor.getParent();
+        }
+        if (cursor == null) {
+            throw new IllegalStateException("repository root not found from " + repoRelative);
+        }
+        return Files.readString(cursor.resolve(repoRelative));
+    }
+}

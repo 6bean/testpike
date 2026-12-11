@@ -91,7 +91,10 @@ def test_extension_hosts_edge_gap(logged_in, page, collectors, api_client):
     try:
         for path, anchor in (
             (f"#/extensions?projectId={pid}", '[data-test="extensions-tabs"]'),
-            (f"#/extraction?projectId={pid}", '[data-test="extraction-tabs"]'),
+            # The extraction host lost its tab strip when the requirement
+            # ledger moved to its own page; doc-list-page is the surviving
+            # page-root anchor on this route.
+            (f"#/extraction?projectId={pid}", '[data-test="doc-list-page"]'),
         ):
             page.goto(f"{BASE_URL}/{path}", wait_until="domcontentloaded")
             expect(page.locator(anchor)).to_be_visible(timeout=15000)

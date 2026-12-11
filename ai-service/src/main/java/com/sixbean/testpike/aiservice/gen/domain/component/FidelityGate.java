@@ -229,12 +229,28 @@ public class FidelityGate {
  */
     public FidelityVerdict controlRefs(String draftText, String candidateSegment,
                                        boolean noTruthHonestMark) {
+        return controlRefs(draftText, candidateSegment, null, noTruthHonestMark);
+    }
+
+    /**
+     * Control-reference family with the requirement-citation basis added to
+     * the evidence set (judgement logic untouched, basis extended only): the
+     * probe list can never carry elements that appear AFTER an interaction
+     * (a post-login welcome block is structurally absent from a pre-login
+     * inspect), so a reference quoted verbatim from the requirement original
+     * block is backed by the citation — the same original-basis channel the
+     * quantity and word families already keep in the {@code verdict} audit.
+     * A blank/absent quote keeps the candidate-only shape byte-for-byte, and
+     * a name carried by NO evidence face stays a named dispute.
+     */
+    public FidelityVerdict controlRefs(String draftText, String candidateSegment,
+                                       String originalQuote, boolean noTruthHonestMark) {
         if (draftText == null || draftText.isBlank()) {
             return new FidelityVerdict(true, List.of(), 0, 0, 1.0);
         }
         boolean segmentBlank = candidateSegment == null || candidateSegment.isBlank();
         if (!segmentBlank) {
-            return backedControlRefs(draftText, candidateSegment);
+            return backedControlRefs(draftText, candidateSegment, originalQuote);
         }
         if (!noTruthHonestMark) {
             return new FidelityVerdict(true, List.of(), 0, 0, 1.0);
@@ -385,6 +401,18 @@ public class FidelityGate {
 
     /** The historic backed/unbacked audit against a present candidate segment. */
     private FidelityVerdict backedControlRefs(String draftText, String candidateSegment) {
+        return backedControlRefs(draftText, candidateSegment, null);
+    }
+
+    /**
+     * Backed/unbacked audit with the citation channel: a reference counts as
+     * backed when the candidate segment carries it verbatim (quoted name or
+     * {@code text=} locator) OR the requirement original block quotes it —
+     * no other rule change, the dispute line and counts keep their shape.
+     */
+    private FidelityVerdict backedControlRefs(String draftText, String candidateSegment,
+                                              String originalQuote) {
+        boolean quoteBlank = originalQuote == null || originalQuote.isBlank();
         Set<String> references = new LinkedHashSet<>();
         Matcher quoted = QUOTED_CONTROL.matcher(draftText);
         while (quoted.find()) {
@@ -401,7 +429,8 @@ public class FidelityGate {
         int matched = 0;
         for (String name : references) {
             if (candidateSegment.contains("「" + name + "」")
-                    || candidateSegment.contains("text=" + name)) {
+                    || candidateSegment.contains("text=" + name)
+                    || (!quoteBlank && originalQuote.contains(name))) {
                 matched++;
             } else {
                 disputes.add("控件引用无候选依据：「" + name + "」（探查清单未见该控件，"

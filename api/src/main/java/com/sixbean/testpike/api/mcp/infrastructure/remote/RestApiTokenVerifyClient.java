@@ -37,7 +37,8 @@ public class RestApiTokenVerifyClient implements ApiTokenVerifyClient {
         if (payload.ok()) {
             return McpVerifyOutcome.ok(payload.userId(), payload.tokenId(),
                     payload.scopes() == null ? List.of() : payload.scopes(),
-                    payload.projectScope() == null ? List.of() : payload.projectScope());
+                    payload.projectScope() == null ? List.of() : payload.projectScope(),
+                    payload.tools());
         }
         String message = payload.message() == null ? "Invalid API token" : payload.message();
         String status = payload.status() == null ? "INVALID" : payload.status();

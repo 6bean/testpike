@@ -12,6 +12,14 @@ import java.util.List;
  */
 public interface RowProjectLookup {
 
+    /**
+     * Sentinel verdict meaning "this row is visible to system administrators only" — the tier a
+     * global or program-scope report row carries on its own page. The door refuses every
+     * non-administrator when a bridge returns it and never asks a membership question; the id is
+     * negative so no real project can ever collide with it.
+     */
+    List<Long> ADMIN_ONLY_ROW = List.of(Long.MIN_VALUE);
+
     /** Governance value {@code row_owner_entity} this bridge answers for. */
     String entity();
 
@@ -24,6 +32,8 @@ public interface RowProjectLookup {
      *   <li>an empty list — the row exists but belongs to no project (a system-level bucket row,
      *       readable by every logged-in user exactly like its page renders it); the door asks no
      *       membership question yet still refuses when no operator is identified;</li>
+     *   <li>{@link #ADMIN_ONLY_ROW} — the row exists but its page shows it to system
+     *       administrators only; the door refuses every operator outside the administrator set;</li>
      *   <li>{@code null} — no row matched (or the row is too malformed to judge), so the door
      *       fails closed.</li>
      * </ul>

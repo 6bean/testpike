@@ -157,10 +157,18 @@ def test_slot_contention_waits_then_aborts(tmp_path, monkeypatch):
         conftest._release_browser_slot(fd2)
 
 
+def _scrubbed_env(extra_env=None):
+    # Drop both JVM-flag families so a developer's install .env (sourced by
+    # the pytest run) never leaks into resolver assertions.
+    env = {k: v for k, v in os.environ.items()
+           if not k.startswith(("TP_JAVA", "TP_JVM_XMX"))}
+    env.update(extra_env or {})
+    return env
+
+
 def _module_opts(module, extra_env=None):
     """Resolve a module's JVM flags through the real launcher, not a text grep."""
-    env = {k: v for k, v in os.environ.items() if not k.startswith("TP_JAVA")}
-    env.update(extra_env or {})
+    env = _scrubbed_env(extra_env)
     out = subprocess.run(
         ["bash", "-c", f". tools/ops/service_launcher.sh; tp_java_opts_for {module}"],
         cwd=REPO, capture_output=True, text=True, env=env, check=True)
@@ -208,3 +216,98 @@ def test_java_boot_channels_share_the_launcher():
     assert "exec java $TP_JAVA_OPTS" not in launcher, (
         "a boot channel still uses the blanket variable instead of the module "
         "resolver")
+
+
+# --- JVM heap-budget key face ------------------------------------------------
+# The launcher resolves -Xmx with this precedence (one source, install .env):
+#   TP_JAVA_OPTS_<MODULE>  > TP_JAVA_OPTS  > TP_JVM_XMX_MB_<MODULE>
+#   > TP_JVM_XMX_MB        > the per-module table above
+# Budget-key values must be integers within 256..4096; an out-of-range value
+# refuses the launch BEFORE any java process starts, with a message naming
+# the key literal, the offending value, the .env path and the action that
+# makes it take effect.
+
+
+def _opts_probe(module, extra_env=None):
+    """(rc, stdout, stderr) of the resolver; refusals must not raise."""
+    out = subprocess.run(
+        ["bash", "-c", f". tools/ops/service_launcher.sh; tp_java_opts_for {module}"],
+        cwd=REPO, capture_output=True, text=True, env=_scrubbed_env(extra_env))
+    return out.returncode, out.stdout, out.stderr
+
+
+def test_budget_key_absent_keeps_per_module_table():
+    """No budget keys -> the tuned per-module ceilings stand (bounds kept,
+    never a blank -Xmx)."""
+    for module, ceiling in (("admin", "-Xmx512m"), ("api", "-Xmx384m"),
+                            ("core", "-Xmx1g"), ("ai-service", "-Xmx1g")):
+        rc, out, err = _opts_probe(module)
+        assert rc == 0, f"{module} resolver failed: {err!r}"
+        assert ceiling in out, f"{module}: {out!r}"
+
+
+def test_shared_budget_key_caps_every_module():
+    for module in ("admin", "api", "core", "ai-service"):
+        rc, out, _ = _opts_probe(module, {"TP_JVM_XMX_MB": "1024"})
+        assert rc == 0 and "-Xmx1024m" in out, f"{module}: rc={rc} {out!r}"
+
+
+def test_per_service_budget_key_overrides_shared():
+    env = {"TP_JVM_XMX_MB": "1024", "TP_JVM_XMX_MB_CORE": "2048"}
+    rc_core, out_core, _ = _opts_probe("core", env)
+    rc_admin, out_admin, _ = _opts_probe("admin", env)
+    assert rc_core == 0 and "-Xmx2048m" in out_core, out_core
+    assert rc_admin == 0 and "-Xmx1024m" in out_admin, out_admin
+
+
+def test_raw_opts_still_beat_budget_keys():
+    """The raw flag escape hatch keeps its old precedence; the budget keys
+    only take over where the raw overrides are silent."""
+    _, out, _ = _opts_probe("admin", {"TP_JVM_XMX_MB": "1024",
+                                      "TP_JAVA_OPTS_ADMIN": "-Xmx256m"})
+    assert out.strip() == "-Xmx256m"
+
+
+def test_budget_key_boundaries_are_inclusive():
+    for ok in ("256", "4096"):
+        rc, out, _ = _opts_probe("core", {"TP_JVM_XMX_MB": ok})
+        assert rc == 0 and f"-Xmx{ok}m" in out, f"{ok}: rc={rc} {out!r}"
+
+
+def test_out_of_range_budget_key_refuses_with_three_elements():
+    """R63: refusal names the value AND the key literal, points at the .env
+    path, and states the action that applies it. Bidirectional (bad -> rc!=0,
+    good -> rc==0) so the fixture cannot spin empty."""
+    for bad in ("128", "8192", "not-a-number"):
+        rc, out, err = _opts_probe("core", {"TP_JVM_XMX_MB": bad})
+        assert rc != 0, f"value {bad!r} was accepted: {out!r}"
+        assert not out.strip(), f"value {bad!r} printed flags anyway: {out!r}"
+        msg = err.lower()
+        assert bad.lower() in msg, f"value not named: {err!r}"
+        assert "tp_jvm_xmx_mb" in msg, f"key literal not named: {err!r}"
+        assert ".env" in msg, f"fix path missing: {err!r}"
+        assert "restart" in msg or "relaunch" in msg, f"apply action missing: {err!r}"
+
+
+def test_boot_channels_gate_on_the_resolver_rc():
+    """Command substitution alone hides a refusal rc: an ungated
+    `java $(tp_java_opts_for ...)` would boot with NO cap (fail-open). Every
+    boot channel must capture the rc before exec'ing java."""
+    launcher = (REPO / "tools" / "ops" / "service_launcher.sh").read_text(encoding="utf-8")
+    slot_stack = (REPO / "tools" / "ops" / "e2e_slot_stack.sh").read_text(encoding="utf-8")
+    for channel, text in (("service_launcher", launcher), ("e2e_slot_stack", slot_stack)):
+        assert "exec java \\$(tp_java_opts_for" not in text, (
+            f"{channel}: exec java still substitutes resolver output without an rc gate")
+        assert "tp_java_opts_for" in text, f"{channel}: lost the shared resolver"
+
+
+def test_budget_ledger_rows_resolve_through_the_launcher():
+    """The install-side budget ledger must read the same resolver (R40),
+    never a second copy of the numbers."""
+    out = subprocess.run(
+        ["bash", "-c", ". tools/ops/service_launcher.sh; tp_jvm_budget_ledger"],
+        cwd=REPO, capture_output=True, text=True,
+        env=_scrubbed_env({"TP_JVM_XMX_MB": "1024"}), check=True)
+    rows = dict(line.split() for line in out.stdout.splitlines() if line)
+    assert rows == {"admin": "1024", "api": "1024", "core": "1024",
+                    "ai-service": "1024", "mock-server": "1024"}, rows

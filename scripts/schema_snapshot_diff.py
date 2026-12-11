@@ -374,6 +374,12 @@ def check_slot(slot: int, migrations_dir: Path | None) -> tuple[int, list[str]]:
     try:
         if migrations_dir:
             _replay_probe(probe, list(migrations_dir.glob("V*__*.sql")))
+        # The embedding dimension is installation configuration, not schema: slot init
+        # converges knowledge.tp_knowledge_chunk to LLM_EMBEDDING_DIMENSION and branches
+        # the hnsw index, so a slot that followed that channel is not drifting. Converge
+        # the probe through the same alignment channel before diffing; any other hand DDL
+        # still shows up as drift.
+        chain_slot.align_vector_dimension(probe, chain_slot.installed_embedding_dimension())
         rc, lines = diff_databases(probe, db)
         return rc, lines
     finally:

@@ -173,6 +173,11 @@ def test_document_category_usage_switch(page, collectors, api_client, uniq):
         page.reload(wait_until="domcontentloaded")
         expect(page.locator('[data-test="doc-list-page"]')).to_be_visible(timeout=15000)
         keyword_rows(page, edited_name)
+        # freshness gate: the keyword request is async, the previous render can
+        # still be on screen when this line runs (r1695 artifact 071841 proved a
+        # stale-row read); never assert a cell before the filtered row landed
+        expect(page.locator('[data-test="doc-table"]')).to_contain_text(
+            edited_name, timeout=15000)
         moved = table_rows(page).first.locator('[data-test="doc-category-edit"]').inner_text().strip()
         assert moved == labels["DDL_DICT"], f"category edit not persisted: {moved!r}"
 
@@ -191,6 +196,11 @@ def test_document_category_usage_switch(page, collectors, api_client, uniq):
             dialog.locator('[data-test="file-upload-submit"]').click()
             expect(page.locator('[data-test="file-upload-dialog"]')).to_be_hidden(timeout=30000)
         keyword_rows(page, f"e2e-up-{uniq}")
+        # freshness gate (same r1695 race): "e2e-up-" appears in no other fixture
+        # name, so the table carrying it proves the upload-filter result is on
+        # screen before the category cell is read
+        expect(page.locator('[data-test="doc-table"]')).to_contain_text(
+            f"e2e-up-{uniq}", timeout=15000)
         up_cell = table_rows(page).first.locator('[data-test="doc-category-edit"]').inner_text().strip()
         assert up_cell == labels["REFERENCE"], f"uploaded doc category wrong: {up_cell!r}"
 

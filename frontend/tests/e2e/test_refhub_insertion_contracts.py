@@ -23,7 +23,8 @@ import json
 import re
 
 import pytest
-from conftest import BASE_URL, assert_no_errors, pick_enum_option, sql_query, MOUNT_BUDGET_MS
+from conftest import (BASE_URL, MOUNT_BUDGET_MS, assert_no_errors,
+                      click_after_mount, pick_enum_option, sql_query)
 from playwright.sync_api import expect
 from script_seed import base_doc, mk_case, mk_project, open_detail, open_tree_dialog, save_doc
 from test_immediate_test_tails import _ledger_row, expect_success_toast
@@ -195,7 +196,7 @@ def test_refhub_api_console_no_focus_guidance_then_insert(logged_in, collectors,
     url_input = page.locator(
         '[data-test="apitest-url-path"] input.el-input__inner, '
         'input.el-input__inner[data-test="apitest-url-path"]')
-    url_input.click()
+    click_after_mount(url_input)
     url_input.fill("orders")
     picker = _open_picker(page, trigger)
     expect(picker.locator(NO_TARGET)).not_to_be_visible()
@@ -214,7 +215,7 @@ def test_refhub_perf_wizard_door_shared_and_tab_honesty(logged_in, collectors, r
     seed = refhub_seed
     page.goto(f"{BASE_URL}/#/perf?projectId={seed['pid']}", wait_until="domcontentloaded")
     expect(page.locator('[data-test="perf-page"]')).to_be_visible(timeout=15000)
-    page.locator('[data-test="perf-create-btn"]').click()
+    click_after_mount(page.locator('[data-test="perf-create-btn"]'))
     expect(page.locator('[data-test="perf-wizard"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
     # the door sits inside each step's collapsible params block; open the
@@ -271,7 +272,7 @@ def test_refhub_auth_editor_cred_door(logged_in, collectors, api_client, uniq, r
     page.goto(f"{BASE_URL}/#/api-test?projectId={seed['pid']}", wait_until="domcontentloaded")
     row = page.locator(f'[data-test="apitest-request-row-{req_id}"]')
     expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)
-    row.click()
+    click_after_mount(row)
     page.locator('[data-test="auth-enable"]').click()
     pick_enum_option(page, "auth-type-select", "bearer")
     token_input = page.locator(
@@ -301,7 +302,7 @@ def test_refhub_auth_editor_cred_door(logged_in, collectors, api_client, uniq, r
     expect(page.locator('[data-test="my-project-table"]').first).to_be_visible(timeout=15000)
     page.goto(f"{BASE_URL}/#/api-test?projectId={seed['pid']}", wait_until="domcontentloaded")
     expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)
-    row.click()
+    click_after_mount(row)
     expect(page.locator('[data-test="auth-form-editor"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     expect(page.locator(
         '[data-test="auth-token"] input, input[data-test="auth-token"]').first
@@ -318,7 +319,7 @@ def test_refhub_login_state_extra_row_cred_door(logged_in, collectors, api_clien
     seed = refhub_seed
     page.goto(f"{BASE_URL}/#/login-states?projectId={seed['pid']}",
               wait_until="domcontentloaded")
-    page.locator('[data-test="login-state-create-btn"]').click()
+    click_after_mount(page.locator('[data-test="login-state-create-btn"]'))
     expect(page.locator('[data-test="login-state-create-dialog"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     state_name = f"refhub-state-{_alnum(uniq)}"
     page.fill('[data-test="login-state-create-name"]', state_name)

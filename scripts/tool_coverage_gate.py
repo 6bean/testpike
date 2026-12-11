@@ -44,7 +44,9 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
+sys.path.insert(0, os.path.join(ROOT, "tools", "ops"))
 from gate_support import PopulationUnproven, parse_positive_int, read_json_object  # noqa: E402
+import mcp_capability_census as registry_census  # noqa: E402  (one parser for registry rows)
 MENU_TS = os.path.join(ROOT, "frontend", "src", "config", "menuStructure.ts")
 ROUTES_TS = os.path.join(ROOT, "frontend", "src", "router", "routes.ts")
 GENKIT_SEED = os.path.join(
@@ -154,7 +156,18 @@ NEGATIVE_PATTERNS = [
 # element (R43: a detector without a hit-case is an inert detector).
 MCP_SRC = os.path.join(ROOT, "api", "src", "main", "java", "com",
                        "sixbean", "testpike", "api", "mcp")
-MCP_CATALOG = os.path.join(MCP_SRC, "domain", "component", "McpToolCatalog.java")
+# Tool prose, schemas and scopes live on the registry rows; the two authored
+# sources below are the seed (name/write/scope) and the runtime backfill
+# (prose + declared schema). Reading the rows keeps this gate honest against the
+# data the deployment serves, not against a stale copy in code.
+MCP_SEED = os.path.join(ROOT, "db", "migration", "V859__mcp_capability_seed.sql")
+MCP_BACKFILL = os.path.join(ROOT, "db", "migration",
+                            "V863__mcp_tool_runtime_definition_backfill.sql")
+# Capabilities declared as an extension of their tool row (endpoint and prose on
+# tp_tool, scope and exposure on the capability row). Without this source the
+# shape gate would silently skip every row authored in the extension shape.
+MCP_EXTENSION = os.path.join(ROOT, "db", "migration",
+                             "V864__mcp_capability_discovery_doors.sql")
 MCP_HANDLER = os.path.join(MCP_SRC, "domain", "component", "McpServerHandler.java")
 MCP_GATEWAY = os.path.join(MCP_SRC, "infrastructure", "remote",
                            "RestMcpToolGateway.java")
@@ -179,23 +192,25 @@ LOGIN_DEMAND = re.compile(r"(登录平台[^。；]{0,8}确认|到平台界面确
 CONFIRM_EXEMPT_MARK = "无需登录"
 
 
-def parse_mcp_catalog(text):
-    """Return (scope-constant map, {tool: description/write/scopeConst})."""
-    consts = dict(re.findall(r'String (SCOPE_\w+)\s*=\s*"([^"]+)"', text))
-    entries = {}
-    for m in re.finditer(
-            r'new McpToolDefinition\(\s*"([\w.]+)"\s*,\s*(.*?)\s*,\s*(true|false)'
-            r'\s*,\s*(SCOPE_\w+)\s*,', text, re.S):
-        entries[m.group(1)] = {"description": m.group(2),
-                               "write": m.group(3) == "true",
-                               "scopeConst": m.group(4)}
-    return consts, entries
+def parse_mcp_tool_face(seed_text, backfill_text, extension_text=""):
+    """Return {tool: {description, write, scope}} rebuilt from the authored rows.
+
+    Row parsing lives in the registry census module so the census and this gate
+    read one face; a second parser would drift the moment either row shape
+    changes. The extension text carries capabilities that join their tool row.
+    """
+    face = registry_census.parse_tool_face(seed_text, backfill_text, extension_text)
+    return {name: {"description": entry["description"],
+                   "write": bool(entry["write"]),
+                   "scope": entry["scope"]}
+            for name, entry in face.items()}
 
 
-def mcp_shape_findings(catalog_text, gateway_text, handler_text):
-    """Four-element verdict per catalog tool; [] means every shape element holds."""
+def mcp_shape_findings(seed_text, backfill_text, gateway_text, handler_text,
+                       extension_text=""):
+    """Four-element verdict per registered tool; [] means every shape element holds."""
     findings = []
-    consts, entries = parse_mcp_catalog(catalog_text)
+    entries = parse_mcp_tool_face(seed_text, backfill_text, extension_text)
     for name in DOC_TRIO:
         if name not in entries:
             findings.append(f"{name}: document-channel tool missing from the MCP catalog")
@@ -203,10 +218,10 @@ def mcp_shape_findings(catalog_text, gateway_text, handler_text):
                    and "McpInvocationRemoteInput.ok(" in handler_text
                    and "McpInvocationRemoteInput.fail(" in handler_text)
     for name, e in sorted(entries.items()):
-        literal = consts.get(e["scopeConst"])
+        literal = e["scope"]
         if not literal or not literal.startswith("mcp."):
             findings.append(f"{name}: shape element 1 scope-declaration missing "
-                            f"(constant {e['scopeConst']} resolves to {literal!r})")
+                            f"(seed scope literal is {literal!r})")
         if e["write"] and _IDEMPOTENCY_OBLIGATION not in e["description"]:
             findings.append(f"{name}: shape element 2 write tool without the "
                             f"Idempotency-Key obligation in its outward description")
@@ -262,7 +277,8 @@ SEED_SOURCES = [
 ]
 SOURCE_FILES = ([MENU_TS, ROUTES_TS] + SEED_SOURCES
                 + [os.path.join(ROOT, rel) for rel in META_TOOL_SOURCES]
-                + [MCP_CATALOG, MCP_GATEWAY, MCP_HANDLER] + [DISPOSITIONS])
+                + [MCP_SEED, MCP_BACKFILL, MCP_EXTENSION, MCP_GATEWAY, MCP_HANDLER]
+                + [DISPOSITIONS])
 MIN_LEAVES_ENV = "TOOL_COVERAGE_MIN_LEAVES"
 MIN_LEAVES_DEFAULT = 60
 MIN_VIEW_RATIO_ENV = "TOOL_COVERAGE_MIN_VIEW_RATIO"
@@ -615,36 +631,43 @@ def check(ledger, dispositions):
     return gaps, unaccounted
 
 
-def planted_shape_phases(catalog_text, gateway_text, handler_text):
+def planted_shape_phases(seed_text, backfill_text, gateway_text, handler_text,
+                         extension_text=""):
     """One planted violation per MCP tool-shape element, each paired with the tool
     name its verdict must point at. Shared by --shape-selftest and --selftest so
     the two phases cannot drift apart (one source, no second list)."""
+    def verdict(seed=seed_text, backfill=backfill_text,
+                gateway=gateway_text, handler=handler_text,
+                extension=extension_text):
+        return mcp_shape_findings(seed, backfill, gateway, handler, extension)
+
     return {
-        "scope": (mcp_shape_findings(
-            catalog_text.replace('SCOPE_DOC = "mcp.doc"', 'SCOPE_DOC = "doc"'),
-            gateway_text, handler_text), "doc.upload"),
-        "idempotency": (mcp_shape_findings(
-            catalog_text.replace(IDEMPOTENCY_OBLIGATION_SENTENCE, "。"),
-            gateway_text, handler_text), "doc.upload"),
-        "audit": (mcp_shape_findings(
-            catalog_text, gateway_text,
-            handler_text.replace("recordClient.record(", "recordClient.RECORD(")),
+        "scope": (verdict(seed=seed_text.replace("'mcp.doc'", "'doc'")), "doc.upload"),
+        # A capability authored in the extension shape must be checked too: the
+        # first of its rows loses its declared scope here.
+        "extension-scope": (verdict(
+            extension=extension_text.replace("'mcp.discover',", "NULL,", 1)),
+            "list_capabilities"),
+        "idempotency": (verdict(
+            backfill=backfill_text.replace(IDEMPOTENCY_OBLIGATION_SENTENCE, "。")),  # no-cjk-keep: plant strips the seeded outward sentence verbatim
+         "doc.upload"),
+        "audit": (verdict(
+            handler=handler_text.replace("recordClient.record(", "recordClient.RECORD(")),
             "doc.upload"),
-        "receipt": (mcp_shape_findings(
-            catalog_text, gateway_text.replace('"task_id"', '"job_id"'),
-            handler_text), "doc.upload"),
-        "partner": (mcp_shape_findings(
-            catalog_text.replace("提取进度用 doc_task.poll 查询", "提取进度另行查询"),
-            gateway_text, handler_text), "doc.upload"),
-        "confirm-tool": (mcp_shape_findings(
-            catalog_text.replace('"mcp.review.confirm",', '"review.confirm",'),
-            gateway_text, handler_text), "script.writeback"),
-        "confirm-handle": (mcp_shape_findings(
-            catalog_text, gateway_text.replace('"confirm_ref"', '"confirm_token"'),
-            handler_text), "script.writeback"),
-        "login-demand": (mcp_shape_findings(
-            catalog_text.replace("全程无需登录平台界面（平台草案卡", "请登录平台界面确认（平台草案卡"),
-            gateway_text, handler_text), "script.writeback"),
+        "receipt": (verdict(
+            gateway=gateway_text.replace('"task_id"', '"job_id"')), "doc.upload"),
+        "partner": (verdict(backfill=backfill_text.replace(
+            "提取进度用 doc_task.poll 查询", "提取进度另行查询")),  # no-cjk-keep: plant rewrites the seeded wording verbatim
+         "doc.upload"),
+        "confirm-tool": (verdict(
+            seed=seed_text.replace("'mcp.review.confirm'", "'review.confirm'")),
+            "script.writeback"),
+        "confirm-handle": (verdict(
+            gateway=gateway_text.replace('"confirm_ref"', '"confirm_token"')),
+            "script.writeback"),
+        "login-demand": (verdict(backfill=backfill_text.replace(
+            "全程无需登录平台界面（平台草案卡", "请登录平台界面确认（平台草案卡")),  # no-cjk-keep: plant flips the seeded exemption wording verbatim
+         "script.writeback"),
     }
 
 
@@ -653,14 +676,18 @@ def shape_selftest():
     live sources must be quiet. Split from --selftest so this package's verdict is
     provable while the pre-existing disposition ledger debt stays on its owner."""
     try:
-        live_catalog = open(MCP_CATALOG, encoding="utf-8").read()
+        live_seed = open(MCP_SEED, encoding="utf-8").read()
+        live_backfill = open(MCP_BACKFILL, encoding="utf-8").read()
+        live_extension = open(MCP_EXTENSION, encoding="utf-8").read()
         live_gateway = open(MCP_GATEWAY, encoding="utf-8").read()
         live_handler = open(MCP_HANDLER, encoding="utf-8").read()
     except OSError as ex:
         print("SHAPE-SELFTEST FAIL: MCP sources unreadable:", ex)
         return 1
-    planted = planted_shape_phases(live_catalog, live_gateway, live_handler)
-    clean = mcp_shape_findings(live_catalog, live_gateway, live_handler)
+    planted = planted_shape_phases(live_seed, live_backfill, live_gateway, live_handler,
+                                   live_extension)
+    clean = mcp_shape_findings(live_seed, live_backfill, live_gateway, live_handler,
+                               live_extension)
     rc = 0
     for element, (findings, expect) in planted.items():
         hit = any(f.startswith(f"{expect}:") for f in findings)
@@ -702,14 +729,18 @@ def selftest():
     # violation that MUST be pointed by tool name, and the live sources must be
     # quiet — an element no fixture ever trips is an inert detector (R43).
     try:
-        live_catalog = open(MCP_CATALOG, encoding="utf-8").read()
+        live_seed = open(MCP_SEED, encoding="utf-8").read()
+        live_backfill = open(MCP_BACKFILL, encoding="utf-8").read()
+        live_extension = open(MCP_EXTENSION, encoding="utf-8").read()
         live_gateway = open(MCP_GATEWAY, encoding="utf-8").read()
         live_handler = open(MCP_HANDLER, encoding="utf-8").read()
     except OSError as ex:
         print("SELFTEST FAIL: MCP sources unreadable:", ex)
         return 1
-    planted = planted_shape_phases(live_catalog, live_gateway, live_handler)
-    shape_clean = mcp_shape_findings(live_catalog, live_gateway, live_handler)
+    planted = planted_shape_phases(live_seed, live_backfill, live_gateway, live_handler,
+                                   live_extension)
+    shape_clean = mcp_shape_findings(live_seed, live_backfill, live_gateway, live_handler,
+                                     live_extension)
     shape_dirty_ok = all(any(f.startswith(f"{expect}:") for f in findings)
                          for findings, expect in planted.values())
     dirty_ok = dirty_ok and shape_dirty_ok and not shape_clean
@@ -926,9 +957,11 @@ def judge(args):
     shape = []
     try:
         shape = mcp_shape_findings(
-            open(MCP_CATALOG, encoding="utf-8").read(),
+            open(MCP_SEED, encoding="utf-8").read(),
+            open(MCP_BACKFILL, encoding="utf-8").read(),
             open(MCP_GATEWAY, encoding="utf-8").read(),
-            open(MCP_HANDLER, encoding="utf-8").read())
+            open(MCP_HANDLER, encoding="utf-8").read(),
+            open(MCP_EXTENSION, encoding="utf-8").read())
     except OSError as ex:
         shape = [f"MCP sources unreadable ({ex}) — shape verdict is UNKNOWN, not green"]
     neg = scan_negative([t["name"] for t in ledger["builtinTools"]]

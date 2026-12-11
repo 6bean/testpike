@@ -91,7 +91,7 @@ public class ApiAccessMcpToolProjector {
      * Deterministic name from method + path: `api_get_internal_tags`. Slugs are stable across
      * restarts, so a caller's saved integration keeps pointing at the same endpoint.
      */
-    static String toolName(ApiEndpointSpec spec) {
+    public static String toolName(ApiEndpointSpec spec) {
         String raw = ("api_" + spec.httpMethod() + "_" + spec.pathPattern())
                 .toLowerCase()
                 .replaceAll("[^a-z0-9]+", "_")

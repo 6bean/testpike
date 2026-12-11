@@ -21,6 +21,15 @@ from conftest import (
     s3_client,
     sql_query, MOUNT_BUDGET_MS)
 from playwright.sync_api import expect, Page
+import pytest
+
+# The resident mock plane is one shared transient unit per slot: every file
+# that starts or retires it must land on the same xdist worker, otherwise a
+# peer worker's teardown SIGTERMs a plane another worker is mid-test on
+# (trail-family red, 2026-12-10: unit JVM booted 14:45:26, direct SIGTERM
+# 14:46:05 — mock_plane_kill's pkill patterns match the unit-launched JVM,
+# and this file ran ungrouped while the mock-plane-live group retired it).
+pytestmark = [pytest.mark.timeout(600), pytest.mark.xdist_group("mock-plane-live")]
 
 BODY_BUDGET_KEY = "session.probe.body-max-bytes"
 

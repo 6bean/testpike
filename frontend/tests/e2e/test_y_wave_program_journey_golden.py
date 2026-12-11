@@ -150,6 +150,13 @@ def test_golden_journey_program_to_signoff(
         page.reload(wait_until="domcontentloaded")
         expect(page.locator('[data-test="program-list-page"]')).to_be_visible()
 
+        # Governance rows arrive ORDER BY id asc, so under the worst-case
+        # fixture set the fresh program lands on the last client-side page and
+        # the row button times out. The keyword box filters the full set before
+        # the paging arithmetic, which pins the row to page 1 deterministically
+        # (same recipe as the worst-case spectrum's _search_box usage).
+        page.locator('[data-test="program-search"]').first.fill(program_name)
+
         # 2) attach both projects through the drawer (membership = the lens grants)
         #    scope the action to the freshly created row: other lens rows exist
         row = page.locator('[data-test="program-table"] .el-table__row', has_text=program_name)

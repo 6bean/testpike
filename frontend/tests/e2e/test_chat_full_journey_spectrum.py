@@ -12,11 +12,13 @@ from chat_spectrum_support import (
     park_clarify,
     park_suggest_done,
     purge_project,
+    reap_provider_stubs,
     seed_project,
     send_unambiguous,
     sql_query,
     wait_assistant_sealed,
     wait_streaming_message,
+    wire_chatstream_stub,
 )
 from playwright.sync_api import expect
 
@@ -70,6 +72,13 @@ def test_chat_full_journey_clarify_resume_and_extend(page, collectors, api_clien
     """Six segments in one live conversation, two hand-offs, two clicks."""
     pid = seed_project(api_client, uniq, "JOURNEY")
     try:
+        # Deterministic provider: bind the scratch project to the stub so
+        # none of the three turns falls through to the real default model
+        # row (family triage r1673). The silent-wait door keeps each run
+        # open while this spectrum journals its clarify/suggest frames; the
+        # pacing door trails the answer deltas so the reply is on screen
+        # while the stream is still live when segment 6 parks its done.
+        wire_chatstream_stub(pid, uniq, first_frame_delay_s=8, chunk_gap_s=0.45)
         inject_token(page)
         warm_chat_route(page, f"{BASE_URL}/#/ai/chat?projectId={pid}")
         expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
@@ -145,6 +154,12 @@ def test_chat_full_journey_clarify_resume_and_extend(page, collectors, api_clien
         # suggestions is parked while the resume run is still streaming, so it
         # becomes the tail the dock folds exactly like a gated live one
         # (ChatStreamBridge closes the browser stream on a terminal frame).
+        # Park only after the reply line is on screen: parking into the silent
+        # pre-first-frame gap seals an empty response and the strip never
+        # renders (measured: parked usage 12/34 landed before any delta).
+        resume_turn = page.locator('[data-test="chat-msg"][data-role="assistant"]').last
+        expect(resume_turn.locator('[data-test="chat-msg-md"]')).to_contain_text(
+            "收到", timeout=90000)  # no-cjk-keep: assertion on the stub's streamed reply corpus
         park_suggest_done(sid, resume_msg_id, [CHIP_A, CHIP_B, CHIP_C])
         strip = page.locator('[data-test="chat-suggest-strip"]')
         expect(strip).to_be_visible(timeout=30000)
@@ -167,4 +182,5 @@ def test_chat_full_journey_clarify_resume_and_extend(page, collectors, api_clien
         expect(page.locator('[data-test="chat-goal-card"]')).to_have_count(0)
         assert_no_errors(collectors, "journey tail: a closed ledger keeps an honest card-free reload")
     finally:
+        reap_provider_stubs()
         purge_project(api_client, pid)

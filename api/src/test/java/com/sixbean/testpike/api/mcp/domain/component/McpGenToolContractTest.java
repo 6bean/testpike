@@ -14,7 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class McpGenToolContractTest {
 
-    private final McpToolCatalog catalog = new McpToolCatalog();
+    private final McpToolCatalog catalog = McpToolSeedFixture.catalog();
 
     @Test
     void 生成触发契约面_回执句柄上限键模式与待评审语义在位() {

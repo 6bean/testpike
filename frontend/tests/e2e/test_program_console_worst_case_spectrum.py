@@ -1,9 +1,8 @@
 
 
-from playwright.sync_api import Page, expect
-
-from dialog_geom import assert_dialog_zero_phantom_scrollbar, gauge_dialog
 from conftest import BASE_URL, MOUNT_BUDGET_MS, mk_tester, purge_project, seed_project
+from dialog_geom import assert_dialog_zero_phantom_scrollbar, gauge_dialog
+from playwright.sync_api import Page, expect
 
 PROGRAM_COUNT = 35       # worst-case listing scale for the program ledger
 
@@ -196,11 +195,15 @@ def test_program_drawer_mounts_project_and_member_panels(
         proj_option.first.click()
         page.locator('[data-test="program-attach-btn"]').click()
         detach_btn = page.locator(f'[data-test="program-detach-{proj_id}"]')
-        expect(detach_btn).to_be_visible(timeout=5000)
+        # Attach/detach/member writes each ride a POST + list re-read before the
+        # row repaints; the hard 5s cap measured late under suite load (artifact
+        # 20261210-005335: row rendered with its action right after the failure,
+        # zero 4xx / console noise). Converged onto the shared mount budget.
+        expect(detach_btn).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         detach_btn.click()
         _confirm_box(page)
-        expect(detach_btn).to_be_hidden(timeout=5000)
+        expect(detach_btn).to_be_hidden(timeout=MOUNT_BUDGET_MS)
 
         page.locator('[data-test="program-drawer-tabs"] .el-tabs__item', has_text="成员").click()
         gauge_dialog(page, '[data-test="program-drawer-tabs"]', "program-drawer-tabs")
@@ -210,14 +213,15 @@ def test_program_drawer_mounts_project_and_member_panels(
             '[data-test="program-member-select"] input, input[data-test="program-member-select"]')
         member_input.first.fill(tester_nick)
         item = page.locator(".el-select-dropdown__item:visible", has_text=tester_nick).first
-        expect(item).to_be_visible(timeout=8000)
+        # Remote user search is an HTTP roundtrip too — same budget family.
+        expect(item).to_be_visible(timeout=MOUNT_BUDGET_MS)
         item.click()
         page.locator('[data-test="program-member-add-btn"]').click()
         member_row = page.locator('[data-test="program-member-table"] .el-table__row', has_text=tester_nick)
-        expect(member_row).to_be_visible(timeout=5000)
+        expect(member_row).to_be_visible(timeout=MOUNT_BUDGET_MS)
         member_row.locator('[data-test^="program-member-remove-"]').click()
         _confirm_box(page)
-        expect(member_row).to_be_hidden(timeout=5000)
+        expect(member_row).to_be_hidden(timeout=MOUNT_BUDGET_MS)
     finally:
         purge_project(api_client, proj_id)
         _api_delete_program(api_client, pid)

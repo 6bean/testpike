@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+import pytest
 from conftest import BASE_URL, assert_no_errors
 from conftest import MOUNT_BUDGET_MS  # shared mount/navigate wait budget
 from playwright.sync_api import expect
@@ -39,6 +40,12 @@ def _set_group_open(page, box, open_it):
         expect(box).to_have_attribute("aria-expanded", want, timeout=5000)
 
 
+# Heavy by design: ten route visits plus twenty expand/collapse cycles with a
+# frame-level icon check each. Measured 137s standalone, which the default
+# 180s window budget (225s wall) cannot absorb once parallel workers contend
+# for CPU, so declare a dedicated per-test timeout instead of loosening the
+# global budget.
+@pytest.mark.timeout(420)
 def test_v9_menu_icons_20_expand_10_routes(logged_in, collectors):
     pass
     page = logged_in

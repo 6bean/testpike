@@ -318,11 +318,63 @@ _RENAME_TBL_RE = re.compile(
     r"\bALTER\s+TABLE\s+(?:[\w\".]+\.)?\"?(\w+)\"?\s+RENAME\s+TO\s+\"?(\w+)\"?",
     re.IGNORECASE)
 _CREATE_INDEX_RE = re.compile(
-    r"CREATE\s+(UNIQUE\s+)?INDEX\s+(?:IF\s+NOT\s+EXISTS\s+)?\"?([a-zA-Z_][\w]*)\"?\s+ON\s+"
-    r"(?:[\w\".]+\.)?\"?([a-zA-Z_][\w]*)\"?", re.IGNORECASE)
+    r"CREATE\s+(UNIQUE\s+)?INDEX\s+(?:IF\s+NOT\s+EXISTS\s+)?"
+    r"\"?([a-zA-Z_][\w]*)\"?\s+ON\s+(?:\"?([a-zA-Z_][\w]*)\"?\s*\.\s*)?"
+    r"\"?([a-zA-Z_][\w]*)\"?", re.IGNORECASE)
 _DROP_INDEX_RE = re.compile(
     r"DROP\s+INDEX\s+(?:IF\s+EXISTS\s+)?(?:[\w\".]+\.)?\"?([a-zA-Z_][\w]*)\"?",
     re.IGNORECASE)
+# `USING <access_method> ( <column> ...` tail of a CREATE INDEX statement: the
+# vector access methods refuse columns beyond a fixed width, so the replay must
+# know which column the index is built on.
+_INDEX_TAIL_RE = re.compile(
+    r"USING\s+([a-zA-Z_][\w]*)\s*\(\s*\"?([a-zA-Z_][\w]*)\"?", re.IGNORECASE)
+
+# pgvector 0.8.x refuses an HNSW index on a vector column wider than 2000
+# dimensions. The knowledge store rebinds its column to the embedding model in
+# use (a 2048-wide model is in service), so the V64 index is intentionally
+# absent there — chasing it would keep the upgrade gate red forever on a
+# database that is correct. Hot-tunable ceiling, never a silent whitelist.
+def hnsw_dim_ceiling() -> int:
+    return int(os.environ.get("TP_PGVECTOR_HNSW_MAX_DIM", "2000"))
+
+
+def vector_width(db: str, relation: str, column: str) -> int | None:
+    """Live dimension of a vector column (None: unknown or not a vector type)."""
+    if not re.fullmatch(r"[\w\".]+", relation) or not re.fullmatch(r"[\w\"]+", column):
+        return None
+    row = _run_sql(db, (
+        "SELECT format_type(a.atttypid, a.atttypmod) FROM pg_attribute a "
+        "WHERE a.attrelid = to_regclass('%s')::oid AND a.attname = '%s' "
+        "AND a.attnum > 0" % (relation.replace("'", "''"),
+                              column.replace("'", "''"))))
+    m = re.search(r"\((\d+)\)", row or "")
+    return int(m.group(1)) if m else None
+
+
+def unbuildable_reason(db: str, decl: dict, cache: dict) -> str | None:
+    """Why a declared index cannot exist on this database, or None (real drift).
+
+    Three-state on purpose: an unreadable width is NOT folded into 'buildable',
+    so the drift list stays honest when the probe fails."""
+    if decl.get("am") != "hnsw":
+        return None
+    if not decl.get("relation") or not decl.get("column"):
+        return None
+    key = (decl.get("relation"), decl.get("column"))
+    if key not in cache:
+        try:
+            cache[key] = vector_width(db, key[0], key[1])
+        except RuntimeError:
+            cache[key] = -1
+    width = cache[key]
+    if width is None or width < 0:
+        return None
+    if width > hnsw_dim_ceiling():
+        return ("%s.%s is %d dimensions, above the pgvector HNSW ceiling of %d "
+                "(declared in %s)" % (key[0], key[1], width, hnsw_dim_ceiling(),
+                                      decl["file"]))
+    return None
 
 
 def _iter_statements(text: str) -> list[str]:
@@ -499,13 +551,22 @@ def expected_indexes(migrations_dirs) -> dict[str, dict]:
             text = _strip_comments(path.read_text(encoding="utf-8", errors="replace"))
             for stmt in _iter_statements(text):
                 for m in _CREATE_INDEX_RE.finditer(stmt):
+                    # Keep the declaring schema: an index on a table outside
+                    # the search path can only be replayed with the qualifier.
+                    relation = ("%s.%s" % (m.group(3), m.group(4))
+                                if m.group(3) else m.group(4))
+                    tail = _INDEX_TAIL_RE.search(stmt)
                     guarded = _CREATE_INDEX_RE.sub(
                         lambda mm: "CREATE %sINDEX IF NOT EXISTS %s ON %s"
-                        % (mm.group(1) or "", mm.group(2), mm.group(3)),
+                        % (mm.group(1) or "", mm.group(2), relation),
                         stmt.strip().rstrip(";"), count=1)
                     live[m.group(2).lower()] = {
                         "version": vnum(path.name), "file": path.name,
-                        "table": m.group(3).lower(), "statement": guarded}
+                        "table": m.group(4).lower(),
+                        "relation": relation.lower(),
+                        "am": tail.group(1).lower() if tail else None,
+                        "column": tail.group(2).lower() if tail else None,
+                        "statement": guarded}
                 for m in _DROP_INDEX_RE.finditer(stmt):
                     live.pop(m.group(1).lower(), None)
     return live
@@ -542,10 +603,30 @@ def column_index_drift(db: str, migrations_dirs) -> tuple[list[str], list[str]]:
             missing_cols.append("%s.%s (declared in %s)" % (table, col, decl["file"]))
     idx_have = actual_indexes(db)
     missing_idx = []
+    width_cache: dict = {}
     for name, decl in sorted(expected_indexes(migrations_dirs).items()):
         if decl["table"] in have_tables and name not in idx_have:
+            if unbuildable_reason(db, decl, width_cache):
+                continue  # reported by unbuildable_index_notes, never red
             missing_idx.append("%s (declared in %s)" % (name, decl["file"]))
     return missing_cols, missing_idx
+
+
+def unbuildable_index_notes(db: str, migrations_dirs) -> list[str]:
+    """Declared indexes this database physically cannot host, named with the
+    reason. Printed alongside the drift report so a legitimate absence never
+    reads as a silent pass."""
+    have_tables = actual_tables(db)
+    idx_have = actual_indexes(db)
+    cache: dict = {}
+    notes = []
+    for name, decl in sorted(expected_indexes(migrations_dirs).items()):
+        if decl["table"] not in have_tables or name in idx_have:
+            continue
+        reason = unbuildable_reason(db, decl, cache)
+        if reason:
+            notes.append("%s: %s" % (name, reason))
+    return notes
 
 
 def constraint_drift(db: str, migrations_dirs) -> list[str]:
@@ -556,6 +637,18 @@ def constraint_drift(db: str, migrations_dirs) -> list[str]:
         if table in have_tables and (table, name) not in cons_have:
             missing.append("%s.%s (declared in %s)" % (table, name, decl["file"]))
     return missing
+
+
+def _references_column(definition, column: str) -> bool:
+    """True when a constraint expression names `column` outside string literals.
+
+    PostgreSQL drops a table constraint together with the column it involves,
+    so a later DROP COLUMN supersedes the declaration. String literals are
+    blanked first: a value list such as IN ('method') is not a column."""
+    if not definition:
+        return False
+    bare = re.sub(r"'[^']*'", "''", definition)
+    return re.search(r"\b%s\b" % re.escape(column), bare, re.IGNORECASE) is not None
 
 
 def expected_constraints(migrations_dirs) -> dict[tuple[str, str], dict]:
@@ -575,6 +668,15 @@ def expected_constraints(migrations_dirs) -> dict[tuple[str, str], dict]:
         r"((?:UNIQUE|CHECK|FOREIGN\s+KEY|EXCLUDE)[^;]*)", re.IGNORECASE)
     alter_drop = re.compile(
         r"ALTER\s+TABLE\s+(?:[\w\".]+\.)?\"?([a-zA-Z_][\w]*)\"?\s+DROP\s+CONSTRAINT\s+(?:IF\s+EXISTS\s+)?\"?([a-zA-Z_][\w]*)\"?",
+        re.IGNORECASE)
+    alter_drop_col = re.compile(
+        r"ALTER\s+TABLE\s+(?:[\w\".]+\.)?\"?([a-zA-Z_][\w]*)\"?\s+"
+        r"DROP\s+(?:COLUMN\s+)?(?:IF\s+EXISTS\s+)?(?!COLUMN\b|CONSTRAINT\b)"
+        r"\"?([a-zA-Z_][\w]*)\"?",
+        re.IGNORECASE)
+    alter_rename_col = re.compile(
+        r"ALTER\s+TABLE\s+(?:[\w\".]+\.)?\"?([a-zA-Z_][\w]*)\"?\s+"
+        r"RENAME\s+(?:COLUMN\s+)?\"?([a-zA-Z_][\w]*)\"?\s+TO\s+\"?([a-zA-Z_][\w]*)\"?",
         re.IGNORECASE)
     for mdir in migrations_dirs:
         for path in list_migrations(Path(mdir)):
@@ -598,19 +700,43 @@ def expected_constraints(migrations_dirs) -> dict[tuple[str, str], dict]:
                                  piece, re.IGNORECASE | re.DOTALL)
                     if m:
                         live[(table, m.group(1).lower())] = {**tag, "definition": piece}
-            # raw-text ALTER ADD/DROP folds (position order, DO bodies included)
+            # raw-text ALTER folds (position order, DO bodies included):
+            # constraint add/drop plus the column reshapes PostgreSQL applies
+            # to the constraints of that table.
             events = []
             for m in alter_add.finditer(text):
                 definition = m.group(3).strip().rstrip(";").rstrip("'").strip()
-                events.append((m.start(), m.group(1).lower(), m.group(2).lower(),
-                               definition))
+                events.append((m.start(), "add", (m.group(1).lower(),
+                                                  m.group(2).lower(), definition)))
             for m in alter_drop.finditer(text):
-                events.append((m.start(), m.group(1).lower(), m.group(2).lower(), None))
-            for _, table, name, definition in sorted(events):
-                if definition is None:
-                    live.pop((table, name), None)
-                else:
+                events.append((m.start(), "drop", (m.group(1).lower(),
+                                                   m.group(2).lower())))
+            for m in alter_drop_col.finditer(text):
+                events.append((m.start(), "drop_column", (m.group(1).lower(),
+                                                          m.group(2).lower())))
+            for m in alter_rename_col.finditer(text):
+                events.append((m.start(), "rename_column",
+                               (m.group(1).lower(), m.group(2).lower(),
+                                m.group(3).lower())))
+            for _, kind, payload in sorted(events, key=lambda e: e[0]):
+                if kind == "add":
+                    table, name, definition = payload
                     live[(table, name)] = {**tag, "definition": definition}
+                elif kind == "drop":
+                    live.pop(payload, None)
+                elif kind == "drop_column":
+                    table, column = payload
+                    for (t, n) in [k for k in live
+                                   if k[0] == table
+                                   and _references_column(live[k].get("definition"), column)]:
+                        live.pop((t, n), None)
+                else:
+                    table, old, new = payload
+                    for (t, n) in [k for k in live if k[0] == table]:
+                        decl = live[(t, n)]
+                        decl["definition"] = re.sub(
+                            r"\b%s\b" % re.escape(old), new,
+                            decl.get("definition") or "", flags=re.IGNORECASE)
             # table rename / drop folds
             for stmt in _iter_statements(text):
                 low = stmt.strip()
@@ -668,9 +794,12 @@ def repair_drift(db: str, migrations_dirs, allow_main: bool = False) -> dict:
         except RuntimeError as exc:
             failed.append({"object": "%s.%s" % (table, col), "file": decl["file"],
                            "error": str(exc)[:300]})
+    index_cache: dict = {}
     for name, decl in sorted(expected_indexes(migrations_dirs).items()):
         if decl["table"] not in have_tables or name in actual_indexes(db):
             continue
+        if unbuildable_reason(db, decl, index_cache):
+            continue  # the ceiling is a provider limit, not a replayable drift
         try:
             _run_sql(db, decl["statement"])
             replayed.append("index %s (from %s)" % (name, decl["file"]))
@@ -712,6 +841,7 @@ def verify(db: str, migrations_dirs, allow_main: bool = False) -> dict:
             "missing_columns": missing_cols,
             "checked_indexes": len(expected_indexes(migrations_dirs)),
             "missing_indexes": missing_idx,
+            "unbuildable_indexes": unbuildable_index_notes(db, migrations_dirs),
             "checked_constraints": len(expected_constraints(migrations_dirs)),
             "missing_constraints": missing_cons}
 
@@ -759,6 +889,8 @@ def main(argv: list[str]) -> int:
             print(f"reconcile done: resynced={len(names)} database={db}")
         else:
             report = verify(db, [Path(args.dir)], allow_main=args.allow_main)
+            for note in report["unbuildable_indexes"]:
+                print(f"note: declared index cannot exist here — {note}")
             if (report["missing"] or report["missing_columns"]
                     or report["missing_indexes"] or report["missing_constraints"]):
                 print(f"MISSING schema objects on {db}: "

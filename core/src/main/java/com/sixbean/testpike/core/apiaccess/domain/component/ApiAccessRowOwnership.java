@@ -56,6 +56,9 @@ public class ApiAccessRowOwnership {
         if (adminAlertRecipients.adminUserIds().contains(operatorId)) {
             return null;
         }
+        if (projectIds.equals(RowProjectLookup.ADMIN_ONLY_ROW)) {
+            return "该行数据在其功能页面上仅系统管理员可见，本次代读被拒绝";
+        }
         for (Long projectId : projectIds) {
             if (!projectRoleResolver.isMember(projectId, operatorId)) {
                 return "操作人不属于项目 " + projectId + "，越权读取已被拒绝（本门只代读自己可见的项目）";

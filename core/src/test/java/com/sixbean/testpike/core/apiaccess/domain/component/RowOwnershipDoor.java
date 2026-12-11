@@ -49,6 +49,19 @@ public final class RowOwnershipDoor {
         return new ApiAccessRowOwnership(roleResolver, admins, provider);
     }
 
+    /** Door where {@code operatorId} sits inside the administrator set (the alert recipients list). */
+    @SafeVarargs
+    @SuppressWarnings("unchecked")
+    public static ApiAccessRowOwnership doorWithAdministrator(long operatorId,
+                                                              RowProjectLookup... lookups) {
+        ProjectRoleResolver roleResolver = mock(ProjectRoleResolver.class);
+        AdminAlertRecipients admins = mock(AdminAlertRecipients.class);
+        when(admins.adminUserIds()).thenReturn(List.of(operatorId));
+        ObjectProvider<RowProjectLookup> provider = mock(ObjectProvider.class);
+        when(provider.orderedStream()).thenReturn(Stream.of(lookups));
+        return new ApiAccessRowOwnership(roleResolver, admins, provider);
+    }
+
     /**
      * Stub the shared isolation-column read ("SELECT project_id ... WHERE id = :id" shape) that
      * direct-SQL bridges issue through NamedParameterJdbcTemplate.

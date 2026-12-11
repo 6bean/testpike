@@ -500,8 +500,12 @@ public class ApiAccessServiceImpl implements ApiAccessService {
         } catch (Exception ex) {
             audit(operatorId, firstAnchor(spec, arguments), key, arguments, true, httpStatus, true, -1,
                     elapsed, "目标返回的不是 JSON");
-            return new ApiAccessReadResult(key, true, "目标返回的不是 JSON，前 500 字符：" + clip(body, 500),
-                    httpStatus, null, true, -1, elapsed);
+            // An unparseable answer carries no usable payload: it travels back as a refusal keyed
+            // for the consumer-side dictionary, with the HTTP status and the leading text as its
+            // parameters. Serving it with a blank payload was the reported bare shape.
+            return new ApiAccessReadResult(key, false, null, httpStatus, null, true, -1, elapsed,
+                    com.sixbean.testpike.common.exception.RefusalKey.of(
+                            "apiAccess.read.non_json", httpStatus, clip(body, 500)));
         }
         String code = root.path("code").asText("");
         String message = root.path("msg").asText("");
@@ -554,6 +558,15 @@ public class ApiAccessServiceImpl implements ApiAccessService {
         }
         audit(operatorId, firstAnchor(spec, arguments), key, arguments, true, httpStatus, truncated,
                 rowCount, elapsed, reason);
+        if (reason != null) {
+            // The target answered with a business refusal (page-tier gates speak this way): the
+            // payload under such an envelope carries nothing, so the door hands back a refusal
+            // that already names the target's own message. Delivering served=true with that
+            // unusable payload used to render as a blank result on the external face, which
+            // dropped the one sentence the caller needs to recover.
+            return new ApiAccessReadResult(key, false, reason, httpStatus, null, truncated,
+                    rowCount, elapsed);
+        }
         return new ApiAccessReadResult(key, true, reason, httpStatus, payload, truncated, rowCount, elapsed);
     }
 

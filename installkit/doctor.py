@@ -92,10 +92,12 @@ MCP_INITIALIZE = {"jsonrpc": "2.0", "id": 1, "method": "initialize",
                   "params": {"protocolVersion": "2025-03-26", "capabilities": {},
                              "clientInfo": {"name": "installkit-doctor",
                                             "version": "1"}}}
+MCP_TOOLS_LIST = {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}
 MCP_ACCEPT = "application/json, text/event-stream"
 
 MCP_SUMMARY_KEYS = {"ok": "doctor.mcp_ok", "shape-gap": "doctor.mcp_shape_gap",
-                    "auth-gap": "doctor.mcp_auth_gap", "unreachable": "doctor.mcp_unreachable"}
+                    "auth-gap": "doctor.mcp_auth_gap", "unreachable": "doctor.mcp_unreachable",
+                    "empty-tools": "doctor.mcp_empty_tools"}
 
 
 def mcp_base_url(flag):
@@ -106,9 +108,9 @@ def mcp_base_url(flag):
     return base if base.endswith("/mcp") else base + "/mcp"
 
 
-def _post_mcp(url, token, timeout):
-    """One JSON-RPC initialize POST; returns (status_code|None, body_text)."""
-    req = urllib.request.Request(url, data=json.dumps(MCP_INITIALIZE).encode(),
+def _post_mcp(url, token, timeout, payload=None):
+    """One JSON-RPC POST (initialize by default); returns (status_code|None, body_text)."""
+    req = urllib.request.Request(url, data=json.dumps(payload or MCP_INITIALIZE).encode(),
                                  method="POST",
                                  headers={"Content-Type": "application/json",
                                           "Accept": MCP_ACCEPT})
@@ -121,6 +123,22 @@ def _post_mcp(url, token, timeout):
         return exc.code, exc.read().decode("utf-8", "replace")
     except (urllib.error.URLError, OSError):
         return None, ""
+
+
+def _tools_face(body):
+    """Extract the tools list from a JSON or SSE-framed tools/list reply; None = unreadable."""
+    for chunk in body.replace("data:", "\n").splitlines():
+        chunk = chunk.strip()
+        if not chunk.startswith("{"):
+            continue
+        try:
+            parsed = json.loads(chunk)
+        except ValueError:
+            continue
+        face = (parsed.get("result") or {}).get("tools")
+        if isinstance(face, list):
+            return face
+    return None
 
 
 def mcp_handshake(base, token=None, timeout=5):
@@ -150,6 +168,15 @@ def mcp_handshake(base, token=None, timeout=5):
     if a_status == 200 and "jsonrpc" in a_body:
         out["authed"] = "ok"
         out["status"] = "ok"
+        # Auth alone does not mean the token can work: a granted-but-empty scope set
+        # answers with an honest zero face, which must be named, not folded into "ok".
+        t_status, t_body = _post_mcp(url, token, timeout, MCP_TOOLS_LIST)
+        face = _tools_face(t_body) if t_status == 200 else None
+        if face is not None and not face:
+            out["status"] = "empty-tools"
+            out["detail"] = ("tools/list answered an empty visible face — no served scope "
+                             "family is granted to this token; attach a family scope or the "
+                             "mcp.* wildcard on the API Token page and retry")
     else:
         out["authed"] = "fail"
         out["status"] = "auth-gap"

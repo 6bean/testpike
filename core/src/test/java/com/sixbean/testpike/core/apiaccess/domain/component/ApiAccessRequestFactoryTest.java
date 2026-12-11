@@ -107,4 +107,60 @@ class ApiAccessRequestFactoryTest {
     private static List<String> sorted(List<String> values) {
         return values.stream().sorted().toList();
     }
+
+    // --- snake_case argument aliases of declared camelCase names (MCP registration schemas) ---
+
+    @Test
+    void snakeCaseQueryArgumentResolvesToTheDeclaredCamelParameter() throws Exception {
+        ApiEndpointSpec spec = specOf("listItems", "GET", "/internal/fixture/items",
+                long.class, String.class, int.class);
+        ApiAccessTarget target = factory.build(spec, Map.of("project_id", 12, "keyword", "k"));
+        assertTrue(target.requestUri().contains("projectId=12"), target.requestUri());
+        assertEquals(List.of("keyword", "projectId"), sorted(target.usedArguments()));
+    }
+
+    @Test
+    void snakeCasePathPlaceholderArgumentFillsTheCamelPlaceholder() {
+        ApiEndpointSpec spec = new ApiEndpointSpec("GET /internal/fixture/tags/{tagId}", "GET",
+                "/internal/fixture/tags/{tagId}",
+                List.of(new com.sixbean.testpike.core.apiaccess.api.dto.ApiEndpointParam(
+                        "tagId", com.sixbean.testpike.core.apiaccess.api.dto.ApiEndpointParam.IN_PATH,
+                        true, "long", null)),
+                false, null, null, List.of());
+        ApiAccessTarget target = factory.build(spec, Map.of("tag_id", 9));
+        assertEquals("/internal/fixture/tags/9", target.requestUri());
+    }
+
+    @Test
+    void exactCamelKeyWinsAndTheSnakeDuplicateIsRefusedAsUndeclared() throws Exception {
+        ApiEndpointSpec spec = specOf("listItems", "GET", "/internal/fixture/items",
+                long.class, String.class, int.class);
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+                () -> factory.build(spec, Map.of("projectId", 3, "project_id", 4)));
+        assertTrue(ex.getMessage().contains("project_id"), ex.getMessage());
+    }
+
+    @Test
+    void unknownSnakeArgumentIsStillRefused() throws Exception {
+        ApiEndpointSpec spec = specOf("listItems", "GET", "/internal/fixture/items",
+                long.class, String.class, int.class);
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+                () -> factory.build(spec, Map.of("projectId", 3, "owner_id", 4)));
+        assertTrue(ex.getMessage().contains("owner_id"), ex.getMessage());
+    }
+
+    @Test
+    void snakeCaseBodyFieldResolvesToTheDeclaredCamelField() throws Exception {
+        ApiEndpointSpec spec = specOf("createTag", "POST", "/internal/fixture/tags",
+                com.sixbean.testpike.core.apiaccess.TagPayloadFixture.class);
+        Object target = factory.buildWrite(spec, Map.of("project_id", 5, "name", "urgent"));
+        assertTrue(String.valueOf(target).contains("\"projectId\":5"), String.valueOf(target));
+    }
+
+    @Test
+    void snakeCaseAnchorValueIsClaimedByTheCamelAnchor() throws Exception {
+        ApiEndpointSpec spec = specOf("listItems", "GET", "/internal/fixture/items",
+                long.class, String.class, int.class);
+        assertEquals(List.of(12L), factory.anchorProjectIds(spec, Map.of("project_id", 12)));
+    }
 }

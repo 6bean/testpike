@@ -60,10 +60,40 @@ public class ApiEndpointCatalog {
 
     /** One catalog entry by key, null when the key is unknown or blank. */
     public ApiEndpointSpec find(String key) {
-        if (key == null || key.isBlank()) {
+        return lookup(endpoints(), key);
+    }
+
+    /**
+     * One catalog entry by key, falling back to the route shape when the literal text misses.
+     *
+     * <p>The fallback exists because the two sides name path variables independently: a
+     * registry row may spell the same route {@code {taskId}} where the mapping says {@code id}.
+     * Matching on shape keeps one route one entry; a route that is really absent still misses,
+     * because the shapes must be equal segment by segment.
+     *
+     * @param catalog catalog map as built by {@link #describe(Map)}
+     * @param key     composed {@code METHOD path} key
+     * @return the entry, null when no route of that shape is known
+     */
+    public static ApiEndpointSpec lookup(Map<String, ApiEndpointSpec> catalog, String key) {
+        if (catalog == null || key == null || key.isBlank()) {
             return null;
         }
-        return endpoints().get(key.trim());
+        String trimmed = key.trim();
+        ApiEndpointSpec exact = catalog.get(trimmed);
+        if (exact != null) {
+            return exact;
+        }
+        String shape = ApiEndpointIntrospector.shapeKey(trimmed);
+        if (shape == null) {
+            return null;
+        }
+        for (ApiEndpointSpec spec : catalog.values()) {
+            if (shape.equals(ApiEndpointIntrospector.shapeKey(spec.httpMethod(), spec.pathPattern()))) {
+                return spec;
+            }
+        }
+        return null;
     }
 
     /** Rebuilds the snapshot from the live mappings (called on first use and by the refresh door). */

@@ -495,6 +495,15 @@ export function createUserTurn(id: number, text: string, createdAt: number = Dat
  * server-side protocol addition must never break a live conversation.
  */
 export function applyFrameToTurn(turn: DockTurn, frame: SseFrame): void {
+  // Terminal-first policy: for an assistant turn the FIRST done/error frame is
+  // the honest close. While the run was still streaming, the pump once forwarded
+  // a batch whose terminal frame sat mid-run, so a second, poorer done re-folded
+  // the sealed turn (usage rewritten, suggestion strip wiped). A sealed or failed
+  // assistant turn is frozen: any later frame of that turn is transport drift and
+  // folds to nothing, never to a silent overwrite. User turns are created sealed
+  // on purpose and still fold their journaled steering echoes (mid-turn inject
+  // frames), so the freeze is scoped to the assistant role only.
+  if (turn.role === 'assistant' && turn.state !== 'running') return
   if (frame.event === 'delta') {
     turn.content += frame.data
     return

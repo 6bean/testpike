@@ -530,8 +530,9 @@ def test_upgrade_head_key_resets_checkpoints_only_when_head_moves(tmp_path):
     assert r1.returncode == 0, r1.stdout + r1.stderr
     done = (state / "state-upgrade.txt").read_text().split()
     assert done == ["step:upgrade-ledger", "step:upgrade-migrate", "step:upgrade-envsync",
-                    "step:upgrade-images", "step:upgrade-rollout", "step:upgrade-probe"], \
-        "the six checkpointed steps must run in order (fetch itself never checkpoints)"
+                    "step:upgrade-images", "step:upgrade-rollout", "step:upgrade-card-door",
+                    "step:upgrade-probe"], \
+        "the seven checkpointed steps must run in order (fetch itself never checkpoints)"
     r2 = subprocess.run(["bash", str(INSTALL_SH), "--scenario=upgrade"],
                         capture_output=True, text=True, env=env, timeout=60)
     assert r2.returncode == 0

@@ -52,6 +52,16 @@ const proxyMap = {
     target: `http://127.0.0.1:${process.env.TP_API_PORT || process.env.API_PORT || '8082'}`,
     changeOrigin: true,
   },
+  // Mock traffic plane door. The production web entry forwards
+  // /mocks/{spaceKey}/** to the plane (deploy/docker/nginx.conf.template), and
+  // the dev/preview server is the entry a developer actually browses, so the
+  // same door must exist here or every same-origin mock URL falls through to
+  // the SPA shell (HTTP Accept) or a bare 404 (JSON client), which reads as
+  // "the mock address is dead" while the plane is fine.
+  '/mocks': {
+    target: `http://127.0.0.1:${process.env.TP_MOCK_TRAFFIC_PORT || process.env.MOCK_SERVER_TRAFFIC_PORT || '18086'}`,
+    changeOrigin: true,
+  },
 }
 
 export default defineConfig({

@@ -23,6 +23,7 @@ Spectrum:
 """
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -169,7 +170,8 @@ def test_platform_upgrade_dispatch_flow(page, collectors):
         agent_proc = subprocess.Popen(
             [sys.executable, os.path.join(TREE, "installkit", "service_agent.py"),
              "--base-url", INTERNAL_BASE, "--token", enroll_plain,
-             "--root", TREE, "--state-dir", state_dir, "--interval", "5", "run"],
+             "--root", TREE, "--state-dir", state_dir, "--interval", "5",
+             "run"],
             env=agent_env, stdout=agent_log, stderr=subprocess.STDOUT)
 
         # -- terminal receipt arrives without a manual refresh --
@@ -208,6 +210,13 @@ def test_platform_upgrade_dispatch_flow(page, collectors):
                 agent_proc.kill()
         if agent_log is not None:
             agent_log.close()
+        # Keep the agent's own transcript: the state dir is removed below, and a
+        # missing receipt can only be triaged from what the agent logged.
+        keep = os.path.join(os.path.dirname(__file__), "artifacts", "upgrade-agent", uid)
+        os.makedirs(keep, exist_ok=True)
+        src_log = os.path.join(state_dir, "agent.log")
+        if os.path.exists(src_log):
+            shutil.copyfile(src_log, os.path.join(keep, "agent.log"))
         if token_id is not None:
             sql_query(f"DELETE FROM tp_cluster_command WHERE target_type='enroll-token' "
                       f"AND target_id={token_id}")

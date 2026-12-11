@@ -403,7 +403,7 @@ ensure_role() { # role port unit jar
     # took the 1/4-balloon heap default while the persistent-unit channel was
     # capped — two flag postures for one stack.
     systemd-run --user --collect --unit="$unit" /bin/bash -c \
-      "cd $REPO_ROOT; . tools/ops/load_chain_env.sh; . tools/ops/service_launcher.sh; exec java \$(tp_java_opts_for '$role') -jar $jar --server.port=$port >> $log 2>&1"
+      "cd $REPO_ROOT; . tools/ops/load_chain_env.sh; . tools/ops/service_launcher.sh; { tp_jvm_opts=\$(tp_java_opts_for '$role') || exit 8; }; exec java \$tp_jvm_opts -jar $jar --server.port=$port >> $log 2>&1"
   fi
   local deadline=${TP_BOOT_DEADLINE_S:-150} elapsed=0
   while [ "$elapsed" -lt "$deadline" ]; do

@@ -13,6 +13,8 @@ from conftest import (
     MOUNT_BUDGET_MS,
     _set_sys_config_value,
     assert_no_errors,
+    click_after_mount,
+    fill_after_mount,
     inject_token,
     launch_provider_stub,
     open_journey_leaf,
@@ -67,23 +69,45 @@ STUB_HITS = "/tmp/testpike-t500-chatstub-hits.jsonl"
 STUB_REASON_ITEMS = 7
 
 
-def _start_chatstream_stub(hits_file: str):
+def _start_chatstream_stub(hits_file: str, first_frame_delay_s: float = 0,
+                           chunk_gap_s: float = 0, goal_attribution: str = ""):
     """Launch the provider-position stub and wait for readiness.
 
  Readiness detection is the shared launcher (debt): raw TCP probe +
  proc-death check, a held port named in the error instead of a false
  "failed to start" over a live listener.
+
+ first_frame_delay_s holds the whole answer behind a silent wait (the
+ awaiting-stage door shape): spectra that journal ledger frames onto the
+ OPEN streaming block need the run to still be streaming when their
+ parking call lands — an instant stub seals before the park and the
+ parked frame misses the live fold window. Zero keeps every existing
+ consumer's stream byte-identical.
+
+ chunk_gap_s re-paces the per-frame interval (park-into-a-live-answer
+ shape: spectra that first wait for the reply line on screen need the
+ stream still open behind it); zero keeps the shipped pacing.
+ goal_attribution declares the answer's goal-attribution frame line
+ (carry_on|open_new) so the server-side attribution gate sees a
+ self-reported verdict instead of FRAME_MISSING.
  """
     # Fresh hit ledger per run (the zero-hit guard below reads this file).
     try:
         os.remove(hits_file)
     except FileNotFoundError:
         pass
-    return launch_provider_stub("mock-llm-chatstream.py", STUB_PORT,
-                                {"MOCK_LLM_HITS": hits_file})
+    env = {"MOCK_LLM_HITS": hits_file}
+    if first_frame_delay_s > 0:
+        env["MOCK_LLM_FIRST_FRAME_DELAY_S"] = str(first_frame_delay_s)
+    if chunk_gap_s > 0:
+        env["MOCK_LLM_CHUNK_GAP_S"] = str(chunk_gap_s)
+    if goal_attribution:
+        env["MOCK_LLM_GOAL_ATTRIBUTION"] = goal_attribution
+    return launch_provider_stub("mock-llm-chatstream.py", STUB_PORT, env)
 
 
-def wire_chatstream_stub(pid: int, uniq: str):
+def wire_chatstream_stub(pid: int, uniq: str, first_frame_delay_s: float = 0,
+                         chunk_gap_s: float = 0, goal_attribution: str = ""):
     """Bind a fresh scratch project to the provider-position chatstream stub.
 
     Wired through the real routing chain: the tp_llm_config row is created via
@@ -104,7 +128,8 @@ def wire_chatstream_stub(pid: int, uniq: str):
     assert cfg.get("code") == "0", f"llm config row creation failed: {cfg}"
     llm_cfg_id = int(cfg["data"]["id"])
     sql_query(f"UPDATE tp_project SET llm_config_id={llm_cfg_id} WHERE id={pid}")
-    return _start_chatstream_stub(STUB_HITS)
+    return _start_chatstream_stub(STUB_HITS, first_frame_delay_s,
+                                  chunk_gap_s, goal_attribution)
 
 
 def test_chat_page_deep_link_streams_real_answer_with_usage(page, collectors, api_client, uniq):
@@ -133,7 +158,8 @@ def test_chat_page_deep_link_streams_real_answer_with_usage(page, collectors, ap
         page.goto(f"{BASE_URL}/#/ai/chat?projectId={pid}", wait_until="domcontentloaded")
         expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
-        page.locator('[data-test="chat-dock-input"]').fill("只回答两个字：收到")
+        fill_after_mount(page.locator('[data-test="chat-dock-input"]'),
+                         "只回答两个字：收到")
         page.locator('[data-test="chat-dock-input"]').press("Enter")
         # Running state shows the stop door (the UI never sits idle-blind).
         expect(page.locator('[data-test="chat-dock-stop"]')).to_be_visible(timeout=15000)
@@ -210,7 +236,8 @@ def test_chat_page_stop_door_aborts_live_turn(page, collectors, api_client, uniq
         page.goto(f"{BASE_URL}/#/ai/chat?projectId={pid}", wait_until="domcontentloaded")
         expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
-        page.locator('[data-test="chat-dock-input"]').fill("请逐字复述从1数到500，每个数字占一行，不要停。")
+        fill_after_mount(page.locator('[data-test="chat-dock-input"]'),
+                         "请逐字复述从1数到500，每个数字占一行，不要停。")
         page.locator('[data-test="chat-dock-input"]').press("Enter")
         expect(page.locator('[data-test="chat-dock-stop"]')).to_be_visible(timeout=15000)
         # Let a couple of deltas land, then pull the plug through the stop door.
@@ -242,7 +269,7 @@ def test_chat_composer_send_button_display_preference_round_trip(page, collector
         expect(page.locator('[data-test="chat-dock-send"]')).to_have_count(0)
         inp = page.locator('[data-test="chat-dock-input"]')
         expect(inp).to_have_attribute("placeholder", re.compile("Enter 发送"))
-        inp.click()
+        click_after_mount(inp)
         page.keyboard.type("只回答两个字：偏好")
         page.keyboard.press("Enter")
         expect(page.locator('[data-test="chat-dock-stop"]')).to_be_visible(timeout=15000)
@@ -277,7 +304,7 @@ def test_chat_page_dead_deeplink_stays_honestly_absent(page, collectors):
     inp = page.locator('[data-test="chat-dock-input"]')
     expect(inp).to_have_attribute("placeholder", NO_PROJECT_HINT, timeout=MOUNT_BUDGET_MS)
     expect(page.locator('[data-test="chat-dock-send"]')).to_have_count(0)
-    inp.fill("越权探针：这个项目并不存在")
+    fill_after_mount(inp, "越权探针：这个项目并不存在")
     inp.press("Enter")
     page.wait_for_timeout(1500)
 
@@ -306,7 +333,7 @@ def test_chat_dock_from_any_page_carries_whitelist_context(page, collectors, api
         page.goto(f"{BASE_URL}/#/cases?projectId={pid}&tab=runs&keyword=leakcheck",
                   wait_until="domcontentloaded")
         expect(page.locator('[data-test="ai-chat-fab"]')).to_be_visible(timeout=15000)
-        page.locator('[data-test="ai-chat-fab"]').click()
+        click_after_mount(page.locator('[data-test="ai-chat-fab"]'))
         expect(page.locator('[data-test="ai-chat-dock"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.locator('[data-test="chat-dock-input"]').fill("只回答两个字：位置")
         page.locator('[data-test="chat-dock-input"]').press("Enter")
@@ -337,7 +364,7 @@ def test_chat_page_history_survives_reload(page, collectors, api_client, uniq):
         expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         question = "只回答两个字：历史"
-        page.locator('[data-test="chat-dock-input"]').fill(question)
+        fill_after_mount(page.locator('[data-test="chat-dock-input"]'), question)
         page.locator('[data-test="chat-dock-input"]').press("Enter")
         expect(page.locator('[data-test="chat-dock-stop"]')).to_have_count(0, timeout=120000)
         turn = page.locator('[data-test="chat-msg"][data-role="assistant"]').last
@@ -383,8 +410,8 @@ def test_chat_page_help_cite_card_opens_help_drawer(page, collectors, api_client
 
         # Same help-domain question the L3 spectrum grounds on (live-verified
         # to produce cite frames with a help domainCode anchor).
-        page.locator('[data-test="chat-dock-input"]').fill(
-            "从需求一键生成结构化用例的功能怎么使用？请说明入口菜单。")
+        fill_after_mount(page.locator('[data-test="chat-dock-input"]'),
+                         "从需求一键生成结构化用例的功能怎么使用？请说明入口菜单。")
         page.locator('[data-test="chat-dock-input"]').press("Enter")
         expect(page.locator('[data-test="chat-dock-stop"]')).to_have_count(0, timeout=180000)
 
@@ -422,7 +449,7 @@ def test_chat_composer_slash_popup_is_honest(page, collectors, api_client, uniq)
         popup = page.locator('[data-test="chat-popup"]')
 
         # Empty token: every command of the word table is offered.
-        inp.click()
+        click_after_mount(inp)
         inp.fill("/")
         expect(popup).to_be_visible(timeout=5000)
         expect(page.locator('[data-test="chat-slash-analyzeFailures"]')).to_be_visible(timeout=5000)
@@ -464,7 +491,7 @@ def test_chat_composer_mention_chip_rides_the_stream(page, collectors, api_clien
         expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         inp = page.locator('[data-test="chat-dock-input"]')
 
-        inp.click()
+        click_after_mount(inp)
         inp.fill(f"@{token}")
         expect(page.locator('[data-test="chat-mention-case"]')).to_be_visible(timeout=15000)
         inp.press("Enter")
@@ -585,7 +612,7 @@ def test_chat_repair_draft_card_two_click_journey(page, collectors, api_client, 
         expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         question = f"草案卡旅程探针{uniq}"
-        page.locator('[data-test="chat-dock-input"]').fill(question)
+        fill_after_mount(page.locator('[data-test="chat-dock-input"]'), question)
         page.locator('[data-test="chat-dock-input"]').press("Enter")
 
         # Find the run's streaming assistant block, then park one draft frame
@@ -667,7 +694,7 @@ def test_chat_mention_chip_send_completes_the_frame_chain(page, collectors, api_
         expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         inp = page.locator('[data-test="chat-dock-input"]')
 
-        inp.click()
+        click_after_mount(inp)
         inp.fill(f"@{token}")
         expect(page.locator('[data-test="chat-mention-case"]')).to_be_visible(timeout=15000)
         inp.press("Enter")
@@ -727,7 +754,7 @@ def test_chat_dock_width_drag_memory_reset(page, collectors, api_client, uniq):
         page.goto(f"{BASE_URL}/#/cases?projectId={pid}", wait_until="domcontentloaded")
         fab = page.locator('[data-test="ai-chat-fab"]')
         expect(fab).to_be_visible(timeout=15000)
-        fab.click()
+        click_after_mount(fab)
         dock = page.locator('[data-test="ai-chat-dock"]')
         expect(dock).to_be_visible(timeout=MOUNT_BUDGET_MS)
         strip = page.locator('[data-test="chat-dock-resize"]')
@@ -822,7 +849,7 @@ def test_chat_dock_click_outside_keeps_the_stream_alive(page, collectors, api_cl
         page.goto(f"{BASE_URL}/#/cases?projectId={pid}", wait_until="domcontentloaded")
         fab = page.locator('[data-test="ai-chat-fab"]')
         expect(fab).to_be_visible(timeout=15000)
-        fab.click()
+        click_after_mount(fab)
         dock = page.locator('[data-test="ai-chat-dock"]')
         expect(dock).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
@@ -890,7 +917,7 @@ def test_chat_case_write_draft_card_lands_a_real_case(page, collectors, api_clie
         expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         question = f"用例草案旅程探针{uniq}"
-        page.locator('[data-test="chat-dock-input"]').fill(question)
+        fill_after_mount(page.locator('[data-test="chat-dock-input"]'), question)
         page.locator('[data-test="chat-dock-input"]').press("Enter")
 
         sid, msg_id = _wait_streaming_message(60, pid)

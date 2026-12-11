@@ -94,6 +94,8 @@ SAFE_STATIC = ["favicon", ".woff", ".ttf", ".eot", "apple-touch-icon", "site.web
 #                                visibility waits (unset = 20000; r1374 triage:
 #                                under storm load a 4-6s mount can cross the old
 #                                hard 10s budget, so families now share one key)
+#   TP_E2E_FIRST_CLICK_BUDGET_MS action budget for the first real input after a
+#                                navigation (unset = max(60000, mount budget))
 # The cap is opt-in per window on purpose: lowering a wait below real provider
 # latency would turn slow-green into false-red, so fast triage windows use the cap
 # and the final verification round runs without it.
@@ -112,6 +114,47 @@ def _env_int(name: str):
 # is 4-6s idle and can cross a hardcoded 10s under window load (r1374 triage),
 # so families import this single source instead of restating the literal.
 MOUNT_BUDGET_MS = _env_int("TP_E2E_MOUNT_BUDGET_MS") or 20000
+
+# Action budget for the first real input after a navigation. Measured on this
+# page family: a click whose handler mounts the create dialog is located and
+# reported as "performing click action", then stalls past the 15s context
+# default while the fresh mount owns the renderer thread; the same round trip
+# costs 20.27s once warm and a two-click revisit took 71.28s under parallel
+# chain load (r1754 warm window, r1755 probe). 60s covers the observed worst
+# case without hiding a real breakage -- the per-test pytest timeout still
+# bounds the window, and TP_E2E_FIRST_CLICK_BUDGET_MS reverts it per window.
+FIRST_CLICK_BUDGET_MS = _env_int("TP_E2E_FIRST_CLICK_BUDGET_MS") or max(60000, MOUNT_BUDGET_MS)
+
+
+def click_after_mount(target, timeout: int = 0):
+    """Click the first real input action that follows a navigation.
+
+    A cold SPA mount keeps the renderer thread busy long after the anchor exists
+    in the DOM, so that one click is located, becomes stable, gets dispatched
+    and then never settles (see FIRST_CLICK_BUDGET_MS for the measured numbers).
+    A visibility pre-check alone does not cover it, because the stall happens
+    inside the click, not before it -- so both waits take the shared key and
+    specs must not restate the literal (one implementation, R40).
+
+    ``target`` is a Locator (pass ``.first`` where the anchor is not unique);
+    ``timeout`` overrides the shared key for a genuinely heavier mount.
+    """
+    budget = timeout or FIRST_CLICK_BUDGET_MS
+    expect(target).to_be_visible(timeout=budget)
+    target.click(timeout=budget)
+
+
+def fill_after_mount(target, value: str, timeout: int = 0):
+    """Fill the first real text input that follows a navigation.
+
+    Same cold-mount stall shape as click_after_mount: the fill is dispatched
+    while the fresh mount still owns the renderer thread, so the visibility
+    wait and the fill both take the shared key and specs must not restate
+    the literal (one implementation, R40).
+    """
+    budget = timeout or FIRST_CLICK_BUDGET_MS
+    expect(target).to_be_visible(timeout=budget)
+    target.fill(value, timeout=budget)
 
 # Single-source waiter for the AI generate batch channel. Submitting a
 # requirement while auto-enumerate is on (factory default) swaps the view to
@@ -1972,14 +2015,19 @@ def open_journey_leaf(page, leaf_data_test, *group_path):
 
 
 def row_cmd(page, row, key: str):
-    pass
+    """Open a row's action menu and pick one command (single source, R40).
+
+    Both the overflow trigger and the popper item are first-input-after-render
+    clicks: the menu popper is still animating when the item resolves, so the
+    default 15s action budget turns a slow-but-healthy mount into a false red.
+    """
     expect(row.locator('[data-test="row-actions"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
     more = row.locator('[data-test="ra-more"]')
     if more.count() > 0:
-        more.click()
-        page.locator(f'[data-test="ra-{key}"]:visible').first.click()
+        click_after_mount(more)
+        click_after_mount(page.locator(f'[data-test="ra-{key}"]:visible').first)
     else:
-        row.locator(f'[data-test="ra-{key}"]').click()
+        click_after_mount(row.locator(f'[data-test="ra-{key}"]'))
 
 
 def perf_fixture_env_row(sql_query, pid: int, marker: str):
@@ -2118,7 +2166,7 @@ def ai_generate_api(pid: int, requirement: str, timeout: int | None = None) -> d
         # legacy 600s floor kept cutting healthy pipelines. Default 900s,
         # hot-overridable via TP_E2E_AI_TERMINAL_TIMEOUT_S.
         timeout = _env_int("TP_E2E_AI_TERMINAL_TIMEOUT_S") or 900
-    for attempt in (1, 2):
+    for attempt in (1, 2, 3):
         r = httpx.post(f"{API_BASE}/ai/generate",
                        json={"projectId": pid, "requirement": requirement},
                        headers=h, timeout=15)
@@ -2127,9 +2175,42 @@ def ai_generate_api(pid: int, requirement: str, timeout: int | None = None) -> d
         t = wait_ai_task_terminal(token, task_id, timeout=timeout, require_success=False)
         if t["status"] == 3:
             return t
-        assert attempt == 1 and t.get("errorCode") == "FORMAT_ERROR", \
-            f"生成失败（非 FORMAT_ERROR 偶发族，不重试）: {t}"
+        # A refusal that names undefined data-fabrication keys is repairable:
+        # the generation gate validates {{DATA:...}} placeholders against the
+        # project-level pool, so seeding exactly the rejected keys and asking
+        # for one more generation round converges deterministically.
+        if (attempt <= 2 and t.get("errorCode") == "TEMPLATE_VARIABLE_UNDEFINED"
+                and _seed_rejected_data_keys(pid, str(t.get("errorMsg") or ""))):
+            continue
+        # A malformed-placeholder FORMAT_ERROR can follow a converged seed
+        # round (the model re-offends in the other rejection form), so the
+        # plain flake retry is allowed once anywhere inside the bounded
+        # sequence instead of only as the very first outcome.
+        if attempt <= 2 and t.get("errorCode") == "FORMAT_ERROR":
+            continue
+        raise AssertionError(f"generation failed, bounded self-heal sequence exhausted: {t}")
     raise AssertionError("unreachable")
+
+
+def _seed_rejected_data_keys(pid: int, error_msg: str) -> bool:
+    """Seed the data pool for every {{DATA:key}} the generation gate listed as
+    undefined. Returns True when at least one key landed, so the caller can
+    retry generation with a resolvable variable set."""
+    keys = sorted(set(_SCRIPT_DATA_KEY.findall(error_msg)))
+    if not keys:
+        return False
+    token = api_login(ADMIN_USERNAME, ADMIN_PASSWORD)
+    h = {"Authorization": f"Bearer {token}"}
+    r = httpx.get(f"{API_BASE}/projects/{pid}/envs", headers=h, timeout=10)
+    envs = ((r.json() or {}).get("data") or []) if r.status_code == 200 else []
+    if not envs:
+        return False
+
+    class _SeedApi:
+        def post(self, url, json=None):
+            return httpx.post(f"{API_BASE}{url}", json=json, headers=h, timeout=15)
+
+    return bool(seed_data_pool(_SeedApi(), pid, envs[0]["id"], keys))
 
 
 _SCRIPT_ENV_KEY = re.compile(r"\{\{ENV:([A-Za-z_][A-Za-z0-9_]*)\}\}")
@@ -2287,6 +2368,43 @@ def seed_data_pool(api, pid, env_id, keys, pool_type: str = "账号") -> list:
     return seeded
 
 
+def _rebind_first_url_to_env(node, placeholder: str) -> bool:
+    """Depth-first rewrite of the first literal http URL under key ``url`` to the
+    canonical ENV placeholder. Returns True when one step got rebound."""
+    if isinstance(node, dict):
+        value = node.get("url")
+        if isinstance(value, str) and value.startswith("http"):
+            node["url"] = placeholder
+            return True
+        for child in node.values():
+            if _rebind_first_url_to_env(child, placeholder):
+                return True
+    elif isinstance(node, list):
+        for child in node:
+            if _rebind_first_url_to_env(child, placeholder):
+                return True
+    return False
+
+
+def inject_fallback_env_hook(api, case_id, script) -> bool:
+    """Fragile-precondition fallback (fixture-side only, zero product behaviour):
+    when the generated script carries no {{ENV:...}} placeholder the failure
+    phase cannot be built from environment parameters alone. Rebind the first
+    goto url to the canonical LOGIN_URL reference so the dead-url lever works
+    for any generation shape."""
+    doc = script["actionJson"]
+    if isinstance(doc, str):
+        doc = json.loads(doc)
+    if not _rebind_first_url_to_env(doc, "{{ENV:LOGIN_URL}}"):
+        return False
+    r = api.put(f"/cases/{case_id}/script?expectedVersion={script['version']}",
+                json={"schemaVersion": script.get("schemaVersion") or "v2",
+                      "actionJson": json.dumps(doc, ensure_ascii=False)})
+    assert r.status_code == 200 and r.json().get("code") == "0", \
+        f"fallback env-hook save failed: {r.status_code} {r.text[:300]}"
+    return True
+
+
 def save_script_params(api, pid, env_id, case_id, phase: str = "ok") -> dict:
     pass
     r = api.get(f"/cases/{case_id}/script")
@@ -2298,8 +2416,15 @@ def save_script_params(api, pid, env_id, case_id, phase: str = "ok") -> dict:
     data_keys = sorted(set(_SCRIPT_DATA_KEY.findall(str(script["actionJson"]))))
     if data_keys:
         seed_data_pool(api, pid, env_id, data_keys)
+    if phase == "fail" and not scan_keys and inject_fallback_env_hook(api, case_id, script):
+        r = api.get(f"/cases/{case_id}/script")
+        assert r.status_code == 200 and r.json().get("code") == "0", \
+            f"re-reading the script failed: {r.status_code} {r.text[:300]}"
+        script = r.json().get("data")
+        scan_keys = sorted(set(_SCRIPT_ENV_KEY.findall(str(script["actionJson"]))))
     assert scan_keys or phase != "fail", \
-        f"用例 {case_id} 脚本无 {{ENV:…}} 占位——失败相无从构造（合法契约产物，需换构造方案）"
+        (f"case {case_id} script has no ENV placeholder and the fallback found no url step "
+         "- the fail phase cannot be built (fixture gap, inspect inject_fallback_env_hook)")
     params = dict(FIXTURE_DEMO_PARAMS)
     for k in scan_keys:
         params.setdefault(k, _demo_value(k))
@@ -2418,7 +2543,14 @@ def probe_executor_runner_unit() -> str:
         capture_output=True, text=True, check=False).stdout
     for ln in probe.splitlines():
         parts = ln.split()
-        if not (parts and parts[0].startswith("tp-") and "runner.py" in ln):
+        if not (parts and parts[0].startswith("tp-")):
+            continue
+        # systemd-run units carry the command line (with runner.py) as their
+        # description, but the persistent station unit declares a static
+        # Description, so that scan missed it and stop fell to the orphan-kill
+        # path, which Restart=always silently undoes within a second.
+        # Match the unit name too; ownership below still gates by MainPID cwd.
+        if "runner.py" not in ln and "-runner" not in parts[0]:
             continue
         unit = parts[0]
         # Ownership first: a foreign chain's runner is not ours to stop (R47).

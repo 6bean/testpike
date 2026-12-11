@@ -35,6 +35,16 @@ function onSelect(command: string): void {
   cursor: pointer;
   color: var(--el-text-color-secondary);
 
+  /* WCAG 2.5.8 target-size floor: the trigger is an interactive button, so
+     its hit box reaches 24x24 while the glyph keeps its 18px visual tone
+     (the svg sizes at 1em of the font-size from the size prop). Without the
+     enlarged box the element only passes the gate by neighbour distance
+     luck, and a transient node near it flips the page posture red. */
+  &.el-icon {
+    width: 24px;
+    height: 24px;
+  }
+
   &:hover {
     color: var(--el-color-primary);
   }

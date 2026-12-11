@@ -86,10 +86,13 @@ def test_t359b_docs_journey_paste_curl_and_card(logged_in, collectors, api_clien
             lambda to: expect(page.locator('[data-test="mock-docs-page"]')).to_be_visible(timeout=to),
         )
         expect(page.locator('[data-test="mock-docs-page"]')).to_be_visible(timeout=15000)
-        # The deep link lands in the global header context. Freshly
-        # created project = id-fallback (#pid) until the snapshot refreshes.
+        # The deep link lands in the global header context. A project created
+        # after the last /users/me snapshot is refreshed into the visible
+        # domain once by the deep-link door in useProjectPageContext (the
+        # loadMe single source), so the header trigger resolves the real
+        # project name rather than the stale "#pid" id-fallback contract.
         expect(page.locator('[data-test="project-ctx-trigger"]')).to_contain_text(
-            str(pid), timeout=MOUNT_BUDGET_MS)
+            f"DocsE2E {uniq}", timeout=MOUNT_BUDGET_MS)
 
         # honest empty state before the paste runs
         expect(page.locator('[data-test="mock-docs-empty"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)

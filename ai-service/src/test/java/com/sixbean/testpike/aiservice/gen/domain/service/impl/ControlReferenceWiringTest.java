@@ -2,6 +2,7 @@ package com.sixbean.testpike.aiservice.gen.domain.service.impl;
 
 import com.sixbean.testpike.aiservice.gen.domain.component.FidelityGate;
 import com.sixbean.testpike.aiservice.gen.domain.component.GenStructuredOutput;
+import com.sixbean.testpike.aiservice.gen.domain.component.OriginalTextBlockAssembler;
 import com.sixbean.testpike.aiservice.gen.domain.component.PageInspectBridge;
 import com.sixbean.testpike.aiservice.gen.infrastructure.remote.CoreGateway;
 import com.sixbean.testpike.aiservice.llm.api.dto.ChatCompletionRequest;
@@ -9,6 +10,7 @@ import com.sixbean.testpike.aiservice.llm.domain.component.LlmFallbackChain;
 import com.sixbean.testpike.aiservice.llm.domain.component.LlmFallbackNotice;
 import com.sixbean.testpike.aiservice.llm.domain.component.ProjectLlmRouter;
 import com.sixbean.testpike.aiservice.llm.pipeline.DeliberationLoop;
+import com.sixbean.testpike.aiservice.support.GenTestFixtures;
 import com.sixbean.testpike.common.mq.AiGenMessage;
 import org.junit.jupiter.api.Test;
 
@@ -223,5 +225,78 @@ class ControlReferenceWiringTest {
         service.generate(message());
 
         assertEquals(1, scriptPrompts.size(), "gate off: no control disputes");
+    }
+
+    // ---- segment: requirement-citation basis. The probe list only carries
+    // ---- the elements visible at inspect time, so a post-login control
+    // ---- quoted from the requirement original must ride the citation
+    // ---- channel (the same original-basis shape the quantity family
+    // ---- keeps); a name in neither evidence face still burns the revision.
+
+    private static final long REQUIREMENT_ID = 5422L;
+    private static final long DOCUMENT_ID = 7L;
+
+    /** Requirement wording a pre-login probe can never see on screen. */
+    private static final String QUOTED_PHRASE = "登录成功显示欢迎信息"; // no-cjk-keep: zh requirement wording fixture
+
+    /** Script draft whose extra quoted control only exists in the original. */
+    private static final String SCRIPT_QUOTE_ONLY_CONTROL =
+            "{\"version\":\"v2\",\"caseId\":\"TC-ctl-5421\","
+            + "\"env\":{\"ENV\":\"dev\",\"PACK\":\"none\",\"DATA\":\"default\"},"
+            + "\"setup\":[{\"action\":\"goto\",\"description\":\"打开登录页\"," // no-cjk-keep: zh step wording fixture
+            + "\"target\":{\"url\":\"{{ENV:BASE}}/login\"}}],"
+            + "\"steps\":[{\"action\":\"click\",\"description\":\"点击「登录」\"," // no-cjk-keep: zh step wording fixture
+            + "\"target\":{\"css\":\"#login-btn\",\"chain\":[\"css\"]}},"
+            + "{\"action\":\"expect\",\"description\":\"断言「登录成功显示欢迎信息」\"," // no-cjk-keep: zh step wording fixture
+            + "\"target\":{\"css\":\"#welcome\",\"chain\":[\"css\"]}}]}";
+
+    /** Anchor the requirement so the original-text block enters ring evidence. */
+    private void anchoredOriginalQuote() {
+        when(coreGateway.getRequirement(REQUIREMENT_ID)).thenReturn(
+                new CoreGateway.RequirementBrief(REQUIREMENT_ID, "登录欢迎", QUOTED_PHRASE, // no-cjk-keep: zh requirement title fixture
+                        new CoreGateway.SourceAnchor(DOCUMENT_ID, List.of(12L), null)));
+        when(coreGateway.getDocumentChunks(DOCUMENT_ID)).thenReturn(List.of(
+                GenTestFixtures.chunkRow(12L, 1, "2.1 登录", QUOTED_PHRASE + "，右上角出现用户名"))); // no-cjk-keep: zh source chunk fixture
+    }
+
+    private static AiGenMessage anchoredMessage() {
+        return new AiGenMessage(TASK_ID, PROJECT_ID, OPERATOR_ID, 1,
+                "用户输入正确账号密码，" + QUOTED_PHRASE, REQUIREMENT_ID, null); // no-cjk-keep: zh requirement text fixture
+    }
+
+    @Test
+    void requirementQuotedControlConvergesWithoutRevisionRound() {
+        List<String> scriptPrompts = new ArrayList<>();
+        stubStage1(baseRows(), scriptPrompts, SCRIPT_QUOTE_ONLY_CONTROL);
+        anchoredOriginalQuote();
+        when(inspectBridge.inspectSegment(PROJECT_ID, TASK_ID)).thenReturn(CANDIDATE_SEGMENT);
+        AiGenServiceImpl service = GenWiringHarness.assembleWithOriginalText(coreGateway,
+                llmChain, llmRouter, new FidelityGate(), inspectBridge,
+                new OriginalTextBlockAssembler());
+
+        service.generate(anchoredMessage());
+
+        assertEquals(1, scriptPrompts.size(),
+                "wording cited from the requirement original must not burn a revision");
+    }
+
+    @Test
+    void ghostControlOutsideCandidatesAndOriginalQuoteStillRevises() {
+        List<String> scriptPrompts = new ArrayList<>();
+        stubStage1(baseRows(), scriptPrompts, SCRIPT_GHOST_CONTROL, SCRIPT_BACKED);
+        anchoredOriginalQuote();
+        when(inspectBridge.inspectSegment(PROJECT_ID, TASK_ID)).thenReturn(CANDIDATE_SEGMENT);
+        AiGenServiceImpl service = GenWiringHarness.assembleWithOriginalText(coreGateway,
+                llmChain, llmRouter, new FidelityGate(), inspectBridge,
+                new OriginalTextBlockAssembler());
+
+        service.generate(anchoredMessage());
+
+        assertEquals(2, scriptPrompts.size(),
+                "the citation channel must not whitelist a ghost name");
+        assertTrue(scriptPrompts.get(1).contains(CONTROL_MARK)
+                        && scriptPrompts.get(1).contains("立即登录"), // no-cjk-keep: zh ghost control name asserted from the fixture
+                "revision still names the control no evidence face carries: "
+                        + scriptPrompts.get(1));
     }
 }

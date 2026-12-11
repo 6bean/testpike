@@ -95,11 +95,26 @@ def test_f3_doc_change_review_queue(page, collectors, api_client, uniq):
         with open(v2_path, "wb") as f:
             f.write(_md_v2(title))
         upload_via_ui(page, v2_path)
-        expect(page.locator('.el-message--success').filter(has_text="解析完成").first)\
-            .to_be_visible(timeout=MOUNT_BUDGET_MS)
-
-        row_v2 = page.locator('[data-test="doc-table"] tbody tr').filter(has_text=title).first
+        # The upload toast carries the parse outcome only when the backend
+        # parses inside the request; under load the parser goes async and the
+        # quiet poller flips the row instead, so the durable gate is the
+        # rendered v2-row state, not the transient toast.
+        row_v2 = (
+            page.locator('[data-test="doc-table"] tbody tr')
+            .filter(has_text="第 2 版")  # no-cjk-keep: rendered Chinese version label is the assertion target
+            .filter(has_text=title)
+            .first
+        )
+        expect(row_v2.locator("text=解析成功").first).to_be_visible(  # no-cjk-keep: rendered Chinese status badge is the assertion target
+            timeout=60000)
         expect(row_v2.locator('[data-test="ra-reanalyze"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
+        # Parsing the new version auto-opens the requirement-extraction
+        # preview as a modal above the table, and that overlay intercepts
+        # row-action pointer events (window evidence: the click kept
+        # retrying behind el-overlay-dialog). Dismiss it first; Escape is
+        # inert when nothing is open.
+        page.keyboard.press("Escape")
+        expect(page.locator('[data-test="extract-dialog"]:visible')).to_have_count(0, timeout=10000)
         row_v2.locator('[data-test="ra-reanalyze"]').click()
         expect(page.locator('.el-message--success').filter(has_text="变更分析完成").first)\
             .to_be_visible(timeout=MOUNT_BUDGET_MS)

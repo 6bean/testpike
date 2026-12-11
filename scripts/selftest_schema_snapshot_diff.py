@@ -252,6 +252,22 @@ def main() -> int:
              f"out={r.stdout[-200:]})")
     print("OK 4d: data-only WARN fires on the live roster, quiet on an empty window")
 
+    # 3e. the embedding dimension is installation configuration, not schema: check-slot
+    # converges its probe to LLM_EMBEDDING_DIMENSION (the same single source slot init
+    # uses), so a slot aligned on init must not read as drift while a real shape
+    # difference still does. Two-way fixture on the probe pair.
+    chain_slot.align_vector_dimension(PROBE_A, 2048)
+    _, lines_3e = ssd.diff_databases(PROBE_A, PROBE_B)
+    if not any("vector(2048)" in ln or "vector(1536)" in ln for ln in lines_3e):
+        fail(f"dimension split not reported before convergence: {lines_3e[:5]}")
+    chain_slot.align_vector_dimension(PROBE_B, 2048)
+    rc_3e, lines_3e2 = ssd.diff_databases(PROBE_A, PROBE_B)
+    if any("vector(" in ln for ln in lines_3e2):
+        fail(f"aligned pair still reports a dimension drift: {lines_3e2[:5]}")
+    if rc_3e != 1 or not any("ssd_drift_marker" in ln for ln in lines_3e2):
+        fail(f"real drift swallowed after convergence (rc={rc_3e}): {lines_3e2[:5]}")
+    print("OK 3e: installed-dimension convergence comparable, real drift still named")
+
     # teardown: drop probes and prove zero residue
     for db in (PROBE_A, PROBE_B, PROBE_EMPTY):
         chain_slot._psql(chain_slot.MAIN_DB, f"DROP DATABASE {db}")

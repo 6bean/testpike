@@ -10,6 +10,7 @@ import com.sixbean.testpike.core.reportcenter.api.dto.ReportQuery;
 import com.sixbean.testpike.core.reportcenter.api.dto.ProgramOverview;
 import com.sixbean.testpike.core.reportcenter.api.dto.ReportView;
 import com.sixbean.testpike.core.reportcenter.domain.service.ProgramOverviewService;
+import com.sixbean.testpike.core.reportcenter.domain.component.ReportCenterListScopeDoor;
 import com.sixbean.testpike.core.reportcenter.domain.service.ReportCenterService;
 import com.sixbean.testpike.core.reportcenter.domain.service.ReportGenerateService;
 import com.sixbean.testpike.core.reportcenter.domain.service.ReportRetentionService;
@@ -36,15 +37,18 @@ public class ReportCenterInternalController {
     private final ReportGenerateService reportGenerateService;
     private final ReportRetentionService reportRetentionService;
     private final ProgramOverviewService programOverviewService;
+    private final ReportCenterListScopeDoor listScopeDoor;
 
     public ReportCenterInternalController(ReportCenterService reportCenterService,
                                           ReportGenerateService reportGenerateService,
                                           ReportRetentionService reportRetentionService,
-                                          ProgramOverviewService programOverviewService) {
+                                          ProgramOverviewService programOverviewService,
+                                          ReportCenterListScopeDoor listScopeDoor) {
         this.reportCenterService = reportCenterService;
         this.reportGenerateService = reportGenerateService;
         this.reportRetentionService = reportRetentionService;
         this.programOverviewService = programOverviewService;
+        this.listScopeDoor = listScopeDoor;
     }
 
     
@@ -80,9 +84,13 @@ public class ReportCenterInternalController {
             @RequestParam(required = false) String sortBy,
             @RequestParam(required = false) String sortDir,
             @RequestParam(defaultValue = "0") long programId) {
-        return Response.builderSuccess(reportCenterService.list(
-                new ReportQuery(page, size, reportType, scopeType, scopeId, periodFrom, periodTo,
-                        sortBy, sortDir, programId), OperatorContext.currentOperatorId()));
+        // Visibility equals the page contract before any row leaves the table: the door mirrors
+        // the admin chain's tiers and refuses wider reads on the shared membership decision.
+        Long operatorId = OperatorContext.currentOperatorId();
+        ReportQuery query = new ReportQuery(page, size, reportType, scopeType, scopeId,
+                periodFrom, periodTo, sortBy, sortDir, programId);
+        listScopeDoor.guardListRead(query, operatorId);
+        return Response.builderSuccess(reportCenterService.list(query, operatorId));
     }
 
     

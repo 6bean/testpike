@@ -7,16 +7,12 @@ import com.sixbean.testpike.core.apiaccess.api.dto.ApiAccessWriteResult;
 import com.sixbean.testpike.core.apiaccess.api.dto.ApiEndpointParam;
 import com.sixbean.testpike.core.apiaccess.api.dto.ApiEndpointSpec;
 import com.sixbean.testpike.core.apiaccess.domain.component.ApiAccessPermissionGate;
-import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import java.io.OutputStream;
-import java.net.InetSocketAddress;
-import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -54,10 +50,7 @@ class ApiAccessProjectSliceReadDoorTest {
     private static final long SLICE = 195951L;
     private static final String DLQ_READ_PERM = "perm:system:dead-letter-read";
 
-    private static HttpServer target;
-    private static String capturedQuery;
-    private static String capturedMethod;
-    private static String capturedBody;
+    private static LoopbackJsonTarget target;
 
     private final ApiAccessCatalogTestHarness harness = new ApiAccessCatalogTestHarness();
     private final com.sixbean.testpike.core.rbac.domain.service.RoleService roleService =
@@ -65,30 +58,18 @@ class ApiAccessProjectSliceReadDoorTest {
 
     @BeforeAll
     static void startTarget() throws Exception {
-        target = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        target.createContext("/internal", exchange -> {
-            capturedQuery = exchange.getRequestURI().getRawQuery();
-            capturedMethod = exchange.getRequestMethod();
-            capturedBody = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
-            byte[] json = "{\"code\":0,\"msg\":\"ok\",\"data\":[{\"name\":\"case_gen\"}]}"
-                    .getBytes(StandardCharsets.UTF_8);
-            exchange.getResponseHeaders().add("Content-Type", "application/json");
-            exchange.sendResponseHeaders(200, json.length);
-            try (OutputStream out = exchange.getResponseBody()) {
-                out.write(json);
-            }
-        });
-        target.start();
+        target = LoopbackJsonTarget.start();
+        target.answerWith("{\"code\":0,\"msg\":\"ok\",\"data\":[{\"name\":\"case_gen\"}]}");
     }
 
     @AfterAll
     static void stopTarget() {
-        target.stop(0);
+        target.stop();
     }
 
     @BeforeEach
     void wireDoor() {
-        harness.wireDoor("http://127.0.0.1:" + target.getAddress().getPort(), true,
+        harness.wireDoor("http://127.0.0.1:" + target.port(), true,
                 new ApiAccessPermissionGate(roleService));
         when(harness.governance.loadAll()).thenReturn(Map.of());
         when(harness.quota.tryClaim(anyString())).thenReturn(null);
@@ -99,9 +80,7 @@ class ApiAccessProjectSliceReadDoorTest {
 
     @AfterEach
     void resetCapture() {
-        capturedQuery = null;
-        capturedMethod = null;
-        capturedBody = null;
+        target.resetCaptured();
     }
 
     private static ApiEndpointParam param(String name, boolean required) {
@@ -135,7 +114,7 @@ class ApiAccessProjectSliceReadDoorTest {
         ApiAccessReadResult result = harness.door.read(OPERATOR, null,
                 new com.sixbean.testpike.core.apiaccess.api.dto.ApiAccessReadRequest(spec.key(), stamped));
         assertTrue(result.served(), result.reason());
-        assertNull(capturedQuery, "the stamped plumbing key must never reach the wire");
+        assertNull(target.query(), "the stamped plumbing key must never reach the wire");
     }
 
     @Test
@@ -148,7 +127,7 @@ class ApiAccessProjectSliceReadDoorTest {
         ApiAccessReadResult result = harness.door.read(OPERATOR, null,
                 new com.sixbean.testpike.core.apiaccess.api.dto.ApiAccessReadRequest(spec.key(), stamped));
         assertTrue(result.served(), result.reason());
-        assertEquals("domain=test_case", capturedQuery, "the entry sees exactly what it declares");
+        assertEquals("domain=test_case", target.query(), "the entry sees exactly what it declares");
     }
 
     @Test
@@ -160,7 +139,7 @@ class ApiAccessProjectSliceReadDoorTest {
         ApiAccessReadResult result = harness.door.read(OPERATOR, null,
                 new com.sixbean.testpike.core.apiaccess.api.dto.ApiAccessReadRequest(spec.key(), stamped));
         assertTrue(result.served(), result.reason());
-        assertEquals("projectIds=" + SLICE, capturedQuery,
+        assertEquals("projectIds=" + SLICE, target.query(),
                 "the slice answers under the anchor the endpoint declares");
     }
 
@@ -174,7 +153,7 @@ class ApiAccessProjectSliceReadDoorTest {
         ApiAccessReadResult result = harness.door.read(OPERATOR, null,
                 new com.sixbean.testpike.core.apiaccess.api.dto.ApiAccessReadRequest(spec.key(), claimed));
         assertTrue(result.served(), result.reason());
-        assertEquals("pid=" + SLICE, capturedQuery, "server slice truth wins over the payload claim");
+        assertEquals("pid=" + SLICE, target.query(), "server slice truth wins over the payload claim");
     }
 
     @Test
@@ -215,7 +194,7 @@ class ApiAccessProjectSliceReadDoorTest {
                 new com.sixbean.testpike.core.apiaccess.api.dto.ApiAccessReadRequest(
                         spec.key(), Map.of("projectId", SLICE)));
         assertTrue(result.served(), result.reason());
-        assertEquals("projectId=" + SLICE, capturedQuery);
+        assertEquals("projectId=" + SLICE, target.query());
     }
 
     @Test
@@ -231,9 +210,9 @@ class ApiAccessProjectSliceReadDoorTest {
         ApiAccessWriteResult result = harness.door.landConfirmedChange(OPERATOR, SLICE,
                 new ApiAccessWriteRequest(spec.key(), new LinkedHashMap<>(Map.of("memo", "hi"))));
         assertTrue(result.landed(), result.reason());
-        assertNotNull(capturedBody);
-        assertTrue(capturedBody.contains("\"projectIds\":" + SLICE), capturedBody);
-        assertTrue(capturedBody.contains("\"memo\":\"hi\""), capturedBody);
+        assertNotNull(target.requestBody());
+        assertTrue(target.requestBody().contains("\"projectIds\":" + SLICE), target.requestBody());
+        assertTrue(target.requestBody().contains("\"memo\":\"hi\""), target.requestBody());
     }
 
     // ------------------------------------------------------------------
@@ -288,9 +267,9 @@ class ApiAccessProjectSliceReadDoorTest {
         ApiAccessWriteResult holder = harness.door.landConfirmedChange(OPERATOR, SLICE,
                 new ApiAccessWriteRequest(spec.key(), Map.of("ledgerId", 7L, "reason", "stale")));
         assertTrue(holder.landed(), holder.reason());
-        assertEquals("POST", capturedMethod);
-        assertNotNull(capturedQuery);
-        assertTrue(capturedQuery.contains("ledgerId=7"), capturedQuery);
+        assertEquals("POST", target.method());
+        assertNotNull(target.query());
+        assertTrue(target.query().contains("ledgerId=7"), target.query());
     }
 
     @Test

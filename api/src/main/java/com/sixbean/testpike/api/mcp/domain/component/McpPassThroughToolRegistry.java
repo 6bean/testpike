@@ -3,28 +3,18 @@ package com.sixbean.testpike.api.mcp.domain.component;
 import com.sixbean.testpike.api.mcp.infrastructure.remote.McpPassThroughRemoteTool;
 import com.sixbean.testpike.api.mcp.infrastructure.remote.McpToolGateway;
 import com.sixbean.testpike.api.mcp.infrastructure.remote.RestCoreConfigClient;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
-import java.util.LinkedHashMap;
+import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 
 /**
  * The pass-through tool family on the external MCP face: names and schemas that come from core's
  * interface catalog instead of from a list kept in this module.
  *
- * <p>Why a snapshot rather than a call per request: tools/list is polled by agents, and the catalog
- * behind it only changes when the application is redeployed. A refresh window (seconds, config
- * {@code mcp.api-access.refresh-seconds}) therefore costs nothing in correctness and keeps an agent
- * listing from turning into a call storm against core.
- *
- * <p>Why the previous snapshot is kept on failure: if core is briefly unreachable and the face
- * silently emptied, every integration that legitimately holds those tools would appear broken to its
- * owner. Serving the last known set (with the log line) is the honest degraded state — calls still
- * go through core, so nothing is answered from a stale copy of data.
+ * <p>The refreshed snapshot and its degraded behaviour live in {@link ToolFaceSnapshot}, shared
+ * with the registry-backed family so the two faces cannot drift apart.
  */
 @Component
 public class McpPassThroughToolRegistry {
@@ -35,29 +25,24 @@ public class McpPassThroughToolRegistry {
     /** Name prefix kept in the projected names by core; used only for routing decisions. */
     private static final String NAME_PREFIX = "api_";
 
-    private static final Logger log = LoggerFactory.getLogger(McpPassThroughToolRegistry.class);
-
     /** Refresh window of the tool face, read hot from the platform's own governance key. */
     public static final String KEY_REFRESH_SECONDS = "mcp.api-access.refresh-seconds";
     private static final long DEFAULT_REFRESH_SECONDS = 300L;
 
     private final McpToolGateway gateway;
-    private final java.util.function.LongSupplier refreshSeconds;
-
-    private volatile Map<String, PassThroughTool> snapshot = Map.of();
-    private volatile long lastAttemptAt;
+    private final ToolFaceSnapshot<PassThroughTool> face;
 
     public McpPassThroughToolRegistry(McpToolGateway gateway, RestCoreConfigClient configClient) {
         this.gateway = gateway;
         // The same reader every other MCP limit uses: a second config path here would drift the day
         // the key's spelling or fallback changes.
-        this.refreshSeconds = configClient.secondsSupplier(KEY_REFRESH_SECONDS, DEFAULT_REFRESH_SECONDS);
+        this.face = new ToolFaceSnapshot<>(this::fetch, PassThroughTool::name,
+                configClient.secondsSupplier(KEY_REFRESH_SECONDS, DEFAULT_REFRESH_SECONDS));
     }
 
     /** Currently known tools, stably ordered by name (the wire list must not shuffle). */
     public List<PassThroughTool> tools() {
-        maybeRefresh();
-        return snapshot.values().stream()
+        return face.values().values().stream()
                 .sorted(java.util.Comparator.comparing(PassThroughTool::name))
                 .toList();
     }
@@ -67,34 +52,22 @@ public class McpPassThroughToolRegistry {
         if (name == null || !name.startsWith(NAME_PREFIX)) {
             return Optional.empty();
         }
-        maybeRefresh();
-        return Optional.ofNullable(snapshot.get(name));
+        return face.byKey(name);
     }
 
-    private void maybeRefresh() {
-        long now = System.currentTimeMillis();
-        long windowMillis = Math.max(1L, refreshSeconds.getAsLong()) * 1000L;
-        if (now - lastAttemptAt < windowMillis && !snapshot.isEmpty()) {
-            return;
-        }
-        lastAttemptAt = now;
-        try {
-            List<McpPassThroughRemoteTool> fetched = gateway.listPassThroughTools();
-            Map<String, PassThroughTool> next = new LinkedHashMap<>();
-            for (McpPassThroughRemoteTool row : fetched) {
-                if (row.name() == null || row.name().isBlank() || row.endpointKey().isBlank()) {
-                    continue;
-                }
-                next.put(row.name(), new PassThroughTool(row.name(),
-                        new McpToolDefinition(row.name(), row.description(), false, REQUIRED_SCOPE,
-                                row.inputSchemaJson()),
-                        row.endpointKey()));
+    private List<PassThroughTool> fetch() {
+        List<McpPassThroughRemoteTool> fetched = gateway.listPassThroughTools();
+        List<PassThroughTool> out = new ArrayList<>();
+        for (McpPassThroughRemoteTool row : fetched) {
+            if (row.name() == null || row.name().isBlank() || row.endpointKey().isBlank()) {
+                continue;
             }
-            snapshot = Map.copyOf(next);
-        } catch (RuntimeException ex) {
-            log.warn("pass-through tool face refresh failed, keeping last known set: {}",
-                    ex.getMessage());
+            out.add(new PassThroughTool(row.name(),
+                    new McpToolDefinition(row.name(), row.description(), false, REQUIRED_SCOPE,
+                            row.inputSchemaJson()),
+                    row.endpointKey()));
         }
+        return out;
     }
 
     /**

@@ -191,8 +191,15 @@ def test_k4_permission_denied(logged_in, collectors, api_client, uniq):
         page.goto(f"{BASE_URL}/#/login", wait_until="domcontentloaded")
         page.evaluate(f"() => {{ localStorage.setItem('tp_access_token', '{token}'); localStorage.setItem('tp_onboarding_dismissed', '1') }}")
         page.reload(wait_until="domcontentloaded")
+        # Freshly created member-less role (dataScope=2) owns zero projects. The
+        # dashboard renders ONE honest empty state for that case and mounts the
+        # project table only once rows exist (B1 vision remediation in
+        # DashboardView.vue: data-test="dashboard-no-project"). Asserting the
+        # table here used to pass on a loading-race flicker only; the empty
+        # panel is the stable contract, and it also proves the board actually
+        # re-rendered after the permission guard bounced us back.
         page.goto(f"{BASE_URL}/#/dashboard", wait_until="domcontentloaded")
-        expect(page.locator('[data-test="my-project-table"]').first).to_be_visible(timeout=15000)
+        expect(page.locator('[data-test="dashboard-no-project"]').first).to_be_visible(timeout=15000)
 
         for leaf in ("menu-roles", "menu-users"):
             assert page.locator(f'[data-test="{leaf}"]').count() == 0, \
@@ -202,7 +209,7 @@ def test_k4_permission_denied(logged_in, collectors, api_client, uniq):
         page.wait_for_timeout(1500)
         assert "#/dashboard" in page.url or "#/roles" not in page.url, \
             f"无权限页面未被守卫拦截，停留 URL: {page.url}"
-        expect(page.locator('[data-test="my-project-table"]').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
+        expect(page.locator('[data-test="dashboard-no-project"]').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         r = httpx.get(f"{API_BASE}/roles", headers={"Authorization": f"Bearer {token}"}, timeout=10)
         assert r.status_code == 403, f"无权限 API 应 403，实际 {r.status_code}: {r.text[:300]}"

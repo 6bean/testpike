@@ -552,6 +552,15 @@ public enum PublicEndpointRegistry {
     API_TOKENS_LIST("GET", "/api/v1/api-tokens", "own Token list (owner self-service, decided in core)"),
     
     API_TOKENS_CREATE("POST", "/api/v1/api-tokens", "create own Token (owner self-service)"),
+
+    /** Token detail read (owner ∪ ADMIN decided once in core; plaintext never leaves). */
+    API_TOKENS_DETAIL("GET", "/api/v1/api-tokens/{id}", "single Token detail face (owner or ADMIN, decided in core)"),
+
+    /** Second edit of the token face (name/scopes/pin/expiry; audited in core, secret untouched). */
+    API_TOKENS_UPDATE("PUT", "/api/v1/api-tokens/{id}", "edit Token face (owner or ADMIN, decided in core)"),
+
+    /** Rotate mints a fresh one-time plaintext for the same token identity. */
+    API_TOKENS_ROTATE("POST", "/api/v1/api-tokens/{id}/rotate", "rotate Token secret (owner or ADMIN, decided in core)"),
     
     API_TOKENS_REVOKE("DELETE", "/api/v1/api-tokens/{id}/revoke", "revoke Token (own+ADMIN decided in core)"),
     /** GA3 per-token usage read (owner ∪ admin read-through decided once in core; binding a MANAGE key would shrink the self-service surface, so it stays exempt). */

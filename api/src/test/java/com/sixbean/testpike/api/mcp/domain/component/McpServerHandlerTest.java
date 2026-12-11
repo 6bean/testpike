@@ -101,7 +101,7 @@ class McpServerHandlerTest {
     private final AtomicBoolean readonly = new AtomicBoolean(false);
     private final RecordingGateway gateway = new RecordingGateway();
     private final RecordingRecordClient records = new RecordingRecordClient();
-    private final StringRedisTemplate redis = newRedis();
+    private final StringRedisTemplate redis = McpHandlerTestSupport.newRedis();
     private final McpServerHandler handler = newHandler();
 
     
@@ -116,28 +116,16 @@ class McpServerHandlerTest {
         }
     }
 
-    private static StringRedisTemplate newRedis() {
-        LettuceConnectionFactory factory = new LettuceConnectionFactory("localhost", 6379);
-        factory.afterPropertiesSet();
-        StringRedisTemplate template = new StringRedisTemplate(factory);
-        template.afterPropertiesSet();
-        return template;
-    }
-
-    /** Governance-key stand-in: this class tests dispatch, convergence and idempotency only. */
-    private static RestCoreConfigClient stubConfigClient() {
-        RestCoreConfigClient client = mock(RestCoreConfigClient.class);
-        when(client.secondsSupplier(anyString(), anyLong()))
-                .thenReturn(() -> McpPassThroughToolRegistry.KEY_REFRESH_SECONDS != null ? 300L : 300L);
-        return client;
-    }
-
-    private McpServerHandler newHandler() {
-        McpToolCatalog catalog = new McpToolCatalog();
+        /** Governance-key stand-in: this class tests dispatch, convergence and idempotency only. */
+        private McpServerHandler newHandler() {
+        McpToolCatalog catalog = McpToolSeedFixture.catalog();
         return new McpServerHandler(catalog, new McpToolVisibilityFilter(catalog),
-                new McpPassThroughToolRegistry(gateway, stubConfigClient()),
+                new McpPassThroughToolRegistry(gateway, McpHandlerTestSupport.stubConfigClient()),
                 jsonMapper, schemaValidator, readonly::get, gateway, new IdempotentGuard(redis),
-                records);
+                records, (capabilityKey, arguments, scopes) -> "{}",
+                (capabilityKey, arguments, scopes, projectPin, operatorId, taskId) -> {
+                    throw new UnsupportedOperationException("key-addressed face is not under test here");
+                });
     }
 
     private static McpTransportContext context(McpPrincipal principal, String idempotencyKey) {
@@ -181,6 +169,32 @@ class McpServerHandlerTest {
     }
 
     @Test
+    void tools_list_zeroVisibleFace_answersActionableDiagnosis() {
+        // Reported gap 1 tail: a token whose grants reach nothing must not list a silent
+        // empty face — the result carries a _meta hint naming the granted scopes, the
+        // legal families and the repair path (the wire face is the technical surface).
+        McpSchema.JSONRPCResponse response = call(context(new McpPrincipal(9L, List.of("ci")), null),
+                McpSchema.METHOD_TOOLS_LIST, Map.of());
+        assertNull(response.error(), String.valueOf(response.error()));
+        McpSchema.ListToolsResult result =
+                jsonMapper.convertValue(response.result(), McpSchema.ListToolsResult.class);
+        assertEquals(0, result.tools().size(), "ci-only token addresses no tool on the face");
+        assertNotNull(result.meta(), "empty face must carry the _meta diagnosis");
+        String hint = String.valueOf(result.meta().get("testPike/empty-face"));
+        assertTrue(hint.contains("ci"), "hint must name the granted scope: " + hint);
+        assertTrue(hint.contains("mcp.*"), "hint must name the wildcard repair: " + hint);
+    }
+
+    @Test
+    void tools_list_nonEmptyFace_carriesNoDiagnosis() {
+        McpSchema.ListToolsResult result =
+                listTools(context(new McpPrincipal(9L, List.of("mcp.read")), null));
+        assertFalse(result.tools().isEmpty());
+        assertTrue(result.meta() == null || !result.meta().containsKey("testPike/empty-face"),
+                "a face that lists tools must not smuggle the empty-face hint");
+    }
+
+    @Test
     void initialize_返回固定协议应答与工具能力() {
         McpSchema.JSONRPCResponse response = call(context(null, null), McpSchema.METHOD_INITIALIZE, Map.of());
         assertNull(response.error());
@@ -202,7 +216,7 @@ class McpServerHandlerTest {
     void tools_list_全量scope_九件齐且schema翻译() {
         McpSchema.ListToolsResult result =
                 listTools(context(new McpPrincipal(9L, List.of("mcp.case", "mcp.read")), null));
-        assertEquals(10, result.tools().size());
+        assertEquals(14, result.tools().size());
         McpSchema.Tool create = result.tools().stream()
                 .filter(t -> t.name().equals("create_case")).findFirst().orElseThrow();
         assertEquals("object", create.inputSchema().type());
@@ -215,7 +229,8 @@ class McpServerHandlerTest {
         McpSchema.ListToolsResult result =
                 listTools(context(new McpPrincipal(9L, List.of("mcp.mock")), null));
         List<String> names = result.tools().stream().map(McpSchema.Tool::name).toList();
-        assertEquals(Set.of("create_mock_stub", "publish_mock_space"), Set.copyOf(names));
+        assertEquals(Set.of("create_mock_stub", "publish_mock_space", "invoke_capability",
+                "list_capabilities", "search_capabilities", "describe_capability"), Set.copyOf(names));
     }
 
     @Test
@@ -223,7 +238,7 @@ class McpServerHandlerTest {
         McpSchema.ListToolsResult result =
                 listTools(context(new McpPrincipal(9L, List.of("mcp.read")), null));
         List<String> names = result.tools().stream().map(McpSchema.Tool::name).toList();
-        assertEquals(7, names.size(), "只留七读件: " + names);
+        assertEquals(11, names.size(), "seven read tools plus the three discovery tools plus the key-addressed route: " + names);
         assertFalse(names.contains("create_case"));
         assertFalse(names.contains("tag_case"));
         assertFalse(names.contains("delete_case"));
@@ -234,10 +249,10 @@ class McpServerHandlerTest {
     @Test
     void tools_list_readonly开关_写件消失可热切() {
         McpTransportContext ctx = context(new McpPrincipal(9L, List.of("mcp.case", "mcp.read")), null);
-        assertEquals(10, listTools(ctx).tools().size());
+        assertEquals(14, listTools(ctx).tools().size());
         readonly.set(true);
         McpSchema.ListToolsResult after = listTools(ctx);
-        assertEquals(7, after.tools().size(), "只读态写工具从列表消失（非仅调用拒绝）");
+        assertEquals(11, after.tools().size(), "read-only mode drops writes from the list, not only refuses calls");
     }
 
     /** Projected pass-through tools (generated by core from its scanned catalog). */
@@ -265,7 +280,7 @@ class McpServerHandlerTest {
         List<String> names = withRead.tools().stream().map(McpSchema.Tool::name).toList();
         assertTrue(names.contains("api_get_internal_cases"), "目录实扫出的条目须出现在对外面: " + names);
         assertTrue(names.contains("api_get_internal_tags"), "两枚目录件都要在: " + names);
-        assertEquals(7 + 2, names.size(), "七读件+两直通件: " + names);
+        assertEquals(11 + 2, names.size(), "seven reads + three discovery + key-addressed route + two projected: " + names);
 
         McpSchema.ListToolsResult caseOnly =
                 listTools(context(new McpPrincipal(9L, List.of("mcp.case")), null));
@@ -311,6 +326,59 @@ class McpServerHandlerTest {
         assertEquals(9L, gateway.lastTokenUsageOperator, "操作人=Token 属主，归属复判在 core 单点");
         assertTrue(String.valueOf(result).contains("p95DurationMs"),
                 "core 聚合结果原样透出: " + result);
+    }
+
+    @Test
+    void toolsList_allowlistedToken_showsOnlyCheckedTools() {
+        McpPrincipal pinned = new McpPrincipal(9L, null, List.of("mcp.read"), List.of(),
+                List.of("list_requirements", "get_cases"));
+        java.util.Set<String> names = listTools(context(pinned, null)).tools().stream()
+                .map(McpSchema.Tool::name)
+                .collect(java.util.stream.Collectors.toSet());
+        assertEquals(java.util.Set.of("list_requirements", "get_cases"), names,
+                "the wire list equals scope expansion intersected with the checked tools");
+    }
+
+    @Test
+    void toolsCall_toolHiddenByTheAllowlist_refusesNamingTheMissingTool() {
+        McpPrincipal pinned = new McpPrincipal(9L, 77L, List.of("mcp.read"), List.of(),
+                List.of("get_cases"));
+        assertRpcError(callTool(context(pinned, null), "list_requirements", Map.of("projectId", 1)),
+                McpSchema.ErrorCodes.METHOD_NOT_FOUND, "list_requirements");
+        assertEquals(0, gateway.calls, "a pinned-out tool must not reach the gateway");
+    }
+
+    @Test
+    void toolsCall_allowlistRefusal_followsBothLocaleTracks() {
+        McpPrincipal pinned = new McpPrincipal(9L, 77L, List.of("mcp.read"), List.of(),
+                List.of("get_cases"));
+        org.springframework.context.i18n.LocaleContextHolder.setLocale(java.util.Locale.CHINA);
+        try {
+            McpSchema.JSONRPCResponse zh = callTool(context(pinned, null), "list_requirements",
+                    Map.of("projectId", 1));
+            assertRpcError(zh, McpSchema.ErrorCodes.METHOD_NOT_FOUND, "list_requirements");
+            assertTrue(zh.error().message().contains("工具白名单"), // no-cjk-keep: asserts the zh refusal track copy
+                    "Chinese track of the pinned-tool refusal names the fix door in Chinese: "
+                            + zh.error().message());
+            org.springframework.context.i18n.LocaleContextHolder.setLocale(java.util.Locale.US);
+            McpSchema.JSONRPCResponse en = callTool(context(pinned, null), "list_requirements",
+                    Map.of("projectId", 1));
+            assertRpcError(en, McpSchema.ErrorCodes.METHOD_NOT_FOUND, "list_requirements");
+            assertTrue(en.error().message().contains("tool allowlist"),
+                    "English track keeps the same tool literal and fix path: "
+                            + en.error().message());
+        } finally {
+            org.springframework.context.i18n.LocaleContextHolder.resetLocaleContext();
+        }
+    }
+
+    @Test
+    void toolsCall_allowlistedTool_stillDispatchesThroughTheSameRoute() {
+        McpPrincipal pinned = new McpPrincipal(9L, 77L, List.of("mcp.read"), List.of(),
+                List.of("tokens.usage"));
+        McpSchema.CallToolResult result = toolResult(callTool(context(pinned, null), "tokens.usage", Map.of()));
+        assertFalse(result.isError() != null && result.isError(), String.valueOf(result));
+        assertEquals(1, gateway.tokenUsageCalls, "a checked tool keeps its normal dispatch");
     }
 
     @Test
@@ -432,7 +500,7 @@ class McpServerHandlerTest {
     @Test
     void tools_list_writeTools_advertiseIdempotencyArgument_readToolsDoNot() {
         McpTransportContext ctx = context(new McpPrincipal(9L, List.of("mcp.case", "mcp.read")), null);
-        Set<String> writeNames = Set.copyOf(new McpToolCatalog().all().stream()
+        Set<String> writeNames = Set.copyOf(McpToolSeedFixture.catalog().all().stream()
                 .filter(McpToolDefinition::writeTool).map(McpToolDefinition::name).toList());
         assertFalse(writeNames.isEmpty(), "夹具须含写件");
         for (McpSchema.Tool tool : listTools(ctx).tools()) {

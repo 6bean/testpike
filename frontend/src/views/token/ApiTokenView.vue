@@ -68,9 +68,9 @@
       <EmptyState v-if="!loading && list.length === 0" :title="t('apiToken.emptyTitle')" />
     </div>
 
-    <!-- create dialog: name + scope multi (allow-create) + GA1 project pin +
-         optional expiry; validation authority is core, the form only hints shape -->
-    <el-dialog v-model="createVisible" :title="t('apiToken.createDialogTitle')" class="tp-dialog--md" destroy-on-close data-test="token-create-dialog">
+    <!-- create/edit dialog (single form source, R40: one markup serves both
+         modes; the mode ref decides title/submit verb and pre-fill) -->
+    <el-dialog v-model="formVisible" :title="formMode === 'edit' ? t('apiToken.editTitle') : t('apiToken.createDialogTitle')" class="tp-dialog--md" destroy-on-close :data-test="formMode === 'edit' ? 'token-edit-dialog' : 'token-create-dialog'">
       <el-form :model="form" label-width="100px">
         <el-form-item :label="t('apiToken.colName')" required>
           <el-input
@@ -108,6 +108,64 @@
             </dl>
           </div>
         </el-form-item>
+        <el-form-item :label="t('apiToken.colTools')" for="">
+          <!-- for="" opts out of the auto label[for] association: el-radio-group's
+               root is a DIV and Blink requires a labelable target, so the generated
+               for= trips the Chromium FormLabelForMatchesNonExistingIdError audit
+               (iron rule 5c). Same shape as the pinned precedent in
+               JourneyPlanDetailView. -->
+          <el-radio-group v-model="form.toolsMode" data-test="token-tools-mode">
+            <el-radio value="all">{{ t('apiToken.toolsModeAll') }}</el-radio>
+            <el-radio value="pinned">{{ t('apiToken.toolsModePinned') }}</el-radio>
+          </el-radio-group>
+          <div v-if="form.toolsMode === 'pinned'" class="tool-pin" data-test="token-tool-pin">
+            <div class="tool-pin__bar">
+              <el-input
+                v-model="toolFilter"
+                size="small"
+                clearable
+                :placeholder="t('apiToken.toolsSearchPh')"
+                class="tool-pin__search"
+                data-test="token-tools-search"
+              />
+              <el-button size="small" data-test="token-tools-all-visible" @click="selectAllVisibleTools">{{ t('apiToken.toolsSelectAllVisible') }}</el-button>
+              <el-dropdown trigger="click" data-test="token-tools-by-domain" @command="selectDomainTools">
+                <el-button size="small">
+                  {{ t('apiToken.toolsSelectByDomain') }}<el-icon class="el-icon--right"><ArrowDown /></el-icon>
+                </el-button>
+                <template #dropdown>
+                  <el-dropdown-menu>
+                    <el-dropdown-item v-for="g in toolGroupsAll" :key="g.domain" :command="g.domain">
+                      {{ g.domain }} · {{ g.items.length }}
+                    </el-dropdown-item>
+                  </el-dropdown-menu>
+                </template>
+              </el-dropdown>
+              <el-button size="small" data-test="token-tools-clear" @click="clearPinnedTools">{{ t('apiToken.toolsClearAll') }}</el-button>
+              <span class="tool-pin__count" data-test="token-tools-count">{{ t('apiToken.toolsSelectedCount', { n: form.pinnedTools.length }) }}</span>
+            </div>
+            <div v-if="toolGroups.length > 0" class="tool-pin__list" data-test="token-tools-groups">
+              <div v-for="g in toolGroups" :key="g.domain" class="tool-pin__group">
+                <p class="tool-pin__domain">{{ g.domain }}</p>
+                <el-checkbox
+                  v-for="tool in g.items"
+                  :key="tool.capabilityKey"
+                  class="tool-pin__row"
+                  :model-value="form.pinnedTools.includes(tool.capabilityKey)"
+                  :data-test="`token-tool-${tool.capabilityKey}`"
+                  @update:model-value="(on: string | number | boolean) => toggleTool(tool.capabilityKey, on === true)"
+                >
+                  <code class="tool-pin__key">{{ tool.capabilityKey }}</code>
+                  <el-tag v-if="tool.writeTool" size="small" type="warning">{{ t('apiToken.toolsWriteTag') }}</el-tag>
+                </el-checkbox>
+              </div>
+            </div>
+            <p v-else class="tool-pin__hint" data-test="token-tools-empty">{{ toolsCatalogFailed ? t('apiToken.toolsCatalogFailed') : t('apiToken.toolsEmpty') }}</p>
+          </div>
+          <div class="scope-help" data-test="token-tools-hint">
+            <p class="scope-help__hint">{{ form.toolsMode === 'all' ? t('apiToken.toolsHintAll') : t('apiToken.toolsHintPinned') }}</p>
+          </div>
+        </el-form-item>
         <el-form-item :label="t('apiToken.colProjectScope')">
           <el-select
             v-model="form.projectIds"
@@ -142,15 +200,17 @@
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="createVisible = false">{{ t('common.cancel') }}</el-button>
-        <el-button type="primary" :loading="creating" data-test="token-create-submit" @click="onCreate">{{ t('apiToken.createBtn') }}</el-button>
+        <el-button @click="formVisible = false">{{ t('common.cancel') }}</el-button>
+        <el-button type="primary" :loading="creating" :data-test="formMode === 'edit' ? 'token-edit-submit' : 'token-create-submit'" @click="onSubmit">{{ formMode === 'edit' ? t('apiToken.saveBtn') : t('apiToken.createBtn') }}</el-button>
       </template>
     </el-dialog>
 
     
+    <!-- one-time plaintext face (shared by create and rotate; the title key
+         follows the verb that produced the secret) -->
     <el-dialog
       v-model="plainVisible"
-      :title="t('apiToken.plainTitle')"
+      :title="t(plainTitleKey)"
       class="tp-dialog--md"
       :close-on-click-modal="false"
       :show-close="false"
@@ -172,6 +232,47 @@
         <el-button type="primary" data-test="token-plain-done" @click="closePlain">{{ t('apiToken.plainDone') }}</el-button>
       </template>
     </el-dialog>
+
+    <!-- detail drawer: authoritative fresh read (detail verb) plus the
+         pre-existing GA3 usage endpoint (no aggregation copy, R40) -->
+    <el-drawer v-model="detailVisible" :title="t('apiToken.detailTitle')" size="420px" data-test="token-detail-drawer">
+      <div v-if="detailRow" class="token-detail">
+        <dl class="token-detail__grid">
+          <dt>{{ t('apiToken.colName') }}</dt><dd data-test="token-detail-name">{{ detailRow.name }}</dd>
+          <dt>{{ t('apiToken.colFingerprint') }}</dt><dd><code class="token-fp">{{ detailRow.fingerprint }}</code></dd>
+          <dt>{{ t('apiToken.colScopes') }}</dt>
+          <dd data-test="token-detail-scopes">
+            <el-tag v-for="s in splitScopes(detailRow.scopes)" :key="s" size="small" class="scope-chip">{{ s }}</el-tag>
+          </dd>
+          <dt>{{ t('apiToken.colProjectScope') }}</dt>
+          <dd data-test="token-detail-project-scope">
+            <span v-if="scopeIdsOf(detailRow.projectScope).length === 0">{{ t('apiToken.projectScopeUnlimited') }}</span>
+            <el-tag v-for="pid in scopeIdsOf(detailRow.projectScope)" v-else :key="pid" size="small" class="scope-chip">{{ projectNameOf(pid) }}</el-tag>
+          </dd>
+          <dt>{{ t('apiToken.colTools') }}</dt>
+          <dd data-test="token-detail-tools">
+            <span v-if="!detailRow.tools">{{ t('apiToken.toolsDetailAll') }}</span>
+            <span v-else data-test="token-detail-tools-count">{{ t('apiToken.toolsDetailPinned', { n: splitTools(detailRow.tools).length }) }}</span>
+          </dd>
+          <dt>{{ t('apiToken.colStatus') }}</dt>
+          <dd>
+            <el-tag v-if="detailRow.revoked === 1" size="small" type="danger">{{ t('apiToken.statusRevoked') }}</el-tag>
+            <el-tag v-else-if="isExpired(detailRow)" size="small" type="warning">{{ t('apiToken.statusExpired') }}</el-tag>
+            <el-tag v-else size="small" type="success">{{ t('apiToken.statusActive') }}</el-tag>
+          </dd>
+          <dt>{{ t('apiToken.colLastUsed') }}</dt><dd>{{ detailRow.lastUsedAt || t('apiToken.neverUsed') }}</dd>
+          <dt>{{ t('apiToken.colExpiresAt') }}</dt><dd>{{ detailRow.expiresAt || t('apiToken.permanent') }}</dd>
+        </dl>
+        <h4 class="token-detail__sub">{{ t('apiToken.usageTitle') }}</h4>
+        <dl v-if="usage" class="token-detail__grid" data-test="token-detail-usage">
+          <dt>{{ t('apiToken.usageCalls') }}</dt><dd>{{ usage.calls }}</dd>
+          <dt>{{ t('apiToken.usageFailures') }}</dt><dd>{{ usage.failures }}</dd>
+          <dt>{{ t('apiToken.usageP95') }}</dt>
+          <dd>{{ usage.p95DurationMs === null ? t('apiToken.usageNoSample') : `${Math.round(usage.p95DurationMs)} ms` }}</dd>
+        </dl>
+        <p v-else-if="usageFailed" class="token-detail__hint" data-test="token-detail-usage-failed">{{ t('apiToken.usageUnavailable') }}</p>
+      </div>
+    </el-drawer>
   </div>
 </template>
 
@@ -187,7 +288,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { DocumentCopy, Plus } from '@element-plus/icons-vue'
+import { ArrowDown, DocumentCopy, Plus } from '@element-plus/icons-vue'
 import ColumnSettings from '@/components/ColumnSettings.vue'
 import RowActions, { type RowAction } from '@/components/RowActions.vue'
 import TableSkeleton from '@/components/TableSkeleton.vue'
@@ -198,9 +299,16 @@ import {
   API_TOKEN_SCOPE_DESC_KEYS,
   API_TOKEN_SCOPE_PRESETS,
   createApiToken,
+  getApiTokenDetail,
+  getApiTokenUsage,
+  getMcpToolCatalog,
   listApiTokens,
   revokeApiToken,
+  rotateApiToken,
+  updateApiToken,
   type ApiTokenItem,
+  type ApiTokenUsage,
+  type McpToolCatalogItem,
 } from '@/api/apiToken'
 
 const { t } = useI18n()
@@ -229,18 +337,35 @@ const settingsRows = computed(() =>
 const loading = ref(false)
 const list = ref<ApiTokenItem[]>([])
 
-const createVisible = ref(false)
-const creating = ref(false)
-const form = reactive<{ name: string; scopes: string[]; projectIds: number[]; expiresAt: string | null }>({
+const formVisible = ref(false)
+/** One markup, two verbs: 'create' issues a row, 'edit' PUTs the existing one. */
+const formMode = ref<'create' | 'edit'>('create')
+const editingId = ref<number | null>(null)
+const form = reactive<{
+  name: string
+  scopes: string[]
+  projectIds: number[]
+  expiresAt: string | null
+  toolsMode: 'all' | 'pinned'
+  pinnedTools: string[]
+}>({
   name: '',
   scopes: [],
   projectIds: [],
   expiresAt: null,
+  toolsMode: 'all',
+  pinnedTools: [],
 })
 
 const plainVisible = ref(false)
 const plaintext = ref('')
 const copied = ref(false)
+const plainTitleKey = ref('apiToken.plainTitle')
+
+const detailVisible = ref(false)
+const detailRow = ref<ApiTokenItem | null>(null)
+const usage = ref<ApiTokenUsage | null>(null)
+const usageFailed = ref(false)
 
 async function load(): Promise<void> {
   loading.value = true
@@ -276,12 +401,46 @@ function isExpired(row: ApiTokenItem): boolean {
   return !Number.isNaN(d.getTime()) && d.getTime() < Date.now()
 }
 
+const creating = ref(false)
+
 function openCreate(): void {
+  formMode.value = 'create'
+  editingId.value = null
   form.name = ''
   form.scopes = []
   form.projectIds = []
   form.expiresAt = null
-  createVisible.value = true
+  form.toolsMode = 'all'
+  form.pinnedTools = []
+  toolFilter.value = ''
+  void loadToolCatalogOnce()
+  formVisible.value = true
+}
+
+/** Stored timestamps arrive as "yyyy-MM-dd HH:mm:ss" (ViewFormats); the picker
+ *  consumes the ISO-ish value-format, so only the separator is normalized. */
+function toPickerTs(stored: string | null): string | null {
+  if (!stored) return null
+  const m = stored.match(/^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})/)
+  return m ? `${m[1]}T${m[2]}:00` : null
+}
+
+/** Pre-fill from the freshly listed row (same fields the detail verb returns;
+ *  the list was just read, no second remote round-trip needed to edit). */
+function openEdit(row: ApiTokenItem): void {
+  formMode.value = 'edit'
+  editingId.value = row.id
+  form.name = row.name
+  form.scopes = splitScopes(row.scopes)
+  form.projectIds = scopeIdsOf(row.projectScope)
+  form.expiresAt = toPickerTs(row.expiresAt)
+  // Stored tools decide the mode: a pinned row reopens in selected-only mode
+  // with its names checked, an unpinned row keeps the full scope-set mode.
+  form.pinnedTools = splitTools(row.tools)
+  form.toolsMode = form.pinnedTools.length > 0 ? 'pinned' : 'all'
+  toolFilter.value = ''
+  void loadToolCatalogOnce()
+  formVisible.value = true
 }
 
 // Popper-avoidance (E2E t169: after picking the second scope the dropdown
@@ -303,7 +462,93 @@ function collapseProjectDropdown(): void {
   projectSelectRef.value?.blur()
 }
 
-async function onCreate(): Promise<void> {
+// --- tool allowlist pin: options read the core tool registry through the admin
+// bridge (the same list the agent channel serves tools/list from, so this page
+// keeps no second registry). An empty selected-only submit is blocked locally:
+// the write face stores blank as "no pin", which would silently widen access.
+const toolCatalog = ref<McpToolCatalogItem[]>([])
+const toolsCatalogFailed = ref(false)
+const toolFilter = ref('')
+let toolCatalogLoading: Promise<void> | null = null
+
+/** Registry DSL key shape is "domain.verb" — the prefix is the grouping domain. */
+function toolDomainOf(key: string): string {
+  const at = key.indexOf('.')
+  return at > 0 ? key.slice(0, at) : key
+}
+
+async function loadToolCatalogOnce(): Promise<void> {
+  if (toolCatalog.value.length > 0) return
+  if (toolCatalogLoading) return toolCatalogLoading
+  toolCatalogLoading = (async () => {
+    try {
+      toolCatalog.value = (await getMcpToolCatalog()) || []
+      toolsCatalogFailed.value = false
+    } catch {
+      toolsCatalogFailed.value = true
+    } finally {
+      toolCatalogLoading = null
+    }
+  })()
+  return toolCatalogLoading
+}
+
+function splitTools(stored: string | null | undefined): string[] {
+  return (stored || '').split(',').map((s) => s.trim()).filter(Boolean)
+}
+
+const toolGroupsAll = computed(() => {
+  const byDomain = new Map<string, McpToolCatalogItem[]>()
+  for (const item of toolCatalog.value) {
+    const domain = toolDomainOf(item.capabilityKey)
+    const bucket = byDomain.get(domain)
+    if (bucket) bucket.push(item)
+    else byDomain.set(domain, [item])
+  }
+  return Array.from(byDomain.entries())
+    .map(([domain, items]) => ({
+      domain,
+      items: items.slice().sort((a, b) => a.capabilityKey.localeCompare(b.capabilityKey)),
+    }))
+    .sort((a, b) => a.domain.localeCompare(b.domain))
+})
+
+/** Group view honors the instant search box (SE rule: long lists stay reachable). */
+const toolGroups = computed(() => {
+  const kw = toolFilter.value.trim().toLowerCase()
+  if (!kw) return toolGroupsAll.value
+  return toolGroupsAll.value
+    .map((g) => ({
+      domain: g.domain,
+      items: g.items.filter((it) =>
+        it.capabilityKey.toLowerCase().includes(kw) || (it.description || '').toLowerCase().includes(kw)),
+    }))
+    .filter((g) => g.items.length > 0)
+})
+
+function toggleTool(key: string, on: boolean): void {
+  const at = form.pinnedTools.indexOf(key)
+  if (on && at < 0) form.pinnedTools.push(key)
+  if (!on && at >= 0) form.pinnedTools.splice(at, 1)
+}
+
+function selectAllVisibleTools(): void {
+  for (const g of toolGroups.value) {
+    for (const it of g.items) toggleTool(it.capabilityKey, true)
+  }
+}
+
+function selectDomainTools(domain: string): void {
+  const g = toolGroupsAll.value.find((x) => x.domain === domain)
+  if (!g) return
+  for (const it of g.items) toggleTool(it.capabilityKey, true)
+}
+
+function clearPinnedTools(): void {
+  form.pinnedTools.splice(0, form.pinnedTools.length)
+}
+
+async function onSubmit(): Promise<void> {
   if (!form.name.trim()) {
     ElMessage.warning(t('apiToken.needName'))
     return
@@ -312,26 +557,62 @@ async function onCreate(): Promise<void> {
     ElMessage.warning(t('apiToken.needScopes'))
     return
   }
+  if (form.toolsMode === 'pinned' && form.pinnedTools.length === 0) {
+    ElMessage.warning(t('apiToken.toolsNeedOne'))
+    return
+  }
   creating.value = true
+  // Ascending de-duplicated join mirrors the stored normalization so the
+  // list echo reads identically; core still owns validation authority.
+  const ids = Array.from(new Set(form.projectIds)).sort((a, b) => a - b)
+  const payload = {
+    name: form.name.trim(),
+    scopes: form.scopes.join(','),
+    expiresAt: form.expiresAt || null,
+    projectScope: ids.length > 0 ? ids.join(',') : null,
+    tools: form.toolsMode === 'pinned' ? form.pinnedTools.join(',') : null,
+  }
   try {
-    // Ascending de-duplicated join mirrors the stored normalization so the
-    // list echo reads identically; core still owns validation authority.
-    const ids = Array.from(new Set(form.projectIds)).sort((a, b) => a - b)
-    const created = await createApiToken({
-      name: form.name.trim(),
-      scopes: form.scopes.join(','),
-      expiresAt: form.expiresAt || null,
-      projectScope: ids.length > 0 ? ids.join(',') : null,
-    })
-    createVisible.value = false
-    plaintext.value = created.plaintext
-    copied.value = false
-    plainVisible.value = true
+    if (formMode.value === 'edit' && editingId.value !== null) {
+      await updateApiToken(editingId.value, payload)
+      formVisible.value = false
+      ElMessage.success(t('apiToken.editDone'))
+    } else {
+      const created = await createApiToken(payload)
+      formVisible.value = false
+      plainTitleKey.value = 'apiToken.plainTitle'
+      plaintext.value = created.plaintext
+      copied.value = false
+      plainVisible.value = true
+    }
     await load()
   } catch (e) {
-    ElMessage.error((e as Error).message || t('apiToken.createFailed'))
+    ElMessage.error((e as Error).message || t(formMode.value === 'edit' ? 'apiToken.editFailed' : 'apiToken.createFailed'))
   } finally {
     creating.value = false
+  }
+}
+
+/** Detail drawer: fresh authoritative read + GA3 usage roll-up (two existing
+ *  single-source endpoints, neither inlined into the other, R40). */
+async function openDetail(row: ApiTokenItem): Promise<void> {
+  detailRow.value = row
+  usage.value = null
+  usageFailed.value = false
+  detailVisible.value = true
+  try {
+    detailRow.value = (await getApiTokenDetail(row.id)) || row
+  } catch (e) {
+    ElMessage.error((e as Error).message || t('apiToken.detailFailed'))
+    detailVisible.value = false
+    return
+  }
+  try {
+    usage.value = await getApiTokenUsage(row.id)
+  } catch {
+    // Usage is supplementary: the row fields above still render, the gap is
+    // named honestly instead of silently swallowed.
+    usageFailed.value = true
   }
 }
 
@@ -352,10 +633,52 @@ function closePlain(): void {
 
 function rowActions(row: ApiTokenItem): RowAction[] {
   if (row.revoked === 1) return [{ key: 'revoked', label: t('apiToken.statusRevoked'), disabled: true }]
-  return [{ key: 'revoke', label: t('apiToken.revoke'), type: 'danger' }]
+  return [
+    { key: 'detail', label: t('apiToken.detail') },
+    { key: 'edit', label: t('apiToken.edit') },
+    { key: 'rotate', label: t('apiToken.rotate') },
+    { key: 'revoke', label: t('apiToken.revoke'), type: 'danger' },
+  ]
+}
+
+/** Rotate reissues the secret in place: the old plaintext dies immediately and
+ *  every external integration must swap to the new one — said up-front in the
+ *  confirm so the destructive edge is never a surprise. */
+async function onRotate(row: ApiTokenItem): Promise<void> {
+  try {
+    await ElMessageBox.confirm(
+      t('apiToken.rotateConfirm', { name: row.name, fp: row.fingerprint }),
+      t('apiToken.rotateTitle'),
+      { type: 'warning', confirmButtonText: t('apiToken.rotate'), cancelButtonText: t('common.cancel') },
+    )
+  } catch {
+    return
+  }
+  try {
+    const rotated = await rotateApiToken(row.id)
+    plainTitleKey.value = 'apiToken.plainTitleRotate'
+    plaintext.value = rotated.plaintext
+    copied.value = false
+    plainVisible.value = true
+    await load()
+  } catch (e) {
+    ElMessage.error((e as Error).message || t('apiToken.rotateFailed'))
+  }
 }
 
 async function onRowCmd(cmd: string, row: ApiTokenItem): Promise<void> {
+  if (cmd === 'detail') {
+    await openDetail(row)
+    return
+  }
+  if (cmd === 'edit') {
+    openEdit(row)
+    return
+  }
+  if (cmd === 'rotate') {
+    await onRotate(row)
+    return
+  }
   if (cmd !== 'revoke') return
   try {
     await ElMessageBox.confirm(
@@ -435,5 +758,80 @@ onMounted(load)
 }
 .scope-help__desc {
   margin: 0;
+}
+.token-detail__grid {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 14px;
+  margin: 0;
+}
+.token-detail__grid dt {
+  color: var(--el-text-color-secondary);
+  font-size: 13px;
+}
+.token-detail__grid dd {
+  margin: 0;
+  word-break: break-all;
+}
+.token-detail__sub {
+  margin: 18px 0 8px;
+  font-size: 13px;
+  color: var(--el-text-color-regular);
+}
+.token-detail__hint {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+.tool-pin {
+  width: 100%;
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.tool-pin__bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.tool-pin__search {
+  width: 200px;
+}
+.tool-pin__count {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+.tool-pin__list {
+  max-height: 220px;
+  overflow-y: auto;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 6px;
+  padding: 8px 12px;
+}
+.tool-pin__group + .tool-pin__group {
+  margin-top: 6px;
+}
+.tool-pin__domain {
+  margin: 0 0 2px;
+  font-size: 12px;
+  font-family: var(--el-font-family-mono, monospace);
+  color: var(--el-text-color-secondary);
+}
+.tool-pin__row {
+  display: flex;
+  margin-right: 0;
+}
+.tool-pin__key {
+  font-family: var(--el-font-family-mono, monospace);
+  font-size: 12px;
+  margin-right: 6px;
+}
+.tool-pin__hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
 }
 </style>

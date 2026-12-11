@@ -4,6 +4,7 @@ import com.sixbean.testpike.common.clientobject.Response;
 import com.sixbean.testpike.core.audit.domain.component.OperatorContext;
 import com.sixbean.testpike.core.token.api.dto.ApiTokenCreateInput;
 import com.sixbean.testpike.core.token.api.dto.ApiTokenCreated;
+import com.sixbean.testpike.core.token.api.dto.ApiTokenUpdateInput;
 import com.sixbean.testpike.core.token.api.dto.ApiTokenVerifyRequest;
 import com.sixbean.testpike.core.token.api.dto.ApiTokenVerifyResult;
 import com.sixbean.testpike.core.token.api.dto.ApiTokenView;
@@ -12,6 +13,7 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -44,6 +46,25 @@ public class ApiTokenInternalController {
     }
 
     
+    @GetMapping("/{id}")
+    public Response<ApiTokenView> detail(@PathVariable long id) {
+        return Response.builderSuccess(
+                apiTokenService.detail(id, OperatorContext.currentOperatorId()));
+    }
+
+    @PutMapping("/{id}")
+    public Response<ApiTokenView> update(@PathVariable long id,
+                                         @RequestBody ApiTokenUpdateInput input) {
+        return Response.builderSuccess(
+                apiTokenService.update(id, OperatorContext.currentOperatorId(), input));
+    }
+
+    @PostMapping("/{id}/rotate")
+    public Response<ApiTokenCreated> rotate(@PathVariable long id) {
+        return Response.builderSuccess(
+                apiTokenService.rotate(id, OperatorContext.currentOperatorId()));
+    }
+
     @DeleteMapping("/{id}/revoke")
     public Response<Void> revoke(@PathVariable long id) {
         apiTokenService.revoke(id, OperatorContext.currentOperatorId());

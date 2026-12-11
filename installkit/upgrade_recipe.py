@@ -670,9 +670,14 @@ def cmd_probe(args):
             # mock serving-door ledger: advisory card reachability
             # check after the rollout, so an upgrade that changes the web image
             # or the mock keys reports the door state instead of leaving the
-            # URL card silently pointing at a firewalled traffic port.
+            # URL card silently pointing at a firewalled traffic port. The
+            # upgrade converges the untouched factory card exactly like the
+            # first install does — an upgrade that adds the web entry door must
+            # stop advertising the firewalled traffic port, and only a row still
+            # holding the factory default is ever moved.
             try:
-                mock_door.cmd_check(argparse.Namespace(repo_root=str(REPO_ROOT), strict=False))
+                mock_door.cmd_check(argparse.Namespace(repo_root=str(REPO_ROOT), strict=False,
+                                                       converge=True))
             except Exception as e:  # never let the ledger break the probe verdict
                 print("mock door ledger skipped: %s" % e)
             return 0

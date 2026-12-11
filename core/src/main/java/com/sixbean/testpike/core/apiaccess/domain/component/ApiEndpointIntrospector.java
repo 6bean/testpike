@@ -68,6 +68,46 @@ public final class ApiEndpointIntrospector {
         return httpMethod + " " + pathPattern;
     }
 
+    /** One path variable segment, with or without a regex body. */
+    private static final java.util.regex.Pattern PATH_VARIABLE =
+            java.util.regex.Pattern.compile("\\{[^/}]+}");
+
+    /**
+     * Handle of one endpoint with every path variable segment reduced to {@code {}}.
+     *
+     * <p>Two sides name the same route independently — a registry row may write
+     * {@code /internal/documents/{taskId}/extraction} while the live mapping declares
+     * {@code {id}} — so a comparison on the literal text alone loses perfectly real routes.
+     * Shape is the part both sides agree on.
+     *
+     * @param httpMethod  declared HTTP method
+     * @param pathPattern path pattern with placeholders intact
+     * @return shape handle, null when either part is missing
+     */
+    public static String shapeKey(String httpMethod, String pathPattern) {
+        if (httpMethod == null || pathPattern == null) {
+            return null;
+        }
+        return httpMethod.trim() + " " + PATH_VARIABLE.matcher(pathPattern.trim()).replaceAll("{}");
+    }
+
+    /**
+     * Shape handle of an already composed {@code METHOD path} key.
+     *
+     * @param endpointKey composed key as produced by {@link #endpointKey(String, String)}
+     * @return shape handle, null when the key has no method/path split
+     */
+    public static String shapeKey(String endpointKey) {
+        if (endpointKey == null) {
+            return null;
+        }
+        int split = endpointKey.indexOf(' ');
+        if (split <= 0) {
+            return null;
+        }
+        return shapeKey(endpointKey.substring(0, split), endpointKey.substring(split + 1));
+    }
+
     /**
      * Introspect one handler method.
      *

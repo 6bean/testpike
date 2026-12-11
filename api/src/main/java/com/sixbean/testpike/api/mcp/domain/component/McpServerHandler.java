@@ -1,5 +1,7 @@
 package com.sixbean.testpike.api.mcp.domain.component;
 
+import com.sixbean.testpike.api.mcp.infrastructure.remote.McpCapabilityDiscoveryClient;
+import com.sixbean.testpike.api.mcp.infrastructure.remote.McpCapabilityInvokeClient;
 import com.sixbean.testpike.api.mcp.infrastructure.remote.McpInvocationRemoteInput;
 import com.sixbean.testpike.api.mcp.infrastructure.remote.McpCaller;
 import com.sixbean.testpike.api.mcp.infrastructure.remote.McpToolGateway;
@@ -17,8 +19,10 @@ import reactor.core.publisher.Mono;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.MissingResourceException;
 import java.util.Map;
 import java.util.Optional;
+import java.util.ResourceBundle;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.stream.Collectors;
@@ -31,8 +35,16 @@ public class McpServerHandler implements McpStatelessServerHandler {
     
     private static final String JOB_PREFIX = "mcp:";
 
+    /** Single dictionary of the sentences keyed refusals from the read door render with. */
+    private static final String READ_REFUSAL_BUNDLE = "locales.api-access-read";
+
  
     private static final String TOOL_NOT_FOUND = "Tool not found, or access forbidden for the presented API token";
+
+    /** One registered route that calls any capability by its stable key. */
+    static final String TOOL_INVOKE_CAPABILITY = "invoke_capability";
+    private static final String ARG_CAPABILITY_KEY = "capability_key";
+    private static final String ARG_ARGUMENTS = "arguments";
 
     private final McpToolCatalog catalog;
     private final McpToolVisibilityFilter visibilityFilter;
@@ -43,13 +55,17 @@ public class McpServerHandler implements McpStatelessServerHandler {
     private final McpToolGateway gateway;
     private final IdempotentGuard idempotentGuard;
     private final ToolInvocationRecordClient recordClient;
+    private final McpCapabilityDiscoveryClient discoveryClient;
+    private final McpCapabilityInvokeClient invokeClient;
 
     public McpServerHandler(McpToolCatalog catalog, McpToolVisibilityFilter visibilityFilter,
                             McpPassThroughToolRegistry passThroughRegistry,
                             McpJsonMapper jsonMapper, JsonSchemaValidator schemaValidator,
                             BooleanSupplier readonlySupplier, McpToolGateway gateway,
                             IdempotentGuard idempotentGuard,
-                            ToolInvocationRecordClient recordClient) {
+                            ToolInvocationRecordClient recordClient,
+                            McpCapabilityDiscoveryClient discoveryClient,
+                            McpCapabilityInvokeClient invokeClient) {
         this.catalog = catalog;
         this.visibilityFilter = visibilityFilter;
         this.passThroughRegistry = passThroughRegistry;
@@ -59,6 +75,8 @@ public class McpServerHandler implements McpStatelessServerHandler {
         this.gateway = gateway;
         this.idempotentGuard = idempotentGuard;
         this.recordClient = recordClient;
+        this.discoveryClient = discoveryClient;
+        this.invokeClient = invokeClient;
     }
 
     @Override
@@ -104,16 +122,37 @@ public class McpServerHandler implements McpStatelessServerHandler {
         List<McpSchema.Tool> tools = visibleDefinitions(principal.get()).stream()
                 .map(this::toSchemaTool)
                 .toList();
+        if (tools.isEmpty()) {
+            // Silent-zero faces were the reported symptom: the empty list is honestly empty,
+            // but the caller still needs the actionable reason, so the result carries a
+            // _meta hint naming the grants, the served families and the repair path.
+            return Mono.just(success(request, new McpSchema.ListToolsResult(tools, null,
+                    Map.of("testPike/empty-face", emptyFaceHint(principal.get())))));
+        }
         return Mono.just(success(request, new McpSchema.ListToolsResult(tools, null)));
     }
 
+    private String emptyFaceHint(McpPrincipal principal) {
+        String families = java.util.stream.Stream.concat(
+                        passThroughRegistry.tools().stream()
+                                .map(t -> t.definition().requiredScope()),
+                        catalog.all().stream().map(McpToolDefinition::requiredScope))
+                .distinct().sorted().collect(java.util.stream.Collectors.joining(", "));
+        return "granted scopes [" + String.join(", ", principal.scopes())
+                + "] address none of the served scope families [" + families
+                + "]. Grant a family scope or the mcp.* wildcard to this API token"
+                + " (console: API Token view/edit) and retry tools/list.";
+    }
+
     private List<McpToolDefinition> visibleDefinitions(McpPrincipal principal) {
-        // Static registry plus the catalog-derived family, both through the same filter: a scope that
-        // cannot see reads sees neither, and a read-only token sees no writes in either list.
+        // Static registry plus the catalog-derived family, all through the same filter: a scope that
+        // cannot see reads sees neither, a read-only token sees no writes in either list, and a
+        // token pinned to checked tools sees the scope expansion intersected with that pin.
         List<McpToolDefinition> dynamic = passThroughRegistry.tools().stream()
                 .map(McpPassThroughToolRegistry.PassThroughTool::definition)
                 .toList();
-        return visibilityFilter.visibleFor(principal.scopes(), readonlySupplier.getAsBoolean(), dynamic);
+        return visibilityFilter.visibleFor(principal.scopes(), readonlySupplier.getAsBoolean(),
+                dynamic, principal.tools());
     }
 
     /** Name resolution across both sources (the registry first: its names are generated). */
@@ -170,7 +209,17 @@ public class McpServerHandler implements McpStatelessServerHandler {
         McpSchema.CallToolRequest call = jsonMapper.convertValue(request.params(), McpSchema.CallToolRequest.class);
         Set<String> visible = visibleDefinitions(principal.get()).stream()
                 .map(McpToolDefinition::name).collect(Collectors.toSet());
-        Optional<McpToolDefinition> definition = resolveDefinition(call.name())
+        Optional<McpToolDefinition> resolvable = resolveDefinition(call.name());
+        if (resolvable.isPresent() && !visible.contains(call.name())
+                && principal.get().tools() != null && !principal.get().tools().contains(call.name())) {
+            // The tool exists and the scopes would reach it; only this token's checked-tool pin
+            // hides it, so the refusal names the tool and the fix path (reported gap 3, R63)
+            // on both locale tracks like every other in-session MCP copy.
+            return Mono.just(error(request, McpSchema.ErrorCodes.METHOD_NOT_FOUND,
+                    McpReceiptCopy.allowlistRefusal(call.name(), org.springframework.context.i18n
+                            .LocaleContextHolder.getLocale().toLanguageTag())));
+        }
+        Optional<McpToolDefinition> definition = resolvable
                 .filter(d -> visible.contains(d.name()));
         if (definition.isEmpty()) {
             return Mono.just(error(request, McpSchema.ErrorCodes.METHOD_NOT_FOUND, TOOL_NOT_FOUND));
@@ -185,17 +234,31 @@ public class McpServerHandler implements McpStatelessServerHandler {
         String idempotencyKey = McpIdempotencyKey.resolve(ctx, supplied);
         Map<String, Object> arguments = McpIdempotencyKey.withoutTransportKeys(supplied);
 
+        return dispatchResolvedTool(request, principal.get(), tool, arguments, idempotencyKey);
+    }
+
+    /**
+     * Run one resolved tool through the single tool route.
+     *
+     * <p>Both entry paths end here: a direct tools/call, and a key-addressed call that core routes
+     * back by tool name. Keeping one route means a write keeps exactly one execution path — the one
+     * that owns its idempotency guard, its gateway call, its draft ticket and its invocation record.
+     */
+    private Mono<McpSchema.JSONRPCResponse> dispatchResolvedTool(McpSchema.JSONRPCRequest request,
+                                                                 McpPrincipal principal,
+                                                                 McpToolDefinition tool,
+                                                                 Map<String, Object> arguments,
+                                                                 String idempotencyKey) {
         String schemaError = validateArguments(tool, arguments);
         if (schemaError != null) {
             return Mono.just(error(request, McpSchema.ErrorCodes.INVALID_PARAMS,
                     "Arguments do not match the tool input schema: " + schemaError));
         }
 
-
-        long userId = principal.get().userId();
-        Long tokenId = principal.get().tokenId();
+        long userId = principal.userId();
+        Long tokenId = principal.tokenId();
         // GA1: owner id + token project pin travel together to the gateway gates.
-        McpCaller caller = new McpCaller(userId, principal.get().projectScope());
+        McpCaller caller = new McpCaller(userId, principal.projectScope());
         Optional<McpPassThroughToolRegistry.PassThroughTool> passThrough =
                 passThroughRegistry.byName(tool.name());
         if (passThrough.isPresent()) {
@@ -212,6 +275,27 @@ public class McpServerHandler implements McpStatelessServerHandler {
                 log.warn("MCP pass-through read tool failed tool={} err={}", tool.name(), ex.getMessage());
                 recordCall(userId, tokenId, tool.name(), arguments, start, ex.getMessage());
                 return Mono.just(success(request, errorResult(ex.getMessage())));
+            }
+        }
+        if (TOOL_INVOKE_CAPABILITY.equals(tool.name())) {
+            // Key addressing answers through core's single authority gate: this face asks which
+            // channel runs the addressed capability, then either executes the read route named by
+            // the verdict or hands the plain-language answer back untouched.
+            return dispatchInvokeCapability(request, principal, arguments, userId, tokenId, idempotencyKey);
+        }
+        if (McpToolCatalog.SCOPE_DISCOVER.equals(tool.requiredScope())) {
+            // Discovery answers come straight from the registry behind core's doors: the local
+            // snapshot carries neither the domain nor the page anchor these tools are asked for.
+            long start = System.nanoTime();
+            List<String> scopes = principal.scopes();
+            try {
+                String json = discoveryClient.serve(tool.name(), arguments, scopes);
+                recordCall(userId, tokenId, tool.name(), arguments, start, null);
+                return Mono.just(success(request, toolResult(toContentMap(json))));
+            } catch (RuntimeException ex) {
+                log.warn("MCP capability discovery tool failed tool={} err={}", tool.name(), ex.getMessage());
+                recordCall(userId, tokenId, tool.name(), arguments, start, ex.getMessage());
+                return Mono.just(success(request, errorResult(discoveryFailure(tool.name(), arguments, ex))));
             }
         }
         if (McpToolCatalog.TOOL_TOKENS_USAGE.equals(tool.name())) {
@@ -234,6 +318,13 @@ public class McpServerHandler implements McpStatelessServerHandler {
                 recordCall(userId, tokenId, tool.name(), arguments, start, ex.getMessage());
                 return Mono.just(success(request, errorResult(ex.getMessage())));
             }
+        }
+        if (!gateway.routes(tool.name())) {
+            // A registry-backed row this face does not run itself: the advertised name must stay
+            // callable, so it rides core's single key-addressed door -- the same authority that
+            // answers invoke_capability -- instead of falling off the legacy route table into an
+            // unknown-tool dead end (the reported gap).
+            return dispatchCapabilityByName(request, principal, tool, arguments, userId, tokenId);
         }
         if (tool.writeTool()) {
             if (idempotencyKey == null) {
@@ -271,6 +362,200 @@ public class McpServerHandler implements McpStatelessServerHandler {
 
 
     
+    /**
+     * Route one key-addressed call through core's single invoke door. The door owns resolution,
+     * scopes, exposure and the read channel; this face only renders the answer it returns, so a
+     * read performed here cannot diverge from a read performed anywhere else.
+     */
+    private Mono<McpSchema.JSONRPCResponse> dispatchInvokeCapability(McpSchema.JSONRPCRequest request,
+                                                                     McpPrincipal principal,
+                                                                     Map<String, Object> arguments,
+                                                                     long userId, Long tokenId,
+                                                                     String idempotencyKey) {
+        Object rawKey = arguments.get(ARG_CAPABILITY_KEY);
+        String capabilityKey = rawKey == null ? "" : String.valueOf(rawKey).trim();
+        long start = System.nanoTime();
+        McpCapabilityInvokeClient.Invocation answer;
+        try {
+            answer = invokeClient.invoke(capabilityKey, innerArguments(arguments),
+                    principal.scopes(), firstProjectPin(principal.projectScope()), userId, null);
+        } catch (RuntimeException ex) {
+            log.warn("MCP capability invoke failed key={} err={}", capabilityKey, ex.getMessage());
+            recordCall(userId, tokenId, TOOL_INVOKE_CAPABILITY, arguments, start, ex.getMessage());
+            return Mono.just(success(request, errorResult(invokeVerdictFailure(capabilityKey, ex))));
+        }
+        if (McpCapabilityInvokeClient.Invocation.ACTION_READ.equals(answer.action())) {
+            if (!answer.served()) {
+                recordCall(userId, tokenId, TOOL_INVOKE_CAPABILITY, arguments, start, answer.reason());
+                return Mono.just(success(request, errorResult(readBlocked(capabilityKey, answer))));
+            }
+            recordCall(userId, tokenId, TOOL_INVOKE_CAPABILITY, arguments, start, null);
+            return Mono.just(success(request, toolResult(toContentMap(answer.dataJson()))));
+        }
+        if (McpCapabilityInvokeClient.Invocation.ACTION_TOOL_NAME.equals(answer.action())) {
+            Optional<McpToolDefinition> named = routableToolByName(capabilityKey, principal);
+            if (named.isPresent()) {
+                // The named tool is the one door that owns this write: it carries the idempotency
+                // guard and answers with the draft ticket that the caller confirms through the
+                // existing confirm door, so the key address never grows a write executor of its own.
+                return dispatchResolvedTool(request, principal, named.get(),
+                        innerArguments(arguments), idempotencyKey);
+            }
+        }
+        // Data-changing and refused answers both end here unless the named tool is reachable: nothing
+        // runs on the addressing face itself. The message core returned already names the tool route
+        // or the reason, so it is passed on unchanged rather than rephrased into a second wording of
+        // the same rule.
+        recordCall(userId, tokenId, TOOL_INVOKE_CAPABILITY, arguments, start, answer.message());
+        return Mono.just(success(request, errorResult(answer.message())));
+    }
+
+    /**
+     * Run one by-name call of a registry row through core's single key-addressed door. One door,
+     * one answer shape: a served read renders the door payload, a blocked read keeps the recovery
+     * pointers, a refusal keeps core's reason. The tool-name verdict needs special handling here --
+     * it points back at the name that just arrived, so answering it verbatim would be the dead end
+     * this branch exists to remove.
+     */
+    private Mono<McpSchema.JSONRPCResponse> dispatchCapabilityByName(McpSchema.JSONRPCRequest request,
+                                                                     McpPrincipal principal,
+                                                                     McpToolDefinition tool,
+                                                                     Map<String, Object> arguments,
+                                                                     long userId, Long tokenId) {
+        long start = System.nanoTime();
+        McpCapabilityInvokeClient.Invocation answer;
+        try {
+            answer = invokeClient.invoke(tool.name(), arguments, principal.scopes(),
+                    firstProjectPin(principal.projectScope()), userId, null);
+        } catch (RuntimeException ex) {
+            log.warn("MCP by-name capability call failed tool={} err={}", tool.name(), ex.getMessage());
+            recordCall(userId, tokenId, tool.name(), arguments, start, ex.getMessage());
+            return Mono.just(success(request, errorResult(invokeVerdictFailure(tool.name(), ex))));
+        }
+        if (McpCapabilityInvokeClient.Invocation.ACTION_READ.equals(answer.action())) {
+            if (!answer.served()) {
+                recordCall(userId, tokenId, tool.name(), arguments, start, answer.reason());
+                return Mono.just(success(request, errorResult(readBlocked(tool.name(), answer))));
+            }
+            recordCall(userId, tokenId, tool.name(), arguments, start, null);
+            return Mono.just(success(request, toolResult(toContentMap(answer.dataJson()))));
+        }
+        if (McpCapabilityInvokeClient.Invocation.ACTION_TOOL_NAME.equals(answer.action())) {
+            // Verdict loopback guard: the named route is this very call, so the answer states the
+            // write rule and the channels that exist on this face instead of recursing.
+            recordCall(userId, tokenId, tool.name(), arguments, start, answer.message());
+            return Mono.just(success(request, errorResult(namedWriteGuidance(tool))));
+        }
+        recordCall(userId, tokenId, tool.name(), arguments, start, answer.message());
+        return Mono.just(success(request, errorResult(answer.message())));
+    }
+
+    /**
+     * A by-name write is refused with the channel that settles writes, not with a pointer back at
+     * the call that arrived: the agent already holds this tool name, so the refusal explains the
+     * rule and the entries that work today (the draft confirmation tool, the discovery calls) and
+     * where the change lands meanwhile.
+     */
+    private static String namedWriteGuidance(McpToolDefinition tool) {
+        return "Tool '" + tool.name() + "' changes data, so this face never runs it inline: a write"
+                + " settles through a draft ticket confirmed with the mcp.review.confirm tool, and no"
+                + " draft channel is registered for this tool name yet. Apply the change on the"
+                + " platform's case pages in the meantime, or ask an operator to register a draft"
+                + " route for this capability; call describe_capability to see what this name"
+                + " exposes today.";
+    }
+
+    /**
+     * The named tool a key-addressed write is routed back to, or empty when this face cannot reach
+     * it. The name must resolve to a tool the presented token can see, and the addressing route
+     * itself is never returned: it would call itself with the same key.
+     */
+    private Optional<McpToolDefinition> routableToolByName(String name, McpPrincipal principal) {
+        if (name == null || name.isBlank() || TOOL_INVOKE_CAPABILITY.equals(name)) {
+            return Optional.empty();
+        }
+        Set<String> visible = visibleDefinitions(principal).stream()
+                .map(McpToolDefinition::name).collect(Collectors.toSet());
+        return resolveDefinition(name).filter(definition -> visible.contains(definition.name()));
+    }
+
+    /**
+     * A read that answered but ran nothing must leave the caller able to act: name the key and the
+     * route, say why nothing ran, and point at the calls that show what the key exposes today.
+     * A refusal that travels keyed (the unparseable-answer shape) is rendered here from the
+     * consumer-side dictionary, so the agent-facing wording stays English on this technical face
+     * without either service carrying a second literal of the same sentence.
+     */
+    private static String readBlocked(String capabilityKey,
+                                      McpCapabilityInvokeClient.Invocation answer) {
+        String endpoint = answer.endpointKey() == null || answer.endpointKey().isBlank()
+                ? "its declared route" : answer.endpointKey();
+        String reason = answer.reason() == null || answer.reason().isBlank()
+                ? keyedReason(answer.refusal()) : answer.reason();
+        return "Capability '" + capabilityKey + "' did not run on " + endpoint + ": " + reason
+                + ". Retry once; if it repeats, call describe_capability for this key to see the"
+                + " scope and route it exposes today, and list_capabilities for the keys this token"
+                + " may address.";
+    }
+
+    /**
+     * Render a keyed refusal's sentence from the single dictionary of this face. An unregistered
+     * key still names itself rather than collapsing to the no-reason wording, so a missing entry
+     * reads as a gap in this file instead of a silent blank.
+     */
+    private static String keyedReason(com.sixbean.testpike.common.exception.RefusalKey refusal) {
+        if (refusal == null || refusal.key() == null || refusal.key().isBlank()) {
+            return "the read channel gave no reason";
+        }
+        try {
+            String pattern = ResourceBundle.getBundle(READ_REFUSAL_BUNDLE).getString(refusal.key());
+            Object[] params = refusal.params() == null ? new Object[0]
+                    : java.util.Arrays.stream(refusal.params())
+                            .map(value -> value == null ? "" : String.valueOf(value))
+                            .toArray();
+            return new java.text.MessageFormat(pattern).format(params);
+        } catch (MissingResourceException ex) {
+            return "the read channel refused with unregistered key " + refusal.key();
+        }
+    }
+
+    /** Inner argument bag of the addressed capability; absent means the capability takes none. */
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> innerArguments(Map<String, Object> arguments) {
+        Object inner = arguments.get(ARG_ARGUMENTS);
+        return inner instanceof Map<?, ?> map ? (Map<String, Object>) map : Map.of();
+    }
+
+    /** First numeric project pin of the token, or null when the token is unrestricted. */
+    private static Long firstProjectPin(List<String> projectScope) {
+        if (projectScope == null) {
+            return null;
+        }
+        for (String entry : projectScope) {
+            if (entry == null || entry.isBlank()) {
+                continue;
+            }
+            try {
+                return Long.valueOf(entry.trim());
+            } catch (NumberFormatException ignored) {
+                // A pin that is not a number carries no project for this call; skip it.
+            }
+        }
+        return null;
+    }
+
+    /**
+     * A verdict door failure must leave the caller able to act: name the key, say what failed, and
+     * point at the calls that show working keys.
+     */
+    private static String invokeVerdictFailure(String capabilityKey, RuntimeException ex) {
+        String key = capabilityKey.isBlank() ? "(empty)" : capabilityKey;
+        return "Capability '" + key + "' could not be routed ("
+                + (ex.getMessage() == null ? "no reason returned" : ex.getMessage())
+                + "). Retry the same call; if it keeps failing, call list_capabilities to confirm the"
+                + " key still exists, and check that the core service behind core.base-url is reachable.";
+    }
+
     private void recordCall(long actorId, Long apiTokenId, String toolName,
                             Map<String, Object> arguments, long startNanos, String error) {
         long durationMs = (System.nanoTime() - startNanos) / 1_000_000;
@@ -327,6 +612,26 @@ public class McpServerHandler implements McpStatelessServerHandler {
     private McpSchema.CallToolResult errorResult(String message) {
         return new McpSchema.CallToolResult(
                 List.of(new McpSchema.TextContent("Execution failed: " + (message == null ? "unknown error" : message))), true);
+    }
+
+    /**
+     * A discovery refusal must leave the agent able to act: name the key that was asked for, say why
+     * it was refused, and point at the two calls that produce a working key. A bare "not found"
+     * leaves the caller guessing, which is the very state this family exists to remove.
+     */
+    private static String discoveryFailure(String toolName, Map<String, Object> arguments,
+                                           RuntimeException ex) {
+        Object key = arguments.get("capabilityKey");
+        if (key != null && !String.valueOf(key).isBlank()) {
+            return "Capability '" + key + "' is not addressable with this token: no active capability row"
+                    + " carries that key, or none of the scopes this token holds grants it. Call"
+                    + " search_capabilities with a keyword of the name you meant, or list_capabilities to see"
+                    + " the keys this token may address.";
+        }
+        return "Capability call " + toolName + " could not be answered by the platform registry ("
+                + (ex.getMessage() == null ? "no reason returned" : ex.getMessage())
+                + "). Retry the same call; if it keeps failing, check that the core service behind"
+                + " core.base-url is reachable.";
     }
 
 

@@ -166,9 +166,11 @@ class KnowledgeVectorStoreTest {
         assertTrue(e.getMessage().contains("knowledge.tp_knowledge_chunk")
                         && e.getMessage().contains("999")
                         && e.getMessage().contains(String.valueOf(embeddingProperties.getDimension()))
-                        && e.getMessage().contains("rebuild"),
-                "fail-fast names table/expected/actual/rebuild guidance (never silently writes "
-                        + "wrong-dimension vectors): " + e.getMessage());
+                        && e.getMessage().contains("rebuild")
+                        && e.getMessage().contains("chain_slot.py align-vector"),
+                "fail-fast names table/expected/actual/rebuild guidance plus the on-disk repair"
+                        + " channel (a pointer to the endpoint would be a fake path while"
+                        + " startup is blocked): " + e.getMessage());
 
         KnowledgeVectorStoreConfig.assertEmbeddingColumnDimension(
                 jdbcTemplate, "knowledge", "tp_knowledge_chunk", embeddingProperties.getDimension());

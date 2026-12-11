@@ -41,6 +41,7 @@ def _free_port():
 class _Door(BaseHTTPRequestHandler):
     """Configurable MCP door; class attrs injected per test via partial subclass."""
     accept_token = None      # None = no auth gate at all (answers everything)
+    tools_list = None        # None = door answers tools/list with a non-empty face
     log_message = lambda self, *a: None
 
     def do_POST(self):
@@ -64,9 +65,14 @@ class _Door(BaseHTTPRequestHandler):
             body = json.loads(raw or b"{}")
         except ValueError:
             body = {}
-        reply = json.dumps({"jsonrpc": "2.0", "id": body.get("id", 1),
-                            "result": {"protocolVersion": "2025-03-26",
-                                       "serverInfo": {"name": "fake-door"}}}).encode()
+        if body.get("method") == "tools/list":
+            face = self.tools_list if self.tools_list is not None else [{"name": "case.search"}]
+            payload = {"jsonrpc": "2.0", "id": body.get("id", 2), "result": {"tools": face}}
+        else:
+            payload = {"jsonrpc": "2.0", "id": body.get("id", 1),
+                       "result": {"protocolVersion": "2025-03-26",
+                                  "serverInfo": {"name": "fake-door"}}}
+        reply = json.dumps(payload).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(reply)))
@@ -74,11 +80,34 @@ class _Door(BaseHTTPRequestHandler):
         self.wfile.write(reply)
 
 
-def _serve(accept_token):
-    handler = type("Door", (_Door,), {"accept_token": accept_token})
+def _serve(accept_token, tools_list=None):
+    handler = type("Door", (_Door,), {"accept_token": accept_token, "tools_list": tools_list})
     srv = HTTPServer(("127.0.0.1", _free_port()), handler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return srv, "http://127.0.0.1:%d" % srv.server_address[1]
+
+
+def test_authed_handshake_with_empty_visible_face_is_empty_tools():
+    # The token authenticates yet the tool face lists zero rows: the report must name
+    # the empty-visible-set verdict instead of folding it into a plain "ok".
+    srv, base = _serve("good-token", tools_list=[])
+    try:
+        out = doctor.mcp_handshake(base, token="good-token")
+        assert out["deny"] == "ok", out
+        assert out["authed"] == "ok", out
+        assert out["status"] == "empty-tools", out
+        assert "scope" in out["detail"], out
+    finally:
+        srv.shutdown()
+
+
+def test_authed_handshake_with_visible_tools_stays_ok():
+    srv, base = _serve("good-token", tools_list=[{"name": "case.search"}])
+    try:
+        out = doctor.mcp_handshake(base, token="good-token")
+        assert out["status"] == "ok", out
+    finally:
+        srv.shutdown()
 
 
 def test_deny_shape_ok_and_authed_handshake_ok():

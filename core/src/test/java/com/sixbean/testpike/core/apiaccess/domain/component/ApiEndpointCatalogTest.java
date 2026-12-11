@@ -126,4 +126,51 @@ class ApiEndpointCatalogTest {
         Method method = type.getDeclaredMethod(methodName, params);
         return new HandlerMethod(type.getDeclaredConstructor().newInstance(), method);
     }
+
+    /**
+     * Path variable names are a local choice of each side: a registry row that says
+     * {@code {taskId}} addresses the same route a live mapping declares as {@code {id}}.
+     * A lookup keyed on the literal text alone loses that route, and a lost route is
+     * reported as a write.
+     */
+    @Test
+    void placeholderNamesDoNotHideAnEndpoint() throws Exception {
+        Map<RequestMappingInfo, HandlerMethod> handlers = new LinkedHashMap<>();
+        handlers.put(mappingWithMethods("/internal/documents/{id}/extraction", RequestMethod.GET),
+                handler(ApiAccessFixtureController.class, "dictionary"));
+        Map<String, ApiEndpointSpec> catalog = ApiEndpointCatalog.describe(handlers);
+
+        ApiEndpointSpec resolved = ApiEndpointCatalog.lookup(catalog,
+                "GET /internal/documents/{taskId}/extraction");
+
+        assertNotNull(resolved, "the route is present; only the placeholder name differs");
+        assertEquals("GET /internal/documents/{id}/extraction", resolved.key());
+        assertFalse(resolved.writeClass(), "a GET route stays a read whatever its placeholder is called");
+    }
+
+    /** Exact keys keep winning over the shape match. */
+    @Test
+    void exactKeyStillWins() throws Exception {
+        Map<RequestMappingInfo, HandlerMethod> handlers = new LinkedHashMap<>();
+        handlers.put(mappingWithMethods("/internal/documents/{id}/extraction", RequestMethod.GET),
+                handler(ApiAccessFixtureController.class, "dictionary"));
+        Map<String, ApiEndpointSpec> catalog = ApiEndpointCatalog.describe(handlers);
+
+        ApiEndpointSpec resolved = ApiEndpointCatalog.lookup(catalog,
+                "GET /internal/documents/{id}/extraction");
+
+        assertNotNull(resolved);
+        assertEquals("GET /internal/documents/{id}/extraction", resolved.key());
+    }
+
+    /** A route that is genuinely absent stays absent: no shape match may invent one. */
+    @Test
+    void unknownRouteStaysUnknown() throws Exception {
+        Map<RequestMappingInfo, HandlerMethod> handlers = new LinkedHashMap<>();
+        handlers.put(mappingWithMethods("/internal/documents/{id}/extraction", RequestMethod.GET),
+                handler(ApiAccessFixtureController.class, "dictionary"));
+        Map<String, ApiEndpointSpec> catalog = ApiEndpointCatalog.describe(handlers);
+
+        assertEquals(null, ApiEndpointCatalog.lookup(catalog, "GET /internal/documents/{taskId}/cancel"));
+    }
 }

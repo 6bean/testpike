@@ -56,6 +56,34 @@ def _cancel_at(page, x, y):
         [x, y])
 
 
+def _wait_strip_settled(page, cap_ms=4000):
+    """Hold the geometry read until the strip's rect stops moving.
+
+    The dock reports visible while its slide-in transition is still running:
+    the handle then sits hundreds of px away from its settled spot, so a
+    coordinate-based double-click aims at stale geometry and misses the
+    handle entirely (the reset never fires and the dragged width stays
+    persisted — measured mid-flight x=1543 vs settled x=1100, ~336ms).
+    Bounded rAF poll: four consecutive identical reads, cap keeps it from
+    hanging; the hard assertions afterwards still decide the verdict.
+    """
+    page.evaluate(
+        """([cap]) => new Promise((done) => {
+          const el = document.querySelector('[data-test="chat-dock-resize"]');
+          const read = () => { const r = el.getBoundingClientRect();
+            return [Math.round(r.x), Math.round(r.width)]; };
+          let prev = read(); let same = 0; const t0 = performance.now();
+          const step = () => {
+            const now = read();
+            same = (now[0] === prev[0] && now[1] === prev[1]) ? same + 1 : 0;
+            prev = now;
+            if (same >= 4 || performance.now() - t0 > cap) return done();
+            requestAnimationFrame(step);
+          };
+          requestAnimationFrame(step);
+        })""", [cap_ms])
+
+
 def _open_dock(page):
     inject_token(page)
     page.goto(f"{BASE_URL}/#/dashboard", wait_until="domcontentloaded")
@@ -63,6 +91,7 @@ def _open_dock(page):
     page.locator(FAB).click()
     expect(page.locator(DOCK)).to_be_visible(timeout=MOUNT_BUDGET_MS)
     page.wait_for_timeout(600)  # drawer slide-in settles before geometry reads
+    _wait_strip_settled(page)  # deterministic cap on top of the fixed settle
 
 
 def test_dock_resize_cancel_never_drifts_afterwards(page, collectors):
@@ -93,7 +122,10 @@ def test_dock_resize_cancel_never_drifts_afterwards(page, collectors):
     expect(page.locator(DOCK)).to_be_visible(timeout=MOUNT_BUDGET_MS)
     assert _strip_width(page) == w_mid, "reload lost the user's own width"
     # Double-click reset CLEARS the bucket (factory default may move later;
-    # rewriting today's default into it would pin it forever).
+    # rewriting today's default into it would pin it forever). The reopen
+    # path skipped the settle the initial open gets, so wait out the slide-in
+    # before aiming the double-click (see _wait_strip_settled).
+    _wait_strip_settled(page)
     box = page.locator(STRIP).bounding_box()
     page.mouse.dblclick(box["x"] + 2, box["y"] + box["height"] / 2)
     page.wait_for_timeout(300)

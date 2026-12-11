@@ -15,16 +15,19 @@ its two verification doors (tools/mock-llm-chatstream.py):
  journaled before the provider speaks supplies them exactly for
  this window);
 2) stream-break + resend spectrum — the stub tears the TCP stream mid-answer
- on the first call only. The failed line must name the break class in
- readable words and offer the resend door; clicking it replays the ORIGINAL
- question as a NEW turn (the ledger keeps both records: two user rows),
- and the second call seals a real answer (turn+1).
+on every call while a marker file exists (the failing turn rides a variable
+number of provider attempts, so a fixed counter cannot exhaust the chain).
+The failed line must name the break class in readable words and offer the
+resend door; the marker is dropped before clicking it, so the replay of the
+ORIGINAL question lands as a NEW turn (the ledger keeps both records: two
+user rows) and seals a real answer (turn+1).
 
 Iron rules: real browser (--headless=new, zero-tolerance monitors), real
 routing chain (project-bound llm config, no client mocks), hard assertions
 only (rule 5d). Stub doors are per-instance env, so an existing sibling
 spectrum's stream stays byte-identical.
 """
+import os
 import re
 
 import pytest
@@ -190,10 +193,18 @@ def test_stream_break_line_resends_as_new_turn(page, collectors, api_client, uni
     pid = _seed(api_client, uniq, "AWAIT2")
     _set_sys_config_value("ai.chat.exec-enabled", "true")
     stub = None
+    marker = None
     try:
+        # One failing turn rides a variable number of provider attempts
+        # (ai-service window evidence: 2 and 3 calls across runs), so a fixed
+        # counter cannot exhaust the degradation chain deterministically.
+        # The marker door tears EVERY call while it exists; it is removed
+        # right before the resend click, so the resend turn streams cleanly.
+        marker = f"/tmp/testpike-t682-break-{uniq}.flag"
+        open(marker, "w").close()
         stub = _wire_stub(pid, uniq, "break", 18196,
                           {"MOCK_LLM_FIRST_FRAME_DELAY_S": "1",
-                           "MOCK_LLM_BREAK_FIRST_CALLS": "1"})
+                           "MOCK_LLM_BREAK_UNTIL_FILE": marker})
         _open_dock_on_project(page, pid)
         _send(page, ANCHOR_QUESTION)
 
@@ -208,6 +219,7 @@ def test_stream_break_line_resends_as_new_turn(page, collectors, api_client, uni
         before = _user_rows(pid)
         assert before >= 1
 
+        os.remove(marker)  # from here on the stream answers again
         resend.click()
         # Second call streams normally: the dock seals the new turn.
         expect(page.locator('[data-test="chat-dock-stop"]')).to_have_count(0, timeout=180000)
@@ -223,6 +235,13 @@ def test_stream_break_line_resends_as_new_turn(page, collectors, api_client, uni
         if stub is not None:
             stub.terminate()
             stub.wait(timeout=10)
+        if marker is not None:
+            # R57 pairing: the tear marker must not outlive the spectrum, or a
+            # later window reusing the same uniq shape would silently break.
+            try:
+                os.remove(marker)
+            except FileNotFoundError:
+                pass
         _drop_llm_rows(pid)
         purge_project(api_client, pid)
 
