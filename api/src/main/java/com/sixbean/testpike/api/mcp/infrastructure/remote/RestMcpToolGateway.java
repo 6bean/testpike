@@ -143,6 +143,12 @@ public class RestMcpToolGateway implements McpToolGateway {
         routes.put("exec.rerun_failed", this::execRerunFailedDraft);
         routes.put("report.center_generate", this::reportCenterGenerateDraft);
         routes.put("report.export", this::reportExportDraft);
+        routes.put("api.request_save", this::apiRequestSaveDraft);
+        routes.put("api.run_now", this::apiRunNowDraft);
+        routes.put("api.run_rejudge", this::apiRunRejudgeDraft);
+        routes.put("api.runset_closure_run", this::apiRunsetClosureDraft);
+        routes.put("perf.scenario_save", this::perfScenarioSaveDraft);
+        routes.put("perf.run_start", this::perfRunStartDraft);
         routes.put("mcp.review.confirm", this::reviewConfirm);
         routes.put("exec.run", this::execRun);
         routes.put("exec.status", this::execStatus);
@@ -394,7 +400,7 @@ public class RestMcpToolGateway implements McpToolGateway {
     }
 
     
-    // ===== tool-write drafts (the six catalogued write capabilities) =====
+    // ===== tool-write drafts (the twelve catalogued write capabilities) =====
     // Each entry only resolves ownership (batch row project / scope project through
     // the shared member gate), then forwards to the single generic draft door in
     // core. Receipt shape mirrors script.writeback so agents always continue with
@@ -516,6 +522,113 @@ public class RestMcpToolGateway implements McpToolGateway {
             fields.put("masked", Boolean.TRUE.equals(args.get("masked")));
         }
         return issueToolWriteDraft("report.export", projectId, fields, caller);
+    }
+
+    /**
+     * API-testing family drafts: the owning project is always resolved from the anchor
+     * row the gateway just read (collection / request / run), never from agent input, so
+     * a guessed foreign id is refused by the member gate before any draft is issued.
+     */
+    private String apiRequestSaveDraft(Map<String, Object> args, McpCaller caller) {
+        long collectionId = longArg(args, "collectionId");
+        long projectId = collectionProjectId(collectionId, caller);
+        requireProjectMember(projectId, caller);
+        Map<String, Object> fields = new LinkedHashMap<>();
+        fields.put("collectionId", collectionId);
+        fields.put("subjectName", stringArg(args, "name"));
+        fields.put("method", stringArg(args, "method"));
+        fields.put("urlPath", stringArg(args, "urlPath"));
+        passThrough(fields, args, "headersJson", "bodyText", "authJson", "assertionsJson",
+                "preconditionJson", "loopJson", "protocol");
+        return issueToolWriteDraft("api.request_save", projectId, fields, caller);
+    }
+
+    private String apiRunNowDraft(Map<String, Object> args, McpCaller caller) {
+        long requestId = longArg(args, "requestId");
+        long projectId = collectionProjectId(requestCollectionId(requestId, caller), caller);
+        requireProjectMember(projectId, caller);
+        Map<String, Object> fields = new LinkedHashMap<>();
+        fields.put("requestId", requestId);
+        passThrough(fields, args, "envId");
+        return issueToolWriteDraft("api.run_now", projectId, fields, caller);
+    }
+
+    private String apiRunRejudgeDraft(Map<String, Object> args, McpCaller caller) {
+        long runId = longArg(args, "id");
+        long projectId = collectionProjectId(
+                requestCollectionId(runRequestId(runId, caller), caller), caller);
+        requireProjectMember(projectId, caller);
+        Map<String, Object> fields = new LinkedHashMap<>();
+        fields.put("runId", runId);
+        passThrough(fields, args, "assertionsJson");
+        return issueToolWriteDraft("api.run_rejudge", projectId, fields, caller);
+    }
+
+    private String apiRunsetClosureDraft(Map<String, Object> args, McpCaller caller) {
+        long collectionId = longArg(args, "collectionId");
+        long projectId = collectionProjectId(collectionId, caller);
+        requireProjectMember(projectId, caller);
+        Map<String, Object> fields = new LinkedHashMap<>();
+        fields.put("collectionId", collectionId);
+        if (args.get("name") != null) {
+            fields.put("subjectName", String.valueOf(args.get("name")));
+        }
+        passThrough(fields, args, "envId", "interruptionMode", "requestId");
+        return issueToolWriteDraft("api.runset_closure_run", projectId, fields, caller);
+    }
+
+    /** Performance family drafts: the tool schema carries projectId, so the member gate
+     *  runs directly against it; the load gate still decides at landing (never here). */
+    private String perfScenarioSaveDraft(Map<String, Object> args, McpCaller caller) {
+        long projectId = longArg(args, "projectId");
+        requireProjectMember(projectId, caller);
+        Map<String, Object> fields = new LinkedHashMap<>();
+        fields.put("subjectName", stringArg(args, "name"));
+        passThrough(fields, args, "envId", "pressureModel", "pressureConfig", "loginStrategy",
+                "steps", "slaJson", "isolationMode", "datasetId", "engine");
+        return issueToolWriteDraft("perf.scenario_save", projectId, fields, caller);
+    }
+
+    private String perfRunStartDraft(Map<String, Object> args, McpCaller caller) {
+        long scenarioId = longArg(args, "id");
+        long projectId = longArg(args, "projectId");
+        requireProjectMember(projectId, caller);
+        Map<String, Object> fields = new LinkedHashMap<>();
+        fields.put("scenarioId", scenarioId);
+        passThrough(fields, args, "envId");
+        return issueToolWriteDraft("perf.run_start", projectId, fields, caller);
+    }
+
+    /** Anchor rows → owning ids, each through the one read door the pages ride. */
+    private long collectionProjectId(long collectionId, McpCaller caller) {
+        JsonNode collection = requireNode(call(HttpMethod.GET,
+                "/internal/apitest/collections/" + collectionId, null, RESP_NODE,
+                caller.userId()).toString());
+        return collection.path("projectId").asLong(-1);
+    }
+
+    private long requestCollectionId(long requestId, McpCaller caller) {
+        JsonNode request = requireNode(call(HttpMethod.GET,
+                "/internal/apitest/requests/" + requestId, null, RESP_NODE,
+                caller.userId()).toString());
+        return request.path("collectionId").asLong(-1);
+    }
+
+    private long runRequestId(long runId, McpCaller caller) {
+        JsonNode run = requireNode(call(HttpMethod.GET,
+                "/internal/apitest/runs/" + runId, null, RESP_NODE,
+                caller.userId()).toString());
+        return run.path("requestId").asLong(-1);
+    }
+
+    /** Optional camel arguments copied verbatim under their draft-field names. */
+    private static void passThrough(Map<String, Object> fields, Map<String, Object> args,
+                                    String... names) {
+        for (String name : names) {
+            if (args.get(name) != null) {
+                fields.put(name, args.get(name));
+            }
+        }
     }
 
     /** One shared issue hop + one receipt shape for every tool-write route (R40). */

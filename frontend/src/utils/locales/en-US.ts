@@ -544,6 +544,10 @@ credential_plaintext: 'Login recipe field "{0}" stores a plaintext credential - 
         project_scope_too_long: 'The Token project scope is too long (limit {0} characters, this one has {1}) - deselect some projects in the Restricted projects dropdown of the New API Token dialog',
         id_missing: 'The Token ID is required - start the action from the Revoke button on the target row of the API Token list',
         not_found: 'API Token with id {0} does not exist (it may already be deleted) - return to the API Token list, check the fingerprint and name, then click Revoke on the matching row',
+        login_missing: 'Your login session has expired, so the API Token cannot be viewed or updated: sign out from the avatar menu at the top right, sign in again, then return to the API Token list',
+        not_owner: 'Only your own API Tokens can be viewed or updated (this Token belongs to another account) - check the name column in the API Token list, or contact a system administrator to manage it for you',
+        edit_revoked: 'The Token "{0}" is revoked and cannot be edited or rotated: open the API Token page, click Create Token to issue a new one, and update the consumer configuration',
+        update_empty_input: 'The Token update payload is required - click Edit on the target row of the API Token list, then change the name or scopes in the dialog before submitting',
       },
     },
     delreq: {

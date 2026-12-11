@@ -64,17 +64,50 @@ def read_keys(root=None, pg=None, db=None, user=None, runner=None):
     return out
 
 
+PLANE_CLOSED = "plane-closed"
+
+
+def _is_plane_envelope(body, headers):
+    """True when a 5xx body came from the traffic plane, not from the proxy.
+
+    The plane answers every handle it has not pinned with its fail-closed
+    envelope (503 + reason_code, tagged X-TP-Mock-*). That answer is proof the
+    door forwarded the request; an nginx error page or a dead upstream carries
+    neither marker.
+    """
+    if headers is not None:
+        for name in ("X-TP-Mock-Rule-Version", "X-TP-Mock-Space", "X-TP-Mock-Rule-Stale"):
+            if headers.get(name):
+                return True
+    lowered = (body or "").lower()
+    return '"reason_code"' in lowered or '"mocked"' in lowered
+
+
 def _http_code(url, timeout=4.0):
-    """GET status, or a short error token; never raises."""
+    """GET status, a plane answer token, or a short error token; never raises.
+
+    "plane-closed" means the entry reached the traffic plane and the plane
+    answered its own fail-closed envelope: the DOOR is healthy even though the
+    status is 503. Treating that as a broken door made the ledger red on every
+    install whose stack has no rule pinned for the probe handle, and blocked the
+    card from converging onto a perfectly good entry.
+    """
     try:
         with urllib.request.urlopen(url, timeout=timeout) as resp:
-            body = resp.read(256).decode("utf-8", "replace").lower()
+            body = resp.read(512).decode("utf-8", "replace").lower()
             # an SPA shell on the mock prefix means the door never matched and
             # fell through to the history fallback: the proxy location is absent.
             if resp.status == 200 and ("<html" in body or "<!doctype html" in body):
                 return "spa-fallthrough"
             return str(resp.status)
     except urllib.error.HTTPError as e:
+        body = ""
+        try:
+            body = e.read(512).decode("utf-8", "replace")
+        except Exception:
+            body = ""
+        if 500 <= int(e.code) < 600 and _is_plane_envelope(body, e.headers):
+            return PLANE_CLOSED
         return str(e.code)
     except urllib.error.URLError:
         return "unreachable"
@@ -191,6 +224,10 @@ def verdict(keys, web_port, plane_port, probe=None, local_hosts=None):
                 lines.append("LEDGER RED: the web door exists but its mock upstream is not answering (502) — "
                              "start tp-mock-server (compose app profile) or fix TP_MOCK_UPSTREAM; until then "
                              "every card URL through this entry is dead.")
+            elif door_local == PLANE_CLOSED:
+                lines.append("LEDGER OK: cards resolve through the web door (%s — the plane answered "
+                             "its own fail-closed envelope for the probe handle, so forwarding works; "
+                             "publish a space and its stubs serve normally)." % door_local)
             elif door_local == "503":
                 ok = False
                 lines.append("LEDGER RED: the web door answers 503 — its mock upstream is not ready yet "
@@ -237,7 +274,11 @@ def plan_convergence(keys, web_port, entry_host, probe=None):
         return None, ("card address kept as configured (%s): the installer only replaces the factory "
                       "loopback default" % base)
     door = probe("http://127.0.0.1:%s%s/probe" % (web_port, prefix))
-    if door in ("unreachable", "spa-fallthrough") or door.startswith("5"):
+    if door != PLANE_CLOSED and (door in ("unreachable", "spa-fallthrough") or door.startswith("5")):
+        # A plane-closed answer is a REAL answer: the request crossed the entry
+        # and the traffic plane refused it fail-closed (no rule pinned for the
+        # probe handle). Only silence, an SPA shell or a proxy-generated 5xx
+        # means the door itself cannot serve.
         return None, ("card address left at the factory default: the web door is not serving the mock "
                       "prefix right now (%s)" % door)
     host = (entry_host or "").strip()
@@ -415,7 +456,12 @@ def _selftest():
         ({"mock.public-base-url": "http://192.0.2.10:18080", "mock.traffic.base-path": "/mocks",
           "_unreachable": False}, "18080", "18086",
          {"http://127.0.0.1:18080/mocks/probe": "503", "http://127.0.0.1:18086/": "404"}, False),
-        # 12) any other 5xx from the door (500 here) -> RED as well
+        # 12) plane answered its own fail-closed envelope (503 + reason_code):
+        #     the DOOR works and must not be painted red for it
+        ({"mock.public-base-url": "http://192.0.2.10:18080", "mock.traffic.base-path": "/mocks",
+          "_unreachable": False}, "18080", "18086",
+         {"http://127.0.0.1:18080/mocks/probe": "plane-closed", "http://127.0.0.1:18086/": "404"}, True),
+        # 13) any other 5xx from the door (500 here) -> RED as well
         ({"mock.public-base-url": "http://192.0.2.10:18080", "mock.traffic.base-path": "/mocks",
           "_unreachable": False}, "18080", "18086",
          {"http://127.0.0.1:18080/mocks/probe": "500", "http://127.0.0.1:18086/": "404"}, False),
@@ -448,6 +494,10 @@ def _selftest():
         # door answers 503 -> untouched: converging would swap one dead link for another
         ({"mock.public-base-url": FACTORY_CARD_DEFAULT, "mock.traffic.base-path": "/mocks",
           "_unreachable": False}, "192.0.2.10", {"http://127.0.0.1:18080/mocks/probe": "503"}, None),
+        # plane answered fail-closed -> converge: the door really serves the prefix
+        ({"mock.public-base-url": FACTORY_CARD_DEFAULT, "mock.traffic.base-path": "/mocks",
+          "_unreachable": False}, "192.0.2.10",
+         {"http://127.0.0.1:18080/mocks/probe": "plane-closed"}, "http://192.0.2.10:18080"),
         # door falls through to the SPA shell -> untouched
         ({"mock.public-base-url": FACTORY_CARD_DEFAULT, "mock.traffic.base-path": "/mocks",
           "_unreachable": False}, "192.0.2.10", {"http://127.0.0.1:18080/mocks/probe": "spa-fallthrough"},

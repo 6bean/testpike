@@ -127,3 +127,57 @@ def test_card_write_prefers_the_core_config_door():
         "the cache-aware door must be tried before the direct SQL fallback"
     assert "core keeps serving its cached value until it restarts" in body, \
         "the SQL fallback must say out loud that the served value lags"
+
+
+def test_plane_fail_closed_answer_counts_as_a_working_door():
+    """A 503 carrying the traffic plane's own envelope is a REAL answer.
+
+    Field report: after an upgrade the ledger said the web door was not
+    serving the mock prefix (503) and refused to converge the card, while the
+    door was in fact forwarding perfectly — the plane answers every unpinned
+    handle with its fail-closed envelope. The probe must tell a plane answer
+    apart from a proxy-generated 5xx, otherwise every fresh install keeps a
+    loopback card pointing at a firewalled port.
+    """
+    import http.server
+    import sys
+    import threading
+
+    sys.path.insert(0, str(REPO / "installkit"))
+    import mock_door
+
+    class _Plane(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802 - http.server protocol
+            body = b'{"mocked":false,"reason_code":"mock.space_snapshot_pending"}'
+            self.send_response(503)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("X-TP-Mock-Space", "probe")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            return
+
+    class _ProxyError(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802 - http.server protocol
+            self.send_error(503)
+
+        def log_message(self, *args):
+            return
+
+    servers = []
+    try:
+        for handler, want in ((_Plane, mock_door.PLANE_CLOSED), (_ProxyError, "503")):
+            srv = http.server.HTTPServer(("127.0.0.1", 0), handler)
+            servers.append(srv)
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+            got = mock_door._http_code("http://127.0.0.1:%d/mocks/probe" % srv.server_port)
+            assert got == want, "%s classified as %s, want %s" % (handler.__name__, got, want)
+    finally:
+        for srv in servers:
+            srv.shutdown()
+
+    # and the envelope detector refuses the proxy shape on its own
+    assert mock_door._is_plane_envelope('{"reason_code":"x"}', {}) is True
+    assert mock_door._is_plane_envelope("<html>503</html>", {}) is False

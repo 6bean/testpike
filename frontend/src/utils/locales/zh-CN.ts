@@ -535,6 +535,10 @@ credential_plaintext: '登录配方字段「{0}」保存了明文凭据值（共
         project_scope_too_long: 'Token 项目范围过长，最长 {0} 字（当前 {1} 字），请在「新建 API Token」弹窗的「受限项目」下拉中减少勾选的项目数量',
         id_missing: 'Token ID 不能为空：请从「API Token」列表对应行的「吊销」按钮发起操作',
         not_found: 'API Token 不存在（id={0}）：该 Token 可能已被删除，请回到「API Token」列表核对指纹与名称后，点击对应行的「吊销」重试',
+        login_missing: '登录状态已失效，无法查看或修改 API Token：请从右上角头像菜单「退出登录」后重新登录，再回到「API Token」列表操作',
+        not_owner: '只能查看或修改本人的 API Token（该 Token 属主不是当前账号）：请在「API Token」列表核对行内名称，如需代管请联系系统管理员',
+        edit_revoked: '该 Token「{0}」已吊销，无法编辑或轮换：请在「API Token」页点击「新建 Token」重新创建，并更新消费方配置',
+        update_empty_input: 'Token 编辑内容不能为空：请在「API Token」列表对应行点击「编辑」，在弹窗中修改名称与权限范围后提交',
       },
     },
     delreq: {

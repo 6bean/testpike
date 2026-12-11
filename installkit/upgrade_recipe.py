@@ -53,6 +53,7 @@ from pathlib import Path
 import host_ports
 import image_relay
 import migrate_apply
+import compose_env
 import mock_door
 import progress
 import resource_tiers
@@ -633,7 +634,8 @@ def cmd_images(args):
         print("new middleware images were not delivered — follow the recovery "
               "options printed above, then re-run the same command", file=sys.stderr)
         return 1
-    rc = subprocess.run(_compose_base() + profiles + ["build"], cwd=str(REPO_ROOT)).returncode
+    rc = subprocess.run(_compose_base() + profiles + ["build"], cwd=str(REPO_ROOT),
+                        env=compose_env.build_env()).returncode
     if rc != 0:
         print("image rebuild failed (exit %s) — the docker output above is the "
               "reason" % rc, file=sys.stderr)
@@ -646,7 +648,8 @@ def cmd_rollout(args):
         print("rolling re-create: skipped in compose substitute mode (test shape)")
         return 0
     rc = subprocess.run(_compose_base() + _profile_args(args.answers_file)
-                        + ["up", "-d"], cwd=str(REPO_ROOT)).returncode
+                        + ["up", "-d"], cwd=str(REPO_ROOT),
+                        env=compose_env.build_env()).returncode
     if rc != 0:
         print("rolling re-create failed (exit %s) — the docker output above names "
               "the service; after fixing, re-run the same command to resume" % rc,

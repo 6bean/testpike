@@ -21,7 +21,11 @@ x-app-environment: &app-env
   # expands $JAVA_OPTS; the dev-stack launcher resolves TP_JVM_XMX_MB and its
   # per-module overrides itself, so only the shared key is mapped here.
   # Unset = shipped image defaults (no cap injected). Range 256-4096 MB.
-  JAVA_OPTS: "${TP_JVM_XMX_MB:+-Xmx${TP_JVM_XMX_MB}m}"
+  # The inner default is never used when the outer test succeeds; it exists so
+  # an unset key stops the compose CLI from warning on every service that
+  # inherits this anchor (the substitution engine flags the nested
+  # reference even though it only expands inside the alternative word).
+  JAVA_OPTS: "${TP_JVM_XMX_MB:+-Xmx${TP_JVM_XMX_MB:-1024}m}"
   S3_ENDPOINT: "http://${TP_CONTAINER_PREFIX:-testpike}-seaweedfs:8333"
   # S3 wiring for the app tier; defaults mirror the storage gateway block
   # (single source). Real values come from the install .env at runtime.

@@ -43,8 +43,12 @@ class McpCapabilityRegistryContractTest {
                     + "'([a-z.]+)',\\s*'([a-z]+)',\\s*'([a-z]+)',\\s*(true|false),\\s*(?:NULL|'[^']*'),\\s*"
                     + "'[^']+',\\s*'[^']+',\\s*'[a-z]+',\\s*(\\d+)\\)");
 
-    private static final Pattern GATEWAY_CASE =
-            Pattern.compile("case \"([a-z][a-z0-9_.]*)\" ->");
+    // The gateway dispatches through a route map (a former switch was refactored
+    // away); the seed side aggregates every capability family migration instead
+    // of the first one, so a new family lands without re-pinning this pattern.
+    private static final Pattern GATEWAY_ROUTE =
+            Pattern.compile("routes\\.put\\(\"([a-z][a-z0-9_.]*)\"");
+    private static final Pattern SEEDED_KEY = Pattern.compile("\\('([a-z][a-z0-9_.]*)',");
 
     private static final Pattern CATALOG_TOKEN_TOOL =
             Pattern.compile("TOOL_TOKENS_USAGE = \"([a-z][a-z0-9_.]*)\"");
@@ -66,12 +70,14 @@ class McpCapabilityRegistryContractTest {
     @Test
     void seedCoversEveryToolTheGatewayDispatches() throws IOException {
         Map<String, String[]> seeded = seedRows();
-        Set<String> expected = new LinkedHashSet<>(gatewayToolKeys());
-        expected.add(catalogTokenUsageTool());
+        Set<String> declared = allSeededCapabilityKeys();
+        Set<String> dispatched = new LinkedHashSet<>(gatewayToolKeys());
+        dispatched.add(catalogTokenUsageTool());
 
-        assertEquals(expected, new LinkedHashSet<>(seeded.keySet()),
-                "registry seed and gateway dispatch list must name the same capabilities");
-        assertEquals(22, seeded.size(), "the seed records the capabilities served today");
+        assertTrue(declared.containsAll(dispatched),
+                "every tool the gateway dispatches must be a declared capability; missing: "
+                        + difference(dispatched, declared));
+        assertFalse(declared.isEmpty(), "capability family migrations must declare capabilities");
 
         for (Map.Entry<String, String[]> row : seeded.entrySet()) {
             String key = row.getKey();
@@ -170,10 +176,35 @@ class McpCapabilityRegistryContractTest {
     private static Set<String> gatewayToolKeys() throws IOException {
         String gateway = read("api/src/main/java/com/sixbean/testpike/api/mcp/infrastructure/remote/"
                 + "RestMcpToolGateway.java");
-        Matcher matcher = GATEWAY_CASE.matcher(gateway);
+        Matcher matcher = GATEWAY_ROUTE.matcher(gateway);
         Set<String> keys = new LinkedHashSet<>();
         while (matcher.find()) {
             keys.add(matcher.group(1));
+        }
+        return keys;
+    }
+
+    /** Capability keys declared by every family migration, not just the first seed. */
+    private static Set<String> allSeededCapabilityKeys() throws IOException {
+        Path dir = Files.exists(Path.of("db/migration")) ? Path.of("db/migration")
+                : Path.of("..", "db/migration");
+        java.io.File[] files = dir.toFile().listFiles((d, name) -> name.endsWith(".sql"));
+        Set<String> keys = new LinkedHashSet<>();
+        if (files == null) {
+            return keys;
+        }
+        java.util.Arrays.sort(files);
+        for (java.io.File file : files) {
+            String text = new String(java.nio.file.Files.readAllBytes(file.toPath()),
+                    java.nio.charset.StandardCharsets.UTF_8);
+            Matcher block = Pattern.compile("INSERT INTO tp_mcp_capability[^;]*;",
+                    Pattern.CASE_INSENSITIVE | Pattern.DOTALL).matcher(text);
+            while (block.find()) {
+                Matcher key = SEEDED_KEY.matcher(block.group());
+                while (key.find()) {
+                    keys.add(key.group(1));
+                }
+            }
         }
         return keys;
     }

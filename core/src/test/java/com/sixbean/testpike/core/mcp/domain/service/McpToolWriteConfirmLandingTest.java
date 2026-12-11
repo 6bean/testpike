@@ -4,11 +4,17 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sixbean.testpike.common.exception.ServiceException;
 import com.sixbean.testpike.core.CoreApplication;
 import com.sixbean.testpike.core.batch.api.dto.BatchDraftPayload;
+import com.sixbean.testpike.core.apitest.api.dto.ApiClosureRunDraftPayload;
+import com.sixbean.testpike.core.apitest.api.dto.ApiRejudgeDraftPayload;
+import com.sixbean.testpike.core.apitest.api.dto.ApiRequestDraftPayload;
+import com.sixbean.testpike.core.apitest.api.dto.ApiRunDraftPayload;
 import com.sixbean.testpike.core.mcp.api.dto.McpConfirmGrantTicket;
 import com.sixbean.testpike.core.mcp.api.dto.McpConfirmOutcome;
 import com.sixbean.testpike.core.mcp.domain.component.McpConfirmLandingHandler;
 import com.sixbean.testpike.core.mcp.domain.component.McpToolWriteDomains;
 import com.sixbean.testpike.core.mcp.domain.service.McpConfirmSettlementService;
+import com.sixbean.testpike.core.perf.api.dto.PerfRunStartDraftPayload;
+import com.sixbean.testpike.core.perf.api.dto.PerfScenarioDraftPayload;
 import com.sixbean.testpike.core.project.domain.service.ProjectService;
 import com.sixbean.testpike.core.report.api.dto.ReportExportDraftPayload;
 import com.sixbean.testpike.core.reportcenter.api.dto.ReportCenterDraftPayload;
@@ -32,7 +38,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Landing registry and settlement contract for the six MCP tool-write channels
+ * Landing registry and settlement contract for the twelve MCP tool-write channels
  * (real database and Redis, no mocks).
  * <p>What this class pins that the draft-channel test cannot: the Spring strategy map
  * really contains one distinct handler per tool-write domain, rejecting a drafted write
@@ -83,6 +89,28 @@ class McpToolWriteConfirmLandingTest {
         if (domain.startsWith("exec.")) {
             return objectMapper.writeValueAsString(new BatchDraftPayload(
                     ABSENT_BATCH_ID, null, null, null, INITIATOR));
+        }
+        if (domain.startsWith("api.") || domain.startsWith("perf.")) {
+            // Frozen payloads for the twelve-domain landing registry (V878 family). The
+            // reject sweep never executes landing, so absent ids are intentional: they pin
+            // that every channel settles by grant state alone, not by row existence.
+            return switch (domain) {
+                case McpToolWriteDomains.API_REQUEST_SAVE -> objectMapper.writeValueAsString(
+                        new ApiRequestDraftPayload(ABSENT_BATCH_ID, "landing-request", "GET",
+                                "/landing", null, null, null, null, null, null, null, INITIATOR));
+                case McpToolWriteDomains.API_RUN_NOW -> objectMapper.writeValueAsString(
+                        new ApiRunDraftPayload(ABSENT_BATCH_ID, null, INITIATOR));
+                case McpToolWriteDomains.API_RUN_REJUDGE -> objectMapper.writeValueAsString(
+                        new ApiRejudgeDraftPayload(ABSENT_BATCH_ID, null, INITIATOR));
+                case McpToolWriteDomains.API_RUNSET_CLOSURE_RUN -> objectMapper.writeValueAsString(
+                        new ApiClosureRunDraftPayload(ABSENT_BATCH_ID, null, null, null, null,
+                                INITIATOR));
+                case McpToolWriteDomains.PERF_SCENARIO_SAVE -> objectMapper.writeValueAsString(
+                        new PerfScenarioDraftPayload(projectId, "landing-scenario", null, null,
+                                null, null, null, null, null, null, null, INITIATOR));
+                default -> objectMapper.writeValueAsString(
+                        new PerfRunStartDraftPayload(projectId, ABSENT_BATCH_ID, null, INITIATOR));
+            };
         }
         if (McpToolWriteDomains.REPORT_CENTER_GENERATE.equals(domain)) {
             return objectMapper.writeValueAsString(new ReportCenterDraftPayload(

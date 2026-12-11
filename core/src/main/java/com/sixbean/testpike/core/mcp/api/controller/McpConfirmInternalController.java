@@ -5,6 +5,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sixbean.testpike.common.clientobject.Response;
 import com.sixbean.testpike.common.exception.BizErrorCode;
 import com.sixbean.testpike.common.exception.ServiceException;
+import com.sixbean.testpike.core.apitest.api.dto.ApiClosureRunDraftPayload;
+import com.sixbean.testpike.core.apitest.api.dto.ApiRejudgeDraftPayload;
+import com.sixbean.testpike.core.apitest.api.dto.ApiRequestDraftPayload;
+import com.sixbean.testpike.core.apitest.api.dto.ApiRunDraftPayload;
 import com.sixbean.testpike.core.audit.domain.component.OperatorContext;
 import com.sixbean.testpike.core.batch.api.dto.BatchDraftPayload;
 import com.sixbean.testpike.core.mcp.api.dto.McpConfirmDecisionInput;
@@ -65,14 +69,14 @@ public class McpConfirmInternalController {
                 input.projectId(), operator));
     }
 
-    /** Landing registry keys of the six tool-write domains (single source class). */
+    /** Landing registry keys of the twelve tool-write domains (single source class). */
     static final Set<String> TOOL_WRITE_DOMAINS =
             com.sixbean.testpike.core.mcp.domain.component.McpToolWriteDomains.ALL;
 
     private static final String WRITE_BUNDLE = "locales.mcp-tool-write";
 
     /**
-     * Generic draft door for the six tool-write capabilities: validates the domain,
+     * Generic draft door for the twelve tool-write capabilities: validates the domain,
      * assembles the typed payload the landing handler will re-read verbatim (freezing
      * the draft initiator inside it) and the three-part digest, then delegates to the
      * single settlement service. No write happens here.
@@ -133,6 +137,62 @@ public class McpConfirmInternalController {
                 digest = text("digest.report.center_generate", reportTypeLabel(input.reportType()),
                         scopeLabel(input.scopeType()),
                         text("note.report.period.bounded", input.periodStart(), input.periodEnd()));
+            }
+            case "api.request_save" -> {
+                requireField(domain, input.collectionId(), "collectionId");
+                requireField(domain, input.subjectName(), "subjectName");
+                requireField(domain, input.method(), "method");
+                requireField(domain, input.urlPath(), "urlPath");
+                payload = new ApiRequestDraftPayload(input.collectionId(), input.subjectName(),
+                        input.method(), input.urlPath(), input.headersJson(), input.bodyText(),
+                        input.authJson(), input.assertionsJson(), input.preconditionJson(),
+                        input.loopJson(), input.protocol(), operator);
+                digest = text("digest.api.request_save", input.subjectName(),
+                        String.valueOf(input.collectionId()), input.method(), input.urlPath());
+            }
+            case "api.run_now" -> {
+                requireField(domain, input.requestId(), "requestId");
+                payload = new ApiRunDraftPayload(input.requestId(), input.envId(), operator);
+                digest = text("digest.api.run_now", String.valueOf(input.requestId()),
+                        input.envId() == null ? text("note.api.run.env.default")
+                                : text("note.api.run.env", String.valueOf(input.envId())));
+            }
+            case "api.run_rejudge" -> {
+                requireField(domain, input.runId(), "runId");
+                payload = new ApiRejudgeDraftPayload(input.runId(), input.assertionsJson(),
+                        operator);
+                digest = text("digest.api.run_rejudge", String.valueOf(input.runId()),
+                        isBlank(input.assertionsJson()) ? text("note.api.rejudge.rules.stored")
+                                : text("note.api.rejudge.rules.supplied"));
+            }
+            case "api.runset_closure_run" -> {
+                requireField(domain, input.collectionId(), "collectionId");
+                payload = new ApiClosureRunDraftPayload(input.collectionId(), input.envId(),
+                        input.subjectName(), input.interruptionMode(), input.requestId(),
+                        operator);
+                digest = text("digest.api.runset_closure_run",
+                        String.valueOf(input.collectionId()),
+                        input.requestId() == null ? text("note.api.closure.full")
+                                : text("note.api.closure.from",
+                                        String.valueOf(input.requestId())));
+            }
+            case "perf.scenario_save" -> {
+                requireField(domain, input.subjectName(), "subjectName");
+                payload = new com.sixbean.testpike.core.perf.api.dto.PerfScenarioDraftPayload(
+                        input.projectId(), input.subjectName(), input.envId(),
+                        input.pressureModel(), input.pressureConfig(), input.loginStrategy(),
+                        input.steps(), input.slaJson(), input.isolationMode(),
+                        input.datasetId(), input.engine(), operator);
+                digest = text("digest.perf.scenario_save", input.subjectName(),
+                        String.valueOf(input.projectId()));
+            }
+            case "perf.run_start" -> {
+                requireField(domain, input.scenarioId(), "scenarioId");
+                payload = new com.sixbean.testpike.core.perf.api.dto.PerfRunStartDraftPayload(
+                        input.projectId(), input.scenarioId(), input.envId(), operator);
+                digest = text("digest.perf.run_start", String.valueOf(input.scenarioId()),
+                        input.envId() == null ? text("note.perf.run.env.default")
+                                : text("note.perf.run.env", String.valueOf(input.envId())));
             }
             default -> {
                 payload = new ReportExportDraftPayload(input.projectId(), input.exportReportType(),
@@ -195,6 +255,13 @@ public class McpConfirmInternalController {
     private static void requireBatchId(String domain, McpToolWriteDraftInput input) {
         if (input.batchId() == null) {
             throw missingWriteFields(domain, "batchId");
+        }
+    }
+
+    /** Generic required-field door for the V878 channels (same refusal shape as batch). */
+    private static void requireField(String domain, Object value, String field) {
+        if (value == null || String.valueOf(value).isBlank()) {
+            throw missingWriteFields(domain, field);
         }
     }
 

@@ -14,6 +14,7 @@ import resource_tiers
 import mq_vhost
 import image_relay  # image delivery for the compose stages (accelerator detour)
 import host_ports  # host-port band resolution (compose precedence, single source)
+import compose_env
 import instance_names
 import demo_seed
 
@@ -65,7 +66,10 @@ def _execute(cmd):
     override = os.environ.get("INSTALLKIT_COMPOSE_BIN", "").strip()
     if override and cmd[:2] == ["docker", "compose"]:
         cmd = [override] + cmd[2:]
-    return subprocess.run(cmd).returncode
+    # Compose warns on every build when the host lacks the buildx plugin; pin
+    # the fallback so the first-install transcript stays clean (upgrade path
+    # rides the same helper).
+    return subprocess.run(cmd, env=compose_env.build_env()).returncode
 
 
 # Output tail kept for classification: docker prints the real cause early and

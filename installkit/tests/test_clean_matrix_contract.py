@@ -8,6 +8,7 @@ profile×tier matrix becomes a declarable, plan-printable runner, and the
 failure-guide single source instead of dumping raw stderr only.
 """
 import importlib.util
+import ast
 import os
 import re
 import sys
@@ -294,14 +295,22 @@ def test_installer_third_party_imports_covered_by_requirements_file():
     for fn in os.listdir(kit):
         if not fn.endswith(".py"):
             continue
-        for line in open(os.path.join(kit, fn), encoding="utf-8"):
-            m2 = re.match(r"\s*(?:import|from)\s+([a-zA-Z_][\w.]*)", line)
-            if not m2:
+        # Parse real import statements: a line-shaped regex also matched prose
+        # inside docstrings ("from the operator ..."), which made a wording
+        # change look like a new dependency.
+        tree = ast.parse(open(os.path.join(kit, fn), encoding="utf-8").read(), filename=fn)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                names = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom):
+                names = [node.module or ""]
+            else:
                 continue
-            top = m2.group(1).split(".")[0]
-            if top in sys.stdlib_module_names or top in local_modules:
-                continue
-            external.add(top)
+            for name in names:
+                top = name.split(".")[0]
+                if not top or top in sys.stdlib_module_names or top in local_modules:
+                    continue
+                external.add(top)
     assert external == {"httpx"}, "new third-party imports must land in the declared set"
     assert {p.replace("-", "_") for p in declared} >= external
 

@@ -16,8 +16,9 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Gateway wiring for the six catalogued tool-write capabilities: each entry resolves
- * ownership first (batch row project / scope project through the shared member gate),
+ * Gateway wiring for the catalogued tool-write capabilities (twelve channels): each
+ * entry resolves ownership first (batch row project / scope project / anchor row
+ * project through the shared member gate),
  * then issues exactly one draft through the single generic core door
  * /internal/mcp-confirm/drafts/tool-write and renders the confirmation receipt.
  * Stub discipline same as RestMcpConfirmToolTest — the object under test is
@@ -241,5 +242,134 @@ class RestMcpToolWriteDraftRoutesTest {
         assertTrue(draft.body().contains("\"projectId\":13"), draft.body());
         assertTrue(draft.body().contains("\"exportReportType\":\"weekly\""), draft.body());
         assertTrue(draft.body().contains("\"masked\":true"), draft.body());
+    }
+
+    // ===== V878 family: api-testing / performance write drafts =====
+
+    private void enqueueCollection(long collectionId, long projectId) {
+        harness.core().enqueue(StubCoreHttpServer.ok(
+                "{\"id\":" + collectionId + ",\"projectId\":" + projectId + "}"));
+    }
+
+    @Test
+    void apiRequestSaveResolvesCollectionProjectThenIssuesDraft() {
+        enqueueCollection(500, 11);
+        harness.core().enqueue(StubCoreHttpServer.ok("null")); // member gate passes
+        enqueueTicket("cf-api-1");
+
+        String result = harness.gateway().invoke("api.request_save", Map.of(
+                "collectionId", 500L, "name", "Login", "method", "POST",
+                "urlPath", "/login", "bodyText", "{}"), McpCaller.unrestricted(OPERATOR));
+
+        assertEquals(3, harness.core().callCount(), "collection read + gate + one draft hop");
+        assertEquals("GET", harness.core().call(0).method());
+        assertEquals("/internal/apitest/collections/500", harness.core().call(0).path());
+        StubCoreHttpServer.RecordedCall draft = harness.core().call(2);
+        assertEquals(DRAFT_PATH, draft.path());
+        assertTrue(draft.body().contains("\"domain\":\"api.request_save\""), draft.body());
+        assertTrue(draft.body().contains("\"projectId\":11"), draft.body());
+        assertTrue(draft.body().contains("\"subjectName\":\"Login\""), draft.body());
+        assertTrue(draft.body().contains("\"urlPath\":\"/login\""), draft.body());
+        assertTrue(result.contains("\"confirm_ref\":\"cf-api-1\""), result);
+    }
+
+    @Test
+    void apiFamilyForeignCollectionAnchorRefusesBeforeAnyDraftHop() {
+        enqueueCollection(500, 11);
+        harness.core().enqueue(StubCoreHttpServer.fail("40301", "not a project member"));
+        assertThrows(ServiceException.class, () -> harness.gateway().invoke(
+                "api.runset_closure_run", Map.of("collectionId", 500L),
+                McpCaller.unrestricted(OPERATOR)));
+        assertEquals(2, harness.core().callCount(),
+                "refusal costs collection read + gate, zero draft issued");
+    }
+
+    @Test
+    void apiRunNowWalksRequestToCollectionProject() {
+        harness.core().enqueue(StubCoreHttpServer.ok("{\"id\":700,\"collectionId\":500}"));
+        enqueueCollection(500, 11);
+        harness.core().enqueue(StubCoreHttpServer.ok("null"));
+        enqueueTicket("cf-api-2");
+
+        harness.gateway().invoke("api.run_now", Map.of("requestId", 700L, "envId", 9L),
+                McpCaller.unrestricted(OPERATOR));
+
+        assertEquals("/internal/apitest/requests/700", harness.core().call(0).path());
+        assertEquals("/internal/apitest/collections/500", harness.core().call(1).path());
+        StubCoreHttpServer.RecordedCall draft = harness.core().call(3);
+        assertTrue(draft.body().contains("\"domain\":\"api.run_now\""), draft.body());
+        assertTrue(draft.body().contains("\"requestId\":700"), draft.body());
+        assertTrue(draft.body().contains("\"envId\":9"), draft.body());
+    }
+
+    @Test
+    void apiRunRejudgeWalksRunThroughRequestToProject() {
+        harness.core().enqueue(StubCoreHttpServer.ok("{\"id\":800,\"requestId\":700}"));
+        harness.core().enqueue(StubCoreHttpServer.ok("{\"id\":700,\"collectionId\":500}"));
+        enqueueCollection(500, 11);
+        harness.core().enqueue(StubCoreHttpServer.ok("null"));
+        enqueueTicket("cf-api-3");
+
+        harness.gateway().invoke("api.run_rejudge", Map.of("id", 800L,
+                "assertionsJson", "[]"), McpCaller.unrestricted(OPERATOR));
+
+        assertEquals(5, harness.core().callCount(),
+                "run + request + collection reads, gate, then one draft hop");
+        StubCoreHttpServer.RecordedCall draft = harness.core().call(4);
+        assertTrue(draft.body().contains("\"domain\":\"api.run_rejudge\""), draft.body());
+        assertTrue(draft.body().contains("\"runId\":800"), draft.body());
+        assertTrue(draft.body().contains("\"assertionsJson\":\"[]\""), draft.body());
+    }
+
+    @Test
+    void apiRunsetClosureRunCarriesOptionalKnobsAsSubjectFields() {
+        enqueueCollection(500, 11);
+        harness.core().enqueue(StubCoreHttpServer.ok("null"));
+        enqueueTicket("cf-api-4");
+
+        harness.gateway().invoke("api.runset_closure_run", Map.of(
+                "collectionId", 500L, "name", "closure-run", "envId", 9L,
+                "interruptionMode", "CONTINUE_AND_SUMMARY", "requestId", 700L),
+                McpCaller.unrestricted(OPERATOR));
+
+        StubCoreHttpServer.RecordedCall draft = harness.core().call(2);
+        assertTrue(draft.body().contains("\"domain\":\"api.runset_closure_run\""), draft.body());
+        assertTrue(draft.body().contains("\"subjectName\":\"closure-run\""), draft.body());
+        assertTrue(draft.body().contains("\"interruptionMode\":\"CONTINUE_AND_SUMMARY\""),
+                draft.body());
+    }
+
+    @Test
+    void perfScenarioSaveIssuesDraftWithProjectFromArgs() {
+        harness.core().enqueue(StubCoreHttpServer.ok("null"));
+        enqueueTicket("cf-pf-1");
+
+        harness.gateway().invoke("perf.scenario_save", Map.of(
+                "projectId", 12L, "name", "peak", "pressureModel", "CONSTANT_RPS",
+                "pressureConfig", Map.of("rps", 50),
+                "steps", List.of(Map.of("method", "GET", "urlPath", "/health"))),
+                McpCaller.unrestricted(OPERATOR));
+
+        assertEquals("/internal/projects/access-check", harness.core().call(0).path());
+        StubCoreHttpServer.RecordedCall draft = harness.core().call(1);
+        assertTrue(draft.body().contains("\"domain\":\"perf.scenario_save\""), draft.body());
+        assertTrue(draft.body().contains("\"projectId\":12"), draft.body());
+        assertTrue(draft.body().contains("\"subjectName\":\"peak\""), draft.body());
+        assertTrue(draft.body().contains("\"pressureConfig\""), draft.body());
+    }
+
+    @Test
+    void perfRunStartIssuesDraftWithScenarioAnchorAndEnvOverride() {
+        harness.core().enqueue(StubCoreHttpServer.ok("null"));
+        enqueueTicket("cf-pf-2");
+
+        harness.gateway().invoke("perf.run_start",
+                Map.of("id", 900L, "projectId", 12L, "envId", 7L),
+                McpCaller.unrestricted(OPERATOR));
+
+        StubCoreHttpServer.RecordedCall draft = harness.core().call(1);
+        assertTrue(draft.body().contains("\"domain\":\"perf.run_start\""), draft.body());
+        assertTrue(draft.body().contains("\"scenarioId\":900"), draft.body());
+        assertTrue(draft.body().contains("\"envId\":7"), draft.body());
     }
 }
