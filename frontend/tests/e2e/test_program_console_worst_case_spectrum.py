@@ -175,7 +175,8 @@ def test_program_drawer_mounts_project_and_member_panels(
     tester through remote user search and revokes the grant."""
     program_name = f"挂载集{uniq}"
     pid = _api_create_program(api_client, program_name)
-    proj_id = seed_project(api_client, uniq, "集挂载")
+    proj_name = f"集挂载{uniq}"  # no-cjk-keep: the fixture label doubles as the search keyword
+    proj_id = seed_project(api_client, uniq, "集挂载", display_name=proj_name)  # no-cjk-keep: tag seeds the project code
     _, tester_nick = mk_tester(api_client, uniq, prefix="pm")
     try:
         _open_programs(page)
@@ -187,11 +188,14 @@ def test_program_drawer_mounts_project_and_member_panels(
         _row_named(page, program_name).locator('[data-test="program-projects-btn"]').click()
         expect(page.locator('[data-test="program-drawer-projects"]')).to_be_visible(timeout=5000)
         page.locator('[data-test="program-attach-select"]').click()
-        # pick the freshly seeded project: its option label carries the seed name.
+        # Attach candidates are one server-searched page now: typing the exact
+        # seed label narrows the picker to this fixture row.
+        page.locator('[data-test="program-attach-select"] input').first.fill(proj_name)
         # Scoped to :visible — closed poppers of other selects keep stale
         # .el-select-dropdown__item nodes in the DOM and would match first.
-        proj_option = page.locator(".el-select-dropdown__item:visible", has_text="集挂载")
-        expect(proj_option.first).to_be_visible(timeout=5000)
+        proj_option = page.locator(".el-select-dropdown__item:visible", has_text=proj_name)
+        # Remote search is an HTTP roundtrip too — same budget family.
+        expect(proj_option.first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         proj_option.first.click()
         page.locator('[data-test="program-attach-btn"]').click()
         detach_btn = page.locator(f'[data-test="program-detach-{proj_id}"]')

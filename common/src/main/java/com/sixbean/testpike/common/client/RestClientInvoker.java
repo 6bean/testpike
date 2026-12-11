@@ -56,7 +56,16 @@ public final class RestClientInvoker {
         if (body != null) {
             spec = spec.body(body);
         }
-        return handleResponse(spec.retrieve().body(type));
+        try {
+            return handleResponse(spec.retrieve().body(type));
+        } catch (java.util.concurrent.CancellationException cancelled) {
+            // The JDK client reports its read window expiry as a cancelled
+            // future when the body read happens to lose the race; surface it
+            // through the same transport-failure face as any other timeout.
+            throw new org.springframework.web.client.ResourceAccessException(
+                    "请求在读取窗口内未完成，已取消",
+                new java.io.InterruptedIOException("read window elapsed"));
+        }
     }
 
     
@@ -70,7 +79,13 @@ public final class RestClientInvoker {
         if (body != null) {
             spec = spec.body(body.build());
         }
-        return handleResponse(spec.retrieve().body(type));
+        try {
+            return handleResponse(spec.retrieve().body(type));
+        } catch (java.util.concurrent.CancellationException cancelled) {
+            throw new org.springframework.web.client.ResourceAccessException(
+                    "请求在读取窗口内未完成，已取消",
+                new java.io.InterruptedIOException("read window elapsed"));
+        }
     }
 
     

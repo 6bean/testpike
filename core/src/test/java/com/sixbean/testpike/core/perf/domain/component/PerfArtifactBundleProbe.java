@@ -48,8 +48,12 @@ public final class PerfArtifactBundleProbe {
     /** Materialize a bundle into a fresh temp directory and return that directory. */
     public static Path materialize(String bundleName, byte[] zipBytes) throws IOException {
         Path dir = Files.createTempDirectory("tp-perf-bundle-" + bundleName + "-");
+        Path root = dir.normalize();
         for (Map.Entry<String, byte[]> e : entries(zipBytes).entrySet()) {
-            Path target = dir.resolve(e.getKey());
+            Path target = root.resolve(e.getKey()).normalize();
+            if (!target.startsWith(root)) {
+                throw new IOException("bundle entry escapes the extraction root: " + e.getKey());
+            }
             Files.createDirectories(target.getParent());
             Files.write(target, e.getValue());
         }

@@ -45,14 +45,35 @@ SKELETON_RE = re.compile(rf'<(?:TableSkeleton|el-skeleton)\s+v-(?:else-)?if="\s*
 # Mask guard: v-loading bound on the table tag itself, or an ancestor
 # container mask appearing BEFORE the first table (theme :has rule hides the
 # empty block under both table-root and wrapper masks -- styles/theme.scss).
-MASK_ON_TABLE_RE = re.compile(r'<el-table\b(?:[^>"\x27]|\x27[^\x27]*\x27|\x22[^\x22]*\x22)*?v-loading', re.S)
+# Start-tag scanning is a linear walk, not a nested-quantifier regex: the tag
+# carries quoted attributes, so a regex alternation over quote pairs backtracks
+# quadratically on a hostile page (ReDoS).
+def find_start_tag(s, name):
+    """Return (start_index, tag_text) of the first `<name ...>` tag, or (-1, '')."""
+    idx = s.find('<' + name)
+    while idx >= 0:
+        pos = idx + 1 + len(name)
+        quote = ''
+        n = len(s)
+        while pos < n:
+            ch = s[pos]
+            if quote:
+                if ch == quote:
+                    quote = ''
+            elif ch in ('"', "'"):
+                quote = ch
+            elif ch == '>':
+                return idx, s[idx:pos + 1]
+            pos += 1
+        break
+    return -1, ''
 MASK_ANCESTOR_RE = re.compile(rf'v-loading="\s*{LOAD_NAME}(\s*&&[^"]*)?"')
 LOADREF_RE = re.compile(rf'{LOAD_NAME}\s*=\s*ref\(')
 # Truthy length guard on the table tag itself (e.g. v-if="specs.length > 0" or
 # v-if="report.ceiling.applicable && report.ceiling.tiers.length"): the table
 # is physically absent during the first in-flight load, so no empty copy can
 # paint. Negated forms (v-if="!rows.length") stay debt on purpose.
-FIRST_TAG_RE = re.compile(r'<el-table\b(?:[^>"\x27]|\x27[^\x27]*\x27|\x22[^\x22]*\x22)*?>', re.S)
+
 LENGTH_GUARD_RE = re.compile(r'v-(?:else-)?if="[^"]*(?<!!)\b[\w.]+\.length')
 
 
@@ -62,14 +83,12 @@ def is_protected(s):
         return True
     if not LOADREF_RE.search(s):
         return False
-    m = FIRST_TAG_RE.search(s)
-    first_idx = m.start() if m else s.find('<el-table')
+    first_idx, tag = find_start_tag(s, 'el-table')
     if first_idx < 0:
         first_idx = len(s)
-    tag = m.group(0) if m else ''
     if any(mm.start() < first_idx for mm in SKELETON_RE.finditer(s)):
         return True
-    if MASK_ON_TABLE_RE.match(tag):
+    if 'v-loading' in tag:
         return True
     if LENGTH_GUARD_RE.search(tag):
         return True

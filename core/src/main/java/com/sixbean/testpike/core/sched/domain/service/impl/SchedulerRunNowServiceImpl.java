@@ -98,6 +98,7 @@ public class SchedulerRunNowServiceImpl implements SchedulerRunNowService {
                                       com.sixbean.testpike.core.judge.domain.component.HonestRefusalRegressionScheduler honestRefusalRegression,
                                       com.sixbean.testpike.core.apitest.domain.component.ApiRunSetHeartbeatScheduler apiRunSetHeartbeat,
                                       com.sixbean.testpike.core.apitest.domain.component.ApiRunSetResumeScheduler apiRunSetResume,
+                                      com.sixbean.testpike.core.aichat.domain.component.ChatTurnStallSweeper chatTurnStallSweeper,
                                       AuditLogService auditLogService,
                                       NamedParameterJdbcTemplate jdbc) {
         this.auditLogService = auditLogService;
@@ -148,6 +149,7 @@ public class SchedulerRunNowServiceImpl implements SchedulerRunNowService {
         registry.put("loginStateKeepAlive", loginStateKeepAlive::tick);
         registry.put("aiTaskRunningStallSweep", aiTaskRunningStallSweeper::sweep);
         registry.put("apiRunSetHeartbeatRound", apiRunSetHeartbeat::heartbeatRound);
+        registry.put("chatTurnStallSweep", chatTurnStallSweeper::sweep);
         registry.put("apiRunSetResumeRound", apiRunSetResume::resumeRound);
         registry.put("siteSurveyAttributionSweep", siteSurveyAttributionSweep::sweep);
         registry.put("credentialScreenshotSweep", credentialScreenshotSweep::sweep);

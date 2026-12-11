@@ -2,8 +2,10 @@ package com.sixbean.testpike.core.ai.domain.component;
 
 import com.sixbean.testpike.common.exception.ServiceException;
 import com.sixbean.testpike.core.ai.domain.service.AiTaskService;
+import com.sixbean.testpike.core.config.domain.component.StallWindowParser;
 import com.sixbean.testpike.core.config.domain.service.ConfigService;
 import com.sixbean.testpike.core.sched.domain.component.JobRunner;
+import com.sixbean.testpike.core.sched.domain.component.SweepGuard;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -85,15 +87,8 @@ public class AiTaskRunningStallSweeper {
     @SchedulerLock(name = "aiTaskRunningStallSweep", lockAtMostFor = "PT5M", lockAtLeastFor = "PT5S")
     @Scheduled(cron = "${testpike.ai.task.running-stall-cron:0 */2 * * * *}")
     public void sweep() {
-        try {
-            int reclaimed = sweepStalled();
-            if (reclaimed > 0) {
-                log.info("stalled-generation sweep: {} timed-out task(s) reclaimed into the failed state (re-generatable)", reclaimed);
-            }
-        } catch (Exception e) {
-            log.warn("stalled-generation sweep failed (auto-retried next round, idempotent): {}", e.getMessage());
-            jobRunner.alert("aiTaskRunningStallSweep", e);
-        }
+        SweepGuard.guarded(log, "stalled-generation sweep", "aiTaskRunningStallSweep",
+                jobRunner, this::sweepStalled);
     }
 
     /**
@@ -149,13 +144,6 @@ public class AiTaskRunningStallSweeper {
      * "keep everything", honored).
      */
     static int parseStallMinutes(String raw) {
-        if (raw == null || raw.isBlank()) {
-            return DEFAULT_STALL_MINUTES;
-        }
-        try {
-            return Integer.parseInt(raw.trim());
-        } catch (NumberFormatException e) {
-            return DEFAULT_STALL_MINUTES;
-        }
+        return StallWindowParser.parse(raw, DEFAULT_STALL_MINUTES);
     }
 }

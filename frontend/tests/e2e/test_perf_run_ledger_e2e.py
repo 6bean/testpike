@@ -3,8 +3,14 @@ import json
 import uuid
 
 import pytest
-from conftest import (BASE_URL, MOUNT_BUDGET_MS, assert_no_errors, pick_project_in_header,
-                      sql_query)
+from conftest import (
+    BASE_URL,
+    MOUNT_BUDGET_MS,
+    assert_no_errors,
+    click_after_mount,
+    pick_project_in_header,
+    sql_query,
+)
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(300)
@@ -123,7 +129,7 @@ def test_perf_run_ledger_worst_scale_and_doors(logged_in, ledger_env, collectors
     expect(page.get_by_text(f"脱钩场景0号{uniq}").first).to_be_visible(timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
     # page 2 really comes from the server (remaining 18 rows).
-    page.locator('[data-test="perf-ledger-pager"] button.btn-next').click()
+    click_after_mount(page.locator('[data-test="perf-ledger-pager"] button.btn-next'))
     expect(page.locator('[data-test="perf-ledger-table"] .el-table__body-wrapper tbody tr'))\
         .to_have_count(total_sql - 20)
 
@@ -170,7 +176,7 @@ def test_perf_run_ledger_worst_scale_and_doors(logged_in, ledger_env, collectors
     # directly times out — pointer events land on the wrapper text).
     mark_sel = page.locator('[data-test="perf-ledger-filter-mark"]')
     mark_sel.hover()
-    mark_sel.locator(".el-select__clear").click()
+    click_after_mount(mark_sel.locator(".el-select__clear"))
     # only the mark door clears — status=4 still narrows the window, so the
     # honest expectation is the status-only total (not the unfiltered one).
     expect(page.locator('[data-test="perf-ledger-pager"]')).to_contain_text(

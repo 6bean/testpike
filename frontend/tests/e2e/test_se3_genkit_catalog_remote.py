@@ -31,6 +31,7 @@ from conftest import (
     BASE_URL,
     assert_no_errors,
     assert_no_browser_issues,
+    click_after_mount,
     core_base_url,
     sql_query,
 )
@@ -62,7 +63,7 @@ def _function_names(payload):
 def test_tool_form_function_dropdown_narrows_on_server(logged_in, collectors):
     page = logged_in
     page.goto(f"{BASE}/#/tools", wait_until="domcontentloaded")
-    page.locator('[data-test="tool-create-btn"]').click()
+    click_after_mount(page.locator('[data-test="tool-create-btn"]'))
     dialog = page.locator('[data-test="tool-form-dialog"]')
     expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
     dialog.locator('[data-test="tool-form-name"]').fill("genkit-picker-probe")
@@ -145,7 +146,7 @@ def test_step_tree_generator_picker_narrows_on_server(logged_in, api_client, col
         assert r.status_code == 200 and r.json().get("code") == "0", f"script seed failed: {r.text[:200]}"
 
         page.goto(f"{BASE}/#/cases/{case_id}", wait_until="domcontentloaded")
-        page.locator('[data-test="detail-script-tree-edit"]').click()
+        click_after_mount(page.locator('[data-test="detail-script-tree-edit"]'))
         dialog = page.locator('[data-test="step-tree-dialog"]')
         expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
         rows = dialog.locator('[data-test^="step-tree-row-"]')

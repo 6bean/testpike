@@ -146,6 +146,9 @@ class SchedulerRunNowServiceTest {
             apiRunSetResume =
             mock(com.sixbean.testpike.core.apitest.domain.component.ApiRunSetResumeScheduler.class);
 
+    private final com.sixbean.testpike.core.aichat.domain.component.ChatTurnStallSweeper chatTurnStallSweeper =
+            mock(com.sixbean.testpike.core.aichat.domain.component.ChatTurnStallSweeper.class);
+
     private final SchedulerRunNowServiceImpl service = new SchedulerRunNowServiceImpl(
             dailyDigest, flakyDetection, flakyProbe, reviewRemind, costOverrideExpire, executorOffline,
             timeoutWatchdog, envHealthScan, reportGenerate, reportRetention, retentionCleanup,
@@ -158,7 +161,8 @@ class SchedulerRunNowServiceTest {
             executorPoolWatermarkSampler, loginStateKeepAlive, aiTaskRunningStallSweeper,
             siteSurveyAttributionSweep, credentialScreenshotSweep, specImportVerdictRetention,
             assertionPerturbProbe, documentImageMatch, goldenPipelineReplay,
-            honestRefusalRegression, apiRunSetHeartbeat, apiRunSetResume, auditLogService, jdbc);
+            honestRefusalRegression, apiRunSetHeartbeat, apiRunSetResume, chatTurnStallSweeper,
+            auditLogService, jdbc);
 
     @Test
     void webElementLedgerRetentionJobRoutesToItsSweep() {

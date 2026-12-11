@@ -5,7 +5,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import pytest
 from playwright.sync_api import expect
 
-from conftest import BASE_URL, MOUNT_BUDGET_MS, assert_no_errors, inject_token, nav_to, sql_query
+from conftest import BASE_URL, MOUNT_BUDGET_MS, assert_no_errors, inject_token, nav_to, sql_query, click_after_mount
 
 pytestmark = pytest.mark.xdist_group("r1-env-health")
 
@@ -83,7 +83,7 @@ def test_r1_health_badges(page, collectors, api_client, uniq):
         expect(unknown_cell.locator('[data-test="env-health-unknown"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         row_ok = page.locator('[data-test="env-table"] .el-table__row').filter(has_text=f"R1健康_{uniq}")
-        row_ok.locator('[data-test="env-health-probe"]').click()
+        click_after_mount(row_ok.locator('[data-test="env-health-probe"]'))
         expect(row_ok.locator('[data-test="env-health-healthy"]')).to_be_visible(timeout=15000)
         expect(row_ok.locator('[data-test="env-health-healthy"]')).to_contain_text("健康")
         d = _health_status(api, pid, env_ok)
@@ -145,7 +145,7 @@ def test_r1_env_warning_on_generate_batches(page, collectors, api_client, uniq):
         # Header global context : deep-link ?projectId lands the plan list (n6 pattern).
         page.goto(f"{BASE_URL}/#/plans?projectId={pid}", wait_until="domcontentloaded")
         expect(page.locator('[data-test="plan-table"] .el-table__row').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
-        page.locator('[data-test="plan-name-link"]').first.click()
+        click_after_mount(page.locator('[data-test="plan-name-link"]').first)
         expect(page.locator('[data-test="plan-detail-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         page.locator('[data-test="plan-detail-genbatch"]').click()

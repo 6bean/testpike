@@ -11,7 +11,7 @@ from conftest import (
     sql_query,
 )
 from conftest import MOUNT_BUDGET_MS
-from conftest import core_base_url  # slot-aware core endpoint, shipped default 8083
+from conftest import (core_base_url, fill_after_mount)  # slot-aware core endpoint, shipped default 8083
 from playwright.sync_api import expect
 from test_ai_chat_page import (
     E2E_CASE_CREATE_BODY,
@@ -57,7 +57,7 @@ def test_header_project_slice_lists_system_level_tools_with_tag(page, collectors
         # named tool can sit on a later page. Reach it through the name
         # filter — the intended worst-scale path — instead of asserting
         # first-page text.
-        page.locator('[data-test="tool-keyword"]').fill("case.create")
+        fill_after_mount(page.locator('[data-test="tool-keyword"]'), "case.create")
         page.locator('[data-test="tool-search"]').click()
         expect(table).to_contain_text("case.create", timeout=15000)
         expect(table.locator(".el-tag:has-text('系统级')")).not_to_have_count(0)
@@ -139,7 +139,7 @@ def test_zero_binding_project_assembles_then_optout_drops_one(page, collectors, 
         expect(page.locator('[data-test="chat-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         question = f"系统级装配探针{uniq}"
         inp = page.locator('[data-test="chat-dock-input"]')
-        inp.fill(question)
+        fill_after_mount(inp, question)
         inp.press("Enter")
         sid, msg_id = _wait_streaming_message(90, pid)
         import json as _json

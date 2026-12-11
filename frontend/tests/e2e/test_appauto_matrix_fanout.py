@@ -275,8 +275,11 @@ def test_appauto_matrix_fanout_wizard_and_report(page, collectors):
         expect(mw_emu).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(mw_real).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="matrix-combo-HYPIUM-HARMONY_NEXT-REAL"]')).to_have_count(0)
-        mw_emu.click()
-        mw_real.click()
+        # Target the engine label cell: on the wide dialog tier the geometric
+        # row center lands inside the env-profile cell, whose click stop
+        # deliberately never toggles the row selection.
+        mw_emu.locator('.matrix-combo-cell.mono').click()
+        mw_real.locator('.matrix-combo-cell.mono').click()
         expect(page.locator('[data-test="matrix-selected-count"]')).to_contain_text("2")
 
         precheck_btn = page.locator('[data-test="matrix-precheck-btn"]')

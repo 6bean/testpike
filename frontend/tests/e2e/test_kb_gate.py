@@ -6,7 +6,7 @@ import pytest
 from playwright.sync_api import expect
 
 from conftest import assert_no_errors, sql_query
-from conftest import MOUNT_BUDGET_MS
+from conftest import MOUNT_BUDGET_MS, fill_after_mount
 
 
 pytestmark = pytest.mark.xdist_group("kb_gate")
@@ -135,7 +135,7 @@ def test_kb_gate_ui_switch_roundtrip(logged_in, api_client, collectors):
     try:
         page.goto(f"{base}#/projects", wait_until="domcontentloaded")
         expect(page.locator('[data-test="project-table"]')).to_be_visible(timeout=15000)
-        page.fill('input[data-test="project-search"]', uname)
+        fill_after_mount(page.locator('input[data-test="project-search"]'), uname)
         page.press('input[data-test="project-search"]', "Enter")
         row = page.locator('[data-test="project-table"] tbody tr').filter(has_text=uname).first
         expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)
@@ -153,7 +153,7 @@ def test_kb_gate_ui_switch_roundtrip(logged_in, api_client, collectors):
         assert _echo_kb(api_client, uid) == 0
         page.goto(f"{base}#/projects", wait_until="domcontentloaded")
         expect(page.locator('[data-test="project-table"]')).to_be_visible(timeout=15000)
-        page.fill('input[data-test="project-search"]', uname)
+        fill_after_mount(page.locator('input[data-test="project-search"]'), uname)
         page.press('input[data-test="project-search"]', "Enter")
         row = page.locator('[data-test="project-table"] tbody tr').filter(has_text=uname).first
         expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)

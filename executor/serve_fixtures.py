@@ -6,6 +6,7 @@ import hmac
 import http.server
 import json
 import os
+import re
 import sys
 import threading
 import time
@@ -24,6 +25,8 @@ CAPTCHA_FIXED = "7K3Q"
 JWT_SECRET = os.environ.get("FIXTURE_LOGIN_JWT_SECRET", "fixture-insecure-secret")
 JWT_TTL_DEFAULT_S = 60
 SESSION_COOKIE = "tp_fixture_session"
+# JWT base64url alphabet; refuses any value that could split a header.
+_SAFE_TOKEN = re.compile(r"^[A-Za-z0-9._-]+$")
 # R57: server keeps no per-session storage — tokens are stateless HMAC JWTs
 # and the only mutable state is the binding flag below, so nothing accumulates.
 _BINDING_LOCK = threading.Lock()
@@ -160,6 +163,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         token, exp = _issue_jwt(username, ttl)
         self.send_response(200)
         self.send_header("Content-Type", "application/json; charset=utf-8")
+        # A header value must never carry CR/LF; the JWT alphabet already
+        # excludes them, and the check keeps that invariant explicit.
+        if not _SAFE_TOKEN.match(token):
+            return self._json(500, {"code": 500, "message": "token shape rejected"})
         self.send_header("Set-Cookie", f"{SESSION_COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax")
         body = json.dumps({"code": 0, "data": {"token": token, "tokenType": "Bearer",
                                                "expiresIn": ttl, "expiresAt": exp}},

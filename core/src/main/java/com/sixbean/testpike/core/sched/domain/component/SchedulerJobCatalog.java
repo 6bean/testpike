@@ -25,6 +25,7 @@ public class SchedulerJobCatalog {
         descriptions.put("reportMonthlyGenerate", "每月测试报告生成");
         descriptions.put("reportRetentionDaily", "报告留存期每日清理");
         descriptions.put("retentionCleanupDaily", "数据留存策略每日清理");
+        descriptions.put("chatTurnStallSweep", "对话未闭合回合停滞收尾（超过 ai.chat.turn-stall-minutes 无新帧的回合自动落终态：提问记完成、回答保留已生成部分记已停止）"); // no-cjk-keep: operator-facing schedule page label, same family as the neighbouring rows
         descriptions.put("promptAdoptionSummaryDaily", "每日提示词采纳效果汇总");
         descriptions.put("scheduleTriggerScan", "每分钟定时触发扫描（回归计划/批次模板/定时压测场景）");
         descriptions.put("specSubscriptionScan", "接口契约订阅到期扫描（定时拉取变更）");

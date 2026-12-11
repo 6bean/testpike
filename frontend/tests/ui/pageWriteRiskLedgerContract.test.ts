@@ -120,7 +120,7 @@ describe('failure-to-draft conversion door (one-click entry per booked failure)'
 
   it('single-flight guards double clicks: one busy key drives loading plus disabled', () => {
     expect(panelSrc).toMatch(/const draftBusy = ref<string \| null>\(null\)/)
-    expect(panelSrc).toMatch(/:loading="draftBusy === draftKey\(row\.id, i\)"/)
+    expect(panelSrc).toMatch(/:loading="draftBusy === draftKey\(row\.id, Number\(i\)\)"/)
     expect(panelSrc).toMatch(/:disabled="draftBusy !== null"/)
     expect(panelSrc).toMatch(/if \(!props\.projectId \|\| draftBusy\.value !== null\) return/)
   })

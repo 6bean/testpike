@@ -21,14 +21,24 @@
       <el-select
         v-model="projectId"
         filterable
+        remote
+        :remote-method="searchProjects"
+        :loading="projectSearching"
         :placeholder="t('skill.scopePh')"
         clearable
         style="width: 180px"
         popper-class="tp-skill-recycle-project-popper"
         data-test="skill-recycle-project-select"
+        @visible-change="(v: boolean) => v && ensureProjectsLoaded()"
         @change="load(1)"
       >
-        <el-option v-for="p in auth.projects" :key="p.projectId" :label="p.projectName" :value="p.projectId" />
+        <el-option
+          v-if="projectId != null && !projectOptions.some((o) => o.projectId === projectId)"
+          :key="`pin-${projectId}`"
+          :label="projectNameOf(projectId!)"
+          :value="projectId!"
+        />
+        <el-option v-for="p in projectOptions" :key="p.projectId" :label="p.projectName" :value="p.projectId" />
       </el-select>
     </div>
 
@@ -86,7 +96,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { Search } from '@element-plus/icons-vue'
 import DataTablePage from '@/components/DataTablePage.vue'
 import TimeCell from '@/components/TimeCell.vue'
-import { useAuthStore } from '@/stores/auth'
+import { useProjectPickerBindings } from '@/composables/useProjectSearchOptions'
 import { bizErrorMsg } from '@/utils/bizError'
 import {
   listSkillRecycleBin, restoreSkill,
@@ -102,7 +112,7 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
-const auth = useAuthStore()
+const { projectOptions, projectSearching, searchProjects, ensureProjectsLoaded, projectNameOf } = useProjectPickerBindings()
 
 function typeLabel(type: number): string {
   const key = SKILL_TYPE_KEYS[type]

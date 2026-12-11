@@ -4,7 +4,7 @@ import os
 import pytest
 from playwright.sync_api import expect
 from conftest import ADMIN_PASSWORD, ADMIN_USERNAME, BASE_URL, assert_no_errors
-from conftest import MOUNT_BUDGET_MS  # shared mount/navigate wait budget
+from conftest import (MOUNT_BUDGET_MS, fill_after_mount)  # shared mount/navigate wait budget
 
 
 
@@ -25,7 +25,7 @@ def test_login_flow_ui(page, collectors):
     pass
     page.goto(f"{BASE_URL}/#/login", wait_until="domcontentloaded")
 
-    page.fill('input[data-test="login-username"]', ADMIN_USERNAME)
+    fill_after_mount(page.locator('input[data-test="login-username"]'), ADMIN_USERNAME)
     page.fill('input[data-test="login-password"]', os.environ.get("ADMIN_INIT_PASSWORD", ADMIN_PASSWORD))
     page.click('button[data-test="login-submit"]')
 
@@ -48,7 +48,7 @@ def test_login_fail_wrong_password(page, collectors):
     pass
     page.goto(f"{BASE_URL}/#/login", wait_until="domcontentloaded")
 
-    page.fill('input[data-test="login-username"]', ADMIN_USERNAME)
+    fill_after_mount(page.locator('input[data-test="login-username"]'), ADMIN_USERNAME)
     page.fill('input[data-test="login-password"]', "wrong-password-xyz")
     page.click('button[data-test="login-submit"]')
     expect(page.locator(".login-card")).to_be_visible()

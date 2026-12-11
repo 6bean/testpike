@@ -52,12 +52,22 @@
         <el-select
           v-model="inheritProjectId"
           filterable
+          remote
+          :remote-method="searchProjects"
+          :loading="projectSearching"
           :placeholder="t('mcp.authPickProject')"
           style="width: 220px"
           data-test="mcp-inherit-project"
+          @visible-change="(v: boolean) => v && ensureProjectsLoaded()"
           @change="loadInherit"
         >
-          <el-option v-for="p in projects" :key="p.id" :label="p.name" :value="p.id" />
+          <el-option
+            v-if="inheritProjectId != null && !projectOptions.some((o) => o.projectId === inheritProjectId)"
+            :key="`pin-${inheritProjectId}`"
+            :label="projectNameOf(inheritProjectId!)"
+            :value="inheritProjectId!"
+          />
+          <el-option v-for="p in projectOptions" :key="p.projectId" :label="p.projectName" :value="p.projectId" />
         </el-select>
         <span class="inherit-state" data-test="mcp-inherit-state">
             <template v-if="inherit === undefined">{{ t('mcp.authPickHint') }}</template>
@@ -108,8 +118,24 @@
           </el-radio-group>
         </el-form-item>
         <el-form-item v-if="form.scope === 2" :label="t('mcp.authColProject')" required>
-          <el-select v-model="form.projectId" filterable :placeholder="t('mcp.authPickProject')" style="width: 100%" data-test="mcp-tpl-form-project">
-            <el-option v-for="p in projects" :key="p.id" :label="p.name" :value="p.id" />
+          <el-select
+            v-model="form.projectId"
+            filterable
+            remote
+            :remote-method="searchProjects"
+            :loading="projectSearching"
+            :placeholder="t('mcp.authPickProject')"
+            style="width: 100%"
+            data-test="mcp-tpl-form-project"
+            @visible-change="(v: boolean) => v && ensureProjectsLoaded()"
+          >
+            <el-option
+              v-if="form.projectId != null && !projectOptions.some((o) => o.projectId === form.projectId)"
+              :key="`pin-${form.projectId}`"
+              :label="projectNameOf(form.projectId!)"
+              :value="form.projectId!"
+            />
+            <el-option v-for="p in projectOptions" :key="p.projectId" :label="p.projectName" :value="p.projectId" />
           </el-select>
         </el-form-item>
         <el-form-item :label="t('mcp.authColTools')" required>
@@ -226,14 +252,23 @@ import {
   type ProjectMcpAuth,
 } from '@/api/mcpAuth'
 import { listMcpServers, parseSnapshotTools, type McpServerItem } from '@/api/mcpServer'
-import { getProjects, type Project } from '@/api/project'
+import { useProjectSearchOptions } from '@/composables/useProjectSearchOptions'
 
 const { t } = useI18n()
 
 const loading = ref(false)
 const templates = ref<McpAuthTemplate[]>([])
 const servers = ref<McpServerItem[]>([])
-const projects = ref<Project[]>([])
+/** Project pickers fetch one capped keyword page (scale-safety rule):
+ *  the visible snapshot holds thousands of rows and rendering them all
+ *  blocked the inherit card and the create dialog at live scale. */
+const {
+  options: projectOptions,
+  searching: projectSearching,
+  search: searchProjects,
+  ensureLoaded: ensureProjectsLoaded,
+  nameOf: projectNameOf,
+} = useProjectSearchOptions((e) => ElMessage.error((e as Error).message || t('mcp.authListLoadFailed')))
 
 
 const knownToolNames = computed<string[]>(() => {
@@ -247,14 +282,12 @@ const knownToolNames = computed<string[]>(() => {
 async function load(): Promise<void> {
   loading.value = true
   try {
-    const [tpls, page, projPage] = await Promise.all([
+    const [tpls, page] = await Promise.all([
       listMcpAuthTemplates(),
       listMcpServers({ page: 1, size: 100 }),
-      getProjects({ page: 1, size: 100 }),
     ])
     templates.value = tpls || []
     servers.value = page.list || []
-    projects.value = projPage.list || []
   } catch (e) {
     ElMessage.error((e as Error).message || t('mcp.authListLoadFailed'))
   } finally {

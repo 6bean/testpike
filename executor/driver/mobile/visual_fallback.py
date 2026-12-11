@@ -83,7 +83,7 @@ def build_locate_anchor(step_no, step) -> str:
             selector = cand
     digest = json.dumps(selector, sort_keys=True, ensure_ascii=False,
                         default=str)
-    fp = hashlib.sha1(digest.encode("utf-8")).hexdigest()[:16]
+    fp = hashlib.sha256(digest.encode("utf-8")).hexdigest()[:16]
     action = str((step or {}).get("action") or "") if isinstance(step, dict) else ""
     return f"step{step_no}|{action}|{fp}"
 

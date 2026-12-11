@@ -100,8 +100,12 @@ function headerRow(raw: string): { kind: 'header'; key: string; matchType: 'exac
 
 function tryUrl(raw: string): URL | null {
   try {
-    // bare "//host/path" or "/path" forms still need a synthetic scheme
-    return new URL(/^[a-z][a-z0-9+.-]*:/i.test(raw) ? raw : `http:${raw.replace(/^\/\//, '//')}`.replace(/^(?!http)/, 'http://'))
+    // Bare "//host/path" or "/path" forms still need a synthetic scheme.
+    if (/^[a-z][a-z0-9+.-]*:/i.test(raw)) {
+      return new URL(raw)
+    }
+    const withAuthority = raw.startsWith('//') ? raw : `//${raw.replace(/^\/+/, '')}`
+    return new URL(`http:${withAuthority}`)
   } catch {
     return null
   }

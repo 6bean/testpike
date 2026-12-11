@@ -34,7 +34,7 @@ import uuid
 
 import psycopg2
 import pytest
-from conftest import BASE_URL, MOUNT_BUDGET_MS, assert_no_errors, nav_to
+from conftest import BASE_URL, MOUNT_BUDGET_MS, assert_no_errors, nav_to, click_after_mount
 from dialog_geom import gauge_dialog
 from issues_monitor import assert_no_browser_issues
 from playwright.sync_api import expect
@@ -264,7 +264,7 @@ def test_site_survey_full_journey(logged_in, collectors, journey_project):
     # here would not reach the dialog: el-dialog consumes it only while the
     # focus sits inside the panel, and the auto-opened deep link leaves
     # focus on the body - a synthetic posture, not a user-facing dead end.
-    dialog.locator(".el-dialog__headerbtn").click()
+    click_after_mount(dialog.locator(".el-dialog__headerbtn"))
     # Element Plus renders the dialog lazily and keeps its wrapper in the
     # DOM after closing (no destroy-on-close on this face), so removal is
     # never the observable outcome - invisibility is. Screenshot of the
@@ -381,7 +381,7 @@ def test_site_survey_full_journey(logged_in, collectors, journey_project):
     if not anchor_door.count():
         anchor_door = page.locator(
             "[data-test='ledger-edit-anchors']").first
-    anchor_door.click()
+    click_after_mount(anchor_door)
     anchors_dialog = page.locator("[data-test='ledger-anchors-dialog']")
     expect(anchors_dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
     refs = page.locator("[data-test='ledger-refs-table']")

@@ -1009,6 +1009,79 @@ def s19_judge(entries, read):
     return hits
 
 
+# ---- S-20 (project option scale door, user order 2026-12-11): a project
+# picker option slot must never iterate the whole login snapshot
+# (auth.projects holds every visible project - thousands at live scale, and
+# an inline option tree blocks interaction). The single source for capped
+# keyword pages is src/composables/useProjectSearchOptions.ts; the same
+# snapshot may still back label lookups outside option slots, which this
+# judge does not touch. Direct consumption, or a one/two-hop computed alias
+# feeding an el-option v-for, is red. Per-file exemption annotation
+# tp-project-options-exempt (ratchet: the stock clears, additions need a
+# stated reason). The judge is pure so --selftest can plant every shape.
+S20_EXEMPT_RE = re.compile(r'tp-project-options-exempt:')
+S20_VFOR_RE = re.compile(r'v-for="([^"]+)"')
+S20_IN_RE = re.compile(
+    r'(?:\(\s*[^,()]+(?:,[^)]*)?\s*\)|[\w$]+)\s+in\s+(.+)$')
+S20_DECL_RE = re.compile(
+    r'(?:const|let)\s+([\w$]+)\s*=\s*[^\n]*(?:\n(?!\s*(?:const|let|import|'
+    r'export|function|@)\b)[^\n]*){0,2}')
+
+
+def s20_judge(content):
+    hits = []
+    if S20_EXEMPT_RE.search(content):
+        return hits
+    decls = {}
+    for dm in S20_DECL_RE.finditer(content):
+        decls.setdefault(dm.group(1), dm.group(0))
+
+    def _full_snapshot_source(ident):
+        # Walk at most two alias hops; True when the option list resolves to
+        # the raw auth.projects snapshot instead of a capped page.
+        seen = set()
+        cur = ident
+        for _ in range(2):
+            if not cur or cur in seen:
+                return False
+            seen.add(cur)
+            body = decls.get(cur)
+            if body is None:
+                return False
+            if 'auth.projects' in body:
+                return True
+            nxt = re.search(r'\b([\w$]+)\.value\b', body)
+            cur = nxt.group(1) if nxt else None
+        return False
+
+    for m in S20_VFOR_RE.finditer(content):
+        tag_start = content.rfind('<', 0, m.start())
+        tag = content[tag_start:m.start()] if tag_start >= 0 else ''
+        if 'el-option' not in tag:
+            continue
+        vm = S20_IN_RE.search(m.group(1))
+        if not vm:
+            continue
+        expr = vm.group(1).strip()
+        line = content[:m.start()].count('\n') + 1
+        if 'auth.projects' in expr:
+            hits.append({'line': line, 'detail':
+                         'el-option v-for iterates the full auth.projects '
+                         'snapshot (project pickers must render the capped '
+                         'server page from '
+                         'src/composables/useProjectSearchOptions.ts)'})
+            continue
+        im = re.match(r'[\w$]+', expr)
+        if im and _full_snapshot_source(im.group(0)):
+            hits.append({'line': line, 'detail':
+                         'el-option v-for consumes %s, an alias chain of the '
+                         'full auth.projects snapshot (render the capped '
+                         'server page from '
+                         'src/composables/useProjectSearchOptions.ts)'
+                         % im.group(0)})
+    return hits
+
+
 if ARGS.selftest:
     # Bidirectional fixtures for S-12/S-13 (R43: a detector that never bit is
     # an idle gate). Planted defects must be named; compliant + annotated
@@ -1153,6 +1226,44 @@ if ARGS.selftest:
     if len(_j19) != 3:
         fails.append('S-19 red side: expected 3 hits (absent token + missing surface + '
                      'unreferenced evidence), got %d' % len(_j19))
+    # S-20 directions (project option scale door): the three snapshot-fed
+    # picker shapes bite; a capped-page picker, a label-lookup alias outside
+    # option slots, and an annotated exemption read zero.
+    _bad20a = ('<template><el-select><el-option v-for="p in auth.projects" '
+               ':key="p.id" :label="p.name"/></el-select></template>')
+    _bad20b = ('<template><el-select><el-option v-for="p in projects" '
+               ':key="p.projectId" :label="p.projectName"/></el-select>'
+               '</template>\n<script setup>\n'
+               'const projects = computed(() => auth.projects)\n</script>')
+    _bad20c = ('<template><el-select><el-option v-for="p in scopedProjects" '
+               ':key="p.id"/></el-select></template>\n'
+               'const scopedProjects = computed(() => projects.value'
+               '.filter((x) => x.enabled))\n'
+               'const projects = computed(() => auth.projects)')
+    _ok20capped = ('<template><el-select><el-option v-for="p in options" '
+                   ':key="p.projectId"/></el-select></template>\n'
+                   'const { options, search } = useProjectSearchOptions()')
+    _ok20lookup = ('<template><div v-for="p in projects" :key="p.id"/>'
+                   '<el-select><el-option v-for="(label, s) in statuses" '
+                   ':key="s" :label="label"/></el-select></template>\n'
+                   'const projects = computed(() => auth.projects)\n'
+                   'const statuses = [1, 2, 3]')
+    _ok20exempt = ('<!-- tp-project-options-exempt: static three-row demo '
+                   'picker -->\n' + _bad20b)
+    _j20 = (len(s20_judge(_bad20a)) + len(s20_judge(_bad20b))
+            + len(s20_judge(_bad20c)))
+    if _j20 != 3:
+        fails.append('S-20 red side: expected 3 hits (direct snapshot + '
+                     'one-hop alias + two-hop alias), got %d' % _j20)
+    if s20_judge(_ok20capped):
+        fails.append('S-20 green side: capped server-page picker must '
+                     'read zero')
+    if s20_judge(_ok20lookup):
+        fails.append('S-20 green side: snapshot alias outside option slots '
+                     '(empty-state rows, static labels) must read zero')
+    if s20_judge(_ok20exempt):
+        fails.append('S-20 digest side: tp-project-options-exempt must '
+                     'read zero')
     print('SELFTEST ' + ('OK' if not fails else 'FAIL'))
     for f in fails:
         print('  ' + f)
@@ -1471,6 +1582,18 @@ for p in sorted(ROOT.rglob('*.vue')) + sorted((ROOT / 'src').rglob('*.ts')):
         s18_detail.setdefault(rel, []).append(h)
         out['pages'].setdefault(rel, []).append(
             ['S-18', h['detail'], h['line']])
+
+# ---- S-20 walk: every .vue under src hosts templates, dialogs and drawers
+# alike; a snapshot-fed project option slot would hide in any of them
+# (views-only boundary misses shared pickers, same posture as S-12/S-18).
+s20_detail = {}
+for p in sorted(ROOT.rglob('*.vue')):
+    c = p.read_text(encoding='utf-8')
+    rel = str(p.relative_to(ROOT.parent))
+    for h in s20_judge(c):
+        s20_detail.setdefault(rel, []).append(h)
+        out['pages'].setdefault(rel, []).append(
+            ['S-20', h['detail'], h['line']])
 
 # S-19 walk: reconcile the hand-registered promised-action rows. Paths in
 # the registry are repo-root relative. A missing registry disarms the gate

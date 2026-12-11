@@ -140,9 +140,14 @@ def test_t363b_worst_scale_grouping_and_search(logged_in, collectors, api_client
     space_id = mk_space(api_client, pid, f"scale-space-{uniq}", space_key)
     publish_space(api_client, space_id, 0)
     # worst-case fixture: 33 rules over 3 resource groups (display-scale iron law —
-    # small samples hide the wall, so the E2E must feed the bad shape)
-    for i in range(33):
-        group = ("orders", "users", "catalog")[i % 3]
+    # small samples hide the wall, so the E2E must feed the bad shape). The
+    # expected tallies derive from the same source as the creation loop.
+    group_keys = ("orders", "users", "catalog")
+    rule_rows = 33
+    expected_counts = {g: sum(1 for i in range(rule_rows) if group_keys[i % 3] == g)
+                       for g in group_keys}
+    for i in range(rule_rows):
+        group = group_keys[i % 3]
         _mk_stub(api_client, space_id, f"scale-{group}-{i}-{uniq}", f"/{group}/r{i}",
                  fault={"type": "status", "statusCode": 503, "probability": 50} if group == "users" else None)
     try:
@@ -152,9 +157,16 @@ def test_t363b_worst_scale_grouping_and_search(logged_in, collectors, api_client
         expect(heads).to_have_count(3, timeout=MOUNT_BUDGET_MS)
         # collapsed by default: zero cards rendered at the worst scale
         expect(page.locator('[data-test="mock-docs-card"]')).to_have_count(0, timeout=2000)
-        # each header names its own count (11 per group at 33 rows)
-        for g in ("orders", "users", "catalog"):
-            expect(page.locator(f'[data-test="mock-docs-stub-group-head-{g}"]')).to_contain_text("11", timeout=5000)
+        # The stub list pages by design (sizes 20/50/100): the default 20-row
+        # window truncates the tallies at this fixture size. Raise the window to
+        # 50 — the operator's real move on the pager — so every fixture row lands
+        # inside it and each header names its own full count over the space.
+        click_after_mount(
+            page.locator('[data-test="mock-docs-stub-pager"] .el-pagination__sizes .el-select')
+        )
+        page.locator('.el-select-dropdown:visible .el-select-dropdown__item:visible').filter(has_text="50").first.click()
+        for g in group_keys:
+            expect(page.locator(f'[data-test="mock-docs-stub-group-head-{g}"]')).to_contain_text(str(expected_counts[g]), timeout=5000)
 
         # instant search over the loaded window narrows the groups — no second
         # request. el-input lands data-test on the native input itself (pit 23).
@@ -163,10 +175,10 @@ def test_t363b_worst_scale_grouping_and_search(logged_in, collectors, api_client
         expect(page.locator('[data-test="mock-docs-stub-group"]')).to_have_count(1, timeout=5000)
         page.locator('[data-test="mock-docs-stub-group-head-users"]').click()
         cards = page.locator('[data-test="mock-docs-card"]')
-        expect(cards).to_have_count(11, timeout=5000)
+        expect(cards).to_have_count(expected_counts["users"], timeout=5000)
         # the users group is the faulted one — every card carries the chip
         chips = page.locator('[data-test="mock-docs-card-fault"]')
-        expect(chips).to_have_count(11, timeout=5000)
+        expect(chips).to_have_count(expected_counts["users"], timeout=5000)
         expect(chips.first).to_contain_text("状态码故障", timeout=5000)
 
         search.fill("")

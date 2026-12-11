@@ -1,7 +1,7 @@
 
 from playwright.sync_api import expect
 
-from conftest import MOUNT_BUDGET_MS, pick_project_in_header, BASE_URL, assert_no_errors, nav_to, row_cmd, open_case_advanced_filters
+from conftest import MOUNT_BUDGET_MS, pick_project_in_header, BASE_URL, assert_no_errors, nav_to, row_cmd, open_case_advanced_filters, click_after_mount
 
 
 PHASE_LABEL = {0: '未归属', 1: '冒烟', 2: '功能', 3: '回归', 4: '发布验证'}
@@ -109,7 +109,7 @@ def test_k10_phase_create_edit_persist(logged_in, api_client, collectors, uniq):
 
         row_cmd(page, page.locator(f'tr:has-text("{title}")').first, "detail")
         expect(page.locator('[data-test="detail-phase"]')).to_contain_text("发布验证", timeout=MOUNT_BUDGET_MS)
-        page.locator('[data-test="detail-edit"]').click()
+        click_after_mount(page.locator('[data-test="detail-edit"]'))
         expect(page.locator('[data-test="detail-edit-phase"]')).to_be_visible()
         page.locator('[data-test="detail-edit-phase"]').click()
         page.locator(".el-select-dropdown:visible .el-select-dropdown__item:visible").filter(has_text="冒烟").first.click()
@@ -144,7 +144,7 @@ def test_k10_phase_report_dist(logged_in, api_client, collectors, uniq):
         pick_project_in_header(page, pname)
         tab = page.locator('.el-tabs__item:has-text("AI 质量")')
         if tab.count() > 0:
-            tab.first.click()
+            click_after_mount(tab.first)
         expect(page.locator('[data-test="ai-phase-dist"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="ai-phase-dist"]')).to_contain_text("发布验证")
         expect(page.locator('[data-test="ai-phase-dist"]')).to_contain_text("1")

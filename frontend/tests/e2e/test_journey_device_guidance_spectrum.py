@@ -21,7 +21,7 @@ Assertions (strict-testing §3 five checks):
 import pytest
 from playwright.sync_api import expect
 from conftest import BASE_URL, assert_no_errors
-from conftest import MOUNT_BUDGET_MS
+from conftest import MOUNT_BUDGET_MS, click_after_mount
 
 pytestmark = pytest.mark.timeout(300)
 
@@ -108,7 +108,7 @@ def test_device_journey_guidance_and_true_path_count_move(page, collectors, api_
     # ---- the guided way out is walkable: Device Wall -> Register Device ----
     page.goto(f"{BASE_URL}/#/appauto/devices?projectId={pid0}", wait_until="domcontentloaded")
     expect(page.locator('[data-test="device-wall-page"]')).to_be_visible(timeout=15000)
-    page.locator('[data-test="device-wall-create-btn"]').click()
+    click_after_mount(page.locator('[data-test="device-wall-create-btn"]'))
     dialog = page.locator('[data-test="device-wall-dialog"]')
     expect(dialog).to_be_visible()
     dialog.locator('[data-test="device-wall-form-name"]').fill(f"指路验证机{uniq[:6]}")
@@ -144,6 +144,6 @@ def test_first_visit_overlay_marks_device_prerequisite(page, collectors):
     expect(overlay.locator('[data-test="onboarding-need-device-reserve-device"]')).to_be_visible()
     assert overlay.locator('[data-test^="onboarding-need-device-"]').count() == 1, \
         "the hardware tag belongs to the device journey only"
-    overlay.locator('[data-test="onboarding-dismiss"]').click()
+    click_after_mount(overlay.locator('[data-test="onboarding-dismiss"]'))
     page.wait_for_timeout(400)
     assert_no_errors(collectors)
