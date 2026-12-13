@@ -19,6 +19,25 @@ contributors who run services from source can use the shorter
 Linux, macOS and WSL2 use `installkit/install.sh`; Windows hosts use
 `installkit/install.ps1` (same scenario grid, same underlying steps).
 
+## Prebuilt images (no build)
+
+Published images let you start the app tier without building from source.
+From a checkout with `docker-compose.yml`, set the registry prefix to
+`ghcr.io/6bean/testpike` and choose the published version with `TP_IMAGE_TAG`:
+
+```bash
+TP_IMAGE_PREFIX=ghcr.io/6bean/testpike TP_IMAGE_TAG=<version> docker compose --profile app up -d
+```
+
+`TP_IMAGE_TAG` is the tag key (see `.env.example`; shipped default `local`).
+After the stack is up, open the console at `http://localhost:18080` and
+sign in as described in §5.
+
+An empty database still needs the guided installer: run
+`bash installkit/install.sh --scenario=first` (§2) so the schema bootstrap
+runs before first login. The prebuilt path skips the local image build,
+not that bootstrap.
+
 ## 2. Run the guided installer
 
 ### 2.1 One command
