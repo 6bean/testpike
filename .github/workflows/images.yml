@@ -1,0 +1,64 @@
+name: Smoke test published images
+
+on:
+  workflow_dispatch:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  smoke-test:
+    name: Smoke test published images
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Pull seven runtime images from GHCR
+        run: |
+          docker pull ghcr.io/6bean/testpike/core:latest
+          docker pull ghcr.io/6bean/testpike/admin:latest
+          docker pull ghcr.io/6bean/testpike/api:latest
+          docker pull ghcr.io/6bean/testpike/ai-service:latest
+          docker pull ghcr.io/6bean/testpike/mock-server:latest
+          docker pull ghcr.io/6bean/testpike/web:latest
+          docker pull ghcr.io/6bean/testpike/executor:latest
+
+      - name: Start the web container
+        id: web-start
+        run: |
+          docker run -d --name testpike-web -p 18080:80 ghcr.io/6bean/testpike/web:latest
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:18080/ >/dev/null 2>&1; then
+              echo "Web container is up"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Web container did not become ready within 60s" >&2
+          exit 1
+
+      - name: Assert HTTP 200 on /
+        id: http-check
+        run: |
+          HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:18080/)
+          echo "http_code=$HTTP_CODE" >> $GITHUB_OUTPUT
+          if [ "$HTTP_CODE" = "200" ]; then
+            echo "Web door answers HTTP 200 on /"
+            exit 0
+          else
+            echo "Web door returned HTTP $HTTP_CODE on /" >&2
+            docker logs testpike-web >&2
+            exit 1
+          fi
+
+      - name: Failure point — image and log tail
+        if: failure()
+        run: |
+          echo "=== Smoke test failure ===" >&2
+          echo "Failed image: testpike-web" >&2
+          echo "Container logs:" >&2
+          docker logs testpike-web >&2
+          echo "=== End ===" >&2
+        shell: bash
