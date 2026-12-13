@@ -246,6 +246,7 @@ services:
       dockerfile: deploy/docker/Dockerfile.backend
       args:
         SERVICE: core
+        SERVICE_PORT: "8083"
     environment:
       <<: *app-env
       CORE_PORT: "8083"
@@ -279,6 +280,7 @@ services:
       dockerfile: deploy/docker/Dockerfile.backend
       args:
         SERVICE: admin
+        SERVICE_PORT: "8081"
     environment:
       <<: *app-env
       ADMIN_PORT: "8081"
@@ -308,6 +310,7 @@ services:
       dockerfile: deploy/docker/Dockerfile.backend
       args:
         SERVICE: api
+        SERVICE_PORT: "8082"
     environment:
       <<: *app-env
       API_PORT: "8082"
@@ -337,6 +340,7 @@ services:
       dockerfile: deploy/docker/Dockerfile.backend
       args:
         SERVICE: ai-service
+        SERVICE_PORT: "8084"
     environment:
       <<: *app-env
       AISERVICE_PORT: "8084"    # in-container port is free; the 18084 host workaround does not apply here
@@ -375,6 +379,7 @@ services:
       dockerfile: deploy/docker/Dockerfile.backend
       args:
         SERVICE: mock-server
+        SERVICE_PORT: "18085"
     environment:
       <<: *app-env
       MOCK_SERVER_MANAGEMENT_PORT: "18085"
