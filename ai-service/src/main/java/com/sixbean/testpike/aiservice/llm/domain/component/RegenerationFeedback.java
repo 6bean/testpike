@@ -32,4 +32,22 @@ public final class RegenerationFeedback {
         }
         return sb.toString();
     }
+
+    /**
+     * Fold the previous draft itself back into a revision prompt: header line
+     * plus the raw draft body (never bullet-rendered — an action JSON must keep
+     * its bytes so the reviser can act on step-numbered disputes). Empty or
+     * absent draft renders to the empty string so the first pass stays
+     * byte-identical to the no-draft baseline.
+     *
+     * @param draft  the previous round's produced body (may be null/empty)
+     * @param header human-readable section title written into the prompt
+     * @return the prompt section, or "" when there is no previous draft
+     */
+    public static String previousDraftSection(String draft, String header) {
+        if (draft == null || draft.isBlank()) {
+            return "";
+        }
+        return header + '\n' + draft + '\n';
+    }
 }

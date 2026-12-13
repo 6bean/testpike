@@ -10,9 +10,12 @@ from playwright.sync_api import expect
 import httpx
 import pytest
 
+from chat_spectrum_support import reap_provider_stubs, wire_chatstream_stub
+
 pytestmark = pytest.mark.timeout(240)
 
 from conftest import API_BASE  # slot-aware base; the local env fallback pointed at the main slot
+from conftest import key_after_mount
 
 
 def _sql(q: str) -> str:
@@ -113,7 +116,7 @@ def test_f3_doc_change_review_queue(page, collectors, api_client, uniq):
         # row-action pointer events (window evidence: the click kept
         # retrying behind el-overlay-dialog). Dismiss it first; Escape is
         # inert when nothing is open.
-        page.keyboard.press("Escape")
+        key_after_mount(page, row_v2, "Escape")
         expect(page.locator('[data-test="extract-dialog"]:visible')).to_have_count(0, timeout=10000)
         row_v2.locator('[data-test="ra-reanalyze"]').click()
         expect(page.locator('.el-message--success').filter(has_text="变更分析完成").first)\
@@ -238,9 +241,25 @@ def _open_pending_row(page, pid):
     return row
 
 
-def _pregen_and_wait_drafts(page, row, pid):
-    """Click the pre-generation door, assert the receipt bar, then wait for
-    the asynchronously dispatched draft generation to reach the database."""
+def _pregen_and_wait_drafts(page, row, pid, req_id, uniq):
+    """Bind the project to the scripted draft call, click the pre-generation
+    door, assert the receipt bar, then wait for the asynchronously dispatched
+    draft generation to reach the database.
+
+    The chatstream stub carries a scripted requirement.update call (L3
+    rollback precedent posture): the live model answering the same prompt
+    in plain text with zero cards is material variance (recorded on the
+    disposition-ledger f3 segment), so the spectrum pins the provider
+    traffic class instead of gambling on it (iron rule 5e).
+    """
+    base_version = int(_sql(f"SELECT version FROM tp_requirement WHERE id = {req_id}"))
+    req_title = _sql(f"SELECT title FROM tp_requirement WHERE id = {req_id}")
+    wire_chatstream_stub(pid, f"F3{uniq}", tool_call={
+        "name": "requirement.update",
+        "arguments": {"requirementId": req_id, "baseVersion": base_version,
+                      "title": req_title,
+                      "acceptanceCriteria": "改版章节要求：风控前置校验后再锁定优惠。"},  # no-cjk-keep: zh fixture corpus on the draft payload
+    })
     pregen = row.locator('[data-test="doc-change-pregen-btn"]')
     expect(pregen).to_be_visible(timeout=5000)
     pregen.click()
@@ -262,10 +281,12 @@ def _pregen_and_wait_drafts(page, row, pid):
     return door
 
 
-def _purge_with_chat(api_client, pid):
+def _purge_with_chat(api_client, pid, uniq=None):
     """Teardown: the dispatched draft session keeps landing frames during
     cleanup (L3 precedent), so the chat subtree is dropped in converging
-    rounds before the generic project purge."""
+    rounds before the generic project purge. When ``uniq`` is given the
+    stub's own llm-config row is removed too (scratch hygiene: delete only
+    this test's prefixed rows, never anyone else's)."""
     time.sleep(8)
     sess = f"(SELECT id FROM tp_ai_chat_session WHERE project_id = {pid})"
     msgs = f"(SELECT id FROM tp_ai_chat_message WHERE session_id IN {sess})"
@@ -288,6 +309,8 @@ def _purge_with_chat(api_client, pid):
     api_client.delete(f"/projects/{pid}")
     api_client.delete(f"/projects/{pid}/purge?force=true")
     assert _sql(f"SELECT count(*) FROM tp_doc_change_analysis WHERE project_id = {pid}") == "0"
+    if uniq:
+        _sql(f"DELETE FROM tp_llm_config WHERE name LIKE '%F3{uniq}%'")
 
 
 @pytest.mark.timeout(540)
@@ -310,7 +333,7 @@ def test_f3_pregen_receipt_and_affected_case_names(page, collectors, api_client,
         assert chips.filter(has_text="用例已不可用").count() == 0, \
             "unavailable-case fallback shown while the case still exists"
 
-        _pregen_and_wait_drafts(page, row, pid)
+        _pregen_and_wait_drafts(page, row, pid, req_id, uniq)
 
         # The receipt is presentation only: the write gate stays shut until a
         # human accepts the draft inside the chat session.
@@ -322,7 +345,8 @@ def test_f3_pregen_receipt_and_affected_case_names(page, collectors, api_client,
 
         assert_no_errors(collectors, "F3 pregen receipt + named affected cases")
     finally:
-        _purge_with_chat(api_client, pid)
+        reap_provider_stubs()
+        _purge_with_chat(api_client, pid, uniq)
 
 
 @pytest.mark.timeout(540)
@@ -334,7 +358,7 @@ def test_f3_draft_session_deeplink_lands_pending_confirmation(page, collectors, 
         row = _open_pending_row(page, pid)
         row.locator('.el-table__expand-icon').click()
         expect(page.locator('[data-test="doc-change-detail"]')).to_be_visible(timeout=5000)
-        door = _pregen_and_wait_drafts(page, row, pid)
+        door = _pregen_and_wait_drafts(page, row, pid, req_id, uniq)
 
         session_id = int(_sql("SELECT max(id) FROM tp_ai_chat_session WHERE project_id = "
                               + str(pid)))
@@ -354,4 +378,5 @@ def test_f3_draft_session_deeplink_lands_pending_confirmation(page, collectors, 
 
         assert_no_errors(collectors, "F3 draft session deep link to chat")
     finally:
-        _purge_with_chat(api_client, pid)
+        reap_provider_stubs()
+        _purge_with_chat(api_client, pid, uniq)

@@ -8,6 +8,7 @@ from conftest import (
     inject_token,
     nav_to,
     sql_query, MOUNT_BUDGET_MS)
+from conftest import click_after_mount
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 
 FIRE_PAGE = '[data-test="schedule-fire-page"]'
@@ -123,7 +124,7 @@ def test_t254_schedule_fire_page_and_template_config(page, collectors, api_clien
         _open_template_dialog(page, uniq)
         tpl_row = page.locator(TPL_TABLE).locator("tr", has_text=f"S254模板{uniq[:6]}").first
         expect(tpl_row.locator('[data-test="batch-tpl-schedule-off"]')).to_be_visible()
-        tpl_row.locator('[data-test="batch-tpl-schedule-btn"]').click()
+        click_after_mount(tpl_row.locator('[data-test="batch-tpl-schedule-btn"]'))
         expect(page.locator(SCHEDULE_DLG)).to_be_visible(timeout=5000)
         schedule_open_geo = assert_dialog_zero_phantom_scrollbar(page, SCHEDULE_DLG)
         print(f"[GAUGE] batch-schedule-dialog open {schedule_open_geo}")

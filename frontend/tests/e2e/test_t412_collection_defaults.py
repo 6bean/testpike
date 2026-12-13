@@ -9,7 +9,10 @@ from conftest import (
     pick_project_in_header,
     sql_query,
 )
-from conftest import MOUNT_BUDGET_MS  # shared mount/navigate wait budget
+from conftest import (
+    MOUNT_BUDGET_MS,
+    click_after_mount,
+)  # shared mount/navigate wait budget
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 from playwright.sync_api import expect
 
@@ -53,7 +56,7 @@ def test_t412_collection_defaults_persist(page, collectors, api_client, uniq):
         gauge = assert_dialog_zero_phantom_scrollbar(
             page, '[data-test="apitest-defaults-dialog"]')
         print(f"[GAUGE] apitest-defaults-dialog (opened, empty rows) {gauge}")
-        page.locator('[data-test="apitest-defaults-header-add"]').click()
+        click_after_mount(page.locator('[data-test="apitest-defaults-header-add"]'))
         row = page.locator('[data-test="apitest-defaults-header-row-0"]')
         row.locator("input").nth(0).fill("X-T412-E2E")
         row.locator("input").nth(1).fill("persist-check")

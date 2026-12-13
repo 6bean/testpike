@@ -5,7 +5,7 @@ import time
 import httpx
 from playwright.sync_api import expect
 
-from conftest import MOUNT_BUDGET_MS, API_BASE, BASE_URL, api_login, assert_no_errors, inject_token, inject_user_token, sql_query
+from conftest import MOUNT_BUDGET_MS, API_BASE, BASE_URL, api_login, assert_no_errors, inject_token, inject_user_token, sql_query, click_after_mount
 
 
 # Direct database touch goes through the conftest single source: a hardcoded
@@ -155,7 +155,7 @@ def test_a8_case_clone_flow(page, collectors, api_client, uniq):
         inject_user_token(page, uname, upwd)
         page.goto(f"{BASE_URL}/#/cases/{src_id}", wait_until="domcontentloaded")
         expect(page.locator('[data-test="detail-clone"]')).to_be_visible(timeout=15000)
-        page.locator('[data-test="detail-clone"]').click()
+        click_after_mount(page.locator('[data-test="detail-clone"]'))
         dlg = page.locator('[data-test="clone-dialog"]')
         expect(dlg).to_be_visible(timeout=MOUNT_BUDGET_MS)
         dlg.locator('.clone-target-mode label:has-text("其他项目")').click()

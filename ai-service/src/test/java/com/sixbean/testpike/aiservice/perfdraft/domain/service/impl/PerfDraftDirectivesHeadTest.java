@@ -12,9 +12,12 @@ import org.junit.jupiter.api.Test;
 import static org.mockito.Mockito.mock;
 
 /**
- * Behaviour-kernel wiring proof for the load-test drafting leg (
- * per-domain upgrade, group 1); three-path assertions consumed from the
- * shared BehaviorKernelHeadProbe single source.
+ * Behaviour-kernel wiring proof for the load-test drafting leg after the
+ * R87-B governance-key retirement: the assembly rides the shared always-on
+ * door, proven through the shared two-path probe (published row heads the
+ * prompt, failing read degrades) with zero config reads on the retired gate
+ * path. Assertions consumed from the shared BehaviorKernelHeadProbe single
+ * source.
  */
 class PerfDraftDirectivesHeadTest {
 
@@ -28,23 +31,17 @@ class PerfDraftDirectivesHeadTest {
 
     @Test
     void publishedTemplateRowReplacesBuiltinContractAndKernelClauseAppearsOnce() {
-        BehaviorKernelHeadProbe.publishedRowBecomesHeadAndClauseAppearsOnce(
-                coreGateway, PerfDraftServiceImpl.KEY_DIRECTIVES_ENABLED,
-                PerfDraftServiceImpl.TEMPLATE_NAME, PerfDraftServiceImpl.TEMPLATE_DOMAIN,
-                service::behaviorDirectivesHead, BUILTIN_HEAD_PREFIX);
-    }
-
-    @Test
-    void governanceKeyClosedSkipsTemplateReadAndKeepsBuiltinContract() {
-        BehaviorKernelHeadProbe.closedGateSkipsTemplateReadAndKeepsContract(
-                coreGateway, PerfDraftServiceImpl.KEY_DIRECTIVES_ENABLED,
+        BehaviorKernelHeadProbe.alwaysOnPublishedRowBecomesHeadAndClauseAppearsOnce(
+                coreGateway, PerfDraftServiceImpl.TEMPLATE_NAME,
+                PerfDraftServiceImpl.TEMPLATE_DOMAIN,
                 service::behaviorDirectivesHead, BUILTIN_HEAD_PREFIX);
     }
 
     @Test
     void templateReadFailureDegradesToBuiltinContractWithoutBreaking() {
-        BehaviorKernelHeadProbe.failingReadDegradesToContractWithoutBreaking(
-                coreGateway, PerfDraftServiceImpl.KEY_DIRECTIVES_ENABLED,
+        BehaviorKernelHeadProbe.alwaysOnFailingReadDegradesToContractWithoutBreaking(
+                coreGateway, PerfDraftServiceImpl.TEMPLATE_NAME,
+                PerfDraftServiceImpl.TEMPLATE_DOMAIN,
                 service::behaviorDirectivesHead, BUILTIN_HEAD_PREFIX);
     }
 }

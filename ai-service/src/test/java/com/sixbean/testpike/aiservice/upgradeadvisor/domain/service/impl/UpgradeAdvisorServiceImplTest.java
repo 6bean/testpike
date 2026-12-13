@@ -13,6 +13,7 @@ import com.sixbean.testpike.aiservice.upgradeadvisor.domain.service.UpgradeAdvis
 import com.sixbean.testpike.common.exception.BizErrorCode;
 import com.sixbean.testpike.common.exception.ServiceException;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -28,6 +29,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -53,6 +55,18 @@ class UpgradeAdvisorServiceImplTest {
 
     @MockitoBean
     private ProjectLlmRouter projectLlmRouter;
+
+    /**
+     * The shared LLM door is wired once during context boot by the
+     * DocExtractServiceImpl setter (enableCallLedger), which records one
+     * interaction on the mocked chain before the first test method runs.
+     * Clearing boot-time bookkeeping here keeps the zero-model-call
+     * assertions pinned to what the tested call itself does.
+     */
+    @BeforeEach
+    void clearBootWiringInteractions() {
+        clearInvocations(llmFallbackChain);
+    }
 
     @AfterEach
     void cleanup() {

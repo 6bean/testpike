@@ -8,7 +8,6 @@ import com.sixbean.testpike.aiservice.llm.api.dto.ChatToolDef;
 import com.sixbean.testpike.aiservice.llm.domain.component.LlmEndpointConfig;
 import com.sixbean.testpike.aiservice.llm.domain.component.LoopContextFitting;
 import com.sixbean.testpike.aiservice.llm.domain.component.ProjectLlmRouter;
-import com.sixbean.testpike.common.pipeline.DenialGuidanceFrame;
 import com.sixbean.testpike.aiservice.llm.domain.component.PromptSizeGuard;
 import com.sixbean.testpike.aiservice.llm.domain.component.TokenEstimator;
 import com.sixbean.testpike.aiservice.llm.domain.component.TokenEstimatorRegistry;
@@ -36,18 +35,17 @@ import java.util.Locale;
  * compressor seam, no second summariser).
  *
  * <p>Self-heal posture (adjudicated 2026-11-06: local pre-flight primary,
- * provider-400 summary retry as the safety net):
+ * provider-400 summary retry as the safety net; the R87-A retirement made
+ * the posture unconditional):
  * <ul>
- * <li>pre-flight — when {@code ai.ctx.over-budget-heal.enabled} (K8, ships
- * ON) is on, the early line sits at {@code ai.ctx.heal-preflight-ratio}
- * percent of the endpoint prompt limit and the estimate additionally
- * counts the tool schemas (function name + description + parameter JSON
- * ride in the same outbound packet — ignoring them understated every
- * function-calling round);</li>
+ * <li>pre-flight — the early line sits at {@code ai.ctx.heal-preflight-ratio}
+ * percent of the endpoint prompt limit (K8 hot key) and the estimate
+ * additionally counts the tool schemas (function name + description +
+ * parameter JSON ride in the same outbound packet — ignoring them
+ * understated every function-calling round);</li>
  * <li>400 safety net — {@link #healAfterOverflow} folds the transcript once
- * even when the LOCAL config considered the packet fine (a differently
- * provisioned vendor enforces its own window); the switch OFF refuses
- * honestly with the enable path and the key named, a non-context 400 is
+ * even when the LOCAL budget considered the packet fine (a differently
+ * provisioned vendor enforces its own window); a non-context 400 is
  * passed through untouched (folding cannot fix a malformed payload and
  * must not mask it).</li>
  * </ul>
@@ -102,9 +100,7 @@ public class LoopContextBudgetGate implements LoopContextFitting {
                 endpoint.tokenizerFamily(), endpoint.modelName());
         PromptSizeGuard guard = new PromptSizeGuard(estimator);
         int est = guard.estimate(messages);
-        if (ctxResolver.healEnabled()) {
-            est += ToolDefinitionTokenMeter.measure(estimator, request.tools());
-        }
+        est += ToolDefinitionTokenMeter.measure(estimator, request.tools());
         if (est <= effectiveThreshold(endpoint)) {
             return request;
         }
@@ -124,12 +120,6 @@ public class LoopContextBudgetGate implements LoopContextFitting {
                                                    ServiceException cause) {
         if (!isContextOverflow(cause)) {
             throw cause;
-        }
-        if (!ctxResolver.healEnabled()) {
-            throw new ServiceException(cause.getMessage() + "；"
-                    + DenialGuidanceFrame.switchClosedAfterAttempt(
-                            "对话上下文自愈", "本次回答的其他部分不受影响",
-                            AiCtxConfigResolver.KEY_HEAL_ENABLED), cause.getCode());
         }
         List<ChatMessage> messages = sent.messages();
         if (messages == null || messages.size() < 3) {
@@ -166,17 +156,13 @@ public class LoopContextBudgetGate implements LoopContextFitting {
     }
 
     /**
-     * Pre-flight line: hard endpoint limit when the heal switch is off
-     * (byte-identical legacy posture); ratio × limit when on (K8 hot update,
-     * clamped in the resolver). An unset limit never fires the fold.
+     * Pre-flight line: ratio × endpoint limit (K8 hot update, clamped in
+     * the resolver). An unset limit never fires the fold.
      */
     private int effectiveThreshold(LlmEndpointConfig endpoint) {
         Integer limit = endpoint.promptLimitTokens();
         if (limit == null || limit <= 0) {
             return Integer.MAX_VALUE;
-        }
-        if (!ctxResolver.healEnabled()) {
-            return limit;
         }
         return Math.max(1, (int) ((long) limit * ctxResolver.healPreflightRatio() / 100));
     }

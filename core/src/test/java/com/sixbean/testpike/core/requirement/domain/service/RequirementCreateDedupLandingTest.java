@@ -14,6 +14,7 @@ import org.springframework.context.ApplicationContext;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
@@ -75,10 +76,9 @@ class RequirementCreateDedupLandingTest {
                 () -> create(projectA, "　" + stored.replace("登录", " 登录") + "　"));
         assertTrue(ex.getMessage().contains(String.valueOf(first.id())),
                 "rejection must name the existing id, got: " + ex.getMessage());
-        // R32 door-point guidance: path literal + config key literal.
-        assertTrue(ex.getMessage().contains("系统设置"), "rejection must name the page path");
-        assertTrue(ex.getMessage().contains("ai.dedup.enabled"),
-                "rejection must name the config key, got: " + ex.getMessage());
+        // The retired switch must not be advertised as an escape hatch.
+        assertFalse(ex.getMessage().contains("ai.dedup.enabled"),
+                "retired config key must not appear in the refusal: " + ex.getMessage());
         assertEquals(before, fixture.countLiveRequirements(projectA),
                 "refused create must not insert any row");
     }
@@ -131,14 +131,12 @@ class RequirementCreateDedupLandingTest {
                 "create path must evaluate the gate once and leave one near-miss audit row");
     }
 
-    /** Operator turned the gate off: homonym creates pass through, never re-blocked. */
+    /** Retirement duty: a stale off row must never re-open the pass-through lane. */
     @Test
-    void gateDisabledLetsHomonymThrough() {
-        String title = "关闭态同名放行" + System.nanoTime();
+    void retiredSwitchRowCannotBypassHomonymRefusal() {
+        String title = "retired-switch-homonym-" + System.nanoTime();
         create(projectA, title);
-        fixture.pinEnabled(false);
-        RequirementInfo second = create(projectA, title);
-        assertNotNull(second.id());
-        assertTrue(second.id() > 0);
+        fixture.pin("ai.dedup.enabled", "0");
+        assertThrows(ServiceException.class, () -> create(projectA, title));
     }
 }

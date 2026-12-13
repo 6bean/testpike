@@ -4,7 +4,7 @@ from pathlib import Path
 
 import httpx
 import pytest
-from conftest import (ADMIN_PASSWORD, API_ORIGIN, BASE_URL, api_login, assert_no_errors,
+from conftest import (ADMIN_PASSWORD, API_BASE, BASE_URL, api_login, assert_no_errors,
                       open_journey_leaf, sql_query as sql)
 from conftest import MOUNT_BUDGET_MS
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
@@ -12,7 +12,7 @@ from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(300)
 
-API = API_ORIGIN
+API = API_BASE
 
 
 def inject_token(page):
@@ -55,7 +55,7 @@ def test_cluster_upgrade_center(page, collectors):
             "suggestedPath": "先从 1.x 升到 2.x 再升本版本",
             "source": "manual",
         }
-        r = api.post("/api/v1/cluster/release-manifests", json=body)
+        r = api.post("/cluster/release-manifests", json=body)
         assert r.status_code == 200, f"登记 HTTP {r.status_code}"
         assert r.json()["code"] == "0", f"登记业务码 {r.json()}"
         assert sql(f"SELECT count(*) FROM tp_release_manifest WHERE version='{version}'") == "1"

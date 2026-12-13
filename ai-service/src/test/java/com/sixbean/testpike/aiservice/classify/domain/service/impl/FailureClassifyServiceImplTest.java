@@ -264,31 +264,12 @@ class FailureClassifyServiceImplTest {
         assertTrue(head.contains(published), "已发布行=头正文: " + head);
         assertTrue(!head.contains("你是测试执行失败归因助手"), "模板在位=内置契约不叠加: " + head);
         assertEquals(1, BehaviorKernelAssembly.kernelClauseCount(head), "内核不变量恰一次: " + head);
-    }
-
-    
-    @Test
-    void 内核接线_治理键关_零模板读取回退内置契约() {
-        long projectId = PROJECT_BASE + 10;
-        when(coreGateway.getSysConfig("ai.classify.enabled")).thenReturn("1");
-        when(projectLlmRouter.visualModelName(anyLong())).thenReturn("glm-4-test");
-        when(coreGateway.listRecentClassify(anyLong())).thenReturn(List.of());
-        when(coreGateway.getSysConfig("ai.classify.directives.enabled")).thenReturn("0");
-        when(llmFallbackChain.chatHandle(any(ChatCompletionRequest.class), eq(projectId), any()))
-                .thenReturn(handle("{\"classification\":2,\"note\":\"定位器失效\"}"));
-
-        classifyService.classify(message(projectId, 900_010L, "元素未找到"));
-
         verify(coreGateway, org.mockito.Mockito.never())
-                .promptTemplateLatestByStatus(any(), any(), anyInt());
-        ArgumentCaptor<ChatCompletionRequest> captor = ArgumentCaptor.forClass(ChatCompletionRequest.class);
-        verify(llmFallbackChain).chatHandle(captor.capture(), eq(projectId), any());
-        String head = captor.getValue().messages().get(0).content();
-        assertTrue(head.contains("你是测试执行失败归因助手"), "关态=内置契约头: " + head);
-        assertEquals(1, BehaviorKernelAssembly.kernelClauseCount(head), "内核不变量恰一次: " + head);
+                .getSysConfig("ai.classify.directives.enabled");
     }
 
     
+
     @Test
     void 内核接线_模板读异常_降级内置契约主链不炸() {
         long projectId = PROJECT_BASE + 11;

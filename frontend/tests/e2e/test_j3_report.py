@@ -5,7 +5,15 @@ import httpx
 import pytest
 from playwright.sync_api import expect
 
-from conftest import pick_project_in_header, ADMIN_PASSWORD, ADMIN_USERNAME, API_BASE, BASE_URL, assert_no_errors
+from conftest import (
+    ADMIN_PASSWORD,
+    ADMIN_USERNAME,
+    API_BASE,
+    BASE_URL,
+    assert_no_errors,
+    click_after_mount,
+    pick_project_in_header,
+)
 
 
 
@@ -66,7 +74,7 @@ def test_report_page_tabs_export_reload(logged_in, collectors, prep_data):
     expect(page.locator('[data-test="pr-reviewed"]')).to_have_text("2", timeout=15000)
     expect(page.locator('[data-test="pr-pass"]')).to_have_text("2")
 
-    page.locator('.el-tabs__item:has-text("团队看板")').click()
+    click_after_mount(page.locator('.el-tabs__item:has-text("团队看板")'))  # no-cjk-keep: Chinese UI label is the assertion target
     expect(page.locator('[data-test="team-board-table"]')).to_be_visible(timeout=15000)
     expect(page.locator('[data-test="team-board-table"] tbody tr').first).to_contain_text("admin")
 

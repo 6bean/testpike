@@ -27,6 +27,7 @@ class ProjectPurgeFkTest {
     private long projectId;
     private long pluginId;
     private long batchId;
+    private long mcpServerId;
 
     @BeforeEach
     void seedProject() {
@@ -216,6 +217,40 @@ class ProjectPurgeFkTest {
         jdbcTemplate.update("INSERT INTO tp_appauto_takeover_request (device_id, project_id, requester_id, "
                         + "occupier_id, state, expires_at) VALUES (?, ?, ?, ?, 'pending', "
                         + "now() + interval '1 hour')", deviceId, projectId, holderUserId, holderUserId);
+        // FK census gap closed 2026-12-12: each row below carries a NO ACTION FK onto
+        // tp_project, and the live slot log proved a purge of a project owning an MCP
+        // knowledge-sync subscription dies on tp_mcp_knowledge_sync_project_id_fkey
+        // (site survey family + stale-event ledger share the same accident shape).
+        jdbcTemplate.update("INSERT INTO tp_mcp_server (name, endpoint, transport) "
+                        + "VALUES (?, 'http://127.0.0.1:8899/mcp', 1)", "r1960-server-" + code);
+        mcpServerId = jdbcTemplate.queryForObject(
+                "SELECT id FROM tp_mcp_server WHERE name = ?", Long.class, "r1960-server-" + code);
+        jdbcTemplate.update("INSERT INTO tp_mcp_knowledge_sync (project_id, server_id, name, tool_name) "
+                + "VALUES (?, ?, ?, 'fetch')", projectId, mcpServerId, "r1960-sync-" + code);
+        // tp_project_tool is the negative control: its project FK is ON DELETE CASCADE,
+        // so no product-side delete is required — the assertion below locks that verdict.
+        long linkedToolId = jdbcTemplate.queryForObject(
+                "SELECT id FROM tp_tool WHERE project_id = ? AND name = ?",
+                Long.class, projectId, "t268fk-tool-" + code);
+        jdbcTemplate.update("INSERT INTO tp_project_tool (project_id, tool_id) VALUES (?, ?)",
+                projectId, linkedToolId);
+        jdbcTemplate.update("INSERT INTO tp_site_profile (project_id, name, start_url, scope_prefix) "
+                        + "VALUES (?, ?, 'http://127.0.0.1:8899/', 'http://127.0.0.1:8899/')",
+                projectId, "r1960-site-" + code);
+        long siteProfileId = jdbcTemplate.queryForObject(
+                "SELECT id FROM tp_site_profile WHERE project_id = ? AND name = ?",
+                Long.class, projectId, "r1960-site-" + code);
+        jdbcTemplate.update("INSERT INTO tp_site_survey_run (profile_id, project_id) VALUES (?, ?)",
+                siteProfileId, projectId);
+        jdbcTemplate.update("INSERT INTO tp_page_write_profile (project_id, page_key, page_url) "
+                + "VALUES (?, ?, 'http://127.0.0.1:8899/orders')", projectId, "r1960-page-" + code);
+        jdbcTemplate.update("INSERT INTO tp_web_element (project_id, name, page_key) "
+                        + "VALUES (?, ?, 'r1960-page')", projectId, "r1960-el-" + code);
+        long elementId = jdbcTemplate.queryForObject(
+                "SELECT id FROM tp_web_element WHERE project_id = ? AND name = ?",
+                Long.class, projectId, "r1960-el-" + code);
+        jdbcTemplate.update("INSERT INTO tp_web_element_stale_event (element_id, project_id, page_key) "
+                + "VALUES (?, ?, 'r1960-page')", elementId, projectId);
     }
 
     @AfterEach
@@ -224,6 +259,9 @@ class ProjectPurgeFkTest {
             return;
         }
         cleanByProject(projectId);
+        if (mcpServerId != 0) {
+            jdbcTemplate.update("DELETE FROM tp_mcp_server WHERE id = ?", mcpServerId);
+        }
         jdbcTemplate.update("DELETE FROM tp_plugin WHERE id = ?", pluginId);
         jdbcTemplate.update("DELETE FROM tp_project WHERE id = ?", projectId);
     }
@@ -293,6 +331,15 @@ class ProjectPurgeFkTest {
         jdbcTemplate.update("DELETE FROM tp_appauto_env_profile WHERE project_id = ?", pid);
         jdbcTemplate.update("DELETE FROM tp_api_spec WHERE project_id = ?", pid);
         jdbcTemplate.update("DELETE FROM tp_project_env WHERE project_id = ?", pid);
+        // Failure-path recovery for the census-gap fixtures (child -> parent order,
+        // same sequence as the corrected purge product path).
+        jdbcTemplate.update("DELETE FROM tp_web_element_stale_event WHERE project_id = ?", pid);
+        jdbcTemplate.update("DELETE FROM tp_web_element WHERE project_id = ?", pid);
+        jdbcTemplate.update("DELETE FROM tp_page_write_profile WHERE project_id = ?", pid);
+        jdbcTemplate.update("DELETE FROM tp_site_survey_run WHERE project_id = ?", pid);
+        jdbcTemplate.update("DELETE FROM tp_site_profile WHERE project_id = ?", pid);
+        jdbcTemplate.update("DELETE FROM tp_mcp_knowledge_sync WHERE project_id = ?", pid);
+        jdbcTemplate.update("DELETE FROM tp_project_tool WHERE project_id = ?", pid);
     }
 
     private long count(String table) {
@@ -380,5 +427,26 @@ class ProjectPurgeFkTest {
                 "设备预约表缺项实证（挂项目 FK NO ACTION）防再犯");
         assertEquals(0, count("tp_appauto_takeover_request"),
                 "设备接管申请表缺项实证（挂项目 FK NO ACTION）防再犯");
+    }
+
+    @Test
+    void purge_coversFkCensusGapFamily_andProjectToolCascadeVerdict() {
+        assertDoesNotThrow(() -> projectService.purge(1L, projectId, true),
+                "purge force must sweep the MCP knowledge-sync + site-survey + stale-event "
+                        + "families: the live slot log shows tp_project DELETE failing on "
+                        + "tp_mcp_knowledge_sync_project_id_fkey");
+        assertEquals(0, count("tp_mcp_knowledge_sync"),
+                "MCP sync subscription carries a NO ACTION project FK (incident 2026-12-12)");
+        assertEquals(0, count("tp_site_profile"),
+                "site profile ledger carries a NO ACTION project FK");
+        assertEquals(0, count("tp_site_survey_run"),
+                "site survey run ledger carries a NO ACTION project FK");
+        assertEquals(0, count("tp_page_write_profile"),
+                "page write profile ledger carries a NO ACTION project FK");
+        assertEquals(0, count("tp_web_element_stale_event"),
+                "stale-event ledger carries a NO ACTION project FK besides the element cascade");
+        assertEquals(0, count("tp_project_tool"),
+                "tp_project_tool project FK is ON DELETE CASCADE — verdict negative control, "
+                        + "no product-side delete step is required");
     }
 }

@@ -35,19 +35,16 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * the case/requirement kinds to the mock-stub and defect write kinds.
  * <p>
  * When a draft card proposes an EDIT of an existing row, the model echoes a
- * base_version that may already be stale. With the V330 hot-reload key on
- * (factory default) the landing re-reads the live row version and overwrites
- * the echo, so the human's one-click confirm applies against the current row
- * instead of being refused by the echo's age. With the key pinned off the
- * echo is kept exactly as emitted and an anchorless edit proposal never
- * becomes confirmable. This suite pins the landing ledger only — the write
+ * base_version that may already be stale. The landing re-reads the live row
+ * version and overwrites the echo, so the human's one-click confirm applies
+ * against the current row instead of being refused by the echo's age.
+ * This suite pins the landing ledger only — the write
  * door itself (issue token + apply) is exercised by each kind's own flow
  * suite, and nothing here mocks the database.
  */
 @SpringBootTest(classes = CoreApplication.class)
 class EditAnchorServerSideCoverageTest {
 
-    private static final String ANCHOR_KEY = "ai.chat.draft-anchor-server-side.enabled";
     private static final String STUB_EDIT_PAYLOAD = "{\"name\":\"renamed by AI\"}";
     private static final String DEFECT_EDIT_PAYLOAD = "{\"title\":\"renamed defect\"}";
     private static final String TAG_RENAME_PAYLOAD = "{\"name\":\"renamed tag\"}";
@@ -86,7 +83,6 @@ class EditAnchorServerSideCoverageTest {
     private long projectId;
     private long userId;
     private long sessionId;
-    private String anchorBefore;
     private final java.util.List<Long> spaceIds = new java.util.ArrayList<>();
     private final java.util.List<Long> stubIds = new java.util.ArrayList<>();
     private final java.util.List<Long> defectIds = new java.util.ArrayList<>();
@@ -102,19 +98,10 @@ class EditAnchorServerSideCoverageTest {
         projectId = scope.projectId();
         sessionId = scope.sessionId();
         tag = scope.tag();
-        anchorBefore = jdbcTemplate.queryForObject(
-                "SELECT config_value FROM tp_sys_config WHERE config_key = ?",
-                String.class, ANCHOR_KEY);
     }
 
     @AfterEach
     void tearDown() {
-        // Restore the factory value this suite may have pinned during a test;
-        // the shared baseline row must never leave this suite mutated (R37).
-        if (anchorBefore != null) {
-            jdbcTemplate.update("UPDATE tp_sys_config SET config_value = ? WHERE config_key = ?",
-                    anchorBefore, ANCHOR_KEY);
-        }
         jdbcTemplate.update("DELETE FROM tp_ai_chat_draft WHERE session_id = ?", sessionId);
         jdbcTemplate.update("DELETE FROM tp_ai_chat_frame WHERE session_id = ?", sessionId);
         jdbcTemplate.update("DELETE FROM tp_ai_chat_message WHERE session_id = ?", sessionId);
@@ -136,12 +123,6 @@ class EditAnchorServerSideCoverageTest {
         }
         jdbcTemplate.update("DELETE FROM tp_project WHERE id = ?", projectId);
         jdbcTemplate.update("DELETE FROM tp_user WHERE id = ?", userId);
-    }
-
-    /** Pin the V330 switch for one test (hot-reload read at landing, no restart). */
-    private void pinAnchorSwitch(String value) {
-        jdbcTemplate.update("UPDATE tp_sys_config SET config_value = ? WHERE config_key = ?",
-                value, ANCHOR_KEY);
     }
 
     /**
@@ -263,25 +244,6 @@ class EditAnchorServerSideCoverageTest {
         assertTrue(defectDraft > 0, "a defect create proposal without an anchor still lands pending");
         assertNoAnchorPinned(defectDraft, "defect create");
     }
-
-    @Test
-    void switchOffKeepsTheEchoAndRefusesAnchorlessEdit() {
-        pinAnchorSwitch("0");
-        try {
-            long stubId = seedStub();
-            long kept = landDraftFrame("MOCK_STUB_WRITE", stubId, 7, STUB_EDIT_PAYLOAD);
-            assertTrue(kept > 0, "with the switch off an echoed anchor still lands as emitted");
-            assertEquals(7, draftBaseVersion(kept), "the echo must be preserved exactly (old behavior)");
-
-            long defectId = seedDefect();
-            long refused = landDraftFrame("DEFECT_WRITE", defectId, 0, DEFECT_EDIT_PAYLOAD);
-            assertEquals(-1L, refused,
-                    "with the switch off an edit without an echoed anchor never becomes confirmable");
-        } finally {
-            pinAnchorSwitch("1");
-        }
-    }
-
     @Test
     void anchorOnAVanishedRowSkipsTheLandingHonestly() {
         // Server-side re-anchor reads the live row; a target that no longer
@@ -333,23 +295,5 @@ class EditAnchorServerSideCoverageTest {
         long skillDraft = landDraftFrame("SKILL_WRITE", 0L, 0, SKILL_EDIT_PAYLOAD);
         assertTrue(skillDraft > 0, "a skill create proposal without an anchor still lands pending");
         assertNoAnchorPinned(skillDraft, "skill create");
-    }
-
-    @Test
-    void switchOffKeepsTagEchoAndRefusesAnchorlessFlakyEdit() {
-        pinAnchorSwitch("0");
-        try {
-            long tagId = seedTag();
-            long kept = landDraftFrame("TAG_WRITE", tagId, 7, TAG_RENAME_PAYLOAD);
-            assertTrue(kept > 0, "with the switch off an echoed tag anchor still lands as emitted");
-            assertEquals(7, draftBaseVersion(kept), "the echo must be preserved exactly (old behavior)");
-
-            long caseId = seedCase();
-            long refused = landDraftFrame("FLAKY_ISOLATION", caseId, 0, FLAKY_PAYLOAD);
-            assertEquals(-1L, refused,
-                    "with the switch off an anchorless quarantine card never becomes confirmable");
-        } finally {
-            pinAnchorSwitch("1");
-        }
     }
 }

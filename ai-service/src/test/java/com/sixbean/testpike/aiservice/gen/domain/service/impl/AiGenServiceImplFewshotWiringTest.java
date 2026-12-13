@@ -51,8 +51,6 @@ class AiGenServiceImplFewshotWiringTest {
     private static final long PROJECT_ID = 3L;
     private static final long OPERATOR_ID = 11L;
     private static final long NEW_CASE_ID = 901L;
-    private static final String SWITCH_KEY = "ai.kb.style-fewshot.enabled";
-
     private final CoreGateway coreGateway = mock(CoreGateway.class);
     private final LlmFallbackChain llmChain = mock(LlmFallbackChain.class);
     private final ProjectLlmRouter llmRouter = mock(ProjectLlmRouter.class);
@@ -108,7 +106,6 @@ class AiGenServiceImplFewshotWiringTest {
                 new CoreGateway.ProjectBrief(PROJECT_ID, "reg", "zh-CN", 1));
         when(coreGateway.createCase(eq(OPERATOR_ID), any())).thenReturn(
                 Map.of("id", NEW_CASE_ID, "caseNo", "TC-reg-901"));
-        when(coreGateway.getSysConfig(SWITCH_KEY)).thenReturn("true");
     }
 
     
@@ -147,22 +144,6 @@ class AiGenServiceImplFewshotWiringTest {
                 "SKILL 段须仍在 system（TC-A4-02 两段并存互不破坏）");
         assertTrue(stage1System.contains("STAGE1_CASE_JSON"),
                 "MockLlmProvider 契约位（system 标记）不得被注入破坏");
-    }
-
-    @Test
-    void 关闭态零注入生成不失败() {
-        stubGenBase();
-        when(coreGateway.getSysConfig(SWITCH_KEY)).thenReturn("false");
-        hits = List.of(caseItem(42L, "不应出现的正文WW"));
-        stubLlm(STAGE1_JSON);
-
-        service.generate(new AiGenMessage(TASK_ID, PROJECT_ID, OPERATOR_ID, 1, "登录需求", null, null));
-
-        assertEquals(0, searchCalls.get(), "开关关闭不得触发检索");
-        assertTrue(userMessages.get(0).contains("登录需求"));
-        assertTrue(userMessages.stream().noneMatch(u -> u.contains("不应出现的正文WW")),
-                "关闭态零注入");
-        verifyCaseCreated();
     }
 
     @Test

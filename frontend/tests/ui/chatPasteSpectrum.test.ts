@@ -10,9 +10,9 @@
  * pipes escaped, in-cell line breaks as <br>);
  * c) plain text (md source included) → verbatim default paste, never
  * preventDefault-ed.
- * The conversion is gated by the hot-update key
- * ai.chat.paste-table-convert.enabled (factory on); with the key off the text
- * lands raw and a one-time pointer names where to turn it back on.
+ * The conversion is unconditional code behaviour (the former hot-update key
+ * was retired with the R87-A debt: off only ever degraded the paste to flat
+ * text, so the switch had no honest off scenario).
  *
  * Behaviour lives in the pure planner (node environment, no DOM); wiring is
  * pinned source-as-text in the precedent style of chatDockWiring.test.ts.
@@ -22,8 +22,8 @@ import {
   htmlTablesToGfm,
   planChatPaste,
   tsvToGfm,
-  PASTE_TABLE_KEY,
 } from '@/composables/chatPasteEnhance'
+import enhanceRaw from '@/composables/chatPasteEnhance.ts?raw'
 import panelRaw from '@/components/ChatPanel.vue?raw'
 import dockRaw from '@/components/ChatDock.vue?raw'
 import viewRaw from '@/views/ai/AiChatView.vue?raw'
@@ -97,45 +97,40 @@ describe('TSV → GFM (shape b, priority 2: only without html)', () => {
 
 describe('planChatPaste routing', () => {
   it('shape c: plain text passes through untouched and the event is not consumed', () => {
-    const plan = planChatPaste({ html: '', text: 'hello world', images: [] }, true)
-    expect(plan).toEqual({ images: [], insertText: null, consumed: false, tableHit: false })
+    const plan = planChatPaste({ html: '', text: 'hello world', images: [] })
+    expect(plan).toEqual({ images: [], insertText: null, consumed: false })
   })
 
   it('shape a: image items ride the plan through with no consumption', () => {
-    const plan = planChatPaste({ html: '', text: '', images: [img()] }, true)
+    const plan = planChatPaste({ html: '', text: '', images: [img()] })
     expect(plan.images).toHaveLength(1)
     expect(plan.consumed).toBe(false)
-    expect(plan.tableHit).toBe(false)
   })
 
   it('shape b: html table wins over the TSV twin carried together by Excel', () => {
-    const plan = planChatPaste(
-      { html: '<table><tr><td>h</td></tr></table>', text: 'h2\tx\r\n1\t2', images: [] },
-      true,
-    )
+    const plan = planChatPaste({
+      html: '<table><tr><td>h</td></tr></table>',
+      text: 'h2\tx\r\n1\t2',
+      images: [],
+    })
     expect(plan.consumed).toBe(true)
     expect(plan.insertText).toBe('| h |\n| --- |')
   })
 
-  it('key off: table clipboard is recognised but pastes raw (honest pointer input)', () => {
-    const plan = planChatPaste({ html: '<table><tr><td>h</td></tr></table>', text: 'h', images: [] }, false)
-    expect(plan.tableHit).toBe(true)
-    expect(plan.consumed).toBe(false)
-    expect(plan.insertText).toBeNull()
-  })
-
   it('shape a+b together: images queue AND the table converts (dual routing)', () => {
-    const plan = planChatPaste(
-      { html: '<table><tr><td>k</td></tr></table>', text: 'k', images: [img('p.png')] },
-      true,
-    )
+    const plan = planChatPaste({
+      html: '<table><tr><td>k</td></tr></table>',
+      text: 'k',
+      images: [img('p.png')],
+    })
     expect(plan.images).toHaveLength(1)
     expect(plan.consumed).toBe(true)
     expect(plan.insertText).toBe('| k |\n| --- |')
   })
 
-  it('exposes the exact hot-update key literal the seed carries', () => {
-    expect(PASTE_TABLE_KEY).toBe('ai.chat.paste-table-convert.enabled')
+  it('retired key leaves no reader behind (counter-assertion)', () => {
+    expect(enhanceRaw).not.toMatch(/paste-table-convert/)
+    expect(panelRaw).not.toMatch(/paste-table-convert|loadPasteTableConvertSwitch|pasteTableConvertEnabledView/)
   })
 })
 
@@ -162,9 +157,8 @@ describe('composer wiring (single source, R33 orthogonality)', () => {
     expect(panelRaw).not.toMatch(/function onComposerPaste[\s\S]{0,900}keydown\(/)
   })
 
-  it('carries the off-state pointer wording in both locales with path + key name', () => {
-    expect(zhRaw).toMatch(/convertOffTip/)
-    expect(enRaw).toMatch(/convertOffTip/)
-    expect(zhRaw).toMatch(/layout[\s\S]{0,4000}?chatDock[\s\S]{0,12000}?paste/)
+  it('retired switch wording is gone from both locales (no orphan pointer)', () => {
+    expect(zhRaw).not.toMatch(/convertOffTip|paste-table-convert/)
+    expect(enRaw).not.toMatch(/convertOffTip|paste-table-convert/)
   })
 })

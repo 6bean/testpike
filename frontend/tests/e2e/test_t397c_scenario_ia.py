@@ -28,6 +28,7 @@ import uuid
 import httpx
 import pytest
 from conftest import ADMIN_PASSWORD, BASE_URL, MOUNT_BUDGET_MS, api_login, assert_no_errors, sql_query
+from conftest import click_after_mount
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(300)
@@ -80,6 +81,23 @@ def test_scenario_ia_worst_scale_window_search_detail_and_owner_echo(page, colle
     scenario_ids = []
     pid = sid = None
 
+    # Interrupted historical runs leave same-prefix fixture rows behind and
+    # the closing residue assert counts the prefix family, so sweep the
+    # family's own prefixes before creating (self-scoped fixture garbage,
+    # no user rows touched).
+    stale_spaces = sql_query(
+        "SELECT string_agg(id::text, ',') FROM tp_mock_space "
+        "WHERE space_key LIKE 't397c%'")
+    if stale_spaces:
+        sql_query(f"DELETE FROM tp_mock_scenario WHERE space_id IN ({stale_spaces}); "
+                  f"DELETE FROM tp_mock_hit_log WHERE space_id IN ({stale_spaces}); "
+                  f"DELETE FROM tp_mock_space WHERE id IN ({stale_spaces})")
+    stale_projects = sql_query(
+        "SELECT string_agg(id::text, ',') FROM tp_project WHERE code LIKE 'T397C%'")
+    if stale_projects:
+        sql_query(f"DELETE FROM tp_user_project WHERE project_id IN ({stale_projects}); "
+                  f"DELETE FROM tp_project WHERE id IN ({stale_projects})")
+
     with httpx.Client(base_url=API, timeout=20) as api:
         r = api.post("/projects", headers=headers,
                      json={"name": pname, "code": f"T397C{suffix}"})
@@ -126,7 +144,7 @@ def test_scenario_ia_worst_scale_window_search_detail_and_owner_echo(page, colle
         pager = page.locator('[data-test="mock-scenarios-pager"]')
         expect(pager).to_be_visible()
         expect(pager).to_contain_text(str(SCENARIO_COUNT))
-        pager.locator(".el-pager li", has_text="2").first.click()
+        click_after_mount(pager.locator(".el-pager li", has_text="2").first)
         expect(rows).to_have_count(SCENARIO_COUNT - PAGE_WINDOW, timeout=MOUNT_BUDGET_MS)
 
         # --- instant search filters the served window only, with a note ---

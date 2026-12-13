@@ -16,6 +16,7 @@ import httpx
 from playwright.sync_api import expect
 
 from conftest import ADMIN_PASSWORD, API_BASE, BASE_URL, assert_no_errors, inject_user_token, sql_query, MOUNT_BUDGET_MS
+from conftest import click_after_mount
 
 PNG_1x1 = bytes.fromhex(
     "89504e470d0a1a0a0000000d4948445200000001000000010806000000"
@@ -114,7 +115,7 @@ def test_zombie_reclaim_visible_and_reparse_door(page, collectors, api_client, u
     if door.count() == 0:
         # action overflow: open the row's more-menu, then the door must be
         # reachable (explicit branch, never a silent skip)
-        row.locator('[data-test="ra-more"]').click()
+        click_after_mount(row.locator('[data-test="ra-more"]'))
     expect(door).to_be_visible(timeout=5000)
     door.click()
     expect(_badge(row, "解析中")).to_be_visible(timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target

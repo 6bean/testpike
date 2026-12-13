@@ -14,7 +14,6 @@ import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
 import java.util.List;
-import com.sixbean.testpike.aiservice.llm.domain.component.SysConfigBooleans;
 
 
 @Component
@@ -23,8 +22,6 @@ public class StyleFewshotBridge {
     private static final Logger log = LoggerFactory.getLogger(StyleFewshotBridge.class);
 
     
-    public static final String KEY_ENABLED = "ai.kb.style-fewshot.enabled";
-
     
     static final int MAX_ITEMS = 5;
 
@@ -58,9 +55,6 @@ public class StyleFewshotBridge {
     
     public String fewshotSegment(Long taskId, long projectId, String requirementText,
                                  LlmEndpointConfig endpoint) {
-        if (!enabled()) {
-            return "";
-        }
         if (requirementText == null || requirementText.isBlank()) {
             return "";
         }
@@ -160,7 +154,4 @@ public class StyleFewshotBridge {
     }
 
     
-    private boolean enabled() {
-        return SysConfigBooleans.on(coreGateway.getSysConfig(KEY_ENABLED));
-    }
 }

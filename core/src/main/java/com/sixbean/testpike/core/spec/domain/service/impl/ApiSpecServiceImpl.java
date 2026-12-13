@@ -160,8 +160,7 @@ public class ApiSpecServiceImpl implements ApiSpecService {
             if (verdict.blocksCreate()) {
                 throw new ServiceException(String.format(
                         "接口 %s %s 已由契约《%s》(id=%d) 定义，重复定义被检出拦截；"
-                                + "如需更新请在原契约上传新版本，如确属不同接口请调整方法或路径。"
-                                + "该拦截可在「系统设置 → 系统配置」将 ai.dedup.enabled 设为关闭（修改即时生效）",
+                                + "如需更新请在原契约上传新版本，如确属不同接口请调整方法或路径。", // no-cjk-keep: zh refusal wording
                         ep.method(), ep.path(), verdict.matched().title(), verdict.matched().id()),
                         BizErrorCode.VALIDATION_ERROR)
                             .withMessageKey("spec.contract.duplicate_endpoint", ep.method(), ep.path(), verdict.matched().title(), verdict.matched().id());

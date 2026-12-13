@@ -94,9 +94,6 @@ public class FailureScreenshotResolver implements VisionChatFaceRerun {
 
     private static final Logger log = LoggerFactory.getLogger(FailureScreenshotResolver.class);
 
-    /** Behaviour-directive gate key for failure-screenshot reading (factory default on). */
-    public static final String KEY_DIRECTIVES_ENABLED = "ai.aichat.failure-scene-directives.enabled";
-
     /** Template family (tp_prompt_template name/domain pair). */
     public static final String TEMPLATE_NAME = "aichat-failure-scene-directives";
     public static final String TEMPLATE_DOMAIN = "aichat-failure-scene";
@@ -145,12 +142,14 @@ public class FailureScreenshotResolver implements VisionChatFaceRerun {
 
     /**
      * Behaviour-kernel head for one scene read (R40 single source): the
-     * gate/read/degrade sequence lives in BehaviorKernelAssembly. The
-     * failure detail anchor stays code-side in the user turn.
+     * read/degrade sequence lives in BehaviorKernelAssembly. The governance
+     * key retired with the R87-B batch, so the published row is consulted
+     * unconditionally. The failure detail anchor stays code-side in the user
+     * turn.
      */
     String behaviorDirectivesHead() {
-        return BehaviorKernelAssembly.assembleHeadFromGateway(coreGateway,
-                KEY_DIRECTIVES_ENABLED, TEMPLATE_NAME, TEMPLATE_DOMAIN,
+        return BehaviorKernelAssembly.assembleHeadAlwaysOn(coreGateway,
+                TEMPLATE_NAME, TEMPLATE_DOMAIN,
                 FailureScenePromptTemplate.SYSTEM,
                 "行为指令模板读路径不可用，本轮失败现场读图回退内置契约");
     }
@@ -162,11 +161,12 @@ public class FailureScreenshotResolver implements VisionChatFaceRerun {
      * a family version only when one was really sent.
      */
     VisionPromptFamilyReader.ResolvedFamily resolvePromptFamily() {
-        String gate = coreGateway.getSysConfig(KEY_DIRECTIVES_ENABLED);
         return promptFamilyReader == null
-                ? VisionPromptFamilyReader.withoutReader(gate, this::behaviorDirectivesHead)
+                ? VisionPromptFamilyReader.withoutReader(
+                        BehaviorKernelAssembly.RETIRED_GATE_RAW, this::behaviorDirectivesHead)
                 : promptFamilyReader.resolveGated(VisionOutputSchema.Feature.FAILURE_SCREENSHOT,
-                        FailureScenePromptTemplate.SYSTEM, gate, this::behaviorDirectivesHead);
+                        FailureScenePromptTemplate.SYSTEM,
+                        BehaviorKernelAssembly.RETIRED_GATE_RAW, this::behaviorDirectivesHead);
     }
 
     /**

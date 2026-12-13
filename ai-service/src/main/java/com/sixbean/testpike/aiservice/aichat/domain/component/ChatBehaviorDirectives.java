@@ -24,9 +24,6 @@ import com.sixbean.testpike.common.config.FactoryOnSwitch;
  */
 public final class ChatBehaviorDirectives {
 
-    /** Factory-on governance key for the directive injection. */
-    public static final String KEY_ENABLED = "ai.chat.behavior-directives.enabled";
-
     /** Template family consumed by the dialog assembly (tp_prompt_template name). */
     public static final String TEMPLATE_NAME = "chat-behavior-directives";
 

@@ -3,7 +3,17 @@ import httpx
 import pytest
 from playwright.sync_api import expect
 
-from conftest import API_BASE, BASE_URL, MOUNT_BUDGET_MS, assert_no_errors, attach_monitors, mk_tester, add_member, nav_to
+from conftest import (
+    API_BASE,
+    BASE_URL,
+    MOUNT_BUDGET_MS,
+    add_member,
+    assert_no_errors,
+    attach_monitors,
+    click_after_mount,
+    mk_tester,
+    nav_to,
+)
 
 SUITE_MENU = "回归集"
 
@@ -165,7 +175,7 @@ def test_l3_suite_archived_skip_and_crud(page, collectors, api_client, uniq):
         expect(page.locator('[data-test="suite-table"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(page.locator('[data-test="suite-table"] .el-table__row [data-test="suite-name-link"]').first).to_contain_text("改名", timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: Chinese UI text is the assertion target
 
-        page.locator('[data-test="suite-delete-btn"]').first.click()
+        click_after_mount(page.locator('[data-test="suite-delete-btn"]').first)
         expect(page.get_by_text("删除回归集", exact=True)).to_be_visible(timeout=5000)
         page.locator('.el-message-box button:has-text("删除")').click()
         expect(page.get_by_text("回归集已删除")).to_be_visible(timeout=5000)

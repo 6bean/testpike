@@ -15,7 +15,10 @@ the demo projects.
 """
 import pytest
 from conftest import BASE_URL, assert_no_errors, api_ok
-from conftest import MOUNT_BUDGET_MS  # shared mount/navigate wait budget
+from conftest import (
+    MOUNT_BUDGET_MS,
+    click_after_mount,
+)  # shared mount/navigate wait budget
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 from playwright.sync_api import expect
 
@@ -50,7 +53,7 @@ def test_launch_dialog_shows_preflight_card_without_gating(logged_in, collectors
     expect(page.locator('[data-test="perf-row-launch"]').first).to_be_visible(timeout=15000)
 
     # dialog opens immediately (pre-flight fills asynchronously, never blocks it)
-    page.locator('[data-test="perf-row-launch"]').first.click()
+    click_after_mount(page.locator('[data-test="perf-row-launch"]').first)
     dialog = page.locator('[data-test="perf-launch-dialog"]')
     expect(dialog).to_be_visible(timeout=5000)
     expect(dialog).to_contain_text(sc_name, timeout=5000)

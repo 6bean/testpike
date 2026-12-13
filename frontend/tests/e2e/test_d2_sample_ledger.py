@@ -4,7 +4,7 @@ import json
 from playwright.sync_api import expect
 
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
-from conftest import BASE_URL, assert_no_errors, nav_to, reload_boot_snapshot, sql_query
+from conftest import BASE_URL, assert_no_errors, nav_to, reload_boot_snapshot, sql_query, click_after_mount
 
 
 def _mk_project(api, uniq):
@@ -93,7 +93,7 @@ def test_d2_sample_ledger_view_filter_persist(logged_in, api_client, collectors,
         page.goto(f"{BASE_URL}/#/dashboard", wait_until="domcontentloaded")
         nav_to(page, "训练样本台账", "/training-samples",
                '[data-test="sample-page"]', submenu="AI 能力")
-        page.locator('[data-test="project-ctx-select"]').click()
+        click_after_mount(page.locator('[data-test="project-ctx-select"]'))
         page.locator(".el-select-dropdown:visible .el-select-dropdown__item:visible").filter(has_text=f"D2项目_{uniq}").first.click()
         expect(page.locator('[data-test="sample-table"] tbody tr.el-table__row')).to_have_count(2)
 

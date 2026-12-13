@@ -3,6 +3,7 @@ import re
 
 from conftest import BASE_URL, assert_no_errors, nav_to, row_cmd, sql_query
 from conftest import MOUNT_BUDGET_MS
+from conftest import key_after_mount
 from playwright.sync_api import expect
 from test_t166_tools_page import _cleanup_tool, _create_draft_tool
 
@@ -90,7 +91,7 @@ def test_tool_edit_reecho_save(logged_in, collectors, api_client, uniq):
         row_cmd(page, row, "edit")
         expect(page.locator('[data-test="tool-form-dialog"]')).to_be_visible(timeout=5000)
         expect(page.locator('[data-test="tool-form-body"]')).to_have_value(new_body, timeout=5000)
-        page.keyboard.press("Escape")
+        key_after_mount(page, page.locator('[data-test="tool-form-dialog"]'), "Escape")
         assert_no_errors(collectors, "工具编辑真回显+保存")
     finally:
         _cleanup_tool(api_client, tid)

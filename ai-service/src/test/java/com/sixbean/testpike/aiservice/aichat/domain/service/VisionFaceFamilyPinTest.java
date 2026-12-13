@@ -59,7 +59,6 @@ class VisionFaceFamilyPinTest {
 
     @Test
     void userImageFaceReadsItsOwnFamilyAndCarriesItsVersion() {
-        when(coreGateway.getSysConfig(ChatUserImageResolver.KEY_DIRECTIVES_ENABLED)).thenReturn("1");
         when(coreGateway.promptTemplateLatestByStatus("user-image-directives", "vision", 2))
                 .thenReturn(familyRow("user-image-directives", 7, "family wording for user images"));
 
@@ -73,23 +72,7 @@ class VisionFaceFamilyPinTest {
     }
 
     @Test
-    void userImageClosedRouteReadsNoFamilyAndPinsNoVersion() {
-        when(coreGateway.getSysConfig(ChatUserImageResolver.KEY_DIRECTIVES_ENABLED)).thenReturn("0");
-
-        VisionPromptFamilyReader.ResolvedFamily head = userImageResolver().resolvePromptFamily();
-
-        assertEquals(VisionPromptFamilyReader.SOURCE_BUILTIN, head.source());
-        assertEquals(null, head.promptVersion(),
-                "a built-in head must not name a family version it did not use");
-        assertTrue(head.head().contains(ChatUserImagePromptTemplate.SYSTEM.strip()));
-        verify(coreGateway, never())
-                .promptTemplateLatestByStatus("user-image-directives", "vision", 2);
-    }
-
-    @Test
     void failureScreenshotFaceReadsItsOwnFamilyAndCarriesItsVersion() {
-        when(coreGateway.getSysConfig(FailureScreenshotResolver.KEY_DIRECTIVES_ENABLED))
-                .thenReturn("1");
         when(coreGateway.promptTemplateLatestByStatus("failure-screenshot-directives", "vision", 2))
                 .thenReturn(familyRow("failure-screenshot-directives", 3,
                         "family wording for failure scenes"));
@@ -103,8 +86,6 @@ class VisionFaceFamilyPinTest {
 
     @Test
     void failureScreenshotSeamWithoutReaderKeepsTheLegacyRoute() {
-        when(coreGateway.getSysConfig(FailureScreenshotResolver.KEY_DIRECTIVES_ENABLED))
-                .thenReturn("0");
         FailureScreenshotResolver seam = new FailureScreenshotResolver(coreGateway,
                 mock(com.sixbean.testpike.aiservice.llm.domain.component.LlmFallbackChain.class),
                 mock(com.sixbean.testpike.aiservice.llm.domain.component.AiCallLogWriter.class),
@@ -113,8 +94,11 @@ class VisionFaceFamilyPinTest {
 
         VisionPromptFamilyReader.ResolvedFamily head = seam.resolvePromptFamily();
 
-        assertEquals(VisionPromptFamilyReader.SOURCE_BUILTIN, head.source());
+        assertEquals(VisionPromptFamilyReader.SOURCE_LEGACY, head.source(),
+                "the retired governance key leaves the legacy directive route open");
         assertEquals(null, head.promptVersion());
+        assertTrue(head.head().contains(FailureScenePromptTemplate.SYSTEM.strip()),
+                "no published dialog row: the seam head rides the built-in contract");
         verify(coreGateway, never())
                 .promptTemplateLatestByStatus("failure-screenshot-directives", "vision", 2);
     }

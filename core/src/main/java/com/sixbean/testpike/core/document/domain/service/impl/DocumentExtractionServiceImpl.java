@@ -60,10 +60,6 @@ public class DocumentExtractionServiceImpl implements DocumentExtractionService 
     /** Cap on merge-candidate groups echoed by one preview (whole generation). */
     private static final int MAX_MERGE_CANDIDATE_GROUPS = 50;
 
-    /** Rule similarity switch shared with the extraction grouping plane: one
-     *  key, one reader, no per-plane default. */
-    static final String KEY_MERGE_SIMILARITY_ENABLED = "ai.doc.merge-similarity.enabled";
-
     /** Rule similarity cut shared with the extraction grouping plane. */
     static final String KEY_MERGE_SIMILARITY_THRESHOLD = "ai.doc.merge-similarity-threshold";
 
@@ -76,12 +72,6 @@ public class DocumentExtractionServiceImpl implements DocumentExtractionService 
     /** Governance key: dimension suggestions on the extraction preview; factory
      *  default on, hot-reloaded, see {@code dimensionSuggestEnabled}. */
     public static final String KEY_DIMENSION_SUGGEST = "ai.doc.dimension-suggest";
-
-    /** Governance key : evidence anchor required at landing. The same
- * live key the extraction plane reads before writing the preview — the
- * confirm doors consume it here so an anchorless preview row can never
- * become a requirement row (100% non-empty chunkIds contract). */
-    public static final String KEY_ANCHOR_REQUIRED = "ai.doc.anchor-required.enabled";
 
     /** Coverage-ledger step titles are written by the extraction door as a fixed
      * CJK block marker followed by the chunk row id; this parses the id back out. */
@@ -96,7 +86,6 @@ public class DocumentExtractionServiceImpl implements DocumentExtractionService 
     private final com.sixbean.testpike.core.common.component.dedup.DedupGate dedupGate;
     private final ExtractionUpdateProposalService updateProposalService;
     private final com.sixbean.testpike.core.config.domain.service.ConfigService configService;
-    private final com.sixbean.testpike.core.config.domain.component.SystemConfigReader systemConfigReader;
     private final com.sixbean.testpike.core.document.domain.component.DocDimensionSuggester dimensionSuggester;
     private final com.sixbean.testpike.core.behavior.domain.component.BehaviorOutcomeIntake outcomeIntake;
     private final com.sixbean.testpike.core.document.domain.component.DocumentExtractConsumeLockProbe lockProbe;
@@ -116,7 +105,6 @@ public class DocumentExtractionServiceImpl implements DocumentExtractionService 
                                          com.sixbean.testpike.core.common.component.dedup.DedupGate dedupGate,
                                          ExtractionUpdateProposalService updateProposalService,
                                          com.sixbean.testpike.core.config.domain.service.ConfigService configService,
-                                         com.sixbean.testpike.core.config.domain.component.SystemConfigReader systemConfigReader,
                                          com.sixbean.testpike.core.document.domain.component.DocDimensionSuggester dimensionSuggester,
                                          com.sixbean.testpike.core.behavior.domain.component.BehaviorOutcomeIntake outcomeIntake,
                                          com.sixbean.testpike.core.document.domain.component.DocumentExtractConsumeLockProbe lockProbe,
@@ -130,7 +118,6 @@ public class DocumentExtractionServiceImpl implements DocumentExtractionService 
         this.dedupGate = dedupGate;
         this.updateProposalService = updateProposalService;
         this.configService = configService;
-        this.systemConfigReader = systemConfigReader;
         this.dimensionSuggester = dimensionSuggester;
         this.outcomeIntake = outcomeIntake;
         this.lockProbe = lockProbe;
@@ -408,40 +395,31 @@ public class DocumentExtractionServiceImpl implements DocumentExtractionService 
      * Derived values of one preview, computed under a cache key that covers
      * the document, the generation token, the content fingerprint and the
      * configuration knobs. The knobs are part of the key so a hot config
-     * change (suggestion switch, similarity switch or its threshold) takes
+     * change (suggestion switch or the similarity threshold) takes
      * effect on the next request instead of waiting for the entry to expire.
      */
     private ExtractionPreviewDerived previewDerived(long documentId, String extractToken,
                                                     List<ExtractionItem> items) {
         boolean dimensionOn = dimensionSuggestEnabled();
-        boolean mergeOn = mergeSimilarityEnabled();
-        double threshold = mergeOn ? mergeSimilarityThreshold() : 0D;
+        double threshold = mergeSimilarityThreshold();
         String knobs = (dimensionOn ? "dim-on" : "dim-off")
-                + "|" + (mergeOn ? "merge-on:" + threshold : "merge-off");
+                + "|merge=on:" + threshold;
         return previewDerivedCache.get(documentId, extractToken,
                 ExtractionPreviewDerivedCache.fingerprintOf(items),
                 knobs,
                 () -> new ExtractionPreviewDerived(
                         dimensionOn ? dimensionSuggestions(items) : List.of(),
                         countAssetLayerCandidates(items),
-                        mergeOn
-                                ? RequirementMergeCandidates.groups(items, threshold,
-                                        MAX_MERGE_CANDIDATE_GROUPS)
-                                : List.of()));
+                        RequirementMergeCandidates.groups(items, threshold,
+                                MAX_MERGE_CANDIDATE_GROUPS)));
     }
 
     /**
-     * Near-duplicate merge candidates of this whole generation are offered
-     * only while the shared similarity switch is on (see {@link
-     * RequirementMergeCandidates}); with the switch off the preview reports an
-     * empty list rather than a second, weaker cut, because exact-title repeats
-     * are already folded by the retry merge.
+     * Near-duplicate merge candidates of this whole generation are always
+     * offered (see {@link RequirementMergeCandidates}): the clustering is
+     * candidate-only and never drops a row, so there is no weaker posture to
+     * park to — exact-title repeats are already folded by the retry merge.
      */
-    private boolean mergeSimilarityEnabled() {
-        String enabled = configService.getValue(KEY_MERGE_SIMILARITY_ENABLED, "true");
-        return !"false".equalsIgnoreCase(String.valueOf(enabled).trim());
-    }
-
     private double mergeSimilarityThreshold() {
         return com.sixbean.testpike.common.util.TitleIdempotentMerge.parseThreshold(
                 configService.getValue(KEY_MERGE_SIMILARITY_THRESHOLD, "0.90"),
@@ -907,14 +885,12 @@ public class DocumentExtractionServiceImpl implements DocumentExtractionService 
         int skipped = 0;
         int drafted = 0;
         int heldAnchorless = 0;
-        // one evidence-anchor gate behind both confirm doors.
-        // With ai.doc.anchor-required.enabled on (factory posture; only an
-        // explicit false/0 rolls back to the legacy face) a preview item whose
-        // evidence never resolved to a source chunk may not become a
-        // requirement row — the "landed rows keep non-empty chunkIds" contract
-        // holds even for previews written before the extraction-side hold-back
-        // existed (legacy generations, summary-round rows, direct write-backs).
-        boolean anchorGateOn = systemConfigReader.getBoolean(KEY_ANCHOR_REQUIRED, true);
+        // one unconditional evidence-anchor gate behind both confirm doors:
+        // a preview item whose evidence never resolved to a source chunk may
+        // not become a requirement row — the "landed rows keep non-empty
+        // chunkIds" contract holds even for previews written before the
+        // extraction-side hold-back existed (legacy generations,
+        // summary-round rows, direct write-backs).
         // Landed ids travel back to the caller : the frontend
         // pre-fills "generate cases for these points" from this structured
         // list instead of re-deriving ids from the paged preview.
@@ -945,7 +921,7 @@ public class DocumentExtractionServiceImpl implements DocumentExtractionService 
             // even when no single-document chunk stamp exists (joint previews
             // attribute per contributing document). All-invalid entries count
             // as no anchor - same hold posture as the legacy chunk-less face.
-            if (anchorGateOn && item.chunkId() == null
+            if (item.chunkId() == null
                     && com.sixbean.testpike.core.requirement.api.dto.RequirementSourceAnchor
                             .sanitizeSources(item.anchorSources()).isEmpty()) {
                 skipped++;
@@ -1041,8 +1017,7 @@ public class DocumentExtractionServiceImpl implements DocumentExtractionService 
                     toJson(new ArrayList<>(byId.values())), documentId);
         }
         if (heldAnchorless > 0) {
-            log.warn("F2 commit held back anchor-less entries documentId={} count={};"
-                            + " the switch ai.doc.anchor-required.enabled is adjustable in System Settings (saves take effect without restart)",
+            log.warn("F2 commit held back anchor-less entries documentId={} count={}",
                     documentId, heldAnchorless);
         }
         return new ConfirmExtractionResult(created, skipped, drafted, createdRequirementIds);

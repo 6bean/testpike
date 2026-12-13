@@ -179,7 +179,7 @@ def tearDownModule():
 
 def _policy():
     return {"allowHosts": "127.0.0.1", "denyHosts": "",
-            "timeoutSeconds": 10, "netAssertEnabled": 0}
+            "timeoutSeconds": 10}
 
 
 def _tls_run(tls_policy, base, action="http"):

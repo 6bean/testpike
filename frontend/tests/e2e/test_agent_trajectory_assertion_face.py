@@ -7,6 +7,7 @@ import pytest
 from playwright.sync_api import expect
 
 from conftest import (
+    click_after_mount,
     pick_apitest_collection,
     pick_apitest_request,
     pick_project_in_header,
@@ -66,7 +67,7 @@ def test_trajectory_assertion_face_journey(logged_in, collectors, api_client, un
     pick_project_in_header(page, project_name)
     pick_apitest_collection(page, f"Coll{uniq}")
 
-    page.locator('[data-test="apitest-new-request-btn"]').click()
+    click_after_mount(page.locator('[data-test="apitest-new-request-btn"]'))
     page.locator('[data-test="apitest-request-name"]').fill(f"agent-chat-{uniq}")
     page.locator('[data-test="apitest-url-path"]').fill("/ai/agent/chat")
 

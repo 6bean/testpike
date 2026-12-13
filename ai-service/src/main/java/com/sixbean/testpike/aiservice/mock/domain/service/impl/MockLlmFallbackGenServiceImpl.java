@@ -53,9 +53,6 @@ public class MockLlmFallbackGenServiceImpl implements MockLlmFallbackGenService 
     /** Fallback artifact contract marker (local stub branch judgement; common single source). */
     static final String FALLBACK_MARKER = LlmExtractMarkers.MOCK_LLM_FALLBACK;
 
-    /** Behaviour-directive gate for the miss-time answering leg (factory default on). */
-    public static final String KEY_DIRECTIVES_ENABLED = "ai.mock.llm-fallback-directives.enabled";
-
     /** Template family of this leg (tp_prompt_template name). */
     public static final String TEMPLATE_NAME = "mock-llm-fallback-directives";
 
@@ -169,8 +166,8 @@ public class MockLlmFallbackGenServiceImpl implements MockLlmFallbackGenService 
      * either way.
      */
     String behaviorDirectivesHead() {
-        return BehaviorKernelAssembly.assembleHeadFromGateway(coreGateway,
-                KEY_DIRECTIVES_ENABLED, TEMPLATE_NAME, TEMPLATE_DOMAIN,
+        return BehaviorKernelAssembly.assembleHeadAlwaysOn(coreGateway,
+                TEMPLATE_NAME, TEMPLATE_DOMAIN,
                 buildSystemPrompt(),
                 "behaviour directive template read unavailable, fallback answering falls back to the built-in contract",
                 // One output-language clause per assembly from the

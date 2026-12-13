@@ -5,6 +5,7 @@ from playwright.sync_api import expect
 from conftest import (
     BASE_URL,
     assert_no_errors,
+    click_after_mount,
     inject_token,
     pick_project_in_header,
     purge_project,
@@ -22,7 +23,7 @@ def test_upload_dialog_category_options_all_visible(page, collectors, api_client
         page.goto(f"{BASE_URL}/#/extraction?tab=documents")
         page.wait_for_selector('[data-test="doc-list-page"]', timeout=15000)
         pick_project_in_header(page, name)
-        page.locator('[data-test="doc-upload-btn"]').first.click()
+        click_after_mount(page.locator('[data-test="doc-upload-btn"]').first)
         dialog = page.locator('[data-test="file-upload-dialog"]')
         expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
 

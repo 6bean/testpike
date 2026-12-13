@@ -11,6 +11,7 @@ deterministic without any LLM hop.
 from playwright.sync_api import expect
 
 from conftest import BASE_URL, assert_no_errors, sql_query
+from conftest import key_after_mount
 
 
 PROBE_DOMAIN = "ZLOCPROBE"
@@ -57,7 +58,7 @@ def test_help_locale_switch_follows_tracks(logged_in, collectors, uniq):
         expect(drawer.locator('[data-test="help-doc-item"]').first).to_be_visible(timeout=8000)
         expect(drawer.locator(f'[data-test="help-doc-item"]:has-text("{PROBE_TITLE_ZH_ABSENT}")')
                ).to_have_count(0, timeout=4000)
-        page.keyboard.press("Escape")
+        key_after_mount(page, drawer.locator('[data-test="help-doc-item"]').first, "Escape")
         page.wait_for_timeout(400)
 
         # English track: the same door now lists and renders the English rows.

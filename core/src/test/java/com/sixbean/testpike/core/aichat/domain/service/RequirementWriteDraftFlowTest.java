@@ -37,11 +37,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * carries the create snapshot;</li>
  * <li>edit-kind draft confirm → field-level update lands with the version
  * bump and its snapshot;</li>
- * <li>server-side anchor (V330 switch on): a draft whose echoed anchor is
- * stale gets re-anchored at landing time and still applies against the
- * current version;</li>
- * <li>switch off = old behavior: the stale echo refuses with the
- * plain-word version conflict;</li>
+ * <li>server-side anchor: a draft whose echoed anchor is stale gets
+ * re-anchored at landing time and still applies against the current
+ * version;</li>
+ * <li>a late human bump between landing and apply is refused with the
+ * version-conflict message naming the changed field;</li>
  * <li>attribution guard: a draft aimed at a requirement from another
  * project than the session's is refused before any write;</li>
  * <li>anchor contract: a REQUIREMENT_WRITE frame without a proposal body
@@ -51,8 +51,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 @SpringBootTest(classes = CoreApplication.class)
 class RequirementWriteDraftFlowTest {
-
-    private static final String ANCHOR_SWITCH_KEY = "ai.chat.draft-anchor-server-side.enabled";
 
     private static final String CREATE_PAYLOAD =
             "{\"title\":\"AI drafted requirement\",\"acceptanceCriteria\":\"login within 3s\","
@@ -112,11 +110,6 @@ class RequirementWriteDraftFlowTest {
                 "human bump", null, null, null, null, null, current.version()));
     }
 
-    /** Pin the anchor switch to an explicit value for one test, restore it after. */
-    private void setAnchorSwitch(boolean on) {
-        rig.pinConfig(ANCHOR_SWITCH_KEY, on ? "1" : "0");
-    }
-
     @Test
     void confirmedCreateDraftLandsARealRequirementWithCreateSnapshot() {
         long draftId = rig.landRequirementDraft(0L, 0, CREATE_PAYLOAD);
@@ -165,7 +158,6 @@ class RequirementWriteDraftFlowTest {
 
     @Test
     void serverSideAnchorReLandsAStaleDraftAgainstTheCurrentVersion() {
-        setAnchorSwitch(true);
         long requirementId = rig.seedRequirement("seed for re-anchor");
         // A human bumps the row to v2 BEFORE the dialog frame arrives; the
         // emitter still echoes the stale version 1 it saw in its context.
@@ -185,21 +177,16 @@ class RequirementWriteDraftFlowTest {
     }
 
     @Test
-    void anchorSwitchOffKeepsTheOldBehaviorAndRefusesTheStaleEcho() {
-        setAnchorSwitch(false);
-        long requirementId = rig.seedRequirement("seed for stale refusal");
-        bumpRequirementExternally(requirementId);
+    void bumpBetweenLandingAndApplyIsRefusedByTheIntersectionGate() {
+        long requirementId = rig.seedRequirement("seed for late conflict");
         long draftId = rig.landRequirementDraft(requirementId, 1, EDIT_PAYLOAD);
+        // Server-side anchor: landing re-reads the live version, so a fresh
+        // row anchors the card honestly; only a bump AFTER landing conflicts.
         assertEquals(1, readBaseVersion(draftId).intValue(),
-                "with the switch off the echoed anchor is kept exactly as emitted");
+                "landing pins the live version as the anchor");
+        bumpRequirementExternally(requirementId);
 
         DraftTicket ticket = confirmationService.issueConfirmToken(rig.userId(), draftId);
-        // Assertion corrected with source ( revision-merge gate landed
-        // first on this kind): an intersecting concurrent edit is refused by
-        // the GATE — naming the changed field and the single-key way out —
-        // before the shared chain's optimistic lock ever sees the stale echo.
-        // The V330 switch only governs the card-time anchor; refusal semantics
-        // on a true conflict belong to the gate either way.
         ServiceException failure = assertThrows(ServiceException.class,
                 () -> confirmationService.apply(rig.userId(), draftId, ticket.token()));
         assertTrue(failure.getMessage().matches("(?s).*requirement point \\([^)]+\\) were changed.*")
@@ -243,7 +230,6 @@ class RequirementWriteDraftFlowTest {
 
     @Test
     void cardTimeWeavingBurnsTheDualFormOntoTheLiveFrameMeta() {
-        rig.pinConfig("ai.dedup.enabled", "1");
         long hit = rig.seedRequirement("AI drafted requirement");
         rig.trackRequirement(hit);
         long draftId = rig.landRequirementDraft(0L, 0, CREATE_PAYLOAD);

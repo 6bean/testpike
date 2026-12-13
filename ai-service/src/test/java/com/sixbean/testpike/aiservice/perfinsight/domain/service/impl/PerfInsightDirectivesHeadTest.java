@@ -13,16 +13,16 @@ import static org.mockito.Mockito.mock;
 
 /**
  * Behaviour-kernel wiring proof for the load-test run-insight read-out head
- * . The assembly step delegates
- * the gate/read/degrade sequence to the single-source kernel piece, proven
- * through the shared three-path probe: a published template row replaces the
- * built-in contract, an explicitly closed gate performs zero template reads,
- * and a failing read degrades to the built-in contract without taking the
- * read-out down. The kernel invariant is appended exactly once on every path.
+ * after the R87-B governance-key retirement: the assembly rides the shared
+ * always-on door, proven through the shared two-path probe — a published
+ * template row replaces the built-in contract and a failing read degrades to
+ * the built-in contract without taking the read-out down. The retired gate
+ * lookup itself must perform zero config reads; the kernel invariant is
+ * appended exactly once on every path.
  */
 class PerfInsightDirectivesHeadTest {
 
-    /** Built-in contract prefix used by the probe's three-path assertions. */
+    /** Built-in contract prefix used by the probe's two-path assertions. */
     private static final String BUILTIN_PREFIX = "你是接口压测结果的归因解读助手";
 
     private final CoreGateway gateway = mock(CoreGateway.class);
@@ -32,9 +32,8 @@ class PerfInsightDirectivesHeadTest {
 
     @Test
     void publishedTemplateRowBecomesHeadAndKernelClauseAppearsOnce() {
-        BehaviorKernelHeadProbe.publishedRowBecomesHeadAndClauseAppearsOnce(
+        BehaviorKernelHeadProbe.alwaysOnPublishedRowBecomesHeadAndClauseAppearsOnce(
                 gateway,
-                PerfInsightServiceImpl.KEY_DIRECTIVES_ENABLED,
                 PerfInsightServiceImpl.TEMPLATE_NAME,
                 PerfInsightServiceImpl.TEMPLATE_DOMAIN,
                 service::directivesHead,
@@ -42,19 +41,11 @@ class PerfInsightDirectivesHeadTest {
     }
 
     @Test
-    void closedGovernanceGateSkipsTemplateReadAndKeepsBuiltinContract() {
-        BehaviorKernelHeadProbe.closedGateSkipsTemplateReadAndKeepsContract(
-                gateway,
-                PerfInsightServiceImpl.KEY_DIRECTIVES_ENABLED,
-                service::directivesHead,
-                BUILTIN_PREFIX);
-    }
-
-    @Test
     void failingTemplateReadDegradesToBuiltinContractWithoutBreaking() {
-        BehaviorKernelHeadProbe.failingReadDegradesToContractWithoutBreaking(
+        BehaviorKernelHeadProbe.alwaysOnFailingReadDegradesToContractWithoutBreaking(
                 gateway,
-                PerfInsightServiceImpl.KEY_DIRECTIVES_ENABLED,
+                PerfInsightServiceImpl.TEMPLATE_NAME,
+                PerfInsightServiceImpl.TEMPLATE_DOMAIN,
                 service::directivesHead,
                 BUILTIN_PREFIX);
     }

@@ -54,8 +54,7 @@ def tearDownModule():
 
 
 def _policy(allow="127.0.0.1"):
-    return {"allowHosts": allow, "denyHosts": "", "timeoutSeconds": 10,
-            "netAssertEnabled": 1}
+    return {"allowHosts": allow, "denyHosts": "", "timeoutSeconds": 10}
 
 
 class Test脱敏件(unittest.TestCase):

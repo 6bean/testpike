@@ -9,8 +9,8 @@ from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(300)
 
-from conftest import API_ORIGIN  # single-source admin origin (slot-aware, lane-safe)
-API = API_ORIGIN
+from conftest import API_BASE  # canonical admin API base (slot-aware, lane-safe)
+API = API_BASE
 
 
 def sql(q):
@@ -57,9 +57,9 @@ def _pick_combo(page, test_id, text):
 
 
 def _mk_project_case(api, uniq):
-    pid = api.post("/api/v1/projects",
+    pid = api.post("/projects",
                    json={"name": f"样本看板E2E项目{uniq}", "code": f"AS{uniq[:6].upper()}"}).json()["data"]
-    cid = api.post("/api/v1/cases", json={
+    cid = api.post("/cases", json={
         "projectId": pid,
         "title": f"看板目标用例_{uniq}",
         "precondition": f"前置：设备已连接（{uniq}）",
@@ -121,13 +121,13 @@ def test_appauto_ai_samples_board(page, collectors):
         expect(stats.locator('[data-test="ai-samples-stat-confirmed"]')).to_contain_text("3")
         expect(stats.locator('[data-test="ai-samples-stat-rejected"]')).to_contain_text("2")
         expect(stats.locator('[data-test="ai-samples-stat-rate"]')).to_contain_text("60%")
-        r = api.get("/api/v1/appauto/ai-samples/hit-rate", params={"projectId": pid, "caseId": cid})
+        r = api.get("/appauto/ai-samples/hit-rate", params={"projectId": pid, "caseId": cid})
         assert r.status_code == 200
         body = r.json()["data"]
         assert body["total"] == 5 and body["confirmed"] == 3 and body["rejected"] == 2
         assert abs(body["confirmRate"] - 0.6) < 1e-9, f"core 实算率异常: {body}"
 
-        cid2 = api.post("/api/v1/cases", json={
+        cid2 = api.post("/cases", json={
             "projectId": pid, "title": f"零样本用例_{uniq}",
             "precondition": "p", "expectedResult": "e",
             "priority": 0, "confidence": 1, "endType": "mobile", "status": 1,
@@ -159,6 +159,6 @@ def test_appauto_ai_samples_board(page, collectors):
         assert_no_errors(collectors, "appauto ai samples board")
     finally:
         if pid:
-            r = api.delete(f"/api/v1/projects/{pid}/purge", params={"force": "true"})
+            r = api.delete(f"/projects/{pid}/purge", params={"force": "true"})
             assert r.status_code == 200, f"项目清理失败: {r.status_code} {r.text[:200]}"
             assert sql(f"SELECT count(*) FROM tp_appauto_ai_sample WHERE project_id={pid}") == "0"

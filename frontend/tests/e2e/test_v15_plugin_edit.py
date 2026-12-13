@@ -3,6 +3,7 @@
 
 from conftest import BASE_URL, assert_no_errors, nav_to, sql_query
 from conftest import MOUNT_BUDGET_MS
+from conftest import click_after_mount
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 from playwright.sync_api import expect
 
@@ -49,7 +50,7 @@ def _upload_plugin(page, collectors, uniq):
     page.goto(f"{BASE_URL}/#/plugins", wait_until="domcontentloaded")
     btn = page.locator('[data-test="plugin-upload-open"]').first
     expect(btn).to_be_visible(timeout=MOUNT_BUDGET_MS)
-    btn.click()
+    click_after_mount(btn)
     dialog = page.locator('[data-test="file-upload-dialog"]')
     expect(dialog).to_be_visible(timeout=5000)
     path = f"/tmp/{name}.yaml"

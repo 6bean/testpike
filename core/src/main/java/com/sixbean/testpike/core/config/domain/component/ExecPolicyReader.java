@@ -11,7 +11,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * / {@code exec.net-assert.enabled} / {@code sql.assert.timeout-seconds}
+ * / {@code sql.assert.timeout-seconds}
  *
  */
 @Component
@@ -19,18 +19,15 @@ public class ExecPolicyReader {
 
     public static final String KEY_ALLOW_HOSTS = "exec.http.allow-hosts";
     public static final String KEY_TIMEOUT_SECONDS = "exec.http.timeout-seconds";
-    public static final String KEY_NET_ASSERT_ENABLED = "exec.net-assert.enabled";
- 
+
     public static final String KEY_SQL_ASSERT_TIMEOUT = "sql.assert.timeout-seconds";
     public static final String KEY_SQL_ASSERT_INTERVAL = "sql.assert.interval-ms";
- 
+
     public static final String KEY_SQL_MAX_ROWS = "sql.max-rows";
- 
+
     public static final String KEY_CONSOLE_ASSERT_MODE = "exec.console-assert.mode";
 
- 
     public static final int DEFAULT_TIMEOUT_SECONDS = 10;
-    public static final int DEFAULT_NET_ASSERT_ENABLED = 1;
     public static final int DEFAULT_SQL_ASSERT_TIMEOUT_SECONDS = 30;
     public static final int DEFAULT_SQL_ASSERT_INTERVAL_MS = 2000;
     public static final int DEFAULT_SQL_MAX_ROWS = 1000;
@@ -62,7 +59,6 @@ public class ExecPolicyReader {
         policy.put("denyHosts", prodBlacklistGuard.patterns().stream()
                 .collect(Collectors.joining(",")));
         policy.put("timeoutSeconds", configReader.getInt(KEY_TIMEOUT_SECONDS, DEFAULT_TIMEOUT_SECONDS));
-        policy.put("netAssertEnabled", configReader.getInt(KEY_NET_ASSERT_ENABLED, DEFAULT_NET_ASSERT_ENABLED));
         policy.put("sqlAssertTimeoutSeconds",
                 configReader.getInt(KEY_SQL_ASSERT_TIMEOUT, DEFAULT_SQL_ASSERT_TIMEOUT_SECONDS));
         policy.put("sqlAssertIntervalMs",

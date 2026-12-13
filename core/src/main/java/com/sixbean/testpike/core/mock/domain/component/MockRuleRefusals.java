@@ -326,8 +326,7 @@ public final class MockRuleRefusals {
                 + ", name \"" + ruleName + "\"), so the duplicate save was blocked; open the"
                 + " Mock Docs page, click \"Edit\" on that row and adjust the existing entry"
                 + " - or change method / path / matcher block if this really is a different"
-                + " rule. The check itself can be switched off: set ai.dedup.enabled to 0 on"
-                + " the System Configs page (the change applies immediately)";
+                + " rule";
         return new ServiceException(message, code)
                 .withMessageKey("mock.stub.dedup_blocked", matchedId, ruleName);
     }

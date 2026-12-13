@@ -16,9 +16,11 @@ browser then only walks the successful force path; d) every fixture name carries
 the uniq suffix and every fixture row is cleaned by id in finally (R37).
 """
 import pytest
-from conftest import (MOUNT_BUDGET_MS, 
+from conftest import (
+    MOUNT_BUDGET_MS,
     ADMIN_PASSWORD,
     assert_no_errors,
+    click_after_mount,
     inject_user_token,
     pick_project_in_header,
     sql_query,
@@ -108,7 +110,7 @@ def test_asset_pool_page(page, collectors, api_client, uniq):
             str(baseline_heads + 34), timeout=MOUNT_BUDGET_MS)
 
         # ---- kind filter narrows to the four login recipes ----
-        page.locator('[data-test="asset-kind-select"]').click()
+        click_after_mount(page.locator('[data-test="asset-kind-select"]'))
         # option order mirrors KIND_OPTIONS (case_fragment, action_component,
         # login_recipe, gen_function) — index-picked to stay locale-independent.
         option = page.locator(".tp-asset-kind-popper .el-select-dropdown__item").nth(2)

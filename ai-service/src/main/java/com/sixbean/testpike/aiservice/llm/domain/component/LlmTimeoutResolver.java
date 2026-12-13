@@ -132,6 +132,83 @@ public class LlmTimeoutResolver {
     }
 
     /**
+     * Chat-run hop key: the read bound one provider round inside a dialog
+     * turn may hold. Floor 800s keeps the chain-wide LLM read minimum —
+     * a smaller typed value clamps to the floor with a warn instead of
+     * silently shortening every hop. Ceiling bounds typos only.
+     */
+    public static final String CHAT_RUN_HOP_KEY = "ai.chat.run.hop-read-timeout-seconds";
+    public static final long CHAT_RUN_HOP_FLOOR_SECONDS = 800;
+    public static final long CHAT_RUN_HOP_CEILING_SECONDS = 3600;
+
+    /**
+     * Chat-run whole-turn cap key: the wall-clock deadline of ONE dialog run
+     * including every tool round. Per-line idle guards cannot bound a
+     * drip-forever upstream, so this is the honest-terminal backstop for the
+     * turn itself. Out-of-window values CLAMP (never fall back to "off"): the
+     * cap must exist whatever the box holds; garbage degrades to the default.
+     */
+    public static final String CHAT_RUN_DEADLINE_KEY = "ai.chat.run.total-deadline-seconds";
+    public static final long CHAT_RUN_DEADLINE_DEFAULT_SECONDS = 900;
+    public static final long CHAT_RUN_DEADLINE_MIN_SECONDS = 120;
+    public static final long CHAT_RUN_DEADLINE_MAX_SECONDS = 7200;
+
+    /** Resolve the chat-run per-hop read bound (R56 floor enforced). */
+    public Duration resolveChatRunHop() {
+        String raw = coreGateway == null ? null : coreGateway.getSysConfig(CHAT_RUN_HOP_KEY);
+        if (raw != null && !raw.isBlank()) {
+            try {
+                long seconds = Long.parseLong(raw.trim());
+                if (seconds < CHAT_RUN_HOP_FLOOR_SECONDS) {
+                    log.warn("K8 {}={} below the R56 floor {}s, clamped to the floor",
+                            CHAT_RUN_HOP_KEY, raw, CHAT_RUN_HOP_FLOOR_SECONDS);
+                    return Duration.ofSeconds(CHAT_RUN_HOP_FLOOR_SECONDS);
+                }
+                if (seconds > CHAT_RUN_HOP_CEILING_SECONDS) {
+                    log.warn("K8 {}={} above the window ceiling {}s, clamped",
+                            CHAT_RUN_HOP_KEY, raw, CHAT_RUN_HOP_CEILING_SECONDS);
+                    return Duration.ofSeconds(CHAT_RUN_HOP_CEILING_SECONDS);
+                }
+                return Duration.ofSeconds(seconds);
+            } catch (NumberFormatException garbage) {
+                log.warn("K8 {}={} is not a valid integer, falling back to the floor {}s",
+                        CHAT_RUN_HOP_KEY, raw, CHAT_RUN_HOP_FLOOR_SECONDS);
+            }
+        }
+        return Duration.ofSeconds(CHAT_RUN_HOP_FLOOR_SECONDS);
+    }
+
+    /** Resolve the chat-run whole-turn wall-clock cap (clamped, never off). */
+    public Duration resolveChatRunTotal() {
+        return chatRunTotalCap(coreGateway == null ? null
+                : coreGateway.getSysConfig(CHAT_RUN_DEADLINE_KEY));
+    }
+
+    /**
+     * Parse + clamp one raw config value into the chat-run whole-turn cap
+     * (static seam so the dialog orchestrator arms its guard through the SAME
+     * window rule instead of a second copy — R40 single source).
+     */
+    public static Duration chatRunTotalCap(String raw) {
+        if (raw != null && !raw.isBlank()) {
+            try {
+                long seconds = Long.parseLong(raw.trim());
+                long clamped = Math.min(Math.max(seconds, CHAT_RUN_DEADLINE_MIN_SECONDS),
+                        CHAT_RUN_DEADLINE_MAX_SECONDS);
+                if (clamped != seconds) {
+                    log.warn("K8 {}={} outside the window {}-{}s, clamped to {}", CHAT_RUN_DEADLINE_KEY,
+                            raw, CHAT_RUN_DEADLINE_MIN_SECONDS, CHAT_RUN_DEADLINE_MAX_SECONDS, clamped);
+                }
+                return Duration.ofSeconds(clamped);
+            } catch (NumberFormatException garbage) {
+                log.warn("K8 {}={} is not a valid integer, falling back to the default {}s",
+                        CHAT_RUN_DEADLINE_KEY, raw, CHAT_RUN_DEADLINE_DEFAULT_SECONDS);
+            }
+        }
+        return Duration.ofSeconds(CHAT_RUN_DEADLINE_DEFAULT_SECONDS);
+    }
+
+    /**
      * ONE shared seam composing a per-call ceiling under the caller's existing
      * clamp (extracted from the doc plane's private helper the moment the
      * judge plane became the second consumer — R40 single source). Shortens

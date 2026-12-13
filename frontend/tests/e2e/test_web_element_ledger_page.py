@@ -36,7 +36,12 @@ from web_element_ledger_kit import (OUTER_ROW, dsn,
                                      group_row, inner_rows,
                                      purge_ledger_fixture)
 import pytest
-from conftest import BASE_URL, assert_no_errors, nav_to
+from conftest import (
+    BASE_URL,
+    assert_no_errors,
+    fill_after_mount,
+    nav_to,
+)
 from issues_monitor import assert_no_browser_issues
 from playwright.sync_api import expect
 
@@ -150,7 +155,7 @@ def test_web_element_ledger_worst_scale_and_promotion(logged_in, collectors, led
     #    element row inside it, and the filter state mirrors to the URL.
     #    NOTE: el-input forwards the data-test attr onto the inner <input>
     #    itself (DOM probe 2026-11-17), so the attr selector IS the input.
-    page.locator("[data-test='ledger-keyword']").fill(f"元素_{suffix}_21")
+    fill_after_mount(page.locator("[data-test='ledger-keyword']"), f"元素_{suffix}_21")  # no-cjk-keep: Chinese UI label is the assertion target
     page.locator("[data-test='ledger-query-btn']").click()
     expect(page.locator(OUTER_ROW)).to_have_count(1, timeout=15000)
     expect(group_row(page, "/demo/page0")).to_be_visible()

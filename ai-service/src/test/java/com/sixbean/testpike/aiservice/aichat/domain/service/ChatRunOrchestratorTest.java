@@ -81,20 +81,7 @@ class ChatRunOrchestratorTest {
     private final ProjectLlmRouter router = mock(ProjectLlmRouter.class);
     private final GroundingService grounding = mock(GroundingService.class);
 
-    // ---- : behaviour directives ride the published template ----
-
-    private static final String BEHAVIOR_KEY =
-            com.sixbean.testpike.aiservice.aichat.domain.component
-                    .ChatBehaviorDirectives.KEY_ENABLED;
-
-    /**
-     * The goal-echo clause group is a second template read behind its own gate.
-     * An unstubbed key reads as absent, and an absent value keeps the echo on,
-     * so a test that claims "closed switch never reads a template" must close
-     * both gates — naming this key is the only honest way to express that.
-     */
-    private static final String GOAL_ECHO_KEY =
-            com.sixbean.testpike.aiservice.llm.pipeline.GoalEchoGate.KEY_ENABLED;
+    // ---- behaviour directives ride the published template (gate retired R87-B) ----
 
     private static CoreGateway.PromptTemplateBrief publishedBehaviorRow(String content) {
         return new CoreGateway.PromptTemplateBrief(77L,
@@ -122,8 +109,6 @@ class ChatRunOrchestratorTest {
     @Test
     void englishRunHeadCarriesExactlyOneEnUsOutputLanguageClause() {
         ChatRunOrchestrator orchestrator = harness("true");
-        when(gateway.getSysConfig(BEHAVIOR_KEY)).thenReturn("0");
-        when(gateway.getSysConfig(GOAL_ECHO_KEY)).thenReturn("0");
         org.springframework.context.i18n.LocaleContextHolder
                 .setLocale(java.util.Locale.US);
         try {
@@ -141,8 +126,6 @@ class ChatRunOrchestratorTest {
     @Test
     void chineseRunHeadNamesTheChineseTrack() {
         ChatRunOrchestrator orchestrator = harness("true");
-        when(gateway.getSysConfig(BEHAVIOR_KEY)).thenReturn("0");
-        when(gateway.getSysConfig(GOAL_ECHO_KEY)).thenReturn("0");
         org.springframework.context.i18n.LocaleContextHolder
                 .setLocale(java.util.Locale.SIMPLIFIED_CHINESE);
         try {
@@ -156,7 +139,6 @@ class ChatRunOrchestratorTest {
     @Test
     void publishedBehaviorTemplateBecomesTheSystemHeadWithNoExtraModelCall() {
         ChatRunOrchestrator orchestrator = harness("true");
-        when(gateway.getSysConfig(BEHAVIOR_KEY)).thenReturn("1");
         when(gateway.promptTemplateLatestByStatus(
                 com.sixbean.testpike.aiservice.aichat.domain.component
                         .ChatBehaviorDirectives.TEMPLATE_NAME,
@@ -174,29 +156,10 @@ class ChatRunOrchestratorTest {
         verify(router, times(1)).route(anyLong());
     }
 
-    @Test
-    void closedSwitchKeepsTheConservativeHeadAndSkipsTheTemplateRead() {
-        ChatRunOrchestrator orchestrator = harness("true");
-        when(gateway.getSysConfig(BEHAVIOR_KEY)).thenReturn("0");
-        when(gateway.getSysConfig(GOAL_ECHO_KEY)).thenReturn("0");
-        // The attribution clause group owns its own gate since round-2 item 1;
-        // a fully conservative head has to close all three reader families.
-        when(gateway.getSysConfig(com.sixbean.testpike.aiservice.aichat.domain.component
-                .GoalAttributionGate.KEY_ENABLED)).thenReturn("0");
-
-        String head = systemHeadOfSingleTurn(orchestrator);
-
-        assertTrue(head.contains("你是 testPike 的在线 AI 助手"),
-                "explicitly off = conservative built-in clause: " + head);
-        verify(gateway, never()).promptTemplateLatestByStatus(
-                org.mockito.ArgumentMatchers.anyString(),
-                org.mockito.ArgumentMatchers.anyString(), anyInt());
-    }
 
     @Test
     void missingPublishedRowKeepsTheConservativeHead() {
         ChatRunOrchestrator orchestrator = harness("true");
-        when(gateway.getSysConfig(BEHAVIOR_KEY)).thenReturn("1");
         // no stubbing of promptTemplateLatestByStatus: the family has no row
 
         String head = systemHeadOfSingleTurn(orchestrator);
@@ -215,7 +178,6 @@ class ChatRunOrchestratorTest {
     @Test
     void publishedBehaviorRowHeadCarriesKernelInvariantExactlyOnce() {
         ChatRunOrchestrator orchestrator = harness("true");
-        when(gateway.getSysConfig(BEHAVIOR_KEY)).thenReturn("1");
         when(gateway.promptTemplateLatestByStatus(
                 com.sixbean.testpike.aiservice.aichat.domain.component
                         .ChatBehaviorDirectives.TEMPLATE_NAME,
@@ -233,7 +195,6 @@ class ChatRunOrchestratorTest {
     @Test
     void conservativeFallbackHeadCarriesKernelInvariantExactlyOnce() {
         ChatRunOrchestrator orchestrator = harness("true");
-        when(gateway.getSysConfig(BEHAVIOR_KEY)).thenReturn("1");
         // family has no published row: the built-in contract is the head body
 
         String head = systemHeadOfSingleTurn(orchestrator);
@@ -243,29 +204,10 @@ class ChatRunOrchestratorTest {
                 "the fallback head still carries the invariant exactly once: " + head);
     }
 
-    @Test
-    void closedSwitchHeadCarriesKernelInvariantOnceAndNeverReadsTheTemplate() {
-        ChatRunOrchestrator orchestrator = harness("true");
-        when(gateway.getSysConfig(BEHAVIOR_KEY)).thenReturn("0");
-        when(gateway.getSysConfig(GOAL_ECHO_KEY)).thenReturn("0");
-        // Third reader family (goal attribution) must be closed too for the
-        // legacy zero-template-read posture to hold (round-2 item 1 wiring).
-        when(gateway.getSysConfig(com.sixbean.testpike.aiservice.aichat.domain.component
-                .GoalAttributionGate.KEY_ENABLED)).thenReturn("0");
-
-        String head = systemHeadOfSingleTurn(orchestrator);
-
-        assertTrue(dialogKernelInvariantCount(head) == 1,
-                "explicitly off keeps the invariant floor: " + head);
-        verify(gateway, never()).promptTemplateLatestByStatus(
-                org.mockito.ArgumentMatchers.anyString(),
-                org.mockito.ArgumentMatchers.anyString(), anyInt());
-    }
 
     @Test
     void failingTemplateReadDegradesToContractHeadWithInvariantOnce() {
         ChatRunOrchestrator orchestrator = harness("true");
-        when(gateway.getSysConfig(BEHAVIOR_KEY)).thenReturn("1");
         when(gateway.promptTemplateLatestByStatus(
                 com.sixbean.testpike.aiservice.aichat.domain.component
                         .ChatBehaviorDirectives.TEMPLATE_NAME,
@@ -283,7 +225,6 @@ class ChatRunOrchestratorTest {
     @Test
     void behaviorTemplateReadFailureFallsBackWithoutBreakingTheTurn() {
         ChatRunOrchestrator orchestrator = harness("true");
-        when(gateway.getSysConfig(BEHAVIOR_KEY)).thenReturn("1");
         when(gateway.promptTemplateLatestByStatus(
                 org.mockito.ArgumentMatchers.anyString(),
                 org.mockito.ArgumentMatchers.anyString(), anyInt()))
@@ -298,7 +239,6 @@ class ChatRunOrchestratorTest {
     @Test
     void eachTurnReReadsThePublishedRowSoHotUpdatesLandNextTurn() {
         ChatRunOrchestrator orchestrator = harness("true");
-        when(gateway.getSysConfig(BEHAVIOR_KEY)).thenReturn("1");
         when(gateway.promptTemplateLatestByStatus(
                 org.mockito.ArgumentMatchers.anyString(),
                 org.mockito.ArgumentMatchers.anyString(), anyInt()))

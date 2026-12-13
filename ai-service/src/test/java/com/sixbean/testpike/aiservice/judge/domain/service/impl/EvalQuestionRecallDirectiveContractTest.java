@@ -9,15 +9,18 @@ import com.sixbean.testpike.aiservice.llm.pipeline.RequirementGranularityContrac
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 
 /**
- * contract for the exhaustive-recall switch on the judge question
- * generation face (same posture as the spec leg: block appended at the tail
- * of the assembled system head, fail-soft ON default, byte-identical OFF).
+ * mechanical contract for the exhaustive-recall clauses: after the judge
+ * governance key was retired (R87-B), each of the four sentences rides the
+ * question-generation system head verbatim from the shared always-on doors
+ * with zero governance reads, and the appended block stays byte-identical
+ * to the shared single source (no second spelling per face).
  */
 class EvalQuestionRecallDirectiveContractTest {
 
@@ -27,47 +30,27 @@ class EvalQuestionRecallDirectiveContractTest {
             new ObjectMapper(), null, null);
 
     @Test
-    void absentKeyDefaultsOnAndHeadCarriesTheSharedBlockBytesExactlyOnce() {
-        when(coreGateway.getSysConfig(EvalQuestionGenServiceImpl.KEY_RECALL_DIRECTIVE_ENABLED))
-                .thenReturn(null);
-
+    void headAlwaysCarriesTheSharedBlockBytesAndNeverReadsGovernance() {
         String head = service.behaviorDirectivesHead();
 
         for (String clause : ExhaustiveRecallDirectives.CLAUSES) {
-            assertTrue(head.contains(clause), "四句字面逐枚入 head，缺: " + clause);
+            assertTrue(head.contains(clause), "each clause rides the head, missing: " + clause);
         }
         assertTrue(head.contains(ExhaustiveRecallDirectives.block()),
-                "注入段字节必须等于公共件 block，禁另一份拼写");
+                "injected bytes must equal the shared block, no second spelling");
         assertTrue(head.contains(
                         RequirementGranularityContract.block(RequirementGranularityContract.Face.QUESTION)),
-                "产出粒度段字节必须等于公共件 block（造题面裁掉需求点五类分流）");
+                "granularity bytes must equal the shared block (question face trims the five-way split)");
+        verify(coreGateway, never()).getSysConfig(anyString());
     }
 
     @Test
-    void switchOffKeepsTheHeadByteIdenticalWithZeroInjectedBytes() {
-        when(coreGateway.getSysConfig(EvalQuestionGenServiceImpl.KEY_RECALL_DIRECTIVE_ENABLED))
-                .thenReturn("false");
-        String off = service.behaviorDirectivesHead();
-
-        assertFalse(off.contains("【穷尽召回】"), "关态必须零注入");
-        assertFalse(off.contains("【产出粒度】"), "关态必须零注入产出粒度段");
-
-        when(coreGateway.getSysConfig(EvalQuestionGenServiceImpl.KEY_RECALL_DIRECTIVE_ENABLED))
-                .thenReturn("1");
-        String on = service.behaviorDirectivesHead();
-
-        assertEquals(off + ExhaustiveRecallDirectives.block()
+    void faceSegmentsComeFromTheSharedAlwaysOnDoors() {
+        assertEquals(ExhaustiveRecallDirectives.block()
                         + RequirementGranularityContract.block(
-                                RequirementGranularityContract.Face.QUESTION), on,
-                "开态=关态逐字节+公共段尾追加（'1' 与 'true' 同判，值域按形状判定）");
-    }
-
-    @Test
-    void illegalValueDegradesToFactoryOnLikeEveryFailSoftSwitch() {
-        when(coreGateway.getSysConfig(EvalQuestionGenServiceImpl.KEY_RECALL_DIRECTIVE_ENABLED))
-                .thenReturn("maybe");
-
-        assertTrue(service.behaviorDirectivesHead().contains(ExhaustiveRecallDirectives.block()),
-                "AI 功能出厂开启：不合规值按开启处理（warn 点名键，行为面仍为 ON）");
+                                RequirementGranularityContract.Face.QUESTION),
+                service.recallSegment() + service.granularitySegment(),
+                "face segments are the shared door bytes, no second spelling");
+        verify(coreGateway, never()).getSysConfig(anyString());
     }
 }

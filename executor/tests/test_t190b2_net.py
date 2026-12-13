@@ -12,7 +12,7 @@ FIXTURES = os.path.normpath(
     os.path.join(os.path.dirname(__file__), "..", "fixtures"))
 
 DEMO_POLICY = {"allowHosts": "127.0.0.1", "denyHosts": "",
-               "timeoutSeconds": 10, "netAssertEnabled": 1}
+               "timeoutSeconds": 10}
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -180,18 +180,6 @@ class TestNet观测器(unittest.TestCase):
         self.assertEqual(bad.result, "fail")
         self.assertEqual(bad.error_type, 3)
         self.assertIn("HTTP 动词", bad.error_detail or "")
-
-    def test_netAssertDisabled_直通仅记录不判败(self):
-        pass
-        policy = dict(DEMO_POLICY)
-        policy["netAssertEnabled"] = 0
-        outcome = _run(_click("#btn-forbidden") + [
-            _net("*/api/forbidden*", absent=True),
-        ], policy=policy)
-        self.assertEqual(outcome.result, "pass", outcome.error_detail)
-        detail = outcome.steps_timeline[-1]["detail"] or ""
-        self.assertIn("已停用", detail)
-        self.assertIn("记录", detail)
 
     def test_glob非法字符集python镜像点名(self):
         pass

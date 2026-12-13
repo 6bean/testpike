@@ -123,7 +123,7 @@ final class DocExtractTestFixtures {
     }
 
     static Map<String, Object> chunk(int seq, String chapter, String content) {
-        return Map.of("seq", seq, "chapter", chapter, "content", content);
+        return Map.of("id", 7000L + seq, "seq", seq, "chapter", chapter, "content", content);
     }
 
     /** Chunk row carrying the exposed database id (the evidence-anchor face:

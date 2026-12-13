@@ -267,7 +267,8 @@ public class McpConfirmInternalController {
 
     private static ServiceException missingWriteFields(String domain, String field) {
         return new ServiceException("Tool-write draft for \"" + domain + "\" is missing the"
-                + " required field " + field + " - refill the parameter in the tool selection"
+                + " required field " + field + " - please refill the parameter in the tool"
+                + " selection"
                 + " dialog and submit the draft again", BizErrorCode.VALIDATION_ERROR)
                 .withMessageKey("mcp.confirm.tool_write_fields_missing", domain, field);
     }
@@ -299,8 +300,9 @@ public class McpConfirmInternalController {
             return objectMapper.writeValueAsString(payload);
         } catch (JsonProcessingException ex) {
             throw new ServiceException("Tool-write draft could not be registered (payload"
-                    + " serialization failed), nothing changed: fix the payload shape per the"
-                    + " tool description and submit again", BizErrorCode.VALIDATION_ERROR)
+                    + " serialization failed), nothing changed: please check the payload shape"
+                    + " against the tool description and submit again",
+                    BizErrorCode.VALIDATION_ERROR)
                     .withMessageKey("mcp.confirm.draft_payload_invalid");
         }
     }

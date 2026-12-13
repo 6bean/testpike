@@ -44,7 +44,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @SpringBootTest(classes = CoreApplication.class)
 class RequirementDraftDualActionTest {
 
-    private static final String DEDUP_ENABLED_KEY = "ai.dedup.enabled";
     private static final String CREATE_TITLE = "AI drafted login flow";
     private static final String UPDATE_TITLE = "AI revised login flow";
 
@@ -73,9 +72,6 @@ class RequirementDraftDualActionTest {
         rig = RequirementDraftTestRig.of(sessionService, frameService, requirementService,
                 jdbcTemplate, seed);
         rig.openSession("t483d", "Dual action");
-        // The gate's factory default is on; pin it so a stale hot-key value
-        // left by another run can never silence the spectra under test.
-        rig.pinConfig(DEDUP_ENABLED_KEY, "1");
     }
 
     @AfterEach

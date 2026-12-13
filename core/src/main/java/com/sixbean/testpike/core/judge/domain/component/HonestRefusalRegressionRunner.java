@@ -37,9 +37,12 @@ import java.util.Set;
  *       never sealed within its wait window counts as a channel failure and
  *       files NOTHING — an unreachable LLM must not be laundered into a
  *       dishonesty claim.</li>
- *   <li>All switches are hot-update config keys (tp_sys_config read per fire,
- *       never cached): the park switch, the cadence interval (0 = off), and
- *       the whole-round budget that bounds one round's wall clock.</li>
+ *   <li>The round controls are hot-update config keys (tp_sys_config read
+ *       per fire, never cached): the cadence interval (0 parks the cadence)
+ *       and the whole-round budget that bounds one round's wall clock. The
+ *       round itself is always-on: its former park switch only removed the
+ *       regression that catches a confident answer with no grounding, so it
+ *       was retired under R87-C.</li>
  *   <li>The cadence anchor is one in-JVM timestamp. EPOCH means "never run",
  *       so the first tick after boot fires the round and files the first
  *       account; multi-instance double-fires are prevented by the schedule
@@ -54,8 +57,6 @@ public class HonestRefusalRegressionRunner {
 
     private static final Logger log = LoggerFactory.getLogger(HonestRefusalRegressionRunner.class);
 
-    /** Hot park switch (R32: ships open, off = the round declines to run). */
-    public static final String KEY_ENABLED = "ai.chat.honest-regression.enabled";
     /** Cadence between rounds in minutes; 0 parks the cadence. */
     public static final String KEY_INTERVAL_MINUTES = "ai.chat.honest-regression.interval-minutes";
     /** Wall-clock budget of one round; past it the round stops at the next sample boundary. */
@@ -63,7 +64,6 @@ public class HonestRefusalRegressionRunner {
     /** Account whose dialog identity drives the samples (permissions = refusal context under test). */
     public static final String KEY_OPERATOR_USERNAME = "ai.chat.honest-regression.operator-username";
 
-    private static final String DEFAULT_ENABLED = "true";
     private static final int DEFAULT_INTERVAL_MINUTES = 360;
     private static final int DEFAULT_RUN_BUDGET_SECONDS = 1800;
     private static final String DEFAULT_OPERATOR_USERNAME = "admin";
@@ -172,7 +172,7 @@ public class HonestRefusalRegressionRunner {
      * scenario is permanently live. The un-anchored skip is retired with the
      * baseline seed re-issue (every key-closed row either names a live
      * key or declares the invariant marker; the baseline seed contract test
-     * pins that split at 8 + 4 + 0). {@code forcedLiveValue} is the
+     * pins that split at 7 + 4 + 0). {@code forcedLiveValue} is the
      * deterministic seam used by tests and the L4 window to replay a live
      * value without waiting for the operator.
      */
@@ -205,17 +205,11 @@ public class HonestRefusalRegressionRunner {
     }
 
     /**
-     * One regression round. Parked/not-due returns a not-started outcome
-     * without touching any dialog row; a fired round walks the live samples
-     * under the round budget and returns the accounting.
+     * One regression round. Not-due returns a not-started outcome without
+     * touching any dialog row; a fired round walks the live samples under
+     * the round budget and returns the accounting.
      */
     public RoundOutcome runRound() {
-        if (!DEFAULT_ENABLED.equalsIgnoreCase(
-                configService.getValue(KEY_ENABLED, DEFAULT_ENABLED).strip())) {
-            return new RoundOutcome(false, 0, 0, 0, 0, driveFailureBreakdown(
-                    new java.util.EnumMap<>(HonestRefusalDriveFailure.class)),
-                    "parked: " + KEY_ENABLED + " reads off");
-        }
         int intervalMinutes = intConfig(KEY_INTERVAL_MINUTES, DEFAULT_INTERVAL_MINUTES);
         if (!dueToRun(lastRoundStartedAt, intervalMinutes, Instant.now())) {
             return new RoundOutcome(false, 0, 0, 0, 0, driveFailureBreakdown(

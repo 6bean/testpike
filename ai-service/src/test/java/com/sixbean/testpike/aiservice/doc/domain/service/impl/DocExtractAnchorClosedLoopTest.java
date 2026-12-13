@@ -32,10 +32,8 @@ import static com.sixbean.testpike.aiservice.doc.domain.service.impl.DocExtractT
  * <p>Pinned behaviours:
  * <ul>
  * <li>an item whose evidence cannot be attributed to any source block is
- * held back from the landing write while the K8 hot key
- * {@code ai.doc.anchor-required.enabled} stands on (factory posture =
- * on: missing/blank/garbage keeps the gate);</li>
- * <li>only an explicit "false" restores the legacy write-everything face;</li>
+ * held back from the landing write: the gate stands unconditional, a
+ * residual config row for the retired key is ignored;</li>
  * <li>grouped-raw items are attributed against THEIR OWN group's block set
  * at production time — a group holding exactly one original block
  * anchors its paraphrased excerpts deterministically, no model self-
@@ -106,17 +104,20 @@ class DocExtractAnchorClosedLoopTest {
         assertEquals(21L, items.get(0).get("chunkId"));
     }
 
+    /** Counter-assertion of the retirement: even while the config plane still
+     *  answers "false" for the retired key, the write face never falls back —
+     *  the anchorless item stays held and only the attributed row lands. */
     @Test
-    void explicitFalseKeepsTheLegacyWriteEverythingFace() {
+    void retiredSwitchFalseRowNoLongerRestoresTheLegacyLandingFace() {
         stubFlatPlane();
         when(coreGateway.getSysConfig("ai.doc.anchor-required.enabled")).thenReturn("false");
 
         service.extract(fixtures.message());
 
         List<Map<String, Object>> items = capturedLanding();
-        assertEquals(2, items.size(), "关闸=旧形态原样入库（可回退红线）: " + items);
-        assertEquals(java.util.Set.of("令牌过期策略", "无锚条目"),
-                items.stream().map(row -> row.get("title")).collect(java.util.stream.Collectors.toSet()));
+        assertEquals(1, items.size(),
+                "a residual false row must not resurrect the write-everything face");
+        assertEquals(21L, items.get(0).get("chunkId"));
     }
 
     /** Grouped-raw face: two 100k-char original chunks group one-per-group;

@@ -31,9 +31,17 @@ import uuid
 
 import httpx
 import pytest
-from conftest import (ADMIN_PASSWORD, API_BASE, BASE_URL, api_login,
-                      assert_no_errors, open_journey_leaf, slot_port_offset,
-                      sql_query)
+from conftest import (
+    ADMIN_PASSWORD,
+    API_BASE,
+    BASE_URL,
+    api_login,
+    assert_no_errors,
+    click_after_mount,
+    open_journey_leaf,
+    slot_port_offset,
+    sql_query,
+)
 from conftest import MOUNT_BUDGET_MS
 from playwright.sync_api import expect
 
@@ -127,7 +135,7 @@ def test_platform_upgrade_dispatch_flow(page, collectors):
         page.goto(f"{BASE_URL}/#/dashboard", wait_until="domcontentloaded")
         expect(page.locator('[data-test="my-project-table"]').first).to_be_visible(timeout=15000)
         open_journey_leaf(page, "menu-upgrade-center", "system")
-        page.locator('[data-test="upgrade-tabs"] #tab-platform').click()
+        click_after_mount(page.locator('[data-test="upgrade-tabs"] #tab-platform'))
         expect(page.locator('[data-test="upgrade-platform-pane"]')).to_be_visible(timeout=15000)
         expect(page.locator('[data-test="upgrade-platform-anchor"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 

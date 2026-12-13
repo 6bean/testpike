@@ -149,7 +149,16 @@ def test_skill_approve_visible_for_admin(logged_in, collectors, api_client, uniq
         nav_to(page, "SKILL 管理", "/skills", '[data-test="skill-list-page"]', submenu="AI 能力")
         row = _search_row(page, name)
         expect(row.locator('[data-test="ra-approve"]')).to_have_count(1, timeout=8000)
-        expect(row.locator('[data-test="ra-reject"]')).to_have_count(1)
+        # RowActions folds actions that exceed the 150px cell into the "more"
+        # dropdown (the popper attaches to body, items only render on open).
+        # The pinned contract is "admin sees approve AND reject" — reject is
+        # asserted in whichever branch it lives, both branches hard-checked.
+        reject = page.locator('[data-test="ra-reject"]')
+        if reject.count() == 0:
+            row.locator('[data-test="ra-more"]').click()
+            expect(page.locator('[data-test="ra-reject"]')).to_have_count(1, timeout=8000)
+        else:
+            expect(reject).to_have_count(1)
         assert_no_errors(collectors, "K12 审批键 admin 正例")
     finally:
         _cleanup_all(api_client, sid, None, None)

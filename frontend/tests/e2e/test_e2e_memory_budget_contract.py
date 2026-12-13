@@ -17,8 +17,8 @@ Raising the budget stays possible and is a deliberate act: export
 ``TP_E2E_MAX_WORKERS`` (and ``TP_E2E_MAX_BROWSERS``) for the window. Nothing
 here forbids a larger budget, only a silent one.
 """
+import importlib.util
 import os
-import re
 import subprocess
 from pathlib import Path
 
@@ -28,16 +28,24 @@ E2E_DIR = Path(__file__).resolve().parent
 FRONTEND = E2E_DIR.parents[1]
 REPO = FRONTEND.parent
 
+# One rule source for the launcher warning and this gate (R40): load the
+# shared auditor instead of re-implementing the pytest-line recognition.
+_AUDIT_SRC = REPO / "tools" / "ops" / "e2e_worker_literal_audit.py"
+_audit_spec = importlib.util.spec_from_file_location(
+    "e2e_worker_literal_audit", _AUDIT_SRC)
+assert _audit_spec and _audit_spec.loader, f"auditor missing at {_AUDIT_SRC}"
+_audit = importlib.util.module_from_spec(_audit_spec)
+_audit_spec.loader.exec_module(_audit)
+
 # Mirrors conftest MAX_WORKERS default; each worker is ~0.8-1.2 GiB of guest RAM.
 DEFAULT_MAX_WORKERS = 2
-
-N_FLAG = re.compile(r"(?:^|\s)-n\s+(\d+)(?=\s|$)")
 
 
 def _joined(path):
     """Text with backslash-newline continuations folded, so a flag sitting on
     a recipe's continuation line is still attributed to its pytest call."""
-    return path.read_text(encoding="utf-8", errors="replace").replace("\\\n", " ")
+    return _audit.fold_continuations(
+        path.read_text(encoding="utf-8", errors="replace"))
 
 
 def _pytest_overruns(line, budget=DEFAULT_MAX_WORKERS):
@@ -46,17 +54,14 @@ def _pytest_overruns(line, budget=DEFAULT_MAX_WORKERS):
     Only lines that invoke pytest count: ``flock -n 9`` or ``tail -n 40`` are
     other tools' flags and must never be read as a worker request.
     """
-    if "pytest" not in line:
-        return []
-    counts = [int(m.group(1)) for m in N_FLAG.finditer(line)]
-    return [c for c in counts if c > budget]
+    return _audit.over_budget_counts(line, budget)
 
 
 def _ini_workers():
     for line in _joined(FRONTEND / "pytest.ini").splitlines():
         if not line.strip().startswith("addopts"):
             continue
-        m = N_FLAG.search(line)
+        m = _audit.N_FLAG.search(line)
         assert m, "frontend/pytest.ini addopts must pin an explicit -n count"
         return int(m.group(1))
     raise AssertionError("frontend/pytest.ini must declare an addopts line")
@@ -65,7 +70,8 @@ def _ini_workers():
 def _recipe_offenders():
     offenders = []
     paths = sorted(list((REPO / "scripts").glob("*.sh"))
-                   + list((REPO / "tools" / "ops").glob("*.sh")))
+                   + list((REPO / "tools" / "ops").glob("*.sh"))
+                   + list((REPO / "tools" / "verification").glob("*.sh")))
     for path in paths:
         for line in _joined(path).splitlines():
             if _pytest_overruns(line):
@@ -107,10 +113,31 @@ def test_ini_worker_count_within_budget():
 def test_conftest_keeps_clamp_and_machine_wide_slots():
     src = (E2E_DIR / "conftest.py").read_text(encoding="utf-8")
     assert "TP_E2E_MAX_WORKERS" in src, "worker clamp knob disappeared from conftest"
-    assert "_clamp_workers(config)" in src, "clamp is no longer wired into pytest_configure"
+    call_sites = src.count("\n    _clamp_workers(config)")
+    assert call_sites == 1, (
+        f"the clamp must finalize in exactly one hook, found {call_sites}: "
+        "clamping from pytest_configure is a lie because xdist freezes the "
+        "worker count in its own tryfirst pytest_cmdline_main")
+    assert "def pytest_cmdline_main" in src, (
+        "the clamp lost its hook: it must land in pytest_cmdline_main, the "
+        "last point before xdist turns the declared count into transports")
+    cmdline_hook = src.split("def pytest_cmdline_main", 1)[0].rsplit(
+        "@pytest.hookimpl", 1)
+    assert len(cmdline_hook) == 2 and "tryfirst=True" in cmdline_hook[1], (
+        "the clamp hook must be tryfirst so it runs before xdist's own "
+        "tryfirst freeze")
     assert "fcntl.flock" in src, "machine-wide browser slots lost their flock guard"
     assert "_acquire_browser_slot()" in src, "browser fixture no longer takes a slot"
     assert "_release_browser_slot(slot_fd)" in src, "browser slot is never released"
+
+
+def test_shared_literal_audit_ships_green_selftest():
+    """The auditor the window launcher warns through must prove its own
+    detection and exclusion faces (empty-running scanner = silent gate)."""
+    out = subprocess.run(
+        ["/usr/bin/python3", str(_AUDIT_SRC), "--selftest"],
+        capture_output=True, text=True, check=True)
+    assert out.returncode == 0 and "AUDIT-SELFTEST=PASS" in out.stdout
 
 
 def test_window_recipes_stay_within_budget():

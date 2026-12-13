@@ -1,7 +1,6 @@
 package com.sixbean.testpike.aiservice.gen.domain.component;
 
 import com.sixbean.testpike.aiservice.gen.infrastructure.remote.CoreGateway;
-import com.sixbean.testpike.aiservice.llm.domain.component.SysConfigBooleans;
 import com.sixbean.testpike.common.webelement.PrototypeControlExtractor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -46,8 +45,6 @@ public class PrototypeConformanceBridge {
 
     private static final Logger log = LoggerFactory.getLogger(PrototypeConformanceBridge.class);
 
-    /** Hot gate: explicit 0/false removes the whole conformance plane. */
-    public static final String KEY_ENABLED = "ai.gen.prototype-conformance.enabled"; // screen-key
     /** Requirement-linked cards admitted to the comparison (confirmed only). */
     public static final String KEY_TOP_CARDS = "ai.gen.prototype-conformance.top-cards"; // screen-key
     /** Confirmed ledger rows read for the measured side. */
@@ -97,9 +94,6 @@ public class PrototypeConformanceBridge {
     public String conformanceSegment(Long projectId, Long requirementId,
                                      List<String> gotoPages, long taskId) {
         if (projectId == null || requirementId == null) {
-            return "";
-        }
-        if (!SysConfigBooleans.parse(coreGateway.getSysConfig(KEY_ENABLED), true)) {
             return "";
         }
         int topCards = intConfig(KEY_TOP_CARDS, DEFAULT_TOP_CARDS, 1, 10);
@@ -313,8 +307,7 @@ public class PrototypeConformanceBridge {
                 + "- 本需求已挂 " + cardCount + " 张原型图，但步骤所访问页面尚无已确认的页面元素实测映射；" // no-cjk-keep: prompt corpus
                 + "禁止为这些页面编造符合性差异结论\n" // no-cjk-keep: prompt corpus
                 + "- 补映射：左侧菜单「页面元素库」查看已有锚点账，" // no-cjk-keep: prompt corpus
-                + "或在环境档案行点「测绘」发起整站测绘，实测确认后本段自动转为差异原料\n" // no-cjk-keep: prompt corpus
-                + "- 本原料段由开关 " + KEY_ENABLED + " 控制，保存后立即生效\n"; // no-cjk-keep: prompt corpus
+                + "或在环境档案行点「测绘」发起整站测绘，实测确认后本段自动转为差异原料\n"; // no-cjk-keep: prompt corpus
     }
 
     /** Whole-or-nothing budget join; over-budget tail blocks drop with one line. */

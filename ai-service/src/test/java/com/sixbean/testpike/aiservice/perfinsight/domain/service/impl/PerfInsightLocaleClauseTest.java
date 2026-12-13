@@ -11,9 +11,7 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
 /**
  * Output-language clause seam for the load-test read-out system head: the leg
@@ -22,9 +20,10 @@ import static org.mockito.Mockito.when;
  * by the shared X-Locale resolver (same mechanism the neighbouring rows
  * pinned) —
  * the assembled head must therefore carry the shared directive clause exactly
- * once per assembly, on the track that locale normalises to. Governance key
- * closed = built-in contract head, pinning only the clause behaviour without
- * template rows; the contract bytes stay untouched.
+ * once per assembly, on the track that locale normalises to. With the
+ * governance key retired and no template row in the bare mock, the always-on
+ * door degrades to the built-in contract, pinning only the clause behaviour;
+ * the contract bytes stay untouched.
  */
 class PerfInsightLocaleClauseTest {
 
@@ -35,7 +34,6 @@ class PerfInsightLocaleClauseTest {
             mock(PerfInsightPromptTemplate.class));
 
     private String headBoundTo(String localeTag) {
-        when(coreGateway.getSysConfig(anyString())).thenReturn("0");
         try (LocaleThreadScope ignored = LocaleThreadScope.bind(localeTag)) {
             return service.directivesHead();
         }

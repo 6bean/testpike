@@ -57,13 +57,6 @@ public class PerfDraftServiceImpl implements PerfDraftService {
     /** Human-readable function label on tp_ai_call_log rows. */
     private static final String FUNCTION_NAME = "压测场景草拟";
 
-    /**
- * Governance switch of the behaviour-directive family for this leg (
- * per-domain upgrade): only an explicit 0/false closes the template read;
- * a missing row keeps directives on, same tri-state as the dialog family.
- */
-    public static final String KEY_DIRECTIVES_ENABLED = "ai.perf.scenario-draft-directives.enabled";
-
     /** Template family of this leg (tp_prompt_template name). */
     public static final String TEMPLATE_NAME = "perf-draft-directives";
 
@@ -71,23 +64,24 @@ public class PerfDraftServiceImpl implements PerfDraftService {
     public static final String TEMPLATE_DOMAIN = "perf-scenario-draft";
 
     /**
-     * Behaviour-kernel head for one drafting call (R40 single source: gate,
-     * read and degrade sequence live in BehaviorKernelAssembly). Fresh read per
-     * call; a closed gate performs zero template reads; a failing read degrades
+     * Behaviour-kernel head for one drafting call (R40 single source: the
+     * published-row → read → degrade sequence lives in BehaviorKernelAssembly).
+     * The governance key is retired (R87-B) so the published family row is
+     * consulted on every call with zero config reads; a failing read degrades
      * to the built-in contract and never takes the drafting run down.
      */
     String behaviorDirectivesHead() {
-        // The seven-argument door appends exactly one shared
+        // The locale-carrying always-on door appends exactly one shared
         // output-language clause (ChatBehaviorDirectives single source) after
         // the assembled head, following the thread locale the sync HTTP path
         // bound from X-Locale, so drafted step sentences follow the wizard's
         // UI language instead of the prompt's baked-in Chinese contract
         // (same shape as rows 14-16; content-fidelity legs stay on the
-        // six-argument door).
-        return BehaviorKernelAssembly.assembleHeadFromGateway(coreGateway,
-                KEY_DIRECTIVES_ENABLED, TEMPLATE_NAME, TEMPLATE_DOMAIN,
+        // no-locale door).
+        return BehaviorKernelAssembly.assembleHeadAlwaysOn(coreGateway,
+                TEMPLATE_NAME, TEMPLATE_DOMAIN,
                 PerfDraftPromptTemplate.SYSTEM,
-                "行为指令模板读路径不可用，本轮压测草拟回退内置契约", // no-cjk-keep: pre-existing degrade note string, bytes untouched by this change
+                "perf drafting behaviour-directive template read path unavailable; this round falls back to the built-in contract",
                 org.springframework.context.i18n.LocaleContextHolder
                         .getLocale().toLanguageTag());
     }

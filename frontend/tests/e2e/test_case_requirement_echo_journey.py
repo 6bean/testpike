@@ -17,6 +17,7 @@ from playwright.sync_api import expect
 
 from conftest import BASE_URL, assert_no_errors, slot_psql
 from conftest import MOUNT_BUDGET_MS  # shared mount/navigate wait budget
+from conftest import click_after_mount
 
 
 def _first_project(api_client):
@@ -64,7 +65,7 @@ def test_case_detail_requirement_echo_and_ledger_jump(
         expect(page.locator('[data-test="case-req-empty"]')).to_have_count(0)
 
         # Row click rides the ledger ids filter channel and lands on one row.
-        table.locator(".el-table__body tr").first.click()
+        click_after_mount(table.locator(".el-table__body tr").first)
         expect(page).to_have_url(
             re.compile(rf"/requirements\??.*ids={req_id}"), timeout=15000)
         ledger_rows = page.locator(".layout-main .el-table__body tr").filter(

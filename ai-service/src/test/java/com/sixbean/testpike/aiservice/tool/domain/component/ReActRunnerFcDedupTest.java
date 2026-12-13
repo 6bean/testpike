@@ -30,8 +30,8 @@ import static com.sixbean.testpike.aiservice.tool.domain.component.ReActTestHarn
  * served a successful result in this run is answered from the guard — the
  * second identical ask costs zero dispatches and the tool message carries the
  * first payload plus the dedup note. Failures stay on the stall-reflection
- * route, and the K8 switch {@code ai.tool.fc-dedup.enabled} ships enabled with
- * explicit-off spellings honored (hot read per run).
+ * route, and same-call replay is armed unconditionally (the retired switch
+ * row can no longer take the guard down).
  * <p>L2 isolation identical to the stall-reflection suite: provider chain and
  * core gateway stubbed through the approved harness; assembly, dispatcher,
  * round policy and both guards stay real objects.
@@ -47,7 +47,7 @@ class ReActRunnerFcDedupTest {
 
     private final AtomicInteger dispatchCount = new AtomicInteger();
 
-    /** Runner with the replay guard armed through the K8 policy (fan-out off). */
+    /** Runner with the replay guard armed unconditionally (fan-out off). */
     private ReActRunner runner() {
         return new ReActRunner(fx.chain,
                 new LlmFunctionCalling(fx.gateway, MAPPER),
@@ -55,8 +55,7 @@ class ReActRunnerFcDedupTest {
                 new FcRoundPolicy(fx.gateway),
                 new AggregateQueryTool(fx.gateway, MAPPER),
                 com.sixbean.testpike.aiservice.llm.domain.component.LoopContextFitting.NONE,
-                null, null, null, null,
-                new FcDedupPolicy(fx.gateway));
+                null, null, null, null);
     }
 
     /** One read-only tool in the plan; every invoke succeeds with PAYLOAD. */
@@ -72,15 +71,15 @@ class ReActRunnerFcDedupTest {
                 });
     }
 
-    /** K8 stub: round cap relaxed; the dedup switch rides the given spelling. */
-    private void stubConfig(String dedupSwitch) {
+    /** Config stub: round cap relaxed; a stale retired row reads off. */
+    private void stubConfig() {
         when(fx.gateway.getSysConfig(anyString())).thenAnswer(inv -> {
             String key = inv.getArgument(0);
             if (FcRoundPolicy.KEY.equals(key)) {
                 return "10";
             }
-            if (SameCallReplayGuard.KEY_ENABLED.equals(key)) {
-                return dedupSwitch;
+            if ("ai.tool.fc-dedup.enabled".equals(key)) {
+                return "0";
             }
             return null;
         });
@@ -104,7 +103,7 @@ class ReActRunnerFcDedupTest {
     @Test
     void secondIdenticalSuccessfulCallIsReplayedNotDispatched() {
         stubAlwaysSucceeding();
-        stubConfig(null); // absent row = shipped enabled
+        stubConfig(); // a stale off row is never consulted
         fx.scriptChain();
         fx.script.add(withTools(List.of(call("c1", ARGS_A))));
         fx.script.add(withTools(List.of(call("c2", ARGS_A))));
@@ -123,7 +122,7 @@ class ReActRunnerFcDedupTest {
     @Test
     void whitespaceVariantSharesOneReplayKey() {
         stubAlwaysSucceeding();
-        stubConfig(null);
+        stubConfig();
         fx.scriptChain();
         fx.script.add(withTools(List.of(call("c1", ARGS_A))));
         fx.script.add(withTools(List.of(call("c2", ARGS_A_SPACED))));
@@ -138,7 +137,7 @@ class ReActRunnerFcDedupTest {
     @Test
     void differentArgumentsStayOpen() {
         stubAlwaysSucceeding();
-        stubConfig(null);
+        stubConfig();
         fx.scriptChain();
         fx.script.add(withTools(List.of(call("c1", ARGS_A))));
         fx.script.add(withTools(List.of(call("c2", ARGS_B))));
@@ -149,11 +148,11 @@ class ReActRunnerFcDedupTest {
         assertEquals(2, dispatchCount.get());
     }
 
-    /** K8 duty: an explicit off spelling restores the legacy dispatch shape. */
+    /** Retirement duty: a stale off row on the retired key keeps replay armed. */
     @Test
-    void explicitSwitchOffKeepsLegacyDispatches() {
+    void retiredSwitchRowKeepsReplayArmed() {
         stubAlwaysSucceeding();
-        stubConfig("0");
+        stubConfig();
         fx.scriptChain();
         fx.script.add(withTools(List.of(call("c1", ARGS_A))));
         fx.script.add(withTools(List.of(call("c2", ARGS_A))));
@@ -162,8 +161,8 @@ class ReActRunnerFcDedupTest {
         ReActOutcome outcome = runner().run(baseRequest("daily count"), PROJECT_ID,
                 null, ACTOR_ID, TASK_ID, null);
 
-        assertEquals(2, dispatchCount.get(), "switch off = every call dispatches (R32 hot key)");
-        assertFalse(toolTranscript(outcome).contains("dedup:"));
+        assertEquals(1, dispatchCount.get(), "guard stays armed with no switch row in reach");
+        assertTrue(toolTranscript(outcome).contains("dedup:"), "replay note reaches the model");
     }
 
     /** boundary: failures are NOT replayed — the stall frame route stays theirs. */
@@ -178,7 +177,7 @@ class ReActRunnerFcDedupTest {
                     return new ToolInvokeResultRemote(11L, TOOL, false, null,
                             "network", null, "connection refused on port 8083", 5L);
                 });
-        stubConfig(null);
+        stubConfig();
         fx.scriptChain();
         fx.script.add(withTools(List.of(call("c1", ARGS_A))));
         fx.script.add(withTools(List.of(call("c2", ARGS_A))));

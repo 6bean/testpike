@@ -16,10 +16,10 @@ import re
 import threading
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
 
 import pytest
 from conftest import BASE_URL, assert_no_errors, MOUNT_BUDGET_MS
+from conftest import click_after_mount, locale_values
 from issues_monitor import assert_no_browser_issues
 from playwright.sync_api import expect
 from web_element_ledger_kit import (DEMO_PAGE_KEY, expand_group, group_row,
@@ -89,24 +89,6 @@ def locate_element():
     purge_ledger_fixture(project_id, [element_id])
 
 
-LOCALE_DIR = Path(__file__).resolve().parents[2] / "src" / "utils" / "locales"
-
-
-def _locale_values(key):
-    """Every declared value of one locale key across both language tracks.
-
-    Reading the locale files keeps this journey language-agnostic: the drawer
-    wording is asserted against the shipped strings instead of a literal.
-    """
-    values = set()
-    for name in ("zh-CN", "en-US"):
-        text = (LOCALE_DIR / f"{name}.ts").read_text(encoding="utf-8")
-        found = re.search(rf"{key}:\s*'([^']*)'", text)
-        if found:
-            values.add(found.group(1).strip())
-    return values
-
-
 def _open_dialog(page, project_id):
     page.goto(f"{BASE_URL}/#/web-elements?projectId={project_id}",
               wait_until="domcontentloaded")
@@ -117,7 +99,7 @@ def _open_dialog(page, project_id):
     expect(rows).to_have_count(1, timeout=MOUNT_BUDGET_MS)
     row = rows.first.locator("[data-test='ledger-edit-anchors']").first
     expect(row).to_be_visible(timeout=MOUNT_BUDGET_MS)
-    row.click()
+    click_after_mount(row)
     dialog = page.locator(DIALOG)
     expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
     return dialog
@@ -231,8 +213,8 @@ def test_locate_history_replays_the_sealed_run(
     title = page.locator("[data-test='task-tail-title']")
     expect(title).to_be_visible(timeout=MOUNT_BUDGET_MS)
     title_text = title.inner_text().strip()
-    replay_titles = _locale_values("tailTitleReplay")
-    live_titles = _locale_values("tailTitle")
+    replay_titles = locale_values("tailTitleReplay")
+    live_titles = locale_values("tailTitle")
     assert replay_titles, "locale files declare no replay title"
     assert title_text in replay_titles, f"drawer not in replay mode: {title_text!r}"
     assert title_text not in live_titles, f"sealed run shown as live: {title_text!r}"

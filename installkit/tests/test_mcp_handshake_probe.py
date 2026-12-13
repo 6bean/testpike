@@ -42,6 +42,8 @@ class _Door(BaseHTTPRequestHandler):
     """Configurable MCP door; class attrs injected per test via partial subclass."""
     accept_token = None      # None = no auth gate at all (answers everything)
     tools_list = None        # None = door answers tools/list with a non-empty face
+    tools_list_meta = None   # extra _meta block merged into the tools/list result
+    tools_list_sse = False   # True = reply framed as text/event-stream data: lines
     log_message = lambda self, *a: None
 
     def do_POST(self):
@@ -67,21 +69,31 @@ class _Door(BaseHTTPRequestHandler):
             body = {}
         if body.get("method") == "tools/list":
             face = self.tools_list if self.tools_list is not None else [{"name": "case.search"}]
-            payload = {"jsonrpc": "2.0", "id": body.get("id", 2), "result": {"tools": face}}
+            result: dict = {"tools": face}
+            if self.tools_list_meta:
+                result["_meta"] = dict(self.tools_list_meta)
+            payload = {"jsonrpc": "2.0", "id": body.get("id", 2), "result": result}
         else:
             payload = {"jsonrpc": "2.0", "id": body.get("id", 1),
                        "result": {"protocolVersion": "2025-03-26",
                                   "serverInfo": {"name": "fake-door"}}}
-        reply = json.dumps(payload).encode()
+        if self.tools_list_sse and body.get("method") == "tools/list":
+            reply = f"event: message\ndata: {json.dumps(payload)}\n\n".encode()
+            ctype = "text/event-stream"
+        else:
+            reply = json.dumps(payload).encode()
+            ctype = "application/json"
         self.send_response(200)
-        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(reply)))
         self.end_headers()
         self.wfile.write(reply)
 
 
-def _serve(accept_token, tools_list=None):
-    handler = type("Door", (_Door,), {"accept_token": accept_token, "tools_list": tools_list})
+def _serve(accept_token, tools_list=None, tools_list_meta=None, tools_list_sse=False):
+    handler = type("Door", (_Door,), {"accept_token": accept_token, "tools_list": tools_list,
+                                      "tools_list_meta": tools_list_meta,
+                                      "tools_list_sse": tools_list_sse})
     srv = HTTPServer(("127.0.0.1", _free_port()), handler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return srv, "http://127.0.0.1:%d" % srv.server_address[1]
@@ -97,6 +109,59 @@ def test_authed_handshake_with_empty_visible_face_is_empty_tools():
         assert out["authed"] == "ok", out
         assert out["status"] == "empty-tools", out
         assert "scope" in out["detail"], out
+    finally:
+        srv.shutdown()
+
+
+# Verbatim shape of the server-side emptyFaceHint (McpServerHandler names the granted
+# scopes, the served families, the console repair door and the retry semantics there);
+# the door below only replays it, so doctor must echo it instead of re-wording its own.
+_SERVER_HINT = ("granted scopes [mcp.read] address none of the served scope families "
+                "[mcp.case, mcp.review]. Grant a family scope or the mcp.* wildcard to "
+                "this API token (console: API Token view/edit) and retry tools/list.")
+
+
+def test_empty_face_surfaces_server_hint_verbatim():
+    # Self-proof: the actionable three elements (scope roster named / where to
+    # change / grant-then-retry semantics) are single-sourced on the server hint;
+    # doctor must carry it into detail verbatim, not fold into a generic re-wording.
+    srv, base = _serve("good-token", tools_list=[],
+                       tools_list_meta={"testPike/empty-face": _SERVER_HINT})
+    try:
+        out = doctor.mcp_handshake(base, token="good-token")
+        assert out["status"] == "empty-tools", out
+        assert out["detail"] == _SERVER_HINT, out
+        assert "served scope families" in out["detail"], out
+        assert "API Token view/edit" in out["detail"], out
+        assert "retry tools/list" in out["detail"], out
+    finally:
+        srv.shutdown()
+
+
+def test_server_hint_survives_sse_framing():
+    # The door may answer tools/list framed as text/event-stream; the hint extraction
+    # must read the same envelope through the SSE framing.
+    srv, base = _serve("good-token", tools_list=[],
+                       tools_list_meta={"testPike/empty-face": _SERVER_HINT},
+                       tools_list_sse=True)
+    try:
+        out = doctor.mcp_handshake(base, token="good-token")
+        assert out["status"] == "empty-tools", out
+        assert out["detail"] == _SERVER_HINT, out
+    finally:
+        srv.shutdown()
+
+
+def test_empty_face_without_server_hint_falls_back_naming_three_elements():
+    # Older doors send no hint: the fallback must still carry all three guidance
+    # elements (family scope named, console repair door, grant-then-retry semantics).
+    srv, base = _serve("good-token", tools_list=[])
+    try:
+        out = doctor.mcp_handshake(base, token="good-token")
+        assert out["status"] == "empty-tools", out
+        assert "mcp.*" in out["detail"], out
+        assert "API Token" in out["detail"], out
+        assert "retry" in out["detail"], out
     finally:
         srv.shutdown()
 

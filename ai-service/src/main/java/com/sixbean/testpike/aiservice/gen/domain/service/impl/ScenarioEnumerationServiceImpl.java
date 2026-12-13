@@ -193,26 +193,21 @@ public class ScenarioEnumerationServiceImpl implements ScenarioEnumerationServic
     }
 
     /**
- * per-domain hot switch for the exhaustive-recall clause block on
- * the stage-0 scenario enumeration face (fail-soft ON, read single-sourced
- * in RecallDirectiveSwitch; OFF keeps the contract header byte-identical).
+ * Exhaustive-recall clause block on the stage-0 scenario enumeration face
+ * (governance key retired, R87-B): the always-on door is single-sourced in
+ * RecallDirectiveSwitch, so the published clause bytes ride every pass.
  */
-    public static final String KEY_RECALL_DIRECTIVE_ENABLED = "ai.gen.scenario-recall-directive.enabled";
-
-    /** Recall segment appended to the enumeration system message (zero bytes off). */
     String recallSegment() {
-        return RecallDirectiveSwitch.segment(
-                coreGateway.getSysConfig(KEY_RECALL_DIRECTIVE_ENABLED), KEY_RECALL_DIRECTIVE_ENABLED);
+        return RecallDirectiveSwitch.segmentAlwaysOn();
     }
 
     /**
-     * Output-granularity paragraph on the enumeration face, governed by the same
-     * switch: the face keeps the atomic-criterion and pending-placeholder guard
-     * and trims the requirement-specific five-way split. Off = zero bytes.
+     * Output-granularity paragraph on the enumeration face, same always-on
+     * posture: the face keeps the atomic-criterion and pending-placeholder
+     * guard and trims the requirement-specific five-way split.
      */
     String granularitySegment() {
-        return RecallDirectiveSwitch.granularitySegment(
-                coreGateway.getSysConfig(KEY_RECALL_DIRECTIVE_ENABLED), KEY_RECALL_DIRECTIVE_ENABLED,
+        return RecallDirectiveSwitch.granularitySegmentAlwaysOn(
                 RequirementGranularityContract.Face.SCENARIO);
     }
 

@@ -28,9 +28,13 @@ from conftest import (
     assert_no_errors,
     inject_user_token,
 )
-from conftest import MOUNT_BUDGET_MS  # shared mount/navigate wait budget
+from conftest import (
+    MOUNT_BUDGET_MS,
+    click_after_mount,
+)  # shared mount/navigate wait budget
 from doc_page_fixtures import (
     DOC_PAGE,
+    ensure_all_rows_selected,
     keyword_rows,
     purge_project_documents,
     select_all_rows,
@@ -118,7 +122,7 @@ def test_joint_extract_conflict_adoption_journey(page, collectors, api_client, u
         keyword_rows(page, uniq)
         expect(table_rows(page)).to_have_count(3, timeout=15000)
         select_all_rows(page)
-        page.locator('[data-test="doc-set-assign-btn"]').click()
+        click_after_mount(page.locator('[data-test="doc-set-assign-btn"]'))
         dialog = page.locator('[data-test="doc-assign-dialog"]')
         expect(dialog).to_be_visible(timeout=5000)
         set_name = f"E2E联合集{uniq}"
@@ -156,7 +160,10 @@ def test_joint_extract_conflict_adoption_journey(page, collectors, api_client, u
         page.on("request", lambda r: resolve_requests.append(r.url)
                 if "resolve-conflict" in r.url and r.method == "POST" else None)
 
-        select_all_rows(page)
+        # A preserved selection may already cover all rows after the stage-2
+        # ticks, so a blind header click would clear it (the joint door then
+        # vanishes with the batch bar); ensure-all tolerates both states.
+        ensure_all_rows_selected(page)
         joint = page.locator('[data-test="doc-set-batch-bar"] '
                              '[data-test="doc-set-joint-extract-btn"]')
         expect(joint).to_be_enabled(timeout=5000)

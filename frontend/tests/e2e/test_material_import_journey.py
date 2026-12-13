@@ -19,6 +19,7 @@ from conftest import (MOUNT_BUDGET_MS,
     pick_project_in_header,
     sql_query,
 )
+from conftest import click_after_mount
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(300)
@@ -141,7 +142,7 @@ def test_material_import_journey(page, collectors, api_client, uniq, tmp_path):
 
         door = page.locator('[data-test="api-inventory-material-btn"]')
         expect(door).to_be_visible(timeout=MOUNT_BUDGET_MS)
-        door.click()
+        click_after_mount(door)
         dialog = page.locator('[data-test="spec-import-dialog"]')
         expect(dialog).to_be_visible(timeout=5000)
         # R81: the material tab with a couple of fields must not carry any

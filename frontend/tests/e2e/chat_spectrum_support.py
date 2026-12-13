@@ -57,25 +57,36 @@ LIVE_STUBS: list = []
 
 
 def wire_chatstream_stub(pid: int, uniq: str, first_frame_delay_s: float = 0,
-                         chunk_gap_s: float = 0, goal_attribution: str = ""):
+                         chunk_gap_s: float = 0, goal_attribution: str = "",
+                         tool_call: dict | None = None):
     """Bind a scratch project to the provider-position chatstream stub.
 
     Thin delegation door: the real wiring lives in test_ai_chat_page (the
     family's owner module) and is imported lazily to keep module load free
     of test-to-test cycles. Kept here so every chat spectrum reaches the
     stub through this ONE module instead of re-typing the binding.
+    tool_call forwards the opt-in scripted assistant call (stub convention:
+    unset = byte-identical plain stream).
     """
     from test_ai_chat_page import wire_chatstream_stub as _wire
-    stub = _wire(pid, uniq, first_frame_delay_s, chunk_gap_s, goal_attribution)
+    stub = _wire(pid, uniq, first_frame_delay_s, chunk_gap_s, goal_attribution,
+                 tool_call)
     LIVE_STUBS.append(stub)
     return stub
 
 
 def reap_provider_stubs():
-    """Terminate every tracked stub process and empty the registry."""
+    """Terminate every tracked stub process and empty the registry.
+
+    Bounded wait after terminate: the spectrum that reaps is followed by a
+    sibling that re-launches on the same stub port, and launch_provider_stub
+    refuses a still-held listener — waiting the exit here keeps the handoff
+    deterministic instead of racing the kernel's port release.
+    """
     for stub in LIVE_STUBS:
         try:
             stub.terminate()
+            stub.wait(5)
         except Exception:  # noqa: BLE001,S110
             pass
     LIVE_STUBS.clear()
@@ -256,10 +267,15 @@ def db_open_count(sid):
  Measured live (probe): a re-proposed plan bumps the revision on
  the same version, so pinning ``plan_version=1`` read a stale row while
  the card rendered the newest ledger (0/7 vs open=4 was the assertion's
- skew, not an INV5 product defect)."""
+ skew, not an INV5 product defect).
+ No row at all reads as 0, never as a crash: measured live (r1984)
+ ``json.loads('')`` raised straight through the caller's wait loop and
+ swallowed the INV5 assertion message the spectrum depends on."""
     stored = sql_query("SELECT steps_json FROM tp_ai_chat_goal_plan"
                        f" WHERE session_id={sid}"
                        " ORDER BY plan_version DESC, revision DESC LIMIT 1")
+    if not stored:
+        return 0
     return sum(1 for s in json.loads(stored) if s.get("state") in ("pending", "blocked"))
 
 

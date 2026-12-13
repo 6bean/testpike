@@ -3,7 +3,15 @@
 import pytest
 from playwright.sync_api import expect
 
-from conftest import BASE_URL, MOUNT_BUDGET_MS, assert_no_errors, inject_token, nav_to, sql_query
+from conftest import (
+    BASE_URL,
+    MOUNT_BUDGET_MS,
+    assert_no_errors,
+    click_after_mount,
+    inject_token,
+    nav_to,
+    sql_query,
+)
 
 pytestmark = pytest.mark.xdist_group("n6-batch-mode")
 
@@ -81,7 +89,7 @@ def _go_plan_detail(page, pid):
     """Plan list via the header-context deep link ?projectId (in-page selector retired by ) → detail."""
     page.goto(f"{BASE_URL}/#/plans?projectId={pid}", wait_until="domcontentloaded")
     expect(page.locator('[data-test="plan-table"] .el-table__row').first).to_be_visible(timeout=MOUNT_BUDGET_MS)
-    page.locator('[data-test="plan-name-link"]').first.click()
+    click_after_mount(page.locator('[data-test="plan-name-link"]').first)
     expect(page.locator('[data-test="plan-detail-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
 

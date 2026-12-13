@@ -12,6 +12,7 @@ from conftest import (
     sql_query,
 )
 from conftest import MOUNT_BUDGET_MS
+from conftest import click_after_mount
 from playwright.sync_api import expect
 
 
@@ -53,7 +54,7 @@ def _close_defect_trigger(api, case_id, key):
 def _goto_prefs_tab(page):
     page.goto(f"{page.url.split('#')[0]}#/notifications", wait_until="domcontentloaded")
     expect(page.locator('[data-test="notif-center-page"]')).to_be_visible(timeout=15000)
-    page.get_by_role("tab", name="订阅设置").click()
+    click_after_mount(page.get_by_role("tab", name="订阅设置"))  # no-cjk-keep: rendered UI text is the assertion target
     expect(page.locator('[data-test="pref-panel"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
 

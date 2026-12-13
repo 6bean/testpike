@@ -132,9 +132,6 @@ public class AiGenServiceImpl implements AiGenService {
     private final com.sixbean.testpike.aiservice.gen.domain.component
             .FidelityGate fidelityGate;
 
-    /** Master switch of the faithfulness gate; the row ships on, an absent row keeps it on. */
-    static final String FIDELITY_GATE_KEY = "ai.gen.fidelity-gate.enabled";
-
     /**
  * honest-marking sub-rule of the same gate: with no probe candidates
  * values the contract and the element ledger cannot back. Ships on (R32);
@@ -239,9 +236,6 @@ public class AiGenServiceImpl implements AiGenService {
      * key on the task id, one keying scheme, no second form.
      */
     static final String PROCESS_JOB_KIND = "steps-gen";
-
-    /** Master switch of the measured confidence; the row ships on, an absent row keeps it on. */
-    static final String CONFIDENCE_SIGNALS_KEY = "ai.gen.confidence-signals.enabled";
 
  
     public AiGenServiceImpl(LlmFallbackChain llmFallbackChain, ProjectLlmRouter projectLlmRouter,
@@ -1516,15 +1510,14 @@ public class AiGenServiceImpl implements AiGenService {
             // A7 priority-rule override wins over the model suggestion (PRD 4.1 A7)
             int rulePriority = priorityRule.suggest(requirementText);
             int confidence = parsedDraft.confidence();
-            // measured confidence (hot switch
-            // ai.gen.confidence-signals.enabled, factory on). Three signals,
+            // measured confidence, unconditional since its R87-A gate key
+            // was retired. Three signals,
             // each reused from an existing piece — fidelity ratio from the
             // gate run (holder), coverage ratio on the final draft,
             // source coverage on the same aggregate. Absent signals leave the
             // mean; no signal at all keeps the self-report. Off = the legacy
             // return shape with the self-reported value.
-            if (confidenceMeasurer != null && com.sixbean.testpike.aiservice.llm.domain.component
-                    .SysConfigBooleans.parse(coreGateway.getSysConfig(CONFIDENCE_SIGNALS_KEY), true)) {
+            if (confidenceMeasurer != null) {
                 Double fidelitySignal = Double.isNaN(fidelityRatioHolder[0])
                         ? null : fidelityRatioHolder[0];
                 Double coverageSignal = null;
@@ -1550,14 +1543,11 @@ public class AiGenServiceImpl implements AiGenService {
             }
             // B3: honest marks are measured evidence that the draft
             // admits steps without truth backing — while the marking rule is
-            // on (master gate + rule key, the same dual read as the audit and
-            // prompt sites) such a draft can never persist the top level.
-            // Both keys off = legacy value byte-for-byte (R32). The count is
-            // the shared FidelityGate signal, never a second tally (R40).
+            // on (the same key as the audit and prompt sites) such a draft
+            // can never persist the top level. Rule off = legacy value
+            // byte-for-byte (R32). The count is the shared FidelityGate
+            // signal, never a second tally (R40).
             if (confidence < 2
-                    && com.sixbean.testpike.aiservice.llm.domain.component
-                            .SysConfigBooleans.parse(
-                                    coreGateway.getSysConfig(FIDELITY_GATE_KEY), true)
                     && com.sixbean.testpike.aiservice.llm.domain.component
                             .SysConfigBooleans.parse(
                                     coreGateway.getSysConfig(NO_TRUTH_HONEST_MARK_KEY), true)
@@ -1668,9 +1658,9 @@ public class AiGenServiceImpl implements AiGenService {
  * disputes ride the existing revision feedback for at most
  * {@code ai.gen.fidelity-recheck-rounds} regeneration rounds (hot,
  * default 1, range 0..2; 0 = audit but never block). Once the budget is
- * spent the leftovers are announced by WARN instead of silently dropped,
- * and the master switch {@code ai.gen.fidelity-gate.enabled} (factory on)
- * reverts to the exact legacy verifier shape when off.
+ * spent the leftovers are announced by WARN instead of silently dropped.
+ * The audit itself is unconditional (R87-C retired the former master
+ * switch: a residual off row restores no legacy verifier shape).
  */
     private List<String> verdictOnStage1Draft(String draft, List<String> evidence,
                                               String acceptanceCriteria, String originalSegment,
@@ -1697,8 +1687,7 @@ public class AiGenServiceImpl implements AiGenService {
         }
         disputes.addAll(com.sixbean.testpike.aiservice.llm.pipeline.DeliberationLoop
                 .verdictAgainstEvidence(draft, evidence));
-        if (fidelityGate != null && com.sixbean.testpike.aiservice.llm.domain.component
-                .SysConfigBooleans.parse(coreGateway.getSysConfig(FIDELITY_GATE_KEY), true)) {
+        if (fidelityGate != null) {
             int budget = Math.max(0, Math.min(FIDELITY_ROUNDS_MAX,
                     com.sixbean.testpike.aiservice.llm.domain.component.SysConfigInts
                             .parseInt(coreGateway.getSysConfig(FIDELITY_ROUNDS_KEY),
@@ -1793,12 +1782,9 @@ public class AiGenServiceImpl implements AiGenService {
         if (chunks == null || chunks.isEmpty()) {
             return List.of();
         }
-        boolean chapterAligned = com.sixbean.testpike.aiservice.llm.domain.component
-                .SysConfigBooleans.on(coreGateway.getSysConfig(
-                        OriginalTextBlockAssembler.KEY_CHAPTER_ALIGNED_WINDOW));
         List<RuleSourceBlock> blocks = new ArrayList<>();
         for (Map<String, Object> row : originalTextBlockAssembler.windowRows(
-                anchor, chunks, chapterAligned)) {
+                anchor, chunks)) {
             if (row.get("id") instanceof Number id
                     && row.get("content") instanceof String text
                     && !text.isBlank()) {
@@ -2210,9 +2196,6 @@ public class AiGenServiceImpl implements AiGenService {
         if (persistedConfidence >= 2
                 || !com.sixbean.testpike.aiservice.llm.domain.component
                         .SysConfigBooleans.parse(
-                                coreGateway.getSysConfig(FIDELITY_GATE_KEY), true)
-                || !com.sixbean.testpike.aiservice.llm.domain.component
-                        .SysConfigBooleans.parse(
                                 coreGateway.getSysConfig(NO_TRUTH_HONEST_MARK_KEY), true)
                 || com.sixbean.testpike.aiservice.gen.domain.component.FidelityGate
                         .honestMarkHits(savedDraft) == 0) {
@@ -2319,7 +2302,7 @@ public class AiGenServiceImpl implements AiGenService {
                         coreGateway.getSysConfig(com.sixbean.testpike.aiservice.llm.pipeline
                                 .DeliberationLoop.GOVERNANCE_KEY),
                         ACTION_RETRY + 1,
-                        draftBrief -> askStage2(scope, view, List.of(), stage2MountedForm),
+                        draftBrief -> askStage2(scope, view, List.of(), null, stage2MountedForm),
                         (draft, ev) -> {
                             List<String> disputes = verdictOnStage2Draft(draft, ev);
                             if (!stage2NoticeDone[0] && stage2MountedForm[0] != null
@@ -2343,14 +2326,10 @@ public class AiGenServiceImpl implements AiGenService {
                             // citing nothing afterwards records one honest
                             // process event and is NOT rejected (the checker
                             // strengthens quality, it never regresses the no-
-                            // picture stock flows). Master switch = the shared
-                            // fidelity-gate key, hot-read per round.
+                            // picture stock flows). Unconditional with the
+                            // fidelity family (R87-C retired the master switch).
                             if (fidelityGate != null
-                                    && !scope.prototypeStepSegment().isBlank()
-                                    && com.sixbean.testpike.aiservice.llm.domain.component
-                                            .SysConfigBooleans.parse(
-                                                    coreGateway.getSysConfig(FIDELITY_GATE_KEY),
-                                                    true)) {
+                                    && !scope.prototypeStepSegment().isBlank()) {
                                 List<String> citationDisputes = fidelityGate
                                         .prototypeCitationDisputes(draft,
                                                 scope.prototypeStepSegment());
@@ -2378,11 +2357,7 @@ public class AiGenServiceImpl implements AiGenService {
                             // rejected — the checker strengthens quality, it
                             // never regresses confirmed-only stock flows.
                             if (fidelityGate != null
-                                    && !scope.ledgerSummarySegment().isBlank()
-                                    && com.sixbean.testpike.aiservice.llm.domain.component
-                                            .SysConfigBooleans.parse(
-                                                    coreGateway.getSysConfig(FIDELITY_GATE_KEY),
-                                                    true)) {
+                                    && !scope.ledgerSummarySegment().isBlank()) {
                                 List<String> markDisputes = fidelityGate
                                         .unmeasuredCandidateMarkDisputes(draft,
                                                 scope.ledgerSummarySegment());
@@ -2402,7 +2377,8 @@ public class AiGenServiceImpl implements AiGenService {
                             }
                             return disputes;
                         },
-                        (draft, disputes) -> askStage2(scope, view, disputes, stage2MountedForm));
+                        (draft, disputes) -> askStage2(scope, view, disputes, draft,
+                                stage2MountedForm));
         log.info("Stage-2 reasoning confirmation ring {} taskId={} roundsUsed={}/{} modelCalls={} converged={} stalled={}",
                 groupTag, scope.message().taskId(), ring.roundsUsed(), ring.roundsPlanned(),
                 ring.modelCalls(), ring.converged(), ring.stalled());
@@ -2504,17 +2480,21 @@ public class AiGenServiceImpl implements AiGenService {
  * group note that keeps a sliced pass inside its own step range.
  */
     private String askStage2(Stage2Scope scope, GeneratedCase caseView, List<String> disputes) {
-        return askStage2(scope, caseView, disputes, new String[1]);
+        return askStage2(scope, caseView, disputes, null, new String[1]);
     }
 
     /**
      * Same pass with an optional mount-form holder (stage-1 discipline): the
      * ring wiring records which wire form actually carried the schema block so
      * the accept-but-not-enforced proof can correct the capability row; other
-     * callers pass the throwaway holder.
+     * callers pass the throwaway holder. {@code previousDraft} is the ring's
+     * last produced body: a revision pass without it cannot act on
+     * step-numbered disputes (the live retry burst proved the closure dropped
+     * the draft and rebuilt from scratch), so it folds back at the head of the
+     * feedback slot through the shared renderer; null/blank = legacy bytes.
      */
     private String askStage2(Stage2Scope scope, GeneratedCase caseView, List<String> disputes,
-                             String[] mountedFormOut) {
+                             String previousDraft, String[] mountedFormOut) {
         AiGenMessage message = scope.message();
         GeneratedCase generated = scope.fullCase();
         LlmEndpointConfig primary = scope.primary();
@@ -2549,11 +2529,17 @@ public class AiGenServiceImpl implements AiGenService {
         // S4 segment C: a group pass is addressed first, so the model sees
         // which step range it owns before the case block (group note only — the
         // frozen system prefix keeps its bytes for the prompt-cache economy).
+        // Revision anchoring: the ring's previous draft folds back at the head
+        // of the feedback slot (shared renderer, no second assembly); null on
+        // the proposal pass keeps the prompt bytes legacy-identical.
+        String draftSection = com.sixbean.testpike.aiservice.llm.domain.component
+                .RegenerationFeedback.previousDraftSection(previousDraft,
+                        "上一稿动作 JSON（逐条修正点名问题，未点名步骤原样保留）："); // no-cjk-keep: zh prompt header sent to the LLM provider (business traffic, not UI copy)
         String prompt = scope.sliceNote()
                 + buildStage2Prompt(caseView, new ArrayList<>(disputes), sqlGenOn[0],
                 ddlSegment, ddlInjectionOn, message.projectId(), message.taskId(),
                 scope.ledgerSummarySegment(), scope.prototypeStepSegment(),
-                scope.conformanceSegment(), scope.originalSegment())
+                scope.conformanceSegment(), scope.originalSegment(), draftSection)
                 // G4 (P2): template and built-in paths share one suffix splice (empty = no change)
                 + inspectSegment
                 // A5: template and built-in paths share one suffix splice for APP steps
@@ -2565,7 +2551,12 @@ public class AiGenServiceImpl implements AiGenService {
                 // the same splice ahead of the repair fold-back
                 + stage2Fewshot
                 + resourceSegment
-                + priorRepairSegment;
+                + priorRepairSegment
+                // Hard-rule mirror: the same families the style gate rejects on
+                // ride every stage-2 pass as positive contract (single source
+                // with the checker; template and built-in branches share this
+                // one splice so both keep identical bytes).
+                + com.sixbean.testpike.common.util.ScriptStyleContract.hardRulesPromptSegment();
         // Consumption points ③/④ — proposal rides the SCRIPT_GEN prefix, revision
         // rounds share one lazily-built REPAIR_LOOP prefix (built at most once/task).
         String system;
@@ -2713,10 +2704,9 @@ public class AiGenServiceImpl implements AiGenService {
         // is the stage2 candidate segment (SEGMENT_ANCHOR-headed block among
         // the ring evidence). : with the honest-marking rule on, a blank
         // segment is no longer an audit-free pass — unbacked URL / locator /
-        // mirrored to UI/HTTP steps). Master switch = ai.gen.fidelity-gate
-        // (hot read per round, K8); disputes ride the existing revision loop.
-        if (fidelityGate != null && com.sixbean.testpike.aiservice.llm.domain.component
-                .SysConfigBooleans.parse(coreGateway.getSysConfig(FIDELITY_GATE_KEY), true)) {
+        // mirrored to UI/HTTP steps). The whole fidelity family is
+        // unconditional (R87-C); disputes ride the existing revision loop.
+        if (fidelityGate != null) {
             boolean honestMarkRule = com.sixbean.testpike.aiservice.llm.domain.component
                     .SysConfigBooleans.parse(
                             coreGateway.getSysConfig(NO_TRUTH_HONEST_MARK_KEY), true);
@@ -2972,7 +2962,8 @@ public class AiGenServiceImpl implements AiGenService {
                                      String ledgerSummarySegment,
                                      String prototypeStepSegment,
                                      String conformanceSegment,
-                                     String originalSegment) {
+                                     String originalSegment,
+                                     String draftSection) {
         CoreGateway.PromptTemplateBrief stage2Template =
                 templateRowOrNull(PromptTemplateResolver.STAGE2_TEMPLATE_NAME, projectId, taskId, false);
         if (stage2Template != null) {
@@ -2980,7 +2971,8 @@ public class AiGenServiceImpl implements AiGenService {
             stage2Vars.put("caseBlock", caseBlock(generated));
             stage2Vars.put("scriptLimits", scriptLimitResolver.promptConstraintSegment());
             stage2Vars.put("feedback",
-                    feedbackBlock(feedback, "上次脚本不合格（请逐条修正后重新输出）："));
+                    (draftSection == null ? "" : draftSection)
+                            + feedbackBlock(feedback, "上次脚本不合格（请逐条修正后重新输出）：")); // no-cjk-keep: pre-existing zh prompt header (business traffic, not UI copy)
             // : template authors opt in with {{originalBlock}} — rows
             // without the placeholder are unchanged (render is content-driven).
             stage2Vars.put("originalBlock", originalSegment == null ? "" : originalSegment);
@@ -3054,13 +3046,11 @@ public class AiGenServiceImpl implements AiGenService {
                 + "\"matchType\":\"contains\",\"description\":\"断言单号形态（需人工精化）\"}"
                 + "（跨字段运算语义则改出 code.step 候选+description 标注「待 B8」，禁 range 凑合）\n");
         // Honest-marking prompt clause: mirrors the SQL-step "no retrieval
-        // evidence" discipline onto UI/HTTP steps. Gated by BOTH the gate
-        // master and the rule key (same read shape as the stage2 audit call
-        // site, so the prompt never promises an enforcement that is off);
+        // evidence" discipline onto UI/HTTP steps. Gated by the same rule key
+        // as the stage2 audit call site, so the prompt never promises an
+        // enforcement that is off;
         // off = byte-identical legacy prompt (R32 factory-on, absent row on).
         if (com.sixbean.testpike.aiservice.llm.domain.component.SysConfigBooleans.parse(
-                    coreGateway.getSysConfig(FIDELITY_GATE_KEY), true)
-                && com.sixbean.testpike.aiservice.llm.domain.component.SysConfigBooleans.parse(
                     coreGateway.getSysConfig(NO_TRUTH_HONEST_MARK_KEY), true)) {
             sb.append("无据诚实标注纪律：若无页面探查候选段且接口定义/元素台账未命中，步骤中的 URL、"
                     + "定位符与期望值字面均无真值依据——必须在该步 description 末尾标注「需人工精化」"
@@ -3123,6 +3113,12 @@ public class AiGenServiceImpl implements AiGenService {
         // welcome; with the gate off ddlSegment is "" so the legacy bytes hold.
         if (ddlInjectionOn && ddlSegment != null && !ddlSegment.isBlank()) {
             sb.append(ddlSegment).append('\n');
+        }
+        // Revision anchoring: the previous draft heads the feedback slot in the
+        // built-in branch too (same bytes as the template branch splice); blank
+        // section = the exact legacy prompt.
+        if (draftSection != null && !draftSection.isBlank()) {
+            sb.append(draftSection);
         }
         if (!feedback.isEmpty()) {
             sb.append("上次脚本不合格（请逐条修正后重新输出）：\n");
@@ -3230,9 +3226,7 @@ public class AiGenServiceImpl implements AiGenService {
             return "";
         }
         int budgetChars = originalBlockBudgetChars();
-        boolean chapterAligned = chapterAlignedWindow();
-        String block = originalTextBlockAssembler.assemble(anchor, chunks, budgetChars,
-                chapterAligned);
+        String block = originalTextBlockAssembler.assemble(anchor, chunks, budgetChars);
         if (block.isEmpty()) {
             log.warn("Original-block injection gap requirementId={} documentId={} blocks={} injected=0 budget-chars={} anchorChunkIds={} (hit chunk missing or stale, zero injection this round, prompt unchanged)",
                     requirement.id(), anchor.documentId(), chunks.size(),
@@ -3284,8 +3278,7 @@ public class AiGenServiceImpl implements AiGenService {
             return "";
         }
         int budgetChars = originalBlockBudgetChars();
-        String block = originalTextBlockAssembler.assembleSources(inputs, budgetChars,
-                chapterAlignedWindow());
+        String block = originalTextBlockAssembler.assembleSources(inputs, budgetChars);
         if (block.isEmpty()) {
             log.warn("Original-block injection gap requirementId={} sources={} blocks={} injected=0 budget-chars={} (joint sources produced no window, zero injection this round, prompt unchanged)",
                     requirement.id(), inputs.size(), pulledRows, budgetChars);
@@ -3305,7 +3298,6 @@ public class AiGenServiceImpl implements AiGenService {
     private List<RuleSourceBlock> jointRuleSourceBlocks(
             CoreGateway.RequirementBrief requirement, CoreGateway.SourceAnchor stored) {
         List<RuleSourceBlock> blocks = new ArrayList<>();
-        boolean chapterAligned = chapterAlignedWindow();
         for (CoreGateway.AnchorSourceBrief source : stored.effectiveSources()) {
             OriginalTextBlockAssembler.Anchor anchor = new OriginalTextBlockAssembler.Anchor(
                     source.documentId(), source.chunkIds(), source.evidence());
@@ -3324,7 +3316,7 @@ public class AiGenServiceImpl implements AiGenService {
                 continue;
             }
             for (Map<String, Object> row : originalTextBlockAssembler.windowRows(
-                    anchor, chunks, chapterAligned)) {
+                    anchor, chunks)) {
                 if (row.get("id") instanceof Number id
                         && row.get("content") instanceof String text
                         && !text.isBlank()) {
@@ -3369,15 +3361,6 @@ public class AiGenServiceImpl implements AiGenService {
                         : OriginalTextBlockAssembler.DEFAULT_ORIGINAL_BLOCK_MAX_TOKENS);
     }
 
-    /** Chapter-aligned window flag: factory off keeps the legacy ±1 window
- * byte-identical (shared boolean reader, no row-existence dependency). */
-    private boolean chapterAlignedWindow() {
-        return com.sixbean.testpike.aiservice.llm.domain.component
-                .SysConfigBooleans.on(coreGateway.getSysConfig(
-                        OriginalTextBlockAssembler.KEY_CHAPTER_ALIGNED_WINDOW));
-    }
-
-    
     private String feedbackBlock(List<String> feedback, String header) {
         // AP-4 single source: identical rendering lives in RegenerationFeedback
         // (shared with the F2 extraction regeneration loop — per-chain copies drift).
@@ -3399,10 +3382,6 @@ public class AiGenServiceImpl implements AiGenService {
         return sb.toString();
     }
 
-    /** Governance key: case-generation stage-1 behaviour directives (factory
-     *  default on, hot-reloaded; a published template row must retain the
-     *  STAGE1_CASE marker and the JSON output contract). */
-    public static final String KEY_STAGE1_DIRECTIVES_ENABLED = "ai.gen.stage1-directives.enabled";
     /** Template row name of the behaviour-directive family consumed by stage 1. */
     public static final String STAGE1_TEMPLATE_NAME = "case-gen-stage1-directives";
     /** Template row domain of the behaviour-directive family consumed by stage 1. */
@@ -3410,8 +3389,9 @@ public class AiGenServiceImpl implements AiGenService {
 
     /**
  * Behaviour-kernel head for case-generation stage 1 (generation-pipeline
- * generalisation): the gate / published-row / degrade sequence is
- * single-sourced in BehaviorKernelAssembly (R40). The per-task
+ * generalisation): the published-row / degrade sequence is single-sourced in
+ * BehaviorKernelAssembly (R40); the governance key is retired (R87-B) so the
+ * published row is consulted on every run. The per-task
  * output-language instruction is re-attached after assembly because an
  * operator-published template row is language-neutral; the fallback path
  * keeps the same final head shape the domain had before this segment
@@ -3420,12 +3400,10 @@ public class AiGenServiceImpl implements AiGenService {
     String stage1DirectivesHead(String lang) {
         String contract = "你是资深测试工程师，请按 JSON 格式输出结构化测试用例（标记 "
                 + LlmExtractMarkers.STAGE1_CASE + "）。";
-        return BehaviorKernelAssembly.assembleHead(
-                coreGateway.getSysConfig(KEY_STAGE1_DIRECTIVES_ENABLED),
-                () -> coreGateway.promptTemplateLatestByStatus(STAGE1_TEMPLATE_NAME,
-                        STAGE1_TEMPLATE_DOMAIN, ChatBehaviorDirectives.PUBLISHED_STATUS),
+        return BehaviorKernelAssembly.assembleHeadAlwaysOn(coreGateway,
+                STAGE1_TEMPLATE_NAME, STAGE1_TEMPLATE_DOMAIN,
                 contract,
-                "用例生成 stage1 行为指令模板读路径不可用，本轮生成改用内置指令模板")
+                "case-generation stage-1 behaviour-directive template read unavailable, falling back to the built-in contract this run")
                 + "\n" + langInstruction(lang)
                 // One output-language clause per assembly from the
                 // shared directive piece (R40) — the generation prose follows

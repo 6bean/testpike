@@ -82,4 +82,14 @@ public interface ReActStreamSink {
     default boolean aborted() {
         return false;
     }
+
+    /**
+ * Deadline suppression read (chat-run cap): true once the whole-turn guard
+ * has sealed the ledger with its honest error terminal, so every post-breach
+ * write from the still-blocked run thread is a no-op. The base answer is
+ * "not suppressed" — only the dialog ledger sink ever trips.
+ */
+    default boolean suppressed() {
+        return false;
+    }
 }

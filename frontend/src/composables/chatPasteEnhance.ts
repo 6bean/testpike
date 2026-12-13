@@ -14,20 +14,16 @@
  * Image clipboard items are lifted out for the attachment door regardless of
  * the text branch taken (a screenshot and a table can arrive together).
  *
- * The conversion is hot-updatable through the K8 key
- * ai.chat.paste-table-convert.enabled (factory on). With the key off nothing
- * is rewritten — the planner still reports `tableHit` so the composer can
- * point at the switch once, and the browser pastes the raw text.
+ * Conversion is unconditional: a former hot-update switch that only degraded
+ * the paste to flat text was retired with the R87-A debt, so no reader of it
+ * remains anywhere.
  *
  * Parsing posture: clipboard html comes from office apps as flat, well-formed
  * table markup, so a tag tokenizer is enough and stays runnable outside the
  * browser (the L2 tier is pure node, no jsdom). Nested tables degrade to the
  * inner-closest `</table>` boundary — accepted for clipboard input, the raw
- * text always remains available behind the switch.
+ * text always remains available from the source document.
  */
-import { ref } from 'vue'
-import { listConfigs } from '@/api/config'
-import { useAuthStore } from '@/stores/auth'
 
 export interface ClipboardShapes {
   html: string
@@ -42,12 +38,7 @@ export interface PastePlan {
   insertText: string | null
   /** True = the default paste must be prevented (table converted on insert). */
   consumed: boolean
-  /** True = the clipboard carried convertible table shapes (used for the off-state pointer). */
-  tableHit: boolean
 }
-
-/** Hot-update key literal — must match the seed row (single wording source). */
-export const PASTE_TABLE_KEY = 'ai.chat.paste-table-convert.enabled'
 
 const HTML_ENTITIES: Record<string, string> = {
   '&amp;': '&',
@@ -163,44 +154,12 @@ export function tsvToGfm(text: string): string | null {
  * owns preventDefault/insert/upload side effects, which keeps the whole
  * spectrum testable without a DOM.
  */
-export function planChatPaste(clip: ClipboardShapes, enabled: boolean): PastePlan {
+export function planChatPaste(clip: ClipboardShapes): PastePlan {
   const images = clip.images ?? []
   const html = clip.html ?? ''
   const text = clip.text ?? ''
   // Priority 1: html tables. Priority 2: TSV twin, only when no html came along.
   const converted = htmlTablesToGfm(html) ?? (html ? null : tsvToGfm(text))
-  const tableHit = converted != null
-  const consumed = enabled && tableHit
-  return { images, insertText: consumed ? converted : null, consumed, tableHit }
-}
-
-/** Factory default on (install-and-use); the switch view is a shared singleton. */
-const pasteTableConvertEnabled = ref(true)
-let switchLoadStarted = false
-
-export function pasteTableConvertEnabledView() {
-  return pasteTableConvertEnabled
-}
-
-/**
- * Read the key once per session through the existing grouped config query
- * page permission keep the factory default — the same zero-config posture
- * every R32 feature takes. Any read failure fails soft to the default.
- */
-export async function loadPasteTableConvertSwitch(): Promise<void> {
-  if (switchLoadStarted) return
-  // Without the permission (or before the profile lands) do NOT latch — the
-  // identity watch retries once the actor is known.
-  if (!useAuthStore().hasPerm('perm:system:system-config')) return
-  switchLoadStarted = true
-  try {
-    // Group literal = the tp_sys_config seed contract (\u7cfb\u7edf = the
-    // shared "system" group StepTree's usage bar reads); wire value, not UI text.
-    const rows = await listConfigs('\u7cfb\u7edf')
-    const raw = rows.find((r) => r.configKey === PASTE_TABLE_KEY)?.configValue
-    if (raw === 'false' || raw === '0') pasteTableConvertEnabled.value = false
-    else pasteTableConvertEnabled.value = true
-  } catch {
-    pasteTableConvertEnabled.value = true
-  }
+  const consumed = converted != null
+  return { images, insertText: consumed ? converted : null, consumed }
 }

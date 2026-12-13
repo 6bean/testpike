@@ -120,10 +120,10 @@ class GoalPlanReconcilerTest {
     @Test
     void turnWithoutPlanProposalNeverNudgesOrWrites() {
         GoalPlanReconciler door = underTest();
-        when(gateway.getSysConfig("ai.chat.goal-echo.enabled")).thenReturn("0");
         List<ChatMessage> plainTurn = List.of(
                 new ChatMessage("user", "what is the weather today"),
-                new ChatMessage("assistant", "I have no access to live weather"));
+                new ChatMessage("assistant",
+                        "理解为 查询天气｜约束 无实时数据源\nI have no access to live weather")); // no-cjk-keep: echo-line fixture pairing the GoalEchoGate first-line markers
 
         assertNull(door.takeFinishNudge(plainTurn),
                 "no plan was proposed this turn, so no nudge is allowed — chasing the user across turns is noise, not resume");
@@ -133,9 +133,10 @@ class GoalPlanReconcilerTest {
     @Test
     void unparsableProposalBodyLandsNothingAndStaysSilent() {
         GoalPlanReconciler door = underTest();
-        when(gateway.getSysConfig("ai.chat.goal-echo.enabled")).thenReturn("0");
 
-        assertNull(door.takeFinishNudge(proposedTurn("{\"steps\":\"not an array\"")));
+        assertEquals(com.sixbean.testpike.aiservice.llm.pipeline.GoalEchoGate.NUDGE,
+                door.takeFinishNudge(proposedTurn("{\"steps\":\"not an array\"")),
+                "an unparsable proposal never reaches the plan lane — only the echo lane answers");
         verifyNoInteractions(jdbc);
     }
 
@@ -159,10 +160,10 @@ class GoalPlanReconcilerTest {
     @Test
     void anchoredFinishNeverConsumesTheDoor() {
         GoalPlanReconciler door = underTest();
-        when(gateway.getSysConfig("ai.chat.goal-echo.enabled")).thenReturn("0");
         List<ChatMessage> anchored = List.of(
                 new ChatMessage("user", "count the test cases"),
-                new ChatMessage("assistant", "综上，共有 42 条用例 [C1]")); // no-cjk-keep: pins the CJK assertive marker verbatim as the EvidenceAnchorGate detection literal; [C1] is the citation anchor it must parse
+                new ChatMessage("assistant",
+                        "理解为 统计用例数｜约束 以锚定台账为准\n综上，共有 42 条用例 [C1]")); // no-cjk-keep: pins the CJK assertive marker verbatim as the EvidenceAnchorGate detection literal; [C1] is the citation anchor it must parse
 
         assertNull(door.takeFinishNudge(anchored), "an answer carrying a [C<n>] citation anchor is a qualified finish and must not be disturbed");
         assertNull(door.takeFinishNudge(anchored));
@@ -284,5 +285,64 @@ class GoalPlanReconcilerTest {
         door.onRunSuspend(suspendedTurn(TWO_STEP_ARGS));
 
         verify(jdbc, never()).update(anyString(), any(MapSqlParameterSource.class));
+    }
+
+    // Wire-alias lane: the provider echoes back the FcWireNames alias of the
+    // built-in plan tool (a dotted contract name is not provider-legal), so a
+    // finished live transcript only ever carries the wire form. The frame
+    // reader resolves it; the ledger reader must resolve it the same way or
+    // the session plan silently never persists.
+    private static final String WIRE_PLAN_ALIAS = "plan_propose";
+
+    private static List<ChatMessage> wireAliasedFinishTurn(String stepsArgsJson) {
+        return List.of(
+                new ChatMessage("user", "please complete the test cases for me"),
+                ChatMessage.assistantWithToolCalls("let me propose a plan first",
+                        List.of(new LlmToolCall("call-1", WIRE_PLAN_ALIAS, stepsArgsJson))),
+                ChatMessage.tool("call-1", "plan recorded"),
+                new ChatMessage("assistant", "that is my whole arrangement"));
+    }
+
+    @Test
+    void wireAliasedPlanCallNudgesAndPersistsOnTheFinishLane() {
+        stubNoStoredLedger();
+        GoalPlanReconciler door = underTest();
+
+        assertNotNull(door.takeFinishNudge(wireAliasedFinishTurn(TWO_STEP_ARGS)),
+                "the transcript carries the provider-echoed wire alias, the ledger reader must resolve it exactly like the frame reader does");
+        verify(jdbc, times(1)).update(anyString(), any(MapSqlParameterSource.class));
+    }
+
+    @Test
+    void wireAliasedPlanCallPersistsOnTheSuspensionLane() {
+        stubNoStoredLedger();
+        GoalPlanReconciler door = underTest();
+
+        door.onRunSuspend(List.of(
+                new ChatMessage("user", "please complete the test cases for me"),
+                ChatMessage.assistantWithToolCalls("plan first, then one clarification",
+                        List.of(new LlmToolCall("call-1", WIRE_PLAN_ALIAS, TWO_STEP_ARGS),
+                                new LlmToolCall("call-2", ClarifyTool.NAME,
+                                        "{\"question\":\"which project should this target?\",\"options\":[\"alpha\",\"beta\"]}"))),
+                ChatMessage.tool("call-1", "plan recorded"),
+                ChatMessage.tool("call-2", "suspended, waiting for the user to confirm")));
+
+        verify(jdbc, times(1)).update(anyString(), any(MapSqlParameterSource.class));
+    }
+
+    @Test
+    void strangerWireNameNeverReachesTheLedgerThroughTheAliasLane() {
+        GoalPlanReconciler door = underTest();
+        List<ChatMessage> stranger = List.of(
+                new ChatMessage("user", "please complete the test cases for me"),
+                ChatMessage.assistantWithToolCalls("some catalog tool ran",
+                        List.of(new LlmToolCall("call-1", "mcp__plan_propose_v2", TWO_STEP_ARGS))),
+                ChatMessage.tool("call-1", "done"),
+                new ChatMessage("assistant", "that is my whole arrangement"));
+
+        assertEquals(com.sixbean.testpike.aiservice.llm.pipeline.GoalEchoGate.NUDGE,
+                door.takeFinishNudge(stranger),
+                "a catalog tool whose name merely contains the alias shape must not be mistaken for the built-in plan call — only the echo lane answers");
+        verifyNoInteractions(jdbc);
     }
 }

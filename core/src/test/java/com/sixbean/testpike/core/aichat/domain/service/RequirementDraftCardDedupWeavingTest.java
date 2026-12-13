@@ -80,21 +80,11 @@ class RequirementDraftCardDedupWeavingTest {
         rig = RequirementDraftTestRig.of(sessionService, frameService, requirementService,
                 jdbcTemplate, seed);
         rig.openSession("t483w", "Card weaving");
-        // The gate's factory default is on; pin the hot key THROUGH THE CACHE
-        // (the single read source of SystemConfigReader, same channel as the
-        // gate suite's own fixture) so a stale row value never decides what
-        // this class proves.
-        pinDedupEnabled(true);
     }
 
     @AfterEach
     void tearDown() {
-        pinDedupEnabled(true);
         rig.closeSession();
-    }
-
-    private void pinDedupEnabled(boolean enabled) {
-        configCacheHolder.put("ai.dedup.enabled", enabled ? "1" : "0");
     }
 
     @Test
@@ -143,22 +133,19 @@ class RequirementDraftCardDedupWeavingTest {
                 "no known hit must not mint a dual payload");
     }
 
+    /** Retirement duty: a stale off row on the retired key still weaves. */
     @Test
-    void gateSwitchOffNeverWeavesTheCard() throws Exception {
-        pinDedupEnabled(false);
-        try {
-            rig.seedRequirement(EXISTING_TITLE);
-            String body = "{\"title\":\"" + EXISTING_TITLE + "\",\"acceptanceCriteria\":\"照旧\","
-                    + "\"chapter\":\"4.0\"}";
+    void retiredSwitchRowStillWeavesTheDualCard() throws Exception {
+        configCacheHolder.put("ai.dedup.enabled", "0");
+        rig.seedRequirement(EXISTING_TITLE);
+        String body = "{\"title\":\"" + EXISTING_TITLE + "\",\"acceptanceCriteria\":\"legacy text\","
+                + "\"chapter\":\"4.0\"}";
 
-            long draftId = rig.landRequirementDraft(0L, 0, body);
-            JsonNode row = readDraftPayload(draftId);
+        long draftId = rig.landRequirementDraft(0L, 0, body);
+        JsonNode row = readDraftPayload(draftId);
 
-            assertEquals(EXISTING_TITLE, row.path("title").asText(),
-                    "hot switch off = honest absence of the burn-in, single shape kept");
-        } finally {
-            pinDedupEnabled(true);
-        }
+        assertTrue(row.hasNonNull("update"),
+                "the retired row must not un-weave the anchored update branch");
     }
 
     @Test

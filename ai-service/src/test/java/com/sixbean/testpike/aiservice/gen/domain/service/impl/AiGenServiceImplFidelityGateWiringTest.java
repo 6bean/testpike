@@ -27,9 +27,10 @@ import static org.mockito.Mockito.when;
  * blocks — a quantity claim the source does not literally carry (the "5 s"
  * tampered from "15 s" shape) becomes a named regeneration feedback, while the
  * loose substring rule of the shared anchor gate alone would let it through.
- * Both K8 keys read per call: the factory-on master switch (absent row = on)
- * and the regeneration budget (default 1, range 0..2); off or budget 0 keeps
- * the legacy byte shape with an honest WARN instead of silence.
+ * The audit is unconditional on the generation face (R87-C retirement of the
+ * former master switch: a residual off row restores nothing); the shared
+ * regeneration budget stays a hot key (default 1, range 0..2) and budget 0
+ * keeps the legacy byte shape with an honest WARN instead of silence.
  * <p>L2 stance: mock CoreGateway/LlmFallbackChain (infrastructure only);
  * parser, self-check, ring, FidelityGate and the number-provenance kernel are
  * the real components.
@@ -135,17 +136,21 @@ class AiGenServiceImplFidelityGateWiringTest {
     }
 
     @Test
-    void switchOffKeepsLegacyShapeAndStaysSilent() {
+    void residualFalseRowCannotSilenceTheFidelityAudit() {
+        // R87-C: the master switch retired — a stale off row in the config
+        // table must not restore the audited-but-skipped legacy shape.
         Map<String, String> rows = baseRows();
         rows.put(FIDELITY_GATE_KEY, "false");
+        rows.put(FIDELITY_ROUNDS_KEY, "0");
         stubRouting(rows);
         stubStage1Drafts(STAGE1_TAMPERED);
         try (LogbackSink sink = LogbackSink.attach(AiGenServiceImpl.class)) {
             service.generate(message());
             assertEquals(1, stage1Prompts.size(),
-                    "gate off: the verifier must not add fidelity disputes");
-            assertEquals(0, sink.warnsContaining(NOTICE_MARK).size(),
-                    "gate off leaves no residue to announce: " + sink.warns());
+                    "budget 0 still never drives a revision");
+            assertTrue(sink.warnsContaining(NOTICE_MARK).size() >= 1,
+                    "the stale off row must not mute the audit either: "
+                            + sink.warns());
         }
     }
 

@@ -21,6 +21,7 @@ import uuid
 from playwright.sync_api import expect
 
 from conftest import (  # noqa: F401
+    click_after_mount,
     ADMIN_PASSWORD, ADMIN_USERNAME, BASE_URL, assert_no_errors, inject_user_token,
     nav_to, sql_query,
 )
@@ -141,7 +142,7 @@ def test_llm_config_batch_selection_spectrum(page, collectors, api_client):
         # --- verb: batch delete confirms once, naming the count.
         _check(page, names[0])
         _check(page, names[1])
-        page.locator(BATCH_DELETE).click()
+        click_after_mount(page.locator(BATCH_DELETE))
         expect(page.locator(CONFIRM_BOX)).to_be_visible()
         expect(page.locator(CONFIRM_BOX)).to_contain_text("将删除选中的 2 条模型配置")  # no-cjk-keep: confirm copy names the count
         page.locator(f'{CONFIRM_BOX}__btns button:has-text("删除")').click()  # no-cjk-keep: confirm button label

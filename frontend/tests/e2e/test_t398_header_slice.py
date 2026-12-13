@@ -15,11 +15,13 @@ purged in finally, demo fleet untouched.
 import json
 
 import pytest
-from conftest import (MOUNT_BUDGET_MS, 
+from conftest import (
     ADMIN_PASSWORD,
     ADMIN_USERNAME,
     BASE_URL,
+    MOUNT_BUDGET_MS,
     assert_no_errors,
+    click_after_mount,
     inject_user_token,
 )
 from playwright.sync_api import expect
@@ -90,7 +92,7 @@ def test_t398_header_switch_reslices_mock_pages(logged_in, collectors, api_clien
 
         # --- docs screen on P: AN-4 opens the space workbench from the
         # row (the tab host keeps the docs surface + its filter row) ---
-        page.locator('[data-test="mock-spaces-open-workbench"]').first.click()
+        click_after_mount(page.locator('[data-test="mock-spaces-open-workbench"]').first)
         expect(page.locator('[data-test="mock-workbench-page"]')).to_be_visible(timeout=15000)
         expect(page.locator('[data-test="mock-docs-page"]')).to_be_visible(timeout=15000)
 

@@ -27,7 +27,10 @@ shared conftest collectors.
 import pytest
 from chat_spectrum_support import DOCK, inject_token, assert_no_errors
 from conftest import BASE_URL
-from conftest import MOUNT_BUDGET_MS
+from conftest import (
+    MOUNT_BUDGET_MS,
+    click_after_mount,
+)
 from playwright.sync_api import expect
 
 pytestmark = [pytest.mark.timeout(300)]
@@ -88,7 +91,7 @@ def _open_dock(page):
     inject_token(page)
     page.goto(f"{BASE_URL}/#/dashboard", wait_until="domcontentloaded")
     expect(page.locator(FAB)).to_be_visible(timeout=15000)
-    page.locator(FAB).click()
+    click_after_mount(page.locator(FAB))
     expect(page.locator(DOCK)).to_be_visible(timeout=MOUNT_BUDGET_MS)
     page.wait_for_timeout(600)  # drawer slide-in settles before geometry reads
     _wait_strip_settled(page)  # deterministic cap on top of the fixed settle

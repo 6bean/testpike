@@ -29,23 +29,17 @@ class NlStepDirectivesHeadTest {
 
     @Test
     void publishedTemplateRowReplacesBuiltinContractAndKernelClauseAppearsOnce() {
-        BehaviorKernelHeadProbe.publishedRowBecomesHeadAndClauseAppearsOnce(
-                coreGateway, NlStepServiceImpl.KEY_DIRECTIVES_ENABLED,
-                NlStepServiceImpl.TEMPLATE_NAME, NlStepServiceImpl.TEMPLATE_DOMAIN,
-                service::behaviorDirectivesHead, BUILTIN_HEAD_PREFIX);
-    }
-
-    @Test
-    void governanceKeyClosedSkipsTemplateReadAndKeepsBuiltinContract() {
-        BehaviorKernelHeadProbe.closedGateSkipsTemplateReadAndKeepsContract(
-                coreGateway, NlStepServiceImpl.KEY_DIRECTIVES_ENABLED,
+        BehaviorKernelHeadProbe.alwaysOnPublishedRowBecomesHeadAndClauseAppearsOnce(
+                coreGateway, NlStepServiceImpl.TEMPLATE_NAME,
+                NlStepServiceImpl.TEMPLATE_DOMAIN,
                 service::behaviorDirectivesHead, BUILTIN_HEAD_PREFIX);
     }
 
     @Test
     void templateReadFailureDegradesToBuiltinContractWithoutBreaking() {
-        BehaviorKernelHeadProbe.failingReadDegradesToContractWithoutBreaking(
-                coreGateway, NlStepServiceImpl.KEY_DIRECTIVES_ENABLED,
+        BehaviorKernelHeadProbe.alwaysOnFailingReadDegradesToContractWithoutBreaking(
+                coreGateway, NlStepServiceImpl.TEMPLATE_NAME,
+                NlStepServiceImpl.TEMPLATE_DOMAIN,
                 service::behaviorDirectivesHead, BUILTIN_HEAD_PREFIX);
     }
 }

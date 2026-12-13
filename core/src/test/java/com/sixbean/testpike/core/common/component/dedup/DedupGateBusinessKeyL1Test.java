@@ -195,18 +195,20 @@ class DedupGateBusinessKeyL1Test {
         assertEquals(DedupLevel.PASS, differentMatcher.level(), "a different matcher payload is a different rule");
     }
 
+    /** Retirement duty: a stale off row still blocks on all three keys. */
     @Test
-    void disabledSwitchShortCircuitsAllThreeKeys() {
-        insertCase("TC-OFF-" + UUID.randomUUID().toString().substring(0, 6).toUpperCase() + "-001");
+    void retiredSwitchRowStillBlocksAllThreeKeys() {
+        String caseNo = "TC-OFF-" + UUID.randomUUID().toString().substring(0, 6).toUpperCase() + "-001";
+        insertCase(caseNo);
         String path = "/off/" + UUID.randomUUID().toString().substring(0, 8);
         insertSpec(projectA, "bk-off-spec", endpoint("GET", path));
         long space = insertSpace(projectA);
         insertStub(space, "GET", path, "[]");
 
-        fixture.pinEnabled(false);
-        assertEquals(DedupLevel.PASS, gate.evaluateCase(projectA, "TC-OFF-ANY").level());
-        assertEquals(DedupLevel.PASS, gate.evaluateApiEndpoint(projectA, "GET", path).level());
-        assertEquals(DedupLevel.PASS, gate.evaluateMockStub(space, "GET", path, "[]").level());
+        fixture.pin("ai.dedup.enabled", "0");
+        assertEquals(DedupLevel.EXACT, gate.evaluateCase(projectA, caseNo).level());
+        assertEquals(DedupLevel.EXACT, gate.evaluateApiEndpoint(projectA, "GET", path).level());
+        assertEquals(DedupLevel.EXACT, gate.evaluateMockStub(space, "GET", path, "[]").level());
     }
 
     /** Tail segment (project code + serial) of a stored case_no like TC-{code}-{seq}. */

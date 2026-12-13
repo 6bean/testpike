@@ -24,7 +24,10 @@ import time
 
 import pytest
 from conftest import assert_no_errors, nav_to, pick_project_in_header
-from conftest import MOUNT_BUDGET_MS
+from conftest import (
+    MOUNT_BUDGET_MS,
+    fill_after_mount,
+)
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(300)
@@ -88,7 +91,7 @@ def test_wall_worst_scale(logged_in, collectors, wall_env):
     #    (el-input forwards attrs onto the inner <input>, so the data-test host may be
     #    either the wrapper or the input itself; the union selector pins both shapes)
     KW = '[data-test="monitor-keyword-input"] input, input[data-test="monitor-keyword-input"]'
-    page.locator(KW).fill(mid_name)
+    fill_after_mount(page.locator(KW), mid_name)
     page.locator('[data-test="monitor-query-btn"]').click()
     expect(_tiles(page)).to_have_count(1, timeout=MOUNT_BUDGET_MS)
     expect(_tiles(page).first).to_have_text(mid_name)

@@ -58,9 +58,6 @@ public class CtxDistillServiceImpl implements CtxDistillService {
 
     public static final String WATERMARK_KEY_PREFIX = "ai.ctx.distill-watermark-";
 
-    /** Behaviour-directive gate for the distillation leg (factory default on). */
-    public static final String KEY_DIRECTIVES_ENABLED = "ai.aictx.ctx-distill-directives.enabled";
-
     /** Template family of this leg (tp_prompt_template name). */
     public static final String TEMPLATE_NAME = "ctx-distill-directives";
 
@@ -147,17 +144,18 @@ public class CtxDistillServiceImpl implements CtxDistillService {
     }
 
     /**
-     * System head for one distillation call through the shared L0 assembly:
-     * gate → published row → built-in contract fallback on any miss, kernel
-     * invariant appended exactly once. The built-in contract keeps the output
-     * contract and the input-isolation fence, so the parse-side caps and the
+     * System head for one distillation call through the shared L0 always-on
+     * assembly (governance key retired, R87-B): published row → built-in
+     * contract fallback on any miss, kernel invariant appended exactly once,
+     * zero governance reads. The built-in contract keeps the output contract
+     * and the input-isolation fence, so the parse-side caps and the
      * confirmation-door guard stay intact either way.
      */
     String behaviorDirectivesHead() {
-        return BehaviorKernelAssembly.assembleHeadFromGateway(coreGateway,
-                KEY_DIRECTIVES_ENABLED, TEMPLATE_NAME, TEMPLATE_DOMAIN,
+        return BehaviorKernelAssembly.assembleHeadAlwaysOn(coreGateway,
+                TEMPLATE_NAME, TEMPLATE_DOMAIN,
                 buildSystemPrompt(),
-                "行为指令模板读路径不可用，本轮约定归纳回退内置契约");
+                "correction-distillation directive template read unavailable, falling back to the built-in contract this run");
     }
 
     private String buildSystemPrompt() {

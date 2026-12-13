@@ -22,6 +22,35 @@ def _db_style_gate_value():
                      "WHERE config_key='script.style-gate.enabled'")
 
 
+def _restore_style_gate_off(api):
+    # Teardown writes back through the product API, never a bare UPDATE: the
+    # running config holder is cache-first, a raw row write leaves it stale
+    # (gate off on disk, still on in the live cache) and skewed every later
+    # generation batch with STEP_DESC retries.
+    # The shared api_client base already carries /api/v1 (conftest API_BASE),
+    # so these paths must stay prefix-free; a duplicated prefix lands on a
+    # 40401 envelope whose data=null used to surface only as a bare TypeError.
+    resp = api.get("/configs")
+    rows = resp.json().get("data")
+    if rows is None:
+        raise RuntimeError(
+            "configs readback unavailable: "
+            f"{resp.status_code} {resp.text[:200]}"
+        )
+    hit = [c for c in rows if c["configKey"] == "script.style-gate.enabled"]
+    if not hit:
+        return
+    cfg = hit[0]
+    r = api.put(f"/configs/{cfg['id']}", json={
+        "configKey": cfg["configKey"], "configValue": "0",
+        "groupName": cfg.get("groupName") or "System",
+        "valueType": cfg.get("valueType") or "bool",
+        "encryptFlag": cfg.get("encryptFlag", 0),
+        "description": cfg.get("description") or ""})
+    assert r.status_code == 200, \
+        f"style-gate restore failed: {r.status_code} {r.text[:200]}"
+
+
 def test_b6_style_gate_switch_roundtrip(logged_in, api_client, collectors):
     pass
     page = logged_in
@@ -45,6 +74,5 @@ def test_b6_style_gate_switch_roundtrip(logged_in, api_client, collectors):
         expect(page.locator(".el-message--success").first).to_be_visible(timeout=5000)
         assert _db_style_gate_value() == "0"
     finally:
-        sql_query("UPDATE tp_sys_config SET config_value='0' "
-                  "WHERE config_key='script.style-gate.enabled'")
+        _restore_style_gate_off(api_client)
     assert_no_errors(collectors, "B6 脚本规范闸开关卡往返")

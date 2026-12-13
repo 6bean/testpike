@@ -56,6 +56,26 @@ public final class FcWireNames {
     }
 
     /**
+     * Reverse check of the single substitution rule: true when {@code observed}
+     * is the contract name itself or the exact charset-substituted alias
+     * {@link #assign} issues for it. Aliases that needed the digest tail or a
+     * collision suffix stay unmatched, so a stranger name never passes as the
+     * built-in one. Transcript readers need this: the loop routes through the
+     * inverted assembly table, while a finished transcript only ever carries
+     * what the provider echoed back — the wire names.
+     */
+    public static boolean matchesAlias(String contractName, String observed) {
+        if (contractName == null || observed == null) {
+            return false;
+        }
+        if (contractName.equals(observed)) {
+            return true;
+        }
+        return contractName.length() <= MAX_LEN
+                && ILLEGAL_CHAR.matcher(contractName).replaceAll("_").equals(observed);
+    }
+
+    /**
      * Build the wire-name table for one assembly pass.
      *
      * @param originalNames catalog names in assembly order (tool_id asc —

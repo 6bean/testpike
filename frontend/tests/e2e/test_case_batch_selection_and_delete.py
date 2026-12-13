@@ -30,6 +30,7 @@ from conftest import (
     inject_user_token,
     mk_tester,
 )
+from conftest import click_after_mount
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(420)
@@ -84,7 +85,7 @@ def test_case_batch_selection_and_delete(page, collectors, api_client, uniq):
         assert _rows(page).count() == 10, f"page one should hold ten rows, got {_rows(page).count()}"
 
         # ── 1. tick two rows on page one, one row on page two ──
-        _box(page, 0).click()
+        click_after_mount(_box(page, 0))
         _box(page, 1).click()
         expect(page.locator(BAR)).to_be_visible(timeout=MOUNT_BUDGET_MS)
         bar_text = page.locator(BAR).inner_text()

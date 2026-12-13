@@ -36,9 +36,6 @@ public class MatrixSampleServiceImpl implements MatrixSampleService {
  
     static final String KEY_MATRIX_SAMPLE = "ai.appauto.matrix-sample";
 
-    /** Behaviour-directive gate for this leg (factory default on; explicit 0 closes it). */
-    public static final String KEY_DIRECTIVES_ENABLED = "ai.appauto.matrix-sample-directives.enabled";
-
     /** Template family of this leg (tp_prompt_template name). */
     public static final String TEMPLATE_NAME = "matrix-sample-directives";
 
@@ -47,12 +44,12 @@ public class MatrixSampleServiceImpl implements MatrixSampleService {
 
     /**
      * System head for one sampling call through the shared L0 assembly:
-     * governance gate → published template row → conservative built-in
+     * retired-switch door: published template row → conservative built-in
      * contract on any miss, kernel invariant appended exactly once.
      */
     String behaviorDirectivesHead() {
-        return BehaviorKernelAssembly.assembleHeadFromGateway(coreGateway,
-                KEY_DIRECTIVES_ENABLED, TEMPLATE_NAME, TEMPLATE_DOMAIN,
+        return BehaviorKernelAssembly.assembleHeadAlwaysOn(coreGateway,
+                TEMPLATE_NAME, TEMPLATE_DOMAIN,
                 MatrixSamplePromptTemplate.SYSTEM,
                 "behavior-directive template read path unavailable; this sampling "
                         + "recommendation round falls back to the built-in contract",

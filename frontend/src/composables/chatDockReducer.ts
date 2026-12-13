@@ -17,10 +17,14 @@
  * clickable card under the answer, a frame without parsable meta degrades
  * to a process line instead of disappearing;
  * - done = terminal, carries {messageId, promptTokens, completionTokens};
- * - error = terminal degradation — the server's sentence is shown verbatim
- * (it already names the reason and the remedy; rewording would be a copy);
+ * - error = terminal degradation — a keyed `:meta` side-channel
+ * ({message_key, params}) resolves through the ONE error-dictionary renderer so
+ * the sentence follows the viewer's locale; anything else (old server, drifted
+ * meta, unregistered key) keeps the server's sentence verbatim (it already
+ * names the reason and the remedy; rewording would be a copy);
  * - heartbeats never arrive here (the SSE decoder drops them upstream).
  */
+import { resolveBizMessage, type ErrorContractBody } from '@/utils/bizErrorLocale'
 import type { SseFrame } from '@/api/sseFrameParser'
 import { allMenuLeaves } from '@/config/menuStructure'
 import { formatLocalDateTime } from '@/utils/localDateTime'
@@ -352,7 +356,9 @@ export interface DockTurn {
    */
   dataMoment?: string | null
   state: TurnState
-  /** Assistant message id once a done/error frame named it (abort seam). */
+  /** Assistant message id once a done/error frame named it (abort seam).
+   * Stays null while the answer streams, so a mid-run stop resolves the id
+   * through resolveStopDoorMessageId (the active-turn door). */
   messageId: number | null
   /** Usage numbers of the sealed turn (E9 attribution). */
   usage: { promptTokens: number; completionTokens: number } | null
@@ -646,13 +652,36 @@ export function applyFrameToTurn(turn: DockTurn, frame: SseFrame): void {
     return
   }
   if (frame.event === 'error') {
-    // Honest partial: whatever delta landed stays on screen; the server's
-    // sentence is the terminal statement, kept verbatim.
+    // Honest partial: whatever delta landed stays on screen; the terminal
+    // sentence is folded once here (keyed meta resolves in the viewer's
+    // locale, anything unusable keeps the server sentence verbatim).
     turn.state = 'failed'
-    turn.errorText = frame.data
+    turn.errorText = resolveErrorFrameText(frame)
     return
   }
   // Anything else (retry hints, future events): quietly ignored.
+}
+
+/**
+ * Fold one error frame into its screen sentence : the keyed side channel
+ * ({message_key, params}) rides the same dictionary the HTTP layer reads, so a
+ * terminal named by the server resolves in whatever locale the user is
+ * viewing NOW (the bundle sentence was rendered for the ask-time locale). A
+ * missing, unparsable or unregistered meta falls back to the server sentence
+ * verbatim — never empty, never a bare key path on screen.
+ */
+function resolveErrorFrameText(frame: SseFrame): string {
+  if (frame.meta) {
+    try {
+      const body = JSON.parse(frame.meta) as ErrorContractBody
+      if (body && typeof body === 'object') {
+        return resolveBizMessage(body, frame.data)
+      }
+    } catch {
+      // Unparsable side channel: the verbatim sentence is the honest fallback.
+    }
+  }
+  return frame.data
 }
 
 function parseUsage(data: string): { messageId?: number; promptTokens?: number; completionTokens?: number; suggest?: unknown } | null {
@@ -1075,4 +1104,24 @@ export function parseRepairDraft(meta: string | undefined, summary: string): Rep
     subKind,
     targetName,
   }
+}
+
+/**
+ * Stop-door ledger id resolution: the id the stream already named (terminal
+ * usage frame) wins; otherwise an UNSEALED active row supplies it so a
+ * mid-run stop still reaches the abort door. Terminal rows (done/error/
+ * aborted) are never re-aborted, and an unresolvable target yields null —
+ * the caller must never invent an id or silently skip the seal while the
+ * run keeps writing.
+ */
+export function resolveStopDoorMessageId(
+  turnMessageId: number | null | undefined,
+  activeRow: { id: number; status: string } | null | undefined,
+): number | null {
+  if (turnMessageId != null) return turnMessageId
+  if (activeRow && activeRow.status !== 'done' && activeRow.status !== 'error'
+    && activeRow.status !== 'aborted') {
+    return activeRow.id
+  }
+  return null
 }

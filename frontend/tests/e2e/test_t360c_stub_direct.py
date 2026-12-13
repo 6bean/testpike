@@ -9,6 +9,7 @@ from playwright.sync_api import expect
 from conftest import (API_BASE, BASE_URL, assert_no_errors,
                       open_apitest_datasource_item, sql_query)
 from conftest import MOUNT_BUDGET_MS
+from conftest import click_after_mount
 
 SPEC = {
     "openapi": "3.0.1",
@@ -82,7 +83,7 @@ def _open_wizard(page, pid, space_id):
     dialog = page.locator('[data-test="stub-direct-dialog"]')
     expect(dialog).to_be_visible(timeout=5000)
     # step 1: pick the contract row (radio in the table) and the space
-    dialog.locator('[data-test="stub-direct-spec-table"] tbody tr').first.click()
+    click_after_mount(dialog.locator('[data-test="stub-direct-spec-table"] tbody tr').first)
     select = dialog.locator('[data-test="stub-direct-space-select"]')
     select.click()
     option = page.locator(".el-select-dropdown__item").filter(has_text=f"e2e-t360c-space")

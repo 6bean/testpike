@@ -66,9 +66,6 @@ public class UpgradePlanServiceImpl implements UpgradePlanService {
  
     static final String AGENT_FAMILY = "executor-agent";
 
-    /** Production dual-review switch (decision E K8 key landed in V225; 1 = strict). */
-    static final String DUAL_REVIEW_KEY = "release.production.dual-review";
-
     private static final String PLAN_COLUMNS = """
             id, scope, target_engine_codes::text, strategy::text, manifest_version,
             production_scope, maintenance_window, reviewed_by,
@@ -330,23 +327,22 @@ public class UpgradePlanServiceImpl implements UpgradePlanService {
     @Override
     public UpgradePlanInfo start(long planId) {
         UpgradePlanInfo plan = get(planId);
-        // Decision E gate (hot K8 key, default 0 = permissive): a plan that
-        // DECLARED production scope may not leave PREVIEW while the switch is
-        // strict unless it carries a maintenance window AND a second person has
-        // confirmed the review. Historical/non-production plans are untouched —
-        // the statement lives on the row, we never guess the environment.
-        if (Boolean.TRUE.equals(plan.productionScope())
-                && intConfig(DUAL_REVIEW_KEY, 0) == 1) {
+        // Decision E gate, always enforced since the toggle row was retired: a
+        // plan that DECLARED production scope may not leave PREVIEW unless it
+        // carries a maintenance window AND a second person has confirmed the
+        // review. Historical/non-production plans are untouched — the statement
+        // lives on the row, we never guess the environment.
+        if (Boolean.TRUE.equals(plan.productionScope())) {
             if (PREVIEW.equals(plan.status())) {
                 if (trimToNull(plan.maintenanceWindow()) == null) {
                     throw new ServiceException("升级计划 #" + planId + " 申报了生产范围，"
-                            + "双人复核开严中（配置项「" + DUAL_REVIEW_KEY + "」=1）：启动前请先申报维护窗口"
-                            + "（时间范围，如「2026-10-14 02:00–02:30」——告诉所有人什么时候动、"
-                            + "动了影响多大，窗口外不启动）", BizErrorCode.VALIDATION_ERROR).withMessageKey("plan.upgrade.review_window_required", planId, DUAL_REVIEW_KEY);
+                            + "启动前请先申报维护窗口" // no-cjk-keep: operator refusal, twin of the zh locale value
+                            + "（时间范围，如「2026-10-14 02:00–02:30」——告诉所有人什么时候动、" // no-cjk-keep: operator refusal, twin of the zh locale value
+                            + "动了影响多大，窗口外不启动）", BizErrorCode.VALIDATION_ERROR).withMessageKey("plan.upgrade.review_window_required", planId); // no-cjk-keep: operator refusal, twin of the zh locale value
                 }
                 if (trimToNull(plan.reviewedBy()) == null) {
                     throw new ServiceException("升级计划 #" + planId + " 申报了生产范围，"
-                            + "双人复核开严中：还缺第二人复核确认（发起人不能自审自批——"
+                            + "还缺第二人复核确认（发起人不能自审自批——" // no-cjk-keep: operator refusal, twin of the zh locale value
                             + "请另一位持升级权限的同事在「升级中心」的「升级计划」页签对本计划点「双人复核」确认后再启动）",
                             BizErrorCode.VALIDATION_ERROR).withMessageKey("plan.upgrade.review_second_missing", planId);
                 }

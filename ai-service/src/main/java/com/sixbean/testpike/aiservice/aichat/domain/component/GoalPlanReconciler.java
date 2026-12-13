@@ -9,6 +9,7 @@ import com.sixbean.testpike.aiservice.llm.api.dto.ChatMessage;
 import com.sixbean.testpike.aiservice.llm.domain.component.SysConfigInts;
 import com.sixbean.testpike.aiservice.llm.pipeline.EvidenceAnchorGate;
 import com.sixbean.testpike.aiservice.llm.pipeline.GoalEchoGate;
+import com.sixbean.testpike.aiservice.tool.domain.component.FcWireNames;
 import com.sixbean.testpike.aiservice.tool.domain.component.PlanProposeTool;
 import com.sixbean.testpike.aiservice.tool.domain.component.ReActFinishReconciler;
 
@@ -22,9 +23,10 @@ import java.util.List;
  * with a plain-text answer, this door reconciles that finish against the
  * plan the turn itself proposed:
  * <ul>
- * <li>the latest plan.propose call of the transcript (read through the
- * built-in tool's own seams — {@link PlanProposeTool#isPlanCall} and
- * {@link PlanProposeTool#readSteps}, never a re-parsed copy) becomes
+ * <li>the latest plan.propose call of the transcript (name resolved through
+ * the shared wire-alias single source {@link FcWireNames#matchesAlias},
+ * body read through the built-in tool's own seam {@link PlanProposeTool#readSteps},
+ * never a re-parsed copy) becomes
  * the session ledger, every step open (pending, evidence blank: a done
  * claim must come from a later segment that carries a real anchor);</li>
  * <li>the ledger is persisted through {@link GoalPlanLedgerStore} — a
@@ -117,21 +119,12 @@ public final class GoalPlanReconciler implements ReActFinishReconciler {
 
     /**
  * Echo lane of the door ( invariant 3, rides after the evidence lane
- * and shares the same per-run nudge budget): while the factory-on gate is
- * exactly one nudge carrying the format and the clarify exemption. A
- * failing config read is treated as an absent row — the gate stays open,
- * same degradation shape as the directive reads elsewhere.
+ * and shares the same per-run nudge budget): exactly one nudge carrying
+ * the format and the clarify exemption for an answer whose first line
+ * does not restate the goal (the R87-A retirement made this lane
+ * unconditional — the door never blocks on a config read).
  */
     private String goalEchoNudgeOrNull(List<ChatMessage> transcript) {
-        String raw;
-        try {
-            raw = gateway.getSysConfig(GoalEchoGate.KEY_ENABLED);
-        } catch (RuntimeException doorDown) {
-            raw = null;
-        }
-        if (!GoalEchoGate.enabled(raw)) {
-            return null;
-        }
         return GoalEchoGate.finishNudgeOrNull(lastPlainTextAnswer(transcript));
     }
 
@@ -245,7 +238,12 @@ public final class GoalPlanReconciler implements ReActFinishReconciler {
                 continue;
             }
             for (AssistantToolCall call : message.toolCalls()) {
-                if (call.function() != null && PlanProposeTool.isPlanCall(call.function().name())) {
+                // The finished transcript only carries what the provider
+                // echoed back — the wire alias of the dotted contract name —
+                // so the ledger reader resolves it through the same single
+                // source as the frame reader (FcWireNames.matchesAlias).
+                if (call.function() != null
+                        && FcWireNames.matchesAlias(PlanProposeTool.NAME, call.function().name())) {
                     found = call.function().arguments();
                 }
             }

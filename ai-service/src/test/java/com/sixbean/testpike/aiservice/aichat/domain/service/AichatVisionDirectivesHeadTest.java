@@ -17,8 +17,9 @@ import static org.mockito.Mockito.mock;
  * Behaviour-kernel wiring proof for the two dialog vision observation legs
  * : user-image reading and failure-screenshot
  * reading each resolve their system head through the shared L0 assembly —
- * published row of their own template family while the governance gate is
- * open, the built-in observation discipline otherwise, kernel invariant
+ * published row of their own template family (the governance key was retired
+ * with the R87-B batch, so the row is consulted unconditionally), the built-in
+ * observation discipline as the honest degradation shape, kernel invariant
  * appended exactly once either way. The per-call anchors (file name, failure
  * detail) stay code-side in the user turn, so an operator rewording the
  * template can never drop what the model is being asked to look at.
@@ -44,45 +45,33 @@ class AichatVisionDirectivesHeadTest {
 
     @Test
     void userImagePublishedRowBecomesHeadAndClauseAppearsOnce() {
-        BehaviorKernelHeadProbe.publishedRowBecomesHeadAndClauseAppearsOnce(
-                coreGateway, ChatUserImageResolver.KEY_DIRECTIVES_ENABLED,
-                ChatUserImageResolver.TEMPLATE_NAME, ChatUserImageResolver.TEMPLATE_DOMAIN,
-                userImageResolver::behaviorDirectivesHead, USER_IMAGE_PREFIX);
-    }
-
-    @Test
-    void userImageClosedGateSkipsTemplateReadAndKeepsBuiltinContract() {
-        BehaviorKernelHeadProbe.closedGateSkipsTemplateReadAndKeepsContract(
-                coreGateway, ChatUserImageResolver.KEY_DIRECTIVES_ENABLED,
+        BehaviorKernelHeadProbe.alwaysOnPublishedRowBecomesHeadAndClauseAppearsOnce(
+                coreGateway, ChatUserImageResolver.TEMPLATE_NAME,
+                ChatUserImageResolver.TEMPLATE_DOMAIN,
                 userImageResolver::behaviorDirectivesHead, USER_IMAGE_PREFIX);
     }
 
     @Test
     void userImageReadFailureDegradesToBuiltinContractWithoutBreaking() {
-        BehaviorKernelHeadProbe.failingReadDegradesToContractWithoutBreaking(
-                coreGateway, ChatUserImageResolver.KEY_DIRECTIVES_ENABLED,
+        BehaviorKernelHeadProbe.alwaysOnFailingReadDegradesToContractWithoutBreaking(
+                coreGateway, ChatUserImageResolver.TEMPLATE_NAME,
+                ChatUserImageResolver.TEMPLATE_DOMAIN,
                 userImageResolver::behaviorDirectivesHead, USER_IMAGE_PREFIX);
     }
 
     @Test
     void failureScenePublishedRowBecomesHeadAndClauseAppearsOnce() {
-        BehaviorKernelHeadProbe.publishedRowBecomesHeadAndClauseAppearsOnce(
-                coreGateway, FailureScreenshotResolver.KEY_DIRECTIVES_ENABLED,
-                FailureScreenshotResolver.TEMPLATE_NAME, FailureScreenshotResolver.TEMPLATE_DOMAIN,
-                failureSceneResolver::behaviorDirectivesHead, FAILURE_SCENE_PREFIX);
-    }
-
-    @Test
-    void failureSceneClosedGateSkipsTemplateReadAndKeepsBuiltinContract() {
-        BehaviorKernelHeadProbe.closedGateSkipsTemplateReadAndKeepsContract(
-                coreGateway, FailureScreenshotResolver.KEY_DIRECTIVES_ENABLED,
+        BehaviorKernelHeadProbe.alwaysOnPublishedRowBecomesHeadAndClauseAppearsOnce(
+                coreGateway, FailureScreenshotResolver.TEMPLATE_NAME,
+                FailureScreenshotResolver.TEMPLATE_DOMAIN,
                 failureSceneResolver::behaviorDirectivesHead, FAILURE_SCENE_PREFIX);
     }
 
     @Test
     void failureSceneReadFailureDegradesToBuiltinContractWithoutBreaking() {
-        BehaviorKernelHeadProbe.failingReadDegradesToContractWithoutBreaking(
-                coreGateway, FailureScreenshotResolver.KEY_DIRECTIVES_ENABLED,
+        BehaviorKernelHeadProbe.alwaysOnFailingReadDegradesToContractWithoutBreaking(
+                coreGateway, FailureScreenshotResolver.TEMPLATE_NAME,
+                FailureScreenshotResolver.TEMPLATE_DOMAIN,
                 failureSceneResolver::behaviorDirectivesHead, FAILURE_SCENE_PREFIX);
     }
 }

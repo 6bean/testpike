@@ -19,7 +19,10 @@ Writes go to the purge-cleaned fixture project only.
 import pytest
 from playwright.sync_api import expect
 from conftest import BASE_URL, assert_no_errors
-from conftest import MOUNT_BUDGET_MS  # shared mount/navigate wait budget
+from conftest import (
+    MOUNT_BUDGET_MS,
+    click_after_mount,
+)  # shared mount/navigate wait budget
 
 pytestmark = pytest.mark.timeout(240)
 
@@ -48,7 +51,7 @@ def _open_wizard(page, pid, uniq):
     expect(page.locator('[data-test="my-project-table"]').first).to_be_visible(timeout=15000)
     page.goto(f"{BASE_URL}/#/perf?projectId={pid}", wait_until="domcontentloaded")
     expect(page.locator('[data-test="perf-page"]')).to_be_visible(timeout=15000)
-    page.locator('[data-test="perf-create-btn"]').click()
+    click_after_mount(page.locator('[data-test="perf-create-btn"]'))
     expect(page.locator('[data-test="perf-wizard"]')).to_be_visible()
     page.locator('[data-test="pw-env"]').click()
     env_opt = page.locator('.el-select-dropdown:visible .el-select-dropdown__item',

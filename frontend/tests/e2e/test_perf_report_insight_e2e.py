@@ -20,6 +20,7 @@ import uuid
 
 import pytest
 from conftest import (BASE_URL, assert_no_errors, sql_query, MOUNT_BUDGET_MS, perf_fixture_env_row, perf_fixture_report_rows, sweep_perf_report_fixture)
+from conftest import click_after_mount
 from playwright.sync_api import expect
 
 pytestmark = [pytest.mark.timeout(300), pytest.mark.xdist_group("perf-ai-gate")]
@@ -91,7 +92,7 @@ def test_perf_report_insight_card_gate_and_read_out(logged_in, api_client, colle
         btn = page.locator('[data-test="perf-report-insight-btn"]')
         expect(btn).to_be_visible(timeout=8000)
         expect(btn).to_be_enabled(timeout=5000)
-        btn.click()
+        click_after_mount(btn)
         refuse = page.locator('[data-test="perf-report-insight-refuse"]')
         expect(refuse).to_be_visible(timeout=15000)
         expect(refuse).to_contain_text(GATE_KEY, timeout=5000)

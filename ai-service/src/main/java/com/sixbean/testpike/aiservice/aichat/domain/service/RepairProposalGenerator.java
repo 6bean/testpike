@@ -71,20 +71,19 @@ public class RepairProposalGenerator {
 
     /**
      * Behaviour-kernel head for one repair-draft call (R40 single source: the
-     * gate → published-row → degrade sequence lives in BehaviorKernelAssembly).
-     * Shares the B4 vocabulary — same governance key, same template family —
-     * so one operator edit on the Prompt Template page benefits both repair
-     * legs. Fresh read per call; a closed gate performs zero template reads;
-     * a failing read degrades to the built-in contract and never takes the
-     * draft run down.
+     * published-row → degrade sequence lives in BehaviorKernelAssembly).
+     * Shares the B4 vocabulary — same template family — so one operator edit
+     * on the Prompt Template page benefits both repair legs. Fresh read per
+     * call on the always-on door (R87-B retirement: the governance key is
+     * gone); a failing read degrades to the built-in contract and never takes
+     * the draft run down.
      */
     String behaviorDirectivesHead() {
-        return BehaviorKernelAssembly.assembleHeadFromGateway(coreGateway,
-                ScriptRepairLoopServiceImpl.KEY_DIRECTIVES_ENABLED,
+        return BehaviorKernelAssembly.assembleHeadAlwaysOn(coreGateway,
                 ScriptRepairLoopServiceImpl.TEMPLATE_NAME,
                 ScriptRepairLoopServiceImpl.TEMPLATE_DOMAIN,
                 RepairPromptTemplate.SYSTEM,
-                "对话修复草案行为指令模板读取失败，本轮修复提案回退内置契约");
+                "dialog repair-draft directive template read failed, this proposal falls back to the built-in contract");
     }
 
     /**

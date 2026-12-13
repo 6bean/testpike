@@ -3,7 +3,6 @@ package com.sixbean.testpike.core.document.domain.service;
 import com.sixbean.testpike.core.config.domain.service.ConfigService;
 import com.sixbean.testpike.core.document.api.dto.ExtractionItem;
 import com.sixbean.testpike.core.project.domain.service.ProjectService;
-import com.sixbean.testpike.core.support.AnchorRequiredSwitchFixture;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
@@ -110,21 +109,11 @@ class DocumentExtractionTestRig {
     }
 
     /**
-     * Flip the evidence-anchor gate switch through the single fixture writer so
-     * the key and its shipped description stay in one place.
-     */
-    void setAnchorSwitch(String value) {
-        AnchorRequiredSwitchFixture.set(jdbcTemplate, configService, value);
-    }
-
-    /**
-     * Teardown used by every class in this family: sweep the adopted rows and
-     * restore the anchor switch to its factory value. Declared once instead of
-     * copied into each test class.
+     * Teardown used by every class in this family: sweep the adopted rows.
+     * Declared once instead of copied into each test class.
      */
     void restoreFixtureState() {
         cleanDocs();
-        setAnchorSwitch("true");
     }
 
     /**

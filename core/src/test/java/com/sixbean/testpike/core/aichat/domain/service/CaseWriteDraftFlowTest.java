@@ -312,45 +312,27 @@ class CaseWriteDraftFlowTest {
     }
 
     @Test
-    void updateAnchorWithoutBaseVersionSkipsTheLanding() {
+    void updateAnchorMissingEchoIsServerReadAtLanding() {
         long caseId = seedCase("anchor check");
-        // V330 semantics: with the server-side anchor switch off the old
-        // half-shape contract holds (an edit echo missing its optimistic
-        // anchor can never become confirmable). The factory default is on,
-        // where the anchor is re-read live at landing — pinned here to the
-        // documented off state to keep the refusal contract observable.
-        java.util.List<String> prior = jdbcTemplate.queryForList(
-                "SELECT config_value FROM tp_sys_config WHERE config_key = ?",
-                String.class, "ai.chat.draft-anchor-server-side.enabled");
+        Integer liveVersion = jdbcTemplate.queryForObject(
+                "SELECT version FROM tp_test_case WHERE id = ?", Integer.class, caseId);
+        long message = frameService.openMessage(sessionId, "assistant", null);
         try {
-            jdbcTemplate.update("""
-                    INSERT INTO tp_sys_config (config_key, config_value, description, group_name)
-                    VALUES ('ai.chat.draft-anchor-server-side.enabled', '0', 'test-pinned', 'ai')
-                    ON CONFLICT (config_key) DO UPDATE SET config_value = '0'
-                    """);
-            long message = frameService.openMessage(sessionId, "assistant", null);
-            try {
-                frameService.appendFrame(sessionId, message, ChatFrameType.DRAFT,
-                        "no anchor", objectMapper.writeValueAsString(Map.of(
-                                "objectType", "CASE_WRITE", "caseId", caseId,
-                                "actionJson", "{\"title\":\"x\"}")));
-            } catch (Exception e) {
-                throw new IllegalStateException(e);
-            }
-            Integer rows = jdbcTemplate.queryForObject(
-                    "SELECT count(*) FROM tp_ai_chat_draft WHERE message_id = ?",
-                    Integer.class, message);
-            assertNotNull(rows);
-            assertEquals(0, rows.intValue(),
-                    "an update proposal missing its optimistic anchor cannot become confirmable");
-        } finally {
-            if (prior.isEmpty()) {
-                jdbcTemplate.update("DELETE FROM tp_sys_config WHERE config_key = ?",
-                        "ai.chat.draft-anchor-server-side.enabled");
-            } else {
-                jdbcTemplate.update("UPDATE tp_sys_config SET config_value = ? WHERE config_key = ?",
-                        prior.get(0), "ai.chat.draft-anchor-server-side.enabled");
-            }
+            frameService.appendFrame(sessionId, message, ChatFrameType.DRAFT,
+                    "no anchor", objectMapper.writeValueAsString(Map.of(
+                            "objectType", "CASE_WRITE", "caseId", caseId,
+                            "actionJson", "{\"title\":\"x\"}")));
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
         }
+        List<Long> ids = jdbcTemplate.queryForList(
+                "SELECT id FROM tp_ai_chat_draft WHERE message_id = ?", Long.class, message);
+        assertEquals(1, ids.size(),
+                "an edit proposal missing its echoed anchor still becomes confirmable");
+        Integer base = jdbcTemplate.queryForObject(
+                "SELECT base_version FROM tp_ai_chat_draft WHERE id = ?",
+                Integer.class, ids.get(0));
+        assertEquals(liveVersion, base, "landing pins the live case version");
     }
+
 }

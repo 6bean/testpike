@@ -576,9 +576,7 @@ public class BatchServiceImpl implements BatchService {
         if (env == null) {
             throw new ServiceException("请选择执行环境后再启动批次——请在「执行批次」建批表单选择「执行环境」（环境可在「项目环境」页维护）", BizErrorCode.VALIDATION_ERROR).withMessageKey("batch.start.envRequired");
         }
-        if (BatchPrecheckSupport.rejectInsecureTls(
-                configCacheHolder.get(BatchPrecheckSupport.CFG_REJECT_INSECURE_TLS),
-                envTlsSupport.readMode(env.configJson()))) {
+        if (BatchPrecheckSupport.rejectInsecureTls(envTlsSupport.readMode(env.configJson()))) {
             throw new ServiceException(
                     BatchPrecheckSupport.insecureBlockMessage(env.name()), BizErrorCode.VALIDATION_ERROR).withMessageKey("batch.start.insecureTlsBlocked", BatchPrecheckSupport.insecureBlockMessage(env.name()));
         }
@@ -620,11 +618,9 @@ public class BatchServiceImpl implements BatchService {
         }
         // Exit-plan mock ban (honesty chain D2, ruling M-f/U-c): simulated traffic
         // may never stand as real-integration exit evidence. Precheck-stage refusal
-        // only — the review state machine is untouched (red line ①). Disabled/absent
-        // config = no interception (zero drift for existing batches).
-        if (BatchPrecheckSupport.rejectMockBoundCases(
-                configCacheHolder.get(BatchPrecheckSupport.CFG_MOCK_EXIT_PLAN_FORBID),
-                mockBoundCount[0])) {
+        // only — the review state machine is untouched (red line ①). The ban is
+        // unconditional after the R87-A switch retirement.
+        if (BatchPrecheckSupport.rejectMockBoundCases(mockBoundCount[0])) {
             throw new ServiceException(
                     BatchPrecheckSupport.mockBoundBlockMessage(mockBoundCount[0]),
                     BizErrorCode.VALIDATION_ERROR).withMessageKey("batch.start.mockBoundBlocked", BatchPrecheckSupport.mockBoundBlockMessage(mockBoundCount[0]));

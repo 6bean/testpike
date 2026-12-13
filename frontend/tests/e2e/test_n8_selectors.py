@@ -2,7 +2,15 @@
 import pytest
 from playwright.sync_api import expect
 
-from conftest import BASE_URL, assert_no_errors, inject_token, nav_to, open_case_advanced_filters, MOUNT_BUDGET_MS
+from conftest import (
+    BASE_URL,
+    MOUNT_BUDGET_MS,
+    assert_no_errors,
+    click_after_mount,
+    inject_token,
+    nav_to,
+    open_case_advanced_filters,
+)
 
 
 
@@ -98,7 +106,7 @@ def test_n8_case_remote_search(page, collectors, api_client, uniq):
         # context deep link (?projectId) replaces the retired in-page selector.
         page.goto(f"{BASE_URL}/#/cases?projectId={pid}&tab=suites", wait_until="domcontentloaded")
         expect(page.locator('[data-test="suite-create-btn"]')).to_be_enabled(timeout=MOUNT_BUDGET_MS)
-        page.locator('[data-test="suite-create-btn"]').click()
+        click_after_mount(page.locator('[data-test="suite-create-btn"]'))
         expect(page.locator('[data-test="suite-dialog"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
         page.locator('[data-test="suite-form-name"]').fill(suite_name)
 

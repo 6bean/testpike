@@ -1,6 +1,7 @@
 
 
 from conftest import BASE_URL, MOUNT_BUDGET_MS, mk_tester, purge_project, seed_project
+from conftest import click_after_mount
 from dialog_geom import assert_dialog_zero_phantom_scrollbar, gauge_dialog
 from playwright.sync_api import Page, expect
 
@@ -160,7 +161,7 @@ def test_program_lifecycle_walkthrough_through_the_ui(
         # sweep any survivor so the fixture family never leaks into the ledger
         page.goto(f"{BASE_URL}/#/programs", wait_until="domcontentloaded")
         expect(page.locator('[data-test="program-list-page"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
-        _segment(page, 2).click()
+        click_after_mount(_segment(page, 2))
         _search_box(page).fill(f"生命周期集{uniq}")
         while _rows_of(page).count() > 0:
             _open_row_more(page, f"生命周期集{uniq}", 'program-delete-btn')

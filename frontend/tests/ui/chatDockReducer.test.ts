@@ -247,6 +247,47 @@ describe('dock frame reducer', () => {
     expect(turn.errorText).toBe('在线 AI 对话当前未开启（系统设置中「在线 AI 对话」开关打开后重新提问即可）。')
   })
 
+  // Chat-run cap terminal: the deadline error rides a keyed side channel
+  // {message_key, params}. The fold resolves it through the ONE error-dictionary
+  // renderer so the sentence follows the viewer's locale (the backend bundle was
+  // rendered for the ask-time locale); a drifted or absent meta falls back to the
+  // server sentence verbatim — the terminal never renders empty or a bare key.
+  it('error frame with keyed meta resolves the localized cap sentence', () => {
+    const turn = createAssistantTurn(7)
+    applyFrameToTurn(turn, {
+      event: 'error',
+      id: 1,
+      data: 'fallback backend sentence',
+      meta: '{"message_key":"chat.run.deadline.exceeded","params":[900]}',
+    })
+    expect(turn.state).toBe('failed')
+    expect(turn.errorText).toContain('900')
+    expect(turn.errorText).toContain('ai.chat.run.total-deadline-seconds')
+    expect(turn.errorText).not.toBe('fallback backend sentence')
+  })
+
+  it('error frame with an unregistered key keeps the server sentence verbatim', () => {
+    const turn = createAssistantTurn(8)
+    applyFrameToTurn(turn, {
+      event: 'error',
+      id: 1,
+      data: '在线 AI 对话当前未开启。',  // no-cjk-keep: verbatim server sentence is the assertion target
+      meta: '{"message_key":"chat.run.some.unknown.key","params":[1]}',
+    })
+    expect(turn.errorText).toBe('在线 AI 对话当前未开启。')  // no-cjk-keep: verbatim server sentence is the assertion target
+  })
+
+  it('error frame with unparsable meta keeps the server sentence verbatim', () => {
+    const turn = createAssistantTurn(9)
+    applyFrameToTurn(turn, {
+      event: 'error',
+      id: 1,
+      data: '上游模型暂不可达，请稍后重试。',  // no-cjk-keep: unparsable-meta fallback fixture
+      meta: '{not-json',
+    })
+    expect(turn.errorText).toBe('上游模型暂不可达，请稍后重试。')  // no-cjk-keep: unparsable-meta fallback fixture
+  })
+
   it('an unknown event is ignored without touching the turn', () => {
     const turn: DockTurn = createAssistantTurn(6)
     applyFrameToTurn(turn, frame('mystery-protocol-extension', 'x'))

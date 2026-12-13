@@ -126,7 +126,7 @@ class ConsoleAssert档位(unittest.TestCase):
 
     def test_策略off_直通仅记录(self):
         outcome = _run(self._error_steps(), exec_policy={"consoleAssertMode": "off"})
-        self.assertEqual("pass", outcome.result, "off=直通不判（netAssertEnabled=0 镜像）")
+        self.assertEqual("pass", outcome.result, "off mode passes without judgement")
         self.assertTrue(outcome.console_violations, "off 档仍记证据（仅记录不判败）")
 
     def test_策略warn_记录告警不判(self):

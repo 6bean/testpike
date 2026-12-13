@@ -71,7 +71,6 @@ class ContextBudgetSelfHealTest {
     private static AiCtxConfigResolver resolver(boolean healOn, int preflightRatio) {
         AiCtxConfigResolver resolver = mock(AiCtxConfigResolver.class);
         when(resolver.sessionKeepRecentTurns()).thenReturn(1);
-        when(resolver.healEnabled()).thenReturn(healOn);
         when(resolver.healPreflightRatio()).thenReturn(preflightRatio);
         return resolver;
     }
@@ -115,19 +114,6 @@ class ContextBudgetSelfHealTest {
         assertTrue(fitted.messages().get(0).textContent()
                 .contains(ConversationContextAssembler.SUMMARY_HEADER_PREFIX),
                 fitted.messages().toString());
-    }
-
-    @Test
-    void preflightDisabledKeepsLegacyHardLimitPassThrough() {
-        DialogRollingSummary summary = mock(DialogRollingSummary.class);
-        LoopContextBudgetGate gate = gate(240, false, 5, summary);
-        ChatCompletionRequest original = request(List.of(
-                new ChatMessage("system", "你是测试助手"),
-                new ChatMessage("user", text("提问")),
-                new ChatMessage("assistant", "好的")));
-
-        assertSame(original, gate.fit(original, PROJECT));
-        verify(summary, never()).forTurn(any(), anyLong());
     }
 
     @Test
@@ -182,26 +168,6 @@ class ContextBudgetSelfHealTest {
                 .contains(ConversationContextAssembler.SUMMARY_HEADER_PREFIX));
         assertEquals("答复二", healed.messages().get(healed.messages().size() - 1).textContent());
         verify(summary).forTurn(any(), anyLong());
-    }
-
-    @Test
-    void disabledHealRefusesWithTheSettingPathAndTheKeyNamed() {
-        DialogRollingSummary summary = mock(DialogRollingSummary.class);
-        LoopContextBudgetGate gate = gate(1_000_000, false, 95, summary);
-        ChatCompletionRequest sent = request(List.of(
-                new ChatMessage("system", "你是测试助手"),
-                new ChatMessage("user", text("第一轮")),
-                new ChatMessage("assistant", "答复一")));
-
-        ServiceException refusal = assertThrows(ServiceException.class,
-                () -> gate.healAfterOverflow(sent, PROJECT, contextOverflow400()));
-
-        assertTrue(refusal.getMessage().contains("系统管理 → 系统配置"), refusal.getMessage());
-        assertTrue(refusal.getMessage().contains("ai.ctx.over-budget-heal.enabled"),
-                refusal.getMessage());
-        assertTrue(refusal.getMessage().contains("maximum context length"),
-                refusal.getMessage());
-        verify(summary, never()).forTurn(any(), anyLong());
     }
 
     @Test

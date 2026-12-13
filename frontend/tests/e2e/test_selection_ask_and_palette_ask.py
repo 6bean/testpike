@@ -28,10 +28,12 @@ from conftest import (
     BASE_URL,
     _set_sys_config_value,
     assert_no_errors,
+    click_after_mount,
     inject_token,
     purge_project,
     seed_project,
 )
+from conftest import key_after_mount
 from playwright.sync_api import expect
 
 pytestmark = [pytest.mark.timeout(600), pytest.mark.xdist_group("ai-chat-exec-switch")]
@@ -74,7 +76,7 @@ def test_checked_cases_ask_the_dock_with_the_exact_set(page, collectors, api_cli
         # Check exactly the three seeded rows via their selection checkboxes.
         rows = page.locator('[data-test="case-table"] .el-table__body tr.el-table__row')
         for t in titles:
-            rows.filter(has_text=t).first.locator(".el-checkbox").click()
+            click_after_mount(rows.filter(has_text=t).first.locator(".el-checkbox"))
 
         # The floating door surfaces on a non-empty selection.
         expect(page.locator('[data-test="case-ask-ai"]')).to_be_visible(timeout=5000)
@@ -123,7 +125,7 @@ def test_palette_question_prefills_the_dock_and_closes_one_round(page, collector
         page.goto(f"{BASE_URL}/#/cases?projectId={pid}", wait_until="domcontentloaded")
         expect(page.locator('[data-test="case-page"]')).to_be_visible(timeout=15000)
 
-        page.keyboard.press("Control+k")
+        key_after_mount(page, page.locator('[data-test="case-page"]'), "Control+k")
         expect(page.locator('[data-test="global-search-dialog"]')).to_be_visible(timeout=5000)
         page.locator('[data-test="global-search-input"]').fill(question)
 

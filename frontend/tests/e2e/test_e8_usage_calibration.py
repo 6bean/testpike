@@ -12,6 +12,7 @@ from conftest import (
     api_login,
     assert_no_errors,
     click_after_mount,
+    fill_after_mount,
     llm_row_action,
     nav_to,
 )
@@ -19,7 +20,6 @@ from playwright.sync_api import expect
 
 
 def _col_index(page, header_text):
-    pass
     heads = page.locator('.el-table__header th').all_inner_texts()
     idx = [i for i, h in enumerate(heads) if header_text in h]
     assert idx, f"表头未找到列「{header_text}」，实际={heads}"
@@ -66,6 +66,10 @@ def test_e8_llm_prompt_limit_crud(logged_in, collectors, api_client, uniq):
         expect(page.locator('.el-message--success')).to_be_visible(timeout=8000)
 
         page.goto(f"{BASE_URL}#/llm-configs", wait_until="domcontentloaded")
+        # The list pages at 20 rows; pin the fresh row into view through the
+        # page-level search box (k9 pattern) so count assertions read the whole
+        # table, not whatever page 1 happens to hold.
+        fill_after_mount(page.locator('[data-test="llm-search-input"]'), name)
         row = page.locator(f'.el-table__row:has-text("{name}")')
         expect(row).to_have_count(1, timeout=8000)
         expect(row.locator("td").nth(_col_index(page, "提示词上限"))) \
@@ -78,6 +82,7 @@ def test_e8_llm_prompt_limit_crud(logged_in, collectors, api_client, uniq):
         page.locator('[data-test="llm-save"]').click()
         expect(page.locator('.el-message--success')).to_be_visible(timeout=8000)
         page.goto(f"{BASE_URL}#/llm-configs", wait_until="domcontentloaded")
+        fill_after_mount(page.locator('[data-test="llm-search-input"]'), name)
         expect(page.locator(f'.el-table__row:has-text("{name}")').locator("td")
                .nth(_col_index(page, "提示词上限"))) \
             .to_contain_text("524288", timeout=8000)
@@ -90,6 +95,7 @@ def test_e8_llm_prompt_limit_crud(logged_in, collectors, api_client, uniq):
         click_after_mount(page.locator('.el-message-box__btns button:has-text("删除")'))  # no-cjk-keep: assertion targets the rendered Chinese label of a UI button
         expect(page.locator('.el-table__row').filter(has_text=name)).to_have_count(0, timeout=8000)
         page.goto(f"{BASE_URL}#/llm-configs", wait_until="domcontentloaded")
+        fill_after_mount(page.locator('[data-test="llm-search-input"]'), name)
         expect(page.locator(f'.el-table__row:has-text("{name}")')).to_have_count(0)
 
         assert_no_errors(collectors, "E8 提示词上限 CRUD")
@@ -112,7 +118,6 @@ def _psql(sql):
 
 
 def _post_sample(model, cached_tokens):
-    pass
     resp = httpx.post(f"{CORE_INTERNAL_BASE}/samples", json={
         "llmConfigId": None, "provider": "deepseek", "model": model, "chain": "extract",
         "projectId": None, "estTokens": 1000, "usagePromptTokens": 1000,
@@ -170,5 +175,5 @@ def test_e9_cached_tokens_two_states(logged_in, collectors, uniq):
         assert_no_errors(collectors, "E9 缓存命中两态与排序")
     finally:
         _psql("DELETE FROM tp_llm_usage_sample WHERE model LIKE 'e2e-e9-%'")
-        assert _psql(f"SELECT count(*) FROM tp_llm_usage_sample WHERE model LIKE 'e2e-e9-%'") == "0", \
+        assert _psql("SELECT count(*) FROM tp_llm_usage_sample WHERE model LIKE 'e2e-e9-%'") == "0", \
             "本谱残留未清（R37：DELETE by marker，禁 TRUNCATE 出厂表）"

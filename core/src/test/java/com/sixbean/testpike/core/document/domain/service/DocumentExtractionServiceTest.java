@@ -8,7 +8,6 @@ import com.sixbean.testpike.core.CoreApplication;
 import com.sixbean.testpike.core.config.domain.service.ConfigService;
 import com.sixbean.testpike.core.document.domain.service.impl.DocumentExtractionServiceImpl;
 import com.sixbean.testpike.core.support.SharedDbFixtureSweep;
-import com.sixbean.testpike.core.support.SysConfigSwitchFixture;
 import com.sixbean.testpike.core.document.api.dto.ConfirmExtractionResult;
 import com.sixbean.testpike.core.document.api.dto.DocumentInfo;
 import com.sixbean.testpike.core.document.api.dto.ExtractionGapRow;
@@ -83,12 +82,6 @@ class DocumentExtractionServiceTest {
     /** Projects created by this suite; swept by id tree, never by table wipe. */
     private final List<Long> fixtureProjects = new ArrayList<>();
 
-    /** Same literal as the V466 factory seed - a fixture reset must never
-     *  rewrite the shipped description into a second on-screen variant. */
-    private static final String ANCHOR_SWITCH_DESCRIPTION =
-            "证据锚齐全开关（默认开）。开启时，证据摘录回指不到原文块的需求点不会入库，"
-                    + "拦截条数会在提取过程详情中点名；关闭后所有需求点照常入库。保存即生效，无需重启";
-
     /** recalibration: every preview fixture in this class
  * predates the anchor policy (7-arity anchorless items) and the tests
  * exercise confirm bookkeeping - dedup cards, idempotent replay, source
@@ -96,20 +89,6 @@ class DocumentExtractionServiceTest {
  * its own face in DocumentExtractionConfirmAnchorGateTest. The switch is
  * explicitly off here (the posture these fixtures predate) and restored
  * to factory on after each test. */
-    @BeforeEach
-    void anchorGateOffForLegacyFixtures() {
-        SysConfigSwitchFixture.upsert(jdbcTemplate, configService,
-                DocumentExtractionServiceImpl.KEY_ANCHOR_REQUIRED, "false",
-                "系统", "string", ANCHOR_SWITCH_DESCRIPTION);
-    }
-
-    @AfterEach
-    void anchorGateRestoreFactoryOn() {
-        SysConfigSwitchFixture.upsert(jdbcTemplate, configService,
-                DocumentExtractionServiceImpl.KEY_ANCHOR_REQUIRED, "true",
-                "系统", "string", ANCHOR_SWITCH_DESCRIPTION);
-    }
-
     @BeforeEach
     @AfterEach
     void cleanTables() {
@@ -143,11 +122,11 @@ class DocumentExtractionServiceTest {
 
     private static List<ExtractionItem> fiveItems() {
         return List.of(
-                new ExtractionItem(0, "库存不足下单失败提示", "提交订单返回库存不足人话", "下单流程", 0.9, false, null),
-                new ExtractionItem(0, "重复提交防重", "双击提交仅生成一单", "下单流程", 0.8, false, null),
-                new ExtractionItem(0, "支付超时自动取消", "超时后订单状态=已取消", "支付流程", 0.95, false, null),
-                new ExtractionItem(0, "超时释放库存", "取消后库存回补", "支付流程", 0.7, false, null),
-                new ExtractionItem(0, "订单详情金额一致", "明细合计=实付", "下单流程", 0.6, false, null));
+                new ExtractionItem(0, "库存不足下单失败提示", "提交订单返回库存不足人话", "下单流程", 0.9, false, null, null, 4101L), // no-cjk-keep: zh business-content fixture
+                new ExtractionItem(0, "重复提交防重", "双击提交仅生成一单", "下单流程", 0.8, false, null, null, 4102L), // no-cjk-keep: zh business-content fixture
+                new ExtractionItem(0, "支付超时自动取消", "超时后订单状态=已取消", "支付流程", 0.95, false, null, null, 4103L), // no-cjk-keep: zh business-content fixture
+                new ExtractionItem(0, "超时释放库存", "取消后库存回补", "支付流程", 0.7, false, null, null, 4104L), // no-cjk-keep: zh business-content fixture
+                new ExtractionItem(0, "订单详情金额一致", "明细合计=实付", "下单流程", 0.6, false, null, null, 4105L)); // no-cjk-keep: zh business-content fixture
     }
 
     
@@ -968,7 +947,7 @@ class DocumentExtractionServiceTest {
         long docId = uploadDoc(projectId);
         extractionService.extract(1L, docId, null);
         extractionService.writeExtractionResult(docId, List.of(new ExtractionItem(
-                0, "SKU 100 校验", "数量必须为正整数", "下单流程", 0.9, false, null)),
+                0, "SKU 100 校验", "数量必须为正整数", "下单流程", 0.9, false, null, null, 4201L)), // no-cjk-keep: zh business-content fixture
                 currentExtractToken(docId));
         ConfirmExtractionResult landed = extractionService.confirmExtraction(1L, docId,
                 List.of(new ExtractionItem(1, null, null, null, null, true, null)));
@@ -978,7 +957,7 @@ class DocumentExtractionServiceTest {
 
         extractionService.extract(1L, docId, null);
         extractionService.writeExtractionResult(docId, List.of(new ExtractionItem(
-                0, "ＳＫＵ　１００　校验", "数量必须为正整数", "下单流程", 0.9, false, null)),
+                0, "ＳＫＵ　１００　校验", "数量必须为正整数", "下单流程", 0.9, false, null, null, 4202L)), // no-cjk-keep: zh business-content fixture
                 currentExtractToken(docId));
 
         ExtractionPreview merged = extractionService.extraction(docId, 1, 10);

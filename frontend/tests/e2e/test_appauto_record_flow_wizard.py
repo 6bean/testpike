@@ -4,16 +4,24 @@ import uuid
 
 import httpx
 import pytest
-from conftest import (ADMIN_PASSWORD, BASE_URL, api_login, assert_no_errors,
+from conftest import (
+    ADMIN_PASSWORD,
+    BASE_URL,
+    api_login,
+    assert_no_errors,
     MOUNT_BUDGET_MS,
-                      core_base_url, launch_provider_stub, sql_query)
+    click_after_mount,
+    core_base_url,
+    launch_provider_stub,
+    sql_query,
+)
 from dialog_geom import gauge_dialog
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(300)
 
-from conftest import API_ORIGIN  # single-source admin origin (slot-aware, lane-safe)
-API = API_ORIGIN
+from conftest import API_BASE  # canonical admin API base (slot-aware, lane-safe)
+API = API_BASE
 CORE = core_base_url()
 SWITCH_KEY = "ai.appauto.record-to-flow"
 STUB_PORT = 18097
@@ -42,11 +50,11 @@ def _inject_token(page):
 
 def _set_switch(api, value):
     pass
-    rows = api.get("/api/v1/configs", params={"groupName": "APP自动化"}).json()["data"]
+    rows = api.get("/configs", params={"groupName": "APP自动化"}).json()["data"]  # tp-no-cjk-keep: real DB group value
     hit = [c for c in rows if c["configKey"] == SWITCH_KEY]
     assert hit, "录制转流程开关键缺失（V168 种子未落库？）"
     cfg = hit[0]
-    r = api.put(f"/api/v1/configs/{cfg['id']}", json={
+    r = api.put(f"/configs/{cfg['id']}", json={
         "configKey": SWITCH_KEY, "configValue": value,
         "groupName": cfg.get("groupName") or "APP自动化",
         "valueType": cfg.get("valueType") or "int",
@@ -86,10 +94,10 @@ def test_record_flow_wizard_draft_confirm_persist(page, collectors):
     llm_cfg_id = None
     task_ids = []
     try:
-        pid = api.post("/api/v1/projects",
+        pid = api.post("/projects",
                        json={"name": f"录制转流程E2E项目{uniq}", "code": f"RFW{uniq[:6].upper()}"}
                        ).json()["data"]
-        cbody = api.post("/api/v1/cases", json={
+        cbody = api.post("/cases", json={
             "projectId": pid,
             "title": f"登录流程回放_{uniq}",
             "precondition": f"前置：App 已安装（{uniq}）",
@@ -99,7 +107,7 @@ def test_record_flow_wizard_draft_confirm_persist(page, collectors):
         }).json()["data"]
         cid = cbody["id"] if isinstance(cbody, dict) else cbody
         ver = int(sql(f"SELECT version FROM tp_test_case WHERE id={cid}"))
-        r_upd = api.put(f"/api/v1/cases/{cid}", json={
+        r_upd = api.put(f"/cases/{cid}", json={
             "automationTarget": "app", "appautoEngine": "MOBILEWRIGHT", "version": ver})
         assert r_upd.status_code == 200, f"挂 app 目标失败: {r_upd.text[:200]}"
         doc = {"version": "v2", "caseId": cid, "title": f"seed_{uniq}", "endType": "mobile",
@@ -141,7 +149,7 @@ def test_record_flow_wizard_draft_confirm_persist(page, collectors):
 
         page.goto(f"{BASE_URL}/#/cases/{cid}", wait_until="domcontentloaded")
         expect(page.locator('[data-test="case-detail-root"]')).to_be_visible(timeout=15000)
-        page.locator('[data-test="detail-script-tree-edit"]').click()
+        click_after_mount(page.locator('[data-test="detail-script-tree-edit"]'))
         dialog = page.locator('[data-test="step-tree-dialog"]')
         expect(dialog).to_be_visible(timeout=MOUNT_BUDGET_MS)
         rec_btn = page.locator('[data-test="step-tree-record-open"]')
@@ -218,6 +226,6 @@ def test_record_flow_wizard_draft_confirm_persist(page, collectors):
             if llm_cfg_id:
                 sql(f"DELETE FROM tp_llm_config WHERE id={llm_cfg_id}")
             if pid:
-                api.delete(f"/api/v1/projects/{pid}/purge", params={"force": "true"})
+                api.delete(f"/projects/{pid}/purge", params={"force": "true"})
         except Exception:  # noqa: BLE001,S110
             pass

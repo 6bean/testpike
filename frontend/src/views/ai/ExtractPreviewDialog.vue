@@ -247,8 +247,8 @@
             </el-tag>
             <!-- an unanchored preview item can never be stored
  (the server-side anchor gate skips it at confirm) — say so up
- front with the reason and the hot-updatable switch key, not a
- silent skip after the reviewer already clicked confirm. -->
+ front with the reason and the repair door, not a silent skip
+ after the reviewer already clicked confirm. -->
             <el-tooltip
               v-else-if="row.chunkId == null"
               :content="t('document.extractAnchorPendingTip')"

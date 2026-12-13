@@ -2,6 +2,7 @@
 from playwright.sync_api import expect
 
 from conftest import BASE_URL, assert_no_errors, MOUNT_BUDGET_MS
+from conftest import click_after_mount
 
 
 def _create_project(api_client, uniq):
@@ -18,7 +19,7 @@ def _open_edit_dialog(page, name):
     page.wait_for_selector('[data-test="project-table"]', timeout=MOUNT_BUDGET_MS)
     row = page.locator('[data-test="project-table"] tbody tr').filter(has_text=name)
     expect(row.first).to_be_visible(timeout=8000)
-    row.first.locator('[data-test="ra-edit"]').click()
+    click_after_mount(row.first.locator('[data-test="ra-edit"]'))
     page.wait_for_selector('div[data-test="project-dialog"]', timeout=5000)
     return row
 

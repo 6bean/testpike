@@ -15,7 +15,10 @@ Issues zero-tolerance gates.
 from playwright.sync_api import expect
 
 from conftest import BASE_URL, assert_no_errors, sql_query
-from conftest import MOUNT_BUDGET_MS
+from conftest import (
+    MOUNT_BUDGET_MS,
+    click_after_mount,
+)
 
 SPACES_URL = f"{BASE_URL}/#/mock/spaces"
 
@@ -37,7 +40,7 @@ def test_t366b_space_policy_dialog_and_inline_edit(logged_in, collectors, api_cl
 
         # create dialog: the miss-ladder select exists with the server-default
         # rung pre-chosen, and its hint speaks in plain words about the gates
-        page.locator('[data-test="mock-spaces-new"]').click()
+        click_after_mount(page.locator('[data-test="mock-spaces-new"]'))
         dialog = page.locator('[data-test="mock-spaces-create-dialog"]')
         expect(dialog).to_be_visible(timeout=8000)
         dialog.locator('[data-test="mock-spaces-f-name"]').fill(f"e2e-policy-{uniq}")

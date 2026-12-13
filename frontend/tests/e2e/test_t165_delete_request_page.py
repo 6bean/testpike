@@ -1,7 +1,7 @@
 
 from playwright.sync_api import expect
 
-from conftest import assert_no_errors, nav_to
+from conftest import assert_no_errors, locale_values, nav_to
 from conftest import MOUNT_BUDGET_MS  # shared mount/navigate wait budget
 
 
@@ -115,7 +115,10 @@ def test_t165_reject_zero_side_effect(logged_in, api_client, collectors, uniq):
         dlg = page.locator(".el-message-box")
         expect(dlg).to_be_visible()
         dlg.locator('button:has-text("拒绝")').click()
-        expect(dlg.locator(".el-message-box__errormsg")).to_contain_text("不能为空", timeout=3000)
+        errormsg = dlg.locator(".el-message-box__errormsg")
+        expect(errormsg).to_be_visible(timeout=3000)
+        assert errormsg.inner_text().strip() in locale_values("rejectReasonRequired"), \
+            f"reject-without-reason wording left the declared locale values: {errormsg.inner_text()!r}"
 
         dlg.locator("input, textarea").first.fill(f"仍在追溯链_{uniq}")
         dlg.locator('button:has-text("拒绝")').click()

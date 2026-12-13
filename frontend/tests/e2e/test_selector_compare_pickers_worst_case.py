@@ -17,6 +17,7 @@ import pytest
 from playwright.sync_api import expect
 
 from conftest import BASE_URL, assert_no_errors, assert_no_browser_issues, sql_query
+from conftest import fill_after_mount
 
 pytestmark = pytest.mark.timeout(900)
 
@@ -122,7 +123,7 @@ def test_perf_compare_picker_and_golden_shortcut_read_on_the_server(
         expect(dropdown.locator(".el-select-dropdown__item")).to_have_count(WINDOW - 1, timeout=15000)
         expect(dropdown).not_to_contain_text(f"#{oldest_plain}")
 
-        input_box.fill(str(oldest_plain))
+        fill_after_mount(input_box, str(oldest_plain))
         expect(dropdown).to_contain_text(f"#{oldest_plain}", timeout=15000)
         dropdown.locator(".el-select-dropdown__item").filter(has_text=f"#{oldest_plain}").first.click()
         # the picked row must actually bind: the comparison names it as side B

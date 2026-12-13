@@ -39,13 +39,6 @@ public class RecordFlowServiceImpl implements RecordFlowService {
     
     private static final String FUNCTION_NAME = "录制转流程反推";
 
-    /**
- * Governance switch of the behaviour-directive family for this leg (
- * per-domain upgrade): only an explicit 0/false closes the template read;
- * a missing row keeps directives on, same tri-state as the dialog family.
- */
-    public static final String KEY_DIRECTIVES_ENABLED = "ai.appauto.record-to-flow-directives.enabled";
-
     /** Template family of this leg (tp_prompt_template name). */
     public static final String TEMPLATE_NAME = "record-flow-directives";
 
@@ -55,13 +48,13 @@ public class RecordFlowServiceImpl implements RecordFlowService {
     /**
      * Behaviour-kernel head for one reverse-engineering call (R40 single
      * source: gate, read and degrade sequence live in BehaviorKernelAssembly).
-     * Fresh read per call; a closed gate performs zero template reads; a
+     * Fresh read per call through the retired-switch door; a
      * failing read degrades to the built-in contract and never takes the
      * recording-reverse run down.
      */
     String behaviorDirectivesHead() {
-        return BehaviorKernelAssembly.assembleHeadFromGateway(coreGateway,
-                KEY_DIRECTIVES_ENABLED, TEMPLATE_NAME, TEMPLATE_DOMAIN,
+        return BehaviorKernelAssembly.assembleHeadAlwaysOn(coreGateway,
+                TEMPLATE_NAME, TEMPLATE_DOMAIN,
                 RecordFlowPromptTemplate.SYSTEM,
                 "行为指令模板读路径不可用，本轮录制反推回退内置契约");
     }

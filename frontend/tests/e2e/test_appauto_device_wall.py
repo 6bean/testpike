@@ -6,7 +6,7 @@ import pytest
 from conftest import (
     MOUNT_BUDGET_MS,
     ADMIN_PASSWORD,
-    API_ORIGIN,
+    API_BASE,
     BASE_URL,
     api_login,
     assert_no_errors,
@@ -17,7 +17,7 @@ from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(300)
 
-API = API_ORIGIN
+API = API_BASE
 
 
 def inject_token(page):
@@ -56,7 +56,7 @@ def test_appauto_device_wall_page(page, collectors):
     api = httpx.Client(base_url=API, timeout=30, headers=h)
     pid = dev_id = None
     try:
-        pid = api.post("/api/v1/projects",
+        pid = api.post("/projects",
                        json={"name": proj_name, "code": f"DWE{suffix}"}).json()["data"]
 
         open_journey_leaf(page, "menu-device-wall", "appauto")
@@ -94,7 +94,7 @@ def test_appauto_device_wall_page(page, collectors):
         expect(occ.first).to_be_visible(timeout=MOUNT_BUDGET_MS)
         expect(occ.first).to_contain_text(executor_id)
         serial2 = f"{serial}-b"
-        api.post("/api/v1/appauto/devices", headers=h, json={
+        api.post("/appauto/devices", headers=h, json={
             "projectId": pid, "name": f"{dev_name}B", "serial": serial2,
             "deviceType": "USB", "labels": []})
         page.locator('[data-test="device-wall-refresh"]').click()
@@ -142,7 +142,7 @@ def test_appauto_device_wall_page(page, collectors):
         assert_no_errors(collectors, "appauto device wall page")
     finally:
         if pid:
-            r = api.delete(f"/api/v1/projects/{pid}/purge", params={"force": "true"})
+            r = api.delete(f"/projects/{pid}/purge", params={"force": "true"})
             assert r.status_code == 200, f"项目清理失败: {r.status_code} {r.text[:200]}"
             assert sql_query(f"SELECT count(*) FROM tp_appauto_device WHERE project_id={pid}") == "0"
             assert sql_query(f"SELECT count(*) FROM tp_appauto_lease_run WHERE project_id={pid}") == "0"

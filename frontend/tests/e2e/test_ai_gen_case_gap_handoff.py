@@ -21,9 +21,10 @@ from conftest import (
     slot_psql,
 )
 
-# One browser session, 33 sequential requirement POSTs + a 32-row batch render:
-# stay inside the per-file default (300s) with margin, no module-wide waits.
-pytestmark = pytest.mark.timeout(480)
+# One browser session, 33 sequential requirement POSTs + a 32-row batch render,
+# plus the linkage spec's batch-settle wait (TP_E2E_GEN_SETTLE_MS budget):
+# stay inside a generous per-file ceiling, no module-wide blind sleeps.
+pytestmark = pytest.mark.timeout(900)
 
 SHOT_DIR = pathlib.Path(__file__).parent / "artifacts" / "ai-gen-gap"
 SHOT_DIR.mkdir(parents=True, exist_ok=True)
@@ -49,11 +50,30 @@ def _mk_project_with_gap(api, uniq, count):
     return pid
 
 
-def _open_ai_gen_for_project(page, pid):
-    """Deep-link lands the project id (URL priority of the header context)."""
-    page.goto(f"{BASE_URL}/#/ai/generate?projectId={pid}", wait_until="domcontentloaded")
-    page.reload(wait_until="domcontentloaded")
-    expect(page.locator('[data-test="ai-gen-form"]')).to_be_visible(timeout=15000)
+def _open_ai_gen_for_project(page, pid, force_document: bool = True):
+    """Deep-link lands the project id (URL priority of the header context).
+
+    First visits keep goto+reload (the document-load posture of the deep-link
+    contract). Revisits ride a route swap instead: while a submitted batch
+    keeps tails open on the dev origin, a same-hash document reload stalls
+    past 60s and can even reload the swapped-out route (r1973 windows); the
+    swap unmounts the view, so the mount-time gap fetch runs again honestly.
+    """
+    url = f"{BASE_URL}/#/ai/generate?projectId={pid}"
+    page.goto(url, wait_until="domcontentloaded", timeout=60000)
+    if force_document:
+        page.reload(wait_until="domcontentloaded", timeout=60000)
+    expect(page.locator('[data-test="ai-gen-form"]')).to_be_visible(timeout=30000)
+
+
+def _reopen_ai_gen_for_project(page, pid):
+    """Force a fresh document (P16 posture: about:blank -> target) so the
+    view's mount-time gap fetch really re-runs; a hash-only swap can leave the
+    page mounted and the chip reading its previous number."""
+    page.goto("about:blank")
+    page.goto(f"{BASE_URL}/#/ai/generate?projectId={pid}",
+              wait_until="domcontentloaded", timeout=60000)
+    expect(page.locator('[data-test="ai-gen-form"]')).to_be_visible(timeout=30000)
 
 
 def _purge_throwaway(api, pid):
@@ -82,8 +102,12 @@ def test_gap_chip_reports_count_and_one_click_fills_batch(logged_in, api_client,
         # 2. one click hands the rows into the batch entry
         page.locator('[data-test="ai-gen-gap-fill"]').click()
         expect(page.locator('[data-test="ai-gen-batch-form"]')).to_be_visible()
-        rows = page.locator('[data-test^="ai-gen-batch-input-"]')
-        expect(rows).to_have_count(REQ_COUNT)
+        # The batch editor renders rows through the repo-wide windowed list
+        # (AiGenerateView batch-rows-scroll): the mounted DOM holds only the
+        # visible window, so the hand-off verdict is read off the logical
+        # counter line (same source as the chip), not the mounted length.
+        count_line = page.locator('[data-test="ai-gen-batch-count"]')
+        expect(count_line).to_contain_text(re.compile(rf"{REQ_COUNT}/\d+"), timeout=MOUNT_BUDGET_MS)
         # newest-first contract: row 0 carries the latest requirement, the last
         # row the first one created (server ORDER BY id DESC — pinned here so a
         # sort regression turns red instead of silently reordering the batch).
@@ -93,7 +117,12 @@ def test_gap_chip_reports_count_and_one_click_fills_batch(logged_in, api_client,
         expect(first).to_have_value(
             re.compile(rf"^缺口需求点-{REQ_COUNT - 1}-{uniq}\n验收标准："), timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
         last = page.locator(f'[data-test="ai-gen-batch-input-{REQ_COUNT - 1}"]')
-        expect(last).to_have_value(f"缺口需求点-0-{uniq}\n验收标准：给定前置条件时系统按验收标准响应")
+        # The tail row lives past the mounted window: scroll the row list to
+        # its end so the window mounts it, then pin the value there.
+        page.locator('[data-test="ai-gen-batch-scroll"]').evaluate(
+            "el => { el.scrollTop = el.scrollHeight; }")
+        expect(last).to_be_visible(timeout=MOUNT_BUDGET_MS)
+        expect(last).to_have_value(f"缺口需求点-0-{uniq}\n验收标准：给定前置条件时系统按验收标准响应")  # no-cjk-keep: rendered Chinese UI text is the assertion target
         # count footer reflects the filled rows (hard assertion, not toast-only)
         expect(page.locator('[data-test="ai-gen-batch-count"]')).to_contain_text(str(REQ_COUNT))
 
@@ -181,23 +210,38 @@ def test_link_tag_and_requirement_id_survive_browser_submit(logged_in, api_clien
             expect(tag).to_be_visible(timeout=MOUNT_BUDGET_MS)
             expect(tag).to_have_text(f"已关联需求点 #{rid}")
 
-        # 2. submit through the browser (estimate confirm dialog -> create)
+        # 2. submit through the browser. Batch submit first auto-enumerates the
+        # five scenario types (rows arrive one by one), so the cost-confirmation
+        # gate opens late by design — wait it in like the sibling spectra, then
+        # click its confirm button (visible -> click -> hidden).
         page.locator('[data-test="ai-gen-batch-submit"]').click()
-        page.get_by_role("button", name="确认生成").click()
+        cost_gate = page.locator(".el-message-box")
+        expect(cost_gate).to_be_visible(timeout=120000)
+        cost_gate.locator(".el-message-box__btns button").filter(
+            has_text="确认生成").first.click()  # no-cjk-keep: rendered Chinese button label is the click target
+        expect(cost_gate).to_be_hidden(timeout=MOUNT_BUDGET_MS)
         expect(page.get_by_text("批量生成任务已提交", exact=False)).to_be_visible(timeout=MOUNT_BUDGET_MS)  # no-cjk-keep: rendered Chinese UI text is the assertion target
 
-        # 3. read back: the newest batch of this project persisted all ids
+        # 3. read back: the newest batch of this project persisted all ids.
+        # Scenario expansion (WT batch) writes one tp_ai_task row per selected
+        # scenario, so the linkage contract is the DISTINCT requirement-id set
+        # surviving the browser submit — never a literal row count.
         batch_id = int(psql(
             f"SELECT id FROM tp_ai_batch WHERE project_id={pid} ORDER BY id DESC LIMIT 1"))
         assert batch_id, "batch row not found after browser submit"
-        stored = [int(v) for v in psql(
+        stored = sorted({int(v) for v in psql(
             f"SELECT requirement_id FROM tp_ai_task WHERE batch_id={batch_id} "
-            "AND requirement_id IS NOT NULL ORDER BY requirement_id DESC").splitlines() if v]
+            "AND requirement_id IS NOT NULL").splitlines() if v}, reverse=True)
         assert stored == ids_desc, \
             f"browser submit lost linkage: persisted {stored}, expected {ids_desc}"
 
-        # 4. coverage decrements the gap chip (same link row the review-approve
-        # path writes; the LLM generation run itself is not asserted)
+        # 4. coverage decrements the gap chip, without coupling to the
+        # generation queue: the manual case link must have removed its own
+        # requirement (hard), and the rendered chip number is bracketed by the
+        # same-source uncovered endpoint read before and after the navigation
+        # (coverage is monotone — the set can only shrink, never grow). A
+        # literal n-1 would race the generator, and waiting for a full drain
+        # hangs behind the 800s channel-timeout floor (r1973 windows).
         cr = api_client.post("/cases", json={"title": f"联动覆盖用例-{uniq}", "projectId": pid})
         assert cr.status_code == 200 and cr.json().get("success") is True, \
             f"case create http={cr.status_code} {cr.text[:200]}"
@@ -207,8 +251,29 @@ def test_link_tag_and_requirement_id_survive_browser_submit(logged_in, api_clien
         lr = api_client.post(f"/requirements/{ids_desc[0]}/cases", json={"caseIds": [case_id]})
         assert lr.status_code == 200 and lr.json().get("success") is True, \
             f"link case http={lr.status_code} {lr.text[:200]}"
-        _open_ai_gen_for_project(page, pid)
-        expect(page.locator('[data-test="ai-gen-gap-chip"]')).to_contain_text(str(n - 1), timeout=15000)
+
+        def _uncovered_snapshot():
+            pass
+            body_u = api_client.get(
+                f"/projects/{pid}/requirements/uncovered?page=1&size=200").json().get("data") or {}
+            ids = {int(r["id"]) for r in body_u.get("list") or []}
+            return int(body_u.get("total") or len(ids)), ids
+
+        total_before, uncovered_ids = _uncovered_snapshot()
+        assert ids_desc[0] not in uncovered_ids, \
+            f"manual coverage did not decrement its requirement: {sorted(uncovered_ids)}"
+        _reopen_ai_gen_for_project(page, pid)
+        chip = page.locator('[data-test="ai-gen-gap-chip"]')
+        if total_before == 0:
+            expect(chip).to_have_count(0, timeout=15000)
+        else:
+            expect(chip).to_be_visible(timeout=15000)
+            m = re.search(r"\d+", chip.inner_text())
+            assert m, f"chip number unreadable: {chip.inner_text()!r}"
+            shown = int(m.group(0))
+            total_after, _ = _uncovered_snapshot()
+            assert total_after <= shown <= total_before, \
+                f"chip {shown} drifted off the same-source bracket [{total_after},{total_before}]"
 
         assert_no_browser_issues(collectors["browser_issues"], "linkage submit")
         assert_no_errors(collectors, "linkage submit")

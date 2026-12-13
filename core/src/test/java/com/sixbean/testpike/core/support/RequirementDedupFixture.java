@@ -21,7 +21,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
 public final class RequirementDedupFixture {
 
     private static final Map<String, String> FACTORY_SEED = Map.of(
-            "ai.dedup.enabled", "1",
             "ai.dedup.l2-high-score", "0.85",
             "ai.dedup.l2-mid-score", "0.60",
             "ai.dedup.candidate-top-n", "5");
@@ -84,11 +83,6 @@ public final class RequirementDedupFixture {
     /** Pin one hot key through the config cache (effective for the running service). */
     public void pin(String key, String value) {
         configCacheHolder.put(key, value);
-    }
-
-    /** Pin the three-tier gate on/off switch. */
-    public void pinEnabled(boolean enabled) {
-        pin("ai.dedup.enabled", enabled ? "1" : "0");
     }
 
     /** Pin the high and medium similarity band thresholds. */

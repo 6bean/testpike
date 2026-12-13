@@ -17,7 +17,10 @@ import subprocess
 import httpx
 import pytest
 from conftest import API_BASE, BASE_URL, assert_no_errors, inject_token, nav_to
-from conftest import MOUNT_BUDGET_MS
+from conftest import (
+    MOUNT_BUDGET_MS,
+    click_after_mount,
+)
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(420)
@@ -184,7 +187,7 @@ def test_worst_scale_perf_run_drawer_second_window(page, collectors, api_client,
         # scenario ledger stays bounded (1 scenario exists, window >=1 row)
         expect(page.locator('[data-test="perf-scenario-table"] tbody tr').first).to_be_visible(timeout=15000)
 
-        page.locator('[data-test="perf-row-runs"]').first.click()
+        click_after_mount(page.locator('[data-test="perf-row-runs"]').first)
         # el-drawer attrs fall-through is not contract-guaranteed — assert on
         # the drawer-internal data-test anchors only (rows live nowhere else)
         rows = page.locator('[data-test="perf-run-row"]')

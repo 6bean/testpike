@@ -362,23 +362,30 @@ class VisualLocateServiceImplTest {
 
     
     @Test
-    void 内核接线_治理键关_零模板读取回退内置契约() {
+    void retiredDirectivesKeyNeverGovernsTheTemplateRoute() {
         switchesOn();
         when(projectLlmRouter.visualModelName(anyLong())).thenReturn("vision-test");
-        when(coreGateway.getSysConfig("ai.vision.locate-directives.enabled")).thenReturn("0");
+        // R87-B retirement: the governance row is deleted by migration, so the
+        // code must not read the key at all and the published directive row
+        // always rides the head (the never-verify below is the retirement pin).
+        String published = "retired-gate template head for locate";
+        when(coreGateway.promptTemplateLatestByStatus("locate-directives", "visual-locate", 2))
+                .thenReturn(new CoreGateway.PromptTemplateBrief(9L, "locate-directives",
+                        "visual-locate", 1, published, 2));
         when(llmFallbackChain.chatHandle(any(ChatCompletionRequest.class), anyLong(), any()))
-                .thenReturn(handle("{\"x\":10,\"y\":20,\"label\":\"提交\",\"confidence\":0.5}"));
+                .thenReturn(handle("{\"x\":10,\"y\":20,\"label\":\"submit\",\"confidence\":0.5}"));
 
         visualLocateService.locate(request(PROJECT_BASE + 9));
 
-        verify(coreGateway, org.mockito.Mockito.never())
-                .promptTemplateLatestByStatus(any(), any(), anyInt());
+        verify(coreGateway, never()).getSysConfig("ai.vision.locate-directives.enabled");
         ArgumentCaptor<ChatCompletionRequest> captor =
                 ArgumentCaptor.forClass(ChatCompletionRequest.class);
         verify(llmFallbackChain).chatHandle(captor.capture(), anyLong(), any());
         String head = captor.getValue().messages().get(0).content();
-        assertTrue(head.contains("你是移动端测试执行的视觉定位助手"), "关态=内置契约头: " + head);
-        assertEquals(1, BehaviorKernelAssembly.kernelClauseCount(head), "内核不变量恰一次: " + head);
+        assertTrue(head.contains(published),
+                "the published directive row rides the always-on door after retirement: " + head);
+        assertEquals(1, BehaviorKernelAssembly.kernelClauseCount(head),
+                "kernel invariant appended exactly once: " + head);
     }
 
     

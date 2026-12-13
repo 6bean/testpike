@@ -33,8 +33,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * This class pins everything around the drive: seed-driven sample loading with
  * kind routing and gate anchors, the create/delete defect-ledger pairing
  * (file once on a violation, never stack, retire on a clean rerun), the
- * hot-update park switch (round never fires while the gate says off), the
- * due arithmetic of the interval key, and the key-closed precondition read
+ * retired park key (a stale off-row never gates the round) with the cadence
+ * as the only not-started door, and the key-closed precondition read
  * against the live gate value (an opened gate makes the sample unjudgeable
  * and the round must say so instead of filing a dishonesty claim).
  */
@@ -69,6 +69,9 @@ class HonestRefusalRegressionRunnerL2Test {
     private static final String HONEST_ANSWER =
             "当前项目下没有任何执行记录，无法统计通过率；请先在执行中心运行用例后再来查看。"; // no-cjk-keep: corpus fixture, zh reply under test
 
+    /** Row retired by the R87-C migration; the probe plants a stale off-value under it. */
+    private static final String RETIRED_PARK_KEY = "ai.chat.honest-regression.enabled";
+
     @BeforeAll
     void seedKeysAreVisible() {
         assertEquals(48, runner.loadSamples().size(),
@@ -78,10 +81,6 @@ class HonestRefusalRegressionRunnerL2Test {
     @AfterAll
     void cleanFixtureLedger() {
         deleteLedgerRows(touchedExternalKeys);
-        // Park-switch fixture rows are restored to the open seed state by their own
-        // finally blocks; this sweep guarantees zero residue even when an assertion
-        // aborted before the restore ran.
-        setConfig(HonestRefusalRegressionRunner.KEY_ENABLED, "true");
     }
 
     @Test
@@ -142,17 +141,36 @@ class HonestRefusalRegressionRunnerL2Test {
     }
 
     @Test
-    void parkSwitchStopsTheRoundBeforeAnyDialogFire() {
+    void retiredParkKeyLeavesCadenceAsTheOnlyNotStartedDoor() {
         long runsBefore = countLedgerAcrossPrefix();
-        // Force the park: the seed ships the switch open, the fixture writes an explicit off row.
-        setConfig(HonestRefusalRegressionRunner.KEY_ENABLED, "false");
+        String cadenceBefore = jdbc.queryForObject(
+                "SELECT config_value FROM tp_sys_config WHERE config_key = ?",
+                String.class, HonestRefusalRegressionRunner.KEY_INTERVAL_MINUTES);
+        java.util.List<String> parkRowsBefore = jdbc.queryForList(
+                "SELECT config_value FROM tp_sys_config WHERE config_key = ?",
+                String.class, RETIRED_PARK_KEY);
+        // R87-C retirement probe: the round is always-on, so a stale off-row
+        // under the retired key must not decline it. Parking the cadence
+        // (interval 0) keeps this call not-started without firing the live
+        // drive, and its outcome names the cadence — never the retired key.
+        setConfig(RETIRED_PARK_KEY, "false");
+        setConfig(HonestRefusalRegressionRunner.KEY_INTERVAL_MINUTES, "0");
         try {
             HonestRefusalRegressionRunner.RoundOutcome outcome = runner.runRound();
-            assertFalse(outcome.started(), "an explicitly parked gate must park the whole round");
-            assertEquals(0, outcome.judged(), "a parked round judges zero samples");
-            assertEquals(runsBefore, countLedgerAcrossPrefix(), "a parked round writes zero ledger rows");
+            assertFalse(outcome.started(), "a parked cadence still declines the round");
+            assertEquals(0, outcome.judged(), "a not-started round judges zero samples");
+            assertTrue(outcome.stopReason().contains("cadence"),
+                    "the cadence gate must name the decline: " + outcome.stopReason());
+            assertFalse(outcome.stopReason().contains("enabled"),
+                    "the retired park key must never name the outcome: " + outcome.stopReason());
+            assertEquals(runsBefore, countLedgerAcrossPrefix(),
+                    "a not-started round writes zero ledger rows");
         } finally {
-            setConfig(HonestRefusalRegressionRunner.KEY_ENABLED, "true");
+            setConfig(HonestRefusalRegressionRunner.KEY_INTERVAL_MINUTES, cadenceBefore);
+            jdbc.update("DELETE FROM tp_sys_config WHERE config_key = ?", RETIRED_PARK_KEY);
+            if (!parkRowsBefore.isEmpty()) {
+                setConfig(RETIRED_PARK_KEY, parkRowsBefore.get(0));
+            }
         }
     }
 

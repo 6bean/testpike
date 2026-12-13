@@ -21,11 +21,13 @@ import httpx
 import pytest
 from playwright.sync_api import expect
 
-from conftest import (MOUNT_BUDGET_MS, 
+from conftest import (
+    MOUNT_BUDGET_MS,
     API_BASE,
     BASE_URL,
     assert_no_errors,
     assert_no_browser_issues,
+    click_after_mount,
     sql_query,
 )
 
@@ -136,7 +138,7 @@ def test_inventory_compare_pickers_reach_versions_outside_the_window(
         expect(page.locator('[data-test="api-inventory-page"]')).to_be_visible(timeout=30000)
 
         _pick_contract(page, name)
-        page.locator('[data-test="api-inventory-compare-btn"]').click()
+        click_after_mount(page.locator('[data-test="api-inventory-compare-btn"]'))
         expect(page.locator('[data-test="api-inventory-compare-drawer"]')).to_be_visible(timeout=MOUNT_BUDGET_MS)
 
         # ---- door 1: the previous-version picker --------------------------

@@ -25,8 +25,7 @@ import os
 import sys
 
 import pytest
-from conftest import assert_no_errors
-from conftest import MOUNT_BUDGET_MS
+from conftest import MOUNT_BUDGET_MS, assert_no_errors
 from issues_monitor import assert_no_browser_issues
 from playwright.sync_api import expect
 
@@ -34,11 +33,9 @@ from playwright.sync_api import expect
 # not a second copy of the FK walk inside this spec.
 sys.path.insert(0, os.path.abspath(
     os.path.join(os.path.dirname(__file__), "..", "..", "..", "tools", "verification")))
-from _l3_db import sweep_scratch_project  # noqa: E402
-from script_seed import (base_doc, mk_case, mk_project, open_detail,
-                        regen_door, save_doc)
-# noqa: E402
-from test_f2_extraction import sql  # noqa: E402  (shared psql single source)
+from _l3_db import sweep_scratch_project
+from script_seed import base_doc, mk_case, mk_project, open_detail, regen_door, save_doc
+from test_f2_extraction import sql
 
 TAIL_ROWS_WORST = 120
 
@@ -129,21 +126,58 @@ def test_steps_gen_tail_drawer(logged_in, api_client, collectors, uniq, _hard_he
         page.locator('[data-test="task-tail-chip-thinking"]').click()
         expect(page.locator(".task-tail-row.level-thinking")).to_have_count(1)
 
-        # --- worst scale: the hundred-row window renders in full, order kept
+        # --- worst scale: the hundred-row ledger replays windowed onto its
+        #     tail (windowed contract per the 2026-12-12 defect fix: bounded
+        #     segment, first_idx == total-n, newest frame on screen).
+        #     Follow is PAUSED here by design — the error-anchor click above
+        #     is a deliberate look-back, so the honest paused state is
+        #     asserted first, then jump-to-latest resumes and must land
+        #     exactly on the tail (defect #2: mid-segment landings). ---
         _seed(task_id, [("step", f"分片 {i} 解析完成", None)
                         for i in range(TAIL_ROWS_WORST)])
         rows = page.locator('[data-test^="task-tail-row-"]')
-        expect(rows).to_have_count(
-            TAIL_ROWS_WORST + 3, timeout=MOUNT_BUDGET_MS)
-        assert "分片 119 解析完成" in rows.last.inner_text()
+        total = int(sql("SELECT count(*) FROM tp_ai_task_event"
+                        f" WHERE job_kind='steps-gen' AND job_ref='{task_id}'").strip())
+        assert total >= TAIL_ROWS_WORST, f"fixture ledger too small: {total}"
+        tail_text = sql("SELECT summary FROM tp_ai_task_event"
+                        f" WHERE job_kind='steps-gen' AND job_ref='{task_id}'"
+                        " ORDER BY id DESC LIMIT 1").strip()
 
-        # --- degraded road: kill the stream door, the poll road keeps growing ---
+        # paused honesty: the read segment stays put, both badges tell the truth
+        expect(page.locator('[data-test="task-tail-paused"]')).to_be_visible(
+            timeout=MOUNT_BUDGET_MS)
+        expect(page.locator('[data-test="task-tail-unread"]')).to_be_visible()
+        n_paused = rows.count()
+        assert 8 <= n_paused <= 24, f"paused window must stay bounded, got {n_paused}"
+        head_paused = int((rows.first.get_attribute("data-test") or "").rsplit("-", 1)[1])
+        assert head_paused == 0, f"paused read jumped off its segment: {head_paused}"
+
+        # resume through the real door: landing must be the true tail, badges clear
+        page.locator('[data-test="task-tail-jump-latest"]').click()
+        expect(page.locator('[data-test="task-tail-paused"]')).to_have_count(0,
+                                                                             timeout=MOUNT_BUDGET_MS)
+        expect(page.locator('[data-test="task-tail-unread"]')).to_have_count(0)
+        expect(rows.last).to_contain_text(tail_text, timeout=MOUNT_BUDGET_MS)
+        n = rows.count()
+        assert 8 <= n <= 24, f"windowed tail must keep a bounded window, got {n}"
+        assert n < total, "windowing honesty broken: whole ledger in the DOM"
+        first_idx = int((rows.first.get_attribute("data-test") or "").rsplit("-", 1)[1])
+        assert first_idx == total - n, f"window head {first_idx} != total-n {total - n}"
+
+        # --- degraded road: kill the stream door, the poll road keeps growing
+        #     and the pinned window follows to the new tail ---
         stream = f"**/api/v1/ai/tasks/{task_id}/process-events/stream**"
         page.route(stream, lambda route: route.abort())
         _seed(task_id, [("step", "断线后仍可送达", None)])
-        expect(page.locator('[data-test^="task-tail-row-"]')).to_have_count(
-            TAIL_ROWS_WORST + 4, timeout=MOUNT_BUDGET_MS)
-        assert "断线后仍可送达" in page.locator(".task-tail-row").last.inner_text()
+        late_text = sql("SELECT summary FROM tp_ai_task_event"
+                        f" WHERE job_kind='steps-gen' AND job_ref='{task_id}'"
+                        " ORDER BY id DESC LIMIT 1").strip()
+        expect(rows.last).to_contain_text(late_text, timeout=MOUNT_BUDGET_MS)
+        total += 1
+        n2 = rows.count()
+        assert 8 <= n2 <= 24, f"poll-road window must stay bounded, got {n2}"
+        head2 = int((rows.first.get_attribute("data-test") or "").rsplit("-", 1)[1])
+        assert head2 == total - n2, f"poll-road head {head2} != total-n {total - n2}"
         page.unroute(stream)
 
         # --- reload: the seeded script is really persisted (reload half of the

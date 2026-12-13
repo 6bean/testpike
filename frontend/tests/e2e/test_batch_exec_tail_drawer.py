@@ -25,6 +25,7 @@ import re
 from playwright.sync_api import expect
 
 from conftest import BASE_URL, MOUNT_BUDGET_MS, assert_no_errors
+from conftest import click_after_mount
 from issues_monitor import assert_no_browser_issues
 from test_f2_extraction import sql  # shared lane-aware psql single source
 
@@ -153,7 +154,7 @@ def test_batch_exec_tail_drawer(logged_in, api_client, collectors, uniq):
         # --- red anchor: one click lands on the error frame ---
         anchor = page.locator('[data-test="task-tail-error-anchor"]')
         expect(anchor).to_be_visible(timeout=5000)
-        anchor.click()
+        click_after_mount(anchor)
         expect(page.locator('[data-test="task-tail-row-7"]')).to_be_visible(timeout=8000)
 
         # --- scroll up pauses the follow; jump-back resumes it ---

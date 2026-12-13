@@ -6,43 +6,61 @@
   "pagination-bar",
   "toolbar"
  ],
- "pages": {},
- "pending": {},
+ "pages": {
+  "src/views/token/ApiTokenView.vue": [
+   [
+    "S-14",
+    "page-level dialog/drawer size \"420px\" is not a theme tier (width rides class tp-dialog--sm|md|lg|xl; exempt: tp-dialog-exempt + reason)",
+    243
+   ]
+  ]
+ },
+ "pending": {
+  "src/views/token/ApiTokenView.vue": [
+   [
+    "S-14",
+    "page-level dialog/drawer size \"420px\" is not a theme tier (width rides class tp-dialog--sm|md|lg|xl; exempt: tp-dialog-exempt + reason)"
+   ]
+  ]
+ },
  "rules": {},
  "pages_new": {},
  "new_violations": 0,
- "pending_count": 0,
+ "pending_count": 1,
  "fb3_merge_candidates": {},
  "fb4_touch_reconcile": {
   "armed": true,
   "touched": [
-   "components/AssignableMemberOptions.vue",
-   "composables/useReviewLock.ts",
+   "db/migration/V891__retire_doc_anchor_required_switch_key.sql",
+   "db/schema-init.sql",
+   "deploy/docker/nginx.conf.template",
+   "deploy/nginx/nginx.conf.example",
    "docs/.ui-audit-struct.json",
-   "docs/change-eval/公开仓库issue摄取台账.md",
+   "docs/config_switch_debt.json",
+   "docs/config_switch_ledger.json",
    "docs/parallel_chain_state_ledger.json",
-   "docs/parallel_readiness_registry.json",
-   "docs/parallel_requests.jsonl",
-   "frontend/tests/e2e/test_appauto_case_editor.py",
-   "frontend/tests/e2e/test_case_edit_full_fields.py",
-   "frontend/tests/ui/caseEditFormSingleSource.test.ts",
-   "frontend/tests/ui/selectorSearchabilityDigest.test.ts",
-   "src/components/CaseEditForm.vue",
-   "src/main/java/com/sixbean/testpike/core/cases/domain/service/CaseServiceImpl.java",
-   "src/main/java/com/sixbean/testpike/core/llmconfig/domain/component/LlmConfigEmbeddingSeedInitializer.java",
-   "src/test/java/com/sixbean/testpike/core/cases/domain/service/CaseServiceTest.java",
-   "src/test/java/com/sixbean/testpike/core/llmconfig/domain/component/LlmConfigEmbeddingSeedInitializerTest.java",
-   "src/test/java/com/sixbean/testpike/core/llmconfig/domain/service/LlmConfigEmbeddingRouteTest.java",
-   "src/test/java/com/sixbean/testpike/core/support/LlmConfigSharedDbFixture.java",
-   "src/utils/caseEditForm.ts",
+   "docs/security_baseline.json",
+   "docs/站外智能体接入指南.md",
+   "frontend/tests/e2e/test_anchor_reveal_families_spectrum.py",
+   "frontend/tests/e2e/test_requirement_batch_handoff.py",
+   "frontend/tests/ui/extractSourceJump.test.ts",
+   "src/main/java/com/sixbean/testpike/aiservice/doc/domain/service/impl/DocExtractServiceImpl.java",
+   "src/main/java/com/sixbean/testpike/core/document/domain/service/impl/DocumentExtractionServiceImpl.java",
+   "src/test/java/com/sixbean/testpike/aiservice/doc/domain/service/impl/DocExtractAnchorClosedLoopTest.java",
+   "src/test/java/com/sixbean/testpike/aiservice/doc/domain/service/impl/DocExtractFinalBucketingTest.java",
+   "src/test/java/com/sixbean/testpike/aiservice/doc/domain/service/impl/DocExtractServiceImplTest.java",
+   "src/test/java/com/sixbean/testpike/aiservice/doc/domain/service/impl/DocExtractTestFixtures.java",
+   "src/test/java/com/sixbean/testpike/core/document/domain/service/DocumentExtractionConfirmAllTest.java",
+   "src/test/java/com/sixbean/testpike/core/document/domain/service/DocumentExtractionConfirmAnchorGateTest.java",
+   "src/test/java/com/sixbean/testpike/core/document/domain/service/DocumentExtractionServiceTest.java",
+   "src/test/java/com/sixbean/testpike/core/document/domain/service/DocumentExtractionTestRig.java",
+   "src/test/java/com/sixbean/testpike/core/support/AnchorRequiredSwitchFixture.java",
    "src/utils/locales/en-US.ts",
    "src/utils/locales/zh-CN.ts",
-   "src/views/case/CaseDetailView.vue",
-   "src/views/case/CaseListView.vue",
-   "tools/ensure_baseline.py",
-   "tools/vision_score_golden_pack_faces.py",
-   "tools/vision_score_llm_config_faces.py",
-   "utils/projectMembers.ts"
+   "src/views/ai/ExtractPreviewDialog.vue",
+   "tools/doc_extract_gates.py",
+   "tools/verification/_l3_http.py",
+   "tools/verification/l3-extract-recall-golden.py"
   ],
   "violations": [],
   "deferred": [],

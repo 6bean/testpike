@@ -126,7 +126,11 @@ public final class SuggestTool {
             }
             for (var call : message.toolCalls()) {
                 String name = call.function() == null ? null : call.function().name();
-                if (!isSuggestCall(name)) {
+                // The provider echoes the wire alias, so the transcript reader
+                // resolves names through the single reverse-alias rule; the
+                // routing predicate {@link #isSuggestCall} stays contract-name
+                // pure for the loop (FcWireNames.matchesAlias, R40).
+                if (!FcWireNames.matchesAlias(NAME, name)) {
                     continue;
                 }
                 String arguments = call.function().arguments();

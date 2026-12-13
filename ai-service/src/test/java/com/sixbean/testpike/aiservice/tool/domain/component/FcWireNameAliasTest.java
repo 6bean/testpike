@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -163,5 +164,22 @@ class FcWireNameAliasTest {
     void hallucinatedToolNameStaysUnroutable() {
         assertNull(plan(7).index().get("no_such_tool"),
                 "the widening of routable keys must never accept unknown names");
+    }
+
+    @Test
+    void matchesAliasResolvesOnlyTheSingleSubstitutionRule() {
+        assertTrue(FcWireNames.matchesAlias("chat.clarify", "chat.clarify"),
+                "contract names pass through unchanged");
+        assertTrue(FcWireNames.matchesAlias("chat.clarify", "chat_clarify"),
+                "the provider-echoed alias resolves back to the built-in");
+        assertFalse(FcWireNames.matchesAlias("chat.clarify", "mcp_page_action_coverage_gate"),
+                "a real underscore name is never claimed as the clarify alias");
+        String longName = "chat." + "x".repeat(70);
+        assertFalse(FcWireNames.matchesAlias(longName, longName.replace('.', '_')),
+                "overlong names alias with a digest tail, so the naive rule must not match");
+        assertFalse(FcWireNames.matchesAlias("chat.clarify", null),
+                "a missing echo name matches nothing");
+        assertFalse(FcWireNames.matchesAlias(null, "chat_clarify"),
+                "a missing contract name matches nothing");
     }
 }

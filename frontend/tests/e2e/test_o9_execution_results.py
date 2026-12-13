@@ -13,6 +13,7 @@ from conftest import (
     inject_token,
     sql_query,
 )
+from conftest import click_after_mount
 from playwright.sync_api import expect
 from dialog_geom import assert_dialog_zero_phantom_scrollbar
 from exec_page_support import open_exec_task_table
@@ -177,7 +178,7 @@ def test_o9_history_compare(logged_in, api_client, collectors, uniq):
         rows = hist.locator("tbody tr")
         expect(rows).to_have_count(2, timeout=MOUNT_BUDGET_MS)
 
-        rows.locator(".el-checkbox").nth(0).click()
+        click_after_mount(rows.locator(".el-checkbox").nth(0))
         rows.locator(".el-checkbox").nth(1).click()
         cmp_btn = page.locator('[data-test="history-compare-btn"]')
         expect(cmp_btn).to_be_enabled(timeout=5000)

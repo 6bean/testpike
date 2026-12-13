@@ -4,7 +4,7 @@ import uuid
 
 import httpx
 import pytest
-from conftest import ADMIN_PASSWORD, TESTER_PASSWORD, api_login, assert_no_errors, mk_tester, add_member, MOUNT_BUDGET_MS
+from conftest import ADMIN_PASSWORD, TESTER_PASSWORD, api_login, assert_no_errors, mk_tester, add_member, MOUNT_BUDGET_MS, click_after_mount
 from conftest import BASE_URL
 from conftest import core_base_url  # slot-aware core endpoint, shipped default 8083
 
@@ -108,7 +108,7 @@ def test_appauto_device_shared_slot(page, collectors):
         assert f"exec-A-{suffix}" in occ.first.inner_text(), "占用列应点名 exec-A"
         assert brow.locator('[data-test="device-wall-edit-btn"]').count() == 0, "共享行对非管理员不应有编辑钮"
         assert brow.locator('[data-test="device-wall-delete-btn"]').count() == 0, "共享行对非管理员不应有删除钮"
-        page.locator('[data-test="device-wall-create-btn"]').click()
+        click_after_mount(page.locator('[data-test="device-wall-create-btn"]'))
         dlg2 = page.locator('[data-test="device-wall-dialog"]')
         dlg2.wait_for(state="visible", timeout=8000)
         assert page.locator('[data-test="device-wall-form-shared"]').count() == 0, "普通用户不应见共享位开关"

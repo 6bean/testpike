@@ -11,19 +11,18 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
 /**
- * Output-language clause seam for the upgrade-advisor system head
- * : the leg is a synchronous internal HTTP call,
- * so the UI locale of the originating request is already bound to the thread
- * by the shared X-Locale resolver (same mechanism the fallback-answering row
- * pinned) — the assembled head must therefore carry the shared directive
- * clause exactly once per assembly, on the track that locale normalises to.
- * Governance key closed = built-in contract head, pinning only the clause
- * behaviour without template rows; the contract bytes stay untouched.
+ * Output-language clause seam for the upgrade-advisor system head: the leg is
+ * a synchronous internal HTTP call, so the UI locale of the originating
+ * request is already bound to the thread by the shared X-Locale resolver (the
+ * same mechanism the fallback-answering row pinned) — the assembled head must
+ * therefore carry the shared directive clause exactly once per assembly, on
+ * the track that locale normalises to. The governance key is retired
+ * (R87-B): the mocked gateway returns no published row, so the always-on door
+ * lands on the built-in contract head and this suite pins only the clause
+ * behaviour; the contract bytes stay untouched.
  */
 class UpgradeAdvisorLocaleClauseTest {
 
@@ -34,7 +33,6 @@ class UpgradeAdvisorLocaleClauseTest {
             mock(UpgradeAdvisorPromptTemplate.class));
 
     private String headBoundTo(String localeTag) {
-        when(coreGateway.getSysConfig(anyString())).thenReturn("0");
         try (LocaleThreadScope ignored = LocaleThreadScope.bind(localeTag)) {
             return service.behaviorDirectivesHead();
         }

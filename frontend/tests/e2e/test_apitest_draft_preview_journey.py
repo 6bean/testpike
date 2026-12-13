@@ -27,11 +27,13 @@ import time
 import pytest
 from playwright.sync_api import expect
 
-from conftest import (  # noqa: F401 - shared chain helpers
+from conftest import (
+    # noqa: F401 - shared chain helpers
     API_ORIGIN,
     BASE_URL,
     MOUNT_BUDGET_MS,
     assert_no_errors,
+    fill_after_mount,
     inject_token,
     pick_apitest_collection,
     pick_apitest_request,
@@ -166,7 +168,7 @@ def test_apitest_draft_preview_journey(page, collectors, api_client, uniq):
 
         url_input = page.locator('[data-test="apitest-url-path"]')
         expect(url_input).to_have_value(saved_path, timeout=30000)
-        url_input.fill(draft_path)
+        fill_after_mount(url_input, draft_path)
 
         # Exactly one environment exists, so the run bar preselects it (the
         # single-option auto-pick): the select must show that name, no manual

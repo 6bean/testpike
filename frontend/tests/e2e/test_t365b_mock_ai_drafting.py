@@ -34,8 +34,14 @@ from playwright.sync_api import expect
 
 pytestmark = [pytest.mark.timeout(600), pytest.mark.xdist_group("mock-plane-live")]
 
-from conftest import (BASE_URL, assert_no_errors, purge_project_child_rows,
-                     sql_query, MOUNT_BUDGET_MS)
+from conftest import (
+    BASE_URL,
+    MOUNT_BUDGET_MS,
+    assert_no_errors,
+    click_after_mount,
+    purge_project_child_rows,
+    sql_query,
+)
 
 SPACES_URL = f"{BASE_URL}/#/mock/spaces"
 
@@ -128,7 +134,7 @@ def test_t365b_ai_drafting_gate_refuse_file_confirm_persist(logged_in, api_clien
         expect(page.locator('[data-test="mock-docs-space-select"]')).to_have_count(0)
 
         # ---- door 1: closed master gate refuses in plain words, zero rows ----
-        page.locator('[data-test="mock-docs-ai-draft"]').click()
+        click_after_mount(page.locator('[data-test="mock-docs-ai-draft"]'))
         dialog = page.locator('[data-test="mock-ai-dialog"]')
         expect(dialog).to_be_visible(timeout=5000)
         dialog.locator('[data-test="mock-ai-f-prompt"]').fill(PROMPT)

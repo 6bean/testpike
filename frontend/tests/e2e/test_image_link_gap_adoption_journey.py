@@ -90,7 +90,10 @@ def test_image_link_gap_adoption_journey(page, collectors, api_client, uniq):
     expect(gap).to_be_visible(timeout=15000)
     expect(compare.locator('[data-test="img-compare-gap-title"]')).to_contain_text(
         "1 处")  # no-cjk-keep: screen copy under assertion
-    expect(compare.locator(".compare-hint")).to_contain_text(
+    # The dialog now carries three .compare-hint spans (source line, engine
+    # meta, layout note) — the assertion targets the source line through its
+    # dedicated anchor instead of a strict-mode-violating class sweep.
+    expect(compare.locator('[data-test="img-compare-gap-source"]')).to_contain_text(
         "OCR")  # no-cjk-keep: screen copy under assertion
     chips = compare.locator('[data-test="img-compare-gap-word"]')
     expect(chips).to_have_count(1)

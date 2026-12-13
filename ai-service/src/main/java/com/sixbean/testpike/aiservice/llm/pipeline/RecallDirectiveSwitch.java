@@ -36,6 +36,20 @@ public final class RecallDirectiveSwitch {
     }
 
     /**
+     * Always-on door for a face whose governance key was retired: the very
+     * same single-source bytes as the on-state read path, with no config
+     * access at all, so a retired face can never silently lose the clause.
+     */
+    public static String segmentAlwaysOn() {
+        return ExhaustiveRecallDirectives.appendTo("", true);
+    }
+
+    /** Always-on granularity paragraph door — mirrors {@link #segmentAlwaysOn()}. */
+    public static String granularitySegmentAlwaysOn(RequirementGranularityContract.Face face) {
+        return RequirementGranularityContract.appendTo("", face, true);
+    }
+
+    /**
      * The output-granularity paragraph governed by the same per-domain switch:
      * a face can never carry the recall block without its granularity contract
      * (or the reverse). Zero bytes when the switch reads off, the shared

@@ -39,6 +39,7 @@ from conftest import (
     nav_to,
     pick_project_in_header,
 )
+from conftest import click_after_mount
 from doc_page_fixtures import DOC_PAGE, purge_project_documents, upload_doc
 
 pytestmark = pytest.mark.timeout(900)
@@ -175,7 +176,7 @@ def test_document_batch_cancel_and_same_parameter_refresh(
 
         # Leg 5: the cancel button on the batch bar drops the rendered checks.
         for idx in (0, 1):
-            rows.nth(idx).locator("td.el-table-column--selection .el-checkbox").click()
+            click_after_mount(rows.nth(idx).locator("td.el-table-column--selection .el-checkbox"))
         expect(_checked_rows(page, "doc-table")).to_have_count(2)
         expect(bar).to_be_visible()
         assert "2" in bar.inner_text(), f"batch bar count should be 2: {bar.inner_text()!r}"

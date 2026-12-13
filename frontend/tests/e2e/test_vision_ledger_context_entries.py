@@ -21,6 +21,7 @@ from conftest import (MOUNT_BUDGET_MS,
     sql_query,
     open_exec_task_detail,
 )
+from conftest import click_after_mount
 from playwright.sync_api import expect
 
 from test_aichat_session_library import _open_side_library, _set_sys_config_value
@@ -81,7 +82,7 @@ def test_popup_rule_desk_opens_ledger_on_the_learning_face(page, collectors, api
         door = page.locator('[data-test="popup-rule-vision-ledger-btn"]')
         expect(door).to_be_visible(timeout=MOUNT_BUDGET_MS)
         with _expect_feature_request(page, "popup-learn"):
-            door.click()
+            click_after_mount(door)
         expect(page.locator(_DRAWER)).to_be_visible(timeout=15000)
         _assert_face_prefilled(page, "popup-learn", "弹层学习")
         assert_no_errors(collectors, "popup rule desk vision ledger door")

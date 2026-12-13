@@ -15,13 +15,15 @@ import org.junit.jupiter.api.Test;
 import static org.mockito.Mockito.mock;
 
 /**
- * Behaviour-kernel wiring proof for the autonomous exploration loop
- * : the exploration leg carries TWO
- * modalities, so the shared three-path contract is proven once per family —
- * web ({@code explore-web-directives}) and mobile
- * ({@code explore-mobile-directives}) — each behind its own governance gate.
- * Assertion bodies live in BehaviorKernelHeadProbe (R40 single source);
- * this class only feeds each probe call the leg's constant pair.
+ * Behaviour-kernel wiring proof for the autonomous exploration loop: the
+ * exploration leg carries TWO modalities, so the shared always-on contract
+ * is proven once per family — web ({@code explore-web-directives}) and
+ * mobile ({@code explore-mobile-directives}). The governance keys were
+ * retired with the R87-B batch, so each leg rides the published family row
+ * with zero config reads and the honest-degradation shape (failing read →
+ * built-in contract) stays covered. Assertion bodies live in
+ * BehaviorKernelHeadProbe (R40 single source); this class only feeds each
+ * probe call the leg's template constant pair.
  */
 class ExploreDirectivesHeadTest {
 
@@ -37,46 +39,34 @@ class ExploreDirectivesHeadTest {
             LoopContextFitting.NONE, null);
 
     @Test
-    void webPublishedTemplateRowReplacesBuiltinContractAndClauseAppearsOnce() {
-        BehaviorKernelHeadProbe.publishedRowBecomesHeadAndClauseAppearsOnce(
-                coreGateway, ExploreLoopKernel.KEY_WEB_DIRECTIVES_ENABLED,
-                ExploreLoopKernel.TEMPLATE_NAME_WEB, ExploreLoopKernel.TEMPLATE_DOMAIN_WEB,
-                () -> kernel.behaviorDirectivesHead(false), WEB_CONTRACT_PREFIX);
-    }
-
-    @Test
-    void webGovernanceKeyClosedSkipsTemplateReadAndKeepsBuiltinContract() {
-        BehaviorKernelHeadProbe.closedGateSkipsTemplateReadAndKeepsContract(
-                coreGateway, ExploreLoopKernel.KEY_WEB_DIRECTIVES_ENABLED,
+    void webPublishedTemplateRowHeadsThePromptWithZeroConfigReads() {
+        BehaviorKernelHeadProbe.alwaysOnPublishedRowBecomesHeadAndClauseAppearsOnce(
+                coreGateway, ExploreLoopKernel.TEMPLATE_NAME_WEB,
+                ExploreLoopKernel.TEMPLATE_DOMAIN_WEB,
                 () -> kernel.behaviorDirectivesHead(false), WEB_CONTRACT_PREFIX);
     }
 
     @Test
     void webTemplateReadFailureDegradesToBuiltinContractWithoutBreaking() {
-        BehaviorKernelHeadProbe.failingReadDegradesToContractWithoutBreaking(
-                coreGateway, ExploreLoopKernel.KEY_WEB_DIRECTIVES_ENABLED,
+        BehaviorKernelHeadProbe.alwaysOnFailingReadDegradesToContractWithoutBreaking(
+                coreGateway, ExploreLoopKernel.TEMPLATE_NAME_WEB,
+                ExploreLoopKernel.TEMPLATE_DOMAIN_WEB,
                 () -> kernel.behaviorDirectivesHead(false), WEB_CONTRACT_PREFIX);
     }
 
     @Test
-    void mobilePublishedTemplateRowReplacesBuiltinContractAndClauseAppearsOnce() {
-        BehaviorKernelHeadProbe.publishedRowBecomesHeadAndClauseAppearsOnce(
-                coreGateway, ExploreLoopKernel.KEY_MOBILE_DIRECTIVES_ENABLED,
-                ExploreLoopKernel.TEMPLATE_NAME_MOBILE, ExploreLoopKernel.TEMPLATE_DOMAIN_MOBILE,
-                () -> kernel.behaviorDirectivesHead(true), MOBILE_CONTRACT_PREFIX);
-    }
-
-    @Test
-    void mobileGovernanceKeyClosedSkipsTemplateReadAndKeepsBuiltinContract() {
-        BehaviorKernelHeadProbe.closedGateSkipsTemplateReadAndKeepsContract(
-                coreGateway, ExploreLoopKernel.KEY_MOBILE_DIRECTIVES_ENABLED,
+    void mobilePublishedTemplateRowHeadsThePromptWithZeroConfigReads() {
+        BehaviorKernelHeadProbe.alwaysOnPublishedRowBecomesHeadAndClauseAppearsOnce(
+                coreGateway, ExploreLoopKernel.TEMPLATE_NAME_MOBILE,
+                ExploreLoopKernel.TEMPLATE_DOMAIN_MOBILE,
                 () -> kernel.behaviorDirectivesHead(true), MOBILE_CONTRACT_PREFIX);
     }
 
     @Test
     void mobileTemplateReadFailureDegradesToBuiltinContractWithoutBreaking() {
-        BehaviorKernelHeadProbe.failingReadDegradesToContractWithoutBreaking(
-                coreGateway, ExploreLoopKernel.KEY_MOBILE_DIRECTIVES_ENABLED,
+        BehaviorKernelHeadProbe.alwaysOnFailingReadDegradesToContractWithoutBreaking(
+                coreGateway, ExploreLoopKernel.TEMPLATE_NAME_MOBILE,
+                ExploreLoopKernel.TEMPLATE_DOMAIN_MOBILE,
                 () -> kernel.behaviorDirectivesHead(true), MOBILE_CONTRACT_PREFIX);
     }
 }

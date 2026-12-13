@@ -33,9 +33,6 @@ public class DialogRollingSummary {
     /** Char budget the summariser asks the model for (rendered into the contract line). */
     public static final int SUMMARY_BUDGET_CHARS = 1200;
 
-    /** Behaviour-directive gate key for dialog compression (factory default on). */
-    public static final String KEY_DIRECTIVES_ENABLED = "ai.aichat.dialog-summary-directives.enabled";
-
     /** Template family (tp_prompt_template name/domain pair). */
     public static final String TEMPLATE_NAME = "aichat-dialog-summary-directives";
     public static final String TEMPLATE_DOMAIN = "aichat-dialog-compress";
@@ -91,14 +88,14 @@ public class DialogRollingSummary {
 
     /**
      * Behaviour-kernel head for one compression call (R40 single source):
-     * gate, published row of the family, built-in contract, invariant
-     * appended exactly once. A closed gate performs zero template reads;
-     * a failing read degrades without taking the dialog turn down (the
-     * summariser is fail-soft by contract).
+     * published row of the family, built-in contract, invariant appended
+     * exactly once. The governance key retired with the R87-B batch, so the
+     * row is consulted unconditionally; a failing read degrades without
+     * taking the dialog turn down (the summariser is fail-soft by contract).
      */
     String behaviorDirectivesHead() {
-        return BehaviorKernelAssembly.assembleHeadFromGateway(coreGateway,
-                KEY_DIRECTIVES_ENABLED, TEMPLATE_NAME, TEMPLATE_DOMAIN,
+        return BehaviorKernelAssembly.assembleHeadAlwaysOn(coreGateway,
+                TEMPLATE_NAME, TEMPLATE_DOMAIN,
                 BUILTIN_CONTRACT,
                 "行为指令模板读路径不可用，本轮对话摘要回退内置契约");
     }

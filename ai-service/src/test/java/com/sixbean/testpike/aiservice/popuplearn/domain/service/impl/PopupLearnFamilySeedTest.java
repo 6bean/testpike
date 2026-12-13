@@ -72,7 +72,6 @@ class PopupLearnFamilySeedTest {
 
     @Test
     void publishedFamilyBecomesTheHeadAndCarriesItsVersion() {
-        when(coreGateway.getSysConfig(PopupLearnServiceImpl.KEY_DIRECTIVES_ENABLED)).thenReturn("1");
         when(coreGateway.promptTemplateLatestByStatus(FAMILY, "vision", 2))
                 .thenReturn(familyRow(5, "family wording for popup rules"));
 
@@ -84,21 +83,8 @@ class PopupLearnFamilySeedTest {
     }
 
     @Test
-    void closedRouteReadsNoFamilyAndPinsNoVersion() {
-        when(coreGateway.getSysConfig(PopupLearnServiceImpl.KEY_DIRECTIVES_ENABLED)).thenReturn("0");
-
-        VisionPromptFamilyReader.ResolvedFamily head = service().resolvePromptFamily();
-
-        assertEquals(VisionPromptFamilyReader.SOURCE_BUILTIN, head.source());
-        assertNull(head.promptVersion(), "a built-in head names no family version");
-        assertTrue(head.head().contains("你是移动端自动化测试的弹窗模式分析助手"), head.head());
-        verify(coreGateway, never()).promptTemplateLatestByStatus(FAMILY, "vision", 2);
-    }
-
-    @Test
     void englishTrackKeepsItsOwnContractAndReadsNoChineseFamily() {
         LocaleContextHolder.setLocale(Locale.US);
-        when(coreGateway.getSysConfig(PopupLearnServiceImpl.KEY_DIRECTIVES_ENABLED)).thenReturn("1");
 
         VisionPromptFamilyReader.ResolvedFamily head = service().resolvePromptFamily();
 

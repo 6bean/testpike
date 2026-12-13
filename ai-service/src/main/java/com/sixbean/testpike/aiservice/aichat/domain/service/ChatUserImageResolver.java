@@ -100,9 +100,6 @@ public class ChatUserImageResolver implements VisionChatFaceRerun {
 
     private static final Logger log = LoggerFactory.getLogger(ChatUserImageResolver.class);
 
-    /** Behaviour-directive gate key for user-image reading (factory default on). */
-    public static final String KEY_DIRECTIVES_ENABLED = "ai.aichat.user-image-directives.enabled";
-
     /** Template family (tp_prompt_template name/domain pair). */
     public static final String TEMPLATE_NAME = "aichat-user-image-directives";
     public static final String TEMPLATE_DOMAIN = "aichat-dialog-image";
@@ -165,14 +162,15 @@ public class ChatUserImageResolver implements VisionChatFaceRerun {
     }
 
     /**
-     * Behaviour-kernel head for one image read (R40 single source: gate,
-     * read and degrade sequence live in BehaviorKernelAssembly). A closed
-     * gate performs zero template reads; a failing read degrades to the
-     * built-in observation discipline and never takes the read down.
+     * Behaviour-kernel head for one image read (R40 single source: the
+     * read/degrade sequence lives in BehaviorKernelAssembly). The governance
+     * key retired with the R87-B batch, so the published row is consulted
+     * unconditionally; a failing read degrades to the built-in observation
+     * discipline and never takes the read down.
      */
     String behaviorDirectivesHead() {
-        return BehaviorKernelAssembly.assembleHeadFromGateway(coreGateway,
-                KEY_DIRECTIVES_ENABLED, TEMPLATE_NAME, TEMPLATE_DOMAIN,
+        return BehaviorKernelAssembly.assembleHeadAlwaysOn(coreGateway,
+                TEMPLATE_NAME, TEMPLATE_DOMAIN,
                 ChatUserImagePromptTemplate.SYSTEM,
                 "行为指令模板读路径不可用，本轮用户图片读图回退内置契约");
     }
@@ -184,11 +182,12 @@ public class ChatUserImageResolver implements VisionChatFaceRerun {
      * a family version only when one was really sent.
      */
     VisionPromptFamilyReader.ResolvedFamily resolvePromptFamily() {
-        String gate = coreGateway.getSysConfig(KEY_DIRECTIVES_ENABLED);
         return promptFamilyReader == null
-                ? VisionPromptFamilyReader.withoutReader(gate, this::behaviorDirectivesHead)
+                ? VisionPromptFamilyReader.withoutReader(
+                        BehaviorKernelAssembly.RETIRED_GATE_RAW, this::behaviorDirectivesHead)
                 : promptFamilyReader.resolveGated(VisionOutputSchema.Feature.USER_IMAGE,
-                        ChatUserImagePromptTemplate.SYSTEM, gate, this::behaviorDirectivesHead);
+                        ChatUserImagePromptTemplate.SYSTEM,
+                        BehaviorKernelAssembly.RETIRED_GATE_RAW, this::behaviorDirectivesHead);
     }
 
     /**

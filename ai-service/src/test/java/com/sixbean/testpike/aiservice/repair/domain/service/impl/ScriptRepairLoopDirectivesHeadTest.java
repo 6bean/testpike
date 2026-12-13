@@ -13,12 +13,12 @@ import org.junit.jupiter.api.Test;
 import static org.mockito.Mockito.mock;
 
 /**
- * Behaviour-kernel wiring proof for the script-repair proposal leg (
- * per-domain upgrade, group 3): the system head must come from the shared L0
- * assembly single source, keeping the strict action-JSON output contract on
- * the built-in fallback side. Assertion bodies live in
- * BehaviorKernelHeadProbe (R40 — the three-path contract is proven once,
- * consumed per leg).
+ * Behaviour-kernel wiring proof for the script-repair proposal leg after the
+ * R87-B key retirement: the governance row is gone and the leg rides the
+ * shared always-on assembly door, so the probe pins that no config read
+ * happens at all while the published template row still replaces the
+ * built-in contract. Assertion bodies live in BehaviorKernelHeadProbe
+ * (R40 — the retired-key contract is proven once, consumed per leg).
  */
 class ScriptRepairLoopDirectivesHeadTest {
 
@@ -31,24 +31,18 @@ class ScriptRepairLoopDirectivesHeadTest {
             mock(ActionJsonValidator.class), new ObjectMapper(), null);
 
     @Test
-    void publishedTemplateRowReplacesBuiltinContractAndKernelClauseAppearsOnce() {
-        BehaviorKernelHeadProbe.publishedRowBecomesHeadAndClauseAppearsOnce(
-                coreGateway, ScriptRepairLoopServiceImpl.KEY_DIRECTIVES_ENABLED,
-                ScriptRepairLoopServiceImpl.TEMPLATE_NAME, ScriptRepairLoopServiceImpl.TEMPLATE_DOMAIN,
-                service::behaviorDirectivesHead, BUILTIN_HEAD_PREFIX);
-    }
-
-    @Test
-    void governanceKeyClosedSkipsTemplateReadAndKeepsBuiltinContract() {
-        BehaviorKernelHeadProbe.closedGateSkipsTemplateReadAndKeepsContract(
-                coreGateway, ScriptRepairLoopServiceImpl.KEY_DIRECTIVES_ENABLED,
+    void publishedTemplateRowReplacesBuiltinContractAndRetiredKeyIsNeverRead() {
+        BehaviorKernelHeadProbe.alwaysOnPublishedRowBecomesHeadAndClauseAppearsOnce(
+                coreGateway, ScriptRepairLoopServiceImpl.TEMPLATE_NAME,
+                ScriptRepairLoopServiceImpl.TEMPLATE_DOMAIN,
                 service::behaviorDirectivesHead, BUILTIN_HEAD_PREFIX);
     }
 
     @Test
     void templateReadFailureDegradesToBuiltinContractWithoutBreaking() {
-        BehaviorKernelHeadProbe.failingReadDegradesToContractWithoutBreaking(
-                coreGateway, ScriptRepairLoopServiceImpl.KEY_DIRECTIVES_ENABLED,
+        BehaviorKernelHeadProbe.alwaysOnFailingReadDegradesToContractWithoutBreaking(
+                coreGateway, ScriptRepairLoopServiceImpl.TEMPLATE_NAME,
+                ScriptRepairLoopServiceImpl.TEMPLATE_DOMAIN,
                 service::behaviorDirectivesHead, BUILTIN_HEAD_PREFIX);
     }
 }

@@ -10,7 +10,7 @@ import pytest
 from conftest import (  # noqa: F401,
     MOUNT_BUDGET_MS,
     ADMIN_PASSWORD,
-    API_ORIGIN,
+    API_BASE,
     BASE_URL,
     api_login,
     assert_no_errors,
@@ -23,7 +23,7 @@ from playwright.sync_api import expect
 
 pytestmark = pytest.mark.timeout(300)
 
-API = API_ORIGIN
+API = API_BASE
 BUCKET = s3_bucket()
 
 
@@ -119,7 +119,7 @@ def test_appauto_app_package_page(page, collectors):
     pid = None
     app_id = None
     try:
-        pid = api.post("/api/v1/projects",
+        pid = api.post("/projects",
                        json={"name": proj_name, "code": f"APE{suffix}"}).json()["data"]
 
         _open_package_page(page)
@@ -219,8 +219,8 @@ def test_appauto_app_package_page(page, collectors):
                 pass
         if pid:
             if app_id:
-                api.delete(f"/api/v1/appauto/packages/{app_id}")
-            r = api.delete(f"/api/v1/projects/{pid}/purge", params={"force": "true"})
+                api.delete(f"/appauto/packages/{app_id}")
+            r = api.delete(f"/projects/{pid}/purge", params={"force": "true"})
             assert r.status_code == 200, f"项目清理失败: {r.status_code} {r.text[:200]}"
             assert sql(f"SELECT count(*) FROM tp_appauto_app WHERE project_id={pid}") == "0"
         api.close()

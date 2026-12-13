@@ -237,7 +237,7 @@ public class LlmConfigServiceImpl implements LlmConfigService {
             if (model.modelType() != LlmConfigInput.TYPE_GENERATION) {
                 throw new ServiceException("仅生成类型模型可作为项目生成模型，embedding 与视觉模型不可选用——" // no-cjk-keep: zh user-facing message pending locale-key migration
                         + "「当前模型」下拉只选「模型类型」为「生成模型」的行" // no-cjk-keep: zh user-facing message pending locale-key migration
-                        + "（列表筛选处可选「生成模型」）", // no-cjk-keep: zh user-facing message pending locale-key migration
+                        + "（可先在列表筛选处选择「生成模型」再重试本页）", // no-cjk-keep: zh user-facing message pending locale-key migration
                         BizErrorCode.VALIDATION_ERROR).withMessageKey("llmconfig.bind.embedding_not_allowed");
             }
             jdbcTemplate.update("UPDATE tp_project SET llm_config_id = ?, updated_at = now() WHERE id = ?",

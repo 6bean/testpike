@@ -36,9 +36,9 @@ class WxMockLocaleClauseTest {
             mock(AiCallLogWriter.class), new ObjectMapper(), mock(WxMockPromptTemplate.class));
 
     private String headBoundTo(String localeTag) {
-        // Governance key closed = built-in contract head, so this suite pins
-        // only the clause behaviour without template rows.
-        when(coreGateway.getSysConfig(anyString())).thenReturn("0");
+        // The governance key is retired (R87-B): the mocked gateway returns no
+        // published row, so the always-on door lands on the built-in contract
+        // head and this suite pins only the clause behaviour.
         try (LocaleThreadScope ignored = LocaleThreadScope.bind(localeTag)) {
             return service.behaviorDirectivesHead();
         }
@@ -78,7 +78,6 @@ class WxMockLocaleClauseTest {
 
     @Test
     void publishedTemplateHeadAlsoCarriesExactlyOneClause() {
-        when(coreGateway.getSysConfig(anyString())).thenReturn("1");
         when(coreGateway.promptTemplateLatestByStatus(anyString(), anyString(), anyInt()))
                 .thenReturn(new CoreGateway.PromptTemplateBrief(1L,
                         WxMockServiceImpl.TEMPLATE_NAME, WxMockServiceImpl.TEMPLATE_DOMAIN,

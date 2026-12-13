@@ -43,7 +43,6 @@ def _similarity_check(client, pid, text, exclude=None):
 
 
 def test_a9_similarity_contract_failsoft(api_client, collectors):
-    pass
     uniq = uuid.uuid4().hex[:8]
     pid, _ = _mk_project(api_client, uniq)
     try:
@@ -54,13 +53,17 @@ def test_a9_similarity_contract_failsoft(api_client, collectors):
         assert isinstance(body.get("data"), list), f"data 非列表: {body}"
         r2 = _similarity_check(api_client, pid, "   ")
         assert r2.json().get("code") != "0", "空白 queryText 应被拒"
-        assert "文本" in r2.json().get("msg", ""), f"错误消息非人话: {r2.json()}"
+        # Keyed-refusal contract (same shape as the config-error locale spectrum tests):
+        # the raw msg is the English code-face literal by design; the zh/en user
+        # sentences are resolved from message_key by the frontend single-source locale
+        # resolver, and errors.admin.simNeedsText exists in both bundles.
+        assert r2.json().get("message_key") == "admin.simNeedsText", \
+            f"refusal locale key missing: {r2.json()}"
     finally:
         api_client.delete(f"/projects/{pid}/purge?force=true")
 
 
 def test_a9_similarity_no_hit_does_not_block(logged_in, api_client, collectors):
-    pass
     page = logged_in
     uniq = uuid.uuid4().hex[:8]
     pid, pname = _mk_project(api_client, uniq)
@@ -100,7 +103,6 @@ def test_a9_similarity_no_hit_does_not_block(logged_in, api_client, collectors):
 
 
 def test_a9_similarity_permission_denied(logged_in, api_client, collectors):
-    pass
     uniq = uuid.uuid4().hex[:8]
     pid, _ = _mk_project(api_client, uniq)
     r = api_client.post("/roles", json={

@@ -212,8 +212,11 @@ class ControlReferenceWiringTest {
     }
 
     @Test
-    void fidelityGateOffDisablesTheControlAuditToo() {
-        // reverts to the exact legacy stage2 shape.
+    void residualFalseRowCannotSilenceTheControlAudit() {
+        // R87-C: the audit is unconditional. A stale off row keeps the ghost
+        // control caught — the run ends in the named non-convergence refusal
+        // instead of the silent legacy single-pass shape the old off branch
+        // produced (the open-door leg of the bidirectional probe).
         Map<String, String> rows = baseRows();
         rows.put("ai.gen.fidelity-gate.enabled", "false");
         List<String> scriptPrompts = new ArrayList<>();
@@ -222,9 +225,13 @@ class ControlReferenceWiringTest {
         AiGenServiceImpl service = GenWiringHarness.assemble(coreGateway, llmChain, llmRouter,
                 new FidelityGate(), null, inspectBridge);
 
-        service.generate(message());
-
-        assertEquals(1, scriptPrompts.size(), "gate off: no control disputes");
+        com.sixbean.testpike.common.exception.ServiceException refusal =
+                org.junit.jupiter.api.Assertions.assertThrows(
+                        com.sixbean.testpike.common.exception.ServiceException.class,
+                        () -> service.generate(message()));
+        assertTrue(refusal.getMessage().contains(CONTROL_MARK),
+                "a residual off row must not mute the named dispute: "
+                        + refusal.getMessage());
     }
 
     // ---- segment: requirement-citation basis. The probe list only carries

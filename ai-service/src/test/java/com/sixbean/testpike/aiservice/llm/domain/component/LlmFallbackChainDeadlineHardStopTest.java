@@ -39,14 +39,14 @@ class LlmFallbackChainDeadlineHardStopTest {
 
     private static final long PROJECT_ID = 3L;
 
-    private final LlmProviderFactory factory = mock(LlmProviderFactory.class);
-    private final ProjectLlmRouter router = mock(ProjectLlmRouter.class);
-    private final CoreGateway coreGateway = mock(CoreGateway.class);
-    private final LlmTimeoutResolver timeoutResolver = mock(LlmTimeoutResolver.class);
+    private final ChainLoopFixture fixture = new ChainLoopFixture();
+    private final LlmProviderFactory factory = fixture.factory;
+    private final ProjectLlmRouter router = fixture.router;
+    private final CoreGateway coreGateway = fixture.coreGateway;
+    private final LlmTimeoutResolver timeoutResolver = fixture.timeoutResolver;
 
     private static LlmEndpointConfig endpoint(String provider) {
-        return new LlmEndpointConfig(provider, "model-" + provider, "dummy-key",
-                "http://localhost:4000/v1", LlmEndpointConfig.SOURCE_CONFIG);
+        return ChainLoopFixture.endpoint(provider);
     }
 
     private LlmFallbackChain chain(LlmRetryPolicy policy) {
