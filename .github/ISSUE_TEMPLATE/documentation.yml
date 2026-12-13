@@ -1,0 +1,27 @@
+name: Documentation issue
+description: Report a page that is wrong, stale or missing
+labels: [documentation]
+body:
+  - type: input
+    id: page
+    attributes:
+      label: Page or file
+      description: Link to the page, or the path of the file in the repository
+      placeholder: README.md or https://...
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What is wrong or missing?
+      placeholder: The section on ... says ..., but the code actually ...
+    validations:
+      required: true
+  - type: textarea
+    id: reader
+    attributes:
+      label: Reader it affects
+      description: Who runs into this, and what are they trying to do?
+      placeholder: A first-time operator installing ... who cannot ...
+    validations:
+      required: true
